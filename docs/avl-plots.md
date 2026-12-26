@@ -166,6 +166,9 @@ root of the root locus.
 
 ## Plotting options: the main menu, `PLOP`
 
+`volar replay` goes through this menu as AVL does (T3128); the options change
+none of VOLAR's plots.
+
 | AVL's menu | In VOLAR |
 |---|---|
 | `G raphics-enable flag` | None needed: `volar` itself opens no window |

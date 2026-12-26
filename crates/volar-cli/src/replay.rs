@@ -19,6 +19,7 @@ use crate::startup::{TWO_ENCODINGS, plain_names, plain_titles};
 use volar_aero::oper::{OperContext, OperStop, RunFiles, oper_session};
 use volar_aero::operx::OperSolver;
 use volar_aero::options::OperOptions;
+use volar_aero::plotmenu::{PlotOptions, plot_menu};
 use volar_aero::refmenu::References;
 use volar_dyn::modemenu::{
     EigFolder, EigSave, ModeContext, ModeSession, ModeStop, mode_session_with_files,
@@ -238,6 +239,7 @@ pub fn run(
     );
     let mut solver = OperSolver::new(case, mesh);
     let mut session = ModeSession::default();
+    let mut plots = PlotOptions::default();
     let (mut irun, mut irune) = (1, 0);
     let count = keys.lines().count();
     let mut told = volar_cli::progress::Lines::default();
@@ -552,6 +554,19 @@ pub fn run(
                     solver.last = None;
                 }
             }
+            // T3128: AVL's plot options, which VOLAR's plots don't use.
+            "PLOP" => {
+                let mut text = String::new();
+                let end = plot_menu(&mut plots, &mut lines.by_ref(), &mut text);
+                if !json {
+                    let _ = stdout.write_all(text.as_bytes());
+                }
+                segments.push(text.into_bytes());
+                if end.is_err() {
+                    stop = Some(stop_message(&keys_name, "PLOP", None, ENDED.to_string()));
+                    break;
+                }
+            }
             // T1056: `TIME` (avl.f) is not in AVL 3.52.
             "TIME" => {
                 let text = b" ** TIME domain operation not available\n";
@@ -655,7 +670,7 @@ pub fn run(
             // T2788: AVL's answer (FORMAT 1050) to a command it does not
             // have. A letter beyond ASCII could be cut inside its bytes; `MSET`
             // gets here with an index that is not a whole number.
-            other if other.is_ascii() && !["MSET", "PLOP"].contains(&other) => {
+            other if other.is_ascii() && other != "MSET" => {
                 let text = format!(" {other} command not recognized.  Type a \"?\" for list\n");
                 unknown
                     .get_or_insert_with(|| (at.get(), line.trim().to_string(), 0))

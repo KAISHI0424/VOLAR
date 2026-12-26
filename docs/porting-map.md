@@ -4,7 +4,7 @@ Every subroutine and function of AVL 3.52 (`reference/avl-3.52/src/`) and the EI
 
 Status values: `todo` (to port), `ported`, `replace` (rewritten differently in Rust, for example plotting in the GUI), `skip` (not needed, see notes).
 
-Rows by status (checked by `porting_map_lines.rs`): ported 104, partial 17, in progress 1, replace 84, skip 14, todo 0.
+Rows by status (checked by `porting_map_lines.rs`): ported 105, partial 17, in progress 1, replace 83, skip 14, todo 0.
 
 Still `todo`: none.
 
@@ -336,7 +336,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `XAXIS2` | subroutine | 32 | | replace | plotting, replaced by the GUI |
 | `VIEWINIT` | subroutine | 100 | | replace | plotting, replaced by the GUI |
 | `VIEWPROJ` | subroutine | 177 | | replace | plotting, replaced by the GUI |
-| `OPLSET` | subroutine | 242 | | replace | plotting, replaced by the GUI |
+| `OPLSET` | subroutine | 242 | `volar_aero::plotmenu::plot_menu`, `volar_aero::plotmenu::plot_listing` | ported | The main menu's `PLOP` (T3128): `volar replay` goes through the menu; VOLAR's own plots don't use the options |
 | `AXISADJ2` | subroutine | 417 | | replace | plotting, replaced by the GUI (`axisAdjust2` in `editors/vscode/media/roots.js`, T2845) |
 
 ### `second.f`: CPU timer
