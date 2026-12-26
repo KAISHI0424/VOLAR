@@ -1692,7 +1692,7 @@ impl Model<'_> {
                 "run case {case} of {}: {}{}",
                 self.run_name(),
                 e.to_string().trim_end(),
-                crate::check::idle_controls_reason(file, &c.icon)
+                volar_geom::input::IdleControl::trim_reason(file, &c.icon)
             ))
         })
     }

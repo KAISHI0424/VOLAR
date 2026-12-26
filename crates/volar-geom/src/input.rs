@@ -558,6 +558,25 @@ impl IdleControl {
             })
             .collect()
     }
+
+    /// Why a run case with the constraints `icon` (AVL's `ICON`) has no
+    /// solution when it sets such a control by a force or a moment: the text
+    /// that goes after the solver's own message, from its blank on. Empty
+    /// for any other run case.
+    #[must_use]
+    pub fn trim_reason(file: &AvlFile, icon: &[usize]) -> String {
+        use volar_io::run::tables::{Constraint, IVTOT};
+        let mut out = String::new();
+        for c in Self::of(file) {
+            let constraint = icon.get(IVTOT + c.number - 1);
+            if let Some(held) = constraint.and_then(|&ic| Constraint::ALL.get(ic.wrapping_sub(1))) {
+                let name = held.name();
+                let name = String::from_utf8_lossy(&name);
+                out += &format!(" ({c}, so it can't hold {})", name.trim_end());
+            }
+        }
+        out
+    }
 }
 
 impl std::fmt::Display for IdleControl {

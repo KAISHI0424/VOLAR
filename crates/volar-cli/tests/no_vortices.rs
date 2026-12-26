@@ -532,5 +532,67 @@ fn a_control_that_moves_nothing() {
             }
         }
     }
+
+    // T3221: every other way to trim a run case.
+    write(
+        "p.toml",
+        "[sweep]\nmodel = \"wing.avl\"\n[[parameter]]\npath = \"CL\"\nvalues = [0.1, 0.2]\n\
+         [output]\ncolumns = [\"CL\"]\n",
+    );
+    write(
+        "wing.csv",
+        "re,mach,alpha,cl,cd,cm\n1e6,0,-10,-1,0.02,0\n1e6,0,0,0,0.01,0\n1e6,0,10,1,0.02,0\n",
+    );
+    write("wing.polars", "Wing, 1, wing.csv\nWing, 2, wing.csv\n");
+    let ways: [&[&str]; 9] = [
+        &["run", "wing.run"],
+        &["grid", "wing.avl", "--vary", "alpha=0:2:2"],
+        &[
+            "response",
+            "wing.avl",
+            "--step",
+            "1",
+            "--control",
+            "elevator",
+        ],
+        &["bode", "wing.avl", "--control", "elevator"],
+        &["locus", "wing.avl", "--speed", "18:22:2"],
+        &["shear", "wing.avl"],
+        &["trim", "wing.avl", "--polars", "wing.polars"],
+        &["modes", "wing.avl", "--polars", "wing.polars"],
+        &["modes", "wing.avl", "--case", "1", "--animate", "frames"],
+    ];
+    let reason = format!(" ({IDLE}, so it can't hold Cm pitchmom)");
+    for (elevator, held) in [("Cm pitchmom = 0", true), ("elevator = 2", false)] {
+        run("CL = 0.3", elevator);
+        for args in ways {
+            let out = volar(&dir, args);
+            let err = text(&out.stderr);
+            let want = if held { Some(1) } else { Some(0) };
+            assert_eq!(out.status.code(), want, "{args:?}: {err}");
+            let said = err.matches("can't hold").count();
+            assert_eq!(said, usize::from(held), "{args:?}: {err}");
+            if held {
+                let line = err.lines().find(|l| l.contains("can't hold"));
+                let line = line.unwrap();
+                assert!(line.starts_with(&format!("volar {}: ", args[0])), "{line}");
+                assert!(line.contains("run case 1 of wing.run: "), "{line}");
+                assert!(line.ends_with(&reason), "{line}");
+            }
+        }
+        // A sweep's row says it in its `error` cell, once.
+        let out = volar(&dir, &["sweep", "p.toml"]);
+        let table = text(&out.stdout);
+        let rows: Vec<&str> = table.lines().skip(1).collect();
+        assert_eq!(rows.len(), 2, "{table}");
+        for row in rows {
+            assert_eq!(row.ends_with(&reason), held, "{row}");
+            assert_eq!(
+                row.matches("can't hold").count(),
+                usize::from(held),
+                "{row}"
+            );
+        }
+    }
     let _ = std::fs::remove_dir_all(dir);
 }

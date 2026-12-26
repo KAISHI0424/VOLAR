@@ -2409,7 +2409,15 @@ pub fn sweep_file_csv_trimmed(
                 );
                 (t.point, Ok(Ok(t.solution)), refs, cells)
             }
-            Err(e) => (start, Err(e.to_string()), refs, empty.clone()),
+            Err(e) => {
+                let why = volar_geom::input::IdleControl::trim_reason(edited, &c.icon);
+                let mut e = e.to_string();
+                if !why.is_empty() {
+                    e.truncate(e.trim_end().len());
+                    e += &why;
+                }
+                (start, Err(e), refs, empty.clone())
+            }
         }
     };
     let total = rows.len();

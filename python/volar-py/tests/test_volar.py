@@ -2441,6 +2441,45 @@ def test_check_equals_the_cli(tmp_path, monkeypatch):
         volar.check("v.avl", "other.polars")
 
 
+def test_a_failed_trim_names_the_control_that_moves_nothing(tmp_path, monkeypatch):
+    """A trim that stops because its control is on a surface without vortex
+    elements says so, as `volar solve` does; another run case is as it was."""
+    monkeypatch.chdir(tmp_path)
+    text = (ROOT / "tests/data/empty-strips/tail-last.avl").read_text(encoding="utf-8")
+    pathlib.Path("t.avl").write_bytes(text.encode())
+    run = (
+        " Run case  1:  t\n\n alpha -> CL = 0.4\n beta -> beta = 0\n pb/2V -> pb/2V = 0\n"
+        " qc/2V -> qc/2V = 0\n rb/2V -> rb/2V = 0\n elevator -> {}\n velocity = 20 m/s\n"
+        " density = 1.225 kg/m^3\n mass = 5\n Ixx = 2\n Iyy = 2\n Izz = 2\n grav.acc. = 9.81\n"
+    )
+    pathlib.Path("s.toml").write_text('[sweep]\nmodel = "t.avl"\n[[parameter]]\npath = "CL"\nvalues = [0.1]\n')
+    calls = {
+        "solve": lambda: volar.solve("t.avl"),
+        "derivatives": lambda: volar.derivatives("t.avl"),
+        "loads": lambda: volar.loads("t.avl"),
+        "modes": lambda: volar.modes("t.avl"),
+        "grid": lambda: volar.grid("t.avl", {"alpha": [1.0]}),
+        "Model.trim": lambda: volar.load("t.avl").prepare(1).trim(),
+    }
+    pathlib.Path("t.run").write_bytes(run.format("Cm pitchmom = 0").encode())
+    reason = (
+        " (control `elevator` moves nothing: its surface `Tail` has no vortex elements,"
+        " so it can't hold Cm pitchmom)"
+    )
+    err = subprocess.run([VOLAR, "solve", "t.avl"], capture_output=True, text=True).stderr.splitlines()[-1]
+    assert err.endswith(reason)
+    want = err.removeprefix("volar solve: run case 1 of t.run: ")
+    for name, call in calls.items():
+        with pytest.raises(ValueError) as e:
+            call()
+        assert str(e.value) in (f"run case 1 of t.run: {want}", f"run case 1: {want}"), name
+    assert volar.sweep("s.toml")["error"] == [want]
+    pathlib.Path("t.run").write_bytes(run.format("elevator = 1").encode())
+    for call in calls.values():
+        call()
+    assert volar.sweep("s.toml")["error"] == [None]
+
+
 def test_only_check_tells_of_the_files_own_warnings(tmp_path, monkeypatch, capfd):
     """A line AVL ignores and a surface without vortex elements are in
     `volar.check`'s dict, as `volar solve` prints them on stderr; the

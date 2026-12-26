@@ -1293,23 +1293,6 @@ pub fn solve_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
     out
 }
 
-/// T3215: why a run case with the constraints `icon` (AVL's `ICON`) has no
-/// solution when it sets a control that moves nothing by a force or moment,
-/// after the solver's own message; empty for any other.
-pub fn idle_controls_reason(file: &AvlFile, icon: &[usize]) -> String {
-    use volar_io::run::tables::{Constraint, IVTOT};
-    let mut out = String::new();
-    for c in IdleControl::of(file) {
-        let constraint = icon.get(IVTOT + c.number - 1);
-        if let Some(held) = constraint.and_then(|&ic| Constraint::ALL.get(ic.wrapping_sub(1))) {
-            let name = held.name();
-            let name = String::from_utf8_lossy(&name);
-            out += &format!(" ({c}, so it can't hold {})", name.trim_end());
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

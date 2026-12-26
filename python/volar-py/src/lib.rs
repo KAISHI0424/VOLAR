@@ -778,7 +778,8 @@ impl Prepared {
             run.conval[constraint.index() - 1] = value;
         }
         let stopped = |e: TrimError| {
-            PyValueError::new_err(format!("run case {case}: {}", e.to_string().trim_end()))
+            let why = trim_why(&e, m, &run);
+            PyValueError::new_err(format!("run case {case}: {why}"))
         };
         let name = m.case.avl_path.display();
         let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
@@ -4022,6 +4023,13 @@ fn check_wave_drag(wave_drag: Option<f64>, kappa: Option<f64>) -> PyResult<()> {
     Ok(())
 }
 
+/// Why the trim of `run` stopped, as the command line says it: the trim's
+/// own message and any control that moves nothing.
+fn trim_why(e: &TrimError, m: &Loaded, run: &RunConstraints) -> String {
+    let idle = volar_geom::input::IdleControl::trim_reason(&m.case.avl, &run.icon);
+    format!("{}{idle}", e.to_string().trim_end())
+}
+
 /// Lock's wave drag of the configuration's strips with the technology
 /// factor `kappa`.
 fn lock_wave_drag(m: &Loaded, kappa: f64) -> PyResult<volar_aero::polar::WaveDrag> {
@@ -4180,8 +4188,8 @@ fn solved_case(
     let not_solved =
         |e: String| PyValueError::new_err(format!("can't solve run case {case} of {name}: {e}"));
     let not_trimmed = |e: TrimError| {
-        let why = e.to_string();
-        PyValueError::new_err(format!("run case {case} of {run_name}: {}", why.trim_end()))
+        let why = trim_why(&e, &model.inner, &run);
+        PyValueError::new_err(format!("run case {case} of {run_name}: {why}"))
     };
     if let Some(polars) = polars {
         let reynolds = side_reynolds(&model.inner, case, polars)?;

@@ -174,7 +174,8 @@ trimmed, in the run file's units, a `TARGET_NAMES` parameter (`CL`, `CY`,
 `Cl`, `Cm`, `Cn`; T1560) sets the value its variable is trimmed to at each
 point (`sweep_targets.rs`; `parameter_column` names its column
 `target(CL)`), and a failed trim leaves AVL's message
-(`Cannot trim.  Alpha too large. ...`) in `error`. With any of
+(`Cannot trim.  Alpha too large. ...`) in `error`, with the control that
+moves nothing (`IdleControl`) where one can't hold its moment. With any of
 the `MODE_COLUMNS` in `[output]` (T1554) every point goes this way, and
 its `ModeBase` (the base case's `PARVAL` and the mass file's length
 unit) builds each point's system as `volar modes` does (docs/sweep.md,
