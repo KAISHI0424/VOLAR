@@ -1238,6 +1238,7 @@ pub enum Command {
     /// case's solved (or trimmed) state, as AVL's OB menu lists its
     /// off-body flow survey: the velocity over the freestream speed, its
     /// size, the Mach number, the flow angles and the pressure coefficient
+    #[command(group(clap::ArgGroup::new("asked").args(["points", "line", "grid"]).required(true).multiple(true)))]
     Survey {
         /// The .avl file (with the .run file beside it)
         file: PathBuf,
@@ -1250,11 +1251,7 @@ pub enum Command {
         /// Read the points from this file: x y z on each line, apart by
         /// blanks or commas (`!` and `#` start a comment); may be given
         /// more than once
-        #[arg(
-            long,
-            value_name = "FILE",
-            required_unless_present_any = ["line", "grid"]
-        )]
+        #[arg(long, value_name = "FILE")]
         points: Vec<PathBuf>,
         /// COUNT points evenly from one point to another; may be given
         /// more than once
@@ -1511,6 +1508,7 @@ pub enum Command {
     ///
     /// With --json the series are the CSV's numbers bit for bit, and with
     /// --degrees the angle and rate columns carry _deg in columns too
+    #[command(group(clap::ArgGroup::new("moved").args(["control", "gust"]).required(true)))]
     Response {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)
@@ -1528,12 +1526,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Deflect this control (its name in the .avl file)
-        #[arg(
-            long,
-            value_name = "NAME",
-            required_unless_present = "gust",
-            conflicts_with = "gust"
-        )]
+        #[arg(long, value_name = "NAME")]
         control: Option<String>,
         /// Instead, a step gust along this body axis
         #[arg(long, value_name = "AXIS", value_parser = ["u", "v", "w"])]
@@ -1629,6 +1622,7 @@ pub enum Command {
     /// AVL's controls, or per unit of the air's velocity); a phase runs on
     /// past 180 degrees rather than jumping back. With --json the series
     /// are the CSV's numbers bit for bit
+    #[command(group(clap::ArgGroup::new("moved").args(["control", "gust"]).required(true)))]
     Bode {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)
@@ -1646,12 +1640,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Move this control in a sine (its name in the .avl file)
-        #[arg(
-            long,
-            value_name = "NAME",
-            required_unless_present = "gust",
-            conflicts_with = "gust"
-        )]
+        #[arg(long, value_name = "NAME")]
         control: Option<String>,
         /// Instead, a sine of the air's velocity along this body axis
         #[arg(long, value_name = "AXIS", value_parser = ["u", "v", "w"])]

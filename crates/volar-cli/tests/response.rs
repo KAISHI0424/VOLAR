@@ -236,11 +236,25 @@ fn bad_input_gets_exact_messages() {
     for (args, needle) in [
         (
             vec!["response", p, "--step", "1"],
-            "the following required arguments were not provided",
+            "error: the following required arguments were not provided:
+  <--control <NAME>|--gust <AXIS>>
+
+Usage: volar response",
+        ),
+        (
+            vec!["response", p],
+            "error: the following required arguments were not provided:
+  --step <SIZE>
+  <--control <NAME>|--gust <AXIS>>
+
+Usage: volar response",
         ),
         (
             vec!["response", p, "--control", "elevator"],
-            "the following required arguments were not provided",
+            "error: the following required arguments were not provided:
+  --step <SIZE>
+
+Usage: volar response",
         ),
         (
             vec![

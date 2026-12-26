@@ -478,7 +478,7 @@ Usage: `volar loads [OPTIONS] <FILE>`
 
 Print the flow's velocity at points off the configuration for a run case's solved (or trimmed) state, as AVL's OB menu lists its off-body flow survey: the velocity over the freestream speed, its size, the Mach number, the flow angles and the pressure coefficient
 
-Usage: `volar survey [OPTIONS] <FILE>`
+Usage: `volar survey [OPTIONS] <--points <FILE>|--line <X,Y,Z:X,Y,Z:COUNT>|--grid <P1:P2:P3:P4:N:M>> <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -574,7 +574,7 @@ Print the time history of a run case's linear dynamics (the state-space system `
 
 With --json the series are the CSV's numbers bit for bit, and with --degrees the angle and rate columns carry _deg in columns too
 
-Usage: `volar response [OPTIONS] --step <SIZE> <FILE>`
+Usage: `volar response [OPTIONS] --step <SIZE> <--control <NAME>|--gust <AXIS>> <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -615,7 +615,7 @@ Print how a run case's linear dynamics (the state-space system `volar modes` use
 
 A gain is the state's change per unit of the input (per degree for AVL's controls, or per unit of the air's velocity); a phase runs on past 180 degrees rather than jumping back. With --json the series are the CSV's numbers bit for bit
 
-Usage: `volar bode [OPTIONS] <FILE>`
+Usage: `volar bode [OPTIONS] <--control <NAME>|--gust <AXIS>> <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
