@@ -1817,6 +1817,7 @@ fn modes<'py>(
         apparent_about_cg,
         fresh,
         matrices,
+        ..volar_cli::modes_json::CaseSetup::default()
     };
     let cases = py
         .detach(|| volar_cli::modes_json::file_cases_json_with(&path, &wanted, &o, &setup))

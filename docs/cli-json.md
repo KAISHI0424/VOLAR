@@ -335,7 +335,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 | `kappa` | number | Only with `--critical-mach` (T1338; `volar trim`: T2939): Korn's technology factor of the strips' `mcr`, `--wave-drag`'s, else `--kappa`'s, else 0.87 |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1350): `true`; the polar tables were read with the Karman-Tsien rule at the case's Mach number. The JSON of trim, run, derivs, hinge, shear, loads, grid and modes holds it the same way |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag; the other polar commands' JSON (and `volar polars --json`) holds it the same way |
-| `force_options` | object | Only with `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T2782): `trailing_legs`, `profile_drag` and `body_velocity`, each `true` or `false`: OPER's options `T`, `V` and `N`. The JSON of derivs and loads holds it the same way |
+| `force_options` | object | Only with `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T2782): `trailing_legs`, `profile_drag` and `body_velocity`, each `true` or `false`: OPER's options `T`, `V` and `N`. The JSON of trim, run, derivs, loads, response, bode and locus holds it the same way, that of modes in each case |
 
 Each case holds:
 
@@ -656,7 +656,9 @@ does. A case whose trim fails is `skipped` and has none, in the file
 neither, while AVL's `S` writes those of the state the failed trim left
 (T2772; the text output says so on stderr). With `--design NAME=VAL` (T2986) each case holds `designs`, every
 design variable of the model with its value (zero for those not given), as
-OPER's `DE` command sets them for MODE too. With `--cg-margin` (T2817) each case holds `cg_margin`: how far aft the
+OPER's `DE` command sets them for MODE too; with `--trailing-legs`,
+`--no-profile-drag` or `--body-velocity` (T3177) it holds `force_options`, as
+`volar solve --json` does. With `--cg-margin` (T2817) each case holds `cg_margin`: how far aft the
 CG can move, the trim held by a couple, before the number of unstable modes
 changes, or `null` when it doesn't within one Cref: `offset` (the `.avl`
 file's length unit), `offset_cref` (over Cref), `xcg` there, `frequency`
@@ -691,6 +693,8 @@ The time history `volar response` writes as CSV, as one object:
 angles and rates carry `_deg`, as in the CSV), and `series` each column's
 values by name, the CSV's numbers bit for bit. With `--design NAME=VAL`
 (T3030), `designs` holds every design variable of the model with its value.
+With `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T3177),
+`force_options` is that of `volar solve --json`.
 `no_apparent_mass` is `true`, and there, only when no mass file was read (not
 with `--approximate`): the system leaves out the air's apparent mass, as
 AVL's does (T3138).
@@ -770,8 +774,8 @@ with `--degrees`, in `loop`; T3174), `columns` the table header's names in order
 `re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
 mode with no eigenvalue in a row (a complex pair split, or the value was
 dropped) is null there, where the table prints `-` (test.avl's run case
-swept with `--speed 1:200:5` shows some, T1394). `designs` and
-`no_apparent_mass` are as for `volar response --json` (T3030, T3138). With `--polars FILE`, `polars` names the side file, `clamped` the strips
+swept with `--speed 1:200:5` shows some, T1394). `designs`, `force_options`
+and `no_apparent_mass` are as for `volar response --json` (T3030, T3177, T3138). With `--polars FILE`, `polars` names the side file, `clamped` the strips
 clamped at the trimmed state, `re_range` their Reynolds number range
 (T1485) and `re_range_at` whose tables its ends read (T2660); `karman_tsien` and `wave_drag` are there
 only with those options; with `--karman-tsien`, `critical_mach_strips` and

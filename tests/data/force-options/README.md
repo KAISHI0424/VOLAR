@@ -24,7 +24,11 @@ The first four fly at alpha 4 and beta 3 degrees with the three rates set.
 
 `plane-trim.keys` and `.log` were recorded with plane's own `plane.run` and
 `plane.mass`: `T` on, `X` (a trimmed case), then MODE's `N`, whose modes come
-from the derivatives with the legs' forces.
+from the derivatives with the legs' forces. `bd-body` is the same with `N` on
+for bd's own seven run cases, and `plane-nodrag` with `V` off for
+`plane-cdcl.avl`: plane with a `CDCL` drag polar on its wing, recorded under
+the name `plane.avl` with plane's own `.run` and `.mass` files.
 
 `crates/volar-aero/tests/force_options.rs` replays the folders and
-`crates/volar-cli/tests/replay.rs` `plane-trim`.
+`crates/volar-cli/tests/replay.rs` the other three, whose modes
+`crates/volar-cli/tests/force_options_dynamics.rs` compares with `volar modes`.

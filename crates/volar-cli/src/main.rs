@@ -361,6 +361,7 @@ fn run(cli: Cli) -> ExitCode {
             wave_drag,
             kappa,
             designs,
+            forces,
             json,
             quiet,
             output,
@@ -388,7 +389,7 @@ fn run(cli: Cli) -> ExitCode {
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
                 trim_each,
-                &designs,
+                (&designs, forces.options()),
                 (quiet, json, output.as_deref().map(|p| (p, force))),
                 eig.as_deref().map(|p| (p, force)),
             )
@@ -759,6 +760,7 @@ fn run(cli: Cli) -> ExitCode {
             wave_drag,
             kappa,
             designs,
+            forces,
             json,
             quiet,
             output,
@@ -777,7 +779,7 @@ fn run(cli: Cli) -> ExitCode {
                 &asked,
                 (degrees, approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
-                &designs,
+                (&designs, forces.options()),
                 (quiet, json, output.as_deref().map(|p| (p, force))),
             )
         }
@@ -803,6 +805,7 @@ fn run(cli: Cli) -> ExitCode {
             wave_drag,
             kappa,
             designs,
+            forces,
             json,
             quiet,
             output,
@@ -825,7 +828,7 @@ fn run(cli: Cli) -> ExitCode {
                 &asked,
                 (degrees, approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
-                &designs,
+                (&designs, forces.options()),
                 (quiet, json, output.as_deref().map(|p| (p, force))),
             )
         }
@@ -863,6 +866,7 @@ fn run(cli: Cli) -> ExitCode {
             roll_zero,
             yaw_zero,
             designs,
+            forces,
             fresh,
             animate,
             dt_frame,
@@ -906,6 +910,7 @@ fn run(cli: Cli) -> ExitCode {
                     velocity,
                     zero_moments: zero_moments(&cm_zero, &roll_zero, &yaw_zero),
                     designs,
+                    forces: forces.options(),
                 },
                 output.as_deref().map(|p| (p, force)),
             ),

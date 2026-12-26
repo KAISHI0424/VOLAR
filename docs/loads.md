@@ -57,7 +57,10 @@ solves, trims and loads of a setup:
 
 `volar solve`, `volar trim`, `volar run`, `volar derivs` and `volar loads` take them as
 `--trailing-legs`, `--no-profile-drag` and `--body-velocity` (T2782,
-crates/volar-cli/tests/force_options.rs).
+crates/volar-cli/tests/force_options.rs), and `volar modes`, `volar response`,
+`volar bode` and `volar locus` trim their run case and take its derivatives
+with them, as MODE does after OPER switched them (T3177,
+crates/volar-cli/tests/force_options_dynamics.rs).
 
 The loads sum to the totals to 1e-12 with every combination, and the totals
 equal AVL's (`tests/data/force-options`,

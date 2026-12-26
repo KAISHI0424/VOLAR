@@ -97,7 +97,7 @@ pub fn run(
     asked: &Asked,
     (degrees, approximate, rate_terms, lag): (bool, bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
-    designs: &[(String, f64)],
+    (designs, forces): (&[(String, f64)], volar_aero::ForceOptions),
     (quiet, json, output): (bool, bool, Option<(&Path, bool)>),
 ) -> ExitCode {
     let name = path.display().to_string();
@@ -125,6 +125,11 @@ pub fn run(
     match crate::polars::design_values(&loaded.file, path, designs) {
         Ok(d) => loaded.designs = d,
         Err(msg) => return fail(msg),
+    }
+    // T3177: OPER's force options.
+    loaded.forces = forces;
+    if !quiet {
+        volar_cli::force_options::note(&command, forces);
     }
     let controls = loaded.file.control_names();
     let control = match input {
@@ -311,6 +316,7 @@ pub fn run(
         if !designs.is_empty() {
             v["designs"] = loaded.designs_json();
         }
+        volar_cli::force_options::add_json(&mut v, forces);
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }

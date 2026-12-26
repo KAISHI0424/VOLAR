@@ -831,6 +831,8 @@ pub enum Command {
         /// in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Trim each run case from a session of its own (a VOLAR addition).
         /// Without it the cases share one session, as in AVL, where the
         /// bodies' part of the rate derivatives stays about the first case's
@@ -1595,6 +1597,8 @@ pub enum Command {
         /// once per design variable (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Print one JSON object instead of the CSV: the file, run file and
         /// case, the CSV's column names in order (columns) and each
         /// column's values (series), and with --polars the side file and
@@ -1734,6 +1738,8 @@ pub enum Command {
         /// once per design variable (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Print one JSON object instead of the CSV: the file, run file and
         /// case, the CSV's column names in order (columns) and each
         /// column's values (series; with --summary the range of the
@@ -1859,6 +1865,8 @@ pub enum Command {
         /// once per design variable (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Print one JSON object instead of the table: the file, run file,
         /// case and swept parameter, the column names in order (columns)
         /// and each column's values at full precision (series; null where

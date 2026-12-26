@@ -51,7 +51,7 @@ pub fn run(
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
     trim_each: bool,
-    designs: &[(String, f64)],
+    (designs, forces): (&[(String, f64)], volar_aero::ForceOptions),
     (quiet, json, output): (bool, bool, Option<(&Path, bool)>),
     eig: Option<(&Path, bool)>,
 ) -> ExitCode {
@@ -81,6 +81,11 @@ pub fn run(
     match crate::polars::design_values(&loaded.file, path, designs) {
         Ok(d) => loaded.designs = d,
         Err(msg) => return fail(msg),
+    }
+    // T3177: OPER's force options.
+    loaded.forces = forces;
+    if !quiet {
+        volar_cli::force_options::note("volar locus", forces);
     }
     let swept = match asked {
         Asked::Of(swept) => swept,
@@ -230,6 +235,7 @@ pub fn run(
         if !designs.is_empty() {
             v["designs"] = loaded.designs_json();
         }
+        volar_cli::force_options::add_json(&mut v, forces);
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }

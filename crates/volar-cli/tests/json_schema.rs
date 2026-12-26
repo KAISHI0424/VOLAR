@@ -1602,6 +1602,14 @@ fn modes_option_outputs() {
         fresh["fresh"] = json!(false);
         assert!(check_against(&fresh, &s).is_some());
         if name == "supra" {
+            // T3177: OPER's force options.
+            let forces =
+                json!({"trailing_legs": true, "profile_drag": true, "body_velocity": false});
+            let mut legs = volar(&dir, &["modes", "--json", &file, "--trailing-legs", "-q"]);
+            assert_eq!(legs["cases"][0]["force_options"], forces);
+            assert_eq!(check_against(&legs, &s), None);
+            legs["cases"][0]["force_options"]["trailing_legs"] = json!(1);
+            assert!(check_against(&legs, &s).is_some());
             let design = ["modes", "--json", &file, "--design", "twist=1", "-q"];
             let mut design = volar(&dir, &design);
             assert_eq!(design["cases"][0]["designs"], json!({"twist": 1.0}));
@@ -1615,11 +1623,19 @@ fn modes_option_outputs() {
                 ("locus", &["--speed", "20:30:2"]),
             ] {
                 let args = [command, "--json", &file, "--design", "twist=1", "-q"];
-                let mut v = volar(&dir, &[&args[..], more].concat());
+                let args = [&args[..], &["--trailing-legs"], more].concat();
+                let mut v = volar(&dir, &args);
                 let s = schema(&format!("{command}.schema.json"));
                 assert_eq!(v["designs"], json!({"twist": 1.0}), "{command}");
                 assert_eq!(check_against(&v, &s), None, "{command}");
                 v["designs"]["twist"] = json!("1");
+                assert!(check_against(&v, &s).is_some(), "{command}");
+                v["designs"]["twist"] = json!(1);
+                assert_eq!(v["force_options"], forces, "{command}");
+                v["force_options"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("profile_drag");
                 assert!(check_against(&v, &s).is_some(), "{command}");
             }
         }

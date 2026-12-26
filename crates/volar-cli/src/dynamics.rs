@@ -39,6 +39,10 @@ pub struct Loaded {
     /// The design variables' values (AVL's `DELDES`, which OPER's `DE`
     /// sets and MODE keeps, T2986), zero past the end.
     pub designs: Vec<f64>,
+    /// OPER's force options (T3177), which MODE's trims and derivatives
+    /// keep: AVL's defaults, or as `--trailing-legs`, `--no-profile-drag`
+    /// and `--body-velocity` switch them.
+    pub forces: volar_aero::ForceOptions,
 }
 
 impl Loaded {
@@ -336,6 +340,7 @@ fn polar_systems_of(
         let drag = polar_drag(span, &weights, &reynolds, start.mach);
         let moment = polar_moment(span, &weights, &reynolds, start.mach);
         let trimmed = volar_aero::Prepared::new(file, mesh, start.mach, c.xyz_ref, c.xyz_ref)
+            .map(|prep| prep.with_force_options(l.forces))
             .map_err(|e| e.to_string())
             .and_then(|prep| {
                 volar_aero::exec::exec_with_polars(
@@ -476,8 +481,7 @@ pub enum LagModel {
 /// `system` with the rate terms at `point` (T1107), and the terms;
 /// `Err` with the reason.
 fn with_rate_terms(
-    file: &AvlFile,
-    mesh: &Mesh,
+    l: &Loaded,
     point: &volar_aero::OperatingPoint,
     deldes: &[f64],
     inputs: &SysInputs,
@@ -485,8 +489,10 @@ fn with_rate_terms(
     lag: &LagModel,
 ) -> Result<(StateSpace, volar_dyn::lagterms::RateTerms), String> {
     let why = |e: String| format!("no rate terms: {e}");
+    let (file, mesh) = (&l.file, &l.mesh);
     let prep = volar_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
-        .map_err(|e| why(e.to_string()))?;
+        .map_err(|e| why(e.to_string()))?
+        .with_force_options(l.forces);
     let terms = match lag {
         LagModel::X => volar_aero::lag::rate_terms(&prep, file, mesh, point, deldes),
         LagModel::Along => volar_aero::lag::rate_terms_along(&prep, file, mesh, point, deldes),
@@ -622,6 +628,7 @@ fn one_session(
     let deldes = l.deldes();
     let axes = AxisOptions::default();
     let mut session = Session::new();
+    session.set_force_options(l.forces);
     let mut exec = |ir: usize, niter: usize| {
         let c = case_constraints(run, &file.header, mesh.n_controls, ir)
             .map_err(|e| format!("{run_name}: {e}"))?;
@@ -683,7 +690,7 @@ fn one_session(
         let (mut terms, mut without) = (None, None);
         let built = match built {
             Ok(system) if rate_terms => {
-                match with_rate_terms(file, mesh, &trimmed.point, &deldes, &inputs, &system, lag) {
+                match with_rate_terms(l, &trimmed.point, &deldes, &inputs, &system, lag) {
                     Ok((s, t)) => {
                         terms = Some(t);
                         without = Some(system);

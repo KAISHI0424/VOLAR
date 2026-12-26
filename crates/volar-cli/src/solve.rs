@@ -305,9 +305,8 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         warn_symmetry_plane(model.command(), side, &p.span, &file);
     }
     // T2782: the listings have no line for them, as AVL's have none.
-    let words = forces_words(model.listings.forces);
-    if !words.is_empty() && !model.listings.quiet {
-        eprintln!("{}: note: with {}", model.command(), words.join(", "));
+    if !model.listings.quiet {
+        volar_cli::force_options::note(model.command(), model.listings.forces);
     }
     if let Some((_, ext)) = case_file {
         return model.case_files(case, &run, ext, &fail);
@@ -691,33 +690,6 @@ pub struct Listings {
     /// `--trailing-legs`, `--no-profile-drag` and `--body-velocity`
     /// (T2782): OPER's force options `T`, `V` and `N`.
     pub forces: ForceOptions,
-}
-
-/// What the force options `forces` switch, for the note on stderr (T2782);
-/// empty for AVL's defaults.
-fn forces_words(forces: ForceOptions) -> Vec<&'static str> {
-    let mut words = Vec::new();
-    if forces.trailing_legs {
-        words.push("the trailing legs' forces (OPER's option T)");
-    }
-    if !forces.viscous {
-        words.push("no profile drag (V)");
-    }
-    if forces.near_field == volar_aero::NearField::Total {
-        words.push("the bodies' velocity at the bound legs (N)");
-    }
-    words
-}
-
-/// The JSON's `force_options` (T2782), only when one is switched.
-fn add_forces_json(v: &mut Value, forces: ForceOptions) {
-    if forces != ForceOptions::default() {
-        v["force_options"] = json!({
-            "trailing_legs": forces.trailing_legs,
-            "profile_drag": forces.viscous,
-            "body_velocity": forces.near_field == volar_aero::NearField::Total,
-        });
-    }
 }
 
 /// T1461: the line before a text listing solved with swept polars read
@@ -1824,7 +1796,7 @@ impl Model<'_> {
         if let Some(k) = self.listings.wave_drag {
             out["wave_drag"] = number(k);
         }
-        add_forces_json(&mut out, self.listings.forces);
+        volar_cli::force_options::add_json(&mut out, self.listings.forces);
         // T1338: the critical Mach numbers' kappa, as `volar polars` has it.
         if self.listings.critical_mach {
             out["kappa"] = number(self.critical_kappa());
@@ -2419,7 +2391,7 @@ impl Model<'_> {
         if let Some(k) = self.listings.wave_drag {
             v["wave_drag"] = number(k);
         }
-        add_forces_json(&mut v, self.listings.forces);
+        volar_cli::force_options::add_json(&mut v, self.listings.forces);
         // T1417: the wave drag's share of CD (T1412).
         if let Some(cdw) = cdw {
             v["cdw"] = number(cdw);

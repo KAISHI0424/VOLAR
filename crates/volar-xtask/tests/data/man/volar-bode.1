@@ -4,7 +4,7 @@
 .SH NAME
 volar\-bode \- Print how a run case\*(Aqs linear dynamics (the state\-space system `volar modes` uses, about the case trimmed as AVL\*(Aqs session does) answer a sine of a control or of the air, as CSV: the frequency (rad/s), then the gain and the phase (degrees) of each of the twelve states (a VOLAR addition)
 .SH SYNOPSIS
-\fBvolar bode\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-control\fR] [\fB\-\-gust\fR] [\fB\-\-frequency\fR] [\fB\-\-db\fR] [\fB\-\-summary\fR] [\fB\-\-loop\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar bode\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-control\fR] [\fB\-\-gust\fR] [\fB\-\-frequency\fR] [\fB\-\-db\fR] [\fB\-\-summary\fR] [\fB\-\-loop\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Print how a run case\*(Aqs linear dynamics (the state\-space system `volar modes` uses, about the case trimmed as AVL\*(Aqs session does) answer a sine of a control or of the air, as CSV: the frequency (rad/s), then the gain and the phase (degrees) of each of the twelve states (a VOLAR addition)
 .PP
@@ -89,6 +89,15 @@ With \-\-karman\-tsien: the technology factor of the critical Mach checks (the w
 .TP
 \fB\-\-design\fR \fI<NAME=VAL>\fR
 Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale), as volar modes \-\-design does; may be given once per design variable (they are zero otherwise, as in AVL)
+.TP
+\fB\-\-trailing\-legs\fR
+Count the forces on the vortices\*(Aq trailing legs along the surfaces too (AVL\*(Aqs option T in OPER\*(Aqs O menu, off there as here); a note on stderr says so, since AVL\*(Aqs listings have no line for it
+.TP
+\fB\-\-no\-profile\-drag\fR
+Leave out the strips\*(Aq profile drag, the .avl file\*(Aqs CDCL polars (AVL\*(Aqs option V switched off); the run case\*(Aqs CDo stays
+.TP
+\fB\-\-body\-velocity\fR
+Let the bound legs see the bodies\*(Aq velocity as well as the vortices\*(Aq (AVL\*(Aqs option N); without bodies nothing changes
 .TP
 \fB\-\-json\fR
 Print one JSON object instead of the CSV: the file, run file and case, the CSV\*(Aqs column names in order (columns) and each column\*(Aqs values (series; with \-\-summary the range of the frequencies and a row per state instead), and with \-\-polars the side file and the strips clamped at the trimmed state (clamped)

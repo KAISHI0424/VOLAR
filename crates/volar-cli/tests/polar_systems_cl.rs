@@ -48,6 +48,7 @@ fn loaded(d: &Path) -> Loaded {
         run_name: "test.run".into(),
         unitl: None,
         designs: Vec::new(),
+        forces: volar_aero::ForceOptions::default(),
     }
 }
 

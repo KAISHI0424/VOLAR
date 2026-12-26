@@ -38,6 +38,7 @@ fn loaded(name: &str) -> Loaded {
         run_name: String::new(),
         unitl: Loaded::unitl_for(path),
         designs: Vec::new(),
+        forces: volar_aero::ForceOptions::default(),
     }
 }
 

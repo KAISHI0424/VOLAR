@@ -1594,6 +1594,11 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
         | "norunparams/plane-norun"
         | "norunparams/plane-mset"
         | "opernorun/plane-norun-x" => own_plane(None),
+        "force-options/plane-nodrag" => {
+            let avl = own_plane(Some(runs_dir().join("plane.run")));
+            copy(data.join("force-options/plane-cdcl.avl"), avl.clone());
+            avl
+        }
         "norunparams/plane-badrun" => own_plane(Some(data.join("norunparams/plane-bad.run"))),
         "trimsing/plane-g0" => data.join("trimsing/plane-g0.avl"),
         "designoptions/supra-case" => {
@@ -1774,7 +1779,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (181, 149));
+        assert_eq!((sessions.len(), without_avl), (183, 151));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.

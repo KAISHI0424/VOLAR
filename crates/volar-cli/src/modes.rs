@@ -97,6 +97,7 @@ pub(crate) fn load_with_run(
         run_name,
         unitl: Loaded::unitl_for(path),
         designs: Vec::new(),
+        forces: volar_aero::ForceOptions::default(),
     })
 }
 
@@ -202,6 +203,8 @@ pub struct Targets {
     pub zero_moments: Vec<(volar_io::run::tables::Constraint, String, &'static str)>,
     /// `--design` (T2986): design variables' values by name.
     pub designs: Vec<(String, f64)>,
+    /// OPER's force options (T3177).
+    pub forces: volar_aero::ForceOptions,
 }
 
 /// `--levels`, `--mass-sensitivities`, `--cg-margin`, `--margins` and `--shapes`.
@@ -264,6 +267,10 @@ pub fn run(
     match crate::polars::design_values(&loaded.file, path, &targets.designs) {
         Ok(d) => loaded.designs = d,
         Err(msg) => return fail(msg),
+    }
+    loaded.forces = targets.forces;
+    if !quiet {
+        volar_cli::force_options::note("volar modes", loaded.forces);
     }
     // T3131: said below when a case has modes.
     let no_apparent_mass = loaded.no_apparent_mass(approximate);
@@ -619,6 +626,7 @@ pub fn run(
                     if !targets.designs.is_empty() {
                         c["designs"] = loaded.designs_json();
                     }
+                    volar_cli::force_options::add_json(&mut c, loaded.forces);
                     // T2767: with --system, its matrices.
                     if system.is_some() {
                         c["matrices"] = volar_cli::modes_json::matrices_json(

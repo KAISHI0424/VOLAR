@@ -788,6 +788,7 @@ pub fn load_quiet(
         run_name,
         unitl: crate::dynamics::Loaded::unitl_for(path),
         designs: Vec::new(),
+        forces: volar_aero::ForceOptions::default(),
     })
 }
 
@@ -870,6 +871,8 @@ pub struct CaseSetup {
     /// Design variables' values by name (`--design`, T2986), zero for the
     /// rest; the object then has them all, `designs`.
     pub designs: Vec<(String, f64)>,
+    /// OPER's force options (T3177); the object then has `force_options`.
+    pub forces: volar_aero::ForceOptions,
     /// Etkin's approximate expressions (`--approximate`, T2685).
     pub approximate: bool,
     /// The alpha-dot and beta-dot terms (`--rate-terms`, T2685) with these
@@ -922,6 +925,7 @@ pub fn file_cases_json_with(
                 if !setup.designs.is_empty() {
                     v["designs"] = loaded.designs_json();
                 }
+                crate::force_options::add_json(&mut v, setup.forces);
                 if setup.matrices {
                     v["matrices"] = matrices_json(&cs.system, &loaded.file.control_names());
                 }
@@ -1110,6 +1114,7 @@ fn file_outcomes(
     loaded.designs =
         crate::names::design_values(&name, &loaded.file.design_names(), &setup.designs)
             .map_err(|(_, _, why)| why)?;
+    loaded.forces = setup.forces;
     let mut polars = setup
         .polars
         .as_deref()
