@@ -69,6 +69,10 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - A file with both symmetry planes on (`iYsym` and `iZsym`) and controls or
   design variables gets a note on the two flags: AVL lists wrong slopes of
   `CDff` and `e` then, and VOLAR prints AVL's numbers.
+- A model, mass or run file that is not in UTF-8 opens with `�` for its
+  accented letters. A note says so once and its button, **Reopen as
+  Latin-1**, shows and saves them as they are; on VS Code before 1.100 it
+  opens VS Code's own list of encodings.
 
 **Mass files:**
 
