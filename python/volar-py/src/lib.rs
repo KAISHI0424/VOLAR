@@ -2181,6 +2181,124 @@ fn frequency_summary<'py>(
     Ok(d)
 }
 
+/// The gain and phase margins of the loop in which `control` moves by minus
+/// `gain` times the state `state` (a pitch or yaw damper), as `volar bode
+/// --loop STATE=GAIN` gives them: `loop` (`state` and `gain`),
+/// `gain_margins`, a row per `frequency` (rad/s) where the loop's phase
+/// passes -180 degrees with the `factor` that takes the gain to an
+/// oscillation that neither grows nor decays, `phase_margins`, a row per
+/// `frequency` where the loop's gain passes one with the `degrees` of its
+/// phase above -180, `closed_loop`, the least damped mode (`re`, 1/s, and
+/// `im`, rad/s) of those that the loop moves and whether it is `stable`, and
+/// `frequencies`, the slowest and the fastest of the keyword of that name
+/// (rad/s; by default 0.01 to 100), between which the margins are found.
+/// `gain` is the control's degrees per unit of the state, whose angles and
+/// rates are in radians, or in degrees with `degrees=True` (`loop` then has
+/// `q_deg` for `q`). The other keywords are those of `volar.response`.
+/// Raises ValueError with the program's message when the file, the case or
+/// the control is refused, or the control does not move the state.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (path, control, state, gain, case = 1, *, frequencies = None, degrees = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+fn loop_margins<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    control: &str,
+    state: &str,
+    gain: f64,
+    case: usize,
+    frequencies: Option<Frequencies>,
+    degrees: bool,
+    designs: Option<Designs>,
+    approximate: bool,
+    rate_terms: bool,
+    lag: Option<&str>,
+    lag_pairs: Option<Vec<(String, String)>>,
+    polars: Option<std::path::PathBuf>,
+    karman_tsien: bool,
+    kappa: Option<f64>,
+    wave_drag: Option<f64>,
+) -> PyResult<Bound<'py, PyDict>> {
+    use volar_dyn::response::{
+        ANGLE_STATES, CSV_HEADER, CSV_HEADER_DEG, bode_summary, closed_loop_mode, log_frequencies,
+        loop_margins,
+    };
+    let refuse = |text: String| Err(PyValueError::new_err(text));
+    let names = &CSV_HEADER[1..];
+    let Some(at) = names.iter().position(|n| *n == state) else {
+        return refuse(format!(
+            "state must be one of {}, not {state:?}",
+            names.join(", ")
+        ));
+    };
+    all_finite([("gain", gain)].into_iter())?;
+    if gain == 0.0 {
+        return refuse("a gain of zero makes no loop".into());
+    }
+    let frequencies = match frequencies {
+        Some(list) => list.checked()?,
+        // The program's own.
+        None => log_frequencies(0.01, 100.0, 41),
+    };
+    let args = SystemArgs {
+        designs,
+        approximate,
+        lag: lag_model(rate_terms, lag, lag_pairs)?,
+        side: SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?,
+    };
+    let built = args.of_case(py, &path, case)?;
+    let (b, column) = sine_inputs(&built, &path, (Some(control), None))?;
+    let (a, inputs) = (&built.case.system.a, &built.case.inputs);
+    // The control's degrees per degree of the state.
+    let k = if degrees && ANGLE_STATES.contains(&at) {
+        gain.to_degrees()
+    } else {
+        gain
+    };
+    let vee = built.case.parval[volar_dyn::sysmat::ip::VEE];
+    let (still, margins, mode) = py.detach(|| {
+        let still = bode_summary(a, &b, column, &frequencies)[at].peak_frequency;
+        (
+            still.is_none(),
+            loop_margins(a, &b, (at, column), k, &frequencies),
+            closed_loop_mode(a, &b, (at, column), k, (vee, inputs.bref, inputs.unitl)),
+        )
+    });
+    if still {
+        return refuse(format!(
+            "{}: the control {control:?} does not move {state}, so there is no loop",
+            path.display()
+        ));
+    }
+    let mode = mode.map_err(|e| PyValueError::new_err(format!("{}: {}", path.display(), e.0)))?;
+    let row = |one: (&str, f64), two: (&str, f64)| {
+        let row = PyDict::new(py);
+        row.set_item(one.0, one.1)?;
+        row.set_item(two.0, two.1)?;
+        PyResult::Ok(row)
+    };
+    let d = PyDict::new(py);
+    let ends = |f: fn(f64, f64) -> f64| frequencies.iter().copied().reduce(f);
+    d.set_item("frequencies", vec![ends(f64::min), ends(f64::max)])?;
+    let header = if degrees { &CSV_HEADER_DEG[1..] } else { names };
+    let asked = PyDict::new(py);
+    asked.set_item("state", header[at])?;
+    asked.set_item("gain", gain)?;
+    d.set_item("loop", asked)?;
+    let gains = margins.gain.iter();
+    let gains = gains.map(|m| row(("frequency", m.w), ("factor", m.factor)));
+    d.set_item("gain_margins", gains.collect::<PyResult<Vec<_>>>()?)?;
+    let phases = margins.phase.iter();
+    let phases = phases.map(|m| row(("frequency", m.w), ("degrees", m.degrees)));
+    d.set_item("phase_margins", phases.collect::<PyResult<Vec<_>>>()?)?;
+    if let Some(e) = mode {
+        let closed = row(("re", e.re), ("im", e.im))?;
+        closed.set_item("stable", e.re < 0.0)?;
+        d.set_item("closed_loop", closed)?;
+    }
+    Ok(d)
+}
+
 /// How the states of run case `case` answer a sine of a control or of the
 /// air: a dict of `frequency` (rad/s, as given) and a complex128 array per
 /// state (`u`, `w`, `q`, `theta`, `v`, `p`, `r`, `phi`, `x`, `y`, `z`,
@@ -5331,6 +5449,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(response, m)?)?;
     m.add_function(wrap_pyfunction!(frequency_response, m)?)?;
     m.add_function(wrap_pyfunction!(frequency_summary, m)?)?;
+    m.add_function(wrap_pyfunction!(loop_margins, m)?)?;
     m.add_function(wrap_pyfunction!(locus, m)?)?;
     m.add_function(wrap_pyfunction!(derivatives, m)?)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;

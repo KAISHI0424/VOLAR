@@ -31,6 +31,8 @@ New functions:
   gust over a list of frequencies.
 - `volar.frequency_summary`: each state's largest gain, where it is, and the
   bandwidth.
+- `volar.loop_margins`: the gain and phase margins of a pitch or yaw damper,
+  and whether the airplane is stable with it.
 - `volar.locus`: the root locus over the flight speed or the mass, a complex
   column per mode; `trim_each=True` trims every speed again with section polars.
 - `volar.sensitivities`: the derivatives of a sweep's outputs by its

@@ -90,7 +90,7 @@ large.  a = ...` or `Trim convergence failed`) comes back like this:
 
 | Functions | What you get |
 |-----------|--------------|
-| `solve`, `solve_table`, `derivatives`, `modes`, `response`, `frequency_response`, `frequency_summary`, `locus`, `hinge_moments`, `shear`, `loads`, `survey`, `pressures`, `strip_polars`, `stall_polar`, `grid` | `ValueError` with the program's message, `run case 2 of wing.run: Cannot trim. ...` |
+| `solve`, `solve_table`, `derivatives`, `modes`, `response`, `frequency_response`, `frequency_summary`, `loop_margins`, `locus`, `hinge_moments`, `shear`, `loads`, `survey`, `pressures`, `strip_polars`, `stall_polar`, `grid` | `ValueError` with the program's message, `run case 2 of wing.run: Cannot trim. ...` |
 | `Prepared.trim` | `ValueError` with the message, `run case 2: Cannot trim. ...` |
 | `sweep`, `sweep_csv`, `rerun_failed` | the point's row without outputs, the reason in `error` |
 | `sensitivities` | the path's `derivatives` None, the reason in its `error` |
@@ -202,7 +202,10 @@ the change per degree (or per unit of the air's velocity), so
 Bode plot of the pitch rate. `volar.frequency_summary("plane.avl",
 control="elevator")["q"]` gives that plot's `slowest_gain`, `peak_gain`,
 `peak_frequency` and `bandwidth` (rad/s, 3 dB below the slowest gain) without
-drawing it, as `volar bode --summary` does.
+drawing it, as `volar bode --summary` does. `volar.loop_margins("plane.avl",
+"elevator", "q", -0.5)` gives the gain and phase margins of the damper in which
+the elevator moves by 0.5 times the pitch rate (minus the gain), and in `closed_loop`
+whether the airplane is `stable` with it, as `volar bode --loop q=-0.5` does.
 `volar.locus("plane.avl", speed=numpy.linspace(10, 30, 21))` follows the modes'
 eigenvalues over the flight speed as `volar locus` does (`level=True` in level
 flight), or with `mass=` over the mass: `velocity` or `mass`, and `eigenvalues`,

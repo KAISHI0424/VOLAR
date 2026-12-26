@@ -32,6 +32,30 @@ class _FrequencySummary(TypedDict):
     peak_frequency: Optional[float]
     bandwidth: Optional[float]
 
+class _Loop(TypedDict):
+    state: str
+    gain: float
+
+class _GainMargin(TypedDict):
+    frequency: float
+    factor: float
+
+class _PhaseMargin(TypedDict):
+    frequency: float
+    degrees: float
+
+class _ClosedLoop(TypedDict):
+    stable: bool
+    re: float
+    im: float
+
+class _LoopMargins(TypedDict):
+    frequencies: list[float]
+    loop: _Loop
+    gain_margins: list[_GainMargin]
+    phase_margins: list[_PhaseMargin]
+    closed_loop: _ClosedLoop
+
 class _Complex(TypedDict):
     re: float
     im: float
@@ -1792,6 +1816,25 @@ def frequency_summary(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
 ) -> dict[str, _FrequencySummary]: ...
+def loop_margins(
+    path: _Path,
+    control: str,
+    state: Literal["u", "w", "q", "theta", "v", "p", "r", "phi", "x", "y", "z", "psi"],
+    gain: float,
+    case: int = 1,
+    *,
+    frequencies: Union[float, Sequence[float], _Floats, None] = None,
+    degrees: bool = False,
+    designs: Optional[Mapping[str, float]] = None,
+    approximate: bool = False,
+    rate_terms: bool = False,
+    lag: Optional[Literal["x", "along"]] = None,
+    lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
+    polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
+) -> _LoopMargins: ...
 # `velocity` or `mass` is float64, `eigenvalues` complex128, a row per value;
 # with `trim_each` also `trims`, a dict per value.
 def locus(

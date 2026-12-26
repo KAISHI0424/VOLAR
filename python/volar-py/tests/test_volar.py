@@ -1834,7 +1834,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 51  # compare_tables, track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 52  # loop_margins, compare_tables, track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2293,6 +2293,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
         "response": (lambda **k: volar.response("two.avl", control="elevator", step=1, **k), lambda: says("response", "two.avl", "--case=2", "--control=elevator", "--step=1")),
         "frequency_response": (lambda **k: volar.frequency_response("two.avl", 1.0, control="elevator", **k), lambda: says("response", "two.avl", "--case=2", "--control=elevator", "--step=1")),
         "frequency_summary": (lambda **k: volar.frequency_summary("two.avl", control="elevator", **k), lambda: says("bode", "two.avl", "--case=2", "--control=elevator")),
+        "loop_margins": (lambda **k: volar.loop_margins("two.avl", "elevator", "q", 1.0, **k), lambda: says("bode", "two.avl", "--case=2", "--control=elevator", "--loop=q=1")),
         "locus": (lambda **k: volar.locus("two.avl", speed=[10.0], **k), lambda: says("locus", "two.avl", "--case=2", "--speed=10:20:2")),
         "hinge_moments": (lambda **k: volar.hinge_moments("two.avl", **k), lambda: skipped("hinge")),
         "shear": (lambda **k: volar.shear("two.avl", **k), lambda: skipped("shear")),
@@ -3134,6 +3135,70 @@ def test_frequency_summary_is_the_programs(sample, kwargs, args):
         build = {k: v for k, v in kwargs.items() if k != "frequencies"}
         at = volar.frequency_response(path, row["peak_frequency"], **build)[name]
         assert abs(abs(at[0]) / row["peak_gain"] - 1) <= 1e-9, name
+
+
+@pytest.mark.parametrize(
+    "sample, loop, kwargs, args",
+    [
+        ("plane", ("elevator", "q", 0.5), {}, []),
+        ("plane", ("elevator", "q", -0.5), {"degrees": True}, ["--degrees"]),
+        ("plane", ("elevator", "w", 1.0), {"degrees": True, "approximate": True}, ["--degrees", "--approximate"]),
+        ("b737", ("rudder", "r", 20), {}, []),
+        ("b737", ("rudder", "r", -1.5), {"frequencies": [9, 0.5, 2]}, ["--frequency=9,0.5,2"]),
+        ("supra", ("rudder", "p", 3.0), {"designs": {"twist": 1.0}, "rate_terms": True}, ["--design=twist=1", "--rate-terms"]),
+    ],
+)
+def test_loop_margins_are_the_programs(sample, loop, kwargs, args):
+    """`volar bode --loop`'s margins and closed loop, number for number."""
+    path = RUNS / f"{sample}.avl"
+    control, state, gain = loop
+    asked = [VOLAR, "bode", str(path), "-q", "--json", f"--control={control}", f"--loop={state}={gain}", *args]
+    want = json.loads(subprocess.run(asked, check=True, capture_output=True, text=True).stdout)
+    got = volar.loop_margins(path, control, state, gain, **kwargs)
+    keys = ["frequencies", "loop", "gain_margins", "phase_margins", "closed_loop"]
+    assert list(got) == keys
+    assert got == {k: want[k] for k in keys}
+    turned = kwargs.get("degrees", False) and state != "w"
+    assert got["loop"] == {"state": f"{state}_deg" if turned else state, "gain": gain}
+    assert got["closed_loop"]["stable"] is (got["closed_loop"]["re"] < 0)
+
+
+def test_loop_margins_stubs_follow_the_schema():
+    schema = json.loads((ROOT / "docs" / "schema" / "bode.schema.json").read_text(encoding="utf-8"))["properties"]
+    dicts = _stub_dicts()
+    rows = {
+        "_Loop": schema["loop"],
+        "_GainMargin": schema["gain_margins"]["items"]["oneOf"][0],
+        "_PhaseMargin": schema["phase_margins"]["items"],
+        "_ClosedLoop": schema["closed_loop"],
+    }
+    for stub, d in rows.items():
+        assert dicts[stub][0] == set(d["required"]) == set(d["properties"]), stub
+    got = volar.loop_margins(RUNS / "b737.avl", "rudder", "r", 20)
+    assert dicts["_LoopMargins"][0] == set(got)
+    for key, stub in [("gain_margins", "_GainMargin"), ("phase_margins", "_PhaseMargin")]:
+        assert got[key] and all(set(m) == dicts[stub][0] for m in got[key])
+
+
+def test_loop_margins_refusals():
+    path = RUNS / "plane.avl"
+    states = "u, w, q, theta, v, p, r, phi, x, y, z, psi"
+    for args, kwargs, said in [
+        (("elevator", "t", 1), {}, f'state must be one of {states}, not "t"'),
+        (("elevator", "q_deg", 1), {"degrees": True}, f'state must be one of {states}, not "q_deg"'),
+        (("elevator", "q", 0), {}, "a gain of zero makes no loop"),
+        (("elevator", "q", -0.0), {}, "a gain of zero makes no loop"),
+        (("elevator", "q", math.inf), {}, "gain must be finite"),
+        (("elevator", "q", 1), {"frequencies": []}, "the list of frequencies is empty"),
+        (("elevator", "q", 1), {"lag": "x"}, "lag needs rate_terms=True"),
+        (("elevator", "r", 1), {}, f'{path}: the control "elevator" does not move r, so there is no loop'),
+        (("Elevator", "q", 1), {}, f'{path} has no control named "Elevator" (its controls: aileron, elevator, rudder); did you mean `elevator`?'),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.loop_margins(path, *args, **kwargs)
+        assert str(e.value) == said
+    said = subprocess.run([VOLAR, "bode", str(path), "-q", "--control=elevator", "--loop=r=1"], capture_output=True, text=True)
+    assert said.stderr == f'volar bode: {path}: the control "elevator" does not move r, so there is no loop\n'
 
 
 def test_frequency_response_refusals():
