@@ -9,11 +9,13 @@
 //! - What a solve gains by a polar `cm` is the `cm` less the camber's
 //!   moment, by hand to 1e-12, and the same with the flap deflected: the
 //!   flap's own moment and the pitch rate's stay.
+//! - A deflected flap's `control_moment` (T3184) is the lattice's own on such
+//!   a wing, linear in the deflection, and near thin airfoil theory's.
 //! - The totals' derivatives equal central differences (1e-6) on a swept
 //!   cambered wing with dihedral, in sideslip and rotation.
 
 use proptest::prelude::*;
-use volar_aero::camber::camber_moment;
+use volar_aero::camber::{camber_moment, control_moment};
 use volar_aero::exec::{OperatingPoint, Prepared, Solution};
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
@@ -133,6 +135,46 @@ fn a_long_wings_strips_have_the_camber_moment() {
     assert!((seen[3] / seen[0] - cos).abs() < 1e-12);
 }
 
+/// T3184: what a flap deflected by 10 and -4 degrees adds to the strip
+/// moment of a wing 1000 chords wide, at two sweeps and Mach numbers.
+#[test]
+fn a_long_wings_strips_have_the_flaps_moment() {
+    let mut seen = Vec::new();
+    for (tan, incidence, mach) in [
+        (0.0, 0.0, 0.0),
+        (0.0, 0.0, 0.6),
+        (0.0, 5.0, 0.0),
+        (0.6, 0.0, 0.0),
+    ] {
+        let w = Wing {
+            tan,
+            incidence,
+            ..LONG
+        };
+        let (avl, mesh) = w.build("4412");
+        let j = 15;
+        let beta = (1.0f64 - mach * mach).sqrt();
+        let ten = control_moment(&mesh, j, beta, &[10.0]);
+        for flap in [10.0, -4.0] {
+            let mut p = at(0.0, mach);
+            let clean = solve(&avl, &mesh, &p, None).strips[j].cm_c4.y;
+            p.delcon = vec![flap];
+            let got = solve(&avl, &mesh, &p, None).strips[j].cm_c4.y - clean;
+            let want = control_moment(&mesh, j, beta, &p.delcon);
+            assert!((want - ten * flap / 10.0).abs() < 1e-15);
+            let what = format!("{tan} {incidence} {mach} {flap}: {got} {want}");
+            assert!((got - want).abs() < 5e-6 * want.abs(), "{what}");
+        }
+        assert_eq!(control_moment(&mesh, j, beta, &[0.0]), 0.0);
+        seen.push(ten / 10.0f64.to_radians());
+    }
+    // Hinge at 0.75 of the chord: -sin(120)(1 - cos(120)) / 2 per radian,
+    // which eight vortices give 3.4 % less of.
+    let thin = -0.5 * 0.75f64.sqrt() * 1.5;
+    assert!((seen[0] / thin - 1.0).abs() < 0.035, "{seen:?} {thin}");
+    assert!((seen[1] / seen[0] - 1.25).abs() < 1e-12);
+}
+
 #[test]
 fn surfaces_that_miss_the_freestream_have_none() {
     let w = Wing {
@@ -141,6 +183,7 @@ fn surfaces_that_miss_the_freestream_have_none() {
     };
     let (_, mesh) = w.build("4412");
     assert_eq!(camber_moment(&mesh, 0, 1.0), 0.0);
+    assert_eq!(control_moment(&mesh, 0, 1.0, &[5.0]), 0.0);
     let mut mesh = LONG.build("4412").1;
     let whole = camber_moment(&mesh, 0, 1.0);
     assert!(whole < -0.1);

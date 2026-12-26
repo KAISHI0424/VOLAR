@@ -215,7 +215,9 @@ test-swept.polars: note: no section polar covers strips 37-41 (profile drag: 36 
   flat section stays: the planform's chordwise loading, a deflected flap's
   moment and the pitch rate's, which a polar of the undeflected section does
   not know. So a polar table whose `cm` is 0 says that the section has no
-  moment; before this change such a table left the camber's in.
+  moment; before this change such a table left the camber's in. `volar
+  stall`'s `Cm` counts the same way (T3184): the polar's `cm`, and a
+  deflected control's `control_moment`.
 - `solve_with_span_polars` does both in one call at given Reynolds
   numbers (`PolarSolveError` when the count is wrong);
   `solve_case_with_polars` solves a run case whose variables are set

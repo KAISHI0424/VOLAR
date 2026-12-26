@@ -1162,9 +1162,9 @@ fn the_dampings_edges() {
 /// scale (one Cref) up to 6 degrees and 0.008 at 12, whatever the polar's cm,
 /// which both count once (T3171). With a cm in the polar every strip adds it,
 /// and about another point the lift's and drag's arms are other ones (0.0085
-/// and 0.012 there). A deflected control's own section moment, which `solve`
-/// keeps, is not in `stall`'s: there the solve without polars less its strips'
-/// section moments is what `stall` gives, to 0.0055.
+/// and 0.0145 there). T3184: a deflected control's own section moment, which
+/// `solve` keeps from the lattice, is in `stall`'s too, and so is the camber's
+/// of a strip without a polar.
 #[test]
 fn the_pitching_moment_below_stall_is_the_lattices() {
     let dir = scratch("pitch");
@@ -1200,12 +1200,16 @@ fn the_pitching_moment_below_stall_is_the_lattices() {
     // The near field's lift, which is not quite the far field's, has a longer
     // arm about the third point.
     for (more, bounds) in [
-        (&["--control=elevator=0"][..], Some([0.004, 0.008])),
-        (&["--control=elevator=-4", "--control=flap=6"], None),
+        (&["--control=elevator=0"][..], [0.004, 0.008]),
         (
-            &["--control=elevator=0", "--run=aft.run"],
-            Some([0.0085, 0.012]),
+            &["--control=elevator=-4", "--control=flap=6"],
+            [0.004, 0.008],
         ),
+        (
+            &["--control=elevator=-4", "--control=flap=6", "--mach=0.5"],
+            [0.005, 0.0095],
+        ),
+        (&["--control=elevator=0", "--run=aft.run"], [0.0085, 0.012]),
     ] {
         let stall = |side: &str| -> Vec<f64> {
             let args = [
@@ -1241,34 +1245,21 @@ fn the_pitching_moment_below_stall_is_the_lattices() {
             let cm = |case: &Value| case["totals"]["Cm"].as_f64().unwrap();
             let case = &solve(&[]);
             // Sref 8, Cref 1.
-            let (mut own, mut turned) = (0.0, 0.0);
+            let mut turned = 0.0;
             for s in case["surfaces"].as_array().unwrap() {
                 let fin = s["name"].as_str().unwrap().contains("V-stab");
                 for r in s["strips"].as_array().unwrap() {
                     let of = |key: &str| r[key].as_f64().unwrap();
                     let size = of("area") * of("chord") / 8.0;
-                    own += of("cm_c4") * size;
                     turned += if fin { 0.0 } else { -0.05 * size };
                 }
             }
             let what = format!("{more:?} {deg} deg");
-            if let Some([low, high]) = bounds {
-                let bound = if *deg > 6.0 { high } else { low };
-                for (stall, side) in [(&flat, "flat.polars"), (&nose, "nose.polars")] {
-                    let want = cm(&solve(&["--polars", side]));
-                    let off = (stall[k] - want).abs();
-                    assert!(off <= bound, "{what} {side}: {} {want}", stall[k]);
-                }
-            } else {
-                let want = cm(case) - own;
-                assert!(
-                    (flat[k] - want).abs() <= 0.0055,
-                    "{what}: {} {want}",
-                    flat[k]
-                );
-                // The flap's and the elevator's own moment.
-                let kept = cm(&solve(&["--polars", "flat.polars"])) - flat[k];
-                assert!(kept < -0.04 && kept > -0.055, "{what}: {kept}");
+            let bound = bounds[usize::from(*deg > 6.0)];
+            for (stall, side) in [(&flat, "flat.polars"), (&nose, "nose.polars")] {
+                let want = cm(&solve(&["--polars", side]));
+                let off = (stall[k] - want).abs();
+                assert!(off <= bound, "{what} {side}: {} {want}", stall[k]);
             }
             // The wing's dihedral takes 2% of the turn about the y axis.
             let added = nose[k] - flat[k];
@@ -1285,6 +1276,95 @@ fn the_pitching_moment_below_stall_is_the_lattices() {
         assert!((all[0][k] - all[2][k]).abs() > 0.1, "{all:?}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3184: which strips' own moments `Cm` has beside the polars': on the wing
+/// of tests/data/flap-tables with a cambered airfoil and its flap at 10
+/// degrees, by hand to 1e-12, the flap's from the lattice where the side file
+/// has no table for it, none where it has one, and a strip without a polar
+/// its camber's too.
+#[test]
+fn a_flaps_moment_counts_once() {
+    use volar_aero::camber::{camber_moment, control_moment};
+    use volar_cli::decambered::{airplane_pitch, strip_drag, strip_moment};
+    use volar_cli::stall_table::stall_table;
+    let dir = workspace_root().join("tests/data/flap-tables");
+    let text = std::fs::read_to_string(dir.join("wing.avl")).unwrap();
+    let text = text
+        .replace("\r\n", "\n")
+        .replace("CONTROL\n", "NACA\n4412\nCONTROL\n");
+    let file = volar_io::avl::parse_avl(&text).unwrap();
+    let mesh = Mesh::from_avl(&file, &dir, false).unwrap();
+    let read = volar_cli::strip_polars::read_polars_with_flaps(
+        &dir.join("wing.polars"),
+        &file,
+        &dir.join("wing.avl"),
+    )
+    .unwrap();
+    assert_eq!(read.flaps.len(), 1);
+    let mach = 0.3;
+    let xyz = file.header.xyz_ref;
+    let point = volar_aero::OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: volar_geom::Vec3::ZERO,
+        delcon: vec![10.0],
+        mach,
+        xyz_ref: xyz,
+        cdref: 0.0,
+    };
+    let prep = Prepared::new(&file, &mesh, mach, xyz, xyz).unwrap();
+    let reynolds = vec![1e6; mesh.strips.len()];
+    let alphas = [0.0, 0.05, 0.1];
+    let mut bare = read.span.clone();
+    for sections in &mut bare.sections {
+        sections.fill(None);
+    }
+    let beta = (1.0 - mach * mach).sqrt();
+    let mut seen = Vec::new();
+    for (span, flaps) in [
+        (&read.span, &read.flaps[..]),
+        (&read.span, &[]),
+        (&bare, &[]),
+    ] {
+        let of = (&file, &mesh);
+        let table =
+            stall_table(&prep, of, (span, flaps), &reynolds, &point, &alphas, false).unwrap();
+        for (k, alpha) in alphas.iter().enumerate() {
+            let d = table.sweep.points[k].solution.as_ref().unwrap();
+            let induced = strip_induced_drag(of, &d.cl, mach);
+            let weights = strip_weights(&file).unwrap();
+            let profile = strip_drag(&table.sections, &weights, d);
+            let drag: Vec<f64> = induced
+                .iter()
+                .zip(&profile)
+                .map(|(i, p)| i + p.unwrap_or(0.0))
+                .collect();
+            let mut own = strip_moment(&table.sections, d);
+            for (j, own) in own.iter_mut().enumerate() {
+                if flaps.is_empty() {
+                    *own += control_moment(&mesh, j, beta, &[10.0]);
+                }
+                if table.sections[j].is_none() {
+                    assert_eq!(*own, control_moment(&mesh, j, beta, &[10.0]));
+                    *own += camber_moment(&mesh, j, beta);
+                }
+            }
+            let want = airplane_pitch(of, (&d.cl, &drag, &own), *alpha, xyz);
+            let got = table.cm[k].unwrap();
+            assert!((got - want).abs() <= 1e-12, "{k}: {got} {want}");
+        }
+        assert_eq!(
+            table.sections.iter().all(Option::is_none),
+            std::ptr::eq(span, &bare)
+        );
+        seen.push(table.cm[0].unwrap());
+    }
+    // The three differ by far more than round-off.
+    assert!(
+        (seen[0] - seen[1]).abs() > 0.005 && (seen[1] - seen[2]).abs() > 0.01,
+        "{seen:?}"
+    );
 }
 
 /// T3060: the strips' induced drag is the solve's `CDff`, on models with a

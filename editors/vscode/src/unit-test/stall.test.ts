@@ -118,7 +118,7 @@ test("T3009: the labels, and the numbers beside the mouse", async () => {
     "CL 0.81141",
     "the lattice's CL 0.87824",
     "CDvis 0.019013",
-    "Cm 0.097147",
+    "Cm 0.086695",
     "no strip stalled",
   ]);
   assert.strictEqual(s.stallLines(curve.points[2])[5], "8 strips stalled");
