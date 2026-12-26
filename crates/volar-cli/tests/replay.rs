@@ -1729,7 +1729,13 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
         }
         "casecmd/plane-norun" => {
             // T3219: bad.run leaves no run case.
-            for f in ["plane.avl", "plane.mass", "plane.run", "vanilla.avl"] {
+            for f in [
+                "plane.avl",
+                "plane.mass",
+                "plane.run",
+                "vanilla.avl",
+                "sd7037.dat",
+            ] {
                 copy(runs_dir().join(f), files.join(f));
             }
             copy(data.join("casecmd/bad.run"), files.join("bad.run"));
