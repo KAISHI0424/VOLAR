@@ -1862,7 +1862,7 @@ pub struct Prepared {
     /// The image planes and core sizes it was built with
     /// ([`setup_options`]).
     options: [u64; 7],
-    beta: f64,
+    pub(crate) beta: f64,
     planes: crate::influence::ImagePlanes,
     core: crate::influence::CoreSize,
     body_v: Option<crate::body_setup::BodyVelocities>,
@@ -3104,11 +3104,16 @@ impl Prepared {
         for surface in 0..mesh.surfaces.len() {
             for j in mesh.surface_strips(surface) {
                 let s = &mesh.strips[j];
-                let Some((m, _)) =
-                    crate::sfforc::section_moment(s, &strips[j], &derivs[j], &flow, r, |cl| {
-                        moment(j, cl)
-                    })
-                else {
+                let camber = crate::camber::camber_moment(mesh, j, self.beta);
+                let Some((m, _)) = crate::sfforc::section_moment(
+                    s,
+                    &strips[j],
+                    &derivs[j],
+                    &flow,
+                    r,
+                    camber,
+                    |cl| moment(j, cl),
+                ) else {
                     continue;
                 };
                 // The strip area times its chord, in the CLI's order (T1118).
@@ -3375,7 +3380,7 @@ impl Prepared {
                 alpha,
                 // Without profile drag the polars' moments stay.
                 if lvisc { polar } else { &|_, _| None },
-                moment,
+                (moment, beta),
             ),
         };
         let stab: Vec<StabilityForce> = strips

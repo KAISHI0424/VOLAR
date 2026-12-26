@@ -54,7 +54,9 @@ New options:
 
 - `polars=`, `karman_tsien=` and `kappa=`: section polars and the
   compressibility corrections, in the functions above, `Prepared.evaluate`,
-  `Prepared.evaluate_batch`, `Prepared.evaluate_arrays` and `volar.modes`.
+  `Prepared.evaluate_batch`, `Prepared.evaluate_arrays` and `volar.modes`. A
+  polar's measured `cm` takes the place of the moment that the lattice gives
+  the airfoil's camber line, so the camber counts once.
 - `wave_drag=KAPPA`: Lock's wave drag with section polars, in the functions
   above that take them but the stall ones.
 - `damping=True`: the roll damping and the controls' rolling moments past

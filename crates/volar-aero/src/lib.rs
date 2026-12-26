@@ -176,6 +176,7 @@ pub mod aic;
 pub mod bdforc;
 pub mod body;
 pub mod body_setup;
+pub mod camber;
 pub mod cdcl;
 pub mod compress;
 pub mod convergence;

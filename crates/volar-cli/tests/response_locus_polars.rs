@@ -406,7 +406,7 @@ fn a_row_that_cannot_be_trimmed_is_named() {
     assert!(out.stdout.is_empty());
     let err = String::from_utf8(out.stderr).unwrap();
     let head = "volar locus: at velocity 0.1: run case 1 of test.run: --polars needs an ISA \
-                density: density 19.78";
+                density: density 19.50";
     assert!(err.starts_with(head) && err.lines().count() == 1, "{err}");
     // Needs the polars, and speeds.
     let out = volar(

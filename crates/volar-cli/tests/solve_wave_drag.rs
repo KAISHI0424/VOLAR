@@ -131,9 +131,9 @@ fn usage_errors() {
 
 /// T1356: the numbers docs/cli-recipes.md quotes for the wave-drag
 /// recipe (test.avl's trimmed case with test.polars at Mach 0.7 with the
-/// Karman-Tsien rule): CDvis 0.01469 / 0.04423 and the elevator 11.46854 /
-/// 11.81467 degrees without and with `--wave-drag 0.87`, and (T1423) the
-/// JSON's cdw 0.02953 of that CDvis.
+/// Karman-Tsien rule): CDvis 0.01475 / 0.04435 and the elevator 14.12232 /
+/// 14.46899 degrees without and with `--wave-drag 0.87`, and (T1423) the
+/// JSON's cdw 0.02959 of that CDvis.
 #[test]
 fn recipe_numbers() {
     let dir = folder("recipe");
@@ -149,8 +149,8 @@ fn recipe_numbers() {
     let plain = stdout(&dir, &base);
     let waved = stdout(&dir, &[&base[..], &["--wave-drag", "0.87"]].concat());
     for (text, cdvis, elevator) in [
-        (&plain, "0.01469", "11.46854"),
-        (&waved, "0.04423", "11.81467"),
+        (&plain, "0.01475", "14.12232"),
+        (&waved, "0.04435", "14.46899"),
     ] {
         assert!(text.contains(&format!("  CDvis =   {cdvis}  ")), "{text}");
         assert!(
@@ -159,8 +159,8 @@ fn recipe_numbers() {
         );
     }
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
-    assert!(page.contains("CDvis goes from 0.01469 to 0.04423"));
-    assert!(page.contains("elevator from 11.469 to 11.815 degrees"));
+    assert!(page.contains("CDvis goes from 0.01475 to 0.04435"));
+    assert!(page.contains("elevator from 14.122 to 14.469 degrees"));
     // T1423: the JSON's cdw, the wave drag's part of that CDvis.
     let v: serde_json::Value = serde_json::from_str(&stdout(
         &dir,
@@ -169,11 +169,11 @@ fn recipe_numbers() {
     .unwrap();
     let case = &v["cases"][0];
     let cdw = case["cdw"].as_f64().unwrap();
-    assert_eq!(format!("{cdw:.5}"), "0.02953");
+    assert_eq!(format!("{cdw:.5}"), "0.02959");
     assert_eq!(
         format!("{:.5}", case["totals"]["CDvis"].as_f64().unwrap()),
-        "0.04423"
+        "0.04435"
     );
-    assert!(page.contains("at the trimmed state: 0.02953 of the 0.04423."));
+    assert!(page.contains("at the trimmed state: 0.02959 of the 0.04435."));
     std::fs::remove_dir_all(dir).unwrap();
 }

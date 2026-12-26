@@ -423,7 +423,7 @@ fn every_recipe_runs() {
     };
     assert_eq!(
         elevator("volar hinge test-polars.avl --polars wing-stab.polars"),
-        "8.565"
+        "10.90"
     );
     assert_eq!(elevator("volar hinge test-polars.avl"), "9.286");
     // T1167: the strip polar sweep holds every strip at each of the three
@@ -1199,10 +1199,10 @@ fn drag_divergence_recipe() {
         let (code, text, _) = script(&later).unwrap();
         assert_eq!(code, Some(0));
         assert!(
-            text.ends_with("\nDrag divergence at Mach 0.865\n"),
+            text.ends_with("\nDrag divergence at Mach 0.867\n"),
             "{text}"
         );
-        assert!(part.contains("Mach 0.865 (seven runs from 0.78 to 0.90)"));
+        assert!(part.contains("Mach 0.867 (seven runs from 0.78 to 0.90)"));
     }
     let number =
         |text: &str| -> f64 { text.trim_end().rsplit(' ').next().unwrap().parse().unwrap() };

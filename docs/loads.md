@@ -78,7 +78,9 @@ baseline drag `CDo` and, with `IYSYM = 1`, the mirror half.
 drag from VOLAR's section polars (`viscous_loads_with`, every strip asked;
 a strip the polars do not cover keeps its `CDCL`, T2657) instead of `CDCL`;
 `PolarSession::loads` calls it with a session's polars (docs/polars.md).
-Section pitching moments are couples, so they give no load there.
+Section pitching moments are couples, so they give no load there. The
+surface loads hold the moment of the airfoil's camber line as the lattice has
+it, so a couple is the polar's `cm` less that (T3171, docs/polars.md).
 
 `volar loads --polars FILE --couples` (T1118) adds one `couple` load per
 strip with a section moment, after every other load: VOLAR's own CSV
@@ -108,11 +110,11 @@ loads at 8 degrees.
 
 ```console
 $ volar loads test.avl --polars test.polars --couples --resultant > loads.csv
-volar loads: case 1: surface force -3.9175805645651496e-1 -1.574202182590433e-16 1.0105153120816567e1 moment -4.335590669619626e-15 1.6298823347495356e-1 -5.584883479624615e-16
-volar loads: case 1: viscous force 1.172472087203621e-1 0e0 8.198723515090274e-3 moment 1.0503208545953324e-18 4.660052290111051e-2 1.713039432527097e-17
-volar loads: case 1: couple force 0e0 0e0 0e0 moment -2.303929616531697e-19 -2.0958875637606414e-1 -7.047314121155779e-19
-volar loads: case 1: total force -2.7451084773615286e-1 -1.574202182590433e-16 1.0113351844331657e1 moment -4.335738040296688e-15 3.290553593493506e-17 -5.384690089649258e-16
-volar loads: case 1: coefficients CX 3.431385596701911e-2 CY -1.9677527282380413e-17 CZ -1.264168980541457e0 Cl 5.41967255037086e-17 Cm 4.1131919918668824e-18 Cn 6.730862612061572e-18
+volar loads: case 1: surface force -3.826515975664684e-1 2.590109175924107e-18 1.024968792240745e1 moment 4.873147352359516e-15 -3.6450495647552744e-1 1.1443819260244796e-16
+volar loads: case 1: viscous force 1.1764837851559899e-1 0e0 8.226776039919219e-3 moment 7.521652571618187e-19 4.6497144559900505e-2 6.071532165918825e-18
+volar loads: case 1: couple force 0e0 0e0 0e0 moment -3.3881317890172014e-21 3.180078119156275e-1 -5.5294310796760726e-18
+volar loads: case 1: total force -2.6500321905086943e-1 2.590109175924107e-18 1.0257914698447369e1 moment 4.8737022176250505e-15 4.235435786814623e-16 1.124317652867468e-16
+volar loads: case 1: coefficients CX 3.312540238135868e-2 CY 3.2376364699051338e-19 CZ -1.282239337305921e0 Cl -6.092127772031313e-17 Cm 5.294294733518279e-17 Cn -1.4053970660843352e-18
 ```
 
 ### A worked example (T1505)
@@ -120,26 +122,26 @@ volar loads: case 1: coefficients CX 3.431385596701911e-2 CY -1.9677527282380413
 The run above is test.avl with tests/data/polars' test.run and
 test.polars (test.avl's sd7037.dat beside it). `volar solve test.avl
 --polars test.polars --json` prints the same case's totals, the numbers
-of the FT listing: `CX` 0.03431385596701909 and `CZ` -1.2641689805414573,
+of the FT listing: `CX` 0.03312540238135862 and `CZ` -1.2822393373059184,
 and `CY`, `Cl`, `Cm` and `Cn` at round-off (below 1e-16). The
 `coefficients` line holds the same six numbers to round-off
-(`CX` 3.431385596701911e-2, `CZ` -1.264168980541457e0): the loads' total
+(`CX` 3.312540238135868e-2, `CZ` -1.282239337305921e0): the loads' total
 force over `q Sref` in AVL's body axes (x forward, z down, so the signs
 of x and z turn), plus the run case's `CDo` along the wind. The couples
 carry the section moments: without them `Cm` would be missing the
-couple line's -0.2096 over `q Sref Cref`.
+couple line's 0.3180 over `q Sref Cref`.
 
 With `--json` the same run prints one object (docs/cli-json.md) that holds
 these sums at full precision under two keys, beside the loads (T1575):
 
 ```json
 {
-  "coefficients": {"CX": 0.03431385596701911, "CY": -1.9677527282380413e-17, "CZ": -1.264168980541457, "Cl": 5.41967255037086e-17, "Cm": 4.1131919918668824e-18, "Cn": 6.730862612061572e-18},
+  "coefficients": {"CX": 0.03312540238135868, "CY": 3.2376364699051338e-19, "CZ": -1.282239337305921, "Cl": -6.092127772031313e-17, "Cm": 5.294294733518279e-17, "Cn": -1.4053970660843352e-18},
   "resultant": {
-    "couple": {"force": [0.0, 0.0, 0.0], "moment": [-2.303929616531697e-19, -0.20958875637606414, -7.047314121155779e-19]},
-    "surface": {"force": [-0.39175805645651496, -1.574202182590433e-16, 10.105153120816567], "moment": [-4.335590669619626e-15, 0.16298823347495356, -5.584883479624615e-16]},
-    "total": {"force": [-0.27451084773615286, -1.574202182590433e-16, 10.113351844331657], "moment": [-4.335738040296688e-15, 3.290553593493506e-17, -5.384690089649258e-16]},
-    "viscous": {"force": [0.1172472087203621, 0.0, 0.008198723515090274], "moment": [1.0503208545953324e-18, 0.04660052290111051, 1.713039432527097e-17]}
+    "couple": {"force": [0.0, 0.0, 0.0], "moment": [-3.3881317890172014e-21, 0.3180078119156275, -5.5294310796760726e-18]},
+    "surface": {"force": [-0.3826515975664684, 2.590109175924107e-18, 10.24968792240745], "moment": [4.873147352359516e-15, -0.36450495647552744, 1.1443819260244796e-16]},
+    "total": {"force": [-0.26500321905086943, 2.590109175924107e-18, 10.257914698447369], "moment": [4.8737022176250505e-15, 4.235435786814623e-16, 1.124317652867468e-16]},
+    "viscous": {"force": [0.11764837851559899, 0.0, 0.008226776039919219], "moment": [7.521652571618187e-19, 0.046497144559900505, 6.071532165918825e-18]}
   }
 }
 ```

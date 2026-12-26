@@ -1025,19 +1025,19 @@ else:
 
 ```text
 Mach  CD       of it wave drag
-0.70  0.01735  0.00004
-0.72  0.01747  0.00018
-0.74  0.01782  0.00056
-0.76  0.01862  0.00139
-0.78  0.02014  0.00294
-0.80  0.02274  0.00557
-0.82  0.02682  0.00969
-Drag divergence at Mach 0.779
+0.70  0.01732  0.00003
+0.72  0.01741  0.00016
+0.74  0.01774  0.00051
+0.76  0.01848  0.00130
+0.78  0.01993  0.00278
+0.80  0.02241  0.00529
+0.82  0.02633  0.00926
+Drag divergence at Mach 0.781
 ```
 
 A grid at one alpha would not do: its lift grows with the Mach number, and
 with it the drag. With a supercritical section's `--wave-drag 0.95` the drag
-takes off at Mach 0.865 (seven runs from 0.78 to 0.90). Both numbers are
+takes off at Mach 0.867 (seven runs from 0.78 to 0.90). Both numbers are
 estimates from Korn's equation, good for comparing wings and for knowing how
 far the vortex lattice can be trusted, not a transonic solution.
 
@@ -1091,9 +1091,9 @@ for cl, points in curves.items():
 ```
 
 ```text
-CL 0.4: drag divergence at Mach 0.791
-CL 0.5: drag divergence at Mach 0.779
-CL 0.6: drag divergence at Mach 0.768
+CL 0.4: drag divergence at Mach 0.793
+CL 0.5: drag divergence at Mach 0.781
+CL 0.6: drag divergence at Mach 0.770
 ```
 
 The more lift the wing carries, the sooner its drag takes off.
@@ -1367,8 +1367,8 @@ higher Mach number with the Karman-Tsien rule (VOLAR's own, see
 coefficient back to the table's Mach 0, looks cd and cm up there and
 corrects cm. Without it, a case at Mach 0.5 reads past the tables' Mach
 range on every strip (the warning names them) and uses the Mach-0 rows
-as they are. Here the trimmed elevator moves from 9.867 to 9.737 degrees
-and CDvis from 0.01472 to 0.01469:
+as they are. Here the trimmed elevator moves from 12.325 to 12.194 degrees
+and CDvis from 0.01478 to 0.01474:
 
 ```console
 $ volar solve test-polars.avl --polars wing-stab.polars --mach 0.5 --output test-mach-plain.txt
@@ -1394,8 +1394,8 @@ $ volar polars test-polars.avl --alpha 0,4,8 --critical-mach -o test-mcr.csv
 
 With `--karman-tsien` a solve names the strips whose critical Mach number
 its own Mach number passes; at Mach 0.7 those are the wing's strips 1-24
-(`volar solve: warning: run case 1 of test-polars.avl: Mach 0.7 passes
-Korn's critical Mach on strips 1-24 (the Karman-Tsien rule no longer
+and the stabilizer's root strips 28-29 and 34-35 (`volar solve: warning: run case 1 of test-polars.avl: Mach 0.7 passes
+Korn's critical Mach on strips 1-24, 28-29, 34-35 (the Karman-Tsien rule no longer
 holds there)`):
 
 ```console
@@ -1418,8 +1418,8 @@ profile drag of each strip past its critical Mach number (KAPPA is
 Korn's technology factor: 0.87 for a conventional section, 0.95 for a
 supercritical one; VOLAR's own, an estimate of the drag rise, not a
 transonic solution). Here at Mach 0.7, where the inner wing is past its
-critical Mach, CDvis goes from 0.01469 to 0.04423 and the trimmed
-elevator from 11.469 to 11.815 degrees:
+critical Mach, CDvis goes from 0.01475 to 0.04435 and the trimmed
+elevator from 14.122 to 14.469 degrees:
 
 ```console
 $ volar solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --output test-mach-07-kt.txt
@@ -1427,7 +1427,7 @@ $ volar solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsie
 ```
 
 With `--json`, the case's `cdw` says how much of the CDvis is wave drag
-at the trimmed state: 0.02953 of the 0.04423.
+at the trimmed state: 0.02959 of the 0.04435.
 
 Every command that takes `--polars` takes `--wave-drag` too, and `volar
 polars` takes it for the side file beside the .avl file.
@@ -1455,8 +1455,8 @@ $ volar grid test-polars.avl --polars wing-stab.polars --karman-tsien --wave-dra
 
 On the swept b737 wing (every wing section with `root.csv`) the drag
 rise is later and gentler: about the case's state, with a supercritical
-section's kappa 0.95, the wave drag first shows at Mach 0.74 (9e-8) and
-adds 0.00084 to CD at Mach 0.82, 4 % of it:
+section's kappa 0.95, the wave drag first shows at Mach 0.74 (5e-8) and
+adds 0.00078 to CD at Mach 0.82, 4 % of it:
 
 ```text
 # b737: one table for every wing section
@@ -1476,10 +1476,10 @@ $ volar grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 
 
 With `--json` each row also holds its `mach` and `critical_mach_strips`,
 the strips past their Korn critical Mach number at that state: none at
-Mach 0.70 and 0.72; at 0.74 the wing's strips 11-20 and 37-46 (mid-span); at 0.82 50 strips,
+Mach 0.70 and 0.72; at 0.74 the wing's strips 11-20 and 37-46 (mid-span); at 0.82 48 strips,
 nearly the whole wing and two pairs of tail strips. Each row's `cdw` is
 the wave drag's share of CD there, the rise above without the second grid:
-0 at Mach 0.70 and 0.72, 9e-8 at 0.74 and 0.00084 at 0.82:
+0 at Mach 0.70 and 0.72, 5e-8 at 0.74 and 0.00078 at 0.82:
 
 ```console
 $ volar grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 --json -o b737-drag-rise.json

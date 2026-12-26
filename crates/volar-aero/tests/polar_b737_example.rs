@@ -5,7 +5,7 @@
 //! numbers (`strip_conditions_in_units`); the trimmed state and the
 //! short-period and phugoid eigenvalues of both, printed in the doc's
 //! table, which this test reads back (drift above 1e-6 fails). Zero-cd,
-//! zero-cm polars give AVL's trim bit for bit. T1131: the doc's second table
+//! zero-cm polars give the trim of b737 with flat sections bit for bit. T1131: the doc's second table
 //! (sweep theory on b737) and the wing strips' sweep cosines.
 
 mod common;
@@ -20,6 +20,7 @@ use volar_dyn::eigen::{Mode, eigenmodes};
 use volar_dyn::names::{ModeName, mode_infos};
 use volar_dyn::sysmat::{ip, sysmat};
 use volar_geom::Vec3;
+use volar_geom::mesh::Mesh;
 use volar_io::case::RunFile;
 use volar_io::polar::read_polar_csv;
 
@@ -197,13 +198,43 @@ fn b737_trim_and_modes_with_polars() {
         )
         .unwrap()
     };
-    // Zero-cd, zero-cm polars: AVL's trim bit for bit.
+    // Zero-cd, zero-cm polars on b737 with flat sections: AVL's trim bit
+    // for bit. With its airfoils the polars' cm, 0, takes the place of the
+    // camber's nose-down moment (T3171): the trim needs less up elevator.
     let zero = read_polar_csv(
         "re,mach,alpha,cl,cd,cm\n1e6,0,-10,-1,0,0\n1e6,0,15,1.6,0,0\n1e8,0,-10,-1,0,0\n1e8,0,15,1.6,0,0\n",
     )
     .unwrap();
-    let (t0, _) = trim(all(zero));
-    assert_eq!(t0, plain);
+    let (t0, _) = trim(all(zero.clone()));
+    let up = t0.point.delcon[3] - plain.point.delcon[3];
+    assert!((0.8..1.0).contains(&up), "elevator {up} deg");
+    let mut flat = case.avl.clone();
+    for s in &mut flat.surfaces {
+        for section in &mut s.sections {
+            section.airfoil = None;
+        }
+    }
+    let flat_mesh = Mesh::from_avl(&flat, &volar_testdata::runs_dir(), false).unwrap();
+    let flat_plain = Session::new()
+        .exec(&flat, &flat_mesh, &run, &deldes, TRIM_ITERATIONS, axes)
+        .unwrap();
+    let q = Prepared::new(&flat, &flat_mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
+    let (flat_zero, _) = PolarSession::new(all(zero), &flat, &flat_mesh, conditions.clone())
+        .unwrap()
+        .trim(
+            &q,
+            &flat,
+            &flat_mesh,
+            &run.icon,
+            &run.conval,
+            &start,
+            &deldes,
+            TRIM_ITERATIONS,
+            axes,
+            TrimOptions::default(),
+        )
+        .unwrap();
+    assert_eq!(flat_zero, flat_plain);
 
     let (t1, clamps) = trim(example_polars(&case.avl));
     let vee = parval[ip::VEE];

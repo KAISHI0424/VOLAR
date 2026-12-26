@@ -6,7 +6,7 @@
 //!   command's output equals `volar solve --polars --listing` of its
 //!   listing (ST, HM, VM) byte for byte, with the same clamp warning on
 //!   stderr, and differs from the output without the polars (the polars'
-//!   section moments move the trimmed elevator: 9.286 to 8.565 degrees).
+//!   section moments move the trimmed elevator: 9.286 to 10.90 degrees).
 //! - `--json` names the side file (`polars`) and its numbers differ from
 //!   the plain JSON's; without the flag there is no `polars` key.
 
@@ -61,7 +61,7 @@ fn ok(dir: &Path, args: &[&str]) -> (String, String) {
 }
 
 const CLAMPS: &str = "warning: run case 1 of test.avl: section polars read past their \
-tables' edges (lift coefficient on strips 1-10, 13-22, 25, 31; Reynolds number on strips 1-2, \
+tables' edges (lift coefficient on strips 1-10, 13-22; Reynolds number on strips 1-2, \
 13-14)\n";
 
 /// T1480: the note after the Reynolds number clamps (strips 1-2, 13-14):
@@ -111,7 +111,7 @@ fn listings_equal_the_polar_solve() {
                     .to_string()
             };
             assert_eq!(deflection(&plain), "9.286");
-            assert_eq!(deflection(&with), "8.565");
+            assert_eq!(deflection(&with), "10.90");
         }
     }
 }

@@ -352,7 +352,9 @@ fn table_footer_counts_the_critical_strips() {
 /// T2774: polars that add no drag and no moment leave only one difference
 /// between `volar modes` with and without `--polars`: the session. On
 /// bd2.avl, whose cases move the CG, AVL's bodies keep case 1's reference
-/// point; docs/polars.md says how much that is.
+/// point; docs/polars.md says how much that is. The sections are flat here:
+/// a polar's zero `cm` would take the place of an airfoil's own moment
+/// (T3171), a second difference.
 #[test]
 fn only_the_session_differs_with_polars_of_no_drag() {
     let dir = scratch();
@@ -367,8 +369,23 @@ fn only_the_session_differs_with_polars_of_no_drag() {
         let bytes = std::fs::read(dir.join(name)).unwrap();
         volar_io::text::decode(&bytes).text.replace("\r\n", "\n")
     };
+    // Flat sections: every AFIL line and the file name after it out.
+    let sample = text("bd2.avl");
+    let mut avl = String::new();
+    let mut lines = sample.lines();
+    let mut airfoils = 0;
+    while let Some(l) = lines.next() {
+        if l.trim().to_ascii_uppercase().starts_with("AFIL") {
+            lines.next();
+            airfoils += 1;
+        } else {
+            avl += l;
+            avl.push('\n');
+        }
+    }
+    assert!(airfoils > 0);
+    std::fs::write(dir.join("bd2.avl"), &avl).unwrap();
     // One table of cd = cm = 0 for every section of every surface.
-    let avl = text("bd2.avl");
     let (mut side, mut surface, mut section) = (String::new(), "", 0);
     let mut lines = avl.lines();
     while let Some(l) = lines.next() {
@@ -427,10 +444,14 @@ fn only_the_session_differs_with_polars_of_no_drag() {
         assert!(apart(&fresh[k], &polars[k]) <= 1e-10, "case {}", k + 1);
     }
     // The first case is the session's own (its trim stops a last
-    // step of 1e-12 apart); the further the CG, the more.
+    // step of 1e-12 apart); case 7, whose CG is the furthest, has the most.
     assert!(d[0] <= 1e-10, "{d:?}");
-    assert!(d[1] > 1e-4 && d.windows(2).all(|w| w[0] < w[1]), "{d:?}");
-    assert!((d[6] - 2.694e-3).abs() < 1e-6, "{d:?}");
+    let want = [
+        0.0, 6.35e-5, 1.390e-4, 4.985e-4, 4.801e-4, 7.314e-4, 1.5809e-3,
+    ];
+    for (k, w) in want.iter().enumerate() {
+        assert!((d[k] - w).abs() < 1e-7, "case {}: {d:?}", k + 1);
+    }
     // Case 7 alone in its run file has a session of its own.
     let run = text("bd2.run");
     let blocks: Vec<&str> = run
@@ -452,8 +473,8 @@ fn only_the_session_differs_with_polars_of_no_drag() {
     let words = page.split_whitespace().collect::<Vec<_>>().join(" ");
     let share = format!("{:.2} %", 100.0 * d[6]);
     assert!(words.contains(&format!(
-        "on bd2.avl (CG 3.5 in case 1 to 6.5 in case 7) by 0 in case 1 and up to {share} of an \
-         eigenvalue in case 7."
+        "on bd2.avl with flat sections (CG 3.5 in case 1 to 6.5 in case 7) by 0 in case 1 and up to {share} \
+         of an eigenvalue in case 7."
     )));
     std::fs::remove_dir_all(dir).unwrap();
 }
