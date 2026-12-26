@@ -246,3 +246,125 @@ fn no_strips_at_all() {
     assert!(out.contains("  CLtot =   0.00000\n"), "{out}");
     assert!(out.contains("CDff  = 0.0000000"), "{out}");
 }
+
+/// T3114: the commands that solve say on stderr which surface carries no
+/// load, in `volar check`'s words, once, and nothing with `--quiet`; what
+/// they print is the same. Commands that solve nothing don't, nor does any
+/// for a model whose surfaces all have vortices.
+#[test]
+fn solving_commands_note_each_empty_surface() {
+    let dir = set_up("notes");
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    // The recorded tail beside a wing, with a mass for the modes.
+    let mass = |stem: &str| {
+        let run = std::fs::read_to_string(dir.join(format!("{stem}.run"))).unwrap();
+        let run: Vec<String> = run
+            .lines()
+            .map(|l| {
+                let to = |v: &str| format!("{} = {v}", l.split('=').next().unwrap());
+                match l.split('=').next().unwrap().trim() {
+                    "velocity" => to("20.0"),
+                    "density" => to("1.225"),
+                    "grav.acc." => to("9.81"),
+                    "mass" => to("5.0"),
+                    "Ixx" | "Iyy" | "Izz" => to("2.0"),
+                    _ => l.to_string(),
+                }
+            })
+            .collect();
+        write(&format!("{stem}.run"), &(run.join("\n") + "\n"));
+    };
+    mass("wing");
+    let model = std::fs::read_to_string(dir.join("wing.avl")).unwrap();
+    let full = model.replacen("\n0 1.0 4 1.0\n", "\n2 1.0 4 1.0\n", 1);
+    assert_ne!(model, full);
+    write("full.avl", &full);
+    let run = std::fs::read_to_string(dir.join("wing.run")).unwrap();
+    write("full.run", &run);
+    for stem in ["wing", "full", "empty"] {
+        write(
+            &format!("{stem}.polars"),
+            "Wing, 1, p.csv\nWing, 2, p.csv\n",
+        );
+        write(
+            &format!("{stem}.toml"),
+            &format!(
+                "[sweep]\nmodel = \"{stem}.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = [1, 2]\n"
+            ),
+        );
+    }
+    write(
+        "p.csv",
+        "re,mach,alpha,cl,cd,cm\n1e6,0,-10,-1.0,0.02,0\n1e6,0,0,0,0.01,0\n1e6,0,10,1.0,0.02,0\n1e6,0,20,0.8,0.1,0\n",
+    );
+    let tail = "surface `Tail` has no vortex elements (Nchordwise is below 1): it carries no load, \
+                as in AVL";
+    let solving: [(&str, &[&str]); 18] = [
+        ("solve", &[]),
+        ("solve", &["--json"]),
+        ("trim", &[]),
+        ("derivs", &[]),
+        ("hinge", &[]),
+        ("shear", &[]),
+        ("loads", &[]),
+        ("survey", &["--line", "0,0,1:0,1,1:3"]),
+        ("pressures", &[]),
+        ("run", &[]),
+        ("grid", &["--vary", "alpha=0:2:2"]),
+        ("modes", &[]),
+        ("response", &["--step", "1", "--control", "elevator"]),
+        ("bode", &["--control", "elevator"]),
+        ("locus", &["--speed", "18:22:2"]),
+        ("polars", &["--alpha", "1,2"]),
+        ("stall", &["--alpha", "1,2"]),
+        ("sweep", &["--no-summary"]),
+    ];
+    for (command, args) in solving {
+        let ext = match command {
+            "sweep" => "toml",
+            "run" => "run",
+            _ => "avl",
+        };
+        let of = |stem: &str, more: &[&str]| {
+            let file = format!("{stem}.{ext}");
+            let out = volar(&dir, &[&[command, file.as_str()], args, more].concat());
+            assert_eq!(
+                out.status.code(),
+                Some(0),
+                "{command} {stem}: {}",
+                text(&out.stderr)
+            );
+            (out.stdout, text(&out.stderr))
+        };
+        let (plain, err) = of("wing", &[]);
+        let (quiet, silent) = of("wing", &["--quiet"]);
+        assert_eq!(plain, quiet, "{command}");
+        let note = format!("wing.avl: note: {tail}\n");
+        assert_eq!(err.matches(&note).count(), 1, "{command}: {err}");
+        assert!(!silent.contains("carr"), "{command}: {silent}");
+        assert!(!of("full", &[]).1.contains("carr"), "{command}");
+    }
+    // Every surface empty: the note for all, but where the command refuses
+    // the model in those words (`modes_are_refused_in_one_line`).
+    let out = text(&volar(&dir, &["solve", "empty.avl"]).stderr);
+    assert_eq!(
+        out,
+        format!(
+            "empty.avl: note: {WHAT}: the surfaces carry no load and the far field is NaN, as in \
+             AVL\n"
+        )
+    );
+    for args in [
+        &["fmt", "wing.avl"][..],
+        &["runcases", "wing.run"],
+        &["stl", "wing.avl", "-o", "wing.stl"],
+    ] {
+        let err = text(&volar(&dir, args).stderr);
+        assert!(!err.contains("vortex elements"), "{args:?}: {err}");
+    }
+    // `volar check --solve` says it in its own text, once.
+    let out = volar(&dir, &["check", "wing.avl", "--solve"]);
+    let all = text(&out.stdout) + &text(&out.stderr);
+    assert_eq!(all.matches(tail).count(), 1, "{all}");
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -1251,6 +1251,17 @@ pub fn warning_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
     out
 }
 
+/// [`warning_lines`] of a command that solves `file`, then (T3114) one
+/// `<name>: note: ...` line per surface without vortex elements, in `volar
+/// check`'s words, as its loads of 0 look like results.
+pub fn solve_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
+    let mut out = warning_lines(name, file, latin1);
+    for note in EmptySurfaces::of(file).notes(file) {
+        out.extend(file_text(&format!("{name}: note: {note}\n"), latin1));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

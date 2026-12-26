@@ -708,9 +708,11 @@ pub fn cli_markdown_of(mut cmd: clap::Command) -> String {
          `.avl` file and, where they read one, the `.run` file) on stderr, \
          and where they solve with `--polars` (all but `volar polars`, `volar \
          fmt` and `volar stl`) the side file's warnings about polars that \
-         would roll and yaw a symmetric airplane: {}. Their `-q, --quiet` \
-         leaves out only those warnings. Errors, the solve's own warnings \
-         (such as polar lookups past a table's edges) and notes still print, \
+         would roll and yaw a symmetric airplane: {}. Those that solve also \
+         note each surface without vortex elements (`Nchordwise` below 1), \
+         whose loads are all 0 (T3114). Their `-q, --quiet` \
+         leaves out only those lines. Errors, the solve's own warnings \
+         (such as polar lookups past a table's edges) and other notes still print, \
          and standard output, text or `--json`, is the same byte for byte \
          with or without `-q`.\n",
         quiet.join(", ")

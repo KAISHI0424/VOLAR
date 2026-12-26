@@ -28,7 +28,7 @@ use volar_dyn::{Eigenvalue, eig_file, eigenvalues};
 use volar_geom::mesh::Mesh;
 use volar_io::case::{RunFile, companion_path};
 
-use crate::check::{error_text, warning_lines};
+use crate::check::{error_text, solve_lines, warning_lines};
 use crate::solve::{number, run_file};
 use volar_cli::modes_json::{Hq, order, rg_ordered};
 use volar_cli::strip_polars::{ReRange, add_side_json, add_state_json, side_swept};
@@ -63,9 +63,16 @@ pub(crate) fn load_with_run(
         }
     };
     if !quiet {
-        let _ = std::io::stderr()
-            .lock()
-            .write_all(&warning_lines(&name, &file, latin1));
+        // The commands that need modes refuse a model without any vortex
+        // element in those words.
+        let refused = !matches!(command, "polars" | "stall")
+            && volar_geom::input::EmptySurfaces::of(&file).all.is_some();
+        let lines = if refused {
+            warning_lines(&name, &file, latin1)
+        } else {
+            solve_lines(&name, &file, latin1)
+        };
+        let _ = std::io::stderr().lock().write_all(&lines);
     }
     // `--run FILE`: that file must exist (as `volar solve --run`, T903).
     if let Some(p) = run

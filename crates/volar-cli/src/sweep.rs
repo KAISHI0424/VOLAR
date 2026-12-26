@@ -268,7 +268,7 @@ fn model_warnings(path: &Path) {
     let name = model.display().to_string();
     let _ = std::io::stderr()
         .lock()
-        .write_all(&crate::check::warning_lines(&name, &file, latin1));
+        .write_all(&crate::check::solve_lines(&name, &file, latin1));
     let _ = crate::solve::run_file(&run, &file.control_name_bytes(), false);
 }
 
