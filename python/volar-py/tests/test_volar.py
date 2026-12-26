@@ -2830,6 +2830,118 @@ def test_modes_at_a_speed_or_lift_equal_the_cli(sample, speeds):
     assert [s["message"] for s in skipped] == [str(e.value)]
 
 
+def constrained(avl, name, lines):
+    """A copy of `avl`'s model called `name` beside it, whose `.run` file has the
+    constraint `lines` ({variable: (constraint, value)}) in run case 1."""
+    copy = avl.with_name(f"{name}.avl")
+    shutil.copy(avl, copy)
+    if avl.with_suffix(".mass").exists():
+        shutil.copy(avl.with_suffix(".mass"), copy.with_suffix(".mass"))
+    text = avl.with_suffix(".run").read_text().splitlines()
+    for variable, (constraint, value) in lines.items():
+        at = next(k for k, line in enumerate(text) if line.startswith(f" {variable} ") and "->" in line)
+        text[at] = f" {variable:<12} ->  {constraint:<12}={value:>10}"
+    copy.with_suffix(".run").write_bytes(("\n".join(text) + "\n").encode())
+    return copy
+
+
+@pytest.mark.parametrize("sample, speeds", [("plane", [55, 90]), ("bd", [25, 40]), ("b737", [180, 260])])
+def test_trim_targets_equal_the_programs(sample, speeds, tmp_path):
+    """T2686: `cl`, `velocity`, `cm_zero`, `roll_zero` and `yaw_zero` give
+    `volar trim --json` bit for bit, and in each function the numbers of a
+    `.run` file whose lines say the same."""
+    shutil.copytree(RUNS, tmp_path / "runs")
+    start = {"elevator": ("elevator", 1.5), "rudder": ("rudder", 0)}
+    avl = constrained(tmp_path / "runs" / f"{sample}.avl", "start", start)
+
+    def trim(*flags):
+        return derivs_json(avl, "--case=1", *flags, command="trim")["cases"][0]
+
+    zero = dict(cm_zero="elevator", yaw_zero=("rudder",))
+    flags = ["--cm-zero=elevator", "--yaw-zero=rudder"]
+    if sample != "bd":
+        zero["roll_zero"], flags = ["aileron"], [*flags, "--roll-zero=aileron"]
+    calls = [(dict(cl=c), [f"--cl={c}"]) for c in [-0.2, 0.35, 0.8]]
+    calls += [(dict(velocity=v), [f"--velocity={v}"]) for v in speeds]
+    calls += [(zero, flags), (dict(cl=0.35, beta=1, mach=0.1, **zero), ["--cl=0.35", "--beta=1", "--mach=0.1", *flags])]
+    calls += [(dict(velocity=speeds[0], **zero), [f"--velocity={speeds[0]}", *flags])]
+    seen = [json.dumps(volar.solve(avl))]
+    for kwargs, options in calls:
+        got, want = volar.solve(avl, **kwargs), trim(*options)
+        assert json.dumps(got) == json.dumps(want), kwargs
+        assert json.dumps(got) not in seen, kwargs
+        seen.append(json.dumps(got))
+        if "cl" in kwargs:
+            assert abs(got["totals"]["CL"] - kwargs["cl"]) < 1e-6
+        if "cm_zero" in kwargs:
+            assert abs(got["totals"]["Cm"]) < 1e-6
+        assert volar.solve(avl, None, **kwargs)[0] == got, kwargs
+        for function in [volar.shear, volar.derivatives, volar.hinge_moments, volar.loads]:
+            assert function(avl, **kwargs)["case"] == 1
+        shear, table = volar.shear(avl, **kwargs), volar.solve_table(avl, 1, **kwargs)
+        # The two answers turn radians to degrees each its own way: the last digit.
+        assert shear["CL"] == got["totals"]["CL"], kwargs
+        assert math.isclose(shear["alpha"], got["state"]["alpha"], rel_tol=4e-16), kwargs
+        assert (table["CL"][0], table["CD"][0]) == (got["totals"]["CL"], got["totals"]["CD"]), kwargs
+    # The same constraints written in the run file.
+    lines = {"alpha": ("CL", 0.35), "elevator": ("Cm pitchmom", 0), "rudder": ("Cn yaw  mom", 0)}
+    if sample != "bd":
+        lines["aileron"] = ("Cl roll mom", 0)
+    same = constrained(avl, "same", lines)
+    for function in [volar.solve, volar.derivatives, volar.hinge_moments, volar.shear, volar.loads, volar.solve_table]:
+        got, want, plain = function(avl, 1, cl=0.35, **zero), function(same, 1), function(avl, 1)
+        got, want, plain = (json.dumps(d, default=lambda a: a.tolist()) for d in (got, want, plain))
+        assert got == want and got != plain, function.__name__
+    # An unreachable lift, in the program's words.
+    for function in [volar.solve, volar.derivatives, volar.hinge_moments, volar.shear, volar.loads, volar.solve_table]:
+        with pytest.raises(ValueError) as e:
+            function(avl, 1, cl=500)
+        assert "Cannot trim" in str(e.value), function.__name__
+    said = derivs_json(avl, "--case=1", "--cl=500", code=1, command="trim")["skipped"]
+    assert [s["message"] for s in said] == [str(e.value)]
+
+
+def test_trim_targets_that_are_refused(tmp_path):
+    """T2686: two targets for one variable, a target that is no number and a
+    model without a `.run` file are refused, in `volar trim`'s words where it
+    says them."""
+    plane = RUNS / "plane.avl"
+    for kwargs, message in [
+        (dict(cl=0.5, velocity=60), "give either velocity or cl"),
+        (dict(cl=0.5, velocity=60, alpha=1), "give either velocity or cl"),
+        (dict(cl=0.5, alpha=1), "give either alpha or cl"),
+        (dict(velocity=60, alpha=1), "give either alpha or velocity"),
+        (dict(velocity=0), "velocity must be a finite number above zero"),
+        (dict(velocity=math.inf), "velocity must be a finite number above zero"),
+        (dict(cl=math.nan), "cl must be finite"),
+        (
+            dict(cm_zero="elevator", controls={"elevator": 1}),
+            'cm_zero elevator: controls already sets "elevator"',
+        ),
+        (dict(cm_zero="elevator", yaw_zero="elevator"), 'yaw_zero elevator: "elevator" is already trimmed'),
+    ]:
+        for function in [volar.solve, volar.loads, volar.solve_table]:
+            with pytest.raises(ValueError) as e:
+                function(plane, **kwargs)
+            assert str(e.value) == message, kwargs
+    with pytest.raises(ValueError) as e:
+        volar.shear(plane, roll_zero=["ailron"])
+    assert str(e.value).startswith('roll_zero ailron: ') and str(e.value).endswith("did you mean `aileron`?")
+    with pytest.raises(TypeError, match="control's name"):
+        volar.solve(plane, cm_zero=3)
+    alone = tmp_path / "alone.avl"
+    shutil.copy(plane, alone)
+    for kwargs, flag in [(dict(velocity=60), "--velocity=60"), (dict(cm_zero="elevator"), "--cm-zero=elevator")]:
+        with pytest.raises(ValueError) as e:
+            volar.solve(alone, **kwargs)
+        said = derivs_json(alone, flag, code=1, command="trim").removeprefix("volar trim: --")
+        option, words = str(e.value).split(" ", 1)
+        assert f"{option.replace('_', '-')} {words}\n" == said
+    # AVL's default case takes a lift, as the program's does.
+    got = volar.solve(alone, cl=0.4)
+    assert json.dumps(got) == json.dumps(derivs_json(alone, "--cl=0.4", command="trim")["cases"][0])
+
+
 @pytest.mark.parametrize("sample, roll", [("plane", "aileron"), ("bd", None)])
 def test_modes_trimmed_to_zero_moments_equal_the_cli(sample, roll):
     """T2682: `cm_zero`, `roll_zero` and `yaw_zero` give the options' cases
