@@ -120,7 +120,9 @@ suite("Root locus panel", () => {
     // A click: the mode's case runs with its modes, whose row the results show.
     const picked = next(panel.onDidPickMode, "the pick");
     const marked = drawn("the mark", (d) => d.selected === 1);
-    // The results open beside the plot, which then has half its width, a while after they are there.
+    // The results open beside the plot, which then has half its width, a while after they are there: T3180, also
+    // when the text to its left is the active editor, as it is until VS Code has seen the click.
+    await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
     const halved = drawn("the plot beside the results", (d) => d.place.width < 0.75 * both.place.width);
     panel.hover(2, 1, true);
     const pick = await picked;
