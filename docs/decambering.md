@@ -34,12 +34,12 @@ With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) 
 `volar stall FILE.avl --alpha 0:20:21` solves one angle of attack after the other and writes a CSV; the side file is NAME.polars beside the model, or `--polars FILE`. The largest lift and the angle where stall starts, found to 0.01 deg between the angles given, follow on stderr. On AVL's `test.avl` with a polar that stalls at 19 deg on the wing and the stabilizer (`tests/data/polars/stall.polars`), `volar stall test.avl --alpha 0:20:5`:
 
 ```
-alpha,CL,CL_lattice,CDvis,stalled,on_branch,message
-0,0.740995390743048,0.8061249063438991,0.019074641617811815,0,yes,
-5,1.0573233790198484,1.2844874155869233,0.03157360423172845,0,yes,
-10,1.219144849282893,1.7530742000026236,0.050551399880163314,6,yes,
-15,1.1646935446628766,2.208319031221161,0.07889014485530783,18,yes,
-20,0.8029094716367756,2.6467572211926176,0.12269796844882956,20,yes,
+alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,message
+0,0.740995390743048,0.8061249063438991,0.019074641617811815,0.3489467776683797,0,yes,
+5,1.0573233790198484,1.2844874155869233,0.03157360423172845,0.2181528388507525,0,yes,
+10,1.219144849282893,1.7530742000026236,0.050551399880163314,0.01192366014599618,6,yes,
+15,1.1646935446628766,2.208319031221161,0.07889014485530783,-0.2448627068917347,18,yes,
+20,0.8029094716367756,2.6467572211926176,0.12269796844882956,-0.4599912336919621,20,yes,
 ```
 
 ```
@@ -49,6 +49,7 @@ volar stall: stall starts at alpha 9.7754 deg, on strip 6 (Wing, y 2.1737)
 
 - `CL` is the lift of the whole airplane from the decambered strips, on the file's `Sref`: the sum of `cl` times each strip's area seen from above. `CL_lattice` is the lattice's own without stall, the `CLff` of `volar solve` at that angle, so the two can be set beside a solve's totals.
 - `CDvis` is the profile drag, from each strip's polar at the angle its section sees, so a stalled strip has the drag of the far side of its lift peak. A strip without a polar has its `CDCL` line's drag, or none. Like `CL` it is on `Sref`. It leaves out the induced drag.
+- `Cm` is the pitching moment about the run case's reference point, nose up, on `Sref` and `Cref`. Each strip's lift, profile drag and induced drag (from the Trefftz plane) act at its quarter chord, and its polar's own `cm` is added; a strip without a polar adds no `cm` of its own. Where `Cm` stops falling with alpha and rises, the airplane pitches up. Below stall it is the lattice's to 0.005 on `test.avl`, once the lattice's own section moments are set against the polars' `cm`. Bodies are left out, so on a model with a fuselage compare `Cm`'s change with alpha, not its zero.
 - `stalled` counts the strips past their polar's largest lift. `--json` names them.
 - `on_branch` is `yes` when the state continues the one before it and `no` when it is the nearest solution found (see the method below).
 - `message` says why a state has no solution. Its row stays, and the exit code is 1.

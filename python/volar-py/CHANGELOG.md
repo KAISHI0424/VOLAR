@@ -23,8 +23,8 @@ New functions:
   the model, and the pressures on the wings' two surfaces.
 - `volar.strip_polars`: each strip's section numbers from a side file's
   polars.
-- `volar.stall_polar`: the lift curve and the profile drag past stall as a
-  table, or the largest lift at each of several deflections of a control.
+- `volar.stall_polar`: the lift curve, the profile drag and the pitching
+  moment past stall as a table, or the largest lift at each of several deflections of a control.
 - `volar.response`: the time history after a control step, a doublet or a
   gust, as numpy columns.
 - `volar.frequency_response`: each state's gain and phase to a control or a

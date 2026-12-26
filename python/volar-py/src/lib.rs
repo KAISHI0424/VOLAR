@@ -815,7 +815,9 @@ impl Prepared {
     /// case; with its flap tables the strips a control moves stall on their
     /// deflection's polar. Returns a dict of numpy arrays, angles in radians: per angle
     /// `alpha`, `CL` (the airplane's from the decambered strips, on `Sref`),
-    /// `CL_lattice` (the lattice's own, a solve's `CLff`), `CDvis` (the strips' profile drag) and `on_branch` (False for the nearest solution found,
+    /// `CL_lattice` (the lattice's own, a solve's `CLff`), `CDvis` (the strips' profile drag), `Cm`
+    /// (the pitching moment about the setup's reference point, from the
+    /// strips' lift, drag and polars' cm) and `on_branch` (False for the nearest solution found,
     /// off the branch of the state before); per angle and strip `cl`, `cd`
     /// (its polar's at the angle its section sees, or its `CDCL`'s; NaN with
     /// neither), `decambering`, `alpha_eff` (the angle the section sees) and `stalled`;
@@ -1476,6 +1478,8 @@ fn stall_dict<'py>(
     d.set_item("CL_lattice", column(table.lattice.clone()))?;
     let drag = table.cdvis.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
     d.set_item("CDvis", column(drag))?;
+    let pitch = table.cm.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
+    d.set_item("Cm", column(pitch))?;
     let on = points.iter().map(|p| p.solution.is_ok() && p.on_branch);
     d.set_item("on_branch", PyArray1::from_iter(py, on))?;
     d.set_item("cl", rows(&cl)?)?;
@@ -2572,7 +2576,8 @@ fn strip_polars<'py>(
 /// below stall). `alpha`, `CL` (the airplane's from the strips held to their
 /// section polars, on `Sref`), `CL_lattice` (the lattice's own, a solve's
 /// `CLff`), `CDvis` (the strips' profile
-/// drag, from their polars) and `stalled` (how many strips are past their polar's largest lift) are float64; `on_branch` is False for
+/// drag, from their polars), `Cm` (the pitching moment about the run case's
+/// reference point, from the strips' lift, drag and polars' cm) and `stalled` (how many strips are past their polar's largest lift) are float64; `on_branch` is False for
 /// the nearest solution found, off the branch of the row before. An angle
 /// without a solution has NaN and False, and its reason in the list
 /// `message` (None otherwise).
@@ -2740,6 +2745,7 @@ fn stall_polar<'py>(
     let d = PyDict::new(py);
     let lift = table.cl.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
     let drag = table.cdvis.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
+    let pitch = table.cm.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
     let stalled = (0..points.len())
         .map(|k| table.stalled(k).map_or(f64::NAN, |s| s.len() as f64))
         .collect();
@@ -2748,6 +2754,7 @@ fn stall_polar<'py>(
         ("CL", lift),
         ("CL_lattice", table.lattice.clone()),
         ("CDvis", drag),
+        ("Cm", pitch),
         ("stalled", stalled),
     ] {
         d.set_item(name, PyArray1::from_vec(py, values))?;

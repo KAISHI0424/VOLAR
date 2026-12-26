@@ -902,7 +902,9 @@ shortened (`...`):
 
 Each point holds `alpha`, `CL` (the airplane's from the decambered strips, on
 the file's `Sref`, T2999), `CL_lattice` (the lattice's own, `volar solve`'s `CLff`), `CDvis` (the strips' profile drag, from their polars at
-the angle each section sees, T2736), `stalled` (the strips past their polar's largest lift,
+the angle each section sees, T2736), `Cm` (the pitching moment about the run
+case's reference point, nose up, from the strips' lift, profile and induced
+drag at their quarter chords and their polars' `cm`, T3060), `stalled` (the strips past their polar's largest lift,
 from 1), `on_branch` (whether the state continues the one before it, or is
 the nearest solution found), `warning` (past a strip's largest lift, which of
 several possible solutions this is, else null) and `message`. With `--damping`

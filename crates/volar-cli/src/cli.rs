@@ -1973,8 +1973,8 @@ pub enum Command {
     },
     /// The lift curve past stall (a VOLAR addition, docs/decambering.md):
     /// every strip's lift held to its section polar by decambering, at each
-    /// angle of attack in turn, as CSV: alpha, CL, the lattice's own CL and
-    /// the count of stalled strips
+    /// angle of attack in turn, as CSV: alpha, CL, the lattice's own CL, the
+    /// profile drag, the pitching moment and the count of stalled strips
     ///
     /// The largest CL and the angle where stall starts, found to 0.01
     /// degrees between the angles given, follow on stderr. Each state starts

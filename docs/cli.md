@@ -31,7 +31,7 @@ Usage: `volar <COMMAND>`
 | [`volar bode`](#volar-bode) | Print how a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) answer a sine of a control or of the air, as CSV: the frequency (rad/s), then the gain and the phase (degrees) of each of the twelve states (a VOLAR addition) |
 | [`volar locus`](#volar-locus) | Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode |
 | [`volar polars`](#volar-polars) | Write each strip's polar over an alpha sweep (a VOLAR addition): the run case's state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip's Reynolds and Mach number, alpha, cl, cd and cm with its table's cd and cm at that cl, as CSV |
-| [`volar stall`](#volar-stall) | The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL and the count of stalled strips |
+| [`volar stall`](#volar-stall) | The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL, the profile drag, the pitching moment and the count of stalled strips |
 | [`volar sweep`](#volar-sweep) | Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column |
 | [`volar replay`](#volar-replay) | Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR's replays of AVL's OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2 |
 | [`volar airfoil`](#volar-airfoil) | Write a NACA 4- or 5-digit airfoil's coordinates, for an AFILE line of a .avl file (AVL's own NACA line knows 4 digits only) (a VOLAR addition) |
@@ -704,7 +704,7 @@ Usage: `volar polars [OPTIONS] --alpha <DEG,...> <FILE>`
 
 ## `volar stall`
 
-The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL and the count of stalled strips
+The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL, the profile drag, the pitching moment and the count of stalled strips
 
 The largest CL and the angle where stall starts, found to 0.01 degrees between the angles given, follow on stderr. Each state starts from the one before, so angles that go up past stall and back down follow the stalled wing on the way down.
 

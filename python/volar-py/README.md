@@ -283,7 +283,7 @@ with the file's own drag; `trim_with_polars=True` trims it with the polars, as
 `volar.stall_polar("test.avl", range(0, 21, 2), polars="stall.polars")` returns
 `volar stall`'s table the same way: at each angle (degrees) the lift
 coefficient `CL` of the strips held to their polars, the lattice's own
-`CL_lattice`, their profile drag `CDvis`, and how many strips are `stalled`, at the run case's trimmed
+`CL_lattice`, their profile drag `CDvis`, the pitching moment `Cm`, and how many strips are `stalled`, at the run case's trimmed
 controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's,
 and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
 `trim_with_polars=True` trims the run case with the polars here as well, and

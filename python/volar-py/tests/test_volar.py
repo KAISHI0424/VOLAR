@@ -5553,7 +5553,7 @@ def test_stall_equals_volar_stall(tmp_path, monkeypatch, beta, flap, mach):
     assert [str(w.message) for w in caught] == [f"run case 1 of test.avl: {note}"]
     n, strips = len(degrees), 41
     assert got["alpha"].tolist() == [math.radians(a) for a in degrees]
-    for key in ["CL", "CL_lattice", "CDvis", "on_branch"]:
+    for key in ["CL", "CL_lattice", "CDvis", "Cm", "on_branch"]:
         assert got[key].shape == (n,)
         assert got[key].tolist() == [p[key] for p in want["points"]], key
     for key in ["cl", "cd", "decambering", "alpha_eff", "stalled"]:
@@ -5648,7 +5648,7 @@ def test_stall_polar_equals_volar_stall(tmp_path, monkeypatch):
         assert [str(w.message) for w in caught] == [f"run case {case} of test.avl: {n}" for n in notes]
         assert list(got) == list(rows[0])
         assert got["alpha"].tolist() == degrees
-        for key in ["CL", "CL_lattice", "CDvis", "stalled"]:
+        for key in ["CL", "CL_lattice", "CDvis", "Cm", "stalled"]:
             assert got[key].dtype == np.float64
             want = [float(r[key] or "nan") for r in rows]
             assert np.array_equal(got[key], want, equal_nan=True), (key, options)
@@ -5762,7 +5762,7 @@ def test_roll_damping_past_stall(tmp_path, monkeypatch):
         setup = volar.load("test.avl").prepare(1)
         whole = setup.stall([math.radians(a) for a in degrees], damping=True, **side)
         without = setup.stall([math.radians(a) for a in degrees], **side)
-    assert list(got) == list(rows[0]) and list(got)[6:11] == names
+    assert list(got) == list(rows[0]) and list(got)[7:12] == names
     assert [n for n in got if n not in names] == list(plain)
     assert [n for n in whole if n not in names] == list(without)
     for name in names:
@@ -5808,12 +5808,12 @@ def test_design_variables_of_stall_and_strip_polars(tmp_path, monkeypatch):
             state = setup.trim()["state"]
             state["alpha"] = [math.radians(a) for a in [0, 8, 14]]
             prepared = setup.stall(**state, polars="stall.polars")
-        for key in ["CL", "CL_lattice", "CDvis", "stalled"]:
+        for key in ["CL", "CL_lattice", "CDvis", "Cm", "stalled"]:
             assert lift[key].tolist() == [float(r[key]) for r in rows], (key, designs)
         for key in ["cl", "cd", "cm"]:
             assert table[key].tolist() == [float(r[key]) for r in strips], (key, designs)
         # T2731: a prepared setup's has the twist too.
-        for key in ["CL", "CL_lattice", "CDvis"]:
+        for key in ["CL", "CL_lattice", "CDvis", "Cm"]:
             assert prepared[key].tolist() == lift[key].tolist(), (key, designs)
         assert prepared["stalled"].sum(axis=1).tolist() == lift["stalled"].tolist(), designs
         seen.append(lift["CL"].tolist())

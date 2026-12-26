@@ -369,6 +369,15 @@ class _ModeBefore(TypedDict):
     natural_frequency: float
     damping_ratio: float
 
+class _StateShape(TypedDict):
+    state: str
+    amplitude: float
+    phase: float
+
+class _Shape(TypedDict):
+    over: Literal["the", "phi"]
+    states: list[_StateShape]
+
 class _Mode(_ModeBase, total=False):
     # Only with rate_terms=True: the same mode without those terms, None when
     # the system without them has none of this name.
@@ -393,6 +402,8 @@ class _Mode(_ModeBase, total=False):
     time_constant: float | None
     # Only with mass_sensitivities=True.
     mass_sensitivities: _MassSensitivities
+    # Only with shapes=True: every state over the pitch or bank angle.
+    shape: Optional[_Shape]
 
 class _ModeState(TypedDict):
     alpha: float
@@ -839,6 +850,7 @@ class _Stall(_KarmanKeys):
     CL: _Floats
     CL_lattice: _Floats
     CDvis: _Floats
+    Cm: _Floats
     on_branch: npt.NDArray[np.bool_]
     cl: _Floats
     cd: _Floats
@@ -857,6 +869,7 @@ class _StallPolar(TypedDict):
     CL: _Floats
     CL_lattice: _Floats
     CDvis: _Floats
+    Cm: _Floats
     stalled: _Floats
     on_branch: npt.NDArray[np.bool_]
     message: list[Optional[str]]

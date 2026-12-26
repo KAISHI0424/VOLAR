@@ -408,7 +408,9 @@ without polars gets a line on how to add them and a **New polars file** button.
 **under it** adds a second plot over the same angles: the roll damping `Clp`
 of `volar stall --damping`, or the rolling moment `Cl_d` that a control gives
 per degree. The angles where `Clp` is above zero, so that a roll drives itself,
-are shaded in both plots. A half airplane (`iYsym`) has neither.
+are shaded in both plots. A half airplane (`iYsym`) has neither. Every model has
+the third choice, the pitching moment `Cm` about the run case's reference point:
+where it rises with alpha past stall, the airplane pitches up.
 
 **Mode animation:** the **Animate** button beside a mode in the results' Modes
 table, or in the root locus plot after a click on a root, moves the model in

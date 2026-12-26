@@ -19,7 +19,10 @@ use volar_aero::{OperatingPoint, Prepared};
 use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 
-use crate::decambered::{airplane_drag, airplane_lift, strip_drag, strips};
+use crate::decambered::{
+    airplane_drag, airplane_lift, airplane_pitch, strip_drag, strip_induced_drag, strip_moment,
+    strips,
+};
 use crate::modes_json::number;
 use crate::strip_polars::strip_runs;
 
@@ -27,7 +30,7 @@ use crate::strip_polars::strip_runs;
 pub const ONSET_TOLERANCE: f64 = 0.01;
 
 /// The table's columns.
-pub const HEADER: &str = "alpha,CL,CL_lattice,CDvis,stalled,on_branch,message";
+pub const HEADER: &str = "alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,message";
 
 /// The roll damping's column with `--damping` (T3010); one [`control_column`]
 /// per control follows it.
@@ -99,6 +102,11 @@ pub struct StallTable {
     /// strips' on the file's `Sref` ([`airplane_drag`]; a strip with neither
     /// polar nor `CDCL` adds none); `None` for a state that did not solve.
     pub cdvis: Vec<Option<f64>>,
+    /// The airplane's pitching moment coefficient at each state about the
+    /// state's reference point, from the strips' lift, drag and
+    /// section moments ([`airplane_pitch`], T3060); `None` for a state that
+    /// did not solve.
+    pub cm: Vec<Option<f64>>,
     /// Where stall starts, `None` when no state is stalled; the message when
     /// no state between two of the sweep's solves.
     pub onset: Result<Option<StallOnset>, String>,
@@ -243,6 +251,19 @@ pub fn stall_table(
         .iter()
         .map(|cd| (!cd.is_empty()).then(|| airplane_drag((file, mesh), cd)))
         .collect();
+    let cm = sweep
+        .points
+        .iter()
+        .zip(&strip_cd)
+        .map(|(p, cd)| {
+            let d = p.solution.as_ref().ok()?;
+            let induced = strip_induced_drag((file, mesh), &d.cl, point.mach);
+            let drag = induced.iter().zip(cd).map(|(i, cd)| i + cd.unwrap_or(0.0));
+            let (drag, own): (Vec<f64>, _) = (drag.collect(), strip_moment(&sections, d));
+            let of = (&d.cl[..], &drag[..], &own[..]);
+            Some(airplane_pitch((file, mesh), of, p.alpha, point.xyz_ref))
+        })
+        .collect();
     let cl: Vec<Option<f64>> = sweep
         .points
         .iter()
@@ -291,6 +312,7 @@ pub fn stall_table(
         lattice,
         strip_cd,
         cdvis,
+        cm,
         onset,
         roll,
     })
@@ -345,7 +367,7 @@ impl StallTable {
 
     /// The table: a row per angle of `alphas` (degrees, as swept) with the
     /// airplane's lift coefficient `CL` from the decambered strips, the
-    /// lattice's own, the strips' profile drag `CDvis`, how many strips are
+    /// lattice's own, the strips' profile drag `CDvis` and pitching moment `Cm`, how many strips are
     /// stalled, whether the state continues the branch of the one before (`yes`, or `no` for the nearest solution
     /// found), and the message of a state that did not solve, whose other
     /// cells are empty but for the lattice's lift. With [`Self::roll`] its
@@ -371,18 +393,19 @@ impl StallTable {
                         .collect(),
                     None => ",".repeat(1 + r.controls.len()),
                 });
-            let _ = match (&p.solution, self.cl[k].zip(self.cdvis[k]), self.stalled(k)) {
-                (Ok(_), Some((cl, cd)), Some(stalled)) => {
+            let solved = self.cl[k].zip(self.cdvis[k]).zip(self.cm[k]);
+            let _ = match (&p.solution, solved, self.stalled(k)) {
+                (Ok(_), Some(((cl, cd), cm)), Some(stalled)) => {
                     let on = if p.on_branch { "yes" } else { "no" };
                     writeln!(
                         out,
-                        "{alpha},{cl},{lattice},{cd},{},{on},{more}",
+                        "{alpha},{cl},{lattice},{cd},{cm},{},{on},{more}",
                         stalled.len()
                     )
                 }
                 (Err(e), ..) => {
                     let message = e.to_string().replace('"', "\"\"");
-                    writeln!(out, "{alpha},,{lattice},,,,{more}\"{message}\"")
+                    writeln!(out, "{alpha},,{lattice},,,,,{more}\"{message}\"")
                 }
                 _ => unreachable!("a solved state has a lift"),
             };
@@ -481,6 +504,7 @@ impl StallTable {
                     "CL": self.cl[k].map(number),
                     "CL_lattice": number(self.lattice[k]),
                     "CDvis": self.cdvis[k].map(number),
+                    "Cm": self.cm[k].map(number),
                     "stalled": self.stalled(k),
                     "on_branch": p.solution.is_ok().then_some(p.on_branch),
                     "warning": p.warning,

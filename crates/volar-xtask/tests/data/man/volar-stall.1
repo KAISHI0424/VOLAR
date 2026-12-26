@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH volar-stall 1  "volar-stall 0.0.1" 
 .SH NAME
-volar\-stall \- The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip\*(Aqs lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice\*(Aqs own CL and the count of stalled strips
+volar\-stall \- The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip\*(Aqs lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice\*(Aqs own CL, the profile drag, the pitching moment and the count of stalled strips
 .SH SYNOPSIS
 \fBvolar stall\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-polars\fR] [\fB\-\-trim\-with\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-kappa\fR] [\fB\-\-mach\fR] [\fB\-\-beta\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-damping\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-alpha\fR> <\fIFILE\fR> 
 .SH DESCRIPTION
-The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip\*(Aqs lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice\*(Aqs own CL and the count of stalled strips
+The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip\*(Aqs lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice\*(Aqs own CL, the profile drag, the pitching moment and the count of stalled strips
 .PP
 The largest CL and the angle where stall starts, found to 0.01 degrees between the angles given, follow on stderr. Each state starts from the one before, so angles that go up past stall and back down follow the stalled wing on the way down.
 .SH OPTIONS

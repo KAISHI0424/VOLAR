@@ -13,7 +13,10 @@ use volar_aero::decamber::{
 use volar_aero::polar::{SpanPolars, StripWeight, strip_weights};
 use volar_aero::side_flaps::SideFlap;
 use volar_aero::strip_sections::{StripSections, strip_sections};
-use volar_aero::{OperatingPoint, Prepared};
+use volar_aero::{
+    OperatingPoint, Prepared, StripCirculation, core_size, image_planes, trace_velocities,
+    trefftz_trace,
+};
 use volar_geom::mesh::{Mesh, Strip};
 use volar_io::avl::AvlFile;
 
@@ -90,6 +93,79 @@ pub fn airplane_lift(at: (&AvlFile, &Mesh), cl: &[f64]) -> f64 {
 pub fn airplane_drag(at: (&AvlFile, &Mesh), cd: &[Option<f64>]) -> f64 {
     let cd = cd.iter().map(|c| c.unwrap_or(0.0));
     over_sref(at, cd, |s| s.chord * s.width)
+}
+
+/// Every strip's section moment coefficient about its quarter chord at a
+/// decambered state (T3060), nose up: its polar's at the angle its section
+/// sees; 0 for a strip without one.
+///
+/// # Panics
+/// As [`strip_drag`].
+#[must_use]
+pub fn strip_moment(sections: &[Option<StripSection>], solution: &Decambered) -> Vec<f64> {
+    let strip = |(i, s): (usize, &Option<StripSection>)| {
+        let Some(s) = s else {
+            return 0.0;
+        };
+        let sees = s.curve.effective_alpha(solution.cl[i], solution.delta[i]);
+        let at = s.polar.at_alpha(sees.to_degrees());
+        at.expect("a solved strip is inside its polar").cm
+    };
+    sections.iter().enumerate().map(strip).collect()
+}
+
+/// Every strip's induced drag coefficient from its and the others' lift `cl`
+/// at the Mach number `mach` (T3060): the lift turned back by half the
+/// downwash far behind, as AVL's Trefftz plane has it, so that their sum over
+/// the strips' areas is the solve's `CDff`.
+#[must_use]
+pub fn strip_induced_drag((file, mesh): (&AvlFile, &Mesh), cl: &[f64], mach: f64) -> Vec<f64> {
+    let strengths: Vec<StripCirculation> = cl
+        .iter()
+        .zip(&mesh.strips)
+        .map(|(cl, s)| StripCirculation {
+            gams: 0.5 * cl * s.chord,
+            gams_u: Default::default(),
+            gams_d: Vec::new(),
+            gams_g: Vec::new(),
+        })
+        .collect();
+    let (planes, core) = (image_planes(&file.header), core_size(&file.header));
+    let trace = trefftz_trace(mesh, mach);
+    trace_velocities(mesh, &trace, &strengths, planes, core)
+        .iter()
+        .zip(cl)
+        .map(|(v, cl)| 0.5 * cl * v.dwwake)
+        .collect()
+}
+
+/// The airplane's pitching moment coefficient (nose up, on the file's `Sref`
+/// and `Cref`) about `reference` at the angle of attack `alpha` (radians),
+/// from its strips' `cl`, `cd` (profile and induced) and `cm` (T3060): each
+/// strip's lift, at a right angle to the freestream along its normal in the
+/// Trefftz plane, and its drag along the freestream act at its quarter chord,
+/// and `cm` turns the section about its span. The sideslip and the bodies are
+/// left out.
+#[must_use]
+pub fn airplane_pitch(
+    (file, mesh): (&AvlFile, &Mesh),
+    (cl, cd, cm): (&[f64], &[f64], &[f64]),
+    alpha: f64,
+    reference: [f64; 3],
+) -> f64 {
+    let wind = volar_aero::vinfab(alpha, 0.0).v;
+    let of = |i: usize| {
+        let s = &mesh.strips[i];
+        let (x, z) = (
+            s.le.x + 0.25 * s.chord - reference[0],
+            s.le.z - reference[2],
+        );
+        let (up, drag) = (cl[i] * s.trefftz_normal_z, cd[i]);
+        let (aft, above) = (drag * wind.x - up * wind.z, drag * wind.z + up * wind.x);
+        z * aft - x * above + cm[i] * s.chord * s.trefftz_normal_z
+    };
+    let moments = (0..mesh.strips.len()).map(of);
+    over_sref((file, mesh), moments, |s| s.chord * s.width) / file.header.cref_used()
 }
 
 /// The angles of attack (radians) on the way to `alpha`: 0, then every whole
