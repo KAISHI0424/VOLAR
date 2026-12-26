@@ -73,6 +73,10 @@ New options:
   `Prepared.evaluate_arrays`, `Prepared.derivatives` and the states of the
   batches take them per state: fifty twists of supra in 0.18 s instead of the
   2.2 s of preparing a setup for each.
+- `trailing_legs=`, `profile_drag=` and `body_velocity=`: the force options of
+  AVL's OPER menu, in `Model.prepare` and in `volar.solve`,
+  `volar.solve_table`, `volar.derivatives`, `volar.loads`, `volar.grid` and
+  `volar.modes`.
 - `volar.modes`: trim targets (`cl=`, `velocity=`, `cm_zero=`, `roll_zero=`,
   `yaw_zero=`), the wake's lag (`rate_terms=`, with each mode before its terms
   in `without_rate_terms`; `lag=`, `lag_pairs=`), the

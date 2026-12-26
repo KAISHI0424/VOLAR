@@ -32,6 +32,16 @@ setup's, as do `evaluate_arrays`, `derivatives` and a state's `"designs"` in
 the batches: `setup.evaluate_batch({"designs": {"twist": twists}})` is a sweep
 of the twist.
 
+`model.prepare(trailing_legs=True, profile_drag=False, body_velocity=True)`
+switches the force options of AVL's OPER menu (its `O` menu's T, V and N) for
+everything the setup solves: count the forces on the vortices' trailing legs
+too, leave out the drag of the `CDCL` polars, and let the bound legs see the
+bodies' velocity. `volar.solve`, `solve_table`, `derivatives`, `loads`, `grid`
+and `modes` take the same three, as the programs' `--trailing-legs`,
+`--no-profile-drag` and `--body-velocity`. `profile_drag=False` doesn't go
+with `polars=`, nor any of them with `solve`'s `convergence=True` or
+`setup.stall`.
+
 `setup.evaluate_arrays(...)` takes the same state and returns
 numpy arrays: each strip's `le` (N, 3) and `chord`, `area`, `c_cl`, `ai`,
 `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`, `cm_LE`, `xcp` as `volar solve

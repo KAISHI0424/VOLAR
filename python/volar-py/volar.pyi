@@ -478,6 +478,12 @@ class _DerivativeMargin(TypedDict):
     turns: Optional[Literal["unstable", "stable"]]
     stop_scale: Optional[float]
 
+# With `trailing_legs=`, `profile_drag=` or `body_velocity=`.
+class _ForceOptions(TypedDict):
+    trailing_legs: bool
+    profile_drag: bool
+    body_velocity: bool
+
 class _MatricesKey(TypedDict, total=False):
     # Only with matrices=True.
     matrices: _SystemMatrices
@@ -487,6 +493,8 @@ class _MatricesKey(TypedDict, total=False):
     margins: list[_DerivativeMargin]
     # Only with designs=.
     designs: dict[str, float]
+    # Only with one of the force options switched.
+    force_options: _ForceOptions
 
 # The polar keys (`clamped`, ...) are _PolarModesCase's.
 class _ModesCase(_MatricesKey):
@@ -917,6 +925,9 @@ class Model:
         xyz_ref: Optional[Sequence[float]] = None,
         cdref: Optional[float] = None,
         designs: Optional[Mapping[str, float]] = None,
+        trailing_legs: bool = False,
+        profile_drag: bool = True,
+        body_velocity: bool = False,
     ) -> Prepared: ...
 
 class Prepared:
@@ -1163,6 +1174,9 @@ def derivatives(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> _StabilityDerivatives: ...
 @overload
 def derivatives(
@@ -1179,6 +1193,9 @@ def derivatives(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> _BodyDerivatives: ...
 @overload
 def derivatives(
@@ -1195,6 +1212,9 @@ def derivatives(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     skip: bool = False,
 ) -> list[_StabilityDerivatives]: ...
 @overload
@@ -1212,6 +1232,9 @@ def derivatives(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     skip: bool = False,
 ) -> list[_BodyDerivatives]: ...
 @overload
@@ -1231,6 +1254,9 @@ def solve(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
     convergence: bool = False,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> _Solved: ...
 @overload
 def solve(
@@ -1249,6 +1275,9 @@ def solve(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
     convergence: bool = False,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     skip: bool = False,
 ) -> list[_Solved]: ...
 @overload
@@ -1278,6 +1307,9 @@ def solve_table(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     skip: bool = False,
 ) -> dict[str, npt.NDArray[Any]]: ...
 def grid(
@@ -1295,6 +1327,9 @@ def grid(
     karman_tsien: bool = False,
     wave_drag: Optional[float] = None,
     designs: Optional[dict[str, float]] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     progress: Optional[_Progress] = None,
 ) -> dict[str, object]: ...
 @overload
@@ -1458,6 +1493,9 @@ def loads(
     polars: None = None,
     couples: Literal[False] = False,
     per_strip: Literal[False] = False,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> _Loads: ...
 @overload
 def loads(
@@ -1473,6 +1511,9 @@ def loads(
     polars: None = None,
     couples: Literal[False] = False,
     per_strip: Literal[False] = False,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     skip: bool = False,
 ) -> list[_Loads]: ...
 @overload
@@ -1492,6 +1533,9 @@ def loads(
     wave_drag: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[False] = False,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> _PolarLoads: ...
 @overload
 def loads(
@@ -1510,6 +1554,9 @@ def loads(
     wave_drag: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[False] = False,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     skip: bool = False,
 ) -> list[_PolarLoads]: ...
 @overload
@@ -1527,6 +1574,9 @@ def loads(
     couples: Literal[False] = False,
     per_strip: Literal[True],
     at: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> _StripLoads: ...
 @overload
 def loads(
@@ -1543,6 +1593,9 @@ def loads(
     couples: Literal[False] = False,
     per_strip: Literal[True],
     at: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     skip: bool = False,
 ) -> list[_StripLoads]: ...
 @overload
@@ -1563,6 +1616,9 @@ def loads(
     couples: bool = False,
     per_strip: Literal[True],
     at: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> _PolarStripLoads: ...
 @overload
 def loads(
@@ -1582,6 +1638,9 @@ def loads(
     couples: bool = False,
     per_strip: Literal[True],
     at: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     skip: bool = False,
 ) -> list[_PolarStripLoads]: ...
 def sensitivities(
@@ -1680,6 +1739,9 @@ def modes(
     apparent_about_cg: bool = False,
     fresh: bool = False,
     shapes: bool = False,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> _ModesCase: ...
 @overload
 def modes(
@@ -1705,6 +1767,9 @@ def modes(
     margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
     shapes: bool = False,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> _PolarModesCase: ...
 @overload
 def modes(
@@ -1732,6 +1797,9 @@ def modes(
     apparent_about_cg: bool = False,
     fresh: bool = False,
     shapes: bool = False,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     skip: bool = False,
 ) -> list[_ModesCase]: ...
 @overload
@@ -1758,6 +1826,9 @@ def modes(
     margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
     shapes: bool = False,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     skip: bool = False,
 ) -> list[_PolarModesCase]: ...
 def response(

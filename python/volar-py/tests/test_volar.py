@@ -3714,7 +3714,9 @@ def test_modes_stubs_follow_the_schema():
     # The library's case objects: the schema's required keys only (the
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
-    assert req == set(defs["case"]["required"]) and opt == {"matrices", "cg_margin", "margins", "designs"}
+    assert req == set(defs["case"]["required"]) and opt == {"matrices", "cg_margin", "margins", "designs", "force_options"}
+    options = defs["case"]["properties"]["force_options"]
+    assert dicts["_ForceOptions"][0] == set(options["required"]) == set(options["properties"])
     row = defs["case"]["properties"]["margins"]["items"]
     assert dicts["_DerivativeMargin"][0] == set(row["required"]) == set(row["properties"])
     assert dicts["_CgMargin"][0] == set(defs["case"]["properties"]["cg_margin"]["required"])
@@ -5010,6 +5012,117 @@ def test_grid_equals_the_cli_bit_for_bit(sample, fast):
     same_table(other, want)
     assert other["beta"].tolist() == sorted(other["beta"])
     assert "CLa" not in other and "mach" not in other
+
+
+FORCE_OPTIONS = [
+    ({"trailing_legs": True}, ["--trailing-legs"]),
+    ({"profile_drag": False}, ["--no-profile-drag"]),
+    ({"body_velocity": True}, ["--body-velocity"]),
+    (
+        {"trailing_legs": True, "profile_drag": False, "body_velocity": True},
+        ["--trailing-legs", "--no-profile-drag", "--body-velocity"],
+    ),
+]
+
+
+@pytest.mark.parametrize("kwargs, args", FORCE_OPTIONS)
+def test_force_options_equal_the_programs(tmp_path, monkeypatch, kwargs, args):
+    """T3182: OPER's force options on bd, whose sections get `CDCL` polars:
+    every number of the programs' JSON and tables with their options, bit for
+    bit, and none of the numbers without them."""
+    import numpy as np
+
+    polar_folder(tmp_path, "test")
+    for f in RUNS.iterdir():
+        if f.name.startswith("bd.") or f.suffix == ".dat":
+            (tmp_path / f.name).write_bytes(f.read_bytes())
+    text = (RUNS / "bd.avl").read_text(encoding="latin-1")
+    with_drag = text.replace("AFIL\n", "CDCL\n-0.8 0.02 0.3 0.008 1.4 0.03\nAFIL\n")
+    assert with_drag != text
+    (tmp_path / "bd.avl").write_bytes(with_drag.encode("latin-1"))
+    monkeypatch.chdir(tmp_path)
+    plain = volar.solve("bd.avl")
+    got = volar.solve("bd.avl", **kwargs)
+    v = volar_json("solve", "bd.avl", *args)[0]
+    assert v["force_options"] == {
+        "trailing_legs": kwargs.get("trailing_legs", False),
+        "profile_drag": kwargs.get("profile_drag", True),
+        "body_velocity": kwargs.get("body_velocity", False),
+    }
+    want = v["cases"][0]
+    assert got["totals"] == want["totals"] != plain["totals"]
+    assert got["state"] == want["state"] and got["surfaces"] == want["surfaces"]
+    table = volar.solve_table("bd.avl", **kwargs)
+    for name, value in want["totals"].items():
+        assert table[name][0] == value, name
+    want = volar_json("derivs", "bd.avl", *args)[0]["cases"][0]
+    got = volar.derivatives("bd.avl", **kwargs)
+    assert got["derivatives"] == want["derivatives"] != volar.derivatives("bd.avl")["derivatives"]
+    want = volar_json("modes", "bd.avl", "--case", "1", *args)[0]["cases"][0]
+    got = volar.modes("bd.avl", **kwargs)
+    assert got["force_options"] == v["force_options"] == want["force_options"]
+    assert got["eigenvalues"] == want["eigenvalues"]
+    assert got["eigenvalues"] != volar.modes("bd.avl")["eigenvalues"]
+    assert "force_options" not in volar.modes("bd.avl")
+    vary = {"alpha": [0, 4], "mach": [0.1, 0.3]}
+    vary_args = ["--vary", "alpha=0:4:2", "--vary", "mach=0.1:0.3:2", "--derivatives"]
+    columns = volar.grid("bd.avl", vary, derivatives=True, **kwargs)
+    same_table(columns, cli_grid("bd.avl", *vary_args, *args))
+    assert columns["CD"].tolist() != volar.grid("bd.avl", vary)["CD"].tolist()
+    # The loads sum to the forces: all the drag with the options is there.
+    loads, no_options = volar.loads("bd.avl", **kwargs), volar.loads("bd.avl")
+    want = volar_json("loads", "bd.avl", *args)[0]
+    assert len(loads["force"]) == len(want["loads"])
+    assert np.array_equal(loads["force"], [entry["force"] for entry in want["loads"]])
+    assert loads["force"].tobytes() != no_options["force"].tobytes()
+    # A setup keeps them for its states, one by one, in a batch, fast and
+    # trimmed.
+    model = volar.load("bd.avl")
+    setup = model.prepare(mach=0.3, **kwargs)
+    other = model.prepare(mach=0.3)
+    row = 3
+    assert columns["mach"][row] == 0.3
+    delcon = [columns[f"d{k + 1}"][row] for k in range(len(model.controls))]
+    state = {"alpha": columns["alpha"][row], "beta": columns["beta"][row], "delcon": delcon}
+    state["wrot"] = [columns[c][row] for c in ["wx", "wy", "wz"]]
+    one = setup.evaluate(**state)
+    assert all(one[k] == columns[k][row] for k in volar.OUTPUTS)
+    assert setup.evaluate_batch([state])[0] == one != other.evaluate(**state)
+    fast = setup.evaluate(**state, fast=True)
+    assert all(abs(fast[k] - one[k]) < 1e-12 for k in volar.OUTPUTS)
+    trimmed = model.prepare(**kwargs).trim()
+    assert trimmed["outputs"]["CL"] == volar.solve("bd.avl", **kwargs)["totals"]["CL"]
+    if "profile_drag" not in kwargs:
+        # With section polars too.
+        with pytest.warns(UserWarning, match="past their tables' edges"):
+            got = volar.solve("test.avl", polars="test.polars", **kwargs)
+        want = volar_json("solve", "test.avl", "--polars", "test.polars", *args)[0]["cases"][0]
+        assert got["totals"] == want["totals"]
+
+
+def test_force_options_that_are_refused(tmp_path, monkeypatch):
+    polar_folder(tmp_path, "test")
+    monkeypatch.chdir(tmp_path)
+    no_drag = {"profile_drag": False, "polars": "test.polars"}
+    refused = "^profile_drag=False can't go with polars$"
+    for run in [
+        volar.solve,
+        volar.solve_table,
+        volar.derivatives,
+        volar.loads,
+        volar.modes,
+        lambda path, **kwargs: volar.grid(path, {"alpha": [0]}, **kwargs),
+        lambda path, profile_drag, polars: volar.load(path)
+        .prepare(profile_drag=profile_drag)
+        .evaluate(polars=polars),
+    ]:
+        with pytest.raises(ValueError, match=refused):
+            run("test.avl", **no_drag)
+    for kwargs, _ in FORCE_OPTIONS:
+        with pytest.raises(ValueError, match="^convergence can't go with trailing_legs"):
+            volar.solve("test.avl", convergence=True, **kwargs)
+        with pytest.raises(ValueError, match="^stall takes a setup without force options"):
+            volar.load("test.avl").prepare(**kwargs).stall([0.0], polars="test.polars")
 
 
 def test_grid_states_case_and_critical_mach(tmp_path):
