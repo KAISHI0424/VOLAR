@@ -7,7 +7,7 @@ use volar_io::avl::AvlFile;
 use volar_io::fortran_fmt::fortran_g;
 use volar_io::run::read::RunTables;
 use volar_io::run::tables::Parameter;
-use volar_io::userio::{Item, askc_split, getflt_fields};
+use volar_io::userio::{InputEnded, Item, askc_split, getflt_fields};
 
 /// The values `RE` changes besides the run case's.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,11 +45,6 @@ impl References {
         }
     }
 }
-
-/// The input ended while `RE` waited for a line (AVL stops with a
-/// Fortran end-of-file error there).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InputEnded;
 
 /// `RE`'s listing (format 2090) for run case `irun` (from 1), from the
 /// blank line of its `/`.

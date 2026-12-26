@@ -11,7 +11,7 @@ use volar_io::fortran_fmt::fortran_g;
 use volar_io::run::lines::NRMAX;
 use volar_io::run::read::RunTables;
 use volar_io::run::tables::{IPTOT, Parameter, UnitNames};
-use volar_io::userio::{askc_split, getflt_fields, getint_fields, read_reals};
+use volar_io::userio::{self, askc_split, getflt_fields, getint_fields};
 
 /// The run-case fraction `ir/nrun` that `CFRAC` builds for prompts.
 // Ported from AVL 3.52 aoper.f: CFRAC
@@ -141,22 +141,10 @@ impl<'i, I: Iterator<Item = &'i str>> Io<'i, I> {
         self.out.push('\n');
     }
 
-    /// `ASKR(prompt, value)`: a blank line keeps `value`; a line that is
-    /// not a number asks again.
-    // Ported from AVL 3.52 userio.f: ASKR
+    /// [`userio::askr`] on the session's lines.
     fn askr(&mut self, prompt: &str, value: f64) -> Result<f64, ParmodStop> {
-        loop {
-            self.out.push('\n');
-            self.out.push_str(prompt);
-            self.out.push_str("   r>  ");
-            let l: String = self.line()?.chars().take(80).collect();
-            if l.trim_matches(' ').is_empty() {
-                return Ok(value);
-            }
-            if let Ok(f) = read_reals(&l, 1) {
-                return Ok(f[0].value.unwrap_or(value));
-            }
-        }
+        userio::askr(prompt, value, &mut self.input, &mut self.out)
+            .map_err(|_| ParmodStop::InputEnded)
     }
 }
 
@@ -445,43 +433,5 @@ fn session<'i, I: Iterator<Item = &'i str>>(
         if repkey {
             io.say("      Value set for all run cases");
         }
-    }
-}
-
-#[cfg(test)]
-mod askr_tests {
-    use super::{Io, ParmodStop};
-
-    fn ask(lines: &[&'static str], value: f64) -> (Result<f64, ParmodStop>, String) {
-        let mut io = Io {
-            out: String::new(),
-            input: lines.iter().copied(),
-        };
-        let got = io.askr("Enter mass", value);
-        (got, io.out)
-    }
-
-    const PROMPT: &str = "\nEnter mass   r>  ";
-
-    /// T1876: ASKR keeps the value on a blank line, takes a number, asks
-    /// again (prompt repeated) after a line that is not a number, keeps the
-    /// value on a null (`,`), reads only the first 80 characters, and stops
-    /// when the input ends.
-    #[test]
-    fn askr_reads_as_avl() {
-        assert_eq!(ask(&[""], 3.0), (Ok(3.0), PROMPT.to_string()));
-        assert_eq!(ask(&["   "], 3.0).0, Ok(3.0));
-        assert_eq!(ask(&["2.5"], 3.0), (Ok(2.5), PROMPT.to_string()));
-        assert_eq!(ask(&[" -1e2 7"], 3.0).0, Ok(-100.0));
-        assert_eq!(ask(&["abc", "x1", "4"], 3.0), (Ok(4.0), PROMPT.repeat(3)));
-        assert_eq!(ask(&[","], 3.0).0, Ok(3.0));
-        let past_80 = format!("{}9", " ".repeat(80));
-        let leaked: &'static str = Box::leak(past_80.into_boxed_str());
-        assert_eq!(ask(&[leaked], 3.0).0, Ok(3.0));
-        assert_eq!(
-            ask(&["abc"], 3.0),
-            (Err(ParmodStop::InputEnded), PROMPT.repeat(2))
-        );
-        assert_eq!(ask(&[], 3.0).0, Err(ParmodStop::InputEnded));
     }
 }

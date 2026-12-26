@@ -18,7 +18,7 @@ use volar_io::run::mass::MassValues;
 use volar_io::run::read::RunTables;
 use volar_io::run::tables::{Parameter, UnitNames};
 use volar_io::text::byte_field;
-use volar_io::userio::{askc_split, getflt_fields, getint_fields, read_reals};
+use volar_io::userio::{self, InputEnded, askc_split, getflt_fields, getint_fields};
 
 /// Which `TRMSET` menu: `KTRIM`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,11 +28,6 @@ pub enum TrimKind {
     /// `C2`: steady pitch rate, looping flight (`KTRIM` = 2).
     Looping,
 }
-
-/// The input ended while `TRMSET` waited for a line (AVL stops with a
-/// Fortran end-of-file error there).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InputEnded;
 
 /// What `TRMSET` works on besides the input.
 #[derive(Debug)]
@@ -163,21 +158,9 @@ impl<'i, I: Iterator<Item = &'i str>> Io<'_, 'i, I> {
         }
     }
 
-    /// `ASKR(prompt, value)`: a blank line keeps `value`; a line that is
-    /// not a number asks again.
+    /// [`userio::askr`] on the menu's lines.
     fn askr(&mut self, prompt: &str, value: f64) -> Result<f64, InputEnded> {
-        loop {
-            self.out.push('\n');
-            self.out.push_str(prompt);
-            self.out.push_str("   r>  ");
-            let l: String = self.line()?.chars().take(80).collect();
-            if l.trim_matches(' ').is_empty() {
-                return Ok(value);
-            }
-            if let Ok(f) = read_reals(&l, 1) {
-                return Ok(f[0].value.unwrap_or(value));
-            }
-        }
+        userio::askr(prompt, value, self.input, self.out)
     }
 }
 

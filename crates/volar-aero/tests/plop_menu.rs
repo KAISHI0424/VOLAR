@@ -2,8 +2,8 @@
 //! `tests/data/plop` (every visit of the menu byte for byte), and what each
 //! command leaves in the options.
 
-use volar_aero::options::InputEnded;
 use volar_aero::plotmenu::{PlotOptions, plot_listing, plot_menu};
+use volar_io::userio::InputEnded;
 use volar_testdata::workspace_root;
 
 /// Runs the menu on `keys` (it must leave it) and returns the text.

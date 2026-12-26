@@ -3,9 +3,7 @@
 //! menu is kept for sessions that go through it (`volar replay`).
 
 use volar_io::fortran_fmt::fortran_f;
-use volar_io::userio::{askc_split, getflt, read_reals};
-
-use crate::options::InputEnded;
+use volar_io::userio::{InputEnded, askc_split, askr, getflt};
 
 /// AVL's plot options, as its main program sets them ([`Default`]).
 #[derive(Debug, Clone, PartialEq)]
@@ -102,30 +100,6 @@ pub fn plot_listing(o: &PlotOptions) -> String {
     )
 }
 
-/// `ASKR(prompt, value)`: a blank line keeps the value, a line that is not a
-/// number asks again.
-// Ported from AVL 3.52 userio.f: ASKR
-fn askr<'i>(
-    prompt: &str,
-    value: &mut f64,
-    input: &mut impl Iterator<Item = &'i str>,
-    out: &mut String,
-) -> Result<(), InputEnded> {
-    loop {
-        out.push('\n');
-        out.push_str(prompt);
-        out.push_str("   r>  ");
-        let l: String = input.next().ok_or(InputEnded)?.chars().take(80).collect();
-        if l.trim_matches(' ').is_empty() {
-            return Ok(());
-        }
-        if let Ok(f) = read_reals(&l, 1) {
-            *value = f[0].value.unwrap_or(*value);
-            return Ok(());
-        }
-    }
-}
-
 /// `OPLSET`: the menu, then commands until a blank line or `0`. The first
 /// letter counts. `G`, `C`, `I` and `B` toggle, `O` swaps the page's
 /// dimensions, `R` (not listed) reverses the colours, and `S`, `A`, `P`,
@@ -150,7 +124,10 @@ pub fn plot_menu<'i>(
         let mut pair = |v: &mut [f64; 2], names: [&str; 2], out: &mut String| {
             let n = n.min(2);
             v[..n].copy_from_slice(&r[..n]);
-            (n..2).try_for_each(|k| askr(names[k], &mut v[k], input, out))
+            for k in n..2 {
+                v[k] = askr(names[k], v[k], input, out)?;
+            }
+            Ok(())
         };
         match command.chars().next().unwrap_or(' ').to_ascii_uppercase() {
             '0' | ' ' => return Ok(()),
@@ -168,18 +145,18 @@ pub fn plot_menu<'i>(
                 out,
             )?,
             'S' if n > 0 => o.size = r[0],
-            'S' => askr("Enter size (in)", &mut o.size, input, out)?,
+            'S' => o.size = askr("Enter size (in)", o.size, input, out)?,
             'A' if n > 0 => o.aspect = r[0],
-            'A' => askr("Enter aspect ratio", &mut o.aspect, input, out)?,
+            'A' => o.aspect = askr("Enter aspect ratio", o.aspect, input, out)?,
             'F' if n > 0 => o.font = r[0],
-            'F' => askr("Enter character font size", &mut o.font, input, out)?,
+            'F' => o.font = askr("Enter character font size", o.font, input, out)?,
             'W' => {
-                let mut share = o.screen.abs();
-                if n > 0 {
-                    share = r[0];
+                let share = if n > 0 {
+                    r[0]
                 } else {
-                    askr("Enter window/screen size fraction", &mut share, input, out)?;
-                }
+                    let now = o.screen.abs();
+                    askr("Enter window/screen size fraction", now, input, out)?
+                };
                 // SIGN(ASF, SCRNFR): the orientation stays.
                 o.screen = share.abs().copysign(o.screen);
             }
