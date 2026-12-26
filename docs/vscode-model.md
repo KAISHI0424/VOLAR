@@ -72,6 +72,7 @@ y right, z up), in the file's length unit.
 | `surfaces[].name`, `source`, `image` | | Name; 0-based index of the `SURFACE` in the file (the model tree's `surfaces`); `true` for an image (it follows its surface and shares its `source`) |
 | `surfaces[].component`, `chordwise`, `spanwise` | number | `COMPONENT` index, vortices per strip, strips |
 | `surfaces[].strips` | array | Per strip, 4 corners: leading edge left and right, trailing edge right and left (`RLE1`, `RLE2`, `RLE2 + CHORD2 x`, `RLE1 + CHORD1 x`: flat chord lines, as AVL plots them) |
+| `surfaces[].sections` | array | Per `SECTION` of the file, in its order, `[leading edge, trailing edge]` of its placed flat chord line (`SCALE`, `TRANSLATE`; mirrored for an image), a side of a strip: what the 3D view outlines for a section picked in the tree (T2881) |
 | `surfaces[].panels` | array | Per vortex element, 4 corners in the same order, at the chord fractions `XPT` of `MAKESURF` (summed from `DXV / CHORDV`; the last edge is the trailing edge). The panels tile each strip exactly |
 | `surfaces[].boundLegs` | array | Per vortex element, `[RV1, RV2]` |
 | `surfaces[].controlPoints` | array | Per vortex element, `RC` |

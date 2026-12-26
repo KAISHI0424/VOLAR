@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "url";
 import { selectionOf, stripNodeOf } from "../panels/selection";
 
-type Sel = { kind: string; index: number; strip?: number } | null;
+type Sel = { kind: string; index: number; strip?: number; section?: number } | null;
 type Quad = number[][];
 interface Scene {
   status: string;
@@ -63,8 +63,11 @@ test("tree ids select a surface or a body, the same in the panel and the extensi
   const m = await scene();
   const cases: [unknown, Sel][] = [
     ["surface/0", { kind: "surface", index: 0 }],
-    ["surface/2/section/3", { kind: "surface", index: 2 }],
-    ["surface/1/section/1/control/0", { kind: "surface", index: 1 }],
+    ["surface/2/section/3", { kind: "surface", index: 2, section: 2 }],
+    ["surface/1/section/1/control/0", { kind: "surface", index: 1, section: 0 }],
+    ["surface/1/section/12/design/1", { kind: "surface", index: 1, section: 11 }],
+    ["surface/1/section/0", { kind: "surface", index: 1 }],
+    ["surface/1/section/2x", { kind: "surface", index: 1 }],
     ["body/4", { kind: "body", index: 4 }],
     ["surfaces", null],
     ["bodies", null],
@@ -334,6 +337,53 @@ test("the box around a selection", async () => {
   };
   const round = box(m.buildScene(body), body, { kind: "body", index: 0 });
   assert.deepStrictEqual(round, { min: [0, 0.5, -0.5], max: [2, 1.5, 0.5] });
+});
+
+// T2881: a section picked in the tree: its line on the surface and its image.
+test("the chord lines of a section, and the box the camera turns to", async () => {
+  const m = (await scene()) as unknown as {
+    buildScene(g: unknown): unknown;
+    sectionLines(g: unknown, sel: unknown): number[];
+    selectionBox(s: unknown, g: unknown, sel: unknown): { min: number[]; max: number[] } | null;
+    keptSelection(g: unknown, sel: unknown): unknown;
+  };
+  const g = vanilla() as {
+    surfaces: { source: number; image: boolean; strips: number[][][]; sections: number[][][] }[];
+  };
+  const s = m.buildScene(g);
+  const [wing, image] = g.surfaces;
+  assert.deepStrictEqual([wing.source, wing.image, image.source, image.image], [0, false, 0, true]);
+  const tip = wing.sections.length - 1;
+  for (const section of [0, tip]) {
+    const pick = { kind: "surface", index: 0, section };
+    const lines = m.sectionLines(g, pick);
+    assert.deepStrictEqual(lines, [...wing.sections[section].flat(), ...image.sections[section].flat()]);
+    // The image's line is the wing's, mirrored in y.
+    lines.slice(0, 6).forEach((x, i) => assert.ok(close(i % 3 === 1 ? -x : x, lines[6 + i]), String(i)));
+    // The camera turns to the file's own wing, not to the middle of the two.
+    const [le, te] = wing.sections[section];
+    assert.deepStrictEqual(m.selectionBox(s, g, pick), { min: le, max: te });
+    assert.deepStrictEqual(m.keptSelection(g, pick), pick);
+  }
+  // The root's and the tip's lines are the outer sides of the first and the last strip.
+  assert.deepStrictEqual(wing.sections[0], [wing.strips[0][0], wing.strips[0][3]]);
+  const last = wing.strips[wing.strips.length - 1];
+  assert.deepStrictEqual(wing.sections[tip], [last[1], last[2]]);
+  // No section, one the surface lacks, or a geometry without them: the surface stays selected.
+  const surface = { kind: "surface", index: 0 };
+  assert.deepStrictEqual(m.sectionLines(g, surface), []);
+  const gone = { kind: "surface", index: 0, section: tip + 1 };
+  assert.deepStrictEqual(m.sectionLines(g, gone), []);
+  assert.deepStrictEqual(m.keptSelection(g, gone), surface);
+  assert.deepStrictEqual(m.selectionBox(s, g, gone), m.selectionBox(s, g, surface));
+  const old = { surfaces: g.surfaces.map((x) => ({ ...x, sections: undefined })) };
+  assert.deepStrictEqual(m.sectionLines(old, { ...surface, section: 0 }), []);
+  const bad = { surfaces: [{ ...wing, sections: [[[NaN, 0, 0], wing.sections[0][1]]] }] };
+  assert.deepStrictEqual(m.sectionLines(bad, { ...surface, section: 0 }), []);
+  for (const none of [null, undefined, { kind: "strip", index: 0, strip: 1 }, { kind: "body", index: 0 }]) {
+    assert.deepStrictEqual(m.sectionLines(g, none), []);
+  }
+  assert.deepStrictEqual(m.sectionLines(null, { ...surface, section: 0 }), []);
 });
 
 // T1687: a redrawn geometry keeps a strip selection only while it has that strip.

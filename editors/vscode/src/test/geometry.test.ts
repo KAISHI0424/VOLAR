@@ -81,13 +81,13 @@ suite("3D geometry panel", () => {
     );
 
     // Tree ids select the surface and its image, sections select their
-    // surface, other items select nothing.
+    // surface (and mark themselves on it), other items select nothing.
     assert.deepStrictEqual(await selectAndWait(geometry, "surface/0"), {
       selection: { kind: "surface", index: 0 },
       highlighted: 2,
     });
     assert.deepStrictEqual(await selectAndWait(geometry, "surface/2/section/1"), {
-      selection: { kind: "surface", index: 2 },
+      selection: { kind: "surface", index: 2, section: 0 },
       highlighted: 1,
     });
     assert.deepStrictEqual(await selectAndWait(geometry, "body/0"), {
@@ -926,6 +926,19 @@ suite("3D geometry panel", () => {
     geometry.select("surface/0/section/1");
     const stays = await part;
     assert.deepStrictEqual([stays.found, stays.moved, stays.target], [true, false, wing.target]);
+    // T2881: the section's chord line is marked, on the wing and on its image; the whole wing's isn't.
+    assert.deepStrictEqual([wing.lines, stays.lines], [0, 2]);
+    // Out of view, the camera turns to the middle of the tip's own chord line.
+    await point(edge);
+    part = chosen();
+    geometry.select("surface/0/section/2");
+    const tip = await part;
+    assert.deepStrictEqual(
+      [tip.selection, tip.found, tip.moved, tip.lines],
+      [{ kind: "surface", index: 0, section: 1 }, true, true, 2],
+    );
+    assert.ok(tip.target[1] > 1, String(tip.target));
+    assert.ok(tip.distance < wing.distance, String(tip.distance));
     part = chosen();
     geometry.select("controls/0");
     const nothing = await part;

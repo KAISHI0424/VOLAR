@@ -94,6 +94,8 @@ export interface SelectionShownReport {
   readonly moved: boolean;
   readonly target: readonly number[];
   readonly distance: number;
+  /** T2881: how many lines outline it: a strip's four, a section's one and its image's. */
+  readonly lines: number;
 }
 
 /** T1710: the 3D panel's answer to mark: the vortex or strip and how many lines outline it. */
@@ -807,6 +809,7 @@ export class GeometryPanel implements vscode.Disposable {
         moved: m.moved === true,
         target: Array.isArray(m.target) ? m.target.map(Number) : [],
         distance: Number(m.distance),
+        lines: Number(m.lines),
       });
     } else if (m.type === "turned") {
       this.turned.fire({

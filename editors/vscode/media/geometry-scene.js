@@ -16,7 +16,9 @@ export const SCHEMA = 1;
 /**
  * What a model-tree item selects in the 3D view: a surface or a body by its
  * 0-based index in the file (the geometry's `source`), or nothing.
- * Tree ids: `surface/<i>`, `surface/<i>/section/...`, `body/<i>`.
+ * Tree ids: `surface/<i>`, `surface/<i>/section/...`, `body/<i>`. T2881: a
+ * section (or a control or design variable on it) also gives `section`, its
+ * place on the surface from 0.
  */
 export function selectionOf(nodeId) {
   if (typeof nodeId !== "string") {
@@ -26,6 +28,10 @@ export function selectionOf(nodeId) {
   const strip = /^runcase\/\d+\/strips\/(\d+)\/(\d+)$/.exec(nodeId);
   if (strip !== null) {
     return { kind: "strip", index: Number(strip[1]), strip: Number(strip[2]) };
+  }
+  const section = /^surface\/(\d+)\/section\/([1-9]\d*)(\/|$)/.exec(nodeId);
+  if (section !== null) {
+    return { kind: "surface", index: Number(section[1]), section: Number(section[2]) - 1 };
   }
   const m = /^(surface|body)\/(\d+)(\/|$)/.exec(nodeId);
   return m === null ? null : { kind: m[1], index: Number(m[2]) };
@@ -723,19 +729,39 @@ export function restoredView(state) {
   };
 }
 
-/** T136: the outline of strip `strip` of geometry surface `index`, as line segments (empty when there is none). */
 /**
  * T1687: `selection` after the geometry is redrawn as `geometry`: a strip
  * selection stays while that surface still has that strip, else it goes
- * (null); other selections stay.
+ * (null); T2881: a section the surface lacks leaves the surface selected;
+ * other selections stay.
  */
 export function keptSelection(geometry, selection) {
+  if (selection?.section !== undefined && sectionLines(geometry, selection).length === 0) {
+    return { kind: selection.kind, index: selection.index };
+  }
   if (selection?.kind !== "strip") {
     return selection ?? null;
   }
   return Array.isArray(geometry?.surfaces?.[selection.index]?.strips?.[selection.strip]) ? selection : null;
 }
 
+/**
+ * T2881: the chord line of the section that `selection` picks, leading edge
+ * first, as line segments: the file's own surface's, then its image's
+ * (empty when it picks no section, or one the geometry lacks).
+ */
+export function sectionLines(geometry, selection) {
+  if (selection?.kind !== "surface" || selection.section === undefined) {
+    return [];
+  }
+  return (geometry?.surfaces ?? [])
+    .filter((s) => s.source === selection.index)
+    .map((s) => s.sections?.[selection.section])
+    .filter((line) => Array.isArray(line) && line.length === 2 && line.every(finite))
+    .flatMap(([le, te]) => [...le.slice(0, 3), ...te.slice(0, 3)]);
+}
+
+/** T136: the outline of strip `strip` of geometry surface `index`, as line segments (empty when there is none). */
 export function stripOutline(geometry, index, strip) {
   const q = geometry?.surfaces?.[index]?.strips?.[strip];
   return Array.isArray(q) ? quadEdges([q]) : [];
@@ -868,20 +894,24 @@ export function stripSize(geometry, index, strip) {
 
 /**
  * T2873: the box `{min, max}` around what `selection` highlights in `scene`
- * (`buildScene(geometry)`): a surface or body with its image, or a strip;
- * null when it highlights nothing with a place.
+ * (`buildScene(geometry)`): a surface or body with its image, or a strip,
+ * or (T2881) a section's chord line on the file's own surface, not its
+ * image; null when it highlights nothing with a place.
  */
 export function selectionBox(scene, geometry, selection) {
   if (scene === null || selection === null) {
     return null;
   }
+  const section = sectionLines(geometry, selection).slice(0, 6);
   const flat =
     selection.kind === "strip"
       ? stripOutline(geometry, selection.index, selection.strip)
-      : [
-          ...scene.surfaces.filter((s) => isSelected(selection, "surface", s)).map((s) => s.triangles),
-          ...scene.bodies.filter((b) => isSelected(selection, "body", b)).map((b) => b.lines),
-        ].flat();
+      : section.length > 0
+        ? section
+        : [
+            ...scene.surfaces.filter((s) => isSelected(selection, "surface", s)).map((s) => s.triangles),
+            ...scene.bodies.filter((b) => isSelected(selection, "body", b)).map((b) => b.lines),
+          ].flat();
   if (flat.length === 0) {
     return null;
   }
