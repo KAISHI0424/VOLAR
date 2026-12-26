@@ -888,11 +888,7 @@ impl Server {
                     let avl = volar_io::case::companion_path(&path, "avl");
                     let avl_text = diagnostics::path_to_uri(&avl)
                         .and_then(|u| self.documents.get(&u).map(|(d, _)| d.text().to_string()))
-                        .or_else(|| {
-                            std::fs::read(&avl)
-                                .ok()
-                                .map(|b| String::from_utf8_lossy(&b).into_owned())
-                        });
+                        .or_else(|| std::fs::read(&avl).ok().map(|b| diagnostics::file_text(&b)));
                     avl_text
                         .and_then(|a| run::control_name_range_in_run(&a, doc.text(), tp.position))
                 }
@@ -906,9 +902,7 @@ impl Server {
                         let uri = diagnostics::path_to_uri(p)?;
                         match self.documents.get(&uri) {
                             Some((d, _)) => Some(d.text().to_string()),
-                            None => std::fs::read(p)
-                                .ok()
-                                .map(|b| String::from_utf8_lossy(&b).into_owned()),
+                            None => std::fs::read(p).ok().map(|b| diagnostics::file_text(&b)),
                         }
                     })
                 }
@@ -936,19 +930,19 @@ impl Server {
                 let uri = diagnostics::path_to_uri(p)?;
                 match self.documents.get(&uri) {
                     Some((d, _)) => Some(d.text().to_string()),
-                    None => std::fs::read(p)
-                        .ok()
-                        .map(|b| String::from_utf8_lossy(&b).into_owned()),
+                    None => std::fs::read(p).ok().map(|b| diagnostics::file_text(&b)),
                 }
             };
             // T2489: a run case title first.
             let title = (language == RUN_LANGUAGE)
                 .then(|| {
+                    let bytes = diagnostics::load_bytes(doc.text(), Some(&path));
                     run::run_title_rename(
                         doc.text(),
                         &tp.text_document.uri,
                         tp.position,
                         &p.new_name,
+                        volar_io::text::decode(&bytes).latin1,
                     )
                 })
                 .and_then(Result::transpose);

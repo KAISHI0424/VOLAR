@@ -8,21 +8,35 @@
 use std::path::{Path, PathBuf};
 
 use lsp_types::{Diagnostic, DiagnosticSeverity, Position, Range, Uri};
+use volar_io::text::{decode, latin1_bytes};
 
 /// The `source` every VOLAR diagnostic carries.
 pub const SOURCE: &str = "volar";
 
-/// The bytes VOLAR loads for an open document: the file's bytes on disk when
-/// they read as exactly the editor's text (so a Latin-1 file is loaded as
-/// `volar check` loads it, counting bytes as AVL does), otherwise the text as
-/// UTF-8, which is how the editor saves it by default.
+/// The bytes VOLAR loads for an open document: the bytes the editor saves,
+/// so AVL's limits count them as `volar check` counts the saved file's.
+/// That is the file's bytes on disk when they read as exactly the editor's
+/// text, a byte per character for an edited file that is Latin-1 on disk
+/// (T3195; an editor shows its letters only when it reads it, and so saves
+/// it, as Latin-1), and otherwise the text as UTF-8, the default of editors.
 pub fn load_bytes(text: &str, path: Option<&Path>) -> Vec<u8> {
-    if let Some(disk) = path.and_then(|p| std::fs::read(p).ok())
-        && volar_io::text::decode(&disk).text == text
-    {
+    let Some(disk) = path.and_then(|p| std::fs::read(p).ok()) else {
+        return text.as_bytes().to_vec();
+    };
+    let saved = decode(&disk);
+    if saved.text == text {
         return disk;
     }
-    text.as_bytes().to_vec()
+    saved
+        .latin1
+        .then(|| latin1_bytes(text))
+        .flatten()
+        .unwrap_or_else(|| text.as_bytes().to_vec())
+}
+
+/// The text of a file's bytes, read as VOLAR reads them.
+pub fn file_text(bytes: &[u8]) -> String {
+    decode(bytes).text.into_owned()
 }
 
 /// Diagnostics for the text of an `.avl` file at `path` (if it has one on
@@ -32,7 +46,7 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
     let bytes = load_bytes(text, path);
     match volar_geom::input::load_avl_bytes(&bytes, dir) {
         Ok(file) => {
-            let latin1 = volar_io::text::decode(&bytes).latin1;
+            let latin1 = decode(&bytes).latin1;
             let mesh = volar_geom::mesh::Mesh::from_avl(&file, dir, latin1).ok();
             let mesh = mesh.as_ref();
             file.warnings

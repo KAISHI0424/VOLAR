@@ -1369,6 +1369,86 @@ fn avl_variable_names_are_highlighted() {
     }
 }
 
+/// T3195: a title's width is counted in the bytes the file is saved with:
+/// 38 umlauts after two blanks fit AVL's 40 bytes in Latin-1, not in UTF-8,
+/// and the blanks after the title keep the line's bytes.
+#[test]
+fn a_renamed_title_is_counted_in_the_files_bytes() {
+    use volar_io::avl::avl_bytes;
+    use volar_lsp::run::run_title_rename;
+    let uri: lsp_types::Uri = "file:///r.run".parse().unwrap();
+    for (folder, latin1) in [("latin1", true), ("utf8", false)] {
+        let path =
+            volar_testdata::workspace_root().join(format!("tests/data/accents/{folder}/plane.run"));
+        let bytes = std::fs::read(path).unwrap();
+        let text = volar_io::text::decode(&bytes).text;
+        let line = text.lines().nth(2).unwrap();
+        assert!(line.contains("Schr\u{e4}ge"), "{line}");
+        let at = Position::new(2, 17);
+        let rename = |to: &str| run_title_rename(&text, &uri, at, to, latin1);
+        let edit = rename("B\u{f6}e").unwrap().unwrap();
+        let e = &edit.changes.unwrap()[&uri][0];
+        let start = e.range.start.character as usize;
+        assert_eq!(e.range.end.character as usize, line.chars().count());
+        let old: String = line.chars().skip(start).collect();
+        assert_eq!(e.new_text.trim_end(), "B\u{f6}e");
+        assert_eq!(avl_bytes(&e.new_text, latin1), avl_bytes(&old, latin1));
+        assert_eq!(rename(&"\u{f6}".repeat(38)).is_ok(), latin1);
+        assert!(rename(&"\u{f6}".repeat(39)).is_err());
+        assert!(rename(&"\u{f6}".repeat(19)).is_ok());
+    }
+}
+
+/// T3195: the names of a Latin-1 model are matched in its `.run` file, as
+/// saved and with unsaved edits, as in the UTF-8 one: no marks, the run
+/// cases, the names offered after `->` and the way to the model.
+#[test]
+fn a_latin1_models_names_are_known() {
+    use volar_lsp::run::{run_cases, run_diagnostics};
+    let mut offered = Vec::new();
+    for folder in ["latin1", "utf8"] {
+        let dir = volar_testdata::workspace_root()
+            .join("tests/data/accents")
+            .join(folder);
+        let read = |f: &str| {
+            let bytes = std::fs::read(dir.join(f)).unwrap();
+            volar_io::text::decode(&bytes).text.into_owned()
+        };
+        let (path, avl) = (dir.join("plane.run"), dir.join("plane.avl"));
+        let (run, model) = (read("plane.run"), read("plane.avl"));
+        let edited = run.replacen("1.50000", "1.25000", 1);
+        assert_ne!(edited, run);
+        for text in [&run, &edited] {
+            assert_eq!(run_diagnostics(text, Some(&path)), vec![], "{folder}");
+        }
+        // A changed name is one the model hasn't.
+        let wrong = edited.replacen("Kl\u{f6}ppe  ", "Kl\u{e4}ppe  ", 2);
+        assert_ne!(wrong, edited);
+        assert!(!run_diagnostics(&wrong, Some(&path)).is_empty(), "{folder}");
+        let cases = run_cases(&avl, &format!("{model}\n"), Some(&edited));
+        assert_eq!(cases["error"], serde_json::Value::Null);
+        assert!(!cases["cases"].as_array().unwrap().is_empty());
+        let row = run.lines().position(|l| l.contains("Kl\u{f6}ppe")).unwrap() as u32;
+        let names: Vec<String> =
+            volar_lsp::run::run_constraint_completion(&run, Some(&path), Position::new(row, 16))
+                .into_iter()
+                .map(|i| i.label)
+                .collect();
+        assert!(
+            names.contains(&"Kl\u{f6}ppe".to_string()),
+            "{folder}: {names:?}"
+        );
+        assert!(names.contains(&"Ruder".to_string()));
+        offered.push(names.len());
+        let there = volar_lsp::run::run_definition(&run, Some(&path), Position::new(row, 2));
+        let Some(lsp_types::GotoDefinitionResponse::Array(found)) = there else {
+            panic!("{folder}: no definition");
+        };
+        assert_eq!(found.len(), 2, "{folder}");
+    }
+    assert_eq!(offered[0], offered[1]);
+}
+
 /// T2489: Rename Symbol on a run case title.
 #[test]
 fn renaming_a_run_case_title() {
@@ -1390,7 +1470,7 @@ fn renaming_a_run_case_title() {
     );
     assert_eq!(run_title_range(&run, Position::new(row, 3)), None);
     assert_eq!(run_title_range(&run, Position::new(row + 2, 3)), None);
-    let edit = run_title_rename(&run, &uri, Position::new(row, s + 2), "cruise")
+    let edit = run_title_rename(&run, &uri, Position::new(row, s + 2), "cruise", false)
         .unwrap()
         .unwrap();
     let e = &edit.changes.unwrap()[&uri][0];
@@ -1410,14 +1490,14 @@ fn renaming_a_run_case_title() {
     assert_eq!((index, title.as_str()), (1, "cruise"));
     // 40 bytes after the colon at most: the two blanks count.
     let fits = "x".repeat(38);
-    assert!(run_title_rename(&run, &uri, Position::new(row, s + 2), &fits).is_ok());
+    assert!(run_title_rename(&run, &uri, Position::new(row, s + 2), &fits, false).is_ok());
     let long = "x".repeat(39);
     assert_eq!(
-        run_title_rename(&run, &uri, Position::new(row, s + 2), &long).unwrap_err(),
+        run_title_rename(&run, &uri, Position::new(row, s + 2), &long, false).unwrap_err(),
         format!("AVL reads only the 40 bytes after the colon: `{long}` would be cut")
     );
     assert!(
-        run_title_rename(&run, &uri, Position::new(row, 3), "x")
+        run_title_rename(&run, &uri, Position::new(row, 3), "x", false)
             .unwrap()
             .is_none()
     );

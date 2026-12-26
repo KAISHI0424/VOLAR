@@ -498,7 +498,7 @@ pub fn shape_file_summary(file: &std::path::Path) -> Option<(String, usize)> {
 }
 
 fn shape_summary(bytes: &[u8]) -> (String, usize) {
-    let text = String::from_utf8_lossy(bytes);
+    let text = crate::diagnostics::file_text(bytes);
     let mut lines = text.lines();
     let first = lines.next().unwrap_or("").trim().to_string();
     let points = lines

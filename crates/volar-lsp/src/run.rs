@@ -10,6 +10,8 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
+use crate::diagnostics::file_text;
+
 /// The request that runs a case.
 pub const METHOD: &str = "volar/run";
 
@@ -404,14 +406,15 @@ impl Unsaved {
         text: &str,
         ext: &'static str,
     ) -> std::io::Result<Option<Unsaved>> {
-        if std::fs::read(saved).is_ok_and(|disk| volar_io::text::decode(&disk).text == text) {
+        let bytes = crate::diagnostics::load_bytes(text, Some(saved));
+        if std::fs::read(saved).is_ok_and(|disk| disk == bytes) {
             return Ok(None);
         }
         static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = avl.parent().unwrap_or(Path::new("."));
         let path = dir.join(format!(".volar-unsaved-{}-{n}.{ext}", std::process::id()));
-        std::fs::write(&path, text)?;
+        std::fs::write(&path, bytes)?;
         Ok(Some(Unsaved { path, ext }))
     }
 
@@ -1551,13 +1554,16 @@ pub fn run_title_range(text: &str, pos: lsp_types::Position) -> Option<lsp_types
 /// T2489: rename the title of the `Run case N:` header at `pos`. The title
 /// and the blanks after it are replaced by the new title padded to the
 /// same width (when it fits). Refused (Err) when the new title would pass
-/// the 40 bytes after the colon that AVL reads. `Ok(None)` off a title.
+/// the 40 bytes after the colon that AVL reads (a byte per letter for a file
+/// that is saved in Latin-1, `latin1`). `Ok(None)` off a title.
 pub fn run_title_rename(
     text: &str,
     uri: &lsp_types::Uri,
     pos: lsp_types::Position,
     new_title: &str,
+    latin1: bool,
 ) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
+    use volar_io::avl::avl_bytes;
     use volar_io::run::lines::TITLE_LEN;
     if run_title_range(text, pos).is_none() {
         return Ok(None);
@@ -1567,17 +1573,14 @@ pub fn run_title_rename(
     let colon = line.find(':').unwrap_or(0);
     let (s, _) = title_span(line, colon);
     let new_title = new_title.trim();
-    if s - (colon + 1) + new_title.len() > TITLE_LEN {
+    let new_width = avl_bytes(new_title, latin1);
+    if avl_bytes(&line[colon + 1..s], latin1) + new_width > TITLE_LEN {
         return Err(format!(
             "AVL reads only the {TITLE_LEN} bytes after the colon: `{new_title}` would be cut"
         ));
     }
-    let width = line.len() - s;
-    let new = if new_title.len() < width {
-        format!("{new_title:<width$}")
-    } else {
-        new_title.to_string()
-    };
+    let blanks = avl_bytes(&line[s..], latin1).saturating_sub(new_width);
+    let new = format!("{new_title}{}", " ".repeat(blanks));
     let col = |b: usize| line[..b].encode_utf16().count() as u32;
     let range = lsp_types::Range::new(
         lsp_types::Position::new(pos.line, col(s)),
@@ -1860,10 +1863,7 @@ pub fn run_control_references(
         return Vec::new();
     };
     let avl_path = volar_io::case::companion_path(run_path, "avl");
-    let Some(avl_text) = std::fs::read(&avl_path)
-        .ok()
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-    else {
+    let Some(avl_text) = std::fs::read(&avl_path).ok().map(|b| file_text(&b)) else {
         return Vec::new();
     };
     let (Some(avl_uri), Some(run_uri)) = (
@@ -1937,7 +1937,7 @@ pub fn control_uses_in_run(
     let Some(uri) = crate::diagnostics::path_to_uri(&run_path) else {
         return Vec::new();
     };
-    let text = String::from_utf8_lossy(&bytes);
+    let text = file_text(&bytes);
     let mut out = Vec::new();
     for (k, line) in crate::layout::lsp_lines(&text).into_iter().enumerate() {
         let Some(arrow) = line.find("->") else {
@@ -1996,7 +1996,7 @@ pub fn run_definition(
     let avl = volar_io::case::companion_path(path?, "avl");
     let model = std::fs::read(&avl).ok()?;
     let uri = crate::diagnostics::path_to_uri(&avl)?;
-    let found = control_places(&String::from_utf8_lossy(&model), &uri, name);
+    let found = control_places(&file_text(&model), &uri, name);
     (!found.is_empty()).then_some(lsp_types::GotoDefinitionResponse::Array(found))
 }
 
@@ -2415,7 +2415,7 @@ fn parameter_default(
     use volar_io::run::tables::Parameter as P;
     let header = || {
         let bytes = std::fs::read(volar_io::case::companion_path(path, "avl")).ok()?;
-        volar_io::avl::parse_header(&String::from_utf8_lossy(&bytes)).ok()
+        volar_io::avl::parse_header(&file_text(&bytes)).ok()
     };
     let mass = || {
         let m = volar_io::case::companion_path(path, "mass");
@@ -2530,17 +2530,9 @@ pub fn run_constraint_completion(
         })
         .collect();
     if let Some(avl) = path.map(|p| volar_io::case::companion_path(p, "avl")) {
-        let dir = avl.parent().unwrap_or(Path::new("")).to_path_buf();
-        if let Ok(file) = std::fs::read(&avl)
-            .map_err(|e| e.to_string())
-            .and_then(|b| volar_geom::input::load_avl_bytes(&b, &dir).map_err(|e| e.to_string()))
-        {
-            for c in file.control_name_bytes() {
-                let c = &c[..c.len().min(12)];
-                let name = String::from_utf8_lossy(c).trim_end().to_string();
-                if !name.is_empty() && !names.iter().any(|(n, _)| *n == name) {
-                    names.push((name, "a control deflection of the model, in degrees"));
-                }
+        for name in run_control_names(&avl) {
+            if !name.is_empty() && !names.iter().any(|(n, _)| *n == name) {
+                names.push((name, "a control deflection of the model, in degrees"));
             }
         }
     }
@@ -2682,24 +2674,7 @@ pub fn run_name_fixes(
         return Vec::new();
     };
     let marks = run_diagnostics(text, Some(path));
-    let controls: Vec<String> = {
-        let avl = volar_io::case::companion_path(path, "avl");
-        let dir = avl.parent().unwrap_or(Path::new("")).to_path_buf();
-        std::fs::read(&avl)
-            .ok()
-            .and_then(|b| volar_geom::input::load_avl_bytes(&b, &dir).ok())
-            .map(|f| {
-                f.control_name_bytes()
-                    .iter()
-                    .map(|c| {
-                        String::from_utf8_lossy(&c[..c.len().min(12)])
-                            .trim_end()
-                            .to_string()
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
+    let controls = run_control_names(&volar_io::case::companion_path(path, "avl"));
     let lines = crate::layout::lsp_lines(text);
     let mut out = Vec::new();
     for mark in &marks {
@@ -2877,6 +2852,24 @@ pub fn run_folding(text: &str) -> Vec<lsp_types::FoldingRange> {
         .collect()
 }
 
+/// The control names of the model file `avl`, as a `.run` file has them:
+/// their first 12 bytes. None when the model does not load.
+fn run_control_names(avl: &Path) -> Vec<String> {
+    let dir = avl.parent().unwrap_or(Path::new(""));
+    let Ok(bytes) = std::fs::read(avl) else {
+        return Vec::new();
+    };
+    let latin1 = volar_io::text::decode(&bytes).latin1;
+    let Ok(file) = volar_geom::input::load_avl_bytes(&bytes, dir) else {
+        return Vec::new();
+    };
+    let name = |c: &&[u8]| {
+        let name = volar_io::run::lines::text_of(&c[..c.len().min(12)], latin1);
+        name.trim_end().to_string()
+    };
+    file.control_name_bytes().iter().map(name).collect()
+}
+
 /// The case number of a `Run case N:` line.
 fn header_number(line: &str) -> Option<u64> {
     let rest = line.trim_start().strip_prefix("Run case")?;
@@ -2889,7 +2882,7 @@ fn header_number(line: &str) -> Option<u64> {
 fn cases_beside(text: &str, path: &Path) -> Option<Vec<Value>> {
     let avl = volar_io::case::companion_path(path, "avl");
     let model = std::fs::read(&avl).ok()?;
-    let answer = run_cases(&avl, &String::from_utf8_lossy(&model), Some(text));
+    let answer = run_cases(&avl, &file_text(&model), Some(text));
     answer["cases"].as_array().cloned()
 }
 

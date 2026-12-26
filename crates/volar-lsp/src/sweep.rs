@@ -3334,8 +3334,8 @@ fn all_cases(
     };
     let answer = crate::run::run_cases(
         &model,
-        &String::from_utf8_lossy(&model_bytes),
-        Some(&String::from_utf8_lossy(&run_bytes)),
+        &crate::diagnostics::file_text(&model_bytes),
+        Some(&crate::diagnostics::file_text(&run_bytes)),
     );
     answer["cases"].as_array().cloned().unwrap_or_default()
 }

@@ -872,6 +872,81 @@ fn empty_strips_fixture() {
     assert_eq!(got, fixture);
 }
 
+/// T3195: the unsaved editor of a Latin-1 `.run` file runs with the names
+/// of its Latin-1 model: the copy is Latin-1 too, so the answer is that of
+/// `volar solve` on the edited file as the editor saves it.
+#[test]
+fn an_unsaved_latin1_run_editor_runs() {
+    use volar_lsp::RUN_LANGUAGE;
+    let d = std::env::temp_dir().join(format!(
+        "volar-lsp-unsaved-latin1-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let latin1 = volar_testdata::workspace_root().join("tests/data/accents/latin1");
+    for f in ["plane.avl", "plane.mass", "plane.run", "rumpf.dat"] {
+        std::fs::copy(latin1.join(f), d.join(f)).unwrap();
+    }
+    let text = |f: &str| {
+        let bytes = std::fs::read(d.join(f)).unwrap();
+        volar_io::text::decode(&bytes).text.into_owned()
+    };
+    let edited = text("plane.run").replacen("1.50000", "4.50000", 1);
+    assert_ne!(edited, text("plane.run"));
+    let mut s = Server::new();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_volar").into()));
+    let uri = |f: &str| path_to_uri(&d.join(f)).unwrap();
+    for (f, language, text) in [
+        ("plane.avl", AVL_LANGUAGE, text("plane.avl")),
+        ("plane.run", RUN_LANGUAGE, edited.clone()),
+    ] {
+        s.handle_notification(Notification::new(
+            DidOpenTextDocument::METHOD.to_string(),
+            DidOpenTextDocumentParams {
+                text_document: TextDocumentItem {
+                    uri: uri(f),
+                    language_id: language.into(),
+                    version: 1,
+                    text,
+                },
+            },
+        ));
+        s.take_outbox();
+    }
+    let got = s
+        .handle_request(Request::new(
+            RequestId::from(9),
+            volar_lsp::run::METHOD.to_string(),
+            json!({"textDocument": {"uri": uri("plane.avl").as_str()}, "case": 1}),
+        ))
+        .response_result
+        .unwrap();
+    assert_eq!(got["ok"], json!(true), "{got}");
+    assert_eq!(got["error"], Value::Null, "{got}");
+    assert_eq!(got["stale"], json!(true));
+    let saved = volar_io::text::latin1_bytes(&edited).unwrap();
+    std::fs::write(d.join("saved.run"), saved).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+        .current_dir(&d)
+        .args(["solve", "plane.avl", "--case", "1", "--json", "--quiet"])
+        .args(["--run", "saved.run"])
+        .output()
+        .unwrap();
+    let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let case = &got["result"]["cases"][0];
+    assert_eq!(*case, want["cases"][0]);
+    assert_eq!(
+        case["title"],
+        json!("0\u{b0} Schr\u{e4}ge, gr\u{f6}\u{df}er")
+    );
+    let flap = &case["controls"][0];
+    assert_eq!(flap["name"], json!("Kl\u{f6}ppe"), "{case}");
+    let deflection = flap["deflection"].as_f64().unwrap();
+    assert!((deflection - 4.5).abs() < 1e-12, "{flap}");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
 /// T1639: an open `.run` editor's unsaved text runs: vanilla's `.run` with
 /// a sixth case added (case 5 retitled), not saved, runs case 6 (with its
 /// derivatives and modes) exactly as `volar solve`, `derivs` and `modes`
