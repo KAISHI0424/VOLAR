@@ -152,7 +152,7 @@ pub fn run(
         std::fs::read(keys_path)
     };
     // The answers are read as AVL's files are: UTF-8, or a byte per character.
-    let (keys, keys_latin1) = match read {
+    let (mut keys, mut keys_latin1) = match read {
         Ok(b) => {
             let d = volar_io::text::decode(&b);
             (d.text.replace("\r\n", "\n"), d.latin1)
@@ -198,6 +198,11 @@ pub fn run(
             return ExitCode::from(2);
         }
         latin1 = true;
+    }
+    // T3192: AVL keeps the bytes of UTF-8 answers beside such texts.
+    if latin1 && !keys_latin1 {
+        keys = keys.bytes().map(char::from).collect();
+        keys_latin1 = true;
     }
     let mut units = case
         .mass
@@ -403,7 +408,8 @@ pub fn run(
                 } else {
                     fmsdef = arg.clone();
                 }
-                let name = fmsdef.trim_matches(' ').to_string();
+                let name =
+                    volar_io::text::typed_file_name(fmsdef.trim_matches(' '), latin1).into_owned();
                 fmsdef.clone_from(&name);
                 match std::fs::read(files_dir.join(&name)) {
                     Err(_) => {
@@ -445,7 +451,7 @@ pub fn run(
             // the menus' options stay, the state and the solution go.
             "LOAD" => {
                 let mut text = Vec::new();
-                let read = loaded.read(&arg, || lines.next(), &files_dir, &mut text);
+                let read = loaded.read((&arg, latin1), || lines.next(), &files_dir, &mut text);
                 if !json {
                     let _ = stdout.write_all(&text);
                 }

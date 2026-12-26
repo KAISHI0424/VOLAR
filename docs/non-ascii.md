@@ -32,9 +32,11 @@ a UTF-8 one (T3167). The listings of `volar solve`, `volar derivs`,
 have the blanks AVL's have. The files the commands write in AVL's formats
 (`--mrf`, `--eig`, `--system`, and `--output` of `volar pressures --format
 avl`) hold AVL's bytes, Latin-1 for a Latin-1 file, while what goes to the
-terminal, and any other file, is UTF-8 (T3191). `volar replay` also reads its keystrokes as
-UTF-8 or else as Latin-1, and stops when they are Latin-1 beside a file with
-UTF-8 letters. Checked on `tests/data/accents/`: one model in both
+terminal, and any other file, is UTF-8 (T3191). `volar replay` also reads its
+keystrokes as UTF-8 or else as Latin-1, and stops when they are Latin-1
+beside a file with UTF-8 letters. UTF-8 keystrokes beside a Latin-1 file keep
+their bytes in the listings and saved files, as in AVL, and the files they
+name are the typed ones (T3192). Checked on `tests/data/accents/`: one model in both
 encodings, with every listing AVL prints or writes.
 
 ## AVL's byte limits
@@ -149,7 +151,8 @@ where it has one:
 - `tests/data/avl-quirks/utf8-mass/`: `.mass` files cut at 256, 128, 80
   and 32 bytes (T287).
 - `tests/data/accents/`: every OPER and MODE listing of a model with
-  accented names, as Latin-1 and as UTF-8 (T3167).
+  accented names, as Latin-1 and as UTF-8 (T3167), and a UTF-8 session on
+  the Latin-1 one (T3192).
 - Coordinate files: the UTF-8 files of the `readbl` probe input,
   `tools/probes/data/coord_files.txt` (T288).
 

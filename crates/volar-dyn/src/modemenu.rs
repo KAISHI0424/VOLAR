@@ -426,13 +426,21 @@ pub trait EigFiles {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EigFolder(pub std::path::PathBuf);
 
+impl EigFolder {
+    /// The file AVL opens for the typed `name`.
+    fn path(&self, name: &str) -> std::path::PathBuf {
+        let latin1 = volar_io::text::latin1_widths();
+        self.0.join(&*volar_io::text::typed_file_name(name, latin1))
+    }
+}
+
 impl EigFiles for EigFolder {
     fn exists(&self, name: &str) -> bool {
-        self.0.join(name).is_file()
+        self.path(name).is_file()
     }
 
     fn write(&mut self, name: &str, text: &str) -> std::io::Result<()> {
-        std::fs::write(self.0.join(name), volar_io::text::text_bytes(text))
+        std::fs::write(self.path(name), volar_io::text::text_bytes(text))
     }
 }
 

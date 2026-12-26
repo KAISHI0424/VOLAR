@@ -162,6 +162,57 @@ fn a_session_prints_and_writes_avls_bytes() {
     }
 }
 
+/// T3192: UTF-8 answers on the Latin-1 model. AVL keeps the bytes it was
+/// given, so its listings and the saved files hold both, and the names of
+/// files are the typed ones.
+#[test]
+fn utf8_answers_beside_latin1_names() {
+    let dir = model("latin1", "mixed");
+    let keys = data().join("plane-mixed.keys");
+    let log = data().join("plane-mixed.log");
+    let out = volar(
+        &dir,
+        &[
+            "replay",
+            "plane",
+            keys.to_str().unwrap(),
+            "--start-up",
+            "--round-off",
+            "--skip-mode-shapes",
+            "--check",
+            log.to_str().unwrap(),
+        ],
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    let has = |t: &[u8]| out.stdout.windows(t.len()).any(|w| w == t);
+    assert!(has("K\u{fc}rzer".as_bytes()));
+    assert!(has(b"Gr\xf6\xdfe") || has(b"gr\xf6\xdfer"));
+
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|f| f.unwrap().file_name().into_string().unwrap())
+        .filter(|f| !f.starts_with("plane.") && f != "rumpf.dat")
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "Kr\u{e4}fte.txt",
+            "Schr\u{e4}ge.dat",
+            "gr\u{f6}\u{df}e.run",
+            "\u{dc}berf\u{fc}hrung.eig"
+        ]
+    );
+    for (ours, avls) in [(0, "ft.txt"), (2, "out.run"), (3, "m.eig")] {
+        let got = std::fs::read(dir.join(&names[ours])).unwrap();
+        let want = std::fs::read(data().join("mixed").join(avls)).unwrap();
+        same_text(&got, &want, avls);
+    }
+    assert!(std::fs::read(dir.join(&names[1])).unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The commands of the program print the listings of a Latin-1 file as text
 /// (UTF-8), each letter with the blanks AVL's own file has.
 #[test]

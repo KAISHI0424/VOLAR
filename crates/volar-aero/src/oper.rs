@@ -25,7 +25,7 @@ use volar_io::run::names::RunNames;
 use volar_io::run::read::{RunGetError, RunTables, read_error_message, read_run_bytes};
 use volar_io::run::tables::{Constraint, UnitNames, Variable, control_constraint_key};
 use volar_io::run::write::write_run;
-use volar_io::text::byte_field;
+use volar_io::text::{byte_field, typed_file_name};
 use volar_io::userio::{Item, askc_split, getflt_fields, read_items};
 
 /// The command list of OPER's menu (format 1052), with its leading blank
@@ -501,7 +501,9 @@ fn run<'i>(
                     let Some(files) = cx.files.as_deref() else {
                         return Err(OperStop::Unsupported(com));
                     };
-                    let path = files.dir.join(name.trim_end_matches(' '));
+                    let path = files
+                        .dir
+                        .join(&*typed_file_name(name.trim_end_matches(' '), cx.latin1));
                     write_listing(&path, &bytes, &note, out, lines)?;
                 }
             }
@@ -512,7 +514,7 @@ fn run<'i>(
                 if !name.trim_matches(' ').is_empty() {
                     // OPEN with STATUS='UNKNOWN': an old file is rewritten.
                     let dir = &cx.files.as_deref().expect("checked").dir;
-                    let path = dir.join(name.trim_end_matches(' '));
+                    let path = dir.join(&*typed_file_name(name.trim_end_matches(' '), cx.latin1));
                     let file = std::fs::File::create(&path)
                         .map_err(|e| OperStop::WriteFailed(format!("{}: {e}", path.display())))?;
                     forces = Some((name.to_string(), file));
@@ -702,7 +704,7 @@ pub fn case_command<'i>(
     }
     files.default_name = stripped(&files.default_name).to_string();
     let name = files.default_name.trim_end_matches(' ').to_string();
-    let path = files.dir.join(&name);
+    let path = files.dir.join(&*typed_file_name(&name, cx.latin1));
     let r = fetch(cx, &name, &path, &mut out, true).map(|_| ());
     (out, r)
 }
@@ -882,7 +884,7 @@ fn save_or_fetch<'i>(
     }
     // OPEN takes the name without its trailing blanks.
     let name = files.default_name.trim_end_matches(' ').to_string();
-    let path = files.dir.join(&name);
+    let path = files.dir.join(&*typed_file_name(&name, cx.latin1));
     let controls = cx.file.control_name_bytes();
     if save {
         if path.exists() {

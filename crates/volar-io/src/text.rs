@@ -103,6 +103,21 @@ pub fn byte_field(text: &str, width: usize) -> String {
     out
 }
 
+/// A file name typed in a session whose texts are a byte per character
+/// (`latin1`): the name its bytes spell in UTF-8, where they do, so that
+/// UTF-8 keystrokes beside a Latin-1 configuration name the same file as
+/// they do for AVL. Any other name as it is.
+#[must_use]
+pub fn typed_file_name(name: &str, latin1: bool) -> Cow<'_, str> {
+    if !latin1 || name.is_ascii() {
+        return Cow::Borrowed(name);
+    }
+    match latin1_bytes(name).map(String::from_utf8) {
+        Some(Ok(typed)) => Cow::Owned(typed),
+        _ => Cow::Borrowed(name),
+    }
+}
+
 /// Read a file's text with [`decode`].
 pub fn read_text(path: &std::path::Path) -> std::io::Result<String> {
     let bytes = std::fs::read(path)?;
@@ -134,6 +149,18 @@ pub fn read_shape_file(dir: &std::path::Path, name: &str) -> Result<String, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_file_names() {
+        let bytes: String = "gr\u{f6}\u{df}e.run".bytes().map(char::from).collect();
+        assert_eq!(typed_file_name(&bytes, true), "gr\u{f6}\u{df}e.run");
+        // In a UTF-8 session a name is what it says.
+        assert_eq!(typed_file_name(&bytes, false), bytes);
+        // Latin-1 bytes that are no UTF-8, and letters past a byte.
+        for name in ["gr\u{f6}\u{df}e.run", "\u{20ac}.run", "plane.run", ""] {
+            assert_eq!(typed_file_name(name, true), name);
+        }
+    }
 
     #[test]
     fn a_field_is_padded_and_cut_in_bytes() {
