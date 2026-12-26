@@ -5,6 +5,7 @@
 //! is an option on top of AVL's quasi-steady derivatives.
 
 use crate::aic::Aic;
+use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
 use volar_math::Portable;
 
@@ -41,6 +42,30 @@ pub fn surface_normalwash(mesh: &Mesh, aic: &Aic, gam: &[f64]) -> Vec<Vec<f64>> 
                 .collect()
         })
         .collect()
+}
+
+/// The bodies' part beside [`surface_normalwash`]'s surfaces: the normalwash
+/// that the bodies' sources and doublets give at every control point in unit
+/// solution `unit` ([`crate::unit::UNITS`]: the freestream along x, y, z,
+/// then the rotation about them), from their unit velocities there
+/// ([`crate::body_setup::BodyVelocities::at_control`]). With the unit
+/// circulation's parts and the onset's own normalwash it sums to zero on
+/// every row that holds V.n.
+///
+/// # Panics
+/// If `at_control` does not hold six entries per vortex, or `unit` is not
+/// below 6.
+#[must_use]
+pub fn body_normalwash(mesh: &Mesh, at_control: &[Vec3], unit: usize) -> Vec<f64> {
+    let units = crate::unit::UNITS;
+    assert!(unit < units, "unit {unit} of {units}");
+    assert_eq!(
+        at_control.len(),
+        mesh.vortices.len() * units,
+        "six velocities per vortex"
+    );
+    let rows = mesh.vortices.iter().zip(at_control.chunks_exact(units));
+    rows.map(|(v, w)| w[unit].dot(v.normal_control)).collect()
 }
 
 /// One upstream-downstream surface pair and its lag distances.

@@ -2470,7 +2470,8 @@ impl Prepared {
 
     /// The bodies' velocities at the control points (six per vortex), `None`
     /// without a body.
-    pub(crate) fn body_velocities(&self) -> Option<&[volar_geom::Vec3]> {
+    #[must_use]
+    pub fn body_velocities(&self) -> Option<&[volar_geom::Vec3]> {
         self.body_v.as_ref().map(|b| b.at_control.as_slice())
     }
 
