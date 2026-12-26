@@ -662,7 +662,7 @@ Usage: `volar response [OPTIONS] --step <SIZE> <--control <NAME>|--gust <AXIS>> 
 
 Print how a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) answer a sine of a control or of the air, as CSV: the frequency (rad/s), then the gain and the phase (degrees) of each of the twelve states (a VOLAR addition)
 
-A gain is the state's change per unit of the input (per degree for AVL's controls, or per unit of the air's velocity); a phase runs on past 180 degrees rather than jumping back, and is empty beside a gain of zero. With --json the series are the CSV's numbers bit for bit
+A gain is the state's change per unit of the input (per degree for AVL's controls, or per unit of the air's velocity); a phase runs on past 180 degrees rather than jumping back, and is empty for a state that only rounding moves. With --json the series are the CSV's numbers bit for bit
 
 Usage: `volar bode [OPTIONS] <--control <NAME>|--gust <AXIS>> <FILE>`
 

@@ -61,7 +61,7 @@
       "maxItems": 25
     },
     "series": {
-      "description": "Each column's values by name; a gain in decibels of a state that does not move is the string -Infinity, and its phase is null",
+      "description": "Each column's values by name; a gain in decibels of a state that does not move is the string -Infinity; the phase of a state that does not move, or that only rounding moves, is null",
       "type": "object",
       "additionalProperties": {
         "type": "array",

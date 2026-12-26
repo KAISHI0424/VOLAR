@@ -355,7 +355,7 @@ pub fn run(
 
 /// `volar bode`'s CSV: a row per frequency of `list` (rad/s) with the gain
 /// (`NAME_gain`, or `NAME_db` with `db`) and the phase (`NAME_phase`,
-/// degrees; empty beside a gain of zero) of each state to the input
+/// degrees; empty for a state that only rounding moves) of each state to the input
 /// `column` of `b`; with `degrees` the
 /// angles and rates are in degrees and carry `_deg` in their names.
 fn bode_csv(
@@ -379,6 +379,7 @@ fn bode_csv(
     let tables: Vec<Vec<BodePoint>> = (0..NSYS)
         .map(|state| bode(a, b, state, column, list))
         .collect();
+    let moves = bode_summary(a, b, column, list).map(|s| s.peak_frequency.is_some());
     for (k, w) in list.iter().enumerate() {
         let _ = write!(out, "{w}");
         for (state, table) in tables.iter().enumerate() {
@@ -388,8 +389,8 @@ fn bode_csv(
             };
             let gain = if db { p.magnitude_db } else { p.gain };
             let _ = write!(out, ",{gain},");
-            // T3223: a state that doesn't move has no phase.
-            if p.gain != 0.0 {
+            // T3223, T3224: a state that doesn't move has no phase.
+            if moves[state] && p.gain != 0.0 {
                 let _ = write!(out, "{}", p.phase_deg);
             }
         }

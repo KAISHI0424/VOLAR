@@ -1670,8 +1670,8 @@ pub enum Command {
     ///
     /// A gain is the state's change per unit of the input (per degree for
     /// AVL's controls, or per unit of the air's velocity); a phase runs on
-    /// past 180 degrees rather than jumping back, and is empty beside a gain of
-    /// zero. With --json the series
+    /// past 180 degrees rather than jumping back, and is empty for a state
+    /// that only rounding moves. With --json the series
     /// are the CSV's numbers bit for bit
     #[command(group(clap::ArgGroup::new("moved").args(["control", "gust"]).required(true)))]
     Bode {

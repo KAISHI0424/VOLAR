@@ -123,6 +123,7 @@ fn table(csv: &str) -> (Vec<String>, Vec<Vec<f64>>) {
 fn same(got: &str, sys: (&StateSpace, &[Vec<f64>], usize), w: &[f64], what: &str) {
     let (a, b, column) = (&sys.0.a, sys.1, sys.2);
     let (names, rows) = table(got);
+    let summary = bode_summary(a, b, column, w);
     assert_eq!(names.len(), 1 + 2 * STATES, "{what}");
     assert_eq!(rows.len(), w.len(), "{what}");
     for (row, w) in rows.iter().zip(w) {
@@ -140,8 +141,9 @@ fn same(got: &str, sys: (&StateSpace, &[Vec<f64>], usize), w: &[f64], what: &str
         for (row, p) in rows.iter().zip(bode(a, b, state, column, w)) {
             let at = format!("{what}: state {state} at {}", row[0]);
             assert_eq!(row[1 + 2 * state].to_bits(), p.gain.to_bits(), "{at}");
-            // T3223: no phase where nothing moves.
-            let phase = if p.gain == 0.0 { f64::NAN } else { p.phase_deg };
+            // T3223, T3224: no phase where nothing but rounding moves it.
+            let still = p.gain == 0.0 || summary[state].peak_frequency.is_none();
+            let phase = if still { f64::NAN } else { p.phase_deg };
             assert_eq!(row[2 + 2 * state].to_bits(), phase.to_bits(), "{at}");
         }
     }
@@ -169,6 +171,16 @@ fn rows_are_the_librarys_table() {
             &w,
             &format!("{file} {control}"),
         );
+        // These airplanes are symmetric: the elevator moves none of v, p, r,
+        // phi, y and psi, the others none of u, w, q, theta, x and z.
+        let still = match control {
+            "elevator" => [4, 5, 6, 7, 9, 11],
+            _ => [0, 1, 2, 3, 8, 10],
+        };
+        for row in table(&got).1 {
+            let empty = (0..STATES).filter(|s| row[2 + 2 * s].is_nan());
+            assert_eq!(empty.collect::<Vec<_>>(), still, "{file} {control}");
+        }
     }
 }
 

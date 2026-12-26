@@ -3340,17 +3340,23 @@ def test_frequency_response_is_the_programs_bode_table(sample, kwargs, args):
     path = RUNS / f"{sample}.avl"
     out = subprocess.run([VOLAR, "bode", str(path), "-q", "--json", *args], check=True, capture_output=True, text=True)
     series = {k: np.array(v, dtype=float) for k, v in json.loads(out.stdout)["series"].items()}
-    # No phase, a null, where nothing moves and only there.
+    # No phase, a null, for a state that only rounding moves, and only there:
+    # its size alone is compared.
+    unmoved = []
     for name in [n for n in series if n.endswith("_phase")]:
-        still = series[name.replace("_phase", "_gain")] == 0
-        assert (np.isnan(series[name]) == still).all(), name
-        series[name][still] = 0
+        gain = series[name.replace("_phase", "_gain")]
+        still = np.isnan(series[name])
+        assert still.all() or not still.any(), name
+        assert (gain.max() < 1e-6) == still.all(), (name, gain.max())
+        if still.all():
+            unmoved.append(name.removesuffix("_phase"))
+            series[name][:] = 0
     got = volar.frequency_response(path, series["frequency"], **kwargs)
     assert len(series["frequency"]) == 41
     assert sorted(series) == sorted(["frequency", *(f"{n}_{k}" for n in got if n != "frequency" for k in ("gain", "phase"))])
     names = [n for n in got if n != "frequency"]
     want = np.array([series[f"{n}_gain"] * np.exp(1j * np.radians(series[f"{n}_phase"])) for n in names])
-    off = np.abs(np.array([got[n] for n in names]) - want)
+    off = np.abs(np.array([np.abs(got[n]) if n in unmoved else got[n] for n in names]) - want)
     most = np.abs(want).max(axis=0)
     assert (off <= 1e-12 * most).all()
     strong = np.abs(want) > 1e-6 * most
