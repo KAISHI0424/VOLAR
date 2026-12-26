@@ -2680,6 +2680,9 @@ def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
         ({"margins": (-1.0, 2.5), "cg_margin": True}, ["--margins=-1,2.5", "--cg-margin"]),
         ({"apparent_about_cg": True}, ["--apparent-about-cg"]),
         ({"apparent_about_cg": True, "rate_terms": True}, ["--apparent-about-cg", "--rate-terms"]),
+        ({"fresh": True}, ["--fresh"]),
+        ({"fresh": True, "approximate": True, "shapes": True}, ["--fresh", "--approximate", "--shapes"]),
+        ({"shapes": True, "levels": "A,I"}, ["--shapes", "--levels", "A,I"]),
     ],
 )
 def test_modes_equal_the_cli(kwargs, flags):
@@ -2698,6 +2701,7 @@ def test_modes_equal_the_cli(kwargs, flags):
         assert ("mass_sensitivities" in mode_keys) == ("mass_sensitivities" in kwargs), (sample, mode_keys)
         assert ("cg_margin" in got) == ("cg_margin" in kwargs), sample
         assert ("margins" in got) == ("margins" in kwargs), sample
+        assert ("shape" in mode_keys) == ("shapes" in kwargs), (sample, mode_keys)
     for other in [{"rate_terms": True}, {"approximate": True}]:
         with pytest.raises(ValueError, match="cg_margin can't go with rate_terms or approximate"):
             volar.modes(path, case, cg_margin=True, **other)
@@ -2706,6 +2710,23 @@ def test_modes_equal_the_cli(kwargs, flags):
     for bad in [(1, 1), (math.nan, 1), (0, math.inf)]:
         with pytest.raises(ValueError, match="two different finite scales"):
             volar.modes(path, case, margins=bad)
+
+
+def test_modes_of_a_fresh_session():
+    """`fresh=True`: bd2's second case, whose CG is not the first one's, has
+    other modes than in the session AVL runs, and the first case the same to
+    the last step of its trim."""
+    path = RUNS / "bd2.avl"
+    shared, fresh = (volar.modes(path, None, fresh=f) for f in [False, True])
+    assert len(shared) == len(fresh) > 1
+    moved = [max(abs(complex(a["re"], a["im"]) - complex(b["re"], b["im"])) for a, b in
+                 zip(s["modes"], f["modes"], strict=True)) for s, f in zip(shared, fresh, strict=True)]
+    assert moved[0] < 1e-11 and 1e-4 < moved[1] < 0.1, moved
+    # Any one case asked for alone is the same as from the list.
+    assert volar.modes(path, 2, fresh=True) == fresh[1]
+    assert volar.modes(path, 2) == shared[1]
+    with pytest.raises(ValueError, match="^fresh can't go with polars"):
+        volar.modes(path, 1, fresh=True, polars="none.polars")
 
 
 def test_modes_with_the_apparent_inertia_about_the_cg():
@@ -3577,6 +3598,8 @@ def test_modes_stubs_follow_the_schema():
         ("_Complex", "eigenvalue"),
         ("_MassSensitivities", defs["mode"]["properties"]["mass_sensitivities"]),
         ("_ModeBefore", defs["mode"]["properties"]["without_rate_terms"]["oneOf"][1]),
+        ("_Shape", defs["mode"]["properties"]["shape"]["oneOf"][0]),
+        ("_StateShape", defs["mode"]["properties"]["shape"]["oneOf"][0]["properties"]["states"]["items"]),
     ]:
         d = defs[name] if isinstance(name, str) else name
         req, opt, lits = dicts[stub]
@@ -3599,7 +3622,7 @@ def test_modes_stubs_follow_the_schema():
         req, opt, _ = dicts[stub]
         assert req <= set(value) <= req | opt, (stub, set(value))
 
-    every_option = {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "eispack": True}
+    every_option = {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "eispack": True, "shapes": True}
     for sample in ["bd", "b737"]:
         for case in volar.modes(RUNS / f"{sample}.avl", None, **every_option):
             # T2266: never the CLI's polar keys.

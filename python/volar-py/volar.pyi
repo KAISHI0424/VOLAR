@@ -1654,6 +1654,8 @@ def modes(
     cg_margin: bool = False,
     margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
+    fresh: bool = False,
+    shapes: bool = False,
 ) -> _ModesCase: ...
 @overload
 def modes(
@@ -1678,6 +1680,7 @@ def modes(
     cg_margin: bool = False,
     margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
+    shapes: bool = False,
 ) -> _PolarModesCase: ...
 @overload
 def modes(
@@ -1703,6 +1706,8 @@ def modes(
     cg_margin: bool = False,
     margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
+    fresh: bool = False,
+    shapes: bool = False,
     skip: bool = False,
 ) -> list[_ModesCase]: ...
 @overload
@@ -1728,6 +1733,7 @@ def modes(
     cg_margin: bool = False,
     margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
+    shapes: bool = False,
     skip: bool = False,
 ) -> list[_PolarModesCase]: ...
 def response(

@@ -878,6 +878,9 @@ pub struct CaseSetup {
     /// The air's apparent inertia about each case's CG
     /// (`--apparent-about-cg`, T2822); not with `approximate`.
     pub apparent_about_cg: bool,
+    /// Each case from a session of its own (`--fresh`, T3168); `polars`
+    /// always are, so not with them.
+    pub fresh: bool,
     /// The object also holds the system built, `matrices` (`--system`,
     /// T2768; [`matrices_json`]).
     pub matrices: bool,
@@ -1055,7 +1058,7 @@ fn file_outcomes(
     cg_margin: bool,
     setup: &CaseSetup,
 ) -> Result<(CaseFiles, Vec<(usize, crate::dynamics::Outcome)>), String> {
-    use crate::dynamics::{LagModel, session_systems_model};
+    use crate::dynamics::{LagModel, fresh_systems_model, session_systems_model};
     use crate::strip_polars::read_polars;
     if setup.polars.is_none() && setup.karman_tsien.is_some() {
         return Err("the Karman-Tsien rule needs section polars".to_string());
@@ -1065,6 +1068,9 @@ fn file_outcomes(
     }
     if setup.polars.is_some() && (setup.approximate || setup.rate_terms.is_some()) {
         return Err("section polars can't go with approximate or rate terms".to_string());
+    }
+    if setup.polars.is_some() && setup.fresh {
+        return Err("fresh can't go with section polars, which always are".to_string());
     }
     if setup.apparent_about_cg && (setup.approximate || cg_margin) {
         return Err(
@@ -1126,7 +1132,12 @@ fn file_outcomes(
             }
             let lag = setup.rate_terms.clone().unwrap_or_default();
             let rate_terms = setup.rate_terms.is_some();
-            session_systems_model(&loaded, wanted, setup.approximate, rate_terms, &lag)?
+            let systems = if setup.fresh {
+                fresh_systems_model
+            } else {
+                session_systems_model
+            };
+            systems(&loaded, wanted, setup.approximate, rate_terms, &lag)?
         }
     };
     let outcomes = if setup.apparent_about_cg {

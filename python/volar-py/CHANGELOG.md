@@ -74,8 +74,10 @@ New options:
   in `without_rate_terms`; `lag=`, `lag_pairs=`), the
   system's matrices (`matrices=`), Etkin's approximate equations of motion
   (`approximate=`), how far aft the CG can go (`cg_margin=`), how far
-  each derivative can change before a mode turns (`margins=`) and the air's
-  apparent inertia about the CG (`apparent_about_cg=`).
+  each derivative can change before a mode turns (`margins=`), the air's
+  apparent inertia about the CG (`apparent_about_cg=`), each case from a
+  session of its own (`fresh=`) and the size and phase of every state in each
+  mode (`shapes=`).
 - Sweep files take section polars: `polars`, `karman_tsien` and `wave_drag`
   in `[sweep]` trim every point with a side file's drag and moments and
   Lock's wave drag.

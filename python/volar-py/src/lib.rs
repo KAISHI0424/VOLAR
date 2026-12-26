@@ -1684,6 +1684,12 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// takes the air's apparent inertia about the case's CG instead of the
 /// `.avl` file's origin (where AVL takes it), as `volar modes
 /// --apparent-about-cg` does (not with `approximate` or `cg_margin`).
+/// `fresh=True` trims each case from a session of its own, as `volar modes
+/// --fresh` does: without it a later case keeps the first case's reference
+/// point in the bodies' rate derivatives, as in AVL (not with `polars`,
+/// which always trims so). `shapes=True` adds each mode's `shape`, the size
+/// and the phase of every state over those of the pitch or the bank angle,
+/// as `volar modes --shapes` gives it.
 /// `case=None` gives every run case's dict, in a list, and a list
 /// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
 /// in run-file order as `volar modes --case 3,1` lists them. Raises
@@ -1693,7 +1699,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, margins = None, apparent_about_cg = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, margins = None, apparent_about_cg = false, fresh = false, shapes = false, skip = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1720,12 +1726,19 @@ fn modes<'py>(
     cg_margin: bool,
     margins: Option<(f64, f64)>,
     apparent_about_cg: bool,
+    fresh: bool,
+    shapes: bool,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let refuse = |text: &str| Err(PyValueError::new_err(text.to_string()));
     let lag = lag_model(rate_terms, lag, lag_pairs)?;
     if polars.is_some() && (rate_terms || approximate) {
         return refuse("polars can't go with rate_terms or approximate");
+    }
+    if polars.is_some() && fresh {
+        return refuse(
+            "fresh can't go with polars, whose cases always have a session of their own",
+        );
     }
     if cg_margin && (rate_terms || approximate) {
         return refuse("cg_margin can't go with rate_terms or approximate");
@@ -1778,7 +1791,7 @@ fn modes<'py>(
         mass_sensitivities,
         cg_margin,
         margins,
-        shapes: false,
+        shapes,
     };
     // Without a case, every case of the run file, as a list.
     let (wanted, one) = match case {
@@ -1802,6 +1815,7 @@ fn modes<'py>(
         approximate,
         rate_terms: lag,
         apparent_about_cg,
+        fresh,
         matrices,
     };
     let cases = py

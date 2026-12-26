@@ -165,6 +165,10 @@ turns unstable, as `volar modes --cg-margin` finds it, and
 `apparent_about_cg=True` takes the air's apparent inertia about the
 CG instead of the `.avl` file's origin, as `volar modes --apparent-about-cg`
 does;
+`fresh=True` trims each case from a session of its own instead of AVL's one
+session for the whole run file, as `volar modes --fresh` does, and
+`shapes=True` adds the size and phase of every state in each mode (`shape`),
+as `volar modes --shapes` does;
 `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a name or a
 list) trims that control to zero moment too, and `designs={"twist": 1.5}`
 sets design variables, as AVL's MODE keeps those OPER sets. `rate_terms=True` adds
