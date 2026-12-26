@@ -6,7 +6,9 @@ import * as path from "path";
 import { test } from "node:test";
 import {
   forcesParams,
+  ranForces,
   ranPolars,
+  ranWith,
   HIGH_ALPHA_DEG,
   highAlphaWarning,
   levelFlightCl,
@@ -96,6 +98,37 @@ test("volar/run parameters for a run's vortex forces", () => {
     undefined,
     "a.polars",
   ]);
+  // T3179: and with its force options, whatever the setting is now.
+  const legs = { trailing_legs: true, profile_drag: true, body_velocity: false };
+  const all = { trailing_legs: true, profile_drag: false, body_velocity: true };
+  assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: ran({ force_options: legs }) }), {
+    ...same,
+    forceOptions: ["trailing-legs"],
+  });
+  // `volar solve` says them once, `volar modes` in each case.
+  for (const result of [{ force_options: all }, { cases: [{ force_options: all }, {}] }]) {
+    assert.deepStrictEqual(ranForces(ran(result)), ["trailing-legs", "no-profile-drag", "body-velocity"]);
+    assert.strictEqual(
+      ranWith(ran(result)),
+      ", with the trailing legs' forces, without profile drag, with the bodies' velocity at the vortices",
+    );
+  }
+  for (const result of [
+    null,
+    {},
+    { cases: [] },
+    { cases: [{}] },
+    { cases: 1 },
+    { force_options: null },
+    { force_options: {} },
+  ]) {
+    assert.deepStrictEqual([ranForces(ran(result)), ranWith(ran(result))], [[], ""]);
+  }
+  assert.deepStrictEqual([ranForces(null), ranWith(null)], [[], ""]);
+  assert.strictEqual(
+    ranWith(ran({ polars: "a.polars", force_options: legs })),
+    ", with a.polars, with the trailing legs' forces",
+  );
 });
 
 // T1629, T1630: the volar/run parameters a run sends, exact.
@@ -159,6 +192,12 @@ test("volar/run parameters for each kind of run", () => {
     sectionPolars: true,
   });
   assert.deepStrictEqual(runParams(u, 2, {}, { sectionPolars: false }), runParams(u, 2));
+  // T3179: AVL's force options, for every run with the setting.
+  assert.deepStrictEqual(runParams(u, 2, { trimCl: 0.5 }, { forceOptions: ["trailing-legs", "body-velocity"] }), {
+    ...runParams(u, 2, { trimCl: 0.5 }),
+    forceOptions: ["trailing-legs", "body-velocity"],
+  });
+  assert.deepStrictEqual(runParams(u, 2, {}, { forceOptions: [] }), runParams(u, 2));
   // T2827: the mesh convergence, only when asked for.
   assert.deepStrictEqual(runParams(u, 2, { convergence: true }), {
     textDocument: { uri: u },

@@ -1882,6 +1882,115 @@ fn section_polars_go_to_every_command() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T3179: `volar/run` with `"forceOptions"` gives the solve, the derivatives
+/// (at a trim's state too) and the modes those options, so that they are the
+/// commands' JSON with them, on bd with a `CDCL` line at each section; the
+/// shear and the mesh error, whose commands have none, stay the run's
+/// without. `volar/roots` is `volar modes` with them. Each option changes the
+/// solve, and none is sent by default.
+#[test]
+fn force_options_go_to_the_commands_that_take_them() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-forces-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let e = e.unwrap();
+        let name = e.file_name().into_string().unwrap();
+        if name.starts_with("bd.") || name.ends_with(".dat") {
+            std::fs::copy(e.path(), dir.join(name)).unwrap();
+        }
+    }
+    let text = std::fs::read_to_string(dir.join("bd.avl")).unwrap();
+    let text = text.replace("\r\n", "\n");
+    let drag = text.replace("AFIL\n", "CDCL\n-0.8 0.02 0.3 0.008 1.4 0.03\nAFIL\n");
+    assert_ne!(text, drag);
+    std::fs::write(dir.join("bd.avl"), &drag).unwrap();
+    let uri = path_to_uri(&dir.join("bd.avl")).unwrap();
+    let avl = volar_lsp::diagnostics::uri_to_path(&uri).unwrap();
+    let mut s = Server::default();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_volar").into()));
+    s.handle_notification(Notification::new(
+        "textDocument/didOpen".to_string(),
+        json!({"textDocument": {"uri": uri, "languageId": "avl", "version": 1, "text": drag}}),
+    ));
+    let mut ask = |method: &str, more: Value| -> Value {
+        let mut p = json!({"textDocument": {"uri": uri}});
+        for (k, v) in more.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let request = Request::new(RequestId::from(9), method.to_string(), p);
+        let got = s.handle_request(request).response_result.unwrap();
+        assert_eq!(got["ok"], json!(true), "{more}: {got}");
+        got
+    };
+    let cli = |args: &[&str], options: &[&str]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .current_dir(&dir)
+            .arg(args[0])
+            .arg(&avl)
+            .args(&args[1..])
+            .args(options.iter().map(|o| format!("--{o}")))
+            .args(["--json", "--quiet"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let (run, roots) = (volar_lsp::run::METHOD, volar_lsp::run::ROOTS_METHOD);
+    let plain = ask(run, json!({"case": 1}));
+    assert_eq!(plain, ask(run, json!({"case": 1, "forceOptions": []})));
+    assert_eq!(plain["result"], cli(&["solve", "--case=1"], &[]));
+    assert!(plain["result"].get("force_options").is_none());
+    let every = ["body-velocity", "no-profile-drag", "trailing-legs"];
+    for name in every {
+        let got = ask(run, json!({"case": 1, "forceOptions": [name]}));
+        assert_eq!(got["result"], cli(&["solve", "--case=1"], &[name]));
+        assert_ne!(
+            got["result"]["cases"][0]["totals"],
+            plain["result"]["cases"][0]["totals"]
+        );
+    }
+    let all = json!({"case": 1, "derivatives": true, "modes": true, "shear": true,
+                     "convergence": true});
+    let mut with = all.clone();
+    with["forceOptions"] = json!(every);
+    let (got, without) = (ask(run, with), ask(run, all));
+    assert_eq!(got["result"], cli(&["solve", "--case=1"], &every));
+    assert_eq!(
+        got["result"]["force_options"],
+        json!({"trailing_legs": true, "profile_drag": false, "body_velocity": true})
+    );
+    assert_eq!(got["derivatives"], cli(&["derivs", "--case=1"], &every));
+    assert_ne!(got["derivatives"], without["derivatives"]);
+    assert_eq!(
+        got["modes"],
+        cli(&["modes", "--cg-margin", "--case=1"], &every)
+    );
+    assert_ne!(got["modes"], without["modes"]);
+    for same in ["shear", "convergence", "error", "stale"] {
+        assert_eq!(got[same], without[same], "{same}");
+    }
+    assert!(got["shear"].is_object() && got["convergence"].is_object());
+    // A trim, and the derivatives at its state.
+    let got = ask(
+        run,
+        json!({"case": 1, "trimCl": 0.5, "derivatives": true, "forceOptions": every}),
+    );
+    let want = cli(&["trim", "--case=1", "--cl=0.5"], &every);
+    assert_eq!(got["result"], want);
+    let state = dir.join("state.json");
+    std::fs::write(&state, want.to_string()).unwrap();
+    let from = format!("--state-from={}", state.display());
+    assert_eq!(
+        got["derivatives"],
+        cli(&["derivs", "--case=1", &from], &every)
+    );
+    let got = ask(roots, json!({ "forceOptions": every }));
+    assert_eq!(got["result"], cli(&["modes"], &every));
+    assert_ne!(got["result"], ask(roots, json!({}))["result"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T2845: `volar/roots` is `volar modes FILE --json`, every case; an unsaved
 /// `.run` editor's cases take the file's place; a case without a mass is
 /// named in `error` beside the others' eigenvalues; and what is refused.
@@ -1993,7 +2102,7 @@ fn roots_are_volar_modes_json() {
         .unwrap_err();
     assert_eq!(err.message, "bad volar/roots parameters");
     // Without the volar program, and with a file that has no run cases.
-    let gone = volar_lsp::run::roots(None, &path, &avl, None, None, false);
+    let gone = volar_lsp::run::roots(None, &path, &avl, None, None, (false, &[]));
     assert_eq!(
         (&gone["ok"], &gone["result"]),
         (&json!(false), &Value::Null)
@@ -2005,7 +2114,7 @@ fn roots_are_volar_modes_json() {
         &avl,
         None,
         None,
-        false,
+        (false, &[]),
     );
     assert_eq!(none["ok"], json!(false));
     assert!(none["error"].as_str().unwrap().contains("bd.run"), "{none}");

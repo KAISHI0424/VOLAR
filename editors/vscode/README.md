@@ -349,6 +349,14 @@ number is outside their airfoil's table. When not every strip's drag comes
 from a polar, the strip tables have a column `drag from`: `polar`, `CDCL` (the
 strip's own line in the file) or `none`.
 
+**Force options:** the `volar.forceOptions` setting switches the force options
+of AVL's `OPER` menu (its `O` menu) for every run: `trailing-legs` counts the
+forces on the vortices' trailing legs, `no-profile-drag` leaves out the drag
+of the file's `CDCL` lines (not with section polars) and `body-velocity` lets
+the vortices see the bodies' velocity too. Solves, trims, stability
+derivatives, modes, vortex forces and the root locus plot take them, and their
+headings name them; the shear and the mesh convergence don't.
+
 **CG margin:** the line under the Modes table says how far aft the CG can move
 before another mode turns unstable, as `volar modes --cg-margin` finds it.
 
@@ -607,6 +615,7 @@ either way as the strip furthest past it, at least 0.05.
 | `volar.stlFlatThickness` | `0` | Export STL gives flat surfaces this thickness, a fraction of the chord (0 leaves them out) |
 | `volar.technologyFactor` | `0.87` | Korn's technology factor for the strips' critical Mach numbers, from the next run on (0.95 for supercritical sections) |
 | `volar.sectionPolars` | `false` | a model `NAME.avl` with a `NAME.polars` beside it runs with those section polars, from the next run on |
+| `volar.forceOptions` | `[]` | AVL's force options for runs, trims, derivatives and modes, from the next run on: any of `trailing-legs`, `no-profile-drag`, `body-velocity` |
 | `volar.levels` | `""` | a MIL-F-8785C category and class such as `A,IIL`: the Modes table adds each mode's level and the short period's CAP |
 
 The results and 3D panels come back after a reload, with their tables,

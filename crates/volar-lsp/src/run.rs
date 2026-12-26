@@ -143,6 +143,10 @@ pub struct RunOptions {
     /// if there is one: every command but the `--convergence` solve (which
     /// takes none) gets `--polars`, the file as saved.
     pub section_polars: bool,
+    /// T3179: AVL's force options of OPER's `O` menu, names of
+    /// [`FORCE_OPTIONS`]: `--NAME` to the solve or trim, the derivatives and
+    /// the modes; the `--convergence` solve and `volar shear` take none.
+    pub force_options: Vec<String>,
     /// T1639: the text of the companion `.run` file's open editor. When it
     /// differs from the file on disk, every command reads it from a
     /// temporary copy beside the files (`--run`, removed after the run) and
@@ -248,11 +252,15 @@ pub fn run_case_opts(
             unsaved.push(u);
         }
     }
-    // T3002: `volar solve --convergence` refuses section polars.
+    // T3002: `volar solve --convergence` refuses section polars, and T3179:
+    // the force options, which `volar shear` hasn't either.
     let mesh_args = run_args.clone();
     if opts.section_polars {
         run_args.extend(polars_args(avl));
     }
+    let mut shear_args = run_args.clone();
+    shear_args.push("--torsion".to_string());
+    run_args.extend(force_args(&opts.force_options));
     let mut solve_args = run_args.clone();
     if opts.elements {
         let values = if opts.forces { "=force" } else { "" };
@@ -299,8 +307,6 @@ pub fn run_case_opts(
     if opts.conditions {
         modes_args.push("--conditions".to_string());
     }
-    let mut shear_args = run_args.clone();
-    shear_args.push("--torsion".to_string());
     for (asked, command, key, extra) in [
         (opts.derivatives, "derivs", "derivatives", &at_state[..]),
         (opts.modes, "modes", "modes", &modes_args[..]),
@@ -340,6 +346,29 @@ pub fn run_case_opts(
         answer["error"] = json!(errors.join("\n"));
     }
     answer
+}
+
+/// T3179: the force options `volar solve`, `trim`, `derivs` and `modes` take,
+/// without their dashes.
+pub const FORCE_OPTIONS: [&str; 3] = ["trailing-legs", "no-profile-drag", "body-velocity"];
+
+/// T3179: a request's `forceOptions`, an array of [`FORCE_OPTIONS`]' names,
+/// each at most once; empty without it, `None` for anything else.
+pub fn force_options(v: Option<&Value>) -> Option<Vec<String>> {
+    let mut names: Vec<String> = Vec::new();
+    for name in v.map_or(Some(&Vec::new()), Value::as_array)? {
+        let name = name.as_str().filter(|n| FORCE_OPTIONS.contains(n))?;
+        if names.iter().any(|n| n == name) {
+            return None;
+        }
+        names.push(name.to_string());
+    }
+    Some(names)
+}
+
+/// The options themselves, `--trailing-legs` and so on.
+fn force_args(names: &[String]) -> impl Iterator<Item = String> + '_ {
+    names.iter().map(|n| format!("--{n}"))
 }
 
 /// T3002: `--polars=NAME.polars` for the side file beside NAME.avl, named
@@ -576,14 +605,15 @@ pub const ROOTS_METHOD: &str = "volar/roots";
 /// `volar/run`'s answer: `ok` when a case has eigenvalues, `error` the
 /// command's message or, for the cases that have none, why (`skipped` in the
 /// result). `run_text` and `mass_text` are the companion files' open editors,
-/// as in [`RunOptions`], and so is `section_polars` (T3005).
+/// as in [`RunOptions`], and so are `section_polars` (T3005) and
+/// `force_options` (T3179).
 pub fn roots(
     cli: Option<&Path>,
     avl: &Path,
     text: &str,
     run_text: Option<&str>,
     mass_text: Option<&str>,
-    section_polars: bool,
+    (section_polars, force_options): (bool, &[String]),
 ) -> Value {
     let mut stale = std::fs::read(avl)
         .map(|disk| volar_io::text::decode(&disk).text != text)
@@ -600,6 +630,7 @@ pub fn roots(
     if section_polars {
         extra.extend(polars_args(avl));
     }
+    extra.extend(force_args(force_options));
     let (_, result, stderr) = match volar_json_of(cli, "modes", avl, "all", &extra) {
         Ok(r) => r,
         Err(e) => return failure(e, stale),

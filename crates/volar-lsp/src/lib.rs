@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; casesOf is the URI of a file; convergence and shear are true or false, not true with a trim)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; convergence and shear are true or false, not true with a trim)";
 
 pub mod airfoil;
 pub mod completion;
@@ -1181,6 +1181,8 @@ impl Server {
                 .params
                 .get("sectionPolars")
                 .map_or(Some(false), serde_json::Value::as_bool);
+            // T3179: `forceOptions`, optional: AVL's force options.
+            let force_options = run::force_options(r.params.get("forceOptions"));
             // T2961: `casesOf`, optional, another `.avl` file, whose run
             // cases this one flies when it has no `.run` file of its own.
             let cases_of = match r.params.get("casesOf") {
@@ -1209,6 +1211,7 @@ impl Server {
                 Some(critical_mach),
                 Some(technology_factor),
                 Some(section_polars),
+                Some(force_options),
             ) = (
                 doc_id,
                 case,
@@ -1227,6 +1230,7 @@ impl Server {
                 critical_mach,
                 technology_factor,
                 section_polars,
+                force_options,
             )
             else {
                 return Response::new_err(
@@ -1250,6 +1254,7 @@ impl Server {
                 critical_mach,
                 technology_factor,
                 section_polars,
+                force_options,
                 run_text: None,
                 mass_text: None,
                 run_file: None,
@@ -1315,7 +1320,11 @@ impl Server {
                 .params
                 .get("sectionPolars")
                 .map_or(Some(false), serde_json::Value::as_bool);
-            let (Ok(p), Some(section_polars)) = (doc_id, section_polars) else {
+            // T3179: and `forceOptions`.
+            let force_options = run::force_options(r.params.get("forceOptions"));
+            let (Ok(p), Some(section_polars), Some(force_options)) =
+                (doc_id, section_polars, force_options)
+            else {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,
@@ -1335,7 +1344,7 @@ impl Server {
                             doc.text(),
                             self.open_text(&run_path, RUN_LANGUAGE),
                             self.open_text(&mass_path, MASS_LANGUAGE),
-                            section_polars,
+                            (section_polars, &force_options),
                         ),
                     )
                 }
