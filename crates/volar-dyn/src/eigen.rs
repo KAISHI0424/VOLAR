@@ -54,6 +54,19 @@ pub fn eigenvalues(
     Ok(values)
 }
 
+/// The eigenvalue that decays slowest or grows fastest, the one with the
+/// largest real part; of a pair the one with the positive frequency (T3170).
+/// The system is stable when its real part is below zero. `None` when there
+/// is none.
+#[must_use]
+pub fn least_damped(values: &[Eigenvalue]) -> Option<Eigenvalue> {
+    let e = values.iter().max_by(|p, q| p.re.total_cmp(&q.re))?;
+    Some(Eigenvalue {
+        re: e.re,
+        im: e.im.abs(),
+    })
+}
+
 /// Whether `EIGSOL` keeps an eigenvalue: its size against [`ETOL`].
 fn above_tolerance(e: &Eigenvalue, vee: f64, bref: f64, unitl: f64) -> bool {
     let brefd = bref * unitl;

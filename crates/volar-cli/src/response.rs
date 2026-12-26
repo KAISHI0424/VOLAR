@@ -13,10 +13,10 @@ use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, session_systems_m
 use volar_cli::names::no_control;
 use volar_dyn::response::{
     ANGLE_STATES, BodePoint, BodeSummary, CSV_HEADER, CSV_HEADER_DEG, LoopMargins, bode,
-    bode_summary, decibels, doublet_response, gust_inputs, gust_response, loop_margins,
-    response_csv, response_csv_degrees, step_response,
+    bode_summary, closed_loop_mode, decibels, doublet_response, gust_inputs, gust_response,
+    loop_margins, response_csv, response_csv_degrees, step_response,
 };
-use volar_dyn::sysmat::NSYS;
+use volar_dyn::sysmat::{NSYS, ip};
 use volar_io::case::RunFile;
 
 use crate::modes::{load_with_run, wanted_cases};
@@ -176,7 +176,7 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
-    let (system, (clamped, re_range), (critical, cdw)) = match outcomes.into_iter().next() {
+    let (system, vee, (clamped, re_range), (critical, cdw)) = match outcomes.into_iter().next() {
         Some((_, Outcome::System(cs))) => {
             // T1391: with --karman-tsien, the strips past Korn's critical
             // Mach and near it at the trimmed state, for `--json`.
@@ -194,7 +194,13 @@ pub fn run(
             } else {
                 None
             };
-            (cs.system, (cs.clamped, cs.re_range), (critical, cs.cdw))
+            let vee = cs.parval[ip::VEE];
+            (
+                cs.system,
+                vee,
+                (cs.clamped, cs.re_range),
+                (critical, cs.cdw),
+            )
         }
         Some((_, Outcome::Skipped(lines))) => {
             for l in &lines {
@@ -275,7 +281,20 @@ pub fn run(
                     } else {
                         &CSV_HEADER
                     };
-                    let (csv, mut own) = margins_table(&margins, *db);
+                    let (mut csv, mut own) = margins_table(&margins, *db);
+                    // T3170: whether that loop is stable.
+                    let bref = volar_aero::references(&loaded.file.header).bref;
+                    let units = (vee, bref, loaded.length_unit());
+                    let mode = closed_loop_mode(&system.a, &b, (state, column), k, units);
+                    let mode = match mode {
+                        Ok(m) => m,
+                        Err(e) => return fail(format!("{name}: {}", e.0)),
+                    };
+                    if let Some(e) = mode {
+                        let _ = writeln!(csv, "closed_loop,{},{}", e.im, e.re);
+                        own["closed_loop"] =
+                            serde_json::json!({ "stable": e.re < 0.0, "re": e.re, "im": e.im });
+                    }
                     own["frequencies"] = range;
                     own["loop"] = serde_json::json!({ "state": names[1 + state], "gain": gain });
                     summed = Some(own);
@@ -408,7 +427,8 @@ fn summary_table(
 
 /// `volar bode --loop`'s CSV and its own part of the JSON (T3169): a row per
 /// gain margin (the factor, or its decibels with `db`), then one per phase
-/// margin (degrees), each kind from the slowest frequency on.
+/// margin (degrees), each kind from the slowest frequency on. The closed
+/// loop's own row follows them.
 fn margins_table(margins: &LoopMargins, db: bool) -> (String, serde_json::Value) {
     let unit = if db { "db" } else { "factor" };
     let mut out = String::from("margin,frequency,value\n");

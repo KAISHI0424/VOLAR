@@ -746,7 +746,12 @@ A row of `gain_margins` is a frequency where the loop's phase passes -180
 degrees, with the `factor` (`db` with `--db`) that takes the gain to an
 oscillation that neither grows nor decays; a row of `phase_margins` one where
 the loop's gain passes one, with the `degrees` of its phase above -180. Either
-list may be empty. A state that the control does not move is refused.
+list may be empty. `closed_loop` (T3170) is the least damped mode of the
+airplane with the loop closed at that gain, `re` (1/s) and `im` (rad/s, 0 for
+one that does not oscillate), and `stable` is whether `re` is below zero: of an
+airplane that is unstable without the loop the margins alone do not say which
+side of them is stable. Only the modes that the loop moves count: a pitch
+damper leaves the spiral as `volar modes` gives it. A state that the control does not move is refused.
 
 ## `volar locus --json <file.avl>` (T1392)
 

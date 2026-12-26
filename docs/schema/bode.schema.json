@@ -22,7 +22,9 @@
     "designs": {
       "description": "Only with --design (T3030): every design variable of the model by name with its value, zero for those not given",
       "type": "object",
-      "additionalProperties": {"type": "number"}
+      "additionalProperties": {
+        "type": "number"
+      }
     },
     "columns": {
       "description": "frequency (rad/s), then NAME_gain (NAME_db with --db) and NAME_phase (degrees) of each of the twelve states, the angles and rates as NAME_deg with --degrees",
@@ -217,6 +219,31 @@
         "additionalProperties": false
       }
     },
+    "closed_loop": {
+      "description": "Only with --loop (T3170): the least damped mode of the airplane with the loop closed at the gain given, among those that the loop moves",
+      "type": "object",
+      "properties": {
+        "stable": {
+          "description": "Whether re is below zero, so that every mode of the loop decays",
+          "type": "boolean"
+        },
+        "re": {
+          "description": "The mode's real part, 1/s",
+          "type": "number"
+        },
+        "im": {
+          "description": "Its frequency, rad/s; 0 for a mode that does not oscillate",
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "stable",
+        "re",
+        "im"
+      ],
+      "additionalProperties": false
+    },
     "polars": {
       "description": "Only with --polars: the side file as given",
       "type": "string"
@@ -370,13 +397,17 @@
         },
         "phase_margins": {
           "type": "array"
+        },
+        "closed_loop": {
+          "type": "object"
         }
       },
       "required": [
         "frequencies",
         "loop",
         "gain_margins",
-        "phase_margins"
+        "phase_margins",
+        "closed_loop"
       ]
     }
   ],

@@ -402,11 +402,13 @@ fn a_summary_of_each_state() {
 /// T3169: `--loop` writes the library's margins of the same loop, bit for
 /// bit, with an angle or rate and the gain's factor in the units asked for;
 /// at each gain margin the closed loop has a mode of no damping at that
-/// frequency.
+/// frequency. T3170: the last row is the closed loop's least damped mode.
 #[test]
 fn margins_of_a_loop() {
     let list = log_frequencies(0.01, 100.0, 41);
     let mut gains = 0;
+    // The loops that are unstable, and those that are stable.
+    let mut sides = [0; 2];
     for (file, control, name, state, gain) in [
         ("plane.avl", "elevator", "q", Q, 0.5),
         ("plane.avl", "elevator", "q", Q, -0.5),
@@ -450,11 +452,40 @@ fn margins_of_a_loop() {
             for m in &want.phase {
                 lines.push(format!("phase,{},{}", m.w, m.degrees));
             }
+            let mut closed = sys.a;
+            for (row, b) in closed.iter_mut().zip(&sys.b) {
+                row[state] -= k * b[column];
+            }
+            // Of a symmetric airplane: the modes in the loop's own plane.
+            let lateral = [4, 5, 6, 7];
+            let own = if lateral.contains(&state) {
+                lateral
+            } else {
+                [0, 1, 2, 3]
+            };
+            for (i, row) in closed.iter_mut().enumerate() {
+                for (j, x) in row.iter_mut().enumerate() {
+                    if !(own.contains(&i) && own.contains(&j)) {
+                        *x = 0.0;
+                    }
+                }
+            }
+            let least = eigenvalues(&closed, 1.0, 1.0, 1.0).unwrap();
+            let least = least.iter().max_by(|p, q| p.re.total_cmp(&q.re)).unwrap();
+            sides[usize::from(least.re < 0.0)] += 1;
             let got = stdout_of(&[&base[..], extra].concat());
-            assert_eq!(got.lines().collect::<Vec<_>>(), lines, "{base:?} {extra:?}");
+            let mut got: Vec<&str> = got.lines().collect();
+            let last = got.pop().unwrap();
+            assert_eq!(got, lines, "{base:?} {extra:?}");
+            let row: Vec<&str> = last.split(',').collect();
+            assert_eq!((row.len(), row[0]), (3, "closed_loop"), "{last}");
+            let (im, re): (f64, f64) = (row[1].parse().unwrap(), row[2].parse().unwrap());
+            let apart = (re - least.re).hypot(im - least.im.abs());
+            assert!(apart <= 1e-9, "{base:?} {extra:?}: {last} {least:?}");
         }
     }
     assert!(gains >= 9, "{gains}");
+    assert!(sides[0] >= 3 && sides[1] >= 3, "{sides:?}");
 }
 
 #[test]

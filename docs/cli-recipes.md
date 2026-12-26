@@ -1236,7 +1236,9 @@ $ volar bode test-polars.avl --gust w --frequency 1,10 --json -q
 from a state back to the control may go, and how much lag it can take, before
 the airplane starts to oscillate. The control moves by minus the gain times the
 state, so a pitch damper, which puts the elevator down as the nose goes up, has a
-gain below zero here:
+gain below zero here. The last row, `closed_loop`, is the least damped of the
+modes that the damper moves, at that gain: its frequency and its real part
+(1/s), below zero when the loop is stable:
 
 ```console
 $ volar bode test-polars.avl --control elevator --loop q=-0.5 --degrees -q

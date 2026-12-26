@@ -9,9 +9,11 @@
 mod common;
 
 use common::inputs_of;
+use volar_dyn::eigen::least_damped;
 use volar_dyn::eigenvalues;
 use volar_dyn::response::{
-    LoopMargins, bode, bode_summary, frequency_response, gust_inputs, log_frequencies, loop_margins,
+    LoopMargins, bode, bode_summary, closed_loop, closed_loop_mode, frequency_response,
+    gust_inputs, log_frequencies, loop_margins,
 };
 use volar_dyn::sysmat::{NSYS, sysmat};
 use volar_testdata::{SYS_CASES, sys_dump};
@@ -358,15 +360,47 @@ fn a_pairs_peak_passes_one_twice() {
     }
 }
 
+/// T3170: a mode that the loop leaves alone does not count, even where it is
+/// the least damped of all, and a mode of the loop does, however little it
+/// moves; of no values there is no least damped one.
+#[test]
+fn a_mode_outside_the_loop() {
+    // State 0 decays and is fed back; state 1 grows and hears nothing of it.
+    let mut a = [[0.0; NSYS]; NSYS];
+    (a[0][0], a[1][1]) = (-1.0, 0.5);
+    let mut b = vec![vec![0.0]; NSYS];
+    b[0][0] = 2.0;
+    let units = (1.0, 1.0, 1.0);
+    let mode = |a: &[[f64; NSYS]; NSYS], b: &[Vec<f64>], k| {
+        closed_loop_mode(a, b, (0, 0), k, units).unwrap()
+    };
+    for (k, re) in [(0.0, -1.0), (3.0, -7.0), (-2.0, 3.0)] {
+        let e = mode(&a, &b, k).unwrap();
+        assert!(
+            (e.re - re).abs() <= 1e-14 * re.abs() && e.im == 0.0,
+            "{k} {e:?}"
+        );
+    }
+    // Coupled both ways, by little: the growing mode is in the loop.
+    (a[0][1], a[1][0]) = (1e-3, 1e-3);
+    assert!((mode(&a, &b, 3.0).unwrap().re - 0.5).abs() < 1e-5);
+    // A control that moves nothing has no loop.
+    b[0][0] = 0.0;
+    assert_eq!(mode(&a, &b, 3.0), None);
+    assert_eq!(least_damped(&[]), None);
+}
+
 /// T3081: on every sample's system, each control and each of the first eight
 /// states: at a gain margin the closed loop `A - k b e^T` has a pair of
 /// eigenvalues on the imaginary axis at that frequency; a phase margin's gain
 /// is one and its angle the Bode table's; margins of twice the gain are half
-/// the factors at the same frequencies.
+/// the factors at the same frequencies. T3170: where that pair is the least
+/// damped mode, the closed loop is stable on one side of the gain and not on
+/// the other.
 #[test]
 fn margins_of_every_sample() {
     let freqs = log_frequencies(1e-2, 1e2, 41);
-    let (mut gains, mut phases) = (0, 0);
+    let (mut gains, mut phases, mut turned) = (0, 0, 0);
     for name in SYS_CASES {
         let s = &sys_dump(name).unwrap()[0];
         let ss = sysmat(&inputs_of(&s.state)).unwrap();
@@ -386,9 +420,42 @@ fn margins_of_every_sample() {
                     assert_eq!(m.gain.len(), twice.gain.len(), "{what}");
                     for (g, t) in m.gain.iter().zip(&twice.gain) {
                         assert_eq!((g.w, g.factor), (t.w, 2.0 * t.factor), "{what}");
-                        let mut closed = ss.a;
-                        for (row, b) in closed.iter_mut().zip(&ss.b) {
-                            row[state] -= g.factor * k * b[control];
+                        let side = |f: f64| {
+                            let k = f * g.factor * k;
+                            let closed = closed_loop(&ss.a, &ss.b, (state, control), k);
+                            for (i, (row, open)) in closed.iter().zip(&ss.a).enumerate() {
+                                for j in 0..row.len() {
+                                    let fed = if j == state {
+                                        k * ss.b[i][control]
+                                    } else {
+                                        0.0
+                                    };
+                                    assert_eq!(row[j], open[j] - fed, "{what} {i} {j}");
+                                }
+                            }
+                            closed
+                        };
+                        let closed = side(1.0);
+                        let loop_mode = |f: f64| {
+                            let k = f * g.factor * k;
+                            let at = (state, control);
+                            let e = closed_loop_mode(&ss.a, &ss.b, at, k, (1.0, 1.0, 1.0));
+                            let e = e.unwrap().unwrap();
+                            let all = eigenvalues(&side(f), 1.0, 1.0, 1.0).unwrap();
+                            assert!(all.iter().any(|o| {
+                                let apart = (o.re - e.re).hypot(o.im.abs() - e.im);
+                                apart <= 1e-6 * size.min(1.0)
+                            }));
+                            assert!(least_damped(&all).unwrap().re >= e.re - 1e-6);
+                            e
+                        };
+                        if (loop_mode(1.0).im - g.w).abs() <= 1e-6 * g.w {
+                            let (inside, outside) = (loop_mode(0.999), loop_mode(1.001));
+                            assert!(
+                                inside.re * outside.re < 0.0,
+                                "{what}: {g:?} {inside:?} {outside:?}"
+                            );
+                            turned += 1;
                         }
                         let big = closed.iter().flatten().fold(size, |m, x| m.max(x.abs()));
                         let near = eigenvalues(&closed, 0.0, 1.0, 1.0).unwrap();
@@ -417,5 +484,8 @@ fn margins_of_every_sample() {
             }
         }
     }
-    assert!(gains > 50 && phases > 100, "{gains} {phases}");
+    assert!(
+        gains > 50 && phases > 100 && turned > 20,
+        "{gains} {phases} {turned}"
+    );
 }

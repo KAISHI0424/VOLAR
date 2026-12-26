@@ -1671,7 +1671,11 @@ pub enum Command {
         /// oscillation that neither grows nor decays (gain_factor, or
         /// gain_db with --db), then one per frequency where its gain passes
         /// one, with the phase above -180 degrees there (phase, degrees).
-        /// They are found between the frequencies, not only on them
+        /// They are found between the frequencies, not only on them. A last
+        /// row, closed_loop, is the least damped mode of the airplane with
+        /// the loop closed at this gain, among those that the loop moves:
+        /// its frequency (0 for a mode that does not oscillate) and its real
+        /// part in 1/s, below zero when the loop is stable
         #[arg(
             long = "loop",
             value_name = "STATE=GAIN",

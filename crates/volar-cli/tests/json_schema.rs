@@ -4667,6 +4667,11 @@ fn bode_outputs() {
                 rows.push(format!("{name},{},{}", number("frequency"), number(value)));
             }
         }
+        // T3170: the closed loop's least damped mode.
+        let (re, im) = (&v["closed_loop"]["re"], &v["closed_loop"]["im"]);
+        let (re, im) = (re.as_f64().unwrap(), im.as_f64().unwrap());
+        assert_eq!(v["closed_loop"]["stable"], json!(re < 0.0));
+        rows.push(format!("closed_loop,{im},{re}"));
         assert_eq!(csv.lines().collect::<Vec<_>>(), rows, "{extra:?}");
         assert_mutations_fail(&v, &s, "bode --loop");
         let mut both = v.clone();

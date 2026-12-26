@@ -2,6 +2,9 @@
 //! MODE menu integrates the modes for its plots only): the matrix
 //! exponential and the response to a step control input.
 
+use crate::eigen::{
+    EigenError, Eigenvalue, eigenmodes, eigenvalue_change, least_damped, left_modes,
+};
 use crate::sysmat::NSYS;
 use faer::Mat;
 use faer::linalg::solvers::Solve;
@@ -964,6 +967,74 @@ pub fn loop_margins(
         out.phase.push(PhaseMargin { w, degrees });
     }
     out
+}
+
+/// The system `A - k b e^T` of the loop of [`loop_margins`], in which the
+/// control `control` moves by `-k` times the state `state` (T3170).
+///
+/// # Panics
+/// When `state` or `control` is out of range.
+#[must_use]
+pub fn closed_loop(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    (state, control): (usize, usize),
+    k: f64,
+) -> [[f64; NSYS]; NSYS] {
+    let mut closed = *a;
+    for (row, b) in closed.iter_mut().zip(b) {
+        row[state] -= k * b[control];
+    }
+    closed
+}
+
+/// A mode is outside a loop when the loop's gain moves its eigenvalue by less
+/// than this part of what it moves the others ([`closed_loop_mode`]): a pitch
+/// damper moves the spiral of the samples by 1e-15 of that and less, and the
+/// least that a loop moves a mode of its own is 3e-8.
+pub const OUTSIDE: f64 = 1e-11;
+
+/// The least damped mode ([`crate::eigen::least_damped`]) of the airplane with
+/// the loop of [`loop_margins`] closed ([`closed_loop`]), among the modes that
+/// the loop moves (T3170): its real part is below zero when the loop is
+/// stable, which the margins of an airplane that is unstable without it do not
+/// say. A mode that the loop leaves alone, as a pitch damper leaves the spiral
+/// ([`OUTSIDE`]), is not looked at: it is the one the airplane has anyway.
+/// `(vee, bref, unitl)` are those of [`crate::eigen::eigenmodes`]. `None` when
+/// the loop moves no mode.
+///
+/// # Errors
+/// As [`crate::eigen::left_modes`].
+///
+/// # Panics
+/// As [`closed_loop`].
+pub fn closed_loop_mode(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    (state, control): (usize, usize),
+    k: f64,
+    (vee, bref, unitl): (f64, f64, f64),
+) -> Result<Option<Eigenvalue>, EigenError> {
+    let closed = closed_loop(a, b, (state, control), k);
+    let modes = eigenmodes(&closed, vee, bref, unitl)?;
+    let left = left_modes(&closed, &modes)?;
+    // The change of the system with the gain, `-b e^T`.
+    let by_gain = closed_loop(&[[0.0; NSYS]; NSYS], b, (state, control), 1.0);
+    let moved: Vec<(Eigenvalue, f64)> = modes
+        .iter()
+        .zip(&left)
+        .map(|(m, l)| {
+            let change = eigenvalue_change(m, l, &by_gain);
+            (m.value, change.re.phypot(change.im))
+        })
+        .collect();
+    let most = moved.iter().fold(0.0f64, |m, (_, by)| m.max(*by));
+    let inside: Vec<Eigenvalue> = moved
+        .iter()
+        .filter(|(_, by)| *by > OUTSIDE * most)
+        .map(|(e, _)| *e)
+        .collect();
+    Ok(least_damped(&inside))
 }
 
 /// `n` frequencies spaced evenly in log from `w0` to `w1` (both included;
