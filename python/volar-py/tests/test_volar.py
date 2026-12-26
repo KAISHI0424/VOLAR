@@ -2451,12 +2451,14 @@ def test_only_check_tells_of_the_files_own_warnings(tmp_path, monkeypatch, capfd
     pathlib.Path("t.avl").write_bytes(text.replace("SURFACE\n", "Ailron 1\nSURFACE\n", 1).encode())
     got = volar.check("t.avl")
     assert got["empty_surfaces"] == ["Tail"]
+    assert got["idle_controls"] == ["elevator"]
     [w] = got["warnings"]
     assert w["line"] == line and "Ailron" in w["message"]
     err = subprocess.run([VOLAR, "solve", "t.avl"], capture_output=True, text=True).stderr
     assert err == (
         f"t.avl:{line}: warning: {w['message']}\n"
         "t.avl: note: surface `Tail` has no vortex elements (Nchordwise is below 1): it carries no load, as in AVL\n"
+        "t.avl: note: control `elevator` moves nothing: its surface `Tail` has no vortex elements\n"
     )
     with warnings.catch_warnings():
         warnings.simplefilter("error")

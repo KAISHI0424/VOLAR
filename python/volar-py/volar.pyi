@@ -628,6 +628,7 @@ class _Check(_CheckBase, total=False):
     mass: dict[str, object]
     polars: dict[str, object]
     empty_surfaces: list[str]
+    idle_controls: list[str]
     slopes_off: list[Literal["CDffd", "ed", "CDffg", "eg"]]
     no_wake_lag: _NoWakeLagPairs
     wake_cores: list[_WakeCore]

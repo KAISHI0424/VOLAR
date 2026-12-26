@@ -3083,7 +3083,8 @@ fn no_wake_lag_item(
 /// `message` each), the counts `surfaces` and `bodies` (images included) and
 /// `summary` (AVL's own after LOAD). Only when they apply: `empty_surfaces`
 /// (the names of the surfaces without vortex elements, whose loads are all
-/// 0), `mass` (the
+/// 0), `idle_controls` (the names of the controls on such surfaces alone,
+/// which move nothing), `mass` (the
 /// .mass file beside it), `polars` (the side file `polars`, or the one of
 /// the model's name beside it), `no_wake_lag` (the surfaces share one
 /// COMPONENT) and `wake_cores` (a list of the tails that lie inside the

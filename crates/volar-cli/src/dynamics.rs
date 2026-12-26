@@ -636,9 +636,10 @@ fn one_session(
             .exec(file, mesh, &c, &deldes, niter, axes)
             .map_err(|e| {
                 format!(
-                    "run case {} of {run_name}: {}",
+                    "run case {} of {run_name}: {}{}",
                     ir + 1,
-                    e.to_string().trim_end()
+                    e.to_string().trim_end(),
+                    crate::check::idle_controls_reason(file, &c.icon)
                 )
             })
     };

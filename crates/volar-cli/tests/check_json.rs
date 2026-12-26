@@ -108,6 +108,12 @@ fn compare(dir: &Path, name: &str) -> bool {
     let noted = all.lines().filter_map(|l| l.strip_prefix(&start));
     let noted: Vec<&str> = noted.map(|l| l.split('`').next().unwrap()).collect();
     assert_eq!(noted, *empty, "{name}");
+    // T3215: a line for each of `idle_controls`.
+    let idle = v.get("idle_controls").unwrap_or(none).as_array().unwrap();
+    let start = format!("{name}: note: control `");
+    let noted = all.lines().filter_map(|l| l.strip_prefix(&start));
+    let noted: Vec<&str> = noted.map(|l| l.split('`').next().unwrap()).collect();
+    assert_eq!(noted, *idle, "{name}");
     // T3129: a line that names `slopes_off`.
     let off = v.get("slopes_off").map(|s| {
         let names = s.as_array().unwrap().iter().map(|n| n.as_str().unwrap());
@@ -138,7 +144,13 @@ fn compare(dir: &Path, name: &str) -> bool {
         .unwrap()
         .keys()
         .filter(|k| {
-            let some = ["no_wake_lag", "wake_cores", "empty_surfaces", "slopes_off"];
+            let some = [
+                "no_wake_lag",
+                "wake_cores",
+                "empty_surfaces",
+                "idle_controls",
+                "slopes_off",
+            ];
             !some.contains(&k.as_str())
         })
         .collect();

@@ -515,6 +515,68 @@ impl EmptySurfaces {
     }
 }
 
+/// A control variable that moves nothing (T3215): each of its `CONTROL`
+/// lines stands on a surface without vortex elements ([`EmptySurfaces`]),
+/// while other surfaces have some.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdleControl {
+    /// Its number, from 1 in AVL's order.
+    pub number: usize,
+    /// Its name.
+    pub name: String,
+    /// The names of the surfaces it is on, in the file's order.
+    pub surfaces: Vec<String>,
+}
+
+impl IdleControl {
+    /// Those of a file that loads.
+    #[must_use]
+    pub fn of(file: &AvlFile) -> Vec<Self> {
+        let empty = EmptySurfaces::of(file);
+        if empty.all.is_some() || empty.surfaces.is_empty() {
+            return Vec::new();
+        }
+        // The first line of each control, as AVL numbers them.
+        let mut known: Vec<(&volar_io::avl::Control, Vec<usize>)> = Vec::new();
+        for (k, s) in file.surfaces.iter().enumerate() {
+            for c in s.sections.iter().flat_map(|s| &s.controls) {
+                match known.iter_mut().find(|(first, _)| first.matches(c)) {
+                    Some((_, on)) if on.last() == Some(&k) => {}
+                    Some((_, on)) => on.push(k),
+                    None => known.push((c, vec![k])),
+                }
+            }
+        }
+        let idle = |on: &[usize]| on.iter().all(|k| empty.surfaces.contains(k));
+        let numbered = known.into_iter().enumerate();
+        numbered
+            .filter(|(_, (_, on))| idle(on))
+            .map(|(k, (c, on))| Self {
+                number: k + 1,
+                name: c.name.clone(),
+                surfaces: on.iter().map(|&k| file.surfaces[k].name.clone()).collect(),
+            })
+            .collect()
+    }
+}
+
+impl std::fmt::Display for IdleControl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<String> = self.surfaces.iter().map(|n| format!("`{n}`")).collect();
+        let (s, has) = if names.len() == 1 {
+            ("", "has")
+        } else {
+            ("s", "have")
+        };
+        write!(
+            f,
+            "control `{}` moves nothing: its surface{s} {} {has} no vortex elements",
+            self.name,
+            names.join(", ")
+        )
+    }
+}
+
 /// What `volar check` and the editor say of a file with both symmetry planes
 /// on (T3129): AVL subtracts the image in both planes from the Trefftz
 /// plane's sensitivities (T2779), so the slopes it lists of `CDff` and `e`
