@@ -213,6 +213,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar stall polar.avl --polars stall.polars` | The sweep needs `--alpha` | 2 |
 | `volar replay plane.avl oper.keys` | Prints OPER's text for the keystrokes | 0 |
 | `volar replay plane.avl missing.keys` | The keystroke file can't be read | 1 |
+| `volar replay plane.avl wide.keys` | The keystroke file is UTF-16 text | 1 |
 | `volar replay plane.avl` | The keystroke file is missing | 2 |
 | `volar replay plane.avl w.keys --dir wfiles --check w.log --round-off` | AVL's log of the same keystrokes matches apart from round-off numbers | 0 |
 | `volar replay plane.avl w.keys --dir wfiles --check w.log` | The same log, byte for byte: the trim steps' round-off numbers differ | 1 |

@@ -86,6 +86,7 @@ fn every_row_gives_its_code() {
 
     // T1058: keystrokes for `volar replay`.
     std::fs::write(dir.join("oper.keys"), "oper\nx\n\nquit\n").unwrap();
+    std::fs::write(dir.join("wide.keys"), b"\xff\xfeo\0p\0e\0r\0\n\0").unwrap();
     // T1056: an airfoil with more points than AVL reads.
     let quirks = volar_testdata::workspace_root().join("tests/data/avl-quirks");
     std::fs::copy(
@@ -195,7 +196,7 @@ fn every_row_gives_its_code() {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 255);
+    assert_eq!(rows.len(), 256);
     assert_eq!(untrim_rows, 3);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",

@@ -84,6 +84,14 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
     }
 }
 
+/// T3211: why the keystroke file or log `name` is refused.
+fn utf16_message(name: &str) -> String {
+    format!(
+        "{name} is UTF-16 text (Windows PowerShell's > and Notepad's \"UTF-16\" write it), which \
+         AVL can't read: save it as UTF-8 without a byte order mark"
+    )
+}
+
 /// Why a top-level command stops the replay where VOLAR does not do as AVL,
 /// with exit code 2.
 fn unlike(keys: &str, command: &str, why: &str) -> (String, u8) {
@@ -153,8 +161,11 @@ pub fn run(
         std::fs::read(keys_path)
     };
     // The answers are read as AVL's files are: UTF-8, or a byte per character.
+    let keys_marked;
     let (keys, keys_latin1) = match read {
+        Ok(b) if volar_io::text::is_utf16(&b) => return fail(utf16_message(&keys_name)),
         Ok(b) => {
+            keys_marked = b.starts_with(volar_io::text::UTF8_MARK);
             let d = volar_io::text::decode(&b);
             (d.text.replace("\r\n", "\n"), d.latin1)
         }
@@ -683,17 +694,24 @@ pub fn run(
                 }
             }
             // T2788: AVL's answer (FORMAT 1050) to a command it does not
-            // have. A letter beyond ASCII could be cut inside its bytes; `MSET`
-            // gets here with an index that is not a whole number.
-            other if other.is_ascii() && other != "MSET" => {
-                let text = format!(" {other} command not recognized.  Type a \"?\" for list\n");
+            // have, T3211: its first four bytes, wherever they cut a letter
+            // beyond ASCII. `MSET` gets here with an index that is not a
+            // whole number.
+            other if other != "MSET" => {
+                let com = if other.is_ascii() || latin1 {
+                    com
+                } else {
+                    askc_split(&a_character_per_byte(line)).0
+                };
+                let text = format!(" {com} command not recognized.  Type a \"?\" for list\n");
+                let text = crate::check::file_text(&text, true);
                 unknown
                     .get_or_insert_with(|| (at.get(), line.trim().to_string(), 0))
                     .2 += 1;
                 if !json {
-                    let _ = stdout.write_all(text.as_bytes());
+                    let _ = stdout.write_all(&text);
                 }
-                segments.push(text.into_bytes());
+                segments.push(text);
             }
             other => {
                 stop = Some(stop_message(
@@ -708,7 +726,14 @@ pub fn run(
     }
     let flushed = stdout.flush().is_ok();
     drop(stdout);
-    if let Some((k, line, n)) = unknown {
+    if keys_marked {
+        // T3211: AVL has no command that starts with the mark.
+        eprintln!(
+            "volar replay: note: {keys_name} starts with a UTF-8 byte order mark, which AVL reads \
+             as part of the first command; save it without one"
+        );
+    }
+    if let Some((k, line, n)) = unknown.filter(|(k, ..)| !(keys_marked && *k == 1)) {
         let all = if n == 1 {
             String::new()
         } else {
@@ -722,11 +747,16 @@ pub fn run(
     if let (None, Some(log_path)) = (&stop, check) {
         let log_name = log_path.display().to_string();
         let log = match std::fs::read(log_path) {
+            Ok(l) if volar_io::text::is_utf16(&l) => {
+                return fail(format!("--check {log_name}: {}", utf16_message(&log_name)));
+            }
             Ok(l) => l,
             Err(e) => return fail(format!("--check {log_name}: can't read {log_name}: {e}")),
         };
+        // T3211: a mark is the program's that saved the log, not AVL's.
+        let log = log.strip_prefix(volar_io::text::UTF8_MARK).unwrap_or(&log);
         let verdict =
-            volar_cli::logcheck::check_log_from_start(&log, start_up.as_deref(), &segments, rules);
+            volar_cli::logcheck::check_log_from_start(log, start_up.as_deref(), &segments, rules);
         if json {
             let v = volar_cli::logcheck::verdict_json(segments.len(), rules, &verdict);
             let mut out = std::io::stdout().lock();

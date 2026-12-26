@@ -34,6 +34,17 @@ pub fn decode(bytes: &[u8]) -> Decoded<'_> {
     }
 }
 
+/// The byte order mark a UTF-8 file can start with (Windows' programs write
+/// one). AVL reads its three bytes as text.
+pub const UTF8_MARK: &[u8] = b"\xef\xbb\xbf";
+
+/// Whether `bytes` start with UTF-16's byte order mark, of either order: no
+/// text AVL can read, and not one [`decode`] makes sense of.
+#[must_use]
+pub fn is_utf16(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\xff\xfe") || bytes.starts_with(b"\xfe\xff")
+}
+
 /// Text read back as Latin-1 bytes: each character U+0000 to U+00FF as its
 /// byte, or `None` if the text has a character beyond U+00FF.
 pub fn latin1_bytes(text: &str) -> Option<Vec<u8>> {

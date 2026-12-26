@@ -308,11 +308,11 @@ fn lines_the_main_menu_does_not_have_get_a_note() {
         )
     );
     // Before the reason of a stop, and none for what the menus answer.
-    let stop = note("oper\n\nxyz\n\u{e9}a\n", "unknown-stop");
+    let stop = note("oper\n\nxyz\nmset 1.5\n", "unknown-stop");
     let lines: Vec<&str> = stop.lines().collect();
     assert_eq!(lines.len(), 2, "{stop}");
     assert!(lines[0].contains("line 3: the main menu has no command \"xyz\""));
-    assert!(lines[1].contains("\u{e9}A"), "{stop}");
+    assert!(lines[1].contains("\"MSET\""), "{stop}");
     for (keys, tag) in [
         ("oper\nnosuch\n\n\nmset 9\nquit\n", "unknown-oper"),
         ("quit\nfs\n", "unknown-after"),
@@ -323,6 +323,111 @@ fn lines_the_main_menu_does_not_have_get_a_note() {
         let out = replay(&dir, &runs_dir().join("plane.avl"), &k);
         assert!(out.stderr.is_empty(), "{keys:?}");
     }
+}
+
+/// T3211: Windows' programs save text with a byte order mark, or as UTF-16.
+/// AVL reads a UTF-8 mark as part of the first command, so the replay does
+/// too, with a note that names it; UTF-16 is no text to AVL and is refused,
+/// as keystrokes and as `--check`'s log, whose own mark is passed over.
+#[test]
+fn byte_order_marks() {
+    let dir = scratch("marks");
+    let write = |name: &str, bytes: &[u8]| {
+        let p = dir.join(name);
+        std::fs::write(&p, bytes).unwrap();
+        p
+    };
+    let plane = runs_dir().join("plane.avl");
+    let err = |out: &Output| String::from_utf8(out.stderr.clone()).unwrap();
+    let keys = "oper\nft\n\nmsho\nquit\n";
+    let plain = replay(&dir, &plane, &write("plain.keys", keys.as_bytes()));
+    assert!(plain.status.success() && plain.stderr.is_empty());
+
+    // The first line's command is unknown: OPER is not entered, and `ft` is
+    // the main menu's. Only the mark is named, not a blank line too many.
+    let marked = [&b"\xef\xbb\xbf"[..], keys.as_bytes()].concat();
+    let k = write("marked.keys", &marked);
+    let out = replay(&dir, &plane, &k);
+    assert_eq!(out.status.code(), Some(0));
+    let unknown = |com: &[u8]| {
+        [
+            b" ",
+            com,
+            b" command not recognized.  Type a \"?\" for list\n",
+        ]
+        .concat()
+    };
+    let start = [unknown(b"\xef\xbb\xbfO"), unknown(b"FT  ")].concat();
+    assert!(out.stdout.starts_with(&start), "{}", err(&out));
+    assert!(plain.stdout.ends_with(&out.stdout[start.len()..]));
+    assert_eq!(
+        err(&out),
+        format!(
+            "volar replay: note: {} starts with a UTF-8 byte order mark, which AVL reads as part \
+             of the first command; save it without one\n",
+            k.display()
+        )
+    );
+
+    // UTF-16, of either order, with exit code 1 and nothing printed.
+    let reason = "is UTF-16 text (Windows PowerShell's > and Notepad's \"UTF-16\" write it), \
+                  which AVL can't read: save it as UTF-8 without a byte order mark\n";
+    let both = |text: &str| {
+        let units = || std::iter::once(0xfeff).chain(text.encode_utf16());
+        [
+            units().flat_map(u16::to_le_bytes).collect::<Vec<u8>>(),
+            units().flat_map(u16::to_be_bytes).collect(),
+        ]
+    };
+    for wide in both(keys) {
+        let k = write("wide.keys", &wide);
+        let out = replay(&dir, &plane, &k);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        assert_eq!(err(&out), format!("volar replay: {} {reason}", k.display()));
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .arg("replay")
+            .arg(&plane)
+            .arg("-")
+            .write_stdin(wide)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(err(&out), format!("volar replay: standard input {reason}"));
+    }
+
+    // The log of a session, as AVL wrote it, with a mark, and in UTF-16.
+    let data = workspace_root().join("tests/data/topunknown");
+    let log = std::fs::read(data.join("plane-unknown.log")).unwrap();
+    let check = |log: &Path| {
+        Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .arg("replay")
+            .arg(runs_dir().join("plane"))
+            .arg(data.join("plane-unknown.keys"))
+            .args(["--start-up", "--round-off", "--check"])
+            .arg(log)
+            .output()
+            .unwrap()
+    };
+    let marked = write("marked.log", &[&b"\xef\xbb\xbf"[..], &log].concat());
+    assert_eq!(check(&marked).status.code(), Some(0));
+    let text = String::from_utf8(log).unwrap();
+    for wide in both(&text) {
+        let l = write("wide.log", &wide);
+        let out = check(&l);
+        assert_eq!(out.status.code(), Some(1));
+        let name = l.display();
+        assert!(
+            err(&out).ends_with(&format!("volar replay: --check {name}: {name} {reason}")),
+            "{}",
+            err(&out)
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -348,9 +453,10 @@ fn unsupported_commands_exit_2_with_their_name() {
             "Run-case parameters for eigenmode analyses",
         ),
         (
-            "oper\n\n\u{e9}a\n",
+            // An index AVL would round.
+            "oper\n\nmset 1.5\n",
             "top",
-            "the top-level command \"\u{e9}A\" is not replayed by VOLAR",
+            "the top-level command \"MSET\" is not replayed by VOLAR",
             " Operation of run case",
         ),
     ] {
@@ -1810,10 +1916,11 @@ fn every_recorded_session_matches_or_is_known() {
             .args(["--start-up", "--json", "--round-off", "--skip-mode-shapes"])
             .output()
             .unwrap();
-        // T3135: one session types what the main menu does not have.
+        // T3135: these sessions type what the main menu does not have, and
+        // T3211: one starts with a byte order mark, which its note names.
         assert_eq!(
             String::from_utf8_lossy(&out.stderr).contains(": the main menu has no command"),
-            name == "topunknown/plane-unknown",
+            name.starts_with("topunknown/") && name != "topunknown/plane-mark",
             "{name}"
         );
         if out.stdout.is_empty() {
@@ -1844,7 +1951,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (193, 161));
+        assert_eq!((sessions.len(), without_avl), (196, 164));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -2713,11 +2820,11 @@ fn progress_counts_the_commands() {
     // It ends where the replay does: at a command it doesn't have, whose
     // words come after the count, and at `quit` before the file's end.
     let stops = dir.join("stops.keys");
-    std::fs::write(&stops, "oper\n\n\u{e9}a\nquit\n").unwrap();
+    std::fs::write(&stops, "oper\n\nmset 1.5\nquit\n").unwrap();
     let (code, _, err) = run("plane.avl", &stops, &["--progress"]);
     assert_eq!((code, err.len()), (Some(2), 4), "{err:?}");
     assert_eq!(err[..3], [line(1, 4), line(2, 4), line(3, 4)]);
-    assert!(err[3].contains("\u{e9}A"), "{err:?}");
+    assert!(err[3].contains("\"MSET\""), "{err:?}");
     std::fs::write(&stops, "oper\n\nquit\nleft\n").unwrap();
     let (code, _, err) = run("plane.avl", &stops, &["--progress"]);
     assert_eq!(
