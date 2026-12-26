@@ -4,7 +4,8 @@
 //! - `volar solve --listing` and `volar derivs` print what AVL's sessions
 //!   wrote with the options switched (tests/data/force-options), to the
 //!   printed digits (`--mrf`: to 1e-12), for vanilla, plane, supra, bd and
-//!   testcdcl_surface.
+//!   testcdcl_surface; `volar hinge` and `volar shear` print the same
+//!   sessions' HM and VM (T3189), and the JSON of both is the solve's.
 //! - The JSON holds the options as `force_options`, only when one is
 //!   switched; stderr names them, unless `--quiet`.
 //! - `volar loads --resultant` with the options sums to the solve's
@@ -126,6 +127,7 @@ fn listings_are_avls_with_the_options_switched() {
     let rates = [4.0, 3.0, 0.04, 0.01, -0.02];
     let pitching = [4.0, 0.0, 0.0, 0.1, 0.0];
     let (mut files, mut full) = (0, 0);
+    let mut own = [0; 3];
     // (session, control deflections, design variable, (file prefix, options))
     type Session<'a> = (
         &'a str,
@@ -234,6 +236,9 @@ fn listings_are_avls_with_the_options_switched() {
                     "st" => &["derivs"][..],
                     "sb" => &["derivs", "--body"],
                     "sm" => &["derivs", "--mixed"],
+                    // T3189.
+                    "hm" => &["hinge"],
+                    "vm" => &["shear"],
                     _ => continue,
                 };
                 let mut args = command.to_vec();
@@ -241,11 +246,14 @@ fn listings_are_avls_with_the_options_switched() {
                 args.extend(design);
                 args.extend(*options);
                 compare(&want, &texts(&dir, &args).0, &at);
+                own[usize::from(listing == "vm") + 2 * usize::from(listing.starts_with('s'))] += 1;
             }
         }
         std::fs::remove_dir_all(dir).unwrap();
     }
     assert_eq!(files, 8 + 8 + 8 + 1 + 8 + 5);
+    // Of them `volar hinge`'s, `volar shear`'s and `volar derivs`'.
+    assert_eq!(own, [4, 5, 13]);
     assert_eq!(full, 6 + 6 + 1 + 4 + 4);
 }
 
@@ -271,6 +279,8 @@ fn the_note_and_the_json_name_what_is_switched() {
             &["trim"],
             &["derivs"],
             &["loads", "--q", "2"],
+            &["hinge"],
+            &["shear"],
         ];
         for command in commands {
             let mut args = command.to_vec();
@@ -365,7 +375,9 @@ fn what_the_options_do_not_go_with_is_refused() {
         &["run", "--polars", "bd.polars", NO_DRAG],
         &["derivs", "--polars", "bd.polars", NO_DRAG],
         &["loads", "--q", "1", "--polars", "bd.polars", NO_DRAG],
-        &["hinge", LEGS],
+        &["hinge", "--polars", "bd.polars", NO_DRAG],
+        &["shear", "--polars", "bd.polars", NO_DRAG],
+        &["survey", "--line=0,0,0:1,0,0:2", LEGS],
     ] {
         let mut args = args.to_vec();
         args.insert(1, "bd.avl");
@@ -373,6 +385,49 @@ fn what_the_options_do_not_go_with_is_refused() {
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(out.stdout.is_empty(), "{args:?}");
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T3189: `volar hinge --json`'s deflections are `volar solve`'s
+/// with the same options, and so is the shear's `CL`; both change with the trailing legs or the
+/// bodies' velocity as far as AVL's do: a hinge moment knows no trailing
+/// leg, as AVL has that part commented out.
+#[test]
+fn the_hinges_and_the_shear_take_them() {
+    let dir = folder("hinge", "bd");
+    run_file(
+        &dir,
+        "bd",
+        [4.0, 3.0, 0.04, 0.01, -0.02],
+        &[("elevator", 3.0), ("rudder", -2.0)],
+    );
+    let mut seen = Vec::new();
+    for options in [&[][..], &[LEGS], &[BODY], &[LEGS, BODY]] {
+        let of = |command: &str| {
+            json(
+                &dir,
+                &[&[command, "bd.avl", "--json", "-q"], options].concat(),
+            )["cases"][0]
+                .clone()
+        };
+        let (solve, hinge, shear) = (of("solve"), of("hinge"), of("shear"));
+        let hinges = |v: &serde_json::Value| v["hinges"].to_string();
+        for (h, c) in hinge["hinges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(solve["controls"].as_array().unwrap())
+        {
+            assert_eq!(h["name"], c["name"]);
+            assert_eq!(h["deflection"], c["deflection"]);
+        }
+        assert_eq!(shear["CL"], solve["totals"]["CL"]);
+        seen.push((hinges(&hinge), shear["surfaces"].to_string()));
+    }
+    let same = |i: usize, j: usize| (seen[i].0 == seen[j].0, seen[i].1 == seen[j].1);
+    assert_eq!(same(0, 1), (true, false));
+    assert_eq!(same(0, 2), (false, false));
+    assert_eq!(same(2, 3), (true, false));
     std::fs::remove_dir_all(dir).unwrap();
 }
 

@@ -4,7 +4,7 @@
 .SH NAME
 volar\-shear \- Run one run case of a configuration and print AVL\*(Aqs shear force and bending moment along the span of each surface (the VM listing)
 .SH SYNOPSIS
-\fBvolar shear\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-torsion\fR] [\fB\-\-at\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar shear\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-torsion\fR] [\fB\-\-at\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration and print AVL\*(Aqs shear force and bending moment along the span of each surface (the VM listing)
 .SH OPTIONS
@@ -29,6 +29,15 @@ Use this Mach number instead of the run case\*(Aqs
 .TP
 \fB\-\-control\fR \fI<NAME=DEG>\fR
 Set a control\*(Aqs deflection directly (degrees); may be given once per control
+.TP
+\fB\-\-trailing\-legs\fR
+Count the forces on the vortices\*(Aq trailing legs along the surfaces too (AVL\*(Aqs option T in OPER\*(Aqs O menu, off there as here); a note on stderr says so, since AVL\*(Aqs listings have no line for it
+.TP
+\fB\-\-no\-profile\-drag\fR
+Leave out the strips\*(Aq profile drag, the .avl file\*(Aqs CDCL polars (AVL\*(Aqs option V switched off); the run case\*(Aqs CDo stays
+.TP
+\fB\-\-body\-velocity\fR
+Let the bound legs see the bodies\*(Aq velocity as well as the vortices\*(Aq (AVL\*(Aqs option N); without bodies nothing changes
 .TP
 \fB\-\-design\fR \fI<NAME=VAL>\fR
 Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL)

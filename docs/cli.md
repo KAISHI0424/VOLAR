@@ -274,6 +274,9 @@ Usage: `volar hinge [OPTIONS] <FILE>`
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
+| `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
+| `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable HM file into this file (with --case all, every case's in order) |
 | `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (VOLAR's own), as volar solve --polars reads them |
@@ -398,6 +401,9 @@ Usage: `volar shear [OPTIONS] <FILE>`
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
+| `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
+| `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable VM file into this file (with --case all, every case's in order) |
 | `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (VOLAR's own), as volar solve --polars reads them |

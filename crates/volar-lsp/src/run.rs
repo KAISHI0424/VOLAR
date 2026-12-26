@@ -144,8 +144,8 @@ pub struct RunOptions {
     /// takes none) gets `--polars`, the file as saved.
     pub section_polars: bool,
     /// T3179: AVL's force options of OPER's `O` menu, names of
-    /// [`FORCE_OPTIONS`]: `--NAME` to the solve or trim, the derivatives and
-    /// the modes; the `--convergence` solve and `volar shear` take none.
+    /// [`FORCE_OPTIONS`]: `--NAME` to every command but the `--convergence`
+    /// solve, which takes none.
     pub force_options: Vec<String>,
     /// T1639: the text of the companion `.run` file's open editor. When it
     /// differs from the file on disk, every command reads it from a
@@ -253,14 +253,14 @@ pub fn run_case_opts(
         }
     }
     // T3002: `volar solve --convergence` refuses section polars, and T3179:
-    // the force options, which `volar shear` hasn't either.
+    // the force options.
     let mesh_args = run_args.clone();
     if opts.section_polars {
         run_args.extend(polars_args(avl));
     }
+    run_args.extend(force_args(&opts.force_options));
     let mut shear_args = run_args.clone();
     shear_args.push("--torsion".to_string());
-    run_args.extend(force_args(&opts.force_options));
     let mut solve_args = run_args.clone();
     if opts.elements {
         let values = if opts.forces { "=force" } else { "" };
@@ -348,8 +348,8 @@ pub fn run_case_opts(
     answer
 }
 
-/// T3179: the force options `volar solve`, `trim`, `derivs` and `modes` take,
-/// without their dashes.
+/// T3179: the force options `volar solve`, `trim`, `derivs`, `modes` and
+/// `shear` take, without their dashes.
 pub const FORCE_OPTIONS: [&str; 3] = ["trailing-legs", "no-profile-drag", "body-velocity"];
 
 /// T3179: a request's `forceOptions`, an array of [`FORCE_OPTIONS`]' names,

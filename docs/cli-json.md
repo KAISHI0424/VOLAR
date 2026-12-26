@@ -516,8 +516,8 @@ shortened (`...`):
 {"cases":[{"Cref":11.0,"Sref":1260.0,"case":1,"density":0.38,"hinges":[{"chinge":-0.005992503801956348,"deflection":0.0,"moment":-986291.2195044905,"name":"slat"},...],"velocity":250.0}],"file":"b737.avl","run":"b737.run","skipped":[]}
 ```
 
-`file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`volar solve --json`, and so is each case's `clamped`, `re_range` and `re_range_at`
+`file`, `run`, `skipped`, `polars` (with `--polars`, T1111) and
+`force_options` (T3189) are as for `volar solve --json`, and so is each case's `clamped`, `re_range` and `re_range_at`
 (with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), `Sref` and `Cref` (the `.avl` file's), `density`
@@ -542,8 +542,8 @@ schema is `docs/schema/shear.schema.json`. For `test.avl`, shortened
 {"cases":[{"Bref":10.0,"CL":0.8111742074152352,"Mach":0.0,"Sref":8.0,"alpha":0.0,"beta":0.0,"case":1,"surfaces":[{"image_of":null,"name":"Wing","stations":[{"moment":0.09863675641283225,"shear":0.4421124743718276,"y":0.0},...],"y_max":1.0,"y_min":0.0},...],"title":"Plane Vanilla"}],"file":"test.avl","run":"test.run","skipped":[]}
 ```
 
-`file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`volar solve --json`, and so is each case's `clamped`, `re_range` and `re_range_at`
+`file`, `run`, `skipped`, `polars` (with `--polars`, T1111) and
+`force_options` (T3189) are as for `volar solve --json`, and so is each case's `clamped`, `re_range` and `re_range_at`
 (with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), the listing's header: `title` (the `.avl` title),

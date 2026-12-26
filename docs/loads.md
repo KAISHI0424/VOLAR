@@ -55,7 +55,8 @@ solves, trims and loads of a setup:
 - `B`, body forces: AVL 3.52 shows and toggles the switch but never reads it,
   so it changes nothing, in VOLAR as in AVL.
 
-`volar solve`, `volar trim`, `volar run`, `volar derivs` and `volar loads` take them as
+`volar solve`, `volar trim`, `volar run`, `volar derivs`, `volar loads`, and since
+T3189 `volar hinge` and `volar shear`, take them as
 `--trailing-legs`, `--no-profile-drag` and `--body-velocity` (T2782,
 crates/volar-cli/tests/force_options.rs), and `volar modes`, `volar response`,
 `volar bode` and `volar locus` trim their run case and take its derivatives

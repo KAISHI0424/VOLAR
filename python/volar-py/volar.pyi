@@ -1346,6 +1346,9 @@ def hinge_moments(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> _HingeMoments: ...
 @overload
 def hinge_moments(
@@ -1361,6 +1364,9 @@ def hinge_moments(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     skip: bool = False,
 ) -> list[_HingeMoments]: ...
 @overload
@@ -1425,6 +1431,9 @@ def shear(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     torsion: Literal[False] = False,
 ) -> _Shear: ...
 @overload
@@ -1441,6 +1450,9 @@ def shear(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     torsion: Literal[False] = False,
     skip: bool = False,
 ) -> list[_Shear]: ...
@@ -1458,6 +1470,9 @@ def shear(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     torsion: Literal[True],
     at: Optional[float] = None,
 ) -> _ShearTorsion: ...
@@ -1475,6 +1490,9 @@ def shear(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     torsion: Literal[True],
     at: Optional[float] = None,
     skip: bool = False,

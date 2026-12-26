@@ -354,8 +354,8 @@ of AVL's `OPER` menu (its `O` menu) for every run: `trailing-legs` counts the
 forces on the vortices' trailing legs, `no-profile-drag` leaves out the drag
 of the file's `CDCL` lines (not with section polars) and `body-velocity` lets
 the vortices see the bodies' velocity too. Solves, trims, stability
-derivatives, modes, vortex forces and the root locus plot take them, and their
-headings name them; the shear and the mesh convergence don't.
+derivatives, modes, shear curves, vortex forces and the root locus plot take
+them, and the headings name them; the mesh convergence doesn't.
 
 **CG margin:** the line under the Modes table says how far aft the CG can move
 before another mode turns unstable, as `volar modes --cg-margin` finds it.

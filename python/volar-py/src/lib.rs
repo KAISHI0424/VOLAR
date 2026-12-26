@@ -5074,10 +5074,15 @@ fn solve_table<'py>(
 /// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
 /// `volar.solve`, adds the same keys and gives the same warnings; so does
 /// `wave_drag=KAPPA`.
+/// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
+/// AVL's force options (OPER's `O` menu, T, V and N), as `--trailing-legs`,
+/// `--no-profile-drag` (not with `polars`) and `--body-velocity` switch them:
+/// count the forces on the vortices' trailing legs too, leave out the `CDCL`
+/// polars' drag, and let the bound legs see the bodies' velocity.
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn hinge_moments<'py>(
     py: Python<'py>,
@@ -5092,6 +5097,9 @@ fn hinge_moments<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
+    trailing_legs: bool,
+    profile_drag: bool,
+    body_velocity: bool,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::hinge_json::{density_velocity, hinge_json};
@@ -5099,7 +5107,8 @@ fn hinge_moments<'py>(
     let kappa = side.kappa;
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_designs(designs)
-        .with_side(side);
+        .with_side(side)
+        .with_forces((trailing_legs, profile_drag, body_velocity))?;
     of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let (c, t) = (&m.case, &r.solved);
         let air = density_velocity(&c.run, case);
@@ -5141,10 +5150,15 @@ fn hinge_moments<'py>(
 /// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
 /// `volar.solve`, adds the same keys and gives the same warnings; so does
 /// `wave_drag=KAPPA`.
+/// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
+/// AVL's force options (OPER's `O` menu, T, V and N), as `--trailing-legs`,
+/// `--no-profile-drag` (not with `polars`) and `--body-velocity` switch them:
+/// count the forces on the vortices' trailing legs too, leave out the `CDCL`
+/// polars' drag, and let the bound legs see the bodies' velocity.
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, torsion = false, at = None, karman_tsien = false, kappa = None, wave_drag = None, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, torsion = false, at = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn shear<'py>(
     py: Python<'py>,
@@ -5161,6 +5175,9 @@ fn shear<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
+    trailing_legs: bool,
+    profile_drag: bool,
+    body_velocity: bool,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;
@@ -5172,7 +5189,8 @@ fn shear<'py>(
     let kappa = side.kappa;
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_designs(designs)
-        .with_side(side);
+        .with_side(side)
+        .with_forces((trailing_legs, profile_drag, body_velocity))?;
     of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let t = &r.solved;
         let mut value = shear_json(

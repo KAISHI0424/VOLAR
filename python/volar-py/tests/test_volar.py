@@ -5080,6 +5080,16 @@ def test_force_options_equal_the_programs(tmp_path, monkeypatch, kwargs, args):
     assert len(loads["force"]) == len(want["loads"])
     assert np.array_equal(loads["force"], [entry["force"] for entry in want["loads"]])
     assert loads["force"].tobytes() != no_options["force"].tobytes()
+    # T3189: the hinge moments and the shear curves too.
+    want = volar_json("hinge", "bd.avl", *args)[0]["cases"][0]
+    assert volar.hinge_moments("bd.avl", **kwargs)["hinges"] == want["hinges"]
+    want = volar_json("shear", "bd.avl", "--torsion", *args)[0]["cases"][0]
+    curves, no_options = (volar.shear("bd.avl", torsion=True, **k)["surfaces"] for k in (kwargs, {}))
+    for ours, theirs in zip(curves, want["surfaces"], strict=True):
+        for name in ["y", "shear", "moment", "torsion"]:
+            assert ours["stations"][name].tolist() == [s[name] for s in theirs["stations"]]
+    changed = [a["stations"]["shear"].tolist() != b["stations"]["shear"].tolist() for a, b in zip(curves, no_options)]
+    assert all(changed)
     # A setup keeps them for its states, one by one, in a batch, fast and
     # trimmed.
     model = volar.load("bd.avl")
@@ -5162,6 +5172,8 @@ def test_force_options_that_are_refused(tmp_path, monkeypatch):
         volar.solve_table,
         volar.derivatives,
         volar.loads,
+        volar.hinge_moments,
+        volar.shear,
         volar.modes,
         lambda path, **kwargs: volar.grid(path, {"alpha": [0]}, **kwargs),
         lambda path, **kwargs: volar.response(path, gust="w", step=1, **kwargs),

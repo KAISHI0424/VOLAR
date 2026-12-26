@@ -1884,9 +1884,9 @@ fn section_polars_go_to_every_command() {
 
 /// T3179: `volar/run` with `"forceOptions"` gives the solve, the derivatives
 /// (at a trim's state too) and the modes those options, so that they are the
-/// commands' JSON with them, on bd with a `CDCL` line at each section; the
-/// shear and the mesh error, whose commands have none, stay the run's
-/// without. `volar/roots` is `volar modes` with them. Each option changes the
+/// commands' JSON with them, on bd with a `CDCL` line at each section, and
+/// so is the shear (T3189); the mesh error, whose command has none, stays
+/// the run's without. `volar/roots` is `volar modes` with them. Each option changes the
 /// solve, and none is sent by default.
 #[test]
 fn force_options_go_to_the_commands_that_take_them() {
@@ -1967,10 +1967,15 @@ fn force_options_go_to_the_commands_that_take_them() {
         cli(&["modes", "--cg-margin", "--case=1"], &every)
     );
     assert_ne!(got["modes"], without["modes"]);
-    for same in ["shear", "convergence", "error", "stale"] {
+    assert_eq!(
+        got["shear"],
+        cli(&["shear", "--torsion", "--case=1"], &every)
+    );
+    assert_ne!(got["shear"], without["shear"]);
+    for same in ["convergence", "error", "stale"] {
         assert_eq!(got[same], without[same], "{same}");
     }
-    assert!(got["shear"].is_object() && got["convergence"].is_object());
+    assert!(got["convergence"].is_object());
     // A trim, and the derivatives at its state.
     let got = ask(
         run,

@@ -73,7 +73,7 @@ pub struct Cli {
 }
 
 /// OPER's force options, for the commands that print or export a state's
-/// forces (T2782).
+/// forces (T2782), or what comes from them (T3189).
 #[derive(Debug, Clone, Copy, Default, clap::Args)]
 pub struct ForceArgs {
     /// Count the forces on the vortices' trailing legs along the surfaces
@@ -627,6 +627,8 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// ADES/DESIGN lines scale) for the solve; may be given once per
         /// design variable (they are zero otherwise, as in AVL)
@@ -1035,6 +1037,8 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// ADES/DESIGN lines scale) for the solve; may be given once per
         /// design variable (they are zero otherwise, as in AVL)

@@ -75,7 +75,8 @@ New options:
   2.2 s of preparing a setup for each.
 - `trailing_legs=`, `profile_drag=` and `body_velocity=`: the force options of
   AVL's OPER menu, in `Model.prepare` and in `volar.solve`,
-  `volar.solve_table`, `volar.derivatives`, `volar.loads`, `volar.grid`,
+  `volar.solve_table`, `volar.derivatives`, `volar.loads`,
+  `volar.hinge_moments`, `volar.shear`, `volar.grid`,
   `volar.modes`, `volar.response`, `volar.frequency_response`,
   `volar.frequency_summary`, `volar.loop_margins` and `volar.locus`.
 - `volar.modes`: trim targets (`cl=`, `velocity=`, `cm_zero=`, `roll_zero=`,

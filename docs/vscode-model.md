@@ -361,9 +361,8 @@ which takes none; `result.polars` then names the file. Without the file it
 changes nothing. T3179: `"forceOptions"` (default `[]`; the
 `volar.forceOptions` setting) holds any of `"trailing-legs"`,
 `"no-profile-drag"` and `"body-velocity"`, each once: AVL's force options,
-given as `--trailing-legs` and so on to the solve or trim, the derivatives and
-the modes, not to `volar solve --convergence` and `volar shear`, which take
-none; `result.force_options` then says which are on. T2961: `"casesOf"`, the URI of another
+given as `--trailing-legs` and so on to every command but
+`volar solve --convergence`, which takes none; `result.force_options` then says which are on. T2961: `"casesOf"`, the URI of another
 `.avl` file, which need not be open: when this file has no companion `.run`
 file, on disk or open, every command gets the other one's as `--run` (and
 its `.mass` file as `--mass` when this file has none either), so that two
