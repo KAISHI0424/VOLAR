@@ -416,6 +416,8 @@ strip stalls. The program's words above the plot name that strip. The
 **angles** box takes the angles in the order solved, `0:20:41,20:0:41` for up
 and back down; a hollow circle does not continue the angle before it. A model
 without polars gets a line on how to add them and a **New polars file** button.
+The force options of `volar.forceOptions` don't change this curve, and a line
+says so when any is on.
 
 **under it** adds a second plot over the same angles: the roll damping `Clp`
 of `volar stall --damping`, or the rolling moment `Cl_d` that a control gives

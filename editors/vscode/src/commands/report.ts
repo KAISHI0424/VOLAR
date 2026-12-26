@@ -125,6 +125,16 @@ const FORCE_WORDS: Record<string, string> = {
   "body-velocity": "with the bodies' velocity at the vortices",
 };
 
+/**
+ * T3207: what the stall curve says of the force options `names` that the runs
+ * have (`volar.forceOptions`): they don't change it; "" without any.
+ */
+export function withoutForces(names: readonly string[]): string {
+  return names.length === 0
+    ? ""
+    : `Drawn without the runs' force options (${names.join(", ")}): this lift is the strips' circulation, which they don't change.`;
+}
+
 /** T3002, T3179: what a heading says of the run `a`'s settings: ", with test.polars, with the trailing legs' forces". */
 export function ranWith(a: RunAnswer | null): string {
   const polars = ranPolars(a);

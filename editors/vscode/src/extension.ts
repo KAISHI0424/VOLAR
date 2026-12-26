@@ -390,7 +390,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       }),
     );
     // T3009: a run case's lift curve past stall.
-    const curve = new StallPanel(context.extensionUri, client, () => settings().sectionPolars);
+    const curve = new StallPanel(
+      context.extensionUri,
+      client,
+      () => settings().sectionPolars,
+      () => settings().forceOptions,
+    );
     stall = curve;
     context.subscriptions.push(
       curve,

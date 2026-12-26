@@ -78,6 +78,20 @@ suite("Stall curve panel", () => {
     assert.match(plot.peak, /^largest CL 1\.\d+ at 1\d(\.\d+)? deg$/);
     assert.match(plot.onset, /^stall starts at 9\.\d+ deg(, strip \d+ \(Wing, y -?\d\.\d+\))?$/);
     assert.match(plot.note, /^largest CL 1\.\d+ at alpha 1\d\.\d+ deg$/m);
+    assert.doesNotMatch(plot.note, /force options/);
+
+    // T3207: the runs' force options leave the curve as it is, and a line says so.
+    const config = vscode.workspace.getConfiguration("volar");
+    await config.update("forceOptions", ["trailing-legs"], vscode.ConfigurationTarget.Global);
+    try {
+      const without = drawn("the line on the force options", (d) => d.note.includes("force options"));
+      await vscode.commands.executeCommand("volar.showStallCurve", uri);
+      const same = await without;
+      assert.match(same.note, /^Drawn without the runs' force options \(trailing-legs\): /m);
+      assert.deepStrictEqual(same.states, plot.states);
+    } finally {
+      await config.update("forceOptions", undefined, vscode.ConfigurationTarget.Global);
+    }
 
     // Other angles, solved again: up past stall and back down.
     const back = drawn("other angles", (d) => d.alphas === "0:12:4, 8:0:3" && d.states.length > 0);

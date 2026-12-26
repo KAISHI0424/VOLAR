@@ -24,6 +24,7 @@ import {
   trimOptions,
   trimTarget,
   trimmedShear,
+  withoutForces,
   velocityTarget,
   zeroMomentItems,
   zeroMomentsOf,
@@ -126,6 +127,12 @@ test("volar/run parameters for a run's vortex forces", () => {
     assert.deepStrictEqual([ranForces(ran(result)), ranWith(ran(result))], [[], ""]);
   }
   assert.deepStrictEqual([ranForces(null), ranWith(null)], [[], ""]);
+  // T3207: the stall curve has none of them.
+  assert.strictEqual(withoutForces([]), "");
+  assert.strictEqual(
+    withoutForces(["trailing-legs", "body-velocity"]),
+    "Drawn without the runs' force options (trailing-legs, body-velocity): this lift is the strips' circulation, which they don't change.",
+  );
   assert.strictEqual(
     ranWith(ran({ polars: "a.polars", force_options: legs })),
     ", with a.polars, with the trailing legs' forces",
