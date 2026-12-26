@@ -202,9 +202,22 @@ test-swept.polars: note: no section polar covers strips 37-41 (profile drag: 36 
   `Prepared::solve_with_polars` and `Prepared::solve_with_polar_moments`
   take. The drag replaces `CDCL`'s on the strips the polars cover; the
   section moment adds `cm` times the strip's chord, its area and its local
-  dynamic pressure to the strip's moment about its spanwise axis.
-  Their slopes enter the derivatives, so the stability derivatives and the
-  trim Jacobian include them.
+  dynamic pressure to the strip's moment about its spanwise axis. Their
+  slopes enter the derivatives, so the stability derivatives and the trim
+  Jacobian include them.
+- The polar's `cm` counts once (T3171, Kaishi's choice of 2026-12-26). The
+  lattice gives a cambered airfoil's strip the moment of its camber line
+  already, and a polar measured or computed on that airfoil holds it too, so
+  `section_moment` takes the camber line's part out where a polar covers the
+  strip: `camber_moment`, the strip's own vortices and camber slopes in plane
+  flow, with the strip's sweep and Mach number (on a wing 1000 chords wide it
+  is the lattice's own to 5e-6, `camber_moment.rs`). What the lattice gives a
+  flat section stays: the planform's chordwise loading, a deflected flap's
+  moment and the pitch rate's, which a polar of the undeflected section does
+  not know. So a polar table whose `cm` is 0 says that the section has no
+  moment; before this change such a table left the camber's in. `volar
+  stall`'s `Cm` counts the same way (T3184): the polar's `cm`, and a
+  deflected control's `control_moment`.
 - `solve_with_span_polars` does both in one call at given Reynolds
   numbers (`PolarSolveError` when the count is wrong);
   `solve_case_with_polars` solves a run case whose variables are set
@@ -306,13 +319,20 @@ Every `volar` command that solves takes the side file with `--polars FILE`
   follows AVL's session, whose bodies keep the reference point of the
   session's first case in their rate derivatives. So the two differ, even
   with polars that add no drag, for the later cases of a model with bodies
-  whose cases move the CG: on bd2.avl (CG 3.5 in case 1 to 6.5 in case 7)
-  by 0 in case 1 and up to 0.27 % of an eigenvalue in case 7. Alone in its
-  run file, case 7 gives the same eigenvalues with and without them.
+  whose cases move the CG: on bd2.avl with flat sections (CG 3.5 in case 1
+  to 6.5 in case 7) by 0 in case 1 and up to 0.16 % of an eigenvalue in case
+  7. Polars also replace the moment of an airfoil's camber, which the flat
+  sections leave out here. Alone in its
+  run file, or with `--fresh` (T3099), case 7 gives the same eigenvalues
+  with and without them.
 - `volar response`, `volar bode`, `volar locus`: the system of `volar modes
   --polars` (the case trimmed with the polars, then SYSMAT), its time
   response to a control step or gust, its gains and phases to a sine of
-  either, and its root locus over speed or mass.
+  either, and its root locus over speed or mass. The locus keeps the state
+  trimmed at the run case's own speed; `volar locus --trim-each` (T1297)
+  trims every speed again, since the strips' Reynolds numbers change with it
+  (with `--level` also with the density): each row is then what `volar modes
+  --polars` gives for a run file with that speed and density.
 - `volar grid`: each state of the sweep with the polars, one setup per
   Mach number and reference point.
 - `volar polars`: every strip's polar over an alpha sweep about a run
@@ -347,6 +367,7 @@ $ volar modes test.avl --polars test.polars
 $ volar response test.avl --polars test.polars --control elevator --step 1 --time 2
 $ volar bode test.avl --polars test.polars --control elevator --frequency 0.1:100:7
 $ volar locus test.avl --polars test.polars --speed 20:40:3
+$ volar locus test.avl --polars test.polars --speed 20:40:3 --trim-each
 $ volar grid test.avl --polars test.polars --vary alpha=0:8:3
 $ volar polars test.avl --alpha 0,4,8 --json
 $ volar stall test.avl --polars stall.polars --alpha 0:16:5
@@ -361,19 +382,19 @@ command above that trims shares it. For a copy of test.avl's files named
 `--polars untrim.polars` and the options of the examples above:
 
 ```text
-volar solve: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
-volar trim: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
-volar run: skipped run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar solve: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.72433381069982
+volar trim: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.72433381069982
+volar run: skipped run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.72433381069982
 volar run: 1 of 1 run case failed to trim and was skipped
-volar derivs: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
-volar hinge: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
-volar shear: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
-volar loads: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
-volar modes: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
-volar response: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
-volar bode: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
-volar locus: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
-volar grid: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar derivs: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.72433381069982
+volar hinge: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.72433381069982
+volar shear: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.72433381069982
+volar loads: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.72433381069982
+volar modes: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.72433381069982
+volar response: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.72433381069982
+volar bode: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.72433381069982
+volar locus: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.72433381069982
+volar grid: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.72433381069982
 volar polars: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.15604223096796
 volar stall: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.15604223096796
 ```
@@ -547,13 +568,14 @@ to 0.017, cm about -0.05) and a symmetric one (cm 0, cd even in cl) on
 the fin and the vertical fuselage surfaces, at the strips' own Reynolds
 numbers (7.1e6 to 2.5e8; 31 strips run past the tables' largest Reynolds
 number and are clamped there), the trim and MODE's longitudinal
-eigenvalues change as below. The section cm needs 5.9 degrees more
-nose-down elevator, alpha rises 0.7 degrees to hold CL, the profile drag
+eigenvalues change as below. The section cm needs 5.0 degrees more
+nose-down elevator, alpha rises 0.6 degrees to hold CL, the profile drag
 triples CD, and the phugoid's damping, which grows with CD/CL, nearly
 triples too. The trim stays symmetric (Cl and Cn below 1e-12) and
-`mode_infos` names every mode. Zero-cd, zero-cm polars give AVL's trim
-bit for bit. `polar_b737_example.rs` computes these numbers and fails if
-they drift from the table by more than 1e-6.
+`mode_infos` names every mode. With flat sections instead of its airfoils,
+b737 trims with zero-cd, zero-cm polars as without polars, bit for bit.
+`polar_b737_example.rs` computes these numbers and fails if they drift from
+the table by more than 1e-6.
 
 A cambered polar on the fin and the vertical fuselage surfaces would act
 about axes in the plane of symmetry: those section moments roll and yaw
@@ -572,15 +594,15 @@ drag slope.
 
 | Value | AVL (no polars) | with polars | change |
 | --- | --- | --- | --- |
-| alpha (deg) | 1.918400 | 2.615524 | 0.697124 |
-| elevator (deg) | 0.896804 | -5.026816 | -5.923620 |
+| alpha (deg) | 1.918400 | 2.508724 | 0.590324 |
+| elevator (deg) | 0.896804 | -4.117847 | -5.014652 |
 | CL | 0.544438 | 0.544438 | 0.000000 |
-| CD | 0.010529 | 0.031053 | 0.020524 |
+| CD | 0.010529 | 0.030629 | 0.020100 |
 | Cm | 0.000000 | 0.000000 | 0.000000 |
-| short period, real (1/s) | -0.690101 | -0.696212 | -0.006111 |
-| short period, imaginary (rad/s) | 1.658740 | 1.694611 | 0.035871 |
-| phugoid, real (1/s) | -0.000989 | -0.002833 | -0.001844 |
-| phugoid, imaginary (rad/s) | 0.051791 | 0.051059 | -0.000732 |
+| short period, real (1/s) | -0.690101 | -0.695558 | -0.005457 |
+| short period, imaginary (rad/s) | 1.658740 | 1.693022 | 0.034282 |
+| phugoid, real (1/s) | -0.000989 | -0.002725 | -0.001736 |
+| phugoid, imaginary (rad/s) | 0.051791 | 0.051038 | -0.000753 |
 
 With simple sweep theory on (`PolarSession::swept`) the same polars,
 solved at AVL's trimmed state of run case 1 (alpha 1.918 degrees,
@@ -595,7 +617,7 @@ cosine equals the one computed from its section interval in `b737.avl`
 | profile CD | 0.019008 | 0.013336 | -0.005673 |
 | total CD | 0.029537 | 0.023865 | -0.005673 |
 | total CL | 0.544438 | 0.544438 | 0.000000 |
-| total Cm | -0.400249 | -0.280707 | 0.119542 |
+| total Cm | -0.338862 | -0.219320 | 0.119542 |
 
 Trimmed with simple sweep theory (run case 1 through
 `PolarSession::swept`, then `PolarSession::trim`), the smaller section
@@ -609,18 +631,18 @@ with the unswept one of the first table; `b737_swept_trim` checks it.
 
 | Value | with polars | with polars, swept | change |
 | --- | --- | --- | --- |
-| swept alpha (deg) | 2.615524 | 2.407420 | -0.208104 |
-| swept elevator (deg) | -5.026816 | -3.256125 | 1.770691 |
+| swept alpha (deg) | 2.508724 | 2.300544 | -0.208180 |
+| swept elevator (deg) | -4.117847 | -2.347512 | 1.770335 |
 | swept CL | 0.544438 | 0.544438 | 0.000000 |
-| swept CD | 0.031053 | 0.024748 | -0.006305 |
+| swept CD | 0.030629 | 0.024451 | -0.006177 |
 | swept Cm | 0.000000 | 0.000000 | 0.000000 |
-| swept short period, real (1/s) | -0.696212 | -0.694545 | 0.001668 |
-| swept short period, imaginary (rad/s) | 1.694611 | 1.691075 | -0.003537 |
-| swept phugoid, real (1/s) | -0.002833 | -0.002315 | 0.000518 |
-| swept phugoid, imaginary (rad/s) | 0.051059 | 0.051079 | 0.000020 |
-| swept Dutch roll, real (1/s) | -0.309956 | -0.305620 | 0.004336 |
-| swept Dutch roll, imaginary (rad/s) | 1.867021 | 1.868391 | 0.001370 |
-| swept roll mode (1/s) | -2.527518 | -2.539197 | -0.011679 |
+| swept short period, real (1/s) | -0.695558 | -0.693880 | 0.001678 |
+| swept short period, imaginary (rad/s) | 1.693022 | 1.689676 | -0.003346 |
+| swept phugoid, real (1/s) | -0.002725 | -0.002241 | 0.000484 |
+| swept phugoid, imaginary (rad/s) | 0.051038 | 0.051070 | 0.000032 |
+| swept Dutch roll, real (1/s) | -0.307420 | -0.303364 | 0.004056 |
+| swept Dutch roll, imaginary (rad/s) | 1.866466 | 1.867890 | 0.001424 |
+| swept roll mode (1/s) | -2.534127 | -2.545373 | -0.011246 |
 
 ## Critical Mach number per strip (`volar_aero::compress`)
 

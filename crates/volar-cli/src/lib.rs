@@ -27,6 +27,7 @@ pub mod decambered;
 pub mod derivs_json;
 pub mod diagnostic;
 pub mod dynamics;
+pub mod force_options;
 pub mod grid_table;
 pub mod hinge_json;
 pub mod input;

@@ -333,6 +333,10 @@ impl Parameter {
             Ixx | Iyy | Izz | Ixy | Iyz | Izx => units.inertia.as_str(),
             _ => "",
         };
+        if units.latin1 {
+            let name: String = name.chars().take(32).collect();
+            return name.trim_end_matches(' ').to_string();
+        }
         let bytes = &name.as_bytes()[..name.len().min(32)];
         String::from_utf8_lossy(bytes)
             .trim_end_matches(' ')
@@ -356,20 +360,23 @@ pub struct UnitNames {
     pub acceleration: String,
     /// Moment of inertia (`UNCHI`).
     pub inertia: String,
+    /// The names hold a byte per character ([`MassFile::latin1`]): a run case
+    /// file is written with those bytes.
+    pub latin1: bool,
 }
 
 impl UnitNames {
     /// The names a mass file sets: its `Lunit`, `Munit` and the units that
-    /// `UNITSET` derives from them and `Tunit`.
+    /// `UNITSET` derives from them and `Tunit`, cut at 32 bytes as AVL's are.
     pub fn from_mass(mass: &MassFile) -> Self {
-        let d = mass.derived_units();
         Self {
             length: mass.length_unit.unit.clone(),
             mass: mass.mass_unit.unit.clone(),
-            velocity: d.velocity.unit,
-            density: d.density.unit,
-            acceleration: d.acceleration.unit,
-            inertia: d.inertia.unit,
+            velocity: mass.avl_velocity_unit(),
+            density: mass.avl_density_unit(),
+            acceleration: mass.avl_acceleration_unit(),
+            inertia: mass.avl_inertia_unit(),
+            latin1: mass.latin1,
         }
     }
 }

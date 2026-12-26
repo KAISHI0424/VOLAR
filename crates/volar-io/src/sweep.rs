@@ -104,13 +104,15 @@ pub struct SweepPolars {
 
 /// The `[output]` columns that hold a MIL-F-8785C level for `hq_category` and
 /// `hq_class`, 1 to 4: the short period's (T1905), the Dutch roll's (T2733)
-/// and the phugoid's, the roll mode's and the spiral's (T2750).
-pub const LEVEL_COLUMNS: [&str; 5] = [
+/// and the phugoid's, the roll mode's, the spiral's (T2750) and that of the last two
+/// joined (T3162).
+pub const LEVEL_COLUMNS: [&str; 6] = [
     "sp_level",
     "dutch_roll_level",
     "phugoid_level",
     "roll_level",
     "spiral_level",
+    "roll_spiral_level",
 ];
 
 /// Why a sweep with the level column `column` ([`LEVEL_COLUMNS`]) and

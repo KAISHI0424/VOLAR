@@ -71,6 +71,10 @@
       "const": true,
       "description": "volar modes --apparent-about-cg: the air's apparent inertia is about each case's CG, not the .avl file's origin as in AVL (T2822)."
     },
+    "fresh": {
+      "const": true,
+      "description": "volar modes --fresh: each case is trimmed from a session of its own, not in AVL's one session for the whole file (T3099)."
+    },
     "no_apparent_mass": {
       "const": true,
       "description": "No mass file was read, so the full systems leave out the air's apparent mass, as AVL's do (T3131)."
@@ -229,6 +233,30 @@
           "items": {
             "$ref": "#/$defs/mode"
           }
+        },
+        "force_options": {
+          "description": "Only with --trailing-legs, --no-profile-drag or --body-velocity (T3177): OPER's force options the case was trimmed with and its derivatives taken with",
+          "type": "object",
+          "properties": {
+            "trailing_legs": {
+              "type": "boolean",
+              "description": "AVL's T, off by default: the forces on the vortices' trailing legs count too"
+            },
+            "profile_drag": {
+              "type": "boolean",
+              "description": "AVL's V, on by default: the strips' profile drag from the CDCL polars counts"
+            },
+            "body_velocity": {
+              "type": "boolean",
+              "description": "AVL's N, off by default: the bound legs see the bodies' velocity too"
+            }
+          },
+          "required": [
+            "trailing_legs",
+            "profile_drag",
+            "body_velocity"
+          ],
+          "additionalProperties": false
         },
         "designs": {
           "description": "Only with --design (T2986): every design variable of the model by name with its value, zero for those not given",
@@ -786,6 +814,61 @@
           "items": {
             "$ref": "#/$defs/float"
           }
+        },
+        "shape": {
+          "description": "Only with --shapes (T3095): the size and the phase of every state over those of one angle, or null when that angle does not move in the mode",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "over": {
+                  "description": "The angle: the (pitch) for the short period and the phugoid, phi (bank) for the other modes",
+                  "enum": [
+                    "the",
+                    "phi"
+                  ]
+                },
+                "states": {
+                  "description": "The twelve states in the order of vector",
+                  "type": "array",
+                  "minItems": 12,
+                  "maxItems": 12,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "state": {
+                        "description": "The state, as in vector",
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "amplitude": {
+                        "description": "The size of the state over the angle's: u, v and w taken over the speed, p, q and r over natural_frequency, x, y and z over the speed by natural_frequency; 1 for the angle itself",
+                        "$ref": "#/$defs/float"
+                      },
+                      "phase": {
+                        "description": "How far the state leads the angle, degrees in (-180, 180]",
+                        "$ref": "#/$defs/float"
+                      }
+                    },
+                    "required": [
+                      "state",
+                      "amplitude",
+                      "phase"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "over",
+                "states"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "mass_sensitivities": {
           "description": "Only with --mass-sensitivities (T1906): the eigenvalue's change per unit of each mass property (volar_dyn::eigen::mass_sensitivities), in the mass file's units",

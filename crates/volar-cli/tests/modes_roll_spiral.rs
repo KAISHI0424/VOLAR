@@ -7,9 +7,9 @@
 use assert_cmd::Command;
 use volar_testdata::{runs_dir, test_id};
 
-/// The answer of `volar modes supra.avl --case 1` with `args`, run case 1's
-/// Ixx `scale` times supra's.
-fn modes(scale: f64, args: &[&str]) -> String {
+/// The answer of `volar` in a folder with `sweep.toml` and supra's files, its
+/// inner wing's dihedral `dihedral` and run case 1's Ixx `scale` times its own.
+fn volar(dihedral: f64, scale: f64, sweep: &str, args: &[&str]) -> String {
     let dir = std::env::temp_dir().join(format!("volar-roll-spiral-{}", test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     let read = |f: &str| {
@@ -22,7 +22,7 @@ fn modes(scale: f64, args: &[&str]) -> String {
     assert_eq!(avl.matches(line).count(), 1);
     std::fs::write(
         dir.join("supra.avl"),
-        avl.replace(line, "1.0  1.0  0.2622 "),
+        avl.replace(line, &format!("1.0  1.0  {dihedral} ")),
     )
     .unwrap();
     let run = read("supra.run");
@@ -31,6 +31,7 @@ fn modes(scale: f64, args: &[&str]) -> String {
     assert_eq!(first.matches(own).count(), 1);
     let first = first.replace(own, &format!("Ixx       =  {} ", 0.474178 * scale));
     std::fs::write(dir.join("supra.run"), first + rest).unwrap();
+    std::fs::write(dir.join("sweep.toml"), sweep).unwrap();
     for f in std::fs::read_dir(runs_dir()).unwrap() {
         let f = f.unwrap().path();
         if f.extension().is_some_and(|e| e == "dat") || f.ends_with("supra.mass") {
@@ -40,7 +41,6 @@ fn modes(scale: f64, args: &[&str]) -> String {
     let out = Command::cargo_bin("volar")
         .unwrap()
         .current_dir(&dir)
-        .args(["modes", "supra.avl", "--case", "1", "-q"])
         .args(args)
         .output()
         .unwrap();
@@ -52,6 +52,13 @@ fn modes(scale: f64, args: &[&str]) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8(out.stdout).unwrap()
+}
+
+/// The answer of `volar modes supra.avl --case 1` with `args`, with six times
+/// supra's dihedral.
+fn modes(scale: f64, args: &[&str]) -> String {
+    let own = ["modes", "supra.avl", "--case", "1", "-q"];
+    volar(0.2622, scale, "", &[&own[..], args].concat())
 }
 
 /// A lateral mode with im >= 0: its name, eigenvalue and the size of its
@@ -153,4 +160,92 @@ fn the_table_judges_the_pair_by_its_own_requirement() {
             )
         );
     }
+}
+
+/// T3162: a sweep over the dihedral through the meeting point: each row has
+/// the two real modes or the pair, with the numbers and levels of `volar
+/// modes --json` on a file with that dihedral, and `NaN` in the others'
+/// columns.
+#[test]
+fn a_sweep_has_the_two_modes_or_the_pair() {
+    const MODES: [&str; 3] = ["roll", "spiral", "roll_spiral"];
+    const KEYS: [&str; 5] = [
+        "re",
+        "im",
+        "damping_ratio",
+        "natural_frequency",
+        "condition",
+    ];
+    let dihedrals = [0.0437, 0.22, 0.24, 0.3];
+    let columns: Vec<String> = MODES
+        .iter()
+        .flat_map(|m| ["re", "im", "zeta", "wn", "cond"].map(|q| format!("{m}.{q}")))
+        .chain(MODES.iter().map(|m| format!("{m}_level")))
+        .collect();
+    let sweep = format!(
+        "[sweep]\nmodel = \"supra.avl\"\n\n[[parameter]]\npath = \"Inner Wing.scale_z\"\n\
+         values = {dihedrals:?}\n\n[output]\ncolumns = {columns:?}\nhq_category = \"B\"\n\
+         hq_class = \"IIL\"\n"
+    );
+    let csv = volar(0.0437, 150.0, &sweep, &["sweep", "sweep.toml", "-q"]);
+    let mut lines = csv.lines();
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let first = head.iter().position(|h| *h == "roll.re").unwrap();
+    assert_eq!(head[first..head.len() - 1], columns);
+    for (dihedral, joined) in dihedrals.into_iter().zip([false, false, true, true]) {
+        let cells: Vec<f64> = lines.next().unwrap().split(',').collect::<Vec<_>>()
+            [first..head.len() - 1]
+            .iter()
+            .map(|c| c.parse().unwrap())
+            .collect();
+        let answer = volar(
+            dihedral,
+            150.0,
+            "",
+            &[
+                "modes",
+                "supra.avl",
+                "--case",
+                "1",
+                "-q",
+                "--json",
+                "--conditions",
+                "--levels",
+                "B,IIL",
+            ],
+        );
+        let v: serde_json::Value = serde_json::from_str(&answer).unwrap();
+        let modes = v["cases"][0]["modes"].as_array().unwrap();
+        for (k, name) in MODES.iter().enumerate() {
+            let mode = modes
+                .iter()
+                .find(|m| m["name"] == *name && m["im"].as_f64().unwrap() >= 0.0);
+            assert_eq!(
+                mode.is_some(),
+                (*name == "roll_spiral") == joined,
+                "{dihedral}"
+            );
+            let own = &cells[5 * k..5 * k + 5];
+            let level = cells[5 * MODES.len() + k];
+            let Some(mode) = mode else {
+                assert!(own.iter().chain([&level]).all(|x| x.is_nan()), "{dihedral}");
+                continue;
+            };
+            for (x, key) in own.iter().zip(KEYS) {
+                let want = mode[key].as_f64().unwrap();
+                assert!(
+                    (x - want).abs() <= 1e-9 * want.abs(),
+                    "{dihedral} {name} {key}: {x:e} {want:e}"
+                );
+            }
+            let want = match mode["level"].as_str().unwrap() {
+                "one" => 1.0,
+                "two" => 2.0,
+                "three" => 3.0,
+                _ => 4.0,
+            };
+            assert_eq!(level, want, "{dihedral} {name}");
+        }
+    }
+    assert_eq!(lines.next(), None);
 }

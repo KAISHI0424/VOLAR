@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::replay_load;
+use crate::startup::{TWO_ENCODINGS, plain_names, plain_titles};
 use volar_aero::oper::{OperContext, OperStop, RunFiles, oper_session};
 use volar_aero::operx::OperSolver;
 use volar_aero::options::OperOptions;
@@ -79,6 +80,15 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
         ),
         None => (format!("{keys}: {menu} stopped: {other}"), 1),
     }
+}
+
+/// Why a top-level command stops the replay where VOLAR does not do as AVL,
+/// with exit code 2.
+fn unlike(keys: &str, command: &str, why: &str) -> (String, u8) {
+    (
+        format!("{keys}: the top-level command {command:?} is not replayed by VOLAR here: {why}"),
+        2,
+    )
 }
 
 /// Runs `volar replay`: the OPER and MODE text on stdout, as AVL's bytes;
@@ -153,7 +163,7 @@ pub fn run(
     let typed = (!path.exists() && with_ext.is_file()).then_some(path);
     let path = if typed.is_some() { &with_ext } else { path };
     let name = path.display().to_string();
-    let case = match volar_io::case::load(path) {
+    let mut case = match volar_io::case::load(path) {
         Ok(c) => c,
         Err(e) => return fail(format!("{name}: {e}")),
     };
@@ -161,6 +171,12 @@ pub fn run(
     let mut latin1 = std::fs::read(path)
         .map(|b| volar_io::text::decode(&b).latin1)
         .unwrap_or(false);
+    // T1550: a unit name AVL cuts inside a character keeps its bytes.
+    if case.mass.is_some()
+        && let Ok(bytes) = std::fs::read(volar_io::case::companion_path(path, "mass"))
+    {
+        case.mass = Some(crate::startup::mass_file(&bytes, latin1));
+    }
     let mesh = match Mesh::from_avl(&case.avl, avl_dir, latin1) {
         Ok(m) => m,
         Err(e) => return fail(format!("can't build the vortex lattice of {name}: {e}")),
@@ -169,6 +185,15 @@ pub fn run(
         RunFile::Read { tables, .. } if tables.nrun > 0 => tables.clone(),
         _ => default_tables(&case, mesh.n_controls),
     };
+    // With a mass file of bytes that are not UTF-8 every text is printed a
+    // byte per character from here on.
+    if !latin1 && case.mass.as_ref().is_some_and(|m| m.latin1) {
+        if !(plain_names(&case.avl) && plain_titles(&tables)) {
+            eprintln!("volar replay: {name}: not replayed by VOLAR: {TWO_ENCODINGS}");
+            return ExitCode::from(2);
+        }
+        latin1 = true;
+    }
     let mut units = case
         .mass
         .as_ref()
@@ -274,6 +299,12 @@ pub fn run(
                 } else {
                     (b"", arg.chars().take(80).collect())
                 };
+                // T1550: of a session of bytes, each byte a character.
+                let title = if latin1 {
+                    title.bytes().take(80).map(char::from).collect()
+                } else {
+                    title
+                };
                 let title = title.trim_end_matches(' ').to_string();
                 avl.header.title.clone_from(&title);
                 solver.case.avl.header.title = title;
@@ -374,21 +405,16 @@ pub fn run(
                         );
                     }
                     Ok(bytes) => {
-                        let file = volar_io::mass::parse_mass_bytes(&bytes);
+                        let file = crate::startup::mass_file(&bytes, latin1);
+                        if file.latin1 && !latin1 {
+                            if !(plain_names(&avl) && plain_titles(&tables)) {
+                                stop = Some(unlike(&keys_name, "MASS", TWO_ENCODINGS));
+                                break;
+                            }
+                            latin1 = true;
+                        }
                         // T1548, T1549: the rows MASGET skips.
-                        // A unit name cut inside a character: AVL prints the
-                        // character's first bytes, which VOLAR does not keep.
-                        let Some(rows) = crate::startup::bad_mass_rows(&bytes, &file) else {
-                            stop = Some((
-                                format!(
-                                    "{keys_name}: the top-level command \"MASS\" is not replayed by \
-                                     VOLAR here: AVL cuts a unit name of {name} inside a character"
-                                ),
-                                2,
-                            ));
-                            break;
-                        };
-                        text.extend(rows);
+                        text.extend(crate::startup::bad_mass_rows(&bytes, &file));
                         msho = crate::mass::msho_bytes(&file, avl.header.xyz_ref, &solver.mesh);
                         text.extend_from_slice(b"\n Mass distribution read ...\n");
                         text.extend_from_slice(&msho);
@@ -425,7 +451,21 @@ pub fn run(
                             solver.mesh.n_controls,
                             new.mesh.n_controls,
                         );
-                        latin1 = new.latin1;
+                        let plain = if latin1 {
+                            plain_names(&new.avl)
+                        } else {
+                            let mass = solver.case.mass.as_ref();
+                            let unit = |q: &volar_io::mass::Quantity| q.unit.is_ascii();
+                            plain_titles(&tables)
+                                && mass.is_none_or(|m| {
+                                    unit(&m.length_unit) && unit(&m.mass_unit) && unit(&m.time_unit)
+                                })
+                        };
+                        if latin1 != new.latin1 && !plain {
+                            stop = Some(unlike(&keys_name, "LOAD", TWO_ENCODINGS));
+                            break;
+                        }
+                        latin1 |= new.latin1;
                         fildef = loaded.stem();
                         options.load(&new.avl);
                         references = References {
@@ -447,13 +487,7 @@ pub fn run(
                         break;
                     }
                     Err(replay_load::Stop::Unlike(why)) => {
-                        stop = Some((
-                            format!(
-                                "{keys_name}: the top-level command \"LOAD\" is not replayed by \
-                                 VOLAR here: {why}"
-                            ),
-                            2,
-                        ));
+                        stop = Some(unlike(&keys_name, "LOAD", &why));
                         break;
                     }
                 }
@@ -593,10 +627,11 @@ pub fn run(
                         Some(save),
                     )
                 };
+                let text = crate::check::file_text(&text, latin1);
                 if !json {
-                    let _ = stdout.write_all(text.as_bytes());
+                    let _ = stdout.write_all(&text);
                 }
-                segments.push(text.into_bytes());
+                segments.push(text);
                 if let Err(e) = end {
                     let unsupported = match &e {
                         ModeStop::Unsupported(c) => Some(c.as_str()),

@@ -2,7 +2,8 @@
 //! `volar_dyn::locus::locus_table` of `root_locus` (speed), `level_speed_locus`
 //! (`--level`) and `mass_locus` (`--mass`) about the system
 //! `volar_cli::dynamics::session_systems` builds (the one `volar modes` uses),
-//! and refuses bad sweeps with exact messages.
+//! and refuses bad sweeps with exact messages. T3174: `--loop` writes the one
+//! of `gain_locus`.
 
 use std::path::{Path, PathBuf};
 
@@ -10,8 +11,8 @@ use assert_cmd::Command;
 use volar_cli::cli::{Sweep, sweep_arg};
 use volar_cli::dynamics::{CaseSystem, Loaded, Outcome, session_systems};
 use volar_dyn::eigen::eigenvalues;
-use volar_dyn::locus::{level_speed_locus, locus_table, mass_locus, root_locus};
-use volar_dyn::sysmat::{ip, sysmat};
+use volar_dyn::locus::{gain_locus, level_speed_locus, locus_table, mass_locus, root_locus};
+use volar_dyn::sysmat::{appmat, ip, sysmat};
 use volar_geom::mesh::Mesh;
 use volar_io::case::{RunFile, companion_path};
 use volar_io::run::names::RunNames;
@@ -47,6 +48,7 @@ fn loaded(path: &Path) -> Loaded {
         run_name: run_path.display().to_string(),
         unitl: Loaded::unitl_for(path),
         designs: Vec::new(),
+        forces: volar_aero::ForceOptions::default(),
     }
 }
 
@@ -223,6 +225,61 @@ fn b737_mass_sweep_matches_the_library() {
     assert_eq!(got.lines().count(), 6);
 }
 
+/// T3174: a damper's gain, with a rate in radians or degrees, of the full and
+/// of Etkin's system; a velocity's gain has no degrees.
+#[test]
+fn a_dampers_gain_matches_the_library() {
+    for (file, control, name, state, range, extra) in [
+        ("plane.avl", "elevator", "q", 2, "-1:0.5:4", &[][..]),
+        ("plane.avl", "elevator", "q", 2, "-1:0.5:4", &["--degrees"]),
+        ("plane.avl", "elevator", "w", 1, "0:2:3", &["--degrees"]),
+        ("b737.avl", "rudder", "r", 6, "0:20:5", &["--approximate"]),
+    ] {
+        let path = sample(file);
+        let l = loaded(&path);
+        let column = l.file.control_names().iter().position(|c| *c == control);
+        let at = (state, column.unwrap());
+        let cs = case_system(&path, 1);
+        let system = match extra.contains(&"--approximate") {
+            true => appmat(&cs.inputs, cs.system.r).unwrap(),
+            false => cs.system.clone(),
+        };
+        let gains = sweep_arg(range).unwrap().values();
+        let turned = extra.contains(&"--degrees") && name == "q";
+        let k: Vec<f64> = match turned {
+            true => gains.iter().map(|k| k.to_degrees()).collect(),
+            false => gains.clone(),
+        };
+        let mut rows = gain_locus(&system, &cs.inputs, at, &k).unwrap();
+        for (row, gain) in rows.iter_mut().zip(&gains) {
+            row.value = *gain;
+        }
+        let (c, swept) = (format!("--control={control}"), format!("{name}={range}"));
+        let base = ["locus", path.to_str().unwrap(), &c, "--loop", &swept, "-q"];
+        let got = stdout_of(&[&base[..], extra].concat());
+        assert_eq!(got, locus_table("gain", &rows), "{base:?} {extra:?}");
+    }
+    let p = sample("plane.avl");
+    let p = p.to_str().unwrap();
+    for (args, said) in [
+        (
+            ["--control=elevator", "--loop=r=0:1:2"],
+            "the control \"elevator\" does not move r, so there is no loop",
+        ),
+        (
+            ["--control=Elevator", "--loop=q=0:1:2"],
+            "Elevator\" (its controls: aileron, elevator, rudder); did you mean `elevator`?",
+        ),
+    ] {
+        let out = volar(&["locus", p, args[0], args[1]]);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(out.stdout.is_empty());
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.starts_with(&format!("volar locus: {p}")), "{err}");
+        assert!(err.ends_with(&format!("{said}\n")), "{err}");
+    }
+}
+
 #[test]
 fn bad_input_gets_exact_messages() {
     let path = sample("plane.avl");
@@ -261,6 +318,47 @@ fn bad_input_gets_exact_messages() {
         (
             vec!["locus", p, "--speed", "1:2:2", "--mass", "1:2:2"],
             "the argument '--speed <FROM:TO:COUNT>' cannot be used with '--mass <FROM:TO:COUNT>'",
+        ),
+        (vec!["locus", p, "--loop", "q=0:1:2"], "--control <NAME>"),
+        (
+            vec!["locus", p, "--speed", "1:2:2", "--control", "elevator"],
+            "cannot be used with",
+        ),
+        (
+            vec!["locus", p, "--speed", "1:2:2", "--degrees"],
+            "cannot be used with",
+        ),
+        (
+            vec![
+                "locus",
+                p,
+                "--control=elevator",
+                "--loop=q=0:1:2",
+                "--speed=1:2:2",
+            ],
+            "cannot be used with",
+        ),
+        (
+            vec![
+                "locus",
+                p,
+                "--control=elevator",
+                "--loop=q=0:1:2",
+                "--mass=1:2:2",
+            ],
+            "cannot be used with",
+        ),
+        (
+            vec!["locus", p, "--control=elevator", "--loop=q"],
+            "must be STATE=FROM:TO:COUNT, such as q=-1:0:11",
+        ),
+        (
+            vec!["locus", p, "--control=elevator", "--loop=q_deg=0:1:2"],
+            "must be STATE=FROM:TO:COUNT: \"q_deg\" is none of u, w, q, theta,",
+        ),
+        (
+            vec!["locus", p, "--control=elevator", "--loop=q=0:1"],
+            "must be FROM:TO:COUNT, such as 10:30:21",
         ),
         (
             vec!["locus", p, "--mass", "1:2:2", "--level"],

@@ -31,6 +31,7 @@ fn cases_equal_the_cli() {
         mass_sensitivities: true,
         cg_margin: true,
         margins: Some((1.0, 0.0)),
+        shapes: true,
     };
     let rg = CaseOptions {
         eispack: true,
@@ -51,6 +52,7 @@ fn cases_equal_the_cli() {
                     "--cg-margin",
                     "--margins",
                     "1,0",
+                    "--shapes",
                 ][..],
             ),
             (rg, &["--order", "eispack"][..]),

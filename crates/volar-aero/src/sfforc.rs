@@ -1541,8 +1541,11 @@ pub type StripPolarFn<'a> = dyn Fn(usize, f64) -> Option<(f64, f64)> + 'a;
 /// (the one AVL's `CDCL` call sees, from `force` before any viscous drag),
 /// and the moment `cm |V_eff|^2` acts about the strip's spanwise axis
 /// (`ESS`), in the strip's normalization (strip area times chord), on
-/// both the quarter-chord and the reference-point moments. `None` when
-/// `section` gives none.
+/// both the quarter-chord and the reference-point moments. The moment the
+/// lattice gives the strip's camber line, `camber |V_eff . x|^2` about its
+/// spanwise axis in the Trefftz plane ([`crate::camber::camber_moment`]),
+/// is taken out for it: the section's `cm` holds it already (T3171).
+/// `None` when `section` gives none.
 #[must_use]
 pub fn section_moment(
     strip: &volar_geom::mesh::Strip,
@@ -1550,6 +1553,7 @@ pub fn section_moment(
     derivs: &Derivs<StripDeriv>,
     flow: &Flow,
     xyzref: [f64; 3],
+    camber: f64,
     section: impl FnOnce(f64) -> Option<(f64, f64)>,
 ) -> Option<(Vec3, Derivs<Vec3>)> {
     let cr = strip.chord;
@@ -1576,13 +1580,22 @@ pub fn section_moment(
     let v2 = dot(veff, veff);
     let e = strip.spanwise;
     let scale = |k: f64| Vec3::new(e.x * k, e.y * k, e.z * k);
+    // The camber's part is through the flow along the chord, both in the
+    // vortices' strengths and in their lift.
+    let less = |k: f64| {
+        let k = -camber * k;
+        Vec3::new(0.0, strip.trefftz_normal_z * k, -strip.trefftz_normal_y * k)
+    };
     let du: [Vec3; UNITS] = std::array::from_fn(|n| {
         let clv_u = dot(ul, derivs.u[n].cf) + dot(ul_u[n], cf);
-        scale(dcm * clv_u * v2 + cm * 2.0 * dot(veff, veff_u[n]))
+        add(
+            scale(dcm * clv_u * v2 + cm * 2.0 * dot(veff, veff_u[n])),
+            less(2.0 * veff.x * veff_u[n].x),
+        )
     });
     let q = |d: &StripDeriv| scale(dcm * dot(ul, d.cf) * v2);
     Some((
-        scale(cm * v2),
+        add(scale(cm * v2), less(veff.x * veff.x)),
         Derivs {
             u: du,
             d: derivs.d.iter().map(q).collect(),
@@ -1596,7 +1609,8 @@ pub fn section_moment(
 /// no profile drag) instead of the strips' `CDCL` (VOLAR's polar tables,
 /// improvement plan P6): every strip is asked, viscous in AVL's sense or
 /// not. With `moment`, each strip also gets its [`section_moment`]
-/// (`moment(j, cl)` gives `cm` and `dcm/dcl`).
+/// (`moment(j, cl)` gives `cm` and `dcm/dcl`), at the Prandtl-Glauert
+/// factor `beta`.
 ///
 /// # Panics
 /// If `forces` or `derivs` does not hold one entry per strip.
@@ -1608,14 +1622,18 @@ pub fn strips_viscous_with(
     xyzref: [f64; 3],
     alpha: f64,
     polar: &StripPolarFn<'_>,
-    moment: Option<&StripPolarFn<'_>>,
+    (moment, beta): (Option<&StripPolarFn<'_>>, f64),
 ) -> Vec<f64> {
     assert_eq!(forces.len(), mesh.strips.len(), "one force per strip");
     assert_eq!(derivs.len(), mesh.strips.len(), "one entry per strip");
     let mut cdv = vec![0.0; mesh.strips.len()];
     for (j, s) in mesh.strips.iter().enumerate() {
-        let couple = moment
-            .and_then(|m| section_moment(s, &forces[j], &derivs[j], flow, xyzref, |cl| m(j, cl)));
+        let couple = moment.and_then(|m| {
+            let camber = crate::camber::camber_moment(mesh, j, beta);
+            section_moment(s, &forces[j], &derivs[j], flow, xyzref, camber, |cl| {
+                m(j, cl)
+            })
+        });
         let v = strip_viscous_with(s, &forces[j], &derivs[j], flow, xyzref, |cl| {
             polar(j, cl).ok_or(())
         });

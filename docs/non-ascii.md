@@ -48,9 +48,12 @@ byte.
 AVL builds derived unit names (the force, inertia and other units, such as
 `kg-m^2`) in 32 bytes too. VOLAR keeps them whole in `derived_units`, and
 its mass summary prints the inertia unit cut at 32 bytes, as AVL prints it
-(T290). After a mass unit name cut inside a character, AVL's derived names
-also hold that character's first bytes, so VOLAR's printed name can go on a
-few bytes further than AVL's.
+(T290). So are the units of OPER's `M` menu and of a saved run case file
+(T1550). After a mass unit name cut inside a character, AVL's derived names
+also hold that character's first bytes. `volar replay` prints them: it reads
+such a mass file a byte per character (`parse_mass_bytewise`), and stops when
+a title or name beside it is UTF-8 text with such letters. Every other command
+leaves the cut character out.
 
 Control and design names are matched on bytes, as AVL matches them
 (VOLAR keeps each name's bytes as written for that).

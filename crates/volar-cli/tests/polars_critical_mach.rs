@@ -159,10 +159,12 @@ fn recipe_numbers() {
     assert_eq!(out.status.code(), Some(0));
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains(
-        "volar solve: warning: run case 1 of test.avl: Mach 0.7 passes Korn's critical Mach on strips 1-24 (the Karman-Tsien rule no longer holds there)"
+        "volar solve: warning: run case 1 of test.avl: Mach 0.7 passes Korn's critical Mach on strips 1-24, 28-29, 34-35 (the Karman-Tsien rule no longer holds there)"
     ));
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     assert!(page.contains("from 0.578 at alpha 0 down to 0.496 at alpha 8"));
-    assert!(page.contains("at Mach 0.7 those are the wing's strips 1-24"));
+    assert!(page.contains(
+        "at Mach 0.7 those are the wing's strips 1-24\nand the stabilizer's root strips 28-29 and 34-35"
+    ));
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -9,7 +9,12 @@
 mod common;
 
 use common::inputs_of;
-use volar_dyn::response::{bode, bode_summary, frequency_response, gust_inputs, log_frequencies};
+use volar_dyn::eigen::least_damped;
+use volar_dyn::eigenvalues;
+use volar_dyn::response::{
+    LoopMargins, bode, bode_summary, closed_loop, closed_loop_mode, frequency_response,
+    gust_inputs, log_frequencies, loop_margins,
+};
 use volar_dyn::sysmat::{NSYS, sysmat};
 use volar_testdata::{SYS_CASES, sys_dump};
 
@@ -246,4 +251,241 @@ fn every_sample_pairs_summary() {
     }
     assert!(inside >= 75 && falls >= 100, "{inside} {falls}");
     assert!(still >= 80, "{still}");
+}
+
+/// `n` equal lags `c / (s + c)` in a row from input 0 to state `n - 1`, every
+/// other state a lag of its own that no input moves.
+fn lags(n: usize, c: f64) -> ([[f64; NSYS]; NSYS], Vec<Vec<f64>>) {
+    let mut a = [[0.0; NSYS]; NSYS];
+    for (i, row) in a.iter_mut().enumerate() {
+        row[i] = -c;
+        if i > 0 && i < n {
+            row[i - 1] = c;
+        }
+    }
+    let mut b = vec![vec![0.0]; NSYS];
+    b[0][0] = c;
+    (a, b)
+}
+
+/// T3081: three equal lags in a row pass -180 degrees at `sqrt(3) c` with an
+/// eighth of the gain, and the gain passes one where `(1 + (w/c)^2)^1.5` is
+/// it; two never pass it, and a loop whose gain stays below one has no phase
+/// margin.
+#[test]
+fn margins_of_three_lags() {
+    for c in [0.04, 1.0, 25.0] {
+        let (a, b) = lags(3, c);
+        for freqs in [
+            vec![1e-4 * c, 1e3 * c],
+            log_frequencies(1e-4 * c, 1e3 * c, 60),
+        ] {
+            for k in [0.3, 1.5, 6.0, 40.0f64] {
+                let m = loop_margins(&a, &b, (2, 0), k, &freqs);
+                let what = format!("{c} {k}: {m:?}");
+                assert_eq!(m.gain.len(), 1, "{what}");
+                assert!((m.gain[0].factor * k / 8.0 - 1.0).abs() <= 1e-9, "{what}");
+                assert!(
+                    (m.gain[0].w / (3f64.sqrt() * c) - 1.0).abs() <= 1e-9,
+                    "{what}"
+                );
+                if k < 1.0 {
+                    assert!(m.phase.is_empty(), "{what}");
+                    continue;
+                }
+                assert_eq!(m.phase.len(), 1, "{what}");
+                let w = (k.powf(2.0 / 3.0) - 1.0).sqrt();
+                let degrees = 180.0 - 3.0 * w.atan().to_degrees();
+                assert!((m.phase[0].w / (w * c) - 1.0).abs() <= 1e-9, "{what}");
+                assert!(
+                    (m.phase[0].degrees - degrees).abs() <= 1e-9 * 180.0,
+                    "{what}"
+                );
+                // The two margins agree on which side the loop is.
+                assert_eq!(m.phase[0].degrees > 0.0, m.gain[0].factor > 1.0, "{what}");
+            }
+            // Fed back the other way round the loop starts at -180 degrees
+            // and never passes it again: at rest, where nothing is listed.
+            let m = loop_margins(&a, &b, (2, 0), -40.0, &freqs);
+            assert!(m.gain.is_empty(), "{m:?}");
+            let w = (40f64.powf(2.0 / 3.0) - 1.0).sqrt();
+            let degrees = 360.0 - 3.0 * w.atan().to_degrees();
+            assert_eq!(m.phase.len(), 1);
+            assert!((m.phase[0].degrees - degrees).abs() <= 1e-7, "{m:?}");
+        }
+        let (a, b) = lags(2, c);
+        let m = loop_margins(&a, &b, (1, 0), 9.0, &[1e-4 * c, 1e3 * c]);
+        assert_eq!((m.gain.len(), m.phase.len()), (0, 1), "{m:?}");
+        // Neither a state that no input moves nor no gain at all.
+        let none = LoopMargins::default();
+        assert_eq!(
+            loop_margins(&a, &b, (7, 0), 9.0, &[1e-4 * c, 1e3 * c]),
+            none
+        );
+        assert_eq!(
+            loop_margins(&a, &b, (1, 0), 0.0, &[1e-4 * c, 1e3 * c]),
+            none
+        );
+    }
+}
+
+/// T3081: a narrow peak of a pair is not stepped over: from two frequencies
+/// alone its gain passes one on both sides of the peak.
+#[test]
+fn a_pairs_peak_passes_one_twice() {
+    for zeta in [1e-3f64, 0.02, 0.2] {
+        let mut a = [[0.0; NSYS]; NSYS];
+        for (i, row) in a.iter_mut().enumerate() {
+            row[i] = -1.0;
+        }
+        a[0] = [0.0; NSYS];
+        a[0][1] = 1.0;
+        a[1] = [0.0; NSYS];
+        (a[1][0], a[1][1]) = (-9.0, -6.0 * zeta);
+        let mut b = vec![vec![0.0]; NSYS];
+        b[1][0] = 9.0;
+        // Of the pair's largest gain over its steady one, half way up.
+        let peak = 1.0 / (2.0 * zeta * (1.0 - zeta * zeta).sqrt());
+        let k = 2.0 / (1.0 + peak);
+        let m = loop_margins(&a, &b, (0, 0), k, &[1e-3, 1e3]);
+        assert_eq!(m.phase.len(), 2, "{m:?}");
+        // (1 - x)^2 + 4 zeta^2 x = k^2 for x = (w / wn)^2.
+        let c = 1.0 - 2.0 * zeta * zeta;
+        let root = (c * c - 1.0 + k * k).sqrt();
+        for (got, x) in m.phase.iter().zip([c - root, c + root]) {
+            assert!((got.w / (3.0 * x.sqrt()) - 1.0).abs() <= 1e-9, "{m:?}");
+            let phase = -(2.0 * zeta * x.sqrt()).atan2(1.0 - x).to_degrees();
+            assert!((got.degrees - (180.0 + phase)).abs() <= 1e-6, "{m:?}");
+        }
+    }
+}
+
+/// T3170: a mode that the loop leaves alone does not count, even where it is
+/// the least damped of all, and a mode of the loop does, however little it
+/// moves; of no values there is no least damped one.
+#[test]
+fn a_mode_outside_the_loop() {
+    // State 0 decays and is fed back; state 1 grows and hears nothing of it.
+    let mut a = [[0.0; NSYS]; NSYS];
+    (a[0][0], a[1][1]) = (-1.0, 0.5);
+    let mut b = vec![vec![0.0]; NSYS];
+    b[0][0] = 2.0;
+    let units = (1.0, 1.0, 1.0);
+    let mode = |a: &[[f64; NSYS]; NSYS], b: &[Vec<f64>], k| {
+        closed_loop_mode(a, b, (0, 0), k, units).unwrap()
+    };
+    for (k, re) in [(0.0, -1.0), (3.0, -7.0), (-2.0, 3.0)] {
+        let e = mode(&a, &b, k).unwrap();
+        assert!(
+            (e.re - re).abs() <= 1e-14 * re.abs() && e.im == 0.0,
+            "{k} {e:?}"
+        );
+    }
+    // Coupled both ways, by little: the growing mode is in the loop.
+    (a[0][1], a[1][0]) = (1e-3, 1e-3);
+    assert!((mode(&a, &b, 3.0).unwrap().re - 0.5).abs() < 1e-5);
+    // A control that moves nothing has no loop.
+    b[0][0] = 0.0;
+    assert_eq!(mode(&a, &b, 3.0), None);
+    assert_eq!(least_damped(&[]), None);
+}
+
+/// T3081: on every sample's system, each control and each of the first eight
+/// states: at a gain margin the closed loop `A - k b e^T` has a pair of
+/// eigenvalues on the imaginary axis at that frequency; a phase margin's gain
+/// is one and its angle the Bode table's; margins of twice the gain are half
+/// the factors at the same frequencies. T3170: where that pair is the least
+/// damped mode, the closed loop is stable on one side of the gain and not on
+/// the other.
+#[test]
+fn margins_of_every_sample() {
+    let freqs = log_frequencies(1e-2, 1e2, 41);
+    let (mut gains, mut phases, mut turned) = (0, 0, 0);
+    for name in SYS_CASES {
+        let s = &sys_dump(name).unwrap()[0];
+        let ss = sysmat(&inputs_of(&s.state)).unwrap();
+        let size = ss.a.iter().flatten().fold(0.0f64, |m, x| m.max(x.abs()));
+        for control in 0..ss.b[0].len() {
+            let peaks = bode_summary(&ss.a, &ss.b, control, &freqs);
+            for state in 0..8 {
+                for sign in [1.0, -1.0] {
+                    let what = format!("{name} {state} {control} {sign}");
+                    let k = 2.0 * sign / peaks[state].peak_gain;
+                    let m = loop_margins(&ss.a, &ss.b, (state, control), k, &freqs);
+                    if peaks[state].peak_frequency.is_none() {
+                        assert_eq!(m, LoopMargins::default(), "{what}");
+                        continue;
+                    }
+                    let twice = loop_margins(&ss.a, &ss.b, (state, control), 2.0 * k, &freqs);
+                    assert_eq!(m.gain.len(), twice.gain.len(), "{what}");
+                    for (g, t) in m.gain.iter().zip(&twice.gain) {
+                        assert_eq!((g.w, g.factor), (t.w, 2.0 * t.factor), "{what}");
+                        let side = |f: f64| {
+                            let k = f * g.factor * k;
+                            let closed = closed_loop(&ss.a, &ss.b, (state, control), k);
+                            for (i, (row, open)) in closed.iter().zip(&ss.a).enumerate() {
+                                for j in 0..row.len() {
+                                    let fed = if j == state {
+                                        k * ss.b[i][control]
+                                    } else {
+                                        0.0
+                                    };
+                                    assert_eq!(row[j], open[j] - fed, "{what} {i} {j}");
+                                }
+                            }
+                            closed
+                        };
+                        let closed = side(1.0);
+                        let loop_mode = |f: f64| {
+                            let k = f * g.factor * k;
+                            let at = (state, control);
+                            let e = closed_loop_mode(&ss.a, &ss.b, at, k, (1.0, 1.0, 1.0));
+                            let e = e.unwrap().unwrap();
+                            let all = eigenvalues(&side(f), 1.0, 1.0, 1.0).unwrap();
+                            assert!(all.iter().any(|o| {
+                                let apart = (o.re - e.re).hypot(o.im.abs() - e.im);
+                                apart <= 1e-6 * size.min(1.0)
+                            }));
+                            assert!(least_damped(&all).unwrap().re >= e.re - 1e-6);
+                            e
+                        };
+                        if (loop_mode(1.0).im - g.w).abs() <= 1e-6 * g.w {
+                            let (inside, outside) = (loop_mode(0.999), loop_mode(1.001));
+                            assert!(
+                                inside.re * outside.re < 0.0,
+                                "{what}: {g:?} {inside:?} {outside:?}"
+                            );
+                            turned += 1;
+                        }
+                        let big = closed.iter().flatten().fold(size, |m, x| m.max(x.abs()));
+                        let near = eigenvalues(&closed, 0.0, 1.0, 1.0).unwrap();
+                        let near = near.iter().map(|e| e.re.hypot(e.im - g.w));
+                        let near = near.fold(f64::INFINITY, f64::min);
+                        assert!(
+                            near <= 1e-6 * big.min(g.w.max(1.0)),
+                            "{what}: {g:?} {near:e}"
+                        );
+                        gains += 1;
+                    }
+                    for p in &m.phase {
+                        let at = bode(&ss.a, &ss.b, state, control, &[p.w])[0];
+                        assert!((k.abs() * at.gain - 1.0).abs() <= 1e-10, "{what}: {p:?}");
+                        let turn = if sign < 0.0 { 180.0 } else { 0.0 };
+                        let apart = p.degrees - (at.phase_deg + turn + 180.0);
+                        let apart = apart - 360.0 * (apart / 360.0).round();
+                        assert!(apart.abs() <= 1e-9, "{what}: {p:?} {at:?}");
+                        assert!(p.degrees > -180.0 && p.degrees <= 180.0);
+                        phases += 1;
+                    }
+                    let order = |w: Vec<f64>| assert!(w.windows(2).all(|w| w[0] < w[1]));
+                    order(m.gain.iter().map(|g| g.w).collect());
+                    order(m.phase.iter().map(|p| p.w).collect());
+                }
+            }
+        }
+    }
+    assert!(
+        gains > 50 && phases > 100 && turned > 20,
+        "{gains} {phases} {turned}"
+    );
 }

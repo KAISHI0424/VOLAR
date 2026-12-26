@@ -1,8 +1,8 @@
 // T3009: the stall curve plot: the lift curve past stall of `volar stall
 // --json` (docs/decambering.md) with the lattice's own lift beside it, the
 // largest lift and where stall starts, and (T3020) under it the roll damping
-// or a control's rolling moment of `--damping`, as SVG markup for the size of
-// the panel. Free of the DOM, for the unit tests.
+// or a control's rolling moment of `--damping`, or (T3060) the pitching
+// moment, as SVG markup for the size of the panel. Free of the DOM, for the unit tests.
 
 import { axesSvg, escape, pictureFile, tickLabel } from "./plot-frame.js";
 import { axisAdjust, ticksOf } from "./trefftz.js";
@@ -19,16 +19,14 @@ const LETTER = 6.2;
 const number = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const short = (v, digits = 5) => String(Number(v.toPrecision(digits)) + 0);
 
-/** T3020: a state's numbers of `volar stall --damping`: `Clp` and `Cl_d(NAME)` per control; none without it. */
-const rollOf = (p) =>
-  p.Clp === undefined
-    ? {}
-    : {
-        Clp: number(p.Clp),
-        ...Object.fromEntries(Object.entries(p.Cl_d ?? {}).map(([name, v]) => [`Cl_d(${name})`, number(v)])),
-      };
+/** T3020: a state's numbers for the lower plot: `Clp` and `Cl_d(NAME)` per control with `volar stall --damping`, and (T3060) `Cm`. */
+const rollOf = (p) => ({
+  ...(p.Clp === undefined ? {} : { Clp: number(p.Clp) }),
+  ...Object.fromEntries(Object.entries(p.Cl_d ?? {}).map(([name, v]) => [`Cl_d(${name})`, number(v)])),
+  ...(p.Cm === undefined ? {} : { Cm: number(p.Cm) }),
+});
 
-/** T3020: what the lower plot can draw of `curve`: "Clp" and "Cl_d(NAME)" per control; none without `--damping`. */
+/** T3020: what the lower plot can draw of `curve`: "Clp" and "Cl_d(NAME)" per control with `--damping`, and "Cm". */
 export const rolls = (curve) => [...new Set(curve.points.flatMap((p) => Object.keys(p.roll)))];
 
 /**
@@ -65,7 +63,7 @@ export function rollAxis(curve, name) {
  * The curve in `result` (`volar stall --json`): `points`, a state per angle
  * in the order solved, `{alpha, CL, lattice, CDvis, stalled, onBranch,
  * message, roll}` (null for a missing number, `stalled` the count of strips,
- * T3020: `roll` the numbers of `--damping` by the names of {@link rolls}),
+ * T3020: `roll` the lower plot's numbers by the names of {@link rolls}),
  * `peak`, the largest lift `{alpha, CL}`, and `onset`, where stall starts
  * `{alpha, at}` (`at` its strip in words), each null without one. Null when
  * there are no states.
@@ -283,7 +281,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   };
 }
 
-/** The hover text of state `p` of the curve; T3020: with the damping and `roll` of the lower plot. */
+/** The hover text of state `p` of the curve; T3020: with the damping and `roll` of the lower plot, unless that is the Cm every state has. */
 export function stallLines(p, roll = null) {
   const of = (label, v) => (v === null ? [] : [`${label} ${short(v)}`]);
   return [
@@ -291,7 +289,10 @@ export function stallLines(p, roll = null) {
     ...of("CL", p.CL),
     ...of("the lattice's CL", p.lattice),
     ...of("CDvis", p.CDvis),
-    ...(roll === null ? [] : [...new Set(["Clp", roll])].flatMap((name) => of(name, p.roll[name] ?? null))),
+    ...of("Cm", p.roll.Cm ?? null),
+    ...(roll === null || roll === "Cm"
+      ? []
+      : [...new Set(["Clp", roll])].flatMap((name) => of(name, p.roll[name] ?? null))),
     p.stalled === 0 ? "no strip stalled" : `${p.stalled} strip${p.stalled === 1 ? "" : "s"} stalled`,
     ...(p.onBranch ? [] : ["does not continue the state before it"]),
   ];

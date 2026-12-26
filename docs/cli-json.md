@@ -335,7 +335,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 | `kappa` | number | Only with `--critical-mach` (T1338; `volar trim`: T2939): Korn's technology factor of the strips' `mcr`, `--wave-drag`'s, else `--kappa`'s, else 0.87 |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1350): `true`; the polar tables were read with the Karman-Tsien rule at the case's Mach number. The JSON of trim, run, derivs, hinge, shear, loads, grid and modes holds it the same way |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag; the other polar commands' JSON (and `volar polars --json`) holds it the same way |
-| `force_options` | object | Only with `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T2782): `trailing_legs`, `profile_drag` and `body_velocity`, each `true` or `false`: OPER's options `T`, `V` and `N`. The JSON of derivs and loads holds it the same way |
+| `force_options` | object | Only with `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T2782): `trailing_legs`, `profile_drag` and `body_velocity`, each `true` or `false`: OPER's options `T`, `V` and `N`. The JSON of trim, run, derivs, loads, grid, response, bode and locus holds it the same way, that of modes in each case |
 
 Each case holds:
 
@@ -579,6 +579,7 @@ those of `--polars FILE` and the object's `swept` (T2672). For `supra.avl` with
 | `levels` | object | Only with `--levels CAT,CLASS` (T1914): `category` (`"A"`, `"B"` or `"C"`) and `class` (`"I"`, `"IIL"`, `"IIC"`, `"III"` or `"IV"`; `II-L` given reads as `IIL`), the MIL-F-8785C category and class of each mode's `level` |
 | `rate_terms` | `true` | Only with `--rate-terms` (T1107): each system holds VOLAR's alpha-dot and beta-dot terms |
 | `apparent_about_cg` | `true` | Only with `--apparent-about-cg` (T2822): the air's apparent inertia is about each case's CG, not the `.avl` file's origin as in AVL |
+| `fresh` | `true` | Only with `--fresh` (T3099): each case is trimmed from a session of its own, so that the bodies' part of its rate derivatives is about its own reference point, not the first case's as in AVL's session |
 | `no_apparent_mass` | `true` | Only when no mass file was read, and not with `--approximate` (T3131): the systems leave out the apparent mass of the air, as AVL's do; `volar modes` says so on stderr too |
 | `lag` | `"along"` or `"pairs"` | Only with `--rate-terms --lag along` (T1316): the rate terms' wake lags are measured along the freestream instead of x; or with `--rate-terms --lag-pairs` (T1332): they come from the named surface pairs |
 | `lag_pairs` | array of `[upstream, downstream]` names | Only with `--rate-terms --lag-pairs` (T1332): the pairs as given |
@@ -655,7 +656,9 @@ does. A case whose trim fails is `skipped` and has none, in the file
 neither, while AVL's `S` writes those of the state the failed trim left
 (T2772; the text output says so on stderr). With `--design NAME=VAL` (T2986) each case holds `designs`, every
 design variable of the model with its value (zero for those not given), as
-OPER's `DE` command sets them for MODE too. With `--cg-margin` (T2817) each case holds `cg_margin`: how far aft the
+OPER's `DE` command sets them for MODE too; with `--trailing-legs`,
+`--no-profile-drag` or `--body-velocity` (T3177) it holds `force_options`, as
+`volar solve --json` does. With `--cg-margin` (T2817) each case holds `cg_margin`: how far aft the
 CG can move, the trim held by a couple, before the number of unstable modes
 changes, or `null` when it doesn't within one Cref: `offset` (the `.avl`
 file's length unit), `offset_cref` (over Cref), `xcg` there, `frequency`
@@ -668,7 +671,12 @@ neutral stability: `scale`, the derivative `at_value` there, the mode's
 on the way from `FROM` to `TO`; all four `null` when none does.
 `stop_scale` is the scale where the search ended early, as AVL's tolerance
 drops a mode there for the rest of the range or another one comes up, else
-`null`. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
+`null`. With `--shapes` (T3095) each mode holds `shape`: the angle it is taken
+`over` (`the` for the short period and the phugoid, `phi` for the others) and
+under `states` each state's `amplitude` and `phase` (degrees) over that
+angle's, u, v and w taken over the speed, p, q and r over the mode's
+`natural_frequency` and x, y and z over the speed by it; `null` when the angle
+does not move in the mode. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
 ## `volar response --json <file.avl>` (T1296)
@@ -685,6 +693,8 @@ The time history `volar response` writes as CSV, as one object:
 angles and rates carry `_deg`, as in the CSV), and `series` each column's
 values by name, the CSV's numbers bit for bit. With `--design NAME=VAL`
 (T3030), `designs` holds every design variable of the model with its value.
+With `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T3177),
+`force_options` is that of `volar solve --json`.
 `no_apparent_mass` is `true`, and there, only when no mass file was read (not
 with `--approximate`): the system leaves out the air's apparent mass, as
 AVL's does (T3138).
@@ -728,6 +738,25 @@ gain below 1e-8 of the largest one that a gust gives the state (T3080), as
 the lateral states' of a symmetric airplane under its elevator. With `--db`
 the gains are `slowest_db` and `peak_db`.
 
+With `--loop STATE=GAIN` (T3169) the margins of the loop in which the control
+moves by minus `gain` times the state take their place, again with
+`frequencies`:
+
+```text
+{"case":1,"file":"plane.avl","frequencies":[0.01,100.0],"gain_margins":[{"factor":0.060194352703418,"frequency":0.5655440649953556}],"loop":{"gain":0.5,"state":"q_deg"},"phase_margins":[{"degrees":162.06525079797868,"frequency":0.27293997811729664},...],"run":"plane.run"}
+```
+
+A row of `gain_margins` is a frequency where the loop's phase passes -180
+degrees, with the `factor` (`db` with `--db`) that takes the gain to an
+oscillation that neither grows nor decays; a row of `phase_margins` one where
+the loop's gain passes one, with the `degrees` of its phase above -180. Either
+list may be empty. `closed_loop` (T3170) is the least damped mode of the
+airplane with the loop closed at that gain, `re` (1/s) and `im` (rad/s, 0 for
+one that does not oscillate), and `stable` is whether `re` is below zero: of an
+airplane that is unstable without the loop the margins alone do not say which
+side of them is stable. Only the modes that the loop moves count: a pitch
+damper leaves the spiral as `volar modes` gives it. A state that the control does not move is refused.
+
 ## `volar locus --json <file.avl>` (T1392)
 
 Schema: [`schema/locus.schema.json`](schema/locus.schema.json).
@@ -739,19 +768,23 @@ precision:
 ```
 
 `file`, `run` and `case` are as for `volar response --json`. `parameter` is
-the swept quantity (`velocity` for `--speed`, also with `--level`, or
-`mass`), `columns` the table header's names in order (the parameter, then
+the swept quantity (`velocity` for `--speed`, also with `--level`, `mass`, or
+`gain` for `--loop`, with the damper's `control` and `state`, `q_deg` for `q`
+with `--degrees`, in `loop`; T3174), `columns` the table header's names in order (the parameter, then
 `re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
 mode with no eigenvalue in a row (a complex pair split, or the value was
 dropped) is null there, where the table prints `-` (test.avl's run case
-swept with `--speed 1:200:5` shows some, T1394). `designs` and
-`no_apparent_mass` are as for `volar response --json` (T3030, T3138). With `--polars FILE`, `polars` names the side file, `clamped` the strips
+swept with `--speed 1:200:5` shows some, T1394). `designs`, `force_options`
+and `no_apparent_mass` are as for `volar response --json` (T3030, T3177, T3138). With `--polars FILE`, `polars` names the side file, `clamped` the strips
 clamped at the trimmed state, `re_range` their Reynolds number range
 (T1485) and `re_range_at` whose tables its ends read (T2660); `karman_tsien` and `wave_drag` are there
 only with those options; with `--karman-tsien`, `critical_mach_strips` and
 `near_critical_strips` name the trimmed state's strips as `volar solve
 --json` does (T1393); with `--wave-drag`, `cdw` is the wave drag's share of
-CD at the trimmed state, as `volar modes --json` gives it (T1419).
+CD at the trimmed state, as `volar modes --json` gives it (T1419). With
+`--trim-each` (T1297) those keys are still the run case's own, and `trims`
+has one object per row with that row's `clamped`, `re_range`, `re_range_at`
+and, with `--wave-drag`, `cdw`.
 
 ## `volar grid --json <file.avl> --vary ...` (T952)
 
@@ -776,6 +809,7 @@ schema is `docs/schema/grid.schema.json`. For `test.avl` with
 | `swept` | boolean | Only with `--polars FILE` (T1459): whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1456) |
 | `re_range` | array or null | Only with `--polars FILE` (T1486): the smallest and largest Reynolds number of the strips that have a section polar (null when none has one), the same at every row (the run case's velocity and density set it; no `--vary` quantity moves it), as `volar solve --json`'s case `re_range` |
 | `re_range_at` | object or null | Only with `--polars FILE` (T2660): whose tables the ends of `re_range` read, as `volar solve --json`'s; null when `re_range` is |
+| `force_options` | object | Only with `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T3178): `volar solve --json`'s, for every state |
 
 Each row holds `alpha` and `beta` (radians), `wrot` (the rotation rate in
 geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),
@@ -879,7 +913,9 @@ shortened (`...`):
 
 Each point holds `alpha`, `CL` (the airplane's from the decambered strips, on
 the file's `Sref`, T2999), `CL_lattice` (the lattice's own, `volar solve`'s `CLff`), `CDvis` (the strips' profile drag, from their polars at
-the angle each section sees, T2736), `stalled` (the strips past their polar's largest lift,
+the angle each section sees, T2736), `Cm` (the pitching moment about the run
+case's reference point, nose up, from the strips' lift, profile and induced
+drag at their quarter chords and their polars' `cm`, T3060), `stalled` (the strips past their polar's largest lift,
 from 1), `on_branch` (whether the state continues the one before it, or is
 the nearest solution found), `warning` (past a strip's largest lift, which of
 several possible solutions this is, else null) and `message`. With `--damping`

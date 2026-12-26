@@ -132,6 +132,7 @@ fn listing_prints_blank_units_and_titles() {
         density: String::new(),
         acceleration: String::new(),
         inertia: String::new(),
+        latin1: false,
     };
     let text = parameter_listing(3, 12, None, &pv, &blank);
     // AVL's own default names (no mass file).

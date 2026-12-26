@@ -1,15 +1,18 @@
 //! T3054: `volar bode FILE.avl` writes, number for number, the Bode tables
 //! of `volar_dyn::response::bode` (a control or a gust; gains or decibels;
 //! radians or degrees) for the system `volar modes` prints the eigenvalues
-//! of, and refuses bad input with exact messages.
+//! of, and refuses bad input with exact messages. T3169: `--loop` writes the
+//! margins of `volar_dyn::response::loop_margins`.
 
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 use volar_cli::dynamics::{Loaded, Outcome, session_systems};
 use volar_dyn::StateSpace;
+use volar_dyn::eigen::eigenvalues;
 use volar_dyn::response::{
-    CSV_HEADER, CSV_HEADER_DEG, bode, bode_summary, gust_inputs, log_frequencies,
+    CSV_HEADER, CSV_HEADER_DEG, bode, bode_summary, decibels, gust_inputs, log_frequencies,
+    loop_margins,
 };
 use volar_geom::mesh::Mesh;
 use volar_io::case::{RunFile, companion_path};
@@ -45,6 +48,7 @@ fn loaded(path: &Path) -> Loaded {
         run_name: run_path.display().to_string(),
         unitl: Loaded::unitl_for(path),
         designs: Vec::new(),
+        forces: volar_aero::ForceOptions::default(),
     }
 }
 
@@ -394,4 +398,144 @@ fn a_summary_of_each_state() {
     let most = rows.iter().map(|r| r[1 + 2 * Q]).fold(0.0, f64::max);
     assert!(most <= peak.peak_gain, "{most} {peak:?}");
     assert!(most > peak.peak_gain * (1.0 - 1e-6), "{most} {peak:?}");
+}
+
+/// T3169: `--loop` writes the library's margins of the same loop, bit for
+/// bit, with an angle or rate and the gain's factor in the units asked for;
+/// at each gain margin the closed loop has a mode of no damping at that
+/// frequency. T3170: the last row is the closed loop's least damped mode.
+#[test]
+fn margins_of_a_loop() {
+    let list = log_frequencies(0.01, 100.0, 41);
+    let mut gains = 0;
+    // The loops that are unstable, and those that are stable.
+    let mut sides = [0; 2];
+    for (file, control, name, state, gain) in [
+        ("plane.avl", "elevator", "q", Q, 0.5),
+        ("plane.avl", "elevator", "q", Q, -0.5),
+        ("plane.avl", "rudder", "r", 6, 20.0),
+        ("b737.avl", "elevator", "theta", 3, 1.0),
+        ("b737.avl", "elevator", "w", 1, -0.3),
+        ("b737.avl", "rudder", "r", 6, 20.0),
+    ] {
+        let path = sample(file);
+        let sys = system(&path, 1);
+        let column = control_index(&path, control);
+        let control = format!("--control={control}");
+        let asked = format!("--loop={name}={gain}");
+        let base = ["bode", path.to_str().unwrap(), &control, &asked, "-q"];
+        for (extra, unit) in [
+            (&[][..], "factor"),
+            (&["--db"], "db"),
+            (&["--degrees"], "factor"),
+        ] {
+            let turned = extra.contains(&"--degrees") && ANGLES.contains(&state);
+            let k = if turned { f64::to_degrees(gain) } else { gain };
+            let want = loop_margins(&sys.a, &sys.b, (state, column), k, &list);
+            assert!(!want.phase.is_empty(), "{base:?} {extra:?}");
+            let mut lines = vec!["margin,frequency,value".to_owned()];
+            for m in &want.gain {
+                let value = match unit {
+                    "db" => decibels(m.factor),
+                    _ => m.factor,
+                };
+                lines.push(format!("gain_{unit},{},{value}", m.w));
+                let mut closed = sys.a;
+                for (row, b) in closed.iter_mut().zip(&sys.b) {
+                    row[state] -= m.factor * k * b[column];
+                }
+                let near = eigenvalues(&closed, 0.0, 1.0, 1.0).unwrap();
+                let near = near.iter().map(|e| e.re.hypot(e.im - m.w));
+                let near = near.fold(f64::INFINITY, f64::min);
+                assert!(near <= 1e-6 * m.w.max(1.0), "{base:?}: {m:?} {near:e}");
+                gains += 1;
+            }
+            for m in &want.phase {
+                lines.push(format!("phase,{},{}", m.w, m.degrees));
+            }
+            let mut closed = sys.a;
+            for (row, b) in closed.iter_mut().zip(&sys.b) {
+                row[state] -= k * b[column];
+            }
+            // Of a symmetric airplane: the modes in the loop's own plane.
+            let lateral = [4, 5, 6, 7];
+            let own = if lateral.contains(&state) {
+                lateral
+            } else {
+                [0, 1, 2, 3]
+            };
+            for (i, row) in closed.iter_mut().enumerate() {
+                for (j, x) in row.iter_mut().enumerate() {
+                    if !(own.contains(&i) && own.contains(&j)) {
+                        *x = 0.0;
+                    }
+                }
+            }
+            let least = eigenvalues(&closed, 1.0, 1.0, 1.0).unwrap();
+            let least = least.iter().max_by(|p, q| p.re.total_cmp(&q.re)).unwrap();
+            sides[usize::from(least.re < 0.0)] += 1;
+            let got = stdout_of(&[&base[..], extra].concat());
+            let mut got: Vec<&str> = got.lines().collect();
+            let last = got.pop().unwrap();
+            assert_eq!(got, lines, "{base:?} {extra:?}");
+            let row: Vec<&str> = last.split(',').collect();
+            assert_eq!((row.len(), row[0]), (3, "closed_loop"), "{last}");
+            let (im, re): (f64, f64) = (row[1].parse().unwrap(), row[2].parse().unwrap());
+            let apart = (re - least.re).hypot(im - least.im.abs());
+            assert!(apart <= 1e-9, "{base:?} {extra:?}: {last} {least:?}");
+        }
+    }
+    assert!(gains >= 9, "{gains}");
+    assert!(sides[0] >= 3 && sides[1] >= 3, "{sides:?}");
+}
+
+#[test]
+fn a_loop_refused() {
+    let path = sample("plane.avl");
+    let p = path.to_str().unwrap();
+    let elevator = ["bode", p, "--control=elevator", "-q"];
+    // The elevator of a symmetric airplane moves no lateral state (T3080).
+    let out = volar(&[&elevator[..], &["--loop", "r=1"]].concat());
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        format!("volar bode: {p}: the control \"elevator\" does not move r, so there is no loop\n")
+    );
+    for (args, said) in [
+        (&["--loop", "q"][..], "must be STATE=GAIN, such as q=-0.5"),
+        (
+            &["--loop", "q_deg=1"],
+            "must be STATE=GAIN: \"q_deg\" is none of u, w, q, theta, v, p, r, phi, x, y, z, psi",
+        ),
+        (&["--loop", "t=1"], "must be STATE=GAIN: \"t\" is none of"),
+        (&["--loop", "=1"], "must be STATE=GAIN: \"\" is none of"),
+        (
+            &["--loop", "q=0"],
+            "must be STATE=GAIN: a gain of zero makes no loop",
+        ),
+        (
+            &["--loop", "q=-0"],
+            "must be STATE=GAIN: a gain of zero makes no loop",
+        ),
+        (
+            &["--loop", "q="],
+            "must be STATE=GAIN: \"\" is not a finite number",
+        ),
+        (
+            &["--loop", "q=inf"],
+            "must be STATE=GAIN: \"inf\" is not a finite number",
+        ),
+        (&["--loop", "q=1", "--summary"], "cannot be used with"),
+    ] {
+        let out = volar(&[&elevator[..], args].concat());
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.contains(said), "{args:?}: {err}");
+    }
+    let out = volar(&["bode", p, "--gust=w", "--loop=q=1"]);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("cannot be used with"), "{err}");
 }

@@ -82,7 +82,7 @@
           },
           "minItems": 4,
           "maxItems": 4,
-          "description": "T1915: only for the level columns (sp_level, dutch_roll_level, phugoid_level, roll_level, spiral_level): how many solved rows are at MIL-F-8785C level 1, 2 and 3 and worse (the values 1 to 4)."
+          "description": "T1915: only for the level columns (sp_level, dutch_roll_level, phugoid_level, roll_level, spiral_level, roll_spiral_level): how many solved rows are at MIL-F-8785C level 1, 2 and 3 and worse (the values 1 to 4)."
         }
       },
       "required": [

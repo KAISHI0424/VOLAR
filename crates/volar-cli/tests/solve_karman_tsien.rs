@@ -78,7 +78,7 @@ fn karman_tsien_needs_polars() {
 
 /// T1343: the numbers docs/cli-recipes.md quotes for the Karman-Tsien
 /// recipe (test.avl's trimmed case with test.polars at Mach 0.5): the
-/// elevator 9.86748 / 9.73703 degrees, CDvis 0.01472 / 0.01469, and the
+/// elevator 12.32494 / 12.19405 degrees, CDvis 0.01478 / 0.01474, and the
 /// Mach warning only without the rule.
 #[test]
 fn recipe_numbers() {
@@ -96,13 +96,13 @@ fn recipe_numbers() {
     let plain = volar(&dir, &base);
     let kt = volar(&dir, &[&base[..], &["--karman-tsien"]].concat());
     for (out, elevator, cdvis, mach_warning) in [
-        (&plain, "9.86748", "0.01472", true),
-        (&kt, "9.73703", "0.01469", false),
+        (&plain, "12.32494", "0.01478", true),
+        (&kt, "12.19405", "0.01474", false),
     ] {
         assert_eq!(out.status.code(), Some(0));
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(
-            text.contains(&format!("   elevator        =   {elevator}\n")),
+            text.contains(&format!("   elevator        =  {elevator}\n")),
             "{text}"
         );
         assert!(text.contains(&format!("  CDvis =   {cdvis}  ")), "{text}");
@@ -114,8 +114,8 @@ fn recipe_numbers() {
         );
     }
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
-    assert!(page.contains("from 9.867 to 9.737 degrees"));
-    assert!(page.contains("CDvis from 0.01472 to 0.01469"));
+    assert!(page.contains("from 12.325 to 12.194 degrees"));
+    assert!(page.contains("CDvis from 0.01478 to 0.01474"));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -153,7 +153,7 @@ fn critical_mach_warning() {
     assert_eq!(line("0.5", true), None);
     assert_eq!(
         line("0.7", true).unwrap(),
-        format!("{head} 0.7 passes Korn's critical Mach on strips 1-24 {tail}")
+        format!("{head} 0.7 passes Korn's critical Mach on strips 1-24, 28-29, 34-35 {tail}")
     );
     assert_eq!(
         line("0.8", true).unwrap(),
@@ -224,9 +224,9 @@ fn critical_mach_band_warning() {
     assert_eq!(
         lines("0.7", true),
         [
-            format!("{head} 0.7 passes Korn's critical Mach on strips 1-24 {past}"),
+            format!("{head} 0.7 passes Korn's critical Mach on strips 1-24, 28-29, 34-35 {past}"),
             format!(
-                "{head} 0.7 is within 0.05 of Korn's critical Mach on strips 27-30, 33-36 {near}"
+                "{head} 0.7 is within 0.05 of Korn's critical Mach on strips 27, 30, 33, 36 {near}"
             ),
         ]
     );
@@ -238,7 +238,7 @@ fn critical_mach_band_warning() {
 
 /// T1376: `volar solve --json --karman-tsien` cases hold
 /// `near_critical_strips`, the strips the band line names (none at Mach
-/// 0.45, 1-9 and 13-21 at 0.5, 12 and 24 at 0.6, 27-30 and 33-36 at 0.7;
+/// 0.45, 1-9 and 13-21 at 0.5, 12 and 24 at 0.6, 27, 30, 33 and 36 at 0.7;
 /// T1045's lines), next to `critical_mach_strips`; without the switch
 /// neither key.
 #[test]
@@ -277,8 +277,11 @@ fn near_critical_strips_in_json() {
     );
     assert_eq!(list(&case("0.6", true)), vec![12, 24]);
     let c = case("0.7", true);
-    assert_eq!(list(&c), [span(27, 30), span(33, 36)].concat());
-    assert_eq!(c["critical_mach_strips"], serde_json::json!(span(1, 24)));
+    assert_eq!(list(&c), vec![27, 30, 33, 36]);
+    assert_eq!(
+        c["critical_mach_strips"],
+        serde_json::json!([span(1, 24), span(28, 29), span(34, 35)].concat())
+    );
     let plain = case("0.7", false);
     assert!(plain.get("near_critical_strips").is_none());
     assert!(plain.get("critical_mach_strips").is_none());

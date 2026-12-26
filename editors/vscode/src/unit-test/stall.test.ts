@@ -17,6 +17,7 @@ interface Point {
   CL: number | null;
   CL_lattice: number | null;
   CDvis: number | null;
+  Cm: number | null;
   stalled: number[];
   on_branch: boolean;
   message: string | null;
@@ -117,10 +118,11 @@ test("T3009: the labels, and the numbers beside the mouse", async () => {
     "CL 0.81141",
     "the lattice's CL 0.87824",
     "CDvis 0.019013",
+    "Cm 0.086695",
     "no strip stalled",
   ]);
-  assert.strictEqual(s.stallLines(curve.points[2])[4], "8 strips stalled");
-  const one = { ...curve.points[2], stalled: 1, onBranch: false, CDvis: null };
+  assert.strictEqual(s.stallLines(curve.points[2])[5], "8 strips stalled");
+  const one = { ...curve.points[2], stalled: 1, onBranch: false, CDvis: null, roll: {} };
   assert.deepStrictEqual(s.stallLines(one).slice(-3), [
     "the lattice's CL 1.8241",
     "1 strip stalled",
@@ -232,11 +234,13 @@ test("T3020: the lower plot is at `--damping`'s numbers, over the same angles", 
   assert.deepStrictEqual(s.rolls(curve), [
     "Clp",
     ...Object.keys(r.points[0].Cl_d ?? {}).map((name) => `Cl_d(${name})`),
+    "Cm",
   ]);
   assert.ok(s.rolls(curve).includes("Cl_d(aileron)"));
   for (const [name, of] of [
     ["Clp", (p: Point) => p.Clp],
     ["Cl_d(aileron)", (p: Point) => p.Cl_d?.aileron ?? null],
+    ["Cm", (p: Point) => p.Cm],
   ] as const) {
     const { svg, points, area } = s.stallSvg(curve, SIZE, s.stallAxes(curve), name);
     const own = s.rollAxis(curve, name);
@@ -248,7 +252,8 @@ test("T3020: the lower plot is at `--damping`'s numbers, over the same angles", 
       .map((m) => [Number(m[1]) - 4, Number(m[2])])
       .filter(([y]) => y > area.box.bottom + 10);
     const [a, b] = [ticks[0], ticks[ticks.length - 1]];
-    assert.deepStrictEqual([Math.min(a[1], b[1]), Math.max(a[1], b[1])], [own.min, own.max]);
+    near(Math.min(a[1], b[1]), own.min, 1e-12, "the lowest label");
+    near(Math.max(a[1], b[1]), own.max, 1e-12, "the highest label");
     const value = (y: number) => a[1] + ((y - a[0]) / (b[0] - a[0])) * (b[1] - a[1]);
     const [line, ...more] = pieces(svg, "roll");
     assert.strictEqual(more.length, 0);
@@ -340,7 +345,14 @@ test("T3020: the lower axis, a missing number, the hover text and the file", asy
   assert.strictEqual(cut.points.filter((p: { roll?: boolean }) => p.roll).length, 3, "13.6 at 20 deg is above");
   const file = s.stallFile(curve, SIZE, axes, { heading: "h", notes: [], roll: "Clp" });
   assert.ok(file.includes('class="roll"') && file.includes(">Clp</text>"));
-  // An answer without the damping has nothing to pick.
+  // T3060: Cm is said once, whatever the lower plot has.
+  for (const lower of [null, "Clp", "Cm"]) {
+    const said = s.stallLines(curve.points[0], lower) as string[];
+    assert.strictEqual(said.filter((l) => l.startsWith("Cm ")).length, 1, String(said));
+  }
+  // An answer without the damping has only Cm to pick, and an older program's nothing.
   const bare = r.points.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !/^Cl(p|_d)$/.test(k))));
-  assert.deepStrictEqual(s.rolls(s.stallCurve({ ...r, points: bare })), []);
+  assert.deepStrictEqual(s.rolls(s.stallCurve({ ...r, points: bare })), ["Cm"]);
+  const older = bare.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== "Cm")));
+  assert.deepStrictEqual(s.rolls(s.stallCurve({ ...r, points: older })), []);
 });

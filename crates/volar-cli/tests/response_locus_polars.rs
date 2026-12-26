@@ -7,6 +7,9 @@
 //!   equal byte for byte; the locus's first row (the case's own speed)
 //!   holds `volar modes --polars`' eigenvalues to the table's printed
 //!   digits, and differs from the locus without `--polars`.
+//! - `--trim-each` (T1297): each row of a speed sweep, level or not, holds
+//!   the eigenvalues, clamped strips and Reynolds numbers of `volar modes
+//!   --polars` on a run file with the row's speed and density.
 //! - `--polars` with `--approximate` or `--rate-terms` is a usage error;
 //!   an unreadable side file is one error line, exit 1.
 
@@ -299,4 +302,120 @@ fn usage_errors_and_an_unreadable_side_file() {
         assert!(err.starts_with(&format!("volar {cmd}: ")), "{err}");
         assert!(err.contains("missing.polars"), "{err}");
     }
+}
+
+/// The run file of the scratch folder with the velocity and density given.
+fn with_speed(d: &Path, velocity: f64, density: f64) {
+    let run = std::fs::read_to_string(workspace_root().join("tests/data/polars/test.run"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut out = run;
+    for (key, value) in [
+        ("velocity  =   30.0000 ", velocity),
+        ("density   =   1.22500 ", density),
+    ] {
+        assert_eq!(out.matches(key).count(), 1, "{key}");
+        let name = key.split_whitespace().next().unwrap();
+        out = out.replace(key, &format!("{name}  = {value} "));
+    }
+    std::fs::write(d.join("test.run"), out).unwrap();
+}
+
+/// T1297: a trim a row.
+#[test]
+fn each_row_trimmed_again_is_the_polar_modes_at_its_speed() {
+    let d = scratch("trim-each");
+    let polars = ["--polars", "test.polars", "-q", "--json"];
+    let locus = |more: &[&str]| json(&d, &[&["locus", "test.avl"][..], &polars, more].concat());
+    let trim = json(&d, &[&["trim", "test.avl"][..], &polars].concat());
+    let cl = trim["cases"][0]["totals"]["CL"].as_f64().unwrap();
+    // test.run: 1 mass unit, gravity 1; test.avl: Sref 8.
+    let level = |v: f64| 2.0 / (v * v * 8.0 * cl);
+    let mut furthest = 0.0f64;
+    for (sweep, speeds, is_level) in [
+        ("5:80:4", [5.0, 30.0, 55.0, 80.0], false),
+        ("0.5:1.25:4", [0.5, 0.75, 1.0, 1.25], true),
+    ] {
+        let mut args = vec!["--speed", sweep];
+        args.extend(is_level.then_some("--level"));
+        let once = locus(&args);
+        args.push("--trim-each");
+        let each = locus(&args);
+        // The run case's own state is said as without the option.
+        let mut same = each.clone();
+        let trims = same["trims"].take();
+        assert!(once.get("trims").is_none());
+        for key in ["clamped", "re_range", "re_range_at", "columns"] {
+            assert_eq!(each[key], once[key], "{key}");
+        }
+        let row = |v: &serde_json::Value, k: usize| -> Vec<(f64, f64)> {
+            let n = (v["columns"].as_array().unwrap().len() - 1) / 2;
+            let at = |name: String| v["series"][name][k].as_f64();
+            let pairs =
+                (1..=n).filter_map(|c| Some((at(format!("re{c}"))?, at(format!("im{c}"))?)));
+            sorted(pairs.collect())
+        };
+        assert_eq!(trims.as_array().unwrap().len(), speeds.len());
+        for (k, v) in speeds.into_iter().enumerate() {
+            assert_eq!(each["series"]["velocity"][k].as_f64(), Some(v));
+            with_speed(&d, v, if is_level { level(v) } else { 1.225 });
+            let modes = json(&d, &[&["modes", "test.avl"][..], &polars].concat());
+            let (got, want) = (row(&each, k), eigen_json(&modes));
+            assert_eq!(got.len(), want.len(), "{sweep} {v}");
+            for (g, w) in got.iter().zip(&want) {
+                let size = w.0.hypot(w.1);
+                assert!(
+                    (g.0 - w.0).hypot(g.1 - w.1) <= 1e-9 * size,
+                    "{sweep} {v}: {g:?} {w:?}"
+                );
+            }
+            for key in ["clamped", "re_range_at"] {
+                assert_eq!(trims[k][key], modes["cases"][0][key], "{sweep} {v} {key}");
+            }
+            for end in 0..2 {
+                let of = |x: &serde_json::Value| x["re_range"][end].as_f64().unwrap();
+                let (g, w) = (of(&trims[k]), of(&modes["cases"][0]));
+                assert!((g / w - 1.0).abs() < 1e-12, "{sweep} {v}: {g} {w}");
+            }
+            // At the case's own speed nothing changes; elsewhere the polars'
+            // Reynolds numbers do.
+            if !is_level && v == 30.0 {
+                assert_eq!(row(&each, k), row(&once, k));
+            }
+            let plain = row(&once, k);
+            for (g, p) in got.iter().zip(&plain) {
+                furthest = furthest.max((g.0 / p.0 - 1.0).abs());
+            }
+        }
+        with_speed(&d, 30.0, 1.225);
+    }
+    assert!((1e-3..0.2).contains(&furthest), "{furthest}");
+}
+
+/// T1297: a row whose density has no height in the standard atmosphere has
+/// no Reynolds numbers: the first such row is named.
+#[test]
+fn a_row_that_cannot_be_trimmed_is_named() {
+    let d = scratch("trim-each-errors");
+    let base = ["locus", "test.avl", "--polars", "test.polars", "-q"];
+    let run = |more: &[&str]| volar(&d, &[&base[..], more].concat());
+    let args = ["--speed", "0.1:1:3", "--level"];
+    assert_eq!(run(&args).status.code(), Some(0));
+    let out = run(&[&args[..], &["--trim-each"]].concat());
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8(out.stderr).unwrap();
+    let head = "volar locus: at velocity 0.1: run case 1 of test.run: --polars needs an ISA \
+                density: density 19.50";
+    assert!(err.starts_with(head) && err.lines().count() == 1, "{err}");
+    // Needs the polars, and speeds.
+    let out = volar(
+        &d,
+        &["locus", "test.avl", "--speed", "10:20:2", "--trim-each"],
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        run(&["--mass", "1:2:2", "--trim-each"]).status.code(),
+        Some(2)
+    );
 }

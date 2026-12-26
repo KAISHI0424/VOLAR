@@ -123,6 +123,11 @@ export abstract class PlotPanel implements vscode.Disposable {
     return this.panel !== undefined;
   }
 
+  /** T3180: the editor column the plot is in, while it is open. */
+  get column(): vscode.ViewColumn | undefined {
+    return this.panel?.viewColumn;
+  }
+
   /** Takes back the panel VS Code restores after a reload; the page keeps its last plot. */
   restore(panel: vscode.WebviewPanel): void {
     panel.webview.options = { enableScripts: true, localResourceRoots: [this.media()] };

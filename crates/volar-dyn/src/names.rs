@@ -326,7 +326,10 @@ impl ModeShape {
     /// (-180, 180].
     #[must_use]
     pub fn phase_degrees(&self, j: usize) -> f64 {
-        self.ratios[j].im.patan2(self.ratios[j].re).to_degrees()
+        // A zero of either sign is the same phase: 180, not -180.
+        (self.ratios[j].im + 0.0)
+            .patan2(self.ratios[j].re)
+            .to_degrees()
     }
 }
 

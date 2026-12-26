@@ -156,6 +156,15 @@ pub fn parse_mass_bytes(bytes: &[u8]) -> MassFile {
     parse(&d.text, d.latin1)
 }
 
+/// [`parse_mass_bytes`] with every byte a character of its own, in UTF-8
+/// text too, and [`MassFile::latin1`] set: the unit names then hold exactly
+/// the bytes AVL's do, also the first ones of a character that a limit cuts
+/// ([`MassFile::unit_partial_bytes`] stays 0).
+pub fn parse_mass_bytewise(bytes: &[u8]) -> MassFile {
+    let text: String = bytes.iter().map(|&b| char::from(b)).collect();
+    parse(&text, true)
+}
+
 fn parse(text: &str, latin1: bool) -> MassFile {
     let mut file = MassFile {
         latin1,
@@ -756,6 +765,20 @@ mod tests {
         // 17 two-byte characters: the cut falls between characters 16 and 17.
         assert_eq!(f.length_unit.unit, e16);
         assert!(f.warnings.is_empty(), "{:?}", f.warnings);
+        // Byte by byte, UTF-8 text keeps the first bytes of a cut character.
+        let name = format!("a{}", "\u{20ac}".repeat(11));
+        let line = format!("Munit = 1.0 {name}\nLunit = 0.5 \u{b5}m\n");
+        let (cut, bytewise) = (
+            parse_mass_bytes(line.as_bytes()),
+            parse_mass_bytewise(line.as_bytes()),
+        );
+        assert_eq!(cut.unit_partial_bytes, [0, 1, 0]);
+        assert_eq!(bytewise.unit_partial_bytes, [0; 3]);
+        assert!(bytewise.latin1 && bytewise.warnings.is_empty());
+        let bytes = |s: &str| crate::text::latin1_bytes(s).unwrap();
+        assert_eq!(bytes(&bytewise.mass_unit.unit), name.as_bytes()[..32]);
+        assert_eq!(bytes(&bytewise.length_unit.unit), "\u{b5}m".as_bytes());
+        assert_eq!(bytewise.length_unit.value, 0.5);
         let f = parse_mass_bytes(&[b"Lunit = 1.0 ".as_slice(), &[0xe9; 40]].concat());
         assert_eq!(f.length_unit.unit, "\u{e9}".repeat(32));
         assert!(f.warnings.is_empty());

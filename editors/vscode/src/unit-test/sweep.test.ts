@@ -745,7 +745,7 @@ test("T1753: the names fields complete the name after the last comma", async () 
   const f = await form();
   const full = answer("full");
   const columns = f.namesFor(full, "output.columns");
-  assert.strictEqual(columns.length, 57); // 16 outputs, 4 moments as AVL prints them (T2595), past_mcr (T2680), 2 mesh errors (T2828), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905), the Dutch roll's three (T2733, T2741), three more levels (T2750)
+  assert.strictEqual(columns.length, 63); // 16 outputs, 4 moments as AVL prints them (T2595), past_mcr (T2680), 2 mesh errors (T2828), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905), the Dutch roll's three (T2733, T2741), three more levels (T2750), the joined roll and spiral's six (T3162)
   assert.deepStrictEqual(columns.slice(0, 3), ["CL", "CD", "CY"]);
   assert.deepStrictEqual(f.listCompletions("CL, C", columns), [
     "CL, CD",
@@ -1270,7 +1270,7 @@ test("T1984: the summary shows sp_level values with their meaning, Copy the numb
     "3 (controllable)",
   ]);
   // T2733: the Dutch roll's level reads the same way.
-  for (const name of ["dutch_roll_level", "phugoid_level", "roll_level", "spiral_level"]) {
+  for (const name of ["dutch_roll_level", "phugoid_level", "roll_level", "spiral_level", "roll_spiral_level"]) {
     const cells = f.summaryCells({ ...t, rows: [[name, "1", "2", "4", "5", ""]] });
     assert.deepStrictEqual(cells, [[name, "1 (satisfactory)", "2", "4 (worse than Level 3)", "5", ""]]);
   }
@@ -1421,7 +1421,7 @@ const HINT_T1979 =
 
 const HINT_T1983 =
   "MIL-F-8785C category and class for the level columns (sp_level, dutch_roll_level, phugoid_level, " +
-  "roll_level, spiral_level), such as A,IIL; they hold the mode's level 1, 2 or 3, and 4 for worse than Level 3";
+  "roll_level, spiral_level, roll_spiral_level), such as A,IIL; they hold the mode's level 1, 2 or 3, and 4 for worse than Level 3";
 
 test("T1757: the explained fields carry their hints", async () => {
   const f = await form();
@@ -2112,8 +2112,8 @@ test("T2597: the mode columns' options go with a mode column", async () => {
   ];
   assert.deepStrictEqual(fields(["CL"], null), []);
   assert.deepStrictEqual(fields(["CL"], undefined), [], "an older server");
-  // Every column the server knows: the 34 mode columns, its last, and no other.
-  assert.strictEqual(full.columns.length, 57);
+  // Every column the server knows: the 40 mode columns, its last, and no other.
+  assert.strictEqual(full.columns.length, 63);
   for (const [k, name] of full.columns.entries()) {
     assert.deepStrictEqual(fields(["CL", name], null), k < 23 ? [] : none, name);
   }

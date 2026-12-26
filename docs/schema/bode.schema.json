@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/bode.schema.json",
   "title": "volar bode --json",
-  "description": "The gains and phases that volar bode writes as CSV (T3054), as one object: the CSV's column names in order and each column's values (the CSV's numbers bit for bit), or with --summary (T3075) the range of the frequencies and a row per state, with the file, run file and case, and with --polars the side file and the strips clamped at the trimmed state. See docs/cli-json.md.",
+  "description": "The gains and phases that volar bode writes as CSV (T3054), as one object: the CSV's column names in order and each column's values (the CSV's numbers bit for bit), or with --summary (T3075) the range of the frequencies and a row per state, or with --loop (T3169) the margins of a damper's loop, with the file, run file and case, and with --polars the side file and the strips clamped at the trimmed state. See docs/cli-json.md.",
   "type": "object",
   "properties": {
     "file": {
@@ -19,10 +19,36 @@
       "const": true,
       "description": "No mass file was read, so the system leaves out the air's apparent mass, as AVL's does (T3138); not with --approximate."
     },
+    "force_options": {
+      "description": "Only with --trailing-legs, --no-profile-drag or --body-velocity (T3177): OPER's force options the case was trimmed with and its derivatives taken with",
+      "type": "object",
+      "properties": {
+        "trailing_legs": {
+          "type": "boolean",
+          "description": "AVL's T, off by default: the forces on the vortices' trailing legs count too"
+        },
+        "profile_drag": {
+          "type": "boolean",
+          "description": "AVL's V, on by default: the strips' profile drag from the CDCL polars counts"
+        },
+        "body_velocity": {
+          "type": "boolean",
+          "description": "AVL's N, off by default: the bound legs see the bodies' velocity too"
+        }
+      },
+      "required": [
+        "trailing_legs",
+        "profile_drag",
+        "body_velocity"
+      ],
+      "additionalProperties": false
+    },
     "designs": {
       "description": "Only with --design (T3030): every design variable of the model by name with its value, zero for those not given",
       "type": "object",
-      "additionalProperties": {"type": "number"}
+      "additionalProperties": {
+        "type": "number"
+      }
     },
     "columns": {
       "description": "frequency (rad/s), then NAME_gain (NAME_db with --db) and NAME_phase (degrees) of each of the twelve states, the angles and rates as NAME_deg with --degrees",
@@ -53,7 +79,7 @@
       }
     },
     "frequencies": {
-      "description": "Only with --summary: the slowest and the fastest frequency of --frequency, rad/s",
+      "description": "Only with --summary or --loop: the slowest and the fastest frequency of --frequency, rad/s",
       "type": "array",
       "items": {
         "type": "number",
@@ -132,6 +158,115 @@
       },
       "minItems": 12,
       "maxItems": 12
+    },
+    "loop": {
+      "description": "Only with --loop (T3169): the loop, in which the control moves by minus gain times the state",
+      "type": "object",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "gain": {
+          "description": "The gain as given: the control's degrees per unit of the state",
+          "type": "number"
+        }
+      },
+      "required": [
+        "state",
+        "gain"
+      ],
+      "additionalProperties": false
+    },
+    "gain_margins": {
+      "description": "Only with --loop: each frequency where the loop's phase passes -180 degrees, from the slowest on",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "frequency": {
+                "$ref": "#/$defs/frequency"
+              },
+              "factor": {
+                "description": "What the gain has to be multiplied by for an oscillation of that frequency that neither grows nor decays",
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "frequency",
+              "factor"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "With --db: that factor in decibels",
+            "type": "object",
+            "properties": {
+              "frequency": {
+                "$ref": "#/$defs/frequency"
+              },
+              "db": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "frequency",
+              "db"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "phase_margins": {
+      "description": "Only with --loop: each frequency where the loop's gain passes one, from the slowest on",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "frequency": {
+            "$ref": "#/$defs/frequency"
+          },
+          "degrees": {
+            "description": "The loop's phase there above -180 degrees: a positive one is the lag that the loop can still take at that frequency",
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "frequency",
+          "degrees"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "closed_loop": {
+      "description": "Only with --loop (T3170): the least damped mode of the airplane with the loop closed at the gain given, among those that the loop moves",
+      "type": "object",
+      "properties": {
+        "stable": {
+          "description": "Whether re is below zero, so that every mode of the loop decays",
+          "type": "boolean"
+        },
+        "re": {
+          "description": "The mode's real part, 1/s",
+          "type": "number"
+        },
+        "im": {
+          "description": "Its frequency, rad/s; 0 for a mode that does not oscillate",
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "stable",
+        "re",
+        "im"
+      ],
+      "additionalProperties": false
     },
     "polars": {
       "description": "Only with --polars: the side file as given",
@@ -272,10 +407,41 @@
         "frequencies",
         "summary"
       ]
+    },
+    {
+      "properties": {
+        "frequencies": {
+          "type": "array"
+        },
+        "loop": {
+          "type": "object"
+        },
+        "gain_margins": {
+          "type": "array"
+        },
+        "phase_margins": {
+          "type": "array"
+        },
+        "closed_loop": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "frequencies",
+        "loop",
+        "gain_margins",
+        "phase_margins",
+        "closed_loop"
+      ]
     }
   ],
   "additionalProperties": false,
   "$defs": {
+    "frequency": {
+      "description": "rad/s",
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
     "state": {
       "description": "The state's name as in the table's columns (the angles and rates as NAME_deg with --degrees)",
       "type": "string",

@@ -207,7 +207,8 @@ pub fn rows(
 /// none for a failed state). The side file's own stops (the strips'
 /// spacing) end the whole grid. With `cdw` (T1371), each solved state's
 /// wave drag share of CDvis too (`volar_aero::polar::wave_drag_share`,
-/// from the same setup). `progress` is called as
+/// from the same setup). Every setup has the force options `forces`
+/// (T3178). `progress` is called as
 /// `volar_aero::sweep::solve_grid_with` calls it (T2806).
 ///
 /// # Errors
@@ -222,7 +223,7 @@ pub fn polar_grid(
     deldes: &[f64],
     span: &volar_aero::polar::SpanPolars,
     reynolds: &[f64],
-    cdw: bool,
+    (cdw, forces): (bool, volar_aero::ForceOptions),
     progress: &mut dyn FnMut(usize),
 ) -> Result<PolarGrid, volar_aero::polar::PolarSolveError> {
     use rayon::prelude::*;
@@ -246,6 +247,7 @@ pub fn polar_grid(
             .map(|(_, members)| {
                 let first = &points[members[0]];
                 volar_aero::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref)
+                    .map(|p| p.with_force_options(forces))
             })
             .collect();
         let states: Vec<_> = setups

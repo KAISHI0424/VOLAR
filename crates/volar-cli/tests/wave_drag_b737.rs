@@ -153,7 +153,7 @@ fn b737_wing_rises_by_the_law() {
 /// T1365: the numbers docs/cli-recipes.md quotes for the b737 drag-rise
 /// recipe (`volar grid --karman-tsien --vary mach=0.70:0.82:7`, with and
 /// without `--wave-drag 0.95`): CD is the same bit for bit at Mach 0.70
-/// and 0.72, rises by 9e-8 (to one digit) at 0.74, and by 0.00084 at 0.82,
+/// and 0.72, rises by 5e-8 (to one digit) at 0.74, and by 0.00078 at 0.82,
 /// 4 % of the CD without it; the rise grows with every step.
 #[test]
 fn recipe_numbers() {
@@ -189,10 +189,10 @@ fn recipe_numbers() {
     let rise: Vec<f64> = waved.iter().zip(&plain).map(|(w, p)| w - p).collect();
     assert_eq!(waved[0].to_bits(), plain[0].to_bits());
     assert_eq!(waved[1].to_bits(), plain[1].to_bits());
-    assert_eq!(format!("{:.0e}", rise[2]), "9e-8");
-    assert!(rise[2] > 5e-8 && rise[2] < 1.5e-7, "{}", rise[2]);
+    assert_eq!(format!("{:.0e}", rise[2]), "5e-8");
+    assert!(rise[2] > 3e-8 && rise[2] < 9e-8, "{}", rise[2]);
     assert!(rise.windows(2).skip(1).all(|r| r[1] > r[0]), "{rise:?}");
-    assert_eq!(format!("{:.5}", rise[6]), "0.00084");
+    assert_eq!(format!("{:.5}", rise[6]), "0.00078");
     assert_eq!(format!("{:.0}", 100.0 * rise[6] / plain[6]), "4");
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -380,7 +380,7 @@ fn grid_rows_name_their_critical_strips() {
 
 /// T1372: the numbers docs/cli-recipes.md quotes for the grid JSON
 /// drag-rise recipe: no strip past its critical Mach number at Mach 0.70
-/// and 0.72, strips 11-20 and 37-46 at 0.74, and 50 strips at 0.82; each
+/// and 0.72, strips 11-20 and 37-46 at 0.74, and 48 strips at 0.82; each
 /// row's `mach` is the grid's step; (T1421) each row's `cdw` to the
 /// digits the recipe quotes.
 #[test]
@@ -422,16 +422,16 @@ fn grid_json_recipe_numbers() {
     assert!(list(0).is_empty() && list(1).is_empty());
     let mid: Vec<u64> = (11..=20).chain(37..=46).collect();
     assert_eq!(list(2), mid);
-    assert_eq!(list(6).len(), 50);
+    assert_eq!(list(6).len(), 48);
     // T1421: each row's cdw, to the recipe's digits (the CD rise
     // `recipe_numbers` checks, which `grid_rows_hold_the_wave_drag_share`
     // matches to 1e-12).
     let cdw: Vec<f64> = rows.iter().map(|r| r["cdw"].as_f64().unwrap()).collect();
     assert_eq!((cdw[0], cdw[1]), (0.0, 0.0));
-    assert_eq!(format!("{:.0e}", cdw[2]), "9e-8");
-    assert_eq!(format!("{:.5}", cdw[6]), "0.00084");
+    assert_eq!(format!("{:.0e}", cdw[2]), "5e-8");
+    assert_eq!(format!("{:.5}", cdw[6]), "0.00078");
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
-    assert!(page.contains("0 at Mach 0.70 and 0.72, 9e-8 at 0.74 and 0.00084 at 0.82"));
+    assert!(page.contains("0 at Mach 0.70 and 0.72, 5e-8 at 0.74 and 0.00078 at 0.82"));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -472,7 +472,7 @@ fn grid_warning_lines() {
         ),
         clamp,
         format!(
-            "{w}: states of the grid pass Korn's critical Mach on strips 1-23, 27-49, 114-115, 126-127 (the Karman-Tsien rule no longer holds there)"
+            "{w}: states of the grid pass Korn's critical Mach on strips 1-22, 27-48, 114-115, 126-127 (the Karman-Tsien rule no longer holds there)"
         ),
         // T1374: the strips in the band below theirs at any state.
         format!(
@@ -497,8 +497,8 @@ fn grid_warning_lines() {
         .collect();
     union.sort_unstable();
     union.dedup();
-    let listed: Vec<u64> = (1..=23)
-        .chain(27..=49)
+    let listed: Vec<u64> = (1..=22)
+        .chain(27..=48)
         .chain([114, 115, 126, 127])
         .collect();
     assert_eq!(union, listed);

@@ -237,6 +237,11 @@ export class ResultsPanel implements vscode.Disposable {
   private shown: Results | undefined;
   /** T1730: runs are not shown (Run All Cases fills in its table meanwhile). */
   quiet = false;
+  /**
+   * T3180: the column the panel opens beside, that of the plot whose click asks for the results; without one it
+   * is the active editor's, which may be the text beside the plot: the results would then open on top of the plot.
+   */
+  beside: vscode.ViewColumn | undefined;
   /** T1729: the row order of each sorted table, as the webview last said. */
   private orders = new Map<string, readonly number[]>();
   /** T1724: the last All cases table, rebuilt in the current number format, and its file. */
@@ -451,7 +456,7 @@ export class ResultsPanel implements vscode.Disposable {
     const panel = vscode.window.createWebviewPanel(
       RESULTS_VIEW_TYPE,
       "VOLAR Results",
-      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+      { viewColumn: this.beside === undefined ? vscode.ViewColumn.Beside : this.beside + 1, preserveFocus: true },
       { enableScripts: true, localResourceRoots: [media], retainContextWhenHidden: true },
     );
     this.attach(panel);

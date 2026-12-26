@@ -5,7 +5,7 @@
 
 use serde_json::Value;
 use volar_dyn::eigen::{Mode, eigenmodes};
-use volar_dyn::names::mode_infos;
+use volar_dyn::names::{ModeInfo, mode_infos, mode_shape};
 use volar_dyn::sysmat::{ip, je};
 use volar_dyn::{Eigenvalue, eigenvalues};
 
@@ -275,6 +275,103 @@ pub struct CaseOptions {
     /// `--margins FROM,TO` (T3126): the case's `margins`, from [`case_json`]
     /// too.
     pub margins: Option<(f64, f64)>,
+    /// `--shapes` (T3095): each mode's shape for display.
+    pub shapes: bool,
+}
+
+/// A mode's `shape` in `volar modes --shapes --json` (T3095):
+/// `volar_dyn::names::mode_shape`'s amplitudes and phases, or null when the
+/// angle they are over does not move.
+fn shape_json(mode: &Mode, info: &ModeInfo, vee: f64) -> Value {
+    let Some(shape) = mode_shape(mode, info.name, vee) else {
+        return Value::Null;
+    };
+    let states = STATE_NAMES.map(|(name, j)| {
+        serde_json::json!({
+            "state": name,
+            "amplitude": number(shape.amplitude(j)),
+            "phase": number(shape.phase_degrees(j)),
+        })
+    });
+    serde_json::json!({ "over": state_name(shape.reference), "states": states })
+}
+
+/// The name of state `j` in [`STATE_NAMES`].
+fn state_name(j: usize) -> &'static str {
+    STATE_NAMES
+        .iter()
+        .find(|(_, i)| *i == j)
+        .map_or("?", |(name, _)| name)
+}
+
+/// The share of a mode's largest amplitude below which `--shapes --table`
+/// prints that a state stands still: rounding in the eigenvector, as in the
+/// lateral states of a symmetric airplane's phugoid.
+const STANDS_STILL: f64 = 1e-10;
+
+/// What `volar modes --shapes --table` adds under a case's table (T3095): a
+/// row per state and a column per mode (a pair once, in the table's order)
+/// with the state's amplitude and phase over the pitch or the bank angle's.
+/// A mode whose angle does not move has only dashes and a line that says so.
+pub fn shapes_text(modes: &[Mode], infos: &[ModeInfo], vee: f64) -> String {
+    let shown: Vec<_> = modes
+        .iter()
+        .zip(infos)
+        .filter(|(m, _)| m.value.im >= 0.0)
+        .map(|(m, i)| (i.name.label(), mode_shape(m, i.name, vee)))
+        .collect();
+    let mut out = String::from(
+        "   mode shapes: amplitude and phase (degrees) of each state over the angle named\n   \
+         (u, v and w over the speed V, p, q and r over the mode's frequency, \
+         x, y and z over V by that frequency)\n",
+    );
+    let mut line = |first: &str, cells: Vec<String>| {
+        out += &format!("   {first:<4}{}", cells.concat());
+        out.push('\n');
+    };
+    line("", shown.iter().map(|(n, _)| format!("{n:>20}")).collect());
+    let over = |s: &Option<_>| {
+        let s: &Option<volar_dyn::names::ModeShape> = s;
+        let name = s.as_ref().map_or("-", |s| state_name(s.reference));
+        format!("{name:>20}")
+    };
+    line("over", shown.iter().map(|(_, s)| over(s)).collect());
+    for (name, j) in STATE_NAMES {
+        let cell = |shape: &Option<volar_dyn::names::ModeShape>| {
+            let Some(s) = shape else {
+                return format!("{:>12}{:>8}", "-", "-");
+            };
+            let most = (0..STATE_NAMES.len()).map(|i| s.amplitude(i));
+            let most = most.fold(0.0, f64::max);
+            let size = s.amplitude(j);
+            if size <= STANDS_STILL * most {
+                return format!("{:>12}{:>8}", "0", "-");
+            }
+            let phase = format!("{:.1}", s.phase_degrees(j));
+            let phase = match phase.as_str() {
+                "-180.0" => "180.0",
+                "-0.0" => "0.0",
+                p => p,
+            };
+            format!("{size:>12.4e}{phase:>8}")
+        };
+        line(name, shown.iter().map(|(_, s)| cell(s)).collect());
+    }
+    for ((_, info), (label, _)) in modes
+        .iter()
+        .zip(infos)
+        .filter(|(m, _)| m.value.im >= 0.0)
+        .zip(&shown)
+        .filter(|(_, (_, s))| s.is_none())
+    {
+        use volar_dyn::ModeName as M;
+        let angle = match info.name {
+            M::ShortPeriod | M::Phugoid => "pitch",
+            _ => "bank",
+        };
+        out += &format!("   {label}: its {angle} angle does not move, so it has no shape\n");
+    }
+    out
 }
 
 /// A mode and its info without the rate terms, if there is one (T2753).
@@ -466,6 +563,15 @@ pub fn modes_value(
     if let Some(c) = kappas {
         for (m, kappa) in list.iter_mut().zip(c) {
             m["condition"] = number(*kappa);
+        }
+    }
+    if o.shapes {
+        let vee = cs.parval[ip::VEE];
+        for (m, (mode, info)) in list
+            .iter_mut()
+            .zip(modes.iter().zip(&mode_infos(modes, vee)))
+        {
+            m["shape"] = shape_json(mode, info, vee);
         }
     }
     // T2753: the same mode without the rate terms.
@@ -682,6 +788,7 @@ pub fn load_quiet(
         run_name,
         unitl: crate::dynamics::Loaded::unitl_for(path),
         designs: Vec::new(),
+        forces: volar_aero::ForceOptions::default(),
     })
 }
 
@@ -764,6 +871,8 @@ pub struct CaseSetup {
     /// Design variables' values by name (`--design`, T2986), zero for the
     /// rest; the object then has them all, `designs`.
     pub designs: Vec<(String, f64)>,
+    /// OPER's force options (T3177); the object then has `force_options`.
+    pub forces: volar_aero::ForceOptions,
     /// Etkin's approximate expressions (`--approximate`, T2685).
     pub approximate: bool,
     /// The alpha-dot and beta-dot terms (`--rate-terms`, T2685) with these
@@ -772,6 +881,9 @@ pub struct CaseSetup {
     /// The air's apparent inertia about each case's CG
     /// (`--apparent-about-cg`, T2822); not with `approximate`.
     pub apparent_about_cg: bool,
+    /// Each case from a session of its own (`--fresh`, T3168); `polars`
+    /// always are, so not with them.
+    pub fresh: bool,
     /// The object also holds the system built, `matrices` (`--system`,
     /// T2768; [`matrices_json`]).
     pub matrices: bool,
@@ -813,6 +925,7 @@ pub fn file_cases_json_with(
                 if !setup.designs.is_empty() {
                     v["designs"] = loaded.designs_json();
                 }
+                crate::force_options::add_json(&mut v, setup.forces);
                 if setup.matrices {
                     v["matrices"] = matrices_json(&cs.system, &loaded.file.control_names());
                 }
@@ -847,20 +960,51 @@ pub fn file_case_system(
     case: usize,
     setup: &CaseSetup,
 ) -> Result<FileCase, String> {
+    file_case(path, case, setup).map(|(_, built)| built)
+}
+
+/// The locus of [`file_case_system`]'s case over the speeds of `swept`, each
+/// row trimmed again with `setup`'s section polars (`volar locus
+/// --trim-each`, T3165): the case, the rows and each row's own case.
+///
+/// # Errors
+/// As [`file_case_system`] and [`crate::locus_rows::trimmed_locus_rows`], and
+/// when `setup` has no polars.
+#[allow(clippy::type_complexity)]
+pub fn file_trimmed_locus(
+    path: &std::path::Path,
+    case: usize,
+    setup: &CaseSetup,
+    swept: &crate::locus_rows::Swept,
+) -> Result<(FileCase, Vec<volar_dyn::locus::LocusRow>, Vec<CaseSystem>), String> {
+    let (files, built) = file_case(path, case, setup)?;
+    let Some(p) = &files.polars else {
+        return Err("trimming each row again needs section polars".into());
+    };
+    let polars = (&p.span, p.scales);
+    let (rows, trims) =
+        crate::locus_rows::trimmed_locus_rows(&files.loaded, &built.case, swept, polars)?;
+    Ok((built, rows, trims))
+}
+
+/// [`file_case_system`]'s case with the configuration it is of.
+fn file_case(
+    path: &std::path::Path,
+    case: usize,
+    setup: &CaseSetup,
+) -> Result<(CaseFiles, FileCase), String> {
     let (files, outcomes) = file_outcomes(path, &[case], false, setup)?;
-    let loaded = &files.loaded;
     match outcomes.into_iter().next() {
-        Some((_, crate::dynamics::Outcome::System(cs))) => Ok(FileCase {
-            notes: files.add_polars_json(path, &cs, setup, &mut serde_json::json!({}))?,
-            case: cs,
-            controls: loaded
-                .file
-                .control_names()
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
-            run_name: loaded.run_name.clone(),
-        }),
+        Some((_, crate::dynamics::Outcome::System(cs))) => {
+            let names = files.loaded.file.control_names();
+            let built = FileCase {
+                notes: files.add_polars_json(path, &cs, setup, &mut serde_json::json!({}))?,
+                case: cs,
+                controls: names.iter().map(ToString::to_string).collect(),
+                run_name: files.loaded.run_name.clone(),
+            };
+            Ok((files, built))
+        }
         Some((_, crate::dynamics::Outcome::Skipped(lines))) => Err(lines.join("\n")),
         None => Err(format!("run case {case} got no system")),
     }
@@ -918,7 +1062,7 @@ fn file_outcomes(
     cg_margin: bool,
     setup: &CaseSetup,
 ) -> Result<(CaseFiles, Vec<(usize, crate::dynamics::Outcome)>), String> {
-    use crate::dynamics::{LagModel, session_systems_model};
+    use crate::dynamics::{LagModel, fresh_systems_model, session_systems_model};
     use crate::strip_polars::read_polars;
     if setup.polars.is_none() && setup.karman_tsien.is_some() {
         return Err("the Karman-Tsien rule needs section polars".to_string());
@@ -928,6 +1072,9 @@ fn file_outcomes(
     }
     if setup.polars.is_some() && (setup.approximate || setup.rate_terms.is_some()) {
         return Err("section polars can't go with approximate or rate terms".to_string());
+    }
+    if setup.polars.is_some() && setup.fresh {
+        return Err("fresh can't go with section polars, which always are".to_string());
     }
     if setup.apparent_about_cg && (setup.approximate || cg_margin) {
         return Err(
@@ -967,6 +1114,7 @@ fn file_outcomes(
     loaded.designs =
         crate::names::design_values(&name, &loaded.file.design_names(), &setup.designs)
             .map_err(|(_, _, why)| why)?;
+    loaded.forces = setup.forces;
     let mut polars = setup
         .polars
         .as_deref()
@@ -989,7 +1137,12 @@ fn file_outcomes(
             }
             let lag = setup.rate_terms.clone().unwrap_or_default();
             let rate_terms = setup.rate_terms.is_some();
-            session_systems_model(&loaded, wanted, setup.approximate, rate_terms, &lag)?
+            let systems = if setup.fresh {
+                fresh_systems_model
+            } else {
+                session_systems_model
+            };
+            systems(&loaded, wanted, setup.approximate, rate_terms, &lag)?
         }
     };
     let outcomes = if setup.apparent_about_cg {

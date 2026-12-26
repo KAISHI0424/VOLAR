@@ -31,7 +31,7 @@ Usage: `volar <COMMAND>`
 | [`volar bode`](#volar-bode) | Print how a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) answer a sine of a control or of the air, as CSV: the frequency (rad/s), then the gain and the phase (degrees) of each of the twelve states (a VOLAR addition) |
 | [`volar locus`](#volar-locus) | Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode |
 | [`volar polars`](#volar-polars) | Write each strip's polar over an alpha sweep (a VOLAR addition): the run case's state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip's Reynolds and Mach number, alpha, cl, cd and cm with its table's cd and cm at that cl, as CSV |
-| [`volar stall`](#volar-stall) | The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL and the count of stalled strips |
+| [`volar stall`](#volar-stall) | The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL, the profile drag, the pitching moment and the count of stalled strips |
 | [`volar sweep`](#volar-sweep) | Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column |
 | [`volar replay`](#volar-replay) | Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR's replays of AVL's OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2 |
 | [`volar airfoil`](#volar-airfoil) | Write a NACA 4- or 5-digit airfoil's coordinates, for an AFILE line of a .avl file (AVL's own NACA line knows 4 digits only) (a VOLAR addition) |
@@ -310,6 +310,7 @@ Usage: `volar modes [OPTIONS] <FILE>`
 | `--mass-sensitivities` |  |  | With --json: each mode's eigenvalue change per unit of the mass, the principal inertias and the products of inertia (a VOLAR addition, volar_dyn::eigen::mass_sensitivities), in the mass file's units |
 | `--cg-margin` |  |  | With --table or --json: how far aft each case's CG can move, its trim held by a couple, before the number of its unstable modes changes, looked for up to one Cref (a VOLAR addition) |
 | `--margins` | `<FROM,TO>` |  | With --table or --json: how far each of the 36 force and moment derivatives of a case can be scaled before a mode crosses neutral stability, the first crossing on the way from one scale to the other in 40 steps (1,3 as the derivatives grow, 1,0 as they shrink; a VOLAR addition) |
+| `--shapes` |  |  | With --table or --json: each mode's shape, the amplitude and phase of every state over the pitch angle's (short period, phugoid) or the bank angle's (Dutch roll, roll, spiral), with the velocities over the speed, the rates over the mode's frequency and the positions over the speed by that frequency (a VOLAR addition) |
 | `--apparent-about-cg` |  |  | Take the air's apparent inertia about each case's CG, as its own inertia is, instead of about the .avl file's origin as AVL does (a VOLAR addition; on the b737 sample it moves the short period by 6 percent) |
 | `--order` | `real, eispack` | `real` | The order of each case's eigenvalues (in the text, --table and --json): real (by real part, then imaginary part from the top; the default) or eispack (EISPACK RG's order, as AVL's MODE menu lists them after N) |
 | `--approximate` |  |  | Take each case's dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them, instead of the full system of its N command |
@@ -326,6 +327,10 @@ Usage: `volar modes [OPTIONS] <FILE>`
 | `--roll-zero` | `<CONTROL>` |  | Trim this control of each case to zero rolling moment, as volar trim --roll-zero does; may be repeated |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control of each case to zero yawing moment, as volar trim --yaw-zero does; may be repeated |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale), as OPER's DE command does before MODE; may be given once per design variable (they are zero otherwise, as in AVL) |
+| `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
+| `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
+| `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
+| `--fresh` |  |  | Trim each run case from a session of its own (a VOLAR addition). Without it the cases share one session, as in AVL, where the bodies' part of the rate derivatives stays about the first case's centre of gravity when a later case moves it. --polars always trims so |
 | `--animate` | `<DIR>` |  | Instead, write each mode's animation frames of the one run case asked for (time, position and angles, as CSV for a viewer) into DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed from a fresh session as MODE's N does, and list the files with each mode's name (a VOLAR addition) |
 | `--dt-frame` | `<SECONDS>` | `0.05` | With --animate: the time between two frames, seconds (the MODE menu's T value DTMOVIE) |
 | `--movie-time` | `<SECONDS>` | `10` | With --animate: the length of the animation, seconds (the MODE menu's T value TMOVIE) |
@@ -352,6 +357,9 @@ Usage: `volar trim [OPTIONS] <FILE>`
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
+| `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
+| `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--max-iterations` | `<N>` |  | The most Newton iterations EXEC may take before it gives up (AVL's 20 by default) |
 | `--polars` | `<FILE>` |  | Trim with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (VOLAR's own), as volar solve --polars reads them |
@@ -421,6 +429,9 @@ Usage: `volar run [OPTIONS] <FILE>`
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
+| `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
+| `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
+| `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale) for every run case; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `-o`, `--output` | `<FILE>` |  | Write the output into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
@@ -544,6 +555,9 @@ Usage: `volar grid [OPTIONS] <FILE>`
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien or --critical-mach: the technology factor of the critical Mach checks (the warnings, the table and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--critical-mach` |  |  | Add a column past_mcr: how many strips are past their critical Mach number at each state, from Korn's equation (each strip's cl, thickness ratio and quarter-chord sweep, a conventional section or --kappa's or --wave-drag's factor; VOLAR's own); with --json each row names them in critical_mach_strips and those within 0.05 below in near_critical_strips |
+| `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
+| `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
+| `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
 | `--derivatives` |  |  | Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma |
 | `--printed-moments` |  |  | Add the roll and yaw moments with the signs AVL prints: Cl_std and Cn_std in body axes (Cltot, Cntot), Cl_stab and Cn_stab in stability axes (Cl'tot, Cn'tot); the table's Cl and Cn have the opposite sign |
 | `--json` |  |  | Print the table as one JSON object instead (see docs/cli-json.md) |
@@ -587,6 +601,9 @@ Usage: `volar response [OPTIONS] --step <SIZE> <FILE>`
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale), as volar modes --design does; may be given once per design variable (they are zero otherwise, as in AVL) |
+| `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
+| `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
+| `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
 | `--json` |  |  | Print one JSON object instead of the CSV: the file, run file and case, the CSV's column names in order (columns) and each column's values (series), and with --polars the side file and the strips clamped at the trimmed state (clamped) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
@@ -614,6 +631,7 @@ Usage: `volar bode [OPTIONS] <FILE>`
 | `--frequency` | `<LIST>` | `0.01:100:41` | The frequencies, rad/s: numbers above zero and ranges FROM:TO:COUNT, evenly spaced in log, comma-separated |
 | `--db` |  |  | Write the gains in decibels, 20 log10 of each (-inf for a state that does not move) |
 | `--summary` |  |  | Write a row per state instead of one per frequency: its gain at the slowest frequency, its largest gain and where that is, and the bandwidth, the lowest frequency where the gain is 3 dB below the slowest one's (empty where it does not fall that far). They are found between the frequencies, not only on them, and are left empty for a state that only rounding moves (a gain below 1e-8 of what a gust gives it) |
+| `--loop` | `<STATE=GAIN>` |  | Write the margins of a damper's loop instead: the control moves by minus GAIN times this state (u, w, q, theta, v, p, r, phi, x, y, z or psi; an angle or rate in degrees with --degrees, else in radians). A row per frequency where the loop's phase passes -180 degrees, with what the gain has to be multiplied by for an oscillation that neither grows nor decays (gain_factor, or gain_db with --db), then one per frequency where its gain passes one, with the phase above -180 degrees there (phase, degrees). They are found between the frequencies, not only on them. A last row, closed_loop, is the least damped mode of the airplane with the loop closed at this gain, among those that the loop moves: its frequency (0 for a mode that does not oscillate) and its real part in 1/s, below zero when the loop is stable |
 | `--degrees` |  |  | Take the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians |
 | `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
 | `--rate-terms` |  |  | Add VOLAR's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to the system, as the MODE menu's N and C build it with the O menu's RT switch on |
@@ -624,6 +642,9 @@ Usage: `volar bode [OPTIONS] <FILE>`
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale), as volar modes --design does; may be given once per design variable (they are zero otherwise, as in AVL) |
+| `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
+| `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
+| `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
 | `--json` |  |  | Print one JSON object instead of the CSV: the file, run file and case, the CSV's column names in order (columns) and each column's values (series; with --summary the range of the frequencies and a row per state instead), and with --polars the side file and the strips clamped at the trimmed state (clamped) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
@@ -649,15 +670,22 @@ Usage: `volar locus [OPTIONS] <FILE>`
 | `--speed` | `<FROM:TO:COUNT>` |  | Sweep the flight speed (the run case's velocity units) at the case's density, or in level flight with --level |
 | `--level` |  |  | Sweep the speed in level flight: each row's density makes lift equal weight at the run case's trimmed CL |
 | `--mass` | `<FROM:TO:COUNT>` |  | Instead, sweep the mass (the .mass file's units), scaling the inertias with it (the radii of gyration kept) |
+| `--control` | `<NAME>` |  | With --loop: the control that the damper moves (its name in the .avl file) |
+| `--loop` | `<STATE=FROM:TO:COUNT>` |  | Instead, sweep the gain of a damper, the loop of volar bode --loop: --control moves by minus the gain times this state (u, w, q, theta, v, p, r, phi, x, y, z or psi; an angle or rate in degrees with --degrees, else in radians), such as q=-1:0:11 |
+| `--degrees` |  |  | With --loop: take the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians |
 | `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
 | `--rate-terms` |  |  | Add VOLAR's alpha-dot and beta-dot terms (from the lagged wake; not in AVL, those of the run case's trimmed state) to each row's system |
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
 | `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for volar derivs), whatever their COMPONENTs (lags in x; VOLAR's own) |
 | `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as volar trim --polars reads them and trims, from a fresh session) before its system is built, as volar modes --polars does |
+| `--trim-each` |  |  | With --polars and --speed: trim each row again with the polars at its own speed and density, whose Reynolds numbers they read, instead of keeping the run case's trimmed state (slower: a trim a row) |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale), as volar modes --design does; may be given once per design variable (they are zero otherwise, as in AVL) |
+| `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
+| `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
+| `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
 | `--json` |  |  | Print one JSON object instead of the table: the file, run file, case and swept parameter, the column names in order (columns) and each column's values at full precision (series; null where the table prints -), and with --polars the side file and the strips clamped at the trimmed state (clamped) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
@@ -700,7 +728,7 @@ Usage: `volar polars [OPTIONS] --alpha <DEG,...> <FILE>`
 
 ## `volar stall`
 
-The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL and the count of stalled strips
+The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL, the profile drag, the pitching moment and the count of stalled strips
 
 The largest CL and the angle where stall starts, found to 0.01 degrees between the angles given, follow on stderr. Each state starts from the one before, so angles that go up past stall and back down follow the stalled wing on the way down.
 

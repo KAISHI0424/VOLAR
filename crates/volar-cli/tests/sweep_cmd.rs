@@ -493,9 +493,9 @@ fn an_unknown_column_is_refused_with_every_known_name() {
              short_period.cond, phugoid.re, phugoid.im, phugoid.zeta, phugoid.wn, \
              phugoid.cond, dutch_roll.re, dutch_roll.im, dutch_roll.zeta, dutch_roll.wn, \
              dutch_roll.cond, roll.re, roll.im, roll.zeta, roll.wn, roll.cond, spiral.re, \
-             spiral.im, spiral.zeta, spiral.wn, spiral.cond, n_alpha, cap, sp_level, \
+             spiral.im, spiral.zeta, spiral.wn, spiral.cond, roll_spiral.re, roll_spiral.im, roll_spiral.zeta, roll_spiral.wn, roll_spiral.cond, n_alpha, cap, sp_level, \
              dutch_roll.phi_beta, dutch_roll.omega2_phi_beta, dutch_roll_level, \
-             phugoid_level, roll_level, spiral_level\n"
+             phugoid_level, roll_level, spiral_level, roll_spiral_level\n"
         )
     );
     let _ = std::fs::remove_dir_all(&dir);

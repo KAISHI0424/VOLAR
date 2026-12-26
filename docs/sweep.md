@@ -47,7 +47,7 @@ else to standard output; an existing file needs `--force`. `--fast` or
 sweep: N of M points` on stderr as it runs, at most once per percent (T2808), and a summary follows on
 stderr (points solved and failed, the failed rows when any failed (the
 first ten, T1784), then each output column's least and greatest value with
-its row, and for a level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) how many rows are at each level,
+its row, and for a level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`, `roll_spiral_level`) how many rows are at each level,
 such as `2 at level 1, 1 worse` (T1915; `level_counts` in the JSON),
 its least and greatest level with their meaning, such as `1 (satisfactory)`
 (T1985; numbers in the JSON);
@@ -169,7 +169,7 @@ the system's own message, which differs between systems.
 4. A named mass file must read: ``line 5: mass file gone.mass: ...``.
 5. A named run file must read: ``line 3: run file gone.run: ...``.
 6. A named polars file must read (T2992): ``line 5: polars file gone.polars: ...``.
-7. A level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
+7. A level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`, `roll_spiral_level`) needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
 8. No derived expression may divide by zero at a point (T1936): ``line 13: `expr` of `Cref` divides by zero``.
 
 After these all three (the check since T2780, the dry run since T2781,
@@ -513,7 +513,7 @@ the `iterations` column, and they have no sensitivity columns.
 
 The `[output]` columns may also ask for each point's eigenmodes (T1554,
 plan B5a): `MODE.QUANTITY`, MODE one of `short_period`, `phugoid`,
-`dutch_roll`, `roll`, `spiral` and QUANTITY one of `re` and `im` (the
+`dutch_roll`, `roll`, `spiral`, `roll_spiral` and QUANTITY one of `re` and `im` (the
 eigenvalue, 1/s), `zeta` (damping ratio), `wn` (natural frequency,
 rad/s) and `cond` (T1888: the eigenvalue's condition number, as
 `volar modes --json --conditions` gives it; a large value means the
@@ -546,7 +546,9 @@ with that name (a phugoid split into two real roots has two, one of them
 often growing) and `NaN` in a row where no mode has it. Where the roll mode
 and the spiral have joined into one slow oscillation (T3048, `volar modes`
 names it "roll-spiral"), the `roll.*` and `spiral.*` columns and both levels
-are `NaN`, and the `dutch_roll.*` columns are the real Dutch roll's. A level column without the two keys is
+are `NaN` and the pair is in the `roll_spiral.*` columns and
+`roll_spiral_level` (T3162), which are `NaN` everywhere else; the
+`dutch_roll.*` columns are the real Dutch roll's. A level column without the two keys is
 refused before any point runs:
 
 ```toml

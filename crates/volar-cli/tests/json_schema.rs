@@ -355,6 +355,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "wake_cores",
             "uses",
             "no_apparent_mass",
+            "force_options",
         ];
         if !optional.contains(&k.as_str()) {
             assert!(e.is_some(), "{what}: without {k} still valid");
@@ -1582,6 +1583,7 @@ fn modes_option_outputs() {
                 "A,IIL",
                 "--mass-sensitivities",
                 "--cg-margin",
+                "--shapes",
                 "--margins",
                 "1,0",
                 "-q",
@@ -1595,7 +1597,20 @@ fn modes_option_outputs() {
         );
         assert_eq!(about["apparent_about_cg"], json!(true));
         assert_eq!(check_against(&about, &s), None, "{name}");
+        let mut fresh = volar(&dir, &["modes", "--json", &file, "--fresh", "-q"]);
+        assert_eq!(check_against(&fresh, &s), None, "{name}");
+        assert_eq!(fresh["fresh"], json!(true));
+        fresh["fresh"] = json!(false);
+        assert!(check_against(&fresh, &s).is_some());
         if name == "supra" {
+            // T3177: OPER's force options.
+            let forces =
+                json!({"trailing_legs": true, "profile_drag": true, "body_velocity": false});
+            let mut legs = volar(&dir, &["modes", "--json", &file, "--trailing-legs", "-q"]);
+            assert_eq!(legs["cases"][0]["force_options"], forces);
+            assert_eq!(check_against(&legs, &s), None);
+            legs["cases"][0]["force_options"]["trailing_legs"] = json!(1);
+            assert!(check_against(&legs, &s).is_some());
             let design = ["modes", "--json", &file, "--design", "twist=1", "-q"];
             let mut design = volar(&dir, &design);
             assert_eq!(design["cases"][0]["designs"], json!({"twist": 1.0}));
@@ -1609,11 +1624,19 @@ fn modes_option_outputs() {
                 ("locus", &["--speed", "20:30:2"]),
             ] {
                 let args = [command, "--json", &file, "--design", "twist=1", "-q"];
-                let mut v = volar(&dir, &[&args[..], more].concat());
+                let args = [&args[..], &["--trailing-legs"], more].concat();
+                let mut v = volar(&dir, &args);
                 let s = schema(&format!("{command}.schema.json"));
                 assert_eq!(v["designs"], json!({"twist": 1.0}), "{command}");
                 assert_eq!(check_against(&v, &s), None, "{command}");
                 v["designs"]["twist"] = json!("1");
+                assert!(check_against(&v, &s).is_some(), "{command}");
+                v["designs"]["twist"] = json!(1);
+                assert_eq!(v["force_options"], forces, "{command}");
+                v["force_options"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("profile_drag");
                 assert!(check_against(&v, &s).is_some(), "{command}");
             }
         }
@@ -1769,7 +1792,8 @@ fn grid_outputs() {
         // T2596.
         &["plane.avl", "--vary", "mach=0.5:1.2:2", "--printed-moments"],
         &["test.avl", "--vary", "beta=0:4:3", "-q"],
-        &["plane.avl", "--vary", "mach=0.5:1.2:2"],
+        // T3178.
+        &["plane.avl", "--vary", "mach=0.5:1.2:2", "--trailing-legs"],
     ];
     let mut failed = 0;
     for args in cases {
@@ -1787,6 +1811,13 @@ fn grid_outputs() {
             panic!("{args:?}: {e}");
         }
         assert_mutations_fail(&v, &s, &format!("{args:?}"));
+        if args.contains(&"--trailing-legs") {
+            let mut v = v.clone();
+            v["force_options"]["trailing_legs"] = json!(1);
+            assert!(check_against(&v, &s).is_some());
+        } else {
+            assert!(v.get("force_options").is_none());
+        }
         let rows = csv(args);
         let jr = v["rows"].as_array().unwrap();
         assert_eq!(jr.len(), rows.len());
@@ -2636,7 +2667,7 @@ fn stall_output() {
         bad.pointer_mut(at).unwrap()["more"] = json!(1);
         assert!(check_against(&bad, &s).is_some(), "{at} with an extra key");
     }
-    assert_eq!(checked, 11 + 8 + 2 + 4 + 3);
+    assert_eq!(checked, 11 + 9 + 2 + 4 + 3);
     for (at, wrong) in [
         ("/file", json!("")),
         ("/case", json!(0)),
@@ -4117,13 +4148,31 @@ fn locus_outputs() {
         (&["--mass", "1:2:2"][..], "mass"),
         // T1400: the level-flight speed sweep.
         (&["--speed", "20:30:3", "--level"][..], "velocity"),
+        // T3174: a pitch damper's gain.
+        (
+            &["--loop=q=-1:0:3", "--control=elevator", "--degrees"][..],
+            "gain",
+        ),
     ] {
-        for extra in [&[][..], &["--polars", "test.polars"][..]] {
+        // T1297: a trim a row, whose Reynolds numbers need a real density.
+        let each = [
+            "--polars",
+            "test.polars",
+            "--trim-each",
+            "--wave-drag",
+            "0.8",
+        ];
+        let again = parameter == "velocity" && sweep.len() == 2;
+        let mut extras = vec![&[][..], &["--polars", "test.polars"][..]];
+        extras.extend(again.then_some(&each[..]));
+        for extra in extras {
             let args = [&["locus", "test.avl", "-q"][..], sweep, extra].concat();
             let table = run(&args);
             let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
             assert_eq!(check_against(&v, &s), None, "{args:?}");
             assert_eq!(v["parameter"], json!(parameter));
+            let damper = json!({"control": "elevator", "state": "q_deg"});
+            assert_eq!(v.get("loop"), (parameter == "gain").then_some(&damper));
             let mut lines = table.lines().skip(1);
             let names: Vec<&str> = lines
                 .next()
@@ -4166,6 +4215,20 @@ fn locus_outputs() {
                 let clamped = &trim["cases"][0]["clamped"];
                 assert!(!clamped.as_array().unwrap().is_empty());
                 assert_eq!(&v["clamped"], clamped);
+                if extra.len() > 2 {
+                    let trims = v["trims"].as_array().unwrap();
+                    assert_eq!(trims.len(), rows.len());
+                    assert!(trims.iter().all(|t| t["cdw"].is_number()), "{trims:?}");
+                    // Each row's keys are needed, and no other is known.
+                    for key in ["clamped", "re_range", "re_range_at", "other"] {
+                        let mut bad = v.clone();
+                        let row = bad["trims"][1].as_object_mut().unwrap();
+                        if row.remove(key).is_none() {
+                            row.insert(key.into(), json!(1));
+                        }
+                        assert!(check_against(&bad, &s).is_some(), "{key}");
+                    }
+                }
             }
         }
     }
@@ -4610,6 +4673,42 @@ fn bode_outputs() {
             both["series"] = json!({});
             assert!(check_against(&both, &s).is_some());
         }
+    }
+    // T3169: a damper's margins, the CSV's numbers bit for bit.
+    for (extra, unit, state) in [
+        (&[][..], "factor", "r"),
+        (&["--degrees"], "factor", "r_deg"),
+        (&["--db"], "db", "r"),
+    ] {
+        let base = ["bode", "b737.avl", "--control=rudder", "--loop=r=20", "-q"];
+        let args = [&base[..], extra].concat();
+        let csv = run(&args);
+        let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{extra:?}");
+        assert_eq!(v["loop"], json!({"state": state, "gain": 20.0}));
+        assert_eq!(v["frequencies"], json!([0.01, 100.0]));
+        let mut rows = vec!["margin,frequency,value".to_owned()];
+        for (key, value, name) in [
+            ("gain_margins", unit, format!("gain_{unit}")),
+            ("phase_margins", "degrees", "phase".into()),
+        ] {
+            let margins = v[key].as_array().unwrap();
+            assert!(!margins.is_empty(), "{extra:?} {key}");
+            for m in margins {
+                let number = |k: &str| m[k].as_f64().unwrap();
+                rows.push(format!("{name},{},{}", number("frequency"), number(value)));
+            }
+        }
+        // T3170: the closed loop's least damped mode.
+        let (re, im) = (&v["closed_loop"]["re"], &v["closed_loop"]["im"]);
+        let (re, im) = (re.as_f64().unwrap(), im.as_f64().unwrap());
+        assert_eq!(v["closed_loop"]["stable"], json!(re < 0.0));
+        rows.push(format!("closed_loop,{im},{re}"));
+        assert_eq!(csv.lines().collect::<Vec<_>>(), rows, "{extra:?}");
+        assert_mutations_fail(&v, &s, "bode --loop");
+        let mut both = v.clone();
+        both["summary"] = json!([]);
+        assert!(check_against(&both, &s).is_some());
     }
 }
 

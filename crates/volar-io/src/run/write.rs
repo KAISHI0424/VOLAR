@@ -104,7 +104,9 @@ pub fn write_run(
             out.push(b'=');
             out.extend_from_slice(fortran_g(tables.parval[ir][ip], 14, 6).as_bytes());
             out.push(b' ');
-            out.extend(field(p.unit(units).as_bytes(), 32));
+            let unit = p.unit(units);
+            let bytes = units.latin1.then(|| crate::text::latin1_bytes(&unit));
+            out.extend(field(&bytes.flatten().unwrap_or(unit.into_bytes()), 32));
             out.push(b'\n');
         }
     }

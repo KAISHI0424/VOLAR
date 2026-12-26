@@ -4,7 +4,7 @@
 .SH NAME
 volar\-run \- Run every run case of a run\-case file (.run) on its configuration and print AVL\*(Aqs total forces (FT) of each, as `volar solve \-\-case all \-\-run FILE` does (cases whose trim fails are named on stderr)
 .SH SYNOPSIS
-\fBvolar run\fR [\fB\-\-avl\fR] [\fB\-\-json\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar run\fR [\fB\-\-avl\fR] [\fB\-\-json\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run every run case of a run\-case file (.run) on its configuration and print AVL\*(Aqs total forces (FT) of each, as `volar solve \-\-case all \-\-run FILE` does (cases whose trim fails are named on stderr)
 .SH OPTIONS
@@ -26,6 +26,15 @@ Add Lock\*(Aqs wave drag, 20 (M \- M_cr)^4 above each strip\*(Aqs Korn critical 
 .TP
 \fB\-\-kappa\fR \fI<KAPPA>\fR
 With \-\-karman\-tsien: the technology factor of the critical Mach checks (the warnings and the JSON\*(Aqs strip lists) without \-\-wave\-drag (default 0.87, a conventional section; VOLAR\*(Aqs own)
+.TP
+\fB\-\-trailing\-legs\fR
+Count the forces on the vortices\*(Aq trailing legs along the surfaces too (AVL\*(Aqs option T in OPER\*(Aqs O menu, off there as here); a note on stderr says so, since AVL\*(Aqs listings have no line for it
+.TP
+\fB\-\-no\-profile\-drag\fR
+Leave out the strips\*(Aq profile drag, the .avl file\*(Aqs CDCL polars (AVL\*(Aqs option V switched off); the run case\*(Aqs CDo stays
+.TP
+\fB\-\-body\-velocity\fR
+Let the bound legs see the bodies\*(Aq velocity as well as the vortices\*(Aq (AVL\*(Aqs option N); without bodies nothing changes
 .TP
 \fB\-\-design\fR \fI<NAME=VAL>\fR
 Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale) for every run case; may be given once per design variable (they are zero otherwise, as in AVL)

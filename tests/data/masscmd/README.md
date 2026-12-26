@@ -29,6 +29,14 @@ each. Each file is plane.mass with one change that gives a VOLAR warning
 (or, for `unitcut.mass`, is cut without one) and no AVL message: `past.mass` (a second row with a number past column
 128), `eleven.mass` (a row of eleven numbers), `short.mass` (a row of
 only mass and x), `again.mass` (`g` set twice), `unitcut.mass` (a mass
-unit name longer than 32 bytes, printed cut). `splitunit.mass` (a mass
-unit name cut inside `€`) is not in the session: AVL prints the
-character's first bytes, which VOLAR does not keep, so the replay stops.
+unit name longer than 32 bytes, printed cut).
+
+`plane-splitunit.keys` / `plane-splitunit.log` (T1550), recorded the same
+way with `splitunit.mass` (a mass unit name cut inside `€`: AVL prints the
+character's first byte), `latin.mass` (the same with the Latin-1 byte B0 for
+each `€`) and `unitcut.mass` in the folder: `MASS` and `MSHO` of each, OPER's
+`M` menu with their units (the derived names, such as the density's, cut at
+32 bytes too), `MSET 0`, `S` into `split.run` and `latin.run` (kept here as
+`plane-splitunit-split.run` and `plane-splitunit-latin.run`) and `X`.
+`plane-splitstart.keys` / `plane-splitstart.log`: `splitunit.mass` beside
+`plane.avl` as `plane.mass`, read at start-up.

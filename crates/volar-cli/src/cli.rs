@@ -745,6 +745,14 @@ pub enum Command {
         /// shrink; a VOLAR addition)
         #[arg(long, value_name = "FROM,TO", value_parser = scale_range, allow_hyphen_values = true, requires = "listed", conflicts_with_all = ["approximate", "rate_terms"])]
         margins: Option<(f64, f64)>,
+        /// With --table or --json: each mode's shape, the amplitude and
+        /// phase of every state over the pitch angle's (short period,
+        /// phugoid) or the bank angle's (Dutch roll, roll, spiral), with the
+        /// velocities over the speed, the rates over the mode's frequency
+        /// and the positions over the speed by that frequency (a VOLAR
+        /// addition)
+        #[arg(long, requires = "listed")]
+        shapes: bool,
         /// Take the air's apparent inertia about each case's CG, as its own
         /// inertia is, instead of about the .avl file's origin as AVL does
         /// (a VOLAR addition; on the b737 sample it moves the short period
@@ -823,12 +831,21 @@ pub enum Command {
         /// in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        #[command(flatten)]
+        forces: ForceArgs,
+        /// Trim each run case from a session of its own (a VOLAR addition).
+        /// Without it the cases share one session, as in AVL, where the
+        /// bodies' part of the rate derivatives stays about the first case's
+        /// centre of gravity when a later case moves it. --polars always
+        /// trims so
+        #[arg(long, conflicts_with = "polars")]
+        fresh: bool,
         /// Instead, write each mode's animation frames of the one run case
         /// asked for (time, position and angles, as CSV for a viewer) into
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a VOLAR addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero", "apparent_about_cg"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero", "apparent_about_cg", "fresh"])]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)
@@ -898,6 +915,8 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// ADES/DESIGN lines scale) for the solve; may be given once per
         /// design variable (they are zero otherwise, as in AVL)
@@ -1091,6 +1110,8 @@ pub enum Command {
         wave_drag: Option<f64>,
         #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag", help = KAPPA_HELP)]
         kappa: Option<f64>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale) for every run case; may be given once per
         /// design variable (they are zero otherwise, as in AVL)
@@ -1446,6 +1467,8 @@ pub enum Command {
         /// those within 0.05 below in near_critical_strips
         #[arg(long = "critical-mach")]
         critical_mach: bool,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
         #[arg(long)]
         derivatives: bool,
@@ -1576,6 +1599,8 @@ pub enum Command {
         /// once per design variable (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Print one JSON object instead of the CSV: the file, run file and
         /// case, the CSV's column names in order (columns) and each
         /// column's values (series), and with --polars the side file and
@@ -1648,6 +1673,27 @@ pub enum Command {
         /// 1e-8 of what a gust gives it)
         #[arg(long)]
         summary: bool,
+        /// Write the margins of a damper's loop instead: the control moves
+        /// by minus GAIN times this state (u, w, q, theta, v, p, r, phi, x,
+        /// y, z or psi; an angle or rate in degrees with --degrees, else in
+        /// radians). A row per frequency where the loop's phase passes -180
+        /// degrees, with what the gain has to be multiplied by for an
+        /// oscillation that neither grows nor decays (gain_factor, or
+        /// gain_db with --db), then one per frequency where its gain passes
+        /// one, with the phase above -180 degrees there (phase, degrees).
+        /// They are found between the frequencies, not only on them. A last
+        /// row, closed_loop, is the least damped mode of the airplane with
+        /// the loop closed at this gain, among those that the loop moves:
+        /// its frequency (0 for a mode that does not oscillate) and its real
+        /// part in 1/s, below zero when the loop is stable
+        #[arg(
+            long = "loop",
+            value_name = "STATE=GAIN",
+            value_parser = loop_arg,
+            allow_hyphen_values = true,
+            conflicts_with_all = ["summary", "gust"]
+        )]
+        feedback: Option<(usize, f64)>,
         /// Take the angles (theta, phi, psi) and rates (p, q, r) in degrees
         /// and degrees per second instead of radians
         #[arg(long)]
@@ -1694,6 +1740,8 @@ pub enum Command {
         /// once per design variable (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Print one JSON object instead of the CSV: the file, run file and
         /// case, the CSV's column names in order (columns) and each
         /// column's values (series; with --summary the range of the
@@ -1740,16 +1788,37 @@ pub enum Command {
         mass_file: Option<PathBuf>,
         /// Sweep the flight speed (the run case's velocity units) at the
         /// case's density, or in level flight with --level
-        #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg, required_unless_present = "mass", conflicts_with = "mass")]
+        #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg, required_unless_present_any = ["mass", "feedback"], conflicts_with_all = ["mass", "feedback"])]
         speed: Option<Sweep>,
         /// Sweep the speed in level flight: each row's density makes lift
         /// equal weight at the run case's trimmed CL
-        #[arg(long, requires = "speed", conflicts_with = "mass")]
+        #[arg(long, requires = "speed", conflicts_with_all = ["mass", "feedback"])]
         level: bool,
         /// Instead, sweep the mass (the .mass file's units), scaling the
         /// inertias with it (the radii of gyration kept)
         #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg)]
         mass: Option<Sweep>,
+        /// With --loop: the control that the damper moves (its name in the
+        /// .avl file)
+        #[arg(long, value_name = "NAME", requires = "feedback", conflicts_with_all = ["speed", "mass"])]
+        control: Option<String>,
+        /// Instead, sweep the gain of a damper, the loop of volar bode
+        /// --loop: --control moves by minus the gain times this state (u,
+        /// w, q, theta, v, p, r, phi, x, y, z or psi; an angle or rate in
+        /// degrees with --degrees, else in radians), such as q=-1:0:11
+        #[arg(
+            long = "loop",
+            value_name = "STATE=FROM:TO:COUNT",
+            value_parser = loop_sweep_arg,
+            allow_hyphen_values = true,
+            requires = "control",
+            conflicts_with = "mass"
+        )]
+        feedback: Option<(usize, Sweep)>,
+        /// With --loop: take the angles (theta, phi, psi) and rates (p, q,
+        /// r) in degrees and degrees per second instead of radians
+        #[arg(long, requires = "feedback", conflicts_with_all = ["speed", "mass"])]
+        degrees: bool,
         /// Use the dynamics by Etkin's approximate expressions (decoupled
         /// longitudinal and lateral equations, principal inertias, no
         /// apparent mass), as the MODE menu's C command builds them
@@ -1781,6 +1850,12 @@ pub enum Command {
         /// system is built, as volar modes --polars does
         #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
         polars: Option<PathBuf>,
+        /// With --polars and --speed: trim each row again with the polars at
+        /// its own speed and density, whose Reynolds numbers they read,
+        /// instead of keeping the run case's trimmed state (slower: a trim
+        /// a row)
+        #[arg(long = "trim-each", requires = "polars", conflicts_with_all = ["mass", "feedback"])]
+        trim_each: bool,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
@@ -1792,6 +1867,8 @@ pub enum Command {
         /// once per design variable (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Print one JSON object instead of the table: the file, run file,
         /// case and swept parameter, the column names in order (columns)
         /// and each column's values at full precision (series; null where
@@ -1935,8 +2012,8 @@ pub enum Command {
     },
     /// The lift curve past stall (a VOLAR addition, docs/decambering.md):
     /// every strip's lift held to its section polar by decambering, at each
-    /// angle of attack in turn, as CSV: alpha, CL, the lattice's own CL and
-    /// the count of stalled strips
+    /// angle of attack in turn, as CSV: alpha, CL, the lattice's own CL, the
+    /// profile drag, the pitching moment and the count of stalled strips
     ///
     /// The largest CL and the angle where stall starts, found to 0.01
     /// degrees between the angles given, follow on stderr. Each state starts
@@ -2442,6 +2519,48 @@ fn design_arg(s: &str) -> Result<(String, f64), String> {
     finite(value)
         .map(|v| (name.to_string(), v))
         .map_err(|_| format!("must be NAME=VAL: {value:?} is not a finite number"))
+}
+
+/// The index of the state of this name among SYSMAT's twelve.
+fn state_index(name: &str) -> Option<usize> {
+    let names = &volar_dyn::response::CSV_HEADER[1..];
+    names.iter().position(|n| *n == name)
+}
+
+/// `STATE=GAIN`, for `volar bode --loop` (T3169): the state's index and the
+/// gain, not zero.
+fn loop_arg(s: &str) -> Result<(usize, f64), String> {
+    let Some((name, gain)) = s.split_once('=') else {
+        return Err("must be STATE=GAIN, such as q=-0.5".into());
+    };
+    let Some(state) = state_index(name) else {
+        return Err(format!(
+            "must be STATE=GAIN: {name:?} is none of {}",
+            volar_dyn::response::CSV_HEADER[1..].join(", ")
+        ));
+    };
+    match finite(gain) {
+        Ok(k) if k != 0.0 => Ok((state, k)),
+        Ok(_) => Err("must be STATE=GAIN: a gain of zero makes no loop".into()),
+        Err(_) => Err(format!(
+            "must be STATE=GAIN: {gain:?} is not a finite number"
+        )),
+    }
+}
+
+/// `STATE=FROM:TO:COUNT`, for `volar locus --loop` (T3174): the state's index
+/// and the gains.
+fn loop_sweep_arg(s: &str) -> Result<(usize, Sweep), String> {
+    let Some((name, gains)) = s.split_once('=') else {
+        return Err("must be STATE=FROM:TO:COUNT, such as q=-1:0:11".into());
+    };
+    let Some(state) = state_index(name) else {
+        return Err(format!(
+            "must be STATE=FROM:TO:COUNT: {name:?} is none of {}",
+            volar_dyn::response::CSV_HEADER[1..].join(", ")
+        ));
+    };
+    Ok((state, sweep_arg(gains)?))
 }
 
 /// A finite number above zero, for `volar response`'s times.

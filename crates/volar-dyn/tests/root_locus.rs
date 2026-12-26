@@ -1,13 +1,15 @@
 //! T377: root-locus tables over one run-case parameter: a one-point sweep
 //! at the run case's own value is `eigenvalues` bit for bit, every row
 //! holds that row's eigenvalues, modes are followed without swaps, a
-//! refused row stops the sweep, and plane's velocity sweep is pinned in
+//! refused row stops the sweep, the locus over a damper's gain (T3174) holds
+//! the closed loop's eigenvalues, and plane's velocity sweep is pinned in
 //! `tests/data/locus/plane-velocity.txt` (`VOLAR_UPDATE_SNAPSHOTS=1` writes
 //! it again).
 
 use volar_dyn::eigen::{Eigenvalue, eigenvalues};
-use volar_dyn::locus::{LocusError, locus_table, root_locus};
-use volar_dyn::sysmat::{Missing, SysInputs, ip, sysmat};
+use volar_dyn::locus::{LocusError, gain_locus, locus_table, root_locus};
+use volar_dyn::response::{closed_loop, log_frequencies, loop_margins};
+use volar_dyn::sysmat::{Missing, NSYS, SysInputs, ip, sysmat};
 use volar_testdata::{GLIBC_MATH, SYS_CASES, SysState, sys_dump, workspace_root};
 
 fn inputs_of(st: &SysState) -> SysInputs {
@@ -167,4 +169,50 @@ fn plane_velocity_table_snapshot() {
             }
         }
     }
+}
+
+/// T3174: on every sample, control and state the rows over a gain hold the
+/// closed loop's eigenvalues bit for bit, the one at zero the system's own;
+/// at a gain margin a row has a pair on the imaginary axis at its frequency.
+#[test]
+fn gain_locus_holds_the_closed_loop() {
+    let mut crossings = 0;
+    for name in SYS_CASES {
+        let s = &sys_dump(name).unwrap()[0];
+        let inp = inputs_of(&s.state);
+        let system = sysmat(&inp).unwrap();
+        let found = |a: &[[f64; NSYS]; NSYS]| {
+            eigenvalues(a, inp.parval[ip::VEE], inp.bref, inp.unitl).unwrap()
+        };
+        for control in 0..system.b[0].len() {
+            for state in 0..8 {
+                let at = (state, control);
+                let list = log_frequencies(0.01, 100.0, 41);
+                let margins = loop_margins(&system.a, &system.b, at, 1.0, &list);
+                let mut gains = vec![0.0, -0.7, 3.0];
+                gains.extend(margins.gain.iter().map(|m| m.factor));
+                let rows = gain_locus(&system, &inp, at, &gains).unwrap();
+                assert_eq!(rows.len(), gains.len());
+                let width = rows[0].eigenvalues.len();
+                for (row, gain) in rows.iter().zip(&gains) {
+                    assert_eq!((row.value, row.eigenvalues.len()), (*gain, width));
+                    let own: Vec<Eigenvalue> = row.eigenvalues.iter().flatten().copied().collect();
+                    let closed = closed_loop(&system.a, &system.b, at, *gain);
+                    assert_eq!(sorted(own), sorted(found(&closed)), "{name} {at:?} {gain}");
+                }
+                let first: Vec<Eigenvalue> =
+                    rows[0].eigenvalues.iter().flatten().copied().collect();
+                assert_eq!(first, found(&system.a), "{name} {at:?}");
+                for (row, m) in rows[3..].iter().zip(&margins.gain) {
+                    let near = row.eigenvalues.iter().flatten();
+                    let near = near.map(|e| e.re.hypot(e.im - m.w));
+                    let near = near.fold(f64::INFINITY, f64::min);
+                    let size = m.w.max(1.0) * m.factor.max(1.0);
+                    assert!(near <= 1e-6 * size, "{name} {at:?} {m:?}: {near:e}");
+                    crossings += 1;
+                }
+            }
+        }
+    }
+    assert!(crossings > 20, "{crossings}");
 }

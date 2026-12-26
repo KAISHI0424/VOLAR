@@ -1,0 +1,31 @@
+mass splitunit.mass
+msho
+oper
+m
+
+
+mset 0
+oper
+m
+
+s
+split.run
+
+mass latin.mass
+msho
+mset 0
+oper
+m
+
+s
+latin.run
+x
+
+mass unitcut.mass
+oper
+m
+
+
+mass splitunit.mass
+msho
+quit

@@ -243,6 +243,9 @@ fn run<'i>(
         out.extend_from_slice(text.as_bytes());
         out.push(b'\n');
     };
+    if let Some(s) = cx.solver.as_deref_mut() {
+        s.latin1 = cx.latin1;
+    }
     // Label 800 prints the menu; label 810 (after a failed X, a refused save or a
     // failed fetch) only the prompt.
     // The prompt shows CRUN, which label 800 sets (CFRAC): after a failed
@@ -850,7 +853,7 @@ pub(crate) fn write_listing<'l>(
 
 /// A title or message as AVL's bytes (Latin-1 when the session reads its
 /// files as Latin-1).
-fn text_bytes(s: &str, latin1: bool) -> Vec<u8> {
+pub(crate) fn text_bytes(s: &str, latin1: bool) -> Vec<u8> {
     latin1
         .then(|| volar_io::text::latin1_bytes(s))
         .flatten()

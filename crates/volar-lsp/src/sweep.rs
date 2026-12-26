@@ -3346,7 +3346,7 @@ const OTHER_COLUMNS: usize = 23;
 /// The `[output]` column names `volar sweep` knows (T1753): its outputs and
 /// derivatives (`volar_aero::sweep::OUTPUTS`, `DERIVATIVES`), the moments as
 /// AVL prints them (T2595, `PRINTED_MOMENTS`), `past_mcr` (T2680), the mesh errors (T2828, `MESH_ERRORS`), then the mode
-/// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap`, `sp_level`, `dutch_roll.phi_beta`, `dutch_roll.omega2_phi_beta`, `dutch_roll_level`, `phugoid_level`, `roll_level` and `spiral_level`); a test
+/// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap`, `sp_level`, `dutch_roll.phi_beta`, `dutch_roll.omega2_phi_beta`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level` and `roll_spiral_level`); a test
 /// checks they are the CLI's.
 pub fn column_names() -> Vec<String> {
     const OUTPUTS: [&str; OTHER_COLUMNS] = [
@@ -3374,7 +3374,14 @@ pub fn column_names() -> Vec<String> {
         volar_io::sweep::MESH_ERRORS[0],
         volar_io::sweep::MESH_ERRORS[1],
     ];
-    const MODES: [&str; 5] = ["short_period", "phugoid", "dutch_roll", "roll", "spiral"];
+    const MODES: [&str; 6] = [
+        "short_period",
+        "phugoid",
+        "dutch_roll",
+        "roll",
+        "spiral",
+        "roll_spiral",
+    ];
     const QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
     let mut out: Vec<String> = OUTPUTS.iter().map(|c| (*c).to_string()).collect();
     for m in MODES {
@@ -3393,6 +3400,7 @@ pub fn column_names() -> Vec<String> {
         "phugoid_level",
         "roll_level",
         "spiral_level",
+        "roll_spiral_level",
     ];
     out.extend(more.map(str::to_string));
     out
@@ -3455,6 +3463,9 @@ pub fn column_meaning(column: &str) -> String {
         "spiral_level" => {
             "the spiral's MIL-F-8785C level, by its time to double (needs `hq_category` and `hq_class`)"
         }
+        "roll_spiral_level" => {
+            "the MIL-F-8785C level of a roll mode and a spiral joined into one oscillation, by its damping times frequency (needs `hq_category` and `hq_class`)"
+        }
         _ => "",
     };
     if !fixed.is_empty() {
@@ -3463,7 +3474,10 @@ pub fn column_meaning(column: &str) -> String {
     let Some((mode, q)) = column.split_once('.') else {
         return String::new();
     };
-    let mode = mode.replace('_', " ");
+    let mode = match mode {
+        "roll_spiral" => "joined roll and spiral".to_string(),
+        _ => mode.replace('_', " "),
+    };
     match q {
         "re" => format!("the {mode} eigenvalue's real part, 1/s"),
         "im" => format!("the {mode} eigenvalue's imaginary part, rad/s"),

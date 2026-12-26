@@ -194,6 +194,7 @@ fn units_match_parnset() {
         density: "D!".into(),
         acceleration: "A!".into(),
         inertia: "I!".into(),
+        latin1: false,
     };
     let var = HashMap::from([
         ("UNCHL", "L!"),
@@ -221,6 +222,28 @@ fn units_match_parnset() {
         ..UnitNames::default()
     };
     assert_eq!(Parameter::Velocity.unit(&long), "v".repeat(32));
+    // The derived names, cut at 32 bytes whole and not at their unit names
+    // (T1550): a character in the cut is left out, or of a file read byte
+    // by byte its first bytes are kept.
+    let name = format!("a{}", "\u{20ac}".repeat(11));
+    let text = format!(
+        "Munit = 1 {name}\nLunit = 1 {}\nTunit = 1 s\n",
+        "y".repeat(31)
+    );
+    let whole = &name[..31];
+    let n = UnitNames::from_mass(&volar_io::mass::parse_mass_bytes(text.as_bytes()));
+    assert_eq!([&n.mass, &n.density, &n.inertia], [whole; 3]);
+    assert_eq!(n.velocity, format!("{}/", "y".repeat(31)));
+    assert_eq!(n.acceleration, n.velocity);
+    assert!(!n.latin1);
+    let n = UnitNames::from_mass(&volar_io::mass::parse_mass_bytewise(text.as_bytes()));
+    assert!(n.latin1);
+    for u in [&n.mass, &n.density, &n.inertia, &Parameter::Ixx.unit(&n)] {
+        let bytes = volar_io::text::latin1_bytes(u).unwrap();
+        assert_eq!(bytes, name.as_bytes()[..32]);
+    }
+    let n = UnitNames::from_mass(&volar_io::mass::parse_mass("Munit = 1 kg\n"));
+    assert_eq!(n.density, "kg/Lunit^3");
     // AVL's defaults without a mass file.
     let d = UnitNames::default();
     let got: Vec<String> = Parameter::ALL.iter().map(|p| p.unit(&d)).collect();

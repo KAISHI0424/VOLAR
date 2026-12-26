@@ -180,6 +180,17 @@
             }
           ]
         },
+        "Cm": {
+          "description": "The airplane's pitching moment coefficient about the run case's reference point (nose up, on the file's Sref and Cref), from the strips' lift, profile and induced drag at their quarter chords and their polars' own cm (T3060); null without a solution",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "stalled": {
           "description": "The strips past their polar's largest lift, from 1; null without a solution",
           "oneOf": [
@@ -257,6 +268,7 @@
         "CL",
         "CL_lattice",
         "CDvis",
+        "Cm",
         "stalled",
         "on_branch",
         "warning",

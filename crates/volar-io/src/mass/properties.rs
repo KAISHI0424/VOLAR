@@ -284,13 +284,59 @@ impl MassFile {
     /// Without both names, AVL's default `Munit-Lunit^2`.
     // Ported from AVL 3.52 amass.f: UNITSET (UNCHI)
     pub(crate) fn avl_inertia_unit(&self) -> String {
-        let [pl, pm, _] = self.unit_partial_bytes;
-        let (m, l) = (&self.mass_unit.unit, &self.length_unit.unit);
+        let (m, l) = (self.mass_name(), self.length_name());
+        self.avl_unit([m, l], ["-", "^2"], "Munit-Lunit^2")
+    }
+
+    /// The density unit name as [`MassFile::avl_inertia_unit`] gives the
+    /// inertia's (`UNCHD`, which OPER's `M` menu and the run case files show).
+    // Ported from AVL 3.52 amass.f: UNITSET (UNCHD)
+    pub(crate) fn avl_density_unit(&self) -> String {
+        let (m, l) = (self.mass_name(), self.length_name());
+        self.avl_unit([m, l], ["/", "^3"], "Munit/Lunit^3")
+    }
+
+    /// The velocity unit name (`UNCHV`), as [`MassFile::avl_density_unit`].
+    // Ported from AVL 3.52 amass.f: UNITSET (UNCHV)
+    pub(crate) fn avl_velocity_unit(&self) -> String {
+        let (l, t) = (self.length_name(), self.time_name());
+        self.avl_unit([l, t], ["/", ""], "Lunit/Tunit")
+    }
+
+    /// The acceleration unit name (`UNCHA`), as
+    /// [`MassFile::avl_density_unit`].
+    // Ported from AVL 3.52 amass.f: UNITSET (UNCHA)
+    pub(crate) fn avl_acceleration_unit(&self) -> String {
+        let (l, t) = (self.length_name(), self.time_name());
+        self.avl_unit([l, t], ["/", "^2"], "Lunit/Tunit^2")
+    }
+
+    fn length_name(&self) -> (&str, usize) {
+        (&self.length_unit.unit, self.unit_partial_bytes[0])
+    }
+
+    fn mass_name(&self) -> (&str, usize) {
+        (&self.mass_unit.unit, self.unit_partial_bytes[1])
+    }
+
+    fn time_name(&self) -> (&str, usize) {
+        (&self.time_unit.unit, self.unit_partial_bytes[2])
+    }
+
+    /// The names `a` and `b` (each with its partial bytes), each followed by
+    /// its text of `marks`, cut as `UNITSET` cuts them; `default` when one is
+    /// blank.
+    fn avl_unit(
+        &self,
+        [a, b]: [(&str, usize); 2],
+        [between, after]: [&str; 2],
+        default: &str,
+    ) -> String {
         // AVL tests UNCHM(1:1) and UNCHL(1:1): partial bytes are not blank.
-        if (m.is_empty() && pm == 0) || (l.is_empty() && pl == 0) {
-            return "Munit-Lunit^2".to_string();
+        if [a, b].contains(&("", 0)) {
+            return default.to_string();
         }
-        unitset_cut(&[(m, pm), ("-", 0), (l, pl), ("^2", 0)], self.latin1)
+        unitset_cut(&[a, (between, 0), b, (after, 0)], self.latin1)
     }
 }
 

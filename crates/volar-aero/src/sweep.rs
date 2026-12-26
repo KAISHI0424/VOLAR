@@ -517,20 +517,22 @@ pub fn solve_grid(
     deldes: &[f64],
     fast: bool,
 ) -> (Vec<Result<Solution, SolveError>>, usize) {
-    solve_grid_with(file, mesh, points, deldes, fast, &mut |_| ())
+    let forces = crate::ForceOptions::default();
+    solve_grid_with(file, mesh, points, deldes, (fast, forces), &mut |_| ())
 }
 
 /// [`solve_grid`], calling `progress(done)` on this thread with the number
 /// of states solved so far after every batch of them, as many as there are
 /// threads (the last batch may be smaller, so the last call has
 /// `points.len()`; none without points). The results don't depend on it. A
-/// panic of the callback stops the solve.
+/// panic of the callback stops the solve. Every setup has the force options
+/// `forces` ([`crate::Prepared::with_force_options`], T3178).
 pub fn solve_grid_with(
     file: &volar_io::avl::AvlFile,
     mesh: &volar_geom::mesh::Mesh,
     points: &[OperatingPoint],
     deldes: &[f64],
-    fast: bool,
+    (fast, forces): (bool, crate::ForceOptions),
     progress: &mut dyn FnMut(usize),
 ) -> (Vec<Result<Solution, SolveError>>, usize) {
     use crate::Prepared;
@@ -584,7 +586,8 @@ pub fn solve_grid_with(
                     (false, 1, 1) => Prepared::for_one_state,
                     _ => Prepared::new,
                 };
-                ready(new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref))
+                let setup = new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref);
+                ready(setup.map(|s| s.with_force_options(forces)))
             })
             .collect();
         // Each reference point's group with its base setup, and whether
@@ -1491,12 +1494,13 @@ pub const ITERATIONS_COLUMN: &str = "iterations";
 
 /// The modes of [`MODE_COLUMNS`], in order, with their column prefixes
 /// (T1554).
-const MODE_PREFIXES: [(volar_dyn::ModeName, &str); 5] = [
+const MODE_PREFIXES: [(volar_dyn::ModeName, &str); 6] = [
     (volar_dyn::ModeName::ShortPeriod, "short_period"),
     (volar_dyn::ModeName::Phugoid, "phugoid"),
     (volar_dyn::ModeName::DutchRoll, "dutch_roll"),
     (volar_dyn::ModeName::Roll, "roll"),
     (volar_dyn::ModeName::Spiral, "spiral"),
+    (volar_dyn::ModeName::RollSpiral, "roll_spiral"),
 ];
 
 /// The quantities of each mode column, in order: the eigenvalue's real
@@ -1517,7 +1521,8 @@ pub const LEVEL_WORDS: [&str; 4] = [
 
 /// The `[output]` columns that give a point's eigenmodes (T1554, plan
 /// B5a): `MODE.QUANTITY` for the modes `short_period`, `phugoid`,
-/// `dutch_roll`, `roll` and `spiral` and the quantities `re`, `im`
+/// `dutch_roll`, `roll`, `spiral` and (T3162) `roll_spiral`, the last two
+/// joined into one oscillation, and the quantities `re`, `im`
 /// (the eigenvalue, 1/s), `zeta` (damping ratio), `wn` (natural
 /// frequency, rad/s) and `cond` (T1888: the eigenvalue's condition
 /// number), as `volar modes --json --conditions` names and gives them;
@@ -1540,9 +1545,10 @@ pub const LEVEL_WORDS: [&str; 4] = [
 /// ([`volar_dyn::hq::dutch_roll_ratio_level`]), as `sp_level` is written;
 /// and (T2750) the levels of the other named modes
 /// ([`volar_dyn::hq::mode_level`]): `phugoid_level`, `roll_level` (its time
-/// constant) and `spiral_level` (its time to double), each the worst of the
-/// modes with that name.
-pub const MODE_COLUMNS: [&str; 34] = [
+/// constant), `spiral_level` (its time to double) and `roll_spiral_level`
+/// (its damping times frequency), each the worst of the modes with that
+/// name.
+pub const MODE_COLUMNS: [&str; 40] = [
     "short_period.re",
     "short_period.im",
     "short_period.zeta",
@@ -1568,6 +1574,11 @@ pub const MODE_COLUMNS: [&str; 34] = [
     "spiral.zeta",
     "spiral.wn",
     "spiral.cond",
+    "roll_spiral.re",
+    "roll_spiral.im",
+    "roll_spiral.zeta",
+    "roll_spiral.wn",
+    "roll_spiral.cond",
     "n_alpha",
     "cap",
     "sp_level",
@@ -1577,12 +1588,13 @@ pub const MODE_COLUMNS: [&str; 34] = [
     "phugoid_level",
     "roll_level",
     "spiral_level",
+    "roll_spiral_level",
 ];
 
 /// The index in [`MODE_COLUMNS`] of the first handling-qualities column
 /// (`n_alpha`, then `cap`, T1283; `sp_level`, T1905; and the Dutch roll's
 /// ratio, `omega^2 |phi/beta|` and level, T2733, T2741; the phugoid's, the
-/// roll mode's and the spiral's levels, T2750).
+/// roll mode's and the spiral's levels, T2750, and the last two joined, T3162).
 const HQ_FIRST: usize = MODE_PREFIXES.len() * MODE_QUANTITIES.len();
 
 /// T1905: a sweep file's `hq_category` and `hq_class` (checked by
@@ -1778,7 +1790,7 @@ fn mode_cells(
                 let (cat, class) = hq.expect("a level column needs hq_category and hq_class");
                 // The worst of the modes with the name: two real roots can
                 // share it, one of them growing.
-                let name = [N::Phugoid, N::Roll, N::Spiral][k];
+                let name = [N::Phugoid, N::Roll, N::Spiral, N::RollSpiral][k];
                 return infos
                     .iter()
                     .filter(|i| i.name == name)
@@ -2635,7 +2647,8 @@ fn solve_bound(
             })
             .collect();
         let pts: Vec<OperatingPoint> = members.iter().map(|&j| points[j].clone()).collect();
-        let (solved, _) = solve_grid_with(file, mesh, &pts, &bound[i].1, fast, &mut |n| {
+        let how = (fast, crate::ForceOptions::default());
+        let (solved, _) = solve_grid_with(file, mesh, &pts, &bound[i].1, how, &mut |n| {
             progress(n_done + n);
         });
         n_done += members.len();

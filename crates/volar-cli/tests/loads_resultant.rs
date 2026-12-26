@@ -538,8 +538,10 @@ fn every_case_prints_its_own_lines() {
 }
 
 /// T1271: polars without section moments (every `cm` zero) still give the
-/// couple line, with no force and a zero moment; without `--polars` there
-/// is none.
+/// couple line, with no force and, on flat sections, a zero moment; without
+/// `--polars` there is none. T3171: with test.avl's airfoil the couples take
+/// the camber line's (nose-down) moment out of the lattice's, so theirs is
+/// nose up.
 #[test]
 fn zero_section_moments_give_a_zero_couple_line() {
     let d = scratch("zero-cm");
@@ -564,6 +566,28 @@ fn zero_section_moments_give_a_zero_couple_line() {
     let (found, _) = run(&d, &["loads", "test.avl", "--polars", "zero.polars"]);
     let kinds: Vec<&str> = found.iter().map(|l| l.0.as_str()).collect();
     assert_eq!(kinds, ["surface", "viscous", "couple", "total"]);
+    assert_eq!(found[2].1, [0.0; 3]);
+    let [roll, pitch, yaw] = found[2].2;
+    assert!(pitch > 0.1, "{pitch}");
+    assert!(roll.abs().max(yaw.abs()) < 1e-15, "{roll} {yaw}");
+    // The same model with its AFILE lines out.
+    let sample = std::fs::read_to_string(d.join("test.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut flat = String::new();
+    let mut lines = sample.lines();
+    while let Some(l) = lines.next() {
+        if l.trim().to_ascii_uppercase().starts_with("AFIL") {
+            lines.next();
+        } else {
+            flat += l;
+            flat.push('\n');
+        }
+    }
+    assert_ne!(flat, sample);
+    std::fs::write(d.join("test.avl"), flat).unwrap();
+    let (found, _) = run(&d, &["loads", "test.avl", "--polars", "zero.polars"]);
+    assert_eq!(found[2].0, "couple");
     assert_eq!(found[2].1, [0.0; 3]);
     assert_eq!(found[2].2, [0.0; 3]);
     let (plain, _) = run(&d, &["loads", "test.avl"]);

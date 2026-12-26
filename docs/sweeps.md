@@ -178,7 +178,7 @@ point (`sweep_targets.rs`; `parameter_column` names its column
 the `MODE_COLUMNS` in `[output]` (T1554) every point goes this way, and
 its `ModeBase` (the base case's `PARVAL` and the mass file's length
 unit) builds each point's system as `volar modes` does (docs/sweep.md,
-"Mode columns"); `LEVEL_COLUMNS` names the five level columns, which `level_needs_hq` refuses
+"Mode columns"); `LEVEL_COLUMNS` names the six level columns, which `level_needs_hq` refuses
 without their category and class, and `LEVEL_WORDS` says what each number 1 to 4
 means, as `volar sweep --summary` and Python's `volar.LEVELS` give it
 (T1987). `PAST_MCR` and the `MESH_ERRORS` columns (`CL_mesh_error`,
@@ -198,7 +198,8 @@ no `csv` is named; nothing is written when the sweep fails.
 `progress(done, total)` callback, called after every few points, as many as
 there are threads (T1583, T2805: fewer at the end of a set of design changes;
 the last call is `(total, total)`; none for a refused sweep).
-`solve_grid_with` is `solve_grid` with such a callback, `progress(done)`.
+`solve_grid_with` is `solve_grid` with such a callback, `progress(done)`, and
+OPER's force options (`ForceOptions`, T3178) for every state.
 The `volar sweep` command only wires it up. `read_sweep_file_csv` reads the
 text back into a `SweepFileTable` (parameter paths, output columns, a
 `SweepFileRow` per row with its values and outputs bit for bit or its error text), for scripts and

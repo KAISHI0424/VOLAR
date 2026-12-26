@@ -151,9 +151,9 @@ fn unknown_column_and_name() {
          short_period.zeta, short_period.wn, short_period.cond, phugoid.re, phugoid.im, \
          phugoid.zeta, phugoid.wn, phugoid.cond, dutch_roll.re, dutch_roll.im, dutch_roll.zeta, \
          dutch_roll.wn, dutch_roll.cond, roll.re, roll.im, roll.zeta, roll.wn, roll.cond, \
-         spiral.re, spiral.im, spiral.zeta, spiral.wn, spiral.cond, n_alpha, cap, sp_level, \
+         spiral.re, spiral.im, spiral.zeta, spiral.wn, spiral.cond, roll_spiral.re, roll_spiral.im, roll_spiral.zeta, roll_spiral.wn, roll_spiral.cond, n_alpha, cap, sp_level, \
          dutch_roll.phi_beta, dutch_roll.omega2_phi_beta, dutch_roll_level, \
-         phugoid_level, roll_level, spiral_level"
+         phugoid_level, roll_level, spiral_level, roll_spiral_level"
     );
     let g = parse_sweep("[sweep]\nmodel='m'\n[[parameter]]\npath='flapz'\nvalues=[1]\n").unwrap();
     let e = sweep_file_csv(&g, &case.avl, &mesh, &base, &[], axes, false).unwrap_err();
@@ -186,7 +186,7 @@ fn an_unknown_column_names_the_one_meant() {
         ("Cl'tot", "Cl_stab"),
         ("Cn'tot", "Cn_stab"),
     ] {
-        assert!(refused(name).ends_with(&format!("spiral_level; did you mean `{meant}`?")));
+        assert!(refused(name).ends_with(&format!("roll_spiral_level; did you mean `{meant}`?")));
         let known = [&OUTPUTS[..], &DERIVATIVES, &PRINTED_MOMENTS].concat();
         assert!(known.contains(&meant), "{meant}");
     }
@@ -205,6 +205,6 @@ fn an_unknown_column_names_the_one_meant() {
     // `cl` is the lift or the roll moment; the others are near to nothing.
     for name in ["cl", "CLF", "Cl_stb", "cltot", "Lift", "", "alpha", "drag"] {
         let e = refused(name);
-        assert!(e.ends_with("spiral_level"), "{name}: {e}");
+        assert!(e.ends_with(", roll_spiral_level"), "{name}: {e}");
     }
 }

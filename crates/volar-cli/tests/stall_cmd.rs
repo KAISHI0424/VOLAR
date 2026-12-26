@@ -17,6 +17,7 @@ use volar_aero::decamber::{
 };
 use volar_aero::polar::strip_weights;
 use volar_aero::strip_sections::strip_sections;
+use volar_cli::decambered::{airplane_drag, strip_induced_drag};
 use volar_geom::mesh::Mesh;
 use volar_testdata::{GLIBC_MATH, runs_dir, workspace_root};
 
@@ -69,6 +70,9 @@ struct Want {
     onset: Option<StallOnset>,
     /// The lattice's own strips at each angle.
     lattice: Vec<Vec<f64>>,
+    mach: f64,
+    xyz: [f64; 3],
+    cref: f64,
     mesh: Mesh,
     sref: f64,
 }
@@ -144,6 +148,9 @@ fn library_with(dir: &Path, alphas: &[f64], mach: f64, beta: f64, flap: f64, swe
         onset,
         lattice,
         sref: file.header.sref,
+        cref: file.header.cref,
+        xyz,
+        mach,
         mesh,
     }
 }
@@ -185,6 +192,57 @@ impl Want {
         sum / self.sref
     }
 
+    /// T3060: the pitching moment at state `k`: every strip's lift, profile
+    /// drag and induced drag times their arms from its quarter chord to the
+    /// reference point, and its polar's cm.
+    fn pitch(&self, k: usize) -> f64 {
+        let p = &self.sweep.points[k];
+        let d = p.solution.as_ref().unwrap();
+        let (sin, cos) = p.alpha.sin_cos();
+        let mut sum = 0.0;
+        for (i, strip) in self.mesh.strips.iter().enumerate() {
+            let (mut cd, mut cm) = (self.induced(&d.cl, i), 0.0);
+            if let Some(s) = &self.sections[i] {
+                let sees = s.curve.effective_alpha(d.cl[i], d.delta[i]).to_degrees();
+                let at = s.polar.at_alpha(sees).unwrap();
+                (cd, cm) = (cd + at.cd, at.cm);
+            }
+            let (x, z) = (
+                strip.le.x + strip.chord / 4.0 - self.xyz[0],
+                strip.le.z - self.xyz[2],
+            );
+            let lift = d.cl[i] * strip.trefftz_normal_z;
+            let area = strip.chord * strip.width;
+            sum += area * lift * (-x * cos - z * sin);
+            sum += area * cd * (z * cos - x * sin);
+            sum += area * cm * strip.chord * strip.trefftz_normal_z;
+        }
+        sum / (self.sref * self.cref)
+    }
+
+    /// Strip `j`'s induced drag coefficient: its lift times the downwash of
+    /// every strip's two trailing vortices halfway between its own, seen from
+    /// far behind, with AVL's core for another component's.
+    fn induced(&self, cl: &[f64], j: usize) -> f64 {
+        let trace = volar_aero::trefftz_trace(&self.mesh, self.mach);
+        let part = |i: usize| self.mesh.surfaces[self.mesh.strips[i].surface].component;
+        let at = &trace[j].rtc;
+        let mut down = 0.0;
+        for (i, t) in trace.iter().enumerate() {
+            let strength = cl[i] * self.mesh.strips[i].chord / 2.0;
+            let far = (t.rt2.y - t.rt1.y).hypot(t.rt2.z - t.rt1.z);
+            // AVL's own core is twice the strip's width.
+            let core = if part(i) == part(j) { 0.0 } else { 2.0 * far };
+            for (end, sign) in [(&t.rt1, 1.0), (&t.rt2, -1.0)] {
+                let (y, z) = (at.y - end.y, at.z - end.z);
+                let square = (y * y + z * z).hypot(core * core);
+                let turn = sign * strength / (2.0 * std::f64::consts::PI * square);
+                down -= trace[j].ny * turn * z - trace[j].nz * turn * y;
+            }
+        }
+        cl[j] * down / 2.0
+    }
+
     /// The strips (from 1) past their polar's largest lift at state `k`.
     fn stalled(&self, k: usize) -> Vec<usize> {
         let d = self.sweep.points[k].solution.as_ref().unwrap();
@@ -210,7 +268,7 @@ fn the_table_is_the_librarys_bit_for_bit() {
     let mut lines = csv.lines();
     assert_eq!(
         lines.next(),
-        Some("alpha,CL,CL_lattice,CDvis,stalled,on_branch,message")
+        Some("alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,message")
     );
     let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
     assert_eq!(rows.len(), UP_DOWN.len());
@@ -218,22 +276,25 @@ fn the_table_is_the_librarys_bit_for_bit() {
     for (k, row) in rows.iter().enumerate() {
         let p = &want.sweep.points[k];
         let bits = |i: usize| row[i].parse::<f64>().unwrap().to_bits();
-        assert_eq!(row.len(), 7);
+        assert_eq!(row.len(), 8);
         assert_eq!(bits(0), UP_DOWN[k].to_bits());
         assert_eq!(bits(1), want.cl(k).to_bits(), "{row:?}");
         let lattice = want.lift(&want.lattice[k]);
         assert_eq!(bits(2), lattice.to_bits(), "{row:?}");
         let (cd, sum): (f64, f64) = (row[3].parse().unwrap(), want.drag(k));
         assert!((cd - sum).abs() <= 1e-12 * sum, "{cd} {sum}");
-        assert_eq!(row[4], want.stalled(k).len().to_string(), "{row:?}");
-        assert_eq!(row[5], if p.on_branch { "yes" } else { "no" });
-        assert_eq!(row[6], "");
+        let cm: f64 = row[4].parse().unwrap();
+        assert!((cm - want.pitch(k)).abs() <= 1e-12, "{cm}");
+        assert_eq!(row[5], want.stalled(k).len().to_string(), "{row:?}");
+        assert_eq!(row[6], if p.on_branch { "yes" } else { "no" });
+        assert_eq!(row[7], "");
         kinds[usize::from(p.on_branch)] += 1;
     }
     // The sweep holds what the columns are for: both kinds of state, and
     // another lift on the way down than on the way up.
     assert!(kinds[0] > 0 && kinds[1] > 0, "{kinds:?}");
     assert_ne!(rows[8][1], rows[11][1], "16 deg, up and down");
+    assert_ne!(rows[8][4], rows[11][4], "16 deg, up and down");
 
     let (cl, at) = want.clmax();
     let onset = want.onset.as_ref().unwrap();
@@ -331,6 +392,8 @@ fn the_swept_line_is_honoured() {
             assert_eq!(p["stalled"], json!(want.stalled(k)), "{at}, state {k}");
             let (cd, sum) = (p["CDvis"].as_f64().unwrap(), want.drag(k));
             assert!((cd - sum).abs() <= 1e-12 * sum, "{at}: {cd} {sum}");
+            let (cm, sum) = (p["Cm"].as_f64().unwrap(), want.pitch(k));
+            assert!((cm - sum).abs() <= 1e-12, "{at}: {cm} {sum}");
         }
         let onset = want.onset.as_ref().unwrap().alpha.to_degrees();
         assert_eq!(v["onset"]["alpha"], json!(onset), "{at}");
@@ -455,6 +518,8 @@ fn the_json_has_the_same_numbers() {
         assert_eq!(bits(&row["CL_lattice"]), lattice.to_bits());
         let (cd, sum) = (row["CDvis"].as_f64().unwrap(), want.drag(k));
         assert!((cd - sum).abs() <= 1e-12 * sum, "{cd} {sum}");
+        let (cm, sum) = (row["Cm"].as_f64().unwrap(), want.pitch(k));
+        assert!((cm - sum).abs() <= 1e-12, "{cm} {sum}");
         assert_eq!(row["stalled"], json!(want.stalled(k)));
         assert_eq!(row["on_branch"], json!(p.on_branch));
         assert_eq!(row["warning"], json!(p.warning));
@@ -654,7 +719,7 @@ fn a_state_without_a_solution_keeps_its_row() {
     let rows: Vec<&str> = csv.lines().skip(1).collect();
     assert_eq!(rows.len(), 4);
     let lattice = want.lift(&want.lattice[2]);
-    assert_eq!(rows[2], format!("24,,{lattice},,,,\"{e}\""));
+    assert_eq!(rows[2], format!("24,,{lattice},,,,,\"{e}\""));
     assert!(rows[3].ends_with(",0,yes,"), "{}", rows[3]);
     assert!(
         err.ends_with("volar stall: 1 of 4 states did not solve\n"),
@@ -670,6 +735,7 @@ fn a_state_without_a_solution_keeps_its_row() {
             "CL": null,
             "CL_lattice": lattice,
             "CDvis": null,
+            "Cm": null,
             "stalled": null,
             "on_branch": null,
             "warning": null,
@@ -738,8 +804,8 @@ fn the_page_shows_the_commands_output() {
             let (x, y) = (drag(a), drag(b));
             assert!((x - y).abs() <= 1e-12 * peak, "CDvis {x} {y}");
             let (a, b): (Vec<&str>, Vec<&str>) = (a.split(',').collect(), b.split(',').collect());
-            assert_eq!((a[0], &a[4..]), (b[0], &b[4..]));
-            for i in [1, 2] {
+            assert_eq!((a[0], &a[5..]), (b[0], &b[5..]));
+            for i in [1, 2, 4] {
                 let (x, y): (f64, f64) = (a[i].parse().unwrap(), b[i].parse().unwrap());
                 assert!((x - y).abs() <= 1e-9, "{x} {y}");
             }
@@ -870,7 +936,7 @@ fn the_damping_below_stall_is_the_derivatives() {
         assert_eq!(code, Some(0), "{err}");
         assert_eq!(
             csv.lines().next().unwrap(),
-            "alpha,CL,CL_lattice,CDvis,stalled,on_branch,Clp,Cl_d(flap),Cl_d(aileron),\
+            "alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,Clp,Cl_d(flap),Cl_d(aileron),\
              Cl_d(elevator),Cl_d(rudder),message"
         );
         for ((cells, deg), bound) in cells_from(&csv, "Clp").iter().zip([0, 6, 12]).zip(bounds) {
@@ -921,7 +987,7 @@ fn the_damping_past_stall_is_the_differences() {
     let (_, plain, _) = run(&dir, &args[..3]);
     for (with, without) in csv.lines().zip(plain.lines()) {
         let with: Vec<&str> = with.split(',').collect();
-        assert_eq!([&with[..6], &with[11..]].concat().join(","), without);
+        assert_eq!([&with[..7], &with[12..]].concat().join(","), without);
     }
 
     let alphas: Vec<f64> = (0..11).map(|k| f64::from(2 * k)).collect();
@@ -1020,10 +1086,10 @@ fn the_dampings_edges() {
     let row = csv.lines().nth(2).unwrap();
     let start = row.find(",\"").unwrap();
     assert!(
-        row.starts_with("24,,") && row[..start].ends_with(",,,,,,,"),
+        row.starts_with("24,,") && row[..start].ends_with(",,,,,,,,"),
         "{row}"
     );
-    assert_eq!(row[..start].matches(',').count(), 10);
+    assert_eq!(row[..start].matches(',').count(), 11);
     let (_, text, _) = run(&dir, &[&args[..], &["--json"]].concat());
     let v: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["points"][1]["Clp"], Value::Null);
@@ -1038,7 +1104,7 @@ fn the_dampings_edges() {
     assert_eq!(code, Some(0), "{err}");
     assert_eq!(
         csv.lines().next(),
-        Some("alpha,CL,CL_lattice,CDvis,stalled,on_branch,Clp,message")
+        Some("alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,Clp,message")
     );
     let note = "volar stall: warning: no Cl_d(flap) column: the side file has flap tables for flap, \
                 and the strips' polars change with the deflection\n";
@@ -1089,4 +1155,271 @@ fn the_dampings_edges() {
     }
     assert!(page.contains(&table), "{table}");
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3060, T3181: with polars of the lattice sections' own slope, `Cm` is
+/// `volar solve --polars`' with the same side file to 0.004 of the moments'
+/// scale (one Cref) up to 6 degrees and 0.008 at 12, whatever the polar's cm,
+/// which both count once (T3171). With a cm in the polar every strip adds it,
+/// and about another point the lift's and drag's arms are other ones (0.0085
+/// and 0.0145 there). T3184: a deflected control's own section moment, which
+/// `solve` keeps from the lattice, is in `stall`'s too, and so is the camber's
+/// of a strip without a polar.
+#[test]
+fn the_pitching_moment_below_stall_is_the_lattices() {
+    let dir = scratch("pitch");
+    let side = std::fs::read_to_string(dir.join("stall.polars")).unwrap();
+    for (name, cm) in [("flat", 0.0), ("nose", -0.05)] {
+        let mut line = "re,mach,alpha,cl,cd,cm\n".to_string();
+        for deg in -30..=60_i32 {
+            let a = f64::from(if deg > 50 { 100 - deg } else { deg });
+            let cl = 2.0 * std::f64::consts::PI * a.to_radians();
+            line += &format!("1e6,0,{deg},{cl},0,{cm}\n");
+        }
+        std::fs::write(dir.join(format!("{name}.csv")), line).unwrap();
+        let side = side.replace("stall.csv", &format!("{name}.csv"));
+        std::fs::write(dir.join(format!("{name}.polars")), side).unwrap();
+    }
+    // The sample's case with a velocity, for the strips' Reynolds numbers.
+    let run_file = workspace_root().join("tests/data/polars/test.run");
+    std::fs::copy(run_file, dir.join("test.run")).unwrap();
+    let run_file = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let run_file = run_file.replace("\r\n", "\n");
+    assert!(
+        run_file.contains("X_cg      =  0.500000") && run_file.contains("Z_cg      =   0.00000")
+    );
+    std::fs::write(
+        dir.join("aft.run"),
+        run_file
+            .replace("X_cg      =  0.500000", "X_cg      =  0.900000")
+            .replace("Z_cg      =   0.00000", "Z_cg      =   0.30000"),
+    )
+    .unwrap();
+    let alphas = [-4.0, 0.0, 2.0, 6.0, 12.0];
+    let mut all = Vec::new();
+    // The near field's lift, which is not quite the far field's, has a longer
+    // arm about the third point.
+    for (more, bounds) in [
+        (&["--control=elevator=0"][..], [0.004, 0.008]),
+        (
+            &["--control=elevator=-4", "--control=flap=6"],
+            [0.004, 0.008],
+        ),
+        (
+            &["--control=elevator=-4", "--control=flap=6", "--mach=0.5"],
+            [0.005, 0.0095],
+        ),
+        (&["--control=elevator=0", "--run=aft.run"], [0.0085, 0.012]),
+    ] {
+        let stall = |side: &str| -> Vec<f64> {
+            let args = [
+                "test.avl",
+                "--alpha=-4,0,2,6,12",
+                "--json",
+                "--polars",
+                side,
+            ];
+            let (code, text, err) = run(&dir, &[&args[..], more].concat());
+            assert_eq!(code, Some(0), "{err}");
+            let v: Value = serde_json::from_str(&text).unwrap();
+            let points = v["points"].as_array().unwrap().iter();
+            points.map(|p| p["Cm"].as_f64().unwrap()).collect()
+        };
+        let (flat, nose) = (stall("flat.polars"), stall("nose.polars"));
+        for (k, deg) in alphas.iter().enumerate() {
+            let solve = |side: &[&str]| -> Value {
+                let out = Command::cargo_bin("volar")
+                    .unwrap()
+                    .current_dir(&dir)
+                    .args(["solve", "test.avl", "--json", "-q"])
+                    .arg(format!("--alpha={deg}"))
+                    .args(more)
+                    .args(side)
+                    .output()
+                    .unwrap();
+                let err = String::from_utf8_lossy(&out.stderr);
+                assert_eq!(out.status.code(), Some(0), "{err}");
+                let mut v: Value = serde_json::from_slice(&out.stdout).unwrap();
+                v["cases"][0].take()
+            };
+            let cm = |case: &Value| case["totals"]["Cm"].as_f64().unwrap();
+            let case = &solve(&[]);
+            // Sref 8, Cref 1.
+            let mut turned = 0.0;
+            for s in case["surfaces"].as_array().unwrap() {
+                let fin = s["name"].as_str().unwrap().contains("V-stab");
+                for r in s["strips"].as_array().unwrap() {
+                    let of = |key: &str| r[key].as_f64().unwrap();
+                    let size = of("area") * of("chord") / 8.0;
+                    turned += if fin { 0.0 } else { -0.05 * size };
+                }
+            }
+            let what = format!("{more:?} {deg} deg");
+            let bound = bounds[usize::from(*deg > 6.0)];
+            for (stall, side) in [(&flat, "flat.polars"), (&nose, "nose.polars")] {
+                let want = cm(&solve(&["--polars", side]));
+                let off = (stall[k] - want).abs();
+                assert!(off <= bound, "{what} {side}: {} {want}", stall[k]);
+            }
+            // The wing's dihedral takes 2% of the turn about the y axis.
+            let added = nose[k] - flat[k];
+            assert!(
+                (added / turned - 1.0).abs() <= 0.02,
+                "{what}: {added} {turned}"
+            );
+        }
+        all.push(flat);
+    }
+    // The three states are far apart, so that the bound means something.
+    for k in 0..alphas.len() {
+        assert!((all[0][k] - all[1][k]).abs() > 0.1, "{all:?}");
+        assert!((all[0][k] - all[2][k]).abs() > 0.1, "{all:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3184: which strips' own moments `Cm` has beside the polars': on the wing
+/// of tests/data/flap-tables with a cambered airfoil and its flap at 10
+/// degrees, by hand to 1e-12, the flap's from the lattice where the side file
+/// has no table for it, none where it has one, and a strip without a polar
+/// its camber's too.
+#[test]
+fn a_flaps_moment_counts_once() {
+    use volar_aero::camber::{camber_moment, control_moment};
+    use volar_cli::decambered::{airplane_pitch, strip_drag, strip_moment};
+    use volar_cli::stall_table::stall_table;
+    let dir = workspace_root().join("tests/data/flap-tables");
+    let text = std::fs::read_to_string(dir.join("wing.avl")).unwrap();
+    let text = text
+        .replace("\r\n", "\n")
+        .replace("CONTROL\n", "NACA\n4412\nCONTROL\n");
+    let file = volar_io::avl::parse_avl(&text).unwrap();
+    let mesh = Mesh::from_avl(&file, &dir, false).unwrap();
+    let read = volar_cli::strip_polars::read_polars_with_flaps(
+        &dir.join("wing.polars"),
+        &file,
+        &dir.join("wing.avl"),
+    )
+    .unwrap();
+    assert_eq!(read.flaps.len(), 1);
+    let mach = 0.3;
+    let xyz = file.header.xyz_ref;
+    let point = volar_aero::OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: volar_geom::Vec3::ZERO,
+        delcon: vec![10.0],
+        mach,
+        xyz_ref: xyz,
+        cdref: 0.0,
+    };
+    let prep = Prepared::new(&file, &mesh, mach, xyz, xyz).unwrap();
+    let reynolds = vec![1e6; mesh.strips.len()];
+    let alphas = [0.0, 0.05, 0.1];
+    let mut bare = read.span.clone();
+    for sections in &mut bare.sections {
+        sections.fill(None);
+    }
+    let beta = (1.0 - mach * mach).sqrt();
+    let mut seen = Vec::new();
+    for (span, flaps) in [
+        (&read.span, &read.flaps[..]),
+        (&read.span, &[]),
+        (&bare, &[]),
+    ] {
+        let of = (&file, &mesh);
+        let table =
+            stall_table(&prep, of, (span, flaps), &reynolds, &point, &alphas, false).unwrap();
+        for (k, alpha) in alphas.iter().enumerate() {
+            let d = table.sweep.points[k].solution.as_ref().unwrap();
+            let induced = strip_induced_drag(of, &d.cl, mach);
+            let weights = strip_weights(&file).unwrap();
+            let profile = strip_drag(&table.sections, &weights, d);
+            let drag: Vec<f64> = induced
+                .iter()
+                .zip(&profile)
+                .map(|(i, p)| i + p.unwrap_or(0.0))
+                .collect();
+            let mut own = strip_moment(&table.sections, d);
+            for (j, own) in own.iter_mut().enumerate() {
+                if flaps.is_empty() {
+                    *own += control_moment(&mesh, j, beta, &[10.0]);
+                }
+                if table.sections[j].is_none() {
+                    assert_eq!(*own, control_moment(&mesh, j, beta, &[10.0]));
+                    *own += camber_moment(&mesh, j, beta);
+                }
+            }
+            let want = airplane_pitch(of, (&d.cl, &drag, &own), *alpha, xyz);
+            let got = table.cm[k].unwrap();
+            assert!((got - want).abs() <= 1e-12, "{k}: {got} {want}");
+        }
+        assert_eq!(
+            table.sections.iter().all(Option::is_none),
+            std::ptr::eq(span, &bare)
+        );
+        seen.push(table.cm[0].unwrap());
+    }
+    // The three differ by far more than round-off.
+    assert!(
+        (seen[0] - seen[1]).abs() > 0.005 && (seen[1] - seen[2]).abs() > 0.01,
+        "{seen:?}"
+    );
+}
+
+/// T3060: the strips' induced drag is the solve's `CDff`, on models with a
+/// ground plane, half an airplane, several surfaces and a Mach number.
+#[test]
+fn the_induced_drag_is_the_far_fields() {
+    for (name, mach) in [
+        ("test", 0.0),
+        ("b737", 0.6),
+        ("vanilla", 0.0),
+        ("supra", 0.0),
+        ("half", 0.0),
+        ("ground", 0.0),
+    ] {
+        let path = runs_dir().join(match name {
+            "half" | "ground" => "vanilla.avl".to_string(),
+            _ => format!("{name}.avl"),
+        });
+        let mut file = volar_io::case::load(&path).unwrap().avl;
+        match name {
+            "half" => {
+                file.header.iysym = 1;
+                for s in &mut file.surfaces {
+                    s.y_duplicate = None;
+                }
+            }
+            "ground" => (file.header.izsym, file.header.zsym) = (1, -2.0),
+            _ => {}
+        }
+        let mesh = Mesh::from_avl(&file, &runs_dir(), false).unwrap();
+        let xyz = file.header.xyz_ref;
+        let point = volar_aero::OperatingPoint {
+            alpha: 0.07,
+            beta: 0.0,
+            wrot: volar_geom::Vec3::ZERO,
+            delcon: vec![0.0; mesh.n_controls],
+            mach,
+            xyz_ref: xyz,
+            cdref: 0.0,
+        };
+        let prep = Prepared::new(&file, &mesh, mach, xyz, xyz).unwrap();
+        let want = prep
+            .solve(&file, &mesh, &point, &vec![0.0; mesh.n_designs])
+            .unwrap()
+            .far_field
+            .value
+            .cd;
+        let cl = prep.strip_cl0(&mesh, &point, &vec![0.0; mesh.n_designs]);
+        let cd = strip_induced_drag((&file, &mesh), &cl, mach);
+        let cd: Vec<Option<f64>> = cd.into_iter().map(Some).collect();
+        let got = airplane_drag((&file, &mesh), &cd);
+        assert!(
+            (got - want).abs() <= 1e-12 * want.abs(),
+            "{name}: {got} {want}"
+        );
+        assert!(want > 1e-3, "{name}: {want}");
+    }
 }

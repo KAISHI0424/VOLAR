@@ -39,6 +39,10 @@ pub struct Loaded {
     /// The design variables' values (AVL's `DELDES`, which OPER's `DE`
     /// sets and MODE keeps, T2986), zero past the end.
     pub designs: Vec<f64>,
+    /// OPER's force options (T3177), which MODE's trims and derivatives
+    /// keep: AVL's defaults, or as `--trailing-legs`, `--no-profile-drag`
+    /// and `--body-velocity` switch them.
+    pub forces: volar_aero::ForceOptions,
 }
 
 impl Loaded {
@@ -225,6 +229,43 @@ fn refuse_empty(mesh: &volar_geom::mesh::Mesh) -> Result<(), String> {
 /// What a model without vortex elements is called (T2777).
 pub const NO_VORTICES: &str = volar_geom::input::NO_VORTICES;
 
+/// `volar locus --polars FILE --trim-each` (T1297): run case `case` trimmed
+/// again with the polars ([`polar_systems`]) at each of `rows`' speeds and
+/// densities (the inputs a speed sweep gives), since the strips' Reynolds
+/// numbers change with them: what `volar modes --polars` gives for a run
+/// file with that row's velocity and density.
+///
+/// # Errors
+/// The first row whose trim fails, by its speed and why, and
+/// [`polar_systems`]' own.
+pub fn polar_row_systems(
+    l: &Loaded,
+    case: usize,
+    rows: &[(f64, SysInputs)],
+    polars: (
+        &volar_aero::polar::SpanPolars,
+        volar_aero::polar::UnitScales,
+    ),
+) -> Result<Vec<(f64, Box<CaseSystem>)>, String> {
+    let mut run = l.run.clone();
+    rows.iter()
+        .map(|(value, row)| {
+            if let RunFile::Read { tables, .. } = &mut run {
+                for k in [ip::VEE, ip::RHO] {
+                    tables.parval[case - 1][k] = row.parval[k];
+                }
+            }
+            match polar_systems_of(l, &run, &[case], polars)?.pop() {
+                Some((_, Outcome::System(cs))) => Ok((*value, cs)),
+                Some((_, Outcome::Skipped(lines))) => {
+                    Err(format!("at velocity {value}: {}", lines.join("; ")))
+                }
+                None => Err(format!("run case {case} got no system")),
+            }
+        })
+        .collect()
+}
+
 /// `volar modes --polars` (T1116): the systems of the run cases in
 /// `wanted` (from 1), each trimmed with the section polars `polars` from a
 /// fresh session, as `volar trim --polars` trims it (the side file's
@@ -238,13 +279,26 @@ pub const NO_VORTICES: &str = volar_geom::input::NO_VORTICES;
 pub fn polar_systems(
     l: &Loaded,
     wanted: &[usize],
+    polars: (
+        &volar_aero::polar::SpanPolars,
+        volar_aero::polar::UnitScales,
+    ),
+) -> Result<Vec<(usize, Outcome)>, String> {
+    polar_systems_of(l, &l.run, wanted, polars)
+}
+
+/// [`polar_systems`] of the run cases `run` instead of `l`'s own.
+fn polar_systems_of(
+    l: &Loaded,
+    run: &RunFile,
+    wanted: &[usize],
     (span, scales): (
         &volar_aero::polar::SpanPolars,
         volar_aero::polar::UnitScales,
     ),
 ) -> Result<Vec<(usize, Outcome)>, String> {
     use volar_aero::polar::{polar_drag, polar_moment, strip_conditions_in_units, strip_weights};
-    let (file, mesh, run, run_name) = (&l.file, &l.mesh, &l.run, &l.run_name);
+    let (file, mesh, run_name) = (&l.file, &l.mesh, &l.run_name);
     let RunFile::Read { tables, .. } = run else {
         return Err(format!("{run_name}: can't be read"));
     };
@@ -286,6 +340,7 @@ pub fn polar_systems(
         let drag = polar_drag(span, &weights, &reynolds, start.mach);
         let moment = polar_moment(span, &weights, &reynolds, start.mach);
         let trimmed = volar_aero::Prepared::new(file, mesh, start.mach, c.xyz_ref, c.xyz_ref)
+            .map(|prep| prep.with_force_options(l.forces))
             .map_err(|e| e.to_string())
             .and_then(|prep| {
                 volar_aero::exec::exec_with_polars(
@@ -426,8 +481,7 @@ pub enum LagModel {
 /// `system` with the rate terms at `point` (T1107), and the terms;
 /// `Err` with the reason.
 fn with_rate_terms(
-    file: &AvlFile,
-    mesh: &Mesh,
+    l: &Loaded,
     point: &volar_aero::OperatingPoint,
     deldes: &[f64],
     inputs: &SysInputs,
@@ -435,8 +489,10 @@ fn with_rate_terms(
     lag: &LagModel,
 ) -> Result<(StateSpace, volar_dyn::lagterms::RateTerms), String> {
     let why = |e: String| format!("no rate terms: {e}");
+    let (file, mesh) = (&l.file, &l.mesh);
     let prep = volar_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
-        .map_err(|e| why(e.to_string()))?;
+        .map_err(|e| why(e.to_string()))?
+        .with_force_options(l.forces);
     let terms = match lag {
         LagModel::X => volar_aero::lag::rate_terms(&prep, file, mesh, point, deldes),
         LagModel::Along => volar_aero::lag::rate_terms_along(&prep, file, mesh, point, deldes),
@@ -525,6 +581,39 @@ pub fn session_systems_model(
     rate_terms: bool,
     lag: &LagModel,
 ) -> Result<Vec<(usize, Outcome)>, String> {
+    one_session(l, None, wanted, (approximate, rate_terms, lag))
+}
+
+/// [`session_systems_model`] with each case of `wanted` from a session of
+/// its own (T3099, `volar modes --fresh`): the case as AVL gives it when it
+/// is the only one of its `.run` file, whose bodies' rate derivatives are
+/// about its own reference point and not the file's first case's.
+///
+/// # Errors
+/// As [`session_systems_model`].
+pub fn fresh_systems_model(
+    l: &Loaded,
+    wanted: &[usize],
+    approximate: bool,
+    rate_terms: bool,
+    lag: &LagModel,
+) -> Result<Vec<(usize, Outcome)>, String> {
+    let mut out = Vec::new();
+    for k in wanted {
+        let system = (approximate, rate_terms, lag);
+        out.extend(one_session(l, Some(*k), &[*k], system)?);
+    }
+    Ok(out)
+}
+
+/// The systems of the cases `wanted` from one session that runs the case
+/// `only` (from 1), or every case of the file in order.
+fn one_session(
+    l: &Loaded,
+    only: Option<usize>,
+    wanted: &[usize],
+    (approximate, rate_terms, lag): (bool, bool, &LagModel),
+) -> Result<Vec<(usize, Outcome)>, String> {
     if let (true, LagModel::Named(names)) = (rate_terms, lag) {
         named_pairs(&l.mesh, names).map_err(|e| format!("--lag-pairs: {e}"))?;
     }
@@ -533,11 +622,13 @@ pub fn session_systems_model(
         return Err(format!("{run_name}: can't be read"));
     };
     let n = tables.nrun;
+    let runs = only.map_or(0..n, |k| k - 1..k);
     refuse_empty(mesh)?;
     let app = ApparentMass::at_start_up(mesh, l.unitl);
     let deldes = l.deldes();
     let axes = AxisOptions::default();
     let mut session = Session::new();
+    session.set_force_options(l.forces);
     let mut exec = |ir: usize, niter: usize| {
         let c = case_constraints(run, &file.header, mesh.n_controls, ir)
             .map_err(|e| format!("{run_name}: {e}"))?;
@@ -554,11 +645,12 @@ pub fn session_systems_model(
     // OPER's X for every case, then MODE's N. A case whose X fails
     // leaves the session where EXEC stopped, as in AVL; only MODE's own
     // EXEC decides whether the case gets a system.
-    for ir in 0..n {
+    for ir in runs.clone() {
         let _ = exec(ir, TRIM_ITERATIONS);
     }
     let mut out = Vec::new();
-    for (ir, parval) in tables.parval.iter().enumerate().take(n) {
+    for ir in runs {
+        let parval = &tables.parval[ir];
         let c = case_constraints(run, &file.header, mesh.n_controls, ir)
             .map_err(|e| format!("{run_name}: {e}"))?;
         let k = ir + 1;
@@ -598,7 +690,7 @@ pub fn session_systems_model(
         let (mut terms, mut without) = (None, None);
         let built = match built {
             Ok(system) if rate_terms => {
-                match with_rate_terms(file, mesh, &trimmed.point, &deldes, &inputs, &system, lag) {
+                match with_rate_terms(l, &trimmed.point, &deldes, &inputs, &system, lag) {
                     Ok((s, t)) => {
                         terms = Some(t);
                         without = Some(system);

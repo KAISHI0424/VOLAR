@@ -17,7 +17,9 @@ use std::process::ExitCode;
 
 use volar_aero::references;
 use volar_cli::cli::{CaseArg, Levels};
-use volar_cli::dynamics::{LagModel, Loaded, NO_APPARENT_MASS, Outcome, session_systems_model};
+use volar_cli::dynamics::{
+    LagModel, Loaded, NO_APPARENT_MASS, Outcome, fresh_systems_model, session_systems_model,
+};
 use volar_dyn::eigen::{Mode, eigenmodes};
 use volar_dyn::listing::{mode_summary, mode_summary_with_conditions};
 use volar_dyn::names::mode_infos;
@@ -95,6 +97,7 @@ pub(crate) fn load_with_run(
         run_name,
         unitl: Loaded::unitl_for(path),
         designs: Vec::new(),
+        forces: volar_aero::ForceOptions::default(),
     })
 }
 
@@ -200,16 +203,18 @@ pub struct Targets {
     pub zero_moments: Vec<(volar_io::run::tables::Constraint, String, &'static str)>,
     /// `--design` (T2986): design variables' values by name.
     pub designs: Vec<(String, f64)>,
+    /// OPER's force options (T3177).
+    pub forces: volar_aero::ForceOptions,
 }
 
-/// `--levels`, `--mass-sensitivities`, `--cg-margin` and `--margins`.
-type Asked = (Option<Levels>, bool, bool, Option<(f64, f64)>);
+/// `--levels`, `--mass-sensitivities`, `--cg-margin`, `--margins` and `--shapes`.
+type Asked = (Option<Levels>, bool, bool, Option<(f64, f64)>, bool);
 
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     path: &Path,
     (case, run_path): (CaseArg, Option<&Path>),
-    (json, table, eispack, conditions, (levels, mass_sens, cg_margin, sweep)): (
+    (json, table, eispack, conditions, (levels, mass_sens, cg_margin, sweep, shapes)): (
         bool,
         bool,
         bool,
@@ -218,7 +223,7 @@ pub fn run(
     ),
     [eig, locus, system]: [Written<'_>; 3],
     quiet: bool,
-    (approximate, rate_terms, lag, about_cg): (bool, bool, &LagModel, bool),
+    (approximate, rate_terms, lag, about_cg, fresh): (bool, bool, &LagModel, bool, bool),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
     targets: &Targets,
     output: Option<(&Path, bool)>,
@@ -263,6 +268,10 @@ pub fn run(
         Ok(d) => loaded.designs = d,
         Err(msg) => return fail(msg),
     }
+    loaded.forces = targets.forces;
+    if !quiet {
+        volar_cli::force_options::note("volar modes", loaded.forces);
+    }
     // T3131: said below when a case has modes.
     let no_apparent_mass = loaded.no_apparent_mass(approximate);
     if let LagModel::Named(names) = lag
@@ -300,6 +309,8 @@ pub fn run(
             }
             Err(msg) => return fail(msg),
         },
+        // T3099: `--fresh`, each case from a session of its own.
+        None if fresh => fresh_systems_model(&loaded, &wanted, approximate, rate_terms, lag),
         None => session_systems_model(&loaded, &wanted, approximate, rate_terms, lag),
     };
     let outcomes = match outcomes {
@@ -468,6 +479,13 @@ pub fn run(
                                         one_motion(pair)
                                     ));
                                 }
+                                if shapes {
+                                    t.push_str(&volar_cli::modes_json::shapes_text(
+                                        &modes,
+                                        &infos,
+                                        cs.parval[ip::VEE],
+                                    ));
+                                }
                                 // T2753: what the rate terms moved.
                                 if let Some(b) =
                                     volar_cli::modes_json::without_rate_terms(&cs, &modes)
@@ -498,6 +516,7 @@ pub fn run(
                                     mass_sensitivities: mass_sens,
                                     cg_margin,
                                     margins: sweep,
+                                    shapes,
                                 };
                                 let v = match volar_cli::modes_json::modes_value(
                                     &cs,
@@ -607,6 +626,7 @@ pub fn run(
                     if !targets.designs.is_empty() {
                         c["designs"] = loaded.designs_json();
                     }
+                    volar_cli::force_options::add_json(&mut c, loaded.forces);
                     // T2767: with --system, its matrices.
                     if system.is_some() {
                         c["matrices"] = volar_cli::modes_json::matrices_json(
@@ -634,6 +654,9 @@ pub fn run(
         }
         if about_cg {
             v["apparent_about_cg"] = serde_json::Value::Bool(true);
+        }
+        if fresh {
+            v["fresh"] = serde_json::Value::Bool(true);
         }
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);

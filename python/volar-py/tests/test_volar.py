@@ -1555,7 +1555,7 @@ def test_mode_columns(tmp_path):
     assert run.returncode == 1
     listed = run.stderr.split("and the mode columns ", 1)[1].strip().split(", ")
     assert volar.MODE_COLUMNS == listed
-    assert len(volar.MODE_COLUMNS) == 34  # T1283 added n_alpha and cap, T1905 sp_level, T2733 and T2741 the Dutch roll's three, T2750 three more levels
+    assert len(volar.MODE_COLUMNS) == 40  # T1283 added n_alpha and cap, T1905 sp_level, T2733 and T2741 the Dutch roll's three, T2750 three more levels, T3162 the joined roll and spiral's six
     assert "short_period.cond" in volar.MODE_COLUMNS
 
 
@@ -1834,7 +1834,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 51  # compare_tables, track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 52  # loop_margins, compare_tables, track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2032,7 +2032,7 @@ def test_sp_level_is_an_ordered_categorical(tmp_path):
     f.write_text(
         f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
         '[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4, 6]\n'
-        '[output]\ncolumns = ["CL", "sp_level", "dutch_roll_level", "phugoid_level", "roll_level", "spiral_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+        '[output]\ncolumns = ["CL", "sp_level", "dutch_roll_level", "phugoid_level", "roll_level", "spiral_level", "roll_spiral_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
     )
     columns, summary = volar.sweep(f, summary=True)
     plain = volar.sweep(f)
@@ -2042,7 +2042,9 @@ def test_sp_level_is_an_ordered_categorical(tmp_path):
         assert col.ordered and list(col.categories) == [1.0, 2.0, 3.0, 4.0]
         counts = pd.DataFrame(columns)[name].value_counts(sort=False)
         level = [c for c in summary["columns"] if c["name"] == name][0]
-        assert list(counts) == level["level_counts"] and sum(counts) == 4
+        # T3162: plane's roll mode and spiral never join.
+        joined = name == "roll_spiral_level"
+        assert list(counts) == level.get("level_counts", [0] * 4) and sum(counts) == (0 if joined else 4)
         # Without summary=True the column stays a float array.
         assert not isinstance(plain[name], pd.Categorical)
 
@@ -2291,6 +2293,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
         "response": (lambda **k: volar.response("two.avl", control="elevator", step=1, **k), lambda: says("response", "two.avl", "--case=2", "--control=elevator", "--step=1")),
         "frequency_response": (lambda **k: volar.frequency_response("two.avl", 1.0, control="elevator", **k), lambda: says("response", "two.avl", "--case=2", "--control=elevator", "--step=1")),
         "frequency_summary": (lambda **k: volar.frequency_summary("two.avl", control="elevator", **k), lambda: says("bode", "two.avl", "--case=2", "--control=elevator")),
+        "loop_margins": (lambda **k: volar.loop_margins("two.avl", "elevator", "q", 1.0, **k), lambda: says("bode", "two.avl", "--case=2", "--control=elevator", "--loop=q=1")),
         "locus": (lambda **k: volar.locus("two.avl", speed=[10.0], **k), lambda: says("locus", "two.avl", "--case=2", "--speed=10:20:2")),
         "hinge_moments": (lambda **k: volar.hinge_moments("two.avl", **k), lambda: skipped("hinge")),
         "shear": (lambda **k: volar.shear("two.avl", **k), lambda: skipped("shear")),
@@ -2678,6 +2681,9 @@ def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
         ({"margins": (-1.0, 2.5), "cg_margin": True}, ["--margins=-1,2.5", "--cg-margin"]),
         ({"apparent_about_cg": True}, ["--apparent-about-cg"]),
         ({"apparent_about_cg": True, "rate_terms": True}, ["--apparent-about-cg", "--rate-terms"]),
+        ({"fresh": True}, ["--fresh"]),
+        ({"fresh": True, "approximate": True, "shapes": True}, ["--fresh", "--approximate", "--shapes"]),
+        ({"shapes": True, "levels": "A,I"}, ["--shapes", "--levels", "A,I"]),
     ],
 )
 def test_modes_equal_the_cli(kwargs, flags):
@@ -2696,6 +2702,7 @@ def test_modes_equal_the_cli(kwargs, flags):
         assert ("mass_sensitivities" in mode_keys) == ("mass_sensitivities" in kwargs), (sample, mode_keys)
         assert ("cg_margin" in got) == ("cg_margin" in kwargs), sample
         assert ("margins" in got) == ("margins" in kwargs), sample
+        assert ("shape" in mode_keys) == ("shapes" in kwargs), (sample, mode_keys)
     for other in [{"rate_terms": True}, {"approximate": True}]:
         with pytest.raises(ValueError, match="cg_margin can't go with rate_terms or approximate"):
             volar.modes(path, case, cg_margin=True, **other)
@@ -2704,6 +2711,23 @@ def test_modes_equal_the_cli(kwargs, flags):
     for bad in [(1, 1), (math.nan, 1), (0, math.inf)]:
         with pytest.raises(ValueError, match="two different finite scales"):
             volar.modes(path, case, margins=bad)
+
+
+def test_modes_of_a_fresh_session():
+    """`fresh=True`: bd2's second case, whose CG is not the first one's, has
+    other modes than in the session AVL runs, and the first case the same to
+    the last step of its trim."""
+    path = RUNS / "bd2.avl"
+    shared, fresh = (volar.modes(path, None, fresh=f) for f in [False, True])
+    assert len(shared) == len(fresh) > 1
+    moved = [max(abs(complex(a["re"], a["im"]) - complex(b["re"], b["im"])) for a, b in
+                 zip(s["modes"], f["modes"], strict=True)) for s, f in zip(shared, fresh, strict=True)]
+    assert moved[0] < 1e-11 and 1e-4 < moved[1] < 0.1, moved
+    # Any one case asked for alone is the same as from the list.
+    assert volar.modes(path, 2, fresh=True) == fresh[1]
+    assert volar.modes(path, 2) == shared[1]
+    with pytest.raises(ValueError, match="^fresh can't go with polars"):
+        volar.modes(path, 1, fresh=True, polars="none.polars")
 
 
 def test_modes_with_the_apparent_inertia_about_the_cg():
@@ -3113,6 +3137,70 @@ def test_frequency_summary_is_the_programs(sample, kwargs, args):
         assert abs(abs(at[0]) / row["peak_gain"] - 1) <= 1e-9, name
 
 
+@pytest.mark.parametrize(
+    "sample, loop, kwargs, args",
+    [
+        ("plane", ("elevator", "q", 0.5), {}, []),
+        ("plane", ("elevator", "q", -0.5), {"degrees": True}, ["--degrees"]),
+        ("plane", ("elevator", "w", 1.0), {"degrees": True, "approximate": True}, ["--degrees", "--approximate"]),
+        ("b737", ("rudder", "r", 20), {}, []),
+        ("b737", ("rudder", "r", -1.5), {"frequencies": [9, 0.5, 2]}, ["--frequency=9,0.5,2"]),
+        ("supra", ("rudder", "p", 3.0), {"designs": {"twist": 1.0}, "rate_terms": True}, ["--design=twist=1", "--rate-terms"]),
+    ],
+)
+def test_loop_margins_are_the_programs(sample, loop, kwargs, args):
+    """`volar bode --loop`'s margins and closed loop, number for number."""
+    path = RUNS / f"{sample}.avl"
+    control, state, gain = loop
+    asked = [VOLAR, "bode", str(path), "-q", "--json", f"--control={control}", f"--loop={state}={gain}", *args]
+    want = json.loads(subprocess.run(asked, check=True, capture_output=True, text=True).stdout)
+    got = volar.loop_margins(path, control, state, gain, **kwargs)
+    keys = ["frequencies", "loop", "gain_margins", "phase_margins", "closed_loop"]
+    assert list(got) == keys
+    assert got == {k: want[k] for k in keys}
+    turned = kwargs.get("degrees", False) and state != "w"
+    assert got["loop"] == {"state": f"{state}_deg" if turned else state, "gain": gain}
+    assert got["closed_loop"]["stable"] is (got["closed_loop"]["re"] < 0)
+
+
+def test_loop_margins_stubs_follow_the_schema():
+    schema = json.loads((ROOT / "docs" / "schema" / "bode.schema.json").read_text(encoding="utf-8"))["properties"]
+    dicts = _stub_dicts()
+    rows = {
+        "_Loop": schema["loop"],
+        "_GainMargin": schema["gain_margins"]["items"]["oneOf"][0],
+        "_PhaseMargin": schema["phase_margins"]["items"],
+        "_ClosedLoop": schema["closed_loop"],
+    }
+    for stub, d in rows.items():
+        assert dicts[stub][0] == set(d["required"]) == set(d["properties"]), stub
+    got = volar.loop_margins(RUNS / "b737.avl", "rudder", "r", 20)
+    assert dicts["_LoopMargins"][0] == set(got)
+    for key, stub in [("gain_margins", "_GainMargin"), ("phase_margins", "_PhaseMargin")]:
+        assert got[key] and all(set(m) == dicts[stub][0] for m in got[key])
+
+
+def test_loop_margins_refusals():
+    path = RUNS / "plane.avl"
+    states = "u, w, q, theta, v, p, r, phi, x, y, z, psi"
+    for args, kwargs, said in [
+        (("elevator", "t", 1), {}, f'state must be one of {states}, not "t"'),
+        (("elevator", "q_deg", 1), {"degrees": True}, f'state must be one of {states}, not "q_deg"'),
+        (("elevator", "q", 0), {}, "a gain of zero makes no loop"),
+        (("elevator", "q", -0.0), {}, "a gain of zero makes no loop"),
+        (("elevator", "q", math.inf), {}, "gain must be finite"),
+        (("elevator", "q", 1), {"frequencies": []}, "the list of frequencies is empty"),
+        (("elevator", "q", 1), {"lag": "x"}, "lag needs rate_terms=True"),
+        (("elevator", "r", 1), {}, f'{path}: the control "elevator" does not move r, so there is no loop'),
+        (("Elevator", "q", 1), {}, f'{path} has no control named "Elevator" (its controls: aileron, elevator, rudder); did you mean `elevator`?'),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.loop_margins(path, *args, **kwargs)
+        assert str(e.value) == said
+    said = subprocess.run([VOLAR, "bode", str(path), "-q", "--control=elevator", "--loop=r=1"], capture_output=True, text=True)
+    assert said.stderr == f'volar bode: {path}: the control "elevator" does not move r, so there is no loop\n'
+
+
 def test_frequency_response_refusals():
     path = RUNS / "plane.avl"
     on = {"control": "elevator"}
@@ -3143,8 +3231,9 @@ def same_locus(got, path, *args):
 
     out = subprocess.run([VOLAR, "locus", str(path), "--json", "-q", *args], check=True, capture_output=True, text=True).stdout
     want = json.loads(out)
-    label, roots = got
+    label, roots = list(got)[:2]
     assert label == want["parameter"]
+    assert list(got)[2:] == ["trims"] * ("trims" in want) and got.get("trims") == want.get("trims")
     assert got[label].tolist() == want["series"][label]
     e = got[roots]
     assert roots == "eigenvalues" and e.dtype == complex
@@ -3193,6 +3282,31 @@ def test_locus_equals_the_cli(sample):
         assert same_locus(light, path, "--mass=0.1:10:20") > 0
 
 
+@pytest.mark.parametrize(
+    "sample, control, state, gains, kwargs, args",
+    [
+        ("plane", "elevator", "q", [-1.0, -0.5, 0.0], {}, []),
+        ("plane", "elevator", "q", [0.0, 0.25, 0.5], {"degrees": True, "approximate": True}, ["--degrees", "--approximate"]),
+        ("plane", "elevator", "w", [0.0, 1.0, 2.0], {"degrees": True, "case": 1}, ["--degrees", "--case=1"]),
+        ("b737", "rudder", "r", [0.0, 10.0, 20.0], {"rate_terms": True}, ["--rate-terms"]),
+    ],
+)
+def test_locus_over_a_dampers_gain_equals_the_cli(sample, control, state, gains, kwargs, args):
+    """The program's columns bit for bit; and at a gain of zero the
+    case's own eigenvalues."""
+    import numpy as np
+
+    path = RUNS / f"{sample}.avl"
+    got = volar.locus(path, gain=np.array(gains), control=control, state=state, **kwargs)
+    asked = f"--loop={state}={gains[0]}:{gains[-1]}:3"
+    assert same_locus(got, path, f"--control={control}", asked, *args) == 0
+    built = {k: v for k, v in kwargs.items() if k in ("approximate", "rate_terms")}
+    own = [complex(e["re"], e["im"]) for e in volar.modes(path, 1, **built)["eigenvalues"]]
+    zero = got["eigenvalues"][gains.index(0.0)]
+    order = lambda values: sorted(values, key=lambda x: (x.real, x.imag))
+    assert np.allclose(order(zero), order(own), rtol=0, atol=1e-9)
+
+
 def test_locus_with_polars_and_designs_equals_the_cli(tmp_path):
     folder = ROOT / "tests" / "data" / "polars"
     for f in [*RUNS.glob("*.dat"), *folder.glob("*.csv"), folder / "test.polars", folder / "test.run", RUNS / "test.avl"]:
@@ -3207,6 +3321,28 @@ def test_locus_with_polars_and_designs_equals_the_cli(tmp_path):
             warnings.simplefilter("ignore")
             got = volar.locus(path, speed=[10, 15, 20], **kwargs)
         same_locus(got, path, "--speed=10:20:3", *args)
+        # Each speed trimmed again: other roots. Level flight changes the
+        # density too: at these speeds it is one of the ISA's.
+        for speeds, more, said in [
+            ([10, 15, 20], {}, ["--speed=10:20:3"]),
+            ([0.5, 0.75, 1.0], {"level": True}, ["--speed=0.5:1:3", "--level"]),
+        ]:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                kept = volar.locus(path, speed=speeds, **more, **kwargs)
+                each = volar.locus(path, speed=speeds, trim_each=True, **more, **kwargs)
+            same_locus(each, path, "--trim-each", *said, *args)
+            assert "trims" not in kept and len(each["trims"]) == 3
+            assert each["eigenvalues"].tolist() != kept["eigenvalues"].tolist()
+            ranges = [t["re_range"] for t in each["trims"]]
+            assert ranges[0] != ranges[1] != ranges[2]
+            assert all(("cdw" in t) == ("wave_drag" in kwargs) for t in each["trims"])
+    # Level at 10 m/s the air is thinner than the ISA's: the program's words.
+    args = ["--speed=10:20:3", "--level", "--trim-each", f"--polars={side}"]
+    out = subprocess.run([VOLAR, "locus", str(path), "-q", *args], capture_output=True, text=True)
+    with pytest.raises(ValueError, match="outside the ISA") as e:
+        volar.locus(path, speed=[10, 15, 20], level=True, trim_each=True, polars=side)
+    assert out.returncode == 1 and out.stderr.endswith(f"volar locus: {e.value}\n")
     path = RUNS / "supra.avl"
     name = volar.load(path).designs[0]
     got = volar.locus(path, speed=[10, 15, 20], designs={name: 1.5})
@@ -3216,10 +3352,26 @@ def test_locus_with_polars_and_designs_equals_the_cli(tmp_path):
 
 def test_locus_refusals():
     path = RUNS / "plane.avl"
+    damper = {"gain": [1.0], "control": "elevator", "state": "q"}
     for kwargs, said in [
-        ({}, "give speed or mass"),
-        ({"speed": [1], "mass": [1]}, "give either speed or mass"),
+        ({}, "give speed, mass or gain"),
+        ({"speed": [1], "mass": [1]}, "give only one of speed, mass and gain"),
+        ({"speed": [1], **damper}, "give only one of speed, mass and gain"),
+        ({**damper, "level": True}, "level needs speed"),
+        ({**damper, "trim_each": True, "polars": "a.polars"}, "trim_each needs speed"),
+        ({**damper, "gain": []}, "gain is empty"),
+        ({**damper, "gain": [math.inf]}, "gain must be finite"),
+        ({**damper, "control": None}, "gain needs control and state"),
+        ({**damper, "state": None}, "gain needs control and state"),
+        ({**damper, "state": "t"}, 'state must be one of u, w, q, theta, v, p, r, phi, x, y, z, psi, not "t"'),
+        ({**damper, "state": "r"}, f'{path}: the control "elevator" does not move r, so there is no loop'),
+        ({**damper, "control": "flap"}, f'{path} has no control named "flap" (its controls: aileron, elevator, rudder)'),
+        ({"speed": [1], "control": "elevator"}, "control, state and degrees need gain"),
+        ({"mass": [1], "state": "q"}, "control, state and degrees need gain"),
+        ({"mass": [1], "degrees": True}, "control, state and degrees need gain"),
         ({"mass": [1], "level": True}, "level needs speed"),
+        ({"speed": [1], "trim_each": True}, "trim_each needs polars"),
+        ({"mass": [1], "trim_each": True, "polars": "a.polars"}, "trim_each needs speed"),
         ({"speed": []}, "speed is empty"),
         ({"mass": [1, math.nan]}, "mass must be finite"),
         ({"speed": [10], "lag": "x"}, "lag needs rate_terms=True"),
@@ -3550,6 +3702,8 @@ def test_modes_stubs_follow_the_schema():
         ("_Complex", "eigenvalue"),
         ("_MassSensitivities", defs["mode"]["properties"]["mass_sensitivities"]),
         ("_ModeBefore", defs["mode"]["properties"]["without_rate_terms"]["oneOf"][1]),
+        ("_Shape", defs["mode"]["properties"]["shape"]["oneOf"][0]),
+        ("_StateShape", defs["mode"]["properties"]["shape"]["oneOf"][0]["properties"]["states"]["items"]),
     ]:
         d = defs[name] if isinstance(name, str) else name
         req, opt, lits = dicts[stub]
@@ -3560,7 +3714,9 @@ def test_modes_stubs_follow_the_schema():
     # The library's case objects: the schema's required keys only (the
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
-    assert req == set(defs["case"]["required"]) and opt == {"matrices", "cg_margin", "margins", "designs"}
+    assert req == set(defs["case"]["required"]) and opt == {"matrices", "cg_margin", "margins", "designs", "force_options"}
+    options = defs["case"]["properties"]["force_options"]
+    assert dicts["_ForceOptions"][0] == set(options["required"]) == set(options["properties"])
     row = defs["case"]["properties"]["margins"]["items"]
     assert dicts["_DerivativeMargin"][0] == set(row["required"]) == set(row["properties"])
     assert dicts["_CgMargin"][0] == set(defs["case"]["properties"]["cg_margin"]["required"])
@@ -3572,7 +3728,7 @@ def test_modes_stubs_follow_the_schema():
         req, opt, _ = dicts[stub]
         assert req <= set(value) <= req | opt, (stub, set(value))
 
-    every_option = {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "eispack": True}
+    every_option = {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "eispack": True, "shapes": True}
     for sample in ["bd", "b737"]:
         for case in volar.modes(RUNS / f"{sample}.avl", None, **every_option):
             # T2266: never the CLI's polar keys.
@@ -4858,6 +5014,117 @@ def test_grid_equals_the_cli_bit_for_bit(sample, fast):
     assert "CLa" not in other and "mach" not in other
 
 
+FORCE_OPTIONS = [
+    ({"trailing_legs": True}, ["--trailing-legs"]),
+    ({"profile_drag": False}, ["--no-profile-drag"]),
+    ({"body_velocity": True}, ["--body-velocity"]),
+    (
+        {"trailing_legs": True, "profile_drag": False, "body_velocity": True},
+        ["--trailing-legs", "--no-profile-drag", "--body-velocity"],
+    ),
+]
+
+
+@pytest.mark.parametrize("kwargs, args", FORCE_OPTIONS)
+def test_force_options_equal_the_programs(tmp_path, monkeypatch, kwargs, args):
+    """T3182: OPER's force options on bd, whose sections get `CDCL` polars:
+    every number of the programs' JSON and tables with their options, bit for
+    bit, and none of the numbers without them."""
+    import numpy as np
+
+    polar_folder(tmp_path, "test")
+    for f in RUNS.iterdir():
+        if f.name.startswith("bd.") or f.suffix == ".dat":
+            (tmp_path / f.name).write_bytes(f.read_bytes())
+    text = (RUNS / "bd.avl").read_text(encoding="latin-1")
+    with_drag = text.replace("AFIL\n", "CDCL\n-0.8 0.02 0.3 0.008 1.4 0.03\nAFIL\n")
+    assert with_drag != text
+    (tmp_path / "bd.avl").write_bytes(with_drag.encode("latin-1"))
+    monkeypatch.chdir(tmp_path)
+    plain = volar.solve("bd.avl")
+    got = volar.solve("bd.avl", **kwargs)
+    v = volar_json("solve", "bd.avl", *args)[0]
+    assert v["force_options"] == {
+        "trailing_legs": kwargs.get("trailing_legs", False),
+        "profile_drag": kwargs.get("profile_drag", True),
+        "body_velocity": kwargs.get("body_velocity", False),
+    }
+    want = v["cases"][0]
+    assert got["totals"] == want["totals"] != plain["totals"]
+    assert got["state"] == want["state"] and got["surfaces"] == want["surfaces"]
+    table = volar.solve_table("bd.avl", **kwargs)
+    for name, value in want["totals"].items():
+        assert table[name][0] == value, name
+    want = volar_json("derivs", "bd.avl", *args)[0]["cases"][0]
+    got = volar.derivatives("bd.avl", **kwargs)
+    assert got["derivatives"] == want["derivatives"] != volar.derivatives("bd.avl")["derivatives"]
+    want = volar_json("modes", "bd.avl", "--case", "1", *args)[0]["cases"][0]
+    got = volar.modes("bd.avl", **kwargs)
+    assert got["force_options"] == v["force_options"] == want["force_options"]
+    assert got["eigenvalues"] == want["eigenvalues"]
+    assert got["eigenvalues"] != volar.modes("bd.avl")["eigenvalues"]
+    assert "force_options" not in volar.modes("bd.avl")
+    vary = {"alpha": [0, 4], "mach": [0.1, 0.3]}
+    vary_args = ["--vary", "alpha=0:4:2", "--vary", "mach=0.1:0.3:2", "--derivatives"]
+    columns = volar.grid("bd.avl", vary, derivatives=True, **kwargs)
+    same_table(columns, cli_grid("bd.avl", *vary_args, *args))
+    assert columns["CD"].tolist() != volar.grid("bd.avl", vary)["CD"].tolist()
+    # The loads sum to the forces: all the drag with the options is there.
+    loads, no_options = volar.loads("bd.avl", **kwargs), volar.loads("bd.avl")
+    want = volar_json("loads", "bd.avl", *args)[0]
+    assert len(loads["force"]) == len(want["loads"])
+    assert np.array_equal(loads["force"], [entry["force"] for entry in want["loads"]])
+    assert loads["force"].tobytes() != no_options["force"].tobytes()
+    # A setup keeps them for its states, one by one, in a batch, fast and
+    # trimmed.
+    model = volar.load("bd.avl")
+    setup = model.prepare(mach=0.3, **kwargs)
+    other = model.prepare(mach=0.3)
+    row = 3
+    assert columns["mach"][row] == 0.3
+    delcon = [columns[f"d{k + 1}"][row] for k in range(len(model.controls))]
+    state = {"alpha": columns["alpha"][row], "beta": columns["beta"][row], "delcon": delcon}
+    state["wrot"] = [columns[c][row] for c in ["wx", "wy", "wz"]]
+    one = setup.evaluate(**state)
+    assert all(one[k] == columns[k][row] for k in volar.OUTPUTS)
+    assert setup.evaluate_batch([state])[0] == one != other.evaluate(**state)
+    fast = setup.evaluate(**state, fast=True)
+    assert all(abs(fast[k] - one[k]) < 1e-12 for k in volar.OUTPUTS)
+    trimmed = model.prepare(**kwargs).trim()
+    assert trimmed["outputs"]["CL"] == volar.solve("bd.avl", **kwargs)["totals"]["CL"]
+    if "profile_drag" not in kwargs:
+        # With section polars too.
+        with pytest.warns(UserWarning, match="past their tables' edges"):
+            got = volar.solve("test.avl", polars="test.polars", **kwargs)
+        want = volar_json("solve", "test.avl", "--polars", "test.polars", *args)[0]["cases"][0]
+        assert got["totals"] == want["totals"]
+
+
+def test_force_options_that_are_refused(tmp_path, monkeypatch):
+    polar_folder(tmp_path, "test")
+    monkeypatch.chdir(tmp_path)
+    no_drag = {"profile_drag": False, "polars": "test.polars"}
+    refused = "^profile_drag=False can't go with polars$"
+    for run in [
+        volar.solve,
+        volar.solve_table,
+        volar.derivatives,
+        volar.loads,
+        volar.modes,
+        lambda path, **kwargs: volar.grid(path, {"alpha": [0]}, **kwargs),
+        lambda path, profile_drag, polars: volar.load(path)
+        .prepare(profile_drag=profile_drag)
+        .evaluate(polars=polars),
+    ]:
+        with pytest.raises(ValueError, match=refused):
+            run("test.avl", **no_drag)
+    for kwargs, _ in FORCE_OPTIONS:
+        with pytest.raises(ValueError, match="^convergence can't go with trailing_legs"):
+            volar.solve("test.avl", convergence=True, **kwargs)
+        with pytest.raises(ValueError, match="^stall takes a setup without force options"):
+            volar.load("test.avl").prepare(**kwargs).stall([0.0], polars="test.polars")
+
+
 def test_grid_states_case_and_critical_mach(tmp_path):
     np = pytest.importorskip("numpy")
     path = RUNS / "b737.avl"
@@ -5526,7 +5793,7 @@ def test_stall_equals_volar_stall(tmp_path, monkeypatch, beta, flap, mach):
     assert [str(w.message) for w in caught] == [f"run case 1 of test.avl: {note}"]
     n, strips = len(degrees), 41
     assert got["alpha"].tolist() == [math.radians(a) for a in degrees]
-    for key in ["CL", "CL_lattice", "CDvis", "on_branch"]:
+    for key in ["CL", "CL_lattice", "CDvis", "Cm", "on_branch"]:
         assert got[key].shape == (n,)
         assert got[key].tolist() == [p[key] for p in want["points"]], key
     for key in ["cl", "cd", "decambering", "alpha_eff", "stalled"]:
@@ -5621,7 +5888,7 @@ def test_stall_polar_equals_volar_stall(tmp_path, monkeypatch):
         assert [str(w.message) for w in caught] == [f"run case {case} of test.avl: {n}" for n in notes]
         assert list(got) == list(rows[0])
         assert got["alpha"].tolist() == degrees
-        for key in ["CL", "CL_lattice", "CDvis", "stalled"]:
+        for key in ["CL", "CL_lattice", "CDvis", "Cm", "stalled"]:
             assert got[key].dtype == np.float64
             want = [float(r[key] or "nan") for r in rows]
             assert np.array_equal(got[key], want, equal_nan=True), (key, options)
@@ -5735,7 +6002,7 @@ def test_roll_damping_past_stall(tmp_path, monkeypatch):
         setup = volar.load("test.avl").prepare(1)
         whole = setup.stall([math.radians(a) for a in degrees], damping=True, **side)
         without = setup.stall([math.radians(a) for a in degrees], **side)
-    assert list(got) == list(rows[0]) and list(got)[6:11] == names
+    assert list(got) == list(rows[0]) and list(got)[7:12] == names
     assert [n for n in got if n not in names] == list(plain)
     assert [n for n in whole if n not in names] == list(without)
     for name in names:
@@ -5781,12 +6048,12 @@ def test_design_variables_of_stall_and_strip_polars(tmp_path, monkeypatch):
             state = setup.trim()["state"]
             state["alpha"] = [math.radians(a) for a in [0, 8, 14]]
             prepared = setup.stall(**state, polars="stall.polars")
-        for key in ["CL", "CL_lattice", "CDvis", "stalled"]:
+        for key in ["CL", "CL_lattice", "CDvis", "Cm", "stalled"]:
             assert lift[key].tolist() == [float(r[key]) for r in rows], (key, designs)
         for key in ["cl", "cd", "cm"]:
             assert table[key].tolist() == [float(r[key]) for r in strips], (key, designs)
         # T2731: a prepared setup's has the twist too.
-        for key in ["CL", "CL_lattice", "CDvis"]:
+        for key in ["CL", "CL_lattice", "CDvis", "Cm"]:
             assert prepared[key].tolist() == lift[key].tolist(), (key, designs)
         assert prepared["stalled"].sum(axis=1).tolist() == lift["stalled"].tolist(), designs
         seen.append(lift["CL"].tolist())

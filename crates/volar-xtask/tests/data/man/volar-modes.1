@@ -4,7 +4,7 @@
 .SH NAME
 volar\-modes \- Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
 .SH SYNOPSIS
-\fBvolar modes\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-json\fR] [\fB\-\-eig\fR] [\fB\-\-locus\fR] [\fB\-\-system\fR] [\fB\-\-table\fR] [\fB\-\-conditions\fR] [\fB\-\-levels\fR] [\fB\-\-mass\-sensitivities\fR] [\fB\-\-cg\-margin\fR] [\fB\-\-margins\fR] [\fB\-\-apparent\-about\-cg\fR] [\fB\-\-order\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-design\fR] [\fB\-\-animate\fR] [\fB\-\-dt\-frame\fR] [\fB\-\-movie\-time\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar modes\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-json\fR] [\fB\-\-eig\fR] [\fB\-\-locus\fR] [\fB\-\-system\fR] [\fB\-\-table\fR] [\fB\-\-conditions\fR] [\fB\-\-levels\fR] [\fB\-\-mass\-sensitivities\fR] [\fB\-\-cg\-margin\fR] [\fB\-\-margins\fR] [\fB\-\-shapes\fR] [\fB\-\-apparent\-about\-cg\fR] [\fB\-\-order\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-design\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-fresh\fR] [\fB\-\-animate\fR] [\fB\-\-dt\-frame\fR] [\fB\-\-movie\-time\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
 .SH OPTIONS
@@ -47,6 +47,9 @@ With \-\-table or \-\-json: how far aft each case\*(Aqs CG can move, its trim he
 .TP
 \fB\-\-margins\fR \fI<FROM,TO>\fR
 With \-\-table or \-\-json: how far each of the 36 force and moment derivatives of a case can be scaled before a mode crosses neutral stability, the first crossing on the way from one scale to the other in 40 steps (1,3 as the derivatives grow, 1,0 as they shrink; a VOLAR addition)
+.TP
+\fB\-\-shapes\fR
+With \-\-table or \-\-json: each mode\*(Aqs shape, the amplitude and phase of every state over the pitch angle\*(Aqs (short period, phugoid) or the bank angle\*(Aqs (Dutch roll, roll, spiral), with the velocities over the speed, the rates over the mode\*(Aqs frequency and the positions over the speed by that frequency (a VOLAR addition)
 .TP
 \fB\-\-apparent\-about\-cg\fR
 Take the air\*(Aqs apparent inertia about each case\*(Aqs CG, as its own inertia is, instead of about the .avl file\*(Aqs origin as AVL does (a VOLAR addition; on the b737 sample it moves the short period by 6 percent)
@@ -115,6 +118,18 @@ Trim this control of each case to zero yawing moment, as volar trim \-\-yaw\-zer
 .TP
 \fB\-\-design\fR \fI<NAME=VAL>\fR
 Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale), as OPER\*(Aqs DE command does before MODE; may be given once per design variable (they are zero otherwise, as in AVL)
+.TP
+\fB\-\-trailing\-legs\fR
+Count the forces on the vortices\*(Aq trailing legs along the surfaces too (AVL\*(Aqs option T in OPER\*(Aqs O menu, off there as here); a note on stderr says so, since AVL\*(Aqs listings have no line for it
+.TP
+\fB\-\-no\-profile\-drag\fR
+Leave out the strips\*(Aq profile drag, the .avl file\*(Aqs CDCL polars (AVL\*(Aqs option V switched off); the run case\*(Aqs CDo stays
+.TP
+\fB\-\-body\-velocity\fR
+Let the bound legs see the bodies\*(Aq velocity as well as the vortices\*(Aq (AVL\*(Aqs option N); without bodies nothing changes
+.TP
+\fB\-\-fresh\fR
+Trim each run case from a session of its own (a VOLAR addition). Without it the cases share one session, as in AVL, where the bodies\*(Aq part of the rate derivatives stays about the first case\*(Aqs centre of gravity when a later case moves it. \-\-polars always trims so
 .TP
 \fB\-\-animate\fR \fI<DIR>\fR
 Instead, write each mode\*(Aqs animation frames of the one run case asked for (time, position and angles, as CSV for a viewer) into DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed from a fresh session as MODE\*(Aqs N does, and list the files with each mode\*(Aqs name (a VOLAR addition)

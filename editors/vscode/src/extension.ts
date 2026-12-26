@@ -356,7 +356,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       locus,
       locus.onDidPickMode(async (p) => {
         if (!rp.revealMode(p.uri, p.case, p.mode)) {
-          await vscode.commands.executeCommand(COMMANDS.showModes, vscode.Uri.parse(p.uri), p.case);
+          rp.beside = locus.column;
+          try {
+            await vscode.commands.executeCommand(COMMANDS.showModes, vscode.Uri.parse(p.uri), p.case);
+          } finally {
+            rp.beside = undefined;
+          }
           rp.revealMode(p.uri, p.case, p.mode);
         }
       }),

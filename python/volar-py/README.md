@@ -32,6 +32,16 @@ setup's, as do `evaluate_arrays`, `derivatives` and a state's `"designs"` in
 the batches: `setup.evaluate_batch({"designs": {"twist": twists}})` is a sweep
 of the twist.
 
+`model.prepare(trailing_legs=True, profile_drag=False, body_velocity=True)`
+switches the force options of AVL's OPER menu (its `O` menu's T, V and N) for
+everything the setup solves: count the forces on the vortices' trailing legs
+too, leave out the drag of the `CDCL` polars, and let the bound legs see the
+bodies' velocity. `volar.solve`, `solve_table`, `derivatives`, `loads`, `grid`
+and `modes` take the same three, as the programs' `--trailing-legs`,
+`--no-profile-drag` and `--body-velocity`. `profile_drag=False` doesn't go
+with `polars=`, nor any of them with `solve`'s `convergence=True` or
+`setup.stall`.
+
 `setup.evaluate_arrays(...)` takes the same state and returns
 numpy arrays: each strip's `le` (N, 3) and `chord`, `area`, `c_cl`, `ai`,
 `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`, `cm_LE`, `xcp` as `volar solve
@@ -90,7 +100,7 @@ large.  a = ...` or `Trim convergence failed`) comes back like this:
 
 | Functions | What you get |
 |-----------|--------------|
-| `solve`, `solve_table`, `derivatives`, `modes`, `response`, `frequency_response`, `frequency_summary`, `locus`, `hinge_moments`, `shear`, `loads`, `survey`, `pressures`, `strip_polars`, `stall_polar`, `grid` | `ValueError` with the program's message, `run case 2 of wing.run: Cannot trim. ...` |
+| `solve`, `solve_table`, `derivatives`, `modes`, `response`, `frequency_response`, `frequency_summary`, `loop_margins`, `locus`, `hinge_moments`, `shear`, `loads`, `survey`, `pressures`, `strip_polars`, `stall_polar`, `grid` | `ValueError` with the program's message, `run case 2 of wing.run: Cannot trim. ...` |
 | `Prepared.trim` | `ValueError` with the message, `run case 2: Cannot trim. ...` |
 | `sweep`, `sweep_csv`, `rerun_failed` | the point's row without outputs, the reason in `error` |
 | `sensitivities` | the path's `derivatives` None, the reason in its `error` |
@@ -165,6 +175,10 @@ turns unstable, as `volar modes --cg-margin` finds it, and
 `apparent_about_cg=True` takes the air's apparent inertia about the
 CG instead of the `.avl` file's origin, as `volar modes --apparent-about-cg`
 does;
+`fresh=True` trims each case from a session of its own instead of AVL's one
+session for the whole run file, as `volar modes --fresh` does, and
+`shapes=True` adds the size and phase of every state in each mode (`shape`),
+as `volar modes --shapes` does;
 `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a name or a
 list) trims that control to zero moment too, and `designs={"twist": 1.5}`
 sets design variables, as AVL's MODE keeps those OPER sets. `rate_terms=True` adds
@@ -198,12 +212,18 @@ the change per degree (or per unit of the air's velocity), so
 Bode plot of the pitch rate. `volar.frequency_summary("plane.avl",
 control="elevator")["q"]` gives that plot's `slowest_gain`, `peak_gain`,
 `peak_frequency` and `bandwidth` (rad/s, 3 dB below the slowest gain) without
-drawing it, as `volar bode --summary` does.
+drawing it, as `volar bode --summary` does. `volar.loop_margins("plane.avl",
+"elevator", "q", -0.5)` gives the gain and phase margins of the damper in which
+the elevator moves by 0.5 times the pitch rate (minus the gain), and in `closed_loop`
+whether the airplane is `stable` with it, as `volar bode --loop q=-0.5` does.
 `volar.locus("plane.avl", speed=numpy.linspace(10, 30, 21))` follows the modes'
 eigenvalues over the flight speed as `volar locus` does (`level=True` in level
-flight), or with `mass=` over the mass: `velocity` or `mass`, and `eigenvalues`,
+flight), or with `mass=` over the mass, or with `gain=`, `control=` and `state=`
+over the gain of `loop_margins`' damper: `velocity`, `mass` or `gain`, and `eigenvalues`,
 a complex array of a row per value and a column per mode, NaN where a mode has
-none. `plot(e.real, e.imag)` draws the root locus, a line per mode.
+none. `plot(e.real, e.imag)` draws the root locus, a line per mode. With
+`polars=FILE` and `trim_each=True` each speed is trimmed again, as the polars'
+Reynolds numbers change with it, and `trims` says what each trim read of them.
 `volar.derivatives("plane.avl", 1)` returns run case 1's stability
 and control derivatives as `volar derivs --json` gives them:
 `["derivatives"]["CLa"]`, `["neutral_point"]`, `["spiral"]` and a dict per
@@ -281,7 +301,7 @@ with the file's own drag; `trim_with_polars=True` trims it with the polars, as
 `volar.stall_polar("test.avl", range(0, 21, 2), polars="stall.polars")` returns
 `volar stall`'s table the same way: at each angle (degrees) the lift
 coefficient `CL` of the strips held to their polars, the lattice's own
-`CL_lattice`, their profile drag `CDvis`, and how many strips are `stalled`, at the run case's trimmed
+`CL_lattice`, their profile drag `CDvis`, the pitching moment `Cm`, and how many strips are `stalled`, at the run case's trimmed
 controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's,
 and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
 `trim_with_polars=True` trims the run case with the polars here as well, and
@@ -371,7 +391,7 @@ if "no_wake_lag" in check:
 ```
 
 With pandas installed, `summary=True` also turns an `sp_level`,
-`dutch_roll_level`, `phugoid_level`, `roll_level` or `spiral_level` column into an ordered categorical of the levels 1 to 4, and
+`dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level` or `roll_spiral_level` column into an ordered categorical of the levels 1 to 4, and
 `volar.LEVELS` names them (`volar.REQUIREMENTS` names the
 MIL-F-8785C paragraph and table each mode's level is judged by):
 

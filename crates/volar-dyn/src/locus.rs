@@ -4,6 +4,7 @@
 //! row to the next.
 
 use crate::eigen::{EigenError, Eigenvalue, eigenvalues, pair_with_data};
+use crate::response::closed_loop;
 use crate::sysmat::{Missing, StateSpace, SysInputs, ip, sysmat};
 
 /// One row of a root-locus table: the swept value and the eigenvalues,
@@ -219,12 +220,48 @@ pub fn inputs_locus_with(
     rows: &[(f64, SysInputs)],
     build: impl Fn(&SysInputs) -> Result<StateSpace, Vec<Missing>>,
 ) -> Result<Vec<LocusRow>, LocusError> {
-    let mut out: Vec<LocusRow> = Vec::with_capacity(rows.len());
-    for &(value, ref p) in rows {
+    followed(rows.iter().map(|&(value, ref p)| {
         let system = build(p).map_err(|m| LocusError::Refused(value, m))?;
         let vee = p.parval[ip::VEE];
         let found = eigenvalues(&system.a, vee, p.bref, p.unitl)
             .map_err(|e| LocusError::Eigen(value, e))?;
+        Ok((value, found))
+    }))
+}
+
+/// The root locus over the gain of a damper (T3174): the control `control`
+/// moves by minus each of `gains` times the state `state`, so that a row's
+/// system is [`closed_loop`]'s of `system`, whose inputs are `inp`. Rows and
+/// columns as [`root_locus`]'s; the row of a gain of zero holds the
+/// eigenvalues of `system` itself.
+///
+/// # Errors
+/// When the eigensolver fails.
+///
+/// # Panics
+/// As [`closed_loop`].
+pub fn gain_locus(
+    system: &StateSpace,
+    inp: &SysInputs,
+    (state, control): (usize, usize),
+    gains: &[f64],
+) -> Result<Vec<LocusRow>, LocusError> {
+    let vee = inp.parval[ip::VEE];
+    followed(gains.iter().map(|&k| {
+        let closed = closed_loop(&system.a, &system.b, (state, control), k);
+        let found = eigenvalues(&closed, vee, inp.bref, inp.unitl);
+        Ok((k, found.map_err(|e| LocusError::Eigen(k, e))?))
+    }))
+}
+
+/// The rows of a locus from each one's value and eigenvalues, which are put
+/// in the columns of the row before ([`follow`]).
+fn followed(
+    rows: impl Iterator<Item = Result<(f64, Vec<Eigenvalue>), LocusError>>,
+) -> Result<Vec<LocusRow>, LocusError> {
+    let mut out: Vec<LocusRow> = Vec::new();
+    for row in rows {
+        let (value, found) = row?;
         let eigenvalues = match out.last() {
             None => found.into_iter().map(Some).collect(),
             Some(prev) => follow(&prev.eigenvalues, &found),

@@ -278,11 +278,11 @@ export function namesFor(answer, id) {
 }
 
 /** T2733: the columns that hold a MIL-F-8785C level (volar_io::sweep::LEVEL_COLUMNS). */
-export const LEVEL_COLUMNS = ["sp_level", "dutch_roll_level", "phugoid_level", "roll_level", "spiral_level"];
+export const LEVEL_COLUMNS = ["sp_level", "dutch_roll_level", "phugoid_level", "roll_level", "spiral_level", "roll_spiral_level"];
 
 /** T2597: whether `volar sweep` builds the modes' system for column `name` (T1554, T1283, T1905). */
 export function isModeColumn(name) {
-  return /^(\w+\.(re|im|zeta|wn|cond)|n_alpha|cap|dutch_roll\.(omega2_)?phi_beta|(sp|dutch_roll|phugoid|roll|spiral)_level)$/.test(name);
+  return /^(\w+\.(re|im|zeta|wn|cond)|n_alpha|cap|dutch_roll\.(omega2_)?phi_beta|(sp|dutch_roll|phugoid|roll|spiral|roll_spiral)_level)$/.test(name);
 }
 
 /**
@@ -574,7 +574,7 @@ export const FIELD_HINTS = {
   // T1983: with the levels the column holds.
   hq_category:
     "MIL-F-8785C category and class for the level columns (sp_level, dutch_roll_level, phugoid_level, " +
-    "roll_level, spiral_level), such as A,IIL; they hold the mode's level 1, 2 or 3, and 4 for worse than Level 3",
+    "roll_level, spiral_level, roll_spiral_level), such as A,IIL; they hold the mode's level 1, 2 or 3, and 4 for worse than Level 3",
   // T2597: how the mode columns' system is built (T1603).
   approximate: "the mode columns by Etkin's approximate expressions, as volar modes --approximate (default no)",
   rate_terms: "the alpha-dot and beta-dot terms in the mode columns' system, as volar modes --rate-terms (default no)",

@@ -23,16 +23,18 @@ New functions:
   the model, and the pressures on the wings' two surfaces.
 - `volar.strip_polars`: each strip's section numbers from a side file's
   polars.
-- `volar.stall_polar`: the lift curve and the profile drag past stall as a
-  table, or the largest lift at each of several deflections of a control.
+- `volar.stall_polar`: the lift curve, the profile drag and the pitching
+  moment past stall as a table, or the largest lift at each of several deflections of a control.
 - `volar.response`: the time history after a control step, a doublet or a
   gust, as numpy columns.
 - `volar.frequency_response`: each state's gain and phase to a control or a
   gust over a list of frequencies.
 - `volar.frequency_summary`: each state's largest gain, where it is, and the
   bandwidth.
-- `volar.locus`: the root locus over the flight speed or the mass, a complex
-  column per mode.
+- `volar.loop_margins`: the gain and phase margins of a pitch or yaw damper,
+  and whether the airplane is stable with it.
+- `volar.locus`: the root locus over the flight speed, the mass or a damper's
+  gain, a complex column per mode; `trim_each=True` trims every speed again with section polars.
 - `volar.sensitivities`: the derivatives of a sweep's outputs by its
   parameters, with error bounds.
 - `volar.sweep_models`: each geometry of a sweep's points as an `.avl` file
@@ -52,7 +54,9 @@ New options:
 
 - `polars=`, `karman_tsien=` and `kappa=`: section polars and the
   compressibility corrections, in the functions above, `Prepared.evaluate`,
-  `Prepared.evaluate_batch`, `Prepared.evaluate_arrays` and `volar.modes`.
+  `Prepared.evaluate_batch`, `Prepared.evaluate_arrays` and `volar.modes`. A
+  polar's measured `cm` takes the place of the moment that the lattice gives
+  the airfoil's camber line, so the camber counts once.
 - `wave_drag=KAPPA`: Lock's wave drag with section polars, in the functions
   above that take them but the stall ones.
 - `damping=True`: the roll damping and the controls' rolling moments past
@@ -69,13 +73,19 @@ New options:
   `Prepared.evaluate_arrays`, `Prepared.derivatives` and the states of the
   batches take them per state: fifty twists of supra in 0.18 s instead of the
   2.2 s of preparing a setup for each.
+- `trailing_legs=`, `profile_drag=` and `body_velocity=`: the force options of
+  AVL's OPER menu, in `Model.prepare` and in `volar.solve`,
+  `volar.solve_table`, `volar.derivatives`, `volar.loads`, `volar.grid` and
+  `volar.modes`.
 - `volar.modes`: trim targets (`cl=`, `velocity=`, `cm_zero=`, `roll_zero=`,
   `yaw_zero=`), the wake's lag (`rate_terms=`, with each mode before its terms
   in `without_rate_terms`; `lag=`, `lag_pairs=`), the
   system's matrices (`matrices=`), Etkin's approximate equations of motion
   (`approximate=`), how far aft the CG can go (`cg_margin=`), how far
-  each derivative can change before a mode turns (`margins=`) and the air's
-  apparent inertia about the CG (`apparent_about_cg=`).
+  each derivative can change before a mode turns (`margins=`), the air's
+  apparent inertia about the CG (`apparent_about_cg=`), each case from a
+  session of its own (`fresh=`) and the size and phase of every state in each
+  mode (`shapes=`).
 - Sweep files take section polars: `polars`, `karman_tsien` and `wave_drag`
   in `[sweep]` trim every point with a side file's drag and moments and
   Lock's wave drag.

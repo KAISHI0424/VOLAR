@@ -408,7 +408,9 @@ without polars gets a line on how to add them and a **New polars file** button.
 **under it** adds a second plot over the same angles: the roll damping `Clp`
 of `volar stall --damping`, or the rolling moment `Cl_d` that a control gives
 per degree. The angles where `Clp` is above zero, so that a roll drives itself,
-are shaded in both plots. A half airplane (`iYsym`) has neither.
+are shaded in both plots. A half airplane (`iYsym`) has neither. Every model has
+the third choice, the pitching moment `Cm` about the run case's reference point:
+where it rises with alpha past stall, the airplane pitches up.
 
 **Mode animation:** the **Animate** button beside a mode in the results' Modes
 table, or in the root locus plot after a click on a root, moves the model in
@@ -780,7 +782,7 @@ The line under each field while it has no note (T1981):
 | Sensitivities | model paths: adds a d(COLUMN)/d(PATH) column per path and output column |
 | Steps | one step per path, in the paths' order and units; empty: 0.0001 times the value, at least 0.0001 |
 | Tolerance | halve the steps until every error bound is within this fraction of its output, such as 1e-5; adds an error(PATH) column per path; empty: one step, no bounds |
-| Levels for | MIL-F-8785C category and class for the level columns (sp_level, dutch_roll_level, phugoid_level, roll_level, spiral_level), such as A,IIL; they hold the mode's level 1, 2 or 3, and 4 for worse than Level 3 |
+| Levels for | MIL-F-8785C category and class for the level columns (sp_level, dutch_roll_level, phugoid_level, roll_level, spiral_level, roll_spiral_level), such as A,IIL; they hold the mode's level 1, 2 or 3, and 4 for worse than Level 3 |
 | Approximate modes | the mode columns by Etkin's approximate expressions, as volar modes --approximate (default no) |
 | Rate terms | the alpha-dot and beta-dot terms in the mode columns' system, as volar modes --rate-terms (default no) |
 | Wake lag | how the rate terms take the wake lag: x, along the x axis (the default), or along the freestream |

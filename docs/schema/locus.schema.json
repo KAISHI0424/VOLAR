@@ -19,6 +19,30 @@
       "const": true,
       "description": "No mass file was read, so the system leaves out the air's apparent mass, as AVL's does (T3138); not with --approximate."
     },
+    "force_options": {
+      "description": "Only with --trailing-legs, --no-profile-drag or --body-velocity (T3177): OPER's force options the case was trimmed with and its derivatives taken with",
+      "type": "object",
+      "properties": {
+        "trailing_legs": {
+          "type": "boolean",
+          "description": "AVL's T, off by default: the forces on the vortices' trailing legs count too"
+        },
+        "profile_drag": {
+          "type": "boolean",
+          "description": "AVL's V, on by default: the strips' profile drag from the CDCL polars counts"
+        },
+        "body_velocity": {
+          "type": "boolean",
+          "description": "AVL's N, off by default: the bound legs see the bodies' velocity too"
+        }
+      },
+      "required": [
+        "trailing_legs",
+        "profile_drag",
+        "body_velocity"
+      ],
+      "additionalProperties": false
+    },
     "designs": {
       "description": "Only with --design (T3030): every design variable of the model by name with its value, zero for those not given",
       "type": "object",
@@ -27,8 +51,29 @@
     "parameter": {
       "enum": [
         "velocity",
-        "mass"
+        "mass",
+        "gain"
       ]
+    },
+    "loop": {
+      "description": "Only with --loop (T3174): the damper whose gain is swept",
+      "type": "object",
+      "properties": {
+        "control": {
+          "description": "The control that moves by minus the gain times the state",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state's name as volar bode has it (an angle or a rate as NAME_deg with --degrees)",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "control",
+        "state"
+      ],
+      "additionalProperties": false
     },
     "columns": {
       "type": "array",
@@ -70,6 +115,108 @@
       "type": "boolean"
     },
     "clamped": {
+      "$ref": "#/$defs/clamped_strips"
+    },
+    "re_range": {
+      "$ref": "#/$defs/re_range"
+    },
+    "re_range_at": {
+      "$ref": "#/$defs/re_range_at"
+    },
+    "trims": {
+      "description": "Only with --trim-each (T1297): what each row's own trim read of the polars, one object per row; clamped, re_range, re_range_at and cdw beside it are the run case's own",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "clamped": {
+            "$ref": "#/$defs/clamped_strips"
+          },
+          "re_range": {
+            "$ref": "#/$defs/re_range"
+          },
+          "re_range_at": {
+            "$ref": "#/$defs/re_range_at"
+          },
+          "cdw": {
+            "$ref": "#/$defs/cdw"
+          }
+        },
+        "required": [
+          "clamped",
+          "re_range",
+          "re_range_at"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "karman_tsien": {
+      "description": "Only with --karman-tsien",
+      "const": true
+    },
+    "cdw": {
+      "$ref": "#/$defs/cdw"
+    },
+    "critical_mach_strips": {
+      "description": "Only with --karman-tsien (T1393): the strips (from 1, increasing) past their Korn critical Mach number at the trimmed state, as `volar solve --json` gives them",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "near_critical_strips": {
+      "description": "Only with --karman-tsien (T1393): the strips (from 1, increasing) within 0.05 below their Korn critical Mach number (drag rise is near), as `volar solve --json` gives them",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "wave_drag": {
+      "description": "Only with --wave-drag: the kappa",
+      "type": "number"
+    }
+  },
+  "required": [
+    "file",
+    "run",
+    "case",
+    "parameter",
+    "columns",
+    "series"
+  ],
+  "oneOf": [
+    {
+      "properties": {
+        "parameter": {
+          "enum": [
+            "velocity",
+            "mass"
+          ]
+        }
+      }
+    },
+    {
+      "properties": {
+        "parameter": {
+          "enum": [
+            "gain"
+          ]
+        },
+        "loop": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "loop"
+      ]
+    }
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "clamped_strips": {
       "description": "Only with --polars: each strip whose section polar lookups went past a table's edge at the case's trimmed state, by what was outside (the lift coefficient, the Reynolds number, the Mach number), as volar modes --json names them",
       "type": "array",
       "items": {
@@ -138,45 +285,10 @@
         }
       ]
     },
-    "karman_tsien": {
-      "description": "Only with --karman-tsien",
-      "const": true
-    },
     "cdw": {
       "description": "Only with --polars and --wave-drag (T1419): Lock's wave drag's share of CD at the trimmed case, as volar modes --json gives it (T1418)",
       "type": "number"
     },
-    "critical_mach_strips": {
-      "description": "Only with --karman-tsien (T1393): the strips (from 1, increasing) past their Korn critical Mach number at the trimmed state, as `volar solve --json` gives them",
-      "type": "array",
-      "items": {
-        "type": "integer",
-        "minimum": 1
-      }
-    },
-    "near_critical_strips": {
-      "description": "Only with --karman-tsien (T1393): the strips (from 1, increasing) within 0.05 below their Korn critical Mach number (drag rise is near), as `volar solve --json` gives them",
-      "type": "array",
-      "items": {
-        "type": "integer",
-        "minimum": 1
-      }
-    },
-    "wave_drag": {
-      "description": "Only with --wave-drag: the kappa",
-      "type": "number"
-    }
-  },
-  "required": [
-    "file",
-    "run",
-    "case",
-    "parameter",
-    "columns",
-    "series"
-  ],
-  "additionalProperties": false,
-  "$defs": {
     "range_end": {
       "description": "The first strip printed with that Reynolds number: its number (from 1), its surface's name in the .avl file, and the sections beside it that have a table (from 1)",
       "type": "object",

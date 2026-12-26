@@ -2851,7 +2851,8 @@ impl PolarSession {
             .iter()
             .enumerate()
             .map(|(j, s)| {
-                crate::sfforc::section_moment(s, &strips[j], &derivs[j], &flow, r, |cl| {
+                let camber = crate::camber::camber_moment(mesh, j, prepared.beta);
+                crate::sfforc::section_moment(s, &strips[j], &derivs[j], &flow, r, camber, |cl| {
                     shared.moment(j, cl)
                 })
                 .map(|(m, _)| {

@@ -115,6 +115,13 @@ suite("Stall curve panel", () => {
     assert.strictEqual((svg.match(/<circle class="state/g) ?? []).length, 7);
     assertPictureOf(await save("test.png"), svg);
 
+    // T3060: the pitching moment under it, from the numbers on show.
+    const pitching = drawn("the pitching moment", (d) => d.roll === "Cm");
+    panel.type("lower", "Cm");
+    const { rolls: moments, choices: offered } = await pitching;
+    assert.deepStrictEqual(offered, ["", "Clp", "Cm"]);
+    assert.ok(moments.length === 7 && moments[3][1] < moments[0][1], String(moments));
+
     // T3020: the damping under it, solved with `--damping`, then a control's
     // roll from the same numbers, and the lift alone again.
     const damped = drawn("the damping", (d) => d.roll === "Clp" && d.rolls.length > 0);

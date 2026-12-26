@@ -4,7 +4,7 @@
 .SH NAME
 volar\-locus \- Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
 .SH SYNOPSIS
-\fBvolar locus\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\-file\fR] [\fB\-\-speed\fR] [\fB\-\-level\fR] [\fB\-\-mass\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-eig\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar locus\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\-file\fR] [\fB\-\-speed\fR] [\fB\-\-level\fR] [\fB\-\-mass\fR] [\fB\-\-control\fR] [\fB\-\-loop\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-trim\-each\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-eig\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
 .PP
@@ -28,6 +28,15 @@ Sweep the speed in level flight: each row\*(Aqs density makes lift equal weight 
 .TP
 \fB\-\-mass\fR \fI<FROM:TO:COUNT>\fR
 Instead, sweep the mass (the .mass file\*(Aqs units), scaling the inertias with it (the radii of gyration kept)
+.TP
+\fB\-\-control\fR \fI<NAME>\fR
+With \-\-loop: the control that the damper moves (its name in the .avl file)
+.TP
+\fB\-\-loop\fR \fI<STATE=FROM:TO:COUNT>\fR
+Instead, sweep the gain of a damper, the loop of volar bode \-\-loop: \-\-control moves by minus the gain times this state (u, w, q, theta, v, p, r, phi, x, y, z or psi; an angle or rate in degrees with \-\-degrees, else in radians), such as q=\-1:0:11
+.TP
+\fB\-\-degrees\fR
+With \-\-loop: take the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians
 .TP
 \fB\-\-approximate\fR
 Use the dynamics by Etkin\*(Aqs approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu\*(Aqs C command builds them
@@ -54,6 +63,9 @@ With \-\-rate\-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTR
 \fB\-\-polars\fR \fI<FILE>\fR
 Trim the run case with section polar tables (as volar trim \-\-polars reads them and trims, from a fresh session) before its system is built, as volar modes \-\-polars does
 .TP
+\fB\-\-trim\-each\fR
+With \-\-polars and \-\-speed: trim each row again with the polars at its own speed and density, whose Reynolds numbers they read, instead of keeping the run case\*(Aqs trimmed state (slower: a trim a row)
+.TP
 \fB\-\-karman\-tsien\fR
 With \-\-polars: the polar tables were measured at Mach 0; read them with the Karman\-Tsien rule at the case\*(Aqs Mach number (each strip\*(Aqs cl taken back to Mach 0, cm corrected; VOLAR\*(Aqs own)
 .TP
@@ -65,6 +77,15 @@ With \-\-karman\-tsien: the technology factor of the critical Mach checks (the w
 .TP
 \fB\-\-design\fR \fI<NAME=VAL>\fR
 Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale), as volar modes \-\-design does; may be given once per design variable (they are zero otherwise, as in AVL)
+.TP
+\fB\-\-trailing\-legs\fR
+Count the forces on the vortices\*(Aq trailing legs along the surfaces too (AVL\*(Aqs option T in OPER\*(Aqs O menu, off there as here); a note on stderr says so, since AVL\*(Aqs listings have no line for it
+.TP
+\fB\-\-no\-profile\-drag\fR
+Leave out the strips\*(Aq profile drag, the .avl file\*(Aqs CDCL polars (AVL\*(Aqs option V switched off); the run case\*(Aqs CDo stays
+.TP
+\fB\-\-body\-velocity\fR
+Let the bound legs see the bodies\*(Aq velocity as well as the vortices\*(Aq (AVL\*(Aqs option N); without bodies nothing changes
 .TP
 \fB\-\-json\fR
 Print one JSON object instead of the table: the file, run file, case and swept parameter, the column names in order (columns) and each column\*(Aqs values at full precision (series; null where the table prints \-), and with \-\-polars the side file and the strips clamped at the trimmed state (clamped)

@@ -348,35 +348,48 @@ fn run(cli: Cli) -> ExitCode {
             speed,
             level,
             mass,
+            control,
+            feedback,
+            degrees,
             approximate,
             rate_terms,
             lag,
             lag_pairs,
             polars,
+            trim_each,
             karman_tsien,
             wave_drag,
             kappa,
             designs,
+            forces,
             json,
             quiet,
             output,
             eig,
             force,
         } => {
+            use locus::Asked;
             use volar_cli::locus_rows::Swept;
-            let swept = match (speed, mass) {
-                (Some(s), _) if level => Swept::LevelSpeed(s.values()),
-                (Some(s), _) => Swept::Speed(s.values()),
-                (None, Some(m)) => Swept::Mass(m.values()),
-                (None, None) => unreachable!("clap requires --speed or --mass"),
+            let asked = match (speed, mass, feedback) {
+                (Some(s), ..) if level => Asked::Of(Swept::LevelSpeed(s.values())),
+                (Some(s), ..) => Asked::Of(Swept::Speed(s.values())),
+                (None, Some(m), _) => Asked::Of(Swept::Mass(m.values())),
+                (None, None, Some((state, gains))) => Asked::Gain {
+                    control: control.expect("clap requires it with --loop"),
+                    state,
+                    gains: gains.values(),
+                    degrees,
+                },
+                (None, None, None) => unreachable!("clap requires --speed, --mass or --loop"),
             };
             locus::run(
                 (&file, run.as_deref()),
                 case,
-                &swept,
+                asked,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
-                &designs,
+                trim_each,
+                (&designs, forces.options()),
                 (quiet, json, output.as_deref().map(|p| (p, force))),
                 eig.as_deref().map(|p| (p, force)),
             )
@@ -471,6 +484,7 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            forces,
             designs,
             output,
             force,
@@ -485,6 +499,7 @@ fn run(cli: Cli) -> ExitCode {
                     ..solve::Overrides::default()
                 },
                 solve::Listings {
+                    forces: forces.options(),
                     run: Some(file),
                     json,
                     output,
@@ -683,6 +698,7 @@ fn run(cli: Cli) -> ExitCode {
             wave_drag,
             kappa,
             critical_mach,
+            forces,
             derivatives,
             printed_moments,
             json,
@@ -710,6 +726,7 @@ fn run(cli: Cli) -> ExitCode {
                 wave_drag,
                 kappa,
                 critical_mach,
+                forces: forces.options(),
                 grid: Some(solve::Grid {
                     axes: vary.into_iter().map(|(n, s)| (n, s.values())).collect(),
                     fast,
@@ -745,6 +762,7 @@ fn run(cli: Cli) -> ExitCode {
             wave_drag,
             kappa,
             designs,
+            forces,
             json,
             quiet,
             output,
@@ -763,7 +781,7 @@ fn run(cli: Cli) -> ExitCode {
                 &asked,
                 (degrees, approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
-                &designs,
+                (&designs, forces.options()),
                 (quiet, json, output.as_deref().map(|p| (p, force))),
             )
         }
@@ -778,6 +796,7 @@ fn run(cli: Cli) -> ExitCode {
             frequency,
             db,
             summary,
+            feedback,
             degrees,
             approximate,
             rate_terms,
@@ -788,6 +807,7 @@ fn run(cli: Cli) -> ExitCode {
             wave_drag,
             kappa,
             designs,
+            forces,
             json,
             quiet,
             output,
@@ -797,7 +817,11 @@ fn run(cli: Cli) -> ExitCode {
             let asked = response::Asked::Frequency {
                 list: frequency.0,
                 db,
-                summary,
+                what: match feedback {
+                    Some((state, gain)) => response::Frequencies::Loop(state, gain),
+                    None if summary => response::Frequencies::Summary,
+                    None => response::Frequencies::Table,
+                },
             };
             response::run(
                 (&file, run.as_deref()),
@@ -806,7 +830,7 @@ fn run(cli: Cli) -> ExitCode {
                 &asked,
                 (degrees, approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
-                &designs,
+                (&designs, forces.options()),
                 (quiet, json, output.as_deref().map(|p| (p, force))),
             )
         }
@@ -827,6 +851,7 @@ fn run(cli: Cli) -> ExitCode {
             mass_sensitivities,
             cg_margin,
             margins,
+            shapes,
             apparent_about_cg,
             order,
             approximate,
@@ -843,6 +868,8 @@ fn run(cli: Cli) -> ExitCode {
             roll_zero,
             yaw_zero,
             designs,
+            forces,
+            fresh,
             animate,
             dt_frame,
             movie_time,
@@ -864,7 +891,7 @@ fn run(cli: Cli) -> ExitCode {
                     table,
                     order == volar_cli::cli::ModeOrder::Eispack,
                     conditions,
-                    (levels, mass_sensitivities, cg_margin, margins),
+                    (levels, mass_sensitivities, cg_margin, margins, shapes),
                 ),
                 [
                     eig.as_deref().map(|p| (p, force)),
@@ -877,6 +904,7 @@ fn run(cli: Cli) -> ExitCode {
                     rate_terms,
                     &lag_model(lag, lag_pairs),
                     apparent_about_cg,
+                    fresh,
                 ),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
                 &modes::Targets {
@@ -884,6 +912,7 @@ fn run(cli: Cli) -> ExitCode {
                     velocity,
                     zero_moments: zero_moments(&cm_zero, &roll_zero, &yaw_zero),
                     designs,
+                    forces: forces.options(),
                 },
                 output.as_deref().map(|p| (p, force)),
             ),
@@ -901,6 +930,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            forces,
             designs,
             max_iterations,
             polars,
@@ -931,6 +961,7 @@ fn run(cli: Cli) -> ExitCode {
                 ..Default::default()
             },
             solve::Listings {
+                forces: forces.options(),
                 run,
                 quiet,
                 max_iterations,

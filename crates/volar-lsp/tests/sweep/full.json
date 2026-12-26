@@ -49,6 +49,11 @@
     "spiral.zeta",
     "spiral.wn",
     "spiral.cond",
+    "roll_spiral.re",
+    "roll_spiral.im",
+    "roll_spiral.zeta",
+    "roll_spiral.wn",
+    "roll_spiral.cond",
     "n_alpha",
     "cap",
     "sp_level",
@@ -57,7 +62,8 @@
     "dutch_roll_level",
     "phugoid_level",
     "roll_level",
-    "spiral_level"
+    "spiral_level",
+    "roll_spiral_level"
   ],
   "companion_notes": {
     "mass": null,

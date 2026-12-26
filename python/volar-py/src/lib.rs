@@ -25,6 +25,7 @@ use volar_aero::exec::{
     exec_with_setup, operating_point,
 };
 use volar_aero::polar::{PolarSolveError, StripClamps, solve_with_span_polars_clamps};
+use volar_aero::{ForceOptions, NearField};
 use volar_cli::strip_polars::{
     PolarTrimError, Polars, ReRange, add_drag_sources_json, add_state_json, case_reynolds,
     clamp_note, exec_with_side_polars, polar_loads, read_polars, read_polars_with_flaps,
@@ -48,6 +49,8 @@ struct Loaded {
     mesh: Mesh,
     /// The design variables' values (AVL's DELDES): zero, or `designs=`.
     deldes: Vec<f64>,
+    /// T3182: OPER's force options of every setup made of it.
+    forces: ForceOptions,
 }
 
 impl Loaded {
@@ -98,6 +101,30 @@ struct Prepared {
     xyz_ref: [f64; 3],
     cdref: f64,
 }
+
+// T3182.
+/// `trailing_legs=`, `profile_drag=` and `body_velocity=` as OPER's force
+/// options, checked as `--trailing-legs`, `--no-profile-drag` and
+/// `--body-velocity` are; `polars` is whether section polars give the drag.
+fn force_options(
+    (trailing_legs, profile_drag, body_velocity): (bool, bool, bool),
+    polars: bool,
+) -> PyResult<ForceOptions> {
+    if polars && !profile_drag {
+        return Err(PyValueError::new_err(NO_DRAG_WITH_POLARS));
+    }
+    Ok(ForceOptions {
+        trailing_legs,
+        viscous: profile_drag,
+        near_field: if body_velocity {
+            NearField::Total
+        } else {
+            NearField::Horseshoes
+        },
+    })
+}
+
+const NO_DRAG_WITH_POLARS: &str = "profile_drag=False can't go with polars";
 
 /// `designs=`: design variables' values by name.
 type Designs = std::collections::BTreeMap<String, f64>;
@@ -183,6 +210,7 @@ fn load(path: std::path::PathBuf) -> PyResult<Model> {
             case,
             deldes: vec![0.0; mesh.n_designs],
             mesh,
+            forces: ForceOptions::default(),
         }),
     })
 }
@@ -227,8 +255,14 @@ impl Model {
     /// point and CDo, each of which `mach`, `xyz_ref` and `cdref` replace
     /// when given. `designs`, a dict of values by name, sets design variables
     /// for everything the setup solves (zero for the rest), as the programs'
-    /// `--design`.
-    #[pyo3(signature = (case = 1, *, mach = None, xyz_ref = None, cdref = None, designs = None))]
+    /// `--design`. Every state and trim of the setup takes AVL's force
+    /// options (OPER's `O` menu): `trailing_legs=True` counts the forces on
+    /// the trailing legs too, `profile_drag=False` leaves out the `CDCL`
+    /// polars' drag and `body_velocity=True` lets the bound legs see the
+    /// bodies' velocity, as `--trailing-legs`, `--no-profile-drag` and
+    /// `--body-velocity` do.
+    #[pyo3(signature = (case = 1, *, mach = None, xyz_ref = None, cdref = None, designs = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
+    #[allow(clippy::too_many_arguments)]
     fn prepare(
         &self,
         case: usize,
@@ -236,6 +270,24 @@ impl Model {
         xyz_ref: Option<[f64; 3]>,
         cdref: Option<f64>,
         designs: Option<Designs>,
+        trailing_legs: bool,
+        profile_drag: bool,
+        body_velocity: bool,
+    ) -> PyResult<Prepared> {
+        let forces = force_options((trailing_legs, profile_drag, body_velocity), false)?;
+        self.setup(case, mach, (xyz_ref, cdref), designs, forces)
+    }
+}
+
+impl Model {
+    /// [`Self::prepare`] with the force options `forces`.
+    fn setup(
+        &self,
+        case: usize,
+        mach: Option<f64>,
+        (xyz_ref, cdref): (Option<[f64; 3]>, Option<f64>),
+        designs: Option<Designs>,
+        forces: ForceOptions,
     ) -> PyResult<Prepared> {
         let m = &self.inner;
         let deldes = match designs {
@@ -246,7 +298,8 @@ impl Model {
         let mach = mach.unwrap_or(run.mach);
         let xyz_ref = xyz_ref.unwrap_or(run.xyz_ref);
         let prepared = RustPrepared::new(&m.case.avl, &m.mesh, mach, xyz_ref, xyz_ref)
-            .map_err(|e| solve_err(&e))?;
+            .map_err(|e| solve_err(&e))?
+            .with_force_options(forces);
         Ok(Prepared {
             model: Arc::clone(m),
             prepared: Arc::new(prepared),
@@ -394,6 +447,9 @@ impl Prepared {
         };
         if fast {
             return Err(PyValueError::new_err("give either fast or polars"));
+        }
+        if !self.prepared.force_options().viscous {
+            return Err(PyValueError::new_err(NO_DRAG_WITH_POLARS));
         }
         let m = &self.model;
         let polars = args.read(m, file)?;
@@ -815,7 +871,9 @@ impl Prepared {
     /// case; with its flap tables the strips a control moves stall on their
     /// deflection's polar. Returns a dict of numpy arrays, angles in radians: per angle
     /// `alpha`, `CL` (the airplane's from the decambered strips, on `Sref`),
-    /// `CL_lattice` (the lattice's own, a solve's `CLff`), `CDvis` (the strips' profile drag) and `on_branch` (False for the nearest solution found,
+    /// `CL_lattice` (the lattice's own, a solve's `CLff`), `CDvis` (the strips' profile drag), `Cm`
+    /// (the pitching moment about the setup's reference point, from the
+    /// strips' lift, drag and polars' cm) and `on_branch` (False for the nearest solution found,
     /// off the branch of the state before); per angle and strip `cl`, `cd`
     /// (its polar's at the angle its section sees, or its `CDCL`'s; NaN with
     /// neither), `decambering`, `alpha_eff` (the angle the section sees) and `stalled`;
@@ -853,6 +911,12 @@ impl Prepared {
         damping: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
         let args = SideArgs::new(Some(polars.clone()), karman_tsien, (kappa, None), None)?;
+        if self.prepared.force_options() != ForceOptions::default() {
+            return Err(PyValueError::new_err(
+                "stall takes a setup without force options (trailing_legs, profile_drag, \
+                 body_velocity)",
+            ));
+        }
         let alphas = alpha.list()?;
         let m = &self.model;
         let point = self.point(0.0, beta, wrot, delcon)?;
@@ -1476,6 +1540,8 @@ fn stall_dict<'py>(
     d.set_item("CL_lattice", column(table.lattice.clone()))?;
     let drag = table.cdvis.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
     d.set_item("CDvis", column(drag))?;
+    let pitch = table.cm.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
+    d.set_item("Cm", column(pitch))?;
     let on = points.iter().map(|p| p.solution.is_ok() && p.on_branch);
     d.set_item("on_branch", PyArray1::from_iter(py, on))?;
     d.set_item("cl", rows(&cl)?)?;
@@ -1680,16 +1746,27 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// takes the air's apparent inertia about the case's CG instead of the
 /// `.avl` file's origin (where AVL takes it), as `volar modes
 /// --apparent-about-cg` does (not with `approximate` or `cg_margin`).
+/// `fresh=True` trims each case from a session of its own, as `volar modes
+/// --fresh` does: without it a later case keeps the first case's reference
+/// point in the bodies' rate derivatives, as in AVL (not with `polars`,
+/// which always trims so). `shapes=True` adds each mode's `shape`, the size
+/// and the phase of every state over those of the pitch or the bank angle,
+/// as `volar modes --shapes` gives it.
 /// `case=None` gives every run case's dict, in a list, and a list
 /// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
 /// in run-file order as `volar modes --case 3,1` lists them. Raises
 /// ValueError when the file can't be loaded, a case is not in the run file
 /// or has no modes (the message `volar modes` prints).
+/// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
+/// AVL's force options (OPER's `O` menu, T, V and N), as `--trailing-legs`,
+/// `--no-profile-drag` (not with `polars`) and `--body-velocity` switch them:
+/// count the forces on the vortices' trailing legs too, leave out the `CDCL`
+/// polars' drag, and let the bound legs see the bodies' velocity.
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, margins = None, apparent_about_cg = false, skip = false))]
+#[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, margins = None, apparent_about_cg = false, fresh = false, shapes = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1716,12 +1793,22 @@ fn modes<'py>(
     cg_margin: bool,
     margins: Option<(f64, f64)>,
     apparent_about_cg: bool,
+    fresh: bool,
+    shapes: bool,
+    trailing_legs: bool,
+    profile_drag: bool,
+    body_velocity: bool,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let refuse = |text: &str| Err(PyValueError::new_err(text.to_string()));
     let lag = lag_model(rate_terms, lag, lag_pairs)?;
     if polars.is_some() && (rate_terms || approximate) {
         return refuse("polars can't go with rate_terms or approximate");
+    }
+    if polars.is_some() && fresh {
+        return refuse(
+            "fresh can't go with polars, whose cases always have a session of their own",
+        );
     }
     if cg_margin && (rate_terms || approximate) {
         return refuse("cg_margin can't go with rate_terms or approximate");
@@ -1735,6 +1822,10 @@ fn modes<'py>(
     if apparent_about_cg && (approximate || cg_margin) {
         return refuse("apparent_about_cg can't go with approximate or cg_margin");
     }
+    let forces = force_options(
+        (trailing_legs, profile_drag, body_velocity),
+        polars.is_some(),
+    )?;
     let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
     if velocity.is_some() && cl.is_some() {
         return Err(PyValueError::new_err("give either velocity or cl"));
@@ -1774,6 +1865,7 @@ fn modes<'py>(
         mass_sensitivities,
         cg_margin,
         margins,
+        shapes,
     };
     // Without a case, every case of the run file, as a list.
     let (wanted, one) = match case {
@@ -1797,7 +1889,9 @@ fn modes<'py>(
         approximate,
         rate_terms: lag,
         apparent_about_cg,
+        fresh,
         matrices,
+        forces,
     };
     let cases = py
         .detach(|| volar_cli::modes_json::file_cases_json_with(&path, &wanted, &o, &setup))
@@ -1867,16 +1961,9 @@ struct SystemArgs {
 }
 
 impl SystemArgs {
-    /// Run case `case` (from 1) of the configuration at `path`, trimmed as
-    /// `volar modes` trims it, with its system; the warnings about its polars
-    /// are UserWarnings.
-    fn of_case(
-        self,
-        py: Python<'_>,
-        path: &std::path::Path,
-        case: usize,
-    ) -> PyResult<volar_cli::modes_json::FileCase> {
-        use volar_cli::modes_json::{CaseSetup, file_case_system};
+    /// The keywords checked, as the program's own setup of a case.
+    fn setup(self) -> PyResult<volar_cli::modes_json::CaseSetup> {
+        use volar_cli::modes_json::CaseSetup;
         if self.side.file.is_some() && (self.lag.is_some() || self.approximate) {
             return Err(PyValueError::new_err(
                 "polars can't go with rate_terms or approximate",
@@ -1887,7 +1974,7 @@ impl SystemArgs {
         if let Some(side) = &self.side.file {
             side_opens(side)?;
         }
-        let setup = CaseSetup {
+        Ok(CaseSetup {
             karman_tsien: self.side.karman_tsien.then_some(self.side.kappa),
             wave_drag: self.side.wave_drag,
             polars: self.side.file,
@@ -1895,15 +1982,38 @@ impl SystemArgs {
             approximate: self.approximate,
             rate_terms: self.lag,
             ..CaseSetup::default()
-        };
+        })
+    }
+
+    /// Run case `case` (from 1) of the configuration at `path`, trimmed as
+    /// `volar modes` trims it, with its system; the warnings about its polars
+    /// are UserWarnings.
+    fn of_case(
+        self,
+        py: Python<'_>,
+        path: &std::path::Path,
+        case: usize,
+    ) -> PyResult<volar_cli::modes_json::FileCase> {
+        let setup = self.setup()?;
         let built = py
-            .detach(|| file_case_system(path, case, &setup))
+            .detach(|| volar_cli::modes_json::file_case_system(path, case, &setup))
             .map_err(PyValueError::new_err)?;
-        for note in &built.notes {
-            warn(py, format!("run case {case} of {}: {note}", path.display()))?;
-        }
+        warn_notes(py, path, case, &built)?;
         Ok(built)
     }
+}
+
+/// The warnings about the polars of run case `case` as UserWarnings.
+fn warn_notes(
+    py: Python<'_>,
+    path: &std::path::Path,
+    case: usize,
+    built: &volar_cli::modes_json::FileCase,
+) -> PyResult<()> {
+    for note in &built.notes {
+        warn(py, format!("run case {case} of {}: {note}", path.display()))?;
+    }
+    Ok(())
 }
 
 /// The column of the system's `b` of the control `name`.
@@ -1919,27 +2029,56 @@ fn control_column(
     })
 }
 
-/// The eigenvalues of run case `case` over a sweep of the flight speed or
-/// the mass, as `volar locus` follows them: a dict with `velocity` or `mass`,
-/// the values given, and `eigenvalues`, a complex128 array of a row per value
+/// The row of the state called `state` among the system's twelve.
+fn state_row(state: &str) -> PyResult<usize> {
+    let names = &volar_dyn::response::CSV_HEADER[1..];
+    names.iter().position(|n| *n == state).ok_or_else(|| {
+        PyValueError::new_err(format!(
+            "state must be one of {}, not {state:?}",
+            names.join(", ")
+        ))
+    })
+}
+
+/// That `control` does not move `state` in the system of the file at `path`.
+fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
+    PyValueError::new_err(format!(
+        "{}: the control {control:?} does not move {state}, so there is no loop",
+        path.display()
+    ))
+}
+
+/// The eigenvalues of run case `case` over a sweep of the flight speed, the
+/// mass or a damper's gain, as `volar locus` follows them: a dict with
+/// `velocity`, `mass` or `gain`, the values given, and `eigenvalues`, a complex128 array of a row per value
 /// and a column per mode, each mode followed from row to row; NaN where a
 /// mode has no eigenvalue in a row (a complex pair that split, or a value
-/// dropped). Give either `speed`, the speeds at the case's density (with
+/// dropped). Give one of `speed`, the speeds at the case's density (with
 /// `level=True` in level flight: each row's density makes the lift equal the
-/// weight at the case's trimmed CL), or `mass`, the masses, the inertias
-/// scaled with them; numbers in the units of the .mass file. The other
-/// keywords are those of `volar.response`. Raises ValueError with the
+/// weight at the case's trimmed CL), `mass`, the masses, the inertias
+/// scaled with them (numbers in the units of the .mass file), and `gain`, the
+/// gains of the loop in which `control` moves by minus the gain times `state`,
+/// as `volar.loop_margins` has it (an angle or a rate in radians, or with
+/// `degrees=True` in degrees). The other
+/// keywords are those of `volar.response`. With polars, every row keeps the
+/// case's trim; `trim_each=True` trims each speed again with them, as their
+/// Reynolds numbers change, and adds `trims`, a dict per row with the
+/// `clamped` strips and the `re_range` of that trim. Raises ValueError with the
 /// program's message when the file or the case is refused, or a row gets no
 /// eigenvalues.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, gain = None, control = None, state = None, degrees = false, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trim_each = false))]
 fn locus<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
     case: usize,
     speed: Option<Vec<f64>>,
     mass: Option<Vec<f64>>,
+    gain: Option<Vec<f64>>,
+    control: Option<&str>,
+    state: Option<&str>,
+    degrees: bool,
     level: bool,
     designs: Option<Designs>,
     approximate: bool,
@@ -1950,29 +2089,53 @@ fn locus<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
+    trim_each: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::{Complex64, PyArray1, PyArray2};
-    use volar_cli::locus_rows::{Swept, locus_rows};
+    use volar_cli::locus_rows::{GainSweep, Swept, locus_rows, trims_json};
     let refuse = |text: String| Err(PyValueError::new_err(text));
-    let (name, values) = match (speed, mass) {
-        (Some(_), Some(_)) => return refuse("give either speed or mass".into()),
-        (None, None) => return refuse("give speed or mass".into()),
-        (Some(v), None) => ("speed", v),
-        (None, Some(_)) if level => return refuse("level needs speed".into()),
-        (None, Some(m)) => ("mass", m),
+    let (name, values) = match (speed, mass, gain) {
+        (None, None, None) => return refuse("give speed, mass or gain".into()),
+        (Some(v), None, None) => ("speed", v),
+        (None, Some(m), None) => ("mass", m),
+        (None, None, Some(k)) => ("gain", k),
+        _ => return refuse("give only one of speed, mass and gain".into()),
+    };
+    if level && name != "speed" {
+        return refuse("level needs speed".into());
+    }
+    if trim_each && name != "speed" {
+        return refuse("trim_each needs speed".into());
+    }
+    // The control and the state's row of a damper.
+    let damper = match (name, control, state) {
+        ("gain", Some(control), Some(state)) => Some((control, state, state_row(state)?)),
+        ("gain", ..) => return refuse("gain needs control and state".into()),
+        (_, None, None) if !degrees => None,
+        _ => return refuse("control, state and degrees need gain".into()),
     };
     if values.is_empty() {
         return refuse(format!("{name} is empty"));
     }
     all_finite(values.iter().map(|v| (name, *v)))?;
-    let swept = match (name, level) {
+    let mut swept = match (name, level) {
         ("mass", _) => Swept::Mass(values.clone()),
+        // The control's column is known once the file is read.
+        ("gain", _) => Swept::Gain(GainSweep {
+            control: 0,
+            state: damper.map_or(0, |(_, _, row)| row),
+            gains: values.clone(),
+            degrees,
+        }),
         (_, true) => Swept::LevelSpeed(values.clone()),
         (_, false) => Swept::Speed(values.clone()),
     };
     let side = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
     if side.file.is_some() && approximate {
         return refuse("polars can't go with rate_terms or approximate".into());
+    }
+    if side.file.is_none() && trim_each {
+        return refuse("trim_each needs polars".into());
     }
     let args = SystemArgs {
         designs,
@@ -1981,10 +2144,26 @@ fn locus<'py>(
         lag: lag_model(rate_terms, lag, lag_pairs)?,
         side,
     };
-    let built = args.of_case(py, &path, case)?;
-    let rows = py
-        .detach(|| locus_rows(&built.case, &built.run_name, &swept, approximate))
-        .map_err(PyValueError::new_err)?;
+    let (rows, trims) = if trim_each {
+        let setup = args.setup()?;
+        let (built, rows, trims) = py
+            .detach(|| volar_cli::modes_json::file_trimmed_locus(&path, case, &setup, &swept))
+            .map_err(PyValueError::new_err)?;
+        warn_notes(py, &path, case, &built)?;
+        (rows, Some(trims_json(&trims)))
+    } else {
+        let built = args.of_case(py, &path, case)?;
+        if let (Swept::Gain(s), Some((control, state, _))) = (&mut swept, damper) {
+            s.control = control_column(&built, &path, control)?;
+            if !s.is_loop(&built.case.system) {
+                return Err(no_loop(&path, control, state));
+            }
+        }
+        let rows = py
+            .detach(|| locus_rows(&built.case, &built.run_name, &swept, approximate))
+            .map_err(PyValueError::new_err)?;
+        (rows, None)
+    };
     let missing = Complex64::new(f64::NAN, f64::NAN);
     let table: Vec<Vec<Complex64>> = rows
         .iter()
@@ -2000,6 +2179,9 @@ fn locus<'py>(
         "eigenvalues",
         PyArray2::from_vec2(py, &table).map_err(|e| PyValueError::new_err(e.to_string()))?,
     )?;
+    if let Some(trims) = trims {
+        d.set_item("trims", json_loads(py, &trims)?)?;
+    }
     Ok(d)
 }
 
@@ -2121,6 +2303,119 @@ fn frequency_summary<'py>(
         row.set_item("peak_frequency", s.peak_frequency)?;
         row.set_item("bandwidth", s.bandwidth)?;
         d.set_item(*name, row)?;
+    }
+    Ok(d)
+}
+
+/// The gain and phase margins of the loop in which `control` moves by minus
+/// `gain` times the state `state` (a pitch or yaw damper), as `volar bode
+/// --loop STATE=GAIN` gives them: `loop` (`state` and `gain`),
+/// `gain_margins`, a row per `frequency` (rad/s) where the loop's phase
+/// passes -180 degrees with the `factor` that takes the gain to an
+/// oscillation that neither grows nor decays, `phase_margins`, a row per
+/// `frequency` where the loop's gain passes one with the `degrees` of its
+/// phase above -180, `closed_loop`, the least damped mode (`re`, 1/s, and
+/// `im`, rad/s) of those that the loop moves and whether it is `stable`, and
+/// `frequencies`, the slowest and the fastest of the keyword of that name
+/// (rad/s; by default 0.01 to 100), between which the margins are found.
+/// `gain` is the control's degrees per unit of the state, whose angles and
+/// rates are in radians, or in degrees with `degrees=True` (`loop` then has
+/// `q_deg` for `q`). The other keywords are those of `volar.response`.
+/// Raises ValueError with the program's message when the file, the case or
+/// the control is refused, or the control does not move the state.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (path, control, state, gain, case = 1, *, frequencies = None, degrees = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+fn loop_margins<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    control: &str,
+    state: &str,
+    gain: f64,
+    case: usize,
+    frequencies: Option<Frequencies>,
+    degrees: bool,
+    designs: Option<Designs>,
+    approximate: bool,
+    rate_terms: bool,
+    lag: Option<&str>,
+    lag_pairs: Option<Vec<(String, String)>>,
+    polars: Option<std::path::PathBuf>,
+    karman_tsien: bool,
+    kappa: Option<f64>,
+    wave_drag: Option<f64>,
+) -> PyResult<Bound<'py, PyDict>> {
+    use volar_dyn::response::{
+        ANGLE_STATES, CSV_HEADER, CSV_HEADER_DEG, bode_summary, closed_loop_mode, log_frequencies,
+        loop_margins,
+    };
+    let refuse = |text: String| Err(PyValueError::new_err(text));
+    let at = state_row(state)?;
+    all_finite([("gain", gain)].into_iter())?;
+    if gain == 0.0 {
+        return refuse("a gain of zero makes no loop".into());
+    }
+    let frequencies = match frequencies {
+        Some(list) => list.checked()?,
+        // The program's own.
+        None => log_frequencies(0.01, 100.0, 41),
+    };
+    let args = SystemArgs {
+        designs,
+        approximate,
+        lag: lag_model(rate_terms, lag, lag_pairs)?,
+        side: SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?,
+    };
+    let built = args.of_case(py, &path, case)?;
+    let (b, column) = sine_inputs(&built, &path, (Some(control), None))?;
+    let (a, inputs) = (&built.case.system.a, &built.case.inputs);
+    // The control's degrees per degree of the state.
+    let k = if degrees && ANGLE_STATES.contains(&at) {
+        gain.to_degrees()
+    } else {
+        gain
+    };
+    let vee = built.case.parval[volar_dyn::sysmat::ip::VEE];
+    let (still, margins, mode) = py.detach(|| {
+        let still = bode_summary(a, &b, column, &frequencies)[at].peak_frequency;
+        (
+            still.is_none(),
+            loop_margins(a, &b, (at, column), k, &frequencies),
+            closed_loop_mode(a, &b, (at, column), k, (vee, inputs.bref, inputs.unitl)),
+        )
+    });
+    if still {
+        return Err(no_loop(&path, control, state));
+    }
+    let mode = mode.map_err(|e| PyValueError::new_err(format!("{}: {}", path.display(), e.0)))?;
+    let row = |one: (&str, f64), two: (&str, f64)| {
+        let row = PyDict::new(py);
+        row.set_item(one.0, one.1)?;
+        row.set_item(two.0, two.1)?;
+        PyResult::Ok(row)
+    };
+    let d = PyDict::new(py);
+    let ends = |f: fn(f64, f64) -> f64| frequencies.iter().copied().reduce(f);
+    d.set_item("frequencies", vec![ends(f64::min), ends(f64::max)])?;
+    let header = if degrees {
+        &CSV_HEADER_DEG[1..]
+    } else {
+        &CSV_HEADER[1..]
+    };
+    let asked = PyDict::new(py);
+    asked.set_item("state", header[at])?;
+    asked.set_item("gain", gain)?;
+    d.set_item("loop", asked)?;
+    let gains = margins.gain.iter();
+    let gains = gains.map(|m| row(("frequency", m.w), ("factor", m.factor)));
+    d.set_item("gain_margins", gains.collect::<PyResult<Vec<_>>>()?)?;
+    let phases = margins.phase.iter();
+    let phases = phases.map(|m| row(("frequency", m.w), ("degrees", m.degrees)));
+    d.set_item("phase_margins", phases.collect::<PyResult<Vec<_>>>()?)?;
+    if let Some(e) = mode {
+        let closed = row(("re", e.re), ("im", e.im))?;
+        closed.set_item("stable", e.re < 0.0)?;
+        d.set_item("closed_loop", closed)?;
     }
     Ok(d)
 }
@@ -2534,7 +2829,8 @@ fn strip_polars<'py>(
 /// below stall). `alpha`, `CL` (the airplane's from the strips held to their
 /// section polars, on `Sref`), `CL_lattice` (the lattice's own, a solve's
 /// `CLff`), `CDvis` (the strips' profile
-/// drag, from their polars) and `stalled` (how many strips are past their polar's largest lift) are float64; `on_branch` is False for
+/// drag, from their polars), `Cm` (the pitching moment about the run case's
+/// reference point, from the strips' lift, drag and polars' cm) and `stalled` (how many strips are past their polar's largest lift) are float64; `on_branch` is False for
 /// the nearest solution found, off the branch of the row before. An angle
 /// without a solution has NaN and False, and its reason in the list
 /// `message` (None otherwise).
@@ -2634,6 +2930,7 @@ fn stall_polar<'py>(
             run: loaded.run,
         },
         deldes: Vec::new(),
+        forces: ForceOptions::default(),
         mesh: loaded.mesh,
     };
     m.deldes = m.design_values(&path, &designs)?;
@@ -2702,6 +2999,7 @@ fn stall_polar<'py>(
     let d = PyDict::new(py);
     let lift = table.cl.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
     let drag = table.cdvis.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
+    let pitch = table.cm.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
     let stalled = (0..points.len())
         .map(|k| table.stalled(k).map_or(f64::NAN, |s| s.len() as f64))
         .collect();
@@ -2710,6 +3008,7 @@ fn stall_polar<'py>(
         ("CL", lift),
         ("CL_lattice", table.lattice.clone()),
         ("CDvis", drag),
+        ("Cm", pitch),
         ("stalled", stalled),
     ] {
         d.set_item(name, PyArray1::from_vec(py, values))?;
@@ -3856,7 +4155,7 @@ fn solved_case(
             xyz_ref: s.xyz_ref,
             cdref: run.cdref,
         },
-        None => model.prepare(case, Some(run.mach), None, None, None)?,
+        None => model.setup(case, Some(run.mach), (None, None), None, model.inner.forces)?,
     };
     let name = path.display();
     let not_solved =
@@ -3951,6 +4250,7 @@ struct Overrides {
     designs: Vec<(String, f64)>,
     /// T2641: `--polars`, a side file of section polars.
     side: SideArgs,
+    forces: ForceOptions,
 }
 
 impl Overrides {
@@ -3967,6 +4267,7 @@ impl Overrides {
             controls: controls.unwrap_or_default().into_iter().collect(),
             designs: Vec::new(),
             side: SideArgs::default(),
+            forces: ForceOptions::default(),
         }
     }
 
@@ -3979,6 +4280,13 @@ impl Overrides {
     /// These with a side file's section polars.
     fn with_side(self, side: SideArgs) -> Self {
         Self { side, ..self }
+    }
+
+    /// These with the force options `trailing_legs`, `profile_drag` and
+    /// `body_velocity`; call it after [`Self::with_side`].
+    fn with_forces(self, options: (bool, bool, bool)) -> PyResult<Self> {
+        let forces = force_options(options, self.side.file.is_some())?;
+        Ok(Self { forces, ..self })
     }
 
     /// The overrides by control index, with the run file's cases `cases`
@@ -4012,6 +4320,7 @@ impl Overrides {
             ..TrimTargets::default()
         };
         loaded.deldes = loaded.design_values(path, &self.designs)?;
+        loaded.forces = self.forces;
         let r = volar_aero::references(&loaded.case.avl.header);
         let refs = volar_io::run::flight::FlightReferences {
             sref: r.sref,
@@ -4228,11 +4537,16 @@ impl ElementsArg {
 /// --convergence` does: for `CL` and `CDind` the value on the file's `mesh`,
 /// at `twice` its counts and `extrapolated` to an endlessly fine mesh, and
 /// the `error` of the file's own (not with `polars`).
+/// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
+/// AVL's force options (OPER's `O` menu, T, V and N), as `--trailing-legs`,
+/// `--no-profile-drag` (not with `polars`) and `--body-velocity` switch them:
+/// count the forces on the vortices' trailing legs too, leave out the `CDCL`
+/// polars' drag, and let the bound legs see the bodies' velocity.
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, convergence = false, skip = false))]
-#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, convergence = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn solve<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -4249,11 +4563,19 @@ fn solve<'py>(
     karman_tsien: bool,
     wave_drag: Option<f64>,
     convergence: bool,
+    trailing_legs: bool,
+    profile_drag: bool,
+    body_velocity: bool,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::solve_json::{SolvedCase, convergence_json, run_title, solve_json};
     if convergence && polars.is_some() {
         return Err(PyValueError::new_err("convergence can't go with polars"));
+    }
+    if convergence && (trailing_legs || !profile_drag || body_velocity) {
+        return Err(PyValueError::new_err(
+            "convergence can't go with trailing_legs, profile_drag=False or body_velocity",
+        ));
     }
     let dir = path.parent().unwrap_or(std::path::Path::new("")).to_owned();
     let side = SideArgs::new(
@@ -4266,7 +4588,8 @@ fn solve<'py>(
     let elements = elements.wanted()?;
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_designs(designs)
-        .with_side(side);
+        .with_side(side)
+        .with_forces((trailing_legs, profile_drag, body_velocity))?;
     of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let steps = r.steps(py).map_err(|e| {
             PyValueError::new_err(format!("run case {case}: {}", e.to_string().trim_end()))
@@ -4442,10 +4765,15 @@ fn compare_tables<'py>(
 /// that technology factor (which `critical_mach` then uses too), as the
 /// options of those names. `designs` (a dict of values by name) sets design
 /// variables for every state. The numbers equal the CSV's bit for bit.
+/// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
+/// AVL's force options (OPER's `O` menu, T, V and N), as `--trailing-legs`,
+/// `--no-profile-drag` (not with `polars`) and `--body-velocity` switch them:
+/// count the forces on the vortices' trailing legs too, leave out the `CDCL`
+/// polars' drag, and let the bound legs see the bodies' velocity.
 /// `progress` is that of `sweep_csv`, called with the states done so far
 /// and their total.
 #[pyfunction]
-#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None, karman_tsien = false, wave_drag = None, designs = None, progress = None))]
+#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None, karman_tsien = false, wave_drag = None, designs = None, trailing_legs = false, profile_drag = true, body_velocity = false, progress = None))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn grid<'py>(
     py: Python<'py>,
@@ -4462,6 +4790,9 @@ fn grid<'py>(
     karman_tsien: bool,
     wave_drag: Option<f64>,
     designs: Option<Designs>,
+    trailing_legs: bool,
+    profile_drag: bool,
+    body_velocity: bool,
     progress: Option<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use volar_cli::grid_table::{
@@ -4476,6 +4807,10 @@ fn grid<'py>(
         };
         return Err(refuse(format!("{option} needs polars")));
     }
+    let forces = force_options(
+        (trailing_legs, profile_drag, body_velocity),
+        polars.is_some(),
+    )?;
     check_wave_drag(wave_drag, kappa)?;
     let kappa = critical_kappa(critical_mach, kappa)?;
     let kappa = wave_drag.unwrap_or(kappa);
@@ -4500,9 +4835,8 @@ fn grid<'py>(
     let mut model = load(path.clone())?;
     let designs: Vec<(String, f64)> = designs.unwrap_or_default().into_iter().collect();
     let deldes = model.inner.design_values(&path, &designs)?;
-    Arc::get_mut(&mut model.inner)
-        .expect("a model just read has one owner")
-        .deldes = deldes;
+    let loaded = Arc::get_mut(&mut model.inner).expect("a model just read has one owner");
+    (loaded.deldes, loaded.forces) = (deldes, forces);
     let polars = polars
         .map(|side| {
             let m = &model.inner;
@@ -4543,7 +4877,7 @@ fn grid<'py>(
                 &deldes,
                 span,
                 reynolds,
-                false,
+                (false, forces),
                 &mut report,
             )
         })?
@@ -4553,7 +4887,8 @@ fn grid<'py>(
     } else {
         with_progress(py, progress, |report| {
             let mut report = |done| report(done, total);
-            volar_aero::sweep::solve_grid_with(file, mesh, &points, &deldes, fast, &mut report)
+            let how = (fast, forces);
+            volar_aero::sweep::solve_grid_with(file, mesh, &points, &deldes, how, &mut report)
         })?
         .0
     };
@@ -4612,11 +4947,16 @@ fn critical_kappa(critical_mach: bool, kappa: Option<f64>) -> PyResult<f64> {
 /// `karman_tsien=True` reads its tables with the Karman-Tsien rule, and
 /// `wave_drag=KAPPA` adds Lock's wave drag, with its share of `CD` in the
 /// column `cdw`.
+/// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
+/// AVL's force options (OPER's `O` menu, T, V and N), as `--trailing-legs`,
+/// `--no-profile-drag` (not with `polars`) and `--body-velocity` switch them:
+/// count the forces on the vortices' trailing legs too, leave out the `CDCL`
+/// polars' drag, and let the bound legs see the bodies' velocity.
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = None, *, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, karman_tsien = false, wave_drag = None, skip = false))]
-#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (path, case = None, *, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, karman_tsien = false, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn solve_table<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -4629,6 +4969,9 @@ fn solve_table<'py>(
     polars: Option<std::path::PathBuf>,
     karman_tsien: bool,
     wave_drag: Option<f64>,
+    trailing_legs: bool,
+    profile_drag: bool,
+    body_velocity: bool,
     skip: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
@@ -4637,7 +4980,8 @@ fn solve_table<'py>(
     let side = SideArgs::new(polars, karman_tsien, (None, wave_drag), None)?;
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_designs(designs)
-        .with_side(side);
+        .with_side(side)
+        .with_forces((trailing_legs, profile_drag, body_velocity))?;
     of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let solved = SolvedCase {
             case,
@@ -4870,11 +5214,16 @@ fn shear<'py>(
 /// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
 /// `volar.solve`, adds the same keys and gives the same warnings; so does
 /// `wave_drag=KAPPA`.
+/// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
+/// AVL's force options (OPER's `O` menu, T, V and N), as `--trailing-legs`,
+/// `--no-profile-drag` (not with `polars`) and `--body-velocity` switch them:
+/// count the forces on the vortices' trailing legs too, leave out the `CDCL`
+/// polars' drag, and let the bound legs see the bodies' velocity.
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, couples = false, per_strip = false, at = None, karman_tsien = false, kappa = None, wave_drag = None, skip = false))]
-#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, couples = false, per_strip = false, at = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn loads<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -4892,6 +5241,9 @@ fn loads<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
+    trailing_legs: bool,
+    profile_drag: bool,
+    body_velocity: bool,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::{PyArray1, PyArray2};
@@ -4909,7 +5261,8 @@ fn loads<'py>(
     let kappa = side.kappa;
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_designs(designs)
-        .with_side(side);
+        .with_side(side)
+        .with_forces((trailing_legs, profile_drag, body_velocity))?;
     of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let (prepared, point) = (&r.setup.prepared, &r.solved.point);
         let deldes = r.setup.deldes();
@@ -5051,11 +5404,16 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
 /// `volar.solve`, adds the same keys and gives the same warnings; so does
 /// `wave_drag=KAPPA`.
+/// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
+/// AVL's force options (OPER's `O` menu, T, V and N), as `--trailing-legs`,
+/// `--no-profile-drag` (not with `polars`) and `--body-velocity` switch them:
+/// count the forces on the vortices' trailing legs too, leave out the `CDCL`
+/// polars' drag, and let the bound legs see the bodies' velocity.
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, skip = false))]
-#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn derivatives<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -5070,6 +5428,9 @@ fn derivatives<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
+    trailing_legs: bool,
+    profile_drag: bool,
+    body_velocity: bool,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::derivs_json::derivs_json;
@@ -5078,7 +5439,8 @@ fn derivatives<'py>(
     let kappa = side.kappa;
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_designs(designs)
-        .with_side(side);
+        .with_side(side)
+        .with_forces((trailing_legs, profile_drag, body_velocity))?;
     of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let t = &r.solved;
         let mut value = derivs_json(&m.case.avl, kind, case, &t.point, &t.solution);
@@ -5272,6 +5634,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(response, m)?)?;
     m.add_function(wrap_pyfunction!(frequency_response, m)?)?;
     m.add_function(wrap_pyfunction!(frequency_summary, m)?)?;
+    m.add_function(wrap_pyfunction!(loop_margins, m)?)?;
     m.add_function(wrap_pyfunction!(locus, m)?)?;
     m.add_function(wrap_pyfunction!(derivatives, m)?)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;

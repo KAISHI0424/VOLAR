@@ -11,21 +11,52 @@ const BANNER: &str = "\n ===================================================\n  
 /// The line before each companion file.
 const RULE: &str = "\n ---------------------------------------------------------------\n";
 
+/// A mass file as `volar replay` shows it: as every command reads it, but
+/// byte by byte when the session prints its texts so (`latin1`) or when AVL
+/// cuts a unit name inside a character, whose first bytes AVL's listings and
+/// menus then print (T1550).
+pub fn mass_file(bytes: &[u8], latin1: bool) -> volar_io::mass::MassFile {
+    let file = volar_io::mass::parse_mass_bytes(bytes);
+    if latin1 || file.unit_partial_bytes.iter().any(|&k| k > 0) {
+        return volar_io::mass::parse_mass_bytewise(bytes);
+    }
+    file
+}
+
+/// Why a session can't go on: a byte per character and UTF-8 text are not
+/// printed the same way.
+pub const TWO_ENCODINGS: &str = "a unit name, title or name with characters past ASCII is not \
+     UTF-8 text as AVL keeps it, and another one is";
+
+/// Whether the names of `avl` that a session prints are plain ASCII.
+pub fn plain_names(avl: &volar_io::avl::AvlFile) -> bool {
+    avl.header.title.is_ascii()
+        && avl.control_names().iter().all(|n| n.is_ascii())
+        && avl.design_names().iter().all(|n| n.is_ascii())
+        && avl.surfaces.iter().all(|s| s.name.is_ascii())
+        && avl.bodies.iter().all(|b| b.name.is_ascii())
+}
+
+/// Whether the run cases' titles are plain ASCII.
+pub fn plain_titles(tables: &volar_io::run::read::RunTables) -> bool {
+    tables.titles.iter().flatten().all(|t| t.is_ascii())
+}
+
 /// AVL's messages about a mass file's bad rows (MASGET's FORMAT 1500): the
-/// line's first 80 characters, padded (T1548). `None` when AVL cuts a unit
-/// name inside a character (its first bytes, which VOLAR does not keep).
+/// line's first 80 characters, padded (T1548).
 ///
 /// AVL prints nothing for VOLAR's other mass warnings (T1549: text past a
 /// column, more than ten numbers, a short row, a value set again) or for a
 /// unit name cut at 32 bytes, recorded in tests/data/masscmd.
 // Ported from AVL 3.52 amass.f: MASGET (WRITE 1500)
-pub fn bad_mass_rows(bytes: &[u8], file: &volar_io::mass::MassFile) -> Option<Vec<u8>> {
-    if file.unit_partial_bytes.iter().any(|&k| k > 0) {
-        return None;
-    }
+pub fn bad_mass_rows(bytes: &[u8], file: &volar_io::mass::MassFile) -> Vec<u8> {
     let mut text = Vec::new();
-    let decoded = volar_io::text::decode(bytes);
-    let rows: Vec<&str> = decoded.text.split('\n').collect();
+    let decoded: std::borrow::Cow<str> = if file.latin1 {
+        bytes.iter().map(|&b| char::from(b)).collect()
+    } else {
+        volar_io::text::decode(bytes).text
+    };
+    let rows: Vec<&str> = decoded.split('\n').collect();
     let bad = |w: &&volar_io::Warning| w.message.starts_with("bad data line ignored");
     for w in file.warnings.iter().filter(bad) {
         let row = rows
@@ -38,7 +69,7 @@ pub fn bad_mass_rows(bytes: &[u8], file: &volar_io::mass::MassFile) -> Option<Ve
             None => text.extend_from_slice(msg.as_bytes()),
         }
     }
-    Some(text)
+    text
 }
 
 /// What AVL prints from its banner to its top-level menu when it starts on
@@ -86,12 +117,7 @@ pub fn text(
     out.extend(format!("{RULE} Trying to read file: {}  ...\n", shown(&mass_path)).into_bytes());
     match (mass, std::fs::read(&mass_path)) {
         (Some(mass), Ok(bytes)) => {
-            out.extend(bad_mass_rows(&bytes, mass).ok_or_else(|| {
-                format!(
-                    "AVL cuts a unit name of {} inside a character",
-                    shown(&mass_path)
-                )
-            })?);
+            out.extend(bad_mass_rows(&bytes, mass));
             out.extend_from_slice(b"\n Mass distribution read ...\n");
             out.extend_from_slice(msho);
         }

@@ -84,6 +84,10 @@ pub struct OperSolver {
     /// lags of these named surface pairs when not empty; OPER copies
     /// [`OperOptions::lag_pairs`] here.
     pub lag_pairs: Vec<(String, String)>,
+    /// The texts of `case` hold a byte per character (T1550): the listings
+    /// `X` prints are written so. OPER copies
+    /// [`crate::oper::OperContext::latin1`] here.
+    pub latin1: bool,
 }
 
 impl OperSolver {
@@ -112,6 +116,7 @@ impl OperSolver {
             rate_terms: false,
             lag_along: false,
             lag_pairs: Vec::new(),
+            latin1: false,
         }
     }
 
@@ -470,7 +475,7 @@ fn execute_case(
             if l == Listing::Ft {
                 text = with_symmetry(&text, &symmetry_lines(&s.case.avl, options));
             }
-            out.extend(text.into_bytes());
+            out.extend(crate::oper::text_bytes(&text, s.latin1));
         }
     }
     // VOLAR's own notes after AVL's text (AVL is silent).

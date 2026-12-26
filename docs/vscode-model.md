@@ -109,7 +109,7 @@ line) and `S` is `null`; otherwise `E` is `null`, the answer also has
 `"files": {"model", "mass", "run", "polars"}` (T1740: each key's error when the file
 it names, beside the sweep file, does not read, as the editor's
 diagnostic on that line says; else `null`; T1922: the editor also marks a
-level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) without `hq_category` and `hq_class` on its line, with
+level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`, `roll_spiral_level`) without `hq_category` and `hq_class` on its line, with
 `volar sweep`'s message, when the mass file reads, T1923 each
 mode column when no mass file reads, T1924 each column
 `volar sweep` does not know (T1943: every one, not only the first), with its "is none of" message, T1925 each
