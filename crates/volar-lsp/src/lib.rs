@@ -403,6 +403,28 @@ impl Server {
     /// Answer one request from the client (other than `initialize` and
     /// `shutdown`, which [`run()`] handles).
     pub fn handle_request(&mut self, r: Request) -> Response {
+        let latin1 = self.asks_of_latin1_mass(&r);
+        volar_io::text::with_latin1_widths(latin1, || self.answer(r))
+    }
+
+    /// T3196: whether `r` is about an open `.mass` file whose bytes, as the
+    /// editor saves them, are Latin-1.
+    fn asks_of_latin1_mass(&self, r: &Request) -> bool {
+        let uri = r.params["textDocument"]["uri"].as_str();
+        let Some(uri) = uri.and_then(|u| u.parse::<lsp_types::Uri>().ok()) else {
+            return false;
+        };
+        let Some((doc, language)) = self.documents.get(&uri) else {
+            return false;
+        };
+        language == MASS_LANGUAGE && !doc.text().is_ascii() && {
+            let bytes =
+                diagnostics::load_bytes(doc.text(), diagnostics::uri_to_path(&uri).as_deref());
+            volar_io::text::decode(&bytes).latin1
+        }
+    }
+
+    fn answer(&mut self, r: Request) -> Response {
         use lsp_types::request::{DocumentSymbolRequest, Request as _};
         if r.method == DocumentSymbolRequest::METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::DocumentSymbolParams>(r.params) else {
