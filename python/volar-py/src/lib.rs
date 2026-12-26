@@ -3081,13 +3081,16 @@ fn no_wake_lag_item(
 /// or "error" with `error`, a dict with `line`, `column` and `message`), and
 /// for a file that loads `latin1`, `warnings` (a dict with `line` and
 /// `message` each), the counts `surfaces` and `bodies` (images included) and
-/// `summary` (AVL's own after LOAD). Only when they apply: `mass` (the
+/// `summary` (AVL's own after LOAD). Only when they apply: `empty_surfaces`
+/// (the names of the surfaces without vortex elements, whose loads are all
+/// 0), `mass` (the
 /// .mass file beside it), `polars` (the side file `polars`, or the one of
 /// the model's name beside it), `no_wake_lag` (the surfaces share one
 /// COMPONENT) and `wake_cores` (a list of the tails that lie inside the
 /// vortex cores of a wing's wake, so that the downwash there depends on the
 /// mesh: `upstream`, `downstream`, `height`, `radius`, `strip_width` and
 /// `core`, the CORE numbers that keep them apart).
+/// The functions that solve don't repeat these warnings and notes.
 /// Never raises for a refused file; the dict says why.
 #[pyfunction]
 #[pyo3(signature = (path, *, polars=None))]

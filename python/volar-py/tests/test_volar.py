@@ -1926,14 +1926,21 @@ def test_failed_parameters(tmp_path):
         volar.failed_parameters(path, tmp_path / "missing.csv")
 
 
+def readme_example(word):
+    """The one Python example of README.md that holds `word`. Each has a
+    test here that runs it."""
+    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+    examples = [b.split("```")[0] for b in readme.replace("\r\n", "\n").split("```python\n")[1:]]
+    assert len(examples) == 7
+    [code] = [e for e in examples if word in e]
+    return code
+
+
 def test_readme_example_runs(tmp_path, monkeypatch):
     """T1865: the README's Python example runs as written in a folder
     holding plane.avl, plane.run and plane.mass, and gives what its
     comments say."""
-    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
-    blocks = readme.replace("\r\n", "\n").split("```python\n")[1:]
-    assert len(blocks) == 6  # T2202 added the levels example, T2215 the Mach one, T2243 the modes one, T2373 dropped trims, T2766 the wake lag
-    code = blocks[0].split("```")[0]
+    code = readme_example("volar.load(")
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
     monkeypatch.chdir(tmp_path)
@@ -2121,8 +2128,7 @@ def test_readme_levels_example_runs(tmp_path, monkeypatch):
     """T2202: the README's levels example runs on a plane sweep with
     hq A,IIL and counts the levels the summary counts."""
     pytest.importorskip("pandas")
-    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
-    code = readme.replace("\r\n", "\n").split("```python\n")[4].split("```")[0]
+    code = readme_example("hq.sweep.toml")
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
     (tmp_path / "hq.sweep.toml").write_text(
@@ -2142,8 +2148,7 @@ def test_readme_mach_example_runs(tmp_path, monkeypatch):
     comment's failed row is the one that fails."""
     import warnings
 
-    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
-    code = readme.replace("\r\n", "\n").split("```python\n")[5].split("```")[0]
+    code = readme_example("mach.sweep.toml")
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
     (tmp_path / "mach.sweep.toml").write_text(
@@ -2165,8 +2170,7 @@ def test_readme_mach_example_runs(tmp_path, monkeypatch):
 def test_readme_dropped_trims_example_runs(tmp_path, monkeypatch, capsys):
     """T2373: the README's dropped-trim example prints what its comment
     says, for the sweep its comment describes."""
-    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
-    code = readme.replace("\r\n", "\n").split("```python\n")[6].split("```")[0]
+    code = readme_example("alpha.sweep.toml")
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
     (tmp_path / "alpha.sweep.toml").write_text(
@@ -2437,6 +2441,39 @@ def test_check_equals_the_cli(tmp_path, monkeypatch):
         volar.check("v.avl", "other.polars")
 
 
+def test_only_check_tells_of_the_files_own_warnings(tmp_path, monkeypatch, capfd):
+    """A line AVL ignores and a surface without vortex elements are in
+    `volar.check`'s dict, as `volar solve` prints them on stderr; the
+    functions that solve say nothing, as README.md says."""
+    monkeypatch.chdir(tmp_path)
+    text = (ROOT / "tests/data/empty-strips/tail-last.avl").read_text(encoding="utf-8")
+    line = text.splitlines().index("SURFACE") + 1
+    pathlib.Path("t.avl").write_bytes(text.replace("SURFACE\n", "Ailron 1\nSURFACE\n", 1).encode())
+    got = volar.check("t.avl")
+    assert got["empty_surfaces"] == ["Tail"]
+    [w] = got["warnings"]
+    assert w["line"] == line and "Ailron" in w["message"]
+    err = subprocess.run([VOLAR, "solve", "t.avl"], capture_output=True, text=True).stderr
+    assert err == (
+        f"t.avl:{line}: warning: {w['message']}\n"
+        "t.avl: note: surface `Tail` has no vortex elements (Nchordwise is below 1): it carries no load, as in AVL\n"
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        case = volar.solve("t.avl")
+        volar.load("t.avl")
+        volar.loads("t.avl")
+        volar.grid("t.avl", {"alpha": [0.0, 2.0]})
+    tail = next(s for s in case["surfaces"] if s["name"] == "Tail")
+    assert tail["CL"] == 0.0
+    assert capfd.readouterr() == ("", "")
+    # The README's lines, on this file.
+    code = readme_example("empty_surfaces")
+    exec(code.replace("vanilla.avl", "t.avl"), {"volar": volar})
+    assert capfd.readouterr().out == f"line {line}: {w['message']}\nno loads on Tail\n"
+    assert "empty_surfaces" not in volar.check(RUNS / "vanilla.avl")
+
+
 def test_check_stub_follows_the_schema():
     """`volar.check`'s TypedDicts name docs/schema/check.schema.json's keys."""
     dicts = _stub_dicts()
@@ -2576,8 +2613,7 @@ def test_sweep_with_lag_pairs_equals_the_cli(tmp_path):
 def test_readme_wake_lag_example_runs(tmp_path, monkeypatch, capsys):
     """T2766: the README's wake lag example names the pairs its comment
     says for the sweep its comment describes."""
-    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
-    code = readme.replace("\r\n", "\n").split("```python\n")[3].split("```")[0]
+    code = readme_example("lag.sweep.toml")
     lag_sweep(tmp_path).rename(tmp_path / "lag.sweep.toml")
     monkeypatch.chdir(tmp_path)
     exec(compile(code, "README.md", "exec"), {"volar": volar})
@@ -3673,8 +3709,7 @@ def test_modes_of_every_case():
 def test_readme_modes_example_runs(tmp_path, monkeypatch):
     """The README's modes example runs on the plane sample and gives what
     its comment says."""
-    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
-    code = readme.replace("\r\n", "\n").split("```python\n")[2].split("```")[0]
+    code = readme_example("volar.modes(")
     assert "volar.modes(" in code
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
