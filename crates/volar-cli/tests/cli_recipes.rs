@@ -105,6 +105,68 @@ fn beam_loads(dir: &Path) {
     assert!((20..41).contains(&couples), "{couples}");
 }
 
+/// T3217: the build job's workflow. Its check passes on two good models and
+/// fails once either is broken, with the other's report still whole.
+fn build_job(page: &str, dir: &Path) {
+    let start = page.find("```yaml\n").expect("the workflow");
+    let yaml = &page[start..start + page[start..].find("\n```\n").unwrap()];
+    let runs: Vec<&str> = yaml
+        .lines()
+        .filter_map(|l| l.strip_prefix("      - run: "))
+        .collect();
+    let [install, check] = runs[..] else {
+        panic!("{runs:?}");
+    };
+    // What it installs is this program, from this repository.
+    let manifest = std::fs::read_to_string(workspace_root().join("Cargo.toml")).unwrap();
+    let repository = "https://github.com/KAISHI0424/VOLAR";
+    assert!(manifest.contains(&format!("repository = \"{repository}\"")));
+    assert_eq!(
+        install,
+        format!(
+            "cargo install --locked --git {repository} {}",
+            env!("CARGO_PKG_NAME")
+        )
+    );
+    // The shell's own reading of `models/*.avl`: the names in order.
+    let names = ["bd", "vanilla"];
+    let shown = "models/*.avl";
+    assert!(check.ends_with(shown), "{check}");
+    let line = check.replace(shown, &names.map(|n| format!("models/{n}.avl")).join(" "));
+    let models = dir.join("models");
+    std::fs::create_dir(&models).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let e = e.unwrap();
+        let name = e.file_name().into_string().unwrap();
+        if name.ends_with(".dat") || names.iter().any(|n| name.starts_with(&format!("{n}."))) {
+            std::fs::copy(e.path(), models.join(name)).unwrap();
+        }
+    }
+    let report = |out: &std::process::Output| -> Vec<String> {
+        let text = String::from_utf8(out.stdout.clone()).unwrap();
+        text.split("==> ").skip(1).map(str::to_string).collect()
+    };
+    let good = run(dir, &line);
+    assert_eq!(good.status.code(), Some(0), "{line}");
+    let whole = report(&good);
+    assert_eq!(whole.len(), 2);
+    for (k, broken) in names.iter().enumerate() {
+        let path = models.join(format!("{broken}.avl"));
+        let text = std::fs::read(&path).unwrap();
+        // The file ends in the middle of its header.
+        let cut = text.iter().position(|b| *b == b'\n').unwrap() + 1;
+        std::fs::write(&path, &text[..cut]).unwrap();
+        let bad = run(dir, &line);
+        assert_eq!(bad.status.code(), Some(1), "{broken}");
+        let parts = report(&bad);
+        assert_eq!(parts.len(), 2, "{broken}");
+        assert_eq!(parts[1 - k].trim_end(), whole[1 - k].trim_end());
+        assert_ne!(parts[k], whole[k]);
+        std::fs::write(&path, text).unwrap();
+    }
+    assert_eq!(run(dir, &line).status.code(), Some(0));
+}
+
 fn run(dir: &Path, line: &str) -> std::process::Output {
     let words: Vec<&str> = line.split_whitespace().collect();
     assert_eq!(words[0], "volar", "{line}");
@@ -121,7 +183,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 138);
+    assert_eq!(list.len(), 139);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -326,6 +388,7 @@ fn every_recipe_runs() {
     strongest_dimension(&page, &dir);
     least_sweep_angle(&page, &dir);
     beam_loads(&dir);
+    build_job(&page, &dir);
     // T1215: the twist changes the strips' polars of the same sweep.
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
     let (plain, twisted) = (

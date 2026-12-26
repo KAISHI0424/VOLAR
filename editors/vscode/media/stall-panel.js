@@ -136,6 +136,7 @@ function draw() {
   note.textContent = [
     ...(message?.error ?? "").split("\n").map((line) => line.replace(/^volar stall: /, "")),
     message?.stale === true ? "The file has unsaved changes: the curve is the saved file's." : "",
+    message?.unlike ?? "",
   ]
     .filter((s) => s !== "")
     .join("\n");

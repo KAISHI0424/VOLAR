@@ -23,6 +23,8 @@ import {
   type RunEvent,
   trimOptions,
   trimTarget,
+  trimmedRun,
+  withoutForces,
   velocityTarget,
   zeroMomentItems,
   zeroMomentsOf,
@@ -125,6 +127,12 @@ test("volar/run parameters for a run's vortex forces", () => {
     assert.deepStrictEqual([ranForces(ran(result)), ranWith(ran(result))], [[], ""]);
   }
   assert.deepStrictEqual([ranForces(null), ranWith(null)], [[], ""]);
+  // T3207: the stall curve has none of them.
+  assert.strictEqual(withoutForces([]), "");
+  assert.strictEqual(
+    withoutForces(["trailing-legs", "body-velocity"]),
+    "Drawn without the runs' force options (trailing-legs, body-velocity): this lift is the strips' circulation, which they don't change.",
+  );
   assert.strictEqual(
     ranWith(ran({ polars: "a.polars", force_options: legs })),
     ", with a.polars, with the trailing legs' forces",
@@ -443,6 +451,23 @@ test("a velocity whose level-flight CL needs a high alpha warns", () => {
   assert.strictEqual(levelFlightCl(level, 0), undefined);
   // The CL box's text is unchanged by the refactor.
   assert.ok(highAlphaWarning(bd, 3)?.startsWith("CL 3 needs alpha near 26.0 deg"));
+});
+
+test("T3201, T3205: the shear curves and the mesh error of a run are its trimmed state's", () => {
+  const shear = { shear: true };
+  assert.strictEqual(trimmedRun(undefined, shear), undefined);
+  assert.strictEqual(trimmedRun({ modes: true, shear: true, zeroMoments: { cm: [] } }, shear), undefined);
+  assert.deepStrictEqual(trimmedRun({ trimCl: 0, modes: true, convergence: true }, shear), { trimCl: 0, shear: true });
+  assert.deepStrictEqual(trimmedRun({ trimCl: 0.5, modes: true, shear: true }, { convergence: true }), {
+    trimCl: 0.5,
+    convergence: true,
+  });
+  const zeroMoments = { cm: ["elevator"] };
+  assert.deepStrictEqual(trimmedRun({ trimVelocity: 30, zeroMoments }, shear), {
+    trimVelocity: 30,
+    zeroMoments,
+    shear: true,
+  });
 });
 
 test("T2919: a run as the results page keeps it, without its answer", () => {

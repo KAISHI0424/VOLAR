@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use volar_geom::apparent::{ApparentMass, apparent_mass, apparent_mass_by_surface};
+
 /// The `.avl` file whose reference point (`Xref Yref Zref`) the summary
 /// prints: `avl` if given, otherwise `<name>.avl` beside the mass file, as
 /// AVL's `LOAD` pairs `<name>.avl` with `<name>.mass`.
@@ -37,12 +39,14 @@ fn json_quantity(q: &volar_io::mass::Quantity, latin1: bool) -> serde_json::Valu
 
 /// What `volar mass --json` prints for a file that loads: one JSON object on
 /// one line, keys in alphabetical order (schema in `docs/cli-json.md`).
-/// `avl` is the `.avl` file that gave the reference point, if any.
+/// `avl` is the `.avl` file that gave the reference point, if any;
+/// `apparent` its apparent mass, with `--apparent`.
 pub fn json_report(
     name: &str,
     file: &volar_io::mass::MassFile,
     avl: Option<&str>,
     xyz_ref: [f64; 3],
+    apparent: Option<&Apparent>,
 ) -> String {
     use serde_json::json;
     let q = |q: &volar_io::mass::Quantity| json_quantity(q, file.latin1);
@@ -57,7 +61,7 @@ pub fn json_report(
     };
     let [ixx, iyy, izz, ixy, ixz, iyz] = inertia;
     let d = file.derived_units();
-    let v = json!({
+    let mut v = json!({
         "avl": avl,
         "cg": cg,
         "derived_units": {
@@ -87,6 +91,9 @@ pub fn json_report(
             .map(|w| json!({"line": w.line, "message": w.message}))
             .collect::<Vec<_>>(),
     });
+    if let Some(a) = apparent {
+        v["apparent"] = a.json(file.density.value);
+    }
     format!("{v}\n")
 }
 
@@ -112,10 +119,83 @@ fn reference_point(path: &Path) -> Result<[f64; 3], String> {
 pub const APPARENT_RULE: &str =
     " - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -\n";
 
-/// The rule and the "Apparent mass, inertia" block of the configuration
-/// at `avl` with the mass file `mass` (its `Lunit` and air density), as
-/// AVL prints them after loading both (T842).
-fn apparent_block(avl: &Path, mass: &volar_io::mass::MassFile) -> Result<String, String> {
+/// The apparent mass and inertia of a configuration for unit air density,
+/// and each surface's share (T3117).
+#[derive(Debug)]
+pub struct Apparent {
+    all: ApparentMass,
+    surfaces: Vec<(String, ApparentMass)>,
+}
+
+impl Apparent {
+    /// `volar mass --json --apparent`'s `apparent`: times the air density
+    /// `rho`, the products of inertia as the sums of `m x y` (AVL prints
+    /// the tensor, which has them negated).
+    fn json(&self, rho: f64) -> serde_json::Value {
+        let of = |a: &ApparentMass| {
+            let m = |k: usize, l: usize| number(a.mass[k][l] * rho);
+            let i = |k: usize, l: usize| number(a.inertia[k][l] * rho);
+            let p = |k: usize, l: usize| number(0.0 - a.inertia[k][l] * rho);
+            serde_json::json!({
+                "mass": {"mxx": m(0, 0), "myy": m(1, 1), "mzz": m(2, 2),
+                         "mxy": m(0, 1), "mxz": m(0, 2), "myz": m(1, 2)},
+                "inertia": {"ixx": i(0, 0), "iyy": i(1, 1), "izz": i(2, 2),
+                            "ixy": p(0, 1), "ixz": p(0, 2), "iyz": p(1, 2)},
+            })
+        };
+        let mut v = of(&self.all);
+        let shares = self.surfaces.iter().map(|(name, a)| {
+            let mut s = of(a);
+            s["name"] = name.as_str().into();
+            s
+        });
+        v["surfaces"] = shares.collect();
+        v
+    }
+
+    /// `--by-surface`'s table: each surface's share in percent, and the
+    /// whole over the airplane's own mass and inertia of `file`.
+    fn table(&self, file: &volar_io::mass::MassFile) -> String {
+        let terms = |a: &ApparentMass| {
+            let (m, i) = (&a.mass, &a.inertia);
+            [m[1][1], m[2][2], i[0][0], i[1][1], i[2][2]]
+        };
+        let row = |name: &str, of: [f64; 5], whole: [f64; 5]| {
+            let cells = of.iter().zip(whole).map(|(x, w)| {
+                let percent = 100.0 * x / w;
+                if percent.is_finite() {
+                    format!("{percent:>7.1} %")
+                } else {
+                    format!("{:>9}", "-")
+                }
+            });
+            format!(" {name:<40}{}\n", cells.collect::<String>())
+        };
+        let mut out = format!(
+            "\n Share of each surface (VOLAR's own; an image counts with its surface)\n\n{:46}\
+             myy      mzz      Ixx      Iyy      Izz\n",
+            ""
+        );
+        let all = terms(&self.all);
+        for (name, a) in &self.surfaces {
+            out += &row(name, terms(a), all);
+        }
+        if let Some(p) = file.properties() {
+            let own = [p.mass, p.mass, p.inertia[0], p.inertia[1], p.inertia[2]];
+            out += "\n";
+            out += &row(
+                "all, over the airplane's own",
+                all.map(|x| x * file.density.value),
+                own,
+            );
+        }
+        out
+    }
+}
+
+/// The apparent mass of the configuration at `avl` with the mass file
+/// `mass` (its `Lunit`), as AVL has it after loading both (T842).
+fn apparent_of(avl: &Path, mass: &volar_io::mass::MassFile) -> Result<Apparent, String> {
     let name = avl.display();
     let bytes = std::fs::read(avl).map_err(|e| format!("can't read {name}: {e}"))?;
     let dir = avl.parent().unwrap_or(Path::new(""));
@@ -124,11 +204,11 @@ fn apparent_block(avl: &Path, mass: &volar_io::mass::MassFile) -> Result<String,
         .map_err(|e| format!("{name}:{}:{}: error: {}", e.line, e.column, e.message))?;
     let mesh = volar_geom::mesh::Mesh::from_avl(&file, dir, latin1)
         .map_err(|e| format!("can't build the vortex lattice of {name}: {e}"))?;
-    let a = volar_geom::apparent::apparent_mass(&mesh, mass.length_unit.value);
-    Ok(format!(
-        "{APPARENT_RULE}{}",
-        mass.apparent_report(&a.mass, &a.inertia)
-    ))
+    let unitl = mass.length_unit.value;
+    Ok(Apparent {
+        all: apparent_mass(&mesh, unitl),
+        surfaces: apparent_mass_by_surface(&mesh, unitl),
+    })
 }
 
 /// AVL's top-level `MSHO` (T1544): MASSHO about the `.avl` file's
@@ -141,7 +221,7 @@ pub fn msho_bytes(
     xyz_ref: [f64; 3],
     mesh: &volar_geom::mesh::Mesh,
 ) -> Vec<u8> {
-    let a = volar_geom::apparent::apparent_mass(mesh, file.length_unit.value);
+    let a = apparent_mass(mesh, file.length_unit.value);
     msho_bytes_with(file, xyz_ref, &a)
 }
 
@@ -150,7 +230,7 @@ pub fn msho_bytes(
 pub fn msho_bytes_with(
     file: &volar_io::mass::MassFile,
     xyz_ref: [f64; 3],
-    a: &volar_geom::apparent::ApparentMass,
+    a: &ApparentMass,
 ) -> Vec<u8> {
     let text = format!(
         "{}{APPARENT_RULE}{}",
@@ -191,12 +271,18 @@ pub fn msho_default_bytes(xyz_ref: [f64; 3]) -> Vec<u8> {
 /// Latin-1 is written as Latin-1 bytes, with the Latin-1 note on stderr.
 /// Without an `.avl` file the reference point is the origin, with a note on
 /// stderr. With `apparent` (T842) the apparent mass and inertia of that
-/// configuration follow the summary, as AVL's start-up prints them. A mass or `.avl` file that can't be read, or an `.avl` file AVL
+/// configuration follow the summary, as AVL's start-up prints them, and with
+/// `by_surface` each surface's share (T3117). A mass or `.avl` file that can't be read, or an `.avl` file AVL
 /// would refuse, is an error (exit code 1).
 ///
 /// With `json`, everything goes to standard output as one JSON object
 /// ([`json_report`], [`json_error`]), and nothing to standard error.
-pub fn run(path: &Path, avl: Option<&Path>, json: bool, apparent: bool) -> ExitCode {
+pub fn run(
+    path: &Path,
+    avl: Option<&Path>,
+    json: bool,
+    (apparent, by_surface): (bool, bool),
+) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
         if json {
@@ -235,11 +321,24 @@ pub fn run(path: &Path, avl: Option<&Path>, json: bool, apparent: bool) -> ExitC
             [0.0; 3]
         }
     };
+    let apparent = match avl_path.as_ref().filter(|_| apparent) {
+        Some(a) => match apparent_of(a, &file) {
+            Ok(a) => Some(a),
+            Err(msg) => return fail(msg),
+        },
+        None => None,
+    };
     if json {
         let avl_name = avl_path.map(|a| a.display().to_string());
         print!(
             "{}",
-            json_report(&name, &file, avl_name.as_deref(), xyz_ref)
+            json_report(
+                &name,
+                &file,
+                avl_name.as_deref(),
+                xyz_ref,
+                apparent.as_ref()
+            )
         );
         return ExitCode::SUCCESS;
     }
@@ -252,13 +351,11 @@ pub fn run(path: &Path, avl: Option<&Path>, json: bool, apparent: bool) -> ExitC
     let mut report = file.report(xyz_ref);
     // T842: with --apparent, AVL's start-up block after the summary
     // (avl.f LOAD: the dashed line, then APPSHO with APPGET's sums).
-    if apparent {
-        let Some(a) = &avl_path else {
-            unreachable!("checked above");
-        };
-        match apparent_block(a, &file) {
-            Ok(block) => report.push_str(&block),
-            Err(msg) => return fail(msg),
+    if let Some(a) = &apparent {
+        report += APPARENT_RULE;
+        report += &file.apparent_report(&a.all.mass, &a.all.inertia);
+        if by_surface {
+            report += &a.table(&file);
         }
     }
     // A Latin-1 file's text has no character past U+00FF.

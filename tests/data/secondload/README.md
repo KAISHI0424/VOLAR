@@ -5,7 +5,7 @@ this folder, with the keystrokes in `<name>.keys`; the `.log` is the
 terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> < <name>.keys > <name>.log
+<repo>/tools/record_avl.sh "" <name>.keys <name>.log
 ```
 
 `a.avl` and `b.avl` have the same wing and stab (no `.run` file, so LOAD

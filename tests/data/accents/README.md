@@ -10,7 +10,7 @@ those four files and fed `plane-latin1.keys` or `plane-utf8.keys` (the same
 answers in the two encodings); the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-latin1.keys > <here>/plane-latin1.log
+<repo>/tools/record_avl.sh plane <here>/plane-latin1.keys <here>/plane-latin1.log
 ```
 
 The session shows ST, SB, SM, FN, FS, FE, FB, HM and VM on the terminal or
@@ -28,5 +28,23 @@ cases and the files keep their UTF-8 bytes in the listings, beside the model's
 own Latin-1 ones. AVL's files are in `mixed/` under plain names: `ft.txt` is
 its `Kräfte.txt`, `out.run` its `größe.run` and `m.eig` its `Überführung.eig`
 (`Schräge.dat`, a survey of no points, is empty) (T3192).
+
+`plane-names-latin1.keys` and `plane-names-utf8.keys` name files with accents in `MASS`,
+`LOAD` and `CASE`, recorded in a copy of `latin1/` that also holds
+`flügel.avl`, `größe.mass` and `fälle.run`, copies of `plane`'s files whose
+names were in the keystrokes' encoding (T3200).
+
+`plane-midway-mass.keys` and `plane-midway-load.keys` start AVL's own `plane`
+(plain ASCII) and type names in UTF-8, then read the session's first Latin-1
+file, `midway/units.mass` with `MASS` (as `größe.mass`) or `midway/wing.avl`
+with `LOAD` (as `flügel.avl`; `größer.mass` is a copy of `plane.mass`), and type
+more names. `midway/mass.run` and `midway/load.run` are the run cases each saved
+as `größe.run` (T3203).
+
+`plane-model-names.keys` starts the model of `utf8/` and reads `midway/units.mass`
+between two solves: the model's own UTF-8 names stand beside the mass file's
+Latin-1 unit in every listing after it. `plane-model-units.keys` starts AVL's own
+`plane`, reads `midway/units-utf8.mass` (as `whole.mass`; its unit is UTF-8) and
+then loads `midway/wing.avl` (as `flügel.avl`), whose names are Latin-1 (T3208).
 
 Used by `crates/volar-cli/tests/accents.rs` and `replay.rs`.

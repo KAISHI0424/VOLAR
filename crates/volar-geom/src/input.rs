@@ -358,7 +358,9 @@ pub fn load_avl_text(
         column: 1,
         message: format!("{e:?}"),
     })?;
-    let mut text = format!("\n Reading file: {}  ...\n", name.trim_matches(' ')).into_bytes();
+    let mut text = b"\n Reading file: ".to_vec();
+    text.extend(volar_io::text::text_bytes(name.trim_matches(' ')));
+    text.extend_from_slice(b"  ...\n");
     text.extend(printed);
     text.push(b'\n');
     text.extend(summary.avl_text().into_bytes());

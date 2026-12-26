@@ -1,0 +1,36 @@
+name Flügel über
+oper
+n
+Größe Nr. 1
+
+mass größe.mass
+mass
+
+oper
+n
+Kürzer
+s
+größe.run
+f
+Schräge.run
+x
+ft
+
+fn
+
+
+mode
+n
+w
+
+
+case
+fehlt-ü.run
+load
+fehlt-ö
+name Näher
+oper
+x
+
+
+quit

@@ -5,13 +5,13 @@ fresh copy of `reference/avl-3.52/runs` (no `.eig` files in it), with
 the keystrokes in `<name>.keys`; the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-w.keys > <here>/plane-w.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-before-n.keys > /dev/null
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-w.keys > <here>/supra-w.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-skip-w.keys > <here>/supra-skip-w.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-wd.keys > <here>/plane-wd.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-cw.keys > <here>/plane-cw.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-wblank.keys > <here>/plane-wblank.log
+<repo>/tools/record_avl.sh plane <here>/plane-w.keys <here>/plane-w.log
+<repo>/tools/record_avl.sh plane <here>/plane-before-n.keys /dev/null
+<repo>/tools/record_avl.sh supra <here>/supra-w.keys <here>/supra-w.log
+<repo>/tools/record_avl.sh supra <here>/supra-skip-w.keys <here>/supra-skip-w.log
+<repo>/tools/record_avl.sh plane <here>/plane-wd.keys <here>/plane-wd.log
+<repo>/tools/record_avl.sh plane <here>/plane-cw.keys <here>/plane-cw.log
+<repo>/tools/record_avl.sh plane <here>/plane-wblank.keys <here>/plane-wblank.log
 ```
 
 The `.eig` files are what AVL left in the folder, renamed:

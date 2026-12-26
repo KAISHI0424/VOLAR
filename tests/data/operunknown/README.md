@@ -6,7 +6,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl plane` in
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-unknown.keys > <here>/plane-unknown.log
+<repo>/tools/record_avl.sh plane <here>/plane-unknown.keys <here>/plane-unknown.log
 ```
 
 OPER, then `zz`, `c 3` and `c1x` (not `C1`: `TRMSET` takes the two

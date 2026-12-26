@@ -6,7 +6,7 @@ supra (five run cases) with the keystrokes in each `.keys` file; the
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-select.keys > <here>/supra-select.log
+<repo>/tools/record_avl.sh supra <here>/supra-select.keys <here>/supra-select.log
 ```
 
 - `supra-select`: `,` first (AVL's `IINPUT(1)` is undefined there: "not

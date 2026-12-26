@@ -213,6 +213,158 @@ fn utf8_answers_beside_latin1_names() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T3200: the names typed for `MASS`, `LOAD` and `CASE`, of files that are
+/// there and that are not, come back in AVL's messages and questions with
+/// the bytes they were typed in, and name the same files in either encoding.
+#[test]
+fn typed_file_names_come_back_as_typed() {
+    let copies = [
+        ("plane.avl", "fl\u{fc}gel.avl"),
+        ("plane.mass", "gr\u{f6}\u{df}e.mass"),
+        ("plane.run", "f\u{e4}lle.run"),
+    ];
+    for encoding in ["latin1", "utf8"] {
+        let dir = model("latin1", &format!("names-{encoding}"));
+        for (from, to) in copies {
+            std::fs::copy(dir.join(from), dir.join(to)).unwrap();
+        }
+        let keys = data().join(format!("plane-names-{encoding}.keys"));
+        let log = data().join(format!("plane-names-{encoding}.log"));
+        let out = volar(
+            &dir,
+            &[
+                "replay",
+                "plane",
+                keys.to_str().unwrap(),
+                "--start-up",
+                "--round-off",
+                "--skip-mode-shapes",
+                "--check",
+                log.to_str().unwrap(),
+            ],
+        );
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{encoding}: {err}");
+        let asked: &[u8] = if encoding == "latin1" {
+            b"Enter input filename: fl\xfcgel.avl\n"
+        } else {
+            "Enter input filename: fl\u{fc}gel.avl\n".as_bytes()
+        };
+        assert!(out.stdout.windows(asked.len()).any(|w| w == asked));
+        // MODE's `W` names its file after the configuration loaded last.
+        assert!(dir.join("fl\u{fc}gel.eig").is_file(), "{encoding}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// T3203: a session in UTF-8 whose first Latin-1 file is read midway, by
+/// `MASS` or by `LOAD`: the configuration's name, the run case's and the file
+/// names typed before it keep their bytes in the listings, the questions and
+/// the saved run cases, and so do those typed after it.
+#[test]
+fn a_latin1_file_read_midway_leaves_the_typed_names_alone() {
+    let midway = data().join("midway");
+    let runs = volar_testdata::runs_dir();
+    for (tag, commands) in [("mass", 11), ("load", 9)] {
+        let dir = std::env::temp_dir().join(format!(
+            "volar-accents-midway-{tag}-{}",
+            volar_testdata::test_id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (from, to) in [
+            (runs.join("plane.avl"), "plane.avl"),
+            (runs.join("plane.mass"), "plane.mass"),
+            (runs.join("plane.run"), "plane.run"),
+            (runs.join("plane.mass"), "gr\u{f6}\u{df}er.mass"),
+            (midway.join("units.mass"), "gr\u{f6}\u{df}e.mass"),
+            (midway.join("wing.avl"), "fl\u{fc}gel.avl"),
+        ] {
+            std::fs::copy(from, dir.join(to)).unwrap();
+        }
+        let keys = data().join(format!("plane-midway-{tag}.keys"));
+        let log = data().join(format!("plane-midway-{tag}.log"));
+        let out = volar(
+            &dir,
+            &[
+                "replay",
+                "plane",
+                keys.to_str().unwrap(),
+                "--start-up",
+                "--round-off",
+                "--skip-mode-shapes",
+                "--check",
+                log.to_str().unwrap(),
+            ],
+        );
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{tag}: {err}");
+        let said = format!("({commands} top-level commands");
+        assert!(err.contains(&said), "{tag}: {err}");
+        let has = |t: &[u8]| out.stdout.windows(t.len()).any(|w| w == t);
+        // Typed before and after it, and the file's own.
+        assert!(has("Gr\u{f6}\u{df}e Nr. 1".as_bytes()), "{tag}");
+        assert!(has("K\u{fc}rzer".as_bytes()), "{tag}");
+        let own: &[u8] = if tag == "mass" {
+            b"sl\xfcg"
+        } else {
+            b"Tragfl\xfcgel"
+        };
+        assert!(has(own), "{tag}");
+        let got = std::fs::read(dir.join("gr\u{f6}\u{df}e.run")).unwrap();
+        let want = std::fs::read(midway.join(format!("{tag}.run"))).unwrap();
+        same_text(&got, &want, tag);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// T3208: the model's own names in UTF-8 beside a Latin-1 mass file read
+/// between two solves, and a mass file's UTF-8 units beside a Latin-1 model
+/// loaded after it: every listing holds each text's own bytes, and the solve
+/// goes on with the influence matrices it had, as AVL does.
+#[test]
+fn a_model_and_a_mass_file_in_two_encodings() {
+    let midway = data().join("midway");
+    for (tag, commands) in [("names", 6), ("units", 10)] {
+        let dir = model("utf8", &format!("model-{tag}"));
+        std::fs::copy(midway.join("units.mass"), dir.join("units.mass")).unwrap();
+        if tag == "units" {
+            for f in ["plane.avl", "plane.mass", "plane.run"] {
+                std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+            }
+            std::fs::copy(midway.join("units-utf8.mass"), dir.join("whole.mass")).unwrap();
+            std::fs::copy(midway.join("wing.avl"), dir.join("fl\u{fc}gel.avl")).unwrap();
+        }
+        let keys = data().join(format!("plane-model-{tag}.keys"));
+        let log = data().join(format!("plane-model-{tag}.log"));
+        let out = volar(
+            &dir,
+            &[
+                "replay",
+                "plane",
+                keys.to_str().unwrap(),
+                "--start-up",
+                "--round-off",
+                "--skip-mode-shapes",
+                "--check",
+                log.to_str().unwrap(),
+            ],
+        );
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{tag}: {err}");
+        let said = format!("({commands} top-level commands");
+        assert!(err.contains(&said), "{tag}: {err}");
+        let count = |t: &[u8]| out.stdout.windows(t.len()).filter(|w| *w == t).count();
+        let (latin1, utf8): (&[u8], &[u8]) = if tag == "names" {
+            (b"sl\xfcg", "H\u{f6}he".as_bytes())
+        } else {
+            (b"H\xf6he", "\u{b5}g".as_bytes())
+        };
+        assert!(count(latin1) > 3 && count(utf8) > 3, "{tag}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// The commands of the program print the listings of a Latin-1 file as text
 /// (UTF-8), each letter with the blanks AVL's own file has.
 #[test]
@@ -249,8 +401,8 @@ fn the_commands_pad_as_avl_does() {
     }
 }
 
-/// Answers of Latin-1 bytes: beside plain files the session prints them byte
-/// for byte; beside UTF-8 names VOLAR says it can't print both.
+/// Answers of Latin-1 bytes: beside plain files and beside a model with UTF-8
+/// names (T3208) the session prints them byte for byte.
 #[test]
 fn answers_of_bytes_beside_other_files() {
     let dir = model("utf8", "answers");
@@ -261,9 +413,10 @@ fn answers_of_bytes_beside_other_files() {
     .unwrap();
     let out = volar(&dir, &["replay", "plane.avl", "a.keys"]);
     let err = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(2), "{err}");
-    assert!(err.contains("not replayed by VOLAR"), "{err}");
-    assert!(out.stdout.is_empty());
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    let has = |t: &[u8]| out.stdout.windows(t.len()).any(|w| w == t);
+    assert!(has(b":  K\xfcrze                                   \n"));
+    assert!(has("  D3  H\u{f6}he     ->".as_bytes()));
 
     for f in ["plane.avl", "plane.mass", "plane.run"] {
         std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();

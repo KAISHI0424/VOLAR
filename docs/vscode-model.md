@@ -72,6 +72,7 @@ y right, z up), in the file's length unit.
 | `surfaces[].name`, `source`, `image` | | Name; 0-based index of the `SURFACE` in the file (the model tree's `surfaces`); `true` for an image (it follows its surface and shares its `source`) |
 | `surfaces[].component`, `chordwise`, `spanwise` | number | `COMPONENT` index, vortices per strip, strips |
 | `surfaces[].strips` | array | Per strip, 4 corners: leading edge left and right, trailing edge right and left (`RLE1`, `RLE2`, `RLE2 + CHORD2 x`, `RLE1 + CHORD1 x`: flat chord lines, as AVL plots them) |
+| `surfaces[].sections` | array | Per `SECTION` of the file, in its order, `[leading edge, trailing edge]` of its placed flat chord line (`SCALE`, `TRANSLATE`; mirrored for an image), a side of a strip: what the 3D view outlines for a section picked in the tree (T2881) |
 | `surfaces[].panels` | array | Per vortex element, 4 corners in the same order, at the chord fractions `XPT` of `MAKESURF` (summed from `DXV / CHORDV`; the last edge is the trailing edge). The panels tile each strip exactly |
 | `surfaces[].boundLegs` | array | Per vortex element, `[RV1, RV2]` |
 | `surfaces[].controlPoints` | array | Per vortex element, `RC` |
@@ -377,10 +378,11 @@ roll, spiral or phugoid mode was judged by) and the short period its
 `cap`.
 T1890: `"conditions": true` (default `false`) adds `--conditions` to `volar
 modes`, so each mode has its eigenvalue's `condition` number. T2827:
-`"convergence": true` (default `false`; an error with a trim, as the command
-solves the run case itself) also runs `volar solve --convergence`, a second
-solve with twice the vortex counts. T2671: `"shear": true` (default `false`;
-an error with a trim, for the same reason) also runs `volar shear --torsion`.
+`"convergence": true` (default `false`) also runs `volar solve
+--convergence`, a second solve with twice the vortex counts; T3205: with a
+trim, `volar trim --convergence` with its targets, which holds the trimmed
+state on the finer mesh. T2671: `"shear": true` (default `false`)
+also runs `volar shear --torsion`, with the trim's targets if there is one (T3201).
 Bad parameters get the InvalidParams error `bad volar/run parameters (...)`.
 The server runs the `volar`
 program, `volar solve FILE --case N --json --quiet` in the file's folder,

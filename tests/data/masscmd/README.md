@@ -6,7 +6,7 @@ the `.log` is the terminal text:
 
 ```
 cp -r reference/avl-3.52/runs /tmp/marec && cd /tmp/marec
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-mass.keys > <here>/plane-mass.log
+<repo>/tools/record_avl.sh plane <here>/plane-mass.keys <here>/plane-mass.log
 ```
 
 `MASS supra.mass` ("Mass distribution read ...", MASSHO in supra's kg

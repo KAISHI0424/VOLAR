@@ -354,6 +354,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "limits",
             "wake_cores",
             "uses",
+            "apparent",
             "no_apparent_mass",
             "force_options",
         ];
@@ -446,6 +447,10 @@ fn mass_outputs() {
         n += 1;
     }
     assert!(n >= 50, "{n}");
+    // T3117: with the apparent mass.
+    let v = volar(&runs_dir(), &["mass", "--json", "--apparent", "bd.mass"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert_mutations_fail(&v, &s, "bd.mass --apparent");
     let v = volar(&runs_dir(), &["mass", "--json", "missing.mass"]);
     assert_eq!(check_against(&v, &s), None);
     assert_eq!(v["status"], "error");
@@ -2386,15 +2391,17 @@ fn solve_polars_clamped() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// T1601: `volar solve --json --convergence` gives each case
-/// `convergence`, whose every key is needed and no other allowed.
+/// T1601: `volar solve --json --convergence` (T3205: and `volar trim`'s)
+/// gives each case `convergence`, whose every key is needed and no other allowed.
 #[test]
 fn solve_convergence() {
     let s = schema("solve.schema.json");
-    let v = volar(
-        &volar_testdata::runs_dir(),
-        &["solve", "--json", "-q", "plane.avl", "--convergence"],
-    );
+    let runs = volar_testdata::runs_dir();
+    let of = |command| [command, "--json", "-q", "plane.avl", "--convergence"];
+    let trimmed = volar(&runs, &of("trim"));
+    assert!(trimmed["cases"][0]["convergence"].is_object());
+    assert_eq!(check_against(&trimmed, &s), None);
+    let v = volar(&runs, &of("solve"));
     assert_eq!(check_against(&v, &s), None);
     let at = "/cases/0/convergence";
     for (place, keys) in [

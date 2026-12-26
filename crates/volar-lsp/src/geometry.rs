@@ -238,6 +238,24 @@ pub fn items_json(mesh: &Mesh, file: &volar_io::avl::AvlFile) -> Value {
     })
 }
 
+/// T2881: the leading and trailing edge of each section of `surface` in the
+/// file, or of its `image`, on the flat chord line the strips are drawn with.
+fn section_lines(surface: &volar_io::avl::Surface, image: bool) -> Vec<Value> {
+    let intervals = volar_geom::placement::surface_intervals(surface);
+    let first = intervals.first().map(|i| i.left);
+    let placed = first.into_iter().chain(intervals.iter().map(|i| i.right));
+    let y_off = 2.0 * surface.y_duplicate.unwrap_or(0.0);
+    placed
+        .map(|s| {
+            let mut le = s.le;
+            if image {
+                le.y = -le.y + y_off;
+            }
+            json!([p(le), p(Vec3::new(le.x + s.chord, le.y, le.z))])
+        })
+        .collect()
+}
+
 /// The geometry JSON of a mesh built from `file`.
 pub fn geometry_json(mesh: &Mesh, file: &volar_io::avl::AvlFile) -> Value {
     let mut lo = Vec3::splat(f64::INFINITY);
@@ -279,6 +297,7 @@ pub fn geometry_json(mesh: &Mesh, file: &volar_io::avl::AvlFile) -> Value {
             "chordwise": s.n_chord,
             "spanwise": s.n_span,
             "strips": quads,
+            "sections": src.map_or_else(Vec::new, |a| section_lines(&file.surfaces[a.surface], a.image)),
             "panels": panels,
             "boundLegs": legs,
             "controlPoints": controls,

@@ -5,7 +5,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl SAMPLE` in a copy of
 with the keystrokes in `SAMPLE-nomass.keys`; the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> SAMPLE < <here>/SAMPLE-nomass.keys > <here>/SAMPLE-nomass.log
+<repo>/tools/record_avl.sh SAMPLE <here>/SAMPLE-nomass.keys <here>/SAMPLE-nomass.log
 ```
 
 OPER sets alpha 5 degrees and, in the `M` menu, velocity 20, density 1.2,

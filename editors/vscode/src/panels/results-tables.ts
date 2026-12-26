@@ -594,7 +594,7 @@ function convergenceTable(c: unknown, num: (v: unknown, d: number) => string): T
         columns: ["", "this mesh", "twice the counts", "extrapolated", "this mesh is off by", "%"],
         rows,
         caption:
-          "Richardson's estimate, first order: what an endlessly fine mesh would give (volar solve --convergence)",
+          "Richardson's estimate, first order: what an endlessly fine mesh would give at the same angles and deflections (volar solve --convergence)",
       };
 }
 

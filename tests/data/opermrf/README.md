@@ -5,7 +5,7 @@ of `reference/avl-3.52/runs` holding no `out.txt` or `ft.txt`, with the
 keystrokes in `plane-mrf.keys`; the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-mrf.keys > <here>/plane-mrf.log
+<repo>/tools/record_avl.sh plane <here>/plane-mrf.keys <here>/plane-mrf.log
 ```
 
 OPER, `X`, `MRF`, then `FT`, `FN`, `FS`, `FSB`, `FE`, `FB`, `HM`, `VM`,

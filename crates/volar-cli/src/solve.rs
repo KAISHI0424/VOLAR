@@ -49,7 +49,7 @@ use volar_cli::strip_polars::{
 use volar_cli::trim_edit::{control_index, edit_default_constraints, edit_default_point};
 use volar_io::avl::AvlFile;
 
-use crate::check::{error_text, warning_lines};
+use crate::check::{error_text, solve_lines, warning_lines};
 
 /// The run-case file `run` (the `.run` beside the `.avl` file, or the one
 /// `--run` names) as AVL's start-up reads it, with its warnings
@@ -167,9 +167,13 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         }
     };
     if !listings.quiet {
-        let _ = std::io::stderr()
-            .lock()
-            .write_all(&warning_lines(&name, &file, latin1));
+        // `volar check --solve` has its own notes.
+        let lines = if listings.check_solve {
+            warning_lines(&name, &file, latin1)
+        } else {
+            solve_lines(&name, &file, latin1)
+        };
+        let _ = std::io::stderr().lock().write_all(&lines);
     }
     // `--run FILE` (T903): that file instead of the `.run` beside the
     // `.avl` file, and it must exist.
@@ -675,8 +679,8 @@ pub struct Listings {
     /// `volar solve --decamber` (T1592): the strips' stall margins by
     /// decambering onto `polars`, after the listings.
     pub decamber: bool,
-    /// `volar solve --convergence` (T1601): CL and CDind against their
-    /// Richardson estimates from a mesh at twice the vortex counts, after
+    /// `volar solve --convergence` (T1601), or `volar trim`'s at the trimmed
+    /// state (T3205): CL and CDind against their Richardson estimates from a mesh at twice the vortex counts, after
     /// the listings.
     pub convergence: bool,
     /// `volar derivs --alpha-dot` (T1106): VOLAR's alpha-dot block

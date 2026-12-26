@@ -62,14 +62,19 @@ impl Loads {
         self.spare.clear();
     }
 
+    /// T3203: the session holds its texts as bytes from here on.
+    pub fn as_bytes(&mut self) {
+        self.name = crate::startup::a_character_per_byte(&self.name);
+    }
+
     /// The configuration's name up to its first point, from which MODE
     /// makes its `.eig` file's.
     pub fn stem(&self) -> String {
         self.name.split('.').next().unwrap_or("").to_string()
     }
 
-    /// The command with its argument `arg` (of a session of bytes: `latin1`); `answer` gives the next
-    /// keystroke line, files are named from `dir` (AVL's current folder)
+    /// The command with its argument `arg` (of a session of bytes: `latin1`);
+    /// `answer` gives the next keystroke line, files are named from `dir` (AVL's current folder)
     /// and AVL's text goes to `text`. `None`: no file by that name (AVL
     /// says so and keeps the configuration), or no name at all.
     // Ported from AVL 3.52 avl.f: AVL (the LOAD command)
@@ -87,43 +92,48 @@ impl Loads {
             } else {
                 &self.name
             };
-            text.extend(format!(" Enter input filename: {shown}\n").into_bytes());
+            text.extend(crate::check::file_text(
+                &format!(" Enter input filename: {shown}\n"),
+                latin1,
+            ));
             let answer: String = answer().ok_or(Stop::Ended)?.chars().take(256).collect();
             let answer = answer.trim_matches(' ');
             if !answer.is_empty() {
-                self.name = typed_file_name(answer, latin1).into_owned();
+                self.name = answer.to_string();
             } else if self.name.is_empty() {
                 return Ok(None);
             }
         } else {
-            self.name = typed_file_name(arg, latin1).into_owned();
+            self.name = arg.to_string();
         }
-        let mut path = dir.join(&self.name);
+        let mut path = dir.join(&*typed_file_name(&self.name, latin1));
         if !path.is_file() {
             let first = self.name.clone();
             self.name.push_str(".avl");
             let name = &self.name;
-            text.extend(
-                format!("\n ** Open error on file: {first}\n    Trying alternative: {name}\n")
-                    .into_bytes(),
-            );
-            path = dir.join(name);
+            text.extend(crate::check::file_text(
+                &format!("\n ** Open error on file: {first}\n    Trying alternative: {name}\n"),
+                latin1,
+            ));
+            path = dir.join(&*typed_file_name(name, latin1));
             if !path.is_file() {
-                text.extend(
-                    format!(
+                text.extend(crate::check::file_text(
+                    &format!(
                         "\n ** Open error on file: {name}\n ** File not processed. Current \
                          geometry may be corrupted.\n"
-                    )
-                    .into_bytes(),
-                );
+                    ),
+                    latin1,
+                ));
                 return Ok(None);
             }
         }
         let name = &self.name;
-        let unlike = |why: String| Stop::Unlike(format!("{name}: {why}"));
+        let shown = typed_file_name(name, latin1);
+        let unlike = |why: String| Stop::Unlike(format!("{shown}: {why}"));
         let bytes = std::fs::read(&path).map_err(|e| unlike(e.to_string()))?;
         // AVL names the airfoil and body files from its current folder.
-        let (avl, load) = volar_geom::input::load_avl_text(&bytes, dir, name)
+        let load = || volar_geom::input::load_avl_text(&bytes, dir, name);
+        let (avl, load) = volar_io::text::with_latin1_widths(latin1, load)
             .map_err(|e| unlike(format!("AVL does not load the file: {e}")))?;
         if let Some(w) = load.more {
             return Err(unlike(format!("line {}: {}", w.line, w.message)));
@@ -191,7 +201,7 @@ impl Loads {
                         "run case {} has no constraint of {} for {variable} (CASE or CINI after \
                          LOAD sets the run cases up)",
                         ir + 1,
-                        self.name
+                        typed_file_name(&self.name, true)
                     ));
                 }
             }

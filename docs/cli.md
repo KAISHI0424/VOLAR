@@ -39,29 +39,29 @@ Usage: `volar <COMMAND>`
 
 ## Warnings and `-q`
 
-These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `volar polars`, `volar fmt` and `volar stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `volar fmt`, `volar stl`, `volar solve`, `volar derivs`, `volar hinge`, `volar modes`, `volar trim`, `volar shear`, `volar run`, `volar loads`, `volar survey`, `volar pressures`, `volar grid`, `volar response`, `volar bode`, `volar locus`, `volar polars`, `volar stall`, `volar sweep`. Their `-q, --quiet` leaves out only those warnings. Errors, the solve's own warnings (such as polar lookups past a table's edges) and notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
+These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `volar polars`, `volar fmt` and `volar stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `volar fmt`, `volar stl`, `volar solve`, `volar derivs`, `volar hinge`, `volar modes`, `volar trim`, `volar shear`, `volar run`, `volar loads`, `volar survey`, `volar pressures`, `volar grid`, `volar response`, `volar bode`, `volar locus`, `volar polars`, `volar stall`, `volar sweep`. Those that solve also note each surface without vortex elements (`Nchordwise` below 1), whose loads are all 0 (T3114). Their `-q, --quiet` leaves out only those lines. Errors, the solve's own warnings (such as polar lookups past a table's edges) and other notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
 
 ## `volar check`
 
 Load a configuration (.avl) as AVL does and report its problems
 
-Usage: `volar check [OPTIONS] <FILE>`
+Usage: `volar check [OPTIONS] <FILE>...`
 
 | Argument | Meaning |
 |----------|---------|
-| `<FILE>` | The .avl file, or - to read it from standard input (AFILE and BFILE files are then found from the current folder); a .toml sweep file gets the checks `volar sweep` makes before solving, and takes no other option but --json |
+| `<FILE>` | The .avl file, or - to read it from standard input (AFILE and BFILE files are then found from the current folder); a .toml sweep file gets the checks `volar sweep` makes before solving, and takes no other option but --json. Several files are checked in turn, each under a line with its name, and the exit code is the worst of theirs |
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--json` |  |  | Print the result as one JSON object (see docs/cli-json.md) |
+| `--json` |  |  | Print the result as one JSON object, or for several files an array of them (see docs/cli-json.md) |
 | `--controls` |  |  | After the report, print AVL's variable/constraint table with the D1 ... Dn control variables, as OPER first shows it (with --json: a "controls" list) |
 | `--designs` |  |  | After the report, list each DESIGN line: its design variable, surface, section and weight (with --json: a "designs_used" list) |
 | `--airfoils` |  |  | After the report, list each section's airfoil: its NACA number or file, and its largest thickness and camber with their places along the chord (with --json: an "airfoils" list) |
 | `--limits` |  |  | After the report, print the file's counts against AVL 3.52's array limits (with --json: a "limits" list) |
 | `--names` |  |  | Before the report, list the surfaces and bodies (and their YDUPLICATE images) as AVL's LOAD prints them ("Building surface: ..."); text output only |
 | `--solve` |  |  | Then also solve every run case as `volar solve --case all` does (trimmed from a fresh session) and report a failed trim (exit code 1) or a solver warning as a diagnostic line, with a summary line (text output only) |
-| `--polars` | `<FILE>` |  | Also check a section-polar side file against the .avl file (its lines and polar CSVs, as volar solve --polars reads them): every line that is refused as a diagnostic line (exit code 1), else how many sections have a polar and each section's table; with --solve the run cases are solved with the polars (swept when the side file has the swept line, which the summary line then names); with --json, a polars object [default: NAME.polars beside the .avl file, if any] |
-| `--avl-text` |  |  | Print the text AVL 3.52 prints while it loads the file, byte for byte, instead of the report, to compare with AVL's screen (exit code 2 for a file whose text VOLAR does not have in full) |
+| `--polars` | `<FILE>` |  | Also check a section-polar side file against the .avl file (its lines and polar CSVs, as volar solve --polars reads them): every line that is refused as a diagnostic line (exit code 1), else how many sections have a polar and each section's table; with --solve the run cases are solved with the polars (swept when the side file has the swept line, which the summary line then names); with --json, a polars object; for one .avl file [default: NAME.polars beside the .avl file, if any] |
+| `--avl-text` |  |  | Print the text AVL 3.52 prints while it loads the file, byte for byte, instead of the report, to compare with AVL's screen (exit code 2 for a file whose text VOLAR does not have in full); for one .avl file |
 
 ## `volar mass`
 
@@ -77,7 +77,8 @@ Usage: `volar mass [OPTIONS] <FILE>`
 |--------|-------|---------|---------|
 | `--avl` | `<AVL>` |  | The .avl file whose reference point (Xref Yref Zref) the summary prints [default: NAME.avl beside the mass file NAME.mass, if any] |
 | `--json` |  |  | Print the summary as one JSON object (see docs/cli-json.md) |
-| `--apparent` |  |  | Also print the apparent mass and inertia of the air around the .avl file's configuration after the summary, as AVL's start-up does (text output only) |
+| `--apparent` |  |  | Also print the apparent mass and inertia of the air around the .avl file's configuration after the summary, as AVL's start-up does; with --json, `apparent`, with each surface's share |
+| `--by-surface` |  |  | With --apparent: also print each surface's share of it in percent, and all of it over the airplane's own mass and inertia (VOLAR's own; an image counts with its surface) |
 
 ## `volar fmt`
 
@@ -385,6 +386,7 @@ Usage: `volar trim [OPTIONS] <FILE>`
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
+| `--convergence` |  |  | Also print how far each trimmed case's CL and CDind are from their values on an endlessly fine mesh, as `volar solve --convergence` does (VOLAR's own): the mesh with twice the vortices is solved at the trimmed state (the same angles, rates and deflections), not trimmed again; with --json, each case's `convergence` |
 | `--elements` | `<VALUES>` |  | Also print the vortex strengths and loads of each element (AVL's FE listing) after each trimmed case; with --json, each strip gains its vortices' Delta Cp as "dcp" and their places along the chord as "x_c", and with --elements=gamma,force also their circulations over the flight speed as "gamma" and their forces [x, y, z] per unit dynamic pressure in geometry axes as "force" |
 | `--mrf` | `<DIR>` |  | Also write AVL's machine-readable files of each trimmed case (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and fs-N.txt for run case N) into this folder, made if missing, as `volar solve --mrf` does |
 | `--json` |  |  | Print each trimmed case (its state, Newton steps, totals and forces) as one JSON object instead, as `volar solve --json` does (see docs/cli-json.md) |

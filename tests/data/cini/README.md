@@ -6,7 +6,7 @@ the `.log` is the terminal text:
 
 ```
 cp -r reference/avl-3.52/runs /tmp/cirec && cd /tmp/cirec
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-cini.keys > <here>/plane-cini.log
+<repo>/tools/record_avl.sh plane <here>/plane-cini.keys <here>/plane-cini.log
 ```
 
 OPER, `+` (a second run case, now current), `M` with `v 20`, blank lines

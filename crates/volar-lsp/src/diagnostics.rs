@@ -138,7 +138,9 @@ fn empty_surfaces(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> 
 /// ([`volar_io::mass::parse_mass_bytes`], which never fails).
 pub fn mass_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
     let bytes = load_bytes(text, path);
+    let latin1 = decode(&bytes).latin1;
     let uri = path.and_then(path_to_uri);
+    let mixups = volar_io::text::with_latin1_widths(latin1, || crate::mass::unit_mixups(text));
     volar_io::mass::parse_mass_bytes(&bytes)
         .warnings
         .iter()
@@ -162,7 +164,7 @@ pub fn mass_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
             d
         })
         // T2536: a unit line naming ft with ft's size in m.
-        .chain(crate::mass::unit_mixups(text).iter().map(|m| {
+        .chain(mixups.iter().map(|m| {
             diagnostic(
                 text,
                 m.row as usize + 1,

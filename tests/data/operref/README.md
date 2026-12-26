@@ -6,7 +6,7 @@ is the terminal text:
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> bd < <here>/bd-re.keys > <here>/bd-re.log
+<repo>/tools/record_avl.sh bd <here>/bd-re.keys <here>/bd-re.log
 ```
 
 OPER, `RE`, then `s 120`; `c` asked, `3.5`; `b` asked, `abc` (asked

@@ -31,8 +31,8 @@
 //                       {type: "marked", at, lines}   (T1710, after a "mark" message: how many lines are drawn)
 //                       {type: "strip-shown", surface, strip, found, moved, target, distance}   (T1657, after a
 //                       "strip" message; T1659: once the eased turn ends, with the camera's target; T1670: and distance)
-//                       {type: "selection-shown", selection, found, moved, target, distance}   (T2873, after a
-//                       "select" message, once the eased turn ends)
+//                       {type: "selection-shown", selection, found, moved, target, distance, lines}   (T2873, after a
+//                       "select" message, once the eased turn ends; T2881: how many lines outline it)
 //                       {type: "viewed", target}   (T1659, after a "view" message)
 //                       {type: "items", shown, labels, scale, scaleError}   (T2847, the lines of each item shown)
 //                       {type: "survey", text}   (T2855: asks for the flow at these points)
@@ -83,6 +83,7 @@ import {
   stripSize,
   stripOfPanel,
   stripOutline,
+  sectionLines,
   summary,
   toggledParts,
   anglesText,
@@ -128,6 +129,7 @@ const COLORS = {
   body: 0x909090,
   selected: 0xf0a030,
   selectedGrid: 0x804000,
+  section: 0xc00060,
 };
 
 let renderer = null;
@@ -568,7 +570,7 @@ function draw(geometry, keepView) {
   // hover outline (drawn on the old geometry) goes.
   selection = keptSelection(geometry, selection);
   outlineHover(null);
-  outlineStrip();
+  outlineSelection();
   paint();
   const s = summary(scene);
   status.textContent =
@@ -1091,32 +1093,41 @@ for (const b of document.querySelectorAll("#toolbar button[data-view]")) {
   });
 }
 
-let stripLines = null;
+let outline = [];
+let outlined = 0;
 
-/** T136: outline the selected strip. */
-function outlineStrip() {
-  if (stripLines !== null) {
-    stripLines.removeFromParent();
-    stripLines.geometry.dispose();
-    stripLines.material.dispose();
-    stripLines = null;
+/** T136: outline the selected strip; T2881: or the selected section's chord line, with a dot at its ends. */
+function outlineSelection() {
+  for (const o of outline) {
+    o.removeFromParent();
+    o.geometry.dispose();
+    o.material.dispose();
   }
-  if (selection?.kind === "strip") {
-    const flat = stripOutline(geometryAnswer, selection.index, selection.strip);
-    if (flat.length > 0) {
-      stripLines = new THREE.LineSegments(
-        geometryOf(flat),
-        new THREE.LineBasicMaterial({ color: COLORS.selected, depthTest: false }),
-      );
-      stripLines.renderOrder = 1;
-      airplane.add(stripLines);
-    }
+  outline = [];
+  const strip = selection?.kind === "strip";
+  const flat = strip
+    ? stripOutline(geometryAnswer, selection.index, selection.strip)
+    : sectionLines(geometryAnswer, selection);
+  outlined = flat.length / 6;
+  if (flat.length === 0) {
+    return;
+  }
+  // The section's surface is painted in the selection's colour: its line needs another.
+  const look = { color: strip ? COLORS.selected : COLORS.section, depthTest: false };
+  outline.push(new THREE.LineSegments(geometryOf(flat), new THREE.LineBasicMaterial(look)));
+  if (!strip) {
+    const dots = new THREE.PointsMaterial({ ...look, size: 7, sizeAttenuation: false });
+    outline.push(new THREE.Points(geometryOf(flat), dots));
+  }
+  for (const o of outline) {
+    o.renderOrder = 1;
+    airplane.add(o);
   }
 }
 
 function select(sel) {
   selection = sel ?? null;
-  outlineStrip();
+  outlineSelection();
   paint();
   render();
   vscode.postMessage({
@@ -1351,7 +1362,7 @@ function showStrip(surface, strip) {
 }
 
 /**
- * T2873: a surface, body or strip picked in the model tree: turn the camera
+ * T2873: a surface, body or strip picked in the model tree (T2881: or a section): turn the camera
  * to it when its middle is out of view, far enough out to see all of it.
  */
 function showSelection() {
@@ -1364,6 +1375,7 @@ function showSelection() {
       moved,
       target: [...view.target],
       distance: view.distance,
+      lines: outlined,
     });
   endTurn();
   if (box === null) {

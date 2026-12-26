@@ -143,9 +143,13 @@ pub enum Command {
         /// The .avl file, or - to read it from standard input (AFILE and
         /// BFILE files are then found from the current folder); a .toml
         /// sweep file gets the checks `volar sweep` makes before solving,
-        /// and takes no other option but --json
-        file: PathBuf,
-        /// Print the result as one JSON object (see docs/cli-json.md)
+        /// and takes no other option but --json. Several files are checked
+        /// in turn, each under a line with its name, and the exit code is
+        /// the worst of theirs
+        #[arg(required = true, value_name = "FILE")]
+        files: Vec<PathBuf>,
+        /// Print the result as one JSON object, or for several files an
+        /// array of them (see docs/cli-json.md)
         #[arg(long)]
         json: bool,
         /// After the report, print AVL's variable/constraint table with the
@@ -185,12 +189,14 @@ pub enum Command {
         /// the run cases are solved with the polars (swept when the side
         /// file has the swept line, which the summary line then names);
         /// with --json, a polars
-        /// object [default: NAME.polars beside the .avl file, if any]
+        /// object; for one .avl file
+        /// [default: NAME.polars beside the .avl file, if any]
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
         /// Print the text AVL 3.52 prints while it loads the file, byte for
         /// byte, instead of the report, to compare with AVL's screen (exit
-        /// code 2 for a file whose text VOLAR does not have in full)
+        /// code 2 for a file whose text VOLAR does not have in full); for
+        /// one .avl file
         #[arg(
             long,
             conflicts_with_all = ["json", "controls", "designs", "airfoils", "limits", "names",
@@ -211,9 +217,14 @@ pub enum Command {
         json: bool,
         /// Also print the apparent mass and inertia of the air around the
         /// .avl file's configuration after the summary, as AVL's start-up
-        /// does (text output only)
-        #[arg(long, conflicts_with = "json")]
+        /// does; with --json, `apparent`, with each surface's share
+        #[arg(long)]
         apparent: bool,
+        /// With --apparent: also print each surface's share of it in
+        /// percent, and all of it over the airplane's own mass and inertia
+        /// (VOLAR's own; an image counts with its surface)
+        #[arg(long, requires = "apparent")]
+        by_surface: bool,
     },
     /// Print a configuration (.avl) rewritten in VOLAR's layout (every value
     /// AVL reads is kept; comments and spacing are not)
@@ -979,6 +990,14 @@ pub enum Command {
         critical_mach: bool,
         #[command(flatten)]
         targets: TrimArgs,
+        /// Also print how far each trimmed case's CL and CDind are from
+        /// their values on an endlessly fine mesh, as `volar solve
+        /// --convergence` does (VOLAR's own): the mesh with twice the
+        /// vortices is solved at the trimmed state (the same angles, rates
+        /// and deflections), not trimmed again; with --json, each case's
+        /// `convergence`
+        #[arg(long, conflicts_with_all = ["polars", "trailing_legs", "no_profile_drag", "body_velocity"])]
+        convergence: bool,
         /// Also print the vortex strengths and loads of each element (AVL's
         /// FE listing) after each trimmed case; with --json, each strip
         /// gains its vortices' Delta Cp as "dcp" and their places along the

@@ -6,7 +6,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl supra` in
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-cases.keys > <here>/supra-cases.log
+<repo>/tools/record_avl.sh supra <here>/supra-cases.keys <here>/supra-cases.log
 ```
 
 OPER, then: `3`, `9` and `0` (limited to 5 and 1), `1.5` ("Invalid

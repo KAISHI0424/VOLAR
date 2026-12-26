@@ -5,7 +5,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl SAMPLE` in a copy of
 `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> SAMPLE < <here>/SESSION.keys > <here>/SESSION.log
+<repo>/tools/record_avl.sh SAMPLE <here>/SESSION.keys <here>/SESSION.log
 ```
 
 The items `S`, `CC`, `CW` and `CS` run `ENCALC`, which puts the design

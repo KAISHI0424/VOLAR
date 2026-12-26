@@ -6,7 +6,7 @@ the samples' own files with the keystrokes in each `.keys` file; the
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-menu.keys > <here>/supra-menu.log
+<repo>/tools/record_avl.sh supra <here>/supra-menu.keys <here>/supra-menu.log
 ```
 
 - `supra-menu`: MODE, `?` (menu again), three unknown commands (`xyz`,

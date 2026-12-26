@@ -308,11 +308,11 @@ fn lines_the_main_menu_does_not_have_get_a_note() {
         )
     );
     // Before the reason of a stop, and none for what the menus answer.
-    let stop = note("oper\n\nxyz\n\u{e9}a\n", "unknown-stop");
+    let stop = note("oper\n\nxyz\nmset 1.5\n", "unknown-stop");
     let lines: Vec<&str> = stop.lines().collect();
     assert_eq!(lines.len(), 2, "{stop}");
     assert!(lines[0].contains("line 3: the main menu has no command \"xyz\""));
-    assert!(lines[1].contains("\u{e9}A"), "{stop}");
+    assert!(lines[1].contains("\"MSET\""), "{stop}");
     for (keys, tag) in [
         ("oper\nnosuch\n\n\nmset 9\nquit\n", "unknown-oper"),
         ("quit\nfs\n", "unknown-after"),
@@ -323,6 +323,111 @@ fn lines_the_main_menu_does_not_have_get_a_note() {
         let out = replay(&dir, &runs_dir().join("plane.avl"), &k);
         assert!(out.stderr.is_empty(), "{keys:?}");
     }
+}
+
+/// T3211: Windows' programs save text with a byte order mark, or as UTF-16.
+/// AVL reads a UTF-8 mark as part of the first command, so the replay does
+/// too, with a note that names it; UTF-16 is no text to AVL and is refused,
+/// as keystrokes and as `--check`'s log, whose own mark is passed over.
+#[test]
+fn byte_order_marks() {
+    let dir = scratch("marks");
+    let write = |name: &str, bytes: &[u8]| {
+        let p = dir.join(name);
+        std::fs::write(&p, bytes).unwrap();
+        p
+    };
+    let plane = runs_dir().join("plane.avl");
+    let err = |out: &Output| String::from_utf8(out.stderr.clone()).unwrap();
+    let keys = "oper\nft\n\nmsho\nquit\n";
+    let plain = replay(&dir, &plane, &write("plain.keys", keys.as_bytes()));
+    assert!(plain.status.success() && plain.stderr.is_empty());
+
+    // The first line's command is unknown: OPER is not entered, and `ft` is
+    // the main menu's. Only the mark is named, not a blank line too many.
+    let marked = [&b"\xef\xbb\xbf"[..], keys.as_bytes()].concat();
+    let k = write("marked.keys", &marked);
+    let out = replay(&dir, &plane, &k);
+    assert_eq!(out.status.code(), Some(0));
+    let unknown = |com: &[u8]| {
+        [
+            b" ",
+            com,
+            b" command not recognized.  Type a \"?\" for list\n",
+        ]
+        .concat()
+    };
+    let start = [unknown(b"\xef\xbb\xbfO"), unknown(b"FT  ")].concat();
+    assert!(out.stdout.starts_with(&start), "{}", err(&out));
+    assert!(plain.stdout.ends_with(&out.stdout[start.len()..]));
+    assert_eq!(
+        err(&out),
+        format!(
+            "volar replay: note: {} starts with a UTF-8 byte order mark, which AVL reads as part \
+             of the first command; save it without one\n",
+            k.display()
+        )
+    );
+
+    // UTF-16, of either order, with exit code 1 and nothing printed.
+    let reason = "is UTF-16 text (Windows PowerShell's > and Notepad's \"UTF-16\" write it), \
+                  which AVL can't read: save it as UTF-8 without a byte order mark\n";
+    let both = |text: &str| {
+        let units = || std::iter::once(0xfeff).chain(text.encode_utf16());
+        [
+            units().flat_map(u16::to_le_bytes).collect::<Vec<u8>>(),
+            units().flat_map(u16::to_be_bytes).collect(),
+        ]
+    };
+    for wide in both(keys) {
+        let k = write("wide.keys", &wide);
+        let out = replay(&dir, &plane, &k);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        assert_eq!(err(&out), format!("volar replay: {} {reason}", k.display()));
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .arg("replay")
+            .arg(&plane)
+            .arg("-")
+            .write_stdin(wide)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(err(&out), format!("volar replay: standard input {reason}"));
+    }
+
+    // The log of a session, as AVL wrote it, with a mark, and in UTF-16.
+    let data = workspace_root().join("tests/data/topunknown");
+    let log = std::fs::read(data.join("plane-unknown.log")).unwrap();
+    let check = |log: &Path| {
+        Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .arg("replay")
+            .arg(runs_dir().join("plane"))
+            .arg(data.join("plane-unknown.keys"))
+            .args(["--start-up", "--round-off", "--check"])
+            .arg(log)
+            .output()
+            .unwrap()
+    };
+    let marked = write("marked.log", &[&b"\xef\xbb\xbf"[..], &log].concat());
+    assert_eq!(check(&marked).status.code(), Some(0));
+    let text = String::from_utf8(log).unwrap();
+    for wide in both(&text) {
+        let l = write("wide.log", &wide);
+        let out = check(&l);
+        assert_eq!(out.status.code(), Some(1));
+        let name = l.display();
+        assert!(
+            err(&out).ends_with(&format!("volar replay: --check {name}: {name} {reason}")),
+            "{}",
+            err(&out)
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -348,9 +453,10 @@ fn unsupported_commands_exit_2_with_their_name() {
             "Run-case parameters for eigenmode analyses",
         ),
         (
-            "oper\n\n\u{e9}a\n",
+            // An index AVL would round.
+            "oper\n\nmset 1.5\n",
             "top",
-            "the top-level command \"\u{e9}A\" is not replayed by VOLAR",
+            "the top-level command \"MSET\" is not replayed by VOLAR",
             " Operation of run case",
         ),
     ] {
@@ -1681,6 +1787,57 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             }
             files.join("plane.avl")
         }
+        "accents/plane-midway-mass" | "accents/plane-midway-load" => {
+            // The first Latin-1 file comes after names typed in UTF-8.
+            let midway = data.join("accents/midway");
+            for f in ["plane.avl", "plane.mass", "plane.run"] {
+                copy(runs_dir().join(f), files.join(f));
+            }
+            copy(midway.join("wing.avl"), files.join("fl\u{fc}gel.avl"));
+            copy(
+                midway.join("units.mass"),
+                files.join("gr\u{f6}\u{df}e.mass"),
+            );
+            let plain = runs_dir().join("plane.mass");
+            copy(plain, files.join("gr\u{f6}\u{df}er.mass"));
+            files.join("plane.avl")
+        }
+        "accents/plane-model-names" => {
+            // A Latin-1 mass file beside a model with UTF-8 names.
+            for f in ["plane.avl", "plane.mass", "plane.run", "rumpf.dat"] {
+                copy(data.join("accents/utf8").join(f), files.join(f));
+            }
+            copy(
+                data.join("accents/midway/units.mass"),
+                files.join("units.mass"),
+            );
+            files.join("plane.avl")
+        }
+        "accents/plane-model-units" => {
+            // A Latin-1 model loaded beside a mass file's UTF-8 units.
+            for f in ["plane.avl", "plane.mass", "plane.run"] {
+                copy(runs_dir().join(f), files.join(f));
+            }
+            let midway = data.join("accents/midway");
+            copy(midway.join("units-utf8.mass"), files.join("whole.mass"));
+            copy(midway.join("wing.avl"), files.join("fl\u{fc}gel.avl"));
+            files.join("plane.avl")
+        }
+        "accents/plane-names-latin1" | "accents/plane-names-utf8" => {
+            // `MASS`, `LOAD` and `CASE` read files with accented names.
+            let from = data.join("accents/latin1");
+            for (f, copies) in [
+                ("plane.avl", &["plane.avl", "fl\u{fc}gel.avl"][..]),
+                ("plane.mass", &["plane.mass", "gr\u{f6}\u{df}e.mass"]),
+                ("plane.run", &["plane.run", "f\u{e4}lle.run"]),
+                ("rumpf.dat", &["rumpf.dat"]),
+            ] {
+                for to in copies {
+                    copy(from.join(f), files.join(to));
+                }
+            }
+            files.join("plane.avl")
+        }
         "opermach/plane-machs" => {
             copy(data.join("opermach/machs.run"), files.join("machs.run"));
             runs_dir().join("plane.avl")
@@ -1759,10 +1916,11 @@ fn every_recorded_session_matches_or_is_known() {
             .args(["--start-up", "--json", "--round-off", "--skip-mode-shapes"])
             .output()
             .unwrap();
-        // T3135: one session types what the main menu does not have.
+        // T3135: these sessions type what the main menu does not have, and
+        // T3211: one starts with a byte order mark, which its note names.
         assert_eq!(
             String::from_utf8_lossy(&out.stderr).contains(": the main menu has no command"),
-            name == "topunknown/plane-unknown",
+            name.starts_with("topunknown/") && name != "topunknown/plane-mark",
             "{name}"
         );
         if out.stdout.is_empty() {
@@ -1793,7 +1951,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (187, 155));
+        assert_eq!((sessions.len(), without_avl), (196, 164));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -2257,97 +2415,103 @@ fn unit_names_cut_inside_a_character_print_avls_bytes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// T1550: such unit names beside a title that is UTF-8 text can't be printed
-/// a byte per character: the replay stops and says so, at start-up, at `MASS`
-/// and at `LOAD`, and goes on when the text is plain.
+/// T1550, T3203, T3208: such unit names beside UTF-8 text (a surface's name or
+/// the title), whichever file is read first, at start-up, at `MASS` or at
+/// `LOAD`: each text keeps its own bytes, as in AVL, which knows no letters.
 #[test]
-fn unit_names_of_bytes_beside_utf8_text_stop_the_replay() {
+fn unit_names_of_bytes_beside_utf8_text_keep_their_bytes() {
     let data = workspace_root().join("tests/data/masscmd");
     let dir = scratch("encodings");
     let plane = std::fs::read_to_string(runs_dir().join("plane.avl")).unwrap();
-    assert!(plane.contains("Plane Vanilla"));
-    let title = |name: &str, t: &[u8]| {
-        let (a, b) = plane.split_once("Plane Vanilla").unwrap();
+    let named = |name: &str, old: &str, t: &[u8]| {
+        let (a, b) = plane.split_once(old).unwrap();
         std::fs::write(dir.join(name), [a.as_bytes(), t, b.as_bytes()].concat()).unwrap();
     };
-    title("utf8.avl", "Fl\u{fc}gel".as_bytes());
-    title("latin.avl", b"Fl\xfcgel");
-    title("plain.avl", b"Wing");
-    title("atstart.avl", "Fl\u{fc}gel".as_bytes());
-    std::fs::copy(data.join("latin.mass"), dir.join("atstart.mass")).unwrap();
+    let utf8 = "Fl\u{fc}gel".as_bytes();
+    for (name, old, t) in [
+        ("surface.avl", "WING", utf8),
+        ("surfacestart.avl", "WING", utf8),
+        ("title.avl", "Plane Vanilla", utf8),
+        ("titlestart.avl", "Plane Vanilla", utf8),
+        ("latin.avl", "Plane Vanilla", b"Fl\xfcgel"),
+        ("plain.avl", "Plane Vanilla", b"Wing"),
+    ] {
+        named(name, old, t);
+    }
     for f in ["splitunit.mass", "latin.mass", "short.mass"] {
         std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    for f in ["surfacestart.mass", "titlestart.mass"] {
+        std::fs::copy(data.join("latin.mass"), dir.join(f)).unwrap();
     }
     // UTF-8 names that AVL does not cut stay UTF-8 text.
     let short = std::fs::read_to_string(data.join("short.mass")).unwrap();
     std::fs::write(dir.join("whole.mass"), short.replace(" slug", " \u{b5}g")).unwrap();
-    let why = "a unit name, title or name with characters past ASCII is not UTF-8 text as AVL \
-               keeps it, and another one is";
-    let head = "volar replay: a.keys: the top-level command";
-    for (file, keys, code, said) in [
+    let listings = "msho\noper\nx\nft\n\nfn\n\n\n";
+    // AVL's 60 columns of the title are bytes, two of them the letter's.
+    let title = |t: &[u8]| {
+        let mut line = [b"\n Configuration: ", t].concat();
+        line.resize(line.len() + 60 - t.len(), b' ');
+        line.push(b'\n');
+        line
+    };
+    // A surface's name ends its row of `FN`.
+    let row = [b"   ", utf8, b"\n"].concat();
+    let split = [b"a".as_slice(), &[0xe2, 0x82, 0xac].repeat(10), &[0xe2]].concat();
+    let latin = [b"a".as_slice(), &[0xb0; 11]].concat();
+    let whole = "  \u{b5}g\n".as_bytes().to_vec();
+    let latin1_title = title(b"Fl\xfcgel");
+    for (file, keys, shown) in [
+        ("surface.avl", "mass splitunit.mass", [&split, &row]),
+        ("surface.avl", "mass latin.mass", [&latin, &row]),
+        ("surfacestart.avl", "msho", [&latin, &row]),
         (
-            "utf8.avl",
-            "mass splitunit.mass\n",
-            2,
-            format!("{head} \"MASS\" is not replayed by VOLAR here: {why}\n"),
+            "plain.avl",
+            "mass latin.mass\nload surface.avl\nmass latin.mass",
+            [&latin, &row],
         ),
+        ("title.avl", "mass latin.mass", [&latin, &title(utf8)]),
+        ("titlestart.avl", "msho", [&latin, &title(utf8)]),
         (
-            "utf8.avl",
-            "mass latin.mass\n",
-            2,
-            format!("{head} \"MASS\" is not replayed by VOLAR here: {why}\n"),
+            "plain.avl",
+            "mass latin.mass\nload title.avl",
+            [&latin, &title(utf8)],
         ),
         (
             "plain.avl",
-            "mass latin.mass\nload utf8.avl\n",
-            2,
-            format!("{head} \"LOAD\" is not replayed by VOLAR here: {why}\n"),
+            "mass whole.mass\nload latin.avl",
+            [&whole, &latin1_title],
         ),
-        (
-            "plain.avl",
-            "mass whole.mass\nload latin.avl\n",
-            2,
-            format!("{head} \"LOAD\" is not replayed by VOLAR here: {why}\n"),
-        ),
-        (
-            "atstart.avl",
-            "",
-            2,
-            format!("volar replay: atstart.avl: not replayed by VOLAR: {why}\n"),
-        ),
-        ("utf8.avl", "mass whole.mass\n", 0, String::new()),
+        ("surface.avl", "mass whole.mass", [&whole, &row]),
         (
             "latin.avl",
-            "mass whole.mass\nmass splitunit.mass\n",
-            0,
-            String::new(),
+            "mass whole.mass\nmass splitunit.mass",
+            [&split, &latin1_title],
         ),
         (
             "plain.avl",
-            "mass latin.mass\nload plain.avl\nload latin.avl\n",
-            0,
-            String::new(),
+            "mass latin.mass\nload plain.avl\nload latin.avl",
+            [&latin, &latin1_title],
         ),
         (
             "plain.avl",
-            "mass short.mass\nload latin.avl\n",
-            0,
-            String::new(),
+            "mass short.mass\nload latin.avl",
+            [&latin1_title, &latin1_title],
         ),
     ] {
-        std::fs::write(dir.join("a.keys"), format!("{keys}quit\n")).unwrap();
+        std::fs::write(dir.join("a.keys"), format!("{keys}\n{listings}quit\n")).unwrap();
         let out = Command::cargo_bin("volar")
             .unwrap()
             .current_dir(&dir)
             .args(["replay", file, "a.keys"])
             .output()
             .unwrap();
-        assert_eq!(out.status.code(), Some(code), "{file} {keys}");
-        assert_eq!(String::from_utf8_lossy(&out.stderr), said, "{file} {keys}");
-        if keys.starts_with("mass whole") {
-            // The same bytes, whatever the configuration's text is.
-            let unit = "  \u{b5}g\n".as_bytes();
-            assert!(out.stdout.windows(unit.len()).any(|w| w == unit), "{file}");
+        let what = format!("{file} {keys}");
+        assert_eq!(String::from_utf8_lossy(&out.stderr), "", "{what}");
+        assert_eq!(out.status.code(), Some(0), "{what}");
+        for text in shown {
+            let there = out.stdout.windows(text.len()).any(|w| w == text.as_slice());
+            assert!(there, "{what}: {}", String::from_utf8_lossy(text));
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -2656,11 +2820,11 @@ fn progress_counts_the_commands() {
     // It ends where the replay does: at a command it doesn't have, whose
     // words come after the count, and at `quit` before the file's end.
     let stops = dir.join("stops.keys");
-    std::fs::write(&stops, "oper\n\n\u{e9}a\nquit\n").unwrap();
+    std::fs::write(&stops, "oper\n\nmset 1.5\nquit\n").unwrap();
     let (code, _, err) = run("plane.avl", &stops, &["--progress"]);
     assert_eq!((code, err.len()), (Some(2), 4), "{err:?}");
     assert_eq!(err[..3], [line(1, 4), line(2, 4), line(3, 4)]);
-    assert!(err[3].contains("\u{e9}A"), "{err:?}");
+    assert!(err[3].contains("\"MSET\""), "{err:?}");
     std::fs::write(&stops, "oper\n\nquit\nleft\n").unwrap();
     let (code, _, err) = run("plane.avl", &stops, &["--progress"]);
     assert_eq!(

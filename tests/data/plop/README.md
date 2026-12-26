@@ -5,7 +5,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl plane` in a folder with
 the keystrokes in `plane-plop.keys`; the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-plop.keys > <here>/plane-plop.log
+<repo>/tools/record_avl.sh plane <here>/plane-plop.keys <here>/plane-plop.log
 ```
 
 It changes each option of the menu, by the command's own numbers and by the

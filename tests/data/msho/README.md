@@ -7,8 +7,8 @@ terminal text:
 
 ```
 cp -r reference/avl-3.52/runs /tmp/mhrec && cd /tmp/mhrec
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-msho.keys > <here>/plane-msho.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-msho.keys > <here>/supra-msho.log
+<repo>/tools/record_avl.sh plane <here>/plane-msho.keys <here>/plane-msho.log
+<repo>/tools/record_avl.sh supra <here>/supra-msho.keys <here>/supra-msho.log
 ```
 
 `MSHO` (MASSHO about the `.avl` file's reference point, a dashed line,

@@ -218,11 +218,138 @@ fn errors_are_exact() {
             .starts_with("volar mass: can't read no-such.avl: ")
     );
 
-    let out = volar(&runs_dir(), &["mass", "plane.mass", "--apparent", "--json"]);
+    let out = volar(&runs_dir(), &["mass", "plane.mass", "--by-surface"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(
         String::from_utf8(out.stderr)
             .unwrap()
-            .contains("the argument '--apparent' cannot be used with '--json'")
+            .contains("required arguments were not provided:\n  --apparent\n")
     );
+    // The same reasons in the JSON.
+    let out = volar(
+        &runs_dir(),
+        &[
+            "mass",
+            "plane.mass",
+            "--avl",
+            "no-such.avl",
+            "--apparent",
+            "--json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let message = v["error"]["message"].as_str().unwrap();
+    assert!(message.starts_with("can't read no-such.avl: "), "{v}");
+}
+
+/// T3117: `--by-surface` adds each surface's share after AVL's block, which
+/// stays as it is; the b737's fuselage strips, and bd, whose surfaces have
+/// images. The last line's pitch and yaw are docs/dynamics.md's 13.8 % and
+/// 13.0 %.
+#[test]
+fn the_share_of_each_surface() {
+    let head = "
+ Share of each surface (VOLAR's own; an image counts with its surface)
+
+                                              myy      mzz      Ixx      Iyy      Izz
+";
+    let dir = runs_dir();
+    for (name, table) in [
+        (
+            "b737",
+            " Wing                                        0.1 %   10.3 %   37.2 %   11.0 %    0.1 %
+ Stab                                        0.1 %    3.2 %    2.5 %   11.2 %    0.3 %
+ Fin                                         2.7 %    0.0 %    3.5 %    0.0 %    8.9 %
+ Fuselage H                                  0.0 %   83.2 %   25.4 %   75.6 %    0.0 %
+ Fuselage V Bottom                          35.4 %    0.0 %    9.2 %    0.0 %   28.6 %
+ Fuselage V Top                             58.8 %    0.0 %   16.4 %    0.0 %   60.2 %
+ Nacelle                                     3.0 %    3.3 %    5.8 %    2.2 %    1.9 %
+
+ all, over the airplane's own                1.2 %    1.3 %    2.1 %   13.8 %   10.6 %
+",
+        ),
+        (
+            "bd",
+            " WING                                       42.6 %   95.2 %   99.7 %   24.3 %    0.8 %
+ Horizontal tail                             0.0 %    4.8 %    0.2 %   75.7 %    0.0 %
+ Vertical tail                              57.4 %    0.0 %    0.1 %    0.0 %   99.2 %
+
+ all, over the airplane's own                1.2 %   16.0 %   36.4 %   13.0 %    3.3 %
+",
+        ),
+    ] {
+        let mass = format!("{name}.mass");
+        let plain = stdout(&dir, &["mass", &mass, "--apparent"]);
+        let got = stdout(&dir, &["mass", &mass, "--apparent", "--by-surface"]);
+        assert_eq!(got, format!("{plain}{head}{table}"), "{name}");
+    }
+    // Strips that all lie in y = 0 have no `mzz`, and massless items no
+    // share of the airplane's: dashes, not NaN.
+    let own = std::env::temp_dir().join(format!("volar-mass-shares-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&own).unwrap();
+    let fin = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nFin\n2 1 2 1\n\
+               SECTION\n1 0 0 1 0\nSECTION\n1 0 1 1 0\n";
+    std::fs::write(own.join("fin.avl"), fin).unwrap();
+    std::fs::write(own.join("fin.mass"), "0 0 0 0 1 1 1\n").unwrap();
+    let got = stdout(&own, &["mass", "fin.mass", "--apparent", "--by-surface"]);
+    let table = got.split(head).nth(1).unwrap();
+    assert_eq!(
+        table,
+        " Fin                                       100.0 %        -  100.0 %        -  100.0 %\n"
+    );
+    let _ = std::fs::remove_dir_all(&own);
+}
+
+/// `--json --apparent`: the block's numbers in full, each surface's own,
+/// which add up to them, and nothing else changed.
+#[test]
+fn the_json_has_the_shares() {
+    let dir = runs_dir();
+    for case in ["b737", "bd", "plane", "supra"] {
+        let mass = format!("{case}.mass");
+        let json = |more: &[&str]| -> serde_json::Value {
+            let text = stdout(&dir, &[&["mass", &mass, "--json"], more].concat());
+            serde_json::from_str(&text).unwrap()
+        };
+        let mut got = json(&["--apparent"]);
+        assert_eq!(got, json(&["--apparent", "--by-surface"]));
+        let apparent = got.as_object_mut().unwrap().remove("apparent").unwrap();
+        assert_eq!(got, json(&[]), "{case}");
+
+        let bytes = std::fs::read(dir.join(format!("{case}.avl"))).unwrap();
+        let file = volar_geom::input::load_avl_bytes(&bytes, &dir).unwrap();
+        let mesh = Mesh::from_avl(&file, &dir, false).unwrap();
+        let m = read_mass_file(&dir.join(&mass)).unwrap();
+        let a = apparent_mass(&mesh, m.length_unit.value);
+        let rho = m.density.value;
+        let surfaces = apparent["surfaces"].as_array().unwrap();
+        let names: Vec<_> = surfaces
+            .iter()
+            .map(|s| s["name"].as_str().unwrap())
+            .collect();
+        let want: Vec<_> = file.surfaces.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, want, "{case}");
+        for (group, key, k, l, sign) in [
+            ("mass", "mxx", 0, 0, 1.0),
+            ("mass", "myy", 1, 1, 1.0),
+            ("mass", "mzz", 2, 2, 1.0),
+            ("mass", "mxy", 0, 1, 1.0),
+            ("mass", "mxz", 0, 2, 1.0),
+            ("mass", "myz", 1, 2, 1.0),
+            ("inertia", "ixx", 0, 0, 1.0),
+            ("inertia", "iyy", 1, 1, 1.0),
+            ("inertia", "izz", 2, 2, 1.0),
+            ("inertia", "ixy", 0, 1, -1.0),
+            ("inertia", "ixz", 0, 2, -1.0),
+            ("inertia", "iyz", 1, 2, -1.0),
+        ] {
+            let of = |v: &serde_json::Value| v[group][key].as_f64().unwrap();
+            let tensor = if group == "mass" { a.mass } else { a.inertia };
+            assert_eq!(of(&apparent), sign * tensor[k][l] * rho, "{case} {key}");
+            let sum: f64 = surfaces.iter().map(of).sum();
+            let peak = (0..3).fold(0.0, |p: f64, i| p.max(tensor[i][i])) * rho;
+            assert!((sum - of(&apparent)).abs() <= 1e-12 * peak, "{case} {key}");
+        }
+    }
 }

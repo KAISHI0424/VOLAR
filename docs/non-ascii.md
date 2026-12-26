@@ -36,7 +36,7 @@ terminal, and any other file, is UTF-8 (T3191). `volar replay` also reads its
 keystrokes as UTF-8 or else as Latin-1, and stops when they are Latin-1
 beside a file with UTF-8 letters. UTF-8 keystrokes beside a Latin-1 file keep
 their bytes in the listings and saved files, as in AVL, and the files they
-name are the typed ones (T3192). Checked on `tests/data/accents/`: one model in both
+name are the typed ones (T3192, T3200). Checked on `tests/data/accents/`: one model in both
 encodings, with every listing AVL prints or writes.
 
 ## AVL's byte limits
@@ -152,7 +152,8 @@ where it has one:
   and 32 bytes (T287).
 - `tests/data/accents/`: every OPER and MODE listing of a model with
   accented names, as Latin-1 and as UTF-8 (T3167), and a UTF-8 session on
-  the Latin-1 one (T3192).
+  the Latin-1 one (T3192), and sessions whose first Latin-1 file comes after
+  names typed in UTF-8 (T3203) or after a model with UTF-8 names (T3208).
 - Coordinate files: the UTF-8 files of the `readbl` probe input,
   `tools/probes/data/coord_files.txt` (T288).
 

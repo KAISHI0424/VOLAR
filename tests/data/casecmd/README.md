@@ -8,8 +8,8 @@ and `plane-case-ask.keys`; the `.log` files are the terminal text:
 
 ```
 cp -r reference/avl-3.52/runs /tmp/carec && cp machs.run bad.run /tmp/carec && cd /tmp/carec
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-case.keys > <here>/plane-case.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-case-ask.keys > <here>/plane-case-ask.log
+<repo>/tools/record_avl.sh plane <here>/plane-case.keys <here>/plane-case.log
+<repo>/tools/record_avl.sh plane <here>/plane-case-ask.keys <here>/plane-case-ask.log
 ```
 
 `plane-case`: `CASE machs.run` (three cases, "Run cases read  ..." and

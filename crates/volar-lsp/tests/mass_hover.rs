@@ -1243,3 +1243,71 @@ fn unit_names_complete_after_the_number() {
     assert!(items("Lunit = 1 ft/").is_empty());
     assert_eq!(mass_completion("Lu", Position::new(0, 2)).len(), 5);
 }
+
+/// T3196: AVL keeps 32 bytes of a unit's name, so 20 accented letters stay
+/// whole in a Latin-1 file, saved or with unsaved edits, and are cut to 16 in
+/// a UTF-8 one. The hints and hovers print what `volar mass` reads.
+#[test]
+fn a_latin1_files_names_are_cut_by_its_bytes() {
+    use lsp_server::{Notification, Request};
+    use lsp_types::notification::{DidOpenTextDocument, Notification as _};
+    use lsp_types::request::{HoverRequest, InlayHintRequest, Request as _};
+    let name = "\u{e9}".repeat(20);
+    let text = format!("Lunit = 1 m\nMunit = 1 {name}\nTunit = 1 s\n#\n2. 1. 0. 0. 0. 0. 0.\n");
+    let dir = std::env::temp_dir().join(format!("volar-lsp-mass-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (latin1, letters) in [(true, 20), (false, 16)] {
+        for edited in [false, true] {
+            let path = dir.join(format!("m{latin1}{edited}.mass"));
+            let bytes = |t: &str| {
+                if latin1 {
+                    volar_io::text::latin1_bytes(t).unwrap()
+                } else {
+                    t.as_bytes().to_vec()
+                }
+            };
+            std::fs::write(&path, bytes(&text)).unwrap();
+            let open = if edited {
+                text.replace("2. 1.", "3. 1.")
+            } else {
+                text.clone()
+            };
+            let read = volar_io::mass::parse_mass_bytes(&bytes(&open));
+            let unit = &read.mass_unit.unit;
+            assert_eq!(*unit, "\u{e9}".repeat(letters));
+
+            let uri = volar_lsp::diagnostics::path_to_uri(&path).unwrap();
+            let mut server = volar_lsp::Server::new();
+            server.handle_notification(Notification::new(
+                DidOpenTextDocument::METHOD.to_string(),
+                serde_json::json!({"textDocument": {
+                    "uri": uri, "languageId": "avl-mass", "version": 1, "text": open,
+                }}),
+            ));
+            let mut ask = |method: &str, more: serde_json::Value| {
+                let mut p = more;
+                p["textDocument"] = serde_json::json!({ "uri": uri });
+                let r = Request::new(1.into(), method.to_string(), p);
+                serde_json::to_string(&server.handle_request(r)).unwrap()
+            };
+            let all = serde_json::json!({"start": {"line": 0, "character": 0},
+                "end": {"line": 9, "character": 0}});
+            let hints = ask(
+                InlayHintRequest::METHOD,
+                serde_json::json!({ "range": all }),
+            );
+            let mass = if edited { 3 } else { 2 };
+            let total = format!("total {mass} {unit}, CG x 1 y 0 z 0 m");
+            assert!(hints.contains(&total), "{latin1} {edited}: {hints}");
+            let at = serde_json::json!({"line": 1, "character": 1});
+            let hover = ask(HoverRequest::METHOD, serde_json::json!({ "position": at }));
+            for q in [
+                read.derived_units().density.unit,
+                read.derived_units().inertia.unit,
+            ] {
+                assert!(hover.contains(&format!("`{q}`")), "{q}: {hover}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

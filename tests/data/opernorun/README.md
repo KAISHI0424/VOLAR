@@ -6,7 +6,7 @@ holding only copies of `reference/avl-3.52/runs/plane.avl` and
 `plane-norun-x.keys`; the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-norun-x.keys > <here>/plane-norun-x.log
+<repo>/tools/record_avl.sh plane <here>/plane-norun-x.keys <here>/plane-norun-x.log
 ```
 
 OPER, `M`, `v 20`, a blank line out of PARMOD, `X` (the all-zero default

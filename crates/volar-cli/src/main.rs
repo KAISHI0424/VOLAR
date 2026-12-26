@@ -44,7 +44,7 @@ fn run(cli: Cli) -> ExitCode {
     }
     match cli.command {
         Command::Check {
-            file,
+            files,
             json,
             controls,
             designs,
@@ -55,52 +55,106 @@ fn run(cli: Cli) -> ExitCode {
             polars,
             avl_text,
         } => {
+            let of_models = [controls, designs, airfoils, limits, names, solve, avl_text]
+                .contains(&true)
+                || polars.is_some();
             // T2223: a sweep file gets the sweep's own checks.
-            if file.extension().is_some_and(|e| e == "toml") {
-                if [controls, designs, airfoils, limits, names, solve, avl_text].contains(&true)
-                    || polars.is_some()
-                {
-                    eprintln!(
-                        "volar check: {} is a sweep file: its check takes only --json",
-                        file.display()
-                    );
-                    return ExitCode::FAILURE;
+            let sweep_file = |file: &std::path::Path| -> Option<Result<(), ExitCode>> {
+                let is = file.extension().is_some_and(|e| e == "toml");
+                is.then(|| {
+                    if of_models {
+                        eprintln!(
+                            "volar check: {} is a sweep file: its check takes only --json",
+                            file.display()
+                        );
+                        return Err(ExitCode::FAILURE);
+                    }
+                    Ok(())
+                })
+            };
+            let one = |file: &std::path::Path| -> ExitCode {
+                match sweep_file(file) {
+                    Some(Ok(())) => return sweep::check(file, json),
+                    Some(Err(code)) => return code,
+                    None => {}
                 }
-                return sweep::check(&file, json);
-            }
-            if avl_text {
-                return check::avl_text(&file);
-            }
-            let code = check::run(
-                &file,
-                json,
-                (controls, designs, airfoils),
-                limits,
-                names,
-                polars.as_deref(),
-            );
-            if !solve || code != std::process::ExitCode::SUCCESS {
-                code
-            } else {
+                if avl_text {
+                    return check::avl_text(file);
+                }
+                let code = check::run(
+                    file,
+                    json,
+                    (controls, designs, airfoils),
+                    limits,
+                    names,
+                    polars.as_deref(),
+                );
+                if !solve || code != ExitCode::SUCCESS {
+                    return code;
+                }
                 solve::run(
-                    &file,
+                    file,
                     volar_cli::cli::CaseArg::All,
                     &solve::Overrides::default(),
                     solve::Listings {
                         quiet: true,
                         check_solve: true,
-                        polars,
+                        polars: polars.clone(),
                         ..solve::Listings::default()
                     },
                 )
+            };
+            if let [file] = &files[..] {
+                return one(file);
             }
+            // T3097: several files, each as alone.
+            if let Some(why) = check::not_for_several(&files, polars.is_some(), avl_text) {
+                eprintln!("volar check: {why}");
+                return ExitCode::from(2);
+            }
+            let mut worst = ExitCode::SUCCESS;
+            if json {
+                let mut objects = Vec::new();
+                for file in &files {
+                    let (text, passed) = match sweep_file(file) {
+                        Some(Ok(())) => sweep::check_json(file),
+                        Some(Err(code)) => return code,
+                        None => check::file_json(
+                            file,
+                            check::JsonLists {
+                                controls,
+                                designs,
+                                airfoils,
+                                limits,
+                            },
+                            None,
+                        ),
+                    };
+                    objects.push(text.trim_end().to_string());
+                    if !passed {
+                        worst = ExitCode::FAILURE;
+                    }
+                }
+                println!("[{}]", objects.join(","));
+                return worst;
+            }
+            for (k, file) in files.iter().enumerate() {
+                let blank = if k == 0 { "" } else { "\n" };
+                println!("{blank}==> {} <==", file.display());
+                let code = one(file);
+                if code != ExitCode::SUCCESS {
+                    worst = code;
+                }
+            }
+            worst
         }
         Command::Mass {
             file,
             avl,
             json,
             apparent,
-        } => mass::run(&file, avl.as_deref(), json, apparent),
+            by_surface,
+        } => mass::run(&file, avl.as_deref(), json, (apparent, by_surface)),
         Command::Fmt {
             file,
             check,
@@ -949,6 +1003,7 @@ fn run(cli: Cli) -> ExitCode {
             kappa,
             critical_mach,
             targets,
+            convergence,
             elements,
             mrf,
             json,
@@ -980,6 +1035,7 @@ fn run(cli: Cli) -> ExitCode {
                 wave_drag,
                 kappa,
                 critical_mach,
+                convergence,
                 ..Default::default()
             },
         ),

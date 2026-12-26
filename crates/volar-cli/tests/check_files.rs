@@ -1,0 +1,175 @@
+//! T3097: `volar check FILE...` with several files: each one's text as
+//! alone, under a line with its name, `--json` an array of the single
+//! files' objects, and the exit code the worst of theirs.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use serde_json::Value;
+use volar_testdata::{runs_dir, test_id};
+
+fn check(dir: &Path, args: &[&str]) -> Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_volar"))
+        .current_dir(dir)
+        .arg("check")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// Two models and a sweep file that pass (`plane.avl`, `vanilla.avl`,
+/// `ok.toml`), a model AVL refuses, one whose run file AVL stops on, a
+/// sweep file that is refused, and a name of no file.
+const FILES: [&str; 7] = [
+    "plane.avl",
+    "ok.toml",
+    "stops.avl",
+    "vanilla.avl",
+    "refused.avl",
+    "bad.toml",
+    "missing.avl",
+];
+
+fn folder(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("volar-check-files-{tag}-{}", test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in [
+        "plane.avl",
+        "plane.run",
+        "plane.mass",
+        "vanilla.avl",
+        "vanilla.run",
+        "sd7037.dat",
+    ] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let head = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1 4 1\n";
+    let wing = format!("{head}SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n");
+    write("refused.avl", &wing.replace("0 1 0 1 0", "0 1 x 1 0"));
+    write("stops.avl", &wing);
+    write(
+        "stops.run",
+        "\n Run case  1:  one\n\n alpha -> alpha = 1\n\n velocity =\n",
+    );
+    let sweep =
+        "[sweep]\nmodel = \"plane.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = [1, 2]\n";
+    write("ok.toml", sweep);
+    write("bad.toml", &sweep.replace("plane.avl", "gone.avl"));
+    dir
+}
+
+#[test]
+fn the_text_of_each_file_under_its_name() {
+    let dir = folder("text");
+    let alone: Vec<Output> = FILES.iter().map(|f| check(&dir, &[f])).collect();
+    let codes: Vec<_> = alone.iter().map(|o| o.status.code().unwrap()).collect();
+    assert_eq!(codes, [0, 0, 1, 0, 1, 1, 1]);
+    for picked in [&[0, 1, 2, 3, 4, 5, 6][..], &[3, 0, 1], &[4, 0], &[0, 0]] {
+        let names: Vec<&str> = picked.iter().map(|&k| FILES[k]).collect();
+        let got = check(&dir, &names);
+        let (mut out, mut err) = (Vec::<u8>::new(), Vec::<u8>::new());
+        for (n, &k) in picked.iter().enumerate() {
+            let blank = if n == 0 { "" } else { "\n" };
+            out.extend(format!("{blank}==> {} <==\n", FILES[k]).into_bytes());
+            out.extend(&alone[k].stdout);
+            err.extend(&alone[k].stderr);
+        }
+        assert_eq!(
+            String::from_utf8_lossy(&got.stdout),
+            String::from_utf8_lossy(&out),
+            "{names:?}"
+        );
+        assert_eq!(got.stderr, err, "{names:?}");
+        let worst = picked.iter().map(|&k| codes[k]).max();
+        assert_eq!(got.status.code(), worst, "{names:?}");
+    }
+    // The options go to each model, --solve too.
+    let of = |f: &str| check(&dir, &["--limits", "--solve", f]).stdout;
+    let got = check(&dir, &["plane.avl", "--limits", "--solve", "vanilla.avl"]);
+    let want = [
+        &b"==> plane.avl <==\n"[..],
+        &of("plane.avl"),
+        b"\n==> vanilla.avl <==\n",
+        &of("vanilla.avl"),
+    ]
+    .concat();
+    assert_eq!(
+        String::from_utf8_lossy(&got.stdout),
+        String::from_utf8_lossy(&want)
+    );
+    assert_eq!(got.status.code(), Some(0));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_json_is_an_array_of_the_files_objects() {
+    let dir = folder("json");
+    let json = |args: &[&str]| -> (Value, Option<i32>) {
+        let out = check(&dir, &[&["--json"], args].concat());
+        assert!(out.stderr.is_empty(), "{args:?}");
+        assert_eq!(out.stdout.iter().filter(|b| **b == b'\n').count(), 1);
+        (
+            serde_json::from_slice(&out.stdout).unwrap(),
+            out.status.code(),
+        )
+    };
+    let (got, code) = json(&FILES);
+    assert_eq!(code, Some(1));
+    let got = got.as_array().unwrap();
+    assert_eq!(got.len(), FILES.len());
+    for (v, f) in got.iter().zip(FILES) {
+        let (alone, _) = json(&[f]);
+        assert!(alone.is_object(), "{f}: one file stays one object");
+        assert_eq!(*v, alone, "{f}");
+        assert_eq!(v["file"], f);
+    }
+    // stops.avl's run file is no part of the JSON, as for one file.
+    let (_, code) = json(&["plane.avl", "ok.toml", "stops.avl"]);
+    assert_eq!(code, Some(0));
+    let (both, _) = json(&["plane.avl", "--limits", "vanilla.avl"]);
+    for (k, f) in ["plane.avl", "vanilla.avl"].iter().enumerate() {
+        assert_eq!(both[k], json(&["--limits", f]).0, "{f}");
+        assert!(both[k]["limits"].is_array(), "{f}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What belongs to one model is refused with several, and nothing printed;
+/// a sweep file still takes no model's option.
+#[test]
+fn what_several_files_do_not_take() {
+    let dir = folder("refused");
+    for (args, why) in [
+        (
+            &["--polars", "x.polars"][..],
+            "--polars names the side file of one .avl file: check the others apart",
+        ),
+        (
+            &["--avl-text"],
+            "--avl-text prints the text of one .avl file",
+        ),
+        (
+            &["-", "-"],
+            "standard input (-) can be only one of the files",
+        ),
+    ] {
+        let out = check(&dir, &[&["plane.avl", "vanilla.avl"], args].concat());
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(err, format!("volar check: {why}\n"));
+    }
+    let only = "volar check: ok.toml is a sweep file: its check takes only --json\n";
+    let out = check(&dir, &["--limits", "ok.toml", "plane.avl"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(String::from_utf8(out.stderr).unwrap(), only);
+    let plane = check(&dir, &["--limits", "plane.avl"]).stdout;
+    assert!(out.stdout.ends_with(&plane));
+    let out = check(&dir, &["--limits", "--json", "plane.avl", "ok.toml"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(String::from_utf8(out.stderr).unwrap(), only);
+    let _ = std::fs::remove_dir_all(&dir);
+}

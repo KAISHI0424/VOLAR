@@ -1,0 +1,593 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ ** Open error on file: plane
+    Trying alternative: plane.avl
+
+ Reading file: plane.avl  ...
+
+ Configuration: Flügel für 15° Schräglage, größer                           
+
+   Building surface: Tragflügel                              
+  
+   Building duplicate image-surface: Tragflügel (YDUP)                       
+
+   Building surface: Höhenleitwerk                           
+  
+   Building duplicate image-surface: Höhenleitwerk (YDUP)                    
+
+   Building surface: Seitenflosse, größte                    
+
+   Building body: Rümpf                                   
+     Reading body shape from file: rumpf.dat
+
+ Mach =    0.0000
+
+    1 Bodies
+    5 Solid surfaces
+   14 Strips
+   36 Vortices
+
+    4 Control variables
+    0 Design parameters
+
+ ---------------------------------------------------------------
+ Trying to read file: plane.mass  ...
+
+ Mass distribution read ...
+
+ Mass        =    10.00      Munit
+ Mass        =    10.00      kg
+
+ Ref. x,y,z  =   0.2500       0.000      0.5000E-01  Lunit
+ C.G. x,y,z  =   0.2500       0.000      0.5000E-01  Lunit
+ C.G. x,y,z  =   0.2500       0.000      0.5000E-01  m
+
+ Ixx -Ixy -Ixz   |    20.00      -0.000      -0.000      |
+      Iyy -Iyz = |                10.00      -0.000      |  kg-m^2
+           Izz   |                            30.00      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.5123      0.2550E-16  |  kg
+           mzz   |                            12.55      |
+
+ Ixx -Ixy -Ixz   |    115.2      0.7649E-15  -3.027      |
+      Iyy -Iyz = |                22.11      0.2982E-16  |  kg-m^2
+           Izz   |                            8.589      |
+
+ ---------------------------------------------------------------
+ Trying to read file: plane.run  ...
+
+
+ Run cases read  ...
+    1: 0° Schräge, größer                      
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>  
+ Mass distribution read ...
+
+ Mass        =    10.00      Munit
+ Mass        =    10.00      kg
+
+ Ref. x,y,z  =   0.2500       0.000      0.5000E-01  Lunit
+ C.G. x,y,z  =   0.2500       0.000      0.5000E-01  Lunit
+ C.G. x,y,z  =   0.2500       0.000      0.5000E-01  m
+
+ Ixx -Ixy -Ixz   |    20.00      -0.000      -0.000      |
+      Iyy -Iyz = |                10.00      -0.000      |  kg-m^2
+           Izz   |                            30.00      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.5123      0.2550E-16  |  kg
+           mzz   |                            12.55      |
+
+ Ixx -Ixy -Ixz   |    115.2      0.7649E-15  -3.027      |
+      Iyy -Iyz = |                22.11      0.2982E-16  |  kg-m^2
+           Izz   |                            8.589      |
+
+ Use MSET to apply these mass,inertias to run cases
+
+ AVL   c>  
+ Mass file  fehlt-Ã¶.mass  open error
+
+ AVL   c>   Enter mass filename: fehlt-Ã¶.mass
+
+ Mass file  fehlt-Ã¶.mass  open error
+
+ AVL   c>   Enter mass filename: fehlt-Ã¶.mass
+
+ Mass distribution read ...
+
+ Mass        =    10.00      Munit
+ Mass        =    10.00      kg
+
+ Ref. x,y,z  =   0.2500       0.000      0.5000E-01  Lunit
+ C.G. x,y,z  =   0.2500       0.000      0.5000E-01  Lunit
+ C.G. x,y,z  =   0.2500       0.000      0.5000E-01  m
+
+ Ixx -Ixy -Ixz   |    20.00      -0.000      -0.000      |
+      Iyy -Iyz = |                10.00      -0.000      |  kg-m^2
+           Izz   |                            30.00      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.5123      0.2550E-16  |  kg
+           mzz   |                            12.55      |
+
+ Ixx -Ixy -Ixz   |    115.2      0.7649E-15  -3.027      |
+      Iyy -Iyz = |                22.11      0.2982E-16  |  kg-m^2
+           Izz   |                            8.589      |
+
+ Use MSET to apply these mass,inertias to run cases
+
+ AVL   c>  
+ ** Open error on file: flÃ¼gel
+    Trying alternative: flÃ¼gel.avl
+
+ Reading file: flÃ¼gel.avl  ...
+
+ Configuration: Flügel für 15° Schräglage, größer                           
+
+   Building surface: Tragflügel                              
+  
+   Building duplicate image-surface: Tragflügel (YDUP)                       
+
+   Building surface: Höhenleitwerk                           
+  
+   Building duplicate image-surface: Höhenleitwerk (YDUP)                    
+
+   Building surface: Seitenflosse, größte                    
+
+   Building body: Rümpf                                   
+     Reading body shape from file: rumpf.dat
+
+ Mach =    0.0000
+
+    1 Bodies
+    5 Solid surfaces
+   14 Strips
+   36 Vortices
+
+    4 Control variables
+    0 Design parameters
+
+ Existing run cases will be used.
+ Issue CASE or CINI command if necessary.
+
+ AVL   c>  
+ ** Open error on file: fehlt-Ã¤
+    Trying alternative: fehlt-Ã¤.avl
+
+ ** Open error on file: fehlt-Ã¤.avl
+ ** File not processed. Current geometry may be corrupted.
+
+ AVL   c>   Enter input filename: fehlt-Ã¤.avl
+
+ Reading file: flÃ¼gel.avl  ...
+
+ Configuration: Flügel für 15° Schräglage, größer                           
+
+   Building surface: Tragflügel                              
+  
+   Building duplicate image-surface: Tragflügel (YDUP)                       
+
+   Building surface: Höhenleitwerk                           
+  
+   Building duplicate image-surface: Höhenleitwerk (YDUP)                    
+
+   Building surface: Seitenflosse, größte                    
+
+   Building body: Rümpf                                   
+     Reading body shape from file: rumpf.dat
+
+ Mach =    0.0000
+
+    1 Bodies
+    5 Solid surfaces
+   14 Strips
+   36 Vortices
+
+    4 Control variables
+    0 Design parameters
+
+ Existing run cases will be used.
+ Issue CASE or CINI command if necessary.
+
+ AVL   c>   Enter input filename: flÃ¼gel.avl
+
+ Reading file: flÃ¼gel.avl  ...
+
+ Configuration: Flügel für 15° Schräglage, größer                           
+
+   Building surface: Tragflügel                              
+  
+   Building duplicate image-surface: Tragflügel (YDUP)                       
+
+   Building surface: Höhenleitwerk                           
+  
+   Building duplicate image-surface: Höhenleitwerk (YDUP)                    
+
+   Building surface: Seitenflosse, größte                    
+
+   Building body: Rümpf                                   
+     Reading body shape from file: rumpf.dat
+
+ Mach =    0.0000
+
+    1 Bodies
+    5 Solid surfaces
+   14 Strips
+   36 Vortices
+
+    4 Control variables
+    0 Design parameters
+
+ Existing run cases will be used.
+ Issue CASE or CINI command if necessary.
+
+ AVL   c>  
+
+ Run cases read  ...
+    1: 0° Schräge, größer                      
+
+
+ AVL   c>  
+ Run case file  fehlt-Ã¼.run  open error
+
+ AVL   c>   Enter run case filename: fehlt-Ã¼.run
+
+ Run case file  fehlt-Ã¼.run  open error
+
+ AVL   c>   Enter run case filename: fehlt-Ã¼.run
+
+
+ Run cases read  ...
+    1: 0° Schräge, größer                      
+
+
+ AVL   c>  
+ Operation of run case 1/1:  0° Schräge, größer                      
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   2.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  Klöppe    ->  Klöppe      =   1.500         
+  D2  Querrude  ->  Querruder_gr=   2.000         
+  D3  Höhe      ->  Höhe        =   0.000         
+  D4  Ruder     ->  Ruder       =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>    Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   Klöppe     Querruder_gHöhe       Ruder      
+   1 -0.000E+00 -0.000E+00 -0.000E+00 -0.000E+00 -0.000E+00  0.150E+01  0.200E+01 -0.000E+00 -0.000E+00
+   2 -0.000E+00 -0.000E+00  0.000E+00 -0.000E+00  0.000E+00 -0.000E+00 -0.000E+00 -0.000E+00 -0.000E+00
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Flügel für 15° Schräglage, größer                           
+     # Surfaces =   5
+     # Strips   =  14
+     # Vortices =  36
+
+  Sref =  12.000       Cref =  1.0000       Bref =  12.000    
+  Xref = 0.25000       Yref =  0.0000       Zref = 0.50000E-01
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0° Schräge, größer                      
+
+  Alpha =   2.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   2.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =  -0.00163     Cltot =  -0.01510     Cl'tot =  -0.01506
+  CYtot =  -0.00883     Cmtot =  -0.08056
+  CZtot =  -0.33972     Cntot =   0.00114     Cn'tot =   0.00167
+
+  CLtot =   0.33945
+  CDtot =   0.01349
+  CDvis =   0.01000     CDind = 0.0034892
+  CLff  =   0.33943     CDff  = 0.0036793    | Trefftz
+  CYff  =  -0.00855         e =    0.8311    | Plane  
+
+   Klöppe          =   1.50000
+   Querruder_groß  =   2.00000
+   Höhe            =   0.00000
+   Ruder           =   0.00000
+
+ ---------------------------------------------------------------
+
+ Operation of run case 1/1:  0° Schräge, größer                      
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   2.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  Klöppe    ->  Klöppe      =   1.500         
+  D2  Querrude  ->  Querruder_gr=   2.000         
+  D3  Höhe      ->  Höhe        =   0.000         
+  D4  Ruder     ->  Ruder       =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>   Enter run case filename: fÃ¤lle.run
+ File  fÃ¤lle.run  exists.  Overwrite?  Y
+
+ Operation of run case 1/1:  0° Schräge, größer                      
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   2.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  Klöppe    ->  Klöppe      =   1.500         
+  D2  Querrude  ->  Querruder_gr=   2.000         
+  D3  Höhe      ->  Höhe        =   0.000         
+  D4  Ruder     ->  Ruder       =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>  
+ AVL   c>             3 Ixx         kg-m^2                          
+
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+ >  1    2.00      2.00     0.339     0.100E-01  0.00      20.0      1.23      0.00      0.00     0.250     0.500E-01  10.0      20.0      10.0      30.0    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   Klöppe     Querruder_gHöhe       Ruder      
+   1 -0.000E+00 -0.000E+00  0.000E+00 -0.000E+00  0.000E+00 -0.000E+00 -0.000E+00 -0.000E+00 -0.000E+00
+
+
+ Run case  1:  0° Schräge, größer                      
+
+  mode 1:  -60.1945       0.00000    
+ u  :    -0.1484     0.0000      v  :     0.0018     0.0000      x  :  0.2645E-02   0.000    
+ w  :     1.2737     0.0000      p  :    -0.0098     0.0000      y  : -0.1127E-03   0.000    
+ q  :    -0.9436     0.0000      r  :     0.0146     0.0000      z  : -0.2636E-01   0.000    
+ the:     0.0157     0.0000      phi:    -0.0002     0.0000      psi:  0.2433E-03   0.000    
+
+  mode 2:  -46.8228       0.00000    
+ u  :    -0.0328     0.0000      v  :    -0.2604     0.0000      x  :  0.6233E-03   0.000    
+ w  :     0.0127     0.0000      p  :     0.7396     0.0000      y  :  0.3462E-02   0.000    
+ q  :    -0.0144     0.0000      r  :     0.2563     0.0000      z  : -0.1665E-03   0.000    
+ the:     0.0003     0.0000      phi:     0.0158     0.0000      psi:  0.5473E-02   0.000    
+
+  mode 3:  -22.5208       0.00000    
+ u  :     0.1655     0.0000      v  :     0.0118     0.0000      x  : -0.6924E-02   0.000    
+ w  :    -0.6415     0.0000      p  :    -0.0038     0.0000      y  :  0.2708E-03   0.000    
+ q  :    -0.2901     0.0000      r  :    -0.0203     0.0000      z  :  0.1705E-01   0.000    
+ the:     0.0129     0.0000      phi:    -0.0002     0.0000      psi: -0.9011E-03   0.000    
+
+  mode 4:  -5.67160       2.88310    
+ u  :     0.2066     0.1923      v  :     2.3902     2.5877      x  : -0.4335E-02 -0.1967E-01
+ w  :    -0.1213    -0.0254      p  :    -0.0808     0.0479      y  :  0.1602      0.9382E-01
+ q  :    -0.0036    -0.0019      r  :    -1.3999    -0.2379      z  :  0.1344E-01  0.9574E-02
+ the:     0.0004     0.0005      phi:    -0.0147     0.0009      psi: -0.1792     -0.1330    
+
+  mode 5:  -5.67160      -2.88310    
+ u  :     0.2066    -0.1923      v  :     2.3902    -2.5877      x  : -0.4335E-02  0.1967E-01
+ w  :    -0.1213     0.0254      p  :    -0.0808    -0.0479      y  :  0.1602     -0.9382E-01
+ q  :    -0.0036     0.0019      r  :    -1.3999     0.2379      z  :  0.1344E-01 -0.9574E-02
+ the:     0.0004    -0.0005      phi:    -0.0147    -0.0009      psi: -0.1792      0.1330    
+
+  mode 6: -0.656978       0.00000    
+ u  :    -1.0571     0.0000      v  :    -0.0711     0.0000      x  :   1.596       0.000    
+ w  :     0.1025     0.0000      p  :     0.0054     0.0000      y  :  0.4824       0.000    
+ q  :     0.0159     0.0000      r  :    -0.0079     0.0000      z  :  0.5888       0.000    
+ the:    -0.0242     0.0000      phi:     0.0082     0.0000      psi: -0.1202E-01   0.000    
+
+  mode 7: -0.224080       0.00000    
+ u  :   -28.3627     0.0000      v  :    -0.6046     0.0000      x  :   127.3       0.000    
+ w  :     2.6928     0.0000      p  :     0.1498     0.0000      y  :   189.6       0.000    
+ q  :     0.4128     0.0000      r  :    -0.4646     0.0000      z  :   154.3       0.000    
+ the:    -1.8422     0.0000      phi:     0.6683     0.0000      psi:  -2.073       0.000    
+
+  mode 8: -0.109736E-01   0.00000    
+ u  :     0.0816     0.0000      v  :     1.8747     0.0000      x  :   2162.       0.000    
+ w  :    -0.0285     0.0000      p  :     0.0090     0.0000      y  :  0.6187E+05   0.000    
+ q  :    -0.0006     0.0000      r  :    -0.3737     0.0000      z  :  -43.40       0.000    
+ the:     0.0538     0.0000      phi:     0.8177     0.0000      psi:  -34.05       0.000    
+
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+ >  1    2.00      2.00     0.339     0.100E-01  0.00      20.0      1.23      0.00      0.00     0.250     0.500E-01  10.0      20.0      10.0      30.0    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>   Enter eigenvalue save filename: flÃ¼gel.eig
+
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+ >  1    2.00      2.00     0.339     0.100E-01  0.00      20.0      1.23      0.00      0.00     0.250     0.500E-01  10.0      20.0      10.0      30.0    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ AVL   c>  

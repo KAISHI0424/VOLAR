@@ -5,7 +5,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl SAMPLE` in a copy of
 keystrokes in `SAMPLE-*.keys`; the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> SAMPLE < <here>/SESSION.keys > <here>/SESSION.log
+<repo>/tools/record_avl.sh SAMPLE <here>/SESSION.keys <here>/SESSION.log
 ```
 
 Each solves (`X`) a rolling, yawing state in OPER, goes to the main menu

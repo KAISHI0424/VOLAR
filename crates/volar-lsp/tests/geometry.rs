@@ -162,6 +162,30 @@ fn check(case: &str) -> usize {
         let legs = arr(&s["boundLegs"]);
         let cps = arr(&s["controlPoints"]);
         assert_eq!(strips.len(), w.strips, "{case}: {at}");
+        // T2881: each section's chord line is the side of a strip, and the
+        // first and the last one are the surface's ends.
+        let sections = arr(&s["sections"]);
+        assert!(sections.len() >= 2, "{case}: {at}");
+        let side = |q: &Value, le: usize, te: usize| [xyz(&q[le]), xyz(&q[te])];
+        let near = |a: [[f64; 3]; 2], b: [[f64; 3]; 2]| {
+            let apart = |k: usize, i: usize| (a[k][i] - b[k][i]).abs();
+            (0..2).all(|k| (0..3).all(|i| apart(k, i) <= 1e-10 * size(&d)))
+        };
+        for (k, sec) in sections.iter().enumerate() {
+            let line = [xyz(&sec[0]), xyz(&sec[1])];
+            let at_side = |q: &Value| near(line, side(q, 0, 3)) || near(line, side(q, 1, 2));
+            assert!(
+                strips.iter().any(at_side),
+                "{case}: {at} section {}: {line:?}",
+                k + 1
+            );
+        }
+        let ends = [strips.first(), strips.last()].map(Option::unwrap);
+        for sec in [sections.first(), sections.last()].map(Option::unwrap) {
+            let line = [xyz(&sec[0]), xyz(&sec[1])];
+            let at_end = |q: &&Value| near(line, side(q, 0, 3)) || near(line, side(q, 1, 2));
+            assert!(ends.iter().any(at_end), "{case}: {at}: {line:?}");
+        }
         let mut k = 0;
         for (j, q) in strips.iter().enumerate() {
             let mut f0 = 0.0;

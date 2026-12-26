@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use volar_geom::apparent::{ApparentMass, apparent_mass};
+use volar_geom::apparent::{ApparentMass, apparent_mass, apparent_mass_by_surface};
 use volar_geom::mesh::Mesh;
 use volar_testdata::{probe_text, workspace_root};
 
@@ -225,4 +225,53 @@ fn tensors_are_symmetric() {
             }
         }
     }
+}
+
+/// T3117: each surface's share is [`apparent_mass`] of its strips and its
+/// image's alone, bit for bit, under its name in the file's order, and the
+/// shares add up to the whole on every sample.
+#[test]
+fn the_surfaces_shares_add_up() {
+    let (_, runs) = runs();
+    let (mut images, mut samples) = (0, 0);
+    for (label, name) in runs.keys().filter(|(l, _)| l == "runs") {
+        let mesh = mesh_of(label, name);
+        let shares = apparent_mass_by_surface(&mesh, 0.3048);
+        let own: Vec<usize> = (0..mesh.surfaces.len())
+            .filter(|&k| !mesh.surfaces[k].reflected)
+            .collect();
+        let names: Vec<_> = own.iter().map(|&k| &mesh.surfaces[k].name).collect();
+        assert_eq!(shares.iter().map(|s| &s.0).collect::<Vec<_>>(), names);
+        images += mesh.surfaces.len() - own.len();
+        for (n, (_, share)) in shares.iter().enumerate() {
+            let end = own.get(n + 1).copied().unwrap_or(mesh.surfaces.len());
+            let mut part = mesh.clone();
+            part.strips = (own[n]..end)
+                .flat_map(|k| mesh.strips[mesh.surface_strips(k)].to_vec())
+                .collect();
+            assert_eq!(*share, apparent_mass(&part, 0.3048), "{name}");
+        }
+        let whole = apparent_mass(&mesh, 0.3048);
+        for (all, of) in [
+            (
+                whole.mass,
+                shares.iter().map(|s| s.1.mass).collect::<Vec<_>>(),
+            ),
+            (whole.inertia, shares.iter().map(|s| s.1.inertia).collect()),
+        ] {
+            let tol = 1e-12 * peak(&all);
+            for k in 0..3 {
+                for l in 0..3 {
+                    let sum: f64 = of.iter().map(|t| t[k][l]).sum();
+                    assert!(
+                        (sum - all[k][l]).abs() <= tol,
+                        "{name}: {sum} {}",
+                        all[k][l]
+                    );
+                }
+            }
+        }
+        samples += 1;
+    }
+    assert!(samples > 40 && images > 20, "{samples} {images}");
 }

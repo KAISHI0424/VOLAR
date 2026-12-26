@@ -6,7 +6,7 @@ the `.log` is the terminal text:
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-setup.keys > <here>/plane-setup.log
+<repo>/tools/record_avl.sh plane <here>/plane-setup.keys <here>/plane-setup.log
 ```
 
 OPER, `X` (all five "Building ..." lines), `RE` with `X 0.1` (`LSRD`

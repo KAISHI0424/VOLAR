@@ -88,6 +88,13 @@ pub enum MassRole {
     Row,
 }
 
+/// `text` (a file's, or a line of it) as AVL reads it: AVL's limits count
+/// bytes, one for each letter of a file in Latin-1, which the caller says
+/// with [`volar_io::text::with_latin1_widths`] (T3196).
+fn parsed(text: &str) -> volar_io::mass::MassFile {
+    volar_io::mass::parse_mass_bytes(&volar_io::text::text_bytes(text))
+}
+
 /// The role of one line, as AVL's `MASGET` decides it.
 pub fn mass_role(line: &str) -> MassRole {
     match line.chars().next() {
@@ -261,7 +268,7 @@ pub fn mass_hover(text: &str, pos: Position) -> Option<Hover> {
         && col >= bang
         && col < chars.len()
     {
-        let file = volar_io::mass::parse_mass(text);
+        let file = parsed(text);
         let item = file
             .items
             .iter()
@@ -336,7 +343,7 @@ fn rows_applied(text: &str, at: usize, role: MassRole) -> String {
 /// column `i` of the row on 1-based line `line`: its value after the `*`
 /// and `+` lines, scaled by Munit and Lunit as MASGET keeps it.
 fn kept_value_words(text: &str, line: usize, i: usize) -> String {
-    let file = volar_io::mass::parse_mass(text);
+    let file = parsed(text);
     let Some(item) = file.items.iter().find(|it| it.line == line) else {
         return String::new();
     };
@@ -402,7 +409,7 @@ fn rows_after(text: &str, at: usize, role: MassRole) -> Vec<usize> {
         .skip(at + 1)
         .find(|(_, l)| mass_role(l) == role)
         .map_or(usize::MAX, |(k, _)| k);
-    let file = volar_io::mass::parse_mass(text);
+    let file = parsed(text);
     file.items
         .iter()
         .map(|i| i.line)
@@ -464,7 +471,7 @@ pub fn named_si_scale(file: &volar_io::mass::MassFile, l: i32, m: i32, t: i32) -
 /// names are not all SI but all known: "In SI units, after the `*` and
 /// `+` lines: 0.36576 m" (the value MASGET keeps, times the factors).
 fn row_si_words(text: &str, line: usize, i: usize) -> String {
-    let file = volar_io::mass::parse_mass(text);
+    let file = parsed(text);
     let Some(item) = file.items.iter().find(|it| it.line == line) else {
         return String::new();
     };
@@ -504,7 +511,7 @@ pub fn mass_unit_si_hints(text: &str, range: Range) -> Vec<InlayHint> {
         if !["Lunit", "Munit", "Tunit"].contains(&name) {
             continue;
         }
-        let own = volar_io::mass::parse_mass(line);
+        let own = parsed(line);
         let q = match name {
             "Lunit" => own.length_unit,
             "Munit" => own.mass_unit,
@@ -547,13 +554,13 @@ pub fn mass_unit_si_hints(text: &str, range: Range) -> Vec<InlayHint> {
 /// in SI units when the file's unit names are non-SI ones
 /// ([`named_si_scale`]): "= 9.80846 m/s^2", "= 1.22555 kg/m^3".
 pub fn mass_g_rho_si_hints(text: &str, range: Range) -> Vec<InlayHint> {
-    let file = volar_io::mass::parse_mass(text);
+    let file = parsed(text);
     let mut out = Vec::new();
     for (row, line) in lsp_lines(text).into_iter().enumerate() {
         let MassRole::Parameter(name) = mass_role(line) else {
             continue;
         };
-        let own = volar_io::mass::parse_mass(line);
+        let own = parsed(line);
         let (q, scale, si) = match name {
             "g" => (own.gravity, named_si_scale(&file, 1, 0, -2), "m/s^2"),
             "rho" => (own.density, named_si_scale(&file, -3, 1, 0), "kg/m^3"),
@@ -615,7 +622,7 @@ pub fn mass_inlay_hints(text: &str, range: Range) -> Vec<InlayHint> {
 /// the inertia about the CG as tooltip. None when the file has no rows or
 /// their masses sum to zero, or the row's end is outside `range`.
 pub fn mass_total_hint(text: &str, range: Range) -> Option<InlayHint> {
-    let file = volar_io::mass::parse_mass(text);
+    let file = parsed(text);
     let last = file.items.last()?;
     let p = file.properties()?;
     let lines = lsp_lines(text);
@@ -675,8 +682,8 @@ pub fn mass_total_hint(text: &str, range: Range) -> Option<InlayHint> {
 /// from the file's unit names, and a note when another line of the file
 /// sets the value AVL keeps.
 fn parameter_value_words(text: &str, name: &str, line: &str) -> String {
-    let file = volar_io::mass::parse_mass(text);
-    let own = volar_io::mass::parse_mass(line);
+    let file = parsed(text);
+    let own = parsed(line);
     let pick = |f: &volar_io::mass::MassFile| match name {
         "Lunit" => f.length_unit.clone(),
         "Munit" => f.mass_unit.clone(),
@@ -713,7 +720,7 @@ pub fn mass_repeat_fixes(
     uri: &lsp_types::Uri,
     (first, last): (u32, u32),
 ) -> Vec<lsp_types::CodeAction> {
-    let file = volar_io::mass::parse_mass(text);
+    let file = parsed(text);
     let lines = lsp_lines(text);
     let mut out = Vec::new();
     for w in &file.warnings {
@@ -768,7 +775,7 @@ pub fn mass_pad_fixes(
     uri: &lsp_types::Uri,
     (first, last): (u32, u32),
 ) -> Vec<lsp_types::CodeAction> {
-    let file = volar_io::mass::parse_mass(text);
+    let file = parsed(text);
     let lines = lsp_lines(text);
     let mut out = Vec::new();
     for w in &file.warnings {
@@ -883,7 +890,7 @@ pub fn unit_mixups(text: &str) -> Vec<UnitMixup> {
         let MassRole::Parameter(name) = mass_role(line) else {
             continue;
         };
-        let own = volar_io::mass::parse_mass(line);
+        let own = parsed(line);
         let (q, si) = match name {
             "Lunit" => (own.length_unit, "m"),
             "Munit" => (own.mass_unit, "kg"),
@@ -1124,7 +1131,7 @@ pub fn mass_highlights(text: &str, pos: Position) -> Vec<lsp_types::DocumentHigh
     if label.is_empty() {
         return Vec::new();
     }
-    volar_io::mass::parse_mass(text)
+    parsed(text)
         .items
         .iter()
         .filter(|i| i.label.as_deref().map(str::trim) == Some(label))
@@ -1187,7 +1194,7 @@ pub fn mass_definition(
     if mass_role(lines.get(at)?) != MassRole::Row {
         return None;
     }
-    let file = volar_io::mass::parse_mass(text);
+    let file = parsed(text);
     file.items.iter().find(|i| i.line == at + 1)?;
     let mut found: Vec<usize> = [MassRole::Multipliers, MassRole::Adders]
         .into_iter()
@@ -1285,7 +1292,7 @@ pub fn mass_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
             ));
         }
     }
-    let file = volar_io::mass::parse_mass(text);
+    let file = parsed(text);
     for item in &file.items {
         let row = item.line - 1;
         let name = item
@@ -1315,7 +1322,7 @@ pub fn mass_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
 /// `Munit` and `Tunit` ([`volar_io::mass::MassFile::derived_units`]), as a
 /// markdown list after a blank line.
 fn derived_units_markdown(text: &str) -> String {
-    let d = volar_io::mass::parse_mass(text).derived_units();
+    let d = parsed(text).derived_units();
     let mut s = String::from("\n\nUnits AVL derives from this file's Lunit, Munit and Tunit:");
     for (what, q) in [
         ("force", &d.force),

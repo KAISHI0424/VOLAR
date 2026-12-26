@@ -11,7 +11,7 @@ syntax colours, error checks and a model tree of the airplane.
 the editor. Drag to orbit, Shift+drag or right-drag to pan, scroll to zoom,
 double-click to frame the whole model. Selecting a tree item highlights its
 surface (and its `YDUPLICATE` image), and turns the view to it when it is out
-of sight; clicking a surface jumps to its
+of sight; a section's chord line is also marked on its surface; clicking a surface jumps to its
 `SURFACE` line; Escape clears the highlight. The view redraws as you edit,
 and when the model's airfoil or body files (`.dat`) change on disk. A surface
 without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
@@ -416,6 +416,8 @@ strip stalls. The program's words above the plot name that strip. The
 **angles** box takes the angles in the order solved, `0:20:41,20:0:41` for up
 and back down; a hollow circle does not continue the angle before it. A model
 without polars gets a line on how to add them and a **New polars file** button.
+The force options of `volar.forceOptions` don't change this curve, and a line
+says so when any is on.
 
 **under it** adds a second plot over the same angles: the roll damping `Clp`
 of `volar stall --damping`, or the rolling moment `Cl_d` that a control gives
@@ -822,11 +824,13 @@ The line under each field while it has no note (T1981):
   where it is, a click on a row charts the curve (up to four of the same kind
   together, to compare surfaces), and a click on a dot of the chart opens that
   station's numbers; the mouse on it outlines the strip there in the 3D view.
+  From the Command Palette with a trimmed run shown, they are that run's.
 - **VOLAR: Check Mesh Convergence** solves the case again with twice the
   vortices along the chord and the span and adds a Mesh convergence table: how
   far CL and CDind are from an endlessly fine mesh, as `volar solve
   --convergence` prints it. The second solve takes far longer than the first,
-  so a re-run on save leaves it out. When a surface can't have twice its
+  so a re-run on save leaves it out. From the Command Palette with a trimmed
+  run shown, it checks that run, at its trimmed angles and deflections. When a surface can't have twice its
   vortices (AVL's limits), the panel says which one.
 - **VOLAR: Run All Cases** runs every case in turn and fills the All cases
   table as they run. While it runs, the status bar shows "case k of n";

@@ -5,7 +5,7 @@ of `reference/avl-3.52/runs`, with the keystrokes in
 `plane-xxfail.keys`; the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-xxfail.keys > <here>/plane-xxfail.log
+<repo>/tools/record_avl.sh plane <here>/plane-xxfail.keys <here>/plane-xxfail.log
 ```
 
 OPER: case 1 named `one`; `+` adds case 2 (`two`, alpha trimmed to

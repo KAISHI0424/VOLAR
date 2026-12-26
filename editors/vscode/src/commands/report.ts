@@ -73,9 +73,9 @@ export const MOMENTS = [
 export interface RunOptions {
   /** T1629: the case's modes (`volar modes --json`). */
   readonly modes?: boolean;
-  /** T2827: how far CL and CDind are from an endlessly fine mesh (`volar solve --convergence`), not with a trim. */
+  /** T2827: how far CL and CDind are from an endlessly fine mesh (`volar solve --convergence`), T3205: of the trimmed state with a trim (`volar trim --convergence`). */
   readonly convergence?: boolean;
-  /** T2671: the shear, bending and torsion along each surface (`volar shear --torsion`), not with a trim. */
+  /** T2671: the shear, bending and torsion along each surface (`volar shear --torsion`), T3201: of the trimmed state with a trim. */
   readonly shear?: boolean;
   /** T1630: trim alpha to this CL (`volar trim --cl`), not with `modes`. */
   readonly trimCl?: number;
@@ -124,6 +124,16 @@ const FORCE_WORDS: Record<string, string> = {
   "no-profile-drag": "without profile drag",
   "body-velocity": "with the bodies' velocity at the vortices",
 };
+
+/**
+ * T3207: what the stall curve says of the force options `names` that the runs
+ * have (`volar.forceOptions`): they don't change it; "" without any.
+ */
+export function withoutForces(names: readonly string[]): string {
+  return names.length === 0
+    ? ""
+    : `Drawn without the runs' force options (${names.join(", ")}): this lift is the strips' circulation, which they don't change.`;
+}
 
 /** T3002, T3179: what a heading says of the run `a`'s settings: ", with test.polars, with the trailing legs' forces". */
 export function ranWith(a: RunAnswer | null): string {
@@ -318,6 +328,16 @@ export function runShown(
     ...(other === undefined ? {} : { with: other }),
     ...(other === undefined || file === undefined ? {} : { withFile: file }),
   };
+}
+
+/**
+ * T3201: the options of a run that asks `more` (the shear curves, or T3205
+ * the mesh convergence) of the trimmed state of the run shown. Without a
+ * run, or with one that did not trim, undefined.
+ */
+export function trimmedRun(shown: RunOptions | undefined, more: RunOptions): RunOptions | undefined {
+  const targets = trimOptions({ ...shown, modes: false });
+  return Object.keys(targets).length === 0 ? undefined : { ...targets, ...more };
 }
 
 /**

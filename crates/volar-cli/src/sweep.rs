@@ -268,7 +268,7 @@ fn model_warnings(path: &Path) {
     let name = model.display().to_string();
     let _ = std::io::stderr()
         .lock()
-        .write_all(&crate::check::warning_lines(&name, &file, latin1));
+        .write_all(&crate::check::solve_lines(&name, &file, latin1));
     let _ = crate::solve::run_file(&run, &file.control_name_bytes(), false);
 }
 
@@ -343,62 +343,25 @@ fn mach_warnings(sweep: &volar_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec
 /// T2780: also refused is what the run refuses once the model is loaded
 /// ([`volar_aero::sweep::sweep_file_refusal`]); nothing is solved.
 pub fn check(path: &Path, json: bool) -> ExitCode {
-    let name = path.display().to_string();
-    let refuse = |first: String| {
-        // T3078: with every other refused table.
-        let all = volar_cli::sweep_trims::every_refusal(path, first);
-        if json {
-            let at_line = |m: &String| volar_cli::sweep_trims::at_line(m);
-            let errors: Vec<serde_json::Value> = all.iter().map(at_line).collect();
-            let v = serde_json::json!({
-                "file": name, "status": "error", "points": null,
-                "error": errors[0], "errors": errors, "mach_warnings": [],
-                "dropped_trims": [],
-            });
-            println!("{v}");
+    if json {
+        let (text, passed) = check_json(path);
+        print!("{text}");
+        return if passed {
+            ExitCode::SUCCESS
         } else {
+            ExitCode::FAILURE
+        };
+    }
+    let (sweep, model, mass, run) = match checked(path) {
+        Ok(c) => c,
+        Err(all) => {
             for message in &all {
                 eprintln!("volar check: {message}");
             }
+            return ExitCode::FAILURE;
         }
-        ExitCode::FAILURE
     };
-    let (sweep, model, mass, run) = match volar_aero::sweep::checked_sweep_file(path) {
-        Ok(c) => c,
-        Err(e) => return refuse(e.to_string()),
-    };
-    // T2780: whatever else the run refuses before its first point.
-    if let Err(e) = volar_aero::sweep::sweep_file_refusal(path) {
-        return refuse(e.to_string());
-    }
     let points = sweep.points();
-    // T2364: the base case's trims the sweep drops (T2354).
-    let dropped = volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run);
-    if json {
-        let mut v = serde_json::json!({
-            "file": name, "status": "ok", "points": points.len(), "error": null, "errors": [],
-            "mach_warnings": mach_warnings(&sweep, &points)
-                .iter()
-                .map(|(n, m)| serde_json::json!({"point": n, "message": m}))
-                .collect::<Vec<_>>(),
-            "dropped_trims": dropped
-                .iter()
-                .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
-                .collect::<Vec<_>>(),
-            // T3084: the files and options the text names.
-            "uses": volar_cli::sweep_trims::uses_json(path, &sweep, (&model, &mass, &run)),
-        });
-        // T2437: the level columns' category and class, as the dry run's.
-        if let Some((a, b)) = &sweep.hq {
-            v["levels"] = serde_json::json!({"category": a, "class": b});
-        }
-        // T2766: what the text notes about the rate terms.
-        if let Some(n) = volar_cli::sweep_trims::no_wake_lag_json(&sweep, &model) {
-            v["no_wake_lag"] = n;
-        }
-        println!("{v}");
-        return ExitCode::SUCCESS;
-    }
     let n = points.len();
     println!(
         "{}: sweep file OK, {n} point{}",
@@ -407,13 +370,69 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     );
     print!("{}", used_lines(&sweep, (&model, &mass, &run)));
     print_mach_warnings("volar check", &sweep, &points);
-    for (_, note) in &dropped {
+    // T2364: the base case's trims the sweep drops (T2354).
+    for (_, note) in &volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {
         eprintln!("volar check: note: {note}");
     }
     if let Some(note) = volar_geom::mesh::sweep_lag_note(&sweep, &model) {
         eprintln!("volar check: note: {note}");
     }
     ExitCode::SUCCESS
+}
+
+/// The sweep file `path` with its model, mass and run files, or every
+/// reason it is refused (T3078), the first one the sweep's own.
+fn checked(
+    path: &Path,
+) -> Result<(volar_io::sweep::SweepFile, PathBuf, PathBuf, PathBuf), Vec<String>> {
+    let refuse = |first: String| volar_cli::sweep_trims::every_refusal(path, first);
+    let checked = volar_aero::sweep::checked_sweep_file(path).map_err(|e| refuse(e.to_string()))?;
+    // T2780: whatever else the run refuses before its first point.
+    volar_aero::sweep::sweep_file_refusal(path).map_err(|e| refuse(e.to_string()))?;
+    Ok(checked)
+}
+
+/// `volar check --json`'s line for the sweep file `path` (see [`check`]),
+/// and whether its exit code is 0.
+pub fn check_json(path: &Path) -> (String, bool) {
+    let name = path.display().to_string();
+    let (sweep, model, mass, run) = match checked(path) {
+        Ok(c) => c,
+        Err(all) => {
+            let at_line = |m: &String| volar_cli::sweep_trims::at_line(m);
+            let errors: Vec<serde_json::Value> = all.iter().map(at_line).collect();
+            let v = serde_json::json!({
+                "file": name, "status": "error", "points": null,
+                "error": errors[0], "errors": errors, "mach_warnings": [],
+                "dropped_trims": [],
+            });
+            return (format!("{v}\n"), false);
+        }
+    };
+    let points = sweep.points();
+    let dropped = volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run);
+    let mut v = serde_json::json!({
+        "file": name, "status": "ok", "points": points.len(), "error": null, "errors": [],
+        "mach_warnings": mach_warnings(&sweep, &points)
+            .iter()
+            .map(|(n, m)| serde_json::json!({"point": n, "message": m}))
+            .collect::<Vec<_>>(),
+        "dropped_trims": dropped
+            .iter()
+            .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
+            .collect::<Vec<_>>(),
+        // T3084: the files and options the text names.
+        "uses": volar_cli::sweep_trims::uses_json(path, &sweep, (&model, &mass, &run)),
+    });
+    // T2437: the level columns' category and class, as the dry run's.
+    if let Some((a, b)) = &sweep.hq {
+        v["levels"] = serde_json::json!({"category": a, "class": b});
+    }
+    // T2766: what the text notes about the rate terms.
+    if let Some(n) = volar_cli::sweep_trims::no_wake_lag_json(&sweep, &model) {
+        v["no_wake_lag"] = n;
+    }
+    (format!("{v}\n"), true)
 }
 
 /// The path of a file that reads, else nothing.

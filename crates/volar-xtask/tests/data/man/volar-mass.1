@@ -4,7 +4,7 @@
 .SH NAME
 volar\-mass \- Print the mass summary of a mass file (.mass), as AVL\*(Aqs MASS command does
 .SH SYNOPSIS
-\fBvolar mass\fR [\fB\-\-avl\fR] [\fB\-\-json\fR] [\fB\-\-apparent\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar mass\fR [\fB\-\-avl\fR] [\fB\-\-json\fR] [\fB\-\-apparent\fR] [\fB\-\-by\-surface\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the mass summary of a mass file (.mass), as AVL\*(Aqs MASS command does
 .SH OPTIONS
@@ -16,7 +16,10 @@ The .avl file whose reference point (Xref Yref Zref) the summary prints [default
 Print the summary as one JSON object (see docs/cli\-json.md)
 .TP
 \fB\-\-apparent\fR
-Also print the apparent mass and inertia of the air around the .avl file\*(Aqs configuration after the summary, as AVL\*(Aqs start\-up does (text output only)
+Also print the apparent mass and inertia of the air around the .avl file\*(Aqs configuration after the summary, as AVL\*(Aqs start\-up does; with \-\-json, `apparent`, with each surface\*(Aqs share
+.TP
+\fB\-\-by\-surface\fR
+With \-\-apparent: also print each surface\*(Aqs share of it in percent, and all of it over the airplane\*(Aqs own mass and inertia (VOLAR\*(Aqs own; an image counts with its surface)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

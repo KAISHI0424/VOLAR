@@ -6,7 +6,7 @@ sample's own `.run` file and `late.avl` from here, with the keystrokes in
 `SAMPLE-*.keys`; the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> SAMPLE < <here>/SESSION.keys > <here>/SESSION.log
+<repo>/tools/record_avl.sh SAMPLE <here>/SESSION.keys <here>/SESSION.log
 ```
 
 | Session | Loads | Also |

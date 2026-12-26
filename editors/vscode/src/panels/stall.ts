@@ -4,7 +4,7 @@
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { ranPolars, type RunAnswer } from "../commands/report";
+import { ranPolars, withoutForces, type RunAnswer } from "../commands/report";
 import { NEW_POLARS_COMMAND } from "../commands/polars";
 import { openForServer } from "../commands/run";
 import { PlotPanel, fileName, type PlotPlace } from "./plot";
@@ -81,6 +81,8 @@ export class StallPanel extends PlotPanel {
     private readonly client: LanguageClient,
     /** Whether the runs take section polars (`volar.sectionPolars`), read at each plot: a case is then trimmed with them. */
     private readonly sectionPolars: () => boolean = () => false,
+    /** T3207: AVL's force options of the runs (`volar.forceOptions`), which a stall curve has none of. */
+    private readonly forceOptions: () => readonly string[] = () => [],
   ) {
     super(extensionUri, PAGE);
   }
@@ -122,6 +124,7 @@ export class StallPanel extends PlotPanel {
         result: answer.result,
         error: answer.error,
         stale: answer.stale,
+        unlike: answer.ok ? withoutForces(this.forceOptions()) : "",
         needsPolars: answer.needsPolars ?? "",
       },
       name,

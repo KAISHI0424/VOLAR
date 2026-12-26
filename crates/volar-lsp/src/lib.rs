@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; convergence and shear are true or false, not true with a trim)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear is true or false; convergence is true or false)";
 
 pub mod airfoil;
 pub mod completion;
@@ -403,6 +403,28 @@ impl Server {
     /// Answer one request from the client (other than `initialize` and
     /// `shutdown`, which [`run()`] handles).
     pub fn handle_request(&mut self, r: Request) -> Response {
+        let latin1 = self.asks_of_latin1_mass(&r);
+        volar_io::text::with_latin1_widths(latin1, || self.answer(r))
+    }
+
+    /// T3196: whether `r` is about an open `.mass` file whose bytes, as the
+    /// editor saves them, are Latin-1.
+    fn asks_of_latin1_mass(&self, r: &Request) -> bool {
+        let uri = r.params["textDocument"]["uri"].as_str();
+        let Some(uri) = uri.and_then(|u| u.parse::<lsp_types::Uri>().ok()) else {
+            return false;
+        };
+        let Some((doc, language)) = self.documents.get(&uri) else {
+            return false;
+        };
+        language == MASS_LANGUAGE && !doc.text().is_ascii() && {
+            let bytes =
+                diagnostics::load_bytes(doc.text(), diagnostics::uri_to_path(&uri).as_deref());
+            volar_io::text::decode(&bytes).latin1
+        }
+    }
+
+    fn answer(&mut self, r: Request) -> Response {
         use lsp_types::request::{DocumentSymbolRequest, Request as _};
         if r.method == DocumentSymbolRequest::METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::DocumentSymbolParams>(r.params) else {
@@ -1146,14 +1168,12 @@ impl Server {
                     .map(|s| Some(s.to_string())),
             };
             // T2827: `convergence`, optional, adds `volar solve --convergence`'s
-            // estimate of the mesh error; the command solves the run case
-            // itself, so not with a trim.
+            // estimate of the mesh error (`volar trim`'s with a trim, T3205).
             let convergence = r
                 .params
                 .get("convergence")
                 .map_or(Some(false), serde_json::Value::as_bool);
-            // T2671: `shear`, optional, adds `volar shear --torsion`, which
-            // takes no trim targets either.
+            // T2671: `shear`, optional, adds `volar shear --torsion`.
             let shear = r
                 .params
                 .get("shear")
@@ -1257,7 +1277,6 @@ impl Server {
             if trim_cl.is_some() && trim_velocity.is_some()
                 || forces && !elements
                 || technology_factor.is_some() && !critical_mach
-                || (convergence || shear) && opts.trim_args().is_some()
             {
                 return Response::new_err(
                     r.id,

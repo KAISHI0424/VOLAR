@@ -6,7 +6,7 @@ the samples' own files with the keystrokes in each `.keys` file; the
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-settings.keys > <here>/plane-settings.log
+<repo>/tools/record_avl.sh plane <here>/plane-settings.keys <here>/plane-settings.log
 ```
 
 - `plane-settings`: each item with a number on the line and without

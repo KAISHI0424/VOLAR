@@ -1,0 +1,30 @@
+name Flügel über
+oper
+n
+Größe Nr. 1
+
+mass größer.mass
+load flügel.avl
+mass
+
+oper
+n
+Kürzer
+s
+größe.run
+x
+ft
+
+fn
+
+
+mode
+n
+w
+
+
+load
+
+mass
+
+quit

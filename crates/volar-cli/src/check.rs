@@ -540,6 +540,7 @@ pub fn file_json(path: &Path, lists: JsonLists, polars: Option<&Path>) -> (Strin
                     &m,
                     Some(&name),
                     file.header.xyz_ref,
+                    None,
                 ))
                 .expect("volar mass --json is JSON")
             })
@@ -593,6 +594,25 @@ pub fn avl_text(path: &Path) -> ExitCode {
                 .write_all(&error_text(&name, &bytes, latin1, &e));
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Why `volar check` can't take these several files (T3097): an option or
+/// standard input that is one model's.
+pub fn not_for_several(
+    files: &[std::path::PathBuf],
+    polars: bool,
+    avl_text: bool,
+) -> Option<&'static str> {
+    let stdin = files.iter().filter(|f| crate::input::is_stdin(f)).count();
+    if polars {
+        Some("--polars names the side file of one .avl file: check the others apart")
+    } else if avl_text {
+        Some("--avl-text prints the text of one .avl file")
+    } else if stdin > 1 {
+        Some("standard input (-) can be only one of the files")
+    } else {
+        None
     }
 }
 
@@ -1247,6 +1267,17 @@ pub fn warning_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
         out.extend_from_slice(format!("{name}:{}: warning: ", w.line).as_bytes());
         out.extend(file_text(&w.message, latin1));
         out.push(b'\n');
+    }
+    out
+}
+
+/// [`warning_lines`] of a command that solves `file`, then (T3114) one
+/// `<name>: note: ...` line per surface without vortex elements, in `volar
+/// check`'s words, as its loads of 0 look like results.
+pub fn solve_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
+    let mut out = warning_lines(name, file, latin1);
+    for note in EmptySurfaces::of(file).notes(file) {
+        out.extend(file_text(&format!("{name}: note: {note}\n"), latin1));
     }
     out
 }

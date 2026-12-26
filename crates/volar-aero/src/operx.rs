@@ -375,7 +375,9 @@ fn apply_options(s: &mut OperSolver, o: &OperOptions) {
     if o.span_axis.to_bits() != s.span_axis.to_bits() {
         let path = &s.case.avl_path;
         let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
-        let latin1 = std::fs::read(path).is_ok_and(|b| volar_io::text::decode(&b).latin1);
+        // T3208: a session of bytes holds a UTF-8 file's names a byte per character too.
+        let latin1 = volar_io::text::latin1_widths()
+            || std::fs::read(path).is_ok_and(|b| volar_io::text::decode(&b).latin1);
         let mut mesh = Mesh::from_avl_with_span_axis(&s.case.avl, dir, latin1, o.span_axis)
             .expect("the mesh built before builds again");
         if let Some(arrays) = &mut s.leftover {

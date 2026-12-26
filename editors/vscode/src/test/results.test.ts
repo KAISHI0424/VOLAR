@@ -1593,8 +1593,9 @@ suite("results panel", () => {
     await vscode.window.showTextDocument(uri);
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
-    const { results, runner, roots } = await ext.activate();
-    assert.ok(results && runner && roots);
+    const { results, runner, roots, geometry, tree } = await ext.activate();
+    assert.ok(results && runner && roots && geometry && tree);
+    await tree.refresh();
     const config = () => vscode.workspace.getConfiguration("volar");
     const run = async () => {
       const answer = await runner.run(uri, 1);
@@ -1609,6 +1610,26 @@ suite("results panel", () => {
         const said = ", with the trailing legs' forces, with the bodies' velocity at the vortices";
         assert.strictEqual(got.heading, plain.heading + said);
         assert.notDeepStrictEqual(got.totals, plain.totals);
+        // T3202: the 3D view's Delta Cp is that run's, another than without the option.
+        const peak = (a: RunAnswer | null) => {
+          type Strips = { cases: { surfaces: { strips: { dcp: number[] }[] }[] }[] };
+          const strips = (a?.result as Strips).cases[0].surfaces.flatMap((s) => s.strips);
+          return Math.max(...strips.flatMap((t) => t.dcp.map(Math.abs)));
+        };
+        const most = peak(got.answer as RunAnswer);
+        assert.notStrictEqual(most, peak(plain.answer as RunAnswer));
+        const coloured = new Promise<number | null>((resolve) => {
+          const d = geometry.onDidColour((r) => {
+            if (r.quantity === "dcp" && r.uri === uri.toString()) {
+              d.dispose();
+              resolve(r.max);
+            }
+          });
+        });
+        await vscode.commands.executeCommand("volar.showGeometry");
+        geometry.setQuantity("dcp");
+        assert.strictEqual(await coloured, most);
+        geometry.setQuantity("cl");
         const drawn = new Promise<void>((resolve) => {
           const d = roots.onDidDraw((r) => {
             if (r.title === `bd.avl, every run case${said}`) {

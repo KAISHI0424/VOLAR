@@ -384,6 +384,18 @@ the wing's wake, where the downwash depends on the mesh. Each item names the two
 surfaces (`upstream`, `downstream`) and the numbers of the `CORE` line that
 keeps them apart (`core`).
 
+The functions that solve don't repeat what it says of the file: a line AVL
+ignores, or a surface that has no vortex elements (`Nchordwise` below 1) and so
+loads of 0. Check a model once before a loop over it:
+
+```python
+check = volar.check("vanilla.avl")
+for w in check["warnings"]:
+    print(f"line {w['line']}: {w['message']}")
+if "empty_surfaces" in check:
+    print("no loads on", ", ".join(check["empty_surfaces"]))
+```
+
 `volar.check_sweep("sweep.toml")` returns `volar check --json`'s object for
 a sweep file (`status`, `points`, `error`, `mach_warnings`, `dropped_trims`,
 and `levels` when the sweep has `hq_category` and `hq_class`) without raising

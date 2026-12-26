@@ -7,7 +7,7 @@ case takes the mass file's mass, inertia, gravity and density), with
 the keystrokes in `plane-norun-n.keys`; the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-norun-n.keys > <here>/plane-norun-n.log
+<repo>/tools/record_avl.sh plane <here>/plane-norun-n.keys <here>/plane-norun-n.log
 ```
 
 OPER, `M`, `v 20` (the default case has V 0), blank lines out of PARMOD

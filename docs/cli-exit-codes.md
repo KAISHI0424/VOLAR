@@ -43,6 +43,9 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar check --json refused.avl` | AVL refuses the file (the JSON says so) | 1 |
 | `volar check stops.avl` | Loads, but AVL stops on the blank value in `stops.run` | 1 |
 | `volar check --json stops.avl` | Loads; the JSON output doesn't read the `.run` file | 0 |
+| `volar check vanilla.avl testdes.avl` | Two files that load | 0 |
+| `volar check vanilla.avl refused.avl` | The worst of the files' codes | 1 |
+| `volar check vanilla.avl testdes.avl --avl-text` | AVL's text is one file's | 2 |
 | `volar check --avl-text vanilla.avl` | Prints AVL's own text of the load | 0 |
 | `volar check --avl-text refused.avl` | AVL refuses the file | 1 |
 | `volar check --avl-text --json vanilla.avl` | The text has no JSON form | 2 |
@@ -101,6 +104,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar solve testdes.avl` | Prints the total forces of run case 1 | 0 |
 | `volar solve vanilla.avl` | Trims run case 1 and prints its total forces | 0 |
 | `volar solve plane.avl --convergence` | Prints how far CL and CDind are from a fine mesh's too | 0 |
+| `volar trim plane.avl --cl 0.4 --convergence` | Prints them at the trimmed state | 0 |
 | `volar solve d81.avl --convergence` | Twice the fuselage's 32 chordwise vortices is over AVL's 50 | 1 |
 | `volar solve testdes.avl --case 2` | No run case 2 | 1 |
 | `volar solve stops.avl` | AVL stops on the blank value in `stops.run` | 1 |
@@ -212,6 +216,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar stall polar.avl --polars stall.polars` | The sweep needs `--alpha` | 2 |
 | `volar replay plane.avl oper.keys` | Prints OPER's text for the keystrokes | 0 |
 | `volar replay plane.avl missing.keys` | The keystroke file can't be read | 1 |
+| `volar replay plane.avl wide.keys` | The keystroke file is UTF-16 text | 1 |
 | `volar replay plane.avl` | The keystroke file is missing | 2 |
 | `volar replay plane.avl w.keys --dir wfiles --check w.log --round-off` | AVL's log of the same keystrokes matches apart from round-off numbers | 0 |
 | `volar replay plane.avl w.keys --dir wfiles --check w.log` | The same log, byte for byte: the trim steps' round-off numbers differ | 1 |

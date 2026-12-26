@@ -14,6 +14,9 @@ rules of VOLAR's geometry JSON (`volar_geom::json`, schema
 ## `volar check --json <file.avl>` (T193)
 
 Schema: [`schema/check.schema.json`](schema/check.schema.json).
+For several files (`volar check --json plane.avl vanilla.avl sweep.toml`, T3097)
+the output is one array, each file's object as alone, in the order given, and
+the exit code is 1 when one of them would give 1.
 The JSON output covers the `.avl` file only. The text output also reads
 the run-case file beside it (`<name>.run`, as AVL's start-up does; T628)
 and ends with its warnings and a line such as `vanilla.run: 5 run cases,
@@ -237,6 +240,13 @@ beside `plane.avl`:
 | `units` | object | The file's five quantities: `length` (`Lunit`), `mass` (`Munit`), `time` (`Tunit`), `gravity` (`g`) and `density` (`rho`) |
 | `derived_units` | object | `acceleration`, `area`, `density`, `force`, `inertia`, `velocity`, as AVL's `UNITSET` derives them |
 
+With `--apparent` (T3117) the object also has `apparent`, the apparent mass and
+inertia of the air around the configuration (`APPGET`, about the `.avl` file's
+origin): `mass` (`mxx`, `myy`, `mzz`, `mxy`, `mxz`, `myz`), `inertia` (the keys
+and signs of the airplane's own) and `surfaces`, for each surface of the `.avl`
+file its `name`, `mass` and `inertia`, which add up to the whole; a `YDUPLICATE`
+image counts with its surface.
+
 Each quantity in `units` and `derived_units` is `{"name": text, "name_bytes": [...], "value": number}`:
 the unit name, the name's bytes in the file (Latin-1 bytes for a file read
 as Latin-1), and the value. Names are whole: the text output cuts the
@@ -409,7 +419,8 @@ Each case holds:
   at `alpha_eff`, or its `CDCL` line's, null with neither), and in degrees
   `decambering` (its camber change), `alpha_eff`, `alpha_stall` and
   `margin`, the block's columns, null for a strip without a polar;
-- `convergence` (T1601), only with `--convergence`: for `CL` and `CDind`
+- `convergence` (T1601), only with `--convergence` (`volar solve`, and T3205
+  `volar trim`, at the trimmed state): for `CL` and `CDind`
   each `mesh` (the file's own vortex counts, the case's `totals`), `twice`
   (the state solved again with twice the vortices along the chord and the
   span), `extrapolated` (Richardson's estimate for an endlessly fine mesh,
