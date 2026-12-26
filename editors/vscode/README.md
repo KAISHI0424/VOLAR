@@ -300,8 +300,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   reads, re-runs the case shown (setting `volar.autoRun`, on by default); with
   section polars, saving `NAME.polars` or a polar file it names does too.
 - Each table's **Copy** button copies it as tab-separated text (pastes into
-  a spreadsheet as columns; a title or name such as `=1+1` with an
-  apostrophe before it, so that it stays text), **MD** copies it as a Markdown table, **Copy
+  a spreadsheet as columns; a title or name such as `=1+1` or `"Wing`
+  with an apostrophe before it, so that it stays text), **MD** copies it as a Markdown table, **Copy
   report** copies every table as one Markdown report (**Save report** writes
   it to a `.md` file), **Save JSON** saves the run's answer as
   `NAME-case-N.volar-solve.json` (checked against the solve schema, below;
