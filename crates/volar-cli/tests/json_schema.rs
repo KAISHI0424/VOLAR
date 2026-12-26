@@ -4123,6 +4123,11 @@ fn locus_outputs() {
         (&["--mass", "1:2:2"][..], "mass"),
         // T1400: the level-flight speed sweep.
         (&["--speed", "20:30:3", "--level"][..], "velocity"),
+        // T3174: a pitch damper's gain.
+        (
+            &["--loop=q=-1:0:3", "--control=elevator", "--degrees"][..],
+            "gain",
+        ),
     ] {
         // T1297: a trim a row, whose Reynolds numbers need a real density.
         let each = [
@@ -4141,6 +4146,8 @@ fn locus_outputs() {
             let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
             assert_eq!(check_against(&v, &s), None, "{args:?}");
             assert_eq!(v["parameter"], json!(parameter));
+            let damper = json!({"control": "elevator", "state": "q_deg"});
+            assert_eq!(v.get("loop"), (parameter == "gain").then_some(&damper));
             let mut lines = table.lines().skip(1);
             let names: Vec<&str> = lines
                 .next()

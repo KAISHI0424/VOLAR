@@ -348,6 +348,9 @@ fn run(cli: Cli) -> ExitCode {
             speed,
             level,
             mass,
+            control,
+            feedback,
+            degrees,
             approximate,
             rate_terms,
             lag,
@@ -364,17 +367,24 @@ fn run(cli: Cli) -> ExitCode {
             eig,
             force,
         } => {
+            use locus::Asked;
             use volar_cli::locus_rows::Swept;
-            let swept = match (speed, mass) {
-                (Some(s), _) if level => Swept::LevelSpeed(s.values()),
-                (Some(s), _) => Swept::Speed(s.values()),
-                (None, Some(m)) => Swept::Mass(m.values()),
-                (None, None) => unreachable!("clap requires --speed or --mass"),
+            let asked = match (speed, mass, feedback) {
+                (Some(s), ..) if level => Asked::Of(Swept::LevelSpeed(s.values())),
+                (Some(s), ..) => Asked::Of(Swept::Speed(s.values())),
+                (None, Some(m), _) => Asked::Of(Swept::Mass(m.values())),
+                (None, None, Some((state, gains))) => Asked::Gain {
+                    control: control.expect("clap requires it with --loop"),
+                    state,
+                    gains: gains.values(),
+                    degrees,
+                },
+                (None, None, None) => unreachable!("clap requires --speed, --mass or --loop"),
             };
             locus::run(
                 (&file, run.as_deref()),
                 case,
-                &swept,
+                asked,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
                 trim_each,

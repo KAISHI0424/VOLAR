@@ -1776,16 +1776,37 @@ pub enum Command {
         mass_file: Option<PathBuf>,
         /// Sweep the flight speed (the run case's velocity units) at the
         /// case's density, or in level flight with --level
-        #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg, required_unless_present = "mass", conflicts_with = "mass")]
+        #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg, required_unless_present_any = ["mass", "feedback"], conflicts_with_all = ["mass", "feedback"])]
         speed: Option<Sweep>,
         /// Sweep the speed in level flight: each row's density makes lift
         /// equal weight at the run case's trimmed CL
-        #[arg(long, requires = "speed", conflicts_with = "mass")]
+        #[arg(long, requires = "speed", conflicts_with_all = ["mass", "feedback"])]
         level: bool,
         /// Instead, sweep the mass (the .mass file's units), scaling the
         /// inertias with it (the radii of gyration kept)
         #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg)]
         mass: Option<Sweep>,
+        /// With --loop: the control that the damper moves (its name in the
+        /// .avl file)
+        #[arg(long, value_name = "NAME", requires = "feedback", conflicts_with_all = ["speed", "mass"])]
+        control: Option<String>,
+        /// Instead, sweep the gain of a damper, the loop of volar bode
+        /// --loop: --control moves by minus the gain times this state (u,
+        /// w, q, theta, v, p, r, phi, x, y, z or psi; an angle or rate in
+        /// degrees with --degrees, else in radians), such as q=-1:0:11
+        #[arg(
+            long = "loop",
+            value_name = "STATE=FROM:TO:COUNT",
+            value_parser = loop_sweep_arg,
+            allow_hyphen_values = true,
+            requires = "control",
+            conflicts_with = "mass"
+        )]
+        feedback: Option<(usize, Sweep)>,
+        /// With --loop: take the angles (theta, phi, psi) and rates (p, q,
+        /// r) in degrees and degrees per second instead of radians
+        #[arg(long, requires = "feedback", conflicts_with_all = ["speed", "mass"])]
+        degrees: bool,
         /// Use the dynamics by Etkin's approximate expressions (decoupled
         /// longitudinal and lateral equations, principal inertias, no
         /// apparent mass), as the MODE menu's C command builds them
@@ -1821,7 +1842,7 @@ pub enum Command {
         /// its own speed and density, whose Reynolds numbers they read,
         /// instead of keeping the run case's trimmed state (slower: a trim
         /// a row)
-        #[arg(long = "trim-each", requires = "polars", conflicts_with = "mass")]
+        #[arg(long = "trim-each", requires = "polars", conflicts_with_all = ["mass", "feedback"])]
         trim_each: bool,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -2486,17 +2507,22 @@ fn design_arg(s: &str) -> Result<(String, f64), String> {
         .map_err(|_| format!("must be NAME=VAL: {value:?} is not a finite number"))
 }
 
+/// The index of the state of this name among SYSMAT's twelve.
+fn state_index(name: &str) -> Option<usize> {
+    let names = &volar_dyn::response::CSV_HEADER[1..];
+    names.iter().position(|n| *n == name)
+}
+
 /// `STATE=GAIN`, for `volar bode --loop` (T3169): the state's index and the
 /// gain, not zero.
 fn loop_arg(s: &str) -> Result<(usize, f64), String> {
     let Some((name, gain)) = s.split_once('=') else {
         return Err("must be STATE=GAIN, such as q=-0.5".into());
     };
-    let names = &volar_dyn::response::CSV_HEADER[1..];
-    let Some(state) = names.iter().position(|n| *n == name) else {
+    let Some(state) = state_index(name) else {
         return Err(format!(
             "must be STATE=GAIN: {name:?} is none of {}",
-            names.join(", ")
+            volar_dyn::response::CSV_HEADER[1..].join(", ")
         ));
     };
     match finite(gain) {
@@ -2506,6 +2532,21 @@ fn loop_arg(s: &str) -> Result<(usize, f64), String> {
             "must be STATE=GAIN: {gain:?} is not a finite number"
         )),
     }
+}
+
+/// `STATE=FROM:TO:COUNT`, for `volar locus --loop` (T3174): the state's index
+/// and the gains.
+fn loop_sweep_arg(s: &str) -> Result<(usize, Sweep), String> {
+    let Some((name, gains)) = s.split_once('=') else {
+        return Err("must be STATE=FROM:TO:COUNT, such as q=-1:0:11".into());
+    };
+    let Some(state) = state_index(name) else {
+        return Err(format!(
+            "must be STATE=FROM:TO:COUNT: {name:?} is none of {}",
+            volar_dyn::response::CSV_HEADER[1..].join(", ")
+        ));
+    };
+    Ok((state, sweep_arg(gains)?))
 }
 
 /// A finite number above zero, for `volar response`'s times.

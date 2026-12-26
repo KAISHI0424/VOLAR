@@ -1274,8 +1274,16 @@ python3 tools/plot/plot_modes_locus.py full.csv approximate.csv
 python3 tools/plot/plot_modes_locus.py full.csv approximate.csv --save locus.png
 ```
 
-`volar locus --eig` writes the locus as AVL's own eigenvalue file, each speed
-or mass as a run case. AVL's MODE menu draws it over its root-locus plot with
+`volar locus --loop` sweeps the gain of that damper instead of the speed: the
+short period of plane.avl, slower at each row, ends as two real modes, and its
+spiral stays where it is:
+
+```console
+$ volar locus plane.avl --control elevator --loop q=0:-1:11 --degrees -q
+```
+
+`volar locus --eig` writes the locus as AVL's own eigenvalue file, each speed,
+mass or gain as a run case. AVL's MODE menu draws it over its root-locus plot with
 `D` (its first 25 run cases), and so does **Overlay file...** in the VS Code
 extension's:
 

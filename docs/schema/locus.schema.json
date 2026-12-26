@@ -27,8 +27,29 @@
     "parameter": {
       "enum": [
         "velocity",
-        "mass"
+        "mass",
+        "gain"
       ]
+    },
+    "loop": {
+      "description": "Only with --loop (T3174): the damper whose gain is swept",
+      "type": "object",
+      "properties": {
+        "control": {
+          "description": "The control that moves by minus the gain times the state",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state's name as volar bode has it (an angle or a rate as NAME_deg with --degrees)",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "control",
+        "state"
+      ],
+      "additionalProperties": false
     },
     "columns": {
       "type": "array",
@@ -141,6 +162,33 @@
     "parameter",
     "columns",
     "series"
+  ],
+  "oneOf": [
+    {
+      "properties": {
+        "parameter": {
+          "enum": [
+            "velocity",
+            "mass"
+          ]
+        }
+      }
+    },
+    {
+      "properties": {
+        "parameter": {
+          "enum": [
+            "gain"
+          ]
+        },
+        "loop": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "loop"
+      ]
+    }
   ],
   "additionalProperties": false,
   "$defs": {

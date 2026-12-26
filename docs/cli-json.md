@@ -764,8 +764,9 @@ precision:
 ```
 
 `file`, `run` and `case` are as for `volar response --json`. `parameter` is
-the swept quantity (`velocity` for `--speed`, also with `--level`, or
-`mass`), `columns` the table header's names in order (the parameter, then
+the swept quantity (`velocity` for `--speed`, also with `--level`, `mass`, or
+`gain` for `--loop`, with the damper's `control` and `state`, `q_deg` for `q`
+with `--degrees`, in `loop`; T3174), `columns` the table header's names in order (the parameter, then
 `re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
 mode with no eigenvalue in a row (a complex pair split, or the value was
 dropped) is null there, where the table prints `-` (test.avl's run case
