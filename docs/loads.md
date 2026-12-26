@@ -60,7 +60,8 @@ solves, trims and loads of a setup:
 crates/volar-cli/tests/force_options.rs), and `volar modes`, `volar response`,
 `volar bode` and `volar locus` trim their run case and take its derivatives
 with them, as MODE does after OPER switched them (T3177,
-crates/volar-cli/tests/force_options_dynamics.rs).
+crates/volar-cli/tests/force_options_dynamics.rs). `volar grid` solves every
+state of its table with them (T3178).
 
 The loads sum to the totals to 1e-12 with every combination, and the totals
 equal AVL's (`tests/data/force-options`,

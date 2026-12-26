@@ -4,7 +4,7 @@
 .SH NAME
 volar\-grid \- Solve a full\-factorial grid of states about a run case\*(Aqs state (a VOLAR addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH SYNOPSIS
-\fBvolar grid\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-design\fR] [\fB\-\-vary\fR] [\fB\-\-states\fR] [\fB\-\-fast\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-critical\-mach\fR] [\fB\-\-derivatives\fR] [\fB\-\-printed\-moments\fR] [\fB\-\-json\fR] [\fB\-\-progress\fR] [\fB\-\-timing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-parquet\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar grid\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-design\fR] [\fB\-\-vary\fR] [\fB\-\-states\fR] [\fB\-\-fast\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-critical\-mach\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-derivatives\fR] [\fB\-\-printed\-moments\fR] [\fB\-\-json\fR] [\fB\-\-progress\fR] [\fB\-\-timing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-parquet\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Solve a full\-factorial grid of states about a run case\*(Aqs state (a VOLAR addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH OPTIONS
@@ -44,6 +44,15 @@ With \-\-karman\-tsien or \-\-critical\-mach: the technology factor of the criti
 .TP
 \fB\-\-critical\-mach\fR
 Add a column past_mcr: how many strips are past their critical Mach number at each state, from Korn\*(Aqs equation (each strip\*(Aqs cl, thickness ratio and quarter\-chord sweep, a conventional section or \-\-kappa\*(Aqs or \-\-wave\-drag\*(Aqs factor; VOLAR\*(Aqs own); with \-\-json each row names them in critical_mach_strips and those within 0.05 below in near_critical_strips
+.TP
+\fB\-\-trailing\-legs\fR
+Count the forces on the vortices\*(Aq trailing legs along the surfaces too (AVL\*(Aqs option T in OPER\*(Aqs O menu, off there as here); a note on stderr says so, since AVL\*(Aqs listings have no line for it
+.TP
+\fB\-\-no\-profile\-drag\fR
+Leave out the strips\*(Aq profile drag, the .avl file\*(Aqs CDCL polars (AVL\*(Aqs option V switched off); the run case\*(Aqs CDo stays
+.TP
+\fB\-\-body\-velocity\fR
+Let the bound legs see the bodies\*(Aq velocity as well as the vortices\*(Aq (AVL\*(Aqs option N); without bodies nothing changes
 .TP
 \fB\-\-derivatives\fR
 Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma

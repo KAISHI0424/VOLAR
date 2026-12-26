@@ -163,6 +163,7 @@ fn fast_grid_without_bodies_reuses_one_setup_per_mach() {
 #[test]
 fn progress_after_each_batch_of_states() {
     use volar_aero::sweep::solve_grid_with;
+    let plain = volar_aero::ForceOptions::default();
     let (case, mesh) = load_case("bd");
     let base = OperatingPoint {
         alpha: 0.0,
@@ -186,10 +187,16 @@ fn progress_after_each_batch_of_states() {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
         pool.build().unwrap().install(|| {
             let mut calls = Vec::new();
-            let (res, setups) =
-                solve_grid_with(&case.avl, &mesh, &points, &deldes, fast, &mut |n| {
+            let (res, setups) = solve_grid_with(
+                &case.avl,
+                &mesh,
+                &points,
+                &deldes,
+                (fast, plain),
+                &mut |n| {
                     calls.push(n);
-                });
+                },
+            );
             let bits: Vec<Option<[u64; 9]>> = res
                 .iter()
                 .map(|r| r.as_ref().ok().map(|s| totals(s).map(f64::to_bits)))
@@ -219,8 +226,9 @@ fn progress_after_each_batch_of_states() {
         }
     }
     // No points: no calls.
-    let (res, setups) = solve_grid_with(&case.avl, &mesh, &[], &deldes, false, &mut |_| {
-        panic!("called without points")
-    });
+    let (res, setups) =
+        solve_grid_with(&case.avl, &mesh, &[], &deldes, (false, plain), &mut |_| {
+            panic!("called without points")
+        });
     assert!(res.is_empty() && setups == 0);
 }

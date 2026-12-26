@@ -335,7 +335,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 | `kappa` | number | Only with `--critical-mach` (T1338; `volar trim`: T2939): Korn's technology factor of the strips' `mcr`, `--wave-drag`'s, else `--kappa`'s, else 0.87 |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1350): `true`; the polar tables were read with the Karman-Tsien rule at the case's Mach number. The JSON of trim, run, derivs, hinge, shear, loads, grid and modes holds it the same way |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag; the other polar commands' JSON (and `volar polars --json`) holds it the same way |
-| `force_options` | object | Only with `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T2782): `trailing_legs`, `profile_drag` and `body_velocity`, each `true` or `false`: OPER's options `T`, `V` and `N`. The JSON of trim, run, derivs, loads, response, bode and locus holds it the same way, that of modes in each case |
+| `force_options` | object | Only with `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T2782): `trailing_legs`, `profile_drag` and `body_velocity`, each `true` or `false`: OPER's options `T`, `V` and `N`. The JSON of trim, run, derivs, loads, grid, response, bode and locus holds it the same way, that of modes in each case |
 
 Each case holds:
 
@@ -809,6 +809,7 @@ schema is `docs/schema/grid.schema.json`. For `test.avl` with
 | `swept` | boolean | Only with `--polars FILE` (T1459): whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1456) |
 | `re_range` | array or null | Only with `--polars FILE` (T1486): the smallest and largest Reynolds number of the strips that have a section polar (null when none has one), the same at every row (the run case's velocity and density set it; no `--vary` quantity moves it), as `volar solve --json`'s case `re_range` |
 | `re_range_at` | object or null | Only with `--polars FILE` (T2660): whose tables the ends of `re_range` read, as `volar solve --json`'s; null when `re_range` is |
+| `force_options` | object | Only with `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T3178): `volar solve --json`'s, for every state |
 
 Each row holds `alpha` and `beta` (radians), `wrot` (the rotation rate in
 geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),

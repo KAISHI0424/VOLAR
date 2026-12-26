@@ -698,6 +698,7 @@ fn run(cli: Cli) -> ExitCode {
             wave_drag,
             kappa,
             critical_mach,
+            forces,
             derivatives,
             printed_moments,
             json,
@@ -725,6 +726,7 @@ fn run(cli: Cli) -> ExitCode {
                 wave_drag,
                 kappa,
                 critical_mach,
+                forces: forces.options(),
                 grid: Some(solve::Grid {
                     axes: vary.into_iter().map(|(n, s)| (n, s.values())).collect(),
                     fast,

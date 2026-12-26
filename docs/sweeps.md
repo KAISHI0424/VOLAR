@@ -198,7 +198,8 @@ no `csv` is named; nothing is written when the sweep fails.
 `progress(done, total)` callback, called after every few points, as many as
 there are threads (T1583, T2805: fewer at the end of a set of design changes;
 the last call is `(total, total)`; none for a refused sweep).
-`solve_grid_with` is `solve_grid` with such a callback, `progress(done)`.
+`solve_grid_with` is `solve_grid` with such a callback, `progress(done)`, and
+OPER's force options (`ForceOptions`, T3178) for every state.
 The `volar sweep` command only wires it up. `read_sweep_file_csv` reads the
 text back into a `SweepFileTable` (parameter paths, output columns, a
 `SweepFileRow` per row with its values and outputs bit for bit or its error text), for scripts and

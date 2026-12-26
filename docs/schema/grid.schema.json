@@ -93,6 +93,30 @@
       "items": {
         "$ref": "#/$defs/row"
       }
+    },
+    "force_options": {
+      "description": "Only with --trailing-legs, --no-profile-drag or --body-velocity (T3178): OPER's force options every state was solved with",
+      "type": "object",
+      "properties": {
+        "trailing_legs": {
+          "type": "boolean",
+          "description": "AVL's T, off by default: the forces on the vortices' trailing legs count too"
+        },
+        "profile_drag": {
+          "type": "boolean",
+          "description": "AVL's V, on by default: the strips' profile drag from the CDCL polars counts"
+        },
+        "body_velocity": {
+          "type": "boolean",
+          "description": "AVL's N, off by default: the bound legs see the bodies' velocity too"
+        }
+      },
+      "required": [
+        "trailing_legs",
+        "profile_drag",
+        "body_velocity"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

@@ -2454,6 +2454,8 @@ impl Model<'_> {
                 eprintln!("volar grid: {line}");
             }
         };
+        // T3178: OPER's force options, at every state.
+        let forces = self.listings.forces;
         let (results, setups, each) = match &self.polars {
             // T1104: each state with the section polars, as `solve --polars`.
             Some(polars) => {
@@ -2469,7 +2471,7 @@ impl Model<'_> {
                             &self.deldes,
                             &polars.span,
                             &reynolds,
-                            cdw,
+                            (cdw, forces),
                             &mut report,
                         )
                     })
@@ -2482,7 +2484,8 @@ impl Model<'_> {
             }
             None => {
                 let (results, setups) = self.timed(GRID_STAGE, || {
-                    solve_grid_with(file, self.mesh, &points, &self.deldes, g.fast, &mut report)
+                    let how = (g.fast, forces);
+                    solve_grid_with(file, self.mesh, &points, &self.deldes, how, &mut report)
                 });
                 (results, setups, None)
             }
@@ -2620,6 +2623,7 @@ impl Model<'_> {
             // quantity moves it).
             re_range.add_json(&mut v);
         }
+        volar_cli::force_options::add_json(&mut v, self.listings.forces);
         // T1350: the tables read with the Karman-Tsien rule.
         if self.karman_tsien() {
             v["karman_tsien"] = Value::Bool(true);

@@ -1467,6 +1467,8 @@ pub enum Command {
         /// those within 0.05 below in near_critical_strips
         #[arg(long = "critical-mach")]
         critical_mach: bool,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
         #[arg(long)]
         derivatives: bool,

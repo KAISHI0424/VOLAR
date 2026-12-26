@@ -4756,6 +4756,7 @@ fn grid<'py>(
     let deldes = base.setup.deldes();
     let (file, mesh) = (&m.case.avl, &m.mesh);
     let total = points.len();
+    let forces = volar_aero::ForceOptions::default();
     let results = if let Some(side) = &base.side {
         let (span, reynolds) = (&side.polars.span, &side.reynolds);
         let (results, _, clamps, ..) = with_progress(py, progress, |report| {
@@ -4767,7 +4768,7 @@ fn grid<'py>(
                 &deldes,
                 span,
                 reynolds,
-                false,
+                (false, forces),
                 &mut report,
             )
         })?
@@ -4777,7 +4778,8 @@ fn grid<'py>(
     } else {
         with_progress(py, progress, |report| {
             let mut report = |done| report(done, total);
-            volar_aero::sweep::solve_grid_with(file, mesh, &points, &deldes, fast, &mut report)
+            let how = (fast, forces);
+            volar_aero::sweep::solve_grid_with(file, mesh, &points, &deldes, how, &mut report)
         })?
         .0
     };

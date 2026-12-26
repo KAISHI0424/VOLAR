@@ -355,6 +355,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "wake_cores",
             "uses",
             "no_apparent_mass",
+            "force_options",
         ];
         if !optional.contains(&k.as_str()) {
             assert!(e.is_some(), "{what}: without {k} still valid");
@@ -1791,7 +1792,8 @@ fn grid_outputs() {
         // T2596.
         &["plane.avl", "--vary", "mach=0.5:1.2:2", "--printed-moments"],
         &["test.avl", "--vary", "beta=0:4:3", "-q"],
-        &["plane.avl", "--vary", "mach=0.5:1.2:2"],
+        // T3178.
+        &["plane.avl", "--vary", "mach=0.5:1.2:2", "--trailing-legs"],
     ];
     let mut failed = 0;
     for args in cases {
@@ -1809,6 +1811,13 @@ fn grid_outputs() {
             panic!("{args:?}: {e}");
         }
         assert_mutations_fail(&v, &s, &format!("{args:?}"));
+        if args.contains(&"--trailing-legs") {
+            let mut v = v.clone();
+            v["force_options"]["trailing_legs"] = json!(1);
+            assert!(check_against(&v, &s).is_some());
+        } else {
+            assert!(v.get("force_options").is_none());
+        }
         let rows = csv(args);
         let jr = v["rows"].as_array().unwrap();
         assert_eq!(jr.len(), rows.len());

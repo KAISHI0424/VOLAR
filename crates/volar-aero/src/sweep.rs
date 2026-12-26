@@ -517,20 +517,22 @@ pub fn solve_grid(
     deldes: &[f64],
     fast: bool,
 ) -> (Vec<Result<Solution, SolveError>>, usize) {
-    solve_grid_with(file, mesh, points, deldes, fast, &mut |_| ())
+    let forces = crate::ForceOptions::default();
+    solve_grid_with(file, mesh, points, deldes, (fast, forces), &mut |_| ())
 }
 
 /// [`solve_grid`], calling `progress(done)` on this thread with the number
 /// of states solved so far after every batch of them, as many as there are
 /// threads (the last batch may be smaller, so the last call has
 /// `points.len()`; none without points). The results don't depend on it. A
-/// panic of the callback stops the solve.
+/// panic of the callback stops the solve. Every setup has the force options
+/// `forces` ([`crate::Prepared::with_force_options`], T3178).
 pub fn solve_grid_with(
     file: &volar_io::avl::AvlFile,
     mesh: &volar_geom::mesh::Mesh,
     points: &[OperatingPoint],
     deldes: &[f64],
-    fast: bool,
+    (fast, forces): (bool, crate::ForceOptions),
     progress: &mut dyn FnMut(usize),
 ) -> (Vec<Result<Solution, SolveError>>, usize) {
     use crate::Prepared;
@@ -584,7 +586,8 @@ pub fn solve_grid_with(
                     (false, 1, 1) => Prepared::for_one_state,
                     _ => Prepared::new,
                 };
-                ready(new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref))
+                let setup = new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref);
+                ready(setup.map(|s| s.with_force_options(forces)))
             })
             .collect();
         // Each reference point's group with its base setup, and whether
@@ -2644,7 +2647,8 @@ fn solve_bound(
             })
             .collect();
         let pts: Vec<OperatingPoint> = members.iter().map(|&j| points[j].clone()).collect();
-        let (solved, _) = solve_grid_with(file, mesh, &pts, &bound[i].1, fast, &mut |n| {
+        let how = (fast, crate::ForceOptions::default());
+        let (solved, _) = solve_grid_with(file, mesh, &pts, &bound[i].1, how, &mut |n| {
             progress(n_done + n);
         });
         n_done += members.len();

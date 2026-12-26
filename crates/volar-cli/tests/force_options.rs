@@ -11,6 +11,9 @@
 //!   coefficients to 1e-12.
 //! - A run case that needs trim is trimmed with them (recorded plane-trim),
 //!   by `volar trim` and `volar run` too (T3101).
+//! - Each row of `volar grid` with the options, `--fast` or not, with section
+//!   polars or not, is `volar solve`'s and `volar derivs`' state with them to
+//!   1e-12 (T3178).
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -426,4 +429,121 @@ fn the_loads_sum_to_the_totals() {
         assert_eq!(same, options.is_empty(), "{sample} {options:?}");
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+
+/// T3178: `volar grid` solves every state of its table with the options: on
+/// bd (bodies, `CDCL` polars added) and on test.avl with section polars, each
+/// row's outputs are `volar solve`'s at that state and its derivatives `volar
+/// derivs`', to 1e-12 of the largest. The base state is trimmed with them
+/// too, `--fast` gives the same rows, and the JSON and stderr name them.
+#[test]
+fn grid_rows_are_solves_with_the_options() {
+    let dir = folder("grid", "bd");
+    for name in ["bd.run", "bd.mass"] {
+        std::fs::copy(runs_dir().join(name), dir.join(name)).unwrap();
+    }
+    // bd has no profile drag of its own: every section gets a polar.
+    let bytes = std::fs::read(dir.join("bd.avl")).unwrap();
+    let text = volar_io::text::decode(&bytes).text.replace("\r\n", "\n");
+    let with = text.replace("AFIL\n", "CDCL\n-0.8 0.02 0.3 0.008 1.4 0.03\nAFIL\n");
+    assert_ne!(with, text);
+    std::fs::write(dir.join("bd.avl"), with).unwrap();
+    // test.avl's airfoil file is there; its polars' run case trims it.
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
+    for name in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        let from = workspace_root().join("tests/data/polars").join(name);
+        std::fs::copy(from, dir.join(name)).unwrap();
+    }
+    let polars = ["--polars", "test.polars"];
+    let mut plain: Vec<(&str, serde_json::Value)> = Vec::new();
+    let sets: [(&str, &[&str], &[&str]); 7] = [
+        ("bd.avl", &[], &[]),
+        ("bd.avl", &[LEGS], &[]),
+        ("bd.avl", &[NO_DRAG], &[]),
+        ("bd.avl", &[BODY], &[]),
+        ("bd.avl", &[LEGS, NO_DRAG, BODY], &[]),
+        ("test.avl", &[], &polars),
+        ("test.avl", &[LEGS], &polars),
+    ];
+    for (model, options, side) in sets {
+        let vary = ["--vary", "alpha=-2:6:3", "--vary", "mach=0.1:0.4:2"];
+        let start = ["grid", model, "--derivatives", "--json"];
+        let args = [&start[..], &vary, options, side].concat();
+        let (text, err) = texts(&dir, &args);
+        assert_eq!(
+            err.contains("volar grid: note: with "),
+            !options.is_empty(),
+            "{err}"
+        );
+        let grid: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let named = |o: &str| options.contains(&o);
+        let want = serde_json::json!({
+            "trailing_legs": named(LEGS),
+            "profile_drag": !named(NO_DRAG),
+            "body_velocity": named(BODY),
+        });
+        assert_eq!(
+            grid.get("force_options"),
+            (!options.is_empty()).then_some(&want)
+        );
+        let rows = grid["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 6);
+        let near = |a: &serde_json::Value, b: &serde_json::Value, size: f64, at: &str| {
+            let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
+            assert!(
+                (a - b).abs() <= 1e-12 * size,
+                "{model} {options:?} {at}: {a} vs {b}"
+            );
+        };
+        for row in rows {
+            let degrees = |k: &str| row[k].as_f64().unwrap().to_degrees();
+            let mut args: Vec<String> = [model, "--json", "-q"].map(String::from).to_vec();
+            args.extend(options.iter().chain(side).map(|s| s.to_string()));
+            args.push(format!("--alpha={}", degrees("alpha")));
+            args.push(format!("--beta={}", degrees("beta")));
+            args.push(format!("--mach={}", row["mach"]));
+            let names = grid["controls"].as_array().unwrap();
+            for (name, d) in names.iter().zip(row["delcon"].as_array().unwrap()) {
+                args.push(format!("--control={}={d}", name.as_str().unwrap()));
+            }
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let solve = json(&dir, &[&["solve"], &args[..]].concat());
+            let totals = &solve["cases"][0]["totals"];
+            for key in ["CL", "CD", "CY", "Cm", "CLff", "CDff", "CYff", "e"] {
+                near(&row["outputs"][key], &totals[key], 1.0, key);
+            }
+            let derivs = json(&dir, &[&["derivs"], &args[..]].concat());
+            let derivs = &derivs["cases"][0]["derivatives"];
+            for key in ["CLa", "CYb", "Clp", "Cmq", "Cnr", "Cma"] {
+                near(&row["derivatives"][key], &derivs[key], 40.0, key);
+            }
+        }
+        // Without the option the rows are others.
+        let outputs = serde_json::json!(rows.iter().map(|r| &r["outputs"]).collect::<Vec<_>>());
+        let before = plain.iter().filter(|(m, _)| *m == model);
+        for (_, other) in before {
+            assert_ne!(*other, outputs, "{model} {options:?}");
+        }
+        plain.push((model, outputs));
+        // The fast path includes the same.
+        if side.is_empty() {
+            let fast = json(&dir, &[&args[..], &["--fast", "-q"]].concat());
+            for (a, b) in rows.iter().zip(fast["rows"].as_array().unwrap()) {
+                for key in ["CL", "CD", "CY", "Cm", "CLff", "CDff", "e"] {
+                    near(&a["outputs"][key], &b["outputs"][key], 1.0, key);
+                }
+                for key in ["CLa", "CYb", "Clp", "Cmq", "Cnr", "Cma"] {
+                    near(&a["derivatives"][key], &b["derivatives"][key], 40.0, key);
+                }
+            }
+        }
+    }
+    // A polar's drag is not the .avl file's: `solve` refuses it too.
+    let both = [
+        &["grid", "test.avl", "--vary", "alpha=0:2:2", NO_DRAG],
+        &polars[..],
+    ]
+    .concat();
+    assert_eq!(volar(&dir, &both).status.code(), Some(2));
+    std::fs::remove_dir_all(dir).unwrap();
 }
