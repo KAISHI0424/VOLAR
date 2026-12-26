@@ -117,6 +117,12 @@ pub fn polars_file(model: &Path, text: &str) -> Value {
 /// The model that the side file `side` is for: the `.avl` file of its name
 /// beside it, else one whose side file it is (`w.v2.avl` has `w.polars`).
 pub fn model_of(side: &Path) -> Option<PathBuf> {
+    model_beside(side, "polars")
+}
+
+/// [`model_of`] of a companion file with the extension `ext` (T3216: a
+/// `.mass` file).
+pub fn model_beside(side: &Path, ext: &str) -> Option<PathBuf> {
     let own = side.with_extension("avl");
     if own.is_file() {
         return Some(own);
@@ -125,7 +131,7 @@ pub fn model_of(side: &Path) -> Option<PathBuf> {
     let mut models: Vec<PathBuf> = entries
         .filter_map(|e| Some(e.ok()?.path()))
         .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("avl")))
-        .filter(|p| crate::same_path(&companion_path(p, "polars"), side))
+        .filter(|p| crate::same_path(&companion_path(p, ext), side))
         .collect();
     models.sort();
     models.into_iter().next()

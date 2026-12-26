@@ -78,7 +78,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 
 - The last row of a `.mass` file's table shows the total mass and the CG
   in the file's units, as AVL sums them, with the inertia about the CG on
-  its tooltip.
+  its tooltip, and with the `.avl` file beside it the apparent mass and
+  inertia of the air around the model.
 - Hovering a `Lunit`, `Munit` or `Tunit` line lists the units AVL derives
   from them (force, area, velocity, acceleration, inertia and density).
 - A unit line naming a common non-SI unit (`ft`, `in`, `slug`, `lb`,

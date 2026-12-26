@@ -332,6 +332,26 @@ impl Server {
         })
     }
 
+    /// T3216: the total's hint `h` of the mass file `text` at `path` with the
+    /// apparent mass of the model beside it (as its editor has it) in its
+    /// tooltip; `h` itself where there is none or AVL refuses it.
+    fn with_apparent_mass(
+        &self,
+        h: lsp_types::InlayHint,
+        text: &str,
+        path: Option<&std::path::Path>,
+    ) -> lsp_types::InlayHint {
+        let model = path.and_then(|p| side_file::model_beside(p, "mass"));
+        let words = model.and_then(|m| {
+            let bytes = match self.open_text(&m, AVL_LANGUAGE) {
+                Some(open) => diagnostics::load_bytes(open, Some(&m)),
+                None => std::fs::read(&m).ok()?,
+            };
+            mass::apparent_words(text, &m, &bytes)
+        });
+        mass::with_words(h, words.as_deref())
+    }
+
     /// T3067: `read` with the side file's folder and its model, when that
     /// can be read.
     fn with_side_model<T>(
@@ -607,7 +627,12 @@ impl Server {
                 }
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     let mut h = mass::mass_inlay_hints(doc.text(), p.range);
-                    h.extend(mass::mass_total_hint(doc.text(), p.range));
+                    let total = mass::mass_total_hint(doc.text(), p.range);
+                    h.extend(total.map(|h| {
+                        // T3216: and the air's apparent mass, with a model.
+                        let path = diagnostics::uri_to_path(&p.text_document.uri);
+                        self.with_apparent_mass(h, doc.text(), path.as_deref())
+                    }));
                     // T2457: the row count after each `*` and `+` line.
                     h.extend(mass::mass_factor_hints(doc.text(), p.range));
                     // T2513: SI values of named non-SI units.
