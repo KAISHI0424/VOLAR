@@ -77,7 +77,7 @@ interface FormModule {
   casesOf(a: unknown): { number: number; title: string }[];
   openTarget(a: unknown, key: string, value: string): string | null;
   titleOf(name: string, a: unknown): string;
-  previewFiles(a: unknown): string | null;
+  readsLine(a: unknown): string | null;
   listCompletions(text: string, names: string[]): string[];
   namesFor(a: unknown, id: string): string[];
   previewText(p: { caption: string; header: string[]; rows: string[][] }): string;
@@ -1588,27 +1588,27 @@ test("T1762: the starter sweep file and its free name", () => {
   assert.deepStrictEqual(cmd, { command: "volar.newSweepFile", title: "VOLAR: New Sweep File", icon: "$(new-file)" });
 });
 
-test("T1770: the preview names the files the sweep reads", async () => {
+test("T1770, T3112: the line under the model files names what the sweep reads", async () => {
   const f = await form();
   const full = answer("full");
-  assert.strictEqual(f.previewFiles(full), null, "files unknown without a path");
+  assert.strictEqual(f.readsLine(full), null, "files unknown without a path");
   assert.strictEqual(
-    f.previewFiles({ ...full, uses: { mass: "/w/plane.mass", run: null } }),
+    f.readsLine({ ...full, uses: { mass: "/w/plane.mass", run: null } }),
     "Reads model plane.avl, mass plane.mass, run none",
   );
   assert.strictEqual(
-    f.previewFiles({ ...full, uses: { mass: null, run: "C:\\w\\plane.run" } }),
+    f.readsLine({ ...full, uses: { mass: null, run: "C:\\w\\plane.run" } }),
     "Reads model plane.avl, mass none, run plane.run",
   );
-  assert.strictEqual(f.previewFiles(answer("error")), null);
+  assert.strictEqual(f.readsLine(answer("error")), null);
   // T3105: with the rest that the sweep uses; null for a sweep the check refuses.
   const lines = ["model plane.avl, mass none, run plane.run, run case 2", "polars plane.polars, Karman-Tsien"];
   const used = { ...full, uses: { mass: null, run: "/w/plane.run" }, used_lines: lines };
   assert.strictEqual(
-    f.previewFiles(used),
+    f.readsLine(used),
     "Reads model plane.avl, mass none, run plane.run, run case 2; polars plane.polars, Karman-Tsien",
   );
-  assert.strictEqual(f.previewFiles({ ...used, used_lines: null }), "Reads model plane.avl, mass none, run plane.run");
+  assert.strictEqual(f.readsLine({ ...used, used_lines: null }), "Reads model plane.avl, mass none, run plane.run");
   // A companion taken without being named shows in its empty field as well.
   const field = f
     .fieldsOf({ ...used, sweep: { ...(full.sweep as object), run: null } })

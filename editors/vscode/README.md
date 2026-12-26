@@ -272,6 +272,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name
   that leaves the sweep file's folder gets a grey hint under its field.
+  A line under the model files says what the sweep reads, with the mass and
+  run files it takes from beside the model and the run case.
 - **Run sweep** runs `volar sweep` on the file in a terminal (trusted folders
   only; it is off while a named file is missing or the sweep has more points
   than max_points); beside it the form says how many points the sweep runs,

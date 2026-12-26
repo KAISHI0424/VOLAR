@@ -51,7 +51,8 @@ const NO_CSV = "the sweep file has no csv key: name a CSV file under Output";
 
 /** What the webview reports back (tests wait on these). */
 export type SweepReport =
-  | { readonly type: "drawn"; readonly uri: string; readonly fields: number }
+  /** T3112: `reads`: the line under the model files. */
+  | { readonly type: "drawn"; readonly uri: string; readonly fields: number; readonly reads: string | null }
   | { readonly type: "shownError"; readonly uri: string; readonly message: string }
   /** T2928: `beyond`, here and in "summarised": how far the page itself goes to the right (pixels). */
   /** T2929: `farRight`, here and in "summarised": how far the table goes in its box, and its first column's distance from the box's left edge there (pixels). */
@@ -407,7 +408,12 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           }
           this.run(document);
         } else if (m.type === "drawn") {
-          this.reports.fire({ type: "drawn", uri, fields: Number(m.fields) });
+          this.reports.fire({
+            type: "drawn",
+            uri,
+            fields: Number(m.fields),
+            reads: (m.reads ?? null) as string | null,
+          });
         } else if (m.type === "shownError") {
           this.reports.fire({ type: "shownError", uri, message: String(m.message) });
         }
