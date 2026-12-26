@@ -594,5 +594,72 @@ fn a_control_that_moves_nothing() {
             );
         }
     }
+
+    // T3222: a command told to move it says why its answer doesn't change.
+    write(
+        "e.toml",
+        "[sweep]\nmodel = \"wing.avl\"\n[[parameter]]\npath = \"elevator\"\nvalues = [0, 2]\n",
+    );
+    let moved: [&[&str]; 13] = [
+        &[
+            "response",
+            "wing.avl",
+            "--step",
+            "1",
+            "--control",
+            "elevator",
+        ],
+        &["bode", "wing.avl", "--control", "elevator"],
+        &[
+            "locus",
+            "wing.avl",
+            "--control",
+            "elevator",
+            "--loop",
+            "q=0:1:3",
+        ],
+        &["solve", "wing.avl", "--control", "elevator=2"],
+        &["trim", "wing.avl", "--control", "elevator=2"],
+        &["derivs", "wing.avl", "--control", "elevator=2"],
+        &["loads", "wing.avl", "--control", "elevator=2"],
+        &["hinge", "wing.avl"],
+        &["grid", "wing.avl", "--vary", "elevator=0:2:2"],
+        &["run", "wing.run"],
+        &["polars", "wing.avl", "--alpha", "0"],
+        &[
+            "stall",
+            "wing.avl",
+            "--polars",
+            "wing.polars",
+            "--alpha",
+            "1",
+            "--control",
+            "elevator=2",
+        ],
+        &["sweep", "e.toml"],
+    ];
+    for args in moved {
+        let out = volar(&dir, args);
+        let err = text(&out.stderr);
+        // No loop can be closed with it.
+        let code = i32::from(args[0] == "locus");
+        assert_eq!(out.status.code(), Some(code), "{args:?}: {err}");
+        let note = format!("wing.avl: note: {IDLE}");
+        assert_eq!(
+            err.lines().filter(|l| *l == note).count(),
+            1,
+            "{args:?}: {err}"
+        );
+    }
+    // With vortices on the tail there is none, and the answer changes.
+    let full = std::fs::read_to_string(dir.join("wing.avl")).unwrap();
+    let full = full.replace("\n0 1.0 ", "\n2 1.0 ");
+    write("wing.avl", &full);
+    for args in moved {
+        let out = volar(&dir, args);
+        let err = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {err}");
+        assert!(!err.contains("moves nothing"), "{args:?}: {err}");
+    }
     let _ = std::fs::remove_dir_all(dir);
 }
