@@ -227,6 +227,7 @@ fn run(cli: Cli) -> ExitCode {
             yaw_rate,
             controls,
             state_from,
+            targets,
             forces,
             designs,
             body,
@@ -262,9 +263,8 @@ fn run(cli: Cli) -> ExitCode {
                     mach,
                     controls,
                     designs,
-                    cl: None,
                     rates,
-                    ..Default::default()
+                    ..trim_targets(targets)
                 },
                 solve::Listings {
                     forces: forces.options(),
@@ -306,6 +306,7 @@ fn run(cli: Cli) -> ExitCode {
             mach,
             controls,
             designs,
+            targets,
             forces,
             mrf,
             polars,
@@ -322,8 +323,7 @@ fn run(cli: Cli) -> ExitCode {
                 mach,
                 controls,
                 designs,
-                cl: None,
-                ..Default::default()
+                ..trim_targets(targets)
             },
             solve::Listings {
                 run,
@@ -532,6 +532,7 @@ fn run(cli: Cli) -> ExitCode {
             wave_drag,
             kappa,
             forces,
+            targets,
             designs,
             json,
             resultant,
@@ -550,7 +551,7 @@ fn run(cli: Cli) -> ExitCode {
                 mach,
                 controls,
                 designs,
-                ..solve::Overrides::default()
+                ..trim_targets(targets)
             },
             solve::Listings {
                 forces: forces.options(),
@@ -584,6 +585,7 @@ fn run(cli: Cli) -> ExitCode {
             mach,
             controls,
             state_from,
+            targets,
             designs,
             csv,
             json,
@@ -637,7 +639,7 @@ fn run(cli: Cli) -> ExitCode {
                     rates,
                     controls,
                     designs,
-                    ..solve::Overrides::default()
+                    ..trim_targets(targets)
                 },
                 solve::Listings {
                     output,
@@ -659,6 +661,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            targets,
             designs,
             format,
             json,
@@ -674,7 +677,7 @@ fn run(cli: Cli) -> ExitCode {
                 mach,
                 controls,
                 designs,
-                ..solve::Overrides::default()
+                ..trim_targets(targets)
             },
             solve::Listings {
                 output,
@@ -691,6 +694,7 @@ fn run(cli: Cli) -> ExitCode {
             file,
             case,
             run,
+            targets,
             designs,
             vary,
             states,
@@ -715,7 +719,7 @@ fn run(cli: Cli) -> ExitCode {
             volar_cli::cli::CaseArg::One(case),
             &solve::Overrides {
                 designs,
-                ..solve::Overrides::default()
+                ..trim_targets(targets)
             },
             solve::Listings {
                 run,
@@ -940,11 +944,7 @@ fn run(cli: Cli) -> ExitCode {
             wave_drag,
             kappa,
             critical_mach,
-            cl,
-            velocity,
-            cm_zero,
-            roll_zero,
-            yaw_zero,
+            targets,
             elements,
             mrf,
             json,
@@ -957,10 +957,7 @@ fn run(cli: Cli) -> ExitCode {
                 mach,
                 controls,
                 designs,
-                cl,
-                velocity,
-                zero_moments: zero_moments(&cm_zero, &roll_zero, &yaw_zero),
-                ..Default::default()
+                ..trim_targets(targets)
             },
             solve::Listings {
                 forces: forces.options(),
@@ -995,6 +992,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            targets,
             designs,
             forces,
             mrf,
@@ -1014,8 +1012,7 @@ fn run(cli: Cli) -> ExitCode {
                 mach,
                 controls,
                 designs,
-                cl: None,
-                ..Default::default()
+                ..trim_targets(targets)
             },
             solve::Listings {
                 run,
@@ -1238,6 +1235,16 @@ fn lag_model(
         volar_cli::dynamics::LagModel::Along
     } else {
         volar_cli::dynamics::LagModel::X
+    }
+}
+
+/// T3199: `volar trim`'s targets as overrides of the run case.
+fn trim_targets(t: volar_cli::cli::TrimArgs) -> solve::Overrides {
+    solve::Overrides {
+        cl: t.cl,
+        velocity: t.velocity,
+        zero_moments: zero_moments(&t.cm_zero, &t.roll_zero, &t.yaw_zero),
+        ..Default::default()
     }
 }
 

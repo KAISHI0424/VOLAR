@@ -4,7 +4,7 @@
 .SH NAME
 volar\-survey \- Print the flow\*(Aqs velocity at points off the configuration for a run case\*(Aqs solved (or trimmed) state, as AVL\*(Aqs OB menu lists its off\-body flow survey: the velocity over the freestream speed, its size, the Mach number, the flow angles and the pressure coefficient
 .SH SYNOPSIS
-\fBvolar survey\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-state\-from\fR] [\fB\-\-design\fR] [\fB\-\-csv\fR] [\fB\-\-json\fR] [\fB\-\-vtk\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-points\fR|\fB\-\-line\fR|\fB\-\-grid\fR> <\fIFILE\fR> 
+\fBvolar survey\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-state\-from\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-design\fR] [\fB\-\-csv\fR] [\fB\-\-json\fR] [\fB\-\-vtk\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-points\fR|\fB\-\-line\fR|\fB\-\-grid\fR> <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the flow\*(Aqs velocity at points off the configuration for a run case\*(Aqs solved (or trimmed) state, as AVL\*(Aqs OB menu lists its off\-body flow survey: the velocity over the freestream speed, its size, the Mach number, the flow angles and the pressure coefficient
 .SH OPTIONS
@@ -41,6 +41,21 @@ Set a control\*(Aqs deflection directly (degrees); may be given once per control
 .TP
 \fB\-\-state\-from\fR \fI<FILE>\fR
 Run at the state that `volar trim \-\-json` or `volar solve \-\-json` wrote to this file for the \-\-case: its alpha, beta, nonzero rates p\*(Aqb/2V, qc/2V, r\*(Aqb/2V and every control deflection
+.TP
+\fB\-\-cl\fR \fI<X>\fR
+Trim alpha to this lift coefficient (CL) instead of the run case\*(Aqs alpha constraint
+.TP
+\fB\-\-velocity\fR \fI<V>\fR
+Trim for level flight at this velocity (in the .mass file\*(Aqs units), as OPER\*(Aqs C1 menu does after V: the CL from the run case\*(Aqs mass, gravity and density, the rates zero (a run case of a .run file)
+.TP
+\fB\-\-cm\-zero\fR \fI<CONTROL>\fR
+Trim this control to zero pitching moment (Cm), as a .run line `NAME \-> Cm pitchmom = 0` does; may be given once per control
+.TP
+\fB\-\-roll\-zero\fR \fI<CONTROL>\fR
+Trim this control to zero rolling moment (Cl), as a .run line `NAME \-> Cl roll mom = 0` does; may be given once per control
+.TP
+\fB\-\-yaw\-zero\fR \fI<CONTROL>\fR
+Trim this control to zero yawing moment (Cn), as a .run line `NAME \-> Cn yaw mom = 0` does; may be given once per control
 .TP
 \fB\-\-design\fR \fI<NAME=VAL>\fR
 Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL)

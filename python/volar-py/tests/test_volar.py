@@ -2895,8 +2895,12 @@ def test_trim_targets_equal_the_programs(sample, speeds, tmp_path):
         if "cm_zero" in kwargs:
             assert abs(got["totals"]["Cm"]) < 1e-6
         assert volar.solve(avl, None, **kwargs)[0] == got, kwargs
-        for function in [volar.shear, volar.derivatives, volar.hinge_moments, volar.loads]:
-            assert function(avl, **kwargs)["case"] == 1
+        # T3199: the programs of the functions take the same options.
+        for function, command in [(volar.derivatives, "derivs"), (volar.hinge_moments, "hinge")]:
+            printed = derivs_json(avl, "--case=1", *options, command=command)["cases"][0]
+            assert json.dumps(function(avl, **kwargs)) == json.dumps(printed), (command, kwargs)
+        forces = [x["force"] for x in derivs_json(avl, "--case=1", *options, command="loads")["loads"]]
+        assert volar.loads(avl, **kwargs)["force"].tolist() == forces, kwargs
         shear, table = volar.shear(avl, **kwargs), volar.solve_table(avl, 1, **kwargs)
         # The two answers turn radians to degrees each its own way: the last digit.
         assert shear["CL"] == got["totals"]["CL"], kwargs

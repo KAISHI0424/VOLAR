@@ -107,6 +107,34 @@ impl ForceArgs {
     }
 }
 
+/// The targets of `volar trim`, for the commands that trim a run case and
+/// print something of it (T3199).
+#[derive(Debug, Clone, Default, clap::Args)]
+pub struct TrimArgs {
+    /// Trim alpha to this lift coefficient (CL) instead of the run
+    /// case's alpha constraint
+    #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true)]
+    pub cl: Option<f64>,
+    /// Trim for level flight at this velocity (in the .mass file's
+    /// units), as OPER's C1 menu does after V: the CL from the run
+    /// case's mass, gravity and density, the rates zero (a run case
+    /// of a .run file)
+    #[arg(long, value_name = "V", value_parser = positive, conflicts_with = "cl")]
+    pub velocity: Option<f64>,
+    /// Trim this control to zero pitching moment (Cm), as a .run line
+    /// `NAME -> Cm pitchmom = 0` does; may be given once per control
+    #[arg(long = "cm-zero", value_name = "CONTROL")]
+    pub cm_zero: Vec<String>,
+    /// Trim this control to zero rolling moment (Cl), as a .run line
+    /// `NAME -> Cl roll mom = 0` does; may be given once per control
+    #[arg(long = "roll-zero", value_name = "CONTROL")]
+    pub roll_zero: Vec<String>,
+    /// Trim this control to zero yawing moment (Cn), as a .run line
+    /// `NAME -> Cn yaw mom = 0` does; may be given once per control
+    #[arg(long = "yaw-zero", value_name = "CONTROL")]
+    pub yaw_zero: Vec<String>,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Load a configuration (.avl) as AVL does and report its problems
@@ -489,7 +517,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -499,15 +527,15 @@ pub enum Command {
         mach: Option<f64>,
         /// Set the roll rate p'b/2V (stability axes) directly, as a .run
         /// file's `pb/2V -> pb/2V = P` line does (a run case of a .run file)
-        #[arg(long, value_name = "P", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "P", value_parser = finite, allow_negative_numbers = true, conflicts_with = "velocity")]
         roll_rate: Option<f64>,
         /// Set the pitch rate qc/2V directly, as a .run file's `qc/2V ->
         /// qc/2V = Q` line does (a run case of a .run file)
-        #[arg(long, value_name = "Q", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "Q", value_parser = finite, allow_negative_numbers = true, conflicts_with = "velocity")]
         pitch_rate: Option<f64>,
         /// Set the yaw rate r'b/2V (stability axes) directly, as a .run
         /// file's `rb/2V -> rb/2V = R` line does (a run case of a .run file)
-        #[arg(long, value_name = "R", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "R", value_parser = finite, allow_negative_numbers = true, conflicts_with = "velocity")]
         yaw_rate: Option<f64>,
         /// Set a control's deflection directly (degrees); may be given
         /// once per control
@@ -520,9 +548,11 @@ pub enum Command {
         #[arg(
             long = "state-from",
             value_name = "FILE",
-            conflicts_with_all = ["alpha", "beta", "roll_rate", "pitch_rate", "yaw_rate", "controls"]
+            conflicts_with_all = ["alpha", "beta", "roll_rate", "pitch_rate", "yaw_rate", "controls", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero"]
         )]
         state_from: Option<PathBuf>,
+        #[command(flatten)]
+        targets: TrimArgs,
         #[command(flatten)]
         forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
@@ -615,7 +645,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -627,6 +657,8 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        #[command(flatten)]
+        targets: TrimArgs,
         #[command(flatten)]
         forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
@@ -905,7 +937,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -944,28 +976,8 @@ pub enum Command {
         /// with --json, each strip gains "t_c", "sweep" and "mcr"
         #[arg(long = "critical-mach")]
         critical_mach: bool,
-        /// Trim alpha to this lift coefficient (CL) instead of the run
-        /// case's alpha constraint
-        #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true, conflicts_with = "alpha")]
-        cl: Option<f64>,
-        /// Trim for level flight at this velocity (in the .mass file's
-        /// units), as OPER's C1 menu does after V: the CL from the run
-        /// case's mass, gravity and density, the rates zero (a run case
-        /// of a .run file)
-        #[arg(long, value_name = "V", value_parser = positive, conflicts_with_all = ["alpha", "cl"])]
-        velocity: Option<f64>,
-        /// Trim this control to zero pitching moment (Cm), as a .run line
-        /// `NAME -> Cm pitchmom = 0` does; may be given once per control
-        #[arg(long = "cm-zero", value_name = "CONTROL")]
-        cm_zero: Vec<String>,
-        /// Trim this control to zero rolling moment (Cl), as a .run line
-        /// `NAME -> Cl roll mom = 0` does; may be given once per control
-        #[arg(long = "roll-zero", value_name = "CONTROL")]
-        roll_zero: Vec<String>,
-        /// Trim this control to zero yawing moment (Cn), as a .run line
-        /// `NAME -> Cn yaw mom = 0` does; may be given once per control
-        #[arg(long = "yaw-zero", value_name = "CONTROL")]
-        yaw_zero: Vec<String>,
+        #[command(flatten)]
+        targets: TrimArgs,
         /// Also print the vortex strengths and loads of each element (AVL's
         /// FE listing) after each trimmed case; with --json, each strip
         /// gains its vortices' Delta Cp as "dcp" and their places along the
@@ -1025,7 +1037,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -1037,6 +1049,8 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        #[command(flatten)]
+        targets: TrimArgs,
         #[command(flatten)]
         forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
@@ -1152,7 +1166,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -1164,6 +1178,8 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        #[command(flatten)]
+        targets: TrimArgs,
         /// The dynamic pressure that multiplies each force: 1 gives the
         /// forces per unit dynamic pressure; in pascals with the geometry
         /// in metres the forces are in newtons
@@ -1285,7 +1301,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -1303,9 +1319,11 @@ pub enum Command {
         #[arg(
             long = "state-from",
             value_name = "FILE",
-            conflicts_with_all = ["alpha", "beta", "controls"]
+            conflicts_with_all = ["alpha", "beta", "controls", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero"]
         )]
         state_from: Option<PathBuf>,
+        #[command(flatten)]
+        targets: TrimArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale); may be given once per design variable
         /// (they are zero otherwise, as in AVL)
@@ -1358,7 +1376,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -1370,6 +1388,8 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        #[command(flatten)]
+        targets: TrimArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale); may be given once per design variable
         /// (they are zero otherwise, as in AVL)
@@ -1425,6 +1445,8 @@ pub enum Command {
         /// (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        #[command(flatten)]
+        targets: TrimArgs,
         /// A variable and its values: alpha or beta (degrees), wx, wy or wz
         /// (the rotation rate in geometry axes, per unit speed and length),
         /// mach, xref, or a control's name (degrees); give one --vary per

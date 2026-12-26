@@ -2018,8 +2018,9 @@ impl Model<'_> {
         let mut clamped = Vec::new();
         let (point, solution, steps) =
             match operating_point(run, &file.header, control_names.len(), case - 1, axes) {
-                Ok(_) if self.listings.trim => {
-                    // T738: AVL's X command runs EXEC on a direct case too.
+                // T738: AVL's X command runs EXEC on a direct case too, and
+                // a lift drives alpha in AVL's default case (T3199).
+                Ok(_) if self.listings.trim || self.overrides.cl.is_some() => {
                     let t = self.timed(TRIM_STAGE, || self.exec_case(case))?;
                     clamped = self.warn_trimmed_clamps(case, &t.point)?;
                     (t.point, t.solution, t.steps)
