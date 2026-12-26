@@ -9,7 +9,8 @@
 //!   switched; stderr names them, unless `--quiet`.
 //! - `volar loads --resultant` with the options sums to the solve's
 //!   coefficients to 1e-12.
-//! - A run case that needs trim is trimmed with them (recorded plane-trim).
+//! - A run case that needs trim is trimmed with them (recorded plane-trim),
+//!   by `volar trim` and `volar run` too (T3101).
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -262,7 +263,13 @@ fn the_note_and_the_json_name_what_is_switched() {
         ),
         (&[], vec![], [false, true, false]),
     ] {
-        for command in [&["solve"][..], &["derivs"], &["loads", "--q", "2"]] {
+        let commands = [
+            &["solve"][..],
+            &["trim"],
+            &["derivs"],
+            &["loads", "--q", "2"],
+        ];
+        for command in commands {
             let mut args = command.to_vec();
             args.insert(1, "bd.avl");
             args.extend(options);
@@ -310,6 +317,33 @@ fn a_case_is_trimmed_with_the_options() {
     compare(&want, &listing(&ours).concat(), "plane-trim");
     let plain = texts(&dir, &["solve", "plane.avl", "-q"]).0;
     assert_ne!(listing(&plain), listing(&ours));
+    // T3101: the same trim by the commands named for it.
+    let trim = texts(&dir, &["trim", "plane.avl", "-q", LEGS]).0;
+    compare(&want, &listing(&trim).concat(), "plane-trim");
+    let run = texts(&dir, &["run", "plane.run", "-q", LEGS]).0;
+    compare(&want, &listing(&run).concat(), "plane-trim");
+    for options in [
+        &[LEGS][..],
+        &[NO_DRAG],
+        &[BODY],
+        &[LEGS, NO_DRAG, BODY],
+        &[],
+    ] {
+        let with = |start: &[&str]| json(&dir, &[start, options, &["--json", "-q"]].concat());
+        let solved = with(&["solve", "plane.avl"]);
+        for other in [with(&["trim", "plane.avl"]), with(&["run", "plane.run"])] {
+            assert_eq!(
+                other["force_options"], solved["force_options"],
+                "{options:?}"
+            );
+            for key in ["state", "totals", "controls", "surfaces"] {
+                assert_eq!(
+                    other["cases"][0][key], solved["cases"][0][key],
+                    "{options:?} {key}"
+                );
+            }
+        }
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -324,6 +358,8 @@ fn what_the_options_do_not_go_with_is_refused() {
         &["solve", "--polars", "bd.polars", "--decamber", LEGS],
         &["solve", "--polars", "bd.polars", "--decamber", BODY],
         &["solve", "--polars", "bd.polars", NO_DRAG],
+        &["trim", "--polars", "bd.polars", NO_DRAG],
+        &["run", "--polars", "bd.polars", NO_DRAG],
         &["derivs", "--polars", "bd.polars", NO_DRAG],
         &["loads", "--q", "1", "--polars", "bd.polars", NO_DRAG],
         &["hinge", LEGS],

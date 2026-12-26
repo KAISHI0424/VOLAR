@@ -913,6 +913,8 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// ADES/DESIGN lines scale) for the solve; may be given once per
         /// design variable (they are zero otherwise, as in AVL)
@@ -1106,6 +1108,8 @@ pub enum Command {
         wave_drag: Option<f64>,
         #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag", help = KAPPA_HELP)]
         kappa: Option<f64>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale) for every run case; may be given once per
         /// design variable (they are zero otherwise, as in AVL)

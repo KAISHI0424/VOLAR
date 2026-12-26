@@ -483,6 +483,7 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            forces,
             designs,
             output,
             force,
@@ -497,6 +498,7 @@ fn run(cli: Cli) -> ExitCode {
                     ..solve::Overrides::default()
                 },
                 solve::Listings {
+                    forces: forces.options(),
                     run: Some(file),
                     json,
                     output,
@@ -921,6 +923,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            forces,
             designs,
             max_iterations,
             polars,
@@ -951,6 +954,7 @@ fn run(cli: Cli) -> ExitCode {
                 ..Default::default()
             },
             solve::Listings {
+                forces: forces.options(),
                 run,
                 quiet,
                 max_iterations,
