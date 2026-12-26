@@ -187,6 +187,35 @@ solver warning, then a summary (exit code 1 when a trim fails):
 $ volar check vanilla.avl --solve
 ```
 
+## Check every model of a repository in a build job
+
+`volar check` takes several files: each file's report stands under a line
+with its name (`==> supra.avl <==`), and the exit code is the worst of
+theirs, so one broken model fails the job. Sweep files (`.toml`) can stand
+among the models when no option but `--json` is given:
+
+```console
+$ volar check vanilla.avl supra.avl wing-span.toml
+```
+
+As a GitHub Actions workflow, `.github/workflows/models.yml` in the
+repository that holds the models (here in its folder `models`):
+
+```yaml
+name: models
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo install --locked --git https://github.com/KAISHI0424/VOLAR volar-cli
+      - run: volar check --solve models/*.avl
+```
+
+With `--solve` the job also fails when a run case no longer trims. The
+install step builds VOLAR from its source, which takes a few minutes.
+
 ## Is the mesh fine enough?
 
 `--convergence` solves each case's state once more with twice the vortices
