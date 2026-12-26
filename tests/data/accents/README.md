@@ -29,4 +29,9 @@ own Latin-1 ones. AVL's files are in `mixed/` under plain names: `ft.txt` is
 its `Kräfte.txt`, `out.run` its `größe.run` and `m.eig` its `Überführung.eig`
 (`Schräge.dat`, a survey of no points, is empty) (T3192).
 
+`plane-names-latin1.keys` and `plane-names-utf8.keys` name files with accents in `MASS`,
+`LOAD` and `CASE`, recorded in a copy of `latin1/` that also holds
+`flügel.avl`, `größe.mass` and `fälle.run`, copies of `plane`'s files whose
+names were in the keystrokes' encoding (T3200).
+
 Used by `crates/volar-cli/tests/accents.rs` and `replay.rs`.

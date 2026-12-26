@@ -36,7 +36,7 @@ terminal, and any other file, is UTF-8 (T3191). `volar replay` also reads its
 keystrokes as UTF-8 or else as Latin-1, and stops when they are Latin-1
 beside a file with UTF-8 letters. UTF-8 keystrokes beside a Latin-1 file keep
 their bytes in the listings and saved files, as in AVL, and the files they
-name are the typed ones (T3192). Checked on `tests/data/accents/`: one model in both
+name are the typed ones (T3192, T3200). Checked on `tests/data/accents/`: one model in both
 encodings, with every listing AVL prints or writes.
 
 ## AVL's byte limits

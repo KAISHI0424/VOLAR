@@ -213,6 +213,50 @@ fn utf8_answers_beside_latin1_names() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T3200: the names typed for `MASS`, `LOAD` and `CASE`, of files that are
+/// there and that are not, come back in AVL's messages and questions with
+/// the bytes they were typed in, and name the same files in either encoding.
+#[test]
+fn typed_file_names_come_back_as_typed() {
+    let copies = [
+        ("plane.avl", "fl\u{fc}gel.avl"),
+        ("plane.mass", "gr\u{f6}\u{df}e.mass"),
+        ("plane.run", "f\u{e4}lle.run"),
+    ];
+    for encoding in ["latin1", "utf8"] {
+        let dir = model("latin1", &format!("names-{encoding}"));
+        for (from, to) in copies {
+            std::fs::copy(dir.join(from), dir.join(to)).unwrap();
+        }
+        let keys = data().join(format!("plane-names-{encoding}.keys"));
+        let log = data().join(format!("plane-names-{encoding}.log"));
+        let out = volar(
+            &dir,
+            &[
+                "replay",
+                "plane",
+                keys.to_str().unwrap(),
+                "--start-up",
+                "--round-off",
+                "--skip-mode-shapes",
+                "--check",
+                log.to_str().unwrap(),
+            ],
+        );
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{encoding}: {err}");
+        let asked: &[u8] = if encoding == "latin1" {
+            b"Enter input filename: fl\xfcgel.avl\n"
+        } else {
+            "Enter input filename: fl\u{fc}gel.avl\n".as_bytes()
+        };
+        assert!(out.stdout.windows(asked.len()).any(|w| w == asked));
+        // MODE's `W` names its file after the configuration loaded last.
+        assert!(dir.join("fl\u{fc}gel.eig").is_file(), "{encoding}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// The commands of the program print the listings of a Latin-1 file as text
 /// (UTF-8), each letter with the blanks AVL's own file has.
 #[test]

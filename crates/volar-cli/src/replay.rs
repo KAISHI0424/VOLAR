@@ -29,6 +29,7 @@ use volar_io::case::RunFile;
 use volar_io::run::mass::MassValues;
 use volar_io::run::read::RunTables;
 use volar_io::run::tables::UnitNames;
+use volar_io::text::typed_file_name;
 use volar_io::userio::askc_split;
 
 /// AVL's default run case (`RUNINI`) when the `.run` file gives none:
@@ -211,9 +212,16 @@ pub fn run(
     let mut mass = MassValues::from_file(case.mass.as_ref());
     let mut options = OperOptions::new(&case.avl);
     let mut references = References::new(&case.avl);
-    let mut fildef = path
-        .file_stem()
-        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    // T3200: a file's name as the session's other texts are.
+    let as_typed = |name: &std::ffi::OsStr| -> String {
+        let name = name.to_string_lossy();
+        if latin1 {
+            name.bytes().map(char::from).collect()
+        } else {
+            name.into_owned()
+        }
+    };
+    let mut fildef = path.file_stem().map_or_else(String::new, as_typed);
     let files_dir = dir.map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     if let Some(d) = dir
         && let Err(e) = std::fs::create_dir_all(d)
@@ -238,8 +246,7 @@ pub fn run(
     // T2786: LOAD's file name (FILDEF), as start-up named it, and what the
     // run cases keep of controls the configuration no longer has.
     let mut loaded = replay_load::Loads::new(
-        path.file_name()
-            .map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
+        path.file_name().map_or_else(String::new, as_typed),
         matches!(&case.run, RunFile::Read { tables, .. } if tables.nrun > 0),
     );
     let mut solver = OperSolver::new(case, mesh);
@@ -379,11 +386,10 @@ pub fn run(
                 if arg.trim_matches(' ').is_empty() {
                     let shown = fmsdef.trim_matches(' ').to_string();
                     text.extend_from_slice(b" Enter mass filename: ");
-                    text.extend_from_slice(if shown.is_empty() {
-                        b" "
-                    } else {
-                        shown.as_bytes()
-                    });
+                    text.extend(crate::check::file_text(
+                        if shown.is_empty() { " " } else { &shown },
+                        latin1,
+                    ));
                     text.push(b'\n');
                     let Some(answer) = lines.next() else {
                         if !json {
@@ -408,14 +414,14 @@ pub fn run(
                 } else {
                     fmsdef = arg.clone();
                 }
-                let name =
-                    volar_io::text::typed_file_name(fmsdef.trim_matches(' '), latin1).into_owned();
+                let name = fmsdef.trim_matches(' ').to_string();
                 fmsdef.clone_from(&name);
-                match std::fs::read(files_dir.join(&name)) {
+                match std::fs::read(files_dir.join(&*typed_file_name(&name, latin1))) {
                     Err(_) => {
-                        text.extend_from_slice(
-                            format!("\n Mass file  {name}  open error\n").as_bytes(),
-                        );
+                        text.extend(crate::check::file_text(
+                            &format!("\n Mass file  {name}  open error\n"),
+                            latin1,
+                        ));
                     }
                     Ok(bytes) => {
                         let file = crate::startup::mass_file(&bytes, latin1);
