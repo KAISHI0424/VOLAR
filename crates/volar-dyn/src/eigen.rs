@@ -1,7 +1,7 @@
 //! Eigenvalues of the state-space system (replaces AVL's `EIGSOL` and its
 //! EISPACK `RG` call with `faer`'s general eigensolver).
 
-use crate::sysmat::NSYS;
+use crate::sysmat::{NSYS, je};
 use volar_math::Portable;
 
 /// AVL's tolerance on eigenvalue size (`ETOL` in the MODE menu): an
@@ -95,17 +95,28 @@ struct Isolated {
 
 impl Isolated {
     fn of(a: &[[f64; NSYS]; NSYS]) -> Self {
+        // T3229: how an angle turns another one, in 1/s, is what a steady
+        // turn gives, or round-off (1e-34) in straight flight. Without
+        // gravity nothing else depends on the angles, and that round-off
+        // alone would hold them in the active block, whose balancing then
+        // takes it for their size: the block's vectors came out as noise.
+        let angle = |i: usize| [je::TH, je::PH, je::PS].contains(&i);
+        let fastest = (0..NSYS).map(|i| a[i][i].abs()).fold(0.0, f64::max);
+        let held = |i: usize, j: usize| {
+            let x = a[i][j];
+            x != 0.0 && !(angle(i) && angle(j) && x.abs() <= 1e-12 * fastest)
+        };
         let (mut free, mut own) = (Vec::new(), Vec::new());
         let mut active: Vec<usize> = (0..NSYS).collect();
         loop {
-            let alone = |entry: &dyn Fn(usize, usize) -> f64| {
+            let alone = |entry: &dyn Fn(usize, usize) -> bool| {
                 active
                     .iter()
-                    .position(|&j| active.iter().all(|&i| i == j || entry(i, j) == 0.0))
+                    .position(|&j| active.iter().all(|&i| i == j || !entry(i, j)))
             };
-            if let Some(k) = alone(&|i, j| a[i][j]) {
+            if let Some(k) = alone(&|i, j| held(i, j)) {
                 free.push(active.remove(k));
-            } else if let Some(k) = alone(&|i, j| a[j][i]) {
+            } else if let Some(k) = alone(&|i, j| held(j, i)) {
                 own.push(active.remove(k));
             } else {
                 return Self { free, own, active };

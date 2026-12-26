@@ -621,7 +621,11 @@ inertia)"), and a point whose system can't be built (a zero velocity,
 mass or inertia) gets `modes: ` and AVL's message in `error`. A point
 that fails (its trim, solve or system) leaves its mode cells empty, like
 its other value cells, with the reason in `error` (T1897): `NaN` only
-means the point solved and has no mode of that name. Tests:
+means the point solved and has no mode of that name. An eigenvalue of zero,
+or as good as zero (below 1e-5 of the speed over the span, 1/s), counts as
+none, as in AVL's own list: a spiral that is neutral at one point of a sweep
+has `NaN` there, so the summary, `--best` and the plot in VS Code leave that
+row out. Tests:
 `crates/volar-cli/tests/sweep_modes.rs` (every row of plane and b737
 sweeps equals `volar modes --json` of an edited run file to 1e-12).
 

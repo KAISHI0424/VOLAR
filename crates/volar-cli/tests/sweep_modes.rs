@@ -1068,3 +1068,56 @@ fn dry_run_checks_sp_level() {
         "volar sweep: line 11: mode column `sp_level` needs a mass file (the system's mass and inertia)\n"
     );
 }
+
+/// T3102: without gravity plane's bank angle turns nothing, so its spiral is
+/// neutral: AVL's list leaves the eigenvalue of zero out, and each of the
+/// spiral's cells is `NaN` in the CSV, which the summary counts and `--best`
+/// passes over. With gravity the same points have a spiral.
+#[test]
+fn a_neutral_mode_has_no_cells() {
+    let page = volar_testdata::doc_text("docs/sweep.md");
+    let page = page.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(page.contains("a spiral that is neutral at one point of a sweep has `NaN` there"));
+    for (g, neutral) in [("0.00000", true), ("32.1740", false)] {
+        let dir = folder("neutral", "plane", &[], &[]);
+        let run = std::fs::read_to_string(dir.join("plane.run")).unwrap();
+        let lines = run.lines().map(|l| match l.split_whitespace().next() {
+            Some("grav.acc.") => format!(" grav.acc. = {g} ft/s^2\n"),
+            _ => format!("{l}\n"),
+        });
+        std::fs::write(dir.join("plane.run"), lines.collect::<String>()).unwrap();
+        let sweep = "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"CL\"\n\
+                     values = [0.3, 0.4]\n\n[output]\ncolumns = [\"CL\", \"spiral.re\", \
+                     \"spiral.zeta\", \"spiral.wn\", \"spiral.cond\", \"roll.zeta\"]\n";
+        std::fs::write(dir.join("s.toml"), sweep).unwrap();
+        let out = volar(&dir, &["sweep", "s.toml", "-q", "-o", "out.csv"]);
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(0), "{err}");
+        let csv = std::fs::read_to_string(dir.join("out.csv")).unwrap();
+        let mut rows = csv.lines().map(|l| l.split(',').collect::<Vec<_>>());
+        let header = rows.next().unwrap();
+        let at = |n: &str| header.iter().position(|h| *h == n).unwrap();
+        let mut count = 0;
+        for row in rows {
+            for name in ["spiral.re", "spiral.zeta", "spiral.wn", "spiral.cond"] {
+                assert_eq!(row[at(name)] == "NaN", neutral, "{name}: {csv}");
+            }
+            assert_eq!(row[at("roll.zeta")], "1", "{csv}");
+            count += 1;
+        }
+        assert_eq!(count, 2);
+        let noted = err.contains("no values; 2 rows NaN");
+        assert_eq!(noted, neutral, "{err}");
+        let out = volar(
+            &dir,
+            &["sweep", "--summary", "out.csv", "--best", "spiral.re"],
+        );
+        assert_eq!(out.status.code(), Some(0));
+        let best = String::from_utf8(out.stdout).unwrap();
+        let best: Vec<&str> = best.lines().filter(|l| !l.is_empty()).collect();
+        assert_eq!(best[0], header.join(","));
+        assert_eq!(best.len(), if neutral { 1 } else { 2 }, "{best:?}");
+        assert!(neutral || csv.lines().any(|l| l == best[1]), "{best:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
