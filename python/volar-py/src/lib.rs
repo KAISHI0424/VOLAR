@@ -4874,8 +4874,11 @@ fn compare_tables<'py>(
 /// polars' drag, and let the bound legs see the bodies' velocity.
 /// `progress` is that of `sweep_csv`, called with the states done so far
 /// and their total.
+/// `cl`, `velocity`, `cm_zero`, `roll_zero` and `yaw_zero` trim the run
+/// case the states start from, as in `volar.solve`: what `vary` or `states`
+/// does not set stays as trimmed.
 #[pyfunction]
-#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None, karman_tsien = false, wave_drag = None, designs = None, trailing_legs = false, profile_drag = true, body_velocity = false, progress = None))]
+#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None, karman_tsien = false, wave_drag = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, trailing_legs = false, profile_drag = true, body_velocity = false, progress = None))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn grid<'py>(
     py: Python<'py>,
@@ -4891,6 +4894,11 @@ fn grid<'py>(
     polars: Option<std::path::PathBuf>,
     karman_tsien: bool,
     wave_drag: Option<f64>,
+    cl: Option<f64>,
+    velocity: Option<f64>,
+    cm_zero: Option<Names>,
+    roll_zero: Option<Names>,
+    yaw_zero: Option<Names>,
     designs: Option<Designs>,
     trailing_legs: bool,
     profile_drag: bool,
@@ -4935,10 +4943,13 @@ fn grid<'py>(
         return Err(refuse("give either fast or polars".into()));
     }
     let mut model = load(path.clone())?;
-    let designs: Vec<(String, f64)> = designs.unwrap_or_default().into_iter().collect();
-    let deldes = model.inner.design_values(&path, &designs)?;
-    let loaded = Arc::get_mut(&mut model.inner).expect("a model just read has one owner");
-    (loaded.deldes, loaded.forces) = (deldes, forces);
+    let targets = Overrides {
+        forces,
+        ..Overrides::default()
+            .with_trim((cl, velocity), [cm_zero, roll_zero, yaw_zero])?
+            .with_designs(designs)
+    }
+    .apply(&mut model, &path, &[case])?;
     let polars = polars
         .map(|side| {
             let m = &model.inner;
@@ -4950,7 +4961,6 @@ fn grid<'py>(
             Ok::<_, PyErr>(Arc::new(p))
         })
         .transpose()?;
-    let targets = TrimTargets::default();
     let base = solved_case(py, &path, &model, case, None, &targets, polars.as_ref())?;
     let (m, point) = (&model.inner, &base.solved.point);
     let name = path.display().to_string();
@@ -5643,12 +5653,15 @@ fn state_dict<'py>(py: Python<'py>, p: &OperatingPoint) -> PyResult<Bound<'py, P
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar survey`'s options of those names.
+/// `cl`, `velocity`, `cm_zero`, `roll_zero` and `yaw_zero` trim each case to
+/// a lift coefficient, to level flight at a speed and controls to zero
+/// moment, as in `volar.solve`.
 /// `designs`, a dict of values by name, sets design variables, as `--design`
 /// does.
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, points, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None, skip = false))]
+#[pyo3(signature = (path, points, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn survey<'py>(
     py: Python<'py>,
@@ -5659,6 +5672,11 @@ fn survey<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
+    cl: Option<f64>,
+    velocity: Option<f64>,
+    cm_zero: Option<Names>,
+    roll_zero: Option<Names>,
+    yaw_zero: Option<Names>,
     designs: Option<Designs>,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
@@ -5680,7 +5698,9 @@ fn survey<'py>(
         .chunks_exact(3)
         .map(|p| Vec3::new(p[0], p[1], p[2]))
         .collect();
-    let overrides = Overrides::new(alpha, beta, mach, controls).with_designs(designs);
+    let overrides = Overrides::new(alpha, beta, mach, controls)
+        .with_trim((cl, velocity), [cm_zero, roll_zero, yaw_zero])?
+        .with_designs(designs);
     of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let (prepared, point) = (&r.setup.prepared, &r.solved.point);
         let deldes = r.setup.deldes();
@@ -5731,12 +5751,15 @@ fn survey<'py>(
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar pressures`' options of those names.
+/// `cl`, `velocity`, `cm_zero`, `roll_zero` and `yaw_zero` trim each case to
+/// a lift coefficient, to level flight at a speed and controls to zero
+/// moment, as in `volar.solve`.
 /// `designs`, a dict of values by name, sets design variables, as `--design`
 /// does.
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn pressures<'py>(
     py: Python<'py>,
@@ -5746,11 +5769,18 @@ fn pressures<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
+    cl: Option<f64>,
+    velocity: Option<f64>,
+    cm_zero: Option<Names>,
+    roll_zero: Option<Names>,
+    yaw_zero: Option<Names>,
     designs: Option<Designs>,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;
-    let overrides = Overrides::new(alpha, beta, mach, controls).with_designs(designs);
+    let overrides = Overrides::new(alpha, beta, mach, controls)
+        .with_trim((cl, velocity), [cm_zero, roll_zero, yaw_zero])?
+        .with_designs(designs);
     of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let surfaces =
             volar_aero::oml::oml_surfaces(&m.mesh, &r.solved.solution.dcp).map_err(|_| {

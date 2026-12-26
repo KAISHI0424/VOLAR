@@ -258,8 +258,9 @@ in `survey`, `pressures` and `grid` as well.
 file's units) and `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a
 name or a list) finds the deflection with no pitching moment, as `volar
 trim`'s options do: `volar.solve("plane.avl", cl=0.6, cm_zero="elevator")`.
-They go with `solve`, `solve_table`, `derivatives`, `hinge_moments`, `shear`
-and `loads`.
+They go with `solve`, `solve_table`, `derivatives`, `hinge_moments`, `shear`,
+`loads`, `survey`, `pressures` and `grid`, whose states start from the trimmed
+case.
 `polars="test.polars"` solves with a side file's section polars in
 all of them, as the program's `--polars` does: a case's dict then has
 `clamped` (the strips read past a table's edge, which a `UserWarning` names

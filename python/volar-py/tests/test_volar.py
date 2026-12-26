@@ -2920,6 +2920,41 @@ def test_trim_targets_equal_the_programs(sample, speeds, tmp_path):
     assert [s["message"] for s in said] == [str(e.value)]
 
 
+@pytest.mark.parametrize("sample", ["plane", "b737"])
+def test_trim_targets_of_the_flow_and_grid(sample, tmp_path):
+    """T3197: `survey`, `pressures` and `grid` at the trim targets are those of
+    a `.run` file whose lines say the same, and at a speed those of the trimmed
+    state's angles; two targets of one variable are refused."""
+    shutil.copytree(RUNS, tmp_path / "runs")
+    avl = constrained(tmp_path / "runs" / f"{sample}.avl", "start", {"elevator": ("elevator", 1.5)})
+    targets = dict(cl=0.35, cm_zero="elevator", yaw_zero=["rudder"], roll_zero="aileron")
+    lines = {"alpha": ("CL", 0.35), "elevator": ("Cm pitchmom", 0), "rudder": ("Cn yaw  mom", 0)}
+    same = constrained(avl, "same", {**lines, "aileron": ("Cl roll mom", 0)})
+    points = [[3.0, 1.0, 0.5], [4.0, -1.0, 2.5]]
+    speed = {"plane": 70, "b737": 210}[sample]
+    alpha = volar.solve(avl, velocity=speed)["state"]["alpha"]
+
+    def text(answer):
+        return json.dumps(answer, default=lambda a: a.tolist())
+
+    for call in [
+        lambda path, **k: volar.survey(path, points, **k),
+        volar.pressures,
+        lambda path, **k: volar.grid(path, {"beta": [0, 2], "mach": [0, 0.2]}, **k),
+        lambda path, **k: volar.grid(path, {"rudder": [0, 2]}, fast=True, **k),
+    ]:
+        got = text(call(avl, **targets))
+        assert got == text(call(same)) and got != text(call(avl)) != text(call(avl, velocity=speed))
+        with pytest.raises(ValueError, match="^give either velocity or cl$"):
+            call(avl, cl=0.2, velocity=3)
+        with pytest.raises(ValueError, match="Cannot trim"):
+            call(avl, cl=500)
+    flow = volar.survey(avl, points, velocity=speed)
+    assert math.isclose(flow["state"]["alpha"], alpha, rel_tol=4e-16)
+    table = volar.grid(avl, {"beta": [0]}, velocity=speed)
+    assert math.isclose(math.degrees(table["alpha"][0]), alpha, rel_tol=1e-15)
+
+
 def test_trim_targets_that_are_refused(tmp_path):
     """T2686: two targets for one variable, a target that is no number and a
     model without a `.run` file are refused, in `volar trim`'s words where it

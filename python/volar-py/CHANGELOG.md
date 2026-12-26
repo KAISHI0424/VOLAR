@@ -81,7 +81,8 @@ New options:
   `volar.frequency_summary`, `volar.loop_margins` and `volar.locus`.
 - `cl=`, `velocity=`, `cm_zero=`, `roll_zero=` and `yaw_zero=`: `volar
   trim`'s targets, in `volar.solve`, `volar.solve_table`, `volar.derivatives`,
-  `volar.hinge_moments`, `volar.shear` and `volar.loads`.
+  `volar.hinge_moments`, `volar.shear`, `volar.loads`, `volar.survey`,
+  `volar.pressures` and `volar.grid`.
 - `volar.modes`: trim targets (`cl=`, `velocity=`, `cm_zero=`, `roll_zero=`,
   `yaw_zero=`), the wake's lag (`rate_terms=`, with each mode before its terms
   in `without_rate_terms`; `lag=`, `lag_pairs=`), the
