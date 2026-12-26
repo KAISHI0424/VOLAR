@@ -7,6 +7,7 @@
 use std::fmt::Write as _;
 
 use serde_json::{Value, json};
+use volar_aero::camber::{camber_moment, control_moment};
 use volar_aero::compress::{StripCritical, strip_critical_rows};
 use volar_aero::decamber::{
     DecamberOptions, Decambered, StallOnset, StallSweep, StateVariable, StripCamber, StripSection,
@@ -251,6 +252,23 @@ pub fn stall_table(
         .iter()
         .map(|cd| (!cd.is_empty()).then(|| airplane_drag((file, mesh), cd)))
         .collect();
+    // T3184: a polar is of its section as drawn, so a deflected control adds
+    // the lattice's own moment, but for one whose flap table the strips read;
+    // a strip without a polar keeps its camber's too.
+    let beta = (1.0 - point.mach * point.mach).sqrt();
+    let mut delcon = point.delcon.clone();
+    for flap in polars.1 {
+        delcon[flap.control] = 0.0;
+    }
+    let kept: Vec<f64> = (0..mesh.strips.len())
+        .map(|j| {
+            let camber = match &sections[j] {
+                Some(_) => 0.0,
+                None => camber_moment(mesh, j, beta),
+            };
+            camber + control_moment(mesh, j, beta, &delcon)
+        })
+        .collect();
     let cm = sweep
         .points
         .iter()
@@ -259,7 +277,9 @@ pub fn stall_table(
             let d = p.solution.as_ref().ok()?;
             let induced = strip_induced_drag((file, mesh), &d.cl, point.mach);
             let drag = induced.iter().zip(cd).map(|(i, cd)| i + cd.unwrap_or(0.0));
-            let (drag, own): (Vec<f64>, _) = (drag.collect(), strip_moment(&sections, d));
+            let drag: Vec<f64> = drag.collect();
+            let own = strip_moment(&sections, d);
+            let own: Vec<f64> = own.iter().zip(&kept).map(|(a, b)| a + b).collect();
             let of = (&d.cl[..], &drag[..], &own[..]);
             Some(airplane_pitch((file, mesh), of, p.alpha, point.xyz_ref))
         })
