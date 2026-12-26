@@ -3282,6 +3282,31 @@ def test_locus_equals_the_cli(sample):
         assert same_locus(light, path, "--mass=0.1:10:20") > 0
 
 
+@pytest.mark.parametrize(
+    "sample, control, state, gains, kwargs, args",
+    [
+        ("plane", "elevator", "q", [-1.0, -0.5, 0.0], {}, []),
+        ("plane", "elevator", "q", [0.0, 0.25, 0.5], {"degrees": True, "approximate": True}, ["--degrees", "--approximate"]),
+        ("plane", "elevator", "w", [0.0, 1.0, 2.0], {"degrees": True, "case": 1}, ["--degrees", "--case=1"]),
+        ("b737", "rudder", "r", [0.0, 10.0, 20.0], {"rate_terms": True}, ["--rate-terms"]),
+    ],
+)
+def test_locus_over_a_dampers_gain_equals_the_cli(sample, control, state, gains, kwargs, args):
+    """The program's columns bit for bit; and at a gain of zero the
+    case's own eigenvalues."""
+    import numpy as np
+
+    path = RUNS / f"{sample}.avl"
+    got = volar.locus(path, gain=np.array(gains), control=control, state=state, **kwargs)
+    asked = f"--loop={state}={gains[0]}:{gains[-1]}:3"
+    assert same_locus(got, path, f"--control={control}", asked, *args) == 0
+    built = {k: v for k, v in kwargs.items() if k in ("approximate", "rate_terms")}
+    own = [complex(e["re"], e["im"]) for e in volar.modes(path, 1, **built)["eigenvalues"]]
+    zero = got["eigenvalues"][gains.index(0.0)]
+    order = lambda values: sorted(values, key=lambda x: (x.real, x.imag))
+    assert np.allclose(order(zero), order(own), rtol=0, atol=1e-9)
+
+
 def test_locus_with_polars_and_designs_equals_the_cli(tmp_path):
     folder = ROOT / "tests" / "data" / "polars"
     for f in [*RUNS.glob("*.dat"), *folder.glob("*.csv"), folder / "test.polars", folder / "test.run", RUNS / "test.avl"]:
@@ -3327,9 +3352,23 @@ def test_locus_with_polars_and_designs_equals_the_cli(tmp_path):
 
 def test_locus_refusals():
     path = RUNS / "plane.avl"
+    damper = {"gain": [1.0], "control": "elevator", "state": "q"}
     for kwargs, said in [
-        ({}, "give speed or mass"),
-        ({"speed": [1], "mass": [1]}, "give either speed or mass"),
+        ({}, "give speed, mass or gain"),
+        ({"speed": [1], "mass": [1]}, "give only one of speed, mass and gain"),
+        ({"speed": [1], **damper}, "give only one of speed, mass and gain"),
+        ({**damper, "level": True}, "level needs speed"),
+        ({**damper, "trim_each": True, "polars": "a.polars"}, "trim_each needs speed"),
+        ({**damper, "gain": []}, "gain is empty"),
+        ({**damper, "gain": [math.inf]}, "gain must be finite"),
+        ({**damper, "control": None}, "gain needs control and state"),
+        ({**damper, "state": None}, "gain needs control and state"),
+        ({**damper, "state": "t"}, 'state must be one of u, w, q, theta, v, p, r, phi, x, y, z, psi, not "t"'),
+        ({**damper, "state": "r"}, f'{path}: the control "elevator" does not move r, so there is no loop'),
+        ({**damper, "control": "flap"}, f'{path} has no control named "flap" (its controls: aileron, elevator, rudder)'),
+        ({"speed": [1], "control": "elevator"}, "control, state and degrees need gain"),
+        ({"mass": [1], "state": "q"}, "control, state and degrees need gain"),
+        ({"mass": [1], "degrees": True}, "control, state and degrees need gain"),
         ({"mass": [1], "level": True}, "level needs speed"),
         ({"speed": [1], "trim_each": True}, "trim_each needs polars"),
         ({"mass": [1], "trim_each": True, "polars": "a.polars"}, "trim_each needs speed"),

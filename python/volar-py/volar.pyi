@@ -1835,7 +1835,7 @@ def loop_margins(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
 ) -> _LoopMargins: ...
-# `velocity` or `mass` is float64, `eigenvalues` complex128, a row per value;
+# `velocity`, `mass` or `gain` is float64, `eigenvalues` complex128, a row per value;
 # with `trim_each` also `trims`, a dict per value.
 def locus(
     path: _Path,
@@ -1843,6 +1843,10 @@ def locus(
     *,
     speed: Union[Sequence[float], _Floats, None] = None,
     mass: Union[Sequence[float], _Floats, None] = None,
+    gain: Union[Sequence[float], _Floats, None] = None,
+    control: Optional[str] = None,
+    state: Optional[Literal["u", "w", "q", "theta", "v", "p", "r", "phi", "x", "y", "z", "psi"]] = None,
+    degrees: bool = False,
     level: bool = False,
     designs: Optional[Mapping[str, float]] = None,
     approximate: bool = False,

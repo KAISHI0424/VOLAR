@@ -1954,15 +1954,37 @@ fn control_column(
     })
 }
 
-/// The eigenvalues of run case `case` over a sweep of the flight speed or
-/// the mass, as `volar locus` follows them: a dict with `velocity` or `mass`,
-/// the values given, and `eigenvalues`, a complex128 array of a row per value
+/// The row of the state called `state` among the system's twelve.
+fn state_row(state: &str) -> PyResult<usize> {
+    let names = &volar_dyn::response::CSV_HEADER[1..];
+    names.iter().position(|n| *n == state).ok_or_else(|| {
+        PyValueError::new_err(format!(
+            "state must be one of {}, not {state:?}",
+            names.join(", ")
+        ))
+    })
+}
+
+/// That `control` does not move `state` in the system of the file at `path`.
+fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
+    PyValueError::new_err(format!(
+        "{}: the control {control:?} does not move {state}, so there is no loop",
+        path.display()
+    ))
+}
+
+/// The eigenvalues of run case `case` over a sweep of the flight speed, the
+/// mass or a damper's gain, as `volar locus` follows them: a dict with
+/// `velocity`, `mass` or `gain`, the values given, and `eigenvalues`, a complex128 array of a row per value
 /// and a column per mode, each mode followed from row to row; NaN where a
 /// mode has no eigenvalue in a row (a complex pair that split, or a value
-/// dropped). Give either `speed`, the speeds at the case's density (with
+/// dropped). Give one of `speed`, the speeds at the case's density (with
 /// `level=True` in level flight: each row's density makes the lift equal the
-/// weight at the case's trimmed CL), or `mass`, the masses, the inertias
-/// scaled with them; numbers in the units of the .mass file. The other
+/// weight at the case's trimmed CL), `mass`, the masses, the inertias
+/// scaled with them (numbers in the units of the .mass file), and `gain`, the
+/// gains of the loop in which `control` moves by minus the gain times `state`,
+/// as `volar.loop_margins` has it (an angle or a rate in radians, or with
+/// `degrees=True` in degrees). The other
 /// keywords are those of `volar.response`. With polars, every row keeps the
 /// case's trim; `trim_each=True` trims each speed again with them, as their
 /// Reynolds numbers change, and adds `trims`, a dict per row with the
@@ -1971,13 +1993,17 @@ fn control_column(
 /// eigenvalues.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trim_each = false))]
+#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, gain = None, control = None, state = None, degrees = false, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trim_each = false))]
 fn locus<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
     case: usize,
     speed: Option<Vec<f64>>,
     mass: Option<Vec<f64>>,
+    gain: Option<Vec<f64>>,
+    control: Option<&str>,
+    state: Option<&str>,
+    degrees: bool,
     level: bool,
     designs: Option<Designs>,
     approximate: bool,
@@ -1991,22 +2017,41 @@ fn locus<'py>(
     trim_each: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::{Complex64, PyArray1, PyArray2};
-    use volar_cli::locus_rows::{Swept, locus_rows, trims_json};
+    use volar_cli::locus_rows::{GainSweep, Swept, locus_rows, trims_json};
     let refuse = |text: String| Err(PyValueError::new_err(text));
-    let (name, values) = match (speed, mass) {
-        (Some(_), Some(_)) => return refuse("give either speed or mass".into()),
-        (None, None) => return refuse("give speed or mass".into()),
-        (Some(v), None) => ("speed", v),
-        (None, Some(_)) if level => return refuse("level needs speed".into()),
-        (None, Some(_)) if trim_each => return refuse("trim_each needs speed".into()),
-        (None, Some(m)) => ("mass", m),
+    let (name, values) = match (speed, mass, gain) {
+        (None, None, None) => return refuse("give speed, mass or gain".into()),
+        (Some(v), None, None) => ("speed", v),
+        (None, Some(m), None) => ("mass", m),
+        (None, None, Some(k)) => ("gain", k),
+        _ => return refuse("give only one of speed, mass and gain".into()),
+    };
+    if level && name != "speed" {
+        return refuse("level needs speed".into());
+    }
+    if trim_each && name != "speed" {
+        return refuse("trim_each needs speed".into());
+    }
+    // The control and the state's row of a damper.
+    let damper = match (name, control, state) {
+        ("gain", Some(control), Some(state)) => Some((control, state, state_row(state)?)),
+        ("gain", ..) => return refuse("gain needs control and state".into()),
+        (_, None, None) if !degrees => None,
+        _ => return refuse("control, state and degrees need gain".into()),
     };
     if values.is_empty() {
         return refuse(format!("{name} is empty"));
     }
     all_finite(values.iter().map(|v| (name, *v)))?;
-    let swept = match (name, level) {
+    let mut swept = match (name, level) {
         ("mass", _) => Swept::Mass(values.clone()),
+        // The control's column is known once the file is read.
+        ("gain", _) => Swept::Gain(GainSweep {
+            control: 0,
+            state: damper.map_or(0, |(_, _, row)| row),
+            gains: values.clone(),
+            degrees,
+        }),
         (_, true) => Swept::LevelSpeed(values.clone()),
         (_, false) => Swept::Speed(values.clone()),
     };
@@ -2033,6 +2078,12 @@ fn locus<'py>(
         (rows, Some(trims_json(&trims)))
     } else {
         let built = args.of_case(py, &path, case)?;
+        if let (Swept::Gain(s), Some((control, state, _))) = (&mut swept, damper) {
+            s.control = control_column(&built, &path, control)?;
+            if !s.is_loop(&built.case.system) {
+                return Err(no_loop(&path, control, state));
+            }
+        }
         let rows = py
             .detach(|| locus_rows(&built.case, &built.run_name, &swept, approximate))
             .map_err(PyValueError::new_err)?;
@@ -2224,13 +2275,7 @@ fn loop_margins<'py>(
         loop_margins,
     };
     let refuse = |text: String| Err(PyValueError::new_err(text));
-    let names = &CSV_HEADER[1..];
-    let Some(at) = names.iter().position(|n| *n == state) else {
-        return refuse(format!(
-            "state must be one of {}, not {state:?}",
-            names.join(", ")
-        ));
-    };
+    let at = state_row(state)?;
     all_finite([("gain", gain)].into_iter())?;
     if gain == 0.0 {
         return refuse("a gain of zero makes no loop".into());
@@ -2265,10 +2310,7 @@ fn loop_margins<'py>(
         )
     });
     if still {
-        return refuse(format!(
-            "{}: the control {control:?} does not move {state}, so there is no loop",
-            path.display()
-        ));
+        return Err(no_loop(&path, control, state));
     }
     let mode = mode.map_err(|e| PyValueError::new_err(format!("{}: {}", path.display(), e.0)))?;
     let row = |one: (&str, f64), two: (&str, f64)| {
@@ -2280,7 +2322,11 @@ fn loop_margins<'py>(
     let d = PyDict::new(py);
     let ends = |f: fn(f64, f64) -> f64| frequencies.iter().copied().reduce(f);
     d.set_item("frequencies", vec![ends(f64::min), ends(f64::max)])?;
-    let header = if degrees { &CSV_HEADER_DEG[1..] } else { names };
+    let header = if degrees {
+        &CSV_HEADER_DEG[1..]
+    } else {
+        &CSV_HEADER[1..]
+    };
     let asked = PyDict::new(py);
     asked.set_item("state", header[at])?;
     asked.set_item("gain", gain)?;

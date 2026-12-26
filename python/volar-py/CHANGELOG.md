@@ -33,8 +33,8 @@ New functions:
   bandwidth.
 - `volar.loop_margins`: the gain and phase margins of a pitch or yaw damper,
   and whether the airplane is stable with it.
-- `volar.locus`: the root locus over the flight speed or the mass, a complex
-  column per mode; `trim_each=True` trims every speed again with section polars.
+- `volar.locus`: the root locus over the flight speed, the mass or a damper's
+  gain, a complex column per mode; `trim_each=True` trims every speed again with section polars.
 - `volar.sensitivities`: the derivatives of a sweep's outputs by its
   parameters, with error bounds.
 - `volar.sweep_models`: each geometry of a sweep's points as an `.avl` file
