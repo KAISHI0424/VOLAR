@@ -3339,7 +3339,12 @@ def test_frequency_response_is_the_programs_bode_table(sample, kwargs, args):
 
     path = RUNS / f"{sample}.avl"
     out = subprocess.run([VOLAR, "bode", str(path), "-q", "--json", *args], check=True, capture_output=True, text=True)
-    series = {k: np.array(v) for k, v in json.loads(out.stdout)["series"].items()}
+    series = {k: np.array(v, dtype=float) for k, v in json.loads(out.stdout)["series"].items()}
+    # No phase, a null, where nothing moves and only there.
+    for name in [n for n in series if n.endswith("_phase")]:
+        still = series[name.replace("_phase", "_gain")] == 0
+        assert (np.isnan(series[name]) == still).all(), name
+        series[name][still] = 0
     got = volar.frequency_response(path, series["frequency"], **kwargs)
     assert len(series["frequency"]) == 41
     assert sorted(series) == sorted(["frequency", *(f"{n}_{k}" for n in got if n != "frequency" for k in ("gain", "phase"))])
@@ -5397,7 +5402,8 @@ def test_force_options_of_the_systems_functions(tmp_path, monkeypatch, kwargs, a
     series = json.loads(program("bode", "--gust=w", "--json"))["series"]
     got = volar.frequency_response(path, series["frequency"], gust="w", **kwargs)
     names = [n for n in got if n != "frequency"]
-    want = np.array([np.array(series[f"{n}_gain"]) * np.exp(1j * np.radians(series[f"{n}_phase"])) for n in names])
+    phase = {n: np.nan_to_num(np.array(series[f"{n}_phase"], dtype=float)) for n in names}
+    want = np.array([np.array(series[f"{n}_gain"]) * np.exp(1j * np.radians(phase[n])) for n in names])
     most = np.abs(want).max(axis=0)
     assert (np.abs(np.array([got[n] for n in names]) - want) <= 1e-12 * most).all()
     plain = volar.frequency_response(path, series["frequency"], gust="w")

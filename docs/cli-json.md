@@ -733,7 +733,8 @@ frequency (rad/s) and then, for each of the twelve states, the output's
 amplitude over the input's (`NAME_gain`, or `NAME_db`, 20 log10 of it, with
 `--db`) and its phase in degrees (`NAME_phase`); with `--degrees` the angles
 and rates are `NAME_deg_gain` and `NAME_deg_phase`. A state that does not
-move at all has no decibels: its `NAME_db` is `"-Infinity"`.
+move at all has no phase, so its `NAME_phase` is `null` (an empty cell of the
+CSV), and no decibels: its `NAME_db` is `"-Infinity"`.
 
 With `--summary` (T3075) `frequencies` (the slowest and the fastest) and
 `summary`, a row per state, take the place of `columns` and `series`:

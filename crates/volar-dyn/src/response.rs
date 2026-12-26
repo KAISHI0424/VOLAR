@@ -639,7 +639,7 @@ pub struct BodePoint {
     /// Magnitude `20 log10 |G|`, dB.
     pub magnitude_db: f64,
     /// Phase of `G`, degrees, unwrapped along the table (the first point
-    /// in (-180, 180]).
+    /// in (-180, 180]). It means nothing where the gain is zero.
     pub phase_deg: f64,
 }
 

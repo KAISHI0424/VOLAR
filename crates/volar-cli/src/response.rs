@@ -355,7 +355,8 @@ pub fn run(
 
 /// `volar bode`'s CSV: a row per frequency of `list` (rad/s) with the gain
 /// (`NAME_gain`, or `NAME_db` with `db`) and the phase (`NAME_phase`,
-/// degrees) of each state to the input `column` of `b`; with `degrees` the
+/// degrees; empty beside a gain of zero) of each state to the input
+/// `column` of `b`; with `degrees` the
 /// angles and rates are in degrees and carry `_deg` in their names.
 fn bode_csv(
     a: &[[f64; NSYS]; NSYS],
@@ -386,7 +387,11 @@ fn bode_csv(
                 false => table[k],
             };
             let gain = if db { p.magnitude_db } else { p.gain };
-            let _ = write!(out, ",{gain},{}", p.phase_deg);
+            let _ = write!(out, ",{gain},");
+            // T3223: a state that doesn't move has no phase.
+            if p.gain != 0.0 {
+                let _ = write!(out, "{}", p.phase_deg);
+            }
         }
         out.push('\n');
     }
@@ -464,8 +469,11 @@ pub fn response_json(csv: &str) -> serde_json::Value {
     let mut series: Vec<Vec<serde_json::Value>> = vec![Vec::new(); names.len()];
     for line in lines {
         for (col, cell) in series.iter_mut().zip(line.split(',')) {
-            let x: f64 = cell.parse().expect("the CSV's own number");
-            col.push(crate::solve::number(x));
+            col.push(if cell.is_empty() {
+                serde_json::Value::Null
+            } else {
+                crate::solve::number(cell.parse().expect("the CSV's own number"))
+            });
         }
     }
     serde_json::json!({
