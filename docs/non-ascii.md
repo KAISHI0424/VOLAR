@@ -29,7 +29,10 @@ AVL's listings pad and cut names and titles to a number of bytes, so the
 same name is followed by another number of blanks in a Latin-1 file than in
 a UTF-8 one (T3167). The listings of `volar solve`, `volar derivs`,
 `volar hinge` and `volar shear`, and every text and file of `volar replay`,
-have the blanks AVL's have; `volar replay` also reads its keystrokes as
+have the blanks AVL's have. The files the commands write in AVL's formats
+(`--mrf`, `--eig`, `--system`, and `--output` of `volar pressures --format
+avl`) hold AVL's bytes, Latin-1 for a Latin-1 file, while what goes to the
+terminal, and any other file, is UTF-8 (T3191). `volar replay` also reads its keystrokes as
 UTF-8 or else as Latin-1, and stops when they are Latin-1 beside a file with
 UTF-8 letters. Checked on `tests/data/accents/`: one model in both
 encodings, with every listing AVL prints or writes.

@@ -224,3 +224,85 @@ fn answers_of_bytes_beside_other_files() {
     assert!(!has("\u{fc}".as_bytes()));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T3191: the files the commands write in AVL's formats hold the bytes AVL
+/// writes for the model, in the model's own encoding.
+#[test]
+fn the_commands_write_avls_files() {
+    for encoding in ["latin1", "utf8"] {
+        let dir = model(encoding, "files");
+        let run = |args: &[&str]| {
+            let out = volar(&dir, args);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.code(), Some(0), "{args:?}: {err}");
+        };
+        run(&[
+            "modes",
+            "plane.avl",
+            "--order",
+            "eispack",
+            "--eig",
+            "a.eig",
+            "--system",
+            "a.sys",
+        ]);
+        run(&["solve", "plane.avl", "--mrf", "mrf"]);
+        run(&["derivs", "plane.avl", "--mrf", "a.st"]);
+        run(&["hinge", "plane.avl", "--mrf", "a.hm"]);
+        run(&["shear", "plane.avl", "--mrf", "a.vm"]);
+        run(&[
+            "pressures",
+            "plane.avl",
+            "--format",
+            "avl",
+            "--output",
+            "a.cp",
+        ]);
+        for (ours, avls) in [
+            ("a.eig", "m.eig"),
+            ("a.sys", "sys.txt"),
+            ("a.st", "mst.txt"),
+            ("a.hm", "mhm.txt"),
+            ("a.vm", "mvm.txt"),
+            ("a.cp", "cpoml.dat"),
+            ("mrf/ft-1.txt", "mft.txt"),
+            ("mrf/st-1.txt", "mst.txt"),
+            ("mrf/sb-1.txt", "msb.txt"),
+            ("mrf/sm-1.txt", "msm.txt"),
+            ("mrf/fn-1.txt", "mfn.txt"),
+            ("mrf/fs-1.txt", "mfs.txt"),
+        ] {
+            let got = std::fs::read(dir.join(ours)).unwrap();
+            let want = std::fs::read(data().join(encoding).join("avl").join(avls)).unwrap();
+            assert_eq!(
+                volar_io::text::decode(&got).latin1,
+                encoding == "latin1",
+                "{ours}"
+            );
+            same_text(&got, &want, &format!("{encoding} {ours}"));
+        }
+        // `volar locus --eig` has the same first line, then its own second.
+        run(&["locus", "plane.avl", "--speed", "20:30:2", "--eig", "b.eig"]);
+        let first = |p: PathBuf| {
+            let b = std::fs::read(p).unwrap();
+            b.split(|c| *c == b'\n').next().unwrap().to_vec()
+        };
+        assert_eq!(
+            first(dir.join("b.eig")),
+            first(data().join(encoding).join("avl/m.eig")),
+            "{encoding}"
+        );
+        // Read back: `volar diff-mrf` finds the names equal in either file.
+        let avl = data().join(encoding).join("avl/mst.txt");
+        run(&["diff-mrf", "a.st", avl.to_str().unwrap()]);
+        // The terminal gets text: the same roots, in UTF-8.
+        let shown = volar(&dir, &["modes", "plane.avl", "--order", "eispack"]);
+        let eig = std::fs::read(dir.join("a.eig")).unwrap();
+        assert_eq!(
+            String::from_utf8(shown.stdout).unwrap(),
+            volar_io::text::decode(&eig).text,
+            "{encoding}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

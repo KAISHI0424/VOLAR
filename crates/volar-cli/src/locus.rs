@@ -208,8 +208,11 @@ pub fn run(
     };
     if let Some((eig, _)) = eig {
         let swept_polars = polars.filter(|p| volar_cli::strip_polars::side_swept(p));
-        let text = eig_text(&loaded.file.header.title, label, &rows, swept_polars);
-        if let Err(e) = std::fs::write(eig, text) {
+        let latin1 = crate::check::is_latin1(path);
+        let text = volar_io::text::with_latin1_widths(latin1, || {
+            eig_text(&loaded.file.header.title, label, &rows, swept_polars)
+        });
+        if let Err(e) = std::fs::write(eig, crate::check::file_text(&text, latin1)) {
             return fail(format!("can't write {}: {e}", eig.display()));
         }
         if rows.len() > NRMAX && !quiet {
