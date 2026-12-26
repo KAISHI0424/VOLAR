@@ -11,7 +11,7 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
-import { FOLDER_FILES } from "../watched";
+import { FOLDER_FILES, namedFolders } from "../watched";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
 import { plotFileName } from "./file-names";
@@ -156,6 +156,42 @@ class CsvFollower implements vscode.Disposable {
   }
 }
 
+/** T3231: calls `again` whenever a file of `FOLDER_FILES` in one of some folders changes. */
+class FolderFollower implements vscode.Disposable {
+  private readonly watchers = new Map<string, vscode.FileSystemWatcher>();
+  /** The editor is closed: a reply still on its way starts no watcher. */
+  private closed = false;
+
+  constructor(private readonly again: () => void) {}
+
+  /** Follow these folders and no others. */
+  follow(folders: string[]): void {
+    for (const [folder, watcher] of this.watchers) {
+      if (!folders.includes(folder)) {
+        watcher.dispose();
+        this.watchers.delete(folder);
+      }
+    }
+    for (const folder of folders) {
+      if (this.closed || this.watchers.has(folder)) {
+        continue;
+      }
+      const watcher = vscode.workspace.createFileSystemWatcher(
+        new vscode.RelativePattern(vscode.Uri.file(folder), FOLDER_FILES),
+      );
+      watcher.onDidCreate(this.again);
+      watcher.onDidChange(this.again);
+      watcher.onDidDelete(this.again);
+      this.watchers.set(folder, watcher);
+    }
+  }
+
+  dispose(): void {
+    this.closed = true;
+    this.follow([]);
+  }
+}
+
 export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vscode.Disposable {
   private readonly reports = new vscode.EventEmitter<SweepReport>();
   /** Fires when an editor draws its form or shows an error. */
@@ -188,6 +224,9 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         return;
       }
       const answer = await this.client.sendRequest<unknown>("volar/sweep", { textDocument: { uri } });
+      if (document.uri.scheme === "file") {
+        named.follow(namedFolders(answer, path.dirname(document.uri.fsPath)));
+      }
       // T1761: the file's name for the form's title line.
       const name = document.uri.path.split("/").pop() ?? "";
       void panel.webview.postMessage({ type: "form", answer, trusted: vscode.workspace.isTrusted, name });
@@ -235,11 +274,14 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           )
         : undefined;
     const refetch = (): void => void sendForm();
+    // T3231: and those beside a model (or named) in another folder.
+    const named = new FolderFollower(refetch);
     files?.onDidCreate(refetch);
     files?.onDidChange(refetch);
     files?.onDidDelete(refetch);
     const subs = [
       { dispose: () => files?.dispose() },
+      named,
       summaryFollows,
       resultsFollow,
       { dispose: () => this.summarisers.delete(uri) },

@@ -317,6 +317,46 @@ suite("sweep editor", () => {
     assert.ok(await vscode.workspace.applyEdit(edit));
     await none;
   });
+  test("T3231: the form follows the files beside a model in another folder", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-beside-"));
+    const beside = path.join(dir, "models");
+    fs.mkdirSync(beside);
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT.replace('"vanilla.avl"', '"models/vanilla.avl"'));
+    const runs = path.join(vscode.workspace.workspaceFolders?.[0].uri.fsPath ?? "", "vanilla");
+    fs.copyFileSync(`${runs}.avl`, path.join(beside, "vanilla.avl"));
+    const reads = (ok: (line: string) => boolean, what: string) =>
+      next(
+        editor.onDidReport,
+        (r) => r.type === "drawn" && r.uri === file.toString() && r.reads !== null && ok(r.reads),
+        30_000,
+        what,
+      );
+    const without = (line: string) => line.endsWith("run none, run case 1");
+    const opened = reads(without, "no run file");
+    const doc = await vscode.workspace.openTextDocument(file);
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await opened;
+    const previewed = next(editor.onDidReport, (r) => r.type === "previewed" && r.uri === file.toString());
+    assert.strictEqual(await editor.showPoints(doc), true);
+    await previewed;
+    // Each redraw keeps the points listed.
+    const kept = () => next(editor.onDidReport, (r) => r.type === "previewed" && r.uri === file.toString());
+    const made = reads((line) => /models[\\/]vanilla\.run, run case 1$/.test(line), "the run file made");
+    const keptOnce = kept();
+    fs.copyFileSync(`${runs}.run`, path.join(beside, "vanilla.run"));
+    await made;
+    const points = await keptOnce;
+    assert.ok(points.type === "previewed" && points.rows === 3);
+    const gone = reads(without, "the run file deleted");
+    const keptTwice = kept();
+    fs.rmSync(path.join(beside, "vanilla.run"));
+    await gone;
+    await keptTwice;
+  });
   test("T2928: a table wider than the sweep editor scrolls on its own", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
