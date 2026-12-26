@@ -14,6 +14,9 @@ rules of VOLAR's geometry JSON (`volar_geom::json`, schema
 ## `volar check --json <file.avl>` (T193)
 
 Schema: [`schema/check.schema.json`](schema/check.schema.json).
+For several files (`volar check --json plane.avl vanilla.avl sweep.toml`, T3097)
+the output is one array, each file's object as alone, in the order given, and
+the exit code is 1 when one of them would give 1.
 The JSON output covers the `.avl` file only. The text output also reads
 the run-case file beside it (`<name>.run`, as AVL's start-up does; T628)
 and ends with its warnings and a line such as `vanilla.run: 5 run cases,

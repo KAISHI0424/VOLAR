@@ -45,23 +45,23 @@ These commands print the warnings of the files they read (the `.avl` file and, w
 
 Load a configuration (.avl) as AVL does and report its problems
 
-Usage: `volar check [OPTIONS] <FILE>`
+Usage: `volar check [OPTIONS] <FILE>...`
 
 | Argument | Meaning |
 |----------|---------|
-| `<FILE>` | The .avl file, or - to read it from standard input (AFILE and BFILE files are then found from the current folder); a .toml sweep file gets the checks `volar sweep` makes before solving, and takes no other option but --json |
+| `<FILE>` | The .avl file, or - to read it from standard input (AFILE and BFILE files are then found from the current folder); a .toml sweep file gets the checks `volar sweep` makes before solving, and takes no other option but --json. Several files are checked in turn, each under a line with its name, and the exit code is the worst of theirs |
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--json` |  |  | Print the result as one JSON object (see docs/cli-json.md) |
+| `--json` |  |  | Print the result as one JSON object, or for several files an array of them (see docs/cli-json.md) |
 | `--controls` |  |  | After the report, print AVL's variable/constraint table with the D1 ... Dn control variables, as OPER first shows it (with --json: a "controls" list) |
 | `--designs` |  |  | After the report, list each DESIGN line: its design variable, surface, section and weight (with --json: a "designs_used" list) |
 | `--airfoils` |  |  | After the report, list each section's airfoil: its NACA number or file, and its largest thickness and camber with their places along the chord (with --json: an "airfoils" list) |
 | `--limits` |  |  | After the report, print the file's counts against AVL 3.52's array limits (with --json: a "limits" list) |
 | `--names` |  |  | Before the report, list the surfaces and bodies (and their YDUPLICATE images) as AVL's LOAD prints them ("Building surface: ..."); text output only |
 | `--solve` |  |  | Then also solve every run case as `volar solve --case all` does (trimmed from a fresh session) and report a failed trim (exit code 1) or a solver warning as a diagnostic line, with a summary line (text output only) |
-| `--polars` | `<FILE>` |  | Also check a section-polar side file against the .avl file (its lines and polar CSVs, as volar solve --polars reads them): every line that is refused as a diagnostic line (exit code 1), else how many sections have a polar and each section's table; with --solve the run cases are solved with the polars (swept when the side file has the swept line, which the summary line then names); with --json, a polars object [default: NAME.polars beside the .avl file, if any] |
-| `--avl-text` |  |  | Print the text AVL 3.52 prints while it loads the file, byte for byte, instead of the report, to compare with AVL's screen (exit code 2 for a file whose text VOLAR does not have in full) |
+| `--polars` | `<FILE>` |  | Also check a section-polar side file against the .avl file (its lines and polar CSVs, as volar solve --polars reads them): every line that is refused as a diagnostic line (exit code 1), else how many sections have a polar and each section's table; with --solve the run cases are solved with the polars (swept when the side file has the swept line, which the summary line then names); with --json, a polars object; for one .avl file [default: NAME.polars beside the .avl file, if any] |
+| `--avl-text` |  |  | Print the text AVL 3.52 prints while it loads the file, byte for byte, instead of the report, to compare with AVL's screen (exit code 2 for a file whose text VOLAR does not have in full); for one .avl file |
 
 ## `volar mass`
 

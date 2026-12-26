@@ -10,7 +10,7 @@ Load a configuration (.avl) as AVL does and report its problems
 .SH OPTIONS
 .TP
 \fB\-\-json\fR
-Print the result as one JSON object (see docs/cli\-json.md)
+Print the result as one JSON object, or for several files an array of them (see docs/cli\-json.md)
 .TP
 \fB\-\-controls\fR
 After the report, print AVL\*(Aqs variable/constraint table with the D1 ... Dn control variables, as OPER first shows it (with \-\-json: a "controls" list)
@@ -31,10 +31,10 @@ Before the report, list the surfaces and bodies (and their YDUPLICATE images) as
 Then also solve every run case as `volar solve \-\-case all` does (trimmed from a fresh session) and report a failed trim (exit code 1) or a solver warning as a diagnostic line, with a summary line (text output only)
 .TP
 \fB\-\-polars\fR \fI<FILE>\fR
-Also check a section\-polar side file against the .avl file (its lines and polar CSVs, as volar solve \-\-polars reads them): every line that is refused as a diagnostic line (exit code 1), else how many sections have a polar and each section\*(Aqs table; with \-\-solve the run cases are solved with the polars (swept when the side file has the swept line, which the summary line then names); with \-\-json, a polars object [default: NAME.polars beside the .avl file, if any]
+Also check a section\-polar side file against the .avl file (its lines and polar CSVs, as volar solve \-\-polars reads them): every line that is refused as a diagnostic line (exit code 1), else how many sections have a polar and each section\*(Aqs table; with \-\-solve the run cases are solved with the polars (swept when the side file has the swept line, which the summary line then names); with \-\-json, a polars object; for one .avl file [default: NAME.polars beside the .avl file, if any]
 .TP
 \fB\-\-avl\-text\fR
-Print the text AVL 3.52 prints while it loads the file, byte for byte, instead of the report, to compare with AVL\*(Aqs screen (exit code 2 for a file whose text VOLAR does not have in full)
+Print the text AVL 3.52 prints while it loads the file, byte for byte, instead of the report, to compare with AVL\*(Aqs screen (exit code 2 for a file whose text VOLAR does not have in full); for one .avl file
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
@@ -43,7 +43,7 @@ Print help
 Print version
 .TP
 <\fIFILE\fR>
-The .avl file, or \- to read it from standard input (AFILE and BFILE files are then found from the current folder); a .toml sweep file gets the checks `volar sweep` makes before solving, and takes no other option but \-\-json
+The .avl file, or \- to read it from standard input (AFILE and BFILE files are then found from the current folder); a .toml sweep file gets the checks `volar sweep` makes before solving, and takes no other option but \-\-json. Several files are checked in turn, each under a line with its name, and the exit code is the worst of theirs
 .SH VERSION
 v0.0.1
 Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)

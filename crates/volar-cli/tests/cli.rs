@@ -131,9 +131,9 @@ fn help_lists_every_subcommand() {
         .stdout(predicate::str::contains(
             "Usage: volar check [OPTIONS] <FILE>",
         ))
-        .stdout(predicate::str::contains("<FILE>  The .avl file"))
+        .stdout(predicate::str::contains("<FILE>...  The .avl file"))
         .stdout(predicate::str::contains(
-            "--json           Print the result as one JSON object (see docs/cli-json.md)",
+            "--json           Print the result as one JSON object, or for several files an array of them (see docs/cli-json.md)",
         ))
         .stdout(predicate::str::contains(
             "--polars <FILE>  Also check a section-polar side file against the .avl file",

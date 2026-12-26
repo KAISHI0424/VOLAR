@@ -597,6 +597,25 @@ pub fn avl_text(path: &Path) -> ExitCode {
     }
 }
 
+/// Why `volar check` can't take these several files (T3097): an option or
+/// standard input that is one model's.
+pub fn not_for_several(
+    files: &[std::path::PathBuf],
+    polars: bool,
+    avl_text: bool,
+) -> Option<&'static str> {
+    let stdin = files.iter().filter(|f| crate::input::is_stdin(f)).count();
+    if polars {
+        Some("--polars names the side file of one .avl file: check the others apart")
+    } else if avl_text {
+        Some("--avl-text prints the text of one .avl file")
+    } else if stdin > 1 {
+        Some("standard input (-) can be only one of the files")
+    } else {
+        None
+    }
+}
+
 /// Run `volar check` on `path`: exit code 0 when the file loads, 1 when it
 /// can't be read or AVL would refuse it (or stop while building it). With
 /// `json`, the result goes to standard output as one JSON object

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/check.schema.json",
   "title": "volar check --json",
-  "description": "One object per run: the file loads (status \"loaded\", exit code 0) or does not (status \"error\", exit code 1). See docs/cli-json.md.",
+  "description": "One object per file (for several files, an array of them; a sweep file's follows check-sweep.schema.json): the file loads (status \"loaded\", exit code 0) or does not (status \"error\", exit code 1). See docs/cli-json.md.",
   "oneOf": [
     {
       "$ref": "#/$defs/loaded"
