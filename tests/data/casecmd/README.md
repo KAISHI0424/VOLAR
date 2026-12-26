@@ -21,4 +21,9 @@ and out, `quit`.
 answer keeps it; `CASE` asked again, answered `machs.run`; `CASE` with a
 blank answer reads `machs.run` again; OPER and out, `quit`.
 
-`crates/volar-cli/tests/replay.rs` replays both byte for byte.
+`plane-norun` (T3219): after `CASE bad.run` left no run case, OPER at "case
+1/0" solves (`X`, `a a 3`, `FT`, `M`) with the values the case before had, `-`
+finds none to delete, `MODE` has none for `N`, and `LOAD` sets up the default
+case instead of saying that the existing ones are used.
+
+`crates/volar-cli/tests/replay.rs` replays them byte for byte.

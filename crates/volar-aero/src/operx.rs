@@ -8,7 +8,7 @@ use volar_math::Portable;
 
 use crate::exec::{
     AxisOptions, Prepared, Session, TRIM_ITERATIONS, TrimError, Trimmed, case_constraints,
-    references, store_converged, trim_listing,
+    references, store_converged, table_constraints, trim_listing,
 };
 use crate::listings::{Listing, SolvedState};
 use crate::offbody::Survey;
@@ -459,8 +459,12 @@ fn execute_case(
     }
     s.last = None;
     let axes = options.map_or_else(AxisOptions::default, OperOptions::axis_options);
-    let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, irun - 1)
-        .map_err(TrimError::Constraint)?;
+    let n = s.mesh.n_controls;
+    let run = match &s.case.run {
+        RunFile::Read { tables, .. } => table_constraints(tables, n, irun - 1),
+        run => case_constraints(run, &s.case.avl.header, n, irun - 1),
+    }
+    .map_err(TrimError::Constraint)?;
     let t = exec_with_text(s, &run, TRIM_ITERATIONS, axes, out)?;
     let r = references(&s.case.avl.header);
     store_converged(&t, &r, &mut tables.parval[irun - 1]);

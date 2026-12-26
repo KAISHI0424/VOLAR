@@ -1,0 +1,36 @@
+case bad.run
+oper
+x
+a a 3
+x
+ft
+
+m
+v 12
+
+x
+-
+
+mset 0
+mode
+n
+
+load vanilla
+oper
+x
+
+case bad.run
+load plane
+oper
+a a 2
+x
+st
+
+
+case bad.run
+mode
+
+cini
+oper
+
+quit

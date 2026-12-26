@@ -466,7 +466,12 @@ pub fn run(
             // the menus' options stay, the state and the solution go.
             "LOAD" => {
                 let mut text = Vec::new();
-                let read = loaded.read((&arg, latin1), || lines.next(), &files_dir, &mut text);
+                let read = loaded.read(
+                    (&arg, latin1),
+                    || lines.next(),
+                    (&files_dir, tables.nrun),
+                    &mut text,
+                );
                 if !json {
                     let _ = stdout.write_all(&text);
                 }
@@ -505,6 +510,12 @@ pub fn run(
                         avl = new.avl.clone();
                         solver.load(new.avl, new.path, new.mesh, &options);
                         runini = default_tables(&solver.case, solver.mesh.n_controls);
+                        if tables.nrun == 0 {
+                            tables = runini.clone();
+                            loaded.run_cases_set_up();
+                            irun = 1;
+                            irune = 0;
+                        }
                         msho = match (&solver.case.mass, &solver.apparent) {
                             (Some(m), Some(a)) => {
                                 crate::mass::msho_bytes_with(m, avl.header.xyz_ref, a)
@@ -529,7 +540,7 @@ pub fn run(
                 loaded.run_cases_set_up();
                 irun = 1;
                 irune = 0;
-                let text = b"\n Initializing run cases...\n";
+                let text = replay_load::RUNINI;
                 if !json {
                     let _ = stdout.write_all(text);
                 }
