@@ -829,7 +829,8 @@ The line under each field while it has no note (T1981):
   vortices along the chord and the span and adds a Mesh convergence table: how
   far CL and CDind are from an endlessly fine mesh, as `volar solve
   --convergence` prints it. The second solve takes far longer than the first,
-  so a re-run on save leaves it out. When a surface can't have twice its
+  so a re-run on save leaves it out. From the Command Palette with a trimmed
+  run shown, it checks that run, at its trimmed angles and deflections. When a surface can't have twice its
   vortices (AVL's limits), the panel says which one.
 - **VOLAR: Run All Cases** runs every case in turn and fills the All cases
   table as they run. While it runs, the status bar shows "case k of n";

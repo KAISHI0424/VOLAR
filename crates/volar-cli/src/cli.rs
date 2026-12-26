@@ -979,6 +979,14 @@ pub enum Command {
         critical_mach: bool,
         #[command(flatten)]
         targets: TrimArgs,
+        /// Also print how far each trimmed case's CL and CDind are from
+        /// their values on an endlessly fine mesh, as `volar solve
+        /// --convergence` does (VOLAR's own): the mesh with twice the
+        /// vortices is solved at the trimmed state (the same angles, rates
+        /// and deflections), not trimmed again; with --json, each case's
+        /// `convergence`
+        #[arg(long, conflicts_with_all = ["polars", "trailing_legs", "no_profile_drag", "body_velocity"])]
+        convergence: bool,
         /// Also print the vortex strengths and loads of each element (AVL's
         /// FE listing) after each trimmed case; with --json, each strip
         /// gains its vortices' Delta Cp as "dcp" and their places along the

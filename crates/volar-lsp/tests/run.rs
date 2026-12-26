@@ -172,12 +172,9 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "conditions": 1}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "conditions": "true"}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "conditions": null}),
-        // T2827: convergence is true or false, and not true with a trim.
+        // T2827: convergence is true or false.
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": 1}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": null}),
-        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "trimCl": 0.5}),
-        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "trimVelocity": 230}),
-        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "zeroMoments": {"cm": ["elevator"]}}),
         // T2961: the other file is named by a file's URI.
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "casesOf": 1}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "casesOf": null}),
@@ -188,7 +185,7 @@ fn bad_parameters_and_other_documents() {
     ] {
         assert_eq!(
             ask(&mut s, p.clone()).unwrap_err(),
-            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear is true or false; convergence is true or false, not true with a trim)",
+            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear is true or false; convergence is true or false)",
             "{p}"
         );
     }
@@ -219,8 +216,11 @@ fn bad_parameters_and_other_documents() {
         .unwrap(),
         Value::Null
     );
-    // T2827: convergence alone, false with a trim, or with no target.
+    // T2827, T3205: convergence, alone and with each trim target.
     for p in [
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "trimCl": 0.5}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "trimVelocity": 230}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "zeroMoments": {"cm": ["elevator"]}}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": false, "trimCl": 0.5}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "zeroMoments": {"cm": []}}),

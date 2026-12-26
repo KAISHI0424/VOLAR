@@ -73,7 +73,7 @@ export const MOMENTS = [
 export interface RunOptions {
   /** T1629: the case's modes (`volar modes --json`). */
   readonly modes?: boolean;
-  /** T2827: how far CL and CDind are from an endlessly fine mesh (`volar solve --convergence`), not with a trim. */
+  /** T2827: how far CL and CDind are from an endlessly fine mesh (`volar solve --convergence`), T3205: of the trimmed state with a trim (`volar trim --convergence`). */
   readonly convergence?: boolean;
   /** T2671: the shear, bending and torsion along each surface (`volar shear --torsion`), T3201: of the trimmed state with a trim. */
   readonly shear?: boolean;
@@ -331,12 +331,13 @@ export function runShown(
 }
 
 /**
- * T3201: the shear and bending curves of a run: of its trimmed state, if it
- * trimmed. Without a run, or with one that did not trim, undefined.
+ * T3201: the options of a run that asks `more` (the shear curves, or T3205
+ * the mesh convergence) of the trimmed state of the run shown. Without a
+ * run, or with one that did not trim, undefined.
  */
-export function trimmedShear(shown: RunOptions | undefined): RunOptions | undefined {
+export function trimmedRun(shown: RunOptions | undefined, more: RunOptions): RunOptions | undefined {
   const targets = trimOptions({ ...shown, modes: false });
-  return Object.keys(targets).length === 0 ? undefined : { ...targets, shear: true };
+  return Object.keys(targets).length === 0 ? undefined : { ...targets, ...more };
 }
 
 /**

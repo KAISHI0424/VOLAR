@@ -409,7 +409,8 @@ Each case holds:
   at `alpha_eff`, or its `CDCL` line's, null with neither), and in degrees
   `decambering` (its camber change), `alpha_eff`, `alpha_stall` and
   `margin`, the block's columns, null for a strip without a polar;
-- `convergence` (T1601), only with `--convergence`: for `CL` and `CDind`
+- `convergence` (T1601), only with `--convergence` (`volar solve`, and T3205
+  `volar trim`, at the trimmed state): for `CL` and `CDind`
   each `mesh` (the file's own vortex counts, the case's `totals`), `twice`
   (the state solved again with twice the vortices along the chord and the
   span), `extrapolated` (Richardson's estimate for an endlessly fine mesh,

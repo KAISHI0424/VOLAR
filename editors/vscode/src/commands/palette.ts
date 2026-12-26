@@ -60,7 +60,7 @@ import {
   compareOptions,
   trimOptions,
   trimTarget,
-  trimmedShear,
+  trimmedRun,
   highAlphaWarning,
   velocityWarning,
   velocityTarget,
@@ -446,6 +446,16 @@ export function registerCommands(
     }
     const k = typeof arg === "object" && arg !== null && "runCase" in arg ? arg.runCase : undefined;
     return typeof k === "number" ? k : undefined;
+  }
+  /** T3201: a case run with `more`: the case named, else the trimmed run shown (with its targets), else one asked for. */
+  function runMore(arg: unknown, n: number | undefined, more: RunOptions) {
+    const last = arg === undefined && n === undefined ? results?.last : undefined;
+    const trimmed = trimmedRun(last, more);
+    const at =
+      last !== undefined && trimmed !== undefined
+        ? { uri: vscode.Uri.parse(last.uri), n: last.case, opts: trimmed }
+        : { uri: arg, n, opts: more };
+    return inTurn(at.uri, at.n, caseGiven(at.uri, at.n), () => Promise.resolve(at.opts), trimRun);
   }
   /** T1731: the last Run All Cases answers of each file (by URI), for Run Failed Cases. */
   const allCasesRuns = new Map<string, readonly { n: number; answer: RunAnswer | null }[]>();
@@ -895,24 +905,18 @@ export function registerCommands(
     // T2671: the case run with AVL's VM curves; the results panel then
     // shows their table.
     // T3201: with a trimmed run shown and no case named, that run's curves.
-    vscode.commands.registerCommand(COMMANDS.showShear, (arg?: unknown, n?: number) => {
-      const last = arg === undefined && n === undefined ? results?.last : undefined;
-      const trimmed = trimmedShear(last);
-      const at =
-        last !== undefined && trimmed !== undefined
-          ? { uri: vscode.Uri.parse(last.uri), n: last.case, opts: trimmed }
-          : { uri: arg, n, opts: { shear: true } };
-      return inTurn(at.uri, at.n, caseGiven(at.uri, at.n), () => Promise.resolve<RunOptions>(at.opts), trimRun);
-    }),
+    vscode.commands.registerCommand(COMMANDS.showShear, (arg?: unknown, n?: number) =>
+      runMore(arg, n, { shear: true }),
+    ),
     // T3009: the case's lift curve past stall, in a panel of its own.
     vscode.commands.registerCommand(COMMANDS.showStallCurve, async (arg?: unknown, n?: number) => {
       const at = await chooseCase(arg, n);
       return at !== undefined && (await stallCurve(at.uri, at.n))?.ok === true;
     }),
     // T2827: the case run with the estimate of its mesh error; the results
-    // panel then shows that table.
+    // panel then shows that table. T3205: a trimmed run's, as above.
     vscode.commands.registerCommand(COMMANDS.checkConvergence, (arg?: unknown, n?: number) =>
-      inTurn(arg, n, caseGiven(arg, n), () => Promise.resolve<RunOptions>({ convergence: true }), trimRun),
+      runMore(arg, n, { convergence: true }),
     ),
     // T1642: the results panel's case compared with another case of the
     // same file, picked (or given as the first argument), run in the

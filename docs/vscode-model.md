@@ -378,9 +378,10 @@ roll, spiral or phugoid mode was judged by) and the short period its
 `cap`.
 T1890: `"conditions": true` (default `false`) adds `--conditions` to `volar
 modes`, so each mode has its eigenvalue's `condition` number. T2827:
-`"convergence": true` (default `false`; an error with a trim, as the command
-solves the run case itself) also runs `volar solve --convergence`, a second
-solve with twice the vortex counts. T2671: `"shear": true` (default `false`)
+`"convergence": true` (default `false`) also runs `volar solve
+--convergence`, a second solve with twice the vortex counts; T3205: with a
+trim, `volar trim --convergence` with its targets, which holds the trimmed
+state on the finer mesh. T2671: `"shear": true` (default `false`)
 also runs `volar shear --torsion`, with the trim's targets if there is one (T3201).
 Bad parameters get the InvalidParams error `bad volar/run parameters (...)`.
 The server runs the `volar`

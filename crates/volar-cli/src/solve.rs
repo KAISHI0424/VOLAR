@@ -675,8 +675,8 @@ pub struct Listings {
     /// `volar solve --decamber` (T1592): the strips' stall margins by
     /// decambering onto `polars`, after the listings.
     pub decamber: bool,
-    /// `volar solve --convergence` (T1601): CL and CDind against their
-    /// Richardson estimates from a mesh at twice the vortex counts, after
+    /// `volar solve --convergence` (T1601), or `volar trim`'s at the trimmed
+    /// state (T3205): CL and CDind against their Richardson estimates from a mesh at twice the vortex counts, after
     /// the listings.
     pub convergence: bool,
     /// `volar derivs --alpha-dot` (T1106): VOLAR's alpha-dot block

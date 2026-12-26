@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear is true or false; convergence is true or false, not true with a trim)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear is true or false; convergence is true or false)";
 
 pub mod airfoil;
 pub mod completion;
@@ -1168,14 +1168,12 @@ impl Server {
                     .map(|s| Some(s.to_string())),
             };
             // T2827: `convergence`, optional, adds `volar solve --convergence`'s
-            // estimate of the mesh error; the command solves the run case
-            // itself, so not with a trim.
+            // estimate of the mesh error (`volar trim`'s with a trim, T3205).
             let convergence = r
                 .params
                 .get("convergence")
                 .map_or(Some(false), serde_json::Value::as_bool);
-            // T2671: `shear`, optional, adds `volar shear --torsion`, which
-            // takes no trim targets either.
+            // T2671: `shear`, optional, adds `volar shear --torsion`.
             let shear = r
                 .params
                 .get("shear")
@@ -1279,7 +1277,6 @@ impl Server {
             if trim_cl.is_some() && trim_velocity.is_some()
                 || forces && !elements
                 || technology_factor.is_some() && !critical_mach
-                || convergence && opts.trim_args().is_some()
             {
                 return Response::new_err(
                     r.id,

@@ -23,7 +23,7 @@ import {
   type RunEvent,
   trimOptions,
   trimTarget,
-  trimmedShear,
+  trimmedRun,
   withoutForces,
   velocityTarget,
   zeroMomentItems,
@@ -453,12 +453,17 @@ test("a velocity whose level-flight CL needs a high alpha warns", () => {
   assert.ok(highAlphaWarning(bd, 3)?.startsWith("CL 3 needs alpha near 26.0 deg"));
 });
 
-test("T3201: the shear curves of a run are its trimmed state's", () => {
-  assert.strictEqual(trimmedShear(undefined), undefined);
-  assert.strictEqual(trimmedShear({ modes: true, shear: true, zeroMoments: { cm: [] } }), undefined);
-  assert.deepStrictEqual(trimmedShear({ trimCl: 0, modes: true, convergence: true }), { trimCl: 0, shear: true });
+test("T3201, T3205: the shear curves and the mesh error of a run are its trimmed state's", () => {
+  const shear = { shear: true };
+  assert.strictEqual(trimmedRun(undefined, shear), undefined);
+  assert.strictEqual(trimmedRun({ modes: true, shear: true, zeroMoments: { cm: [] } }, shear), undefined);
+  assert.deepStrictEqual(trimmedRun({ trimCl: 0, modes: true, convergence: true }, shear), { trimCl: 0, shear: true });
+  assert.deepStrictEqual(trimmedRun({ trimCl: 0.5, modes: true, shear: true }, { convergence: true }), {
+    trimCl: 0.5,
+    convergence: true,
+  });
   const zeroMoments = { cm: ["elevator"] };
-  assert.deepStrictEqual(trimmedShear({ trimVelocity: 30, zeroMoments }), {
+  assert.deepStrictEqual(trimmedRun({ trimVelocity: 30, zeroMoments }, shear), {
     trimVelocity: 30,
     zeroMoments,
     shear: true,

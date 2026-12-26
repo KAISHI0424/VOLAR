@@ -209,6 +209,11 @@ $ volar solve bd.avl --convergence
 The finer mesh has four times the vortices, more than AVL's arrays hold on
 b737 (6020 against 5000): that takes about 8 seconds and 1.1 GB.
 
+`volar trim --convergence` does the same at a trimmed state, such as
+`volar trim bd.avl --cl 0.5 --convergence`. It keeps the trimmed angles and
+deflections on the finer mesh, so the block says how much CL there is off
+from the target, not how much more alpha the finer mesh would need.
+
 ## Quiet runs in scripts
 
 `-q` leaves the files' warnings off stderr (suprabad.avl's missing body

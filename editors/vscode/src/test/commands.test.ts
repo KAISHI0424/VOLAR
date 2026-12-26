@@ -160,6 +160,23 @@ suite("commands", () => {
       assert.deepStrictEqual(curves.result, trimmed.result);
       const cl = (curves.shear as { cases: { CL: number }[] }).cases[0].CL;
       assert.ok(Math.abs(cl - 0.8) < 1e-10, String(cl));
+      // T3205: and Check Mesh Convergence, at its trimmed state.
+      const sub5 = a.runner?.onDidRun((e) => again.push(e));
+      const fine = (await vscode.commands.executeCommand(COMMANDS.checkConvergence)) as RunAnswer | null;
+      sub5?.dispose();
+      assert.ok(fine !== null && solved(fine), JSON.stringify(fine));
+      assert.deepStrictEqual(again[1], {
+        uri: vanilla.toString(),
+        case: 1,
+        apart: "beta 0",
+        answer: fine,
+        trimCl: 0.8,
+        convergence: true,
+      });
+      assert.strictEqual(fine.error, null);
+      assert.deepStrictEqual(fine.result, trimmed.result);
+      const lift = (fine.convergence as { CL: { mesh: number; twice: number } }).CL;
+      assert.ok(Math.abs(lift.mesh - 0.8) < 1e-10 && Math.abs(lift.twice - 0.8) > 1e-6, JSON.stringify(lift));
     }
     // T1648: Trim with run options (given, so no questions) keeps only the
     // targets set: an empty zero-moment list is no target.

@@ -1964,6 +1964,19 @@ fn section_polars_go_to_every_command() {
         let all = [&["shear", side, "--torsion"], targets].concat();
         assert_eq!(got["shear"], cli(&all), "{more}");
         assert_ne!(got["shear"], plain["shear"]);
+        // T3205: and the mesh error, whose command takes no polars.
+        let mut p = more.clone();
+        p["convergence"] = json!(true);
+        let got_mesh = ask(p);
+        let want = cli(&[&["trim", "--convergence"], targets].concat());
+        assert_eq!(got_mesh["error"], Value::Null, "{more}");
+        let mesh = &got_mesh["convergence"];
+        assert_eq!(*mesh, want["cases"][0]["convergence"], "{more}");
+        assert_eq!(
+            mesh["CL"]["mesh"],
+            got_mesh["result"]["cases"][0]["totals"]["CL"]
+        );
+        assert_ne!(*mesh, plain["convergence"]);
         // The state the panel's other tables show.
         let (c, t) = (&got["shear"]["cases"][0], &got["result"]["cases"][0]);
         assert_eq!(c["CL"], t["totals"]["CL"], "{more}");

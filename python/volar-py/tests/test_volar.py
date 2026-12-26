@@ -5087,6 +5087,12 @@ def test_solve_convergence_equals_the_cli():
         assert "convergence" not in without
         del got["convergence"]
         assert got == without, sample
+        # A trimmed state's, as `volar trim --convergence` gives it.
+        flags = ("--cl", "0.3", "--cm-zero", "elevator", "--convergence")
+        program = derivs_json(path, "--case", str(case), *flags, command="trim")["cases"][0]
+        got = volar.solve(path, case, cl=0.3, cm_zero="elevator", convergence=True)
+        assert got["convergence"] == program["convergence"], sample
+        assert got["convergence"]["CL"]["mesh"] == got["totals"]["CL"], sample
     dicts = _stub_dicts()
     schema = json.loads((ROOT / "docs/schema/solve.schema.json").read_text())["$defs"]["case"]["properties"]["convergence"]
     assert dicts["_Convergence"][0] == set(schema["required"])

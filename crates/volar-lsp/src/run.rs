@@ -128,12 +128,12 @@ pub struct RunOptions {
     /// eigenvalue's `condition` number.
     pub conditions: bool,
     /// T2827: also `volar solve --convergence`, a second solve with twice
-    /// the vortex counts: its estimate of CL's and CDind's mesh error. Of
-    /// the run case itself, so not with a trim.
+    /// the vortex counts: its estimate of CL's and CDind's mesh error; with
+    /// a trim, `volar trim --convergence`, at the trimmed state (T3205).
     pub convergence: bool,
     /// T2671: also `volar shear --torsion --json`, the shear force and the
-    /// bending and torsional moments along each surface (AVL's VM listing).
-    /// Of the run case itself, so not with a trim.
+    /// bending and torsional moments along each surface (AVL's VM listing),
+    /// with a trim's targets (T3201).
     pub shear: bool,
     /// T2676: the solve (or trim) with `--critical-mach`, so each strip of
     /// the answer has its critical Mach number under `"mcr"`.
@@ -265,6 +265,11 @@ pub fn run_case_opts(
     let mut shear_args = run_args.clone();
     shear_args.extend(trim.clone().unwrap_or_default());
     shear_args.push("--torsion".to_string());
+    // T3205: and the mesh error at that state.
+    let mesh_command = if trim.is_some() { "trim" } else { "solve" };
+    let mut mesh_args = mesh_args;
+    mesh_args.extend(trim.clone().unwrap_or_default());
+    mesh_args.push("--convergence".to_string());
     let mut solve_args = run_args.clone();
     if opts.elements {
         let values = if opts.forces { "=force" } else { "" };
@@ -335,12 +340,10 @@ pub fn run_case_opts(
         if answer["ok"] == json!(true)
             && let Some(cli) = cli
         {
-            let mut extra = mesh_args;
-            extra.push("--convergence".to_string());
-            match volar_json(cli, "solve", avl, case, &extra) {
+            match volar_json(cli, mesh_command, avl, case, &mesh_args) {
                 Ok((true, got, _)) => v = got["cases"][0]["convergence"].clone(),
                 Ok((false, _, e)) | Err(e) => {
-                    errors.push(format!("volar solve --convergence: {e}"));
+                    errors.push(format!("volar {mesh_command} --convergence: {e}"));
                 }
             }
         }

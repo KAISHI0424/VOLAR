@@ -949,6 +949,7 @@ fn run(cli: Cli) -> ExitCode {
             kappa,
             critical_mach,
             targets,
+            convergence,
             elements,
             mrf,
             json,
@@ -980,6 +981,7 @@ fn run(cli: Cli) -> ExitCode {
                 wave_drag,
                 kappa,
                 critical_mach,
+                convergence,
                 ..Default::default()
             },
         ),
