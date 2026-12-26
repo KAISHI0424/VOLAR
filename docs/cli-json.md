@@ -687,8 +687,10 @@ drops a mode there for the rest of the range or another one comes up, else
 `over` (`the` for the short period and the phugoid, `phi` for the others) and
 under `states` each state's `amplitude` and `phase` (degrees) over that
 angle's, u, v and w taken over the speed, p, q and r over the mode's
-`natural_frequency` and x, y and z over the speed by it; `null` when the angle
-does not move in the mode. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
+`natural_frequency` and x, y and z over the speed by it. A state that only
+rounding moves (below 1e-10 of the mode's largest amplitude, as a symmetric
+airplane's lateral states in its phugoid) has `null` for its `phase` (T3225),
+and `shape` itself is `null` when the angle does not move in the mode. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
 ## `volar response --json <file.avl>` (T1296)

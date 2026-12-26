@@ -396,7 +396,8 @@ class _ModeBefore(TypedDict):
 class _StateShape(TypedDict):
     state: str
     amplitude: float
-    phase: float
+    # None for a state that only rounding moves.
+    phase: Optional[float]
 
 class _Shape(TypedDict):
     over: Literal["the", "phi"]
