@@ -1,0 +1,23 @@
+ ---------------------------------------------------------------
+ Surface Forces (referred to Sref,Cref,Bref about Xref,Yref,Zref)
+ Standard axis orientation,  X fwd, Z down         
+
+     Sref =   12.00       Cref =    1.0000   Bref =   12.0000
+     Xref =      0.2500   Yref =    0.0000   Zref =    0.0500
+
+ n      Area      CL      CD      Cm      CY      Cn      Cl     CDi     CDv
+ 1     6.015  0.1892  0.0018 -0.0421 -0.0107 -0.0008 -0.0391  0.0018  0.0000   Tragflügel
+ 2     6.015  0.1461  0.0017 -0.0230  0.0068  0.0006  0.0243  0.0017  0.0000   Tragflügel (YDUP)
+ 3     0.825  0.0019  0.0001 -0.0076  0.0000 -0.0000 -0.0002  0.0001  0.0000   Höhenleitwerk
+ 4     0.825  0.0022  0.0001 -0.0089 -0.0000  0.0000  0.0002  0.0001  0.0000   Höhenleitwerk (YDUP)
+ 5     0.715  0.0000 -0.0001 -0.0001 -0.0046  0.0015 -0.0003 -0.0001  0.0000   Seitenflosse, größte
+
+ Surface Forces (referred to Ssurf, Cave about root LE on hinge axis)
+
+   n     Ssurf      Cave       cl       cd      cdv
+   1     6.015     1.000   0.3780   0.0043   0.0000  Tragflügel
+   2     6.015     1.000   0.2917   0.0029   0.0000  Tragflügel (YDUP)
+   3     0.825     0.550   0.0282   0.0008   0.0000  Höhenleitwerk
+   4     0.825     0.550   0.0327   0.0009   0.0000  Höhenleitwerk (YDUP)
+   5     0.715     0.650   0.0778   0.0012   0.0000  Seitenflosse, größte
+ ---------------------------------------------------------------

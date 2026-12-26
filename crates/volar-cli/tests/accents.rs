@@ -1,0 +1,226 @@
+//! T3167: a configuration with accented letters in its title and its
+//! surface, body, control and run case names, as a Latin-1 file (a byte per
+//! letter) and as UTF-8 (two bytes). AVL pads and cuts these texts by their
+//! bytes, so the same listing has other blanks in each. The two recorded
+//! sessions of `tests/data/accents` print every OPER listing on the terminal
+//! and to files (plain and MRF), CPOM, MODE's `N`, `S` and `W`, `CASE` and
+//! `NAME`: `volar replay` prints AVL's bytes and writes AVL's files.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use assert_cmd::Command;
+use volar_testdata::workspace_root;
+
+fn data() -> PathBuf {
+    workspace_root().join("tests/data/accents")
+}
+
+/// The model of `encoding` in a folder of its own.
+fn model(encoding: &str, tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-accents-{tag}-{encoding}-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.mass", "plane.run", "rumpf.dat"] {
+        std::fs::copy(data().join(encoding).join(f), dir.join(f)).unwrap();
+    }
+    dir
+}
+
+fn volar(dir: &Path, args: &[&str]) -> Output {
+    Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// A number of a listing and the unit of its last printed digit.
+fn number(token: &str) -> Option<(f64, f64)> {
+    let v: f64 = token.parse().ok()?;
+    let (mantissa, exponent) = token.split_once(['E', 'e']).unwrap_or((token, "0"));
+    let decimals = mantissa.split_once('.').map_or(0, |(_, d)| d.len());
+    let e = exponent.parse::<i32>().ok()? - i32::try_from(decimals).ok()?;
+    Some((v, 10f64.powi(e)))
+}
+
+/// The lines have the same bytes but for numbers, which end at the same byte
+/// and agree to 1e-9 of the line's largest (at least 1) or to one unit of
+/// their last printed digit.
+fn same_line(got: &[u8], want: &[u8]) -> Result<(), String> {
+    let tokens = |line: &[u8]| -> Vec<(usize, String)> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        for t in line.split(|b| *b == b' ') {
+            at += t.len() + 1;
+            if !t.is_empty() {
+                out.push((at, volar_io::text::decode(t).text.into_owned()));
+            }
+        }
+        out
+    };
+    let (g, w) = (tokens(got), tokens(want));
+    if got.len() != want.len() || g.len() != w.len() {
+        return Err("another length".to_string());
+    }
+    let peak = w
+        .iter()
+        .filter_map(|(_, t)| number(t))
+        .fold(1.0f64, |p, (v, _)| p.max(v.abs()));
+    for ((gp, gt), (wp, wt)) in g.iter().zip(&w) {
+        let same = match (number(gt), number(wt)) {
+            (Some((a, _)), Some((b, unit))) => (a - b).abs() <= (1e-9 * peak).max(1.000_001 * unit),
+            _ => gt == wt,
+        };
+        if gp != wp || !same {
+            return Err(format!("{gt:?} is not {wt:?}"));
+        }
+    }
+    Ok(())
+}
+
+fn same_text(got: &[u8], want: &[u8], what: &str) {
+    let lines =
+        |t: &[u8]| -> Vec<Vec<u8>> { t.split(|b| *b == b'\n').map(<[u8]>::to_vec).collect() };
+    let (g, w) = (lines(got), lines(want));
+    assert_eq!(g.len(), w.len(), "{what}: lines");
+    for (k, (a, b)) in g.iter().zip(&w).enumerate() {
+        if let Err(e) = same_line(a, b) {
+            panic!(
+                "{what} line {}: {e}\n  AVL:   {}\n  VOLAR: {}",
+                k + 1,
+                volar_io::text::decode(b).text,
+                volar_io::text::decode(a).text
+            );
+        }
+    }
+}
+
+#[test]
+fn the_comparison_sees_a_missing_blank_and_another_letter() {
+    let line = " Kl\u{f6}ppe           -0.6010E-02".as_bytes();
+    assert_eq!(same_line(line, line), Ok(()));
+    let less = " Kl\u{f6}ppe          -0.6010E-02".as_bytes();
+    assert!(same_line(less, line).is_err());
+    let moved = " Kl\u{f6}ppe          -0.6010E-02 ".as_bytes();
+    assert!(same_line(moved, line).is_err());
+    let other = " Kl\u{e4}ppe           -0.6010E-02".as_bytes();
+    assert!(same_line(other, line).is_err());
+    let digit = " Kl\u{f6}ppe           -0.6011E-02".as_bytes();
+    assert_eq!(same_line(digit, line), Ok(()));
+    let digits = " Kl\u{f6}ppe           -0.6012E-02".as_bytes();
+    assert!(same_line(digits, line).is_err());
+}
+
+#[test]
+fn a_session_prints_and_writes_avls_bytes() {
+    for encoding in ["latin1", "utf8"] {
+        let dir = model(encoding, "session");
+        let name = format!("plane-{encoding}");
+        let keys = data().join(format!("{name}.keys"));
+        let log = data().join(format!("{name}.log"));
+        let out = volar(
+            &dir,
+            &[
+                "replay",
+                "plane",
+                keys.to_str().unwrap(),
+                "--start-up",
+                "--round-off",
+                "--skip-mode-shapes",
+                "--check",
+                log.to_str().unwrap(),
+            ],
+        );
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{encoding}: {err}");
+        assert!(err.contains("(5 top-level commands"), "{encoding}: {err}");
+        // The words are really there, in the session's own encoding.
+        let shown: &[u8] = if encoding == "latin1" {
+            b"Gr\xf6\xdfe"
+        } else {
+            "Gr\u{f6}\u{df}e".as_bytes()
+        };
+        assert!(out.stdout.windows(shown.len()).any(|w| w == shown));
+
+        let mut files = 0;
+        for f in std::fs::read_dir(data().join(encoding).join("avl")).unwrap() {
+            let f = f.unwrap();
+            let file = f.file_name().into_string().unwrap();
+            let want = std::fs::read(f.path()).unwrap();
+            let got =
+                std::fs::read(dir.join(&file)).unwrap_or_else(|e| panic!("{encoding}/{file}: {e}"));
+            same_text(&got, &want, &format!("{encoding}/{file}"));
+            files += 1;
+        }
+        assert_eq!(files, 20, "{encoding}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// The commands of the program print the listings of a Latin-1 file as text
+/// (UTF-8), each letter with the blanks AVL's own file has.
+#[test]
+fn the_commands_pad_as_avl_does() {
+    for encoding in ["latin1", "utf8"] {
+        let dir = model(encoding, "commands");
+        for (command, file) in [
+            ("hinge", "hm.txt"),
+            ("shear", "vm.txt"),
+            ("derivs", "st.txt"),
+        ] {
+            let out = volar(&dir, &[command, "plane.avl"]);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.code(), Some(0), "{command}: {err}");
+            let want = std::fs::read(data().join(encoding).join("avl").join(file)).unwrap();
+            let want = volar_io::text::decode(&want);
+            assert_eq!(want.latin1, encoding == "latin1", "{file}");
+            // Compared as letters: decode the program's text the same way.
+            let got = String::from_utf8(out.stdout).unwrap();
+            let bytes = |t: &str| {
+                if want.latin1 {
+                    volar_io::text::latin1_bytes(t).unwrap()
+                } else {
+                    t.as_bytes().to_vec()
+                }
+            };
+            same_text(
+                &bytes(&got),
+                &bytes(&want.text),
+                &format!("{encoding} volar {command}"),
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Answers of Latin-1 bytes: beside plain files the session prints them byte
+/// for byte; beside UTF-8 names VOLAR says it can't print both.
+#[test]
+fn answers_of_bytes_beside_other_files() {
+    let dir = model("utf8", "answers");
+    std::fs::write(
+        dir.join("a.keys"),
+        b"name Gr\xf6\xdfe\noper\nn\nK\xfcrze\n\nquit\n",
+    )
+    .unwrap();
+    let out = volar(&dir, &["replay", "plane.avl", "a.keys"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.contains("not replayed by VOLAR"), "{err}");
+    assert!(out.stdout.is_empty());
+
+    for f in ["plane.avl", "plane.mass", "plane.run"] {
+        std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let out = volar(&dir, &["replay", "plane.avl", "a.keys"]);
+    assert_eq!(out.status.code(), Some(0));
+    let has = |t: &[u8]| out.stdout.windows(t.len()).any(|w| w == t);
+    assert!(has(b":  K\xfcrze                                   \n"));
+    assert!(!has("\u{fc}".as_bytes()));
+    let _ = std::fs::remove_dir_all(&dir);
+}

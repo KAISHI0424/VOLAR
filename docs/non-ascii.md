@@ -25,6 +25,15 @@ the file's own Latin-1 bytes, and `volar mass` its summary; the file name
 you typed, and VOLAR's own words, stay UTF-8 (T236). The `--json` output is
 always UTF-8.
 
+AVL's listings pad and cut names and titles to a number of bytes, so the
+same name is followed by another number of blanks in a Latin-1 file than in
+a UTF-8 one (T3167). The listings of `volar solve`, `volar derivs`,
+`volar hinge` and `volar shear`, and every text and file of `volar replay`,
+have the blanks AVL's have; `volar replay` also reads its keystrokes as
+UTF-8 or else as Latin-1, and stops when they are Latin-1 beside a file with
+UTF-8 letters. Checked on `tests/data/accents/`: one model in both
+encodings, with every listing AVL prints or writes.
+
 ## AVL's byte limits
 
 | File | What | AVL keeps |
@@ -124,7 +133,7 @@ files since T287 and coordinate files since T288.
 
 ## Scenario files
 
-All in `tests/data/avl-quirks/`, each with its AVL log (`<folder>.txt`)
+Most in `tests/data/avl-quirks/`, each with its AVL log (`<folder>.txt`)
 where it has one:
 
 - `tests/data/avl-quirks/latin1/`: `.avl` files that are not UTF-8 (T196).
@@ -136,6 +145,8 @@ where it has one:
   numbers read up to byte 120 (T278).
 - `tests/data/avl-quirks/utf8-mass/`: `.mass` files cut at 256, 128, 80
   and 32 bytes (T287).
+- `tests/data/accents/`: every OPER and MODE listing of a model with
+  accented names, as Latin-1 and as UTF-8 (T3167).
 - Coordinate files: the UTF-8 files of the `readbl` probe input,
   `tools/probes/data/coord_files.txt` (T288).
 

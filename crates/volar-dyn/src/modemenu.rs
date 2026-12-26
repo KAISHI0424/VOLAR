@@ -25,11 +25,11 @@ pub const OPTION_NOT_RECOGNIZED: &str = "\n * Option not recognized\n";
 /// The line AVL 3.52's MODE prints on entry, a debugging statement left
 /// in the source (`write(*,*) 3, parnam(ipixx), '  ', parunch(ipixx)`):
 /// the number 3, `PARNAM` of Ixx (10 characters) and the inertia unit
-/// (32 characters).
+/// (32 bytes).
 // Ported from AVL 3.52 amode.f: MODE (entry write)
 pub fn mode_entry_line(units: &UnitNames) -> String {
     let name = Parameter::Ixx.name();
-    let unit: String = format!("{:<32}", units.inertia).chars().take(32).collect();
+    let unit = volar_io::text::byte_field(&units.inertia, 32);
     format!("           3 {}  {unit}\n", String::from_utf8_lossy(&name))
 }
 
@@ -414,7 +414,8 @@ pub trait EigFiles {
     fn exists(&self, name: &str) -> bool;
 
     /// Writes the whole file, replacing any old one. An `Err` is
-    /// `EIGOUT`'s silent `OPEN` error (label 80).
+    /// `EIGOUT`'s silent `OPEN` error (label 80). `text` stands for its
+    /// Latin-1 bytes inside [`volar_io::text::with_latin1_widths`].
     ///
     /// # Errors
     /// The file could not be written.
@@ -431,7 +432,7 @@ impl EigFiles for EigFolder {
     }
 
     fn write(&mut self, name: &str, text: &str) -> std::io::Result<()> {
-        std::fs::write(self.0.join(name), text)
+        std::fs::write(self.0.join(name), volar_io::text::text_bytes(text))
     }
 }
 
@@ -559,7 +560,7 @@ fn eigenmode_command(
             .clone()
             .unwrap_or_else(|| volar_io::run::tables::UNNAMED.to_string());
         out.push('\n');
-        out.push_str(&mode_list(ir, title.as_bytes(), &modes));
+        out.push_str(&mode_list(ir, &title, &modes));
         s.modes[ir - 1] = modes;
         // PLEMAP draws the root locus of the cases so far.
         plotted = true;

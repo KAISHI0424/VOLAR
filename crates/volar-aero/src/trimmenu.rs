@@ -17,6 +17,7 @@ use volar_io::run::lines::NRMAX;
 use volar_io::run::mass::MassValues;
 use volar_io::run::read::RunTables;
 use volar_io::run::tables::{Parameter, UnitNames};
+use volar_io::text::byte_field;
 use volar_io::userio::{askc_split, getflt_fields, getint_fields, read_reals};
 
 /// Which `TRMSET` menu: `KTRIM`.
@@ -68,8 +69,8 @@ pub fn trim_listing(
     p: &[f64],
     units: &UnitNames,
 ) -> String {
-    let title: String = title.unwrap_or("").chars().take(40).collect();
-    let mut out = format!("\n     Setup of trimmed run case {ir}/{nrun}:  {title:<40}\n");
+    let title = byte_field(title.unwrap_or(""), 40);
+    let mut out = format!("\n     Setup of trimmed run case {ir}/{nrun}:  {title}\n");
     let v = |k: Parameter| p[k as usize];
     let (head, rows): (&str, Vec<(&str, Parameter, &str)>) = match kind {
         TrimKind::Level => (
@@ -461,14 +462,9 @@ pub fn trim_menu<'i>(
             }
         } else if com == "N   " {
             if carg.trim_matches(' ').is_empty() {
-                let title: String = t.titles[ir - 1]
-                    .as_deref()
-                    .unwrap_or("")
-                    .chars()
-                    .take(40)
-                    .collect();
+                let title = byte_field(t.titles[ir - 1].as_deref().unwrap_or(""), 40);
                 io.out
-                    .push_str(&format!("\n Enter run case name:  {title:<40}\n"));
+                    .push_str(&format!("\n Enter run case name:  {title}\n"));
                 let l: String = io.line()?.chars().take(80).collect();
                 if !l.trim_matches(' ').is_empty() {
                     let l: String = l.chars().take(40).collect();

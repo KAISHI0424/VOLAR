@@ -7,6 +7,7 @@
 //! where AVL's does.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 
 /// Text decoded from a file's bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +38,69 @@ pub fn decode(bytes: &[u8]) -> Decoded<'_> {
 /// byte, or `None` if the text has a character beyond U+00FF.
 pub fn latin1_bytes(text: &str) -> Option<Vec<u8>> {
     text.chars().map(|c| u8::try_from(c).ok()).collect()
+}
+
+thread_local! {
+    /// Whether [`byte_field`] counts a byte per character
+    /// ([`with_latin1_widths`]).
+    static LATIN1_WIDTHS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `f` with the fields of AVL's listings ([`byte_field`]) counted for
+/// texts read as Latin-1 (`latin1` true: a byte per character) or as UTF-8
+/// (false, the rule outside this function). It holds for this thread until
+/// `f` ends, by a panic too.
+///
+/// The listings take plain names and titles, which don't say how their file
+/// was read; whoever read the file wraps the call that prints them.
+pub fn with_latin1_widths<T>(latin1: bool, f: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LATIN1_WIDTHS.set(self.0);
+        }
+    }
+    let _restore = Restore(LATIN1_WIDTHS.replace(latin1));
+    f()
+}
+
+/// The rule this thread's fields follow now, to hand to other threads.
+#[must_use]
+pub fn latin1_widths() -> bool {
+    LATIN1_WIDTHS.get()
+}
+
+/// `text` as the bytes AVL would write: its Latin-1 bytes inside
+/// [`with_latin1_widths`] (its UTF-8 ones when it has a character past
+/// U+00FF), its UTF-8 bytes outside.
+#[must_use]
+pub fn text_bytes(text: &str) -> Vec<u8> {
+    latin1_widths()
+        .then(|| latin1_bytes(text))
+        .flatten()
+        .unwrap_or_else(|| text.as_bytes().to_vec())
+}
+
+/// `text` in a Fortran `CHARACTER*width` field: padded with blanks, or cut
+/// after `width` bytes, each character counting its UTF-8 bytes or, inside
+/// [`with_latin1_widths`], one. AVL cuts bytes; a UTF-8 character that
+/// would be split is left out whole (and its bytes padded with blanks), so
+/// the result is always `width` bytes of valid text.
+#[must_use]
+pub fn byte_field(text: &str, width: usize) -> String {
+    let latin1 = latin1_widths();
+    let mut used = 0;
+    let mut out = String::with_capacity(width);
+    for c in text.chars() {
+        let bytes = if latin1 { 1 } else { c.len_utf8() };
+        if used + bytes > width {
+            break;
+        }
+        used += bytes;
+        out.push(c);
+    }
+    out.extend(std::iter::repeat_n(' ', width - used));
+    out
 }
 
 /// Read a file's text with [`decode`].
@@ -70,6 +134,60 @@ pub fn read_shape_file(dir: &std::path::Path, name: &str) -> Result<String, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_field_is_padded_and_cut_in_bytes() {
+        assert_eq!(byte_field("flap", 6), "flap  ");
+        assert_eq!(byte_field("", 3), "   ");
+        assert_eq!(byte_field("elevator", 4), "elev");
+        assert_eq!(byte_field("ailer\u{f3}", 7), "ailer\u{f3}");
+        // Cut inside the character: it is left out, its byte is a blank.
+        assert_eq!(byte_field("ailer\u{f3}", 6), "ailer ");
+        assert_eq!(byte_field("ailer\u{f3}", 6).len(), 6);
+        // Nothing after the character that was split is kept.
+        assert_eq!(byte_field("\u{f3}a", 1), " ");
+    }
+
+    #[test]
+    fn a_latin1_field_counts_a_byte_per_character() {
+        with_latin1_widths(true, || {
+            assert_eq!(byte_field("ailer\u{f3}", 7), "ailer\u{f3} ");
+            assert_eq!(byte_field("ailer\u{f3}", 6), "ailer\u{f3}");
+            assert_eq!(byte_field("ailer\u{f3}", 5), "ailer");
+            assert_eq!(text_bytes("\u{f3}a"), b"\xf3a");
+            assert_eq!(text_bytes("\u{f3}\u{3b1}"), "\u{f3}\u{3b1}".as_bytes());
+            // Inside, the other rule; then this one again.
+            with_latin1_widths(false, || {
+                assert_eq!(byte_field("\u{f3}", 3), "\u{f3} ");
+            });
+            assert_eq!(byte_field("\u{f3}", 3), "\u{f3}  ");
+        });
+        assert_eq!(byte_field("\u{f3}", 3), "\u{f3} ");
+        assert_eq!(text_bytes("\u{f3}a"), "\u{f3}a".as_bytes());
+        // A panic inside doesn't leave the rule on.
+        let caught = std::panic::catch_unwind(|| with_latin1_widths(true, || panic!("stop")));
+        assert!(caught.is_err());
+        assert_eq!(byte_field("\u{f3}", 3), "\u{f3} ");
+    }
+
+    proptest::proptest! {
+        /// A field is always `width` bytes in the text's own encoding, and
+        /// starts as the text does.
+        #[test]
+        fn a_field_is_width_bytes(text in "[ -~\u{a0}-\u{ff}]{0,60}", width in 0usize..50) {
+            let utf8 = byte_field(&text, width);
+            proptest::prop_assert_eq!(utf8.len(), width);
+            let latin1 = with_latin1_widths(true, || byte_field(&text, width));
+            let (got, all) = (latin1_bytes(&latin1).unwrap(), latin1_bytes(&text).unwrap());
+            proptest::prop_assert_eq!(got.len(), width);
+            let kept = all.len().min(width);
+            proptest::prop_assert_eq!(&got[..kept], &all[..kept]);
+            proptest::prop_assert!(got[kept..].iter().all(|b| *b == b' '));
+            if text.is_ascii() {
+                proptest::prop_assert_eq!(utf8, latin1);
+            }
+        }
+    }
 
     #[test]
     fn utf8_stays_utf8_and_anything_else_is_latin1() {

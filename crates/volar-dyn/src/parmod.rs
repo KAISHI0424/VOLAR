@@ -51,11 +51,10 @@ fn unit(name: &str) -> &str {
     if name.trim().is_empty() { " " } else { name }
 }
 
-/// A run-case title in its 40-character field (`RTITLE`); a title that
+/// A run-case title in its 40-byte field (`RTITLE`); a title that
 /// was never set prints as blanks.
 fn title40(title: Option<&str>) -> String {
-    let t: String = title.unwrap_or("").chars().take(40).collect();
-    format!("{t:<40}")
+    volar_io::text::byte_field(title.unwrap_or(""), 40)
 }
 
 /// `PARMOD`'s list of run case `ir` (of `nrun`): the header with the

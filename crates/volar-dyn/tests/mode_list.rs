@@ -20,7 +20,7 @@ fn avls_numbers_reprint_byte_for_byte() {
     let (mut cases, mut modes) = (0, 0);
     for name in SYS_CASES {
         for l in logged(name) {
-            let got = mode_list(l.ir, &l.title, &l.modes);
+            let got = mode_list(l.ir, std::str::from_utf8(&l.title).unwrap(), &l.modes);
             for (g, w) in got.lines().zip(l.text.lines()) {
                 assert_eq!(g, w, "{name} run {}", l.ir);
             }

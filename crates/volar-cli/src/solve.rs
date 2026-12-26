@@ -2843,6 +2843,10 @@ impl Model<'_> {
     /// The text `volar solve` prints for run case `case`: FT, then the
     /// listings asked for.
     fn listing(&self, case: usize) -> Result<String, Stop> {
+        volar_io::text::with_latin1_widths(self.latin1, || self.listing_text(case))
+    }
+
+    fn listing_text(&self, case: usize) -> Result<String, Stop> {
         let (file, mesh) = (self.file, self.mesh);
         let Solved {
             point,
@@ -2913,7 +2917,8 @@ impl Model<'_> {
         // the totals (FORMAT 1902 and 1905); none for a direct case.
         let mut out = String::new();
         if l.trace && !steps.is_empty() {
-            out += &String::from_utf8_lossy(&trim_listing(&file.control_name_bytes(), &steps));
+            let text = trim_listing(&file.control_name_bytes(), &steps);
+            out += &volar_io::text::decode(&text).text;
         }
         out += &total_forces_text(&head, &values, &controls, &designs);
         let (dir, xyz_ref) = (axes.dir(), point.xyz_ref);

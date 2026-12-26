@@ -401,14 +401,14 @@ pub fn eigenmodes_rg_order(
 }
 
 /// The text of AVL's eigenvalue file (`EIGOUT`, the MODE menu's `W`
-/// command): `# <title>` (the title padded to AVL's 80 characters), `# `,
+/// command): `# <title>` (the title padded to AVL's 80 bytes), `# `,
 /// `#   Run case     Eigenvalue`, then one line `I7, 2G18.8` per
 /// eigenvalue, run case by run case in the order given.
 // Ported from AVL 3.52 amode.f: EIGOUT
 pub fn eig_file(title: &str, runs: &[(usize, Vec<Eigenvalue>)]) -> String {
     use volar_io::fortran_fmt::{fortran_g, fortran_i};
-    let title: String = title.chars().take(80).collect();
-    let mut out = format!("# {title:<80}\n# \n#   Run case     Eigenvalue\n");
+    let title = volar_io::text::byte_field(title, 80);
+    let mut out = format!("# {title}\n# \n#   Run case     Eigenvalue\n");
     for (run, values) in runs {
         for e in values {
             out.push(' ');

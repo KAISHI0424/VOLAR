@@ -2,6 +2,7 @@
 
 use volar_io::fortran_fmt::{fortran_f, fortran_g, fortran_i};
 use volar_io::run::tables::{IPTOT, Parameter, UnitNames};
+use volar_io::text::byte_field;
 
 use crate::eigen::Mode;
 use crate::sysmat::{NSYS, je};
@@ -26,9 +27,8 @@ const COLUMNS: [Parameter; 15] = [
 ];
 
 /// `text` in an `A9` field: its first 9 bytes, padded with blanks.
-fn a9(text: &[u8]) -> String {
-    let t = &text[..text.len().min(9)];
-    format!("{:<9}", String::from_utf8_lossy(t))
+fn a9(text: &str) -> String {
+    byte_field(text, 9)
 }
 
 /// MODE's run-case table (`RUNLST`): a blank line, the parameter names,
@@ -47,8 +47,8 @@ pub fn run_list(parval: &[[f64; IPTOT]], units: &UnitNames, selected: usize) -> 
         }
         out.push('\n');
     };
-    header("  run  ", &|p| a9(&p.name()));
-    header("       ", &|p| a9(p.unit(units).as_bytes()));
+    header("  run  ", &|p| a9(&String::from_utf8_lossy(&p.name())));
+    header("       ", &|p| a9(&p.unit(units)));
     for (k, row) in parval.iter().enumerate() {
         let ir = k + 1;
         out.push(' ');
@@ -67,10 +67,11 @@ pub fn run_list(parval: &[[f64; IPTOT]], units: &UnitNames, selected: usize) -> 
     out
 }
 
-/// `text` in an `A12` field: its first 12 bytes, padded with blanks.
-fn a12(text: &[u8]) -> String {
-    let t = &text[..text.len().min(12)];
-    format!("{:<12}", String::from_utf8_lossy(t))
+/// `name` in an `A12` field: its first 12 bytes, padded with blanks; a name
+/// that is not UTF-8 is Latin-1.
+fn a12(name: &[u8]) -> String {
+    let d = volar_io::text::decode(name);
+    volar_io::text::with_latin1_widths(d.latin1, || byte_field(&d.text, 12))
 }
 
 /// The state-space matrices as MODE's `S` and `SC` commands print them
@@ -238,12 +239,11 @@ pub fn read_sys_text(text: &str) -> Result<SysText, SysTextError> {
 /// `F11.4`, the third `G12.4`). The vectors print as `modes` hold them, so
 /// their scale is the caller's (AVL prints EISPACK's unscaled vectors).
 // Ported from AVL 3.52 amode.f: EIGLST
-pub fn mode_list(ir: usize, title: &[u8], modes: &[Mode]) -> String {
-    let title = &title[..title.len().min(40)];
+pub fn mode_list(ir: usize, title: &str, modes: &[Mode]) -> String {
     let mut out = format!(
-        "\n Run case{}:  {:<40}\n",
+        "\n Run case{}:  {}\n",
         fortran_i(ir as i64, 3),
-        String::from_utf8_lossy(title)
+        byte_field(title, 40)
     );
     let rows = [
         [("u  ", je::U), ("v  ", je::V), ("x  ", je::X)],

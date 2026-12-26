@@ -150,8 +150,12 @@ pub fn run(
     } else {
         std::fs::read(keys_path)
     };
-    let keys = match read {
-        Ok(b) => String::from_utf8_lossy(&b).replace("\r\n", "\n"),
+    // The answers are read as AVL's files are: UTF-8, or a byte per character.
+    let (keys, keys_latin1) = match read {
+        Ok(b) => {
+            let d = volar_io::text::decode(&b);
+            (d.text.replace("\r\n", "\n"), d.latin1)
+        }
         Err(e) => return fail(format!("can't read {keys_name}: {e}")),
     };
     // T1056: like AVL, a name that can't be opened is tried with `.avl`.
@@ -185,9 +189,9 @@ pub fn run(
         RunFile::Read { tables, .. } if tables.nrun > 0 => tables.clone(),
         _ => default_tables(&case, mesh.n_controls),
     };
-    // With a mass file of bytes that are not UTF-8 every text is printed a
-    // byte per character from here on.
-    if !latin1 && case.mass.as_ref().is_some_and(|m| m.latin1) {
+    // With a mass file or answers of bytes that are not UTF-8 every text is
+    // printed a byte per character from here on.
+    if !latin1 && (keys_latin1 || case.mass.as_ref().is_some_and(|m| m.latin1)) {
         if !(plain_names(&case.avl) && plain_titles(&tables)) {
             eprintln!("volar replay: {name}: not replayed by VOLAR: {TWO_ENCODINGS}");
             return ExitCode::from(2);
@@ -299,8 +303,9 @@ pub fn run(
                 } else {
                     (b"", arg.chars().take(80).collect())
                 };
-                // T1550: of a session of bytes, each byte a character.
-                let title = if latin1 {
+                // T1550: of a session of bytes, each byte a character (T3167:
+                // which answers of bytes already are).
+                let title = if latin1 && !keys_latin1 {
                     title.bytes().take(80).map(char::from).collect()
                 } else {
                     title
@@ -619,13 +624,15 @@ pub fn run(
                         title: &avl.header.title,
                         files: &mut eig_files,
                     };
-                    mode_session_with_files(
-                        &mut session,
-                        &mut cx,
-                        lines.by_ref(),
-                        |p| std::fs::read_to_string(files_dir.join(p)),
-                        Some(save),
-                    )
+                    volar_io::text::with_latin1_widths(latin1, || {
+                        mode_session_with_files(
+                            &mut session,
+                            &mut cx,
+                            lines.by_ref(),
+                            |p| volar_io::text::read_text(&files_dir.join(p)),
+                            Some(save),
+                        )
+                    })
                 };
                 let text = crate::check::file_text(&text, latin1);
                 if !json {
