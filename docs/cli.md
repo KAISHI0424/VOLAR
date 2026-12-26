@@ -29,7 +29,7 @@ Usage: `volar <COMMAND>`
 | [`volar grid`](#volar-grid) | Solve a full-factorial grid of states about a run case's state (a VOLAR addition): every combination of the --vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz-plane values |
 | [`volar response`](#volar-response) | Print the time history of a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states |
 | [`volar bode`](#volar-bode) | Print how a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) answer a sine of a control or of the air, as CSV: the frequency (rad/s), then the gain and the phase (degrees) of each of the twelve states (a VOLAR addition) |
-| [`volar locus`](#volar-locus) | Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode |
+| [`volar locus`](#volar-locus) | Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed, the mass or a damper's gain, each mode followed from row to row, one column pair (real, imaginary) per mode |
 | [`volar polars`](#volar-polars) | Write each strip's polar over an alpha sweep (a VOLAR addition): the run case's state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip's Reynolds and Mach number, alpha, cl, cd and cm with its table's cd and cm at that cl, as CSV |
 | [`volar stall`](#volar-stall) | The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL, the profile drag, the pitching moment and the count of stalled strips |
 | [`volar sweep`](#volar-sweep) | Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column |
@@ -652,11 +652,11 @@ Usage: `volar bode [OPTIONS] <FILE>`
 
 ## `volar locus`
 
-Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
+Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed, the mass or a damper's gain, each mode followed from row to row, one column pair (real, imaginary) per mode
 
 A row prints - for a mode with no eigenvalue in it (a complex pair split, or the value was dropped); --json writes null there
 
-Usage: `volar locus [OPTIONS] <FILE>`
+Usage: `volar locus [OPTIONS] <--speed <FROM:TO:COUNT>|--mass <FROM:TO:COUNT>|--loop <STATE=FROM:TO:COUNT>> <FILE>`
 
 | Argument | Meaning |
 |----------|---------|

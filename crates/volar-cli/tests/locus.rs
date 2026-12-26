@@ -20,6 +20,12 @@ use volar_io::run::read::{RunTables, read_run_bytes};
 use volar_io::run::tables::Parameter;
 use volar_testdata::runs_dir;
 
+/// T3176: what the program says without a sweep: all three.
+const NO_SWEEP: &str = "error: the following required arguments were not provided:
+  <--speed <FROM:TO:COUNT>|--mass <FROM:TO:COUNT>|--loop <STATE=FROM:TO:COUNT>>
+
+Usage: volar locus";
+
 fn sample(name: &str) -> PathBuf {
     runs_dir().join(name)
 }
@@ -307,17 +313,15 @@ fn bad_input_gets_exact_messages() {
     );
 
     for (args, needle) in [
-        (
-            vec!["locus", p],
-            "the following required arguments were not provided",
-        ),
-        (
-            vec!["locus", p, "--level"],
-            "the following required arguments were not provided",
-        ),
+        (vec!["locus", p], NO_SWEEP),
+        (vec!["locus", p, "--level"], NO_SWEEP),
         (
             vec!["locus", p, "--speed", "1:2:2", "--mass", "1:2:2"],
             "the argument '--speed <FROM:TO:COUNT>' cannot be used with '--mass <FROM:TO:COUNT>'",
+        ),
+        (
+            vec!["locus", p, "--mass", "1:2:2", "--speed", "1:2:2"],
+            "the argument '--mass <FROM:TO:COUNT>' cannot be used with '--speed <FROM:TO:COUNT>'",
         ),
         (vec!["locus", p, "--loop", "q=0:1:2"], "--control <NAME>"),
         (
@@ -332,21 +336,21 @@ fn bad_input_gets_exact_messages() {
             vec![
                 "locus",
                 p,
-                "--control=elevator",
                 "--loop=q=0:1:2",
                 "--speed=1:2:2",
+                "--control=elevator",
             ],
-            "cannot be used with",
+            "the argument '--loop <STATE=FROM:TO:COUNT>' cannot be used with '--speed <FROM:TO:COUNT>'",
         ),
         (
             vec![
                 "locus",
                 p,
-                "--control=elevator",
                 "--loop=q=0:1:2",
                 "--mass=1:2:2",
+                "--control=elevator",
             ],
-            "cannot be used with",
+            "the argument '--loop <STATE=FROM:TO:COUNT>' cannot be used with '--mass <FROM:TO:COUNT>'",
         ),
         (
             vec!["locus", p, "--control=elevator", "--loop=q"],

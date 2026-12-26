@@ -1763,12 +1763,13 @@ pub enum Command {
     },
     /// Print the root locus of a run case (a VOLAR addition): the
     /// eigenvalues of its dynamics (as `volar modes` builds them) over a
-    /// sweep of the flight speed or the mass, each mode followed from row
-    /// to row, one column pair (real, imaginary) per mode
+    /// sweep of the flight speed, the mass or a damper's gain, each mode
+    /// followed from row to row, one column pair (real, imaginary) per mode
     ///
     /// A row prints - for a mode with no eigenvalue in it (a complex pair
     /// split, or the value was dropped); --json writes null there
     #[command(group(clap::ArgGroup::new("locus_files").args(["output", "eig"]).multiple(true)))]
+    #[command(group(clap::ArgGroup::new("swept").args(["speed", "mass", "feedback"]).required(true)))]
     Locus {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)
@@ -1788,7 +1789,7 @@ pub enum Command {
         mass_file: Option<PathBuf>,
         /// Sweep the flight speed (the run case's velocity units) at the
         /// case's density, or in level flight with --level
-        #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg, required_unless_present_any = ["mass", "feedback"], conflicts_with_all = ["mass", "feedback"])]
+        #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg)]
         speed: Option<Sweep>,
         /// Sweep the speed in level flight: each row's density makes lift
         /// equal weight at the run case's trimmed CL
@@ -1811,8 +1812,7 @@ pub enum Command {
             value_name = "STATE=FROM:TO:COUNT",
             value_parser = loop_sweep_arg,
             allow_hyphen_values = true,
-            requires = "control",
-            conflicts_with = "mass"
+            requires = "control"
         )]
         feedback: Option<(usize, Sweep)>,
         /// With --loop: take the angles (theta, phi, psi) and rates (p, q,
