@@ -586,6 +586,7 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             state_from,
             targets,
+            forces,
             designs,
             csv,
             json,
@@ -645,6 +646,7 @@ fn run(cli: Cli) -> ExitCode {
                     output,
                     force,
                     survey: Some((at, format)),
+                    forces: forces.options(),
                     run,
                     quiet,
                     ..solve::Listings::default()
@@ -662,6 +664,7 @@ fn run(cli: Cli) -> ExitCode {
             mach,
             controls,
             targets,
+            forces,
             designs,
             format,
             json,
@@ -683,6 +686,7 @@ fn run(cli: Cli) -> ExitCode {
                 output,
                 force,
                 pressures: Some((!json).then_some(format)),
+                forces: forces.options(),
                 run,
                 quiet,
                 ..solve::Listings::default()

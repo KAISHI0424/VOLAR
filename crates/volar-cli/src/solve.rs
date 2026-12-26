@@ -2266,7 +2266,8 @@ impl Model<'_> {
             SurveyFormat::Vtk(shapes) => volar_cli::survey::survey_vtk(&state, points, &v, shapes),
             SurveyFormat::Json => {
                 let head = self.case_json(case, title);
-                let v = volar_cli::survey::survey_json(head, &state, points, &v);
+                let mut v = volar_cli::survey::survey_json(head, &state, points, &v);
+                volar_cli::force_options::add_json(&mut v, self.listings.forces);
                 format!("{v}\n")
             }
         })
@@ -2285,7 +2286,8 @@ impl Model<'_> {
             .map_err(|_| Stop::Error(volar_cli::survey::no_pressures(self.name, self.mesh)))?;
         let Some(format) = format else {
             let (head, state) = (self.case_json(case, title), self.survey_state(point));
-            let v = volar_cli::survey::pressures_json(head, &state, &surfaces);
+            let mut v = volar_cli::survey::pressures_json(head, &state, &surfaces);
+            volar_cli::force_options::add_json(&mut v, self.listings.forces);
             return Ok(format!("{v}\n"));
         };
         Ok(match format {

@@ -5260,6 +5260,13 @@ def test_force_options_equal_the_programs(tmp_path, monkeypatch, kwargs, args):
             assert ours["stations"][name].tolist() == [s[name] for s in theirs["stations"]]
     changed = [a["stations"]["shear"].tolist() != b["stations"]["shear"].tolist() for a, b in zip(curves, no_options)]
     assert all(changed)
+    # T3190: the flow and the pressures of a trimmed case.
+    want = volar_json("pressures", "bd.avl", "--cl=0.5", *args)[0]
+    got = volar.pressures("bd.avl", cl=0.5, **kwargs)
+    assert got["cp_upper"].tolist() == [e["upper"]["cp"] for e in want["elements"]]
+    want = volar_json("survey", "bd.avl", "--line=40,0,2:60,0,2:2", "--cl=0.5", *args)[0]
+    got = volar.survey("bd.avl", [[40, 0, 2], [60, 0, 2]], cl=0.5, **kwargs)
+    assert got["velocity"].tolist() == [p["velocity"] for p in want["points"]]
     # A setup keeps them for its states, one by one, in a batch, fast and
     # trimmed.
     model = volar.load("bd.avl")

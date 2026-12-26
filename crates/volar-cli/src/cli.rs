@@ -73,7 +73,7 @@ pub struct Cli {
 }
 
 /// OPER's force options, for the commands that print or export a state's
-/// forces (T2782), or what comes from them (T3189).
+/// forces (T2782), or what comes from them (T3189) or from a trim (T3190).
 #[derive(Debug, Clone, Copy, Default, clap::Args)]
 pub struct ForceArgs {
     /// Count the forces on the vortices' trailing legs along the surfaces
@@ -83,7 +83,8 @@ pub struct ForceArgs {
     pub trailing_legs: bool,
     /// Leave out the strips' profile drag, the .avl file's CDCL polars
     /// (AVL's option V switched off); the run case's CDo stays
-    #[arg(long, conflicts_with = "polars")]
+    // Every command's own `--polars` conflicts with it: two of them have none.
+    #[arg(long)]
     pub no_profile_drag: bool,
     /// Let the bound legs see the bodies' velocity as well as the
     /// vortices' (AVL's option N); without bodies nothing changes
@@ -399,7 +400,7 @@ pub enum Command {
         /// numbers come from the run case's velocity and its density's ISA
         /// altitude. Strips read past a table's edge are named on stderr.
         /// Run cases that need trim are trimmed with the polars
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -600,7 +601,7 @@ pub enum Command {
         /// Solve (and trim) with each strip's profile drag and section
         /// moment from section polar tables instead of the .avl file's
         /// CDCL (VOLAR's own), as volar solve --polars reads them
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -673,7 +674,7 @@ pub enum Command {
         /// Solve (and trim) with each strip's profile drag and section
         /// moment from section polar tables instead of the .avl file's
         /// CDCL (VOLAR's own), as volar solve --polars reads them
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -830,7 +831,7 @@ pub enum Command {
         /// Trim each run case with section polar tables (as volar trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, so the polars' drag and moments shape the modes
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"])]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -963,7 +964,7 @@ pub enum Command {
         /// Trim with each strip's profile drag and section moment from
         /// section polar tables instead of the .avl file's CDCL (VOLAR's
         /// own), as volar solve --polars reads them
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1065,7 +1066,7 @@ pub enum Command {
         /// Solve (and trim) with each strip's profile drag and section
         /// moment from section polar tables instead of the .avl file's
         /// CDCL (VOLAR's own), as volar solve --polars reads them
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1120,7 +1121,7 @@ pub enum Command {
         json: bool,
         /// Solve (and trim) each run case with section polar tables, as
         /// volar solve --polars reads them
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1194,7 +1195,7 @@ pub enum Command {
         /// Solve (and trim) with section polar tables (as volar solve
         /// --polars reads them): the viscous loads then hold each strip's
         /// polar drag
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1324,6 +1325,8 @@ pub enum Command {
         state_from: Option<PathBuf>,
         #[command(flatten)]
         targets: TrimArgs,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale); may be given once per design variable
         /// (they are zero otherwise, as in AVL)
@@ -1390,6 +1393,8 @@ pub enum Command {
         controls: Vec<(String, f64)>,
         #[command(flatten)]
         targets: TrimArgs,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale); may be given once per design variable
         /// (they are zero otherwise, as in AVL)
@@ -1474,7 +1479,7 @@ pub enum Command {
         /// their drag and moments at each strip's Reynolds number; with
         /// --json each row also holds clamped, critical_mach_strips,
         /// near_critical_strips and, with --wave-drag, cdw
-        #[arg(long, value_name = "FILE", conflicts_with = "fast")]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["fast", "no_profile_drag"])]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1605,7 +1610,7 @@ pub enum Command {
         /// Trim the run case with section polar tables (as volar trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, as volar modes --polars does
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"])]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1742,7 +1747,7 @@ pub enum Command {
         /// Trim the run case with section polar tables (as volar trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, as volar modes --polars does
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"])]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1863,7 +1868,7 @@ pub enum Command {
         /// Trim the run case with section polar tables (as volar trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, as volar modes --polars does
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"])]
         polars: Option<PathBuf>,
         /// With --polars and --speed: trim each row again with the polars at
         /// its own speed and density, whose Reynolds numbers they read,

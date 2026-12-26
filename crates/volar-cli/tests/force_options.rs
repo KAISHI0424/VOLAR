@@ -281,6 +281,9 @@ fn the_note_and_the_json_name_what_is_switched() {
             &["loads", "--q", "2"],
             &["hinge"],
             &["shear"],
+            // T3190.
+            &["survey", "--line=40,0,2:60,0,2:2"],
+            &["pressures"],
         ];
         for command in commands {
             let mut args = command.to_vec();
@@ -377,7 +380,7 @@ fn what_the_options_do_not_go_with_is_refused() {
         &["loads", "--q", "1", "--polars", "bd.polars", NO_DRAG],
         &["hinge", "--polars", "bd.polars", NO_DRAG],
         &["shear", "--polars", "bd.polars", NO_DRAG],
-        &["survey", "--line=0,0,0:1,0,0:2", LEGS],
+        &["check", LEGS],
     ] {
         let mut args = args.to_vec();
         args.insert(1, "bd.avl");
@@ -428,6 +431,56 @@ fn the_hinges_and_the_shear_take_them() {
     assert_eq!(same(0, 1), (true, false));
     assert_eq!(same(0, 2), (false, false));
     assert_eq!(same(2, 3), (true, false));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T3190: at angles set directly the options change no number of the flow, and
+/// only `N` the pressures; trimmed to a lift, both are at the state `volar trim` finds
+/// with the same options, which the trailing legs and the bodies move and
+/// the drag of the `CDCL` lines does not.
+#[test]
+fn the_flow_and_the_pressures_take_them() {
+    let dir = folder("survey", "bd");
+    let of = |command: &[&str], options: &[&str]| {
+        let mut args = command.to_vec();
+        args.insert(1, "bd.avl");
+        args.extend(["--json", "-q"]);
+        args.extend(options);
+        let mut v = json(&dir, &args);
+        let known = v.as_object_mut().unwrap().remove("force_options");
+        assert_eq!(known.is_some(), !options.is_empty(), "{args:?}");
+        v
+    };
+    let survey = &["survey", "--line=40,0,2:60,0,2:2"][..];
+    for command in [survey, &["pressures"]] {
+        let direct = [command, &["--alpha=4", "--beta=2"]].concat();
+        // In a sideslip: without one the trailing legs' forces only push
+        // the two wings sideways against each other.
+        let trimmed = [command, &["--cl=0.5", "--beta=5"]].concat();
+        let (still, moved) = (of(&direct, &[]), of(&trimmed, &[]));
+        for (options, moves) in [
+            (&[LEGS][..], true),
+            (&[NO_DRAG], false),
+            (&[BODY], true),
+            (&[LEGS, NO_DRAG, BODY], true),
+        ] {
+            // `Delta Cp` is the force of the velocity at the bound leg, so
+            // the bodies' part of it (N) moves the pressures at any state.
+            let same = command == survey || !options.contains(&BODY);
+            assert_eq!(
+                of(&direct, options) == still,
+                same,
+                "{direct:?} {options:?}"
+            );
+            let got = of(&trimmed, options);
+            assert_eq!(got != moved, moves, "{trimmed:?} {options:?}");
+            let trim = of(&["trim", "--cl=0.5", "--beta=5"], options);
+            assert_eq!(
+                got["state"]["alpha"], trim["cases"][0]["state"]["alpha"],
+                "{options:?}"
+            );
+        }
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

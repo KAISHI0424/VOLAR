@@ -56,13 +56,19 @@ solves, trims and loads of a setup:
   so it changes nothing, in VOLAR as in AVL.
 
 `volar solve`, `volar trim`, `volar run`, `volar derivs`, `volar loads`, and since
-T3189 `volar hinge` and `volar shear`, take them as
+T3189 `volar hinge` and `volar shear`, and since T3190 `volar survey` and
+`volar pressures`, take them as
 `--trailing-legs`, `--no-profile-drag` and `--body-velocity` (T2782,
 crates/volar-cli/tests/force_options.rs), and `volar modes`, `volar response`,
 `volar bode` and `volar locus` trim their run case and take its derivatives
 with them, as MODE does after OPER switched them (T3177,
 crates/volar-cli/tests/force_options_dynamics.rs). `volar grid` solves every
 state of its table with them (T3178).
+
+The flow at given angles and deflections is the same with any of them, and
+the pressures of `volar pressures` change only with `N`, whose velocity is
+part of `dcp`. Otherwise what they move there is the state of a case that is
+trimmed to a lift or a moment.
 
 The loads sum to the totals to 1e-12 with every combination, and the totals
 equal AVL's (`tests/data/force-options`,

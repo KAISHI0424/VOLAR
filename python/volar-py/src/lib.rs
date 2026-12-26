@@ -5658,10 +5658,13 @@ fn state_dict<'py>(py: Python<'py>, p: &OperatingPoint) -> PyResult<Bound<'py, P
 /// moment, as in `volar.solve`.
 /// `designs`, a dict of values by name, sets design variables, as `--design`
 /// does.
+/// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
+/// AVL's force options, as in `volar.solve`: the flow at given angles is the
+/// same with them, the angles and deflections of a trimmed case are not.
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, points, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, skip = false))]
+#[pyo3(signature = (path, points, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn survey<'py>(
     py: Python<'py>,
@@ -5678,6 +5681,9 @@ fn survey<'py>(
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
     designs: Option<Designs>,
+    trailing_legs: bool,
+    profile_drag: bool,
+    body_velocity: bool,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::{PyArray1, PyArrayMethods};
@@ -5700,7 +5706,8 @@ fn survey<'py>(
         .collect();
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_trim((cl, velocity), [cm_zero, roll_zero, yaw_zero])?
-        .with_designs(designs);
+        .with_designs(designs)
+        .with_forces((trailing_legs, profile_drag, body_velocity))?;
     of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let (prepared, point) = (&r.setup.prepared, &r.solved.point);
         let deldes = r.setup.deldes();
@@ -5756,10 +5763,14 @@ fn survey<'py>(
 /// moment, as in `volar.solve`.
 /// `designs`, a dict of values by name, sets design variables, as `--design`
 /// does.
+/// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
+/// AVL's force options, as in `volar.solve`: at given angles only
+/// `body_velocity` changes the pressures, and all three can move the angles
+/// and deflections of a trimmed case.
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn pressures<'py>(
     py: Python<'py>,
@@ -5775,12 +5786,16 @@ fn pressures<'py>(
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
     designs: Option<Designs>,
+    trailing_legs: bool,
+    profile_drag: bool,
+    body_velocity: bool,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_trim((cl, velocity), [cm_zero, roll_zero, yaw_zero])?
-        .with_designs(designs);
+        .with_designs(designs)
+        .with_forces((trailing_legs, profile_drag, body_velocity))?;
     of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let surfaces =
             volar_aero::oml::oml_surfaces(&m.mesh, &r.solved.solution.dcp).map_err(|_| {

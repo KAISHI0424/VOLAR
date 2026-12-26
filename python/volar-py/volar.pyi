@@ -1435,6 +1435,9 @@ def survey(
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
     designs: Optional[dict[str, float]] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> _Survey: ...
 @overload
 def survey(
@@ -1452,6 +1455,9 @@ def survey(
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
     designs: Optional[dict[str, float]] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     skip: bool = False,
 ) -> list[_Survey]: ...
 @overload
@@ -1469,6 +1475,9 @@ def pressures(
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
     designs: Optional[dict[str, float]] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> _Pressures: ...
 @overload
 def pressures(
@@ -1485,6 +1494,9 @@ def pressures(
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
     designs: Optional[dict[str, float]] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     skip: bool = False,
 ) -> list[_Pressures]: ...
 @overload
