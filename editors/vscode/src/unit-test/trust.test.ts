@@ -37,6 +37,7 @@ test("the extension runs in Restricted Mode with the server path restricted", ()
     "volar.stlFlatThickness",
     "volar.technologyFactor",
     "volar.sectionPolars",
+    "volar.forceOptions",
   ];
   assert.deepStrictEqual(
     [...u.restrictedConfigurations].sort(),

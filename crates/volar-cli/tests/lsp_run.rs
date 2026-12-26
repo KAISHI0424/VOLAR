@@ -872,6 +872,81 @@ fn empty_strips_fixture() {
     assert_eq!(got, fixture);
 }
 
+/// T3195: the unsaved editor of a Latin-1 `.run` file runs with the names
+/// of its Latin-1 model: the copy is Latin-1 too, so the answer is that of
+/// `volar solve` on the edited file as the editor saves it.
+#[test]
+fn an_unsaved_latin1_run_editor_runs() {
+    use volar_lsp::RUN_LANGUAGE;
+    let d = std::env::temp_dir().join(format!(
+        "volar-lsp-unsaved-latin1-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let latin1 = volar_testdata::workspace_root().join("tests/data/accents/latin1");
+    for f in ["plane.avl", "plane.mass", "plane.run", "rumpf.dat"] {
+        std::fs::copy(latin1.join(f), d.join(f)).unwrap();
+    }
+    let text = |f: &str| {
+        let bytes = std::fs::read(d.join(f)).unwrap();
+        volar_io::text::decode(&bytes).text.into_owned()
+    };
+    let edited = text("plane.run").replacen("1.50000", "4.50000", 1);
+    assert_ne!(edited, text("plane.run"));
+    let mut s = Server::new();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_volar").into()));
+    let uri = |f: &str| path_to_uri(&d.join(f)).unwrap();
+    for (f, language, text) in [
+        ("plane.avl", AVL_LANGUAGE, text("plane.avl")),
+        ("plane.run", RUN_LANGUAGE, edited.clone()),
+    ] {
+        s.handle_notification(Notification::new(
+            DidOpenTextDocument::METHOD.to_string(),
+            DidOpenTextDocumentParams {
+                text_document: TextDocumentItem {
+                    uri: uri(f),
+                    language_id: language.into(),
+                    version: 1,
+                    text,
+                },
+            },
+        ));
+        s.take_outbox();
+    }
+    let got = s
+        .handle_request(Request::new(
+            RequestId::from(9),
+            volar_lsp::run::METHOD.to_string(),
+            json!({"textDocument": {"uri": uri("plane.avl").as_str()}, "case": 1}),
+        ))
+        .response_result
+        .unwrap();
+    assert_eq!(got["ok"], json!(true), "{got}");
+    assert_eq!(got["error"], Value::Null, "{got}");
+    assert_eq!(got["stale"], json!(true));
+    let saved = volar_io::text::latin1_bytes(&edited).unwrap();
+    std::fs::write(d.join("saved.run"), saved).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+        .current_dir(&d)
+        .args(["solve", "plane.avl", "--case", "1", "--json", "--quiet"])
+        .args(["--run", "saved.run"])
+        .output()
+        .unwrap();
+    let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let case = &got["result"]["cases"][0];
+    assert_eq!(*case, want["cases"][0]);
+    assert_eq!(
+        case["title"],
+        json!("0\u{b0} Schr\u{e4}ge, gr\u{f6}\u{df}er")
+    );
+    let flap = &case["controls"][0];
+    assert_eq!(flap["name"], json!("Kl\u{f6}ppe"), "{case}");
+    let deflection = flap["deflection"].as_f64().unwrap();
+    assert!((deflection - 4.5).abs() < 1e-12, "{flap}");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
 /// T1639: an open `.run` editor's unsaved text runs: vanilla's `.run` with
 /// a sixth case added (case 5 retitled), not saved, runs case 6 (with its
 /// derivatives and modes) exactly as `volar solve`, `derivs` and `modes`
@@ -1882,6 +1957,120 @@ fn section_polars_go_to_every_command() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T3179: `volar/run` with `"forceOptions"` gives the solve, the derivatives
+/// (at a trim's state too) and the modes those options, so that they are the
+/// commands' JSON with them, on bd with a `CDCL` line at each section, and
+/// so is the shear (T3189); the mesh error, whose command has none, stays
+/// the run's without. `volar/roots` is `volar modes` with them. Each option changes the
+/// solve, and none is sent by default.
+#[test]
+fn force_options_go_to_the_commands_that_take_them() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-forces-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let e = e.unwrap();
+        let name = e.file_name().into_string().unwrap();
+        if name.starts_with("bd.") || name.ends_with(".dat") {
+            std::fs::copy(e.path(), dir.join(name)).unwrap();
+        }
+    }
+    let text = std::fs::read_to_string(dir.join("bd.avl")).unwrap();
+    let text = text.replace("\r\n", "\n");
+    let drag = text.replace("AFIL\n", "CDCL\n-0.8 0.02 0.3 0.008 1.4 0.03\nAFIL\n");
+    assert_ne!(text, drag);
+    std::fs::write(dir.join("bd.avl"), &drag).unwrap();
+    let uri = path_to_uri(&dir.join("bd.avl")).unwrap();
+    let avl = volar_lsp::diagnostics::uri_to_path(&uri).unwrap();
+    let mut s = Server::default();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_volar").into()));
+    s.handle_notification(Notification::new(
+        "textDocument/didOpen".to_string(),
+        json!({"textDocument": {"uri": uri, "languageId": "avl", "version": 1, "text": drag}}),
+    ));
+    let mut ask = |method: &str, more: Value| -> Value {
+        let mut p = json!({"textDocument": {"uri": uri}});
+        for (k, v) in more.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let request = Request::new(RequestId::from(9), method.to_string(), p);
+        let got = s.handle_request(request).response_result.unwrap();
+        assert_eq!(got["ok"], json!(true), "{more}: {got}");
+        got
+    };
+    let cli = |args: &[&str], options: &[&str]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .current_dir(&dir)
+            .arg(args[0])
+            .arg(&avl)
+            .args(&args[1..])
+            .args(options.iter().map(|o| format!("--{o}")))
+            .args(["--json", "--quiet"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let (run, roots) = (volar_lsp::run::METHOD, volar_lsp::run::ROOTS_METHOD);
+    let plain = ask(run, json!({"case": 1}));
+    assert_eq!(plain, ask(run, json!({"case": 1, "forceOptions": []})));
+    assert_eq!(plain["result"], cli(&["solve", "--case=1"], &[]));
+    assert!(plain["result"].get("force_options").is_none());
+    let every = ["body-velocity", "no-profile-drag", "trailing-legs"];
+    for name in every {
+        let got = ask(run, json!({"case": 1, "forceOptions": [name]}));
+        assert_eq!(got["result"], cli(&["solve", "--case=1"], &[name]));
+        assert_ne!(
+            got["result"]["cases"][0]["totals"],
+            plain["result"]["cases"][0]["totals"]
+        );
+    }
+    let all = json!({"case": 1, "derivatives": true, "modes": true, "shear": true,
+                     "convergence": true});
+    let mut with = all.clone();
+    with["forceOptions"] = json!(every);
+    let (got, without) = (ask(run, with), ask(run, all));
+    assert_eq!(got["result"], cli(&["solve", "--case=1"], &every));
+    assert_eq!(
+        got["result"]["force_options"],
+        json!({"trailing_legs": true, "profile_drag": false, "body_velocity": true})
+    );
+    assert_eq!(got["derivatives"], cli(&["derivs", "--case=1"], &every));
+    assert_ne!(got["derivatives"], without["derivatives"]);
+    assert_eq!(
+        got["modes"],
+        cli(&["modes", "--cg-margin", "--case=1"], &every)
+    );
+    assert_ne!(got["modes"], without["modes"]);
+    assert_eq!(
+        got["shear"],
+        cli(&["shear", "--torsion", "--case=1"], &every)
+    );
+    assert_ne!(got["shear"], without["shear"]);
+    for same in ["convergence", "error", "stale"] {
+        assert_eq!(got[same], without[same], "{same}");
+    }
+    assert!(got["convergence"].is_object());
+    // A trim, and the derivatives at its state.
+    let got = ask(
+        run,
+        json!({"case": 1, "trimCl": 0.5, "derivatives": true, "forceOptions": every}),
+    );
+    let want = cli(&["trim", "--case=1", "--cl=0.5"], &every);
+    assert_eq!(got["result"], want);
+    let state = dir.join("state.json");
+    std::fs::write(&state, want.to_string()).unwrap();
+    let from = format!("--state-from={}", state.display());
+    assert_eq!(
+        got["derivatives"],
+        cli(&["derivs", "--case=1", &from], &every)
+    );
+    let got = ask(roots, json!({ "forceOptions": every }));
+    assert_eq!(got["result"], cli(&["modes"], &every));
+    assert_ne!(got["result"], ask(roots, json!({}))["result"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T2845: `volar/roots` is `volar modes FILE --json`, every case; an unsaved
 /// `.run` editor's cases take the file's place; a case without a mass is
 /// named in `error` beside the others' eigenvalues; and what is refused.
@@ -1993,7 +2182,7 @@ fn roots_are_volar_modes_json() {
         .unwrap_err();
     assert_eq!(err.message, "bad volar/roots parameters");
     // Without the volar program, and with a file that has no run cases.
-    let gone = volar_lsp::run::roots(None, &path, &avl, None, None, false);
+    let gone = volar_lsp::run::roots(None, &path, &avl, None, None, (false, &[]));
     assert_eq!(
         (&gone["ok"], &gone["result"]),
         (&json!(false), &Value::Null)
@@ -2005,7 +2194,7 @@ fn roots_are_volar_modes_json() {
         &avl,
         None,
         None,
-        false,
+        (false, &[]),
     );
     assert_eq!(none["ok"], json!(false));
     assert!(none["error"].as_str().unwrap().contains("bd.run"), "{none}");

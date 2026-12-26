@@ -273,7 +273,7 @@ pub fn survey_menu<'l>(
                     arg
                 };
                 let name = stripped(&name);
-                let path = dir.ok_or_else(|| unsupported(&com))?.join(name);
+                let path = dir.ok_or_else(|| unsupported(&com))?.join(typed(name));
                 let done = if c == b'R' {
                     read_points(s, &mut ask, &path)?
                 } else {
@@ -311,7 +311,7 @@ pub fn survey_menu<'l>(
                     Some(name) => {
                         let path = dir
                             .ok_or_else(|| unsupported(&com))?
-                            .join(name.trim_end_matches(' '));
+                            .join(typed(name.trim_end_matches(' ')));
                         write_listing(&path, text.as_bytes(), "", ask.out, ask.lines)?;
                     }
                 }
@@ -352,6 +352,11 @@ fn read_points<'l, I: Iterator<Item = &'l str>>(
     s.survey.reset();
     show(&s.survey.points, ask.out);
     Ok(true)
+}
+
+/// The file AVL opens for the typed `name`.
+fn typed(name: &str) -> String {
+    volar_io::text::typed_file_name(name, volar_io::text::latin1_widths()).into_owned()
 }
 
 /// `W`: the points to a new file, one to a line. False when the file is

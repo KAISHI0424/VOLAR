@@ -151,6 +151,7 @@ A run case that needs trim is trimmed first with the file's own drag. `volar sta
 - Far past stall no solution may be found, or only after many seconds on a model with many strips; the error names the angle where it stopped. AVL's plane with a polar that peaks at 22.5 deg solves to 31 deg, b737 with it to 20 deg.
 - With `--json` each case has the same numbers, unrounded, and the airplane's lift and profile drag in `decambered` ([cli-json.md](cli-json.md)).
 - Bodies and the flow separated from a stalled strip have no effect on the others beyond the lattice's.
+- AVL's force options (`--trailing-legs`, `--no-profile-drag`, `--body-velocity` of `volar solve`) don't apply, and `volar stall` has none. They change which forces on the vortices are summed. The strips' lift here is their circulation's in the Trefftz plane, whatever those are, and the drag is the polars'.
 
 ## In the library
 

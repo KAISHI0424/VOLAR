@@ -153,26 +153,34 @@ pub fn batch_mrf(
     if !which.has_mrf() {
         return Err(NoMrfFile(which));
     }
+    let latin1 = volar_io::text::latin1_widths();
     Ok(points
         .par_iter()
         .zip(solutions)
         .map(|(point, sol)| {
             sol.as_ref().ok().map(|solution| {
-                SolvedState {
+                let state = SolvedState {
                     case,
                     mesh,
                     point,
                     solution,
                     run_case,
                     axes,
-                }
-                .build(which, true, &[], point.xyz_ref)
+                };
+                volar_io::text::with_latin1_widths(latin1, || {
+                    state.build(which, true, &[], point.xyz_ref)
+                })
             })
         })
         .collect())
 }
 
 /// A solved state of a case and what its listings need.
+///
+/// AVL pads the names and titles to a number of bytes. For a file read as
+/// Latin-1 (`volar_io::text::decode`), print inside
+/// [`volar_io::text::with_latin1_widths`], which counts a byte per
+/// character, as AVL then does.
 #[derive(Debug, Clone, Copy)]
 pub struct SolvedState<'a> {
     pub case: &'a Case,

@@ -405,3 +405,42 @@ fn a_state_from_another_command_is_surveyed() {
     assert_eq!(both.status.code(), Some(2));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T3187: without points the program names the three options that give them;
+/// together they are taken in turn.
+#[test]
+fn the_options_that_give_points() {
+    let path = workspace_root().join("reference/avl-3.52/runs/plane.avl");
+    let volar = |args: &[&str]| {
+        assert_cmd::Command::cargo_bin("volar")
+            .unwrap()
+            .arg("survey")
+            .arg(&path)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let out = volar(&[]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    let said = String::from_utf8(out.stderr).unwrap();
+    let given = "<--points <FILE>|--line <X,Y,Z:X,Y,Z:COUNT>|--grid <P1:P2:P3:P4:N:M>>";
+    let want = format!(
+        "error: the following required arguments were not provided:\n  {given}\n\nUsage: volar \
+         survey {given} <FILE>\n"
+    );
+    assert!(said.starts_with(&want), "{said}");
+    let (line, grid) = ("--line=9,0,0:9,1,0:3", "--grid=9,0,1:9,1,1:9,1,2:9,0,2:2:2");
+    let rows = |args: &[&str]| -> Vec<String> {
+        let out = volar(args);
+        assert!(out.status.success(), "{args:?}");
+        let text = String::from_utf8(out.stdout).unwrap();
+        text.lines().skip(1).map(str::to_string).collect()
+    };
+    let both = rows(&["--csv", line, grid]);
+    assert_eq!(both.len(), 7);
+    assert_eq!(
+        both,
+        [rows(&["--csv", line]), rows(&["--csv", grid])].concat()
+    );
+}

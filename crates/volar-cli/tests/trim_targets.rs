@@ -1,29 +1,54 @@
-//! T1631: more trim targets in `volar trim`.
+//! T3199: the commands that print something of a run case take `volar
+//! trim`'s targets, `--cl`, `--velocity`, `--cm-zero`, `--roll-zero` and
+//! `--yaw-zero`.
 //!
-//! - `--cm-zero`, `--roll-zero`, `--yaw-zero CONTROL`: the listing equals
-//!   `volar trim` on a copy of the `.run` file whose line for that control
-//!   reads `CONTROL -> Cm pitchmom = 0` (or `Cl roll mom`, `Cn yaw  mom`),
-//!   byte for byte (both sides run the same code, so on every system).
-//! - `--velocity V`: OPER's C1 menu then `V`: alpha trimmed to the CL of
-//!   level flight, 2 m g / (rho Sref V^2) with Sref in the mass file's
-//!   length unit squared; the trimmed state and totals equal `volar trim
-//!   --cl` at that CL exactly (b737, bank 0, rates zero either way).
-//! - Errors: an unknown control, a control also given to `--control`, the
-//!   same control twice, no `.run` file; clap: `--velocity` with `--alpha`
-//!   or `--cl`, a velocity that is not above zero.
+//! - With the lift and the zero moments, each prints what it prints for a
+//!   `.run` file whose constraint lines say the same, byte for byte.
+//! - `--velocity` reaches the angle of attack `volar trim` reaches.
+//! - The lift works on AVL's default case, without a `.run` file; the
+//!   others are refused there, as `volar trim` refuses them.
+//! - Two options that set the same thing are refused by the command line.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use assert_cmd::Command;
 use serde_json::Value;
-use volar_testdata::runs_dir;
+use volar_testdata::{runs_dir, test_id};
 
-fn volar(dir: &Path, args: &[&str]) -> Output {
+/// Each command with the options that make it print all it has to say, and
+/// the ones that make it print JSON.
+const COMMANDS: [(&str, &[&str], &[&str]); 7] = [
+    ("derivs", &[], &["--json"]),
+    ("hinge", &[], &["--json"]),
+    ("shear", &[], &["--json"]),
+    ("loads", &[], &["--json"]),
+    (
+        "survey",
+        &["--line=3,1,0.5:4,1,0.5:3"],
+        &["--line=3,1,0.5:4,1,0.5:3", "--json"],
+    ),
+    ("pressures", &[], &["--json"]),
+    (
+        "grid",
+        &["--vary=beta=0:2:2"],
+        &["--vary=beta=0:2:2", "--json"],
+    ),
+];
+
+const TARGETS: [&str; 4] = [
+    "--cl=0.35",
+    "--cm-zero=elevator",
+    "--roll-zero=aileron",
+    "--yaw-zero=rudder",
+];
+
+fn volar(dir: &Path, command: &str, options: &[&[&str]]) -> Output {
     Command::cargo_bin("volar")
         .unwrap()
         .current_dir(dir)
-        .args(args)
+        .args([command, "model.avl", "--quiet"])
+        .args(options.concat())
         .output()
         .unwrap()
 }
@@ -32,13 +57,17 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// A copy of the sample folder with each line of `name`'s `.run` file that
-/// starts with `from` replaced by `to`; `count` lines must match.
-fn edited_copy(name: &str, edits: &[(&str, &str, usize)], tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!(
-        "volar-trim-targets-{}-{tag}",
-        volar_testdata::test_id()
-    ));
+fn printed(dir: &Path, command: &str, options: &[&[&str]]) -> String {
+    let out = volar(dir, command, options);
+    let why = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{command} {options:?}: {why}");
+    text(&out.stdout)
+}
+
+/// A folder with `sample`'s files as `model.*`, the constraints of its run
+/// case 1 changed to `lines` (variable, constraint, value).
+fn model(sample: &str, tag: &str, lines: &[(&str, &str, &str)]) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("volar-trim-targets-{}-{sample}-{tag}", test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for e in std::fs::read_dir(runs_dir()).unwrap() {
@@ -47,187 +76,183 @@ fn edited_copy(name: &str, edits: &[(&str, &str, usize)], tag: &str) -> PathBuf 
             std::fs::copy(e.path(), d.join(e.file_name())).unwrap();
         }
     }
-    let path = d.join(format!("{name}.run"));
-    let mut run = std::fs::read_to_string(&path).unwrap();
-    for (from, to, count) in edits {
-        assert_eq!(run.matches(from).count(), *count, "{name}: {from:?}");
-        run = run.replace(from, to);
+    for ext in ["avl", "mass"] {
+        std::fs::copy(
+            runs_dir().join(format!("{sample}.{ext}")),
+            d.join(format!("model.{ext}")),
+        )
+        .unwrap();
     }
-    std::fs::write(&path, run).unwrap();
+    // Windows checks the sample folder out with CRLF line ends.
+    let run = std::fs::read_to_string(runs_dir().join(format!("{sample}.run")))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut rows: Vec<String> = run.lines().map(str::to_string).collect();
+    for (variable, constraint, value) in lines {
+        let start = format!(" {variable} ");
+        let row = rows
+            .iter_mut()
+            .find(|r| r.starts_with(&start) && r.contains("->"))
+            .unwrap();
+        *row = format!(" {variable:<12} ->  {constraint:<12}= {value:>9}");
+    }
+    std::fs::write(d.join("model.run"), rows.join("\n") + "\n").unwrap();
     d
 }
 
-fn ok(out: &Output, what: &str) {
-    assert_eq!(out.status.code(), Some(0), "{what}: {}", text(&out.stderr));
-}
+/// The elevator held still, so that `--cm-zero` has something to change.
+const HELD: [(&str, &str, &str); 1] = [("elevator", "elevator", "1.5")];
 
-const ELEVATOR_CM: &str = " elevator     ->  Cm pitchmom =   0.00000    ";
-const ELEVATOR_SET: &str = " elevator     ->  elevator    =   0.00000    ";
-const RUDDER_CN: &str = " rudder       ->  Cn yaw  mom =   0.00000    ";
-const RUDDER_SET: &str = " rudder       ->  rudder      =   0.00000    ";
-const AILERON_CL: &str = " aileron      ->  Cl roll mom =   0.00000    ";
-const AILERON_SET: &str = " aileron      ->  aileron     =   0.00000    ";
-
-#[test]
-fn zero_moment_controls_equal_the_run_file_lines() {
-    let dir = runs_dir();
-    // b737 with the elevator set directly: --cm-zero gives the sample's
-    // own case (elevator -> Cm), which differs from the copy's.
-    let copy = edited_copy("b737", &[(ELEVATOR_CM, ELEVATOR_SET, 1)], "cm");
-    let ours = volar(&copy, &["trim", "b737.avl", "--cm-zero", "elevator"]);
-    ok(&ours, "b737 --cm-zero");
-    let sample = volar(&dir, &["trim", "b737.avl"]);
-    ok(&sample, "b737");
-    assert!(ours.stdout == sample.stdout, "b737 --cm-zero elevator");
-    assert!(
-        volar(&copy, &["trim", "b737.avl"]).stdout != sample.stdout,
-        "the copy sets the elevator"
-    );
-    std::fs::remove_dir_all(&copy).unwrap();
-    // bd's 20 degree banked turn with the rudder set directly: --yaw-zero.
-    let copy = edited_copy("bd", &[(RUDDER_CN, RUDDER_SET, 7)], "cn");
-    let ours = volar(
-        &copy,
-        &["trim", "bd.avl", "--case", "3", "--yaw-zero", "rudder"],
-    );
-    ok(&ours, "bd --yaw-zero");
-    let sample = volar(&dir, &["trim", "bd.avl", "--case", "3"]);
-    assert!(ours.stdout == sample.stdout, "bd --yaw-zero rudder");
-    assert!(
-        volar(&copy, &["trim", "bd.avl", "--case", "3"]).stdout != sample.stdout,
-        "bd copy"
-    );
-    std::fs::remove_dir_all(&copy).unwrap();
-    // vanilla with all three set directly, all three options at once, in
-    // every run case.
-    let copy = edited_copy(
-        "vanilla",
+fn targets_are_the_run_files_lines(sample: &str) {
+    let plain = model(sample, "plain", &HELD);
+    let edited = model(
+        sample,
+        "edited",
         &[
-            (ELEVATOR_CM, ELEVATOR_SET, 5),
-            (RUDDER_CN, RUDDER_SET, 5),
-            (AILERON_CL, AILERON_SET, 5),
+            ("alpha", "CL", "0.35"),
+            ("elevator", "Cm pitchmom", "0.0"),
+            ("aileron", "Cl roll mom", "0.0"),
+            ("rudder", "Cn yaw  mom", "0.0"),
         ],
-        "all",
     );
-    for case in ["1", "2", "3", "4", "5"] {
-        let ours = volar(
-            &copy,
-            &[
-                "trim",
-                "vanilla.avl",
-                "--case",
-                case,
-                "--cm-zero",
-                "elevator",
-                "--roll-zero",
-                "aileron",
-                "--yaw-zero",
-                "rudder",
-                "--json",
-            ],
-        );
-        ok(&ours, "vanilla all three");
-        let sample = volar(&dir, &["trim", "vanilla.avl", "--case", case, "--json"]);
-        assert!(ours.stdout == sample.stdout, "vanilla case {case}");
+    for (command, listing, json) in COMMANDS {
+        for options in [listing, json] {
+            let want = printed(&edited, command, &[options]);
+            assert_eq!(
+                printed(&plain, command, &[options, &TARGETS]),
+                want,
+                "{command}"
+            );
+            assert_ne!(printed(&plain, command, &[options]), want, "{command}");
+        }
     }
-    std::fs::remove_dir_all(&copy).unwrap();
-}
-
-/// A number from a `NAME = VALUE` line of `text`.
-fn value(text: &str, name: &str) -> f64 {
-    text.lines()
-        .find_map(|l| {
-            let (k, v) = l.split_once('=')?;
-            (k.trim() == name).then(|| v.split_whitespace().next().unwrap().parse().unwrap())
-        })
-        .unwrap_or_else(|| panic!("{name}"))
-}
-
-#[test]
-fn velocity_is_level_flight_at_that_speed() {
-    let dir = runs_dir();
-    let run = std::fs::read_to_string(dir.join("b737.run")).unwrap();
-    let mass = std::fs::read_to_string(dir.join("b737.mass")).unwrap();
-    let rmass = value(&run, "mass");
-    let gee = value(&run, "grav.acc.");
-    let rho = value(&run, "density");
-    let unitl = value(&mass, "Lunit");
-    let sref = 1260.0;
-    for v in [230.0f64, 180.5] {
-        // TRMSET's expression, as atrim.f writes it (bank 0: cos = 1).
-        let cl = 2.0 * rmass * gee / (rho * (sref * (unitl * unitl)) * (v * v) * 1.0);
-        let json = |args: &[&str]| -> Value {
-            let mut a = vec!["trim", "b737.avl", "--json"];
-            a.extend_from_slice(args);
-            let out = volar(&dir, &a);
-            ok(&out, &format!("{args:?}"));
-            serde_json::from_slice(&out.stdout).unwrap()
-        };
-        let vs = format!("{v}");
-        let by_v = json(&["--velocity", &vs]);
-        let by_cl = json(&["--cl", &format!("{cl:?}")]);
-        let c = &by_v["cases"][0];
-        assert_eq!(c["state"], by_cl["cases"][0]["state"], "{v}");
-        assert_eq!(c["totals"], by_cl["cases"][0]["totals"], "{v}");
-        assert!(
-            (c["totals"]["CL"].as_f64().unwrap() - cl).abs() <= 1e-10,
-            "{v}: {cl}"
-        );
+    for d in [plain, edited] {
+        std::fs::remove_dir_all(d).unwrap();
     }
 }
 
 #[test]
-fn errors() {
-    let dir = runs_dir();
-    for (args, msg) in [
-        (
-            &["trim", "b737.avl", "--cm-zero", "flaps"][..],
-            "volar trim: --cm-zero flaps: b737.avl has no control named \"flaps\" (its controls: ",
-        ),
-        (
-            &[
-                "trim",
-                "b737.avl",
-                "--control",
-                "elevator=1",
-                "--cm-zero",
-                "elevator",
-            ],
-            "volar trim: --cm-zero elevator: --control already sets \"elevator\"",
-        ),
-        (
-            &[
-                "trim",
-                "b737.avl",
-                "--cm-zero",
-                "elevator",
-                "--yaw-zero",
-                "elevator",
-            ],
-            "volar trim: --yaw-zero elevator: \"elevator\" is already trimmed",
-        ),
-        (
-            &["trim", "testdes.avl", "--velocity", "10"],
-            "volar trim: --velocity changes a run case of a .run file, and testdes.avl has none (",
-        ),
-    ] {
-        let out = volar(&dir, args);
-        assert_eq!(out.status.code(), Some(1), "{args:?}");
-        assert!(
-            text(&out.stderr).starts_with(msg),
-            "{args:?}: {}",
-            text(&out.stderr)
-        );
-        assert_eq!(text(&out.stdout), "", "{args:?}");
+fn targets_are_the_run_files_lines_on_plane() {
+    targets_are_the_run_files_lines("plane");
+}
+
+#[test]
+fn targets_are_the_run_files_lines_on_b737() {
+    targets_are_the_run_files_lines("b737");
+}
+
+/// `alpha` in degrees of `volar COMMAND --json` at `options`.
+fn alpha(dir: &Path, command: &str, options: &[&[&str]]) -> f64 {
+    let v: Value = serde_json::from_str(&printed(dir, command, options)).unwrap();
+    let degrees = |v: &Value| v.as_f64();
+    let found = match command {
+        "trim" => degrees(&v["cases"][0]["state"]["alpha"]),
+        "shear" => degrees(&v["cases"][0]["alpha"]),
+        "survey" => degrees(&v["alpha"]).or_else(|| degrees(&v["state"]["alpha"])),
+        c => panic!("{c}"),
+    };
+    found.unwrap_or_else(|| panic!("{command}: no alpha in {v}"))
+}
+
+#[test]
+fn a_velocity_reaches_the_trims_state() {
+    let d = model("plane", "velocity", &HELD);
+    let mut before = f64::INFINITY;
+    for v in ["55", "70", "90"] {
+        let speed = [format!("--velocity={v}")];
+        let speed = [speed[0].as_str()];
+        let want = alpha(&d, "trim", &[&["--json"], &speed]);
+        assert!(want < before, "{v}: {want}");
+        before = want;
+        for (command, _, json) in COMMANDS {
+            if ["shear", "survey"].contains(&command) {
+                let got = alpha(&d, command, &[json, &speed]);
+                let near = 4.0 * f64::EPSILON * want.abs();
+                assert!((got - want).abs() <= near, "{command}: {got} {want}");
+            }
+            assert_ne!(
+                printed(&d, command, &[json, &speed]),
+                printed(&d, command, &[json]),
+                "{command}"
+            );
+        }
     }
-    for args in [
-        &["trim", "b737.avl", "--velocity", "200", "--alpha", "2"][..],
-        &["trim", "b737.avl", "--velocity", "200", "--cl", "0.5"],
-        &["trim", "b737.avl", "--velocity", "0"],
-        &["trim", "b737.avl", "--velocity=-3"],
-        &["solve", "b737.avl", "--cm-zero", "elevator"],
-    ] {
-        let out = volar(&dir, args);
-        assert_eq!(out.status.code(), Some(2), "{args:?}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn without_a_run_file_a_lift_is_all_there_is() {
+    let d = model("plane", "alone", &[]);
+    std::fs::remove_file(d.join("model.run")).unwrap();
+    let want = alpha(&d, "trim", &[&["--json", "--cl=0.4"]]);
+    for (command, _, json) in COMMANDS {
+        let at = printed(&d, command, &[json, &["--cl=0.4"]]);
+        assert_ne!(at, printed(&d, command, &[json]), "{command}");
+        if ["shear", "survey"].contains(&command) {
+            let got = alpha(&d, command, &[json, &["--cl=0.4"]]);
+            assert!((got - want).abs() <= 4.0 * f64::EPSILON * want, "{command}");
+        }
+        for option in ["--velocity=60", "--cm-zero=elevator"] {
+            let (said, trims) = (
+                volar(&d, command, &[json, &[option]]),
+                volar(&d, "trim", &[&[option]]),
+            );
+            assert_eq!(said.status.code(), Some(1), "{command} {option}");
+            assert_eq!(
+                text(&said.stderr),
+                text(&trims.stderr).replacen("volar trim:", &format!("volar {command}:"), 1)
+            );
+            assert!(text(&said.stderr).contains("has none (model.run can't be read)"));
+        }
     }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn an_unknown_control_and_a_lift_out_of_reach_are_refused() {
+    let d = model("plane", "refused", &HELD);
+    for (command, _, json) in COMMANDS {
+        for option in ["--yaw-zero=ruder", "--cl=500"] {
+            let said = volar(&d, command, &[json, &[option]]);
+            assert_eq!(said.status.code(), Some(1), "{command} {option}");
+            let all = text(&said.stderr) + &text(&said.stdout);
+            let word = if option == "--cl=500" {
+                "Cannot trim.  Alpha too large."
+            } else {
+                "did you mean `rudder`?"
+            };
+            assert!(all.contains(word), "{command}: {all}");
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn options_that_set_the_same_thing_are_refused() {
+    let d = model("plane", "conflicts", &[]);
+    for (command, _, json) in COMMANDS {
+        let mut pairs = vec![["--cl=0.3", "--velocity=60"]];
+        if command != "grid" {
+            pairs.extend([["--cl=0.3", "--alpha=1"], ["--velocity=60", "--alpha=1"]]);
+        }
+        if command == "derivs" {
+            pairs.extend([
+                ["--velocity=60", "--roll-rate=0.1"],
+                ["--velocity=60", "--pitch-rate=0.1"],
+                ["--velocity=60", "--yaw-rate=0.1"],
+            ]);
+        }
+        if ["derivs", "survey"].contains(&command) {
+            for target in TARGETS.iter().chain(&["--velocity=60"]) {
+                pairs.push(["--state-from=t.json", target]);
+            }
+        }
+        for pair in pairs {
+            let said = volar(&d, command, &[json, &pair]);
+            assert_eq!(said.status.code(), Some(2), "{command} {pair:?}");
+            let why = text(&said.stderr);
+            assert!(why.contains("cannot be used with"), "{command}: {why}");
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
 }

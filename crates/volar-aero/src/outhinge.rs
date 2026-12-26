@@ -3,6 +3,7 @@
 
 use volar_io::fortran_fmt::{fortran_f, fortran_g};
 
+use crate::outtot::byte_field;
 use crate::sfforc::References;
 
 /// One line of the table.
@@ -19,18 +20,6 @@ pub struct HingeRow<'a> {
 
 /// The rule above and below the table.
 const RULE: &str = " ---------------------------------------------------------------";
-
-/// A control name in AVL's 16-byte field: padded with blanks, or cut at
-/// the last whole character that fits (AVL cuts bytes; its names never
-/// exceed the field, because INPUT already cut them).
-fn name_field(name: &str) -> String {
-    let mut end = name.len().min(16);
-    while !name.is_char_boundary(end) {
-        end -= 1;
-    }
-    let cut = &name[..end];
-    format!("{cut}{}", " ".repeat(16 - cut.len()))
-}
 
 /// The dimensional hinge moment `CHINGE*QUE*SREF*CREF`, `None` when
 /// density and velocity are both exactly 1 (AVL then prints no moments:
@@ -79,7 +68,7 @@ pub fn hinge_table(refs: References, rows: &[HingeRow], density: f64, velocity: 
     for row in rows {
         out += &format!(
             " {}{}   {}",
-            name_field(row.name),
+            byte_field(row.name, 16),
             fortran_g(row.chinge, 12, 4),
             fortran_g(row.deflection, 12, 4)
         );
@@ -105,15 +94,15 @@ mod tests {
 
     #[test]
     fn names_fill_sixteen_bytes() {
-        assert_eq!(name_field("flap"), "flap            ");
-        assert_eq!(name_field(""), " ".repeat(16));
-        assert_eq!(name_field("exactly16bytes!!"), "exactly16bytes!!");
-        assert_eq!(name_field("seventeen bytes!!"), "seventeen bytes!");
+        assert_eq!(byte_field("flap", 16), "flap            ");
+        assert_eq!(byte_field("", 16), " ".repeat(16));
+        assert_eq!(byte_field("exactly16bytes!!", 16), "exactly16bytes!!");
+        assert_eq!(byte_field("seventeen bytes!!", 16), "seventeen bytes!");
         // AVL counts bytes: a two-byte letter leaves one blank less.
-        assert_eq!(name_field("aileró"), "aileró         ");
-        assert_eq!(name_field("aileró").len(), 16);
+        assert_eq!(byte_field("aileró", 16), "aileró         ");
+        assert_eq!(byte_field("aileró", 16).len(), 16);
         // A character that would be split is left out whole.
-        assert_eq!(name_field("fifteen bytes..é"), "fifteen bytes.. ");
+        assert_eq!(byte_field("fifteen bytes..é", 16), "fifteen bytes.. ");
     }
 
     #[test]

@@ -1,0 +1,40 @@
+name Größe
+oper
+n
+Überführung für später, sehr große Flughöhe
+c1
+n
+Kürzer
+
+x
+ft
+Kräfte.txt
+fs
+Kräfte.txt
+n
+hm
+
+s
+größe.run
+s
+
+y
+
+mode
+n
+w
+Überführung.eig
+
+case größe.run
+mass größe.mass
+load größe
+oper
+f
+größe.run
+x
+ob
+w
+Schräge.dat
+
+
+quit

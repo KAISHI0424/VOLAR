@@ -330,24 +330,55 @@ fn every_scenario_file_gets_exactly_volar_checks_result() {
     );
 }
 
-/// An edited Latin-1 file is loaded as UTF-8 text (what the editor saves);
-/// unedited, as its bytes on disk.
+/// A Latin-1 file is loaded as its bytes on disk; edited, as the Latin-1
+/// bytes the editor saves (T3195), or as UTF-8 when it holds a character
+/// Latin-1 has not: one typed, or the U+FFFD of an editor that read the
+/// file as UTF-8.
 #[test]
-fn latin1_file_uses_disk_bytes_only_while_unedited() {
+fn a_latin1_file_is_loaded_as_the_editor_saves_it() {
+    use volar_lsp::diagnostics::load_bytes;
     let path = workspace_root().join("tests/data/avl-quirks/avl-blanks/v44_ctrl_nbsp_lead.avl");
     let disk = std::fs::read(&path).unwrap();
     let text = volar_io::text::decode(&disk).text.into_owned();
     assert!(volar_io::text::decode(&disk).latin1);
-    assert_eq!(volar_lsp::diagnostics::load_bytes(&text, Some(&path)), disk);
-    let edited = format!("{text}\n");
+    assert_eq!(load_bytes(&text, Some(&path)), disk);
+    let edited = format!("{text}\u{e9}\n");
     assert_eq!(
-        volar_lsp::diagnostics::load_bytes(&edited, Some(&path)),
-        edited.as_bytes()
+        load_bytes(&edited, Some(&path)),
+        [&disk[..], b"\xe9\n"].concat()
     );
-    assert_eq!(
-        volar_lsp::diagnostics::load_bytes(&text, None),
-        text.as_bytes()
-    );
+    let unread = String::from_utf8_lossy(&disk).into_owned();
+    for other in [format!("{text}\u{2013}"), unread] {
+        assert_eq!(load_bytes(&other, Some(&path)), other.as_bytes());
+    }
+    assert_eq!(load_bytes(&text, None), text.as_bytes());
+    // A UTF-8 file stays UTF-8.
+    let utf8 = workspace_root().join("tests/data/accents/utf8/plane.avl");
+    let edited = std::fs::read_to_string(&utf8).unwrap() + "\u{e9}\n";
+    assert_eq!(load_bytes(&edited, Some(&utf8)), edited.as_bytes());
+}
+
+/// T3195: AVL keeps 40 bytes of a surface's name, so 40 umlauts fit in a
+/// Latin-1 file with unsaved edits and are cut in a UTF-8 one, which the
+/// editor marks as `volar check` does.
+#[test]
+fn a_long_accented_name_is_marked_by_its_bytes() {
+    for (folder, marked) in [("latin1", false), ("utf8", true)] {
+        let path = workspace_root().join(format!("tests/data/accents/{folder}/plane.avl"));
+        let text = volar_io::text::decode(&std::fs::read(&path).unwrap())
+            .text
+            .into_owned();
+        let edited = text.replacen("Tragfl\u{fc}gel", &"\u{fc}".repeat(40), 1);
+        assert_ne!(edited, text);
+        let on = |t: &str| {
+            volar_lsp::diagnostics::avl_diagnostics(t, Some(&path))
+                .iter()
+                .filter(|d| d.message.contains("40"))
+                .count()
+        };
+        assert_eq!(on(&text), 0);
+        assert_eq!(on(&edited), usize::from(marked), "{folder}");
+    }
 }
 
 #[test]

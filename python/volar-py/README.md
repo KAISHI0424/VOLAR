@@ -10,6 +10,9 @@ installs the last release from [PyPI](https://pypi.org/project/volar/)
 [repository](https://github.com/KAISHI0424/VOLAR), at the end of this page;
 the pages named `docs/...` here are there too.
 
+New to VOLAR? [VOLAR from Python, step by step](https://github.com/KAISHI0424/VOLAR/blob/main/docs/python.md) goes from
+the installation to a trimmed airplane, its stability and a sweep.
+
 VOLAR from Python: load a configuration (`volar.load` gives a
 `volar.Model`), prepare a setup about a run case's Mach number and
 reference point (`Model.prepare` gives a `volar.Prepared`), and evaluate
@@ -36,9 +39,10 @@ of the twist.
 switches the force options of AVL's OPER menu (its `O` menu's T, V and N) for
 everything the setup solves: count the forces on the vortices' trailing legs
 too, leave out the drag of the `CDCL` polars, and let the bound legs see the
-bodies' velocity. `volar.solve`, `solve_table`, `derivatives`, `loads`, `grid`
-and `modes` take the same three, as the programs' `--trailing-legs`,
-`--no-profile-drag` and `--body-velocity`. `profile_drag=False` doesn't go
+bodies' velocity. `volar.solve`, `solve_table`, `derivatives`, `loads`,
+`hinge_moments`, `shear`, `survey`, `pressures`, `grid`, `modes`, `response`,
+`frequency_response`, `frequency_summary`, `loop_margins` and `locus` take the same three, as the programs'
+`--trailing-legs`, `--no-profile-drag` and `--body-velocity`. `profile_drag=False` doesn't go
 with `polars=`, nor any of them with `solve`'s `convergence=True` or
 `setup.stall`.
 
@@ -249,6 +253,14 @@ set those directly instead of the run case's values, in
 `derivatives`, `hinge_moments`, `shear`, `loads` and `solve_table` too, and
 `designs={"twist": 1.5}` sets design variables (the model's `DESIGN` lines),
 in `survey`, `pressures` and `grid` as well.
+`cl=0.6` finds the angle of attack for that lift coefficient,
+`velocity=40` trims the case for level flight at that speed (in the .mass
+file's units) and `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a
+name or a list) finds the deflection with no pitching moment, as `volar
+trim`'s options do: `volar.solve("plane.avl", cl=0.6, cm_zero="elevator")`.
+They go with `solve`, `solve_table`, `derivatives`, `hinge_moments`, `shear`,
+`loads`, `survey`, `pressures` and `grid`, whose states start from the trimmed
+case.
 `polars="test.polars"` solves with a side file's section polars in
 all of them, as the program's `--polars` does: a case's dict then has
 `clamped` (the strips read past a table's edge, which a `UserWarning` names

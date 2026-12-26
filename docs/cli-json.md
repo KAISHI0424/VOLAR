@@ -335,7 +335,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 | `kappa` | number | Only with `--critical-mach` (T1338; `volar trim`: T2939): Korn's technology factor of the strips' `mcr`, `--wave-drag`'s, else `--kappa`'s, else 0.87 |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1350): `true`; the polar tables were read with the Karman-Tsien rule at the case's Mach number. The JSON of trim, run, derivs, hinge, shear, loads, grid and modes holds it the same way |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag; the other polar commands' JSON (and `volar polars --json`) holds it the same way |
-| `force_options` | object | Only with `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T2782): `trailing_legs`, `profile_drag` and `body_velocity`, each `true` or `false`: OPER's options `T`, `V` and `N`. The JSON of trim, run, derivs, loads, grid, response, bode and locus holds it the same way, that of modes in each case |
+| `force_options` | object | Only with `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T2782): `trailing_legs`, `profile_drag` and `body_velocity`, each `true` or `false`: OPER's options `T`, `V` and `N`. The JSON of trim, run, derivs, hinge, shear, loads, survey, pressures, grid, response, bode and locus holds it the same way, that of modes in each case |
 
 Each case holds:
 
@@ -516,8 +516,8 @@ shortened (`...`):
 {"cases":[{"Cref":11.0,"Sref":1260.0,"case":1,"density":0.38,"hinges":[{"chinge":-0.005992503801956348,"deflection":0.0,"moment":-986291.2195044905,"name":"slat"},...],"velocity":250.0}],"file":"b737.avl","run":"b737.run","skipped":[]}
 ```
 
-`file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`volar solve --json`, and so is each case's `clamped`, `re_range` and `re_range_at`
+`file`, `run`, `skipped`, `polars` (with `--polars`, T1111) and
+`force_options` (T3189) are as for `volar solve --json`, and so is each case's `clamped`, `re_range` and `re_range_at`
 (with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), `Sref` and `Cref` (the `.avl` file's), `density`
@@ -542,8 +542,8 @@ schema is `docs/schema/shear.schema.json`. For `test.avl`, shortened
 {"cases":[{"Bref":10.0,"CL":0.8111742074152352,"Mach":0.0,"Sref":8.0,"alpha":0.0,"beta":0.0,"case":1,"surfaces":[{"image_of":null,"name":"Wing","stations":[{"moment":0.09863675641283225,"shear":0.4421124743718276,"y":0.0},...],"y_max":1.0,"y_min":0.0},...],"title":"Plane Vanilla"}],"file":"test.avl","run":"test.run","skipped":[]}
 ```
 
-`file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`volar solve --json`, and so is each case's `clamped`, `re_range` and `re_range_at`
+`file`, `run`, `skipped`, `polars` (with `--polars`, T1111) and
+`force_options` (T3189) are as for `volar solve --json`, and so is each case's `clamped`, `re_range` and `re_range_at`
 (with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), the listing's header: `title` (the `.avl` title),
@@ -996,6 +996,7 @@ The off-body flow survey of `volar survey` as one object, the numbers as
 | `designs` | object | Every design variable of the case and its value (`--design`, zero otherwise); empty without design variables |
 | `state` | object | The solved state: `alpha` and `beta` in degrees, `Mach` |
 | `reference` | object | `Sref`, `Cref`, `Bref` and the reference point `xyz` |
+| `force_options` | object | Only with `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T3190), as in `volar solve --json` |
 | `points` | array | One object per point, in the order given: the files of `--points`, then the `--line`s, then the `--grid`s |
 
 Each point holds `point` and `velocity` (x, y, z in geometry axes, the
@@ -1015,8 +1016,8 @@ object, the numbers as its CSV has them (full precision). The schema is
 {"case":5,"designs":{},"elements":[{"lower":{"cp":2.5089227953960025,"point":[0.02751116762190389,0.04425165814889124,-0.0008837075201258765]},"strip":0,"surface":0,"upper":{"cp":-2.3679407373300094,"point":[0.028496653260712643,0.03873780829183041,0.027336908839477432]},"vortex":0},...],"file":"vanilla.avl","reference":{"Bref":10.0,"Cref":0.9,"Sref":9.0,"xyz":[0.65,0.0,0.0]},"run":"vanilla.run","state":{"Mach":0.0,"alpha":10.040611237470678,"beta":20.0},"surfaces":["Wing","Wing (YDUP)","H-stab","H-stab (YDUP)","V-stab"],"title":"-unnamed-"}
 ```
 
-`file`, `run`, `case`, `title`, `designs`, `state` and `reference` are those of
-`volar survey --json` above.
+`file`, `run`, `case`, `title`, `designs`, `state`, `reference` and
+`force_options` are those of `volar survey --json` above.
 
 | Key | Type | Meaning |
 |-----|------|---------|

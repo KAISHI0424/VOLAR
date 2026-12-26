@@ -157,7 +157,7 @@ fn trimmed_system(
         .map_err(|e| e.to_string())?;
     let mut text = Vec::new();
     let r = exec_with_text(s, &run, MODE_ITERATIONS, s.axes, &mut text);
-    out.push_str(&String::from_utf8_lossy(&text));
+    out.push_str(&volar_io::text::decode(&text).text);
     // MODE builds the system whether EXEC converged or not.
     let (point, solution) = match r {
         Ok(t) => {

@@ -4,7 +4,8 @@
 //! that got the blank line, and the settings it ends with are the ones
 //! AVL printed last.
 
-use volar_dyn::modetime::{InputEnded, TimeMenu, TimeSettings, time_menu, time_settings_listing};
+use volar_dyn::modetime::{TimeMenu, TimeSettings, time_menu, time_settings_listing};
+use volar_io::userio::InputEnded;
 use volar_testdata::workspace_root;
 
 /// The lines MODE's `T` read: those after `mode` and `t`, up to and with

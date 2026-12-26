@@ -1,0 +1,9 @@
+HINGE
+VERSION 1.0
+Standard axis orientation,  X fwd, Z down         
+  1.200000000000000E+01  1.000000000000000E+00      | Sref, Cref
+   4  | # controls
+ -3.628285360516829E-03  Klöppe            | Control Hinge Moments (referred to Sref, Cref) : Chinge, Control
+ -8.115198831466210E-04  Querruder_groß    | Control Hinge Moments (referred to Sref, Cref) : Chinge, Control
+ -9.117005769748162E-05  Höhe              | Control Hinge Moments (referred to Sref, Cref) : Chinge, Control
+ -2.433511931493065E-05  Ruder             | Control Hinge Moments (referred to Sref, Cref) : Chinge, Control

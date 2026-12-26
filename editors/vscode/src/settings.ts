@@ -37,6 +37,9 @@ export const ALL_CASES_QUANTITIES = [
   "past Mcr",
 ] as const;
 
+/** T3179: AVL's force options that runs can take (`volar solve --trailing-legs` and so on). */
+export const FORCE_OPTIONS = ["trailing-legs", "no-profile-drag", "body-velocity"] as const;
+
 export interface Settings {
   /** Run case Run Case runs without asking (from 1); 0 asks. */
   readonly defaultRunCase: number;
@@ -60,6 +63,8 @@ export interface Settings {
   readonly technologyFactor: number;
   /** T3002: runs read the section polars of a NAME.polars beside NAME.avl (`--polars`). */
   readonly sectionPolars: boolean;
+  /** T3179: the force options of every run, names of FORCE_OPTIONS. */
+  readonly forceOptions: readonly string[];
 }
 
 /** T1907: a category and class `volar modes --levels` takes (upper case, no spaces). */
@@ -77,6 +82,7 @@ export const DEFAULTS: Settings = {
   stlFlatThickness: 0,
   technologyFactor: 0.87,
   sectionPolars: false,
+  forceOptions: [],
 };
 
 /** The settings from `get` (VS Code's `getConfiguration("volar").get`), each checked. */
@@ -93,6 +99,7 @@ export function readSettings(get: (key: string) => unknown): Settings {
   const flat = get("stlFlatThickness");
   const factor = get("technologyFactor");
   const polars = get("sectionPolars");
+  const forces = get("forceOptions");
   const known: readonly string[] = ALL_CASES_QUANTITIES;
   const columns = Array.isArray(cols)
     ? [...new Set(cols.filter((c): c is string => typeof c === "string" && known.includes(c)))]
@@ -110,5 +117,7 @@ export function readSettings(get: (key: string) => unknown): Settings {
     technologyFactor:
       typeof factor === "number" && Number.isFinite(factor) && factor > 0 ? factor : DEFAULTS.technologyFactor,
     sectionPolars: typeof polars === "boolean" ? polars : DEFAULTS.sectionPolars,
+    // The names known, each once, in the options' own order.
+    forceOptions: Array.isArray(forces) ? FORCE_OPTIONS.filter((f) => forces.includes(f)) : DEFAULTS.forceOptions,
   };
 }

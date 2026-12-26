@@ -12,7 +12,9 @@ use crate::sfforc::{ForceOptions, NearField};
 use volar_geom::normals::clamp_span_axis;
 use volar_io::avl::AvlFile;
 use volar_io::fortran_fmt::{fortran_f, fortran_i};
-use volar_io::userio::{Item, RecordsError, askc_split, getflt_fields, read_items_from_records};
+use volar_io::userio::{
+    InputEnded, Item, RecordsError, askc_split, getflt_fields, read_items_from_records,
+};
 
 /// The values `OPTGET` shows and changes.
 #[derive(Debug, Clone, PartialEq)]
@@ -266,11 +268,6 @@ pub fn options_listing(o: &OperOptions) -> String {
     );
     avl + &volar
 }
-
-/// The input ended while `OPTGET` waited for a line (AVL stops with a
-/// Fortran end-of-file error there).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InputEnded;
 
 /// `GETLGV` of up to `n` logical values (`T`/`F`, with or without a
 /// leading `.`, any letters after; `r*` repeats): `Err` when an item is

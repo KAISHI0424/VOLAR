@@ -1278,6 +1278,70 @@ fn the_pitching_moment_below_stall_is_the_lattices() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3188: a setup's force options change nothing of the table, as
+/// docs/decambering.md says, though they change the solve at the same state;
+/// so `volar stall` takes none of them.
+#[test]
+fn the_force_options_do_not_apply() {
+    use volar_aero::{ForceOptions, NearField};
+    let dir = workspace_root().join("tests/data/flap-tables");
+    let avl = dir.join("wing.avl");
+    let file =
+        volar_io::avl::parse_avl(&volar_testdata::doc_text("tests/data/flap-tables/wing.avl"))
+            .unwrap();
+    let mesh = Mesh::from_avl(&file, &dir, false).unwrap();
+    let side = dir.join("wing.polars");
+    let read = volar_cli::strip_polars::read_polars_with_flaps(&side, &file, &avl).unwrap();
+    let xyz = file.header.xyz_ref;
+    let point = volar_aero::OperatingPoint {
+        alpha: 0.1,
+        beta: 0.0,
+        wrot: volar_geom::Vec3::ZERO,
+        delcon: vec![10.0],
+        mach: 0.3,
+        xyz_ref: xyz,
+        cdref: 0.0,
+    };
+    let plain = Prepared::new(&file, &mesh, 0.3, xyz, xyz).unwrap();
+    let options = ForceOptions {
+        trailing_legs: true,
+        viscous: false,
+        near_field: NearField::Total,
+    };
+    let other = Prepared::new(&file, &mesh, 0.3, xyz, xyz)
+        .unwrap()
+        .with_force_options(options);
+    // On this flat, untapered wing the forces of a vortex's two trailing
+    // legs cancel but in a roll, which gives them different velocities.
+    let rolling = volar_aero::OperatingPoint {
+        wrot: volar_geom::Vec3::new(0.1, 0.0, 0.0),
+        ..point.clone()
+    };
+    let solved = |p: &Prepared| p.solve(&file, &mesh, &rolling, &[]).unwrap();
+    let [a, b] = [&plain, &other].map(|p| solved(p).totals.loads.cf[1]);
+    assert!((a - b).abs() > 1e-4, "{a} {b}");
+    let re = vec![1e6; mesh.strips.len()];
+    let tables = [&plain, &other].map(|prep| {
+        let (of, polars) = ((&file, &mesh), (&read.span, &read.flaps[..]));
+        let alphas = [0.0, 0.1, 0.3];
+        let t = volar_cli::stall_table::stall_table(prep, of, polars, &re, &point, &alphas, true)
+            .unwrap();
+        t.csv(&alphas)
+    });
+    assert!(tables[0].lines().count() == 4 && tables[0] == tables[1]);
+    for option in ["--trailing-legs", "--no-profile-drag", "--body-velocity"] {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .args(["stall", avl.to_str().unwrap(), "--alpha=0", option])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        let said = String::from_utf8(out.stderr).unwrap();
+        let want = format!("error: unexpected argument '{option}' found\n");
+        assert!(said.starts_with(&want), "{said}");
+    }
+}
+
 /// T3184: which strips' own moments `Cm` has beside the polars': on the wing
 /// of tests/data/flap-tables with a cambered airfoil and its flap at 10
 /// degrees, by hand to 1e-12, the flap's from the lattice where the side file

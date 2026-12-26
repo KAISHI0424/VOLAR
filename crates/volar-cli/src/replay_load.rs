@@ -7,6 +7,7 @@ use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 use volar_io::run::read::RunTables;
 use volar_io::run::tables::{ICTOT, IVTOT};
+use volar_io::text::typed_file_name;
 
 /// A configuration `LOAD` read.
 pub struct Loaded {
@@ -67,14 +68,14 @@ impl Loads {
         self.name.split('.').next().unwrap_or("").to_string()
     }
 
-    /// The command with its argument `arg`; `answer` gives the next
+    /// The command with its argument `arg` (of a session of bytes: `latin1`); `answer` gives the next
     /// keystroke line, files are named from `dir` (AVL's current folder)
     /// and AVL's text goes to `text`. `None`: no file by that name (AVL
     /// says so and keeps the configuration), or no name at all.
     // Ported from AVL 3.52 avl.f: AVL (the LOAD command)
     pub fn read<'a>(
         &mut self,
-        arg: &str,
+        (arg, latin1): (&str, bool),
         answer: impl FnOnce() -> Option<&'a str>,
         dir: &Path,
         text: &mut Vec<u8>,
@@ -90,12 +91,12 @@ impl Loads {
             let answer: String = answer().ok_or(Stop::Ended)?.chars().take(256).collect();
             let answer = answer.trim_matches(' ');
             if !answer.is_empty() {
-                self.name = answer.to_string();
+                self.name = typed_file_name(answer, latin1).into_owned();
             } else if self.name.is_empty() {
                 return Ok(None);
             }
         } else {
-            self.name = arg.to_string();
+            self.name = typed_file_name(arg, latin1).into_owned();
         }
         let mut path = dir.join(&self.name);
         if !path.is_file() {

@@ -31,6 +31,30 @@
       "description": "Only with --wave-drag KAPPA (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag",
       "type": "number"
     },
+    "force_options": {
+      "description": "Only with --trailing-legs, --no-profile-drag or --body-velocity (T2782): OPER's force options the case was solved with",
+      "type": "object",
+      "properties": {
+        "trailing_legs": {
+          "type": "boolean",
+          "description": "AVL's T, off by default: the forces on the vortices' trailing legs count too"
+        },
+        "profile_drag": {
+          "type": "boolean",
+          "description": "AVL's V, on by default: the strips' profile drag from the CDCL polars counts"
+        },
+        "body_velocity": {
+          "type": "boolean",
+          "description": "AVL's N, off by default: the bound legs see the bodies' velocity too"
+        }
+      },
+      "required": [
+        "trailing_legs",
+        "profile_drag",
+        "body_velocity"
+      ],
+      "additionalProperties": false
+    },
     "cases": {
       "type": "array",
       "items": {

@@ -489,6 +489,21 @@ with `Cl_r` or `Cn_v` at 0.714 of theirs (with `1,3`, with `Cl_v` or `Cn_r` at
 falls below the size that AVL's MODE lists and stays there. With `--json` the
 same numbers are the case's `margins`.
 
+## The derivatives, loads or pressures at a lift
+
+The commands that print something of a run case take `volar trim`'s targets, so
+no `.run` file needs a change: `--cl` finds the angle of attack for a lift
+coefficient, `--velocity` that of level flight at a speed, and `--cm-zero`,
+`--roll-zero` and `--yaw-zero` the deflection of a control without that moment.
+
+```console
+$ volar derivs plane.avl --cl 0.6 --cm-zero elevator
+$ volar pressures plane.avl --cl 0.6 --cm-zero elevator -o plane-cp.csv
+```
+
+`hinge`, `shear`, `loads`, `survey` and `grid` take them too; a grid starts its
+states from the trimmed one.
+
 ## Replay an AVL session without AVL
 
 `volar replay` feeds a file of AVL keystrokes (what one types after
@@ -1493,5 +1508,6 @@ pip install volar
 
 installs the Python package, imported as `volar`, which loads the same
 files and gives the same numbers without the command line; its
-[page](../python/volar-py/README.md) starts with an example. The package
+[page](../python/volar-py/README.md) lists its functions, and [VOLAR from
+Python, step by step](python.md) is for a first time. The package
 does not bring the `volar` command.

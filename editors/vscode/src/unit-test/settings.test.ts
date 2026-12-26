@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "url";
 import { USUAL_FACTOR, type RunAnswer } from "../commands/report";
 import { allCasesTables, formatNumber, resultTables } from "../panels/results-tables";
-import { ALL_CASES_QUANTITIES, DEFAULTS, readSettings } from "../settings";
+import { ALL_CASES_QUANTITIES, DEFAULTS, FORCE_OPTIONS, readSettings } from "../settings";
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
@@ -31,6 +31,7 @@ test("the settings schema, exact", () => {
     "volar.stlFlatThickness",
     "volar.technologyFactor",
     "volar.sectionPolars",
+    "volar.forceOptions",
   ]);
   assert.deepStrictEqual(
     Object.fromEntries(
@@ -51,6 +52,7 @@ test("the settings schema, exact", () => {
       "volar.stlFlatThickness": ["number", 0],
       "volar.technologyFactor": ["number", 0.87],
       "volar.sectionPolars": ["boolean", false],
+      "volar.forceOptions": ["array", []],
     },
   );
   assert.strictEqual(p["volar.defaultRunCase"].minimum, 0);
@@ -59,6 +61,7 @@ test("the settings schema, exact", () => {
   assert.deepStrictEqual(p["volar.differences"].enum, ["absolute", "relative"]);
   // T1732: the names the setting offers are the ones the code reads.
   assert.deepStrictEqual(p["volar.allCasesColumns"].items?.enum, [...ALL_CASES_QUANTITIES]);
+  assert.deepStrictEqual(p["volar.forceOptions"].items?.enum, [...FORCE_OPTIONS]);
   assert.strictEqual(
     p["volar.defaultRunCase"].markdownDescription,
     "The run case **VOLAR: Run Case** runs from the command palette and the editor title bar (from 1). `0` asks which case when the file has more than one.",
@@ -93,6 +96,7 @@ test("missing or invalid values fall back to the defaults", () => {
     stlFlatThickness: 1.5,
     technologyFactor: 0,
     sectionPolars: "test.polars",
+    forceOptions: "trailing-legs",
   };
   assert.deepStrictEqual(
     readSettings((k) => bad[k]),
@@ -111,6 +115,7 @@ test("missing or invalid values fall back to the defaults", () => {
     stlFlatThickness: 0.12,
     technologyFactor: 0.95,
     sectionPolars: true,
+    forceOptions: ["trailing-legs", "body-velocity"],
   };
   assert.deepStrictEqual(
     readSettings((k) => good[k]),
@@ -121,6 +126,13 @@ test("missing or invalid values fall back to the defaults", () => {
   assert.deepStrictEqual(cols(["e", "Cl", "bogus", "e", "CL", 1, null]), ["e", "Cl", "CL"]);
   assert.deepStrictEqual(cols([]), DEFAULTS.allCasesColumns);
   assert.deepStrictEqual(cols("CL"), DEFAULTS.allCasesColumns);
+  // T3179: the names the programs take, each once, in one order.
+  const forces = (v: unknown) => readSettings((k) => (k === "forceOptions" ? v : undefined)).forceOptions;
+  assert.deepStrictEqual(forces(["body-velocity", "trailing-legs", "body-velocity", "T", 1]), [
+    "trailing-legs",
+    "body-velocity",
+  ]);
+  assert.deepStrictEqual([[], ["--trailing-legs"], null, { "trailing-legs": true }].map(forces), [[], [], [], []]);
   // T2565: a fraction of the chord, 0 to 1.
   const flat = (v: unknown) => readSettings((k) => (k === "stlFlatThickness" ? v : undefined)).stlFlatThickness;
   assert.deepStrictEqual([0, 0.09, 1, -0.1, NaN, Infinity, "0.1"].map(flat), [0, 0.09, 1, 0, 0, 0, 0]);

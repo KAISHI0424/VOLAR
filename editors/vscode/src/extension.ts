@@ -53,6 +53,7 @@ import { CaseRunner, openForServer } from "./commands/run";
 import { compareOptions } from "./commands/report";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine, showFile } from "./tree/provider";
+import { LATIN1, REOPEN, latin1Note, latin1Unsaved, lostLetters } from "./latin1";
 import { HIDDEN, nulRuns } from "./nul-bytes";
 import type { RunCases } from "./tree/model";
 import { runFileOf, sameFile } from "./tree/nodes";
@@ -95,6 +96,16 @@ export interface VolarApi {
   readonly results: ResultsPanel | undefined;
   /** T2840: how many runs of NUL bytes are hidden in the visible editor of a file (0 when it has none). */
   readonly nuls: (uri: vscode.Uri) => number;
+  /** T3194: the notes on Latin-1 files shown as UTF-8. */
+  readonly latin1: Latin1Notes;
+}
+
+/** T3194: which files a note was shown for, and what its button does. */
+export interface Latin1Notes {
+  /** Whether the note came for the file. */
+  readonly noted: (uri: vscode.Uri) => boolean;
+  /** The note's button: reads the file again as Latin-1; false when its editor has changes. */
+  readonly reopen: (document: vscode.TextDocument) => Promise<boolean>;
 }
 
 let client: LanguageClient | undefined;
@@ -120,6 +131,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     }),
   );
   const nuls = hideNuls(context);
+  const latin1 = noteLatin1(context);
   const started = await startClient(context);
   client = started?.client;
   let tree: ModelTreeProvider | undefined;
@@ -350,7 +362,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     };
     // T2845: the root locus of a file's run cases; T2846: a click on a root
     // shows its mode in the results panel, which runs the case for it.
-    const locus = new RootsPanel(context.extensionUri, client, () => settings().sectionPolars);
+    const locus = new RootsPanel(
+      context.extensionUri,
+      client,
+      () => settings().sectionPolars,
+      () => settings().forceOptions,
+    );
     roots = locus;
     context.subscriptions.push(
       locus,
@@ -562,7 +579,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       return got;
     }),
   );
-  return { version, client, tree, serverPath: started?.serverPath, status, geometry, trefftz, roots, stall, sweepEditor, runner, results, nuls };
+  return { version, client, tree, serverPath: started?.serverPath, status, geometry, trefftz, roots, stall, sweepEditor, runner, results, nuls, latin1 };
 }
 
 /** T2840: hides the NUL bytes of the visible AVL files, now and as they change. */
@@ -589,6 +606,52 @@ function hideNuls(context: vscode.ExtensionContext): (uri: vscode.Uri) => number
     ),
   );
   return (uri) => drawn.get(uri.toString()) ?? 0;
+}
+
+/** T3194: says when an AVL file's accented letters are shown wrong, once per file, and offers to read it as Latin-1. */
+function noteLatin1(context: vscode.ExtensionContext): Latin1Notes {
+  const noted = new Set<string>();
+  const languages: readonly string[] = [LANGUAGE_IDS.configuration, LANGUAGE_IDS.mass, LANGUAGE_IDS.run];
+  const reopen = async (document: vscode.TextDocument): Promise<boolean> => {
+    if (document.isDirty) {
+      void vscode.window.showWarningMessage(latin1Unsaved(vscode.workspace.asRelativePath(document.uri)));
+      return false;
+    }
+    // VS Code 1.100 has the option; the types are those of the oldest version.
+    const open = vscode.workspace.openTextDocument as (
+      uri: vscode.Uri,
+      options: { encoding: string },
+    ) => Thenable<vscode.TextDocument>;
+    const read = await open(document.uri, { encoding: LATIN1 });
+    if (lostLetters(read.getText(), await vscode.workspace.fs.readFile(read.uri))) {
+      await vscode.window.showTextDocument(read);
+      await vscode.commands.executeCommand("workbench.action.editor.changeEncoding");
+    }
+    return true;
+  };
+  const look = async (e: vscode.TextEditor) => {
+    const { document } = e;
+    const key = document.uri.toString();
+    if (!languages.includes(document.languageId) || document.uri.scheme !== "file" || noted.has(key)) {
+      return;
+    }
+    const bytes = await vscode.workspace.fs.readFile(document.uri).then(
+      (b) => b,
+      () => undefined,
+    );
+    if (bytes === undefined || noted.has(key) || !lostLetters(document.getText(), bytes)) {
+      return;
+    }
+    noted.add(key);
+    const note = latin1Note(vscode.workspace.asRelativePath(document.uri));
+    if ((await vscode.window.showWarningMessage(note, REOPEN)) === REOPEN) {
+      await reopen(document);
+    }
+  };
+  const all = (editors: readonly vscode.TextEditor[]) => editors.forEach((e) => void look(e));
+  all(vscode.window.visibleTextEditors);
+  context.subscriptions.push(vscode.window.onDidChangeVisibleTextEditors(all));
+  return { noted: (uri) => noted.has(uri.toString()), reopen };
 }
 
 /** T2592: the run case of `avl` New Sweep File offers the trimmed drag polar of, if any. */

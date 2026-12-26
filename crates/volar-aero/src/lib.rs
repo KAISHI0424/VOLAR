@@ -217,6 +217,7 @@ pub mod outst;
 pub mod outstrpb;
 pub mod outsurf;
 pub mod outtot;
+pub mod plotmenu;
 pub mod polar;
 pub mod refmenu;
 pub mod sfforc;

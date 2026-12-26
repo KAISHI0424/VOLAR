@@ -1,0 +1,35 @@
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: GrÃ¶ÃŸe                                                     
+     # Surfaces =   5
+     # Strips   =  14
+     # Vortices =  36
+
+  Sref =  12.000       Cref =  1.0000       Bref =  12.000    
+  Xref = 0.25000       Yref =  0.0000       Zref = 0.50000E-01
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: KÃ¼rzer                                 
+
+  Alpha =  -1.05856     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   2.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =  -0.01094     Cltot =  -0.01501     Cl'tot =  -0.01504
+  CYtot =  -0.00893     Cmtot =   0.04277
+  CZtot =  -0.03317     Cntot =   0.00174     Cn'tot =   0.00146
+
+  CLtot =   0.03337
+  CDtot =   0.01033
+  CDvis =   0.01000     CDind = 0.0003281
+  CLff  =   0.03331     CDff  = 0.0006122    | Trefftz
+  CYff  =  -0.00855         e =    0.0512    | Plane  
+
+   Klöppe          =   1.50000
+   Querruder_groß  =   2.00000
+   Höhe            =   0.00000
+   Ruder           =   0.00000
+
+ ---------------------------------------------------------------

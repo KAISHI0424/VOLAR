@@ -73,7 +73,7 @@ pub struct Cli {
 }
 
 /// OPER's force options, for the commands that print or export a state's
-/// forces (T2782).
+/// forces (T2782), or what comes from them (T3189) or from a trim (T3190).
 #[derive(Debug, Clone, Copy, Default, clap::Args)]
 pub struct ForceArgs {
     /// Count the forces on the vortices' trailing legs along the surfaces
@@ -83,7 +83,8 @@ pub struct ForceArgs {
     pub trailing_legs: bool,
     /// Leave out the strips' profile drag, the .avl file's CDCL polars
     /// (AVL's option V switched off); the run case's CDo stays
-    #[arg(long, conflicts_with = "polars")]
+    // Every command's own `--polars` conflicts with it: two of them have none.
+    #[arg(long)]
     pub no_profile_drag: bool,
     /// Let the bound legs see the bodies' velocity as well as the
     /// vortices' (AVL's option N); without bodies nothing changes
@@ -105,6 +106,34 @@ impl ForceArgs {
             },
         }
     }
+}
+
+/// The targets of `volar trim`, for the commands that trim a run case and
+/// print something of it (T3199).
+#[derive(Debug, Clone, Default, clap::Args)]
+pub struct TrimArgs {
+    /// Trim alpha to this lift coefficient (CL) instead of the run
+    /// case's alpha constraint
+    #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true)]
+    pub cl: Option<f64>,
+    /// Trim for level flight at this velocity (in the .mass file's
+    /// units), as OPER's C1 menu does after V: the CL from the run
+    /// case's mass, gravity and density, the rates zero (a run case
+    /// of a .run file)
+    #[arg(long, value_name = "V", value_parser = positive, conflicts_with = "cl")]
+    pub velocity: Option<f64>,
+    /// Trim this control to zero pitching moment (Cm), as a .run line
+    /// `NAME -> Cm pitchmom = 0` does; may be given once per control
+    #[arg(long = "cm-zero", value_name = "CONTROL")]
+    pub cm_zero: Vec<String>,
+    /// Trim this control to zero rolling moment (Cl), as a .run line
+    /// `NAME -> Cl roll mom = 0` does; may be given once per control
+    #[arg(long = "roll-zero", value_name = "CONTROL")]
+    pub roll_zero: Vec<String>,
+    /// Trim this control to zero yawing moment (Cn), as a .run line
+    /// `NAME -> Cn yaw mom = 0` does; may be given once per control
+    #[arg(long = "yaw-zero", value_name = "CONTROL")]
+    pub yaw_zero: Vec<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -371,7 +400,7 @@ pub enum Command {
         /// numbers come from the run case's velocity and its density's ISA
         /// altitude. Strips read past a table's edge are named on stderr.
         /// Run cases that need trim are trimmed with the polars
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -489,7 +518,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -499,15 +528,15 @@ pub enum Command {
         mach: Option<f64>,
         /// Set the roll rate p'b/2V (stability axes) directly, as a .run
         /// file's `pb/2V -> pb/2V = P` line does (a run case of a .run file)
-        #[arg(long, value_name = "P", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "P", value_parser = finite, allow_negative_numbers = true, conflicts_with = "velocity")]
         roll_rate: Option<f64>,
         /// Set the pitch rate qc/2V directly, as a .run file's `qc/2V ->
         /// qc/2V = Q` line does (a run case of a .run file)
-        #[arg(long, value_name = "Q", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "Q", value_parser = finite, allow_negative_numbers = true, conflicts_with = "velocity")]
         pitch_rate: Option<f64>,
         /// Set the yaw rate r'b/2V (stability axes) directly, as a .run
         /// file's `rb/2V -> rb/2V = R` line does (a run case of a .run file)
-        #[arg(long, value_name = "R", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "R", value_parser = finite, allow_negative_numbers = true, conflicts_with = "velocity")]
         yaw_rate: Option<f64>,
         /// Set a control's deflection directly (degrees); may be given
         /// once per control
@@ -520,9 +549,11 @@ pub enum Command {
         #[arg(
             long = "state-from",
             value_name = "FILE",
-            conflicts_with_all = ["alpha", "beta", "roll_rate", "pitch_rate", "yaw_rate", "controls"]
+            conflicts_with_all = ["alpha", "beta", "roll_rate", "pitch_rate", "yaw_rate", "controls", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero"]
         )]
         state_from: Option<PathBuf>,
+        #[command(flatten)]
+        targets: TrimArgs,
         #[command(flatten)]
         forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
@@ -570,7 +601,7 @@ pub enum Command {
         /// Solve (and trim) with each strip's profile drag and section
         /// moment from section polar tables instead of the .avl file's
         /// CDCL (VOLAR's own), as volar solve --polars reads them
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -615,7 +646,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -627,6 +658,10 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        #[command(flatten)]
+        targets: TrimArgs,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// ADES/DESIGN lines scale) for the solve; may be given once per
         /// design variable (they are zero otherwise, as in AVL)
@@ -639,7 +674,7 @@ pub enum Command {
         /// Solve (and trim) with each strip's profile drag and section
         /// moment from section polar tables instead of the .avl file's
         /// CDCL (VOLAR's own), as volar solve --polars reads them
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -796,7 +831,7 @@ pub enum Command {
         /// Trim each run case with section polar tables (as volar trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, so the polars' drag and moments shape the modes
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"])]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -903,7 +938,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -929,7 +964,7 @@ pub enum Command {
         /// Trim with each strip's profile drag and section moment from
         /// section polar tables instead of the .avl file's CDCL (VOLAR's
         /// own), as volar solve --polars reads them
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -942,28 +977,8 @@ pub enum Command {
         /// with --json, each strip gains "t_c", "sweep" and "mcr"
         #[arg(long = "critical-mach")]
         critical_mach: bool,
-        /// Trim alpha to this lift coefficient (CL) instead of the run
-        /// case's alpha constraint
-        #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true, conflicts_with = "alpha")]
-        cl: Option<f64>,
-        /// Trim for level flight at this velocity (in the .mass file's
-        /// units), as OPER's C1 menu does after V: the CL from the run
-        /// case's mass, gravity and density, the rates zero (a run case
-        /// of a .run file)
-        #[arg(long, value_name = "V", value_parser = positive, conflicts_with_all = ["alpha", "cl"])]
-        velocity: Option<f64>,
-        /// Trim this control to zero pitching moment (Cm), as a .run line
-        /// `NAME -> Cm pitchmom = 0` does; may be given once per control
-        #[arg(long = "cm-zero", value_name = "CONTROL")]
-        cm_zero: Vec<String>,
-        /// Trim this control to zero rolling moment (Cl), as a .run line
-        /// `NAME -> Cl roll mom = 0` does; may be given once per control
-        #[arg(long = "roll-zero", value_name = "CONTROL")]
-        roll_zero: Vec<String>,
-        /// Trim this control to zero yawing moment (Cn), as a .run line
-        /// `NAME -> Cn yaw mom = 0` does; may be given once per control
-        #[arg(long = "yaw-zero", value_name = "CONTROL")]
-        yaw_zero: Vec<String>,
+        #[command(flatten)]
+        targets: TrimArgs,
         /// Also print the vortex strengths and loads of each element (AVL's
         /// FE listing) after each trimmed case; with --json, each strip
         /// gains its vortices' Delta Cp as "dcp" and their places along the
@@ -1023,7 +1038,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -1035,6 +1050,10 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        #[command(flatten)]
+        targets: TrimArgs,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// ADES/DESIGN lines scale) for the solve; may be given once per
         /// design variable (they are zero otherwise, as in AVL)
@@ -1047,7 +1066,7 @@ pub enum Command {
         /// Solve (and trim) with each strip's profile drag and section
         /// moment from section polar tables instead of the .avl file's
         /// CDCL (VOLAR's own), as volar solve --polars reads them
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1102,7 +1121,7 @@ pub enum Command {
         json: bool,
         /// Solve (and trim) each run case with section polar tables, as
         /// volar solve --polars reads them
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1148,7 +1167,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -1160,6 +1179,8 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        #[command(flatten)]
+        targets: TrimArgs,
         /// The dynamic pressure that multiplies each force: 1 gives the
         /// forces per unit dynamic pressure; in pascals with the geometry
         /// in metres the forces are in newtons
@@ -1174,7 +1195,7 @@ pub enum Command {
         /// Solve (and trim) with section polar tables (as volar solve
         /// --polars reads them): the viscous loads then hold each strip's
         /// polar drag
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1238,6 +1259,7 @@ pub enum Command {
     /// case's solved (or trimmed) state, as AVL's OB menu lists its
     /// off-body flow survey: the velocity over the freestream speed, its
     /// size, the Mach number, the flow angles and the pressure coefficient
+    #[command(group(clap::ArgGroup::new("asked").args(["points", "line", "grid"]).required(true).multiple(true)))]
     Survey {
         /// The .avl file (with the .run file beside it)
         file: PathBuf,
@@ -1250,11 +1272,7 @@ pub enum Command {
         /// Read the points from this file: x y z on each line, apart by
         /// blanks or commas (`!` and `#` start a comment); may be given
         /// more than once
-        #[arg(
-            long,
-            value_name = "FILE",
-            required_unless_present_any = ["line", "grid"]
-        )]
+        #[arg(long, value_name = "FILE")]
         points: Vec<PathBuf>,
         /// COUNT points evenly from one point to another; may be given
         /// more than once
@@ -1284,7 +1302,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -1302,9 +1320,13 @@ pub enum Command {
         #[arg(
             long = "state-from",
             value_name = "FILE",
-            conflicts_with_all = ["alpha", "beta", "controls"]
+            conflicts_with_all = ["alpha", "beta", "controls", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero"]
         )]
         state_from: Option<PathBuf>,
+        #[command(flatten)]
+        targets: TrimArgs,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale); may be given once per design variable
         /// (they are zero otherwise, as in AVL)
@@ -1357,7 +1379,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -1369,6 +1391,10 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        #[command(flatten)]
+        targets: TrimArgs,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale); may be given once per design variable
         /// (they are zero otherwise, as in AVL)
@@ -1424,6 +1450,8 @@ pub enum Command {
         /// (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        #[command(flatten)]
+        targets: TrimArgs,
         /// A variable and its values: alpha or beta (degrees), wx, wy or wz
         /// (the rotation rate in geometry axes, per unit speed and length),
         /// mach, xref, or a control's name (degrees); give one --vary per
@@ -1451,7 +1479,7 @@ pub enum Command {
         /// their drag and moments at each strip's Reynolds number; with
         /// --json each row also holds clamped, critical_mach_strips,
         /// near_critical_strips and, with --wave-drag, cdw
-        #[arg(long, value_name = "FILE", conflicts_with = "fast")]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["fast", "no_profile_drag"])]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1511,6 +1539,7 @@ pub enum Command {
     ///
     /// With --json the series are the CSV's numbers bit for bit, and with
     /// --degrees the angle and rate columns carry _deg in columns too
+    #[command(group(clap::ArgGroup::new("moved").args(["control", "gust"]).required(true)))]
     Response {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)
@@ -1528,12 +1557,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Deflect this control (its name in the .avl file)
-        #[arg(
-            long,
-            value_name = "NAME",
-            required_unless_present = "gust",
-            conflicts_with = "gust"
-        )]
+        #[arg(long, value_name = "NAME")]
         control: Option<String>,
         /// Instead, a step gust along this body axis
         #[arg(long, value_name = "AXIS", value_parser = ["u", "v", "w"])]
@@ -1586,7 +1610,7 @@ pub enum Command {
         /// Trim the run case with section polar tables (as volar trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, as volar modes --polars does
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"])]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1629,6 +1653,7 @@ pub enum Command {
     /// AVL's controls, or per unit of the air's velocity); a phase runs on
     /// past 180 degrees rather than jumping back. With --json the series
     /// are the CSV's numbers bit for bit
+    #[command(group(clap::ArgGroup::new("moved").args(["control", "gust"]).required(true)))]
     Bode {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)
@@ -1646,12 +1671,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
         /// Move this control in a sine (its name in the .avl file)
-        #[arg(
-            long,
-            value_name = "NAME",
-            required_unless_present = "gust",
-            conflicts_with = "gust"
-        )]
+        #[arg(long, value_name = "NAME")]
         control: Option<String>,
         /// Instead, a sine of the air's velocity along this body axis
         #[arg(long, value_name = "AXIS", value_parser = ["u", "v", "w"])]
@@ -1727,7 +1747,7 @@ pub enum Command {
         /// Trim the run case with section polar tables (as volar trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, as volar modes --polars does
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"])]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1763,12 +1783,13 @@ pub enum Command {
     },
     /// Print the root locus of a run case (a VOLAR addition): the
     /// eigenvalues of its dynamics (as `volar modes` builds them) over a
-    /// sweep of the flight speed or the mass, each mode followed from row
-    /// to row, one column pair (real, imaginary) per mode
+    /// sweep of the flight speed, the mass or a damper's gain, each mode
+    /// followed from row to row, one column pair (real, imaginary) per mode
     ///
     /// A row prints - for a mode with no eigenvalue in it (a complex pair
     /// split, or the value was dropped); --json writes null there
     #[command(group(clap::ArgGroup::new("locus_files").args(["output", "eig"]).multiple(true)))]
+    #[command(group(clap::ArgGroup::new("swept").args(["speed", "mass", "feedback"]).required(true)))]
     Locus {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)
@@ -1788,7 +1809,7 @@ pub enum Command {
         mass_file: Option<PathBuf>,
         /// Sweep the flight speed (the run case's velocity units) at the
         /// case's density, or in level flight with --level
-        #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg, required_unless_present_any = ["mass", "feedback"], conflicts_with_all = ["mass", "feedback"])]
+        #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg)]
         speed: Option<Sweep>,
         /// Sweep the speed in level flight: each row's density makes lift
         /// equal weight at the run case's trimmed CL
@@ -1811,8 +1832,7 @@ pub enum Command {
             value_name = "STATE=FROM:TO:COUNT",
             value_parser = loop_sweep_arg,
             allow_hyphen_values = true,
-            requires = "control",
-            conflicts_with = "mass"
+            requires = "control"
         )]
         feedback: Option<(usize, Sweep)>,
         /// With --loop: take the angles (theta, phi, psi) and rates (p, q,
@@ -1848,7 +1868,7 @@ pub enum Command {
         /// Trim the run case with section polar tables (as volar trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, as volar modes --polars does
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"])]
         polars: Option<PathBuf>,
         /// With --polars and --speed: trim each row again with the polars at
         /// its own speed and density, whose Reynolds numbers they read,

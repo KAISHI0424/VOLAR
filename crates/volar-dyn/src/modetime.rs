@@ -8,7 +8,7 @@ use volar_math::Portable;
 
 use crate::eigen::{Complex, Mode};
 use crate::sysmat::NSYS;
-use volar_io::userio::askc_split;
+use volar_io::userio::{InputEnded, askc_split};
 
 /// The three time settings MODE's `T` command shows and changes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,19 +47,6 @@ pub struct TimeMenu {
     /// `RINP(1)`: the last number read from a command line.
     pub last_number: f64,
 }
-
-/// The input ran out while the `T` menu still read (AVL stops with a
-/// Fortran end-of-file error there).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InputEnded;
-
-impl std::fmt::Display for InputEnded {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "the input ended inside MODE's T menu")
-    }
-}
-
-impl std::error::Error for InputEnded {}
 
 /// The settings block MODE's `T` command prints (format 2070), with its
 /// leading blank line.

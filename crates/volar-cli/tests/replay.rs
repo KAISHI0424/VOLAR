@@ -99,6 +99,8 @@
 //! - T1550: a unit name cut inside a character, a Latin-1 mass file and the
 //!   derived names of both (`plane-splitunit`, `plane-splitstart`, byte for
 //!   byte, with the run case files saved).
+//! - T3128: `PLOP`, the plot options' menu (`tests/data/plop`, byte for
+//!   byte; volar-aero's `plop_menu.rs` has each command).
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -306,11 +308,11 @@ fn lines_the_main_menu_does_not_have_get_a_note() {
         )
     );
     // Before the reason of a stop, and none for what the menus answer.
-    let stop = note("oper\n\nxyz\nplop\n", "unknown-stop");
+    let stop = note("oper\n\nxyz\n\u{e9}a\n", "unknown-stop");
     let lines: Vec<&str> = stop.lines().collect();
     assert_eq!(lines.len(), 2, "{stop}");
     assert!(lines[0].contains("line 3: the main menu has no command \"xyz\""));
-    assert!(lines[1].contains("PLOP"));
+    assert!(lines[1].contains("\u{e9}A"), "{stop}");
     for (keys, tag) in [
         ("oper\nnosuch\n\n\nmset 9\nquit\n", "unknown-oper"),
         ("quit\nfs\n", "unknown-after"),
@@ -346,9 +348,9 @@ fn unsupported_commands_exit_2_with_their_name() {
             "Run-case parameters for eigenmode analyses",
         ),
         (
-            "oper\n\nplop\n",
+            "oper\n\n\u{e9}a\n",
             "top",
-            "the top-level command \"PLOP\" is not replayed by VOLAR",
+            "the top-level command \"\u{e9}A\" is not replayed by VOLAR",
             " Operation of run case",
         ),
     ] {
@@ -1667,6 +1669,18 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             );
             files.join("plane.avl")
         }
+        "accents/plane-latin1" | "accents/plane-utf8" | "accents/plane-mixed" => {
+            let folder = if name.ends_with("utf8") {
+                "utf8"
+            } else {
+                "latin1"
+            };
+            let from = data.join("accents").join(folder);
+            for f in ["plane.avl", "plane.mass", "plane.run", "rumpf.dat"] {
+                copy(from.join(f), files.join(f));
+            }
+            files.join("plane.avl")
+        }
         "opermach/plane-machs" => {
             copy(data.join("opermach/machs.run"), files.join("machs.run"));
             runs_dir().join("plane.avl")
@@ -1779,7 +1793,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (183, 151));
+        assert_eq!((sessions.len(), without_avl), (187, 155));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -2642,11 +2656,11 @@ fn progress_counts_the_commands() {
     // It ends where the replay does: at a command it doesn't have, whose
     // words come after the count, and at `quit` before the file's end.
     let stops = dir.join("stops.keys");
-    std::fs::write(&stops, "oper\n\nplop\nquit\n").unwrap();
+    std::fs::write(&stops, "oper\n\n\u{e9}a\nquit\n").unwrap();
     let (code, _, err) = run("plane.avl", &stops, &["--progress"]);
     assert_eq!((code, err.len()), (Some(2), 4), "{err:?}");
     assert_eq!(err[..3], [line(1, 4), line(2, 4), line(3, 4)]);
-    assert!(err[3].contains("PLOP"), "{err:?}");
+    assert!(err[3].contains("\u{e9}A"), "{err:?}");
     std::fs::write(&stops, "oper\n\nquit\nleft\n").unwrap();
     let (code, _, err) = run("plane.avl", &stops, &["--progress"]);
     assert_eq!(

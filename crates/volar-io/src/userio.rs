@@ -655,6 +655,45 @@ fn fortran_real(text: &[u8]) -> Option<f64> {
     Some(sign * v)
 }
 
+/// The input ended while a menu waited for a line (AVL stops with a Fortran
+/// end-of-file error there).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InputEnded;
+
+impl std::fmt::Display for InputEnded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the input ended while a menu waited for a line")
+    }
+}
+
+impl std::error::Error for InputEnded {}
+
+/// `ASKR(prompt, value)`: a blank line keeps `value`, and so does a null
+/// (`,`); a line whose first 80 characters are not a number asks again.
+///
+/// # Errors
+/// [`InputEnded`] when the input ends at the question.
+// Ported from AVL 3.52 userio.f: ASKR
+pub fn askr<'i>(
+    prompt: &str,
+    value: f64,
+    input: &mut impl Iterator<Item = &'i str>,
+    out: &mut String,
+) -> Result<f64, InputEnded> {
+    loop {
+        out.push('\n');
+        out.push_str(prompt);
+        out.push_str("   r>  ");
+        let l: String = input.next().ok_or(InputEnded)?.chars().take(80).collect();
+        if l.trim_matches(' ').is_empty() {
+            return Ok(value);
+        }
+        if let Ok(f) = read_reals(&l, 1) {
+            return Ok(f[0].value.unwrap_or(value));
+        }
+    }
+}
+
 /// `ASKC`'s split of a line into a 4-character upper-case command and
 /// the argument text.
 // Ported from AVL 3.52 userio.f: ASKC
@@ -944,5 +983,38 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod askr_tests {
+    use super::{InputEnded, askr};
+
+    fn ask(lines: &[&str], value: f64) -> (Result<f64, InputEnded>, String) {
+        let mut out = String::new();
+        let got = askr("Enter mass", value, &mut lines.iter().copied(), &mut out);
+        (got, out)
+    }
+
+    const PROMPT: &str = "\nEnter mass   r>  ";
+
+    /// T1876: ASKR keeps the value on a blank line, takes a number, asks
+    /// again (prompt repeated) after a line that is not a number, keeps the
+    /// value on a null (`,`), reads only the first 80 characters, and stops
+    /// when the input ends.
+    #[test]
+    fn askr_reads_as_avl() {
+        assert_eq!(ask(&[""], 3.0), (Ok(3.0), PROMPT.to_string()));
+        assert_eq!(ask(&["   "], 3.0).0, Ok(3.0));
+        assert_eq!(ask(&["2.5"], 3.0), (Ok(2.5), PROMPT.to_string()));
+        assert_eq!(ask(&[" -1e2 7"], 3.0).0, Ok(-100.0));
+        assert_eq!(ask(&["abc", "x1", "4"], 3.0), (Ok(4.0), PROMPT.repeat(3)));
+        assert_eq!(ask(&[","], 3.0).0, Ok(3.0));
+        let past_80 = format!("{}9", " ".repeat(80));
+        assert_eq!(ask(&[&past_80], 3.0).0, Ok(3.0));
+        let at_80 = format!("{}9", " ".repeat(79));
+        assert_eq!(ask(&[&at_80], 3.0).0, Ok(9.0));
+        assert_eq!(ask(&["abc"], 3.0), (Err(InputEnded), PROMPT.repeat(2)));
+        assert_eq!(ask(&[], 3.0).0, Err(InputEnded));
     }
 }

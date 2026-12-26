@@ -11,8 +11,7 @@ use volar_cli::mrf_diff::{Mismatch, compare};
 /// they differ or can't be read.
 pub fn run(a: &Path, b: &Path, tol: f64) -> ExitCode {
     let read = |p: &Path| {
-        std::fs::read(p)
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
+        volar_io::text::read_text(p)
             .map_err(|e| eprintln!("volar diff-mrf: can't read {}: {e}", p.display()))
     };
     let (Ok(ta), Ok(tb)) = (read(a), read(b)) else {

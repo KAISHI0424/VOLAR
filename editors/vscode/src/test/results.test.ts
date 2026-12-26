@@ -1585,6 +1585,46 @@ suite("results panel", () => {
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   });
+  // T3179: with volar.forceOptions a run takes AVL's force options, and the
+  // headings of the results and of the root locus plot say so.
+  test("volar.forceOptions switches AVL's force options", async () => {
+    const bd = path.resolve(__dirname, "../../../../reference/avl-3.52/runs/bd.avl");
+    const uri = vscode.Uri.file(bd);
+    await vscode.window.showTextDocument(uri);
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { results, runner, roots } = await ext.activate();
+    assert.ok(results && runner && roots);
+    const config = () => vscode.workspace.getConfiguration("volar");
+    const run = async () => {
+      const answer = await runner.run(uri, 1);
+      const cases = (answer?.result as { cases?: { totals: Record<string, number> }[] } | null)?.cases;
+      return { answer, heading: results.current?.heading ?? "", totals: cases?.[0]?.totals };
+    };
+    const plain = await run();
+    await config().update("forceOptions", ["trailing-legs", "body-velocity"], vscode.ConfigurationTarget.Global);
+    try {
+      const got = await run();
+      if (solved(got.answer) && solved(plain.answer)) {
+        const said = ", with the trailing legs' forces, with the bodies' velocity at the vortices";
+        assert.strictEqual(got.heading, plain.heading + said);
+        assert.notDeepStrictEqual(got.totals, plain.totals);
+        const drawn = new Promise<void>((resolve) => {
+          const d = roots.onDidDraw((r) => {
+            if (r.title === `bd.avl, every run case${said}`) {
+              d.dispose();
+              resolve();
+            }
+          });
+        });
+        await roots.show(uri);
+        await drawn;
+      }
+    } finally {
+      await config().update("forceOptions", undefined, vscode.ConfigurationTarget.Global);
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    }
+  });
   test("saving the .avl file re-runs the shown case, unless volar.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);

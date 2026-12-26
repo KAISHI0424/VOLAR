@@ -103,6 +103,35 @@ export function ranPolars(a: RunAnswer | null): string | undefined {
   return typeof file === "string" ? file : undefined;
 }
 
+/**
+ * T3179: the force options the run `a` had (`volar.forceOptions`), by their
+ * names there: from its result's `force_options`, which `volar solve` has at
+ * the top and `volar modes` in each case; none for a run without them.
+ */
+export function ranForces(a: RunAnswer | null): string[] {
+  type Told = { force_options?: { trailing_legs?: unknown; profile_drag?: unknown; body_velocity?: unknown } | null };
+  const result = a?.result as (Told & { cases?: Told[] }) | null | undefined;
+  const told = result?.force_options ?? (Array.isArray(result?.cases) ? result.cases[0]?.force_options : undefined);
+  return [
+    ...(told?.trailing_legs === true ? ["trailing-legs"] : []),
+    ...(told?.profile_drag === false ? ["no-profile-drag"] : []),
+    ...(told?.body_velocity === true ? ["body-velocity"] : []),
+  ];
+}
+
+const FORCE_WORDS: Record<string, string> = {
+  "trailing-legs": "with the trailing legs' forces",
+  "no-profile-drag": "without profile drag",
+  "body-velocity": "with the bodies' velocity at the vortices",
+};
+
+/** T3002, T3179: what a heading says of the run `a`'s settings: ", with test.polars, with the trailing legs' forces". */
+export function ranWith(a: RunAnswer | null): string {
+  const polars = ranPolars(a);
+  const said = [...(polars === undefined ? [] : [`with ${polars}`]), ...ranForces(a).map((f) => FORCE_WORDS[f])];
+  return said.map((s) => `, ${s}`).join("");
+}
+
 /** T2694: the `volar/run` parameters for the vortex forces of the run `e`: its case and trim, nothing else. */
 export function forcesParams(e: RunEvent): Record<string, unknown> {
   const { trimCl, trimVelocity, zeroMoments } = e;
@@ -113,6 +142,8 @@ export function forcesParams(e: RunEvent): Record<string, unknown> {
     forces: true,
     // T3002: with the section polars the run had, whatever the setting is now.
     ...(ranPolars(e.answer) === undefined ? {} : { sectionPolars: true }),
+    // T3179: and its force options.
+    ...(ranForces(e.answer).length === 0 ? {} : { forceOptions: ranForces(e.answer) }),
   };
 }
 
@@ -127,6 +158,8 @@ export interface ModesSettings {
   readonly technologyFactor?: number;
   /** T3002: `volar.sectionPolars`, every run with the NAME.polars beside its file. */
   readonly sectionPolars?: boolean;
+  /** T3179: `volar.forceOptions`, AVL's force options of every run. */
+  readonly forceOptions?: readonly string[];
 }
 
 /**
@@ -154,6 +187,7 @@ export function runParams(
       ? { technologyFactor: settings.technologyFactor }
       : {}),
     ...(settings.sectionPolars === true ? { sectionPolars: true } : {}),
+    ...((settings.forceOptions ?? []).length > 0 ? { forceOptions: settings.forceOptions } : {}),
     ...(opts.modes === true ? { modes: true } : {}),
     ...(opts.convergence === true ? { convergence: true } : {}),
     ...(opts.shear === true ? { shear: true } : {}),

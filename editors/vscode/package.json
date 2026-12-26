@@ -545,6 +545,25 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "Run a model `NAME.avl` that has a `NAME.polars` beside it with those section polars, from the next run on: each strip's profile drag and moment come from its airfoils' tables (`volar solve --polars`), also in trims, stability derivatives and modes. The results' heading then names the file. **VOLAR: New Section Polars File** starts one."
+        },
+        "volar.forceOptions": {
+          "type": "array",
+          "default": [],
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "trailing-legs",
+              "no-profile-drag",
+              "body-velocity"
+            ],
+            "enumDescriptions": [
+              "Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T)",
+              "Leave out the profile drag of the file's CDCL lines (AVL's option V switched off); not with section polars",
+              "Let the vortices' bound legs see the bodies' velocity too (AVL's option N)"
+            ]
+          },
+          "markdownDescription": "The force options of AVL's `OPER` menu (its `O` menu) for runs, trims, stability derivatives and modes, from the next run on (`volar solve --trailing-legs`, `--no-profile-drag`, `--body-velocity`). The results' heading then names them. None is AVL's own start."
         }
       }
     },

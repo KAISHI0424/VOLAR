@@ -335,14 +335,17 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     if let (Some(out), Some(sink)) = (&model.listings.output, &model.sink) {
         let text = sink.borrow();
         if !text.is_empty() {
+            // `volar pressures --format avl` writes AVL's own cpoml.dat.
+            let avls = model.listings.pressures == Some(Some(volar_cli::cli::PressureFormat::Avl));
+            let bytes = crate::check::file_text(&text, avls && model.latin1);
             let written = if model.listings.force {
-                std::fs::write(out, text.as_bytes())
+                std::fs::write(out, bytes)
             } else {
                 std::fs::OpenOptions::new()
                     .write(true)
                     .create_new(true)
                     .open(out)
-                    .and_then(|mut f| f.write_all(text.as_bytes()))
+                    .and_then(|mut f| f.write_all(&bytes))
             };
             if let Err(e) = written {
                 return fail(format!("can't write {}: {e}", out.display()));
@@ -399,7 +402,7 @@ impl Model<'_> {
         // `volar shear --mrf FILE` (T734): the MRF text of every case solved,
         // written once they are all done.
         let write_mrf = || match &model.listings.mrf_file {
-            Some(out) => std::fs::write(out, model.mrf_text.borrow().as_bytes())
+            Some(out) => std::fs::write(out, model.avl_bytes(&model.mrf_text.borrow()))
                 .map_err(|e| format!("can't write {}: {e}", out.display())),
             None => Ok(()),
         };
@@ -1587,6 +1590,12 @@ impl Model<'_> {
         }
     }
 
+    /// `text` as the bytes AVL writes to a file (T3191): Latin-1 when the
+    /// `.avl` file is.
+    fn avl_bytes(&self, text: &str) -> Vec<u8> {
+        crate::check::file_text(text, self.latin1)
+    }
+
     /// With `--mrf FILE` (T734, T900), add the MRF files of `which` of
     /// `state` to what the file will hold.
     fn push_mrf(&self, state: &SolvedState, which: &[Listing]) -> Result<(), Stop> {
@@ -2009,8 +2018,9 @@ impl Model<'_> {
         let mut clamped = Vec::new();
         let (point, solution, steps) =
             match operating_point(run, &file.header, control_names.len(), case - 1, axes) {
-                Ok(_) if self.listings.trim => {
-                    // T738: AVL's X command runs EXEC on a direct case too.
+                // T738: AVL's X command runs EXEC on a direct case too, and
+                // a lift drives alpha in AVL's default case (T3199).
+                Ok(_) if self.listings.trim || self.overrides.cl.is_some() => {
                     let t = self.timed(TRIM_STAGE, || self.exec_case(case))?;
                     clamped = self.warn_trimmed_clamps(case, &t.point)?;
                     (t.point, t.solution, t.steps)
@@ -2256,7 +2266,8 @@ impl Model<'_> {
             SurveyFormat::Vtk(shapes) => volar_cli::survey::survey_vtk(&state, points, &v, shapes),
             SurveyFormat::Json => {
                 let head = self.case_json(case, title);
-                let v = volar_cli::survey::survey_json(head, &state, points, &v);
+                let mut v = volar_cli::survey::survey_json(head, &state, points, &v);
+                volar_cli::force_options::add_json(&mut v, self.listings.forces);
                 format!("{v}\n")
             }
         })
@@ -2275,7 +2286,8 @@ impl Model<'_> {
             .map_err(|_| Stop::Error(volar_cli::survey::no_pressures(self.name, self.mesh)))?;
         let Some(format) = format else {
             let (head, state) = (self.case_json(case, title), self.survey_state(point));
-            let v = volar_cli::survey::pressures_json(head, &state, &surfaces);
+            let mut v = volar_cli::survey::pressures_json(head, &state, &surfaces);
+            volar_cli::force_options::add_json(&mut v, self.listings.forces);
             return Ok(format!("{v}\n"));
         };
         Ok(match format {
@@ -2843,6 +2855,10 @@ impl Model<'_> {
     /// The text `volar solve` prints for run case `case`: FT, then the
     /// listings asked for.
     fn listing(&self, case: usize) -> Result<String, Stop> {
+        volar_io::text::with_latin1_widths(self.latin1, || self.listing_text(case))
+    }
+
+    fn listing_text(&self, case: usize) -> Result<String, Stop> {
         let (file, mesh) = (self.file, self.mesh);
         let Solved {
             point,
@@ -2913,7 +2929,8 @@ impl Model<'_> {
         // the totals (FORMAT 1902 and 1905); none for a direct case.
         let mut out = String::new();
         if l.trace && !steps.is_empty() {
-            out += &String::from_utf8_lossy(&trim_listing(&file.control_name_bytes(), &steps));
+            let text = trim_listing(&file.control_name_bytes(), &steps);
+            out += &volar_io::text::decode(&text).text;
         }
         out += &total_forces_text(&head, &values, &controls, &designs);
         let (dir, xyz_ref) = (axes.dir(), point.xyz_ref);
@@ -2965,7 +2982,7 @@ impl Model<'_> {
             })?;
             let texts = [tot("TOT"), st, sb, sm, fn_, fs_];
             for (path, text) in mrf_files(folder, case).iter().zip(texts) {
-                std::fs::write(path, text)
+                std::fs::write(path, self.avl_bytes(&text))
                     .map_err(|e| Stop::Error(format!("can't write {}: {e}", path.display())))?;
             }
         }

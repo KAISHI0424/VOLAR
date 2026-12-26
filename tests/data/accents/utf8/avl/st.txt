@@ -1,0 +1,72 @@
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Flügel für 15° Schräglage, größer                     
+     # Surfaces =   5
+     # Strips   =  14
+     # Vortices =  36
+
+  Sref =  12.000       Cref =  1.0000       Bref =  12.000    
+  Xref = 0.25000       Yref =  0.0000       Zref = 0.50000E-01
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0° Schräge, größer                  
+
+  Alpha =   2.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   2.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =  -0.00163     Cltot =  -0.01510     Cl'tot =  -0.01506
+  CYtot =  -0.00883     Cmtot =  -0.08056
+  CZtot =  -0.33972     Cntot =   0.00114     Cn'tot =   0.00167
+
+  CLtot =   0.33945
+  CDtot =   0.01349
+  CDvis =   0.01000     CDind = 0.0034892
+  CLff  =   0.33943     CDff  = 0.0036793    | Trefftz
+  CYff  =  -0.00855         e =    0.8311    | Plane  
+
+   Klöppe         =   1.50000
+   Querruder_groß =   2.00000
+   Höhe           =   0.00000
+   Ruder           =   0.00000
+
+ ---------------------------------------------------------------
+
+ Stability-axis derivatives...
+
+                             alpha                beta
+                  ----------------    ----------------
+ z' force CL |    CLa =   5.726231    CLb =  -0.020161
+ y  force CY |    CYa =   0.002126    CYb =  -0.153626
+ x  force CD |    CDa =   0.112449    CDb =  -0.008077
+ x' mom.  Cl'|    Cla =   0.000274    Clb =  -0.086399
+ y  mom.  Cm |    Cma =  -2.325716    Cmb =  -0.002348
+ z' mom.  Cn'|    Cna =   0.003883    Cnb =   0.037977
+
+                     roll rate  p'      pitch rate  q'        yaw rate  r'
+                  ----------------    ----------------    ----------------
+ z' force CL |    CLp =   0.001982    CLq =  12.286385    CLr =  -0.057174
+ y  force CY |    CYp =  -0.155950    CYq =   0.012435    CYr =   0.108859
+ x  force CD |    CDp =  -0.019877    CDq =   0.105716    CDr =   0.002936
+ x' mom.  Cl'|    Clp =  -0.607136    Clq =   0.008308    Clr =   0.078732
+ y  mom.  Cm |    Cmp =  -0.003716    Cmq = -20.031162    Cmr =   0.030837
+ z' mom.  Cn'|    Cnp =  -0.017198    Cnq =  -0.011643    Cnr =  -0.031452
+
+                  Klöppe      d01     Querruder_gr d02     Höhe        d03     Ruder        d04 
+                  ----------------    ----------------    ----------------    ----------------
+ z' force CL |   CLd01 =   0.027591   CLd02 =   0.000023   CLd03 =   0.007987   CLd04 =   0.000001
+ y  force CY |   CYd01 =  -0.000001   CYd02 =  -0.001551   CYd03 =  -0.000002   CYd04 =  -0.001518
+ x  force CD |   CDd01 =   0.000650   CDd02 =   0.000126   CDd03 =   0.000215   CDd04 =  -0.000008
+ x' mom.  Cl'|   Cld01 =  -0.000008   Cld02 =  -0.006003   Cld03 =  -0.000001   Cld04 =  -0.000062
+ y  mom.  Cm |   Cmd01 =  -0.004191   Cmd02 =   0.000019   Cmd03 =  -0.030284   Cmd04 =  -0.000012
+ z' mom.  Cn'|   Cnd01 =  -0.000014   Cnd02 =   0.000169   Cnd03 =   0.000000   Cnd04 =   0.000522
+ Trefftz drag| CDffd01 =   0.000632 CDffd02 =   0.000182 CDffd03 =   0.000219 CDffd04 =   0.000046
+ span eff.   |    ed01 =  -0.007783    ed02 =  -0.040769    ed03 =  -0.010236    ed04 =  -0.010119
+
+
+
+ Neutral point  Xnp =   0.656151
+
+ Clb Cnr / Clr Cnb  =   0.908832    (  > 1 if spirally stable )

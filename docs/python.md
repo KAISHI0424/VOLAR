@@ -1,0 +1,259 @@
+# VOLAR from Python, step by step
+
+This page is for someone who has never used VOLAR. It goes from installing the
+package to a first solve, a drag polar, a trimmed airplane, its stability and a
+sweep of a design. Each block of code goes on from the one before it, so paste
+them in order into one Python session or notebook. The box under a block shows
+what it prints; a test runs the whole page and compares them.
+
+The package's [own page](../python/volar-py/README.md) lists every function
+with all its options.
+
+## 1. Install it
+
+```
+pip install volar
+```
+
+There are ready builds for Windows, macOS and Linux with Python 3.9 or later.
+This page needs version 0.0.2 or later; if `pip` still gives you 0.0.1, build
+the package from this repository as the end of its own page says.
+
+## 2. Get an airplane
+
+VOLAR reads the files of MIT's AVL. An airplane is up to three files with the
+same name in one folder:
+
+| File | What it holds |
+|---|---|
+| `plane.avl` | the shape: wing, tail, fin and which sections carry a control surface |
+| `plane.run` | the run cases: the flight conditions to look at |
+| `plane.mass` | the mass, the center of gravity and the inertias, with the units |
+
+Only the `.avl` file is needed for the forces. The stability of the motion
+needs all three.
+
+This page uses AVL's own sample. Copy `plane.avl`, `plane.run` and
+`plane.mass` from [reference/avl-3.52/runs](../reference/avl-3.52/runs) into
+your folder and start Python there. The sample is a small airplane of 15 feet
+span, in feet and slugs.
+
+## 3. Solve the first case
+
+```python
+import volar
+
+case = volar.solve("plane.avl")
+totals = case["totals"]
+print("angle of attack:", round(case["state"]["alpha"], 2), "deg")
+print("CL:", round(totals["CL"], 4))
+print("CD:", round(totals["CD"], 5))
+for control in case["controls"]:
+    print(control["name"], round(control["deflection"], 2) + 0.0, "deg")
+```
+
+```text
+angle of attack: -0.15 deg
+CL: 0.3905
+CD: 0.01103
+aileron 0.0 deg
+elevator 0.95 deg
+rudder 0.0 deg
+```
+
+`plane.run` asks for a lift coefficient of 0.39 and no pitching moment, and
+VOLAR found the angle of attack and the elevator that give them. The lift and
+drag coefficients are about the wing area in the `.avl` file. The drag is the
+drag due to lift plus a constant from the `.run` file; VOLAR, as AVL, does not
+work out the friction of a wing by itself.
+
+`case` is a plain dict. `case.keys()` lists what is in it, such as the
+`surfaces` and their `strips`, the slices each wing is cut into:
+
+```python
+for surface in case["surfaces"]:
+    print(surface["name"], len(surface["strips"]), "strips, CL", round(surface["CL"], 4) + 0.0)
+```
+
+```text
+WING 16 strips, CL 0.1944
+WING (YDUP) 16 strips, CL 0.1944
+STAB 7 strips, CL 0.0008
+STAB (YDUP) 7 strips, CL 0.0008
+FIN 10 strips, CL 0.0
+```
+
+`YDUP` marks the mirror image of a surface: the other half of the wing.
+
+## 4. Draw a drag polar
+
+Ask for a lift coefficient with `cl=` and VOLAR finds the angle of attack. With
+`cm_zero="elevator"` the elevator balances the airplane at each point too:
+
+```python
+print("  CL   alpha  elevator      CD")
+for cl in [0.2, 0.4, 0.6, 0.8]:
+    case = volar.solve("plane.avl", cl=cl, cm_zero="elevator")
+    alpha = case["state"]["alpha"]
+    elevator = case["controls"][1]["deflection"]
+    print(f"{cl:4.1f} {alpha:7.2f} {elevator:9.2f} {case['totals']['CD']:8.5f}")
+```
+
+```text
+  CL   alpha  elevator      CD
+ 0.2   -2.03      2.44  0.00905
+ 0.4   -0.05      0.87  0.01117
+ 0.6    1.93     -0.70  0.01470
+ 0.8    3.93     -2.29  0.01966
+```
+
+The elevator goes from down (positive) to up as the airplane flies slower.
+
+For many points at given angles, `volar.grid` is much faster, because the
+expensive part of the work is done once. It returns a dict of numpy arrays, one
+entry per point, and its angles are in radians:
+
+```python
+import numpy as np
+
+table = volar.grid("plane.avl", {"alpha": [-4, 0, 4, 8], "elevator": [0]})
+for alpha, cl, cd in zip(np.degrees(table["alpha"]), table["CL"], table["CD"]):
+    print(f"{alpha:4.0f} {cl:7.4f} {cd:8.5f}")
+```
+
+```text
+  -4 -0.0414  0.00876
+   0  0.3964  0.01116
+   4  0.8320  0.02053
+   8  1.2617  0.03659
+```
+
+To plot it: `import matplotlib.pyplot as plt; plt.plot(table["CD"],
+table["CL"]); plt.show()`. A `pandas.DataFrame(table)` works too.
+
+The lift goes on rising in a straight line past the angle where a real wing
+stalls: the `.avl` file says nothing about that. `volar.stall_polar` works it
+out when you give it measured data of the wing's sections.
+
+## 5. See whether it is stable
+
+The stability derivatives say how the forces and moments change with the angles
+and the rotation rates. `CLa` is the change of the lift with the angle of
+attack, `Cma` of the pitching moment, both per radian:
+
+```python
+answer = volar.derivatives("plane.avl")
+d = answer["derivatives"]
+print("CLa:", round(d["CLa"], 3))
+print("Cma:", round(d["Cma"], 3))
+cg = volar.solve("plane.avl")["reference"]["xyz"][0]
+chord = volar.solve("plane.avl")["reference"]["Cref"]
+margin = (answer["neutral_point"] - cg) / chord
+print(f"static margin: {100 * margin:.1f} % of the chord")
+```
+
+```text
+CLa: 6.265
+Cma: -2.777
+static margin: 44.3 % of the chord
+```
+
+A negative `Cma` turns the nose back down after a gust: the airplane is stable
+in pitch. The static margin says the same as a distance: how far the center of
+gravity is ahead of the neutral point, the place where that would stop.
+
+`volar.modes` goes a step further. It finds the natural motions of the airplane
+after a disturbance, from the derivatives and the masses:
+
+```python
+for mode in volar.modes("plane.avl")["modes"]:
+    if mode["im"] < 0:
+        continue  # the other half of an oscillation's pair
+    if mode["time_to_half"]:
+        dies = f"halves in {mode['time_to_half']:.2f} s"
+    else:
+        dies = f"doubles in {mode['time_to_double']:.2f} s"
+    print(f"{mode['name']:12} {dies}")
+```
+
+```text
+roll         halves in 0.05 s
+short_period halves in 0.10 s
+dutch_roll   halves in 2.78 s
+phugoid      halves in 106.95 s
+spiral       doubles in 40.72 s
+```
+
+Four of the five motions die out. The spiral, a slow roll into a turn, grows,
+but takes 41 seconds to double, which leaves a pilot plenty of time.
+
+To see a motion, move a control: this is the pitch angle, in degrees, after
+the elevator goes up by one degree and stays there.
+
+```python
+motion = volar.response("plane.avl", control="elevator", step=-1)
+for seconds in [0, 1, 2, 4]:
+    row = np.searchsorted(motion["t"], seconds)
+    print(seconds, "s:", round(np.degrees(motion["theta"][row]), 1) + 0.0)
+```
+
+```text
+0 s: 0.0
+1 s: 5.0
+2 s: 9.0
+4 s: 10.5
+```
+
+## 6. Change the design
+
+A sweep file lists what to change in the model and what to write down for each
+point. This one raises the wing tips, from flat to a foot and a half (the sample
+has half a foot), and looks at the spiral again:
+
+```python
+text = """
+[sweep]
+model = "plane.avl"
+mass = "plane.mass"
+run = "plane.run"
+
+[[parameter]]
+path = "WING.section2.zle"     # the height of the wing's second section
+values = [0.0, 0.5, 1.0, 1.5]
+
+[output]
+columns = ["CD", "spiral.re", "dutch_roll.zeta"]
+"""
+with open("dihedral.toml", "w") as f:
+    f.write(text)
+
+table = volar.sweep("dihedral.toml")
+for k, height in enumerate(table["WING.section2.zle"]):
+    spiral, damping = table["spiral.re"][k], table["dutch_roll.zeta"][k]
+    print(f"{height:3.1f} ft  spiral {spiral:7.4f}  dutch roll damping {damping:6.3f}")
+```
+
+```text
+0.0 ft  spiral  0.0695  dutch roll damping  0.157
+0.5 ft  spiral  0.0170  dutch roll damping  0.123
+1.0 ft  spiral -0.0279  dutch roll damping  0.097
+1.5 ft  spiral -0.0661  dutch roll damping  0.079
+```
+
+A negative `spiral.re` is a spiral that dies out. More dihedral cures the
+spiral and takes damping from the dutch roll, a trade every airplane designer
+meets. The model file itself is not changed.
+
+[Sweep files](sweep.md) describes everything a sweep can change and list.
+
+## What next
+
+- `volar.check("plane.avl")` reads your own model and lists its mistakes and
+  warnings before you trust its numbers.
+- `help(volar.solve)` prints everything a function takes and returns.
+- The package's [own page](../python/volar-py/README.md) has the loads for a
+  structure, the pressures, section polars, stall and gain and phase of
+  dampers.
+- [Trim](trim.md), [polars](polars.md) and [dynamics](dynamics.md) explain how
+  VOLAR works its numbers out and where they come from in AVL.
+- The [recipes](cli-recipes.md) do the same from the command line.

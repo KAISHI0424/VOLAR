@@ -21,6 +21,12 @@ pub fn formatted(file: &volar_io::avl::AvlFile, latin1: bool) -> Result<Vec<u8>,
     Ok(file_text(&text, latin1))
 }
 
+/// Whether the file at `path` is read as Latin-1 (`false` when it can't be
+/// read: the command says so itself).
+pub fn is_latin1(path: &Path) -> bool {
+    std::fs::read(path).is_ok_and(|b| volar_io::text::decode(&b).latin1)
+}
+
 /// Text that came from the file, in the bytes `volar check` prints: for a
 /// file read as Latin-1, each character as its Latin-1 byte, as AVL prints
 /// the bytes it read (T236); otherwise UTF-8. A message with a character

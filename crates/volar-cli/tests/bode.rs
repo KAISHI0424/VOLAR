@@ -331,9 +331,29 @@ fn refusals() {
             &["--gust=w", "--frequency=1:2"],
             "must be FROM:TO:COUNT, such as 10:30:21",
         ),
-        (&["--gust=w", "--control=elevator"], "cannot be used with"),
+        (
+            &["--gust=w", "--control=elevator"],
+            "the argument '--gust <AXIS>' cannot be used with '--control <NAME>'",
+        ),
+        (
+            &["--loop=q=1", "--gust=w"],
+            "the argument '--loop <STATE=GAIN>' cannot be used with '--gust <AXIS>'",
+        ),
+        (
+            &["--loop=q=1"],
+            "error: the following required arguments were not provided:
+  <--control <NAME>|--gust <AXIS>>
+
+Usage: volar bode",
+        ),
         (&["--gust=q"], "possible values: u, v, w"),
-        (&[], "--control <NAME>"),
+        (
+            &[],
+            "error: the following required arguments were not provided:
+  <--control <NAME>|--gust <AXIS>>
+
+Usage: volar bode",
+        ),
         (
             &["--gust=w", "--polars=x", "--approximate"],
             "cannot be used with",

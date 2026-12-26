@@ -19,6 +19,7 @@ use crate::startup::{TWO_ENCODINGS, plain_names, plain_titles};
 use volar_aero::oper::{OperContext, OperStop, RunFiles, oper_session};
 use volar_aero::operx::OperSolver;
 use volar_aero::options::OperOptions;
+use volar_aero::plotmenu::{PlotOptions, plot_menu};
 use volar_aero::refmenu::References;
 use volar_dyn::modemenu::{
     EigFolder, EigSave, ModeContext, ModeSession, ModeStop, mode_session_with_files,
@@ -150,8 +151,12 @@ pub fn run(
     } else {
         std::fs::read(keys_path)
     };
-    let keys = match read {
-        Ok(b) => String::from_utf8_lossy(&b).replace("\r\n", "\n"),
+    // The answers are read as AVL's files are: UTF-8, or a byte per character.
+    let (mut keys, mut keys_latin1) = match read {
+        Ok(b) => {
+            let d = volar_io::text::decode(&b);
+            (d.text.replace("\r\n", "\n"), d.latin1)
+        }
         Err(e) => return fail(format!("can't read {keys_name}: {e}")),
     };
     // T1056: like AVL, a name that can't be opened is tried with `.avl`.
@@ -185,14 +190,19 @@ pub fn run(
         RunFile::Read { tables, .. } if tables.nrun > 0 => tables.clone(),
         _ => default_tables(&case, mesh.n_controls),
     };
-    // With a mass file of bytes that are not UTF-8 every text is printed a
-    // byte per character from here on.
-    if !latin1 && case.mass.as_ref().is_some_and(|m| m.latin1) {
+    // With a mass file or answers of bytes that are not UTF-8 every text is
+    // printed a byte per character from here on.
+    if !latin1 && (keys_latin1 || case.mass.as_ref().is_some_and(|m| m.latin1)) {
         if !(plain_names(&case.avl) && plain_titles(&tables)) {
             eprintln!("volar replay: {name}: not replayed by VOLAR: {TWO_ENCODINGS}");
             return ExitCode::from(2);
         }
         latin1 = true;
+    }
+    // T3192: AVL keeps the bytes of UTF-8 answers beside such texts.
+    if latin1 && !keys_latin1 {
+        keys = keys.bytes().map(char::from).collect();
+        keys_latin1 = true;
     }
     let mut units = case
         .mass
@@ -234,6 +244,7 @@ pub fn run(
     );
     let mut solver = OperSolver::new(case, mesh);
     let mut session = ModeSession::default();
+    let mut plots = PlotOptions::default();
     let (mut irun, mut irune) = (1, 0);
     let count = keys.lines().count();
     let mut told = volar_cli::progress::Lines::default();
@@ -299,8 +310,9 @@ pub fn run(
                 } else {
                     (b"", arg.chars().take(80).collect())
                 };
-                // T1550: of a session of bytes, each byte a character.
-                let title = if latin1 {
+                // T1550: of a session of bytes, each byte a character (T3167:
+                // which answers of bytes already are).
+                let title = if latin1 && !keys_latin1 {
                     title.bytes().take(80).map(char::from).collect()
                 } else {
                     title
@@ -396,7 +408,8 @@ pub fn run(
                 } else {
                     fmsdef = arg.clone();
                 }
-                let name = fmsdef.trim_matches(' ').to_string();
+                let name =
+                    volar_io::text::typed_file_name(fmsdef.trim_matches(' '), latin1).into_owned();
                 fmsdef.clone_from(&name);
                 match std::fs::read(files_dir.join(&name)) {
                     Err(_) => {
@@ -438,7 +451,7 @@ pub fn run(
             // the menus' options stay, the state and the solution go.
             "LOAD" => {
                 let mut text = Vec::new();
-                let read = loaded.read(&arg, || lines.next(), &files_dir, &mut text);
+                let read = loaded.read((&arg, latin1), || lines.next(), &files_dir, &mut text);
                 if !json {
                     let _ = stdout.write_all(&text);
                 }
@@ -547,6 +560,19 @@ pub fn run(
                     solver.last = None;
                 }
             }
+            // T3128: AVL's plot options, which VOLAR's plots don't use.
+            "PLOP" => {
+                let mut text = String::new();
+                let end = plot_menu(&mut plots, &mut lines.by_ref(), &mut text);
+                if !json {
+                    let _ = stdout.write_all(text.as_bytes());
+                }
+                segments.push(text.into_bytes());
+                if end.is_err() {
+                    stop = Some(stop_message(&keys_name, "PLOP", None, ENDED.to_string()));
+                    break;
+                }
+            }
             // T1056: `TIME` (avl.f) is not in AVL 3.52.
             "TIME" => {
                 let text = b" ** TIME domain operation not available\n";
@@ -619,13 +645,15 @@ pub fn run(
                         title: &avl.header.title,
                         files: &mut eig_files,
                     };
-                    mode_session_with_files(
-                        &mut session,
-                        &mut cx,
-                        lines.by_ref(),
-                        |p| std::fs::read_to_string(files_dir.join(p)),
-                        Some(save),
-                    )
+                    volar_io::text::with_latin1_widths(latin1, || {
+                        mode_session_with_files(
+                            &mut session,
+                            &mut cx,
+                            lines.by_ref(),
+                            |p| volar_io::text::read_text(&files_dir.join(p)),
+                            Some(save),
+                        )
+                    })
                 };
                 let text = crate::check::file_text(&text, latin1);
                 if !json {
@@ -648,7 +676,7 @@ pub fn run(
             // T2788: AVL's answer (FORMAT 1050) to a command it does not
             // have. A letter beyond ASCII could be cut inside its bytes; `MSET`
             // gets here with an index that is not a whole number.
-            other if other.is_ascii() && !["MSET", "PLOP"].contains(&other) => {
+            other if other.is_ascii() && other != "MSET" => {
                 let text = format!(" {other} command not recognized.  Type a \"?\" for list\n");
                 unknown
                     .get_or_insert_with(|| (at.get(), line.trim().to_string(), 0))

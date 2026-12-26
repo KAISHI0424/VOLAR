@@ -562,9 +562,13 @@ pub fn run(
     }
     let failed = !skipped.is_empty();
     let swept = polars.filter(|p| side_swept(p));
-    let eig_text = swept_eig_text(&eig_file(&loaded.file.header.title, &runs), swept);
+    // The files hold AVL's bytes: a Latin-1 file's names as Latin-1 (T3191).
+    let latin1 = crate::check::is_latin1(path);
+    let eig_text = volar_io::text::with_latin1_widths(latin1, || {
+        swept_eig_text(&eig_file(&loaded.file.header.title, &runs), swept)
+    });
     if let Some(eig) = eig
-        && let Err(e) = std::fs::write(eig, &eig_text)
+        && let Err(e) = std::fs::write(eig, crate::check::file_text(&eig_text, latin1))
     {
         return fail(format!("can't write {}: {e}", eig.display()));
     }
@@ -577,7 +581,10 @@ pub fn run(
     if let Some(system) = system {
         let blocks = runs.iter().zip(&systems);
         let text: Vec<u8> = blocks
-            .flat_map(|((k, _), s)| system_block((runs.len() > 1).then_some(*k), s, &controls))
+            .flat_map(|((k, _), s)| {
+                let text = system_block((runs.len() > 1).then_some(*k), s, &controls);
+                crate::check::file_text(&text, latin1)
+            })
             .collect();
         if let Err(e) = std::fs::write(system, text) {
             return fail(format!("can't write {}: {e}", system.display()));
@@ -801,9 +808,9 @@ fn system_block(
     case: Option<usize>,
     system: &volar_dyn::sysmat::StateSpace,
     controls: &[&[u8]],
-) -> Vec<u8> {
+) -> String {
     let head = case.map_or(String::new(), |k| format!(" Run case{k:3}...\n"));
-    (head + &volar_dyn::listing::sys_text(&system.a, &system.b, controls)).into_bytes()
+    head + &volar_dyn::listing::sys_text(&system.a, &system.b, controls)
 }
 
 /// T2746: the number a roll, spiral or phugoid mode's MIL-F-8785C level is

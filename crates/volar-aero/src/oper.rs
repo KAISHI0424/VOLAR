@@ -25,6 +25,7 @@ use volar_io::run::names::RunNames;
 use volar_io::run::read::{RunGetError, RunTables, read_error_message, read_run_bytes};
 use volar_io::run::tables::{Constraint, UnitNames, Variable, control_constraint_key};
 use volar_io::run::write::write_run;
+use volar_io::text::{byte_field, typed_file_name};
 use volar_io::userio::{Item, askc_split, getflt_fields, read_items};
 
 /// The command list of OPER's menu (format 1052), with its leading blank
@@ -68,17 +69,11 @@ pub const OPER_COMMANDS: &str = "
 /// another number of controls than the file declares.
 // Ported from AVL 3.52 aoper.f: OPER (label 800: formats 1050, 1052; CFRAC; CONLST)
 pub fn oper_menu(file: &AvlFile, tables: &RunTables, irun: usize) -> Result<Vec<u8>, NoConstraint> {
-    let title: String = tables.titles[irun - 1]
-        .as_deref()
-        .unwrap_or("")
-        .chars()
-        .take(40)
-        .collect();
-    let mut out = format!(
-        "\n Operation of run case {irun}/{}:  {title:<40}\n ==========================================================\n\n",
+    let title = byte_field(tables.titles[irun - 1].as_deref().unwrap_or(""), 40);
+    let mut out = volar_io::text::text_bytes(&format!(
+        "\n Operation of run case {irun}/{}:  {title}\n ==========================================================\n\n",
         tables.nrun
-    )
-    .into_bytes();
+    ));
     out.extend(constraint_table(
         file,
         &tables.icon[irun - 1],
@@ -229,7 +224,7 @@ pub fn oper_session<'i>(
 ) -> (Vec<u8>, Result<(), OperStop>) {
     let mut lines = input.into_iter();
     let mut out = Vec::new();
-    let r = run(cx, &mut lines, &mut out);
+    let r = volar_io::text::with_latin1_widths(cx.latin1, || run(cx, &mut lines, &mut out));
     (out, r)
 }
 
@@ -325,15 +320,10 @@ fn run<'i>(
             "N   " => {
                 let ir = *cx.irun;
                 let new = if arg.is_empty() {
-                    let old: String = t.titles[ir - 1]
-                        .as_deref()
-                        .unwrap_or("")
-                        .chars()
-                        .take(40)
-                        .collect();
-                    out.extend_from_slice(
-                        format!("\n Enter run case name:  {old:<40}\n").as_bytes(),
-                    );
+                    let old = byte_field(t.titles[ir - 1].as_deref().unwrap_or(""), 40);
+                    out.extend(volar_io::text::text_bytes(&format!(
+                        "\n Enter run case name:  {old}\n"
+                    )));
                     let answer: String = lines
                         .next()
                         .ok_or(OperStop::InputEnded)?
@@ -511,7 +501,9 @@ fn run<'i>(
                     let Some(files) = cx.files.as_deref() else {
                         return Err(OperStop::Unsupported(com));
                     };
-                    let path = files.dir.join(name.trim_end_matches(' '));
+                    let path = files
+                        .dir
+                        .join(&*typed_file_name(name.trim_end_matches(' '), cx.latin1));
                     write_listing(&path, &bytes, &note, out, lines)?;
                 }
             }
@@ -522,7 +514,7 @@ fn run<'i>(
                 if !name.trim_matches(' ').is_empty() {
                     // OPEN with STATUS='UNKNOWN': an old file is rewritten.
                     let dir = &cx.files.as_deref().expect("checked").dir;
-                    let path = dir.join(name.trim_end_matches(' '));
+                    let path = dir.join(&*typed_file_name(name.trim_end_matches(' '), cx.latin1));
                     let file = std::fs::File::create(&path)
                         .map_err(|e| OperStop::WriteFailed(format!("{}: {e}", path.display())))?;
                     forces = Some((name.to_string(), file));
@@ -712,7 +704,7 @@ pub fn case_command<'i>(
     }
     files.default_name = stripped(&files.default_name).to_string();
     let name = files.default_name.trim_end_matches(' ').to_string();
-    let path = files.dir.join(&name);
+    let path = files.dir.join(&*typed_file_name(&name, cx.latin1));
     let r = fetch(cx, &name, &path, &mut out, true).map(|_| ());
     (out, r)
 }
@@ -892,7 +884,7 @@ fn save_or_fetch<'i>(
     }
     // OPEN takes the name without its trailing blanks.
     let name = files.default_name.trim_end_matches(' ').to_string();
-    let path = files.dir.join(&name);
+    let path = files.dir.join(&*typed_file_name(&name, cx.latin1));
     let controls = cx.file.control_name_bytes();
     if save {
         if path.exists() {
@@ -995,9 +987,10 @@ fn run_file(
             });
             for ir in 1..=tables.nrun {
                 let title = tables.titles[ir - 1].as_deref().unwrap_or("");
-                let title: String = title.chars().take(40).collect();
+                let title =
+                    volar_io::text::with_latin1_widths(report.latin1, || byte_field(title, 40));
                 out.extend_from_slice(format!(" {ir:>4}: ").as_bytes());
-                out.extend(text_bytes(&format!("{title:<40}"), report.latin1));
+                out.extend(text_bytes(&title, report.latin1));
                 out.push(b'\n');
             }
             out.push(b'\n');

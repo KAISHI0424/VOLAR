@@ -2,6 +2,7 @@
 //! aoutput.f), as the text AVL prints.
 
 use volar_io::fortran_fmt::{fortran_f, fortran_g, fortran_i};
+pub(crate) use volar_io::text::byte_field;
 use volar_math::Portable;
 
 use crate::exec::{AxisOptions, OperatingPoint, Solution};
@@ -12,20 +13,6 @@ const DTR: f64 = std::f64::consts::PI / 180.0;
 
 /// The rule above and below the listing.
 const RULE: &str = " ---------------------------------------------------------------";
-
-/// `text` in a Fortran `CHARACTER*width` field: padded with blanks, or cut
-/// after `width` bytes. AVL cuts bytes; a character that would be split
-/// is left out whole (and its bytes padded with blanks), so the result is
-/// always `width` bytes of valid UTF-8.
-#[must_use]
-pub(crate) fn byte_field(text: &str, width: usize) -> String {
-    let mut end = text.len().min(width);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    let cut = &text[..end];
-    format!("{cut}{}", " ".repeat(width - cut.len()))
-}
 
 /// `SATYPE` from `GETSA`: the axis line of the listing (`CHARACTER*50`).
 // Ported from AVL 3.52 aoutput.f: GETSA

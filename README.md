@@ -6,6 +6,15 @@ aerodynamics and flight-dynamics program. Until December 2026 it was called RAVL
 It is a port of [AVL](https://web.mit.edu/drela/Public/web/avl/) 3.52 by Mark Drela and
 Harold Youngren (MIT).
 
+## Use it
+
+- From Python: `pip install volar`, then [VOLAR from Python, step by
+  step](docs/python.md).
+- On the command line: the `volar` program, with [recipes](docs/cli-recipes.md) and
+  [every command](docs/cli.md).
+- In VS Code: the [extension](editors/vscode/README.md) shows the model in 3D, runs its
+  cases and draws the results.
+
 ## Status
 
 Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
@@ -28,9 +37,9 @@ Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
 | Phase 9: Bridge to CFD and FEM (STL export) | 41 | 0 | 0 | 2 | 43 |
 | Phase 10: Fast iteration (improvement plan, Wave B) | 26 | 0 | 0 | 4 | 30 |
 | Phase 11: Accuracy (improvement plan, Wave A) | 866 | 9 | 2 | 6 | 883 |
-| Phase 12: Follow-ups | 894 | 87 | 0 | 7 | 988 |
+| Phase 12: Follow-ups | 912 | 86 | 0 | 7 | 1005 |
 | Things only Kaishi can provide | 6 | 0 | 0 | 0 | 6 |
-| **All** | **2837** | **99** | **2** | **45** | **2983** |
+| **All** | **2855** | **98** | **2** | **45** | **3000** |
 <!-- status:end -->
 
 ## License
