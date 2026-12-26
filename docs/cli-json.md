@@ -237,6 +237,13 @@ beside `plane.avl`:
 | `units` | object | The file's five quantities: `length` (`Lunit`), `mass` (`Munit`), `time` (`Tunit`), `gravity` (`g`) and `density` (`rho`) |
 | `derived_units` | object | `acceleration`, `area`, `density`, `force`, `inertia`, `velocity`, as AVL's `UNITSET` derives them |
 
+With `--apparent` (T3117) the object also has `apparent`, the apparent mass and
+inertia of the air around the configuration (`APPGET`, about the `.avl` file's
+origin): `mass` (`mxx`, `myy`, `mzz`, `mxy`, `mxz`, `myz`), `inertia` (the keys
+and signs of the airplane's own) and `surfaces`, for each surface of the `.avl`
+file its `name`, `mass` and `inertia`, which add up to the whole; a `YDUPLICATE`
+image counts with its surface.
+
 Each quantity in `units` and `derived_units` is `{"name": text, "name_bytes": [...], "value": number}`:
 the unit name, the name's bytes in the file (Latin-1 bytes for a file read
 as Latin-1), and the value. Names are whole: the text output cuts the

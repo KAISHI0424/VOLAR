@@ -540,6 +540,7 @@ pub fn file_json(path: &Path, lists: JsonLists, polars: Option<&Path>) -> (Strin
                     &m,
                     Some(&name),
                     file.header.xyz_ref,
+                    None,
                 ))
                 .expect("volar mass --json is JSON")
             })

@@ -213,6 +213,48 @@
             "velocity"
           ],
           "additionalProperties": false
+        },
+        "apparent": {
+          "description": "Only with --apparent (T3117): the air's apparent mass and inertia, all of it and each surface's",
+          "type": "object",
+          "properties": {
+            "mass": {
+              "$ref": "#/$defs/apparent_mass"
+            },
+            "inertia": {
+              "$ref": "#/$defs/apparent_inertia"
+            },
+            "surfaces": {
+              "description": "The .avl file's surfaces in its order, each with its YDUPLICATE image",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "mass": {
+                    "$ref": "#/$defs/apparent_mass"
+                  },
+                  "inertia": {
+                    "$ref": "#/$defs/apparent_inertia"
+                  }
+                },
+                "required": [
+                  "name",
+                  "mass",
+                  "inertia"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "mass",
+            "inertia",
+            "surfaces"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -256,6 +298,108 @@
         "file",
         "status",
         "error"
+      ],
+      "additionalProperties": false
+    },
+    "apparent_mass": {
+      "description": "Apparent mass of the air in each direction, in the named mass unit",
+      "type": "object",
+      "properties": {
+        "mxx": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "myy": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mzz": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mxy": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mxz": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "myz": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mxx",
+        "myy",
+        "mzz",
+        "mxy",
+        "mxz",
+        "myz"
+      ],
+      "additionalProperties": false
+    },
+    "apparent_inertia": {
+      "description": "Apparent inertia about the .avl file's origin, in the named inertia unit, with the signs of the airplane's own",
+      "type": "object",
+      "properties": {
+        "ixx": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "iyy": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "izz": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ixy": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ixz": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "iyz": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "ixx",
+        "iyy",
+        "izz",
+        "ixy",
+        "ixz",
+        "iyz"
       ],
       "additionalProperties": false
     }

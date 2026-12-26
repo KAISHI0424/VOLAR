@@ -211,9 +211,14 @@ pub enum Command {
         json: bool,
         /// Also print the apparent mass and inertia of the air around the
         /// .avl file's configuration after the summary, as AVL's start-up
-        /// does (text output only)
-        #[arg(long, conflicts_with = "json")]
+        /// does; with --json, `apparent`, with each surface's share
+        #[arg(long)]
         apparent: bool,
+        /// With --apparent: also print each surface's share of it in
+        /// percent, and all of it over the airplane's own mass and inertia
+        /// (VOLAR's own; an image counts with its surface)
+        #[arg(long, requires = "apparent")]
+        by_surface: bool,
     },
     /// Print a configuration (.avl) rewritten in VOLAR's layout (every value
     /// AVL reads is kept; comments and spacing are not)

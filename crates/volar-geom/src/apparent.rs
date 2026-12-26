@@ -9,7 +9,7 @@
 //! the spanwise axis. Image strips count like any other strip.
 
 use crate::Vec3;
-use crate::mesh::Mesh;
+use crate::mesh::{Mesh, Strip};
 use volar_math::Portable;
 
 /// Apparent mass and inertia sums for unit air density (`AMASS`, `AINER`),
@@ -83,11 +83,36 @@ pub fn apparent_mass(mesh: &Mesh, unitl: f64) -> ApparentMass {
 /// assert!((far.inertia[1][1] - near.inertia[1][1] - arm).abs() < 1e-12 * arm);
 /// ```
 pub fn apparent_mass_about(mesh: &Mesh, unitl: f64, about: Vec3) -> ApparentMass {
+    of_strips(&mesh.strips, unitl, about)
+}
+
+/// The share of each surface of the `.avl` file in [`apparent_mass`]
+/// (T3117, not in AVL): its strips and its `YDUPLICATE` image's, under its
+/// name, in the file's order. They add up to the whole.
+#[must_use]
+pub fn apparent_mass_by_surface(mesh: &Mesh, unitl: f64) -> Vec<(String, ApparentMass)> {
+    let mut shares = Vec::new();
+    let mut k = 0;
+    while k < mesh.surfaces.len() {
+        let mut strips = mesh.surface_strips(k);
+        let name = mesh.surfaces[k].name.clone();
+        k += 1;
+        while mesh.surfaces.get(k).is_some_and(|s| s.reflected) {
+            strips.end = mesh.surface_strips(k).end;
+            k += 1;
+        }
+        shares.push((name, of_strips(&mesh.strips[strips], unitl, Vec3::ZERO)));
+    }
+    shares
+}
+
+/// The sums of `strips`, with the inertia about `about`.
+fn of_strips(strips: &[Strip], unitl: f64, about: Vec3) -> ApparentMass {
     let pi = 4.0 * 1.0f64.patan();
     let (l3, l5) = (pow3(unitl), pow5(unitl));
     let mut mass = [[0.0; 3]; 3];
     let mut inertia = [[0.0; 3]; 3];
-    for s in &mesh.strips {
+    for s in strips {
         let cr = s.chord;
         let sr = s.chord * s.width;
         let un = [0.0, s.trefftz_normal_y, s.trefftz_normal_z];

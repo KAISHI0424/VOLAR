@@ -100,7 +100,8 @@ fn run(cli: Cli) -> ExitCode {
             avl,
             json,
             apparent,
-        } => mass::run(&file, avl.as_deref(), json, apparent),
+            by_surface,
+        } => mass::run(&file, avl.as_deref(), json, (apparent, by_surface)),
         Command::Fmt {
             file,
             check,

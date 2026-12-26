@@ -129,7 +129,9 @@ inertia about the origin less the one about the CG over the airplane's own:
 | Nacelle | 0.3 % | 0.2 % |
 | all | 13.2 % | 10.1 % |
 
-In roll it is below 0.05 %, since the CG is hardly above the origin.
+`volar mass b737.mass --apparent --by-surface` prints each surface's share of
+the whole apparent mass and inertia (T3117).
+In roll the shift is below 0.05 %, since the CG is hardly above the origin.
 VOLAR's modes are AVL's, about the origin; `volar modes
 --apparent-about-cg` takes the inertia about each case's CG
 (`crates/volar-cli/tests/apparent_about_cg.rs`, T2822).

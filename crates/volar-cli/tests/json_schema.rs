@@ -354,6 +354,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "limits",
             "wake_cores",
             "uses",
+            "apparent",
             "no_apparent_mass",
             "force_options",
         ];
@@ -446,6 +447,10 @@ fn mass_outputs() {
         n += 1;
     }
     assert!(n >= 50, "{n}");
+    // T3117: with the apparent mass.
+    let v = volar(&runs_dir(), &["mass", "--json", "--apparent", "bd.mass"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert_mutations_fail(&v, &s, "bd.mass --apparent");
     let v = volar(&runs_dir(), &["mass", "--json", "missing.mass"]);
     assert_eq!(check_against(&v, &s), None);
     assert_eq!(v["status"], "error");

@@ -77,7 +77,8 @@ Usage: `volar mass [OPTIONS] <FILE>`
 |--------|-------|---------|---------|
 | `--avl` | `<AVL>` |  | The .avl file whose reference point (Xref Yref Zref) the summary prints [default: NAME.avl beside the mass file NAME.mass, if any] |
 | `--json` |  |  | Print the summary as one JSON object (see docs/cli-json.md) |
-| `--apparent` |  |  | Also print the apparent mass and inertia of the air around the .avl file's configuration after the summary, as AVL's start-up does (text output only) |
+| `--apparent` |  |  | Also print the apparent mass and inertia of the air around the .avl file's configuration after the summary, as AVL's start-up does; with --json, `apparent`, with each surface's share |
+| `--by-surface` |  |  | With --apparent: also print each surface's share of it in percent, and all of it over the airplane's own mass and inertia (VOLAR's own; an image counts with its surface) |
 
 ## `volar fmt`
 
