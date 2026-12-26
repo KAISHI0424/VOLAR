@@ -1,0 +1,770 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ ** Open error on file: plane
+    Trying alternative: plane.avl
+
+ Reading file: plane.avl  ...
+
+ Configuration: Plane Vanilla                                               
+
+   Building surface: WING                                    
+  
+   Building duplicate image-surface: WING (YDUP)                             
+
+   Building surface: STAB                                    
+  
+   Building duplicate image-surface: STAB (YDUP)                             
+
+   Building surface: FIN                                     
+
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   56 Strips
+   56 Vortices
+
+    3 Control variables
+    0 Design parameters
+
+ ---------------------------------------------------------------
+ Trying to read file: plane.mass  ...
+
+ Mass distribution read ...
+
+ Mass        =   0.1773      Munit
+ Mass        =   0.1773      slug
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      ft
+
+ Ixx -Ixy -Ixz   |    1.350      -0.000      -0.000      |
+      Iyy -Iyz = |               0.7509      -0.000      |  slug-ft^2
+           Izz   |                            2.095      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slug
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slug-ft^2
+           Izz   |                           0.8543E-02  |
+
+ ---------------------------------------------------------------
+ Trying to read file: plane.run  ...
+
+
+ Run cases read  ...
+    1: -unnamed-                               
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>  
+ ** Open error on file: title
+    Trying alternative: title.avl
+
+ Reading file: title.avl  ...
+
+ Configuration: ﻿Marked                                                   
+
+   Building surface: Wing                                    
+
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    8 Strips
+   48 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Existing run cases will be used.
+ Issue CASE or CINI command if necessary.
+
+ AVL   c>  
+ Mass distribution read ...
+
+ Mass        =    1.000      Munit
+ Mass        =    1.000      kg
+
+ Ref. x,y,z  =   0.2500       0.000       0.000      Lunit
+ C.G. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =    0.000       0.000       0.000      m
+
+ Ixx -Ixy -Ixz   |    2.000      -0.000      -0.000      |
+      Iyy -Iyz = |                2.400      -0.000      |  kg-m^2
+           Izz   |                            2.800      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |                0.000       0.000      |  kg
+           mzz   |                            46.18      |
+
+ Ixx -Ixy -Ixz   |    561.6     -0.3699E-13   0.000      |
+      Iyy -Iyz = |                49.07       0.000      |  kg-m^2
+           Izz   |                            0.000      |
+
+ Use MSET to apply these mass,inertias to run cases
+
+ AVL   c>  
+ Mass        =    1.000      Munit
+ Mass        =    1.000      kg
+
+ Ref. x,y,z  =   0.2500       0.000       0.000      Lunit
+ C.G. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =    0.000       0.000       0.000      m
+
+ Ixx -Ixy -Ixz   |    2.000      -0.000      -0.000      |
+      Iyy -Iyz = |                2.400      -0.000      |  kg-m^2
+           Izz   |                            2.800      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |                0.000       0.000      |  kg
+           mzz   |                            46.18      |
+
+ Ixx -Ixy -Ixz   |    561.6     -0.3699E-13   0.000      |
+      Iyy -Iyz = |                49.07       0.000      |  kg-m^2
+           Izz   |                            0.000      |
+
+ AVL   c>  
+
+ Run cases read  ...
+    1: slow                                    
+
+
+ AVL   c>  
+ Operation of run case 1/1:  slow                                    
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   3.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>    Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)  
+   1 -0.000E+00 -0.000E+00  0.000E+00 -0.000E+00  0.000E+00
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: ﻿Marked                                                   
+     # Surfaces =   1
+     # Strips   =   8
+     # Vortices =  48
+
+  Sref =  6.0000       Cref =  1.0000       Bref =  6.0000    
+  Xref = 0.24630E-01   Yref =  0.0000       Zref = 0.22390    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: slow                                    
+
+  Alpha =   3.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   0.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =   0.00227     Cltot =   0.00779     Cl'tot =   0.00778
+  CYtot =   0.00000     Cmtot =  -0.06047
+  CZtot =  -0.29372     Cntot =  -0.00001     Cn'tot =  -0.00041
+
+  CLtot =   0.29343
+  CDtot =   0.01310
+  CDvis =   0.00835     CDind = 0.0047540
+  CLff  =   0.29368     CDff  = 0.0047570    | Trefftz
+  CYff  =   0.00000         e =    0.9619    | Plane  
+
+
+ ---------------------------------------------------------------
+
+ Operation of run case 1/1:  slow                                    
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   3.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>  
+ AVL   c>  
+ ** Open error on file: note
+    Trying alternative: note.avl
+
+ Reading file: note.avl  ...
+
+ Configuration: Marked                                                      
+
+   Building surface: Wing                                    
+
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    8 Strips
+   48 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Existing run cases will be used.
+ Issue CASE or CINI command if necessary.
+
+ AVL   c>   * Bad data line    1  ignored:  ﻿# A comment                                                                  
+
+ Mass distribution read ...
+
+ Mass        =    1.000      Munit
+ Mass        =    1.000      kg
+
+ Ref. x,y,z  =   0.2500       0.000       0.000      Lunit
+ C.G. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =    0.000       0.000       0.000      m
+
+ Ixx -Ixy -Ixz   |    2.000      -0.000      -0.000      |
+      Iyy -Iyz = |                2.400      -0.000      |  kg-m^2
+           Izz   |                            2.800      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |                0.000       0.000      |  kg
+           mzz   |                            46.18      |
+
+ Ixx -Ixy -Ixz   |    561.6     -0.3699E-13   0.000      |
+      Iyy -Iyz = |                49.07       0.000      |  kg-m^2
+           Izz   |                            0.000      |
+
+ Use MSET to apply these mass,inertias to run cases
+
+ AVL   c>  
+ Mass        =    1.000      Munit
+ Mass        =    1.000      kg
+
+ Ref. x,y,z  =   0.2500       0.000       0.000      Lunit
+ C.G. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =    0.000       0.000       0.000      m
+
+ Ixx -Ixy -Ixz   |    2.000      -0.000      -0.000      |
+      Iyy -Iyz = |                2.400      -0.000      |  kg-m^2
+           Izz   |                            2.800      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |                0.000       0.000      |  kg
+           mzz   |                            46.18      |
+
+ Ixx -Ixy -Ixz   |    561.6     -0.3699E-13   0.000      |
+      Iyy -Iyz = |                49.07       0.000      |  kg-m^2
+           Izz   |                            0.000      |
+
+ AVL   c>  
+
+ Run cases read  ...
+    1: slow                                    
+
+
+ AVL   c>  
+ Operation of run case 1/1:  slow                                    
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   3.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>    Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)  
+   1 -0.000E+00 -0.000E+00  0.000E+00 -0.000E+00  0.000E+00
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Marked                                                      
+     # Surfaces =   1
+     # Strips   =   8
+     # Vortices =  48
+
+  Sref =  6.0000       Cref =  1.0000       Bref =  6.0000    
+  Xref = 0.24630E-01   Yref =  0.0000       Zref = 0.22390    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: slow                                    
+
+  Alpha =   3.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   0.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =   0.00227     Cltot =   0.00779     Cl'tot =   0.00778
+  CYtot =   0.00000     Cmtot =  -0.06047
+  CZtot =  -0.29372     Cntot =  -0.00001     Cn'tot =  -0.00041
+
+  CLtot =   0.29343
+  CDtot =   0.01310
+  CDvis =   0.00835     CDind = 0.0047540
+  CLff  =   0.29368     CDff  = 0.0047570    | Trefftz
+  CYff  =   0.00000         e =    0.9619    | Plane  
+
+
+ ---------------------------------------------------------------
+
+ Operation of run case 1/1:  slow                                    
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   3.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>  
+ AVL   c>  
+ ** Open error on file: foil
+    Trying alternative: foil.avl
+
+ Reading file: foil.avl  ...
+
+ Configuration: Marked                                                      
+
+   Building surface: Wing                                    
+     Reading airfoil from file: foil.dat
+     Reading airfoil from file: foil.dat
+
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    8 Strips
+   48 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Existing run cases will be used.
+ Issue CASE or CINI command if necessary.
+
+ AVL   c>  
+ Operation of run case 1/1:  slow                                    
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   3.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>    Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)  
+   1 -0.000E+00 -0.000E+00  0.000E+00 -0.000E+00  0.000E+00
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Marked                                                      
+     # Surfaces =   1
+     # Strips   =   8
+     # Vortices =  48
+
+  Sref =  6.0000       Cref =  1.0000       Bref =  6.0000    
+  Xref = 0.24630E-01   Yref =  0.0000       Zref = 0.22390    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: slow                                    
+
+  Alpha =   3.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   0.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =  -0.00867     Cltot =   0.00781     Cl'tot =   0.00782
+  CYtot =   0.00000     Cmtot =   0.00606
+  CZtot =   0.00387     Cntot =   0.00042     Cn'tot =   0.00001
+
+  CLtot =  -0.00431
+  CDtot =   0.00845
+  CDvis =   0.00835     CDind = 0.0001036
+  CLff  =  -0.00431     CDff  = 0.0001037    | Trefftz
+  CYff  =   0.00000         e =    0.0095    | Plane  
+
+
+ ---------------------------------------------------------------
+
+ Operation of run case 1/1:  slow                                    
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   3.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>  
+ AVL   c>  
+ ** Open error on file: widefoil
+    Trying alternative: widefoil.avl
+
+ Reading file: widefoil.avl  ...
+
+ Configuration: Marked                                                      
+
+   Building surface: Wing                                    
+     Reading airfoil from file: widefoil.dat
+
+ File READ error:  widefoil.dat  
+ **   Airfoil file not found  : widefoil.dat
+ **   Using default zero-camber airfoil
+     Reading airfoil from file: widefoil.dat
+
+ File READ error:  widefoil.dat  
+ **   Airfoil file not found  : widefoil.dat
+ **   Using default zero-camber airfoil
+
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    8 Strips
+   48 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Existing run cases will be used.
+ Issue CASE or CINI command if necessary.
+
+ AVL   c>  
+ Operation of run case 1/1:  slow                                    
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   3.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>    Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)  
+   1 -0.000E+00 -0.000E+00  0.000E+00 -0.000E+00  0.000E+00
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Marked                                                      
+     # Surfaces =   1
+     # Strips   =   8
+     # Vortices =  48
+
+  Sref =  6.0000       Cref =  1.0000       Bref =  6.0000    
+  Xref = 0.24630E-01   Yref =  0.0000       Zref = 0.22390    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: slow                                    
+
+  Alpha =   3.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   0.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =   0.00227     Cltot =   0.00779     Cl'tot =   0.00778
+  CYtot =   0.00000     Cmtot =  -0.06047
+  CZtot =  -0.29372     Cntot =  -0.00001     Cn'tot =  -0.00041
+
+  CLtot =   0.29343
+  CDtot =   0.01310
+  CDvis =   0.00835     CDind = 0.0047540
+  CLff  =   0.29368     CDff  = 0.0047570    | Trefftz
+  CYff  =   0.00000         e =    0.9619    | Plane  
+
+
+ ---------------------------------------------------------------
+
+ Operation of run case 1/1:  slow                                    
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   3.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>  
+ AVL   c>  
+ ** Open error on file: widerun
+    Trying alternative: widerun.avl
+
+ Reading file: widerun.avl  ...
+
+ Configuration: Marked                                                      
+
+   Building surface: Wing                                    
+
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    8 Strips
+   48 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Existing run cases will be used.
+ Issue CASE or CINI command if necessary.
+
+ AVL   c>  
+ Run case file  widerun.run  read error on line   2:   R u n   c a s e     1 :     s l o w 
+
+ AVL   c>  

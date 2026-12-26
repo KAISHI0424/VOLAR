@@ -86,10 +86,7 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
 
 /// T3211: why the keystroke file or log `name` is refused.
 fn utf16_message(name: &str) -> String {
-    format!(
-        "{name} is UTF-16 text (Windows PowerShell's > and Notepad's \"UTF-16\" write it), which \
-         AVL can't read: save it as UTF-8 without a byte order mark"
-    )
+    format!("{name} is {}", volar_io::text::UTF16_TEXT)
 }
 
 /// Why a top-level command stops the replay where VOLAR does not do as AVL,

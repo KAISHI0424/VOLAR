@@ -1787,6 +1787,14 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             }
             files.join("plane.avl")
         }
+        "marks/plane-marks" => {
+            // T3213: the files it loads start with a byte order mark.
+            for f in std::fs::read_dir(data.join("marks")).unwrap() {
+                let f = f.unwrap().path();
+                copy(f.clone(), files.join(f.file_name().unwrap()));
+            }
+            runs_dir().join("plane.avl")
+        }
         "accents/plane-midway-mass" | "accents/plane-midway-load" => {
             // The first Latin-1 file comes after names typed in UTF-8.
             let midway = data.join("accents/midway");
@@ -1951,7 +1959,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (196, 164));
+        assert_eq!((sessions.len(), without_avl), (197, 165));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.

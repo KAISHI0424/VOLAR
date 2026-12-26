@@ -850,10 +850,29 @@ fn too_many_points(
         .then(|| file_points_warning(what, name, c.points.len(), line))
 }
 
+/// The warning for a coordinate file whose first point AVL misses
+/// ([`crate::coords::CoordinateFile::mark_hides_point`]).
+fn hidden_point(
+    what: &str,
+    name: &str,
+    c: &crate::coords::CoordinateFile,
+    line: usize,
+) -> Option<Warning> {
+    c.mark_hides_point.then(|| {
+        Warning::new(
+            line,
+            format!(
+                "{what} file {name} starts with a UTF-8 byte order mark, so AVL takes its first \
+                 line of numbers for a name and leaves that point out: save it without one"
+            ),
+        )
+    })
+}
+
 /// Reads a body shape file's text, or says why it can't.
 type ReadFile<'r> = &'r mut dyn FnMut(&str) -> Result<String, String>;
 
-/// Read an `AFILE` file as AVL does when its line comes: `Ok(Ok(points))`
+/// Read an `AFILE` file as AVL does when its line comes: `Ok(Ok(file))`
 /// when AVL uses it, `Ok(Err(warning))` when AVL falls back to its default
 /// zero-camber airfoil (the file can't be opened, has a bad number, or has
 /// no points: `READBL` returns `NBL = 0`), and an error where AVL stops or
@@ -864,7 +883,7 @@ fn check_airfoil_file(
     name: &str,
     line: usize,
     read: &mut dyn FnMut(&str) -> Result<String, String>,
-) -> Result<Result<Vec<[f64; 2]>, Unusable>, LexError> {
+) -> Result<Result<crate::coords::CoordinateFile, Unusable>, LexError> {
     let not_found = |why: String, readbl| {
         Ok(Err(Unusable {
             warning: Warning {
@@ -894,9 +913,33 @@ fn check_airfoil_file(
         Ok(c) => match c.points.len() {
             0 => not_found("no points".into(), None),
             1 => refuse("1 point; AVL 3.52 hangs on it".into()),
-            _ => Ok(Ok(c.points)),
+            _ => Ok(Ok(c)),
         },
     }
+}
+
+/// The error `e` in the header of a file that starts with `mark` (T3213):
+/// AVL reads nothing of UTF-16, and takes a comment or a blank line after
+/// UTF-8's mark for the title.
+fn marked(e: LexError, mark: Option<crate::text::Mark>, src: &str) -> LexError {
+    use crate::text::Mark;
+    let message = match mark {
+        Some(mark @ Mark::Utf16) => mark.message(),
+        Some(Mark::Utf8) => {
+            let first = crate::lexer::records(src).next().unwrap_or_default();
+            let rest = first.trim_start_matches(['\u{feff}', '\u{ef}', '\u{bb}', '\u{bf}']);
+            if !(rest.starts_with(['!', '#']) || rest.trim().is_empty()) {
+                return e;
+            }
+            format!(
+                "{}; the file starts with a UTF-8 byte order mark, so AVL takes line 1 for the \
+                 title: save it without one",
+                e.message
+            )
+        }
+        None => return e,
+    };
+    LexError { message, ..e }
 }
 
 fn parse(
@@ -915,7 +958,11 @@ fn parse(
     if let Some(title) = lines.peek() {
         printed.title(&title);
     }
-    let mut header = header(&mut lines, latin1, &mut warnings)?;
+    let mark = crate::text::mark(src);
+    let mut header = header(&mut lines, latin1, &mut warnings).map_err(|e| marked(e, mark, src))?;
+    if let Some(mark) = mark {
+        warnings.push(Warning::new(1, mark.message()));
+    }
     let mut surfaces: Vec<Surface> = Vec::new();
     let mut bodies: Vec<Body> = Vec::new();
     // The line of each body's `Nbody Bspace`, for the node-limit warning.
@@ -1097,10 +1144,8 @@ fn parse(
                         let dropped = match shape {
                             Some(Ok(c)) => {
                                 printed.points = c.points.len();
-                                if let Some(w) = too_many_points("body", &file.path, &c, file.line)
-                                {
-                                    warnings.push(w);
-                                }
+                                warnings.extend(too_many_points("body", &file.path, &c, file.line));
+                                warnings.extend(hidden_point("body", &file.path, &c, file.line));
                                 if let Some(check) = on_shape.as_mut() {
                                     let found = check(&ShapePoints {
                                         kind: ShapeKind::Body,
@@ -1382,21 +1427,19 @@ fn parse(
                                 printed.put(&format!("     Reading airfoil from file: {name}\n"));
                                 if let Some(r) = read.as_mut() {
                                     match check_airfoil_file(&name, l.number, *r)? {
-                                        Ok(points) => {
-                                            printed.points = points.len();
-                                            if points.len() > crate::coords::AVL_MAX_POINTS {
-                                                warnings.push(file_points_warning(
-                                                    "airfoil",
-                                                    &name,
-                                                    points.len(),
-                                                    l.number,
-                                                ));
-                                            }
+                                        Ok(c) => {
+                                            printed.points = c.points.len();
+                                            warnings.extend(too_many_points(
+                                                "airfoil", &name, &c, l.number,
+                                            ));
+                                            warnings.extend(hidden_point(
+                                                "airfoil", &name, &c, l.number,
+                                            ));
                                             if let Some(check) = on_shape.as_mut() {
                                                 let found = check(&ShapePoints {
                                                     kind: ShapeKind::Airfoil,
                                                     line: l.number,
-                                                    points: &points,
+                                                    points: &c.points,
                                                     x_range,
                                                 })?;
                                                 printed.quoted(&found);

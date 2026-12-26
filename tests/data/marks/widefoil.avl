@@ -1,0 +1,16 @@
+Marked
+0
+0 0 0
+6 1 6
+0.25 0 0
+SURFACE
+Wing
+6 1 8 1
+SECTION
+0 -3 0 1 2
+AFILE
+widefoil.dat
+SECTION
+0 3 0 1 0
+AFILE
+widefoil.dat

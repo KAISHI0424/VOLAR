@@ -85,3 +85,16 @@ files are the ones among the 402 loads recorded with AVL
 - "AVL cuts it inside" (1 file): a line over 256 bytes whose cut splits a
   UTF-8 character. AVL prints the character's first byte, which is not text;
   VOLAR drops the character. File: `avl-quirks/utf8-lines/w05_quote_past_byte_256.avl`.
+
+## Files saved with a byte order mark
+
+Some Windows programs start a text file with a byte order mark (T3213).
+AVL reads the three bytes of UTF-8's as text of the first line. A title, a
+mass file's value or a run file's empty first line does no harm. A comment
+on that line becomes the title, and AVL stops at the next line; an airfoil
+or body file without a name line loses its first point, which can change the
+lift a lot without a message. VOLAR reads such files as AVL does, and
+`volar check` and the editor name the mark. A UTF-16 file is no text to AVL.
+VOLAR says so and gives AVL's answer to it (a read error, or a flat airfoil),
+except that AVL itself crashes on a UTF-16 mass file. The files and AVL's
+answers are in `tests/data/marks/`.

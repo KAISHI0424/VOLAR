@@ -172,6 +172,7 @@ fn parse(text: &str, latin1: bool) -> MassFile {
     };
     let mut fac = [1.0; MASS_COLUMNS];
     let mut add = [0.0; MASS_COLUMNS];
+    let mark = crate::text::mark(text);
     // The line that last set Lunit, Munit, Tunit, g and rho (T656).
     let mut set_on: [Option<usize>; 5] = [None; 5];
 
@@ -287,6 +288,14 @@ fn parse(text: &str, latin1: bool) -> MassFile {
             }
             Err(e) => file.warnings.push(bad_line(number, &e.message)),
         }
+    }
+    // T3213: what is wrong with a marked file, first; with UTF-16 its lines'
+    // own warnings say nothing more.
+    if let Some(mark) = mark {
+        if mark == crate::text::Mark::Utf16 {
+            file.warnings.clear();
+        }
+        file.warnings.insert(0, Warning::new(1, mark.message()));
     }
     file
 }

@@ -198,6 +198,7 @@ fn check(name: &str, lines: &[String], controls: &[String]) -> usize {
             }
             RunWarningKind::OutOfRange(_) => assert!(l.contains(':'), "{name}: {l}"),
             RunWarningKind::PastColumn80 => assert!(l.len() > 80, "{name}: {l}"),
+            RunWarningKind::Mark(_) => panic!("{name}: no probe has a mark"),
             RunWarningKind::TitleCut { .. } => {
                 assert!(l.contains(':') && !l.is_ascii(), "{name}: {l}")
             }
@@ -288,5 +289,42 @@ proptest! {
     #[test]
     fn random_files_warn_truthfully(lines in prop::collection::vec(line_strategy(), 0..30)) {
         check("random", &lines, &["flap".to_string()]);
+    }
+}
+
+/// T3213: a marked file's warning comes first, and it changes nothing that
+/// is read; of UTF-16 it is the only one, and AVL's read error stays.
+#[test]
+fn a_byte_order_mark_is_named() {
+    use volar_io::text::Mark;
+    let run = |bytes: &[u8]| {
+        let names = RunNames::new(&[]);
+        let mut t = RunTables::zeroed(0);
+        let r = volar_io::run::read::read_run_bytes(bytes, &names, &mut t);
+        (r, format!("{t:?}"))
+    };
+    let text = "\n Run case  1: a\n alpha -> CL = 0.5\n Mach = 0.3\n Bogus = 1\n";
+    let marked = [b"\xef\xbb\xbf", text.as_bytes()].concat();
+    let ((plain, t), (r, tm)) = (run(text.as_bytes()), run(&marked));
+    assert_eq!(
+        (&r.messages, &r.error, tm),
+        (&plain.messages, &plain.error, t)
+    );
+    assert_eq!(plain.warnings.len(), 1);
+    assert_eq!(r.warnings[1..], plain.warnings[..]);
+    assert_eq!(r.warnings[0].line, 1);
+    assert_eq!(r.warnings[0].kind, RunWarningKind::Mark(Mark::Utf8));
+    for order in [u16::to_le_bytes, u16::to_be_bytes] {
+        let wide: Vec<u8> = format!("\u{feff}{text}")
+            .encode_utf16()
+            .flat_map(order)
+            .collect();
+        let (r, _) = run(&wide);
+        let kinds: Vec<_> = r.warnings.iter().map(|w| (w.line, &w.kind)).collect();
+        assert_eq!(kinds, [(1, &RunWarningKind::Mark(Mark::Utf16))]);
+        assert!(matches!(
+            r.error,
+            Some(volar_io::run::read::RunGetError::ReadError { line: 2, .. })
+        ));
     }
 }
