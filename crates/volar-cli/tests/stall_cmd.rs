@@ -1157,12 +1157,14 @@ fn the_dampings_edges() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// T3060: with polars of the lattice sections' own slope and no cm, `Cm` is
-/// `volar solve`'s less the lattice's own section moments (the camber line's,
-/// which a section polar's cm stands for) to 0.0055 of the moments' scale (one
-/// Cref), with the drag of the strips the solve's `CDff`; with a cm in the
-/// polar every strip adds it, and about another point the lift's and drag's
-/// arms are other ones.
+/// T3060, T3181: with polars of the lattice sections' own slope, `Cm` is
+/// `volar solve --polars`' with the same side file to 0.004 of the moments'
+/// scale (one Cref) up to 6 degrees and 0.008 at 12, whatever the polar's cm,
+/// which both count once (T3171). With a cm in the polar every strip adds it,
+/// and about another point the lift's and drag's arms are other ones (0.0085
+/// and 0.012 there). A deflected control's own section moment, which `solve`
+/// keeps, is not in `stall`'s: there the solve without polars less its strips'
+/// section moments is what `stall` gives, to 0.0055.
 #[test]
 fn the_pitching_moment_below_stall_is_the_lattices() {
     let dir = scratch("pitch");
@@ -1178,6 +1180,9 @@ fn the_pitching_moment_below_stall_is_the_lattices() {
         let side = side.replace("stall.csv", &format!("{name}.csv"));
         std::fs::write(dir.join(format!("{name}.polars")), side).unwrap();
     }
+    // The sample's case with a velocity, for the strips' Reynolds numbers.
+    let run_file = workspace_root().join("tests/data/polars/test.run");
+    std::fs::copy(run_file, dir.join("test.run")).unwrap();
     let run_file = std::fs::read_to_string(dir.join("test.run")).unwrap();
     let run_file = run_file.replace("\r\n", "\n");
     assert!(
@@ -1194,10 +1199,13 @@ fn the_pitching_moment_below_stall_is_the_lattices() {
     let mut all = Vec::new();
     // The near field's lift, which is not quite the far field's, has a longer
     // arm about the third point.
-    for (more, bound) in [
-        (&["--control=elevator=0"][..], 0.0055),
-        (&["--control=elevator=-4", "--control=flap=6"], 0.0055),
-        (&["--control=elevator=0", "--run=aft.run"], 0.0095),
+    for (more, bounds) in [
+        (&["--control=elevator=0"][..], Some([0.004, 0.008])),
+        (&["--control=elevator=-4", "--control=flap=6"], None),
+        (
+            &["--control=elevator=0", "--run=aft.run"],
+            Some([0.0085, 0.012]),
+        ),
     ] {
         let stall = |side: &str| -> Vec<f64> {
             let args = [
@@ -1215,16 +1223,23 @@ fn the_pitching_moment_below_stall_is_the_lattices() {
         };
         let (flat, nose) = (stall("flat.polars"), stall("nose.polars"));
         for (k, deg) in alphas.iter().enumerate() {
-            let out = Command::cargo_bin("volar")
-                .unwrap()
-                .current_dir(&dir)
-                .args(["solve", "test.avl", "--json", "-q"])
-                .arg(format!("--alpha={deg}"))
-                .args(more)
-                .output()
-                .unwrap();
-            let v: Value = serde_json::from_slice(&out.stdout).unwrap();
-            let case = &v["cases"][0];
+            let solve = |side: &[&str]| -> Value {
+                let out = Command::cargo_bin("volar")
+                    .unwrap()
+                    .current_dir(&dir)
+                    .args(["solve", "test.avl", "--json", "-q"])
+                    .arg(format!("--alpha={deg}"))
+                    .args(more)
+                    .args(side)
+                    .output()
+                    .unwrap();
+                let err = String::from_utf8_lossy(&out.stderr);
+                assert_eq!(out.status.code(), Some(0), "{err}");
+                let mut v: Value = serde_json::from_slice(&out.stdout).unwrap();
+                v["cases"][0].take()
+            };
+            let cm = |case: &Value| case["totals"]["Cm"].as_f64().unwrap();
+            let case = &solve(&[]);
             // Sref 8, Cref 1.
             let (mut own, mut turned) = (0.0, 0.0);
             for s in case["surfaces"].as_array().unwrap() {
@@ -1236,13 +1251,25 @@ fn the_pitching_moment_below_stall_is_the_lattices() {
                     turned += if fin { 0.0 } else { -0.05 * size };
                 }
             }
-            let want = case["totals"]["Cm"].as_f64().unwrap() - own;
             let what = format!("{more:?} {deg} deg");
-            assert!(
-                (flat[k] - want).abs() <= bound,
-                "{what}: {} {want}",
-                flat[k]
-            );
+            if let Some([low, high]) = bounds {
+                let bound = if *deg > 6.0 { high } else { low };
+                for (stall, side) in [(&flat, "flat.polars"), (&nose, "nose.polars")] {
+                    let want = cm(&solve(&["--polars", side]));
+                    let off = (stall[k] - want).abs();
+                    assert!(off <= bound, "{what} {side}: {} {want}", stall[k]);
+                }
+            } else {
+                let want = cm(case) - own;
+                assert!(
+                    (flat[k] - want).abs() <= 0.0055,
+                    "{what}: {} {want}",
+                    flat[k]
+                );
+                // The flap's and the elevator's own moment.
+                let kept = cm(&solve(&["--polars", "flat.polars"])) - flat[k];
+                assert!(kept < -0.04 && kept > -0.055, "{what}: {kept}");
+            }
             // The wing's dihedral takes 2% of the turn about the y axis.
             let added = nose[k] - flat[k];
             assert!(
