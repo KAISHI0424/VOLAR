@@ -34,4 +34,11 @@ its `Kräfte.txt`, `out.run` its `größe.run` and `m.eig` its `Überführung.ei
 `flügel.avl`, `größe.mass` and `fälle.run`, copies of `plane`'s files whose
 names were in the keystrokes' encoding (T3200).
 
+`plane-midway-mass.keys` and `plane-midway-load.keys` start AVL's own `plane`
+(plain ASCII) and type names in UTF-8, then read the session's first Latin-1
+file, `midway/units.mass` with `MASS` (as `größe.mass`) or `midway/wing.avl`
+with `LOAD` (as `flügel.avl`; `größer.mass` is a copy of `plane.mass`), and type
+more names. `midway/mass.run` and `midway/load.run` are the run cases each saved
+as `größe.run` (T3203).
+
 Used by `crates/volar-cli/tests/accents.rs` and `replay.rs`.

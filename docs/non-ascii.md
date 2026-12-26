@@ -152,7 +152,8 @@ where it has one:
   and 32 bytes (T287).
 - `tests/data/accents/`: every OPER and MODE listing of a model with
   accented names, as Latin-1 and as UTF-8 (T3167), and a UTF-8 session on
-  the Latin-1 one (T3192).
+  the Latin-1 one (T3192), and sessions whose first Latin-1 file comes after
+  names typed in UTF-8 (T3203).
 - Coordinate files: the UTF-8 files of the `readbl` probe input,
   `tools/probes/data/coord_files.txt` (T288).
 

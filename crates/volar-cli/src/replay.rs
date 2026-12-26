@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::replay_load;
-use crate::startup::{TWO_ENCODINGS, plain_names, plain_titles};
+use crate::startup::{TWO_ENCODINGS, a_character_per_byte, plain_names, titles_as_bytes};
 use volar_aero::oper::{OperContext, OperStop, RunFiles, oper_session};
 use volar_aero::operx::OperSolver;
 use volar_aero::options::OperOptions;
@@ -153,7 +153,7 @@ pub fn run(
         std::fs::read(keys_path)
     };
     // The answers are read as AVL's files are: UTF-8, or a byte per character.
-    let (mut keys, mut keys_latin1) = match read {
+    let (keys, keys_latin1) = match read {
         Ok(b) => {
             let d = volar_io::text::decode(&b);
             (d.text.replace("\r\n", "\n"), d.latin1)
@@ -194,17 +194,22 @@ pub fn run(
     // With a mass file or answers of bytes that are not UTF-8 every text is
     // printed a byte per character from here on.
     if !latin1 && (keys_latin1 || case.mass.as_ref().is_some_and(|m| m.latin1)) {
-        if !(plain_names(&case.avl) && plain_titles(&tables)) {
+        if !plain_names(&case.avl) {
             eprintln!("volar replay: {name}: not replayed by VOLAR: {TWO_ENCODINGS}");
             return ExitCode::from(2);
         }
+        case.avl.header.title = a_character_per_byte(&case.avl.header.title);
+        titles_as_bytes(&mut tables);
         latin1 = true;
     }
-    // T3192: AVL keeps the bytes of UTF-8 answers beside such texts.
-    if latin1 && !keys_latin1 {
-        keys = keys.bytes().map(char::from).collect();
-        keys_latin1 = true;
-    }
+    // T3192: AVL keeps the bytes of UTF-8 answers beside such texts; T3203:
+    // from the line on where a file read midway brings the first of them.
+    let keys_as_bytes = if keys_latin1 {
+        keys.clone()
+    } else {
+        a_character_per_byte(&keys)
+    };
+    let of_bytes = std::cell::Cell::new(latin1);
     let mut units = case
         .mass
         .as_ref()
@@ -216,7 +221,7 @@ pub fn run(
     let as_typed = |name: &std::ffi::OsStr| -> String {
         let name = name.to_string_lossy();
         if latin1 {
-            name.bytes().map(char::from).collect()
+            a_character_per_byte(&name)
         } else {
             name.into_owned()
         }
@@ -259,12 +264,13 @@ pub fn run(
     // menu did not know with what it holds, and how many there were.
     let at = std::cell::Cell::new(0);
     let mut unknown: Option<(usize, String, usize)> = None;
-    let mut lines = keys.lines().enumerate().map(|(k, line)| {
+    let both = keys.lines().zip(keys_as_bytes.lines()).enumerate();
+    let mut lines = both.map(|(k, (as_text, as_bytes))| {
         at.set(k + 1);
         if progress && let Some(n) = told.next_of(k + 1, count, "commands") {
             eprintln!("volar replay: {n}");
         }
-        line
+        if of_bytes.get() { as_bytes } else { as_text }
     });
     let mut stdout = std::io::stdout().lock();
     let mut stop: Option<(String, u8)> = None;
@@ -316,13 +322,6 @@ pub fn run(
                     )
                 } else {
                     (b"", arg.chars().take(80).collect())
-                };
-                // T1550: of a session of bytes, each byte a character (T3167:
-                // which answers of bytes already are).
-                let title = if latin1 && !keys_latin1 {
-                    title.bytes().take(80).map(char::from).collect()
-                } else {
-                    title
                 };
                 let title = title.trim_end_matches(' ').to_string();
                 avl.header.title.clone_from(&title);
@@ -426,11 +425,20 @@ pub fn run(
                     Ok(bytes) => {
                         let file = crate::startup::mass_file(&bytes, latin1);
                         if file.latin1 && !latin1 {
-                            if !(plain_names(&avl) && plain_titles(&tables)) {
+                            if !plain_names(&avl) {
                                 stop = Some(unlike(&keys_name, "MASS", TWO_ENCODINGS));
                                 break;
                             }
+                            // T3203: what was typed and read until now keeps its bytes.
+                            avl.header.title = a_character_per_byte(&avl.header.title);
+                            solver.case.avl.header.title.clone_from(&avl.header.title);
+                            titles_as_bytes(&mut tables);
+                            for name in [&mut fildef, &mut fmsdef, &mut files.default_name] {
+                                *name = a_character_per_byte(name);
+                            }
+                            loaded.as_bytes();
                             latin1 = true;
+                            of_bytes.set(true);
                         }
                         // T1548, T1549: the rows MASGET skips.
                         text.extend(crate::startup::bad_mass_rows(&bytes, &file));
@@ -464,7 +472,7 @@ pub fn run(
                 segments.push(text);
                 match read {
                     Ok(None) => {}
-                    Ok(Some(new)) => {
+                    Ok(Some(mut new)) => {
                         loaded.follow_controls(
                             &mut tables,
                             solver.mesh.n_controls,
@@ -475,16 +483,27 @@ pub fn run(
                         } else {
                             let mass = solver.case.mass.as_ref();
                             let unit = |q: &volar_io::mass::Quantity| q.unit.is_ascii();
-                            plain_titles(&tables)
-                                && mass.is_none_or(|m| {
-                                    unit(&m.length_unit) && unit(&m.mass_unit) && unit(&m.time_unit)
-                                })
+                            mass.is_none_or(|m| {
+                                unit(&m.length_unit) && unit(&m.mass_unit) && unit(&m.time_unit)
+                            })
                         };
                         if latin1 != new.latin1 && !plain {
                             stop = Some(unlike(&keys_name, "LOAD", TWO_ENCODINGS));
                             break;
                         }
-                        latin1 |= new.latin1;
+                        // T3203: the bytes each text was read or typed with.
+                        if latin1 && !new.latin1 {
+                            new.avl.header.title = a_character_per_byte(&new.avl.header.title);
+                        }
+                        if new.latin1 && !latin1 {
+                            titles_as_bytes(&mut tables);
+                            for name in [&mut fmsdef, &mut files.default_name] {
+                                *name = a_character_per_byte(name);
+                            }
+                            loaded.as_bytes();
+                            latin1 = true;
+                            of_bytes.set(true);
+                        }
                         fildef = loaded.stem();
                         options.load(&new.avl);
                         references = References {

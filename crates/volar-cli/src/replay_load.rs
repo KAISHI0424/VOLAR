@@ -62,6 +62,11 @@ impl Loads {
         self.spare.clear();
     }
 
+    /// T3203: the session holds its texts as bytes from here on.
+    pub fn as_bytes(&mut self) {
+        self.name = crate::startup::a_character_per_byte(&self.name);
+    }
+
     /// The configuration's name up to its first point, from which MODE
     /// makes its `.eig` file's.
     pub fn stem(&self) -> String {

@@ -25,21 +25,30 @@ pub fn mass_file(bytes: &[u8], latin1: bool) -> volar_io::mass::MassFile {
 
 /// Why a session can't go on: a byte per character and UTF-8 text are not
 /// printed the same way.
-pub const TWO_ENCODINGS: &str = "a unit name, title or name with characters past ASCII is not \
-     UTF-8 text as AVL keeps it, and another one is";
+pub const TWO_ENCODINGS: &str = "a unit name or a name in the .avl file with characters past ASCII \
+     is not UTF-8 text as AVL keeps it, and another one is";
 
-/// Whether the names of `avl` that a session prints are plain ASCII.
+/// Whether the names of `avl` that a session prints are plain ASCII (its
+/// title may not be: [`titles_as_bytes`]).
 pub fn plain_names(avl: &volar_io::avl::AvlFile) -> bool {
-    avl.header.title.is_ascii()
-        && avl.control_names().iter().all(|n| n.is_ascii())
+    avl.control_names().iter().all(|n| n.is_ascii())
         && avl.design_names().iter().all(|n| n.is_ascii())
         && avl.surfaces.iter().all(|s| s.name.is_ascii())
         && avl.bodies.iter().all(|b| b.name.is_ascii())
 }
 
-/// Whether the run cases' titles are plain ASCII.
-pub fn plain_titles(tables: &volar_io::run::read::RunTables) -> bool {
-    tables.titles.iter().flatten().all(|t| t.is_ascii())
+/// `text` with a character for each of its UTF-8 bytes, as a session of
+/// bytes holds its texts.
+pub fn a_character_per_byte(text: &str) -> String {
+    text.bytes().map(char::from).collect()
+}
+
+/// T3203: the run cases' titles of a session in UTF-8 that is one of bytes
+/// from here on: AVL keeps the bytes each title was read or typed with.
+pub fn titles_as_bytes(tables: &mut volar_io::run::read::RunTables) {
+    for t in tables.titles.iter_mut().flatten() {
+        *t = a_character_per_byte(t);
+    }
 }
 
 /// AVL's messages about a mass file's bad rows (MASGET's FORMAT 1500): the

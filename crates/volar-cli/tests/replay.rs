@@ -1681,6 +1681,21 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             }
             files.join("plane.avl")
         }
+        "accents/plane-midway-mass" | "accents/plane-midway-load" => {
+            // The first Latin-1 file comes after names typed in UTF-8.
+            let midway = data.join("accents/midway");
+            for f in ["plane.avl", "plane.mass", "plane.run"] {
+                copy(runs_dir().join(f), files.join(f));
+            }
+            copy(midway.join("wing.avl"), files.join("fl\u{fc}gel.avl"));
+            copy(
+                midway.join("units.mass"),
+                files.join("gr\u{f6}\u{df}e.mass"),
+            );
+            let plain = runs_dir().join("plane.mass");
+            copy(plain, files.join("gr\u{f6}\u{df}er.mass"));
+            files.join("plane.avl")
+        }
         "accents/plane-names-latin1" | "accents/plane-names-utf8" => {
             // `MASS`, `LOAD` and `CASE` read files with accented names.
             let from = data.join("accents/latin1");
@@ -1808,7 +1823,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (189, 157));
+        assert_eq!((sessions.len(), without_avl), (191, 159));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -2272,23 +2287,28 @@ fn unit_names_cut_inside_a_character_print_avls_bytes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// T1550: such unit names beside a title that is UTF-8 text can't be printed
-/// a byte per character: the replay stops and says so, at start-up, at `MASS`
-/// and at `LOAD`, and goes on when the text is plain.
+/// T1550: such unit names beside a surface's name that is UTF-8 text can't be
+/// printed a byte per character: the replay stops and says so, at start-up,
+/// at `MASS` and at `LOAD`, and goes on when the text is plain. T3203: or only
+/// the title is UTF-8 text, which then keeps its bytes.
 #[test]
 fn unit_names_of_bytes_beside_utf8_text_stop_the_replay() {
     let data = workspace_root().join("tests/data/masscmd");
     let dir = scratch("encodings");
     let plane = std::fs::read_to_string(runs_dir().join("plane.avl")).unwrap();
     assert!(plane.contains("Plane Vanilla"));
-    let title = |name: &str, t: &[u8]| {
-        let (a, b) = plane.split_once("Plane Vanilla").unwrap();
+    let named = |name: &str, old: &str, t: &[u8]| {
+        let (a, b) = plane.split_once(old).unwrap();
         std::fs::write(dir.join(name), [a.as_bytes(), t, b.as_bytes()].concat()).unwrap();
     };
-    title("utf8.avl", "Fl\u{fc}gel".as_bytes());
+    let title = |name: &str, t: &[u8]| named(name, "Plane Vanilla", t);
+    named("utf8.avl", "WING", "Fl\u{fc}gel".as_bytes());
+    title("title.avl", "Fl\u{fc}gel".as_bytes());
+    title("titlestart.avl", "Fl\u{fc}gel".as_bytes());
+    std::fs::copy(data.join("latin.mass"), dir.join("titlestart.mass")).unwrap();
     title("latin.avl", b"Fl\xfcgel");
     title("plain.avl", b"Wing");
-    title("atstart.avl", "Fl\u{fc}gel".as_bytes());
+    named("atstart.avl", "WING", "Fl\u{fc}gel".as_bytes());
     std::fs::copy(data.join("latin.mass"), dir.join("atstart.mass")).unwrap();
     for f in ["splitunit.mass", "latin.mass", "short.mass"] {
         std::fs::copy(data.join(f), dir.join(f)).unwrap();
@@ -2296,8 +2316,13 @@ fn unit_names_of_bytes_beside_utf8_text_stop_the_replay() {
     // UTF-8 names that AVL does not cut stay UTF-8 text.
     let short = std::fs::read_to_string(data.join("short.mass")).unwrap();
     std::fs::write(dir.join("whole.mass"), short.replace(" slug", " \u{b5}g")).unwrap();
-    let why = "a unit name, title or name with characters past ASCII is not UTF-8 text as AVL \
-               keeps it, and another one is";
+    let why = "a unit name or a name in the .avl file with characters past ASCII is not UTF-8 \
+               text as AVL keeps it, and another one is";
+    let listing = "oper\nx\nft\n\n\n";
+    let (at_mass, at_load) = (
+        format!("mass latin.mass\n{listing}"),
+        format!("mass latin.mass\nload title.avl\n{listing}"),
+    );
     let head = "volar replay: a.keys: the top-level command";
     for (file, keys, code, said) in [
         (
@@ -2330,6 +2355,9 @@ fn unit_names_of_bytes_beside_utf8_text_stop_the_replay() {
             2,
             format!("volar replay: atstart.avl: not replayed by VOLAR: {why}\n"),
         ),
+        ("title.avl", at_mass.as_str(), 0, String::new()),
+        ("titlestart.avl", listing, 0, String::new()),
+        ("plain.avl", at_load.as_str(), 0, String::new()),
         ("utf8.avl", "mass whole.mass\n", 0, String::new()),
         (
             "latin.avl",
@@ -2363,6 +2391,12 @@ fn unit_names_of_bytes_beside_utf8_text_stop_the_replay() {
             // The same bytes, whatever the configuration's text is.
             let unit = "  \u{b5}g\n".as_bytes();
             assert!(out.stdout.windows(unit.len()).any(|w| w == unit), "{file}");
+        }
+        if keys.ends_with(listing) {
+            // AVL's 60 columns of the title are bytes, two of them the letter's.
+            let shown = format!("\n Configuration: Fl\u{fc}gel{}\n", " ".repeat(53));
+            let has = |t: &[u8]| out.stdout.windows(t.len()).any(|w| w == t);
+            assert!(has(shown.as_bytes()), "{file}");
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
