@@ -10,6 +10,9 @@ installs the last release from [PyPI](https://pypi.org/project/volar/)
 [repository](https://github.com/KAISHI0424/VOLAR), at the end of this page;
 the pages named `docs/...` here are there too.
 
+New to VOLAR? [VOLAR from Python, step by step](https://github.com/KAISHI0424/VOLAR/blob/main/docs/python.md) goes from
+the installation to a trimmed airplane, its stability and a sweep.
+
 VOLAR from Python: load a configuration (`volar.load` gives a
 `volar.Model`), prepare a setup about a run case's Mach number and
 reference point (`Model.prepare` gives a `volar.Prepared`), and evaluate

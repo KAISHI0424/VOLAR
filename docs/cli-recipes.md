@@ -1493,5 +1493,6 @@ pip install volar
 
 installs the Python package, imported as `volar`, which loads the same
 files and gives the same numbers without the command line; its
-[page](../python/volar-py/README.md) starts with an example. The package
+[page](../python/volar-py/README.md) lists its functions, and [VOLAR from
+Python, step by step](python.md) is for a first time. The package
 does not bring the `volar` command.

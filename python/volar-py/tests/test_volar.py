@@ -1952,6 +1952,25 @@ def test_readme_example_runs(tmp_path, monkeypatch):
     assert out["CL"] > 0.0
 
 
+def test_step_by_step_page_prints_what_it_shows(tmp_path, monkeypatch, capsys):
+    """T2637: every Python block of docs/python.md runs, in order in one
+    session in a folder with the sample's three files, and prints exactly the
+    box under it."""
+    page = (ROOT / "docs" / "python.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+    blocks = re.findall(r"```python\n(.*?)```\n\n```text\n(.*?)```", page, re.DOTALL)
+    assert len(blocks) == page.count("```python\n") == page.count("```text\n") == 8
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    monkeypatch.chdir(tmp_path)
+    scope = {}
+    for k, (code, shown) in enumerate(blocks, 1):
+        exec(compile(code, f"docs/python.md, block {k}", "exec"), scope)
+        assert capsys.readouterr().out == shown, f"block {k}"
+    # The functions the page names are there.
+    named = set(re.findall(r"volar\.([a-z_]+)\b(?!\.)", page))
+    assert len(named) == 8 and all(hasattr(volar, n) for n in named), named
+
+
 def test_sweep_mode_condition_columns(tmp_path):
     """T1889: the mode columns' `cond` (T1888) from Python equal the CLI's CSV."""
     path = tmp_path / "sweep.toml"
