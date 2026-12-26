@@ -489,6 +489,19 @@ The root locus plot's overlay. Parameters: `{"text": ...}`, the file's text
 why there are no roots (AVL's "File READ error", a file without its three
 heading lines, or none in it), else `null`.
 
+# `volar/checkFiles`: models that are not open (T3218)
+
+"Check All Models" sends `{"uris": [...]}`, the `.avl` files of the
+workspace. The server publishes the diagnostics of each one that no editor
+has open, as it is on disk, and answers
+`{"files": [{"uri", "errors", "warnings"}]}` in the same order: how many
+errors and warnings each has (hints are not counted), both null for a file
+that can't be read. An open model is counted as its editor has it.
+
+The marks stay until the next `volar/checkFiles`: they are published again
+when an `.avl` or `.dat` file changes on disk, and when an editor closes the
+model. Models the next request leaves out lose their marks.
+
 # Files changed on disk (T2383)
 
 The client watches the `.avl`, `.mass`, `.run`, (T2391) `.dat`

@@ -331,6 +331,11 @@
         "icon": "$(checklist)"
       },
       {
+        "command": "volar.checkModels",
+        "title": "VOLAR: Check All Models",
+        "icon": "$(checklist)"
+      },
+      {
         "command": "volar.writeModels",
         "title": "VOLAR: Write Sweep Models...",
         "icon": "$(file-directory)"
@@ -578,6 +583,11 @@
           "command": "volar.openSettings",
           "when": "view == volar.model",
           "group": "navigation"
+        },
+        {
+          "command": "volar.checkModels",
+          "when": "view == volar.model",
+          "group": "1_volar"
         }
       ],
       "editor/title": [
@@ -749,6 +759,10 @@
         {
           "command": "volar.checkSweep",
           "when": "editorLangId == volar-sweep"
+        },
+        {
+          "command": "volar.checkModels",
+          "when": "workspaceFolderCount != 0"
         },
         {
           "command": "volar.writeModels",

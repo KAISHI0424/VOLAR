@@ -113,6 +113,13 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   and on a `*` or `+` line it highlights the rows that line applies to.
   Rename Symbol on a label renames it on every row with that label.
 
+**All models at once:**
+
+- **VOLAR: Check All Models** (the command palette, or `...` above the VOLAR
+  Model tree) marks every `.avl` file of the workspace, open or not, and
+  lists what is wrong in the Problems panel. The marks follow the files on
+  disk from then on.
+
 **Run files:**
 
 - Hovering a `Run case N:` line of a `.run` file lists the variables that
@@ -676,6 +683,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: All Cases Columns...** | yes |  |  |  |
 | **VOLAR: Run Sweep** | yes | yes |  | yes |
 | **VOLAR: Check Sweep File** | yes | yes |  | yes |
+| **VOLAR: Check All Models** | yes |  | yes |  |
 | **VOLAR: Write Sweep Models...** | yes | yes |  | yes |
 | **VOLAR: Copy Failed Points as Parameters** | yes |  |  | yes |
 | **VOLAR: Rerun Failed Sweep Points** | yes |  |  | yes |
