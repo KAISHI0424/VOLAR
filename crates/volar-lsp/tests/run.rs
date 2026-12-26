@@ -182,16 +182,13 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "casesOf": 1}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "casesOf": null}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "casesOf": "untitled:a.avl"}),
-        // T2671: and so is shear.
+        // T2671: shear is true or false.
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "shear": 1}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "shear": null}),
-        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "shear": true, "trimCl": 0.5}),
-        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "shear": true, "trimVelocity": 230}),
-        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "shear": true, "zeroMoments": {"yaw": ["rudder"]}}),
     ] {
         assert_eq!(
             ask(&mut s, p.clone()).unwrap_err(),
-            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; convergence and shear are true or false, not true with a trim)",
+            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear is true or false; convergence is true or false, not true with a trim)",
             "{p}"
         );
     }
@@ -208,7 +205,7 @@ fn bad_parameters_and_other_documents() {
     assert_eq!(
         ask(
             &mut s,
-            json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 230,
+            json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 230, "shear": true,
                    "zeroMoments": {"cm": ["elevator"], "roll": [], "yaw": ["rudder"]}})
         )
         .unwrap(),

@@ -379,8 +379,8 @@ T1890: `"conditions": true` (default `false`) adds `--conditions` to `volar
 modes`, so each mode has its eigenvalue's `condition` number. T2827:
 `"convergence": true` (default `false`; an error with a trim, as the command
 solves the run case itself) also runs `volar solve --convergence`, a second
-solve with twice the vortex counts. T2671: `"shear": true` (default `false`;
-an error with a trim, for the same reason) also runs `volar shear --torsion`.
+solve with twice the vortex counts. T2671: `"shear": true` (default `false`)
+also runs `volar shear --torsion`, with the trim's targets if there is one (T3201).
 Bad parameters get the InvalidParams error `bad volar/run parameters (...)`.
 The server runs the `volar`
 program, `volar solve FILE --case N --json --quiet` in the file's folder,

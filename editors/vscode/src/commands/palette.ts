@@ -60,6 +60,7 @@ import {
   compareOptions,
   trimOptions,
   trimTarget,
+  trimmedShear,
   highAlphaWarning,
   velocityWarning,
   velocityTarget,
@@ -893,9 +894,16 @@ export function registerCommands(
     }),
     // T2671: the case run with AVL's VM curves; the results panel then
     // shows their table.
-    vscode.commands.registerCommand(COMMANDS.showShear, (arg?: unknown, n?: number) =>
-      inTurn(arg, n, caseGiven(arg, n), () => Promise.resolve<RunOptions>({ shear: true }), trimRun),
-    ),
+    // T3201: with a trimmed run shown and no case named, that run's curves.
+    vscode.commands.registerCommand(COMMANDS.showShear, (arg?: unknown, n?: number) => {
+      const last = arg === undefined && n === undefined ? results?.last : undefined;
+      const trimmed = trimmedShear(last);
+      const at =
+        last !== undefined && trimmed !== undefined
+          ? { uri: vscode.Uri.parse(last.uri), n: last.case, opts: trimmed }
+          : { uri: arg, n, opts: { shear: true } };
+      return inTurn(at.uri, at.n, caseGiven(at.uri, at.n), () => Promise.resolve<RunOptions>(at.opts), trimRun);
+    }),
     // T3009: the case's lift curve past stall, in a panel of its own.
     vscode.commands.registerCommand(COMMANDS.showStallCurve, async (arg?: unknown, n?: number) => {
       const at = await chooseCase(arg, n);

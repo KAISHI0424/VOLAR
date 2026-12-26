@@ -23,6 +23,7 @@ import {
   type RunEvent,
   trimOptions,
   trimTarget,
+  trimmedShear,
   velocityTarget,
   zeroMomentItems,
   zeroMomentsOf,
@@ -443,6 +444,18 @@ test("a velocity whose level-flight CL needs a high alpha warns", () => {
   assert.strictEqual(levelFlightCl(level, 0), undefined);
   // The CL box's text is unchanged by the refactor.
   assert.ok(highAlphaWarning(bd, 3)?.startsWith("CL 3 needs alpha near 26.0 deg"));
+});
+
+test("T3201: the shear curves of a run are its trimmed state's", () => {
+  assert.strictEqual(trimmedShear(undefined), undefined);
+  assert.strictEqual(trimmedShear({ modes: true, shear: true, zeroMoments: { cm: [] } }), undefined);
+  assert.deepStrictEqual(trimmedShear({ trimCl: 0, modes: true, convergence: true }), { trimCl: 0, shear: true });
+  const zeroMoments = { cm: ["elevator"] };
+  assert.deepStrictEqual(trimmedShear({ trimVelocity: 30, zeroMoments }), {
+    trimVelocity: 30,
+    zeroMoments,
+    shear: true,
+  });
 });
 
 test("T2919: a run as the results page keeps it, without its answer", () => {

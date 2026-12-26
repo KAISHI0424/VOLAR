@@ -141,6 +141,26 @@ suite("commands", () => {
       const cl = (trimmed.result as { cases: { totals: { CL: number } }[] }).cases[0].totals.CL;
       assert.ok(Math.abs(cl - 0.8) < 1e-10, String(cl));
     }
+    // T3201: Show Shear and Bending with that run shown: its curves.
+    if (solved(trimmed)) {
+      const again: RunEvent[] = [];
+      const sub4 = a.runner?.onDidRun((e) => again.push(e));
+      const curves = (await vscode.commands.executeCommand(COMMANDS.showShear)) as RunAnswer | null;
+      sub4?.dispose();
+      assert.ok(curves !== null && solved(curves), JSON.stringify(curves));
+      assert.deepStrictEqual(again[0], {
+        uri: vanilla.toString(),
+        case: 1,
+        apart: "beta 0",
+        answer: curves,
+        trimCl: 0.8,
+        shear: true,
+      });
+      assert.strictEqual(curves.error, null);
+      assert.deepStrictEqual(curves.result, trimmed.result);
+      const cl = (curves.shear as { cases: { CL: number }[] }).cases[0].CL;
+      assert.ok(Math.abs(cl - 0.8) < 1e-10, String(cl));
+    }
     // T1648: Trim with run options (given, so no questions) keeps only the
     // targets set: an empty zero-moment list is no target.
     const sub3 = a.runner?.onDidRun((e) => ran.push(e));

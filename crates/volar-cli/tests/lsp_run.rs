@@ -1948,6 +1948,26 @@ fn section_polars_go_to_every_command() {
         got["derivatives"],
         cli(&["derivs", side, "--state-from", state.to_str().unwrap()])
     );
+    // T3201: the shear and bending curves of a trim, with each kind of target.
+    for (more, targets) in [
+        (json!({"trimCl": 0.3}), &["--cl=0.3"][..]),
+        (json!({"trimVelocity": 20}), &["--velocity=20"]),
+        (
+            json!({"trimCl": 0.3, "zeroMoments": {"cm": ["elevator"], "roll": [], "yaw": []}}),
+            &["--cl=0.3", "--cm-zero=elevator"],
+        ),
+    ] {
+        let mut p = more.clone();
+        p["shear"] = json!(true);
+        p["sectionPolars"] = json!(true);
+        let got = ask(p);
+        let all = [&["shear", side, "--torsion"], targets].concat();
+        assert_eq!(got["shear"], cli(&all), "{more}");
+        assert_ne!(got["shear"], plain["shear"]);
+        // The state the panel's other tables show.
+        let (c, t) = (&got["shear"]["cases"][0], &got["result"]["cases"][0]);
+        assert_eq!(c["CL"], t["totals"]["CL"], "{more}");
+    }
     // Off, and on without the side file: today's runs.
     let mut off = all.clone();
     off["sectionPolars"] = json!(false);

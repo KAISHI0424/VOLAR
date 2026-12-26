@@ -75,7 +75,7 @@ export interface RunOptions {
   readonly modes?: boolean;
   /** T2827: how far CL and CDind are from an endlessly fine mesh (`volar solve --convergence`), not with a trim. */
   readonly convergence?: boolean;
-  /** T2671: the shear, bending and torsion along each surface (`volar shear --torsion`), not with a trim. */
+  /** T2671: the shear, bending and torsion along each surface (`volar shear --torsion`), T3201: of the trimmed state with a trim. */
   readonly shear?: boolean;
   /** T1630: trim alpha to this CL (`volar trim --cl`), not with `modes`. */
   readonly trimCl?: number;
@@ -318,6 +318,15 @@ export function runShown(
     ...(other === undefined ? {} : { with: other }),
     ...(other === undefined || file === undefined ? {} : { withFile: file }),
   };
+}
+
+/**
+ * T3201: the shear and bending curves of a run: of its trimmed state, if it
+ * trimmed. Without a run, or with one that did not trim, undefined.
+ */
+export function trimmedShear(shown: RunOptions | undefined): RunOptions | undefined {
+  const targets = trimOptions({ ...shown, modes: false });
+  return Object.keys(targets).length === 0 ? undefined : { ...targets, shear: true };
 }
 
 /**

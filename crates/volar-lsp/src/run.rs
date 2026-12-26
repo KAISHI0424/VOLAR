@@ -261,7 +261,9 @@ pub fn run_case_opts(
         run_args.extend(polars_args(avl));
     }
     run_args.extend(force_args(&opts.force_options));
+    // T3201: the curves of the trimmed state, from the trim's targets.
     let mut shear_args = run_args.clone();
+    shear_args.extend(trim.clone().unwrap_or_default());
     shear_args.push("--torsion".to_string());
     let mut solve_args = run_args.clone();
     if opts.elements {
