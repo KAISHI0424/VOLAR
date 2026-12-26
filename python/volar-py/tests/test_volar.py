@@ -5025,6 +5025,17 @@ FORCE_OPTIONS = [
 ]
 
 
+def bd_with_drag(folder):
+    """bd in `folder`, its sections with `CDCL` polars."""
+    for f in RUNS.iterdir():
+        if f.name.startswith("bd.") or f.suffix == ".dat":
+            (folder / f.name).write_bytes(f.read_bytes())
+    text = (RUNS / "bd.avl").read_text(encoding="latin-1")
+    with_drag = text.replace("AFIL\n", "CDCL\n-0.8 0.02 0.3 0.008 1.4 0.03\nAFIL\n")
+    assert with_drag != text
+    (folder / "bd.avl").write_bytes(with_drag.encode("latin-1"))
+
+
 @pytest.mark.parametrize("kwargs, args", FORCE_OPTIONS)
 def test_force_options_equal_the_programs(tmp_path, monkeypatch, kwargs, args):
     """T3182: OPER's force options on bd, whose sections get `CDCL` polars:
@@ -5033,13 +5044,7 @@ def test_force_options_equal_the_programs(tmp_path, monkeypatch, kwargs, args):
     import numpy as np
 
     polar_folder(tmp_path, "test")
-    for f in RUNS.iterdir():
-        if f.name.startswith("bd.") or f.suffix == ".dat":
-            (tmp_path / f.name).write_bytes(f.read_bytes())
-    text = (RUNS / "bd.avl").read_text(encoding="latin-1")
-    with_drag = text.replace("AFIL\n", "CDCL\n-0.8 0.02 0.3 0.008 1.4 0.03\nAFIL\n")
-    assert with_drag != text
-    (tmp_path / "bd.avl").write_bytes(with_drag.encode("latin-1"))
+    bd_with_drag(tmp_path)
     monkeypatch.chdir(tmp_path)
     plain = volar.solve("bd.avl")
     got = volar.solve("bd.avl", **kwargs)
@@ -5100,6 +5105,53 @@ def test_force_options_equal_the_programs(tmp_path, monkeypatch, kwargs, args):
         assert got["totals"] == want["totals"]
 
 
+@pytest.mark.parametrize("kwargs, args", FORCE_OPTIONS)
+def test_force_options_of_the_systems_functions(tmp_path, monkeypatch, kwargs, args):
+    """T3183: the same options of the functions that take a run case's
+    system: the programs' numbers with their options, bit for bit (a sine's
+    gain and phase as the bode table's test has them), and others without."""
+    import numpy as np
+
+    polar_folder(tmp_path, "test")
+    bd_with_drag(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    def program(command, *flags):
+        out = subprocess.run([VOLAR, command, "bd.avl", "-q", *flags, *args], check=True, capture_output=True, text=True)
+        return out.stdout
+
+    path = "bd.avl"
+    got = volar.response(path, control="elevator", step=1, **kwargs)
+    same_columns(got, program("response", "--control=elevator", "--step=1"))
+    assert got["q"].tobytes() != volar.response(path, control="elevator", step=1)["q"].tobytes()
+
+    series = json.loads(program("bode", "--gust=w", "--json"))["series"]
+    got = volar.frequency_response(path, series["frequency"], gust="w", **kwargs)
+    names = [n for n in got if n != "frequency"]
+    want = np.array([np.array(series[f"{n}_gain"]) * np.exp(1j * np.radians(series[f"{n}_phase"])) for n in names])
+    most = np.abs(want).max(axis=0)
+    assert (np.abs(np.array([got[n] for n in names]) - want) <= 1e-12 * most).all()
+    plain = volar.frequency_response(path, series["frequency"], gust="w")
+    assert (np.abs(np.array([plain[n] for n in names]) - want) > 1e-9 * most).any()
+
+    rows = json.loads(program("bode", "--gust=w", "--json", "--summary"))["summary"]
+    got = volar.frequency_summary(path, gust="w", **kwargs)
+    assert got == {row.pop("state"): row for row in rows} != volar.frequency_summary(path, gust="w")
+
+    want = json.loads(program("bode", "--control=elevator", "--loop=q=0.5", "--json"))
+    got = volar.loop_margins(path, "elevator", "q", 0.5, **kwargs)
+    assert got == {k: want[k] for k in got} != volar.loop_margins(path, "elevator", "q", 0.5)
+
+    got = volar.locus(path, speed=[10, 15, 20], **kwargs)
+    same_locus(got, path, "--speed=10:20:3", *args)
+    assert got["eigenvalues"].tobytes() != volar.locus(path, speed=[10, 15, 20])["eigenvalues"].tobytes()
+    if "profile_drag" not in kwargs:
+        # With section polars, each speed trimmed again.
+        with pytest.warns(UserWarning, match="past their tables' edges"):
+            got = volar.locus("test.avl", speed=[10, 15], polars="test.polars", trim_each=True, **kwargs)
+        same_locus(got, "test.avl", "--speed=10:15:2", "--polars=test.polars", "--trim-each", *args)
+
+
 def test_force_options_that_are_refused(tmp_path, monkeypatch):
     polar_folder(tmp_path, "test")
     monkeypatch.chdir(tmp_path)
@@ -5112,6 +5164,11 @@ def test_force_options_that_are_refused(tmp_path, monkeypatch):
         volar.loads,
         volar.modes,
         lambda path, **kwargs: volar.grid(path, {"alpha": [0]}, **kwargs),
+        lambda path, **kwargs: volar.response(path, gust="w", step=1, **kwargs),
+        lambda path, **kwargs: volar.frequency_response(path, 1, gust="w", **kwargs),
+        lambda path, **kwargs: volar.frequency_summary(path, gust="w", **kwargs),
+        lambda path, **kwargs: volar.loop_margins(path, "elevator", "q", 1, **kwargs),
+        lambda path, **kwargs: volar.locus(path, speed=[10], **kwargs),
         lambda path, profile_drag, polars: volar.load(path)
         .prepare(profile_drag=profile_drag)
         .evaluate(polars=polars),

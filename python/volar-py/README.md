@@ -36,9 +36,10 @@ of the twist.
 switches the force options of AVL's OPER menu (its `O` menu's T, V and N) for
 everything the setup solves: count the forces on the vortices' trailing legs
 too, leave out the drag of the `CDCL` polars, and let the bound legs see the
-bodies' velocity. `volar.solve`, `solve_table`, `derivatives`, `loads`, `grid`
-and `modes` take the same three, as the programs' `--trailing-legs`,
-`--no-profile-drag` and `--body-velocity`. `profile_drag=False` doesn't go
+bodies' velocity. `volar.solve`, `solve_table`, `derivatives`, `loads`,
+`grid`, `modes`, `response`, `frequency_response`, `frequency_summary`,
+`loop_margins` and `locus` take the same three, as the programs'
+`--trailing-legs`, `--no-profile-drag` and `--body-velocity`. `profile_drag=False` doesn't go
 with `polars=`, nor any of them with `solve`'s `convergence=True` or
 `setup.stall`.
 

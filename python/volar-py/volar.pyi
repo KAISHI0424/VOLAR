@@ -1851,6 +1851,9 @@ def response(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> dict[str, _Floats]: ...
 # `frequency` is float64 and each state complex128.
 def frequency_response(
@@ -1869,6 +1872,9 @@ def frequency_response(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> dict[str, npt.NDArray[Any]]: ...
 def frequency_summary(
     path: _Path,
@@ -1886,6 +1892,9 @@ def frequency_summary(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> dict[str, _FrequencySummary]: ...
 def loop_margins(
     path: _Path,
@@ -1905,6 +1914,9 @@ def loop_margins(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
 ) -> _LoopMargins: ...
 # `velocity`, `mass` or `gain` is float64, `eigenvalues` complex128, a row per value;
 # with `trim_each` also `trims`, a dict per value.
@@ -1928,6 +1940,9 @@ def locus(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    trailing_legs: bool = False,
+    profile_drag: bool = True,
+    body_velocity: bool = False,
     trim_each: bool = False,
 ) -> dict[str, Any]: ...
 def write_csv(columns: _Columns, path: _Path, *, force: bool = False) -> None: ...

@@ -1958,6 +1958,8 @@ struct SystemArgs {
     approximate: bool,
     lag: Option<volar_cli::dynamics::LagModel>,
     side: SideArgs,
+    /// `trailing_legs=`, `profile_drag=` and `body_velocity=` (T3183).
+    forces: (bool, bool, bool),
 }
 
 impl SystemArgs {
@@ -1969,6 +1971,7 @@ impl SystemArgs {
                 "polars can't go with rate_terms or approximate",
             ));
         }
+        let forces = force_options(self.forces, self.side.file.is_some())?;
         let designs: Vec<(String, f64)> = self.designs.unwrap_or_default().into_iter().collect();
         all_finite(designs.iter().map(|(n, v)| (n.as_str(), *v)))?;
         if let Some(side) = &self.side.file {
@@ -1981,6 +1984,7 @@ impl SystemArgs {
             designs,
             approximate: self.approximate,
             rate_terms: self.lag,
+            forces,
             ..CaseSetup::default()
         })
     }
@@ -2068,7 +2072,7 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// eigenvalues.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, gain = None, control = None, state = None, degrees = false, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trim_each = false))]
+#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, gain = None, control = None, state = None, degrees = false, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false))]
 fn locus<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2089,6 +2093,9 @@ fn locus<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
+    trailing_legs: bool,
+    profile_drag: bool,
+    body_velocity: bool,
     trim_each: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::{Complex64, PyArray1, PyArray2};
@@ -2143,6 +2150,7 @@ fn locus<'py>(
         approximate: false,
         lag: lag_model(rate_terms, lag, lag_pairs)?,
         side,
+        forces: (trailing_legs, profile_drag, body_velocity),
     };
     let (rows, trims) = if trim_each {
         let setup = args.setup()?;
@@ -2260,7 +2268,7 @@ fn sine_inputs(
 /// file, the case or the control is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, frequencies = None, case = 1, *, control = None, gust = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+#[pyo3(signature = (path, frequencies = None, case = 1, *, control = None, gust = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
 fn frequency_summary<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2277,6 +2285,9 @@ fn frequency_summary<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
+    trailing_legs: bool,
+    profile_drag: bool,
+    body_velocity: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use volar_dyn::response::{CSV_HEADER, bode_summary, log_frequencies};
     let axis = gust_axis(control, gust)?;
@@ -2290,6 +2301,7 @@ fn frequency_summary<'py>(
         approximate,
         lag: lag_model(rate_terms, lag, lag_pairs)?,
         side: SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?,
+        forces: (trailing_legs, profile_drag, body_velocity),
     };
     let built = args.of_case(py, &path, case)?;
     let (inputs, column) = sine_inputs(&built, &path, (control, axis))?;
@@ -2325,7 +2337,7 @@ fn frequency_summary<'py>(
 /// the control is refused, or the control does not move the state.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, control, state, gain, case = 1, *, frequencies = None, degrees = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+#[pyo3(signature = (path, control, state, gain, case = 1, *, frequencies = None, degrees = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
 fn loop_margins<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2344,6 +2356,9 @@ fn loop_margins<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
+    trailing_legs: bool,
+    profile_drag: bool,
+    body_velocity: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use volar_dyn::response::{
         ANGLE_STATES, CSV_HEADER, CSV_HEADER_DEG, bode_summary, closed_loop_mode, log_frequencies,
@@ -2365,6 +2380,7 @@ fn loop_margins<'py>(
         approximate,
         lag: lag_model(rate_terms, lag, lag_pairs)?,
         side: SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?,
+        forces: (trailing_legs, profile_drag, body_velocity),
     };
     let built = args.of_case(py, &path, case)?;
     let (b, column) = sine_inputs(&built, &path, (Some(control), None))?;
@@ -2433,7 +2449,7 @@ fn loop_margins<'py>(
 /// file, the case or the control is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, frequencies, case = 1, *, control = None, gust = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+#[pyo3(signature = (path, frequencies, case = 1, *, control = None, gust = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
 fn frequency_response<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2450,6 +2466,9 @@ fn frequency_response<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
+    trailing_legs: bool,
+    profile_drag: bool,
+    body_velocity: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::{Complex64, PyArray1};
     use volar_dyn::response::{CSV_HEADER, frequency_response};
@@ -2460,6 +2479,7 @@ fn frequency_response<'py>(
         approximate,
         lag: lag_model(rate_terms, lag, lag_pairs)?,
         side: SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?,
+        forces: (trailing_legs, profile_drag, body_velocity),
     };
     let built = args.of_case(py, &path, case)?;
     let system = &built.case.system;
@@ -2492,12 +2512,13 @@ fn frequency_response<'py>(
 /// `doublet=HALF` deflects the control by `step` for so many seconds, by its
 /// negative for as many, and then not at all. `time` is the last time and
 /// `dt` the step between two, in seconds. `approximate`, `rate_terms`, `lag`,
-/// `lag_pairs`, `polars`, `karman_tsien`, `kappa`, `wave_drag` and `designs`
-/// are those of `volar.modes`. Raises ValueError with the program's message
-/// when the file, the case or the control is refused.
+/// `lag_pairs`, `polars`, `karman_tsien`, `kappa`, `wave_drag`, `designs`,
+/// `trailing_legs`, `profile_drag` and `body_velocity` are those of
+/// `volar.modes`. Raises ValueError with the program's message when the file,
+/// the case or the control is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = 1, *, step, control = None, gust = None, doublet = None, time = 10.0, dt = 0.1, degrees = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+#[pyo3(signature = (path, case = 1, *, step, control = None, gust = None, doublet = None, time = 10.0, dt = 0.1, degrees = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
 fn response<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2518,6 +2539,9 @@ fn response<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
+    trailing_legs: bool,
+    profile_drag: bool,
+    body_velocity: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use volar_dyn::response::{
         CSV_HEADER, CSV_HEADER_DEG, doublet_response, gust_response, step_response,
@@ -2542,6 +2566,7 @@ fn response<'py>(
         approximate,
         lag: lag_model(rate_terms, lag, lag_pairs)?,
         side: SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?,
+        forces: (trailing_legs, profile_drag, body_velocity),
     };
     let built = args.of_case(py, &path, case)?;
     let system = &built.case.system;
