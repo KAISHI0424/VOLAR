@@ -2091,6 +2091,111 @@ fn force_options_go_to_the_commands_that_take_them() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T3202: what the 3D view and the results panel draw of a run with
+/// `"forceOptions": ["body-velocity"]` holds the bodies' velocity, on bd's
+/// first case (trimmed, so its state moves too): each strip's `dcp` is `volar
+/// pressures --body-velocity`'s lower less upper `cp`, each vortex force
+/// (T2694) is `volar loads --body-velocity`'s, both different from the run's
+/// without, and the flow around it (T2855, `volar/survey`, which has no such
+/// option) at the run's state is `volar survey --body-velocity`'s.
+#[test]
+fn what_is_drawn_has_the_bodies_velocity() {
+    let (mut s, uri) = server_with("bd");
+    let mut ask = |method: &str, more: Value| -> Value {
+        let mut p = json!({"textDocument": {"uri": uri}, "case": 1});
+        for (k, v) in more.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let request = Request::new(RequestId::from(9), method.to_string(), p);
+        let got = s.handle_request(request).response_result.unwrap();
+        assert_eq!((&got["ok"], &got["error"]), (&json!(true), &Value::Null));
+        got["result"].clone()
+    };
+    let cli = |args: &[&str]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .arg(args[0])
+            .arg(served_path("bd"))
+            .args(["--case=1", "--json", "--quiet"])
+            .args(&args[1..])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let strips = |run: &Value| -> Vec<Value> {
+        let surfaces = run["cases"][0]["surfaces"].as_array().unwrap();
+        let of = |s: &Value| s["strips"].as_array().unwrap().clone();
+        surfaces.iter().flat_map(of).collect()
+    };
+    let list = |v: &Value| v.as_array().unwrap().clone();
+    let numbers = |v: &[Value]| -> Vec<f64> { v.iter().map(|x| x.as_f64().unwrap()).collect() };
+    let run = volar_lsp::run::METHOD;
+    let mut seen = Vec::new();
+    for option in [&[][..], &["body-velocity"]] {
+        let flags: Vec<String> = option.iter().map(|o| format!("--{o}")).collect();
+        let with = |more: &[&str]| -> Value {
+            cli(&[more, &flags.iter().map(String::as_str).collect::<Vec<_>>()].concat())
+        };
+        // Delta Cp, of the 3D view's colours and loading and the panel's tables.
+        let got = ask(run, json!({"elements": true, "forceOptions": option}));
+        let dcp: Vec<Value> = strips(&got).iter().flat_map(|t| list(&t["dcp"])).collect();
+        let dcp = numbers(&dcp);
+        let cp = |e: &Value, side: &str| e[side]["cp"].as_f64().unwrap();
+        let pressures = list(&with(&["pressures"])["elements"]);
+        assert_eq!((dcp.len(), pressures.len()), (484, 484));
+        for (k, (d, e)) in dcp.iter().zip(&pressures).enumerate() {
+            let want = cp(e, "lower") - cp(e, "upper");
+            assert!((d - want).abs() < 1e-14, "{option:?} {k}: {d} {want}");
+        }
+        // The vortex forces, asked for as the 3D view does.
+        let got_forces = ask(
+            run,
+            json!({"forces": true, "elements": true, "forceOptions": option}),
+        );
+        let forces: Vec<Value> = strips(&got_forces)
+            .iter()
+            .flat_map(|t| list(&t["force"]))
+            .collect();
+        let loads = list(&with(&["loads"])["loads"]);
+        let want: Vec<Value> = loads
+            .iter()
+            .filter(|l| l["kind"] == "surface")
+            .map(|l| l["force"].clone())
+            .collect();
+        assert_eq!((forces.len(), &forces), (484, &want), "{option:?}");
+        // The flow, at the run's state as the 3D view sends it.
+        let line = "10,2,3:60,2,3:6";
+        let c = &got["cases"][0];
+        let state = json!({"cases": [{"case": 1, "state": c["state"], "controls": c["controls"]}]});
+        let flow = ask(
+            volar_lsp::run::SURVEY_METHOD,
+            json!({"points": line, "state": state}),
+        );
+        let want = with(&["survey", &format!("--line={line}")]);
+        let speeds = |v: &Value| -> Vec<f64> {
+            let points = list(&v["points"]);
+            points
+                .iter()
+                .flat_map(|p| numbers(&list(&p["velocity"])))
+                .collect()
+        };
+        let (flow, want) = (speeds(&flow), speeds(&want));
+        assert_eq!(flow.len(), 18);
+        for (a, b) in flow.iter().zip(&want) {
+            assert!((a - b).abs() < 1e-12, "{option:?}: {a} {b}");
+        }
+        seen.push((dcp, forces, flow));
+    }
+    let far = |a: &[f64], b: &[f64]| {
+        a.iter()
+            .zip(b)
+            .fold(0.0f64, |m, (a, b)| m.max((a - b).abs()))
+    };
+    assert!(far(&seen[0].0, &seen[1].0) > 1e-3, "Delta Cp");
+    assert!(far(&seen[0].2, &seen[1].2) > 1e-7, "the flow");
+    assert!(seen[0].1.iter().zip(&seen[1].1).all(|(a, b)| a != b));
+}
+
 /// T2845: `volar/roots` is `volar modes FILE --json`, every case; an unsaved
 /// `.run` editor's cases take the file's place; a case without a mass is
 /// named in `error` beside the others' eigenvalues; and what is refused.
