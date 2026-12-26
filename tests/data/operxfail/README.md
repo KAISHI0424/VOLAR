@@ -5,7 +5,7 @@ of `reference/avl-3.52/runs`, with the keystrokes in
 `plane-xfail.keys`; the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-xfail.keys > <here>/plane-xfail.log
+<repo>/tools/record_avl.sh plane <here>/plane-xfail.keys <here>/plane-xfail.log
 ```
 
 OPER: alpha trimmed to CL 6 (the wing cannot reach it), `X`, `FT`,

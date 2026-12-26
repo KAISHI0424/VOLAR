@@ -7,7 +7,7 @@ the keystrokes in `supra-file.keys`; the `.log` is the terminal text:
 ```
 cp -r reference/avl-3.52/runs /tmp/avlrun && cp bad.run warn.run /tmp/avlrun
 cd /tmp/avlrun
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-file.keys > <here>/supra-file.log
+<repo>/tools/record_avl.sh supra <here>/supra-file.keys <here>/supra-file.log
 ```
 
 OPER, then: `S` to the new file `new1.run`; `S` again (default name)

@@ -6,7 +6,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl testdes` (no
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> testdes < <here>/testdes-z.keys > <here>/testdes-z.log
+<repo>/tools/record_avl.sh testdes <here>/testdes-z.keys <here>/testdes-z.log
 ```
 
 OPER, `A A 3`, `O` with `Z`, `1`, `-0.5` (a ground plane at z = -0.5),

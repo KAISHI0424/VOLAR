@@ -6,7 +6,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl supra` in
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-trim.keys > <here>/supra-trim.log
+<repo>/tools/record_avl.sh supra <here>/supra-trim.keys <here>/supra-trim.log
 ```
 
 OPER, then `C1` (level or banked flight) on case 1: `b 30`, `c 0.8`,

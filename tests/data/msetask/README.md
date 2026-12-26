@@ -6,7 +6,7 @@ the `.log` is the terminal text:
 
 ```
 cp -r reference/avl-3.52/runs /tmp/msrec && cd /tmp/msrec
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-mset-ask.keys > <here>/plane-mset-ask.log
+<repo>/tools/record_avl.sh plane <here>/plane-mset-ask.keys <here>/plane-mset-ask.log
 ```
 
 `MSET` with no number asks (READI): `-1` aborts; OPER `M` shows

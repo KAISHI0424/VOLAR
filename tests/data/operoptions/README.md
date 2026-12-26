@@ -6,9 +6,9 @@ terminal text:
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-options.keys > <here>/supra-options.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> testcdcl-section < <here>/entry.keys > <here>/testcdcl-section-entry.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> testcdcl_surface < <here>/entry.keys > <here>/testcdcl_surface-entry.log
+<repo>/tools/record_avl.sh supra <here>/supra-options.keys <here>/supra-options.log
+<repo>/tools/record_avl.sh testcdcl-section <here>/entry.keys <here>/testcdcl-section-entry.log
+<repo>/tools/record_avl.sh testcdcl_surface <here>/entry.keys <here>/testcdcl_surface-entry.log
 ```
 
 `supra-options`: OPER, `O`, then `a`, `r`, `v`, `b`, `n`, `t`, `h`, `d`

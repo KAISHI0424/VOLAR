@@ -5,7 +5,7 @@ of `reference/avl-3.52/runs` holding no `out*.txt` files, with the
 keystrokes in `plane-w.keys`; the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-w.keys > <here>/plane-w.log
+<repo>/tools/record_avl.sh plane <here>/plane-w.keys <here>/plane-w.log
 ```
 
 OPER, then:

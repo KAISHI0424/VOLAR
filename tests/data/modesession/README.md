@@ -6,7 +6,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl supra` in
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-session.keys > <here>/supra-session.log
+<repo>/tools/record_avl.sh supra <here>/supra-session.keys <here>/supra-session.log
 ```
 
 MODE, then: `2` (case 2), `m` with `v 9` (PARMOD on case 2), `g` (movie

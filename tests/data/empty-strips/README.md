@@ -7,7 +7,7 @@ element), with the keystrokes in `zero-chord.keys`; the `.log` is the
 terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> b16_zero_chord_ydup < zero-chord.keys > zero-chord.log
+<repo>/tools/record_avl.sh b16_zero_chord_ydup zero-chord.keys zero-chord.log
 ```
 
 OPER, alpha 4 and beta 3 degrees, `X`, then `FT`, `FS`, `FN`, `ST` and `VM`

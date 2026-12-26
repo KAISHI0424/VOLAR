@@ -7,7 +7,7 @@ the file MODE's `W` wrote:
 
 ```
 cp -r reference/avl-3.52/runs /tmp/nmrec && rm -f /tmp/nmrec/plane.eig && cd /tmp/nmrec
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-name.keys > <here>/plane-name.log
+<repo>/tools/record_avl.sh plane <here>/plane-name.keys <here>/plane-name.log
 cp plane.eig <here>/plane-name.eig
 ```
 

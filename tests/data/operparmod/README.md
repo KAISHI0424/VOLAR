@@ -6,7 +6,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl supra` in
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-oper.keys > <here>/supra-oper.log
+<repo>/tools/record_avl.sh supra <here>/supra-oper.keys <here>/supra-oper.log
 ```
 
 OPER, run case 3, `M`: `v 9`, `+` (copy as case 4 of 6), `x 2`, `-`

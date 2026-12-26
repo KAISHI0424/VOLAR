@@ -6,7 +6,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl plane` in
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-list.keys > <here>/plane-list.log
+<repo>/tools/record_avl.sh plane <here>/plane-list.keys <here>/plane-list.log
 ```
 
 OPER, `FT` before any `X` ("* Execute flow calculation first!"), `X`,

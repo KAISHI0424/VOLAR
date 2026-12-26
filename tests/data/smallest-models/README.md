@@ -6,8 +6,8 @@ started in a folder holding the model (and `pod.dat`), with the keystrokes in
 the `.keys` file; the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> pod < pod.keys > pod.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plate < plate.keys > plate.log
+<repo>/tools/record_avl.sh pod pod.keys pod.log
+<repo>/tools/record_avl.sh plate plate.keys plate.log
 ```
 
 OPER, alpha 4 and beta 3 degrees (and the flap at 5), `X`, then `FT`, `ST`,

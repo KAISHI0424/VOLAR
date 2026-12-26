@@ -9,7 +9,7 @@ of `reference/avl-3.52/runs` holding `machs.run`, with the keystrokes in
 `plane-machs.keys`; the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-machs.keys > <here>/plane-machs.log
+<repo>/tools/record_avl.sh plane <here>/plane-machs.keys <here>/plane-machs.log
 ```
 
 OPER, `F` with `machs.run`, `XX` (each case's Mach differs from the

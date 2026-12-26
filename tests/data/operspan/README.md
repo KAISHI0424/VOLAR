@@ -6,7 +6,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl supra` in
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-s.keys > <here>/supra-s.log
+<repo>/tools/record_avl.sh supra <here>/supra-s.keys <here>/supra-s.log
 ```
 
 OPER, `O` with `S 0.5` (the spanwise axis at half chord; AVL runs

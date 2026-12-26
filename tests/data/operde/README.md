@@ -5,7 +5,7 @@ copy of `reference/avl-3.52/runs`, with the keystrokes in `<name>.keys`;
 the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> <sample> < <here>/<name>.keys > <here>/<name>.log
+<repo>/tools/record_avl.sh <sample> <here>/<name>.keys <here>/<name>.log
 ```
 
 - `testdes-de` (testdes, five design parameters, no `.run` file): pairs

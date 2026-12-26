@@ -5,9 +5,9 @@ fresh copy of `reference/avl-3.52/runs` (no `.sys` files in it), with
 the keystrokes in `<name>-s.keys`; the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-s.keys > <here>/plane-s.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-s.keys > <here>/supra-s.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-sblank.keys > <here>/plane-sblank.log
+<repo>/tools/record_avl.sh plane <here>/plane-s.keys <here>/plane-s.log
+<repo>/tools/record_avl.sh supra <here>/supra-s.keys <here>/supra-s.log
+<repo>/tools/record_avl.sh plane <here>/plane-sblank.keys <here>/plane-sblank.log
 ```
 
 The `.sys` files are what AVL left in the folder, renamed:

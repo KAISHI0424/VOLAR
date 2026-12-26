@@ -10,7 +10,7 @@ those four files and fed `plane-latin1.keys` or `plane-utf8.keys` (the same
 answers in the two encodings); the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-latin1.keys > <here>/plane-latin1.log
+<repo>/tools/record_avl.sh plane <here>/plane-latin1.keys <here>/plane-latin1.log
 ```
 
 The session shows ST, SB, SM, FN, FS, FE, FB, HM and VM on the terminal or

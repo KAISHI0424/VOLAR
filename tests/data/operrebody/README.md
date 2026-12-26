@@ -6,7 +6,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl bd` in
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> bd < <here>/bd-rebody.keys > <here>/bd-rebody.log
+<repo>/tools/record_avl.sh bd <here>/bd-rebody.keys <here>/bd-rebody.log
 ```
 
 OPER, `X`, `ST`; `RE` with `X 3.0` (`LSRD` false), `X` (the two

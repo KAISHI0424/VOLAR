@@ -8,7 +8,7 @@ SYSMAT and the eigenmodes, for each run case in turn):
 
 ```
 cd tests/data/modefail
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> fail < fail.keys > fail.log
+<repo>/tools/record_avl.sh fail fail.keys fail.log
 ```
 
 Case 1 converges in 3 steps. Case 2 starts from case 1's state, its first

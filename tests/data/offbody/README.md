@@ -5,7 +5,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl SAMPLE.avl` in a copy of
 is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> vanilla.avl < vanilla-survey.keys > vanilla-survey.log
+<repo>/tools/record_avl.sh vanilla.avl vanilla-survey.keys vanilla-survey.log
 ```
 
 - `vanilla-survey`: `X`, `F` and `W` without a solution or points, an unknown

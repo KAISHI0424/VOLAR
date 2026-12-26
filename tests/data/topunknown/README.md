@@ -5,7 +5,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl plane` in a copy of
 `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-unknown.keys > <here>/plane-unknown.log
+<repo>/tools/record_avl.sh plane <here>/plane-unknown.keys <here>/plane-unknown.log
 ```
 
 `x`, `foo bar`, `Help`, `12`, `3 a`, `qui`, `la de`, `#` and `-oper` get `command not

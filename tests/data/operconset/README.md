@@ -6,7 +6,7 @@ Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl supra` in
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-conset.keys > <here>/supra-conset.log
+<repo>/tools/record_avl.sh supra <here>/supra-conset.keys <here>/supra-conset.log
 ```
 
 OPER, then variable commands with the constraint key and value on the

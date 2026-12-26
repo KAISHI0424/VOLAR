@@ -6,7 +6,7 @@ the samples' own files with the keystrokes in each `.keys` file; the
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-commands.keys > <here>/plane-commands.log
+<repo>/tools/record_avl.sh plane <here>/plane-commands.keys <here>/plane-commands.log
 ```
 
 - `plane-listing`, `supra-listing`, `b737-listing`: MODE, `M`, a blank

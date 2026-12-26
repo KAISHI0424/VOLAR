@@ -5,12 +5,12 @@ copy of `reference/avl-3.52/runs`, with the keystrokes in `<name>.keys`;
 the `.log` is the terminal text (the root-locus plot needs X):
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-nc.keys > <here>/plane-nc.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-sn.keys > <here>/plane-sn.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-n.keys > <here>/supra-n.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-skip.keys > <here>/supra-skip.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> bd2 < <here>/bd2-n.keys > <here>/bd2-n.log
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> bdc < <here>/bdc-n.keys > <here>/bdc-n.log
+<repo>/tools/record_avl.sh plane <here>/plane-nc.keys <here>/plane-nc.log
+<repo>/tools/record_avl.sh plane <here>/plane-sn.keys <here>/plane-sn.log
+<repo>/tools/record_avl.sh supra <here>/supra-n.keys <here>/supra-n.log
+<repo>/tools/record_avl.sh supra <here>/supra-skip.keys <here>/supra-skip.log
+<repo>/tools/record_avl.sh bd2 <here>/bd2-n.keys <here>/bd2-n.log
+<repo>/tools/record_avl.sh bdc <here>/bdc-n.keys <here>/bdc-n.log
 ```
 
 - `plane-nc`: MODE, `N` (EXEC with 10 iterations, setup messages, three
@@ -38,7 +38,7 @@ OPER's solver.
   `LPLOT`, H and U plotlib's REPLOT, which has nothing logged yet); `B`
   "No plot to blow up" (prompt only); after `N` (which draws the root
   locus), `P`, `R` and `U` redraw without text. Recorded as
-  `GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-plots.keys > <here>/plane-plots.log`.
+  `<repo>/tools/record_avl.sh plane <here>/plane-plots.keys <here>/plane-plots.log`.
   (`H` after `N` prints "Writing   PostScript to file  plot.ps ..." and
   writes that file; `X`, `B`, `Z` and `A` on a plot wait for the cursor or
   annotation. VOLAR stops its replay at those as unsupported.)

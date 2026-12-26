@@ -7,7 +7,7 @@ files are the listings the session wrote (`.mrf` in AVL's full-precision
 format, `MRF`):
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> SAMPLE < SESSION.keys > SESSION.log
+<repo>/tools/record_avl.sh SAMPLE SESSION.keys SESSION.log
 ```
 
 | Session | Options switched in the `O` menu |

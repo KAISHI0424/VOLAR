@@ -7,7 +7,7 @@ text:
 
 ```
 cd reference/avl-3.52/runs
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-menu.keys > <here>/plane-menu.log
+<repo>/tools/record_avl.sh plane <here>/plane-menu.keys <here>/plane-menu.log
 ```
 
 Samples: plane, supra, b737 (controls), circle (no controls), bd (bodies).

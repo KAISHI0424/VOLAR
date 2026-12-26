@@ -7,7 +7,7 @@ used" and RUNINI sets up one case after MASGET), with the keystrokes in
 `plane-norun.keys`; the `.log` is the terminal text:
 
 ```
-GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-norun.keys > <here>/plane-norun.log
+<repo>/tools/record_avl.sh plane <here>/plane-norun.keys <here>/plane-norun.log
 ```
 
 OPER, `M` (PARMOD's list of the one run case), blank lines out of
