@@ -23,6 +23,7 @@ use std::fmt;
 use std::path::Path;
 
 use volar_io::avl::AvlFile;
+use volar_math::Portable;
 
 use crate::Vec3;
 use crate::input::{
@@ -451,6 +452,66 @@ impl Mesh {
             }
         }
     }
+
+    /// Turns the normals themselves with the controls, for a solve without
+    /// AVL's linear control slopes: the normals of the design deflections
+    /// `deldes` ([`Mesh::set_design_deflections`]), then each turned about
+    /// the hinge axes by its gain times `delcon` (degrees, one per control
+    /// variable), one control after the other as in the lines AVL's ENCALC
+    /// has commented out. The derivatives ([`VortexElement::normal_control_d`]
+    /// and the like) become those of the turned normals. Zero `delcon` gives
+    /// `set_design_deflections`'s mesh bit for bit. The panels don't move,
+    /// as with AVL's own controls.
+    ///
+    /// The mesh holds the deflections then: solve it with the operating
+    /// point's own (`delcon` there, and the designs') at zero.
+    ///
+    /// # Panics
+    /// If `deldes` or `delcon` has fewer entries than the mesh has design
+    /// or control variables.
+    pub fn set_deflections(&mut self, deldes: &[f64], delcon: &[f64]) {
+        assert!(
+            delcon.len() >= self.n_controls,
+            "one DELCON per control variable"
+        );
+        self.set_design_deflections(deldes);
+        for strip in &self.strips {
+            let range = strip.first_vortex..strip.first_vortex + strip.n_vortices;
+            for v in &mut self.vortices[range] {
+                for (n, hinge) in strip.hinges.iter().enumerate() {
+                    let gain = crate::placement::DTR * v.control_gain[n];
+                    let angle = gain * delcon[n];
+                    if angle == 0.0 {
+                        continue;
+                    }
+                    let turn = |x: &mut Vec3| *x = turned_about(*x, hinge.axis, angle);
+                    turn(&mut v.normal_control);
+                    turn(&mut v.normal_vortex);
+                    // The controls before this one turned the normal first,
+                    // and those after it are done from the turned one.
+                    v.normal_control_d[..=n].iter_mut().for_each(turn);
+                    v.normal_vortex_d[..=n].iter_mut().for_each(turn);
+                    v.normal_control_g.iter_mut().for_each(turn);
+                    v.normal_vortex_g.iter_mut().for_each(turn);
+                    for (m, later) in strip.hinges.iter().enumerate().skip(n + 1) {
+                        let gain = crate::placement::DTR * v.control_gain[m];
+                        if gain == 0.0 {
+                            continue;
+                        }
+                        v.normal_control_d[m] = later.axis.cross(v.normal_control) * gain;
+                        v.normal_vortex_d[m] = later.axis.cross(v.normal_vortex) * gain;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `x` turned about the unit vector `axis` by `angle` (radians).
+fn turned_about(x: Vec3, axis: Vec3, angle: f64) -> Vec3 {
+    let along = axis * x.dot(axis);
+    let across = x - along;
+    across * angle.pcos() + axis.cross(across) * angle.psin() + along
 }
 
 /// The axes `ENCALC` gives a strip without vortex elements (a surface with

@@ -3,6 +3,8 @@
 //! velocity along them, as with the design variables (T1259,
 //! exact_designs.rs). docs/trim.md's table is how far AVL's control
 //! derivatives are from the tangents of solves whose normals are turned.
+//! T3116: `Mesh::set_deflections` turns them by whole angles; docs/trim.md's
+//! second table is how far apart the two are at 1, 5 and 10 degrees.
 
 mod common;
 
@@ -150,6 +152,147 @@ fn the_page_has_the_table() {
                     100.0 * (1.0 - avl / full[k])
                 );
             }
+        }
+    }
+    let page = volar_testdata::doc_text("docs/trim.md");
+    assert!(page.contains(&table), "docs/trim.md should have:\n{table}");
+}
+
+/// `mesh` solved with control `n` at `delta` degrees: AVL's way, and with
+/// the normals turned.
+fn both(case: &Case, mesh: &Mesh, n: usize, delta: f64) -> [Totals; 2] {
+    let mut p = point(case);
+    let mut delcon = p.delcon.clone();
+    delcon[n] = delta;
+    let none = vec![0.0; mesh.n_designs];
+    let mut turned = mesh.clone();
+    turned.set_deflections(&none, &delcon);
+    let at = |mesh: &Mesh, p: &OperatingPoint| {
+        let ready = Prepared::new(&case.avl, mesh, p.mach, p.xyz_ref, p.xyz_ref).unwrap();
+        ready.solve(&case.avl, mesh, p, &none).unwrap().totals
+    };
+    let exact = at(&turned, &p);
+    p.delcon = delcon;
+    [at(mesh, &p), exact]
+}
+
+fn coefficients(t: &Totals) -> [f64; 4] {
+    let l = &t.loads;
+    [l.cl, l.cm.x, l.cm.y, l.cm.z]
+}
+
+/// At zero the same solve bit for bit; for small angles the slope is the
+/// tangent of the table above.
+#[test]
+fn whole_angles_start_as_the_tangent() {
+    for name in SAMPLES {
+        let (case, mesh) = load_case(name);
+        for (n, control) in case.avl.control_names().iter().enumerate() {
+            let [linear, exact] = both(&case, &mesh, n, 0.0);
+            assert_eq!(linear, exact, "{name} {control}");
+            let (h, x) = (0.1, 0.01);
+            let slope = |up: Totals, down: Totals, h: f64| {
+                let (up, down) = (coefficients(&up), coefficients(&down));
+                std::array::from_fn::<f64, 4, _>(|k| (up[k] - down[k]) / (2.0 * h))
+            };
+            let [up, down] = [h, -h].map(|x| solve(&case, &turned(&mesh, n, x)));
+            let tangent = slope(up, down, h);
+            let [up, down] = [x, -x].map(|x| both(&case, &mesh, n, x)[1].clone());
+            let whole = slope(up, down, x);
+            for (a, b) in whole.iter().zip(&tangent) {
+                assert!(
+                    (a - b).abs() < 2e-9,
+                    "{name} {control}: {whole:?} {tangent:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A rectangular tail that turns as a whole: as many degrees on its control
+/// give the totals of the same angle in its `Ainc`, to round-off. AVL's
+/// own solve of the control doesn't.
+#[test]
+fn an_all_moving_tail_is_its_incidence() {
+    let text = |ainc: f64| {
+        let control = "CONTROL\nstab 1.0 0.0 0. 1. 0. 1.0\n";
+        format!(
+            "t\n0.0\n0 0 0.0\n10.0 1.0 10.0\n0.25 0.0 0.0\n\
+             SURFACE\nWing\n6 1.0 12 1.0\nYDUPLICATE\n0.0\nANGLE\n2.0\n\
+             SECTION\n0.0 0.0 0.0 1.2 0.0\nSECTION\n0.2 5.0 0.4 0.8 0.0\n\
+             SURFACE\nTail\n6 1.0 8 1.0\nYDUPLICATE\n0.0\n\
+             SECTION\n5.0 0.0 0.5 0.7 {ainc}\n{control}SECTION\n5.0 1.5 0.5 0.7 {ainc}\n{control}"
+        )
+    };
+    let solved = |ainc: f64, delta: f64, whole: bool| {
+        let file = volar_io::avl::parse_avl(&text(ainc)).unwrap();
+        let mut mesh = Mesh::from_avl(&file, std::path::Path::new(""), false).unwrap();
+        let mut p = OperatingPoint {
+            alpha: 4.0_f64.to_radians(),
+            beta: 0.0,
+            wrot: Vec3::ZERO,
+            delcon: vec![delta],
+            mach: 0.0,
+            xyz_ref: file.header.xyz_ref,
+            cdref: 0.0,
+        };
+        if whole {
+            mesh.set_deflections(&[], &[delta]);
+            p.delcon = vec![0.0];
+        }
+        let ready = Prepared::new(&file, &mesh, p.mach, p.xyz_ref, p.xyz_ref).unwrap();
+        let t = ready.solve(&file, &mesh, &p, &[]).unwrap().totals;
+        let l = &t.loads;
+        [l.cl, l.cd, l.cm.y]
+    };
+    let mut worst = 0.0_f64;
+    for (ainc, delta) in [
+        (0.0, 1.0),
+        (0.0, -5.0),
+        (0.0, 10.0),
+        (3.0, -8.0),
+        (-2.0, 25.0),
+    ] {
+        let want = solved(ainc + delta, 0.0, false);
+        let got = solved(ainc, delta, true);
+        let linear = solved(ainc, delta, false);
+        for k in 0..3 {
+            let what = format!("{ainc} + {delta}: {got:?} {want:?}");
+            assert!((got[k] - want[k]).abs() < 1e-12, "{what}");
+            worst = worst.max((linear[k] - want[k]).abs());
+        }
+    }
+    assert!(worst > 1e-3, "{worst}");
+}
+
+/// docs/trim.md's second table: what each control's main coefficient gains
+/// at 1, 5 and 10 degrees, AVL's way and with the normals turned.
+#[test]
+fn the_page_has_the_table_of_whole_angles() {
+    let mut table = String::new();
+    for (name, control, k) in [
+        ("plane", "aileron", 1),
+        ("plane", "elevator", 2),
+        ("plane", "rudder", 3),
+        ("supra", "flap", 0),
+        ("supra", "aileron", 1),
+        ("supra", "elevator", 2),
+        ("b737", "flap", 0),
+        ("b737", "aileron", 1),
+        ("b737", "elevator", 2),
+        ("b737", "rudder", 3),
+    ] {
+        let (case, mesh) = load_case(name);
+        let names = case.avl.control_names();
+        let n = names.iter().position(|c| *c == control).unwrap();
+        let zero = coefficients(&solve(&case, &mesh))[k];
+        for delta in [1.0, 5.0, 10.0] {
+            let [linear, exact] = both(&case, &mesh, n, delta).map(|t| coefficients(&t)[k] - zero);
+            table += &format!(
+                "| {name} | {control} | {} | {delta} | {linear:.4e} | {exact:.4e} | {:.1} % |\n",
+                ["CL", "Cl", "Cm", "Cn"][k],
+                100.0 * (1.0 - linear / exact)
+            );
         }
     }
     let page = volar_testdata::doc_text("docs/trim.md");
