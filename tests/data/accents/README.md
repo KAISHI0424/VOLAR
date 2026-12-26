@@ -41,4 +41,10 @@ with `LOAD` (as `flügel.avl`; `größer.mass` is a copy of `plane.mass`), and t
 more names. `midway/mass.run` and `midway/load.run` are the run cases each saved
 as `größe.run` (T3203).
 
+`plane-model-names.keys` starts the model of `utf8/` and reads `midway/units.mass`
+between two solves: the model's own UTF-8 names stand beside the mass file's
+Latin-1 unit in every listing after it. `plane-model-units.keys` starts AVL's own
+`plane`, reads `midway/units-utf8.mass` (as `whole.mass`; its unit is UTF-8) and
+then loads `midway/wing.avl` (as `flügel.avl`), whose names are Latin-1 (T3208).
+
 Used by `crates/volar-cli/tests/accents.rs` and `replay.rs`.

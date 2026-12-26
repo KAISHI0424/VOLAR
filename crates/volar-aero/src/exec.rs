@@ -1835,8 +1835,30 @@ fn mesh_fingerprint(mesh: &Mesh) -> u64 {
             Ok(())
         }
     }
+    // The names are left out: the solver reads none, and a replayed session
+    // may hold them in other characters than when the setup was made (T3208).
+    let Mesh {
+        n_controls,
+        n_designs,
+        surfaces,
+        strips,
+        vortices,
+        bodies,
+        body_nodes,
+    } = mesh;
     let mut feed = Feed(std::hash::DefaultHasher::new());
-    write!(feed, "{mesh:?}").expect("hashing never fails");
+    let counts = (n_controls, n_designs);
+    write!(feed, "{counts:?} {strips:?} {vortices:?} {body_nodes:?}").expect("hashing never fails");
+    for surface in surfaces {
+        let mut s = surface.clone();
+        s.name.clear();
+        write!(feed, "{s:?}").expect("hashing never fails");
+    }
+    for body in bodies {
+        let mut b = body.clone();
+        b.name.clear();
+        write!(feed, "{b:?}").expect("hashing never fails");
+    }
     feed.0.finish()
 }
 

@@ -318,24 +318,51 @@ fn a_latin1_file_read_midway_leaves_the_typed_names_alone() {
     }
 }
 
-/// T3203: names of the model itself in UTF-8 (controls, surfaces) can't be
-/// kept beside a Latin-1 file read later: the replay stops there and says so.
+/// T3208: the model's own names in UTF-8 beside a Latin-1 mass file read
+/// between two solves, and a mass file's UTF-8 units beside a Latin-1 model
+/// loaded after it: every listing holds each text's own bytes, and the solve
+/// goes on with the influence matrices it had, as AVL does.
 #[test]
-fn a_latin1_file_beside_utf8_names_stops_the_replay() {
-    let dir = model("utf8", "midway-stop");
+fn a_model_and_a_mass_file_in_two_encodings() {
     let midway = data().join("midway");
-    std::fs::copy(midway.join("units.mass"), dir.join("units.mass")).unwrap();
-    std::fs::write(dir.join("a.keys"), "msho\nmass units.mass\nmsho\nquit\n").unwrap();
-    let out = volar(&dir, &["replay", "plane.avl", "a.keys"]);
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(2), "{err}");
-    assert!(
-        err.contains(
-            "\"MASS\" is not replayed by VOLAR here: a unit name or a name in the .avl file"
-        ),
-        "{err}"
-    );
-    let _ = std::fs::remove_dir_all(&dir);
+    for (tag, commands) in [("names", 6), ("units", 10)] {
+        let dir = model("utf8", &format!("model-{tag}"));
+        std::fs::copy(midway.join("units.mass"), dir.join("units.mass")).unwrap();
+        if tag == "units" {
+            for f in ["plane.avl", "plane.mass", "plane.run"] {
+                std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+            }
+            std::fs::copy(midway.join("units-utf8.mass"), dir.join("whole.mass")).unwrap();
+            std::fs::copy(midway.join("wing.avl"), dir.join("fl\u{fc}gel.avl")).unwrap();
+        }
+        let keys = data().join(format!("plane-model-{tag}.keys"));
+        let log = data().join(format!("plane-model-{tag}.log"));
+        let out = volar(
+            &dir,
+            &[
+                "replay",
+                "plane",
+                keys.to_str().unwrap(),
+                "--start-up",
+                "--round-off",
+                "--skip-mode-shapes",
+                "--check",
+                log.to_str().unwrap(),
+            ],
+        );
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{tag}: {err}");
+        let said = format!("({commands} top-level commands");
+        assert!(err.contains(&said), "{tag}: {err}");
+        let count = |t: &[u8]| out.stdout.windows(t.len()).filter(|w| *w == t).count();
+        let (latin1, utf8): (&[u8], &[u8]) = if tag == "names" {
+            (b"sl\xfcg", "H\u{f6}he".as_bytes())
+        } else {
+            (b"H\xf6he", "\u{b5}g".as_bytes())
+        };
+        assert!(count(latin1) > 3 && count(utf8) > 3, "{tag}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// The commands of the program print the listings of a Latin-1 file as text
@@ -374,8 +401,8 @@ fn the_commands_pad_as_avl_does() {
     }
 }
 
-/// Answers of Latin-1 bytes: beside plain files the session prints them byte
-/// for byte; beside UTF-8 names VOLAR says it can't print both.
+/// Answers of Latin-1 bytes: beside plain files and beside a model with UTF-8
+/// names (T3208) the session prints them byte for byte.
 #[test]
 fn answers_of_bytes_beside_other_files() {
     let dir = model("utf8", "answers");
@@ -386,9 +413,10 @@ fn answers_of_bytes_beside_other_files() {
     .unwrap();
     let out = volar(&dir, &["replay", "plane.avl", "a.keys"]);
     let err = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(2), "{err}");
-    assert!(err.contains("not replayed by VOLAR"), "{err}");
-    assert!(out.stdout.is_empty());
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    let has = |t: &[u8]| out.stdout.windows(t.len()).any(|w| w == t);
+    assert!(has(b":  K\xfcrze                                   \n"));
+    assert!(has("  D3  H\u{f6}he     ->".as_bytes()));
 
     for f in ["plane.avl", "plane.mass", "plane.run"] {
         std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();

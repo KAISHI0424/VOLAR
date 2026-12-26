@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use volar_geom::mesh::Mesh;
 use volar_io::text::latin1_bytes;
 
 /// AVL's banner (avl.f FORMAT 1005).
@@ -23,20 +24,6 @@ pub fn mass_file(bytes: &[u8], latin1: bool) -> volar_io::mass::MassFile {
     file
 }
 
-/// Why a session can't go on: a byte per character and UTF-8 text are not
-/// printed the same way.
-pub const TWO_ENCODINGS: &str = "a unit name or a name in the .avl file with characters past ASCII \
-     is not UTF-8 text as AVL keeps it, and another one is";
-
-/// Whether the names of `avl` that a session prints are plain ASCII (its
-/// title may not be: [`titles_as_bytes`]).
-pub fn plain_names(avl: &volar_io::avl::AvlFile) -> bool {
-    avl.control_names().iter().all(|n| n.is_ascii())
-        && avl.design_names().iter().all(|n| n.is_ascii())
-        && avl.surfaces.iter().all(|s| s.name.is_ascii())
-        && avl.bodies.iter().all(|b| b.name.is_ascii())
-}
-
 /// `text` with a character for each of its UTF-8 bytes, as a session of
 /// bytes holds its texts.
 pub fn a_character_per_byte(text: &str) -> String {
@@ -48,6 +35,45 @@ pub fn a_character_per_byte(text: &str) -> String {
 pub fn titles_as_bytes(tables: &mut volar_io::run::read::RunTables) {
     for t in tables.titles.iter_mut().flatten() {
         *t = a_character_per_byte(t);
+    }
+}
+
+/// T3208: the names of a configuration read as UTF-8 text, in a session of
+/// bytes: its title and those of its surfaces, bodies, controls and design
+/// variables, in the file and in the lattice made of it.
+pub fn names_as_bytes(avl: &mut volar_io::avl::AvlFile, mesh: &mut Mesh) {
+    let to_bytes = |name: &mut String| *name = a_character_per_byte(name);
+    to_bytes(&mut avl.header.title);
+    for s in &mut avl.surfaces {
+        to_bytes(&mut s.name);
+        for section in &mut s.sections {
+            section
+                .controls
+                .iter_mut()
+                .for_each(|c| to_bytes(&mut c.name));
+            section
+                .designs
+                .iter_mut()
+                .for_each(|d| to_bytes(&mut d.name));
+        }
+    }
+    avl.bodies.iter_mut().for_each(|b| to_bytes(&mut b.name));
+    mesh.surfaces.iter_mut().for_each(|s| to_bytes(&mut s.name));
+    mesh.bodies.iter_mut().for_each(|b| to_bytes(&mut b.name));
+}
+
+/// T3208: the unit names of a mass file read as UTF-8 text, in a session of
+/// bytes.
+pub fn units_as_bytes(mass: &mut volar_io::mass::MassFile) {
+    if !mass.latin1 {
+        for q in [
+            &mut mass.length_unit,
+            &mut mass.mass_unit,
+            &mut mass.time_unit,
+        ] {
+            q.unit = a_character_per_byte(&q.unit);
+        }
+        mass.latin1 = true;
     }
 }
 

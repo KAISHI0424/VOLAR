@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::replay_load;
-use crate::startup::{TWO_ENCODINGS, a_character_per_byte, plain_names, titles_as_bytes};
+use crate::startup::{a_character_per_byte, names_as_bytes, titles_as_bytes, units_as_bytes};
 use volar_aero::oper::{OperContext, OperStop, RunFiles, oper_session};
 use volar_aero::operx::OperSolver;
 use volar_aero::options::OperOptions;
@@ -183,7 +183,7 @@ pub fn run(
     {
         case.mass = Some(crate::startup::mass_file(&bytes, latin1));
     }
-    let mesh = match Mesh::from_avl(&case.avl, avl_dir, latin1) {
+    let mut mesh = match Mesh::from_avl(&case.avl, avl_dir, latin1) {
         Ok(m) => m,
         Err(e) => return fail(format!("can't build the vortex lattice of {name}: {e}")),
     };
@@ -194,11 +194,8 @@ pub fn run(
     // With a mass file or answers of bytes that are not UTF-8 every text is
     // printed a byte per character from here on.
     if !latin1 && (keys_latin1 || case.mass.as_ref().is_some_and(|m| m.latin1)) {
-        if !plain_names(&case.avl) {
-            eprintln!("volar replay: {name}: not replayed by VOLAR: {TWO_ENCODINGS}");
-            return ExitCode::from(2);
-        }
-        case.avl.header.title = a_character_per_byte(&case.avl.header.title);
+        names_as_bytes(&mut case.avl, &mut mesh);
+        case.mass.iter_mut().for_each(units_as_bytes);
         titles_as_bytes(&mut tables);
         latin1 = true;
     }
@@ -425,13 +422,9 @@ pub fn run(
                     Ok(bytes) => {
                         let file = crate::startup::mass_file(&bytes, latin1);
                         if file.latin1 && !latin1 {
-                            if !plain_names(&avl) {
-                                stop = Some(unlike(&keys_name, "MASS", TWO_ENCODINGS));
-                                break;
-                            }
                             // T3203: what was typed and read until now keeps its bytes.
-                            avl.header.title = a_character_per_byte(&avl.header.title);
-                            solver.case.avl.header.title.clone_from(&avl.header.title);
+                            names_as_bytes(&mut avl, &mut Mesh::default());
+                            names_as_bytes(&mut solver.case.avl, &mut solver.mesh);
                             titles_as_bytes(&mut tables);
                             for name in [&mut fildef, &mut fmsdef, &mut files.default_name] {
                                 *name = a_character_per_byte(name);
@@ -478,24 +471,15 @@ pub fn run(
                             solver.mesh.n_controls,
                             new.mesh.n_controls,
                         );
-                        let plain = if latin1 {
-                            plain_names(&new.avl)
-                        } else {
-                            let mass = solver.case.mass.as_ref();
-                            let unit = |q: &volar_io::mass::Quantity| q.unit.is_ascii();
-                            mass.is_none_or(|m| {
-                                unit(&m.length_unit) && unit(&m.mass_unit) && unit(&m.time_unit)
-                            })
-                        };
-                        if latin1 != new.latin1 && !plain {
-                            stop = Some(unlike(&keys_name, "LOAD", TWO_ENCODINGS));
-                            break;
-                        }
                         // T3203: the bytes each text was read or typed with.
                         if latin1 && !new.latin1 {
-                            new.avl.header.title = a_character_per_byte(&new.avl.header.title);
+                            names_as_bytes(&mut new.avl, &mut new.mesh);
                         }
                         if new.latin1 && !latin1 {
+                            if let Some(m) = &mut solver.case.mass {
+                                units_as_bytes(m);
+                                units = UnitNames::from_mass(m);
+                            }
                             titles_as_bytes(&mut tables);
                             for name in [&mut fmsdef, &mut files.default_name] {
                                 *name = a_character_per_byte(name);

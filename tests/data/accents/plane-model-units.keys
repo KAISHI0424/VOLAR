@@ -1,0 +1,22 @@
+mass whole.mass
+msho
+oper
+m
+
+
+load flügel.avl
+msho
+mset 0
+oper
+m
+
+x
+ft
+
+
+mode
+n
+
+
+mass whole.mass
+quit

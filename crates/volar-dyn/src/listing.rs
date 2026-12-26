@@ -70,6 +70,9 @@ pub fn run_list(parval: &[[f64; IPTOT]], units: &UnitNames, selected: usize) -> 
 /// `name` in an `A12` field: its first 12 bytes, padded with blanks; a name
 /// that is not UTF-8 is Latin-1.
 fn a12(name: &[u8]) -> String {
+    if volar_io::text::latin1_widths() {
+        return byte_field(&volar_io::text::bytes_text(name), 12);
+    }
     let d = volar_io::text::decode(name);
     volar_io::text::with_latin1_widths(d.latin1, || byte_field(&d.text, 12))
 }

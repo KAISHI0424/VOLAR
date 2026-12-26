@@ -81,6 +81,17 @@ pub fn text_bytes(text: &str) -> Vec<u8> {
         .unwrap_or_else(|| text.as_bytes().to_vec())
 }
 
+/// AVL's `bytes` as text: a character for each inside [`with_latin1_widths`],
+/// so that [`text_bytes`] gives them back, and [`decode`]d outside.
+#[must_use]
+pub fn bytes_text(bytes: &[u8]) -> Cow<'_, str> {
+    if latin1_widths() {
+        bytes.iter().map(|&b| char::from(b)).collect()
+    } else {
+        decode(bytes).text
+    }
+}
+
 /// `text` in a Fortran `CHARACTER*width` field: padded with blanks, or cut
 /// after `width` bytes, each character counting its UTF-8 bytes or, inside
 /// [`with_latin1_widths`], one. AVL cuts bytes; a UTF-8 character that
@@ -182,6 +193,11 @@ mod tests {
             assert_eq!(byte_field("ailer\u{f3}", 6), "ailer\u{f3}");
             assert_eq!(byte_field("ailer\u{f3}", 5), "ailer");
             assert_eq!(text_bytes("\u{f3}a"), b"\xf3a");
+            // Any bytes come back, UTF-8 ones too.
+            let all: Vec<u8> = (0..=255).collect();
+            assert_eq!(bytes_text(&all).chars().count(), 256);
+            assert_eq!(text_bytes(&bytes_text(&all)), all);
+            assert_eq!(bytes_text("\u{f3}".as_bytes()), "\u{c3}\u{b3}");
             assert_eq!(text_bytes("\u{f3}\u{3b1}"), "\u{f3}\u{3b1}".as_bytes());
             // Inside, the other rule; then this one again.
             with_latin1_widths(false, || {
@@ -191,6 +207,8 @@ mod tests {
         });
         assert_eq!(byte_field("\u{f3}", 3), "\u{f3} ");
         assert_eq!(text_bytes("\u{f3}a"), "\u{f3}a".as_bytes());
+        assert_eq!(bytes_text("\u{f3}a".as_bytes()), "\u{f3}a");
+        assert_eq!(bytes_text(b"\xf3a"), "\u{f3}a");
         // A panic inside doesn't leave the rule on.
         let caught = std::panic::catch_unwind(|| with_latin1_widths(true, || panic!("stop")));
         assert!(caught.is_err());
