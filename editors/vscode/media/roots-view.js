@@ -3,7 +3,7 @@
 // mouse. Free of the DOM, for the unit tests.
 
 import { axesSvg, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
-import { PARAMETERS, caseColour, hertzAxis, lowerCurves, numbered, rootAxes } from "./roots.js";
+import { LOWER, PARAMETERS, caseColour, hertzAxis, lowerCurves, numbered, rootAxes } from "./roots.js";
 import { ticksOf } from "./trefftz.js";
 
 const TPI = 6.2831853071795864769;
@@ -13,6 +13,21 @@ const LOWER_HEIGHT = 180;
 
 /** A mode's name in words: `dutch_roll` as "Dutch roll". */
 const modeName = (r) => (typeof r.name === "string" ? r.name.replace(/_/g, " ").replace(/^dutch/, "Dutch") : "mode");
+
+/**
+ * T3293: the curves of a sweep as a table for a spreadsheet (RFC 4180): a row
+ * per swept value and mode, of a pair only the one above as in the plot, whose
+ * damping ratio and natural frequency a real root has none of.
+ */
+export function curvesCsv(curves) {
+  const cell = (v) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const [damping, frequency] = ["damping", "frequency"].map((key) => LOWER.find(([k]) => k === key)[2]);
+  const rows = [...curves.dots]
+    .sort((a, b) => a.row - b.row || a.mode - b.mode)
+    .map((p) => [p.value, modeName(p), p.re, Math.max(p.im, 0), frequency(p) ?? "", damping(p) ?? ""]);
+  const names = [curves.name, "mode", "sigma (1/s)", "omega (rad/s)", "natural frequency (rad/s)", "damping ratio"];
+  return [names, ...rows].map((r) => `${r.map((v) => cell(String(v))).join(",")}\r\n`).join("");
+}
 
 /** T3294: the ring where a mode turns unstable or stable. */
 const ring = (x, y, colour) => `<circle class="crossing ${colour}" cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="6"/>`;

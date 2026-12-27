@@ -432,7 +432,9 @@ value. Where a mode turns unstable or stable there is a ring, and the heading
 says the value. With section polars (`volar.sectionPolars`), **trim each speed**
 trims the case again at every speed (`volar locus --trim-each`), without the
 rings. **Save eigenvalue file** writes the curves' roots, or without a sweep
-every run case's, as AVL's own file, to lay over another plot.
+every run case's, as AVL's own file, to lay over another plot, and **Save CSV**
+the curves as a table, a row per value and mode with its damping ratio and
+natural frequency.
 
 **Stall curve:** **VOLAR: Show Stall Curve** (also in a run case's menu) draws
 the case's lift curve past stall, as `volar stall` works it out from the

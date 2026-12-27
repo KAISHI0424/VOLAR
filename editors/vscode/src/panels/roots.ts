@@ -47,6 +47,10 @@ const PAGE = {
   .c7 { stroke: var(--vscode-terminal-ansiMagenta); }`,
 };
 
+/** The file beside `uri` with its name, for whose extension `end` stands. */
+const beside = (uri: string, end: string) =>
+  vscode.Uri.joinPath(vscode.Uri.parse(uri), "..", `${fileName(uri).replace(/\.[^.]*$/, "")}${end}`);
+
 /** The page's report after drawing. */
 export interface RootsDrawn {
   /** The run cases with roots, from 1. */
@@ -73,6 +77,8 @@ export interface RootsDrawn {
   readonly rings: number;
   /** T3290: the plot under the roots: what it draws ("" none), its lines and dots. */
   readonly lower: { readonly of: string; readonly lines: number; readonly dots: number };
+  /** T3293: whether the page has a table to save. */
+  readonly csv: boolean;
   /** T2887: the notes drawn on the plot. */
   readonly notes: number;
   /** T2899: where the plot is in the page. */
@@ -92,8 +98,13 @@ export class RootsPanel extends PlotPanel {
   private readonly wrote = new vscode.EventEmitter<SavedEigenvalues>();
   /** T3286: fires after an eigenvalue file is written, with what the message about it says. */
   readonly onDidSaveEigenvalues = this.wrote.event;
+  private readonly tabled = new vscode.EventEmitter<vscode.Uri>();
+  /** T3293: fires with the CSV file that Save CSV wrote. */
+  readonly onDidSaveCsv = this.tabled.event;
   /** For tests: the file the next eigenvalue file goes to, without asking. */
   private eigTarget: vscode.Uri | undefined;
+  /** For tests: the same for Save CSV. */
+  private csvTarget: vscode.Uri | undefined;
   /** T2902: the runs that the results panel compares (undefined: none). */
   private compared: ComparedRun | undefined;
   /** The file shown. */
@@ -192,13 +203,8 @@ export class RootsPanel extends PlotPanel {
   private async saveEigenvalues(uri: string, m: Record<string, unknown>): Promise<void> {
     const target = this.eigTarget;
     this.eigTarget = undefined;
-    const base = fileName(uri).replace(/\.[^.]*$/, "");
     const swept = m.sweep !== undefined;
-    const offered = vscode.Uri.joinPath(
-      vscode.Uri.parse(uri),
-      "..",
-      `${base}${swept ? `-case-${m.case}.locus` : ""}.eig`,
-    );
+    const offered = beside(uri, `${swept ? `-case-${m.case}.locus` : ""}.eig`);
     const written = await saveEigenvalues(
       offered,
       target,
@@ -215,6 +221,28 @@ export class RootsPanel extends PlotPanel {
     if (written !== undefined) {
       this.wrote.fire(written);
     }
+  }
+
+  /** T3293: saves the curves' table `text`, of run case `n`, where the user says. */
+  private async saveCsv(uri: string, n: number, text: string): Promise<void> {
+    const target =
+      this.csvTarget ??
+      (await vscode.window.showSaveDialog({
+        defaultUri: beside(uri, `-case-${n}.locus.csv`),
+        filters: { CSV: ["csv"] },
+        title: "Save the curves of the root locus as CSV",
+      }));
+    this.csvTarget = undefined;
+    if (target !== undefined) {
+      await vscode.workspace.fs.writeFile(target, Buffer.from(text, "utf8"));
+      this.tabled.fire(target);
+    }
+  }
+
+  /** For tests: press Save CSV, with `target` for the file. */
+  saveCurves(target: vscode.Uri): void {
+    this.csvTarget = target;
+    this.press("options/csv");
   }
 
   /** The server's answer about every run case's roots, with `more` parameters of `volar/roots`. */
@@ -281,14 +309,14 @@ export class RootsPanel extends PlotPanel {
     this.picked.dispose();
     this.asked.dispose();
     this.wrote.dispose();
+    this.tabled.dispose();
   }
 
   protected svgFile(): vscode.Uri | undefined {
     if (this.shownUri === undefined) {
       return undefined;
     }
-    const name = fileName(this.shownUri).replace(/\.[^.]*$/, "");
-    return vscode.Uri.joinPath(vscode.Uri.parse(this.shownUri), "..", `${name}.roots.svg`);
+    return beside(this.shownUri, ".roots.svg");
   }
 
   protected receive(m: { type?: string } & Record<string, unknown>): void {
@@ -315,6 +343,7 @@ export class RootsPanel extends PlotPanel {
         sweep: (m.sweep as Record<string, string> | undefined) ?? {},
         rings: Number(m.rings),
         lower: m.lower as RootsDrawn["lower"],
+        csv: m.csv === true,
         notes: Number(m.notes),
         place: m.place as PlotPlace,
       });
@@ -324,6 +353,8 @@ export class RootsPanel extends PlotPanel {
       void this.sweep(this.shownUri, m);
     } else if (m.type === "eig" && this.shownUri !== undefined) {
       void this.saveEigenvalues(this.shownUri, m);
+    } else if (m.type === "csv" && this.shownUri !== undefined) {
+      void this.saveCsv(this.shownUri, Number(m.case), String(m.text));
     } else if (m.type === "overlay") {
       void this.askOverlay();
     } else if (m.type === "pick" && this.shownUri !== undefined) {

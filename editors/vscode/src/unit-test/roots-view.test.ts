@@ -564,6 +564,58 @@ test("T3290: a sweep's damping, frequency and sigma against its value", async ()
   assert.deepStrictEqual([lines, x.min < 2 && x.max > 2, y.min < 0 && y.max > 0], [[], true, true]);
 });
 
+test("T3293: a sweep's curves as a table, which reads back to the roots", async () => {
+  const { sweepCurves } = await media("roots.js");
+  const { curvesCsv } = await media("roots-view.js");
+  for (const kind of ["speed", "gain"]) {
+    const { result, curves } = await curvesOf(kind);
+    const lines = (curvesCsv(curves) as string).split("\r\n");
+    assert.strictEqual(lines.pop(), "");
+    const [head, ...rows] = lines.map((l) => l.split(","));
+    assert.deepStrictEqual(head, [
+      curves.name,
+      "mode",
+      "sigma (1/s)",
+      "omega (rad/s)",
+      "natural frequency (rad/s)",
+      "damping ratio",
+    ]);
+    // Every root of the program's own table on or above the axis is a row, in the values' order.
+    const { columns, series } = result as { columns: string[]; series: Record<string, number[]> };
+    const wanted = series[columns[0]].flatMap((value, row) =>
+      Array.from({ length: 8 }, (_, k) => [value, series[`re${k + 1}`][row], series[`im${k + 1}`][row]]).filter(
+        ([, , im]) => im >= -1e-4,
+      ),
+    );
+    assert.strictEqual(rows.length, curves.dots.length);
+    assert.deepStrictEqual(
+      rows.map((r) => [r[0], r[2], r[3]].map(Number)),
+      wanted.map(([value, re, im]) => [value, re, Math.max(im, 0)]),
+    );
+    assert.ok(rows.every((r) => /^(short period|Dutch roll|phugoid|roll|spiral|mode)$/.test(r[1])));
+    for (const [, , re, im, frequency, damping] of rows) {
+      if (Number(im) <= 1e-4) {
+        assert.deepStrictEqual([frequency, damping], ["", ""]);
+      } else {
+        assert.ok(
+          Math.abs(Number(frequency) ** 2 - Number(re) ** 2 - Number(im) ** 2) < 1e-12 * Number(frequency) ** 2,
+        );
+        assert.ok(Math.abs(Number(damping) * Number(frequency) + Number(re)) < 1e-12 * Number(frequency));
+      }
+    }
+  }
+  // A name with a comma and quotes, one without a name, round-off below the axis, and a missing row.
+  const series = { x: [1, 2], re1: [-3, null], im1: [4, null], re2: [-1, 0.5], im2: [-1e-9, 0] };
+  const loop = { control: 'flap,"in"', state: "q" };
+  const made = sweepCurves({ case: 1, parameter: "gain", loop, columns: Object.keys(series), series });
+  assert.deepStrictEqual((curvesCsv(made) as string).split("\r\n").slice(0, -1), [
+    '"gain of flap,""in"" on q",mode,sigma (1/s),omega (rad/s),natural frequency (rad/s),damping ratio',
+    "1,mode,-3,4,5,0.6",
+    "1,mode,-1,0,,",
+    "2,mode,0.5,0,,",
+  ]);
+});
+
 test("T3290: the plot under the roots, where its curves cross zero, in the saved file too", async () => {
   const { view, cases } = await drawing("bd");
   const { rootAxes, lowerCurves } = await media("roots.js");

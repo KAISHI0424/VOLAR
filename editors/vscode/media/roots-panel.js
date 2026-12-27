@@ -28,7 +28,7 @@ import {
   rootCases,
   sweepCurves,
 } from "./roots.js";
-import { curveLines, curveText, parameterText, rootLines, rootsFile, rootsSvg } from "./roots-view.js";
+import { curveLines, curveText, curvesCsv, parameterText, rootLines, rootsFile, rootsSvg } from "./roots-view.js";
 import { typedAxis } from "./trefftz.js";
 
 const vscode = acquireVsCodeApi();
@@ -130,6 +130,13 @@ add(
   "Save eigenvalue file",
   "Save the roots as AVL's eigenvalue file (the curves' roots with a sweep, each value a run case of its own): Overlay file... lays it over another plot, and so does the D of AVL's MODE menu",
   () => vscode.postMessage({ type: "eig", ...(curves === null ? {} : sweepOf(locus.wanted)) }),
+);
+add(
+  "options",
+  "csv",
+  "Save CSV",
+  "Save the sweep's curves as a table for a spreadsheet: each mode's sigma, omega, natural frequency and damping ratio at each value",
+  () => vscode.postMessage({ type: "csv", case: curves.case, text: curvesCsv(curves) }),
 );
 /** T2887: the notes on each file's plot. */
 const notes = new Notes(
@@ -309,6 +316,7 @@ function draw() {
   }
   buttons.get("options/svg").hidden = !ready;
   buttons.get("options/eig").hidden = !ready;
+  buttons.get("options/csv").hidden = curves === null;
   buttons.get("options/animate").hidden = !ready || selected === null;
   element("limits").hidden = !ready;
   points = [];
@@ -373,6 +381,7 @@ function draw() {
         .concat(each.parentElement.hidden ? [] : [["each", String(each.checked)]]),
     ),
     title: heading.textContent,
+    csv: !buttons.get("options/csv").hidden,
     parameters: [...element("parameters").rows].map((r) => [...r.cells].map((c) => c.textContent.trim())),
     note: note.textContent,
     limits,

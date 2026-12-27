@@ -245,6 +245,20 @@ suite("Root locus panel", () => {
     roots.setSweep("lower", "");
     await curves;
 
+    // T3293: the curves as a table, a row per dot of the roots' plot.
+    assert.deepStrictEqual([plain.csv, damped.csv], [false, true]);
+    const table = vscode.Uri.file(path.join(folder.uri.fsPath, "bd-case-1.locus.csv"));
+    const tabled = next(roots.onDidSaveCsv, "the CSV file");
+    roots.saveCurves(table);
+    assert.strictEqual((await tabled).fsPath, table.fsPath);
+    const rows = Buffer.from(await vscode.workspace.fs.readFile(table))
+      .toString("utf8")
+      .split("\r\n");
+    await vscode.workspace.fs.delete(table);
+    assert.strictEqual(rows[0], "velocity,mode,sigma (1/s),omega (rad/s),natural frequency (rad/s),damping ratio");
+    assert.deepStrictEqual([rows.length, rows.at(-1)], [1 + 105 + 1, ""]);
+    assert.strictEqual(rows.filter((r) => /^2\.82,/.test(r)).length, 5);
+
     // T3286: AVL reads 25 run cases of such a file; more are written.
     curves = drawn("26 speeds", (d) => d.dots === 5 * 26);
     roots.setSweep("range", "3:8:26");
