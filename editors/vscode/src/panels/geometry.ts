@@ -15,8 +15,9 @@ import { modeLabel } from "./results-tables";
 import { animatedPng } from "./apng";
 import { FRAMES_A_SECOND, animationName, firstFrameName, frameNames } from "./file-names";
 import { geometryPage } from "./geometry-page";
-import { keptTab, takeBack } from "./kept-tab";
+import { keptTab, scriptMissing, takeBack } from "./kept-tab";
 import { fileName, type NoteAct, type PlotNote } from "./plot";
+import { loadPage } from "./page-load";
 import { pictureCopied, type CopiedPicture } from "./save-plot";
 import { RanFiles } from "./ran-files";
 import { runNotes } from "./run-notes";
@@ -331,7 +332,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.panel = panel;
     this.ready = false;
     this.shownUri = undefined;
-    panel.webview.html = this.html(panel.webview, media, vendor);
+    loadPage(panel, () => this.html(panel.webview, media, vendor), scriptMissing);
     panel.webview.onDidReceiveMessage((m) => this.receive(m));
     panel.onDidDispose(() => {
       this.panel = undefined;

@@ -5,7 +5,8 @@
 import * as crypto from "crypto";
 import * as vscode from "vscode";
 import { NOTE_STYLE } from "./note-style";
-import { keptTab, takeBack } from "./kept-tab";
+import { keptTab, scriptMissing, takeBack } from "./kept-tab";
+import { loadPage, pageScript } from "./page-load";
 import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
 
 /** What a plot panel's page is made of. */
@@ -211,7 +212,7 @@ export abstract class PlotPanel implements vscode.Disposable {
   private attach(panel: vscode.WebviewPanel): void {
     this.panel = panel;
     this.ready = false;
-    panel.webview.html = this.html(panel.webview);
+    loadPage(panel, () => this.html(panel.webview), scriptMissing);
     panel.webview.onDidReceiveMessage((m: Message) => {
       if (m.type === "ready") {
         this.ready = true;
@@ -284,7 +285,7 @@ export abstract class PlotPanel implements vscode.Disposable {
 ${this.page.body}
 <div id="plot"></div>
 <div id="tip" hidden></div>
-<script type="module" nonce="${nonce}" src="${main.toString()}"></script>
+${pageScript(nonce, main.toString())}
 </body>
 </html>`;
   }
