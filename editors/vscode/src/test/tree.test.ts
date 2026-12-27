@@ -151,12 +151,12 @@ suite("model tree", () => {
       // The click: the item's command runs the case through volar/run.
       const last = cases[cases.length - 1];
       const item = tree.getTreeItem(last);
-      // T1718: the item's tooltip ends with the case's level-flight pair.
+      // T1718: the item's tooltip ends with the case's level-flight pair, T3317: after its center of gravity.
       assert.ok(
         String(item.tooltip).endsWith(
           name === "b737.avl"
-            ? "\nlevel flight: CL 0.544438 at velocity 250 m/s"
-            : "\nlevel flight: CL 1.16647 at velocity 30.8633 Lunit/Tunit",
+            ? "\ncenter of gravity: x 65.2686\nlevel flight: CL 0.544438 at velocity 250 m/s"
+            : "\ncenter of gravity: x 0.65\nlevel flight: CL 1.16647 at velocity 30.8633 Lunit/Tunit",
         ),
         String(item.tooltip),
       );

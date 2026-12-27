@@ -395,7 +395,7 @@ test("run case tooltips", () => {
   assert.strictEqual(
     bd.children[0].tooltip,
     "Run case 1\nalpha → CL 0.7\nbeta → Cl roll mom 0\nelevator → Cm pitchmom 0\nrudder → Cn yaw mom 0\n" +
-      "level flight: CL 0.7 at velocity 5.64806 m/s",
+      "center of gravity: x 3.4\nlevel flight: CL 0.7 at velocity 5.64806 m/s",
   );
   // T1718: the level-flight line, last, for every bd case; vanilla (no .mass file) names AVL's units.
   assert.ok(bd.children.every((n) => /\nlevel flight: CL 0\.7 at velocity [0-9.]+ m\/s$/.test(n.tooltip ?? "")));
@@ -417,6 +417,11 @@ test("run case tooltips", () => {
   assert.strictEqual(
     caseTooltip({ number: 1, title: "", trim: [], level: { CL: 0.5, velocity: 20 } }),
     "Run case 1\nuntrimmed\nlevel flight: CL 0.5 at velocity 20",
+  );
+  // T3317: a center of gravity at 0 is one too.
+  assert.strictEqual(
+    caseTooltip({ number: 1, title: "", trim: [], xCg: 0 }),
+    "Run case 1\nuntrimmed\ncenter of gravity: x 0",
   );
 });
 
@@ -475,7 +480,7 @@ test("a run case's tooltip names its last run", () => {
   assert.strictEqual(
     node.children[0].tooltip,
     "Run case 1\nalpha → CL 0.7\nbeta → Cl roll mom 0\nelevator → Cm pitchmom 0\nrudder → Cn yaw mom 0\n" +
-      "level flight: CL 0.7 at velocity 5.64806 m/s\nlast run: CL 0.700 at alpha 2.78 deg",
+      "center of gravity: x 3.4\nlevel flight: CL 0.7 at velocity 5.64806 m/s\nlast run: CL 0.700 at alpha 2.78 deg",
   );
   // Cases that haven't run, and a summary without the numbers, have no such line.
   assert.ok(!node.children[1].tooltip?.includes("last run"));
