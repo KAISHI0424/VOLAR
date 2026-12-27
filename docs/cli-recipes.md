@@ -1146,8 +1146,8 @@ The first gives a scale of 0.513, a fin of 12.8 feet, and the second 0.924, one
 of 23.1 feet. The curve bends a little between the rows: the model with the
 second scale typed in has a `Cnb` of 0.1998. A smaller `step` comes closer.
 
-The fin's drag, its weight and the rudder's power, which grows with it, are
-not in these numbers; `Cnr`, the damping of the yaw, can be a column too. The
+The fin's drag and its weight are not in these numbers. `Cnr`, the damping of
+the yaw, and `Cnd(rudder)`, the rudder's power, can be columns too. The
 wanted `Cnb` depends on the airplane: `volar modes --table --levels` says
 whether its Dutch roll is good enough ([dynamics.md](dynamics.md)).
 

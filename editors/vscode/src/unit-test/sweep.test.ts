@@ -2446,7 +2446,7 @@ test("T3259, T3277: the columns about one surface or body of the model", async (
     "`downwash(Stb)` is not a column volar sweep knows; for `downwash(Stb)` did you mean `downwash(Stab)`?",
   );
   // The model did not read: no surface is known, so none is refused.
-  assert.strictEqual(note(["downwash(Stb)", "Cnb(Fin)", "CYr(Fin)"], full.columns), undefined);
+  assert.strictEqual(note(["downwash(Stb)", "Cnb(Fin)", "CYr(Fin)", "Cnd(rudder)"], full.columns), undefined);
   assert.strictEqual(note(["Cnx(Fin)"], full.columns)?.startsWith("`Cnx(Fin)` is not a column"), true);
   assert.strictEqual(note(["downwash"], full.columns)?.startsWith("`downwash` is not a column"), true);
   // It needs no mass file, whatever its surface is called.

@@ -4852,6 +4852,10 @@ fn part_columns_follow_the_models_surfaces() {
     for name in ["WING", "Horizontal tail", "Vertical tail", "Fuse pod"] {
         every.extend(volar_io::sweep::PART_DERIVATIVES.map(|d| format!("{d}({name})")));
     }
+    // T3300: and those about its controls.
+    for name in ["elevator", "rudder"] {
+        every.extend(volar_io::sweep::CONTROL_DERIVATIVES.map(|d| format!("{d}({name})")));
+    }
     let good = text("\"downwash(Horizontal tail)\", \"CL\"");
     let errors = |t: &str, at: Option<&std::path::Path>| -> Vec<(u32, String)> {
         (sweep_diagnostics_at(t, at).into_iter())
@@ -4906,6 +4910,10 @@ fn part_columns_follow_the_models_surfaces() {
             "Cnr(Vertical tail)",
             "what `Vertical tail` adds to dCn/d(rb/2V)",
         ),
+        (
+            "Cnd(rudder)",
+            "dCn/drudder, per degree of its deflection at a gain of 1",
+        ),
     ] {
         assert_eq!(volar_lsp::sweep::column_meaning(column), meaning);
     }
@@ -4923,6 +4931,10 @@ fn part_columns_follow_the_models_surfaces() {
     );
     assert_eq!(errors(&part, Some(&beside)), [(8, mark)]);
     assert_eq!(errors(&part, None), []);
+    let part = text("\"Cmd(elevatr)\"");
+    let mark = "column `Cmd(elevatr)`: no control is named `elevatr` (the model has elevator, \
+                rudder); did you mean `elevator`?";
+    assert_eq!(errors(&part, Some(&beside)), [(8, mark.to_string())]);
 
     // The fix writes the name meant.
     let uri = volar_lsp::diagnostics::path_to_uri(&beside).unwrap();

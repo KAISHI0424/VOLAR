@@ -291,10 +291,11 @@ export function namesFor(answer, id) {
 export const LEVEL_COLUMNS = ["sp_level", "dutch_roll_level", "phugoid_level", "roll_level", "spiral_level", "roll_spiral_level"];
 
 /**
- * T3259, T3277: a column about one surface or body (volar_io::sweep::part_column):
- * the flow it gets from the others, or its part of a derivative.
+ * T3259, T3277, T3300: a column about one surface, body or control
+ * (volar_io::sweep::part_column): the flow it gets from the others, its part of
+ * a derivative, or the derivative by its deflection.
  */
-const OF_PART = /^(downwash|C[LYDlmn][abpqr])\(.+\)$/;
+const OF_PART = /^(downwash|C[LYDlmn][abdpqr])\(.+\)$/;
 
 /** T2597: whether `volar sweep` builds the modes' system for column `name` (T1554, T1283, T1905). */
 export function isModeColumn(name) {

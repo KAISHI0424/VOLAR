@@ -264,7 +264,7 @@ fn a_part_that_is_not_there_is_refused_on_its_line() {
         let (_, err) = volar(&d, &["sweep", "s.toml"], 1);
         let start = format!("volar sweep: line 10: [output] column `{column}` is none of CL, ");
         assert!(err.starts_with(&start), "{err}");
-        assert!(err.contains(", downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE) and the mode "));
+        assert!(err.contains(", downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE), CLd(CONTROL) to Cnd(CONTROL) and the mode "));
     }
     // The others: a surface of that name has a downwash, the pod a part, and
     // what adds nothing says 0, not -0.

@@ -3521,7 +3521,7 @@ const OTHER_COLUMNS: usize = 47;
 /// derivatives (T3280, `MORE_DERIVATIVES`), then the mode
 /// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap`, `sp_level`, `dutch_roll.phi_beta`, `dutch_roll.omega2_phi_beta`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level` and `roll_spiral_level`); a test
 /// checks they are the CLI's. The columns about one surface of the model
-/// (`volar_io::sweep::part_columns`, T3259, T3277) are not among them.
+/// (`volar_io::sweep::part_columns`, T3259, T3277, T3300) are not among them.
 pub fn column_names() -> Vec<String> {
     const OUTPUTS: [&str; 23] = [
         "CL",
@@ -3603,10 +3603,21 @@ fn derivative_meaning(k: usize) -> String {
 pub fn column_meaning(column: &str) -> String {
     // T3259, T3277.
     if let Some((value, name)) = volar_io::sweep::part_column(column) {
-        let volar_io::sweep::PartValue::Derivative(k) = value else {
-            return format!(
-                "the flow that `{name}` gets from the other surfaces and the bodies, degrees along its own normal (negative for a downwash)"
-            );
+        use volar_io::sweep::PartValue;
+        let k = match value {
+            PartValue::Derivative(k) => k,
+            PartValue::Downwash => {
+                return format!(
+                    "the flow that `{name}` gets from the other surfaces and the bodies, degrees along its own normal (negative for a downwash)"
+                );
+            }
+            // T3300.
+            PartValue::Control(k) => {
+                let coefficient = &volar_io::sweep::CONTROL_DERIVATIVES[k][..2];
+                return format!(
+                    "d{coefficient}/d{name}, per degree of its deflection at a gain of 1"
+                );
+            }
         };
         let what = derivative_meaning(k);
         return format!("what `{name}` adds to {what}");

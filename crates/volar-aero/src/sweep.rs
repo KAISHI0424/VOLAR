@@ -91,10 +91,11 @@ pub use volar_io::sweep::MESH_ERRORS;
 /// The column of [`SweepRow::past_mcr`], the last before `error`.
 pub use volar_io::sweep::PAST_MCR;
 /// The columns about one surface or body: the flow that it gets from the
-/// others (T3259) and its part of a derivative (T3277); and the derivatives of
-/// the whole airplane that are not among [`DERIVATIVES`] (T3280).
+/// others (T3259) and its part of a derivative (T3277); the derivatives by a
+/// control (T3300); and those of the whole airplane that are not among
+/// [`DERIVATIVES`] (T3280).
 pub use volar_io::sweep::{
-    MORE_DERIVATIVES, PART_COLUMNS, PART_DERIVATIVES, PartValue, part_column,
+    CONTROL_DERIVATIVES, MORE_DERIVATIVES, PART_COLUMNS, PART_DERIVATIVES, PartValue, part_column,
 };
 
 /// The header of a table with `n_controls` controls: `alpha,beta,wx,wy,wz`,
@@ -1349,8 +1350,8 @@ fn models_csv(
     ))
 }
 
-/// T3259, T3277: the cells of the `wanted` columns about one surface or body
-/// ([`part_column`]), or without a name about the whole airplane (T3280), at
+/// T3259, T3277, T3300: the cells of the `wanted` columns about one surface,
+/// body or control ([`part_column`]), or without a name about the whole airplane (T3280), at
 /// the solved `state` (its point, design changes and solution).
 fn part_cells<'a>(
     wanted: impl Iterator<Item = (PartValue, Option<&'a str>)> + Clone,
@@ -1359,15 +1360,17 @@ fn part_cells<'a>(
     (point, deldes, solution): (&OperatingPoint, &[f64], &Solution),
     axes: AxisOptions,
 ) -> Result<Vec<String>, SolveError> {
-    use crate::dermats::{force_derivatives, moment_derivatives, stability_rates};
-    let any = |downwash: bool| {
-        (wanted.clone())
-            .any(|(value, name)| name.is_some() && (value == PartValue::Downwash) == downwash)
+    use crate::dermats::{
+        force_derivatives, moment_derivatives, stability_rates, variable_derivatives,
     };
-    let flow = (any(true))
+    let any = |of: fn(PartValue) -> bool| {
+        (wanted.clone()).any(|(value, name)| name.is_some() && of(value))
+    };
+    let flow = (any(|v| v == PartValue::Downwash))
         .then(|| prepared.normalwash_parts(mesh, point, deldes))
         .transpose()?;
-    let shares = any(false).then(|| solution.shares(&file.header, mesh));
+    let shares =
+        any(|v| matches!(v, PartValue::Derivative(_))).then(|| solution.shares(&file.header, mesh));
     let refs = crate::exec::references(&file.header);
     let dir = axes.dir();
     let fs = crate::vinfab(point.alpha, point.beta);
@@ -1382,6 +1385,8 @@ fn part_cells<'a>(
         let by = [f.cl, f.cy, f.cd, m.cl, m.cm, m.cn][d / 5];
         [by.alpha, by.beta, by.p, by.q, by.r][d % 5]
     };
+    let controls = any(|v| matches!(v, PartValue::Control(_)))
+        .then(|| variable_derivatives(&solution.totals, point.alpha, dir).0);
     // The names are the model's (`check_surfaces`): NaN stands for one whose
     // share the totals leave out.
     let part = |value: PartValue, name: &str| match value {
@@ -1395,18 +1400,24 @@ fn part_cells<'a>(
             // Without the sign of a part that adds nothing.
             share.map_or(f64::NAN, |(_, t)| derivative(t, d) + 0.0)
         }
+        // T3300.
+        PartValue::Control(d) => {
+            let at = file.control_names().iter().position(|n| *n == name);
+            let by = at.zip(controls.as_ref()).and_then(|(k, by)| by.get(k));
+            by.map_or(f64::NAN, |v| [v.cl, v.cy, v.cd, v.roll, v.pitch, v.yaw][d])
+        }
     };
     let value = |(value, name): (PartValue, Option<&str>)| match (value, name) {
         (PartValue::Derivative(d), None) => derivative(&solution.totals, d),
-        (PartValue::Downwash, None) => f64::NAN,
+        (PartValue::Downwash | PartValue::Control(_), None) => f64::NAN,
         (value, Some(name)) => part(value, name),
     };
     Ok(wanted.map(|w| value(w).to_string()).collect())
 }
 
 /// T2764: refuses a `lag_pairs` name the model `file` has no surface for,
-/// with the pair's line; T3259, T3277: and such a column about one
-/// surface.
+/// with the pair's line; T3259, T3277, T3300: and such a column about one
+/// surface, body or control.
 fn check_surfaces(
     sweep: &volar_io::sweep::SweepFile,
     file: &volar_io::avl::AvlFile,
@@ -2096,7 +2107,8 @@ pub(crate) fn run_file_value(
 /// After them stand the [`PART_COLUMNS`] in the file's order:
 /// [`crate::lag::NormalwashParts::from_others`] of a surface (T3259) and what a
 /// surface with its image or a body adds to a derivative of the `ST` listing
-/// (T3277, [`Solution::shares`]).
+/// (T3277, [`Solution::shares`]), and the derivatives by a control's deflection
+/// (T3300, [`crate::dermats::variable_derivatives`]).
 ///
 /// With `polars` (T2992, the `[sweep]` keys `polars`, `karman_tsien` and
 /// `wave_drag`) every point is trimmed with the section polars' drag and
@@ -2184,7 +2196,7 @@ fn trimmed_csv(
         .unwrap_or(crate::compress::KAPPA_CONVENTIONAL);
     // T2828: the mesh errors asked for, by index in `MESH_ERRORS`.
     let mut mesh_errors = Vec::new();
-    // T3259, T3277: the columns about one surface or body, and (T3280) the
+    // T3259, T3277, T3300: the columns about one surface, body or control, and (T3280) the
     // whole airplane's derivatives beside `DERIVATIVES`.
     let mut parts = Vec::new();
     for (c, &line) in sweep.columns.iter().zip(&sweep.column_lines) {
