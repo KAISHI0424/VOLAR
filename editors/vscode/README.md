@@ -247,7 +247,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   remove either, and an `hq_category` or `hq_class` alone one that writes the
   other for each value it takes. A base run case with no line for a value that
   the model gives, such as `X_cg`, gets a note (in the sweep editor under "Run
-  case"): AVL takes 0 there. Inside `lag = "`, completion offers the two
+  case"): AVL takes 0 there. The note's quick fix writes those lines into the
+  run file, for you to save. Inside `lag = "`, completion offers the two
   ways `volar modes --lag` takes the wake lag. The Outline view lists the file's tables,
   each parameter and derived value by its path; each table folds, and the
   model, mass, run and CSV names open their files with Ctrl+click; the

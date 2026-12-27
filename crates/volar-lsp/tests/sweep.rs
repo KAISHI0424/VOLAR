@@ -5091,6 +5091,109 @@ fn what_the_base_case_leaves_out_is_noted() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// T3330: the quick fix on that mark makes the edit that T3320's makes in the
+/// run file, in the run file the sweep reads, and the mark is gone; none off
+/// the mark's line, without a mark, or while the run file's editor has
+/// changes that are not saved.
+#[test]
+fn what_the_base_case_leaves_out_is_filled_in_from_the_sweep_file() {
+    let dir = std::env::temp_dir().join(format!("volar-t3330-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let runs = volar_testdata::runs_dir();
+    for name in ["vanilla.avl", "sd7037.dat"] {
+        std::fs::copy(runs.join(name), dir.join(name)).unwrap();
+    }
+    let whole = std::fs::read_to_string(runs.join("vanilla.run")).unwrap();
+    let cut = whole
+        .replace("\r\n", "\n")
+        .replacen(" X_cg      =  0.650000", "", 1);
+    assert_ne!(cut, whole);
+    let mass = "Lunit = 0.3048 m\nMunit = 1 kg\nTunit = 1 s\n1 0 0 0 1 1 1\n";
+    std::fs::write(dir.join("sub/light.mass"), mass).unwrap();
+    let uri_of = |p: &std::path::Path| volar_lsp::diagnostics::path_to_uri(p).unwrap();
+    let ask = |s: &mut Server, uri: &lsp_types::Uri, row: u32| -> Vec<Value> {
+        let answer = s.handle_request(Request::new(
+            RequestId::from(7),
+            "textDocument/codeAction".to_string(),
+            json!({
+                "textDocument": {"uri": uri},
+                "range": {"start": {"line": row, "character": 0}, "end": {"line": row, "character": 0}},
+                "context": {"diagnostics": []}
+            }),
+        ));
+        serde_json::from_value(answer.response_result.unwrap()).unwrap()
+    };
+    let show = |s: &mut Server, uri: &lsp_types::Uri, language: &str, text: &str| {
+        s.handle_notification(lsp_server::Notification::new(
+            "textDocument/didOpen".to_string(),
+            json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": text}}),
+        ));
+    };
+    let title = "Add X_cg = 0.5 from the .avl file";
+    for (keys, row, run) in [
+        ("model = \"vanilla.avl\"", 1, "vanilla.run"),
+        (
+            "model = \"vanilla.avl\"\nmass = \"sub/light.mass\"\nrun = \"sub/../sub/own.run\"",
+            3,
+            "sub/own.run",
+        ),
+    ] {
+        let run = dir.join(run);
+        let (sweep, run_uri) = (dir.join("s.sweep.toml"), uri_of(&run));
+        let text = |path: &str| {
+            format!("[sweep]\n{keys}\n[[parameter]]\npath = \"{path}\"\nvalues = [0.1]\n")
+        };
+        std::fs::write(&run, &cut).unwrap();
+        std::fs::write(&sweep, text("beta")).unwrap();
+        let sweep_uri = uri_of(&sweep);
+        let mut s = Server::new();
+        show(&mut s, &sweep_uri, SWEEP_LANGUAGE, &text("beta"));
+        let fixes = ask(&mut s, &sweep_uri, row);
+        assert_eq!(fixes.len(), 1, "{fixes:?}");
+        let name = run.file_name().unwrap().to_str().unwrap();
+        assert_eq!(fixes[0]["title"], json!(format!("{title} to {name}")));
+        assert_eq!(fixes[0]["isPreferred"], json!(true));
+        let mark = &fixes[0]["diagnostics"];
+        assert_eq!(mark.as_array().unwrap().len(), 1);
+        assert_eq!(mark[0]["range"]["start"]["line"], json!(row));
+        for other in (0..7).filter(|r| *r != row) {
+            assert_eq!(ask(&mut s, &sweep_uri, other), Vec::<Value>::new());
+        }
+        // T3320's fix beside a model of the same name.
+        let beside = dir.join("vanilla.run");
+        let at = cut
+            .lines()
+            .position(|l| l.starts_with(" Run case"))
+            .unwrap() as u32;
+        let own = volar_lsp::run::run_fill_left_out(&cut, &run_uri, Some(&beside), at).unwrap();
+        assert_eq!(own.title, title);
+        assert_eq!(fixes[0]["edit"], serde_json::to_value(&own.edit).unwrap());
+        // With the run file open as it is saved: the same; with a change: none.
+        show(&mut s, &run_uri, "avl-run", &cut);
+        assert_eq!(ask(&mut s, &sweep_uri, row), fixes);
+        let mut s = Server::new();
+        show(&mut s, &sweep_uri, SWEEP_LANGUAGE, &text("beta"));
+        show(&mut s, &run_uri, "avl-run", &format!("{cut}\n"));
+        assert_eq!(ask(&mut s, &sweep_uri, row), Vec::<Value>::new());
+        // A sweep of `X_cg` has no mark.
+        let mut s = Server::new();
+        show(&mut s, &sweep_uri, SWEEP_LANGUAGE, &text("X_cg"));
+        assert_eq!(ask(&mut s, &sweep_uri, row), Vec::<Value>::new());
+        // The mark is gone after the edit.
+        std::fs::write(&run, applied(&cut, &own)).unwrap();
+        let mut s = Server::new();
+        show(&mut s, &sweep_uri, SWEEP_LANGUAGE, &text("beta"));
+        assert_eq!(ask(&mut s, &sweep_uri, row), Vec::<Value>::new());
+        let marks = volar_lsp::sweep::sweep_diagnostics_at(&text("beta"), Some(&sweep));
+        assert!(
+            marks.iter().all(|d| !d.message.contains("has no")),
+            "{marks:?}"
+        );
+        std::fs::write(dir.join("vanilla.run"), &whole).unwrap();
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// `text` with the one edit of `action`.
 fn applied(text: &str, action: &lsp_types::CodeAction) -> String {
     let v = serde_json::to_value(action).unwrap();

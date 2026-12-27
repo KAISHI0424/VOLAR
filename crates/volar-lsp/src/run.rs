@@ -2739,12 +2739,24 @@ pub fn run_fill_left_out(
     path: Option<&Path>,
     line: u32,
 ) -> Option<lsp_types::CodeAction> {
+    let path = path?;
+    let mass = volar_io::case::companion_path(path, "mass");
+    fill_left_out(text, uri, path, (&model_beside(path)?, &mass), line)
+}
+
+/// [`run_fill_left_out`] of a run file read with the model `file` and the
+/// units of the mass file `mass`, when that one reads.
+pub(crate) fn fill_left_out(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: &Path,
+    (file, mass): (&volar_io::avl::AvlFile, &Path),
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
     use volar_io::run::lines::{RunLine, RunLines};
     use volar_io::run::names::RunNames;
     use volar_io::run::read::{RunTables, left_out, read_run_bytes};
     use volar_io::run::tables::UnitNames;
-    let path = path?;
-    let file = model_beside(path)?;
     let controls = file.control_name_bytes();
     let names = RunNames::new(&controls);
     let bytes = crate::diagnostics::load_bytes(text, Some(path));
@@ -2767,7 +2779,7 @@ pub fn run_fill_left_out(
     }
     let after = parameter.or(constraint).unwrap_or(line as usize);
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let units = volar_io::mass::read_mass_file(&volar_io::case::companion_path(path, "mass"))
+    let units = volar_io::mass::read_mass_file(mass)
         .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m));
     let mut new = String::new();
     if parameter.is_none() {

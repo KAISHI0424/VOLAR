@@ -2637,6 +2637,78 @@ fn left_out(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usize, Str
     volar_geom::input::sweep_left_out(s, &beside(path?, &s.model), &run)
 }
 
+/// The line (0-based) of that mark: the `case` line, else the run file's or
+/// the model's.
+fn left_out_row(text: &str) -> Option<usize> {
+    (["case", "run", "model"].iter()).find_map(|key| key_row(text, key))
+}
+
+/// `path` without its `.` and `..` parts, as an editor names the file.
+fn plain_path(path: &std::path::Path) -> std::path::PathBuf {
+    use std::path::Component;
+    let mut out = std::path::PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir if out.file_name().is_some() => {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// T3330: the quick fix on the mark of T3329: write the missing lines into
+/// the run file, as [`run::run_fill_left_out`] does there. `open` gives the
+/// address and the text of the run file's editor, if it has one; none with
+/// changes that are not saved, since the mark is about the saved file.
+///
+/// [`run::run_fill_left_out`]: crate::run::run_fill_left_out
+pub fn sweep_fill_left_out(
+    text: &str,
+    path: Option<&std::path::Path>,
+    open: impl Fn(&std::path::Path) -> Option<(lsp_types::Uri, String)>,
+    (first, last): (u32, u32),
+) -> Option<lsp_types::CodeAction> {
+    let s = parse_sweep(text).ok()?;
+    let row = left_out_row(text)?;
+    if !(first as usize..=last as usize).contains(&row) {
+        return None;
+    }
+    let (line, note) = left_out(&s, path)?;
+    let run = plain_path(used_files(&s, path)[1].as_deref()?);
+    let saved = std::fs::read(&run).ok()?;
+    let saved = volar_io::text::decode(&saved).text;
+    let saved = saved.strip_prefix('\u{feff}').unwrap_or(&saved);
+    let uri = match open(&run) {
+        Some((_, shown)) if shown.strip_prefix('\u{feff}').unwrap_or(&shown) != saved => {
+            return None;
+        }
+        Some((uri, _)) => uri,
+        None => diagnostics::path_to_uri(&run)?,
+    };
+    let dir = path?.parent().unwrap_or(std::path::Path::new(""));
+    let mass = (s.mass.as_ref()).map_or_else(
+        || volar_io::case::companion_path(&dir.join(&s.model), "mass"),
+        |m| dir.join(m),
+    );
+    let model = read_model(&s, path)?;
+    let line = u32::try_from(line).ok()?.checked_sub(1)?;
+    let mut fix = crate::run::fill_left_out(saved, &uri, &run, (&model, &mass), line)?;
+    let name = run.file_name()?.to_string_lossy().into_owned();
+    fix.title = format!("{} to {name}", fix.title);
+    let mark = |d: &Diagnostic| d.range.start.line as usize == row && d.message == note;
+    fix.diagnostics = Some(
+        sweep_diagnostics_at(text, path)
+            .into_iter()
+            .filter(mark)
+            .collect(),
+    );
+    fix.is_preferred = Some(true);
+    Some(fix)
+}
+
 /// The first line (0-based) of `text` that sets the TOML key `key`.
 fn key_row(text: &str, key: &str) -> Option<usize> {
     text.lines().position(|l| {
@@ -4176,11 +4248,9 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                 ));
             }
             // T3329: what the base run case leaves out though the model
-            // gives it, on the `case` line, else the run file's or the model's.
+            // gives it.
             if let Some((_, note)) = left_out(&s, path)
-                && let Some(row) = ["case", "run", "model"]
-                    .iter()
-                    .find_map(|key| key_row(text, key))
+                && let Some(row) = left_out_row(text)
             {
                 d.push(diagnostics::line_diagnostic(
                     text,
