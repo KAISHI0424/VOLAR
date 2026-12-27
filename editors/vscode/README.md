@@ -223,7 +223,10 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   (run-case values, the model's controls, design variables and model
   paths), each with what it sets; a `[[derived]]` path and an `[output]`
   sensitivities item offer the model paths, and a columns item the known
-  columns, whose meaning hovering an item also shows. A parameter's `path`
+  columns, whose meaning hovering an item also shows. A header value that the
+  base run case has its own of, such as `Xref`, is offered nowhere: sweep the
+  run case's `X_cg` instead (a quick fix writes it, and one takes such a value
+  out of the sensitivities). A parameter's `path`
   also offers the trim targets the base run case uses (`CL`, `CY`, `Cl`,
   `Cm`, `Cn`): sweeping one trims each point to that value. At the start of a
   line, completion offers the table's keys it doesn't hold yet, and inside

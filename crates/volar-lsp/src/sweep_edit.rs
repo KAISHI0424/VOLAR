@@ -363,6 +363,50 @@ pub fn apply(text: &str, change: &Change) -> Result<String, String> {
     Ok(new)
 }
 
+/// `text` without the path at `index` of `[output]`'s `sensitivities`, and
+/// without its step (T3249); the rest of both lists stays as written. With
+/// the last path the keys that need one go too. `None` when there is no such
+/// path.
+pub fn without_sensitivity(text: &str, index: usize) -> Option<String> {
+    let mut doc: DocumentMut = text.parse().ok()?;
+    let output = doc.get_mut("output")?.as_table_mut()?;
+    let paths = output.get_mut("sensitivities")?.as_array_mut()?;
+    if index >= paths.len() {
+        return None;
+    }
+    if paths.len() == 1 {
+        for key in ["sensitivities", "sensitivity_steps", "sensitivity_tol"] {
+            output.remove(key);
+        }
+        return Some(doc.to_string());
+    }
+    remove_item(paths, index);
+    if let Some(steps) = output
+        .get_mut("sensitivity_steps")
+        .and_then(Item::as_array_mut)
+        .filter(|s| index < s.len())
+    {
+        remove_item(steps, index);
+    }
+    Some(doc.to_string())
+}
+
+/// Removes an item of a list; the one that becomes the first takes the space
+/// before the old first.
+fn remove_item(list: &mut toml_edit::Array, index: usize) {
+    let gone = list.remove(index);
+    if index == 0
+        && let (Some(space), Some(first)) = (gone.decor().prefix().cloned(), list.get_mut(0))
+        && !first
+            .decor()
+            .prefix()
+            .and_then(toml_edit::RawString::as_str)
+            .is_some_and(|p| p.contains('#'))
+    {
+        first.decor_mut().set_prefix(space);
+    }
+}
+
 /// The smallest single edit that turns `old` into `new` (their common
 /// start and end left alone), in LSP positions (UTF-16 columns); `None`
 /// when they are equal.

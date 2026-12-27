@@ -147,7 +147,11 @@ shows under that expression; `null` otherwise), `"mach_warnings"` (T2209:
 that parameter's values; empty otherwise), `"dropped_trims"` (T2363:
 `{"path", "message"}` for each swept path whose trim in the base run
 case the sweep drops, as `volar sweep --dry-run --json` lists them, which
-the Sweeps view's tooltip shows; empty otherwise), `"no_wake_lag"` (T2771:
+the Sweeps view's tooltip shows; empty otherwise), `"held"` (T3249:
+`{"path", "swept", "sensitivity"}` for each header value, such as `Xref`,
+that the base run case has its own of: why `volar sweep` refuses a sweep over
+it, `null` for `Mach`, and why a sensitivity to it; the form doesn't offer
+these; empty without a run file), `"no_wake_lag"` (T2771:
 `{"message", "lag_pairs"}` when the sweep's rate terms find no wake lag in
 the model, as the text editor notes on `rate_terms`: the
 `UPSTREAM:DOWNSTREAM` names to give, or `null` when a name can't stand in

@@ -80,6 +80,7 @@ interface FormModule {
   readsLine(a: unknown): string | null;
   listCompletions(text: string, names: string[]): string[];
   namesFor(a: unknown, id: string): string[];
+  offeredFor(a: unknown, id: string): string[];
   previewText(p: { caption: string; header: string[]; rows: string[][] }): string;
   previewMarkdown(title: string, p: { header: string[]; rows: string[][] }): string;
   keepPreview(key: string | null, a: unknown): boolean;
@@ -811,6 +812,59 @@ test("T1754: unknown columns and sensitivities get a note", async () => {
     // T1955: with the nearest model path of each.
     ["output.sensitivities", "`flap`, `Bref` are not model paths of the model; for `Bref` did you mean `Sref`?"],
   ]);
+});
+
+test("T3249: header values that the base run case holds aren't offered, and say why", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; paths: string[] };
+  assert.deepStrictEqual((full as { held?: unknown }).held, []);
+  const paths = [...full.paths, "flap", "Sref", "Xref", "CDp", "WING.section2.chord"];
+  const held = [
+    { path: "Mach", swept: null, sensitivity: "no slope to Mach" },
+    { path: "Xref", swept: "sweep X_cg", sensitivity: "no slope to Xref" },
+  ];
+  const plain = { ...full, paths };
+  const a = { ...plain, held };
+  const slopes = ["Mach", "Sref", "Xref", "CDp", "WING.section2.chord"];
+  // Without `held` (an older server) every known name.
+  for (const older of [plain, { ...plain, held: "?" }, { ...plain, held: [null, {}] }]) {
+    assert.deepStrictEqual(f.offeredFor(older, "output.sensitivities"), slopes);
+    assert.deepStrictEqual(f.offeredFor(older, "parameter.0.path"), paths);
+  }
+  assert.deepStrictEqual(f.offeredFor(a, "output.sensitivities"), ["Sref", "CDp", "WING.section2.chord"]);
+  // A sweep over the Mach number is one over the run case's own.
+  assert.deepStrictEqual(f.offeredFor(a, "derived.1.path"), ["Mach", "Sref", "CDp", "WING.section2.chord"]);
+  assert.deepStrictEqual(
+    f.offeredFor(a, "parameter.2.path"),
+    paths.filter((p) => p !== "Xref"),
+  );
+  assert.deepStrictEqual(f.offeredFor(a, "output.columns"), f.namesFor(a, "output.columns"));
+  assert.deepStrictEqual(f.offeredFor(a, "sweep.model"), []);
+
+  const sweep = (names: string[], parameter: string, derived: string) => ({
+    ...a,
+    sweep: {
+      ...full.sweep,
+      sensitivities: names.map((name) => ({ name, line: 29 })),
+      parameters: [{ path: parameter, line: 5, values: { kind: "list", values: [0] } }],
+      derived: [{ path: derived, expr: "1", line: 9 }],
+    },
+  });
+  const notes = (x: unknown) =>
+    ["output.sensitivities", "parameter.0.path", "derived.0.path"].map(
+      (id) => f.fieldsOf(x).fields.find((y) => y.id === id)?.note,
+    );
+  assert.deepStrictEqual(notes(sweep(["Sref", "Xref", "Mach"], "Xref", "Xref")), [
+    "no slope to Xref; no slope to Mach",
+    "sweep X_cg",
+    "sweep X_cg",
+  ]);
+  assert.deepStrictEqual(notes(sweep(["Mach", "flap"], "Mach", "Sref")), [
+    "`flap` is not a model path of the model; no slope to Mach",
+    undefined,
+    undefined,
+  ]);
+  assert.deepStrictEqual(notes(sweep(["Sref"], "alpha", "CDp")), [undefined, undefined, undefined]);
 });
 
 test("T1953: an unknown column's note names the nearest known columns", async () => {

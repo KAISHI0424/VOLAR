@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, shortNumber, strongestOutputs, strongestRows, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, shortNumber, strongestOutputs, strongestRows, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, PLOT, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
@@ -103,7 +103,7 @@ function input(f) {
     queueMicrotask(() => i.after(list));
   }
   // T1753: the columns and sensitivities fields suggest names as you type.
-  const names = namesFor(answer, f.id);
+  const names = offeredFor(answer, f.id);
   if (names.length > 0) {
     const list = el("datalist", { id: `${f.id}.names` });
     const fill = () => list.replaceChildren(...listCompletions(i.value, names).map((v) => el("option", { value: v })));
@@ -741,7 +741,7 @@ function draw() {
     root.append(s);
     return s;
   };
-  root.append(el("datalist", { id: "volar-paths" }, ...pathOptions(answer).map((p) => el("option", { value: p }))));
+  root.append(el("datalist", { id: "volar-paths" }, ...offeredFor(answer, "parameter.0.path").map((p) => el("option", { value: p }))));
   const files = section("Model");
   const params = section("Parameters");
   const derived = section("Derived values");
