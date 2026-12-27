@@ -217,6 +217,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `uses` | object | Only when a sweep passes (T3084): what the text's indented lines name: the `model`, `mass` and `run` files (null for a companion that does not exist), the base run `case`, the section `polars` (null, or `file` as the sweep names it, `path` as `model` is given (T3094), `karman_tsien` and `wave_drag`) and `mode_system` (`approximate`, `rate_terms`, `lag` and `lag_pairs`, as `volar modes` takes them) |
 | `levels` | object | Only when a sweep that passes has `hq_category` and `hq_class` (T2437): `{category, class}`, as `volar sweep --dry-run --json` gives them |
 | `no_wake_lag` | object | Only when a sweep that passes has `rate_terms = true` without `lag_pairs` and its model's surfaces all share one `COMPONENT` though one lies behind another (T2766), so the rate terms find no wake lag: `component`, how many `surfaces` share it, the `lag_pairs` (`[upstream, downstream]` names) to give instead, and the text's note as `message` |
+| `left_out` | object | Only when a sweep that passes has a base run case without a line for a value that the `.avl` file gives and the sweep does not set (T3324): the case's `line` in the run file and the text's note as `message` |
 
 ## `volar mass --json <file.mass>` (T296)
 
@@ -1181,7 +1182,8 @@ directly at each point, so its trim is dropped (the text `--dry-run`
 notes it on stderr, and the VS Code editor marks the path's line); it is
 always there, empty when none is. `no_wake_lag` (T2766) is there only when
 `rate_terms = true` finds no wake lag in the model, as in `volar check
---json` above (the text `--dry-run` notes it on stderr). A
+--json` above (the text `--dry-run` notes it on stderr), and so is `left_out`
+(T3324), for a base run case without what the `.avl` file gives. A
 sweep the checks refuse (since T1921 also a level column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.
@@ -1219,7 +1221,7 @@ object instead of the text lines on standard error: `rerun`, the failed
 rows before and after the rerun, and `summary`, the merged table's summary
 as `--summary --json` prints it, and `dropped_trims` (T2370), the base
 run case's trims the sweep drops, as the dry run lists them, with the dry
-run's `no_wake_lag` (T2766) when there is one (schema
+run's `no_wake_lag` (T2766) and `left_out` (T3324) when there is one (schema
 `docs/schema/sweep-rerun.schema.json`). For the `tests/data/sweepfile`
 sweep with rows 2 and 5 failed:
 

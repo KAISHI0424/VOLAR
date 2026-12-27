@@ -231,6 +231,11 @@ pub fn run(
                 {
                     v["no_wake_lag"] = n;
                 }
+                if let Some(n) = checked.and_then(|(sw, model, _, run)| {
+                    volar_cli::sweep_trims::left_out_json(sw, model, run)
+                }) {
+                    v["left_out"] = n;
+                }
                 println!("{v}");
                 ExitCode::SUCCESS
             }
@@ -348,7 +353,8 @@ fn mach_warnings(sweep: &volar_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec
 /// `uses` (T3084, [`volar_cli::sweep_trims::uses_json`]) for a sweep that
 /// passes, `levels` (T2437: `{category, class}`) when a sweep that passes has
 /// `hq_category` and `hq_class` and `no_wake_lag` (T2766) when its rate
-/// terms find no wake lag, and stderr nothing. Without `json` each dropped trim is a
+/// terms find no wake lag and `left_out` (T3324) when its base run case leaves
+/// out what the model gives, and stderr nothing. Without `json` each dropped trim is a
 /// `volar check: note: ...` line on stderr after the warnings.
 /// T2780: also refused is what the run refuses once the model is loaded
 /// ([`volar_aero::sweep::sweep_file_refusal`]); nothing is solved.
@@ -442,6 +448,9 @@ pub fn check_json(path: &Path) -> (String, bool) {
     // T2766: what the text notes about the rate terms.
     if let Some(n) = volar_cli::sweep_trims::no_wake_lag_json(&sweep, &model) {
         v["no_wake_lag"] = n;
+    }
+    if let Some(n) = volar_cli::sweep_trims::left_out_json(&sweep, &model, &run) {
+        v["left_out"] = n;
     }
     (format!("{v}\n"), true)
 }
@@ -594,6 +603,9 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         // T2766: what the text notes about the rate terms.
         if let Some(n) = volar_cli::sweep_trims::no_wake_lag_json(&sweep, &model) {
             v["no_wake_lag"] = n;
+        }
+        if let Some(n) = volar_cli::sweep_trims::left_out_json(&sweep, &model, &run) {
+            v["left_out"] = n;
         }
         println!("{v}");
         return ExitCode::SUCCESS;

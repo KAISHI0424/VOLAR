@@ -490,6 +490,9 @@ for d in points["dropped_trims"]:
 # alpha - Run case 1 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped.
 ```
 
+Both have `left_out` (`line` and `message`) when the base run case has no line
+for a value that the `.avl` file gives, such as `X_cg`: AVL takes 0 there.
+
 `outputs`' moments are in geometry axes, as `volar grid` writes them (AVL's
 listings and `volar solve --json` print Cl and Cn with the opposite sign,
 in its standard axes). A sweep file's `[output]` `columns` (and `volar grid

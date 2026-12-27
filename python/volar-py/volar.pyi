@@ -595,6 +595,10 @@ _SweepLevels = TypedDict(
     {"category": Literal["A", "B", "C"], "class": Literal["I", "IIL", "IIC", "III", "IV"]},
 )
 
+class _SweepLeftOut(TypedDict):
+    line: int
+    message: str
+
 class _SweepPointsBase(TypedDict):
     parameters: list[str]
     points: _Floats
@@ -614,6 +618,8 @@ class _SweepPoints(_SweepPointsBase, total=False):
     derived: _SweepDerived
     # Only when rate_terms finds no wake lag in the model.
     no_wake_lag: _NoWakeLag
+    # Only when the base run case leaves out what the model gives.
+    left_out: _SweepLeftOut
 
 # models: each point's .avl file, by its name in the folder.
 class _SweepModels(TypedDict):
@@ -812,6 +818,8 @@ class _CheckSweep(_CheckSweepBase, total=False):
     levels: _SweepLevels
     # Only when a passing sweep's rate_terms finds no wake lag in the model.
     no_wake_lag: _NoWakeLag
+    # Only when a passing sweep's base run case leaves out what the model gives.
+    left_out: _SweepLeftOut
 
 class _PathSensitivity(TypedDict):
     path: str

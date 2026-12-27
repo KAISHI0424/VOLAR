@@ -2769,6 +2769,35 @@ def test_sweeps_without_a_wake_lag_say_so(tmp_path):
         assert "no_wake_lag" not in volar.sweep_points(f)
 
 
+def test_sweeps_say_what_the_base_case_leaves_out(tmp_path):
+    """T3324: without the run file's `X_cg` line `sweep_points` and
+    `check_sweep` have the CLI's `left_out`, unless `X_cg` is swept."""
+    def program(*args):
+        return json.loads(subprocess.run([VOLAR, *args], check=True, capture_output=True, text=True).stdout)
+
+    shutil.copy(RUNS / "vanilla.avl", tmp_path / "vanilla.avl")
+    lines = (RUNS / "vanilla.run").read_text().splitlines()
+    kept = [line for line in lines if not line.startswith(" X_cg")]
+    assert len(kept) < len(lines)
+    (tmp_path / "vanilla.run").write_text("\n".join(kept) + "\n")
+    path = tmp_path / "s.toml"
+    for name in ["beta", "X_cg"]:
+        path.write_text(f'[sweep]\nmodel = "vanilla.avl"\n[[parameter]]\npath = "{name}"\nvalues = [0.1]\n')
+        got, points = volar.check_sweep(path), volar.sweep_points(path)
+        assert got == program("check", "--json", str(path))
+        assert points.get("left_out") == program("sweep", str(path), "--dry-run", "--json").get("left_out")
+        assert points.get("left_out") == got.get("left_out")
+        if name == "X_cg":
+            assert "left_out" not in got
+            continue
+        note = got["left_out"]
+        start = next(k for k, line in enumerate(kept, 1) if line.startswith(" Run case"))
+        assert note["line"] == start
+        assert note["message"] == "run case 1 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 0.5"
+        text = subprocess.run([VOLAR, "check", str(path)], check=True, capture_output=True, text=True).stderr
+        assert f"vanilla.run:{start}: note: {note['message']}\n" in text
+
+
 def test_sweep_with_lag_pairs_equals_the_cli(tmp_path):
     """T2766: a sweep with `lag_pairs` gives the program's CSV byte for
     byte, and its mode cells differ from the ones without a lag, which are
@@ -2834,7 +2863,7 @@ def test_check_sweep_stub_keys(tmp_path):
     mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
     ok = volar.check_sweep(mach)
     assert set(ok) == keys("_CheckSweepBase") | {"uses"}
-    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag"}
+    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out"}
     assert set(ok["uses"]) == keys("_SweepUses")
     assert set(ok["uses"]["mode_system"]) == keys("_SweepModeSystem")
     assert ok["status"] == "ok"
@@ -2860,7 +2889,7 @@ def test_sweep_points_stub_keys(tmp_path):
     keys = fields["_SweepPointsBase"]
     path = sweep_folder(tmp_path)
     assert list(volar.sweep_points(path).keys()) == keys
-    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag"]
+    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out"]
     hq = path.parent / "hq.toml"
     hq.write_text(
         f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n'
@@ -4415,12 +4444,12 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
     dry_levels = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))["properties"]["levels"]
     req, opt, lits = dicts["_CheckSweep"]
-    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag"} == set(check["properties"]) - req
+    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out"} == set(check["properties"]) - req
     assert check["properties"]["levels"]["properties"] == dry_levels["properties"]
     assert lits["status"] == check["properties"]["status"]["enum"]
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
     req, opt, _ = dicts["_SweepPoints"]
-    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag"}
+    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out"}
     # Both are a ValueError in Python (T1934, T2781), never a key.
     assert set(dry["properties"]) - req - opt == {"derived_error", "refusal", "refusals"}
     for schema, key, stub in [
@@ -4433,6 +4462,8 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
         (dry, "derived", "_SweepDerived"),
         (check, "no_wake_lag", "_NoWakeLag"),
         (dry, "no_wake_lag", "_NoWakeLag"),
+        (check, "left_out", "_SweepLeftOut"),
+        (dry, "left_out", "_SweepLeftOut"),
         (check, "uses", "_SweepUses"),
         (dry, "uses", "_SweepUses"),
         (check["properties"]["uses"], "polars", "_SweepPolars"),
