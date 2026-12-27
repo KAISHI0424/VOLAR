@@ -38,7 +38,8 @@
         "beta",
         "elevator",
         "rudder"
-      ]
+      ],
+      "xCg": 3.4
     },
     {
       "apart": [],
@@ -78,7 +79,8 @@
         "beta",
         "elevator",
         "rudder"
-      ]
+      ],
+      "xCg": 3.4
     },
     {
       "apart": [],
@@ -118,7 +120,8 @@
         "beta",
         "elevator",
         "rudder"
-      ]
+      ],
+      "xCg": 3.4
     },
     {
       "apart": [],
@@ -158,7 +161,8 @@
         "beta",
         "elevator",
         "rudder"
-      ]
+      ],
+      "xCg": 3.4
     },
     {
       "apart": [],
@@ -198,7 +202,8 @@
         "beta",
         "elevator",
         "rudder"
-      ]
+      ],
+      "xCg": 3.4
     },
     {
       "apart": [],
@@ -238,7 +243,8 @@
         "beta",
         "elevator",
         "rudder"
-      ]
+      ],
+      "xCg": 3.4
     },
     {
       "apart": [],
@@ -278,7 +284,8 @@
         "beta",
         "elevator",
         "rudder"
-      ]
+      ],
+      "xCg": 3.4
     }
   ],
   "error": null,

@@ -271,11 +271,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       }),
     );
     // T3271: the modes of the run shown as AVL's eigenvalue file, with its trim's targets.
-    rp.modesFile = ({ uri, case: n, trimCl, trimVelocity, zeroMoments }, eig) =>
+    rp.modesFile = ({ uri, case: n, trimCl, trimVelocity, trimCg, zeroMoments }, eig) =>
       r.answer(
         vscode.Uri.parse(uri),
         n,
-        { modes: true, trimCl, trimVelocity, zeroMoments, eig },
+        { modes: true, trimCl, trimVelocity, trimCg, zeroMoments, eig },
         " for its eigenvalue file",
       );
     // T1733: the All cases table's Columns... button picks its quantities.
@@ -705,6 +705,7 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
         shear: last.shear,
         trimCl: last.trimCl,
         trimVelocity: last.trimVelocity,
+        trimCg: last.trimCg,
         zeroMoments: last.zeroMoments,
       });
     }

@@ -125,6 +125,10 @@ pub struct RunOptions {
     /// T1648: controls to trim to zero moment (`--cm-zero`, `--roll-zero`,
     /// `--yaw-zero`), with or without a CL or velocity target.
     pub zero_moments: ZeroMoments,
+    /// T3316: the center of gravity's x, in the `.avl` file's lengths,
+    /// instead of the run case's (`volar trim --cg X`), with or without the
+    /// targets above; the derivatives, modes and shear curves are there too.
+    pub trim_cg: Option<f64>,
     /// T1907: a MIL-F-8785C category and class such as `A,IIL` (see
     /// [`levels_ok`]), passed to `volar modes` as `--levels`, so each mode
     /// has its `level` and the short period its `cap`.
@@ -200,6 +204,11 @@ pub struct ZeroMoments {
 }
 
 impl RunOptions {
+    /// T3316: `--cg=X`, when the center of gravity is asked for.
+    fn cg_arg(&self) -> Option<String> {
+        self.trim_cg.map(|x| format!("--cg={x}"))
+    }
+
     /// The `volar trim` arguments these options ask for, or `None` when the
     /// run is a plain solve.
     pub fn trim_args(&self) -> Option<Vec<String>> {
@@ -220,6 +229,7 @@ impl RunOptions {
                 args.extend([flag.to_string(), n.clone()]);
             }
         }
+        args.extend(self.cg_arg());
         (!args.is_empty()).then_some(args)
     }
 }
@@ -327,6 +337,8 @@ pub fn run_case_opts(
     };
     let mut at_state = run_args.clone();
     at_state.extend(state.as_ref().map(StateFile::args).unwrap_or_default());
+    // T3316: the state file holds no center of gravity.
+    at_state.extend(opts.cg_arg());
     // T1663: `volar modes` takes the trim's targets itself.
     let mut modes_args = run_args.clone();
     modes_args.extend(trim.clone().unwrap_or_default());
@@ -3212,7 +3224,9 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
                                "velocityUnit": Parameter::Velocity.unit(&units),
                                "lengthUnit": units.length, "timeUnit": time});
             json!({"number": ir + 1, "title": title(ir), "trim": trim, "constraints": constraints,
-                   "apart": apart, "level": level})
+                   "apart": apart, "level": level,
+                   // T3316: the center of gravity's x, for Trim's question.
+                   "xCg": p[Parameter::XCg as usize]})
         })
         .collect();
     answer(run_name.into(), cases, None)

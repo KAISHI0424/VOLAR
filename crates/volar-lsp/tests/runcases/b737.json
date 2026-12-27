@@ -26,7 +26,8 @@
       "trim": [
         "alpha",
         "elevator"
-      ]
+      ],
+      "xCg": 65.2686
     }
   ],
   "error": null,

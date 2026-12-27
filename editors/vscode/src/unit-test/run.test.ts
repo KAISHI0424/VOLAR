@@ -26,6 +26,9 @@ import {
   trimmedRun,
   withoutForces,
   velocityTarget,
+  optionsOf,
+  placeTarget,
+  TRIM_KINDS,
   zeroMomentItems,
   zeroMomentsOf,
   zeroMomentsParam,
@@ -86,6 +89,7 @@ test("volar/run parameters for a run's vortex forces", () => {
     zeroMoments: { cm: ["elevator"] },
   });
   assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: null, trimVelocity: 90 }), { ...same, trimVelocity: 90 });
+  assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: null, trimCg: 0 }), { ...same, trimCg: 0 });
   // T3002: with the section polars when the run on show had them.
   const ran = (result: unknown) => ({ schema: 1, ok: true, result, error: null, stale: false });
   assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: ran({ polars: "test.polars" }) }), {
@@ -333,6 +337,42 @@ test("Trim's velocity, third argument and progress text", () => {
     "trimming to level flight at V 230, elevator to Cm = 0, rudder to Cn = 0",
   );
   assert.strictEqual(runDescription({ zeroMoments: { roll: ["aileron"] } }), "trimming aileron to Cl = 0");
+});
+
+// T3316: Trim's center of gravity: the question, what it takes, the
+// run's parameters and what the run says of itself.
+test("Trim's center of gravity", () => {
+  assert.deepStrictEqual(
+    TRIM_KINDS.map((k) => [k.label, k.target]),
+    [
+      ["Lift coefficient", "cl"],
+      ["Velocity", "velocity"],
+      ["The run case's own constraints", "own"],
+      ["Center of gravity", "cg"],
+    ],
+  );
+  for (const [text, cg] of [
+    ["67", 67],
+    [" -2.5e-1 ", -0.25],
+    ["+.5", 0.5],
+    ["0", 0],
+  ] as const) {
+    assert.deepStrictEqual(placeTarget(text), { cg }, text);
+  }
+  const error = { error: "a number, the center of gravity's x in the .avl file's lengths, such as 0.5" };
+  for (const bad of ["", " ", "abc", "67 ft", "1,5", "0x10", "Infinity", "1e999", "NaN"]) {
+    assert.deepStrictEqual(placeTarget(bad), error, bad);
+  }
+  assert.strictEqual(runParams("file:///a.avl", 1, { trimCg: 0 }).trimCg, 0);
+  assert.ok(!("trimCg" in runParams("file:///a.avl", 1, { trimCl: 0.5 })));
+  assert.deepStrictEqual(trimOptions({ trimCg: -1, convergence: true }), { trimCg: -1 });
+  assert.deepStrictEqual(compareOptions({ trimCg: 67, trimCl: 0.5 }), { trimCl: 0.5, trimCg: 67 });
+  assert.deepStrictEqual(optionsOf({ trimCg: 67, shear: true }), { trimCg: 67, shear: true });
+  assert.strictEqual(runDescription({ trimCg: 0 }), "trimming with the center of gravity at x 0");
+  assert.strictEqual(
+    runDescription({ trimCg: 67, trimCl: 0.5, zeroMoments: { cm: ["elevator"] } }),
+    "trimming to CL 0.5, with the center of gravity at x 67, elevator to Cm = 0",
+  );
 });
 
 const plainEvent = { uri: "u", case: 1, answer: null, modes: false };

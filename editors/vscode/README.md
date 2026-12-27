@@ -584,7 +584,8 @@ either way as the strip furthest past it, at least 0.05.
   the editor's Rerun failed does, whether to complete the CSV or write a
   sweep file of the failed points.
 - Trim asks what sets the lift (a lift coefficient to trim alpha to, a
-  velocity for level flight, or the run case's own constraints), then which
+  velocity for level flight, or the run case's own constraints, which it can
+  fly with the center of gravity at another place), then which
   controls to trim to zero Cm, Cl or Cn, and whether to add the trimmed
   modes, and shows the trimmed answer, its derivatives and (when asked) its
   modes table in the results panel, whose heading names the targets ("...

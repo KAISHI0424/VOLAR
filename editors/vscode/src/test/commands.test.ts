@@ -281,6 +281,30 @@ suite("commands", () => {
       const cl = (atCl.result as { cases: { totals: { CL: number } }[] }).cases[0].totals.CL;
       assert.ok(Math.abs(cl - 0.9) < 1e-10, String(cl));
     }
+    // T3316: Trim with the center of gravity at another place (vanilla's own
+    // is x 0.65, its Cref 0.9): the static margin of the results panel's table
+    // moves by the way it went, 0.09 or 10 % of Cref, and 0.9 % more, since
+    // the trim there moves the neutral point aft.
+    const sub5 = a.runner?.onDidRun((e) => ran.push(e));
+    const margins: number[] = [];
+    for (const x of [0.65, 0.56]) {
+      const at = (await vscode.commands.executeCommand(COMMANDS.trim, vanilla, 1, { trimCg: x })) as RunAnswer | null;
+      assert.ok(at !== null && at !== undefined && at.schema === 1, JSON.stringify(at));
+      const { apart, ...e } = ran[ran.length - 1];
+      assert.strictEqual(apart, "beta 0");
+      assert.deepStrictEqual(e, { uri: vanilla.toString(), case: 1, answer: at, trimCg: x });
+      if (solved(at)) {
+        const table = resultTables(at, 1).tables.find((t) => t.title === "Stability");
+        const row = table?.rows.find((r) => r[0].startsWith("Static margin"));
+        margins.push(Number(row?.[1]));
+      }
+    }
+    sub5?.dispose();
+    if (margins.length > 0) {
+      assert.strictEqual(margins.length, 2);
+      const moved = margins[1] - margins[0];
+      assert.ok(moved > 10 && moved < 12, margins.join(" "));
+    }
     // T1625: Open Settings searches VS Code's settings for VOLAR's own.
     assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.openSettings), "@ext:volar.volar");
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
