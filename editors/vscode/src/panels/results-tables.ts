@@ -1070,8 +1070,11 @@ export function allCasesDifferences(
     const diffs = t.rows.map(([n, title], i) => {
       const other = others.get(n);
       const failed = failedRow(t, i);
-      const said =
-        other === undefined
+      // T1730: a case that still waits for its run has nothing to compare.
+      const waits = title === "waiting" && t.rows[i].slice(2).every((x) => x === "");
+      const said = waits
+        ? ""
+        : other === undefined
           ? `not in ${file}`
           : other.failed && !failed
             ? `failed in ${file}`
@@ -1530,6 +1533,16 @@ export const comparingLine = (n: number, file?: string): string => `Comparing wi
 export function notComparedLine(n: number, error: string | null | undefined, file?: string): string {
   const why = (error ?? "").trim().split("\n")[0].trim();
   return `Not compared with run case ${caseOf(n, file)}: ${why === "" ? "no answer" : why}`;
+}
+
+/** T3376: the line shown while case `k` of the `n` run cases of the file named `file` is solved to compare the All cases table with. */
+export const comparingAllLine = (file: string, k: number, n: number): string =>
+  `Comparing with the run cases of ${file} (${k} of ${n})...`;
+
+/** T3376: the line shown when no run case of `file` solved, by the first one's error (its first line). */
+export function notComparedAllLine(file: string, error: string | null | undefined): string {
+  const why = (error ?? "").trim().split("\n")[0].trim();
+  return `Not compared with the run cases of ${file}: ${why === "" ? "no answer" : why}`;
 }
 
 /**

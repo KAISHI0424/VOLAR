@@ -1368,7 +1368,7 @@ suite("results panel", () => {
     results.filter("");
     await cleared;
   });
-  test("T2926: the All cases table has no Pin or Compare..., and a picked row doesn't move the page sideways", async () => {
+  test("T2926: the All cases table has no Pin (T3376: but a Compare...), and a picked row doesn't move the page sideways", async () => {
     const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
     assert.ok(a?.results);
     const results = a.results;
@@ -1399,7 +1399,7 @@ suite("results panel", () => {
     drawn = next("drawn");
     results.showTables((format) => allCasesTables(runs, format, uri, [], undefined, "", wide), runs);
     const { buttons } = await drawn;
-    assert.deepStrictEqual(both(buttons), []);
+    assert.deepStrictEqual(both(buttons), ["compare"]);
     assert.ok(buttons.includes("export") && buttons.includes("report"), buttons.join(" "));
     assert.strictEqual((await view()).left, 0);
     const scrolled = next("scrolled");
@@ -1782,6 +1782,97 @@ suite("results panel", () => {
     await second;
     assert.deepStrictEqual(strips(), [...plain, "H-stab 6 -1", "H-stab (YDUP) 6 -1", fin]);
     assert.strictEqual(results.clearDifferences(), true);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    // Windows may still hold a file of the folder for a moment: retry.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  // T3376: every run case of two versions of an airplane at once.
+  test("Compare... on the All cases table", async function () {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-all-cases-"));
+    const file = (name: string) => path.join(dir, name);
+    const uriOf = (name: string) => vscode.Uri.file(file(name));
+    const vanilla = fs.readFileSync(path.join(folder.uri.fsPath, "vanilla.avl"), "utf8");
+    const run = fs.readFileSync(path.join(folder.uri.fsPath, "vanilla.run"), "utf8");
+    // Run cases 1 and 2 for the shown file.
+    fs.writeFileSync(file("v1.run"), run.slice(0, run.search(/\n *-+\s*\n *Run case +3/) + 1));
+    fs.writeFileSync(file("v1.avl"), vanilla);
+    fs.writeFileSync(file("same.avl"), vanilla);
+    // A smaller reference area, and a file that can't be read.
+    const sref = /^(\s*)9\.0(?=\s+0\.9\s+10\.0\s)/m;
+    assert.match(vanilla, sref);
+    fs.writeFileSync(
+      file("area.avl"),
+      vanilla.replace(sref, (_, before: string) => `${before}8.0`),
+    );
+    fs.writeFileSync(file("broken.avl"), "Broken\n0.0\n");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { results } = await ext.activate();
+    assert.ok(results);
+    const text = (want: string) =>
+      new Promise<ResultsReport & { type: "drawn" }>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`timed out waiting for "${want}"`)), 60_000);
+        const d = results.onDidReport((r) => {
+          if (r.type === "drawn" && r.comparedText === want) {
+            clearTimeout(timer);
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+    const summary = await vscode.commands.executeCommand<string | undefined>(COMMANDS.runAllCases, uriOf("v1.avl"));
+    if (results.current?.tables[0]?.rows.some((r) => r[1].startsWith("failed")) !== false) {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      this.skip();
+    }
+    assert.match(summary ?? "", /2/);
+    const compare = (name: string) =>
+      vscode.commands.executeCommand<boolean>(COMMANDS.compareCase, undefined, undefined, uriOf(name).toString());
+    const table = () => {
+      const t = results.current?.tables[0];
+      assert.ok(t);
+      return t;
+    };
+    const plain = table();
+
+    // The same airplane under another name flies the shown file's cases: no change.
+    const same = "Differences from the run cases of same.avl with v1.run";
+    let shown = text(same);
+    assert.strictEqual(await compare("same.avl"), true);
+    const drawn = await shown;
+    assert.strictEqual(drawn.differences, 0);
+    assert.ok(drawn.buttons.includes("compare") && drawn.buttons.includes("clear") && !drawn.buttons.includes("pin"));
+    assert.deepStrictEqual(table().rows, plain.rows);
+    assert.strictEqual(results.allCasesShown?.against, uriOf("same.avl").toString());
+
+    // A file whose cases all fail leaves the table, still compared, and says why.
+    assert.strictEqual(await compare("broken.avl"), false);
+    assert.match(results.current?.comparing ?? "", /^Not compared with the run cases of broken\.avl: \S/);
+    assert.strictEqual(results.current?.comparedAll, "same.avl with v1.run");
+
+    // Another version: the numbers change, and after a rerun again.
+    const area = "Differences from the run cases of area.avl with v1.run";
+    shown = text(area);
+    assert.strictEqual(await compare("area.avl"), true);
+    assert.ok((await shown).differences >= 1, JSON.stringify(table().diffs));
+    const diffs = table().diffs;
+    assert.ok(diffs?.every((d) => d[0] === "" && d[1] === ""));
+    assert.match((await results.copy("All cases")) ?? "", new RegExp(`\\n${area.replace(/\./g, "\\.")}\\n`));
+    // Its columns change without a run, and the comparison stays.
+    assert.strictEqual(results.redrawAllCases(), true);
+    assert.deepStrictEqual(table().diffs, diffs);
+    const again = text(`${area}. Comparing with the run cases of area.avl (2 of 2)...`).then(() => text(area));
+    await vscode.commands.executeCommand(COMMANDS.runAllCases, uriOf("v1.avl"));
+    await again;
+    assert.deepStrictEqual(table().diffs, diffs);
+
+    // Without it the table is as it was.
+    assert.strictEqual(results.clearDifferences(), true);
+    assert.deepStrictEqual([table(), results.current?.compared], [plain, undefined]);
+    assert.strictEqual(results.clearDifferences(), false);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     // Windows may still hold a file of the folder for a moment: retry.
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

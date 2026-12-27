@@ -592,6 +592,11 @@ export function registerCommands(
     if (lateRun !== undefined) {
       results?.show(lateRun);
     }
+    // T3376: a table compared with another file's compares with fresh runs of that one too.
+    const against = results?.allCasesShown;
+    if (results !== undefined && against?.uri === file && against.against !== undefined && before.length === 0) {
+      void compareAll(results, file, against.against);
+    }
     const summary = runAllSummary(solved, cases, cancelled);
     void vscode.window.showInformationMessage(summary);
     return summary;
@@ -617,6 +622,45 @@ export function registerCommands(
       allCasesRuns.set(t.uri, rows);
       panel.showTables((format) => allCasesTables(rows, format, t.uri, [], allCasesColumns(), "", apart), rows);
     }
+  }
+
+  /**
+   * T3376: compare the All cases table of the file `shown` in `panel` with the
+   * run cases of the other `.avl` file `of` (both URIs), or of one picked in
+   * its folder; whether it shows the differences.
+   */
+  async function compareAll(panel: ResultsPanel, shown: string, of?: string): Promise<boolean> {
+    const uri = vscode.Uri.parse(shown);
+    let file = of === undefined ? undefined : vscode.Uri.parse(of);
+    if (file === undefined) {
+      const files = await folderModels(uri);
+      if (files.length === 0) {
+        void vscode.window.showWarningMessage(MESSAGES.noOtherModel);
+        return false;
+      }
+      const pick = await vscode.window.showQuickPick(
+        files.map((avl) => ({ label: path.posix.basename(avl.path), avl })),
+        { placeHolder: `Compare all run cases of ${path.posix.basename(uri.path)} with those of` },
+      );
+      file = pick?.avl;
+    }
+    if (file === undefined) {
+      return false;
+    }
+    const other = file;
+    const own = await runCasesOf(uri);
+    const theirs = await runCasesOf(other);
+    // T2961: without a .run file it flies the shown file's cases.
+    const from = theirs?.run === null && typeof own?.run === "string" ? own : theirs;
+    const cases = from?.cases ?? [];
+    const apart = new Map(cases.map((c) => [c.number, caseApart(c)]));
+    const done = await panel.compareAllWhen(
+      other.toString(),
+      cases.map((c) => c.number),
+      (n) => runner.answer(other, n, {}, undefined, shown),
+      (runs, format) => allCasesTables(runs, format, undefined, [], allCasesColumns(), "", apart),
+    );
+    return done === "compared";
   }
 
   /** The `.avl` file and run case a command acts on (see Run Case). */
@@ -973,6 +1017,11 @@ export function registerCommands(
     // argument: that file's URI), such as another version of the airplane.
     vscode.commands.registerCommand(COMMANDS.compareCase, async (n?: number, given?: RunAnswer | null, of?: string) => {
       const last = results?.last;
+      // T3376: the All cases table, with every case of another file.
+      const all = results?.allCasesShown;
+      if (results !== undefined && all !== undefined) {
+        return compareAll(results, all.uri, of);
+      }
       if (results === undefined || last === undefined || results.current?.tables.length === 0) {
         void vscode.window.showWarningMessage(MESSAGES.noResults);
         return false;

@@ -22,8 +22,10 @@ import {
   orderedResults,
   canGoBack,
   caseOf,
+  comparingAllLine,
   comparingLine,
   fileNameOf,
+  notComparedAllLine,
   notComparedLine,
   caseOfRow,
   rowOfCase,
@@ -32,6 +34,7 @@ import {
   resultsCsv,
   resultsMarkdown,
   resultTables,
+  allCasesDifferences,
   allCasesSolveJson,
   extraJsonFiles,
   MODES_TABLE,
@@ -256,6 +259,12 @@ export class ResultsPanel implements vscode.Disposable {
         readonly build: (format: NumberFormat) => Results;
         /** T1832: the runs of the table (for its Save JSON). */
         readonly runs?: readonly { n: number; answer: RunAnswer | null }[];
+        /** T3376: the other file it is compared with: its URI, its name in the panel, and its own table. */
+        readonly against?: {
+          readonly uri: string;
+          readonly name: string;
+          readonly build: (format: NumberFormat) => Results;
+        };
       }
     | undefined;
   /** T1621, T1636: what a new run of the shown case is compared with. */
@@ -345,7 +354,14 @@ export class ResultsPanel implements vscode.Disposable {
     if (all === undefined || this.last !== undefined || this.shown?.allCasesOf !== all.uri) {
       return false;
     }
+    // T3376: a comparison being solved goes on.
+    const { waiting } = this;
+    const line = this.shown.comparing;
     this.showTables(all.build, all.runs);
+    this.waiting = waiting;
+    if (line !== undefined) {
+      this.sayComparing(line);
+    }
     return true;
   }
 
@@ -420,7 +436,9 @@ export class ResultsPanel implements vscode.Disposable {
   /**
    * T1722: show the results `build` makes in the panel's number format
    * (Run All Cases' table) as they are, not as a run of
-   * a case (no differences; later runs of a case compare as before).
+   * a case (later runs of a case compare as before). T3376: an All cases
+   * table compared with another file's stays compared when it is drawn or run
+   * again.
    */
   showTables(
     build: (format: NumberFormat) => Results,
@@ -435,8 +453,16 @@ export class ResultsPanel implements vscode.Disposable {
     }
     // T1724: an All cases table stays one step back from the runs of its file.
     const uri = this.shown.allCasesOf;
-    this.allCases = uri === undefined ? undefined : { uri, build, runs };
+    const against = this.allCases?.uri === uri ? this.allCases?.against : undefined;
+    this.allCases = uri === undefined ? undefined : { uri, build, runs, against };
     this.redo = undefined;
+    if (against !== undefined) {
+      const plain = this.shown;
+      const other = against.build(this.format());
+      this.redo = (m) => allCasesDifferences(plain, other, against.name, m);
+      this.shownMode = this.differences();
+      this.shown = this.redo(this.shownMode);
+    }
     if (this.panel === undefined) {
       this.open();
     } else {
@@ -1031,6 +1057,54 @@ export class ResultsPanel implements vscode.Disposable {
     return "failed";
   }
 
+  /** T3376: the .avl file whose All cases table the panel shows, and the other file it is compared with, if any. */
+  get allCasesShown(): { readonly uri: string; readonly against?: string } | undefined {
+    const all = this.allCases;
+    return all === undefined || this.last !== undefined || this.shown?.allCasesOf !== all.uri
+      ? undefined
+      : { uri: all.uri, ...(all.against === undefined ? {} : { against: all.against.uri }) };
+  }
+
+  /**
+   * T3376: compare the All cases table shown with the run cases `cases` of the
+   * other file `file` (its URI), each solved in turn by `solve`; `build` makes
+   * their table. "stopped", and nothing changes, when the panel moved on
+   * meanwhile; "failed" when no case solves, which the panel says, with the
+   * table as it was.
+   */
+  async compareAllWhen(
+    file: string,
+    cases: readonly number[],
+    solve: (n: number) => Promise<RunAnswer | null>,
+    build: (runs: readonly { n: number; answer: RunAnswer | null }[], format: NumberFormat) => Results,
+  ): Promise<"compared" | "failed" | "stopped"> {
+    if (this.allCasesShown === undefined) {
+      return "failed";
+    }
+    const mine = (this.waiting = {});
+    const runs: { n: number; answer: RunAnswer | null }[] = [];
+    let name = fileNameOf(file);
+    for (const n of cases) {
+      this.sayComparing(comparingAllLine(name, runs.length + 1, cases.length));
+      runs.push({ n, answer: await solve(n) });
+      if (this.waiting !== mine) {
+        return "stopped";
+      }
+    }
+    this.waiting = undefined;
+    const all = this.allCases;
+    if (all === undefined || !runs.some((r) => r.answer?.ok === true)) {
+      this.sayComparing(notComparedAllLine(name, runs[0]?.answer?.error));
+      return "failed";
+    }
+    // T2961: a file without a .run file flies the shown file's cases.
+    const from = runs.find((r) => r.answer?.casesFrom !== undefined)?.answer?.casesFrom;
+    name += from === undefined ? "" : ` with ${from}`;
+    this.allCases = { ...all, against: { uri: file, name, build: (format) => build(runs, format) } };
+    this.showTables(all.build, all.runs);
+    return "compared";
+  }
+
   /** T2901: the other file (its URI) that the runs of the case shown are compared with, or undefined. */
   get comparingFile(): string | undefined {
     return this.history.comparingFile;
@@ -1046,6 +1120,16 @@ export class ResultsPanel implements vscode.Disposable {
   /** T1621: show the tables without the differences (the Clear button); false when none are shown. */
   clearDifferences(): boolean {
     this.waiting = undefined;
+    const all = this.allCases;
+    if (all !== undefined && this.allCasesShown !== undefined) {
+      // T3376: the All cases table's.
+      const had = this.shown?.compared === true || this.shown?.comparing !== undefined;
+      this.allCases = { ...all, against: undefined };
+      if (had) {
+        this.showTables(all.build, all.runs);
+      }
+      return had;
+    }
     const plain = this.history.cleared();
     if ((this.shown?.compared !== true && this.shown?.comparing === undefined) || plain === undefined) {
       return false;

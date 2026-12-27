@@ -40,6 +40,7 @@ export const MESSAGES = {
   untrusted: "VOLAR: trust this folder to run the volar program from it.",
   noCases: "VOLAR: this file has no run cases.",
   nothingToCompare: "VOLAR: this file has no other run case, and its folder no other .avl file, to compare with.",
+  noOtherModel: "VOLAR: this file's folder has no other .avl file to compare all cases with.",
   noResults: "VOLAR: run a case first; Compare with Case compares the results panel's case with another.",
   noAllCases: "VOLAR: run all cases first; Run Failed Cases runs again the ones that failed then.",
   noFailed: "VOLAR: no case failed in the last Run All Cases.",

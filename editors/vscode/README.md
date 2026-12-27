@@ -685,6 +685,10 @@ either way as the strip furthest past it, at least 0.05.
   report keep the sorted order.
 - **Run Failed Cases** runs again only the cases that failed in the last Run
   All Cases and keeps the other rows.
+- **Compare...** on this table runs every case of another `.avl` file of the
+  folder and shows each number's change from the case of the same number there.
+  Beside a title stands what no number says: that the case failed there, or
+  has another title. Running all cases again compares again.
 
 **Settings:**
 
@@ -786,9 +790,10 @@ applies):
 - **Export CSV**: every table in one CSV file.
 - **Trefftz plane**: AVL's Trefftz plane plot of the run.
 - **Pin** (then **Unpin**): compare later runs of the case with this run
-  (on a run, not on the All cases table; **Compare...** too).
+  (on a run, not on the All cases table).
 - **Compare...**: each number's difference from another run case of the file,
-  or from a run case of another `.avl` file in its folder.
+  or from a run case of another `.avl` file in its folder; on the All cases
+  table, from every case of another file.
 - **Clear differences**: hide the differences.
 - **Percent** (or **Absolute**): show the differences as percentages (or
   plain changes).
