@@ -35,7 +35,7 @@ type Case<'a> = (
     usize,
 );
 
-const CASES: [Case; 10] = [
+const CASES: [Case; 11] = [
     // Worse, 3, 2 and 1 again between two rows; and backwards, over more rows.
     ("bd.avl", "--speed=", &[], (3.0, 6.0, 2), "B,I", 3),
     ("bd.avl", "--speed=", &[], (6.0, 3.0, 7), "B,I", 3),
@@ -75,6 +75,15 @@ const CASES: [Case; 10] = [
         "B,I",
         3,
     ),
+    // Past -0.8 there is no Dutch roll, and from -0.86 on one of level 2.
+    (
+        "plane.avl",
+        "--loop=r=",
+        &["--control=rudder", "--degrees"],
+        (0.0, -1.0, 5),
+        "A,IV",
+        2,
+    ),
     // Each place is a trim of its own.
     ("plane.avl", "--cg=", &[], (0.0, 0.5, 3), "B,I", 3),
 ];
@@ -91,7 +100,7 @@ fn level_of(v: &Value, name: &Value, row: usize) -> Option<String> {
 
 #[test]
 fn a_change_separates_two_levels() {
-    let mut zeros = 0;
+    let (mut zeros, mut gone) = (0, 0);
     for (file, flag, extra, (from, to, count), levels, found) in CASES {
         let what = format!("{file} {flag}{from}:{to}:{count} {extra:?} {levels}");
         let json = |from: f64, to: f64, count: usize, more: &[&str]| -> Value {
@@ -121,12 +130,12 @@ fn a_change_separates_two_levels() {
             zeros += usize::from(zero);
             let near = json(x - step, x + step, 2, &[]);
             let of = |row| level_of(&near, &c["name"], row);
-            let of = [of(0), of(1)].map(|l| l.map(Value::String));
-            assert_eq!(
-                of,
-                [Some(c["from"].clone()), Some(c["to"].clone())],
-                "{what}: {c}"
-            );
+            let [before, after] = [of(0), of(1)].map(|l| l.map(Value::String));
+            assert_eq!(after, Some(c["to"].clone()), "{what}: {c}");
+            match before {
+                Some(level) => assert_eq!(level, c["from"], "{what}: {c}"),
+                None => gone += 1,
+            }
         }
 
         // From row to row, of each mode that is in both, and in the sweep's order.
@@ -163,7 +172,7 @@ fn a_change_separates_two_levels() {
         }
         assert_eq!(led, found, "{what}");
     }
-    assert_eq!(zeros, 2);
+    assert_eq!((zeros, gone), (2, 1));
 }
 
 /// The places are the same whatever rows they are between.

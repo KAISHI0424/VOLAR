@@ -88,8 +88,9 @@ fn expected(a: &ModeInfo, b: &ModeInfo, level: impl Fn(&ModeInfo) -> Level) -> O
 /// inputs. A mode is judged by its name, as in `volar locus --levels`; of
 /// several of one name the worst level counts. Between two values at which a
 /// mode has one level nothing is looked for: two changes there that undo each
-/// other stay unseen, and need a finer sweep. A mode that turns into one of
-/// another name, or comes to be one, has no change of level there.
+/// other stay unseen, and need a finer sweep. A mode that is gone for a while (a
+/// Dutch roll of two real roots) and comes back with another level changes it
+/// where it comes back.
 ///
 /// AVL's size limit of an eigenvalue, under which it drops a slow mode, is left
 /// out as [`crate::locus::locus_crossings`] does: a phugoid's real root that
@@ -141,6 +142,8 @@ pub fn level_changes(
             };
             // Past the place of a change the search goes on from `past`.
             let mut past: Option<Probe> = None;
+            // The level it had last.
+            let mut had = first.level(name);
             for _ in 0..MOST_CROSSINGS {
                 let mut lo = past.take();
                 let start = lo.as_ref().unwrap_or(first).level(name);
@@ -169,13 +172,16 @@ pub fn level_changes(
                     }
                 }
                 let next = hi.as_ref().unwrap_or(last);
-                if let (Some(from), Some(to)) = (start, next.level(name)) {
-                    here.push(LevelChange {
-                        value: next.x,
-                        name,
-                        from,
-                        to,
-                    });
+                if let Some((from, to)) = had.zip(next.level(name)) {
+                    if from != to {
+                        here.push(LevelChange {
+                            value: next.x,
+                            name,
+                            from,
+                            to,
+                        });
+                    }
+                    had = Some(to);
                 }
                 match hi {
                     Some(probe) => past = Some(probe),
