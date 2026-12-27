@@ -470,6 +470,14 @@ are shaded in both plots. A half airplane (`iYsym`) has neither. Every model has
 the third choice, the pitching moment `Cm` about the run case's reference point:
 where it rises with alpha past stall, the airplane pitches up.
 
+**Frequency response:** **VOLAR: Show Frequency Response** (also in a run case's
+menu) draws how the trimmed case answers a sine of a control or of a gust, as
+`volar bode` works it out: each state's gain, with decibels at the right, over
+its phase, both against the frequency. **of** picks the control or the gust,
+**frequencies** takes numbers and ranges `FROM:TO:COUNT`, and a button per state
+draws it or leaves it out; a state that the input does not move has a grey one.
+A hover shows a point's numbers, and **Save CSV** writes every state's.
+
 **Mode animation:** the **Animate** button beside a mode in the results' Modes
 table, or in the root locus plot after a click on a root, moves the model in
 the 3D view as that mode does, as the `X` of AVL's MODE menu does. The dashed
@@ -710,6 +718,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Show Trefftz Plane** | yes | yes |  | yes |
 | **VOLAR: Show Root Locus** | yes | yes |  | yes |
 | **VOLAR: Show Stall Curve** | yes | yes |  | yes |
+| **VOLAR: Show Frequency Response** | yes | yes |  | yes |
 | **VOLAR: Show Shear and Bending** | yes |  |  | yes |
 | **VOLAR: Check Mesh Convergence** | yes |  |  | yes |
 | **VOLAR: Check Large Deflections** | yes |  |  | yes |

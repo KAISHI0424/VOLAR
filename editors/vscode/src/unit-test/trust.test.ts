@@ -60,6 +60,7 @@ test("activation needs no trust-only event", () => {
     "onWebviewPanel:volar.trefftz",
     "onWebviewPanel:volar.roots",
     "onWebviewPanel:volar.stall",
+    "onWebviewPanel:volar.bode",
   ]);
 });
 
@@ -73,7 +74,7 @@ test("T2908: every panel that comes back after a reload starts the extension", (
     return `onWebviewPanel:${found[0]}`;
   });
   const events = (PKG.activationEvents as string[]).filter((e) => e.startsWith("onWebviewPanel:"));
-  assert.strictEqual(types.length, 5);
+  assert.strictEqual(types.length, 6);
   assert.deepStrictEqual(types.sort(), events.sort());
 });
 

@@ -8,7 +8,7 @@ import { openForServer } from "../commands/run";
 import { ranPolars, ranWith, type ComparedRun, type RunAnswer } from "../commands/report";
 import { saveEigenvalues, type SavedEigenvalues } from "./eigenvalue-file";
 import type { AnimationWanted, ModesCase } from "./geometry";
-import { PlotPanel, fileName, type PlotPlace } from "./plot";
+import { PlotPanel, beside, fileName, type PlotPlace } from "./plot";
 import { casesApart } from "./ran-files";
 import { movedRoots, type Move } from "./results-tables";
 
@@ -51,10 +51,6 @@ const PAGE = {
   .c6 { stroke: var(--vscode-charts-purple); }
   .c7 { stroke: var(--vscode-terminal-ansiMagenta); }`,
 };
-
-/** The file beside `uri` with its name, for whose extension `end` stands. */
-const beside = (uri: string, end: string) =>
-  vscode.Uri.joinPath(vscode.Uri.parse(uri), "..", `${fileName(uri).replace(/\.[^.]*$/, "")}${end}`);
 
 /** The page's report after drawing. */
 export interface RootsDrawn {

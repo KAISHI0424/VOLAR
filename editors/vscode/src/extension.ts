@@ -20,6 +20,7 @@ import {
 } from "./panels/geometry";
 import { SHOW_TREFFTZ_COMMAND, TREFFTZ_VIEW_TYPE, TrefftzPanel } from "./panels/trefftz";
 import { ROOTS_VIEW_TYPE, RootsPanel, SHOW_ROOTS_COMMAND } from "./panels/roots";
+import { BODE_VIEW_TYPE, BodePanel } from "./panels/bode";
 import { STALL_VIEW_TYPE, StallPanel } from "./panels/stall";
 import { followRenames } from "./panels/renamed-forms";
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
@@ -88,6 +89,8 @@ export interface VolarApi {
   readonly roots: RootsPanel | undefined;
   /** The stall curve panel (T3009), if the server is running. */
   readonly stall: StallPanel | undefined;
+  /** The frequency response panel (T3350), if the server is running. */
+  readonly bode: BodePanel | undefined;
   /** The sweep editor (T1616), if the server is running. */
   readonly sweepEditor: SweepEditorProvider | undefined;
   /** Runs run cases from the tree (T119), if the server is running. */
@@ -140,6 +143,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
   let trefftz: TrefftzPanel | undefined;
   let roots: RootsPanel | undefined;
   let stall: StallPanel | undefined;
+  let bode: BodePanel | undefined;
   let sweepEditor: SweepEditorProvider | undefined;
   let runner: CaseRunner | undefined;
   let results: ResultsPanel | undefined;
@@ -233,6 +237,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         () => terminalEnv(program(), process.env, windows),
         (uri) => sweepEditor?.sweepRan(uri),
         (uri, n) => stall?.show(uri, n) ?? Promise.resolve(null),
+        (uri, n) => bode?.show(uri, n) ?? Promise.resolve(null),
       ),
     );
     // T136: runs add their results nodes to the tree; those nodes show their table.
@@ -426,6 +431,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         deserializeWebviewPanel: async (p) => curve.restore(p),
       }),
     );
+    // T3350: a run case's frequency response.
+    const response = new BodePanel(
+      context.extensionUri,
+      client,
+      () => settings().sectionPolars,
+      () => settings().forceOptions,
+    );
+    bode = response;
+    context.subscriptions.push(
+      response,
+      // With another of the settings that its runs take, it is worked out again.
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (["sectionPolars", "forceOptions"].some((name) => e.affectsConfiguration(`volar.${name}`))) {
+          void response.resolve();
+        }
+      }),
+      vscode.window.registerWebviewPanelSerializer(BODE_VIEW_TYPE, {
+        deserializeWebviewPanel: async (p) => response.restore(p),
+      }),
+    );
     await tree.refresh();
   }
   context.subscriptions.push(
@@ -607,7 +632,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       return got;
     }),
   );
-  return { version, client, tree, serverPath: started?.serverPath, status, geometry, trefftz, roots, stall, sweepEditor, runner, results, nuls, latin1 };
+  return { version, client, tree, serverPath: started?.serverPath, status, geometry, trefftz, roots, stall, bode, sweepEditor, runner, results, nuls, latin1 };
 }
 
 /** T2840: hides the NUL bytes of the visible AVL files, now and as they change. */

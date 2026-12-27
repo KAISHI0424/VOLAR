@@ -2,7 +2,7 @@
 // state's gain, on a log scale, over its phase, both over the frequency on a
 // log scale. Free of the DOM, for the unit tests.
 
-import { axesSvg, escape, pathOf, placeTexts, tickLabel } from "./plot-frame.js";
+import { axesSvg, escape, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
 import { ticksOf } from "./trefftz.js";
 
 /** The states of `volar bode` in its order, with words for them (those of a damper first, as roots.js' STATES). */
@@ -58,6 +58,13 @@ export function bodeData(result) {
 
 /** Whether state `s` of {@link bodeData} answers the input at all. */
 export const moves = (s) => s.gain.some((g) => g !== null);
+
+/**
+ * T3350: the states that a new plot of `data` begins with: of the eight that a
+ * damper takes (not x, y, z and psi, which drift away at low frequencies)
+ * those that move.
+ */
+export const firstStates = (data) => data.states.filter((s) => s.colour < 8 && moves(s)).map((s) => s.name);
 
 /** Whole decades around the exponents `low` to `high`, at least one. */
 function decades(low, high) {
@@ -226,4 +233,31 @@ export function bodeLines(data, { state, k }, input) {
     `gain ${short(gain)} (${short(20 * Math.log10(gain))} dB)`,
     `phase ${short(s.phase[k])} degrees`,
   ];
+}
+
+/** T3350: the table of `result` (`volar bode --json`), a row per frequency, as `volar bode` writes it; an empty cell for a missing phase. */
+export function bodeCsv({ columns, series }) {
+  const rows = series.frequency.map((_, k) => columns.map((c) => series[c][k] ?? ""));
+  return [columns, ...rows].map((r) => `${r.join(",")}\r\n`).join("");
+}
+
+/** T3350: the states' colours in a saved picture, as the panel's own style has them. */
+const COLOURS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"];
+
+/** T3350: the plot as an SVG file under its heading (see pictureFile). */
+export function bodeFile(data, picked, size, { heading, notes }, colours = {}) {
+  const { svg, height } = bodeSvg(data, picked, size);
+  return pictureFile({
+    svg,
+    size: { width: size.width, height },
+    heading,
+    texts: [],
+    styles: (colour) => [
+      ".bode { fill: none; stroke-width: 1.75; stroke-linejoin: round; }",
+      ".dashed { stroke-dasharray: 6 3; }",
+      ...COLOURS.map((c, k) => `.c${k} { stroke: ${colour[c]}; }`),
+    ],
+    colours,
+    notes,
+  });
 }

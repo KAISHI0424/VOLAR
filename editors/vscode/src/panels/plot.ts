@@ -92,6 +92,10 @@ export type NoteAct =
 
 type Message = { type?: string } & Record<string, unknown>;
 
+/** The file beside `uri` with its name, for whose extension `end` stands. */
+export const beside = (uri: string, end: string) =>
+  vscode.Uri.joinPath(vscode.Uri.parse(uri), "..", `${fileName(uri).replace(/\.[^.]*$/, "")}${end}`);
+
 export abstract class PlotPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;

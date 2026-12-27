@@ -27,7 +27,8 @@
     "onWebviewPanel:volar.geometry",
     "onWebviewPanel:volar.trefftz",
     "onWebviewPanel:volar.roots",
-    "onWebviewPanel:volar.stall"
+    "onWebviewPanel:volar.stall",
+    "onWebviewPanel:volar.bode"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -283,6 +284,11 @@
       {
         "command": "volar.showStallCurve",
         "title": "VOLAR: Show Stall Curve",
+        "icon": "$(graph-line)"
+      },
+      {
+        "command": "volar.showFrequencyResponse",
+        "title": "VOLAR: Show Frequency Response",
         "icon": "$(graph-line)"
       },
       {
@@ -653,6 +659,11 @@
           "group": "1_volar"
         },
         {
+          "command": "volar.showFrequencyResponse",
+          "when": "resourceLangId == avl || resourceLangId == avl-run",
+          "group": "1_volar"
+        },
+        {
           "command": "volar.newSweepFile",
           "when": "resourceLangId == avl",
           "group": "1_volar"
@@ -733,6 +744,10 @@
         },
         {
           "command": "volar.showStallCurve",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
+        },
+        {
+          "command": "volar.showFrequencyResponse",
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
         {
@@ -860,6 +875,11 @@
           "command": "volar.showStallCurve",
           "when": "view == volar.model && viewItem == runCase",
           "group": "1_run@10"
+        },
+        {
+          "command": "volar.showFrequencyResponse",
+          "when": "view == volar.model && viewItem == runCase",
+          "group": "1_run@11"
         },
         {
           "command": "volar.runAllCases",
