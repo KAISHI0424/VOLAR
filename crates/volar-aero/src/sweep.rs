@@ -1716,7 +1716,9 @@ pub const LEVEL_WORDS: [&str; 4] = [
 /// joined into one oscillation, and the quantities `re`, `im`
 /// (the eigenvalue, 1/s), `zeta` (damping ratio), `wn` (natural
 /// frequency, rad/s) and `cond` (T1888: the eigenvalue's condition
-/// number), as `volar modes --json --conditions` names and gives them;
+/// number), as `volar modes --json --conditions` names and gives them
+/// (T3371: `zeta` and `wn` of a short period or Dutch roll of two real roots
+/// are those of the two as one motion, [`volar_dyn::hq::mode_pair`]);
 /// then (T1283) the handling-qualities columns `n_alpha` (load factor per
 /// angle of attack, g per radian, [`volar_dyn::hq::load_factor_per_alpha`]
 /// of [`volar_dyn::hq::lift_and_slope`] at the point's system) and `cap`
@@ -1980,6 +1982,14 @@ fn mode_cells(
                 return worst_level([N::Phugoid, N::Roll, N::Spiral, N::RollSpiral][k]);
             }
             let (name, _) = MODE_PREFIXES[c / MODE_QUANTITIES.len()];
+            let quantity = c % MODE_QUANTITIES.len();
+            // T3371: `zeta` and `wn` of two real roots are the one motion's.
+            use volar_dyn::ModeName::{DutchRoll, ShortPeriod};
+            if (2..4).contains(&quantity) && [ShortPeriod, DutchRoll].contains(&name) {
+                return volar_dyn::hq::mode_pair(&infos, name)
+                    .map_or(f64::NAN, |(w, zeta)| if quantity == 2 { zeta } else { w })
+                    .to_string();
+            }
             modes
                 .iter()
                 .zip(&infos)
@@ -1988,7 +1998,7 @@ fn mode_cells(
                 .map_or_else(
                     || f64::NAN.to_string(),
                     |(k, (m, i))| {
-                        match c % MODE_QUANTITIES.len() {
+                        match quantity {
                             0 => m.value.re,
                             1 => m.value.im,
                             2 => i.damping_ratio,
