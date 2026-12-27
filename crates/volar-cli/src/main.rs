@@ -875,6 +875,7 @@ fn run(cli: Cli) -> ExitCode {
             db,
             summary,
             feedback,
+            washout,
             degrees,
             approximate,
             rate_terms,
@@ -896,7 +897,7 @@ fn run(cli: Cli) -> ExitCode {
                 list: frequency.0,
                 db,
                 what: match feedback {
-                    Some((state, gain)) => response::Frequencies::Loop(state, gain),
+                    Some((state, gain)) => response::Frequencies::Loop(state, gain, washout),
                     None if summary => response::Frequencies::Summary,
                     None => response::Frequencies::Table,
                 },

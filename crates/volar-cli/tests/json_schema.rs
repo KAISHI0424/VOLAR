@@ -4996,6 +4996,16 @@ fn bode_outputs() {
             assert!(check_against(&both, &s).is_some());
         }
     }
+    // T3345: with a washout filter in the loop.
+    let washed = ["bode", "b737.avl", "--control=rudder", "--loop=r=20", "-q"];
+    let v = run(&[&washed[..], &["--washout=4", "--json"]].concat());
+    let v: Value = serde_json::from_str(&v).unwrap();
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(
+        v["loop"],
+        json!({"state": "r", "gain": 20.0, "washout": 4.0})
+    );
+    assert_mutations_fail(&v, &s, "bode --washout");
     // T3169: a damper's margins, the CSV's numbers bit for bit.
     for (extra, unit, state) in [
         (&[][..], "factor", "r"),

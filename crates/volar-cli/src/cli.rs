@@ -1772,6 +1772,12 @@ pub enum Command {
             conflicts_with_all = ["summary", "gust"]
         )]
         feedback: Option<(usize, f64)>,
+        /// With --loop: a washout filter in the loop, T s / (T s + 1) with
+        /// this time constant T in seconds, as for volar locus: the damper
+        /// lets a lasting state through. The filter's own mode is one of
+        /// those that the loop moves
+        #[arg(long, value_name = "T", value_parser = positive, requires = "feedback", conflicts_with_all = ["summary", "gust"])]
+        washout: Option<f64>,
         /// Take the angles (theta, phi, psi) and rates (p, q, r) in degrees
         /// and degrees per second instead of radians
         #[arg(long)]

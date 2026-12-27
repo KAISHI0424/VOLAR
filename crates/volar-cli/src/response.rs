@@ -14,7 +14,8 @@ use volar_cli::names::no_control;
 use volar_dyn::response::{
     ANGLE_STATES, BodePoint, BodeSummary, CSV_HEADER, CSV_HEADER_DEG, LoopMargins, bode,
     bode_summary, closed_loop_mode, decibels, doublet_response, gust_inputs, gust_response,
-    loop_margins, response_csv, response_csv_degrees, step_response,
+    loop_margins, response_csv, response_csv_degrees, step_response, washed_loop_margins,
+    washed_loop_mode,
 };
 use volar_dyn::sysmat::{NSYS, ip};
 use volar_io::case::RunFile;
@@ -65,8 +66,9 @@ pub enum Frequencies {
     /// Each state's largest gain and bandwidth (T3075).
     Summary,
     /// The margins of the loop that feeds this state back to the control
-    /// with this gain (T3169), the state in the table's units.
-    Loop(usize, f64),
+    /// with this gain (T3169), the state in the table's units, with a washout
+    /// filter of so many seconds in it (T3345).
+    Loop(usize, f64, Option<f64>),
 }
 
 impl Asked {
@@ -276,7 +278,7 @@ pub fn run(
                     summed = Some(serde_json::json!({ "frequencies": range, "summary": rows }));
                     csv
                 }
-                Frequencies::Loop(state, gain) => {
+                Frequencies::Loop(state, gain, washout) => {
                     let still = bode_summary(&system.a, &b, column, list)[state].peak_frequency;
                     if still.is_none() {
                         return fail(format!(
@@ -288,7 +290,11 @@ pub fn run(
                     // The control's degrees per degree of the state.
                     let turned = degrees && ANGLE_STATES.contains(&state);
                     let k = if turned { gain.to_degrees() } else { gain };
-                    let margins = loop_margins(&system.a, &b, (state, column), k, list);
+                    let (a, at) = (&system.a, (state, column));
+                    let margins = match washout {
+                        Some(t) => washed_loop_margins(a, &b, at, (k, t), list),
+                        None => loop_margins(a, &b, at, k, list),
+                    };
                     let names = if degrees {
                         &CSV_HEADER_DEG
                     } else {
@@ -298,7 +304,10 @@ pub fn run(
                     // T3170: whether that loop is stable.
                     let bref = volar_aero::references(&loaded.file.header).bref;
                     let units = (vee, bref, loaded.length_unit());
-                    let mode = closed_loop_mode(&system.a, &b, (state, column), k, units);
+                    let mode = match washout {
+                        Some(t) => washed_loop_mode(a, &b, at, (k, t), units),
+                        None => closed_loop_mode(a, &b, at, k, units),
+                    };
                     let mode = match mode {
                         Ok(m) => m,
                         Err(e) => return fail(format!("{name}: {}", e.0)),
@@ -310,6 +319,9 @@ pub fn run(
                     }
                     own["frequencies"] = range;
                     own["loop"] = serde_json::json!({ "state": names[1 + state], "gain": gain });
+                    if let Some(t) = washout {
+                        own["loop"]["washout"] = serde_json::json!(t);
+                    }
                     summed = Some(own);
                     csv
                 }

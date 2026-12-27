@@ -2,18 +2,20 @@
 //! of `volar_dyn::response::bode` (a control or a gust; gains or decibels;
 //! radians or degrees) for the system `volar modes` prints the eigenvalues
 //! of, and refuses bad input with exact messages. T3169: `--loop` writes the
-//! margins of `volar_dyn::response::loop_margins`.
+//! margins of `volar_dyn::response::loop_margins`, with `--washout` (T3345)
+//! those of `washed_loop_margins`.
 
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
-use volar_cli::dynamics::{Loaded, Outcome, session_systems};
+use volar_cli::dynamics::{CaseSystem, Loaded, Outcome, session_systems};
 use volar_dyn::StateSpace;
 use volar_dyn::eigen::eigenvalues;
 use volar_dyn::response::{
     CSV_HEADER, CSV_HEADER_DEG, bode, bode_summary, decibels, gust_inputs, log_frequencies,
-    loop_margins,
+    loop_margins, washed_loop_margins, washed_loop_mode,
 };
+use volar_dyn::sysmat::ip;
 use volar_geom::mesh::Mesh;
 use volar_io::case::{RunFile, companion_path};
 use volar_io::run::names::RunNames;
@@ -53,13 +55,17 @@ fn loaded(path: &Path) -> Loaded {
 }
 
 fn system(path: &Path, case: usize) -> StateSpace {
+    case_system(path, case).system
+}
+
+fn case_system(path: &Path, case: usize) -> CaseSystem {
     let l = loaded(path);
     let mut out = session_systems(&l, &[case]).unwrap();
     assert_eq!(out.len(), 1);
     match out.remove(0) {
         (c, Outcome::System(cs)) => {
             assert_eq!(c, case);
-            cs.system
+            *cs
         }
         (_, Outcome::Skipped(lines)) => panic!("{lines:?}"),
     }
@@ -530,6 +536,52 @@ fn margins_of_a_loop() {
     assert!(sides[0] >= 3 && sides[1] >= 3, "{sides:?}");
 }
 
+/// T3345: `--washout` puts the filter into the loop: the rows are the library's
+/// of that loop bit for bit, and the JSON has its time constant.
+#[test]
+fn margins_of_a_washed_loop() {
+    let list = log_frequencies(0.01, 100.0, 41);
+    let mut differ = 0;
+    for (file, control, name, state, gain, time) in [
+        ("plane.avl", "elevator", "q", Q, 0.5, 1.0),
+        ("b737.avl", "rudder", "r", 6, 20.0, 4.0),
+        ("b737.avl", "rudder", "r", 6, -20.0, 0.3),
+    ] {
+        let path = sample(file);
+        let cs = case_system(&path, 1);
+        let (sys, inp) = (&cs.system, &cs.inputs);
+        let at = (state, control_index(&path, control));
+        let control = format!("--control={control}");
+        let asked = format!("--loop={name}={gain}");
+        let t = format!("--washout={time}");
+        let p = path.to_str().unwrap();
+        let base = ["bode", p, &control, &asked, "-q", "--degrees"];
+        let k = f64::to_degrees(gain);
+        let want = washed_loop_margins(&sys.a, &sys.b, at, (k, time), &list);
+        let mut lines = vec!["margin,frequency,value".to_owned()];
+        lines.extend((want.gain.iter()).map(|m| format!("gain_factor,{},{}", m.w, m.factor)));
+        lines.extend(
+            want.phase
+                .iter()
+                .map(|m| format!("phase,{},{}", m.w, m.degrees)),
+        );
+        let units = (inp.parval[ip::VEE], inp.bref, inp.unitl);
+        let mode = washed_loop_mode(&sys.a, &sys.b, at, (k, time), units);
+        let mode = mode.unwrap().unwrap();
+        lines.push(format!("closed_loop,{},{}", mode.im, mode.re));
+        let got = stdout_of(&[&base[..], &[&t]].concat());
+        assert_eq!(got.lines().collect::<Vec<_>>(), lines, "{base:?}");
+        differ += usize::from(got != stdout_of(&base));
+        let v = stdout_of(&[&base[..], &[&t, "--json"]].concat());
+        let v: serde_json::Value = serde_json::from_str(&v).unwrap();
+        let state = format!("{name}_deg");
+        let own = serde_json::json!({"state": state, "gain": gain, "washout": time});
+        assert_eq!(v["loop"], own);
+        assert_eq!(v["closed_loop"]["re"], serde_json::json!(mode.re));
+    }
+    assert_eq!(differ, 3);
+}
+
 #[test]
 fn a_loop_refused() {
     let path = sample("plane.avl");
@@ -568,6 +620,11 @@ fn a_loop_refused() {
             "must be STATE=GAIN: \"inf\" is not a finite number",
         ),
         (&["--loop", "q=1", "--summary"], "cannot be used with"),
+        (&["--washout", "1"], "--loop <STATE=GAIN>"),
+        (
+            &["--loop", "q=1", "--washout", "0"],
+            "invalid value '0' for '--washout <T>': must be a finite number above zero",
+        ),
     ] {
         let out = volar(&[&elevator[..], args].concat());
         assert_eq!(out.status.code(), Some(2), "{args:?}");

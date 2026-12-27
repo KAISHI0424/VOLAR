@@ -1280,8 +1280,9 @@ $ volar locus b737.avl --control rudder --loop r=0:-0.5:2 --degrees --washout 4 
 
 The gain it takes is almost the same: a filter this slow hardly touches the Dutch
 roll. With one of 0.3 seconds, much faster than it, the Dutch roll stays of Level 2
-all the way to a gain of -1. The table has one mode more now, the filter's own, and a line under it says
-which one that is.
+all the way to a gain of -1. The table has one mode more now, the filter's own, and
+a line under it says which one that is. `volar bode --loop` takes the same filter for
+the margins of the damper.
 
 The same command answers for a pitch damper, `--control elevator --loop q=...`, and
 for the center of gravity, `--cg`. Over a speed, see first which limit to believe

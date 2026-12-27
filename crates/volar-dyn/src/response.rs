@@ -2,9 +2,7 @@
 //! MODE menu integrates the modes for its plots only): the matrix
 //! exponential and the response to a step control input.
 
-use crate::eigen::{
-    EigenError, Eigenvalue, eigenmodes, eigenvalue_change, least_damped, left_modes,
-};
+use crate::eigen::{EigenError, Eigenvalue, changes, least_damped};
 use crate::sysmat::NSYS;
 use faer::Mat;
 use faer::linalg::solvers::Solve;
@@ -910,8 +908,37 @@ pub struct LoopMargins {
 pub fn loop_margins(
     a: &[[f64; NSYS]; NSYS],
     b: &[Vec<f64>],
-    (state, control): (usize, usize),
+    at: (usize, usize),
     k: f64,
+    freqs: &[f64],
+) -> LoopMargins {
+    margins(a, b, at, (k, None), freqs)
+}
+
+/// [`loop_margins`] of a loop with a washout filter of the time constant `t`,
+/// in seconds, in it ([`washed_loop`], T3345): the loop's own transfer is
+/// `L(i w) = k G(i w) i w t / (i w t + 1)`.
+///
+/// # Panics
+/// As [`loop_margins`] and [`washed_loop`].
+#[must_use]
+pub fn washed_loop_margins(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    at: (usize, usize),
+    (k, t): (f64, f64),
+    freqs: &[f64],
+) -> LoopMargins {
+    assert!(t > 0.0, "a washout filter's time constant of {t} s");
+    margins(a, b, at, (k, Some(t)), freqs)
+}
+
+/// The margins of the loop of the gain `k`, with a washout filter or without.
+fn margins(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    (state, control): (usize, usize),
+    (k, washout): (f64, Option<f64>),
     freqs: &[f64],
 ) -> LoopMargins {
     // A state that only rounding moves is in no loop.
@@ -924,7 +951,16 @@ pub fn loop_margins(
     let at = with_own_frequencies(a, freqs);
     let open = |w: f64| {
         let g = frequency_response(a, b, w)[state][control];
-        (k * g.re, k * g.im)
+        let (re, im) = (k * g.re, k * g.im);
+        match washout {
+            Some(t) => {
+                // i x / (i x + 1) = (x^2 + i x) / (1 + x^2) for x = w t.
+                let x = w * t;
+                let (hr, hi) = (1.0 / (1.0 + 1.0 / (x * x)), 1.0 / (x + 1.0 / x));
+                (re * hr - im * hi, re * hi + im * hr)
+            }
+            None => (re, im),
+        }
     };
     let mut out = LoopMargins::default();
     let loops: Vec<(f64, f64)> = at.iter().map(|&w| open(w)).collect();
@@ -948,7 +984,21 @@ pub fn loop_margins(
     }
     let look = |w: f64| {
         let (gain, slope) = gains_and_slopes(a, b, control, w)[state];
-        (k.abs() * gain, slope)
+        match washout {
+            Some(t) => {
+                // The filter's gain squared, and half its slope.
+                let x = w * t;
+                let part = 1.0 / (1.0 + 1.0 / (x * x));
+                let rise = if w == 0.0 {
+                    0.0
+                } else {
+                    part / (1.0 + x * x) / w
+                };
+                let slope = slope * part + gain * gain * rise;
+                (k.abs() * gain * part.sqrt(), slope)
+            }
+            None => (k.abs() * gain, slope),
+        }
     };
     let own: Vec<(f64, f64)> = at.iter().map(|&w| look(w)).collect();
     let turns = gain_turns(&at, &own, &look);
@@ -1048,22 +1098,48 @@ pub const OUTSIDE: f64 = 1e-11;
 pub fn closed_loop_mode(
     a: &[[f64; NSYS]; NSYS],
     b: &[Vec<f64>],
-    (state, control): (usize, usize),
+    at: (usize, usize),
     k: f64,
-    (vee, bref, unitl): (f64, f64, f64),
+    units: (f64, f64, f64),
 ) -> Result<Option<Eigenvalue>, EigenError> {
-    let closed = closed_loop(a, b, (state, control), k);
-    let modes = eigenmodes(&closed, vee, bref, unitl)?;
-    let left = left_modes(&closed, &modes)?;
+    let closed = closed_loop(a, b, at, k);
     // The change of the system with the gain, `-b e^T`.
-    let by_gain = closed_loop(&[[0.0; NSYS]; NSYS], b, (state, control), 1.0);
-    let moved: Vec<(Eigenvalue, f64)> = modes
+    let by_gain = closed_loop(&[[0.0; NSYS]; NSYS], b, at, 1.0);
+    least_moved(&closed, &by_gain, units)
+}
+
+/// [`closed_loop_mode`] of the loop with a washout filter of the time constant
+/// `t`, in seconds, in it ([`washed_loop`], T3345). The filter's own mode is one
+/// of those that the loop moves.
+///
+/// # Errors
+/// As [`closed_loop_mode`].
+///
+/// # Panics
+/// As [`washed_loop`].
+pub fn washed_loop_mode(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    at: (usize, usize),
+    (k, t): (f64, f64),
+    units: (f64, f64, f64),
+) -> Result<Option<Eigenvalue>, EigenError> {
+    let mut by_gain = washed_loop(&[[0.0; NSYS]; NSYS], b, at, 1.0, t);
+    // The filter itself is there at any gain.
+    by_gain[NSYS] = [0.0; NWASHED];
+    least_moved(&washed_loop(a, b, at, k, t), &by_gain, units)
+}
+
+/// The least damped mode of `closed` among those that the change `by_gain` of
+/// it moves.
+fn least_moved<const N: usize>(
+    closed: &[[f64; N]; N],
+    by_gain: &[[f64; N]; N],
+    units: (f64, f64, f64),
+) -> Result<Option<Eigenvalue>, EigenError> {
+    let moved: Vec<(Eigenvalue, f64)> = changes(closed, by_gain, units)?
         .iter()
-        .zip(&left)
-        .map(|(m, l)| {
-            let change = eigenvalue_change(m, l, &by_gain);
-            (m.value, change.re.phypot(change.im))
-        })
+        .map(|(value, by)| (*value, by.re.phypot(by.im)))
         .collect();
     let most = moved.iter().fold(0.0f64, |m, (_, by)| m.max(*by));
     let inside: Vec<Eigenvalue> = moved

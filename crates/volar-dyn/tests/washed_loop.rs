@@ -10,7 +10,10 @@ use common::inputs_of;
 use faer::linalg::solvers::Solve;
 use faer::{Mat, c64};
 use volar_dyn::eigen::{Eigenvalue, eigenvalues};
-use volar_dyn::response::{NWASHED, bode_summary, closed_loop, log_frequencies, washed_loop};
+use volar_dyn::response::{
+    NWASHED, bode_summary, closed_loop, closed_loop_mode, frequency_response, log_frequencies,
+    loop_margins, washed_loop, washed_loop_margins, washed_loop_mode,
+};
 use volar_dyn::sysmat::{NSYS, StateSpace, sysmat};
 use volar_testdata::{SYS_CASES, sys_dump};
 
@@ -187,4 +190,130 @@ fn a_time_constant_must_be_above_zero() {
         let of = || washed_loop(&[[0.0; NSYS]; NSYS], &b, (6, 0), 1.0, t);
         assert!(std::panic::catch_unwind(of).is_err(), "{t}");
     }
+}
+
+/// T3345: the margins of the loop with the filter. At a phase margin the loop's
+/// transfer, that of the plain loop times `T s / (T s + 1)`, has the size one and
+/// that phase; at a gain margin it is real, and with the gain times the factor
+/// `washed_loop` has a pair on the imaginary axis at the frequency; an endless
+/// time constant gives the plain loop's margins bit for bit.
+#[test]
+fn margins_with_the_filter() {
+    let list = log_frequencies(0.01, 100.0, 41);
+    let (mut gains, mut phases, mut moved) = (0, 0, 0);
+    each_loop(|name, system, at, k| {
+        let (a, b) = (&system.a, &system.b);
+        let k = 2.0 * k;
+        let plain = loop_margins(a, b, at, k, &list);
+        let endless = washed_loop_margins(a, b, at, (k, f64::INFINITY), &list);
+        assert_eq!(plain, endless, "{name} {at:?}");
+        for t in [0.3, 4.0] {
+            let what = format!("{name} {at:?} k {k} T {t}");
+            let open = |w: f64| {
+                let g = frequency_response(a, b, w)[at.0][at.1];
+                let (s, one) = (c64::new(0.0, w * t), c64::new(1.0, 0.0));
+                c64::new(k * g.re, k * g.im) * s / (s + one)
+            };
+            let m = washed_loop_margins(a, b, at, (k, t), &list);
+            moved += usize::from(m != plain);
+            for p in &m.phase {
+                let l = open(p.w);
+                assert!(
+                    (l.re.hypot(l.im) - 1.0).abs() <= 1e-9,
+                    "{what}: {p:?} {l:?}"
+                );
+                let phase = (-l.im).atan2(-l.re).to_degrees();
+                let off = (phase - p.degrees).rem_euclid(360.0);
+                assert!(off.min(360.0 - off) <= 1e-9, "{what}: {p:?} {phase}");
+                phases += 1;
+            }
+            for g in &m.gain {
+                let l = open(g.w);
+                assert!((l.re * g.factor + 1.0).abs() <= 1e-9, "{what}: {g:?} {l:?}");
+                let washed = washed_loop(a, b, at, k * g.factor, t);
+                let size = washed.iter().flatten();
+                let size = size.fold(0.0_f64, |m, x| m.max(x.abs()));
+                let near = every(&washed);
+                let near = near.iter().map(|e| e.re.hypot(e.im - g.w));
+                let near = near.fold(f64::INFINITY, f64::min);
+                assert!(
+                    near <= 1e-6 * size.min(g.w.max(1.0)),
+                    "{what}: {g:?} {near:e}"
+                );
+                gains += 1;
+            }
+        }
+    });
+    println!("{gains} gain margins, {phases} phase margins, {moved} loops that differ");
+    assert!(
+        gains > 100 && phases > 300 && moved > 300,
+        "{gains} {phases} {moved}"
+    );
+}
+
+/// By hand: a state that is the control's own integral, `1/s`, with the filter
+/// has `L = k T / (T s + 1)`, whose gain passes one at `sqrt((k T)^2 - 1) / T`.
+#[test]
+fn a_margin_by_hand() {
+    let mut b = vec![vec![0.0]; NSYS];
+    b[6][0] = 1.0;
+    let still = [[0.0; NSYS]; NSYS];
+    let (k, t) = (3.0_f64, 0.5_f64);
+    let m = washed_loop_margins(&still, &b, (6, 0), (k, t), &[0.1, 50.0]);
+    assert_eq!((m.gain.len(), m.phase.len()), (0, 1), "{m:?}");
+    let w = ((k * t).powi(2) - 1.0).sqrt() / t;
+    assert!((m.phase[0].w - w).abs() <= 1e-13 * w, "{m:?} {w}");
+    let degrees = 180.0 - (w * t).atan().to_degrees();
+    assert!((m.phase[0].degrees - degrees).abs() <= 1e-12, "{m:?}");
+}
+
+/// T3345: the least damped mode among those that the loop moves is one of the
+/// washed loop's, and no mode that differs from the airplane's own is less
+/// damped; the filter's own is one of them. An endless time constant gives the
+/// plain loop's.
+#[test]
+fn the_least_damped_mode_with_the_filter() {
+    let units = (1.0, 1.0, 1.0);
+    let mut seen = 0;
+    each_loop(|name, system, at, k| {
+        let (a, b) = (&system.a, &system.b);
+        let plain = closed_loop_mode(a, b, at, k, units).unwrap();
+        let endless = washed_loop_mode(a, b, at, (k, f64::INFINITY), units).unwrap();
+        match (plain, endless) {
+            (Some(p), Some(e)) => assert!(furthest(&[p], &[e]) <= 1e-9, "{name} {at:?}"),
+            (p, e) => assert_eq!(p, e, "{name} {at:?}"),
+        }
+        let list = log_frequencies(0.01, 100.0, 21);
+        if bode_summary(a, b, at.1, &list)[at.0]
+            .peak_frequency
+            .is_none()
+        {
+            return;
+        }
+        let own = every(a);
+        for t in TIMES {
+            let washed = eigenvalues(&washed_loop(a, b, at, k, t), 1.0, 1.0, 1.0).unwrap();
+            let least = washed_loop_mode(a, b, at, (k, t), units).unwrap().unwrap();
+            assert!(furthest(&[least], &washed) <= 1e-12, "{name} {at:?} {t}");
+            for e in &washed {
+                let same = furthest(&[*e], &own) <= 1e-6;
+                assert!(
+                    same || e.re <= least.re + 1e-9,
+                    "{name} {at:?} {t} {e:?} {least:?}"
+                );
+            }
+            seen += 1;
+        }
+    });
+    assert!(seen > 500, "{seen}");
+    // The filter's own: a fast state, a slow filter.
+    let mut a = [[0.0; NSYS]; NSYS];
+    a[6][6] = -2.0;
+    let mut b = vec![vec![0.0]; NSYS];
+    b[6][0] = 1.0;
+    let e = washed_loop_mode(&a, &b, (6, 0), (1.0, 10.0), units).unwrap();
+    // s^2 + 3.1 s + 0.2 = 0.
+    let want = -1.55 + (1.55_f64 * 1.55 - 0.2).sqrt();
+    let e = e.unwrap();
+    assert!((e.re - want).abs() <= 1e-14 && e.im == 0.0, "{e:?} {want}");
 }

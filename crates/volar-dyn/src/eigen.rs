@@ -693,7 +693,28 @@ pub fn condition_numbers(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<
 /// When `faer`'s eigensolver does not converge on `A^T`, or a mode's left
 /// and right eigenvectors are orthogonal (a defective eigenvalue).
 pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMode>, EigenError> {
-    let (m, scale) = scaled(faer::Mat::from_fn(NSYS, NSYS, |i, j| a[j][i]));
+    let right: Vec<_> = modes.iter().map(|m| (m.value, m.vector)).collect();
+    let of = |(vector, (_, right)): ([Complex; NSYS], &(_, [Complex; NSYS]))| LeftMode {
+        participation: std::array::from_fn(|k| {
+            let (w, v) = (vector[k], right[k]);
+            Complex {
+                re: w.re * v.re + w.im * v.im,
+                im: w.re * v.im - w.im * v.re,
+            }
+        }),
+        vector,
+    };
+    let left = left_vectors(a, &right)?;
+    Ok(left.into_iter().zip(&right).map(of).collect())
+}
+
+/// The left eigenvectors of [`left_modes`] from the eigenvalues and the right
+/// ones, of a system of any size.
+fn left_vectors<const N: usize>(
+    a: &[[f64; N]; N],
+    modes: &[(Eigenvalue, [Complex; N])],
+) -> Result<Vec<[Complex; N]>, EigenError> {
+    let (m, scale) = scaled(faer::Mat::from_fn(N, N, |i, j| a[j][i]));
     let evd = m
         .eigen()
         .map_err(|e| EigenError(format!("left eigenvectors did not converge: {e:?}")))?;
@@ -704,9 +725,8 @@ pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMod
     };
     modes
         .iter()
-        .map(|mode| {
-            let l = mode.value;
-            let j = (0..NSYS)
+        .map(|(l, right)| {
+            let j = (0..N)
                 .min_by(|&p, &q| {
                     let d = |k: usize| (s[k].re - l.re).phypot(s[k].im - l.im);
                     d(p).total_cmp(&d(q))
@@ -714,7 +734,7 @@ pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMod
                 .unwrap_or(0);
             // w = conj(u), so w^H v = sum u_k v_k.
             let (mut dr, mut di) = (0.0, 0.0);
-            for (k, v) in mode.vector.iter().enumerate() {
+            for (k, v) in right.iter().enumerate() {
                 let c = u(k, j);
                 dr += c.re * v.re - c.im * v.im;
                 di += c.re * v.im + c.im * v.re;
@@ -727,22 +747,11 @@ pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMod
                 )));
             }
             // u / d, then w = conj(u / d).
-            let vector: [Complex; NSYS] = std::array::from_fn(|k| {
+            Ok(std::array::from_fn(|k| {
                 let c = u(k, j);
                 let (qr, qi) = ((c.re * dr + c.im * di) / d2, (c.im * dr - c.re * di) / d2);
                 Complex { re: qr, im: -qi }
-            });
-            let participation = std::array::from_fn(|k| {
-                let (w, v) = (vector[k], mode.vector[k]);
-                Complex {
-                    re: w.re * v.re + w.im * v.im,
-                    im: w.re * v.im - w.im * v.re,
-                }
-            });
-            Ok(LeftMode {
-                vector,
-                participation,
-            })
+            }))
         })
         .collect()
 }
@@ -773,16 +782,41 @@ pub fn entry_sensitivities(mode: &Mode, left: &LeftMode) -> [[Complex; NSYS]; NS
 /// such output).
 #[must_use]
 pub fn eigenvalue_change(mode: &Mode, left: &LeftMode, da: &[[f64; NSYS]; NSYS]) -> Eigenvalue {
+    change(&mode.vector, &left.vector, da)
+}
+
+/// The eigenvalues of `a` that AVL keeps, each with its change
+/// ([`eigenvalue_change`]) for the change `da` of `a`, of a system of any size.
+///
+/// # Errors
+/// As [`left_modes`].
+pub(crate) fn changes<const N: usize>(
+    a: &[[f64; N]; N],
+    da: &[[f64; N]; N],
+    (vee, bref, unitl): (f64, f64, f64),
+) -> Result<Vec<(Eigenvalue, Eigenvalue)>, EigenError> {
+    let modes = modes_where(a, |e| above_tolerance(e, vee, bref, unitl))?;
+    let left = left_vectors(a, &modes)?;
+    let of = |((value, right), left): (&(Eigenvalue, _), _)| (*value, change(right, left, da));
+    Ok(modes.iter().zip(&left).map(of).collect())
+}
+
+/// `w^H dA v`.
+fn change<const N: usize>(
+    right: &[Complex; N],
+    left: &[Complex; N],
+    da: &[[f64; N]; N],
+) -> Eigenvalue {
     let (mut re, mut im) = (0.0, 0.0);
     for (i, row) in da.iter().enumerate() {
         // (dA v)_i
         let (mut xr, mut xi) = (0.0, 0.0);
-        for (d, v) in row.iter().zip(&mode.vector) {
+        for (d, v) in row.iter().zip(right) {
             xr += d * v.re;
             xi += d * v.im;
         }
         // conj(w_i) * (dA v)_i
-        let w = left.vector[i];
+        let w = left[i];
         re += w.re * xr + w.im * xi;
         im += w.re * xi - w.im * xr;
     }

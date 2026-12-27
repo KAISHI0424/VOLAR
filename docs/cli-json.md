@@ -834,7 +834,9 @@ airplane with the loop closed at that gain, `re` (1/s) and `im` (rad/s, 0 for
 one that does not oscillate), and `stable` is whether `re` is below zero: of an
 airplane that is unstable without the loop the margins alone do not say which
 side of them is stable. Only the modes that the loop moves count: a pitch
-damper leaves the spiral as `volar modes` gives it. A state that the control does not move is refused.
+damper leaves the spiral as `volar modes` gives it. A state that the control does not move is refused. With `--washout T`
+(T3345) `loop` also has the filter's time constant `washout` in seconds, and the
+filter's own mode is one of those that count.
 
 ## `volar locus --json <file.avl>` (T1392)
 
