@@ -126,7 +126,7 @@ suite("Frequency response panel", () => {
     assert.deepStrictEqual(table[3].split(",").slice(-2).map(Number), [gain, phase]);
 
     // T3351: a damper of this control on its yaw rate: the program's margins, with a filter, refused, and none.
-    assert.deepStrictEqual([picked.loop, picked.margins], [{ state: "r", gain: "", washout: "" }, ""]);
+    assert.deepStrictEqual([picked.loop, picked.margins], [{ state: "r", gain: "", washout: "", servo: "" }, ""]);
     /** The words that hold every number of the program's margins of the loop `r=gain`. */
     const margins = (gain: string, ...more: string[]) => {
       const all = ["bode", "bd.avl", "--json", "--quiet", "--degrees", ...args, `--loop=r=${gain}`, ...more];
@@ -149,7 +149,7 @@ suite("Frequency response panel", () => {
         ],
       };
     };
-    const typed = async (box: "loop-gain" | "loop-washout" | "loop-state", text: string) => {
+    const typed = async (box: "loop-gain" | "loop-washout" | "loop-servo" | "loop-state", text: string) => {
       const name = box.slice(5);
       const told = drawn(`the margins with ${name} ${text}`, (d) => d.loop[name] === text && d.margins !== "");
       panel.type(box, text);
@@ -185,6 +185,15 @@ suite("Frequency response panel", () => {
       /'0' for '--washout <T>': must be a finite number above zero/,
     );
     await typed("loop-washout", "2");
+    // T3365: and a servo's lag.
+    const lagged = await typed("loop-servo", "0.1");
+    assert.match(lagged.margins, /^rudder by minus -0\.4 times r, washout 2 s, servo 0\.1 s: /);
+    const late = margins("-0.4", "--washout=2", "--servo=0.1");
+    assert.notDeepStrictEqual(late.numbers, filtered.numbers);
+    assert.ok(
+      late.numbers.every((n) => lagged.margins.includes(n)),
+      lagged.margins,
+    );
     // Other frequencies find them over those.
     const over = drawn("the margins to 100 rad/s", (d) => d.margins.includes("100 rad/s"));
     panel.type("frequency", "0.01:100:5");

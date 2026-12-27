@@ -28,11 +28,11 @@ const PAGE = {
   script: "bode-panel.js",
   body: `<div id="note" role="status" hidden></div>
 <div id="margins" role="status" hidden></div>
-<div id="toolbar" role="toolbar" aria-label="Frequency response plot"><div id="asked" role="group" aria-label="Response"><label>of <select id="input" title="What moves in a sine: a control (its gains are per degree), or the air's velocity along a body axis"></select></label><label>frequencies <input id="frequency" title="The frequencies (rad/s): numbers above zero and ranges FROM:TO:COUNT, evenly spaced on a log scale, apart by commas, such as 0.01:100:201"></label></div><div id="loop" role="group" aria-label="Damper"><label title="A damper's loop: the control moves by minus the gain times this state, in degrees and degrees per second">damper on <select id="loop-state"></select></label><label>gain <input id="loop-gain" title="The damper's gain, whose gain and phase margins are then said above the plot (volar bode --loop); empty: no damper"></label><label title="The time constant of a washout filter in the damper's loop, T s / (T s + 1), which lets a lasting rate through, as that of a steady turn; empty: no filter">washout (s) <input id="loop-washout"></label></div><div id="states" role="group" aria-label="States"></div><div id="options" role="group" aria-label="Options"></div></div>`,
+<div id="toolbar" role="toolbar" aria-label="Frequency response plot"><div id="asked" role="group" aria-label="Response"><label>of <select id="input" title="What moves in a sine: a control (its gains are per degree), or the air's velocity along a body axis"></select></label><label>frequencies <input id="frequency" title="The frequencies (rad/s): numbers above zero and ranges FROM:TO:COUNT, evenly spaced on a log scale, apart by commas, such as 0.01:100:201"></label></div><div id="loop" role="group" aria-label="Damper"><label title="A damper's loop: the control moves by minus the gain times this state, in degrees and degrees per second">damper on <select id="loop-state"></select></label><label>gain <input id="loop-gain" title="The damper's gain, whose gain and phase margins are then said above the plot (volar bode --loop); empty: no damper"></label><label title="The time constant of a washout filter in the damper's loop, T s / (T s + 1), which lets a lasting rate through, as that of a steady turn; empty: no filter">washout (s) <input id="loop-washout"></label><label title="The time constant of the lag with which the control follows the damper, 1 / (S s + 1); empty: it follows at once">servo (s) <input id="loop-servo"></label></div><div id="states" role="group" aria-label="States"></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
   #note, #margins { white-space: pre-line; }
   #margins { margin-bottom: 6px; }
-  #loop-gain, #loop-washout { width: 5em; }
+  #loop-gain, #loop-washout, #loop-servo { width: 5em; }
   #frequency { width: 11em; }
   .bode { fill: none; stroke-width: 1.75; stroke-linejoin: round; }
   .dashed { stroke-dasharray: 6 3; }${STATE_COLOURS}
@@ -81,7 +81,7 @@ export class BodePanel extends InputPanel {
   }
 
   /** For tests: pick `text` in "input" or "loop-state", or type it in another box. */
-  type(box: "input" | "frequency" | "loop-state" | "loop-gain" | "loop-washout", text: string): void {
+  type(box: "input" | "frequency" | "loop-state" | "loop-gain" | "loop-washout" | "loop-servo", text: string): void {
     this.post({ type: "type", box, text });
   }
 

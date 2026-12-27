@@ -164,6 +164,12 @@ export function sweepCurves(result) {
   }
   const [lines, dots] = [[], []];
   const above = (p) => p.im >= -1e-4;
+  const said = (k, row) => {
+    // T3335: its place in LEVELS, null without the levels.
+    const at = LEVELS.findIndex(([key]) => key === result.mode_levels?.[k - 1]?.[row]);
+    // T3289: the mode's name there; a server of an older version gives none.
+    return { name: result.names?.[k - 1]?.[row] ?? null, level: at < 0 ? null : at };
+  };
   for (let k = 1; Array.isArray(series[`re${k}`]) && Array.isArray(series[`im${k}`]); k++) {
     let line = [];
     let last = null;
@@ -181,24 +187,31 @@ export function sweepCurves(result) {
       } else if (above(p)) {
         // From the lower root of a pair: the one above it.
         line.push(...(last !== null && !above(last) ? [{ re: last.re, im: -last.im }] : []), p);
-        // T3289: the mode's name there; a server of an older version gives none.
-        const name = result.names?.[k - 1]?.[row] ?? null;
-        // T3335: its place in LEVELS, null without the levels.
-        const at = LEVELS.findIndex(([key]) => key === result.mode_levels?.[k - 1]?.[row]);
-        const level = at < 0 ? null : at;
-        dots.push({ ...p, value, name, level, mode: k, row, last: row === values.length - 1 });
-      } else if (line.length > 0) {
-        line.push({ re, im: -im });
-        end();
+        dots.push({ ...p, value, ...said(k, row), mode: k, row, last: row === values.length - 1 });
+      } else {
+        if (line.length > 0) {
+          line.push({ re, im: -im });
+          end();
+        }
+        // T3365: the lower half of an oscillation of a filter or a servo with a mode of
+        // the airplane is that mode's (T3362): its dot lies on the other's.
+        const own = said(k, row).name;
+        const mate = columns.findIndex((_, j) => series[`re${j}`]?.[row] === re && series[`im${j}`]?.[row] === -im);
+        if (own !== null && mate > 0 && result.names[mate - 1]?.[row] !== own) {
+          dots.push({ re, im: -im, value, ...said(k, row), mode: k, row, last: row === values.length - 1 });
+        }
       }
       last = p;
     });
     end();
   }
   const loop = result.loop ?? null;
-  // T3344: with a washout filter, its time constant.
-  const washed = typeof loop?.washout === "number" ? ` (washout ${loop.washout} s)` : "";
-  const name = loop === null ? parameter : `gain of ${loop.control} on ${loop.state}${washed}`;
+  // T3344, T3365: with a washout filter and with a servo, their time constants.
+  const lags = ["washout", "servo"]
+    .filter((key) => typeof loop?.[key] === "number")
+    .map((key) => `${key} ${loop[key]} s`);
+  const lagged = lags.length === 0 ? "" : ` (${lags.join(", ")})`;
+  const name = loop === null ? parameter : `gain of ${loop.control} on ${loop.state}${lagged}`;
   // T3166: with section polars, whether each speed is trimmed again or takes the run case's trimmed state.
   const trims = parameter !== "velocity" || typeof result.polars !== "string" ? null : Array.isArray(result.trims);
   // T3294: where a mode turns unstable or stable; not asked for with a trim at each speed.

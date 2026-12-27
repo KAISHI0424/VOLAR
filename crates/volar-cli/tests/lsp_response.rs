@@ -164,7 +164,7 @@ fn every_case_and_input_is_volar_response_json() {
                 (
                     json!({"gust": "v", "step": "1", "time": "2", "dt": "0.25", "degrees": true,
                         "damper": {"control": "rudder", "state": "r", "gain": "-0.5",
-                            "washout": " 2"}}),
+                            "washout": " 2", "servo": "0.1"}}),
                     vec![
                         "--gust=v",
                         "--step=1",
@@ -173,6 +173,7 @@ fn every_case_and_input_is_volar_response_json() {
                         "--degrees",
                         "--damper=rudder:r=-0.5",
                         "--washout=2",
+                        "--servo=0.1",
                     ],
                 ),
             ] {
@@ -313,7 +314,7 @@ fn what_is_refused() {
     // What is no request: one key of a good one wrong or gone.
     let good = json!({"textDocument": {"uri": uri}, "case": 1, "input": {"control": "elevator",
         "step": "1", "doublet": "0.5", "time": "1", "dt": "0.5", "degrees": true,
-        "damper": {"control": "elevator", "state": "q", "gain": "0.1", "washout": "2"}}});
+        "damper": {"control": "elevator", "state": "q", "gain": "0.1", "washout": "2", "servo": "1"}}});
     assert!(request(&mut s, good.clone()).is_ok());
     for (at, bad) in [
         ("/textDocument", json!(1)),
@@ -337,6 +338,7 @@ fn what_is_refused() {
         ("/input/damper/state", Value::Null),
         ("/input/damper/gain", json!(0.1)),
         ("/input/damper/washout", json!(2)),
+        ("/input/damper/servo", json!(0.1)),
     ] {
         let mut params = good.clone();
         *params.pointer_mut(at).unwrap() = bad;

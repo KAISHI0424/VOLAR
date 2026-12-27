@@ -173,7 +173,7 @@ fn every_option_is_the_command_s() {
     };
     let plain = ask(&mut s, &uri, 1, with(json!({})), json!({})).unwrap()["result"].clone();
     let q = |gain: &str| json!({"state": "q", "gain": gain});
-    let washed = json!({"state": "q", "gain": "-0.1", "washout": " 2 "});
+    let washed = json!({"state": "q", "gain": "-0.1", "washout": " 2 ", "servo": "0.1 "});
     let forces = json!({"forceOptions": ["trailing-legs"]});
     for (more, params, args) in [
         (json!({"degrees": true}), json!({}), vec!["--degrees"]),
@@ -186,7 +186,7 @@ fn every_option_is_the_command_s() {
         (
             json!({"loop": washed}),
             json!({}),
-            vec!["--loop=q=-0.1", "--washout=2"],
+            vec!["--loop=q=-0.1", "--washout=2", "--servo=0.1"],
         ),
         (json!({}), forces, vec!["--trailing-legs"]),
     ] {
@@ -285,7 +285,7 @@ fn what_is_refused() {
     // What is no request: one key of a good one wrong or gone.
     let good = json!({"textDocument": {"uri": uri}, "case": 1, "sectionPolars": false,
         "input": {"control": "elevator", "frequency": "1", "degrees": true,
-            "loop": {"state": "q", "gain": "0.1", "washout": "2"}}});
+            "loop": {"state": "q", "gain": "0.1", "washout": "2", "servo": "1"}}});
     assert!(request(&mut s, good.clone()).is_ok());
     for (at, bad) in [
         ("/textDocument", json!(1)),
@@ -302,6 +302,7 @@ fn what_is_refused() {
         ("/input/loop/gain", json!(0.1)),
         ("/input/loop/state", Value::Null),
         ("/input/loop/washout", json!(2)),
+        ("/input/loop/servo", json!(0.1)),
     ] {
         let mut params = good.clone();
         *params.pointer_mut(at).unwrap() = bad;

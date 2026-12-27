@@ -226,7 +226,7 @@ export function rootsSvg(
     const [px, py] = at(p.re, p.im);
     return shown(p) ? [{ x: px, y: py, dot }] : [];
   });
-  const isFilter = (dot) => curves.dots[dot].name === "filter";
+  const isFilter = (dot) => ownMode(curves.dots[dot]);
   const beads = dots.map((d) => bead(d, curveColour, isFilter(d.dot), curves.dots[d.dot].last ? 3 : 1));
   const below = dots.map((d) => levelMark(d.x, d.y, curves.dots[d.dot].level, curveColour));
   const rings = (curves?.crossings ?? [])
@@ -354,11 +354,18 @@ export function curveText(curves) {
     (c, k) => `${k === 0 ? "The" : "the"} ${modeName(c)} turns ${c.turns} at ${short(c.value)}`,
   );
   const crossed = turns.length === 0 ? "" : `. ${turns.join(", ")}`;
-  const open = curves.dots.some((p) => p.name === "filter") ? "; open circles: the washout filter's own mode" : "";
+  const own = [
+    ["filter", "the washout filter's own mode"],
+    ["servo", "the servo's own mode"],
+  ].filter(([name]) => curves.dots.some((p) => p.name === name));
+  const open = own.length === 0 ? "" : `; open circles: ${own.map(([, words]) => words).join(" and ")}`;
   return `. Curves: case ${curves.case}, ${curves.name} from ${short(curves.from)} to ${short(curves.to)} (large dots${open})${state}${crossed}`;
 }
 
-/** The dot `d` of a sweep's curve with these classes and radius; T3347: a washout filter's own mode has an open circle. */
+/** Whether the dot `p` of a sweep's curve is of a mode that is not the airplane's: a washout filter's or a servo's (T3365). */
+const ownMode = (p) => p.name === "filter" || p.name === "servo";
+
+/** The dot `d` of a sweep's curve with these classes and radius; T3347: a mode that is not the airplane's has an open circle. */
 const bead = (d, classes, filter, r) =>
   `<circle class="curve ${filter ? "filter " : ""}${classes}" cx="${d.x.toFixed(2)}" cy="${d.y.toFixed(2)}" r="${filter ? r + 1.5 : r}"/>`;
 

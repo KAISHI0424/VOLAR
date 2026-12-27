@@ -445,7 +445,9 @@ natural frequency.
 
 **A washout filter:** in the sweep box of a damper, **washout** puts a filter of
 that time constant (in seconds) into its loop, which lets a lasting rate
-through. The filter's own mode has open circles.
+through, and **servo** the lag of a control that takes that long to follow. The
+own modes of the two have open circles; where one of them is one oscillation with
+a mode of the airplane, a dot lies in the circle.
 
 **Levels along the sweep:** with the `volar.levels` setting, the lines above the
 plot give each mode's MIL-F-8785C level and the values at which it changes, and a dot below Level 1 is marked: a
@@ -480,7 +482,7 @@ A hover shows a point's numbers, and **Save CSV** writes every state's.
 
 **A damper's margins:** with a **gain** in the frequency response's boxes, a
 damper moves the control by minus the gain times the state picked, with a
-**washout** filter if that box has a time constant. The lines above the plot
+**washout** filter and a **servo** that lags if those boxes have time constants. The lines above the plot
 say whether the airplane is stable with it and give the gain and phase margins,
 as `volar bode --loop` finds them over the plot's frequencies.
 
@@ -494,7 +496,7 @@ are as in the frequency response.
 
 **With a damper:** a **gain** in the time response's boxes puts a damper to
 work, whose control moves by minus the gain times the state picked, with a
-**washout** filter if that box has a time constant. The plots then have the
+**washout** filter and a **servo** that lags if those boxes have time constants. The plots then have the
 response with it, a thin line without it, and how far it turns its control, as
 `volar response --damper` has them.
 

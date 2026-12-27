@@ -131,7 +131,7 @@ suite("Time response panel", () => {
     assert.deepStrictEqual(all.points, volar(3, gust, all.states));
 
     // T3357: a yaw damper at work beside it, a rudder where the model has one.
-    assert.deepStrictEqual(all.damper, { control: "rudder", state: "r", gain: "", washout: "" });
+    assert.deepStrictEqual(all.damper, { control: "rudder", state: "r", gain: "", washout: "", servo: "" });
     assert.deepStrictEqual([all.damped, all.moved], ["", []]);
     /** The program's numbers with the damper and without it, by state, and the damper's own. */
     const both = (n: number, args: string[], damper: string[], states: readonly string[]) => {
@@ -158,6 +158,19 @@ suite("Time response panel", () => {
     const slow = await filtered;
     const washed = ["--damper=rudder:r=-0.5", "--washout=2"];
     assert.deepStrictEqual({ points: slow.points, moved: slow.moved }, both(3, gust, washed, all.states));
+    // T3365: a rudder that lags behind.
+    const late = drawn("servo 0.5", (d) => d.damper.servo === "0.5" && d.damped !== "" && d.states.length > 0);
+    panel.type("damper-servo", "0.5");
+    const lagged = await late;
+    assert.deepStrictEqual(
+      { points: lagged.points, moved: lagged.moved },
+      both(3, gust, [...washed, "--servo=0.5"], all.states),
+    );
+    assert.notDeepStrictEqual(lagged.moved, slow.moved);
+    assert.match(lagged.damped, /^rudder by minus -0\.5 times r, washout 2 s, servo 0\.5 s: at most /);
+    const unlagged = drawn("no servo", (d) => d.damper.servo === "" && d.damped === slow.damped && d.states.length > 0);
+    panel.type("damper-servo", "");
+    assert.deepStrictEqual((await unlagged).moved, slow.moved);
     const over = next(panel.onDidHover, "the hover box");
     panel.hover("r", 50);
     const at = slow.points.r[50].map((v) => Number(v.toPrecision(5)));

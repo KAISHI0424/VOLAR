@@ -288,7 +288,15 @@ suite("Root locus panel", () => {
     curves = drawn("the damper's curves", (d) => d.curves > 0 && d.title.includes("gain of elevator on q_deg"));
     roots.setSweep("what", "loop");
     const damper = await curves;
-    assert.deepStrictEqual(Object.keys(damper.sweep), ["what", "case", "control", "state", "washout", "range"]);
+    assert.deepStrictEqual(Object.keys(damper.sweep), [
+      "what",
+      "case",
+      "control",
+      "state",
+      "washout",
+      "servo",
+      "range",
+    ]);
     assert.deepStrictEqual([damper.sweep.washout, damper.filter], ["", 0]);
     curves = drawn("the elevator's few rows", (d) => d.dots > 0 && d.title.includes("from -0.1 to 0 "));
     roots.setSweep("range", "-0.1:0:3");
@@ -318,6 +326,15 @@ suite("Root locus panel", () => {
     const washed = await curves;
     assert.deepStrictEqual([washed.sweep.washout, washed.filter, washed.note], ["0.5", 3, ""]);
     assert.ok(washed.title.includes("open circles: the washout filter's own mode"), washed.title);
+    // T3365: and a servo another.
+    curves = drawn("the servo", (d) => d.title.includes("(washout 0.5 s, servo 0.1 s)") && d.filter > 3);
+    roots.setSweep("servo", "0.1");
+    const lagged = await curves;
+    assert.deepStrictEqual([lagged.sweep.servo, lagged.filter, lagged.note], ["0.1", 6, ""]);
+    assert.ok(lagged.title.includes("open circles: the washout filter's own mode and the servo's own mode"));
+    curves = drawn("the filter alone", (d) => d.title === washed.title && d.filter === 3);
+    roots.setSweep("servo", "");
+    await curves;
     const filterRefused = drawn("why a filter is refused", (d) => d.note !== "");
     roots.setSweep("washout", "none");
     assert.match((await filterRefused).note, /'none' for '--washout <T>': must be a finite number above zero/);

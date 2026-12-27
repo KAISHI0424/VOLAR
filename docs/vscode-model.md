@@ -476,7 +476,7 @@ optionally `"sectionPolars"`, `"forceOptions"` and (T3335) `"levels"`, as
 | `speed` | `--speed` | `"level": true` for `--level`, `"trimEach": true` for `--trim-each` (with `sectionPolars`) |
 | `mass` | `--mass` | |
 | `cg` | `--cg` | |
-| `loop` | `--loop` | `"control"` and `"state"`, the damper's; `"degrees": true` for `--degrees`, `"washout": "4"` for `--washout 4` (T3347) |
+| `loop` | `--loop` | `"control"` and `"state"`, the damper's; `"degrees": true` for `--degrees`, `"washout": "4"` for `--washout 4` (T3347), `"servo": "0.1"` for `--servo 0.1` (T3365) |
 
 `"crossings": true` in `sweep` is `--crossings` for any of them but with
 `"trimEach"`, which the command refuses beside it.
@@ -501,7 +501,7 @@ optionally `"sectionPolars"` and `"forceOptions"`, as `volar/run` takes them.
 | `"control": NAME` or `"gust": "u"` (`"v"`, `"w"`): one of them | `--control`, `--gust` |
 | `"frequency": TEXT`, optional | `--frequency`, with spaces allowed |
 | `"degrees": true`, `"db": true`, optional | `--degrees`, `--db` |
-| `"loop": {"state": ..., "gain": TEXT}`, optional, with `"washout": TEXT` optional in it | `--loop STATE=GAIN`, `--washout`: the margins of that damper's loop instead |
+| `"loop": {"state": ..., "gain": TEXT}`, optional, with `"washout": TEXT` and `"servo": TEXT` optional in it | `--loop STATE=GAIN`, `--washout`, `--servo`: the margins of that damper's loop instead |
 
 The server runs `volar bode FILE --case N --json --quiet` with these, and with
 an unsaved `.run` or `.mass` editor's text as `volar/run` takes it. The answer
@@ -522,7 +522,7 @@ time and each state.
 | `"control": NAME` or `"gust": "u"` (`"v"`, `"w"`): one of them | `--control`, `--gust` |
 | `"step": TEXT` | `--step` |
 | `"doublet": TEXT`, `"time": TEXT`, `"dt": TEXT`, each optional | `--doublet`, `--time`, `--dt` |
-| `"damper": {"control": NAME, "state": "r", "gain": TEXT}` with an optional `"washout": TEXT`, optional (T3357) | `--damper`, `--washout` |
+| `"damper": {"control": NAME, "state": "r", "gain": TEXT}` with an optional `"washout": TEXT` and `"servo": TEXT`, optional (T3357) | `--damper`, `--washout`, `--servo` |
 | `"degrees": true`, optional | `--degrees` |
 
 # `volar/stall`: a run case's lift curve past stall (T3009)

@@ -285,9 +285,9 @@ test("T3351: a damper's margins in words, and the state that it begins on", asyn
   ]);
   assert.match(marginLines(result, "rudder")[0], /: unstable, .* at 0\.0045678 1\/s, 0\.53436 rad\/s$/);
   result.phase_margins = [];
-  result.loop = { gain: 2, state: "u", washout: 4 };
+  result.loop = { gain: 2, state: "u", washout: 4, servo: 0.05 };
   const [first, , last] = marginLines(result, "flap");
-  assert.match(first, /^flap by minus 2 times u, washout 4 s: unstable, /);
+  assert.match(first, /^flap by minus 2 times u, washout 4 s, servo 0\.05 s: unstable, /);
   assert.strictEqual(last, "no phase margin: the loop's gain does not pass one between 0.01 and 100 rad/s");
 
   assert.strictEqual(dampedState(bodeData(elevator)), "q");

@@ -19,10 +19,11 @@ const vscode = acquireVsCodeApi();
 const element = (id) => document.getElementById(id);
 
 /** T3351: the damper typed, and the answer about its margins (null: none asked for, or not yet here). */
-let loop = { state: "", gain: "", washout: "", ...vscode.getState()?.loop };
+const NO_LOOP = { state: "", gain: "", washout: "", servo: "" };
+let loop = { ...NO_LOOP, ...vscode.getState()?.loop };
 let margins = vscode.getState()?.margins ?? null;
 
-const loopBoxes = Object.fromEntries(["state", "gain", "washout"].map((name) => [name, element(`loop-${name}`)]));
+const loopBoxes = Object.fromEntries(Object.keys(NO_LOOP).map((name) => [name, element(`loop-${name}`)]));
 loopBoxes.state.replaceChildren(...BODE_STATES.slice(0, 8).map(([name, words]) => new Option(words, name)));
 /** Whether the plot is of a control, which a damper can move. */
 const ofControl = (message) => message?.input.startsWith("control:") === true;
@@ -30,13 +31,15 @@ const ofControl = (message) => message?.input.startsWith("control:") === true;
 function askMargins(message, data) {
   margins = null;
   if (ofControl(message) && data !== null && loop.gain !== "") {
-    const { state, gain, washout } = loop;
+    const { state, gain, ...lags } = loop;
     const { input, frequency } = message;
+    // An empty box is no filter and no servo.
+    const typed = Object.fromEntries(Object.entries(lags).filter(([, text]) => text !== ""));
     vscode.postMessage({
       type: "loop",
       input,
       frequency,
-      loop: { state, gain, ...(washout === "" ? {} : { washout }) },
+      loop: { state, gain, ...typed },
     });
   }
 }
@@ -65,7 +68,7 @@ const page = inputPage(vscode, {
   arrived(message, before, data) {
     // A damper is of one control; the case, the file or its text may be another.
     if (before !== null && before.input !== message.input) {
-      loop = { state: "", gain: "", washout: "" };
+      loop = NO_LOOP;
     }
     askMargins(message, data);
   },
@@ -84,15 +87,9 @@ const page = inputPage(vscode, {
   report: () => ({ loop: element("loop").hidden ? {} : loop, margins: element("margins").textContent }),
   on(m) {
     // The answer about a damper typed over since, or of another plot, is left out.
-    const { state, gain, washout } = loop;
+    const typed = Object.keys(NO_LOOP).every((key) => (m.loop?.[key] ?? "") === loop[key]);
     const same = ["uri", "case", "input", "frequency"].every((key) => page.message()?.[key] === m[key]);
-    if (
-      m.type === "margins" &&
-      same &&
-      m.loop.state === state &&
-      m.loop.gain === gain &&
-      (m.loop.washout ?? "") === washout
-    ) {
+    if (m.type === "margins" && same && typed) {
       margins = { result: m.result, error: m.error };
       page.draw();
     }

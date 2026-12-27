@@ -750,11 +750,22 @@ pub fn roots(
 /// gravity (T3306) or damper gain (T3284).
 pub const LOCUS_METHOD: &str = "volar/locus";
 
+/// The options of what is in the loop of a request's `damper` besides its gain:
+/// the time constants of a `washout` filter and of the control's `servo`, as
+/// texts. `None` for one that is no text.
+fn lag_args(damper: &Value) -> Option<Vec<String>> {
+    let given = ["washout", "servo"]
+        .into_iter()
+        .filter(|key| damper.get(key).is_some());
+    let option = |key: &str| Some(format!("--{key}={}", damper[key].as_str()?.trim()));
+    given.map(option).collect()
+}
+
 /// T3284: `volar locus`'s options from a `volar/locus` request's `sweep`:
 /// `{"parameter": "speed" | "mass" | "cg" | "loop", "range": "FROM:TO:COUNT"}`,
 /// optionally with `level` and `trimEach` (a speed) and with `control`,
-/// `state`, `degrees` and `washout` (a loop; T3347: the filter's time constant
-/// as text), and with `crossings` (T3294). Spaces in the range are left out; what the
+/// `state`, `degrees`, `washout` and `servo` (a loop; T3347: the filter's time
+/// constant as text, and T3365 the servo's), and with `crossings` (T3294). Spaces in the range are left out; what the
 /// command refuses (a range that isn't one, `level` with a mass) is left to
 /// it. `None` for anything else.
 pub fn locus_args(sweep: &Value) -> Option<Vec<String>> {
@@ -771,9 +782,7 @@ pub fn locus_args(sweep: &Value) -> Option<Vec<String>> {
         ],
         _ => return None,
     };
-    if let Some(washout) = sweep.get("washout") {
-        args.push(format!("--washout={}", washout.as_str()?.trim()));
-    }
+    args.extend(lag_args(sweep)?);
     for (key, option) in [
         ("level", "--level"),
         ("trimEach", "--trim-each"),
@@ -877,7 +886,7 @@ fn what_moves(input: &Value) -> Option<String> {
 /// `{"control": NAME}` or `{"gust": "u" | "v" | "w"}`, optionally with
 /// `frequency` (the option's text; spaces are left out), `degrees` and `db`,
 /// and for the margins of a damper's loop instead `loop`, `{"state": ...,
-/// "gain": TEXT}` with an optional `washout`. What the command refuses is left
+/// "gain": TEXT}` with an optional `washout` and `servo`. What the command refuses is left
 /// to it. `None` for anything else.
 pub fn bode_args(input: &Value) -> Option<Vec<String>> {
     let text = |of: &Value, key: &str| of.get(key)?.as_str().map(str::to_string);
@@ -889,9 +898,7 @@ pub fn bode_args(input: &Value) -> Option<Vec<String>> {
     if let Some(damper) = input.get("loop") {
         let (state, gain) = (text(damper, "state")?, text(damper, "gain")?);
         args.push(format!("--loop={state}={}", gain.trim()));
-        if damper.get("washout").is_some() {
-            args.push(format!("--washout={}", text(damper, "washout")?.trim()));
-        }
+        args.extend(lag_args(damper)?);
     }
     for key in ["degrees", "db"] {
         if input.get(key).map_or(Some(false), Value::as_bool)? {
@@ -930,7 +937,7 @@ pub const RESPONSE_METHOD: &str = "volar/response";
 /// `{"control": NAME}` or `{"gust": "u" | "v" | "w"}` and the text `step`,
 /// optionally with the texts `doublet`, `time` and `dt`, with `degrees`, and
 /// with a `damper` (T3357), `{"control": NAME, "state": ..., "gain": TEXT}` and
-/// an optional `washout`. What the command refuses is left to it. `None` for
+/// an optional `washout` and `servo`. What the command refuses is left to it. `None` for
 /// anything else.
 pub fn response_args(input: &Value) -> Option<Vec<String>> {
     let step = input.get("step")?.as_str()?;
@@ -944,9 +951,7 @@ pub fn response_args(input: &Value) -> Option<Vec<String>> {
         let text = |key: &str| damper.get(key)?.as_str().map(str::trim);
         let at = [damper.get("control")?.as_str()?, text("state")?];
         args.push(format!("--damper={}={}", at.join(":"), text("gain")?));
-        if damper.get("washout").is_some() {
-            args.push(format!("--washout={}", text("washout")?));
-        }
+        args.extend(lag_args(damper)?);
     }
     if input.get("degrees").map_or(Some(false), Value::as_bool)? {
         args.push("--degrees".to_string());

@@ -10,7 +10,7 @@ const vscode = acquireVsCodeApi();
 const element = (id) => document.getElementById(id);
 
 /** T3357: the damper typed, and the answer with it at work (null: none asked for, or not yet here). */
-const NO_DAMPER = { control: "", state: "", gain: "", washout: "" };
+const NO_DAMPER = { control: "", state: "", gain: "", washout: "", servo: "" };
 let damper = { ...NO_DAMPER, ...vscode.getState()?.damper };
 let damped = vscode.getState()?.damped ?? null;
 const damperBoxes = Object.fromEntries(Object.keys(NO_DAMPER).map((name) => [name, element(`damper-${name}`)]));
@@ -21,9 +21,12 @@ const NUMBERS = ["uri", "case", "input", "step", "doublet", "time"];
 function askDamped(message) {
   damped = null;
   if (message?.result && damper.gain !== "") {
-    const { washout, ...rest } = damper;
+    // An empty box is no filter and no servo.
+    const typed = Object.fromEntries(
+      Object.entries(damper).filter(([key, text]) => text !== "" || !["washout", "servo"].includes(key)),
+    );
     const asked = Object.fromEntries(NUMBERS.map((key) => [key, message[key]]));
-    vscode.postMessage({ ...asked, type: "damper", damper: { ...rest, ...(washout === "" ? {} : { washout }) } });
+    vscode.postMessage({ ...asked, type: "damper", damper: typed });
   }
 }
 

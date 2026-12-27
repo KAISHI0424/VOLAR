@@ -901,3 +901,60 @@ test("T3285: the range that a sweep begins with", async () => {
     assert.strictEqual(firstRange("cg", at(1), cref), "");
   }
 });
+
+test("T3365: a servo's own mode too, and a half of an oscillation with the airplane's mode is that mode's", async () => {
+  const { view, cases } = await drawing("bd");
+  const { rootAxes, sweepCurves, levelSpans } = await media("roots.js");
+  const { result, curves } = await curvesOf("servo");
+  assert.strictEqual(curves.name, "gain of rudder on r_deg (washout 2 s, servo 0.1 s)");
+  assert.match(view.curveText(curves), /open circles: the washout filter's own mode and the servo's own mode\)/);
+  const of = (name: string) => curves.dots.filter((d) => d.name === name).sort((a, b) => a.row - b.row);
+  const [filter, servo] = [of("filter"), of("servo")];
+  assert.deepStrictEqual([filter.length, servo.length], [11, 11]);
+  assert.ok([filter[0].re, servo[0].re].every((re, k) => Math.abs(re - [-0.5, -10][k]) < 1e-12));
+  // From the second gain on the two are one oscillation: their dots lie on each other.
+  for (const [row, f] of filter.entries()) {
+    const s = servo[row];
+    assert.strictEqual(f.row, row);
+    assert.deepStrictEqual([f.re === s.re && f.im === s.im, f.im > 0], [row > 0, row > 0]);
+  }
+  // Every named root of the answer has a dot, but the lower half of an oscillation of one mode.
+  const names = result.names.map((column: (string | null)[]) => column[5]);
+  const twice = names.filter((n: string | null, k: number) => n !== null && names.indexOf(n) !== k);
+  const drawnThere = curves.dots.filter((d) => d.row === 5).length;
+  assert.strictEqual(drawnThere, names.filter((n: string | null) => n !== null).length - twice.length);
+  const axes = rootAxes([...cases, { roots: curves.dots }]);
+  const { svg } = view.rootsSvg(cases, { width: 900, height: 700 }, axes, { curves }) as Drawn;
+  assert.strictEqual([...svg.matchAll(/<circle class="curve filter c0"/g)].length, 22);
+
+  // The roll meets the servo: the roll keeps its level at each gain, as `volar locus --levels` has it.
+  const made = sweepCurves({
+    ...result,
+    columns: ["gain", "re1", "im1", "re2", "im2"],
+    series: { gain: [0, 1, 2], re1: [-5, -3, -4], im1: [0, 0.5, 0], re2: [-2, -3, -2.5], im2: [0, -0.5, 0] },
+    names: [
+      ["servo", "servo", "servo"],
+      ["roll", "roll", "roll"],
+    ],
+    mode_levels: [
+      [null, null, null],
+      ["one", "one", "two"],
+    ],
+    crossings: [],
+    level_changes: [],
+  }) as Curves;
+  assert.deepStrictEqual(levelSpans(made), [
+    [
+      "roll",
+      [
+        { level: 0, from: 0, to: 1 },
+        { level: 1, from: 2, to: 2 },
+      ],
+    ],
+  ]);
+  const met = made.dots.filter((d) => d.row === 1).map((d) => [d.name, d.re, d.im]);
+  assert.deepStrictEqual(met, [
+    ["servo", -3, 0.5],
+    ["roll", -3, 0.5],
+  ]);
+});

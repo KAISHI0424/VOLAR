@@ -22,7 +22,7 @@ const PAGE = {
   body: `<div id="table"><table id="parameters"></table></div>
 <div id="levels" hidden></div>
 <div id="note" role="status" hidden></div>
-<div id="toolbar" role="toolbar" aria-label="Root locus plot"><div id="limits" role="group" aria-label="Limits"><label>sigma limits <input id="x"></label><label>omega limits <input id="y"></label></div><div id="sweep" role="group" aria-label="Sweep"><label title="Draws each mode's curve over a sweep of a run case, as volar locus gives it">sweep <select id="sweep-what"></select></label><label>of case <select id="sweep-case"></select></label><label title="The control that the damper moves, by minus the gain times the state">with <select id="sweep-control"></select></label><label title="In degrees and degrees per second">on <select id="sweep-state"></select></label><label title="The time constant of a washout filter in the damper's loop, T s / (T s + 1), which lets a lasting rate through, as that of a steady turn; empty: no filter">washout (s) <input id="sweep-washout"></label><label title="FROM:TO:COUNT; an emptied box takes a range about the run case's own">range <input id="sweep-range"></label><label title="Draws this number of each mode against the swept value in a plot under the roots">plot under it <select id="sweep-lower"></select></label><label title="Trims the run case again at each speed, whose Reynolds numbers the section polars read, instead of keeping its trimmed state (slower)"><input type="checkbox" id="sweep-each">trim each speed</label></div><div id="options" role="group" aria-label="Options"></div></div>`,
+<div id="toolbar" role="toolbar" aria-label="Root locus plot"><div id="limits" role="group" aria-label="Limits"><label>sigma limits <input id="x"></label><label>omega limits <input id="y"></label></div><div id="sweep" role="group" aria-label="Sweep"><label title="Draws each mode's curve over a sweep of a run case, as volar locus gives it">sweep <select id="sweep-what"></select></label><label>of case <select id="sweep-case"></select></label><label title="The control that the damper moves, by minus the gain times the state">with <select id="sweep-control"></select></label><label title="In degrees and degrees per second">on <select id="sweep-state"></select></label><label title="The time constant of a washout filter in the damper's loop, T s / (T s + 1), which lets a lasting rate through, as that of a steady turn; empty: no filter">washout (s) <input id="sweep-washout"></label><label title="The time constant of the lag with which the control follows the damper, 1 / (S s + 1); empty: it follows at once">servo (s) <input id="sweep-servo"></label><label title="FROM:TO:COUNT; an emptied box takes a range about the run case's own">range <input id="sweep-range"></label><label title="Draws this number of each mode against the swept value in a plot under the roots">plot under it <select id="sweep-lower"></select></label><label title="Trims the run case again at each speed, whose Reynolds numbers the section polars read, instead of keeping its trimmed state (slower)"><input type="checkbox" id="sweep-each">trim each speed</label></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
   #table { overflow-x: auto; margin-bottom: 8px; }
   #parameters th { text-align: right; }
@@ -39,7 +39,7 @@ const PAGE = {
   .crossing { fill: none; stroke-width: 1; }
   .level { fill: none; stroke-width: 1; }
   .filter { stroke-width: 1; }
-  #sweep-washout { width: 5em; }
+  #sweep-washout, #sweep-servo { width: 5em; }
   select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; font-size: 12px; }
   .selected { stroke: var(--vscode-foreground); }
   .c0 { stroke: var(--vscode-charts-red); }
@@ -79,7 +79,7 @@ export interface RootsDrawn {
   /** T3335: each mode's level along the sweep, and the marks of the dots below Level 1, in both plots. */
   readonly levels: string;
   readonly below: number;
-  /** T3347: the open circles of a washout filter's own mode, in both plots. */
+  /** T3347, T3365: the open circles of the own modes of a washout filter and a servo, in both plots. */
   readonly filter: number;
   /** T3290: the plot under the roots: what it draws ("" none), its lines and dots. */
   readonly lower: { readonly of: string; readonly lines: number; readonly dots: number };
@@ -289,7 +289,10 @@ export class RootsPanel extends PlotPanel {
   }
 
   /** For tests: type `text` in a sweep's box, or pick it; T3166: a click on "each"; T3290: "lower" for the plot under the roots. */
-  setSweep(box: "what" | "case" | "control" | "state" | "washout" | "range" | "each" | "lower", text = ""): void {
+  setSweep(
+    box: "what" | "case" | "control" | "state" | "washout" | "servo" | "range" | "each" | "lower",
+    text = "",
+  ): void {
     this.post({ type: "sweep", box, text });
   }
 

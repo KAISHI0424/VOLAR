@@ -239,6 +239,10 @@ export function bodeLines(data, { state, k }, input) {
   ];
 }
 
+/** What a damper's `loop` has in it besides its gain, in words after a comma: a washout filter, a servo's lag (T3365). */
+export const lagWords = (loop) =>
+  ["washout", "servo"].map((key) => (typeof loop[key] === "number" ? `, ${key} ${short(loop[key])} s` : "")).join("");
+
 /**
  * T3351: the margins of a damper's loop in `result` (`volar bode --loop
  * --json`) in words, a line each: the loop and whether the airplane is stable
@@ -248,11 +252,10 @@ export function bodeLines(data, { state, k }, input) {
 export function marginLines({ loop, closed_loop: closed, gain_margins, phase_margins, frequencies }, input) {
   const degrees = loop.state.endsWith("_deg");
   const state = degrees ? loop.state.slice(0, -4) : loop.state;
-  const washout = typeof loop.washout === "number" ? `, washout ${short(loop.washout)} s` : "";
   const mode = `${short(closed.re)} 1/s${closed.im === 0 ? "" : `, ${short(Math.abs(closed.im))} rad/s`}`;
   const between = `between ${short(frequencies[0])} and ${short(frequencies[1])} rad/s`;
   return [
-    `${input} by minus ${short(loop.gain)} times ${state}${washout}: ` +
+    `${input} by minus ${short(loop.gain)} times ${state}${lagWords(loop)}: ` +
       `${closed.stable ? "stable" : "unstable"}, the least damped mode it moves at ${mode}`,
     ...(gain_margins.length === 0
       ? [`no gain margin: the loop's phase does not pass -180 degrees ${between}`]

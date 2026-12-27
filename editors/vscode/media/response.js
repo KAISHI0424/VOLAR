@@ -2,7 +2,7 @@
 // each picked state, small plots over one time axis. Free of the DOM, for the
 // unit tests.
 
-import { BODE_STATES, COLOURS } from "./bode.js";
+import { BODE_STATES, COLOURS, lagWords } from "./bode.js";
 import { axesSvg, pathOf, pictureFile, tickLabel } from "./plot-frame.js";
 import { axisAdjust, ticksOf } from "./trefftz.js";
 
@@ -61,7 +61,7 @@ export function responseData(result) {
  * T3357: `data` (responseData) with what the same input does with a damper at
  * work beside it, `result` (`volar response --damper --json`): each state's
  * `damped` values, `still` only for one that rests in both, and `damper`,
- * `{control, state, gain, washout, still, moved}`, `moved` how far the damper
+ * `{control, state, gain, washout, servo, still, moved}`, `moved` how far the damper
  * has turned its control at each time, all zero where the state it feels
  * rests. `data` itself for another result.
  */
@@ -96,8 +96,7 @@ export function damperText({ damper, time }) {
   if (damper === undefined) {
     return "";
   }
-  const washout = typeof damper.washout === "number" ? `, washout ${short(damper.washout)} s` : "";
-  const loop = `${damper.control} by minus ${short(damper.gain)} times ${damper.state}${washout}`;
+  const loop = `${damper.control} by minus ${short(damper.gain)} times ${damper.state}${lagWords(damper)}`;
   if (damper.still) {
     return `${loop}: this input does not move ${damper.state}, so the damper does nothing`;
   }
