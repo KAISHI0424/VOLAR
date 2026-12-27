@@ -988,6 +988,43 @@ pub fn closed_loop(
     closed
 }
 
+/// The states of [`washed_loop`]: the airplane's, then the filter's.
+pub const NWASHED: usize = NSYS + 1;
+
+/// The system of [`closed_loop`] with a washout filter in the loop (T3341):
+/// the control moves by `-k` times the state passed through
+/// `T s / (T s + 1)`, with `T` the time constant `t` in seconds, which lets a
+/// lasting state through and stops only its changes. A yaw damper has one so
+/// that it does not fight the steady yaw rate of a turn.
+///
+/// The filter is one state more, the last: the slow part `y` of the state
+/// `x`, `dy/dt = (x - y) / T`, and the control moves by `-k (x - y)`. An
+/// endless `t` leaves `y` at zero, the plain loop; towards a `t` of zero `y`
+/// follows `x` at once, which leaves the airplane alone. [`crate::eigen::eigenvalues`]
+/// takes the system as it is.
+///
+/// # Panics
+/// When `state` or `control` is out of range, or `t` is not above zero.
+#[must_use]
+pub fn washed_loop(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    (state, control): (usize, usize),
+    k: f64,
+    t: f64,
+) -> [[f64; NWASHED]; NWASHED] {
+    assert!(t > 0.0, "a washout filter's time constant of {t} s");
+    let plain = closed_loop(a, b, (state, control), k);
+    let mut washed = [[0.0; NWASHED]; NWASHED];
+    for ((row, plain), b) in washed.iter_mut().zip(&plain).zip(b) {
+        row[..NSYS].copy_from_slice(plain);
+        row[NSYS] = k * b[control];
+    }
+    washed[NSYS][state] = 1.0 / t;
+    washed[NSYS][NSYS] = -1.0 / t;
+    washed
+}
+
 /// A mode is outside a loop when the loop's gain moves its eigenvalue by less
 /// than this part of what it moves the others ([`closed_loop_mode`]): a pitch
 /// damper moves the spiral of the samples by 1e-15 of that and less, and the

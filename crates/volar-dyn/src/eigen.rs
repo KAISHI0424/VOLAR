@@ -29,11 +29,14 @@ pub struct EigenError(pub String);
 /// off first, as `RG`'s balancing does. The order is `faer`'s, not
 /// EISPACK's; complex pairs come with both signs of the imaginary part.
 ///
+/// `a` can hold more states than the airplane's own, as
+/// [`crate::response::washed_loop`]'s has: those come after them.
+///
 /// # Errors
 /// When `faer`'s eigensolver does not converge.
 // Ported from AVL 3.52 amode.f: EIGSOL (eigenvalues; EISPACK RG replaced by faer)
-pub fn eigenvalues(
-    a: &[[f64; NSYS]; NSYS],
+pub fn eigenvalues<const N: usize>(
+    a: &[[f64; N]; N],
     vee: f64,
     bref: f64,
     unitl: f64,
@@ -94,20 +97,20 @@ struct Isolated {
 }
 
 impl Isolated {
-    fn of(a: &[[f64; NSYS]; NSYS]) -> Self {
+    fn of<const N: usize>(a: &[[f64; N]; N]) -> Self {
         // T3229: how an angle turns another one, in 1/s, is what a steady
         // turn gives, or round-off (1e-34) in straight flight. Without
         // gravity nothing else depends on the angles, and that round-off
         // alone would hold them in the active block, whose balancing then
         // takes it for their size: the block's vectors came out as noise.
         let angle = |i: usize| [je::TH, je::PH, je::PS].contains(&i);
-        let fastest = (0..NSYS).map(|i| a[i][i].abs()).fold(0.0, f64::max);
+        let fastest = (0..N).map(|i| a[i][i].abs()).fold(0.0, f64::max);
         let held = |i: usize, j: usize| {
             let x = a[i][j];
             x != 0.0 && !(angle(i) && angle(j) && x.abs() <= 1e-12 * fastest)
         };
         let (mut free, mut own) = (Vec::new(), Vec::new());
-        let mut active: Vec<usize> = (0..NSYS).collect();
+        let mut active: Vec<usize> = (0..N).collect();
         loop {
             let alone = |entry: &dyn Fn(usize, usize) -> bool| {
                 active
@@ -128,7 +131,7 @@ impl Isolated {
         self.free.iter().chain(&self.own).copied()
     }
 
-    fn active_block(&self, a: &[[f64; NSYS]; NSYS]) -> faer::Mat<f64> {
+    fn active_block<const N: usize>(&self, a: &[[f64; N]; N]) -> faer::Mat<f64> {
         let n = self.active.len();
         faer::Mat::from_fn(n, n, |i, j| a[self.active[i]][self.active[j]])
     }
