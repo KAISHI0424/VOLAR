@@ -21,7 +21,7 @@ Read the run cases from this .run file instead of the one beside the .avl file
 Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file (\-\-mass is the sweep of the mass here)
 .TP
 \fB\-\-speed\fR \fI<FROM:TO:COUNT>\fR
-Sweep the flight speed (the run case\*(Aqs velocity units) at the case\*(Aqs density, or in level flight with \-\-level
+Sweep the flight speed (the run case\*(Aqs velocity units) at the case\*(Aqs density, or in level flight with \-\-level; the trimmed state stays, so that without \-\-level the lift is the weight at the case\*(Aqs own speed only (docs/dynamics.md says which limit to believe)
 .TP
 \fB\-\-level\fR
 Sweep the speed in level flight: each row\*(Aqs density makes lift equal weight at the run case\*(Aqs trimmed CL

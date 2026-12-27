@@ -10,7 +10,7 @@ use assert_cmd::Command;
 use serde_json::Value;
 use volar_cli::modes_json::{CaseSetup, file_case_system};
 use volar_dyn::locus::{LocusCrossing, LocusError, crossings_text, locus_crossings};
-use volar_dyn::sysmat::NSYS;
+use volar_dyn::sysmat::{NSYS, ip};
 use volar_testdata::runs_dir;
 
 fn sample(name: &str) -> PathBuf {
@@ -235,6 +235,77 @@ fn the_place_does_not_depend_on_the_rows() {
         let want = "# the phugoid turns stable at gain -6.907473e-1, omega 0.000000e0\n";
         assert!(said.ends_with(want), "{range}: {said}");
     }
+}
+
+/// T3296: docs/dynamics.md's table of bd's phugoid by the three ways to go over
+/// the speed, the two limits, and what the page says of the lift and the air.
+#[test]
+fn the_page_says_which_speed_limit_to_believe() {
+    let path = sample("bd.avl");
+    let p = path.to_str().unwrap();
+    let json = |args: &[&str]| -> Value {
+        serde_json::from_str(&text(&[args, &["--json", "-q"]].concat())).unwrap()
+    };
+    let page = volar_testdata::doc_text("docs/dynamics.md");
+    let (_, section) = page
+        .split_once("### Which speed limit to believe\n")
+        .unwrap();
+    let section = section.split("\n### ").next().unwrap();
+    let rows: Vec<Vec<&str>> = section
+        .lines()
+        .filter(|l| l.starts_with("| ") && !l.contains("m/s"))
+        .map(|l| l.trim_matches(['|', ' ']).split(" | ").collect())
+        .collect();
+    assert_eq!(rows.len(), 5);
+    for row in &rows {
+        let sweep = format!("--speed={0}:{0}1:2", row[0]);
+        let locus = |more: &[&str]| {
+            let v = json(&[&["locus", p, &sweep], more].concat());
+            let found = row_of(&v, 0).into_iter().find(|e| e.2 == "phugoid");
+            found.unwrap().0
+        };
+        let v = json(&["modes", p, "--case=1", "--velocity", row[0]]);
+        let modes = v["cases"][0]["modes"].as_array().unwrap();
+        let trimmed = modes.iter().find(|m| m["name"] == "phugoid").unwrap();
+        let trimmed = trimmed["re"].as_f64().unwrap();
+        let want = [locus(&[]), locus(&["--level"]), trimmed].map(|x| format!("{x:.3}"));
+        assert_eq!(row[1..], want, "{}", row[0]);
+    }
+    let words = section.split_whitespace().collect::<Vec<_>>().join(" ");
+    let limit = |args: &[&str], name: &str| {
+        let v = json(&[&["locus", p, "--crossings"], args].concat());
+        let all = v["crossings"].as_array().unwrap();
+        assert_eq!((all.len(), &all[0]["name"]), (1, &Value::from(name)));
+        all[0]["value"].as_f64().unwrap()
+    };
+    let (slow, high) = (
+        limit(&["--speed=2:8:4"], "phugoid"),
+        limit(&["--speed=4:40:10", "--level"], "dutch_roll"),
+    );
+    assert!(
+        words.contains(&format!("Its limit, {slow:.2} m/s,")),
+        "{slow}"
+    );
+    assert!(
+        words.contains(&format!("the Dutch roll at {high:.1} m/s,")),
+        "{high}"
+    );
+    // The density that holds the weight at the same state: as 1 / V^2.
+    let built = file_case_system(&path, 1, &CaseSetup::default());
+    let inputs = built.unwrap_or_else(|e| panic!("{e}")).case.inputs;
+    let (v, rho) = (inputs.parval[ip::VEE], inputs.parval[ip::RHO]);
+    assert!(words.contains(&format!("trimmed at {v:.3} m/s")), "{v}");
+    let thin = volar_dyn::locus::level_density(&inputs, high, inputs.parval[ip::CL]);
+    assert!(
+        (thin / (rho * (v / high).powi(2)) - 1.0).abs() < 0.03,
+        "{thin} {rho}"
+    );
+    assert!(
+        words.contains(&format!("density of {thin:.3} kg/m^3")),
+        "{thin}"
+    );
+    let quarter = (3.0 / v).powi(2);
+    assert!((quarter - 0.25).abs() < 0.04, "{quarter}");
 }
 
 /// The limit that docs/cli-recipes.md reads off its own command.

@@ -719,7 +719,7 @@ Usage: `volar locus [OPTIONS] <--speed <FROM:TO:COUNT>|--mass <FROM:TO:COUNT>|--
 | `--case` | `<N>` | `1` | The run case, from 1; every case before it is still trimmed in order, as the session does |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--mass-file` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file (--mass is the sweep of the mass here) |
-| `--speed` | `<FROM:TO:COUNT>` |  | Sweep the flight speed (the run case's velocity units) at the case's density, or in level flight with --level |
+| `--speed` | `<FROM:TO:COUNT>` |  | Sweep the flight speed (the run case's velocity units) at the case's density, or in level flight with --level; the trimmed state stays, so that without --level the lift is the weight at the case's own speed only (docs/dynamics.md says which limit to believe) |
 | `--level` |  |  | Sweep the speed in level flight: each row's density makes lift equal weight at the run case's trimmed CL |
 | `--mass` | `<FROM:TO:COUNT>` |  | Instead, sweep the mass (the .mass file's units), scaling the inertias with it (the radii of gyration kept) |
 | `--control` | `<NAME>` |  | With --loop: the control that the damper moves (its name in the .avl file) |

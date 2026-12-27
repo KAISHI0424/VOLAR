@@ -1857,7 +1857,10 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass_file: Option<PathBuf>,
         /// Sweep the flight speed (the run case's velocity units) at the
-        /// case's density, or in level flight with --level
+        /// case's density, or in level flight with --level; the trimmed
+        /// state stays, so that without --level the lift is the weight at the
+        /// case's own speed only (docs/dynamics.md says which limit to
+        /// believe)
         #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg)]
         speed: Option<Sweep>,
         /// Sweep the speed in level flight: each row's density makes lift

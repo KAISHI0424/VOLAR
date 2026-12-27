@@ -179,6 +179,39 @@ and `volar modes --table` ends such a case's table with `no mode named
 spiral` and a pointer here (T1903,
 `crates/volar-cli/tests/modes_coupled_names.rs::table_notes_the_missing_name`).
 
+### Which speed limit to believe
+
+A root locus over the speed says where a mode turns unstable, and the answer
+depends on what the sweep holds fixed (T3296). The real part of the phugoid of
+bd's run case 1, which is trimmed at 5.648 m/s, in 1/s:
+
+| m/s | `volar locus --speed` | with `--level` | `volar modes --velocity` |
+|---|---|---|---|
+| 3 | 0.047 | -0.377 | -0.614 |
+| 4 | -0.025 | -0.243 | -0.273 |
+| 6 | -0.140 | -0.113 | -0.115 |
+| 8 | -0.237 | -0.057 | -0.085 |
+| 12 | -0.411 | -0.021 | -0.092 |
+
+- `volar locus --speed` keeps the trimmed state and the density. The lift is the
+  weight at the case's own speed only: at 3 m/s it is about a quarter of it, and no
+  airplane flies so. Its limit, 3.63 m/s, tells how the terms of the equations
+  weigh against each other, not how slowly bd can fly.
+- `--level` keeps the trimmed state and thins the air as the speed grows, so that
+  the lift stays equal to the weight. It is a climb at one angle of attack: its
+  limit, the Dutch roll at 28.2 m/s, is one of altitude, at a density of
+  0.050 kg/m^3.
+- `volar modes --velocity V` trims the case again for level flight at that
+  speed, in the case's own air: a slower flight has more lift coefficient. A
+  speed limit of the airplane is read from this one, and bd's phugoid has none
+  here.
+- `volar locus --trim-each` trims every speed again to the run case's own
+  constraints (bd's is a lift coefficient), so it is `--speed` or `--level` with the
+  section polars read at that speed's Reynolds numbers, not a new level flight.
+
+A sweep of the mass or of a damper's gain leaves the state as it is as well; a gain
+does not move the trim, so its limit is one of the airplane.
+
 ### Flying-qualities levels
 
 `volar_dyn::hq::mode_level` judges each named mode by one MIL-F-8785C
