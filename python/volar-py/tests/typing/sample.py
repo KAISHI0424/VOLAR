@@ -203,6 +203,8 @@ def main(folder: pathlib.Path) -> None:
     kept = volar.solve(folder / "plane.avl", None, skip=True)
     print(kept[0]["case"], volar.loads(folder / "plane.avl", [1, 2], skip=True)[0]["case"])
     volar.write_csv(grid_columns, folder / "grid.csv", force=True)
+    volar.write_eig(volar.modes("bd.avl"), folder / "one.eig", title="Bubble Dancer")
+    volar.write_eig(volar.modes("bd.avl", None), folder / "all.eig", force=True)
     read_back: dict[str, object] = volar.read_csv(folder / "grid.csv")
     print(list(read_back))
     print(volar.read_csv(text="alpha,CL,error\n0,0.1,\n")["CL"])

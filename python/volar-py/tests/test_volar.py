@@ -1848,7 +1848,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 53  # mass, loop_margins, compare_tables, track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 54  # write_eig, mass, loop_margins, compare_tables, track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2418,7 +2418,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
     others = {n for n in dir(volar) if not n.startswith("_") and callable(getattr(volar, n))}
     others |= {f"Prepared.{m}" for m in dir(volar.Prepared) if not m.startswith("_") and callable(getattr(volar.Prepared, m))}
     assert others - {n for row in rows for n in row} == {
-        "Model", "Prepared", "load", "check", "check_sweep", "mass", "compare", "compare_tables", "sweep_points", "sweep_models", "track_modes", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
+        "Model", "Prepared", "load", "check", "check_sweep", "mass", "compare", "compare_tables", "sweep_points", "sweep_models", "track_modes", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "write_eig", "read_csv", "failed_parameters",
     }
 
 
@@ -3753,6 +3753,68 @@ def test_locus_writes_the_program_s_eigenvalue_file(tmp_path, monkeypatch):
     assert ours.read_bytes() == before
     with pytest.raises(OSError, match="can't write .*nowhere"):
         volar.locus("bd.avl", speed=[10], eig=tmp_path / "nowhere" / "a.eig")
+
+
+def eig_rows(path):
+    """An eigenvalue file's header lines and its (run case, re, im) rows."""
+    lines = path.read_text().splitlines()
+    return lines[:3], [(int(k), float(re), float(im)) for k, re, im in map(str.split, lines[3:])]
+
+
+def test_write_eig_is_the_program_s_file(tmp_path, monkeypatch):
+    """T3266: answers of `volar.modes` as `volar modes --eig` writes them; a
+    loop's answers as run cases 1, 2, 3; what is refused."""
+    monkeypatch.chdir(RUNS)
+    ours, theirs = tmp_path / "ours.eig", tmp_path / "theirs.eig"
+    title = (RUNS / "bd.avl").read_text().splitlines()[0]
+    every = volar.modes("bd.avl", None)
+    for answers, case in [(volar.modes("bd.avl", 2), "2"), (volar.modes("bd.avl", [3]), "3"), (every, "all")]:
+        subprocess.run([VOLAR, "modes", "bd.avl", "-q", f"--case={case}", f"--eig={theirs}", "--force"], check=True, capture_output=True)
+        assert volar.write_eig(answers, ours, title=title, force=True) is None
+        assert ours.read_bytes() == theirs.read_bytes(), case
+    # A loop: every answer is run case 1, so they are numbered.
+    loop = [volar.modes("bd.avl", 1, velocity=v) for v in (15, 20, 25)]
+    volar.write_eig(loop, ours, force=True)
+    head, rows = eig_rows(ours)
+    assert head == ["# " + " " * 80, "# ", "#   Run case     Eigenvalue"]
+    want = [(k + 1, v["re"], v["im"]) for k, a in enumerate(loop) for v in a["eigenvalues"]]
+    assert [r[0] for r in rows] == [w[0] for w in want] and len(want) >= 20
+    assert [r[1:] for r in rows] == [pytest.approx(w[1:], rel=1e-7, abs=1e-12) for w in want]
+    # One number twice numbers them all; swept polars are named.
+    volar.write_eig((every[4], every[2], {**every[4], "swept": True}), ours, title="T", force=True)
+    head, rows = eig_rows(ours)
+    assert sorted({r[0] for r in rows}) == [1, 2, 3]
+    assert head[:2] == ["# T" + " " * 79, "# Section polars (simple sweep theory)"]
+    # Past AVL's 25 run cases: a warning, and the file is whole.
+    with pytest.warns(UserWarning, match="many.eig: run cases up to 26, and AVL reads the first 25 of an eigenvalue file$"):
+        volar.write_eig([every[0]] * 26, tmp_path / "many.eig")
+    assert eig_rows(tmp_path / "many.eig")[1][-1][0] == 26
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        volar.write_eig([every[0]] * 25, tmp_path / "most.eig")
+
+    before = ours.read_bytes()
+    with pytest.raises(FileExistsError) as e:
+        volar.write_eig(every, ours)
+    assert str(e.value) == f"{ours} exists; give force=True to replace it"
+    one = every[0]
+    for wrong, why in [
+        ([], "no answers"),
+        ({}, 'no "eigenvalues" in an answer'),
+        ({"eigenvalues": []}, 'no "case" in an answer'),
+        ([one, {**one, "eigenvalues": [{"re": 1.0}]}], 'no "im" in an answer'),
+        ({**one, "eigenvalues": [{"re": math.nan, "im": 0.0}]}, "an eigenvalue is not finite"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.write_eig(wrong, ours, force=True)
+        assert str(e.value) == why
+    with pytest.raises(ValueError, match="^the title is more than one line$"):
+        volar.write_eig(one, ours, title="a\nb", force=True)
+    with pytest.raises(TypeError):
+        volar.write_eig(1, ours, force=True)
+    with pytest.raises(OSError, match="can't write .*nowhere"):
+        volar.write_eig(one, tmp_path / "nowhere" / "x.eig")
+    assert ours.read_bytes() == before
 
 
 def test_locus_refusals():

@@ -3387,6 +3387,93 @@ fn rerun_failed(
     })
 }
 
+/// `d[name]` of an answer of `volar.modes` or of a part of it.
+fn answer_key<'py>(d: &Bound<'py, PyDict>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+    d.get_item(name)?
+        .ok_or_else(|| PyValueError::new_err(format!("no {name:?} in an answer")))
+}
+
+/// The `re` and `im` of `d`, a mode or an eigenvalue of `volar.modes`.
+fn root(d: &Bound<'_, PyDict>) -> PyResult<volar_dyn::eigen::Eigenvalue> {
+    Ok(volar_dyn::eigen::Eigenvalue {
+        re: answer_key(d, "re")?.extract()?,
+        im: answer_key(d, "im")?.extract()?,
+    })
+}
+
+// T3266.
+/// Writes the eigenvalues of answers of `volar.modes` (one, or a list such as
+/// a loop over CG places gives) as AVL's eigenvalue file at `path`, which
+/// AVL's MODE menu lays over its root plot (its `D`): the file of `volar modes
+/// --eig` for the same cases when `title` is the airplane's. The answers keep
+/// their own run case numbers when these all differ, and are run cases 1, 2,
+/// 3, ... in the order given otherwise. The header says when an answer was
+/// trimmed with swept section polars. A file there already is kept
+/// (FileExistsError) unless `force=True`, and a run case past AVL's 25 brings
+/// a UserWarning. Raises ValueError for what is no such answer and OSError
+/// when the file can't be written.
+#[pyfunction]
+#[pyo3(signature = (answers, path, *, title = "", force = false))]
+fn write_eig(
+    py: Python<'_>,
+    answers: &Bound<'_, PyAny>,
+    path: std::path::PathBuf,
+    title: &str,
+    force: bool,
+) -> PyResult<()> {
+    let refuse = |text: &str| Err(PyValueError::new_err(text.to_string()));
+    let answers: Vec<Bound<'_, PyDict>> = match answers.cast::<PyDict>() {
+        Ok(one) => vec![one.clone()],
+        Err(_) => answers.extract()?,
+    };
+    if answers.is_empty() {
+        return refuse("no answers");
+    }
+    if title.contains(['\n', '\r']) {
+        return refuse("the title is more than one line");
+    }
+    let mut runs = Vec::with_capacity(answers.len());
+    let mut swept = false;
+    for a in &answers {
+        let values: Vec<Bound<'_, PyDict>> = answer_key(a, "eigenvalues")?.extract()?;
+        let values = values.iter().map(root).collect::<PyResult<Vec<_>>>()?;
+        if values
+            .iter()
+            .any(|v| !v.re.is_finite() || !v.im.is_finite())
+        {
+            return refuse("an eigenvalue is not finite");
+        }
+        runs.push((answer_key(a, "case")?.extract::<usize>()?, values));
+        swept |= a
+            .get_item("swept")?
+            .is_some_and(|s| s.is_truthy().is_ok_and(|s| s));
+    }
+    let own: std::collections::BTreeSet<usize> = runs.iter().map(|(k, _)| *k).collect();
+    if own.len() < runs.len() {
+        for (k, run) in runs.iter_mut().enumerate() {
+            run.0 = k + 1;
+        }
+    }
+    let mut text = volar_dyn::eigen::eig_file(title, &runs);
+    if swept {
+        let says = "\n# Section polars (simple sweep theory)\n";
+        text = text.replacen("\n# \n", says, 1);
+    }
+    write_file(&path, text.as_bytes(), force)?;
+    let (most, last) = (volar_dyn::eigen::NRMAX, runs.iter().map(|r| r.0).max());
+    if let Some(last) = last.filter(|&k| k > most) {
+        let name = path.display();
+        warn(
+            py,
+            format!(
+                "{name}: run cases up to {last}, and AVL reads the first {most} of an eigenvalue \
+                 file"
+            ),
+        )?;
+    }
+    Ok(())
+}
+
 // T3145.
 /// Follows the modes of a list of answers of `volar.modes` (a range of
 /// speeds or CG places, each step a dict with `modes`), so that a root-locus
@@ -3399,15 +3486,11 @@ fn rerun_failed(
 /// another number of modes than the first one.
 #[pyfunction]
 fn track_modes(answers: Vec<Bound<'_, PyDict>>) -> PyResult<Vec<Vec<usize>>> {
-    use volar_dyn::eigen::{Complex, Eigenvalue, Mode};
+    use volar_dyn::eigen::{Complex, Mode};
     use volar_dyn::sysmat::NSYS;
-    fn key<'py>(d: &Bound<'py, PyDict>, name: &str) -> PyResult<Bound<'py, PyAny>> {
-        d.get_item(name)?
-            .ok_or_else(|| PyValueError::new_err(format!("no {name:?} in an answer")))
-    }
-    let number = |d: &Bound<'_, PyDict>, name: &str| key(d, name)?.extract::<f64>();
+    let number = |d: &Bound<'_, PyDict>, name: &str| answer_key(d, name)?.extract::<f64>();
     let mode = |m: Bound<'_, PyDict>| -> PyResult<Mode> {
-        let parts: Vec<Bound<'_, PyDict>> = key(&m, "vector")?.extract()?;
+        let parts: Vec<Bound<'_, PyDict>> = answer_key(&m, "vector")?.extract()?;
         if parts.len() != NSYS {
             let text = format!("a vector has {} components, not {NSYS}", parts.len());
             return Err(PyValueError::new_err(text));
@@ -3419,16 +3502,13 @@ fn track_modes(answers: Vec<Bound<'_, PyDict>>) -> PyResult<Vec<Vec<usize>>> {
                 im: number(p, "im")?,
             };
         }
-        let value = Eigenvalue {
-            re: number(&m, "re")?,
-            im: number(&m, "im")?,
-        };
+        let value = root(&m)?;
         Ok(Mode { value, vector })
     };
     let states = answers
         .iter()
         .map(|a| {
-            let modes: Vec<Bound<'_, PyDict>> = key(a, "modes")?.extract()?;
+            let modes: Vec<Bound<'_, PyDict>> = answer_key(a, "modes")?.extract()?;
             modes.into_iter().map(mode).collect::<PyResult<Vec<_>>>()
         })
         .collect::<PyResult<Vec<_>>>()?;
@@ -6017,6 +6097,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep_best, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_first, m)?)?;
     m.add_function(wrap_pyfunction!(write_csv, m)?)?;
+    m.add_function(wrap_pyfunction!(write_eig, m)?)?;
     m.add_function(wrap_pyfunction!(read_csv, m)?)?;
     m.add_function(wrap_pyfunction!(rerun_failed, m)?)?;
     m.add_function(wrap_pyfunction!(failed_parameters, m)?)?;

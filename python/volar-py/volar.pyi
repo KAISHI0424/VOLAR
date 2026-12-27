@@ -2224,6 +2224,13 @@ def locus(
     eig: Optional[_Path] = None,
     force: bool = False,
 ) -> dict[str, Any]: ...
+def write_eig(
+    answers: Union[_ModesCase, _PolarModesCase, Sequence[_ModesCase], Sequence[_PolarModesCase]],
+    path: _Path,
+    *,
+    title: str = "",
+    force: bool = False,
+) -> None: ...
 def write_csv(columns: _Columns, path: _Path, *, force: bool = False) -> None: ...
 def compare_tables(first: Union[_Path, _Columns], second: Union[_Path, _Columns]) -> _ComparedTables: ...
 @overload

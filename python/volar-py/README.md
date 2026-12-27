@@ -172,7 +172,8 @@ trims the case for level flight at that speed first (in the .mass file's
 units), or `cl=0.6` to that lift coefficient, as `volar modes --velocity`
 and `--cl` do, so a loop over speeds needs no run files
 (`volar.track_modes(answers)` then says which mode of each answer goes on
-from which, for a root-locus plot);
+from which, for a root-locus plot, and `volar.write_eig(answers, "cg.eig")`
+writes them as AVL's eigenvalue file, for the `D` of AVL's MODE menu);
 `cg_margin=True` adds how far aft the CG can move before another mode
 turns unstable, as `volar modes --cg-margin` finds it, and
 `margins=(1, 0)` how far each derivative can shrink before one does, as
