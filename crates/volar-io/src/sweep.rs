@@ -1992,10 +1992,24 @@ pub const HELD_NAMES: [(&str, &str); 4] = [
 #[must_use]
 pub fn held_refusal(path: &str, case: usize, run: &std::path::Path) -> Option<String> {
     let (_, own) = HELD_NAMES.iter().find(|(p, _)| *p == path)?;
-    let run = run.file_name().unwrap_or_default().to_string_lossy();
     Some(format!(
-        "`{path}` changes nothing here: run case {case} of {run} has its own, `{own}`; sweep `{own}` instead"
+        "{}; sweep `{own}` instead",
+        held_by(path, own, case, run)
     ))
+}
+
+fn held_by(path: &str, own: &str, case: usize, run: &std::path::Path) -> String {
+    let run = run.file_name().unwrap_or_default().to_string_lossy();
+    format!("`{path}` changes nothing here: run case {case} of {run} has its own, `{own}`")
+}
+
+/// Why there is no sensitivity to the header value `path` (T3244), as
+/// [`held_refusal`]; `Mach` too, whose sweep is the run case's own.
+#[must_use]
+pub fn held_sensitivity(path: &str, case: usize, run: &std::path::Path) -> Option<String> {
+    let mut names = HELD_NAMES.iter().chain([&("Mach", "Mach")]);
+    let (_, own) = names.find(|(p, _)| *p == path)?;
+    Some(format!("{}; leave it out", held_by(path, own, case, run)))
 }
 
 /// Why a sweep file's parameter `name` is refused when it names nothing in

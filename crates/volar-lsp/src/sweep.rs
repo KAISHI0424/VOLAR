@@ -3157,7 +3157,8 @@ fn read_model_named(
 
 /// T1926/T1944: every `[output]` sensitivity path that names no value of
 /// the model beside the sweep file (when it reads), each with its line and
-/// `volar_io::avl::model_value`'s message, as `volar sweep` refuses the first.
+/// `volar_io::avl::model_value`'s message, as `volar sweep` refuses the first,
+/// or a header value that the base run case holds its own of (T3244).
 fn sensitivity_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, String)> {
     if s.sensitivities.is_empty() {
         return Vec::new();
@@ -3165,10 +3166,16 @@ fn sensitivity_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usi
     let Some(avl) = read_model(s, path) else {
         return Vec::new();
     };
+    let run = holding_run(s, path);
+    let held =
+        |p: &String| volar_io::sweep::held_sensitivity(p, s.case.unwrap_or(1), run.as_deref()?);
     s.sensitivities
         .iter()
         .zip(&s.sensitivity_lines)
-        .filter_map(|(p, &line)| volar_io::avl::model_value(&avl, p).err().map(|m| (line, m)))
+        .filter_map(|(p, &line)| {
+            let unknown = volar_io::avl::model_value(&avl, p).err();
+            unknown.or_else(|| held(p)).map(|m| (line, m))
+        })
         .collect()
 }
 

@@ -237,13 +237,16 @@ fn the_files_steps_and_tolerance_count() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// T2609: `all` is every path of the model, each row as when asked for by
-/// name; `--columns` keeps those columns' cells, in its order.
+/// T2609: `all` is every path of the model but the header values its run case
+/// holds its own of (T3244), each row as when asked for by name; `--columns` keeps those columns' cells, in its order.
 #[test]
 fn every_path_and_chosen_columns() {
     let d = folder("all");
     let avl = volar_io::case::load(&d.join("sub.avl")).unwrap().avl;
-    let paths = volar_io::avl::model_paths(&avl);
+    let mut paths = volar_io::avl::model_paths(&avl);
+    let before = paths.len();
+    paths.retain(|p| !["Mach", "Xref", "Yref", "Zref", "CDp"].contains(&&**p));
+    assert_eq!(paths.len(), before - 5);
     assert!(paths.len() > 20);
     let all = volar(
         &d,

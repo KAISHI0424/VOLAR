@@ -875,7 +875,13 @@ command's exit code is 1
 takes every model path of the `.avl` file (T2609), the reference values and
 the vortex spacings too, whose derivatives say nothing about the airplane's
 shape; `--sensitivities shape` (T2642) leaves those out, with the lift-curve
-factors `claf`, the control gains and their image signs. `--columns CL,CD` prints only those outputs. `--sort CD` puts the
+factors `claf`, the control gains and their image signs. The header's `Mach`,
+`Xref`, `Yref`, `Zref` and `CDp` move the case's own Mach number, center of
+gravity and drag (T3244,
+`crates/volar-aero/tests/sensitivity_header.rs`). A run case of a run file
+holds its own of them, which AVL takes instead, so there the sweep file's
+`sensitivities` and `--sensitivities` refuse them and `all` leaves them out.
+`--columns CL,CD` prints only those outputs. `--sort CD` puts the
 path first whose value, changed by the same fraction, changes CD most (the
 size of the derivative times the value; a path at zero, then one that
 failed, come last), and `--top 5` prints only the first five (T2613).

@@ -651,6 +651,17 @@ fn a_header_value_the_run_case_holds_is_marked() {
         assert_eq!((e.range.start.character, e.range.end.character), (8, 12));
         assert!(sweep_diagnostics_at(&text(own, 1), Some(&here)).is_empty());
     }
+    // T3244: a sensitivity to one, and to the Mach number, with no fix.
+    let slopes = text("beta", 1)
+        + "\n[output]\ncolumns = [\"CL\"]\nsensitivities = [\"Sref\",\n\"Mach\", \"Zref\"]\n";
+    let marks = sweep_diagnostics_at(&slopes, Some(&here));
+    let said: Vec<_> = marks.iter().map(|m| &*m.message).collect();
+    let want = ["Mach", "Zref"].map(|p| {
+        volar_io::sweep::held_sensitivity(p, 1, std::path::Path::new("plane.run")).unwrap()
+    });
+    assert_eq!(said, want);
+    assert!(marks.iter().all(|m| m.range.start.line == 11), "{marks:?}");
+    assert!(fixes(&slopes).is_empty());
     // A derived value too, and a case the file lacks has its own mark.
     let derived = text("Sref", 1) + "\n[[derived]]\npath = \"Xref\"\nexpr = \"Sref / 10\"\n";
     let marks = sweep_diagnostics_at(&derived, Some(&here));
@@ -660,7 +671,7 @@ fn a_header_value_the_run_case_holds_is_marked() {
     assert!(!missing.is_empty() && missing.iter().all(|m| !m.message.contains("nothing")));
     // Without the run file the sweep moves the header's value.
     std::fs::remove_file(dir.join("plane.run")).unwrap();
-    for t in [text("Xref", 1), derived] {
+    for t in [text("Xref", 1), derived, slopes] {
         assert!(sweep_diagnostics_at(&t, Some(&here)).is_empty());
         assert!(fixes(&t).is_empty());
     }

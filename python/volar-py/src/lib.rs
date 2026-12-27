@@ -2634,7 +2634,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Paths {
 
 /// How the outputs of the sweep file at `path`'s base run case change with
 /// the model paths `paths` (one, a list, "all" for every path of the
-/// model, or "shape" for those that change the airplane's shape), as
+/// model but the header values the run case has its own of, or "shape" for those that change the airplane's shape), as
 /// `volar sweep FILE --sensitivities PATH,... --json` gives them: a dict
 /// with `case`, `columns` (the outputs' names) and `paths`, one dict per
 /// path with `path`, its `value` and the `step` used,

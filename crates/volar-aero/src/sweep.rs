@@ -1367,6 +1367,13 @@ fn check_held(
     if ir > tables.nrun {
         return Ok(());
     }
+    // T3244: and the sensitivities to them, which would all be 0.
+    let slopes = sweep.sensitivities.iter().zip(&sweep.sensitivity_lines);
+    for (path, &line) in slopes {
+        if let Some(message) = volar_io::sweep::held_sensitivity(path, ir, &case.run_path) {
+            return Err(SweepFileError::Bind(BindError { line, message }));
+        }
+    }
     for (path, line) in parameters.chain(derived) {
         if !named.contains(&path.as_str())
             && let Some(message) = volar_io::sweep::held_refusal(path, ir, &case.run_path)
@@ -4067,7 +4074,9 @@ pub const SHAPE_PATHS: &str = "shape";
 /// (`sensitivity_steps`) starts from it (T2607). The single path
 /// [`ALL_PATHS`] stands for every model path of the model, in
 /// [`volar_io::avl::model_paths`]' order (T2609), and [`SHAPE_PATHS`] for
-/// those that change the airplane's shape (T2642).
+/// those that change the airplane's shape (T2642). The header values a run
+/// case of a run file holds its own of are refused, and [`ALL_PATHS`]
+/// leaves them out (T3244, [`volar_io::sweep::held_sensitivity`]).
 ///
 /// # Errors
 /// As [`run_sweep_file`]; [`RunSweepError::Sensitivity`] for a path the
@@ -4105,9 +4114,19 @@ pub fn base_sensitivities(
         let at = sweep.sensitivities.iter().position(|s| s == p)?;
         control.steps.get(at).copied()
     };
-    let every;
+    let held = |p: &String| match &case.run {
+        volar_io::case::RunFile::Read { tables, .. } if ir <= tables.nrun => {
+            volar_io::sweep::held_sensitivity(p, ir, &case.run_path)
+        }
+        _ => None,
+    };
+    if let Some(message) = paths.iter().find_map(held) {
+        return Err(RunSweepError::Sensitivity(message));
+    }
+    let mut every;
     let paths = if paths == [ALL_PATHS] {
         every = volar_io::avl::model_paths(&case.avl);
+        every.retain(|p| held(p).is_none());
         &every
     } else if paths == [SHAPE_PATHS] {
         every = volar_io::avl::shape_paths(&case.avl);
