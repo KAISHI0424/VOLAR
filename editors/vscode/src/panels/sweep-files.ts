@@ -467,33 +467,15 @@ export function parseParameterBlocks(
   return out;
 }
 
-/** T2643: the notification while the program looks for the strongest dimensions. */
-export const STRONGEST_TITLE = (column: string): string => `VOLAR: finding the dimensions ${column} changes most with`;
+/** T3378: the notification while the program works out sensitivities. */
+export const SENSITIVITIES_TITLE = "VOLAR: working out sensitivities";
 
-/** T2643: `volar`'s arguments for the ten dimensions `column` changes most with, in the sweep file `file`. */
-export function strongestArgs(file: string, column: string): string[] {
-  return ["sweep", file, "--sensitivities", "shape", "--sort", column, "--top", "10", "--columns", column, "--json"];
-}
-
-/** T2643: what that run gave: the program's JSON, or why there is none. */
-export function strongestAnswer(
-  e: (Error & { readonly code?: unknown }) | null,
-  stdout: string,
-  stderr: string,
-): { readonly json?: unknown; readonly error?: string } {
-  if (e?.name === "AbortError") {
-    return { error: "Cancelled." };
+/** T3378: a `volar/sweepSensitivities` answer: the program's JSON, or why there is none. */
+export function sensitivitiesAnswer(
+  a: { readonly sensitivities?: unknown; readonly error?: unknown } | null,
+): { readonly json: unknown } | { readonly error: string } {
+  if (typeof a?.sensitivities === "object" && a.sensitivities !== null) {
+    return { json: a.sensitivities };
   }
-  if (e?.code === "ENOENT") {
-    return { error: "can't find the volar program: set volar.cliPath, or add it to PATH" };
-  }
-  if (e !== null) {
-    // A program that did not start wrote nothing.
-    return { error: stderr.trimEnd() === "" ? e.message : stderr.trimEnd() };
-  }
-  try {
-    return { json: JSON.parse(stdout) as unknown };
-  } catch {
-    return { error: "volar sweep did not answer in JSON: is it this version's?" };
-  }
+  return { error: typeof a?.error === "string" ? a.error : "No answer from the language server." };
 }

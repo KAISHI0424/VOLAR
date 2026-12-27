@@ -856,12 +856,14 @@ its buttons:
   alpha = 1, in row 4: 0.0052", again **for each** value of a parameter if you
   like, and with **Open row**. The plot has a larger ring at each point found
   when it shows that output.
-- **Strongest dimensions** lists the ten dimensions of the model (chords,
-  positions, twists and the like) that an output changes most with, and by how
-  much for one percent more of each. **Sweep this** adds one as a parameter,
-  one percent either way. It solves the run case again for every dimension
-  (`volar sweep --sensitivities shape`): seconds for a small model, many
-  minutes for one with hundreds of dimensions, and the notification cancels it.
+- **Sensitivities** lists the dimensions of the model (chords, positions, twists
+  and the like) that an output changes most with, and by how much it and the
+  other outputs change for one percent more of each. Picking another output
+  sorts them again at once; name some model paths, or `all`, to ask for those.
+  **Sweep this** adds one as a parameter, one percent either way. It solves the
+  run case again for every path (`volar sweep --sensitivities`), as the form
+  stands, saved or not: seconds for a small model, many minutes for one with
+  hundreds of dimensions, and **Cancel** ends it.
 
 A run case the run file does not have gets a note under **Run case** in
 the words of `volar sweep` and of the text editor's error on the `case`

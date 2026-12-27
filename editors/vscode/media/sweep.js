@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, shortNumber, strongestOutputs, strongestRows, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, PLOT, allMarks, bestMarks, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
@@ -279,11 +279,24 @@ function showPreview(points) {
   vscode.postMessage({ type: "previewed", rows: p.rows.length, beyond: beyond(), farRight: farRight(box) });
 }
 
-// T2643: the last answer on the strongest dimensions, kept across redraws, the
-// output picked, and whether one is being worked out.
-let strongest = { shown: false, column: null, reply: null, busy: false };
+// T2643, T3378: the last answer on the sensitivities, kept across redraws, the
+// output it is sorted by, the paths asked for as typed, whether all the rows
+// are listed, and whether an answer is being worked out.
+let strongest = { shown: false, column: null, paths: "", all: false, reply: null, busy: false };
 
-/** The strongest dimensions: the output to pick, and the last answer's rows. */
+/** How many of the sensitivities show before "Show all". */
+const STRONGEST_ROWS = 10;
+
+/** Tell the extension what the sensitivities show (its tests read it). */
+function reportStrongest() {
+  if (strongest.reply !== null) {
+    const { caption, columns, rows, failed } = strongestRows(strongest.reply, answer, strongest.column);
+    const listed = document.querySelectorAll("#strongest tr.dimension").length;
+    vscode.postMessage({ type: "strongest-shown", caption, columns, dimensions: rows, failed, listed });
+  }
+}
+
+/** The sensitivities: the output to sort by, the paths, and the last answer's rows. */
 function showStrongest() {
   const box = document.getElementById("strongest");
   if (box === null || !strongest.shown) {
@@ -291,7 +304,10 @@ function showStrongest() {
   }
   const names = strongestOutputs(answer);
   const pick = el("select", { class: "strongest-column", "aria-label": "Output", onchange: (e) => {
+    // T3378: one answer has every output.
     strongest.column = e.target.value;
+    showStrongest();
+    reportStrongest();
   } });
   for (const n of names) {
     const o = el("option", { value: n }, n);
@@ -299,28 +315,52 @@ function showStrongest() {
     pick.append(o);
   }
   strongest.column = pick.value;
+  const paths = el("input", {
+    class: "strongest-paths",
+    type: "text",
+    spellcheck: "false",
+    "aria-label": "Paths",
+    placeholder: "every dimension",
+    title: "Model paths, as Wing.section2.chord, separated by commas; all: every number of the model; empty: every dimension",
+    list: "strongest.names",
+  });
+  paths.value = strongest.paths;
+  const offered = ["all", ...namesFor(answer, "output.sensitivities")];
+  const suggested = el("datalist", { id: "strongest.names" });
+  const fill = () => suggested.replaceChildren(...listCompletions(paths.value, offered).map((v) => el("option", { value: v })));
+  fill();
+  paths.addEventListener("input", () => {
+    strongest.paths = paths.value;
+    fill();
+  });
   const find = el("button", {
-    title: "volar sweep FILE --sensitivities shape: solves the run case again for each dimension, minutes for a large model",
-    onclick: () => {
-      strongest = { ...strongest, reply: null, busy: true };
-      vscode.postMessage({ type: "strongest", column: strongest.column });
-      showStrongest();
-    },
+    title: "volar sweep FILE --sensitivities: solves the run case again for each path, minutes for a large model",
   }, "Find");
   find.disabled = strongest.busy;
-  box.replaceChildren(el("p", { class: "strongest-of" }, "Which dimensions change ", pick, " the most? ", find));
+  box.replaceChildren(el("form", {
+    class: "strongest-of",
+    onsubmit: (e) => {
+      e.preventDefault();
+      strongest = { ...strongest, all: false, reply: null, busy: true };
+      vscode.postMessage({ type: "strongest", column: strongest.column, paths: sensitivityPaths(strongest.paths) });
+      showStrongest();
+    },
+  }, "What changes ", pick, " the most, of ", paths, suggested, "? ", find));
   if (strongest.busy) {
-    box.append(el("p", { role: "status" }, "Working it out; the notification can cancel it."));
+    box.append(el("p", { role: "status" }, "Working it out. ", el("button", {
+      class: "cancel-strongest",
+      onclick: () => vscode.postMessage({ type: "cancel-strongest" }),
+    }, "Cancel")));
   }
   if (strongest.reply === null) {
     return;
   }
-  const { caption, rows } = strongestRows(strongest.reply, answer);
+  const { caption, columns, rows, failed } = strongestRows(strongest.reply, answer, strongest.column);
   box.append(el("p", { class: "strongest-caption", role: "status" }, caption));
   if (rows.length > 0) {
     const table = el("table", { class: "preview strongest" });
-    table.append(el("tr", {}, ...["Dimension", "Value", `${strongest.reply.column} for +1%`, ""].map((h) => el("th", {}, h))));
-    for (const r of rows) {
+    table.append(el("tr", {}, ...["Dimension", "", "Value", ...columns.map((c) => `${c} for +1%`)].map((h) => el("th", {}, h))));
+    for (const r of strongest.all ? rows : rows.slice(0, STRONGEST_ROWS)) {
       const change = onePercentParameter(answer, r.path, r.value);
       const button = el("button", {
         class: "sweep-this",
@@ -333,9 +373,24 @@ function showStrongest() {
         },
       }, "Sweep this");
       button.disabled = !r.sweep;
-      table.append(el("tr", {}, el("td", {}, r.path), el("td", {}, shortNumber(r.value)), el("td", {}, shortNumber(r.change)), el("td", {}, button)));
+      // Three digits: more would be the step's error in some of them.
+      const changes = r.changes.map((c) => el("td", {}, c === null ? "" : shortNumber(Number(c.toPrecision(3)))));
+      table.append(el("tr", { class: "dimension" }, el("td", {}, r.path), el("td", {}, button), el("td", {}, shortNumber(r.value)), ...changes));
     }
     box.append(wide(table));
+  }
+  if (!strongest.all && rows.length > STRONGEST_ROWS) {
+    box.append(el("p", {}, el("button", {
+      class: "all-strongest",
+      onclick: () => {
+        strongest.all = true;
+        showStrongest();
+        reportStrongest();
+      },
+    }, `Show all ${rows.length}`)));
+  }
+  for (const f of failed) {
+    box.append(el("p", { class: "note strongest-failed" }, `${f.path}: ${f.error}`));
   }
 }
 
@@ -806,12 +861,12 @@ function draw() {
   // T2643: under the form, as the summary.
   const strongestButton = el("button", {
     class: "show-strongest",
-    title: trusted ? "The dimensions of the model an output changes most with" : "Trust the folder to run volar",
+    title: trusted ? "What of the model an output changes most with" : "Trust the folder to run volar",
     onclick: () => {
       strongest.shown = true;
       showStrongest();
     },
-  }, "Strongest dimensions");
+  }, "Sensitivities");
   strongestButton.disabled = !trusted;
   root.append(el("div", { class: "actions" }, run, previewButton, summaryButton, resultsButton, strongestButton, el("span", { class: "points", role: "status" }, pointsText(answer))));
   root.append(el("div", { id: "preview" }));
@@ -850,17 +905,29 @@ window.addEventListener("message", (e) => {
   } else if (m.type === "summary") {
     showSummary(m.reply);
   } else if (m.type === "strongest") {
-    strongest = { ...strongest, shown: true, column: m.reply.column, reply: m.reply, busy: false };
+    strongest = { ...strongest, shown: true, reply: m.reply, busy: false };
     showStrongest();
-    const { caption, rows } = strongestRows(m.reply, answer);
-    vscode.postMessage({ type: "strongest-shown", caption, dimensions: rows });
+    reportStrongest();
   } else if (m.type === "press-strongest") {
     // For the tests.
     document.querySelector("button.show-strongest").click();
+    if (m.press !== undefined) {
+      document.querySelector(`#strongest button.${m.press}`).click();
+      return;
+    }
+    if (m.paths !== undefined) {
+      // Asked for before its answer shows: no report of the one there is.
+      strongest = { ...strongest, reply: null };
+      const paths = document.querySelector(".strongest-paths");
+      paths.value = m.paths;
+      paths.dispatchEvent(new Event("input"));
+    }
     const pick = document.querySelector(".strongest-column");
     pick.value = m.column;
     pick.dispatchEvent(new Event("change"));
-    document.querySelector(".strongest-of button").click();
+    if (m.paths !== undefined) {
+      document.querySelector(".strongest-of button").click();
+    }
   } else if (m.type === "press-sweep-this") {
     // For the tests.
     document.querySelectorAll("#strongest button.sweep-this")[m.row]?.click();

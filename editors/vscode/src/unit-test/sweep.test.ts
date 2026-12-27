@@ -25,8 +25,7 @@ import {
   starterSweep,
   sweepCsvName,
   sweepKinds,
-  strongestAnswer,
-  strongestArgs,
+  sensitivitiesAnswer,
   summaryWatch,
 } from "../panels/sweep-files";
 import { tableMarkdown } from "../panels/results-tables";
@@ -94,10 +93,17 @@ interface FormModule {
   reachChoices(r: unknown, a: unknown): { columns: string[]; per: string[]; chosen: string };
   strongestOutputs(a: unknown): string[];
   onePercentParameter(a: unknown, path: string, value: number): unknown;
+  sensitivityPaths(text: string): string[];
   strongestRows(
     r: unknown,
     a: unknown,
-  ): { caption: string; rows: { path: string; value: number; change: number; sweep: boolean }[] };
+    column: string,
+  ): {
+    caption: string;
+    columns: string[];
+    rows: { path: string; value: number; changes: (number | null)[]; sweep: boolean }[];
+    failed: { path: string; error: string }[];
+  };
   reachLines(r: unknown): { text: string; row: number | null }[];
   bestLines(r: unknown, a?: unknown): { text: string; row: number | null }[];
   captionLinks(r: unknown): { before: string; rows: number[]; after: string } | null;
@@ -2584,7 +2590,7 @@ test("T2621: the row with an output's least or greatest value, in sentences", as
   assert.deepStrictEqual(f.bestLines(null), [{ text: "No answer from the language server.", row: null }]);
 });
 
-test("T2643: the strongest dimensions and the parameter each becomes", async () => {
+test("T2643: the sensitivities sorted by an output, and the parameter each becomes", async () => {
   const f = await form();
   // full.json's columns; without any, AVL's own; never a mode's.
   assert.deepStrictEqual(f.strongestOutputs(answer("full")), ["CL", "Cm"]);
@@ -2625,46 +2631,89 @@ test("T2643: the strongest dimensions and the parameter each becomes", async () 
   assert.deepStrictEqual(add(sweep("zip", count), 10), { kind: "count", start: 9.9, stop: 10.1, count: 7 });
   assert.deepStrictEqual(add(sweep("lhs", { kind: "bounds" }), 10), { kind: "bounds", start: 9.9, stop: 10.1 });
 
-  const path = (p: string, value: number, CL: number | null, error: string | null = null) => ({
+  // T3378: sorted by the output picked, as `--sort` does: a value of zero
+  // after the others, then an undefined derivative; the failed ones apart.
+  const path = (p: string, value: number, CL: number | null, Cm: number, error: string | null = null) => ({
     path: p,
     value,
-    derivatives: error === null ? { CL } : null,
+    derivatives: error === null ? { CL, Cm, e: 1, CY: 1e-16 } : null,
+    bounds: error === null ? { CL: 1e-9, Cm: 1e-9, e: 1e-9, CY: 1e-15 } : null,
     error,
   });
   const json = {
     case: 2,
-    paths: [path("B.y", 5, 0.069), path("A.x", 2, -0.5), path("C.z", 0, 3), path("D", 1, null), path("E", 1, 1, "no")],
-  };
-  const got = f.strongestRows({ column: "CL", json }, sweep("factorial", list));
-  assert.strictEqual(got.caption, "CL in run case 2 changes most with these dimensions:");
-  assert.deepStrictEqual(
-    got.rows.map((r) => [r.path, r.value, Number(r.change.toPrecision(12)), r.sweep]),
-    [
-      ["B.y", 5, 0.00345, true],
-      ["A.x", 2, -0.01, false],
-      ["C.z", 0, 0, false],
+    columns: ["Cm", "CL", "e", "CY"],
+    paths: [
+      path("D", 1, null, 0.02),
+      path("C.z", 0, 3, 5),
+      path("B.y", 5, 0.069, -4),
+      path("A.x", 2, -0.5, 0.1),
+      path("E", 1, 1, 1, "no"),
     ],
+  };
+  // The sweep's own columns, those it has; without any, AVL's.
+  const own = { ...sweep("factorial", list).sweep, columns: ["CL", "CD", "Cm"].map((name) => ({ name })) };
+  const rowsBy = (column: string, a: unknown) => {
+    const got = f.strongestRows({ json }, a, column);
+    assert.strictEqual(got.caption, `${column} in run case 2 changes most with these:`);
+    assert.deepStrictEqual(got.failed, [{ path: "E", error: "no" }]);
+    const changes = (r: (typeof got.rows)[number]) =>
+      r.changes.map((c) => (c === null ? null : Number(c.toPrecision(12))));
+    return { columns: got.columns, rows: got.rows.map((r) => [r.path, r.value, changes(r), r.sweep]) };
+  };
+  assert.deepStrictEqual(rowsBy("CL", { sweep: own }), {
+    columns: ["CL", "Cm"],
+    rows: [
+      ["A.x", 2, [-0.01, 0.002], false],
+      ["B.y", 5, [0.00345, -0.2], true],
+      ["C.z", 0, [0, 0], false],
+      ["D", 1, [null, 0.0002], true],
+    ],
+  });
+  assert.deepStrictEqual(rowsBy("Cm", null), {
+    columns: ["Cm", "CL", "CY", "e"],
+    rows: [
+      ["B.y", 5, [-0.2, 0.00345, 0, 0.05], true],
+      ["A.x", 2, [0.002, -0.01, 0, 0.02], true],
+      ["D", 1, [0.0002, null, 0, 0.01], true],
+      ["C.z", 0, [0, 0, 0, 0], false],
+    ],
+  });
+  // Round-off, within its error bound: nothing changes it.
+  const side = f.strongestRows({ json }, null, "CY");
+  assert.strictEqual(side.caption, "None of these changes CY in run case 2.");
+  assert.deepStrictEqual(
+    side.rows.map((r) => r.changes[0]),
+    [0, 0, 0, 0],
   );
-  assert.deepStrictEqual(f.strongestRows({ column: "CL", json: { case: 1, paths: [] } }, null), {
-    caption: "No dimension of the model changes CL.",
-    rows: [],
+  const none = { columns: [], rows: [], failed: [] };
+  // An output added to the form since.
+  assert.deepStrictEqual(f.strongestRows({ json: { ...json, paths: [] } }, null, "CD"), {
+    ...none,
+    caption: "This answer does not have CD: press Find again.",
   });
-  assert.deepStrictEqual(f.strongestRows({ column: "CL", error: "Cancelled." }, null), {
-    caption: "Cancelled.",
-    rows: [],
+  assert.deepStrictEqual(f.strongestRows({ json: { ...json, columns: ["CL"], paths: [] } }, null, "CL"), {
+    ...none,
+    columns: ["CL"],
+    caption: "No path was solved.",
   });
+  assert.deepStrictEqual(f.strongestRows({ error: "Cancelled." }, null, "CL"), { ...none, caption: "Cancelled." });
 });
 
-test("T2643: the program's arguments and its answer", () => {
-  const args = strongestArgs("/w/a b.sweep.toml", "CLa").join(" ");
-  assert.strictEqual(args, "sweep /w/a b.sweep.toml --sensitivities shape --sort CLa --top 10 --columns CLa --json");
-  assert.deepStrictEqual(strongestAnswer(null, '{"case":1}\n', "a note\n"), { json: { case: 1 } });
-  assert.match(strongestAnswer(null, "path,value\n", "").error ?? "", /^volar sweep did not answer in JSON/);
-  const failed = Object.assign(new Error("Command failed: volar"), { code: 1 });
-  assert.deepStrictEqual(strongestAnswer(failed, "", "volar sweep: no\n"), { error: "volar sweep: no" });
-  assert.deepStrictEqual(strongestAnswer(failed, "", ""), { error: "Command failed: volar" });
-  const missing = Object.assign(new Error("spawn volar ENOENT"), { code: "ENOENT" });
-  assert.match(strongestAnswer(missing, "", "").error ?? "", /^can't find the volar program: /);
-  const cancelled = Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
-  assert.deepStrictEqual(strongestAnswer(cancelled, "", "half"), { error: "Cancelled." });
+test("T3378: the server's answer, as the program's JSON or why there is none", () => {
+  const json = { case: 1, columns: ["CL"], paths: [] };
+  assert.deepStrictEqual(sensitivitiesAnswer({ sensitivities: json, error: null }), { json });
+  const error = "volar sweep: --sensitivities: `Nose` is no model path";
+  assert.deepStrictEqual(sensitivitiesAnswer({ sensitivities: null, error }), { error });
+  for (const none of [null, {}, { sensitivities: null, error: null }]) {
+    assert.deepStrictEqual(sensitivitiesAnswer(none), { error: "No answer from the language server." });
+  }
+});
+
+test("T3378: the paths asked for", async () => {
+  const f = await form();
+  assert.deepStrictEqual(f.sensitivityPaths(""), ["shape"]);
+  assert.deepStrictEqual(f.sensitivityPaths(" , "), ["shape"]);
+  assert.deepStrictEqual(f.sensitivityPaths("all"), ["all"]);
+  assert.deepStrictEqual(f.sensitivityPaths(" Sref,Outer Wing.scale_y ,"), ["Sref", "Outer Wing.scale_y"]);
 });

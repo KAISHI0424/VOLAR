@@ -1325,7 +1325,7 @@ export function bestLines(reply, answer) {
 }
 
 /**
- * T2643: the outputs whose strongest dimensions the form can ask for: the
+ * T2643: the outputs that the form's sensitivities can be sorted by: the
  * file's columns that have sensitivities, else AVL's totals and derivatives.
  */
 export function strongestOutputs(answer) {
@@ -1357,30 +1357,56 @@ export function onePercentParameter(answer, path, value) {
 }
 
 /**
- * T2643: the answer to "Strongest dimensions" (`{column, json, error}`, with
- * `json` what `volar sweep FILE --sensitivities shape --sort COLUMN --top 10
- * --columns COLUMN --json` prints) as a caption and rows: each path, its
- * value, how much the output changes for one percent more of it, and
- * whether it can be swept (its value is not zero and the sweep doesn't have
- * it yet).
+ * T3378: the paths that the "Sensitivities" line's field `text` asks for, a
+ * comma-separated list; every dimension (`shape`) when it is empty.
  */
-export function strongestRows(reply, answer) {
+export function sensitivityPaths(text) {
+  const paths = text.split(",").map((p) => p.trim()).filter((p) => p !== "");
+  return paths.length > 0 ? paths : ["shape"];
+}
+
+/**
+ * T2643, T3378: the answer to "Sensitivities" (`{json}`, what `volar sweep
+ * FILE --sensitivities PATH,... --json` prints, or `{error}`) as a caption and
+ * rows, sorted by the output `column` as `--sort COLUMN` does: each path, its
+ * value, how much each output of `columns` (`column` first) changes for one
+ * percent more of it (null: undefined; 0 for a derivative within its own
+ * error bound, the round-off of a symmetric airplane's CY), and whether it can be swept (its
+ * value is not zero and the sweep doesn't have it yet); then the paths that
+ * failed, each with why.
+ */
+export function strongestRows(reply, answer, column) {
   if (typeof reply?.error === "string") {
-    return { caption: reply.error, rows: [] };
+    return { caption: reply.error, columns: [], rows: [], failed: [] };
   }
-  const { column, json } = reply;
+  const { json } = reply;
+  const failed = json.paths.filter((p) => p.error !== null).map(({ path, error }) => ({ path, error }));
+  if (!json.columns.includes(column)) {
+    return { caption: `This answer does not have ${column}: press Find again.`, columns: [], rows: [], failed };
+  }
+  const others = strongestOutputs(answer).filter((c) => c !== column && json.columns.includes(c));
+  const columns = [column, ...others];
+  const change = (p, c) => {
+    const d = p.derivatives[c];
+    if (typeof d !== "number") {
+      return null;
+    }
+    return Math.abs(d) <= (p.bounds?.[c] ?? 0) ? 0 : 0.01 * p.value * d;
+  };
   const swept = new Set((answer?.sweep?.parameters ?? []).map((p) => p.path));
   const rows = json.paths
-    .filter((p) => p.error === null && typeof p.derivatives?.[column] === "number")
+    .filter((p) => p.error === null)
     .map((p) => ({
       path: p.path,
       value: p.value,
-      change: 0.01 * p.value * p.derivatives[column],
+      changes: columns.map((c) => change(p, c)),
       sweep: p.value !== 0 && !swept.has(p.path),
     }));
-  const caption =
-    rows.length === 0
-      ? `No dimension of the model changes ${column}.`
-      : `${column} in run case ${json.case} changes most with these dimensions:`;
-  return { caption, rows };
+  const size = (r) => (r.changes[0] === null ? -1 : Math.abs(r.changes[0]));
+  rows.sort((a, b) => size(b) - size(a));
+  if (rows.length === 0 || size(rows[0]) <= 0) {
+    const caption = rows.length === 0 ? "No path was solved." : `None of these changes ${column} in run case ${json.case}.`;
+    return { caption, columns, rows, failed };
+  }
+  return { caption: `${column} in run case ${json.case} changes most with these:`, columns, rows, failed };
 }
