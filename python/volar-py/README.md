@@ -208,7 +208,10 @@ arrays, `t` in seconds and the changes of `u`, `w`, `q`, `theta`, `v`, `p`,
 `r`, `phi`, `x`, `y`, `z` and `psi` from the trimmed state (radians, or with
 `degrees=True` degrees, named `q_deg` and so on). `doublet=0.5` holds the step
 for half a second and its negative for another half; `gust="w"` in place of
-`control` moves the air along a body axis at `step` instead. `time=10` and
+`control` moves the air along a body axis at `step` instead.
+`damper=("rudder", "r", -20)` puts a yaw damper to work besides, the loop of
+`volar.loop_margins` below, and adds how far it turns the rudder as `damper`; `washout=1`
+gives it a washout filter. `time=10` and
 `dt=0.1` set the times, and the options that build the system (`designs`,
 `approximate`, `rate_terms`, `lag`, `lag_pairs`, `polars` and those that go with
 it) are those of `volar.modes`.

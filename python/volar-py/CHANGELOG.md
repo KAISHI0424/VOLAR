@@ -9,7 +9,8 @@ New functions:
 - `volar.compare_tables`: two tables of `volar.grid` or `volar.sweep` beside
   each other, each output with its largest change.
 - `volar.response`: the time history after a control step, a doublet or a
-  gust, as numpy columns.
+  gust, as numpy columns; `damper=("rudder", "r", -20)` puts a damper to work
+  (`washout=T` with a washout filter), to compare a gust with it and without.
 - `volar.frequency_response`: each state's gain and phase to a control or a
   gust over a list of frequencies.
 - `volar.frequency_summary`: each state's largest gain, where it is, and the

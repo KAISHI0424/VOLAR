@@ -3415,6 +3415,34 @@ def test_response_equals_the_cli(sample):
     assert len(set(told)) >= len(told) - 1
 
 
+@pytest.mark.parametrize("sample, damper", [("bd", ("rudder", "r", -20.0)), ("supra", ("elevator", "q", -1.5))])
+def test_response_with_a_damper_equals_the_cli(sample, damper):
+    path = RUNS / f"{sample}.avl"
+    control, state, gain = damper
+    told = set()
+    for kwargs, args in [
+        ({"gust": "v", "step": 1.0}, ["--gust=v", "--step=1"]),
+        ({"gust": "w", "step": -2.0, "case": 2}, ["--gust=w", "--step=-2", "--case=2"]),
+        ({"control": control, "step": 1.5}, [f"--control={control}", "--step=1.5"]),
+        ({"control": control, "step": 1.5, "doublet": 0.5}, [f"--control={control}", "--step=1.5", "--doublet=0.5"]),
+    ]:
+        alone = volar.response(path, time=4, **kwargs)
+        assert "damper" not in alone
+        for more, flags in [({}, []), ({"washout": 1.5}, ["--washout=1.5"]), ({"washout": 1.5, "degrees": True}, ["--washout=1.5", "--degrees"])]:
+            line = [VOLAR, "response", str(path), "-q", "--time=4", *args, f"--damper={control}:{state}={gain}", *flags]
+            out = subprocess.run(line, check=True, capture_output=True, text=True).stdout
+            got = volar.response(path, time=4, damper=damper, **kwargs, **more)
+            assert list(got)[-1] == "damper"
+            same_columns(got, out)
+            told.add(out)
+            # A gain of zero is the airplane alone.
+            still = volar.response(path, time=4, damper=(control, state, 0), **kwargs, **more)
+            assert still.pop("damper").tolist() == [0.0] * 41
+            if "degrees" not in more:
+                assert {k: v.tobytes() for k, v in still.items()} == {k: v.tobytes() for k, v in alone.items()}
+    assert len(told) == 12
+
+
 def test_response_with_polars_and_designs_equals_the_cli(tmp_path):
     folder = ROOT / "tests" / "data" / "polars"
     for f in [*RUNS.glob("*.dat"), *folder.glob("*.csv"), folder / "test.polars", folder / "test.run"]:
@@ -3463,6 +3491,10 @@ def test_response_refusals():
         ({**on, "approximate": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
         ({**on, "karman_tsien": True}, "karman_tsien needs polars"),
         ({**on, "designs": {"twist": math.nan}}, "twist must be finite"),
+        ({**on, "washout": 1.0}, "washout needs damper"),
+        ({**on, "damper": ("rudder", "r", 1), "washout": 0}, "washout must be a finite number above zero"),
+        ({**on, "damper": ("rudder", "r", math.inf)}, "gain must be finite"),
+        ({**on, "damper": ("rudder", "yaw", 1)}, "state must be one of u, w, q, theta, v, p, r, phi, x, y, z, psi, not \"yaw\""),
     ]:
         with pytest.raises(ValueError) as e:
             volar.response(path, **kwargs)
@@ -3475,12 +3507,15 @@ def test_response_refusals():
         ({"control": "flap"}, ["--control=flap"]),
         ({"control": "elevator", "case": 9}, ["--control=elevator", "--case=9"]),
         ({"control": "elevator", "designs": {"twist": 1.0}}, ["--control=elevator", "--design=twist=1"]),
+        ({"gust": "v", "damper": ("flap", "r", 1)}, ["--gust=v", "--damper=flap:r=1"]),
+        ({"gust": "v", "damper": ("rudder", "q", 1)}, ["--gust=v", "--damper=rudder:q=1"]),
+        ({"gust": "v", "damper": ("rudder", "q", 1), "degrees": True}, ["--gust=v", "--damper=rudder:q=1", "--degrees"]),
     ]:
         out = subprocess.run([VOLAR, "response", str(path), "-q", "--step=1", *args], capture_output=True, text=True)
         assert out.returncode == 1
         with pytest.raises(ValueError) as e:
             volar.response(path, step=1, **kwargs)
-        assert f"volar response: {e.value}\n" == out.stderr.replace("--design twist=1: ", "")
+        assert f"volar response: {e.value}\n" == out.stderr.replace("--design twist=1: ", "").replace("--damper: ", "")
 
 
 @pytest.mark.parametrize("sample", ["plane", "supra"])

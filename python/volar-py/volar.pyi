@@ -2207,6 +2207,8 @@ def response(
     time: float = 10.0,
     dt: float = 0.1,
     degrees: bool = False,
+    damper: Optional[tuple[str, str, float]] = None,
+    washout: Optional[float] = None,
     designs: Optional[Mapping[str, float]] = None,
     approximate: bool = False,
     rate_terms: bool = False,
