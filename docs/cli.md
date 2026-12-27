@@ -344,6 +344,7 @@ Usage: `volar modes [OPTIONS] <FILE>`
 | `--cm-zero` | `<CONTROL>` |  | Trim this control of each case to zero pitching moment (Cm), as volar trim --cm-zero does; may be repeated |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control of each case to zero rolling moment, as volar trim --roll-zero does; may be repeated |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control of each case to zero yawing moment, as volar trim --yaw-zero does; may be repeated |
+| `--cg` | `<X>` |  | Put each case's center of gravity at this x, as volar trim --cg does (the run case's X_cg); the mass and the inertia stay |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale), as OPER's DE command does before MODE; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
 | `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |

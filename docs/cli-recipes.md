@@ -1227,8 +1227,8 @@ $ volar sweep --summary static-margin.csv --first static_margin=0.1 --between
 
 The answer is 67.00 feet: 10 % of 11 feet ahead of the neutral point.
 
-`volar modes --table --levels` on a .run file with a place ahead of it says how
-well the airplane flies there ([dynamics.md](dynamics.md)).
+`volar modes --table --levels` with `--cg` ahead of it says how well the
+airplane flies there ([dynamics.md](dynamics.md)).
 
 ## The least sweep angle that clears drag rise
 

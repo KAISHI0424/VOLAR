@@ -894,6 +894,10 @@ pub enum Command {
         /// trim --yaw-zero does; may be repeated
         #[arg(long = "yaw-zero", value_name = "CONTROL")]
         yaw_zero: Vec<String>,
+        /// Put each case's center of gravity at this x, as volar trim --cg
+        /// does (the run case's X_cg); the mass and the inertia stay
+        #[arg(long = "cg", value_name = "X", value_parser = finite, allow_negative_numbers = true)]
+        x_cg: Option<f64>,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale), as OPER's DE command does before MODE; may
         /// be given once per design variable (they are zero otherwise, as
@@ -914,7 +918,7 @@ pub enum Command {
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a VOLAR addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero", "apparent_about_cg", "fresh"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero", "x_cg", "apparent_about_cg", "fresh"])]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)
