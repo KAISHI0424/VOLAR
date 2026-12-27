@@ -443,6 +443,10 @@ every run case's, as AVL's own file, to lay over another plot, and **Save CSV**
 the curves as a table, a row per value and mode with its damping ratio and
 natural frequency.
 
+**A washout filter:** in the sweep box of a damper, **washout** puts a filter of
+that time constant (in seconds) into its loop, which lets a lasting rate
+through. The filter's own mode has open circles.
+
 **Levels along the sweep:** with the `volar.levels` setting, the lines above the
 plot give each mode's MIL-F-8785C level and the values at which it changes, and a dot below Level 1 is marked: a
 square at level 2, a triangle at level 3, a cross where it is worse. **Save CSV**

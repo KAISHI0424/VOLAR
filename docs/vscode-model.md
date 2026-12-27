@@ -476,7 +476,7 @@ optionally `"sectionPolars"`, `"forceOptions"` and (T3335) `"levels"`, as
 | `speed` | `--speed` | `"level": true` for `--level`, `"trimEach": true` for `--trim-each` (with `sectionPolars`) |
 | `mass` | `--mass` | |
 | `cg` | `--cg` | |
-| `loop` | `--loop` | `"control"` and `"state"`, the damper's; `"degrees": true` for `--degrees` |
+| `loop` | `--loop` | `"control"` and `"state"`, the damper's; `"degrees": true` for `--degrees`, `"washout": "4"` for `--washout 4` (T3347) |
 
 `"crossings": true` in `sweep` is `--crossings` for any of them but with
 `"trimEach"`, which the command refuses beside it.

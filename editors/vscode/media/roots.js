@@ -196,7 +196,9 @@ export function sweepCurves(result) {
     end();
   }
   const loop = result.loop ?? null;
-  const name = loop === null ? parameter : `gain of ${loop.control} on ${loop.state}`;
+  // T3344: with a washout filter, its time constant.
+  const washed = typeof loop?.washout === "number" ? ` (washout ${loop.washout} s)` : "";
+  const name = loop === null ? parameter : `gain of ${loop.control} on ${loop.state}${washed}`;
   // T3166: with section polars, whether each speed is trimmed again or takes the run case's trimmed state.
   const trims = parameter !== "velocity" || typeof result.polars !== "string" ? null : Array.isArray(result.trims);
   // T3294: where a mode turns unstable or stable; not asked for with a trim at each speed.

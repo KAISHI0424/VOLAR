@@ -132,6 +132,8 @@ fn every_sweep_is_volar_locus_json() {
     let gain = json!({"parameter": "loop", "control": "elevator", "state": "q", "range": "-1:0:3"});
     let mut degrees = gain.clone();
     degrees["degrees"] = json!(true);
+    let mut washed = gain.clone();
+    washed["washout"] = json!(" 0.5 ");
     let mut seen: Vec<Value> = Vec::new();
     for (case, sweep, args, columns, rows) in [
         (1, &speed, vec!["--speed", "20:60:5"], "velocity", 5),
@@ -157,6 +159,13 @@ fn every_sweep_is_volar_locus_json() {
             1,
             &degrees,
             vec!["--loop", "q=-1:0:3", "--control", "elevator", "--degrees"],
+            "gain",
+            3,
+        ),
+        (
+            1,
+            &washed,
+            vec!["--loop=q=-1:0:3", "--control=elevator", "--washout=0.5"],
             "gain",
             3,
         ),
@@ -303,6 +312,12 @@ fn what_is_refused() {
         ),
         (
             1,
+            json!({"parameter": "loop", "control": "elevator", "state": "q", "range": "0:1:2",
+                "washout": "0"}),
+            vec!["--loop=q=0:1:2", "--control=elevator", "--washout=0"],
+        ),
+        (
+            1,
             json!({"parameter": "mass", "range": "1:2:2", "level": true}),
             vec!["--mass=1:2:2", "--level"],
         ),
@@ -337,6 +352,11 @@ fn what_is_refused() {
         (
             "sweep",
             json!({"parameter": "loop", "range": "0:1:2", "control": "elevator"}),
+        ),
+        (
+            "sweep",
+            json!({"parameter": "loop", "range": "0:1:2", "control": "elevator", "state": "q",
+                "washout": 4}),
         ),
         (
             "sweep",

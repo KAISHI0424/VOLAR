@@ -87,7 +87,7 @@ export function levelLines(curves) {
  * and `dots`, where its points are: `{x, y, dot, low: true}`. Each line has its
  * mode's name beside one of its points, the last one if there is room.
  */
-function lowerSvg(lower, box, colour, xName, levelOf) {
+function lowerSvg(lower, box, colour, xName, levelOf, isFilter) {
   const { x, y } = lower;
   const across = (v) => box.left + ((v - x.min) / (x.max - x.min)) * (box.right - box.left);
   const up = (v) => box.bottom - ((v - y.min) / (y.max - y.min)) * (box.bottom - box.top);
@@ -110,7 +110,7 @@ function lowerSvg(lower, box, colour, xName, levelOf) {
     ...at
       .filter((l) => l.length > 1)
       .map((l) => `<path class="curve lower ${colour}" d="${pathOf(l.map((p) => [p.x, p.y]))}"/>`),
-    ...dots.map((d) => `<circle class="curve lower ${colour}" cx="${d.x.toFixed(2)}" cy="${d.y.toFixed(2)}" r="1"/>`),
+    ...dots.map((d) => bead(d, `lower ${colour}`, isFilter(d.dot), 1)),
     ...dots.map((d) => levelMark(d.x, d.y, levelOf(d.dot), colour)),
     ...lower.marks.map((m) => ring(across(m.value), up(m.y), colour)),
     ...labels.flatMap(({ text }, k) =>
@@ -226,10 +226,8 @@ export function rootsSvg(
     const [px, py] = at(p.re, p.im);
     return shown(p) ? [{ x: px, y: py, dot }] : [];
   });
-  const beads = dots.map(
-    (d) =>
-      `<circle class="curve ${curveColour}" cx="${d.x.toFixed(2)}" cy="${d.y.toFixed(2)}" r="${curves.dots[d.dot].last ? 3 : 1}"/>`,
-  );
+  const isFilter = (dot) => curves.dots[dot].name === "filter";
+  const beads = dots.map((d) => bead(d, curveColour, isFilter(d.dot), curves.dots[d.dot].last ? 3 : 1));
   const below = dots.map((d) => levelMark(d.x, d.y, curves.dots[d.dot].level, curveColour));
   const rings = (curves?.crossings ?? [])
     .map((c) => ({ re: 0, im: c.frequency }))
@@ -270,6 +268,7 @@ export function rootsSvg(
           curveColour,
           curves.name,
           (dot) => curves.dots[dot].level,
+          isFilter,
         );
   const markup = [
     `<path class="grid half" d="${halves.join(" ")}"/>`,
@@ -355,8 +354,13 @@ export function curveText(curves) {
     (c, k) => `${k === 0 ? "The" : "the"} ${modeName(c)} turns ${c.turns} at ${short(c.value)}`,
   );
   const crossed = turns.length === 0 ? "" : `. ${turns.join(", ")}`;
-  return `. Curves: case ${curves.case}, ${curves.name} from ${short(curves.from)} to ${short(curves.to)} (large dots)${state}${crossed}`;
+  const open = curves.dots.some((p) => p.name === "filter") ? "; open circles: the washout filter's own mode" : "";
+  return `. Curves: case ${curves.case}, ${curves.name} from ${short(curves.from)} to ${short(curves.to)} (large dots${open})${state}${crossed}`;
 }
+
+/** The dot `d` of a sweep's curve with these classes and radius; T3347: a washout filter's own mode has an open circle. */
+const bead = (d, classes, filter, r) =>
+  `<circle class="curve ${filter ? "filter " : ""}${classes}" cx="${d.x.toFixed(2)}" cy="${d.y.toFixed(2)}" r="${filter ? r + 1.5 : r}"/>`;
 
 /** The colours of run cases 1 to 8, by plot-frame.js's names (AVL's IRCOLOR order). */
 export const CASE_COLOURS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"];
@@ -390,6 +394,7 @@ export function rootsFile(cases, size, axes, options, heading, colours = {}) {
       ".curve { fill: none; stroke-width: 1.5; }",
       ".crossing { fill: none; stroke-width: 1; }",
       ".level { fill: none; stroke-width: 1; }",
+      ".filter { stroke-width: 1; }",
       `.selected { stroke: ${colour.text}; }`,
       ...CASE_COLOURS.map((c, k) => `.c${k} { stroke: ${colour[c]}; }`),
     ],

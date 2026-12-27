@@ -203,7 +203,8 @@ fn the_root_plots_inputs_are_what_volar_gives() {
 /// T3285: the curves of the root locus plot: `volar/locus`' results for bd's
 /// first run case, over the speed from half to one and a half times its own
 /// (the middle row is the case itself) and over a pitch damper's gain; T3335:
-/// and over a few speeds with each mode's level.
+/// and over a few speeds with each mode's level; T3347: and over the gain of a
+/// yaw damper with a washout filter.
 #[test]
 fn the_locus_curves_inputs_are_what_volar_gives() {
     let avl = runs_dir().join("bd.avl");
@@ -213,6 +214,8 @@ fn the_locus_curves_inputs_are_what_volar_gives() {
     let cli = std::path::Path::new(env!("CARGO_BIN_EXE_volar"));
     let damper = json!({"parameter": "loop", "control": "elevator", "state": "q",
         "degrees": true, "range": "-1:1:21", "crossings": true});
+    let washed = json!({"parameter": "loop", "control": "rudder", "state": "r",
+        "degrees": true, "range": "0:-1:11", "washout": "2", "crossings": true});
     let few = json!({"parameter": "speed", "range": "3:6:7", "crossings": true});
     for (kind, sweep, levels) in [
         (
@@ -222,6 +225,7 @@ fn the_locus_curves_inputs_are_what_volar_gives() {
         ),
         ("gain", damper, None),
         ("levels", few, Some("B,I")),
+        ("washout", washed, Some("A,I")),
     ] {
         let args = volar_lsp::run::locus_args(&sweep).unwrap();
         let of = (1, &args[..], None);

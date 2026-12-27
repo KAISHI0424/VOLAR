@@ -288,7 +288,8 @@ suite("Root locus panel", () => {
     curves = drawn("the damper's curves", (d) => d.curves > 0 && d.title.includes("gain of elevator on q_deg"));
     roots.setSweep("what", "loop");
     const damper = await curves;
-    assert.deepStrictEqual(Object.keys(damper.sweep), ["what", "case", "control", "state", "range"]);
+    assert.deepStrictEqual(Object.keys(damper.sweep), ["what", "case", "control", "state", "washout", "range"]);
+    assert.deepStrictEqual([damper.sweep.washout, damper.filter], ["", 0]);
     curves = drawn("the elevator's few rows", (d) => d.dots > 0 && d.title.includes("from -0.1 to 0 "));
     roots.setSweep("range", "-0.1:0:3");
     const few = await curves;
@@ -311,6 +312,18 @@ suite("Root locus panel", () => {
       own,
       ownFile(serverPath, ["locus", uri.fsPath, "--case=3", "--loop=q=-0.1:0:3", "--control=elevator", "--degrees"]),
     );
+    // T3347: a washout filter in the loop has a mode of its own, and none with the box emptied.
+    curves = drawn("the filter", (d) => d.filter > 0 && d.title.includes("(washout 0.5 s)"));
+    roots.setSweep("washout", " 0.5 ");
+    const washed = await curves;
+    assert.deepStrictEqual([washed.sweep.washout, washed.filter, washed.note], ["0.5", 3, ""]);
+    assert.ok(washed.title.includes("open circles: the washout filter's own mode"), washed.title);
+    const filterRefused = drawn("why a filter is refused", (d) => d.note !== "");
+    roots.setSweep("washout", "none");
+    assert.match((await filterRefused).note, /'none' for '--washout <T>': must be a finite number above zero/);
+    curves = drawn("the damper alone", (d) => d.dots === few.dots && d.title === few.title);
+    roots.setSweep("washout", "");
+    assert.strictEqual((await curves).filter, 0);
     let asked = 0;
     const sub = roots.onDidDraw(() => asked++);
     curves = drawn("the curves again", (d) => d.dots === few.dots && asked >= 3);

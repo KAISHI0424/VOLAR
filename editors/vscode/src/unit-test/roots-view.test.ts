@@ -306,7 +306,15 @@ interface Curves {
   readonly from: number;
   readonly to: number;
   readonly lines: { re: number; im: number }[][];
-  readonly dots: { re: number; im: number; value: number; name: string | null; last: boolean }[];
+  readonly dots: {
+    re: number;
+    im: number;
+    value: number;
+    name: string | null;
+    level: number | null;
+    row: number;
+    last: boolean;
+  }[];
 }
 
 /** The curves of a sweep of bd's first run case (tests/data/plots/bd/locus-KIND.json), and its object. */
@@ -827,6 +835,49 @@ test("T3335: the levels of a sweep's modes: the marks of what is below Level 1, 
   ]);
   assert.match(view.levelLines(made)[0], /^MIL-F-8785C levels over mass, category A, class II-L \(/);
   assert.match(view.levelLines({ ...made, levels: { category: "C", class: "III" } })[0], /, category C, class III \(/);
+});
+
+test("T3347: a washout filter's own mode has open circles, a name and no level", async () => {
+  const { view, cases } = await drawing("bd");
+  const { rootAxes } = await media("roots.js");
+  const { result, curves } = await curvesOf("washout");
+  assert.strictEqual(curves.name, "gain of rudder on r_deg (washout 2 s)");
+  const its = curves.dots.map((d, k) => ({ ...d, k })).filter((d) => d.name === "filter");
+  // One at each of the eleven gains, -1/2 1/s without a gain.
+  assert.deepStrictEqual(
+    its.map((d) => d.row),
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  );
+  assert.deepStrictEqual([its[0].re, its[0].im], [-0.5, 0]);
+  assert.ok(its.every((d) => d.level === null) && curves.dots.some((d) => d.level !== null));
+  assert.ok(result.names.flat().includes("spiral"));
+  const axes = rootAxes([...cases, { roots: curves.dots }]);
+  const drawn = view.rootsSvg(cases, { width: 900, height: 700 }, axes, { curves, lower: "sigma" }) as Drawn & {
+    dots: { x: number; y: number; dot: number; low?: boolean }[];
+  };
+  const open = [
+    ...drawn.svg.matchAll(/<circle class="curve filter (lower )?c0" cx="([^"]+)" cy="([^"]+)" r="([^"]+)"/g),
+  ];
+  const at = (low: boolean) =>
+    drawn.dots
+      .filter((d) => (d.low === true) === low && its.some((i) => i.k === d.dot))
+      .map((d) => `${d.x.toFixed(2)} ${d.y.toFixed(2)}`)
+      .sort();
+  const where = (low: boolean) =>
+    open
+      .filter((m) => (m[1] !== undefined) === low)
+      .map((m) => `${m[2]} ${m[3]}`)
+      .sort();
+  assert.strictEqual(open.length, 22);
+  assert.deepStrictEqual([where(false), where(true)], [at(false), at(true)]);
+  assert.ok(open.every((m) => ["2.5", "4.5"].includes(m[4])));
+  assert.match(view.curveText(curves), / from 0 to -1 \(large dots; open circles: the washout filter's own mode\)/);
+  assert.match(view.curveLines(curves, its[0])[0], /^Case 1, gain of rudder on r_deg \(washout 2 s\) 0: filter$/);
+  assert.ok(!view.levelLines(curves).some((l: string) => l.startsWith("the filter")));
+  // Without a filter there is none.
+  const { curves: plain } = await curvesOf("gain");
+  assert.doesNotMatch(view.curveText(plain), /open circles/);
+  assert.doesNotMatch(view.rootsSvg(cases, { width: 900, height: 700 }, axes, { curves: plain }).svg, /filter/);
 });
 
 test("T3285: the range that a sweep begins with", async () => {
