@@ -260,14 +260,21 @@ fn gain_rows(
 /// where `names` is).
 pub fn add_levels_json(v: &mut serde_json::Value, rows: &[LocusRow], levels: Levels) {
     let width = rows.first().map_or(0, |r| r.infos.len());
-    let level = |info: &Option<ModeInfo>| info.map(|i| mode_level(&i, levels.0, levels.1));
+    let by_row = row_levels(rows, levels);
     v["levels"] = levels_json(levels);
     v["mode_levels"] = (0..width)
-        .map(|c| {
-            let of = rows.iter().map(|r| level(&r.infos[c]));
-            serde_json::json!(of.collect::<Vec<_>>())
-        })
-        .collect();
+        .map(|c| (0..rows.len()).map(|k| by_row[k][c].clone()).collect())
+        .collect::<Vec<serde_json::Value>>()
+        .into();
+}
+
+/// The level of each mode in each row: an array per row, as `volar.locus` in
+/// Python has it (T3334).
+#[must_use]
+pub fn row_levels(rows: &[LocusRow], levels: Levels) -> serde_json::Value {
+    let level = |info: &Option<ModeInfo>| info.map(|i| mode_level(&i, levels.0, levels.1));
+    let row = |r: &LocusRow| serde_json::json!(r.infos.iter().map(level).collect::<Vec<_>>());
+    rows.iter().map(row).collect()
 }
 
 /// The lines under the table of [`LocusRow`]s that say each mode's level over

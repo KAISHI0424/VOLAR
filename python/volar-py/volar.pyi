@@ -2281,7 +2281,7 @@ def loop_margins(
 ) -> _LoopMargins: ...
 # `velocity`, `mass`, `X_cg` or `gain` is float64, `eigenvalues` complex128, a row per value,
 # and `names` a list per value; with `trim_each`, or `cg` and polars, also `trims`, a dict per value, and
-# with `crossings` a list of `value`, `name`, `frequency` and `turns`.
+# with `crossings` a list of `value`, `name`, `frequency` and `turns`; with `levels` the levels, as `names`.
 def locus(
     path: _Path,
     case: int = 1,
@@ -2308,6 +2308,7 @@ def locus(
     body_velocity: bool = False,
     trim_each: bool = False,
     crossings: bool = False,
+    levels: Optional[str] = None,
     eig: Optional[_Path] = None,
     force: bool = False,
 ) -> dict[str, Any]: ...

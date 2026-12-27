@@ -3692,7 +3692,9 @@ def same_locus(got, path, *args):
     want = json.loads(out)
     label, roots = list(got)[:2]
     assert label == want["parameter"]
-    assert list(got)[2:] == ["names"] + [k for k in ("trims", "crossings") if k in want]
+    assert list(got)[2:] == ["names"] + [k for k in ("trims", "crossings", "levels") if k in want]
+    if "levels" in got:
+        assert [list(column) for column in zip(*got["levels"])] == want["mode_levels"]
     assert got.get("trims") == want.get("trims") and got.get("crossings") == want.get("crossings")
     assert got[label].tolist() == want["series"][label]
     e = got[roots]
@@ -4003,6 +4005,29 @@ def test_derivatives_by_surface():
     assert "by_surface" not in volar.derivatives(RUNS / "bd.avl")
     with pytest.raises(ValueError, match="^by_surface can't go with axes=\"body\"$"):
         volar.derivatives(RUNS / "bd.avl", axes="body", by_surface=True)
+
+
+def test_locus_levels_equal_the_cli():
+    """T3334: `volar.locus(levels=)` has `volar locus --levels`' levels, a list
+    per row, and adds nothing else."""
+    for sample, kwargs, args, seen in [
+        ("bd.avl", {"speed": [3.0, 4.0, 5.0, 6.0]}, ["--speed=3:6:4"], {"one", "two", "worse"}),
+        ("b737.avl", {"cg": [64.0, 68.0, 72.0], "crossings": True}, ["--cg=64:72:3", "--crossings"], {"one", "two", "worse"}),
+        ("supra.avl", {"mass": [0.5, 1.0, 1.5]}, ["--mass=0.5:1.5:3"], {"one"}),
+    ]:
+        path = RUNS / sample
+        for levels in ["B,I", "A,IIC"]:
+            got = volar.locus(path, levels=levels, **kwargs)
+            same_locus(got, path, "--levels", levels, *args)
+            assert [[n is None for n in row] for row in got["names"]] == [[x is None for x in row] for row in got["levels"]]
+            plain = volar.locus(path, **kwargs)
+            assert "levels" not in plain and plain["names"] == got["names"]
+            if levels == "B,I":
+                assert seen <= {x for row in got["levels"] for x in row}
+    said = "expected CAT,CLASS such as A,IIL (CAT A, B or C; CLASS I, IIL, IIC, III or IV), not `D,I`"
+    with pytest.raises(ValueError) as e:
+        volar.locus(RUNS / "bd.avl", speed=[5.0], levels="D,I")
+    assert str(e.value) == said
 
 
 def test_locus_refusals():
