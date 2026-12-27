@@ -461,6 +461,26 @@ plot give each mode's MIL-F-8785C level and the values at which it changes, and 
 square at level 2, a triangle at level 3, a cross where it is worse. **Save CSV**
 then has the level too.
 
+**The gain a yaw damper needs:** AVL's sample `b737.avl` has a Dutch roll of
+Level 2. This finds the rudder's gain on the yaw rate that makes it Level 1:
+
+1. Set `volar.levels` to `A,III` (rapid maneuvers, a heavy airplane), open
+   `b737.avl` and run **VOLAR: Show Root Locus**.
+2. In **sweep** choose "damper's gain", in **with** `rudder` and in **on**
+   "r (yaw rate)". Leave **washout (s)** and **servo (s)** empty and give
+   **range** `0:-0.5:26`.
+3. Read the line of the Dutch roll above the plot: it changes from level 2 to
+   level 1 at a gain of -0.0444. The squares on its curve end there.
+4. Put `0.5` into **servo (s)**, a rudder that follows half a second late. The
+   curve now bends to a higher frequency and gains less damping, and Level 1
+   takes a gain of -0.0934, twice as much.
+5. In **plot under it** choose "damping ratio" to see the damping over the gain.
+
+![The root locus of the b737 with a yaw damper, without a servo and with one of 0.5 seconds](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/yaw-damper.png)
+
+The same on the command line is in `docs/cli-recipes.md` of the VOLAR
+repository, "How strong must a yaw damper be?".
+
 **Stall curve:** **VOLAR: Show Stall Curve** (also in a run case's menu) draws
 the case's lift curve past stall, as `volar stall` works it out from the
 airfoils' polars in the `NAME.polars` beside the model: CL against alpha, the
