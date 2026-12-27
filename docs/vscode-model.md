@@ -455,6 +455,27 @@ case has eigenvalues, and `error` holds the command's message and why the
 `skipped` cases have none. `null` for a document that is not an open `.avl`
 file.
 
+# `volar/locus`: a run case's modes over a swept parameter (T3284)
+
+The curves of a root locus. Parameters: `{"textDocument": {"uri": ...},
+"case": N, "sweep": {"parameter": ..., "range": "FROM:TO:COUNT"}}`, and
+optionally `"sectionPolars"` and `"forceOptions"`, as `volar/run` takes them.
+
+| `parameter` | `volar locus` | Also in `sweep` |
+|---|---|---|
+| `speed` | `--speed` | `"level": true` for `--level`, `"trimEach": true` for `--trim-each` (with `sectionPolars`) |
+| `mass` | `--mass` | |
+| `loop` | `--loop` | `"control"` and `"state"`, the damper's; `"degrees": true` for `--degrees` |
+
+The server runs `volar locus FILE --case N --json --quiet` with these, and
+with an unsaved `.run` or `.mass` editor's text as `volar/run` takes it
+(`--mass-file` here, since `--mass` is the sweep). `"eig": PATH`, optional,
+writes AVL's eigenvalue file too, in the place of one that is there (`--eig
+PATH --force`): ask before. The answer has `volar/run`'s keys: `result` is
+that command's JSON ([cli-json.md](cli-json.md)), whose `series` has a column
+pair per mode, `ok` says that there is one, and `error` holds the command's
+message. `null` for a document that is not an open `.avl` file.
+
 # `volar/stall`: a run case's lift curve past stall (T3009)
 
 The stall curve plot's numbers. Parameters: `{"textDocument": {"uri": ...},

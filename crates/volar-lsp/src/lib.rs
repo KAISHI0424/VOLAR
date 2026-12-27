@@ -1474,6 +1474,56 @@ impl Server {
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
         }
+        // T3284: `sweep` names what `volar locus` sweeps.
+        if r.method == run::LOCUS_METHOD {
+            let doc_id = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let case = r.params.get("case").and_then(serde_json::Value::as_u64);
+            let sweep = r.params.get("sweep").and_then(run::locus_args);
+            let polars = r.params.get("sectionPolars");
+            let polars = polars.map_or(Some(false), serde_json::Value::as_bool);
+            let force_options = run::force_options(r.params.get("forceOptions"));
+            let eig = r
+                .params
+                .get("eig")
+                .map_or(Some(None), |e| e.as_str().map(Some));
+            let (
+                Ok(p),
+                Some(case @ 1..),
+                Some(sweep),
+                Some(polars),
+                Some(force_options),
+                Some(eig),
+            ) = (doc_id, case, sweep, polars, force_options, eig)
+            else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/locus parameters".to_string(),
+                );
+            };
+            return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    let run_path = volar_io::case::companion_path(&path, "run");
+                    let mass_path = volar_io::case::companion_path(&path, "mass");
+                    Response::new_ok(
+                        r.id,
+                        run::locus(
+                            cli.as_deref(),
+                            &path,
+                            (case as usize, &sweep, eig),
+                            doc.text(),
+                            self.open_text(&run_path, RUN_LANGUAGE),
+                            self.open_text(&mass_path, MASS_LANGUAGE),
+                            (polars, &force_options),
+                        ),
+                    )
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
         // T3009: `alphas` is `volar stall --alpha`'s text.
         if r.method == run::STALL_METHOD {
             let doc_id = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(

@@ -712,6 +712,91 @@ pub fn roots(
     })
 }
 
+/// The request for the modes of a run case over a swept speed, mass or
+/// damper gain (T3284).
+pub const LOCUS_METHOD: &str = "volar/locus";
+
+/// T3284: `volar locus`'s options from a `volar/locus` request's `sweep`:
+/// `{"parameter": "speed" | "mass" | "loop", "range": "FROM:TO:COUNT"}`,
+/// optionally with `level` and `trimEach` (a speed) and with `control`,
+/// `state` and `degrees` (a loop). Spaces in the range are left out; what the
+/// command refuses (a range that isn't one, `level` with a mass) is left to
+/// it. `None` for anything else.
+pub fn locus_args(sweep: &Value) -> Option<Vec<String>> {
+    let text = |key: &str| sweep.get(key).and_then(Value::as_str);
+    let flag = |key: &str| sweep.get(key).map_or(Some(false), Value::as_bool);
+    let range: String = text("range")?.split_whitespace().collect();
+    let mut args = match text("parameter")? {
+        "speed" => vec![format!("--speed={range}")],
+        "mass" => vec![format!("--mass={range}")],
+        "loop" => vec![
+            format!("--loop={}={range}", text("state")?),
+            format!("--control={}", text("control")?),
+        ],
+        _ => return None,
+    };
+    for (key, option) in [
+        ("level", "--level"),
+        ("trimEach", "--trim-each"),
+        ("degrees", "--degrees"),
+    ] {
+        if flag(key)? {
+            args.push(option.to_string());
+        }
+    }
+    Some(args)
+}
+
+/// T3284: `volar locus FILE --case N --json --quiet` with the options of
+/// [`locus_args`], as `volar/run`'s answer: `ok` when it has rows, `error`
+/// the command's message. `eig` is a file for `--eig` (replaced: the editor
+/// has asked). The other parameters are as in [`roots`].
+pub fn locus(
+    cli: Option<&Path>,
+    avl: &Path,
+    (case, sweep, eig): (usize, &[String], Option<&str>),
+    text: &str,
+    run_text: Option<&str>,
+    mass_text: Option<&str>,
+    (section_polars, force_options): (bool, &[String]),
+) -> Value {
+    let mut stale = std::fs::read(avl)
+        .map(|disk| volar_io::text::decode(&disk).text != text)
+        .unwrap_or(true);
+    let Some(cli) = cli else {
+        return failure(NO_CLI.to_string(), stale);
+    };
+    let unsaved = match companions(avl, run_text, mass_text) {
+        Ok(u) => u,
+        Err(e) => return failure(e, stale),
+    };
+    stale |= !unsaved.is_empty();
+    let mut extra = sweep.to_vec();
+    // The command's `--mass` is the sweep of the mass.
+    extra.extend(unsaved.iter().map(|u| {
+        let option = if u.ext == "mass" { "mass-file" } else { u.ext };
+        format!("--{option}={}", u.path.display())
+    }));
+    if section_polars {
+        extra.extend(polars_args(avl));
+    }
+    extra.extend(force_args(force_options));
+    if let Some(eig) = eig {
+        extra.extend([format!("--eig={eig}"), "--force".to_string()]);
+    }
+    let (_, result, stderr) = match volar_json(cli, "locus", avl, case, &extra) {
+        Ok(r) => r,
+        Err(e) => return failure(e, stale),
+    };
+    json!({
+        "schema": 1,
+        "ok": result.is_object(),
+        "result": result,
+        "error": if stderr.is_empty() { Value::Null } else { Value::String(stderr) },
+        "stale": stale,
+    })
+}
+
 /// The request for a run case's lift curve past stall (T3009).
 pub const STALL_METHOD: &str = "volar/stall";
 
