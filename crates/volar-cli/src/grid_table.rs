@@ -135,6 +135,27 @@ pub fn vary_states(
     })
 }
 
+/// T3379: a warning for each name of `axes` that a control and a design
+/// variable of `file` (called `model`) share: [`vary_states`] takes the
+/// control, which `option` names (`--vary`).
+#[must_use]
+pub fn shared_names(
+    (file, model): (&AvlFile, &str),
+    option: &str,
+    axes: &[(String, Vec<f64>)],
+) -> Vec<String> {
+    let (controls, designs) = (file.control_names(), file.design_names());
+    axes.iter()
+        .map(|(name, _)| name.as_str())
+        .filter(|name| controls.contains(name) && designs.contains(name))
+        .map(|name| {
+            format!(
+                "{name} is a control and a design variable of {model}; {option} turns the control"
+            )
+        })
+        .collect()
+}
+
 /// `volar grid --states TABLE` (T957): the states a sweep table lists
 /// (alpha, beta, the rotation rate and the deflections, the Mach number
 /// where the table has a `mach` column, T1368, and the design variables where

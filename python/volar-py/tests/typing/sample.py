@@ -204,6 +204,7 @@ def main(folder: pathlib.Path) -> None:
     print(volar.solve_table(folder / "test.avl", polars=side)["CD"][0])
     print(volar.shear(folder / "plane.avl", alpha=1)["alpha"])
     grid_columns = volar.grid(folder / "plane.avl", {"alpha": [0, 2], "beta": np.linspace(0, 4, 3)})
+    print(volar.grid("supra.avl", {"twist": np.linspace(-2, 2, 3)})["g1"])
     print(list(grid_columns), volar.grid("plane.avl", states=folder / "t.csv", polars=folder / "p"))
     kept = volar.solve(folder / "plane.avl", None, skip=True)
     print(kept[0]["case"], volar.loads(folder / "plane.avl", [1, 2], skip=True)[0]["case"])

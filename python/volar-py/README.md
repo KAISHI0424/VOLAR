@@ -385,8 +385,8 @@ two tables of `volar.grid` or `volar.sweep` at the same inputs (their dicts
 or CSV files): each output's largest change and the row it is in.
 `volar.grid("plane.avl", {"alpha": [0, 2, 4], "elevator": [-2, 2]})`
 solves every combination of those values (angles in degrees, the
-first name changing slowest) and returns `volar grid`'s table as numpy
-columns, as `volar.sweep` does: the states (`alpha` and `beta` in radians),
+first name changing slowest; a design variable's name goes too, as in
+`{"twist": [-2, 0, 2]}`) and returns `volar grid`'s table as numpy columns, as `volar.sweep` does: the states (`alpha` and `beta` in radians),
 `CL`, `CD` and the other outputs, and `error`. `case=` picks the run case the
 rest is taken from; `derivatives=True`, `printed_moments=True`,
 `critical_mach=True` (with `kappa=`) and `fast=True` are the program's

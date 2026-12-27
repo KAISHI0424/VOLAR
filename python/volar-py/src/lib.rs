@@ -5293,7 +5293,8 @@ fn compare_tables<'py>(
 /// `path`, as columns (as `volar.sweep` gives a sweep file's): the states,
 /// the outputs and `error`, None for a state that solved. `vary` is a dict
 /// of values by variable (`alpha`, `beta` in degrees, `wx`, `wy`, `wz`,
-/// `mach`, `xref` or a control's name, in degrees) and the table holds
+/// `mach`, `xref`, a control's name, in degrees, or a design variable's,
+/// whose column is `gK` for the K-th of the file) and the table holds
 /// every combination, the first name changing slowest; or `states` names a
 /// table `volar grid` wrote, whose states are solved. The table's own
 /// `alpha` and `beta` are in radians, as the CSV's. `derivatives`,
@@ -5305,7 +5306,7 @@ fn compare_tables<'py>(
 /// tables as measured at Mach 0 and `wave_drag` adds Lock's wave drag with
 /// that technology factor (which `critical_mach` then uses too), as the
 /// options of those names. `designs` (a dict of values by name) sets design
-/// variables for every state. The numbers equal the CSV's bit for bit.
+/// variables for every state, but where `vary` sets one. The numbers equal the CSV's bit for bit.
 /// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
 /// AVL's force options (OPER's `O` menu, T, V and N), as `--trailing-legs`,
 /// `--no-profile-drag` (not with `polars`) and `--body-velocity` switch them:
@@ -5346,7 +5347,7 @@ fn grid<'py>(
     progress: Option<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use volar_cli::grid_table::{
-        Columns, critical_lists, polar_grid, rows, table_states, vary_states,
+        Columns, critical_lists, polar_grid, rows, shared_names, table_states, vary_states,
     };
     let refuse = |e: String| PyValueError::new_err(e);
     if polars.is_none() && (karman_tsien || wave_drag.is_some()) {
@@ -5414,6 +5415,9 @@ fn grid<'py>(
         }
         None => vary_states(named, about, &axes).map_err(|e| refuse(format!("vary: {e}")))?,
     };
+    for text in shared_names(named, "vary", &axes) {
+        warn(py, text)?;
+    }
     let points = &states.points;
     let (file, mesh) = (&m.case.avl, &m.mesh);
     let total = points.len();
