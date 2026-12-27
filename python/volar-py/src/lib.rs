@@ -5793,6 +5793,10 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// moment, as in `volar.solve`.
 /// `designs`, a dict of values by name, sets design variables, as `--design`
 /// does.
+/// `by_surface=True` adds `by_surface`, a list of dicts: what each surface (with its
+/// mirror image) and then each body adds to them: its `name`, its `kind`
+/// ("surface" or "body") and its share of `derivatives`, `controls` and
+/// `designs`, as `volar derivs --by-surface` does (not with `axes="body"`).
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar derivs --polars` does, and
 /// its dict has `clamped` (a dict per strip read past a table's edge:
@@ -5813,13 +5817,14 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", by_surface = false, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn derivatives<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
     case: Option<Cases>,
     axes: &str,
+    by_surface: bool,
     alpha: Option<f64>,
     beta: Option<f64>,
     mach: Option<f64>,
@@ -5841,6 +5846,10 @@ fn derivatives<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::derivs_json::derivs_json;
     let kind = derivative_axes(axes)?;
+    if by_surface && kind == volar_cli::derivs_json::Derivs::Body {
+        let text = "by_surface can't go with axes=\"body\"";
+        return Err(PyValueError::new_err(text));
+    }
     let side = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
     let kappa = side.kappa;
     let overrides = Overrides::new(alpha, beta, mach, controls)
@@ -5850,7 +5859,13 @@ fn derivatives<'py>(
         .with_forces((trailing_legs, profile_drag, body_velocity))?;
     of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let t = &r.solved;
-        let mut value = derivs_json(&m.case.avl, kind, case, &t.point, &t.solution);
+        let file = &m.case.avl;
+        let mut value = derivs_json(file, kind, case, &t.point, &t.solution);
+        if by_surface {
+            use volar_cli::by_surface::{json, parts};
+            let parts = parts(file, &m.mesh, kind, &t.point, &t.solution);
+            value["by_surface"] = json(file, &parts);
+        }
         r.add_side(m, kappa, &mut value)?;
         json_loads(py, &value)
     })

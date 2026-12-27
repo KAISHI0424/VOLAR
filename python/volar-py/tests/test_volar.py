@@ -3817,6 +3817,24 @@ def test_write_eig_is_the_program_s_file(tmp_path, monkeypatch):
     assert ours.read_bytes() == before
 
 
+def test_derivatives_by_surface():
+    """T3273: `by_surface=True` is `volar derivs --by-surface --json`, the
+    parts adding up to the case's own derivatives."""
+    for name, axes, args in [("bd.avl", "stability", []), ("b737.avl", "mixed", ["--mixed"])]:
+        out = subprocess.run([VOLAR, "derivs", name, "-q", "--by-surface", "--json", "--case=all", *args], check=True, capture_output=True, text=True, cwd=RUNS).stdout
+        want = json.loads(out)["cases"]
+        got = volar.derivatives(RUNS / name, None, axes=axes, by_surface=True)
+        assert got == want
+        for case in got:
+            for key, value in case["derivatives"].items():
+                parts = [p["derivatives"][key] for p in case["by_surface"]]
+                assert sum(parts) == pytest.approx(value, abs=1e-12 * (1 + sum(map(abs, parts))))
+    assert [p["name"] for p in got[0]["by_surface"]][2] == "Fin"
+    assert "by_surface" not in volar.derivatives(RUNS / "bd.avl")
+    with pytest.raises(ValueError, match="^by_surface can't go with axes=\"body\"$"):
+        volar.derivatives(RUNS / "bd.avl", axes="body", by_surface=True)
+
+
 def test_locus_refusals():
     path = RUNS / "plane.avl"
     damper = {"gain": [1.0], "control": "elevator", "state": "q"}

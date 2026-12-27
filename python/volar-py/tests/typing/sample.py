@@ -118,6 +118,8 @@ def main(folder: pathlib.Path) -> None:
             print(sens["ixx"]["re"], mode["vector"][0]["state"])
     derivs = volar.derivatives(folder / "plane.avl", 1)
     slope_a: float = derivs["derivatives"]["CLa"]
+    split = volar.derivatives(folder / "plane.avl", axes="mixed", by_surface=True)
+    print({p["name"]: p["derivatives"]["Cma"] for p in split["by_surface"] if p["kind"] == "surface"})
     neutral: Optional[float] = derivs["neutral_point"]
     body = volar.derivatives(folder / "plane.avl", axes="body")
     print(slope_a, neutral, body["derivatives"]["CXu"], body["controls"][0]["name"])

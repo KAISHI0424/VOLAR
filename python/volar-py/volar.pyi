@@ -143,7 +143,18 @@ class _PolarOutputs(_PolarState):
 # `volar.derivatives`'s dicts (T2624): `volar derivs --json`'s case objects,
 # as docs/schema/derivs.schema.json describes them. A control's or design
 # variable's dict holds its `name` and its derivatives by AVL's names.
-class _StabilityDerivatives(_PolarKeys):
+class _DerivativePart(TypedDict):
+    name: str
+    kind: Literal["surface", "body"]
+    derivatives: dict[str, float]
+    controls: list[dict[str, Union[str, float]]]
+    designs: list[dict[str, Union[str, float]]]
+
+# Only with `by_surface=True` (T3273).
+class _BySurface(TypedDict, total=False):
+    by_surface: list[_DerivativePart]
+
+class _StabilityDerivatives(_PolarKeys, _BySurface):
     case: int
     listing: Literal["ST", "SM"]
     derivatives: dict[str, float]
@@ -1278,6 +1289,7 @@ def derivatives(
     case: int = 1,
     *,
     axes: Literal["stability", "mixed"] = "stability",
+    by_surface: bool = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -1302,6 +1314,7 @@ def derivatives(
     case: int = 1,
     *,
     axes: Literal["body"],
+    by_surface: Literal[False] = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -1326,6 +1339,7 @@ def derivatives(
     case: Optional[Sequence[int]],
     *,
     axes: Literal["stability", "mixed"] = "stability",
+    by_surface: bool = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -1351,6 +1365,7 @@ def derivatives(
     case: Optional[Sequence[int]],
     *,
     axes: Literal["body"],
+    by_surface: Literal[False] = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
