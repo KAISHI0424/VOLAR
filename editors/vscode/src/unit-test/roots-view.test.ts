@@ -198,6 +198,20 @@ test("T2845: the parameters' and the hover box's text", async () => {
     ],
   );
   assert.deepStrictEqual(view.rootLines(1, { re: 0, im: -0 }), ["Case 1, mode", "sigma 0 1/s, omega 0 rad/s"]);
+  // T3372: two real roots as one motion, unless one of them grows.
+  const half = { name: "dutch_roll", re: -2, im: 0, pair_frequency: 4, pair_damping_ratio: 1.25 };
+  assert.deepStrictEqual(view.rootLines(1, half), [
+    "Case 1, Dutch roll",
+    "sigma -2 1/s, omega 0 rad/s",
+    "its two real roots as one motion: 4 rad/s, damping ratio 1.25",
+  ]);
+  for (const [w, zeta] of [
+    ["NaN", "NaN"],
+    [0, "Infinity"],
+    [0, "NaN"],
+  ]) {
+    assert.strictEqual(view.rootLines(1, { ...half, pair_frequency: w, pair_damping_ratio: zeta }).length, 2);
+  }
   // T2867: what tells the case from others of its title.
   assert.strictEqual(view.rootLines(2, { name: "spiral", re: 0, im: 0 }, "beta 5")[0], "Case 2 (beta 5), spiral");
 });
@@ -488,6 +502,27 @@ test("T3285: the curves are drawn where their roots are, cut at the edge, in the
     ["Case 3, mass 1.5: Dutch roll", "Case 3, mass 1.5: spiral", "Case 3, mass 1.5"],
   );
   assert.deepStrictEqual(lineOf({ re: -3, im: 0, value: 1.5 }), ["Case 3, mass 1.5", "sigma -3 1/s, omega 0 rad/s"]);
+  // T3372: a Dutch roll or short period of two real roots, by hand: sqrt(2 * 8) and 10 / 8.
+  const halves = (name: string, a: number, b: number, im = 0) => {
+    const dots = [
+      { re: a, im, value: 1.5, name },
+      { re: -7, im: 0, value: 1.5, name: "roll" },
+      { re: b, im, value: 1.5, name },
+      { re: -9, im: 0, value: 2, name },
+    ];
+    return dots.map((p) => view.curveLines({ case: 3, name: "mass", dots }, p).slice(2) as string[]);
+  };
+  const motion = ["its two real roots as one motion: 4 rad/s, damping ratio 1.25"];
+  assert.deepStrictEqual(halves("dutch_roll", -2, -8), [motion, [], motion, []]);
+  assert.deepStrictEqual(halves("short_period", -8, -2), [motion, [], motion, []]);
+  for (const none of [halves("phugoid", -2, -8), halves("dutch_roll", -2, 8), halves("dutch_roll", 0, -8)]) {
+    assert.deepStrictEqual(none, [[], [], [], []]);
+  }
+  assert.ok(
+    !halves("dutch_roll", -2, -2, 3)
+      .flat()
+      .some((l) => l.includes("one motion")),
+  );
   const file = view.rootsFile(cases, size, axes, { curves }, "bd") as string;
   assert.ok(file.includes(".curve { fill: none; stroke-width: 1.5; }"));
   assert.strictEqual(file.match(/<path class="curve c0"/g)?.length, 5);
