@@ -139,13 +139,13 @@ impl Isolated {
     /// The whole system's eigenvector for the eigenvalue `value` of the
     /// active block from the block's vector: a state of `own` doesn't move,
     /// one of `free` follows from its equation, the last taken off first.
-    fn whole_vector(
+    fn whole_vector<const N: usize>(
         &self,
-        a: &[[f64; NSYS]; NSYS],
+        a: &[[f64; N]; N],
         value: Eigenvalue,
         block: impl Fn(usize) -> Complex,
-    ) -> [Complex; NSYS] {
-        let mut v = [Complex { re: 0.0, im: 0.0 }; NSYS];
+    ) -> [Complex; N] {
+        let mut v = [Complex { re: 0.0, im: 0.0 }; N];
         for (i, &state) in self.active.iter().enumerate() {
             v[state] = block(i);
         }
@@ -255,20 +255,55 @@ pub fn eigenmodes(
     bref: f64,
     unitl: f64,
 ) -> Result<Vec<Mode>, EigenError> {
-    modes_where(a, |e| above_tolerance(e, vee, bref, unitl))
+    let found = modes_where(a, |e| above_tolerance(e, vee, bref, unitl))?;
+    Ok(as_modes(found))
 }
 
 /// [`eigenmodes`] without AVL's tolerance: every mode but those exactly at
 /// zero, such as the position's and the heading's. For following a mode
 /// to neutral stability, where the tolerance would drop it (T3124).
 pub(crate) fn moving_modes(a: &[[f64; NSYS]; NSYS]) -> Result<Vec<Mode>, EigenError> {
-    modes_where(a, |e| e.re != 0.0 || e.im != 0.0)
+    Ok(as_modes(modes_where(a, |e| e.re != 0.0 || e.im != 0.0)?))
 }
 
-fn modes_where(
-    a: &[[f64; NSYS]; NSYS],
-    keep: impl Fn(&Eigenvalue) -> bool,
+/// The modes of the airplane's own states.
+fn as_modes(found: Vec<(Eigenvalue, [Complex; NSYS])>) -> Vec<Mode> {
+    let mode = |(value, vector)| Mode { value, vector };
+    found.into_iter().map(mode).collect()
+}
+
+/// [`eigenmodes`] of a system that has other states after the airplane's
+/// ([`crate::response::washed_loop`]), with `all` as [`moving_modes`]: each
+/// mode's vector is the airplane's part of its own, to unit norm. `other` says
+/// of an eigenvalue that its mode is one of those states' own, which may hold
+/// nothing of the airplane: it is left out.
+pub(crate) fn airplane_modes<const N: usize>(
+    a: &[[f64; N]; N],
+    (vee, bref, unitl): (f64, f64, f64),
+    all: bool,
+    other: impl Fn(&Eigenvalue) -> bool,
 ) -> Result<Vec<Mode>, EigenError> {
+    let keep = |e: &Eigenvalue| {
+        if all {
+            e.re != 0.0 || e.im != 0.0
+        } else {
+            above_tolerance(e, vee, bref, unitl)
+        }
+    };
+    modes_where(a, |e| keep(e) && !other(e))?
+        .into_iter()
+        .map(|(value, vector)| {
+            let vector = unit(std::array::from_fn(|i| vector[i]))?;
+            Ok(Mode { value, vector })
+        })
+        .collect()
+}
+
+/// The eigenvalues of `a` that `keep` keeps, each with its unit eigenvector.
+fn modes_where<const N: usize>(
+    a: &[[f64; N]; N],
+    keep: impl Fn(&Eigenvalue) -> bool,
+) -> Result<Vec<(Eigenvalue, [Complex; N])>, EigenError> {
     let parts = Isolated::of(a);
     let mut modes = Vec::new();
     if !parts.active.is_empty() {
@@ -307,7 +342,7 @@ fn modes_where(
                     });
                 }
             }
-            modes.push(Mode { value, vector });
+            modes.push((value, vector));
         }
     }
     for j in parts.isolated() {
@@ -317,14 +352,14 @@ fn modes_where(
         };
         if keep(&value) {
             let vector = inverse_iteration(a, value.re)?;
-            modes.push(Mode { value, vector });
+            modes.push((value, vector));
         }
     }
     Ok(modes)
 }
 
 /// The vector scaled to unit 2-norm.
-fn unit(mut vector: [Complex; NSYS]) -> Result<[Complex; NSYS], EigenError> {
+fn unit<const N: usize>(mut vector: [Complex; N]) -> Result<[Complex; N], EigenError> {
     let norm = vector
         .iter()
         .map(|c| c.re * c.re + c.im * c.im)
@@ -343,7 +378,7 @@ fn unit(mut vector: [Complex; NSYS]) -> Result<[Complex; NSYS], EigenError> {
 /// Turns the vector of a real eigenvalue so its largest component is real,
 /// then drops the round-off left in the imaginary parts: `EIGSOL` stores
 /// `RG`'s real vector.
-fn real_vector(vector: &mut [Complex; NSYS]) {
+fn real_vector<const N: usize>(vector: &mut [Complex; N]) {
     let big = vector
         .iter()
         .copied()
@@ -361,22 +396,23 @@ fn real_vector(vector: &mut [Complex; NSYS]) {
 
 /// The unit vector of an eigenvalue on the diagonal ([`Isolated`]), by
 /// inverse iteration.
-fn inverse_iteration(a: &[[f64; NSYS]; NSYS], value: f64) -> Result<[Complex; NSYS], EigenError> {
+fn inverse_iteration<const N: usize>(
+    a: &[[f64; N]; N],
+    value: f64,
+) -> Result<[Complex; N], EigenError> {
     let size = a.iter().flatten().fold(0.0_f64, |m, x| m.max(x.abs()));
     // A shift of round-off's size keeps the matrix from being singular to
     // the last bit.
     let shift = value + f64::EPSILON * size;
-    let lu = faer::Mat::<f64>::from_fn(NSYS, NSYS, |i, j| {
-        a[i][j] - if i == j { shift } else { 0.0 }
-    })
-    .partial_piv_lu();
-    let mut vector: [Complex; NSYS] = std::array::from_fn(|i| Complex {
-        re: 1.0 + i as f64 / NSYS as f64,
+    let lu = faer::Mat::<f64>::from_fn(N, N, |i, j| a[i][j] - if i == j { shift } else { 0.0 })
+        .partial_piv_lu();
+    let mut vector: [Complex; N] = std::array::from_fn(|i| Complex {
+        re: 1.0 + i as f64 / N as f64,
         im: 0.0,
     });
     // The other states' parts grow by 1e4 or so a step, the mode's by 1e14.
     for _ in 0..6 {
-        let x = faer::Mat::<f64>::from_fn(NSYS, 1, |i, _| vector[i].re);
+        let x = faer::Mat::<f64>::from_fn(N, 1, |i, _| vector[i].re);
         let x = faer::linalg::solvers::Solve::solve(&lu, &x);
         vector = unit(std::array::from_fn(|i| Complex {
             re: x[(i, 0)],

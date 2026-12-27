@@ -139,7 +139,8 @@ pub fn mode_approximations(a: &[[f64; NSYS]; NSYS]) -> Approximations {
 }
 
 /// The approximation of a named mode whose full-system eigenvalue is
-/// `full`: for a pair, the root nearest `full`.
+/// `full`: for a pair, the root nearest `full`. A washout filter's own mode
+/// has none, and is given as it is.
 #[must_use]
 pub fn approximation_of(
     ap: &Approximations,
@@ -159,6 +160,7 @@ pub fn approximation_of(
         ModeName::DutchRoll => near(&ap.dutch_roll),
         // The two real roots that it takes the place of.
         ModeName::RollSpiral => near(&[ap.roll, ap.spiral]),
+        ModeName::Filter => full,
     }
 }
 

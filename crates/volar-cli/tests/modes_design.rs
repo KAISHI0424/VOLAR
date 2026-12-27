@@ -116,7 +116,8 @@ fn the_systems_are_avls_after_de() {
             let (vee, unitl, bref) = (state.parval[11], state.refs[0], state.refs[3]);
             let speed = case["state"]["velocity"].as_f64().unwrap();
             assert_eq!(speed, vee, "{what}");
-            let m = std::array::from_fn(|i| std::array::from_fn(|j| system.a[i][j]));
+            let m: [[f64; 12]; 12] =
+                std::array::from_fn(|i| std::array::from_fn(|j| system.a[i][j]));
             let values = eigenvalues(&m, vee, bref, unitl).unwrap();
             let got = case["eigenvalues"].as_array().unwrap();
             assert_eq!(got.len(), values.len(), "{what}");

@@ -4,11 +4,13 @@
 //! row to the next.
 
 use crate::eigen::{
-    ETOL, EigenError, Eigenvalue, eigenmodes, eigenvalues, moving_modes, pair_with_data,
+    ETOL, EigenError, Eigenvalue, airplane_modes, eigenmodes, eigenvalues, moving_modes,
+    pair_with_data,
 };
-use crate::names::{ModeInfo, ModeName, mode_infos};
+use crate::names::{ModeInfo, ModeName, mode_infos, time_scales};
 use crate::response::closed_loop;
-use crate::sysmat::{Missing, NSYS, StateSpace, SysInputs, ip, sysmat};
+use crate::sysmat::{Missing, StateSpace, SysInputs, ip, sysmat};
+use crate::washout::{RowSystem, WashedLoop};
 use volar_math::Portable;
 
 /// One row of a root-locus table: the swept value and the eigenvalues,
@@ -237,7 +239,7 @@ pub fn inputs_locus_with(
 ) -> Result<Vec<LocusRow>, LocusError> {
     followed(rows.iter().map(|&(value, ref p)| {
         let system = build(p).map_err(|m| LocusError::Refused(value, m))?;
-        let found = named(&system.a, p, false).map_err(|e| LocusError::Eigen(value, e))?;
+        let found = named(&system.a.into(), p, false).map_err(|e| LocusError::Eigen(value, e))?;
         Ok((value, found))
     }))
 }
@@ -251,7 +253,7 @@ pub fn inputs_locus_with(
 /// When the eigensolver fails.
 pub fn systems_locus(rows: &[(f64, &StateSpace, &SysInputs)]) -> Result<Vec<LocusRow>, LocusError> {
     followed(rows.iter().map(|&(value, system, p)| {
-        let found = named(&system.a, p, false).map_err(|e| LocusError::Eigen(value, e))?;
+        let found = named(&system.a.into(), p, false).map_err(|e| LocusError::Eigen(value, e))?;
         Ok((value, found))
     }))
 }
@@ -275,21 +277,46 @@ pub fn gain_locus(
 ) -> Result<Vec<LocusRow>, LocusError> {
     followed(gains.iter().map(|&k| {
         let closed = closed_loop(&system.a, &system.b, (state, control), k);
-        let found = named(&closed, inp, false);
+        let found = named(&closed.into(), inp, false);
         Ok((k, found.map_err(|e| LocusError::Eigen(k, e))?))
     }))
 }
 
-/// The eigenvalues of `a`, the system of the inputs `p`, that AVL keeps, or
+/// [`gain_locus`] of a damper with a washout filter of the time constant
+/// `time`, in seconds ([`crate::response::washed_loop`], T3343). A row has one
+/// eigenvalue more, the filter's own ([`WashedLoop::filter_root`]), which is
+/// named [`ModeName::Filter`]; the others have the names of the airplane's
+/// modes, by what the airplane does in them. A filter so slow that its
+/// eigenvalue is under AVL's size limit has none.
+///
+/// # Errors
+/// When the eigensolver fails.
+///
+/// # Panics
+/// As [`crate::response::washed_loop`].
+pub fn washed_gain_locus(
+    system: &StateSpace,
+    inp: &SysInputs,
+    at: (usize, usize),
+    time: f64,
+    gains: &[f64],
+) -> Result<Vec<LocusRow>, LocusError> {
+    followed(gains.iter().map(|&k| {
+        let washed = WashedLoop::new(system, at, k, time);
+        let found = named(&washed.into(), inp, false);
+        Ok((k, found.map_err(|e| LocusError::Eigen(k, e))?))
+    }))
+}
+
+/// The eigenvalues of `system`, that of the inputs `p`, that AVL keeps, or
 /// with `all` every one that is not exactly zero, as those of the position
 /// and the heading are.
-fn roots_of(
-    a: &[[f64; NSYS]; NSYS],
-    p: &SysInputs,
-    all: bool,
-) -> Result<Vec<Eigenvalue>, EigenError> {
+fn roots_of(system: &RowSystem, p: &SysInputs, all: bool) -> Result<Vec<Eigenvalue>, EigenError> {
     let vee = if all { 0.0 } else { p.parval[ip::VEE] };
-    let mut found = eigenvalues(a, vee, p.bref, p.unitl)?;
+    let mut found = match system {
+        RowSystem::Plain(a) => eigenvalues(a, vee, p.bref, p.unitl),
+        RowSystem::Washed(washed) => eigenvalues(&washed.system(), vee, p.bref, p.unitl),
+    }?;
     if all {
         found.retain(|e| e.re != 0.0 || e.im != 0.0);
     }
@@ -304,32 +331,55 @@ fn name_of(n: &Named) -> Option<ModeName> {
     n.1.map(|info| info.name)
 }
 
-/// The eigenvalues of `a`, the system of the inputs `p` (with a loop closed
+/// The eigenvalues of `system`, that of the inputs `p` (with a loop closed
 /// or not), each with its named mode; with `all`, those under AVL's size limit
 /// too. By real part, the positive imaginary part of a pair first.
 pub(crate) fn named(
-    a: &[[f64; NSYS]; NSYS],
+    system: &RowSystem,
     p: &SysInputs,
     all: bool,
 ) -> Result<Vec<Named>, EigenError> {
     let vee = p.parval[ip::VEE];
-    let mut values = roots_of(a, p, all)?;
+    let mut values = roots_of(system, p, all)?;
     values.sort_by(|a, b| a.re.total_cmp(&b.re).then(b.im.total_cmp(&a.im)));
     // The eigenvectors are for the names only: a row without them keeps its
     // eigenvalues.
-    let modes = if all {
-        moving_modes(a)
-    } else {
-        eigenmodes(a, vee, p.bref, p.unitl)
+    let mut filter = None;
+    let modes = match system {
+        RowSystem::Plain(a) if all => moving_modes(a),
+        RowSystem::Plain(a) => eigenmodes(a, vee, p.bref, p.unitl),
+        RowSystem::Washed(washed) => {
+            filter = washed.filter_root()?;
+            airplane_modes(&washed.system(), (vee, p.bref, p.unitl), all, |e| {
+                filter.is_some_and(|f| same_mode(e, &f, &values))
+            })
+        }
     };
     let modes = modes.unwrap_or_default();
     let infos = mode_infos(&modes, vee);
     let theirs: Vec<Eigenvalue> = modes.iter().map(|m| m.value).collect();
     let mut names = vec![None; values.len()];
-    for &(i, j, _) in &pair_with_data(&values, &theirs).pairs {
-        names[i] = Some(infos[j]);
+    let mut rest: Vec<usize> = Vec::new();
+    for (i, value) in values.iter().enumerate() {
+        if filter.is_some_and(|f| same_mode(value, &f, &values)) {
+            names[i] = Some(time_scales(*value, ModeName::Filter));
+        } else {
+            rest.push(i);
+        }
+    }
+    let left: Vec<Eigenvalue> = rest.iter().map(|&i| values[i]).collect();
+    for &(i, j, _) in &pair_with_data(&left, &theirs).pairs {
+        names[rest[i]] = Some(infos[j]);
     }
     Ok(values.into_iter().zip(names).collect())
+}
+
+/// Whether the eigenvalue `e`, from the eigenvectors' solver or the other one,
+/// is the mode of `root`, one of `values`, or the other half of its
+/// oscillation: no other of `values` is nearer to `e`.
+fn same_mode(e: &Eigenvalue, root: &Eigenvalue, values: &[Eigenvalue]) -> bool {
+    let far = |o: &Eigenvalue| (e.re - o.re).phypot(e.im.abs() - o.im.abs());
+    values.iter().all(|o| far(root) <= far(o))
 }
 
 /// The rows of a locus from each one's value and named eigenvalues, which are
@@ -577,13 +627,14 @@ pub(crate) fn next_look(expected: Option<f64>, step: usize, least: f64) -> f64 {
 ///
 /// # Errors
 /// What `system_at` refuses, or when the eigensolver fails.
-pub fn locus_crossings(
+pub fn locus_crossings<S: Into<RowSystem>>(
     values: &[f64],
-    system_at: impl Fn(f64) -> Result<([[f64; NSYS]; NSYS], SysInputs), LocusError>,
+    system_at: impl Fn(f64) -> Result<(S, SysInputs), LocusError>,
 ) -> Result<Vec<LocusCrossing>, LocusError> {
     let look = |x: f64| -> Result<Probe, LocusError> {
-        let (a, p) = system_at(x)?;
-        let of = |all: bool| roots_of(&a, &p, all).map_err(|e| LocusError::Eigen(x, e));
+        let (system, p) = system_at(x)?;
+        let system = system.into();
+        let of = |all: bool| roots_of(&system, &p, all).map_err(|e| LocusError::Eigen(x, e));
         let (all, kept) = (of(true)?, of(false)?);
         let modes = only_modes(&all, &p);
         Ok(Probe {
@@ -655,8 +706,8 @@ pub fn locus_crossings(
                 } else {
                     lo.x - beside
                 };
-                let (a, p) = system_at(x)?;
-                let theirs = named(&a, &p, all).map_err(|e| LocusError::Eigen(x, e))?;
+                let (system, p) = system_at(x)?;
+                let theirs = named(&system.into(), &p, all).map_err(|e| LocusError::Eigen(x, e))?;
                 let far = |e: &Eigenvalue| e.re.phypot(e.im - crossing.frequency);
                 let same = theirs
                     .iter()

@@ -81,6 +81,7 @@ pub mod parmod;
 pub mod response;
 pub mod runchk;
 pub mod sysmat;
+pub mod washout;
 
 pub use animation::{
     EFRAC, FRAMES_CSV_HEADER, FramesCsvError, ModeFrame, PathPoint, baseline_path, evnorm,

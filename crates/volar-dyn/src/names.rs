@@ -23,6 +23,9 @@ pub enum ModeName {
     /// The roll mode and the spiral joined into one slow lateral
     /// oscillation beside the Dutch roll (T3048; the "lateral phugoid").
     RollSpiral,
+    /// The washout filter's own in a damper's loop, none of the airplane's
+    /// (T3343, [`crate::washout::WashedLoop::filter_root`]).
+    Filter,
 }
 
 impl ModeName {
@@ -35,6 +38,7 @@ impl ModeName {
             Self::Roll => "roll",
             Self::Spiral => "spiral",
             Self::RollSpiral => "roll-spiral",
+            Self::Filter => "filter",
         }
     }
 }
@@ -285,7 +289,15 @@ impl Shares {
 
 /// `mode`'s time scales under `name`.
 fn info(mode: &Mode, name: ModeName, vee: f64) -> ModeInfo {
-    let (re, im) = (mode.value.re, mode.value.im);
+    ModeInfo {
+        roll_sideslip: (name == ModeName::DutchRoll).then(|| roll_sideslip_ratio(mode, vee)),
+        ..time_scales(mode.value, name)
+    }
+}
+
+/// The time scales of the eigenvalue `value` under `name`.
+pub(crate) fn time_scales(value: crate::eigen::Eigenvalue, name: ModeName) -> ModeInfo {
+    let (re, im) = (value.re, value.im);
     let size = re.phypot(im);
     let ln2 = std::f64::consts::LN_2;
     ModeInfo {
@@ -295,7 +307,7 @@ fn info(mode: &Mode, name: ModeName, vee: f64) -> ModeInfo {
         period: (im != 0.0).then(|| 2.0 * std::f64::consts::PI / im.abs()),
         time_to_half: (re < 0.0).then(|| ln2 / -re),
         time_to_double: (re > 0.0).then(|| ln2 / re),
-        roll_sideslip: (name == ModeName::DutchRoll).then(|| roll_sideslip_ratio(mode, vee)),
+        roll_sideslip: None,
     }
 }
 
@@ -361,6 +373,7 @@ pub fn mode_shape(mode: &Mode, name: ModeName, vee: f64) -> Option<ModeShape> {
     let reference = match name {
         ModeName::ShortPeriod | ModeName::Phugoid => je::TH,
         ModeName::DutchRoll | ModeName::Roll | ModeName::Spiral | ModeName::RollSpiral => je::PH,
+        ModeName::Filter => return None,
     };
     let size = mode.value.re.phypot(mode.value.im);
     let scaled = |j: usize| {

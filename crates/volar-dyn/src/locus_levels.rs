@@ -6,7 +6,8 @@ use crate::eigen::Eigenvalue;
 use crate::hq::{AircraftClass, Category, Level, mode_level};
 use crate::locus::{LocusError, MOST_CROSSINGS, named, next_look, only_modes};
 use crate::names::{ModeInfo, ModeName};
-use crate::sysmat::{NSYS, SysInputs};
+use crate::sysmat::SysInputs;
+use crate::washout::RowSystem;
 
 /// A change of a mode's level along a locus ([`level_changes`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -98,14 +99,14 @@ fn expected(a: &ModeInfo, b: &ModeInfo, level: impl Fn(&ModeInfo) -> Level) -> O
 ///
 /// # Errors
 /// What `system_at` refuses, or when the eigensolver fails.
-pub fn level_changes(
+pub fn level_changes<S: Into<RowSystem>>(
     values: &[f64],
     levels: (Category, AircraftClass),
-    system_at: impl Fn(f64) -> Result<([[f64; NSYS]; NSYS], SysInputs), LocusError>,
+    system_at: impl Fn(f64) -> Result<(S, SysInputs), LocusError>,
 ) -> Result<Vec<LevelChange>, LocusError> {
     let judge = |info: &ModeInfo| mode_level(info, levels.0, levels.1);
-    let probe = |x: f64, a: &[[f64; NSYS]; NSYS], p: &SysInputs, all: bool| {
-        let found = named(a, p, all).map_err(|e| LocusError::Eigen(x, e))?;
+    let probe = |x: f64, system: &RowSystem, p: &SysInputs, all: bool| {
+        let found = named(system, p, all).map_err(|e| LocusError::Eigen(x, e))?;
         // Whether they are all modes, and none the round-off of a zero.
         let values: Vec<Eigenvalue> = found.iter().map(|n| n.0).collect();
         let sound = only_modes(&values, p);
@@ -116,7 +117,8 @@ pub fn level_changes(
     let mut out = Vec::new();
     // Each row with every mode, if they are sound, and with those that AVL keeps.
     let rows = values.iter().map(|&x| {
-        let (a, p) = system_at(x)?;
+        let (system, p) = system_at(x)?;
+        let a = system.into();
         let (all, sound) = probe(x, &a, &p, true)?;
         Ok((sound.then_some(all), probe(x, &a, &p, false)?.0))
     });
@@ -125,8 +127,8 @@ pub fn level_changes(
         let every = ends[0].0.as_ref().zip(ends[1].0.as_ref());
         let (first, last) = every.unwrap_or((&ends[0].1, &ends[1].1));
         let look = |x: f64| -> Result<Probe, LocusError> {
-            let (a, p) = system_at(x)?;
-            Ok(probe(x, &a, &p, every.is_some())?.0)
+            let (system, p) = system_at(x)?;
+            Ok(probe(x, &system.into(), &p, every.is_some())?.0)
         };
         let whole = last.x - first.x;
         let mut names: Vec<ModeName> = Vec::new();

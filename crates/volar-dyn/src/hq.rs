@@ -329,10 +329,12 @@ pub fn requirement(name: ModeName) -> &'static str {
         ModeName::RollSpiral => {
             "MIL-F-8785C 3.3.1.4: coupled roll-spiral damping times frequency (none in Category A)"
         }
+        ModeName::Filter => "none: the washout filter's mode, not the airplane's",
     }
 }
 
-/// The level of one named mode (see [`crate::names::mode_infos`]).
+/// The level of one named mode (see [`crate::names::mode_infos`]). A washout
+/// filter's own mode has no requirement to miss: Level 1.
 #[must_use]
 pub fn mode_level(info: &ModeInfo, cat: Category, class: AircraftClass) -> Level {
     match info.name {
@@ -357,6 +359,7 @@ pub fn mode_level(info: &ModeInfo, cat: Category, class: AircraftClass) -> Level
         ),
         ModeName::Spiral => spiral_level(info.time_to_double, cat),
         ModeName::RollSpiral => roll_spiral_level(info.damping_ratio, info.natural_frequency, cat),
+        ModeName::Filter => Level::One,
     }
 }
 
