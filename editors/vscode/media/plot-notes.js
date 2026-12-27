@@ -11,7 +11,8 @@ const within = (v) => Math.min(1, Math.max(0, v));
 /**
  * T2914: the values at the place (`x`, `y`, fractions of a plot of `size`
  * pixels) in the plot's `area` ({box, x: {min, max}, y}, null for a plot
- * without axes to go by); null beside its box.
+ * without axes to go by), T3356: with the area's `part` if it has one; null
+ * beside its box.
  */
 export function valuesAt({ x, y }, area, size) {
   if (area === null) {
@@ -22,11 +23,18 @@ export function valuesAt({ x, y }, area, size) {
   const v = (box.bottom - y * size.height) / (box.bottom - box.top);
   return u < 0 || u > 1 || v < 0 || v > 1
     ? null
-    : { x: area.x.min + u * (area.x.max - area.x.min), y: area.y.min + v * (area.y.max - area.y.min) };
+    : {
+        x: area.x.min + u * (area.x.max - area.x.min),
+        y: area.y.min + v * (area.y.max - area.y.min),
+        ...(area.part === undefined ? {} : { part: area.part }),
+      };
 }
 
-/** T2914: where the note `note` stands on the plot now ({x, y}): at its values `at` in `area`, null off it, or at its own place without them. */
+/** T2914: where the note `note` stands on the plot now ({x, y}): at its values `at` in `area`, null off it or with its part of the plots not there, or at its own place without them. */
 export function placeOfNote(note, area, size) {
+  if (area === null && note.at?.part !== undefined) {
+    return null;
+  }
   if (area === null || !Number.isFinite(note.at?.x) || !Number.isFinite(note.at?.y)) {
     return { x: note.x, y: note.y };
   }
@@ -52,7 +60,8 @@ export class Notes {
    * Notes on the plot in `plot` (an SVG in it), whose toolbar's `add` makes the button;
    * `all` holds the notes saved before by the plots' keys (see `show`), and
    * `changed(all)` is called with them after each change. T2914: `area()` is
-   * where the plot's axes are and what they span now, null without any.
+   * where the plot's axes are and what they span now, null without any;
+   * T3356: of plots under each other `area(note)` is the note's.
    */
   constructor(plot, add, all, changed, area = () => null) {
     this.plot = plot;
@@ -114,9 +123,9 @@ export class Notes {
 
   /** The notes where they stand now (null for one off the plot's axes), in `list`'s order. */
   get placed() {
-    const [area, size] = [this.area(), this.size];
+    const { size } = this;
     return this.list.map((n) => {
-      const place = placeOfNote(n, area, size);
+      const place = placeOfNote(n, this.area(n), size);
       return place === null ? null : { ...n, ...place };
     });
   }
@@ -145,7 +154,7 @@ export class Notes {
 
   /** `note` with the values at its place, which it keeps from now on. */
   anchored({ x, y, text }) {
-    const at = valuesAt({ x, y }, this.area(), this.size);
+    const at = valuesAt({ x, y }, this.area({ x, y }), this.size);
     return at === null ? { x, y, text } : { x, y, text, at };
   }
 
@@ -277,7 +286,8 @@ export class Notes {
   }
 
   press(e) {
-    if (e.target.closest?.("input, textarea, select")) {
+    // Not from a box a text is typed in, nor (T3356) while a zoom box is dragged, which Escape gives up.
+    if (e.target.closest?.("input, textarea, select") || this.plot.classList.contains("zooming")) {
       return;
     }
     if (e.key === "Escape" && (this.placing || this.selected >= 0)) {

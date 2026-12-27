@@ -409,7 +409,9 @@ and its limits, buttons and numbers follow it.
 
 **Zoom:** drag a box over the Trefftz plane or root locus plot to zoom in on it
 (AVL's `Z oom`): the box sets the limits boxes, on round numbers. Escape gives
-up the box, and a double-click shows the whole plot again.
+up the box, and a double-click shows the whole plot again. On the frequency and
+time response plots a box zooms every plot of the panel to its frequencies or
+times, and its own plot to its values too. A saved picture is of what is shown.
 
 **Notes on a plot:** press **Note**, click where the note goes and type it
 (AVL's `A nnotate`). Drag a note to move it, double-click it to change it, and
@@ -417,8 +419,8 @@ click it and press Delete to take it off. Each view of a file keeps its own
 notes while the panel is open, and a saved plot has them. The 3D view's **Note**
 is the same: a note stays at its place on the screen when the model turns. A
 note without room to its right is written to the left of its place. On the
-Trefftz plane and root locus plots a note keeps the values it was put at when
-the limits change, and hides while they are off the plot.
+Trefftz plane, root locus and response plots a note keeps the values it was put
+at when the limits change, and hides while they are off the plot.
 
 **Root locus plot:** **VOLAR: Show Root Locus** (also in the Run cases menu)
 draws AVL's root map: every run case's eigenvalues in the case's colour, with

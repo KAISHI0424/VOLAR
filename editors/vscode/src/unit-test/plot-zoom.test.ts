@@ -150,3 +150,74 @@ test("T2910: the root locus zoomed to a box shows the roots in it", async () => 
   assert.ok(inside.length >= 14 && inside.length < plain.points.length);
   assert.strictEqual(after.points.length, inside.length);
 });
+
+test("T3356: a curve cut at a range's edges keeps all that is inside, and no more", async () => {
+  const { cutCurve, heightsIn } = await media("plot-zoom.js");
+  const axes = { x: { min: -1, max: 1 }, y: { min: -0.5, max: 0.75 } };
+  let seed = 7;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const outside = ([x, y]: Pixel) => Math.max(-1 - x, x - 1, -0.5 - y, y - 0.75, 0);
+  /** How far `p` is from the line from `a` to `b`. */
+  const off = (p: Pixel, a: Pixel, b: Pixel) => {
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const length = dx * dx + dy * dy;
+    const t = length === 0 ? 0 : Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length));
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+  };
+  let [kept, gone] = [0, 0];
+  for (let n = 0; n < 300; n++) {
+    const curve = Array.from({ length: 1 + (n % 9) }, (): Pixel => [4 * random() - 2, 3 * random() - 1.5]);
+    const cut = cutCurve(curve, axes) as Pixel[][];
+    for (const p of cut.flat()) {
+      assert.ok(outside(p) < 1e-12, `${String(p)} is outside`);
+    }
+    const on = (p: Pixel) => cut.some((l) => l.some((a, k) => off(p, l[Math.max(k - 1, 0)], a) < 1e-9));
+    curve.forEach((b, k) => {
+      const a = curve[Math.max(k - 1, 0)];
+      for (let t = 0; t <= 1; t += 1 / 16) {
+        const p: Pixel = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+        const far = outside(p);
+        if (far === 0) {
+          assert.ok(on(p), `${String(p)} is gone`);
+          kept++;
+        } else if (far > 1e-9) {
+          assert.ok(!on(p), `${String(p)} is still there`);
+          gone++;
+        }
+      }
+    });
+    // A line that stays inside is one line, of the curve's own points.
+    const inner = curve.map(([x, y]): Pixel => [x / 2, y / 4]);
+    assert.deepStrictEqual(cutCurve(inner, axes), [inner]);
+  }
+  assert.ok(kept > 1000 && gone > 1000, `${kept} ${gone}`);
+  const hill = [
+    [0, 0],
+    [2, 4],
+    [4, 0],
+  ];
+  assert.deepStrictEqual(heightsIn(hill, { min: 1, max: 3 }), [2, 4, 2]);
+  assert.deepStrictEqual(heightsIn(hill, { min: 0.5, max: 1 }), [1, 2]);
+  assert.deepStrictEqual(heightsIn(hill, { min: 5, max: 6 }), []);
+});
+
+test("T3356: the plot under a box of several, and the values it holds", async () => {
+  const { areaAt, boxRange } = await media("plot-zoom.js");
+  const area = (part: string, top: number) => ({
+    part,
+    box: { left: 100, right: 500, top, bottom: top + 100 },
+    x: { min: 0.1, max: 0.3 },
+    y: { min: -0.7, max: 0.1 },
+  });
+  const areas = [area("gain", 10), area("phase", 140)];
+  const at = (y: number) => (areaAt(areas, y) as { part: string }).part;
+  assert.deepStrictEqual([0, 60, 124, 126, 400].map(at), ["gain", "gain", "gain", "phase", "phase"]);
+  assert.strictEqual(areaAt([], 60), null);
+  // The whole plot is its limits to the last digit, which 0.1 + (0.3 - 0.1) is not.
+  assert.deepStrictEqual(boxRange(areas[0], [0, 0], [900, 900]), {
+    x: { min: 0.1, max: 0.3 },
+    y: { min: -0.7, max: 0.1 },
+    part: "gain",
+  });
+  assert.strictEqual(boxRange(areas[0], [100, 10], [104, 90]), null);
+});

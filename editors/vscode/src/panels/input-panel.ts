@@ -29,6 +29,8 @@ export interface InputDrawn {
   /** The states drawn and those that the input does not move. */
   readonly states: readonly string[];
   readonly still: readonly string[];
+  /** T3356: what the plots under each other span, by part ("gain", "phase", "input", "damper", a state): of a log axis the exponents of ten. */
+  readonly axes: Readonly<Record<string, { readonly x: readonly number[]; readonly y: readonly number[] }>>;
   /** The program's messages and cautions; "" without one. */
   readonly note: string;
   readonly notes: number;
@@ -52,6 +54,7 @@ export function inputDrawn(m: Message): InputDrawn {
     inputs: names(m.inputs),
     states: names(m.states),
     still: names(m.still),
+    axes: (m.axes as InputDrawn["axes"] | undefined) ?? {},
     note: String(m.note ?? ""),
     notes: Number(m.notes),
     place: m.place as PlotPlace,

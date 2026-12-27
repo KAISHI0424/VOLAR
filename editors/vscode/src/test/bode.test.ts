@@ -78,11 +78,28 @@ suite("Frequency response panel", () => {
     const elevator = ["--control=elevator", "--frequency=0.01:100:201"];
     assert.deepStrictEqual(plot.points, volar(1, elevator, plot.states));
 
+    // T3356: a box over the gains zooms both plots to its frequencies; the phases then fit theirs. Another response
+    // begins with the whole plots.
+    assert.deepStrictEqual(plot.axes.gain.x, [-2, 2]);
+    const boxed = drawn("the box", (d) => d.axes.gain.x[0] > -2);
+    panel.zoom([0.25, 0.1], [0.5, 0.6], false, "gain");
+    const part = await boxed;
+    const [slow, fast] = part.axes.gain.x;
+    assert.ok(Math.abs(slow + 1) < 0.05 && Math.abs(fast) < 0.05, `${slow} ${fast}`);
+    assert.deepStrictEqual(part.axes.phase.x, [slow, fast]);
+    const range = part.axes.phase.y;
+    for (const [state, all] of Object.entries(plot.points)) {
+      const held = all.filter(([f]) => Math.log10(f) >= slow && Math.log10(f) <= fast);
+      assert.ok(held.length > 40 && held.every(([, , p]) => p >= range[0] && p <= range[1]));
+      assert.deepStrictEqual(part.points[state], held);
+    }
+
     // Another control begins with its own states; one of them goes and comes back.
     const other = drawn("the rudder's", (d) => d.input === "control:rudder" && d.states.length > 0);
     panel.type("input", "control:rudder");
     const rudder = await other;
     assert.deepStrictEqual(rudder.states, ["v", "p", "r", "phi"]);
+    assert.deepStrictEqual(rudder.axes.gain.x, [-2, 2]);
     const few = drawn("fewer frequencies", (d) => d.frequency === "0.5:8:3, 20" && d.states.length > 0);
     panel.type("frequency", "0.5:8:3, 20");
     const four = await few;

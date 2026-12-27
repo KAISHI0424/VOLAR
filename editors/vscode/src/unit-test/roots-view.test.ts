@@ -133,7 +133,7 @@ test("T2902: lines from the compared run's roots", async () => {
 });
 
 test("T2916: a line's part inside the axes", async () => {
-  const { cutLine } = await media("roots-view.js");
+  const { cutLine } = await media("plot-zoom.js");
   const axes = { x: { min: -2, max: 2 }, y: { min: 0, max: 1 } };
   const cut = (a: number[], b: number[]) => cutLine(a, b, axes);
   // Inside: the ends as they are.

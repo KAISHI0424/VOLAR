@@ -44,7 +44,7 @@ const page = inputPage(vscode, {
   csvTitle: "Save every state at each time as a table",
   csv: (result) => responseCsv(damped?.result ?? result),
   dataOf: (result) => withDamper(responseData(result), damped?.result),
-  svg: (data, picked, size, message) => responseSvg(data, picked, size, inputOf(message)),
+  svg: (data, picked, size, message, zoom) => responseSvg(data, picked, size, inputOf(message), zoom),
   file: (data, picked, size, message, texts, colours) =>
     responseFile(data, picked, size, inputOf(message), texts, colours),
   lines: responseLines,

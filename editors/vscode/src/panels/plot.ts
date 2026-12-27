@@ -78,8 +78,8 @@ export interface PlotNote {
   readonly x: number;
   readonly y: number;
   readonly text: string;
-  /** T2914: the values it was put at, on a plot with axes. */
-  readonly at?: { readonly x: number; readonly y: number };
+  /** T2914: the values it was put at, on a plot with axes (of a log axis the exponent of ten); T3356: and the part of plots under each other. */
+  readonly at?: { readonly x: number; readonly y: number; readonly part?: string };
 }
 
 /** T2887, for tests: what the mouse and the keys do to the notes (media/plot-notes.js `act`). */
@@ -155,9 +155,9 @@ export abstract class PlotPanel implements vscode.Disposable {
     this.post({ type: "note", ...act });
   }
 
-  /** T2910, for tests: drag a box between two places of the plot ([across, down], 0 to 1), with `escape` given up; without them, double-click it. */
-  zoom(from?: readonly [number, number], to?: readonly [number, number], escape = false): void {
-    this.post({ type: "zoom", from, to, escape });
+  /** T2910, for tests: drag a box between two places of the plot ([across, down], 0 to 1), with `escape` given up; without them, double-click it. T3356: `part`: which of plots under each other. */
+  zoom(from?: readonly [number, number], to?: readonly [number, number], escape = false, part?: string): void {
+    this.post({ type: "zoom", from, to, escape, part });
   }
 
   dispose(): void {

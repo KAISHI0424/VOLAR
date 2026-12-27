@@ -3,6 +3,7 @@
 // mouse. Free of the DOM, for the unit tests.
 
 import { axesSvg, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
+import { cutLine } from "./plot-zoom.js";
 import {
   LEVELS,
   LOWER,
@@ -120,28 +121,6 @@ function lowerSvg(lower, box, colour, xName, levelOf, isFilter) {
     ),
   ];
   return { markup, dots };
-}
-
-/** T2916: the part of the line from `a` to `b` ([x, y]) inside the axes `x` and `y` ({min, max}): its ends, or null for none. */
-export function cutLine(a, b, { x, y }) {
-  let [t0, t1] = [0, 1];
-  for (const [k, { min, max }] of [x, y].entries()) {
-    const d = b[k] - a[k];
-    if (d === 0) {
-      if (a[k] < min || a[k] > max) {
-        return null;
-      }
-      continue;
-    }
-    const [u, v] = [(min - a[k]) / d, (max - a[k]) / d];
-    [t0, t1] = [Math.max(t0, Math.min(u, v)), Math.min(t1, Math.max(u, v))];
-  }
-  if (t0 > t1) {
-    return null;
-  }
-  // An end inside is kept as it is, to the last digit.
-  const at = (t, end) => (t === end ? (end === 0 ? a : b) : [0, 1].map((k) => a[k] + t * (b[k] - a[k])));
-  return [at(t0, 0), at(t1, 1)];
 }
 
 /**

@@ -61,7 +61,7 @@ const page = inputPage(vscode, {
     const data = bodeData(result);
     return data && { ...data, states: data.states.map((s) => ({ ...s, still: !moves(s) })) };
   },
-  svg: bodeSvg,
+  svg: (data, picked, size, message, zoom) => bodeSvg(data, picked, size, zoom),
   file: (data, picked, size, message, texts, colours) => bodeFile(data, picked, size, texts, colours),
   lines: (data, p, message) => bodeLines(data, p, inputWords(message.input)),
   numbers: (data, s, k) => [data.frequency[k], s.gain[k], s.phase[k]],
