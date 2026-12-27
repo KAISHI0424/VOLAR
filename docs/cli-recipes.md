@@ -123,6 +123,35 @@ $ volar solve vanilla.avl --case 2-4 --json --output cases.json
 $ volar derivs vanilla.avl --body --case 1,3
 ```
 
+## Which surface makes the airplane stable?
+
+`volar derivs --by-surface` splits every derivative into what each surface
+(with its mirror image) and each body adds, a table per coefficient under the
+listing. The last one, `Cn'`, says on AVL's b737.avl that the fin alone turns
+the airplane into the wind:
+
+```console
+$ volar derivs b737.avl --by-surface
+```
+
+```text
+  Cn'                    alpha       beta      pb/2V      qc/2V      rb/2V       slat       flap    aileron   elevator     rudder
+  Wing                0.000000  -0.004617  -0.039983   0.000000  -0.002428   0.000000   0.000000  -0.000106   0.000000   0.000000
+  Stab                0.000000  -0.001463   0.004130   0.000000  -0.000740   0.000000   0.000000  -0.000013   0.000000  -0.000328
+  Fin                 0.000000   0.376792   0.018918   0.000000  -0.375064   0.000000   0.000000   0.000151   0.000000   0.004550
+  Fuselage H          0.000000   0.000002   0.000738   0.000000   0.000132   0.000000   0.000000   0.000000   0.000000   0.000000
+  Fuselage V Bottom   0.000000  -0.082798  -0.005581   0.000000  -0.013250   0.000000   0.000000   0.000008   0.000000  -0.000007
+  Fuselage V Top      0.000000  -0.007217  -0.008891   0.000000  -0.088868   0.000000   0.000000   0.000014   0.000000   0.000148
+  Nacelle             0.000000  -0.037738   0.003848   0.000000  -0.008285   0.000000   0.000000   0.000001   0.000000  -0.000001
+  all of them         0.000000   0.242960  -0.026822   0.000000  -0.488504   0.000000   0.000000   0.000054   0.000000   0.004362
+```
+
+By `beta`, the fuselage and the nacelles take a third of what the fin gives.
+The `Cm` table shows the same for the pitch, where the tail works against
+the fuselage and the nacelles. With `--json` each
+case has the parts as `by_surface`
+([cli-json.md](cli-json.md#volar-derivs---json-fileavl-t735)).
+
 ## Write AVL's machine-readable files and compare them
 
 `--mrf` writes the files AVL's MRF menu writes. `volar diff-mrf` compares

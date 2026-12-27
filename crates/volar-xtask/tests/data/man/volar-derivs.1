@@ -4,7 +4,7 @@
 .SH NAME
 volar\-derivs \- Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
 .SH SYNOPSIS
-\fBvolar derivs\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-roll\-rate\fR] [\fB\-\-pitch\-rate\fR] [\fB\-\-yaw\-rate\fR] [\fB\-\-control\fR] [\fB\-\-state\-from\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-\-body\fR] [\fB\-\-mixed\fR] [\fB\-\-alpha\-dot\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar derivs\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-roll\-rate\fR] [\fB\-\-pitch\-rate\fR] [\fB\-\-yaw\-rate\fR] [\fB\-\-control\fR] [\fB\-\-state\-from\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-\-body\fR] [\fB\-\-mixed\fR] [\fB\-\-by\-surface\fR] [\fB\-\-alpha\-dot\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
 .SH OPTIONS
@@ -74,6 +74,9 @@ Print the geometry\-axis derivatives (AVL\*(Aqs SB listing) instead of the stabi
 .TP
 \fB\-\-mixed\fR
 Print the stability\-axis forces with body\-axis moments (AVL\*(Aqs SM listing) instead of the stability\-axis derivatives (ST)
+.TP
+\fB\-\-by\-surface\fR
+Also print what each surface (with its mirror image) and each body adds to every derivative, a table per coefficient (VOLAR\*(Aqs own; with \-\-json, each case\*(Aqs by_surface list)
 .TP
 \fB\-\-alpha\-dot\fR
 Also print VOLAR\*(Aqs alpha\-dot and beta\-dot derivatives (CL, CY, CD, Cl\*(Aq, Cm, Cn\*(Aq per alpha\-dot Cref/2V and per beta\-dot Bref/2V, from the lagged wake; not in AVL) after the ST listing, as OPER\*(Aqs ST prints them with the O menu\*(Aqs AD switch on (with \-\-json, each case\*(Aqs alpha_dot object)

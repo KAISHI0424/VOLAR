@@ -552,6 +552,12 @@ names:
   file's order, its `name` and `CL`, `CY`, `CD`, `Cl`, `Cm`, `Cn`, `CDff`
   and `e` (the `CLd01` ... `ed01` lines); `neutral_point` (Xnp) and
   `spiral` (Clb Cnr / Clr Cnb) are `null` where AVL prints neither;
+- with `--by-surface` (T3272), `"ST"` and `"SM"` cases also hold
+  `by_surface`: a list with what each surface (with its mirror image) and then
+  each body adds, its `name`, its `kind` (`surface` or `body`) and its share
+  of `derivatives`, `controls` and `designs` (without `CDff` and `e`, which
+  belong to the whole wake). The shares add up to the case's own numbers; a
+  surface with `NOLOAD` has none;
 - with `--alpha-dot` (T1115), `"ST"` cases also hold `alpha_dot`: the
   numbers of VOLAR's alpha-dot block, `CLad`, `CYad`, `CDad`, `Clad`,
   `Cmad`, `Cnad` (per alpha-dot Cref/2V) and `CLbd` ... `Cnbd` (per

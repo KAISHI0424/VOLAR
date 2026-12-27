@@ -592,6 +592,11 @@ pub enum Command {
         /// listing) instead of the stability-axis derivatives (ST)
         #[arg(long, conflicts_with = "body")]
         mixed: bool,
+        /// Also print what each surface (with its mirror image) and each body
+        /// adds to every derivative, a table per coefficient (VOLAR's own;
+        /// with --json, each case's by_surface list)
+        #[arg(long = "by-surface", conflicts_with = "body")]
+        by_surface: bool,
         /// Also print VOLAR's alpha-dot and beta-dot derivatives (CL, CY,
         /// CD, Cl', Cm, Cn' per alpha-dot Cref/2V and per beta-dot Bref/2V,
         /// from the lagged wake; not in AVL) after the ST listing, as

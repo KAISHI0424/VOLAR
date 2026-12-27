@@ -71,6 +71,62 @@ fn mirror(d: &mut LoadsDeriv) {
     d.cm = Vec3::new(0.0, 2.0 * d.cm.y, 0.0);
 }
 
+/// What a share of the totals ([`Solution::shares`]) comes from.
+///
+/// [`Solution::shares`]: crate::exec::Solution::shares
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Share {
+    /// This surface of the mesh, with its `YDUPLICATE` image if it has one.
+    Surface(usize),
+    /// This body of the mesh.
+    Body(usize),
+}
+
+/// [`aero_totals`] split by what adds to it: the totals of each surface with
+/// its image, and then of each body, alone. A surface outside the total loads
+/// (`LFLOAD`) has no share. The shares add up to the totals of a header with
+/// `CDREF` 0: the baseline drag is no surface's and no body's.
+///
+/// # Panics
+/// As [`aero_totals`].
+#[must_use]
+pub fn totals_shares(
+    mesh: &Mesh,
+    surfaces: &[Loads],
+    surface_derivs: &[Derivs<LoadsDeriv>],
+    cdvsurf: &[f64],
+    bodies: &[BodyForce],
+    iysym: i32,
+    vinf: Vec3,
+) -> Vec<(Share, Totals)> {
+    let of = |own: &dyn Fn(usize) -> bool, bodies: &[BodyForce]| {
+        let all = 0..mesh.surfaces.len();
+        let loads: Vec<Loads> = (all.clone())
+            .map(|k| if own(k) { surfaces[k] } else { Loads::ZERO })
+            .collect();
+        let derivs: Vec<_> = (all.clone())
+            .map(|k| {
+                let d = &surface_derivs[k];
+                d.map(|x| if own(k) { *x } else { LoadsDeriv::ZERO })
+            })
+            .collect();
+        let cdv: Vec<f64> = all.map(|k| if own(k) { cdvsurf[k] } else { 0.0 }).collect();
+        aero_totals(mesh, &loads, &derivs, &cdv, bodies, iysym, 0.0, vinf)
+    };
+    let mut out = Vec::new();
+    for (k, sf) in mesh.surfaces.iter().enumerate() {
+        if sf.in_total_loads && mesh.image_of(k).is_none() {
+            let own = |s: usize| mesh.image_of(s).unwrap_or(s) == k;
+            out.push((Share::Surface(k), of(&own, &[])));
+        }
+    }
+    for (k, b) in bodies.iter().enumerate() {
+        let one = std::slice::from_ref(b);
+        out.push((Share::Body(k), of(&|_| false, one)));
+    }
+    out
+}
+
 /// AERO's totals at one flight state.
 ///
 /// - `surfaces`, `surface_derivs`, `cdvsurf`: every surface's loads

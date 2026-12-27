@@ -854,7 +854,7 @@ pub struct Derivs<T> {
 
 impl<T> Derivs<T> {
     /// Applies `f` to every variable's entry, unit components first.
-    fn map<S>(&self, mut f: impl FnMut(&T) -> S) -> Derivs<S> {
+    pub(crate) fn map<S>(&self, mut f: impl FnMut(&T) -> S) -> Derivs<S> {
         Derivs {
             u: std::array::from_fn(|n| f(&self.u[n])),
             d: self.d.iter().map(&mut f).collect(),

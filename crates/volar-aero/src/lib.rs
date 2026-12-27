@@ -309,7 +309,7 @@ pub use sfforc::{
     surfaces_local, trailing_leg_force, trailing_leg_forces, vortex_force, vortex_forces,
     vortex_forces_with,
 };
-pub use totals::{Totals, aero_totals, surface_viscous_drag};
+pub use totals::{Share, Totals, aero_totals, surface_viscous_drag, totals_shares};
 pub use tpforc::{
     FarField, FarFieldValues, PgMatrix, StripCirculation, TraceStrip, TraceVelocity, far_field,
     pg_matrix, strip_circulations, trace_velocities, trefftz_trace,

@@ -2186,6 +2186,50 @@ fn derivs_alpha_dot_output() {
     assert!(check_against(&m, &s).is_some());
 }
 
+/// T3272: `volar derivs --json --by-surface` holds a list of parts.
+#[test]
+fn derivs_by_surface_output() {
+    let s = schema("derivs.schema.json");
+    for flag in [&[][..], &["--mixed"]] {
+        let base = ["derivs", "--json", "--by-surface", "bd.avl"];
+        let v = volar(&runs_dir(), &[&base[..], flag].concat());
+        assert_eq!(check_against(&v, &s), None);
+        let parts = v["cases"][0]["by_surface"].as_array().unwrap();
+        assert_eq!(parts.len(), 4);
+        let keys: Vec<&String> = parts[0].as_object().unwrap().keys().collect();
+        assert_eq!(keys.len(), 5);
+        for k in keys {
+            let mut m = v.clone();
+            let part = m["cases"][0]["by_surface"][0].as_object_mut().unwrap();
+            part.remove(k);
+            assert!(check_against(&m, &s).is_some(), "without {k}");
+        }
+        for (at, wrong) in [
+            ("", json!({})),
+            ("/3/kind", json!("fuselage")),
+            ("/0/name", json!(1)),
+            ("/0/derivatives/CLa", json!("1")),
+            ("/0/controls/0/CD", json!(null)),
+            ("/0/controls/0", json!({ "name": "elevator" })),
+            ("/0/controls/0/CDff", json!(1.0)),
+        ] {
+            let mut m = v.clone();
+            let (parent, key) = at.rsplit_once('/').unwrap_or(("", ""));
+            let list = &mut m["cases"][0]["by_surface"];
+            if at.is_empty() {
+                *list = wrong;
+            } else {
+                let o = list.pointer_mut(parent).unwrap();
+                match key.parse::<usize>() {
+                    Ok(k) => o[k] = wrong,
+                    Err(_) => o[key] = wrong,
+                }
+            }
+            assert!(check_against(&m, &s).is_some(), "{at}");
+        }
+    }
+}
+
 /// T1161: `volar check --json --polars` against check.schema.json.
 #[test]
 fn check_polars_output() {

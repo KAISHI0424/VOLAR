@@ -1406,6 +1406,9 @@ pub struct Solution {
     /// Each surface's loads (SFFORC's `CFSURF`, `CMSURF`, `CLSURF`,
     /// `CDSURF`, `CYSURF`), in surface order, images included.
     pub surfaces: Vec<Loads>,
+    /// The sensitivities of `surfaces` to the six unit components, the
+    /// controls and the design variables (`CLSURF_U`, ...), in surface order.
+    pub surface_derivs: Vec<crate::sfforc::Derivs<crate::sfforc::LoadsDeriv>>,
     /// Each surface's viscous drag (`CDVSURF`), in surface order.
     pub surface_cdv: Vec<f64>,
     /// Each strip's viscous drag in wind axes (`CDV_LSTRP`, 0 without a
@@ -1420,6 +1423,30 @@ pub struct Solution {
     /// VOLAR's warnings about the solve (AVL prints none): the AIC matrix's
     /// condition warning when it is nearly singular.
     pub warnings: Vec<crate::linsolve::ConditionWarning>,
+}
+
+impl Solution {
+    /// The totals by what adds to them: each surface with its image, then
+    /// each body ([`crate::totals::totals_shares`]); all but the header's
+    /// `CDp`. DERMATS's functions ([`crate::dermats::force_derivatives`], ...)
+    /// give each share's derivatives, which add up to the totals' own.
+    /// `header` and `mesh` are those of the solve.
+    #[must_use]
+    pub fn shares(
+        &self,
+        header: &Header,
+        mesh: &Mesh,
+    ) -> Vec<(crate::totals::Share, crate::totals::Totals)> {
+        crate::totals::totals_shares(
+            mesh,
+            &self.surfaces,
+            &self.surface_derivs,
+            &self.surface_cdv,
+            &self.bodies,
+            image_planes(header).iysym,
+            self.flow.vinf,
+        )
+    }
 }
 
 /// [`SolveError::Reference`] for the first of `Sref`, `Cref` and `Bref`
@@ -3629,10 +3656,11 @@ impl Prepared {
         let surfaces = surfaces_loads(mesh, &strips, &stab, refs);
         let surface_cdv = surface_viscous_drag(mesh, &cdv, refs);
         let strip_cdv = cdv;
+        let surface_derivs = surfaces_derivs(mesh, &strip_d, refs);
         let totals = aero_totals(
             mesh,
             &surfaces,
-            &surfaces_derivs(mesh, &strip_d, refs),
+            &surface_derivs,
             &surface_cdv,
             &bodies,
             planes.iysym,
@@ -3652,6 +3680,7 @@ impl Prepared {
             hinges,
             strips,
             surfaces,
+            surface_derivs,
             surface_cdv,
             strip_cdv,
             dwwake: trace_v.iter().map(|v| v.dwwake).collect(),

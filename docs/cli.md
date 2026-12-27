@@ -249,6 +249,7 @@ Usage: `volar derivs [OPTIONS] <FILE>`
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--body` |  |  | Print the geometry-axis derivatives (AVL's SB listing) instead of the stability-axis ones (ST) |
 | `--mixed` |  |  | Print the stability-axis forces with body-axis moments (AVL's SM listing) instead of the stability-axis derivatives (ST) |
+| `--by-surface` |  |  | Also print what each surface (with its mirror image) and each body adds to every derivative, a table per coefficient (VOLAR's own; with --json, each case's by_surface list) |
 | `--alpha-dot` |  |  | Also print VOLAR's alpha-dot and beta-dot derivatives (CL, CY, CD, Cl', Cm, Cn' per alpha-dot Cref/2V and per beta-dot Bref/2V, from the lagged wake; not in AVL) after the ST listing, as OPER's ST prints them with the O menu's AD switch on (with --json, each case's alpha_dot object) |
 | `--lag` | `x, along` | `x` | How --alpha-dot measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
 | `--lag-pairs` | `<UP:DOWN,...>` |  | With --alpha-dot: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, each name's YDUPLICATE image included), whatever their COMPONENTs, instead of every surface behind those of other components (lags in x; VOLAR's own) |
