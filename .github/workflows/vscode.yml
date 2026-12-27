@@ -97,7 +97,7 @@ jobs:
       - run: npx vsce package --target ${{ matrix.vsce }} --out volar-${{ matrix.vsce }}.vsix
       - name: The package holds both programs
         run: node scripts/check-vsix.mjs volar-${{ matrix.vsce }}.vsix volar-lsp${{ matrix.exe }} volar${{ matrix.exe }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: volar-${{ matrix.vsce }}
           path: editors/vscode/volar-${{ matrix.vsce }}.vsix
