@@ -160,7 +160,8 @@ the list, which the form's button under "Rate terms" fills in; `null`
 otherwise), `"left_out"` (T3329: `{"line", "message"}` when the base run case
 has no line for a value, such as `X_cg`, that the model gives and the sweep
 doesn't set: the case's line in the run file and the words of `volar sweep`,
-which the form shows under "Run case"; `null` otherwise), and `S` is:
+which the form shows under "Run case" and the Sweeps view in its tooltip;
+`null` otherwise), and `S` is:
 
 | Key | Type | Meaning |
 |---|---|---|
