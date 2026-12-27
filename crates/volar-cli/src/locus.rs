@@ -9,10 +9,12 @@ use std::process::ExitCode;
 
 use volar_cli::cli::CaseArg;
 use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, session_systems_model};
-use volar_cli::locus_rows::{GainSweep, Swept, locus_rows, trimmed_locus_rows, trims_json};
+use volar_cli::locus_rows::{
+    GainSweep, Swept, eig_file, locus_rows, trimmed_locus_rows, trims_json,
+};
 use volar_cli::names::no_control;
-use volar_dyn::eigen::{Eigenvalue, NRMAX, eig_file};
-use volar_dyn::locus::{LocusRow, locus_table};
+use volar_dyn::eigen::NRMAX;
+use volar_dyn::locus::locus_table;
 use volar_dyn::response::CSV_HEADER;
 use volar_io::case::RunFile;
 
@@ -208,11 +210,8 @@ pub fn run(
     };
     if let Some((eig, _)) = eig {
         let swept_polars = polars.filter(|p| volar_cli::strip_polars::side_swept(p));
-        let latin1 = crate::check::is_latin1(path);
-        let text = volar_io::text::with_latin1_widths(latin1, || {
-            eig_text(&loaded.file.header.title, label, &rows, swept_polars)
-        });
-        if let Err(e) = std::fs::write(eig, crate::check::file_text(&text, latin1)) {
+        let bytes = eig_file(path, &loaded.file.header.title, label, &rows, swept_polars);
+        if let Err(e) = std::fs::write(eig, bytes) {
             return fail(format!("can't write {}: {e}", eig.display()));
         }
         if rows.len() > NRMAX && !quiet {
@@ -273,7 +272,7 @@ pub fn run(
         // before the table's own (T1461's line).
         let header = match polars {
             Some(p) if volar_cli::strip_polars::side_swept(p) => {
-                format!("# {}", crate::solve::swept_header(p))
+                format!("# {}", volar_cli::strip_polars::swept_header(p))
             }
             _ => String::new(),
         };
@@ -285,25 +284,6 @@ pub fn run(
         Err(msg) if msg.is_empty() => ExitCode::FAILURE,
         Err(msg) => fail(msg),
     }
-}
-
-/// `--eig`'s file (T3141): AVL's eigenvalue file ([`eig_file`]) with row `k`
-/// (from 1) as run case `k`, each row's eigenvalues in the table's columns'
-/// order. The second header line, blank in AVL's own files and skipped by
-/// its reader, says what the run cases are, and names the swept polars.
-fn eig_text(title: &str, label: &str, rows: &[LocusRow], swept: Option<&Path>) -> String {
-    let runs: Vec<(usize, Vec<Eigenvalue>)> = rows
-        .iter()
-        .enumerate()
-        .map(|(k, r)| (k + 1, r.eigenvalues.iter().flatten().copied().collect()))
-        .collect();
-    let values: Vec<String> = rows.iter().map(|r| r.value.to_string()).collect();
-    let mut says = format!("{label} of the run cases: {}", values.join(" "));
-    if let Some(p) = swept {
-        says += "; ";
-        says += crate::solve::swept_header(p).trim_end();
-    }
-    eig_file(title, &runs).replacen("\n# \n", &format!("\n# {says}\n"), 1)
 }
 
 /// `volar locus --json` (T1392): the rows `locus_table` prints, at full

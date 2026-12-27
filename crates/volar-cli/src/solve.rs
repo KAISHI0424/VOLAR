@@ -401,7 +401,7 @@ impl Model<'_> {
             && p.swept
             && avl_text
         {
-            model.emit(&swept_header(side));
+            model.emit(&volar_cli::strip_polars::swept_header(side));
         }
         // `volar shear --mrf FILE` (T734): the MRF text of every case solved,
         // written once they are all done.
@@ -721,12 +721,6 @@ pub struct Listings {
     /// `--trailing-legs`, `--no-profile-drag` and `--body-velocity`
     /// (T2782): OPER's force options `T`, `V` and `N`.
     pub forces: ForceOptions,
-}
-
-/// T1461: the line before a text listing solved with swept polars read
-/// from `side`.
-pub(crate) fn swept_header(side: &Path) -> String {
-    format!("Section polars: {} (simple sweep theory)\n", side.display())
 }
 
 /// T1509: `command`'s stderr lines for the section polars `span` (read

@@ -18,7 +18,7 @@ New functions:
   and whether the airplane is stable with it.
 - `volar.locus`: the root locus over the flight speed, the mass or a damper's
   gain, a complex column per mode; `trim_each=True` trims every speed again
-  with section polars.
+  with section polars, and `eig=PATH` also writes AVL's eigenvalue file.
 - `volar.sweep_models`: each geometry of a sweep's points as an `.avl` file
   that AVL opens, with the files it needs.
 - `volar.track_modes`: which mode of each answer of `volar.modes` goes on from

@@ -200,3 +200,36 @@ pub fn locus_rows(
         }
     })
 }
+
+/// The bytes of `volar locus --eig`'s file (T3141) for the `rows` over `label`
+/// ([`Swept::label`]) of the configuration at `path` with the `title`: AVL's
+/// eigenvalue file ([`volar_dyn::eigen::eig_file`]) with row `k` (from 1) as
+/// run case `k`, each row's eigenvalues in the table's columns' order. The
+/// second header line, blank in AVL's own files and skipped by its reader,
+/// says what the run cases are, and names the `swept` section polars. A file
+/// AVL would read as Latin-1 gives its title's own bytes.
+#[must_use]
+pub fn eig_file(
+    path: &std::path::Path,
+    title: &str,
+    label: &str,
+    rows: &[LocusRow],
+    swept: Option<&std::path::Path>,
+) -> Vec<u8> {
+    let runs: Vec<(usize, Vec<volar_dyn::eigen::Eigenvalue>)> = rows
+        .iter()
+        .enumerate()
+        .map(|(k, r)| (k + 1, r.eigenvalues.iter().flatten().copied().collect()))
+        .collect();
+    let values: Vec<String> = rows.iter().map(|r| r.value.to_string()).collect();
+    let mut says = format!("{label} of the run cases: {}", values.join(" "));
+    if let Some(p) = swept {
+        says += "; ";
+        says += crate::strip_polars::swept_header(p).trim_end();
+    }
+    let latin1 = crate::check::is_latin1(path);
+    let text = volar_io::text::with_latin1_widths(latin1, || {
+        volar_dyn::eigen::eig_file(title, &runs).replacen("\n# \n", &format!("\n# {says}\n"), 1)
+    });
+    crate::check::file_text(&text, latin1)
+}

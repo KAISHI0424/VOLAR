@@ -2051,12 +2051,15 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// keywords are those of `volar.response`. With polars, every row keeps the
 /// case's trim; `trim_each=True` trims each speed again with them, as their
 /// Reynolds numbers change, and adds `trims`, a dict per row with the
-/// `clamped` strips and the `re_range` of that trim. Raises ValueError with the
-/// program's message when the file or the case is refused, or a row gets no
+/// `clamped` strips and the `re_range` of that trim. `eig=PATH` also writes the
+/// rows as AVL's eigenvalue file, a run case per row, which AVL's MODE menu lays
+/// over its root plot (its `D`), as `volar locus --eig` does; a file there
+/// already is kept (FileExistsError) unless `force=True`. Raises ValueError with
+/// the program's message when the file or the case is refused, or a row gets no
 /// eigenvalues.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, gain = None, control = None, state = None, degrees = false, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false))]
+#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, gain = None, control = None, state = None, degrees = false, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false, eig = None, force = false))]
 fn locus<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2081,6 +2084,8 @@ fn locus<'py>(
     profile_drag: bool,
     body_velocity: bool,
     trim_each: bool,
+    eig: Option<std::path::PathBuf>,
+    force: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::{Complex64, PyArray1, PyArray2};
     use volar_cli::locus_rows::{GainSweep, Swept, locus_rows, trims_json};
@@ -2097,6 +2102,13 @@ fn locus<'py>(
     }
     if trim_each && name != "speed" {
         return refuse("trim_each needs speed".into());
+    }
+    // Before any work, as `volar locus` does.
+    if let Some(eig) = &eig
+        && !force
+        && std::fs::symlink_metadata(eig).is_ok()
+    {
+        return Err(exists_err(eig));
     }
     // The control and the state's row of a damper.
     let damper = match (name, control, state) {
@@ -2136,13 +2148,14 @@ fn locus<'py>(
         side,
         forces: (trailing_legs, profile_drag, body_velocity),
     };
-    let (rows, trims) = if trim_each {
+    let side_file = args.side.file.clone();
+    let (title, rows, trims) = if trim_each {
         let setup = args.setup()?;
         let (built, rows, trims) = py
             .detach(|| volar_cli::modes_json::file_trimmed_locus(&path, case, &setup, &swept))
             .map_err(PyValueError::new_err)?;
         warn_notes(py, &path, case, &built)?;
-        (rows, Some(trims_json(&trims)))
+        (built.title, rows, Some(trims_json(&trims)))
     } else {
         let built = args.of_case(py, &path, case)?;
         if let (Swept::Gain(s), Some((control, state, _))) = (&mut swept, damper) {
@@ -2154,8 +2167,30 @@ fn locus<'py>(
         let rows = py
             .detach(|| locus_rows(&built.case, &built.run_name, &swept, approximate))
             .map_err(PyValueError::new_err)?;
-        (rows, None)
+        (built.title, rows, None)
     };
+    if let Some(eig) = &eig {
+        let swept_polars = side_file.filter(|p| volar_cli::strip_polars::side_swept(p));
+        let bytes = volar_cli::locus_rows::eig_file(
+            &path,
+            &title,
+            swept.label(),
+            &rows,
+            swept_polars.as_deref(),
+        );
+        write_file(eig, &bytes, force)?;
+        let most = volar_dyn::eigen::NRMAX;
+        if rows.len() > most {
+            let (name, n) = (eig.display(), rows.len());
+            warn(
+                py,
+                format!(
+                    "{name}: {n} rows, and AVL reads the first {most} run cases of an eigenvalue \
+                     file"
+                ),
+            )?;
+        }
+    }
     let missing = Complex64::new(f64::NAN, f64::NAN);
     let table: Vec<Vec<Complex64>> = rows
         .iter()
@@ -3806,8 +3841,19 @@ fn read_csv<'py>(
 #[pyfunction]
 #[pyo3(signature = (columns, path, *, force = false))]
 fn write_csv(columns: &Bound<'_, PyAny>, path: std::path::PathBuf, force: bool) -> PyResult<()> {
-    use pyo3::exceptions::{PyFileExistsError, PyOSError};
-    let text = columns_text(columns)?;
+    write_file(&path, columns_text(columns)?.as_bytes(), force)
+}
+
+/// That a file is there already, which a writer keeps without `force=True`.
+fn exists_err(path: &std::path::Path) -> PyErr {
+    let name = path.display();
+    pyo3::exceptions::PyFileExistsError::new_err(format!(
+        "{name} exists; give force=True to replace it"
+    ))
+}
+
+/// Writes `bytes` as the file `path`, a new one unless with `force`.
+fn write_file(path: &std::path::Path, bytes: &[u8], force: bool) -> PyResult<()> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true);
     if force {
@@ -3816,14 +3862,14 @@ fn write_csv(columns: &Bound<'_, PyAny>, path: std::path::PathBuf, force: bool) 
         options.create_new(true);
     }
     options
-        .open(&path)
-        .and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()))
+        .open(path)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, bytes))
         .map_err(|e| {
-            let name = path.display();
             if e.kind() == std::io::ErrorKind::AlreadyExists {
-                PyFileExistsError::new_err(format!("{name} exists; give force=True to replace it"))
+                exists_err(path)
             } else {
-                PyOSError::new_err(format!("can't write {name}: {e}"))
+                let name = path.display();
+                pyo3::exceptions::PyOSError::new_err(format!("can't write {name}: {e}"))
             }
         })
 }

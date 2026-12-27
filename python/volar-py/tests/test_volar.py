@@ -3711,6 +3711,50 @@ def test_locus_with_polars_and_designs_equals_the_cli(tmp_path):
     assert got["eigenvalues"].tolist() != volar.locus(path, speed=[10, 15, 20])["eigenvalues"].tolist()
 
 
+def test_locus_writes_the_program_s_eigenvalue_file(tmp_path, monkeypatch):
+    """T3154: `eig=` writes `volar locus --eig`'s bytes: a title that is not
+    UTF-8, swept polars, more rows than AVL reads."""
+    folder = ROOT / "tests" / "data" / "polars"
+    for f in [*RUNS.glob("*.dat"), *folder.glob("*.csv"), folder / "test.run", *RUNS.glob("bd.*")]:
+        shutil.copy(f, tmp_path)
+    text = (RUNS / "test.avl").read_bytes().split(b"\n", 1)[1]
+    (tmp_path / "test.avl").write_bytes(b"Fl\xe4che\n" + text)
+    side = (folder / "test.polars").read_bytes()
+    (tmp_path / "test.polars").write_bytes(b"swept\n" + side)
+    monkeypatch.chdir(tmp_path)
+    ours, theirs = tmp_path / "ours.eig", tmp_path / "theirs.eig"
+    polars = {"polars": "test.polars"}
+    for path, kwargs, args in [
+        ("bd.avl", {"speed": [10, 20, 30]}, ["--speed=10:30:3"]),
+        ("bd.avl", {"mass": [1.0, 1.5, 2.0], "case": 2}, ["--mass=1:2:3", "--case=2"]),
+        ("test.avl", {"speed": [10, 15, 20], **polars}, ["--speed=10:20:3", "--polars=test.polars"]),
+        ("test.avl", {"speed": [10, 15, 20], "trim_each": True, **polars}, ["--speed=10:20:3", "--polars=test.polars", "--trim-each"]),
+    ]:
+        subprocess.run([VOLAR, "locus", path, "-q", *args, "--eig=theirs.eig", "--force"], check=True, capture_output=True)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            volar.locus(path, eig=ours, force=True, **kwargs)
+        assert ours.read_bytes() == theirs.read_bytes(), (path, args)
+        assert (b"Fl\xe4che" in ours.read_bytes()) == (path == "test.avl")
+        assert (b"Section polars: test.polars (simple sweep theory)" in ours.read_bytes()) == (path == "test.avl")
+    # 26 rows: the program's note as a warning; the file is there all the same.
+    speeds = [10.0 + k for k in range(26)]
+    said = "26 rows, and AVL reads the first 25 run cases of an eigenvalue file"
+    with pytest.warns(UserWarning, match=said):
+        volar.locus("bd.avl", speed=speeds, eig="many.eig")
+    out = subprocess.run([VOLAR, "locus", "bd.avl", "--speed=10:35:26", "--eig=theirs.eig", "--force"], check=True, capture_output=True, text=True)
+    assert f"theirs.eig: {said}" in out.stderr
+    assert (tmp_path / "many.eig").read_bytes() == theirs.read_bytes()
+    # A file that is there stays, told before the model is read.
+    before = ours.read_bytes()
+    with pytest.raises(FileExistsError) as e:
+        volar.locus("missing.avl", speed=[1], eig=ours)
+    assert str(e.value) == f"{ours} exists; give force=True to replace it"
+    assert ours.read_bytes() == before
+    with pytest.raises(OSError, match="can't write .*nowhere"):
+        volar.locus("bd.avl", speed=[10], eig=tmp_path / "nowhere" / "a.eig")
+
+
 def test_locus_refusals():
     path = RUNS / "plane.avl"
     damper = {"gain": [1.0], "control": "elevator", "state": "q"}

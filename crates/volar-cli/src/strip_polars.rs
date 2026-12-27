@@ -380,6 +380,13 @@ pub fn side_swept(side: &Path) -> bool {
         .is_ok_and(|b| volar_aero::polar::side_file_swept(&String::from_utf8_lossy(&b)))
 }
 
+/// T1461: the line before a text listing solved with swept polars read
+/// from `side`.
+#[must_use]
+pub fn swept_header(side: &Path) -> String {
+    format!("Section polars: {} (simple sweep theory)\n", side.display())
+}
+
 /// `--polars --json` (T2663): what the polars add to a solved state's
 /// object `v`: `clamped` ([`clamped_json`]) and `re`'s two keys.
 pub fn add_state_json(v: &mut Value, clamps: &StripClamps, re: &ReRange) {

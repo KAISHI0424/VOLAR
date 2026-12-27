@@ -723,7 +723,7 @@ pub fn run(
     // the listings of T1461 do (T2631: the eigenvalue text names it in the
     // header line AVL leaves blank).
     let out = match swept {
-        Some(p) if table => crate::solve::swept_header(p) + &out,
+        Some(p) if table => volar_cli::strip_polars::swept_header(p) + &out,
         _ => out,
     };
     // T1522: or into the --output file.
@@ -764,7 +764,7 @@ fn print_skipped(skipped: &[(usize, Vec<String>)], system: Option<&Path>) {
 fn swept_eig_text(text: &str, swept: Option<&Path>) -> String {
     match swept {
         Some(p) => {
-            let header = crate::solve::swept_header(p);
+            let header = volar_cli::strip_polars::swept_header(p);
             text.replacen("\n# \n", &format!("\n# {header}"), 1)
         }
         None => text.to_string(),

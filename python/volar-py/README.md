@@ -229,6 +229,8 @@ a complex array of a row per value and a column per mode, NaN where a mode has
 none. `plot(e.real, e.imag)` draws the root locus, a line per mode. With
 `polars=FILE` and `trim_each=True` each speed is trimmed again, as the polars'
 Reynolds numbers change with it, and `trims` says what each trim read of them.
+`eig="locus.eig"` also writes the rows as AVL's eigenvalue file, a run case per
+row, for the `D` of AVL's MODE menu (`force=True` replaces a file).
 `volar.derivatives("plane.avl", 1)` returns run case 1's stability
 and control derivatives as `volar derivs --json` gives them:
 `["derivatives"]["CLa"]`, `["neutral_point"]`, `["spiral"]` and a dict per
