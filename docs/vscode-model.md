@@ -510,6 +510,20 @@ has `volar/run`'s keys: `result` is that command's JSON
 frequency, `ok` says that there is one, and `error` holds the command's
 message. `null` for a document that is not an open `.avl` file.
 
+# `volar/response`: a run case's time response (T3352)
+
+How the case's states move after a step or a doublet of a control, or a step
+gust. The parameters and the answer are those of `volar/bode`, with `volar
+response FILE --case N --json --quiet` in its place, whose `series` has the
+time and each state.
+
+| In `input` | `volar response` |
+|---|---|
+| `"control": NAME` or `"gust": "u"` (`"v"`, `"w"`): one of them | `--control`, `--gust` |
+| `"step": TEXT` | `--step` |
+| `"doublet": TEXT`, `"time": TEXT`, `"dt": TEXT`, each optional | `--doublet`, `--time`, `--dt` |
+| `"degrees": true`, optional | `--degrees` |
+
 # `volar/stall`: a run case's lift curve past stall (T3009)
 
 The stall curve plot's numbers. Parameters: `{"textDocument": {"uri": ...},

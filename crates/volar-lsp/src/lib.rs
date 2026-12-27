@@ -1555,13 +1555,18 @@ impl Server {
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
         }
-        // T3348: `input` names what moves, as `volar bode`'s options do.
-        if r.method == run::BODE_METHOD {
+        // T3348, T3352: `input` names what moves, as the command's options do.
+        if r.method == run::BODE_METHOD || r.method == run::RESPONSE_METHOD {
+            let in_time = r.method == run::RESPONSE_METHOD;
             let doc_id = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
                 r.params.get("textDocument").cloned().unwrap_or_default(),
             );
             let case = r.params.get("case").and_then(serde_json::Value::as_u64);
-            let input = r.params.get("input").and_then(run::bode_args);
+            let input = r.params.get("input").and_then(if in_time {
+                run::response_args
+            } else {
+                run::bode_args
+            });
             let polars = r.params.get("sectionPolars");
             let polars = polars.map_or(Some(false), serde_json::Value::as_bool);
             let force_options = run::force_options(r.params.get("forceOptions"));
@@ -1571,7 +1576,7 @@ impl Server {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,
-                    "bad volar/bode parameters".to_string(),
+                    format!("bad {} parameters", r.method),
                 );
             };
             return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
@@ -1579,9 +1584,10 @@ impl Server {
                     let cli = self.cli.clone().unwrap_or_else(run::cli_path);
                     let run_path = volar_io::case::companion_path(&path, "run");
                     let mass_path = volar_io::case::companion_path(&path, "mass");
+                    let answer = if in_time { run::response } else { run::bode };
                     Response::new_ok(
                         r.id,
-                        run::bode(
+                        answer(
                             cli.as_deref(),
                             &path,
                             (case as usize, &input),

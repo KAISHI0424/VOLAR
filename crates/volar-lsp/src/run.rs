@@ -863,6 +863,16 @@ fn case_json(
 /// The request for a run case's frequency response (T3348).
 pub const BODE_METHOD: &str = "volar/bode";
 
+/// `--control=NAME` or `--gust=AXIS` for an `input`'s `control` or `gust`;
+/// `None` with both, neither or no text.
+fn what_moves(input: &Value) -> Option<String> {
+    match (input.get("control"), input.get("gust")) {
+        (Some(name), None) => Some(format!("--control={}", name.as_str()?)),
+        (None, Some(axis)) => Some(format!("--gust={}", axis.as_str()?)),
+        _ => None,
+    }
+}
+
 /// T3348: `volar bode`'s options from a `volar/bode` request's `input`:
 /// `{"control": NAME}` or `{"gust": "u" | "v" | "w"}`, optionally with
 /// `frequency` (the option's text; spaces are left out), `degrees` and `db`,
@@ -871,11 +881,7 @@ pub const BODE_METHOD: &str = "volar/bode";
 /// to it. `None` for anything else.
 pub fn bode_args(input: &Value) -> Option<Vec<String>> {
     let text = |of: &Value, key: &str| of.get(key)?.as_str().map(str::to_string);
-    let mut args = match (input.get("control"), input.get("gust")) {
-        (Some(_), None) => vec![format!("--control={}", text(input, "control")?)],
-        (None, Some(_)) => vec![format!("--gust={}", text(input, "gust")?)],
-        _ => return None,
-    };
+    let mut args = vec![what_moves(input)?];
     if input.get("frequency").is_some() {
         let list: String = text(input, "frequency")?.split_whitespace().collect();
         args.push(format!("--frequency={list}"));
@@ -909,6 +915,49 @@ pub fn bode(
 ) -> Value {
     case_json(
         (cli, "bode", "mass"),
+        avl,
+        (case, input.to_vec()),
+        text,
+        (run_text, mass_text),
+        forces,
+    )
+}
+
+/// The request for a run case's time response (T3352).
+pub const RESPONSE_METHOD: &str = "volar/response";
+
+/// T3352: `volar response`'s options from a `volar/response` request's `input`:
+/// `{"control": NAME}` or `{"gust": "u" | "v" | "w"}` and the text `step`,
+/// optionally with the texts `doublet`, `time` and `dt` and with `degrees`.
+/// What the command refuses is left to it. `None` for anything else.
+pub fn response_args(input: &Value) -> Option<Vec<String>> {
+    let step = input.get("step")?.as_str()?;
+    let mut args = vec![what_moves(input)?, format!("--step={}", step.trim())];
+    for key in ["doublet", "time", "dt"] {
+        if let Some(number) = input.get(key) {
+            args.push(format!("--{key}={}", number.as_str()?.trim()));
+        }
+    }
+    if input.get("degrees").map_or(Some(false), Value::as_bool)? {
+        args.push("--degrees".to_string());
+    }
+    Some(args)
+}
+
+/// T3352: `volar response FILE --case N --json --quiet` with the options of
+/// [`response_args`], as `volar/run`'s answer. The other parameters are as in
+/// [`roots`].
+pub fn response(
+    cli: Option<&Path>,
+    avl: &Path,
+    (case, input): (usize, &[String]),
+    text: &str,
+    run_text: Option<&str>,
+    mass_text: Option<&str>,
+    forces: (bool, &[String]),
+) -> Value {
+    case_json(
+        (cli, "response", "mass"),
         avl,
         (case, input.to_vec()),
         text,
