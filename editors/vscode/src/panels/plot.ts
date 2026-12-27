@@ -8,6 +8,7 @@ import { NOTE_STYLE } from "./note-style";
 import { keptTab, scriptMissing, takeBack } from "./kept-tab";
 import { loadPage, pageScript } from "./page-load";
 import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
+import { Latest } from "./latest";
 
 /** What a plot panel's page is made of. */
 export interface PlotPage {
@@ -96,7 +97,18 @@ type Message = { type?: string } & Record<string, unknown>;
 export const beside = (uri: string, end: string) =>
   vscode.Uri.joinPath(vscode.Uri.parse(uri), "..", `${fileName(uri).replace(/\.[^.]*$/, "")}${end}`);
 
+/** Run case `n` of `uri`, with what opens the panel for it. */
+interface Pending {
+  readonly uri: vscode.Uri;
+  readonly n: number;
+  readonly open?: () => Promise<void>;
+}
+
 export abstract class PlotPanel implements vscode.Disposable {
+  /** T3388: the requests of which only the newest counts. */
+  protected readonly latest = new Latest(() => new vscode.CancellationTokenSource());
+  /** T3388: the case being worked out for the plot, which a save during it works out again. */
+  protected pending: Pending | undefined;
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
   private queue: unknown[] = [];
@@ -161,11 +173,28 @@ export abstract class PlotPanel implements vscode.Disposable {
   }
 
   dispose(): void {
+    this.latest.end();
     this.panel?.dispose();
     this.noted.dispose();
     this.copied.dispose();
     this.hovered.dispose();
     this.saved.dispose();
+  }
+
+  /** T3388: what `work` gives for the case `at`, with `progress` shown, ending the one before it; undefined once a later one has ended this one. */
+  protected async newest<T>(
+    at: Pending,
+    progress: vscode.ProgressOptions,
+    work: (token: vscode.CancellationToken) => Promise<T>,
+  ): Promise<T | undefined> {
+    this.pending = at;
+    try {
+      return await this.latest.ask("plot", async (token) => vscode.window.withProgress(progress, () => work(token)));
+    } finally {
+      if (this.pending === at) {
+        this.pending = undefined;
+      }
+    }
   }
 
   /** A message of the page's own: its drawings and picks. */

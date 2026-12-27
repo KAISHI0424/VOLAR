@@ -94,31 +94,37 @@ export class StallPanel extends PlotPanel {
 
   /** T3337: solves the curve on show again, where the panel is; nothing without one. */
   async resolve(): Promise<void> {
-    if (this.visible && this.shown !== undefined) {
+    if (this.pending !== undefined) {
+      await this.solve(this.pending.uri, this.pending.n, this.pending.open);
+    } else if (this.visible && this.shown !== undefined) {
       await this.solve(vscode.Uri.parse(this.shown.uri), this.shown.case);
     }
   }
 
-  /** What `show` does, with `open` before the page gets the curve. */
+  /** What `show` does, with `open` before the page gets the curve; null too once a later one has ended it (T3388). */
   private async solve(uri: vscode.Uri, n: number, open?: () => Promise<void>): Promise<RunAnswer | null> {
     const name = fileName(uri.toString());
     const alphas = this.alphas;
-    const [answer, apart] = await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Window, title: `VOLAR: the stall curve of ${name} case ${n}` },
-      async () => {
-        await openForServer(uri);
-        return Promise.all([
-          this.client.sendRequest<RunAnswer | null>("volar/stall", {
-            textDocument: { uri: uri.toString() },
-            case: n,
-            alphas,
-            ...(this.sectionPolars() ? { sectionPolars: true } : {}),
-            ...(this.damping ? { damping: true } : {}),
-          }),
-          casesApart(this.client, uri.toString()),
-        ]);
-      },
-    );
+    const progress = { location: vscode.ProgressLocation.Window, title: `VOLAR: the stall curve of ${name} case ${n}` };
+    const params = {
+      textDocument: { uri: uri.toString() },
+      case: n,
+      alphas,
+      ...(this.sectionPolars() ? { sectionPolars: true } : {}),
+      ...(this.damping ? { damping: true } : {}),
+    };
+    const work = async (token: vscode.CancellationToken) => {
+      await openForServer(uri);
+      return Promise.all([
+        this.client.sendRequest<RunAnswer | null>("volar/stall", params, token),
+        casesApart(this.client, uri.toString()),
+      ]);
+    };
+    const got = await this.newest({ uri, n, open }, progress, work);
+    if (got === undefined) {
+      return null;
+    }
+    const [answer, apart] = got;
     if (answer === null) {
       void vscode.window.showErrorMessage(`VOLAR: ${name} can't be read.`);
       return null;

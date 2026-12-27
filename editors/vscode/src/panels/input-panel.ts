@@ -97,41 +97,47 @@ export abstract class InputPanel extends PlotPanel {
 
   /** Works out the response on show again, where the panel is; nothing without one. */
   async resolve(): Promise<void> {
-    if (this.visible && this.shown !== undefined) {
+    if (this.pending !== undefined) {
+      await this.solve(this.pending.uri, this.pending.n, this.pending.open);
+    } else if (this.visible && this.shown !== undefined) {
       await this.solve(vscode.Uri.parse(this.shown.uri), this.shown.case);
     }
   }
 
-  /** What `show` does, with `open` before the page gets the response. */
+  /** What `show` does, with `open` before the page gets the response; null too once a later one has ended it (T3388). */
   private async solve(uri: vscode.Uri, n: number, open?: () => Promise<void>): Promise<RunAnswer | null> {
     const name = fileName(uri.toString());
     const numbers = this.numbers();
-    const { answer, apart, controls, input } = await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Window, title: `VOLAR: the ${this.kind.words} of ${name} case ${n}` },
-      async () => {
-        await openForServer(uri);
-        const model = await this.client.sendRequest<{ controls?: readonly { name: string }[] } | null>("volar/model", {
-          textDocument: { uri: uri.toString() },
-        });
-        const names = (model?.controls ?? []).map((c) => c.name);
-        // What was picked last, a control where the model still has it; else its elevator, its first control, or a gust.
-        const last = this.inputs.get(uri.toString()) ?? "";
-        const first = names.find((c) => /^elev/i.test(c)) ?? names[0];
-        const own = first === undefined ? "gust:w" : `control:${first}`;
-        const moved = last.startsWith("gust:") || names.includes(last.slice("control:".length)) ? last : own;
-        const [response, texts] = await Promise.all([
-          this.ask(uri.toString(), n, this.request(moved)),
-          casesApart(this.client, uri.toString()),
-        ]);
-        return { answer: response, apart: texts, controls: names, input: moved };
-      },
-    );
+    const title = `VOLAR: the ${this.kind.words} of ${name} case ${n}`;
+    const progress = { location: vscode.ProgressLocation.Window, title };
+    const work = async (token: vscode.CancellationToken) => {
+      await openForServer(uri);
+      const model = await this.client.sendRequest<{ controls?: readonly { name: string }[] } | null>("volar/model", {
+        textDocument: { uri: uri.toString() },
+      });
+      const controls = (model?.controls ?? []).map((c) => c.name);
+      // What was picked last, a control where the model still has it; else its elevator, its first control, or a gust.
+      const last = this.inputs.get(uri.toString()) ?? "";
+      const first = controls.find((c) => /^elev/i.test(c)) ?? controls[0];
+      const own = first === undefined ? "gust:w" : `control:${first}`;
+      const input = last.startsWith("gust:") || controls.includes(last.slice("control:".length)) ? last : own;
+      const [answer, apart] = await Promise.all([
+        this.ask(uri.toString(), n, this.request(input), token),
+        casesApart(this.client, uri.toString()),
+      ]);
+      return { answer, apart, controls, input };
+    };
+    const got = await this.newest({ uri, n, open }, progress, work);
+    if (got === undefined) {
+      return null;
+    }
+    const { answer, apart, controls, input } = got;
     if (answer === null) {
       void vscode.window.showErrorMessage(`VOLAR: ${name} can't be read.`);
       return null;
     }
     this.shown = { uri: uri.toString(), case: n };
-    const title = apart.get(n) ?? "";
+    const words = apart.get(n) ?? "";
     await open?.();
     this.post(
       {
@@ -141,7 +147,7 @@ export abstract class InputPanel extends PlotPanel {
         input,
         ...numbers,
         controls,
-        heading: `${name}, case ${n}${title === "" ? "" : `: ${title}`}${ranWith(answer)}`,
+        heading: `${name}, case ${n}${words === "" ? "" : `: ${words}`}${ranWith(answer)}`,
         result: answer.result,
         error: answer.error,
         stale: answer.stale,
@@ -152,20 +158,27 @@ export abstract class InputPanel extends PlotPanel {
   }
 
   /** The server's answer to `input` (of a request) of run case `n` of `uri`, angles in degrees, with the runs' settings. */
-  protected ask(uri: string, n: number, input: Record<string, unknown>): Promise<RunAnswer | null> {
+  private ask(
+    uri: string,
+    n: number,
+    input: Record<string, unknown>,
+    token: vscode.CancellationToken,
+  ): Promise<RunAnswer | null> {
     const forceOptions = this.forceOptions();
-    return this.client.sendRequest<RunAnswer | null>(this.kind.method, {
+    const params = {
       textDocument: { uri },
       case: n,
       input: { ...input, degrees: true },
       ...(this.sectionPolars() ? { sectionPolars: true } : {}),
       ...(forceOptions.length > 0 ? { forceOptions } : {}),
-    });
+    };
+    return this.client.sendRequest<RunAnswer | null>(this.kind.method, params, token);
   }
 
   /**
    * Asks the server for `input` too, of the case on show, for the page's
-   * message `m`, and posts the answer as `type` with what the message had.
+   * message `m`, and posts the answer as `type` with what the message had;
+   * only the newest message of a `type` gets one.
    */
   protected async answer(m: Message, type: string, input: Record<string, unknown>): Promise<void> {
     const at = this.shown;
@@ -173,8 +186,11 @@ export abstract class InputPanel extends PlotPanel {
       return;
     }
     await openForServer(vscode.Uri.parse(at.uri));
-    const { result = null, error = null } = (await this.ask(at.uri, at.case, input)) ?? {};
-    this.post({ ...m, ...at, type, result, error });
+    const answer = await this.latest.ask(type, (token) => this.ask(at.uri, at.case, input, token));
+    if (answer !== undefined) {
+      const { result = null, error = null } = answer ?? {};
+      this.post({ ...m, ...at, type, result, error });
+    }
   }
 
   /** Saves the table `text` of the response where the user says. */
