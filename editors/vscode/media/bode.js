@@ -66,6 +66,17 @@ export const moves = (s) => s.gain.some((g) => g !== null);
  */
 export const firstStates = (data) => data.states.filter((s) => s.colour < 8 && moves(s)).map((s) => s.name);
 
+/**
+ * T3351: the state that a damper on the input of `data` begins with: of the
+ * rates q, r and p the one that it moves most, else the first state it moves.
+ */
+export function dampedState(data) {
+  const peak = (s) => Math.max(...s.gain.map((g) => g ?? 0));
+  const rates = data.states.filter((s) => ["q", "r", "p"].includes(s.name) && moves(s));
+  const [most = data.states.find((s) => s.colour < 8 && moves(s))] = rates.sort((a, b) => peak(b) - peak(a));
+  return most?.name ?? "q";
+}
+
 /** Whole decades around the exponents `low` to `high`, at least one. */
 function decades(low, high) {
   const [min, max] = [Math.floor(low + 1e-9), Math.ceil(high - 1e-9)];
@@ -232,6 +243,33 @@ export function bodeLines(data, { state, k }, input) {
     `${s.name} to ${input} at ${short(f)} rad/s (${short(f / (2 * Math.PI))} cycles/s)`,
     `gain ${short(gain)} (${short(20 * Math.log10(gain))} dB)`,
     `phase ${short(s.phase[k])} degrees`,
+  ];
+}
+
+/**
+ * T3351: the margins of a damper's loop in `result` (`volar bode --loop
+ * --json`) in words, a line each: the loop and whether the airplane is stable
+ * with it, then its gain margins and its phase margins, or that there are none
+ * between the slowest and the fastest frequency. `input` is the control.
+ */
+export function marginLines({ loop, closed_loop: closed, gain_margins, phase_margins, frequencies }, input) {
+  const degrees = loop.state.endsWith("_deg");
+  const state = degrees ? loop.state.slice(0, -4) : loop.state;
+  const washout = typeof loop.washout === "number" ? `, washout ${short(loop.washout)} s` : "";
+  const mode = `${short(closed.re)} 1/s${closed.im === 0 ? "" : `, ${short(Math.abs(closed.im))} rad/s`}`;
+  const between = `between ${short(frequencies[0])} and ${short(frequencies[1])} rad/s`;
+  return [
+    `${input} by minus ${short(loop.gain)} times ${state}${washout}: ` +
+      `${closed.stable ? "stable" : "unstable"}, the least damped mode it moves at ${mode}`,
+    ...(gain_margins.length === 0
+      ? [`no gain margin: the loop's phase does not pass -180 degrees ${between}`]
+      : gain_margins.map(
+          (m) =>
+            `gain margin: ${short(m.factor)} times the gain (${short(20 * Math.log10(m.factor))} dB) at ${short(m.frequency)} rad/s`,
+        )),
+    ...(phase_margins.length === 0
+      ? [`no phase margin: the loop's gain does not pass one ${between}`]
+      : phase_margins.map((m) => `phase margin: ${short(m.degrees)} degrees at ${short(m.frequency)} rad/s`)),
   ];
 }
 

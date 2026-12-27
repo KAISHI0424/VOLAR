@@ -43,19 +43,16 @@ suite("Frequency response panel", () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
-  test("T3350: bd.avl's response to a control and a gust, its states, a hover and the saved files", async () => {
+  test("T3350, T3351: bd.avl's response to a control and a gust, its states, a hover and the saved files", async () => {
     const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
     assert.ok(api?.bode && api.serverPath !== undefined);
     const panel = api.bode;
     const uri = vscode.Uri.file(path.join(dir, "bd.avl"));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
     const drawn = (what: string, ok: (d: BodeDrawn) => boolean) => next(panel.onDidDraw, what, ok);
+    const program = path.join(path.dirname(api.serverPath), `volar${process.platform === "win32" ? ".exe" : ""}`);
     /** The program's own numbers of `states`, as the page reports them. */
     const volar = (n: number, args: string[], states: readonly string[]) => {
-      const program = path.join(
-        path.dirname(api.serverPath ?? ""),
-        `volar${process.platform === "win32" ? ".exe" : ""}`,
-      );
       const all = ["bode", "bd.avl", "--json", "--quiet", "--degrees", `--case=${n}`, ...args];
       const { series } = JSON.parse(
         execFileSync(program, all, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
@@ -128,6 +125,77 @@ suite("Frequency response panel", () => {
     assert.match(table[0], /^frequency,u_gain,u_phase,.*,psi_deg_gain,psi_deg_phase$/);
     assert.deepStrictEqual(table[3].split(",").slice(-2).map(Number), [gain, phase]);
 
+    // T3351: a damper of this control on its yaw rate: the program's margins, with a filter, refused, and none.
+    assert.deepStrictEqual([picked.loop, picked.margins], [{ state: "r", gain: "", washout: "" }, ""]);
+    /** The words that hold every number of the program's margins of the loop `r=gain`. */
+    const margins = (gain: string, ...more: string[]) => {
+      const all = ["bode", "bd.avl", "--json", "--quiet", "--degrees", ...args, `--loop=r=${gain}`, ...more];
+      const said = JSON.parse(
+        execFileSync(program, all, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
+      ) as {
+        closed_loop: { re: number; stable: boolean };
+        gain_margins: { factor: number; frequency: number }[];
+        phase_margins: { degrees: number; frequency: number }[];
+      };
+      const five = (v: number) => String(Number(v.toPrecision(5)));
+      return {
+        lines: Math.max(said.gain_margins.length, 1) + Math.max(said.phase_margins.length, 1) + 1,
+        stable: said.closed_loop.stable,
+        found: said.gain_margins.length + said.phase_margins.length,
+        numbers: [
+          five(said.closed_loop.re),
+          ...said.gain_margins.flatMap((m) => [five(m.factor), five(m.frequency)]),
+          ...said.phase_margins.flatMap((m) => [five(m.degrees), five(m.frequency)]),
+        ],
+      };
+    };
+    const typed = async (box: "loop-gain" | "loop-washout" | "loop-state", text: string) => {
+      const name = box.slice(5);
+      const told = drawn(`the margins with ${name} ${text}`, (d) => d.loop[name] === text && d.margins !== "");
+      panel.type(box, text);
+      return told;
+    };
+    // With margins, none (a gain far below one), and unstable (a damper of the wrong sign).
+    for (const [gain, stable, some] of [
+      ["-0.4", true, true],
+      ["-0.001", true, false],
+      ["3", false, true],
+    ] as [string, boolean, boolean][]) {
+      const want = margins(gain);
+      assert.deepStrictEqual([want.stable, want.found > 0], [stable, some], gain);
+      const { margins: words, states } = await typed("loop-gain", gain);
+      assert.strictEqual(words.split("\n").length, want.lines, words);
+      assert.ok(words.startsWith(`rudder by minus ${gain} times r: ${stable ? "stable" : "unstable"}, `), words);
+      assert.ok(
+        want.numbers.every((n) => words.includes(n)),
+        `${words} for ${String(want.numbers)}`,
+      );
+      assert.deepStrictEqual(states, ["v", "r", "phi", "psi"]);
+    }
+    await typed("loop-gain", "-0.4");
+    const washed = await typed("loop-washout", "2");
+    const filtered = margins("-0.4", "--washout=2");
+    assert.ok(
+      filtered.numbers.every((n) => washed.margins.includes(n)),
+      washed.margins,
+    );
+    assert.match(washed.margins, /^rudder by minus -0\.4 times r, washout 2 s: /);
+    assert.match(
+      (await typed("loop-washout", "0")).margins,
+      /'0' for '--washout <T>': must be a finite number above zero/,
+    );
+    await typed("loop-washout", "2");
+    // Other frequencies find them over those.
+    const over = drawn("the margins to 100 rad/s", (d) => d.margins.includes("100 rad/s"));
+    panel.type("frequency", "0.01:100:5");
+    assert.match((await over).margins, /between 0\.01 and 100 rad\/s/);
+    const emptied = drawn("no damper", (d) => d.loop.gain === "");
+    panel.type("loop-gain", "");
+    assert.strictEqual((await emptied).margins, "");
+    const again = drawn("the frequencies before", (d) => d.frequency === "0.5:8:3, 20" && d.states.length > 0);
+    panel.type("frequency", "0.5:8:3, 20");
+    await again;
+
     // A gust on the banked case 3 moves them all; the panel keeps the input picked last.
     const gust = drawn("the gust's", (d) => d.input === "gust:w" && d.states.length > 0);
     panel.type("input", "gust:w");
@@ -136,6 +204,7 @@ suite("Frequency response panel", () => {
     assert.strictEqual(await vscode.commands.executeCommand("volar.showFrequencyResponse", uri, 3), true);
     const all = await banked;
     assert.deepStrictEqual([all.states.length, all.still, all.input], [8, [], "gust:w"]);
+    assert.deepStrictEqual([all.loop, all.margins], [{}, ""]);
     assert.deepStrictEqual(all.points, volar(3, ["--gust=w", "--frequency=0.5:8:3,20"], all.states));
 
     // A changed setting of the runs is enough to work it out again.

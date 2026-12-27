@@ -19,9 +19,12 @@ const PAGE = {
   title: "VOLAR Frequency Response",
   script: "bode-panel.js",
   body: `<div id="note" role="status" hidden></div>
-<div id="toolbar" role="toolbar" aria-label="Frequency response plot"><div id="asked" role="group" aria-label="Response"><label>of <select id="input" title="What moves in a sine: a control (its gains are per degree), or the air's velocity along a body axis"></select></label><label>frequencies <input id="frequency" title="The frequencies (rad/s): numbers above zero and ranges FROM:TO:COUNT, evenly spaced on a log scale, apart by commas, such as 0.01:100:201"></label></div><div id="states" role="group" aria-label="States"></div><div id="options" role="group" aria-label="Options"></div></div>`,
+<div id="margins" role="status" hidden></div>
+<div id="toolbar" role="toolbar" aria-label="Frequency response plot"><div id="asked" role="group" aria-label="Response"><label>of <select id="input" title="What moves in a sine: a control (its gains are per degree), or the air's velocity along a body axis"></select></label><label>frequencies <input id="frequency" title="The frequencies (rad/s): numbers above zero and ranges FROM:TO:COUNT, evenly spaced on a log scale, apart by commas, such as 0.01:100:201"></label></div><div id="loop" role="group" aria-label="Damper"><label title="A damper's loop: the control moves by minus the gain times this state, in degrees and degrees per second">damper on <select id="loop-state"></select></label><label>gain <input id="loop-gain" title="The damper's gain, whose gain and phase margins are then said above the plot (volar bode --loop); empty: no damper"></label><label title="The time constant of a washout filter in the damper's loop, T s / (T s + 1), which lets a lasting rate through, as that of a steady turn; empty: no filter">washout (s) <input id="loop-washout"></label></div><div id="states" role="group" aria-label="States"></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
-  #note { white-space: pre-line; }
+  #note, #margins { white-space: pre-line; }
+  #margins { margin-bottom: 6px; }
+  #loop-gain, #loop-washout { width: 5em; }
   #frequency { width: 11em; }
   .bode { fill: none; stroke-width: 1.75; stroke-linejoin: round; }
   .dashed { stroke-dasharray: 6 3; }
@@ -51,6 +54,9 @@ export interface BodeDrawn {
   readonly points: Readonly<Record<string, readonly (readonly number[])[]>>;
   /** The program's messages and cautions; "" without one. */
   readonly note: string;
+  /** T3351: the damper's boxes on show (none for a gust) and what is said of its margins; "" without a gain. */
+  readonly loop: Readonly<Record<string, string>>;
+  readonly margins: string;
   readonly notes: number;
   readonly place: PlotPlace;
 }
@@ -102,7 +108,6 @@ export class BodePanel extends PlotPanel {
   private async solve(uri: vscode.Uri, n: number, open?: () => Promise<void>): Promise<RunAnswer | null> {
     const name = fileName(uri.toString());
     const textDocument = { uri: uri.toString() };
-    const forceOptions = this.forceOptions();
     const { frequency } = this;
     const { answer, apart, controls, input } = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Window, title: `VOLAR: the frequency response of ${name} case ${n}` },
@@ -118,13 +123,7 @@ export class BodePanel extends PlotPanel {
         const own = first === undefined ? "gust:w" : `control:${first}`;
         const moved = last.startsWith("gust:") || names.includes(last.slice("control:".length)) ? last : own;
         const [response, texts] = await Promise.all([
-          this.client.sendRequest<RunAnswer | null>("volar/bode", {
-            textDocument,
-            case: n,
-            input: { ...inputOf(moved), frequency, degrees: true },
-            ...(this.sectionPolars() ? { sectionPolars: true } : {}),
-            ...(forceOptions.length > 0 ? { forceOptions } : {}),
-          }),
+          this.ask(uri.toString(), n, { ...inputOf(moved), frequency }),
           casesApart(this.client, uri.toString()),
         ]);
         return { answer: response, apart: texts, controls: names, input: moved };
@@ -155,6 +154,26 @@ export class BodePanel extends PlotPanel {
     return answer;
   }
 
+  /** The server's answer to `input` (of a `volar/bode` request) of run case `n` of `uri`, with the runs' settings. */
+  private ask(uri: string, n: number, input: Record<string, unknown>): Promise<RunAnswer | null> {
+    const forceOptions = this.forceOptions();
+    return this.client.sendRequest<RunAnswer | null>("volar/bode", {
+      textDocument: { uri },
+      case: n,
+      input: { ...input, degrees: true },
+      ...(this.sectionPolars() ? { sectionPolars: true } : {}),
+      ...(forceOptions.length > 0 ? { forceOptions } : {}),
+    });
+  }
+
+  /** T3351: finds the margins of the page's damper `m.loop`, of what the plot on show moves and over its frequencies. */
+  private async margins(at: { uri: string; case: number }, m: Record<string, unknown>): Promise<void> {
+    await openForServer(vscode.Uri.parse(at.uri));
+    const asked = { ...inputOf(String(m.input)), frequency: m.frequency, loop: m.loop };
+    const { result = null, error = null } = (await this.ask(at.uri, at.case, asked)) ?? {};
+    this.post({ type: "margins", ...at, input: m.input, frequency: m.frequency, loop: m.loop, result, error });
+  }
+
   /** Saves the table `text` of the response where the user says. */
   private async saveCsv(at: { uri: string; case: number }, text: string): Promise<void> {
     const target =
@@ -177,8 +196,8 @@ export class BodePanel extends PlotPanel {
     this.press("options/csv");
   }
 
-  /** For tests: pick `text` in "input", or type it in "frequency". */
-  type(box: "input" | "frequency", text: string): void {
+  /** For tests: pick `text` in "input" or "loop-state", or type it in another box. */
+  type(box: "input" | "frequency" | "loop-state" | "loop-gain" | "loop-washout", text: string): void {
     this.post({ type: "type", box, text });
   }
 
@@ -215,6 +234,8 @@ export class BodePanel extends PlotPanel {
         still: names(m.still),
         points: (m.points as BodeDrawn["points"] | undefined) ?? {},
         note: String(m.note ?? ""),
+        loop: (m.loop as Record<string, string> | undefined) ?? {},
+        margins: String(m.margins ?? ""),
         notes: Number(m.notes),
         place: m.place as PlotPlace,
       });
@@ -222,6 +243,8 @@ export class BodePanel extends PlotPanel {
       this.inputs.set(this.shown.uri, String(m.input));
       this.frequency = String(m.frequency).trim() || BODE_FREQUENCIES;
       void this.show(vscode.Uri.parse(this.shown.uri), this.shown.case);
+    } else if (m.type === "loop" && this.shown !== undefined) {
+      void this.margins(this.shown, m);
     } else if (m.type === "csv" && this.shown !== undefined) {
       void this.saveCsv(this.shown, String(m.text));
     }

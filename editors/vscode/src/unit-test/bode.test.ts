@@ -257,3 +257,50 @@ test("T3350: the states to begin with, the table and the saved picture", async (
   assert.ok(svg.includes(".c0 { stroke: #123456; }") && svg.includes(".dashed { stroke-dasharray: 6 3; }"));
   assert.strictEqual([...svg.matchAll(/<path class="bode c0( dashed)?"/g)].length, 4);
 });
+
+test("T3351: a damper's margins in words, and the state that it begins on", async () => {
+  const { marginLines, bodeData, dampedState } = await bode();
+  const elevator = JSON.parse(
+    fs.readFileSync(path.resolve(ROOT, "../../tests/data/plots/bd/bode-elevator.json"), "utf8"),
+  ) as Result;
+  // `volar bode bd.avl --control rudder --degrees --loop r=-0.3 --json`, rounded.
+  const result = {
+    closed_loop: { im: 0, re: -1.47667418, stable: true },
+    frequencies: [0.01, 100],
+    gain_margins: [] as object[],
+    loop: { gain: -0.3, state: "r_deg" } as object,
+    phase_margins: [{ degrees: 110.7198141, frequency: 0.44336752 }],
+  };
+  assert.deepStrictEqual(marginLines(result, "rudder"), [
+    "rudder by minus -0.3 times r: stable, the least damped mode it moves at -1.4767 1/s",
+    "no gain margin: the loop's phase does not pass -180 degrees between 0.01 and 100 rad/s",
+    "phase margin: 110.72 degrees at 0.44337 rad/s",
+  ]);
+  // One that oscillates, with a gain margin and two phase margins; none of the latter; and with a filter.
+  result.closed_loop = { im: -0.53435891, re: 0.0045678, stable: false };
+  result.gain_margins = [{ factor: 0.1, frequency: 0.56554406 }];
+  result.phase_margins.push({ degrees: -19.30312, frequency: 0.53283414 });
+  assert.deepStrictEqual(marginLines(result, "rudder").slice(1), [
+    "gain margin: 0.1 times the gain (-20 dB) at 0.56554 rad/s",
+    "phase margin: 110.72 degrees at 0.44337 rad/s",
+    "phase margin: -19.303 degrees at 0.53283 rad/s",
+  ]);
+  assert.match(marginLines(result, "rudder")[0], /: unstable, .* at 0\.0045678 1\/s, 0\.53436 rad\/s$/);
+  result.phase_margins = [];
+  result.loop = { gain: 2, state: "u", washout: 4 };
+  const [first, , last] = marginLines(result, "flap");
+  assert.match(first, /^flap by minus 2 times u, washout 4 s: unstable, /);
+  assert.strictEqual(last, "no phase margin: the loop's gain does not pass one between 0.01 and 100 rad/s");
+
+  assert.strictEqual(dampedState(bodeData(elevator)), "q");
+  const made = (gains: Record<string, number>) => {
+    const series: Record<string, (number | null)[]> = { frequency: [1] };
+    for (const [name, gain] of Object.entries(gains)) {
+      [series[`${name}_gain`], series[`${name}_phase`]] = [[gain], [gain > 0 ? 0 : null]];
+    }
+    return bodeData({ series });
+  };
+  assert.strictEqual(dampedState(made({ q: 0, p: 2, r: 3, v: 9 })), "r");
+  assert.strictEqual(dampedState(made({ q: 0, p: 4, r: 3, v: 9 })), "p");
+  assert.strictEqual(dampedState(made({ w: 1, q: 0 })), "w");
+});

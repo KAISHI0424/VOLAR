@@ -3,7 +3,18 @@
 // beside the mouse, a box for what moves and one for the frequencies, a button
 // per state and notes.
 
-import { bodeCsv, bodeData, bodeFile, bodeLines, bodeSvg, BODE_STATES, firstStates, moves } from "./bode.js";
+import {
+  bodeCsv,
+  bodeData,
+  bodeFile,
+  bodeLines,
+  bodeSvg,
+  BODE_STATES,
+  dampedState,
+  firstStates,
+  marginLines,
+  moves,
+} from "./bode.js";
 import { nearest } from "./plot-frame.js";
 import { Notes } from "./plot-notes.js";
 import {
@@ -27,6 +38,9 @@ const saved = vscode.getState() ?? {};
 let message = saved.message ?? null;
 /** The states drawn, or null for those that a new response begins with. */
 let picked = saved.picked ?? null;
+/** T3351: the damper typed, and the answer about its margins (null: none asked for, or not yet here). */
+let loop = { state: "", gain: "", washout: "", ...saved.loop };
+let margins = saved.margins ?? null;
 let data = null;
 let size = null;
 let points = [];
@@ -46,6 +60,35 @@ const again = () => vscode.postMessage({ type: "again", input: input.value, freq
 add("options", "again", "Run again", "Work out the response again, after an edit", again);
 frequency.addEventListener("change", again);
 input.addEventListener("change", again);
+/** T3351: the damper's boxes. */
+const loopBoxes = Object.fromEntries(["state", "gain", "washout"].map((name) => [name, element(`loop-${name}`)]));
+loopBoxes.state.replaceChildren(...BODE_STATES.slice(0, 8).map(([name, words]) => new Option(words, name)));
+/** Whether the plot is of a control, which a damper can move. */
+const ofControl = () => message?.input.startsWith("control:") === true;
+/** Asks for the margins of the damper typed; without a gain, or for a gust, there is none. */
+function askMargins() {
+  margins = null;
+  if (ofControl() && data !== null && loop.gain !== "") {
+    const { state, gain, washout } = loop;
+    const { input: moved, frequency: over } = message;
+    const damper = { state, gain, ...(washout === "" ? {} : { washout }) };
+    vscode.postMessage({ type: "loop", input: moved, frequency: over, loop: damper });
+  }
+}
+for (const box of Object.values(loopBoxes)) {
+  box.addEventListener("change", () => {
+    loop = Object.fromEntries(Object.entries(loopBoxes).map(([name, b]) => [name, b.value.trim()]));
+    askMargins();
+    draw();
+  });
+}
+/** What is said of the damper's margins, or why the program finds none. */
+const marginText = () =>
+  margins === null || !ofControl()
+    ? ""
+    : margins.result === null
+      ? (margins.error ?? "").replace(/^volar bode: /, "")
+      : marginLines(margins.result, inputWords()).join("\n");
 /** What moves, in words: "elevator", "gust w". */
 const inputWords = () => (message.input.startsWith("gust:") ? message.input.replace(":", " ") : message.input.slice(8));
 const title = () => `${message.heading}: the response to ${inputWords()}`;
@@ -70,7 +113,7 @@ const notes = new Notes(
   },
   () => null,
 );
-const keep = () => vscode.setState({ message, picked, notes: notes.all });
+const keep = () => vscode.setState({ message, picked, loop, margins, notes: notes.all });
 
 /** The choices of what moves: the model's controls and a gust along each body axis. */
 function chooseInput() {
@@ -112,6 +155,16 @@ function draw() {
     .filter((s) => s !== "")
     .join("\n");
   note.hidden = note.textContent === "";
+  element("loop").hidden = !ofControl() || data === null;
+  if (loop.state === "" && data !== null) {
+    // A damper is on the rate that the control moves most: q or r, or p for another.
+    loop = { ...loop, state: dampedState(data) };
+  }
+  for (const [name, box] of Object.entries(loopBoxes)) {
+    box.value = loop[name];
+  }
+  element("margins").textContent = marginText();
+  element("margins").hidden = element("margins").textContent === "";
   points = [];
   if (drawnStates.length > 0) {
     size = roomFor(plot);
@@ -139,6 +192,8 @@ function draw() {
     still: states.filter((s) => !moves(s)).map((s) => s.name),
     points: Object.fromEntries(drawnStates.map((s) => [s, numbers(s)])),
     note: note.textContent,
+    loop: element("loop").hidden ? {} : loop,
+    margins: element("margins").textContent,
     notes: plot.querySelectorAll(".note").length,
     place: placeOf(plot),
   });
@@ -167,8 +222,22 @@ window.addEventListener("message", ({ data: m }) => {
     if (message !== null && ["uri", "case", "input"].some((key) => message[key] !== m[key])) {
       picked = null;
     }
+    // T3351: a damper is of one control; the case, the file or its text may be another.
+    if (message !== null && message.input !== m.input) {
+      loop = { state: "", gain: "", washout: "" };
+    }
     message = m;
+    data = bodeData(message.result);
+    askMargins();
     draw();
+  } else if (m.type === "margins") {
+    // The answer about a damper typed over since, or of another plot, is left out.
+    const { state, gain, washout } = loop;
+    const same = ["uri", "case", "input", "frequency"].every((key) => message?.[key] === m[key]);
+    if (same && m.loop.state === state && m.loop.gain === gain && (m.loop.washout ?? "") === washout) {
+      margins = { result: m.result, error: m.error };
+      draw();
+    }
   } else if (m.type === "note") {
     // For tests: the mouse and the keys on the notes.
     notes.act(m);

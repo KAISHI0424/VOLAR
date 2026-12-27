@@ -478,6 +478,12 @@ its phase, both against the frequency. **of** picks the control or the gust,
 draws it or leaves it out; a state that the input does not move has a grey one.
 A hover shows a point's numbers, and **Save CSV** writes every state's.
 
+**A damper's margins:** with a **gain** in the frequency response's boxes, a
+damper moves the control by minus the gain times the state picked, with a
+**washout** filter if that box has a time constant. The lines above the plot
+say whether the airplane is stable with it and give the gain and phase margins,
+as `volar bode --loop` finds them over the plot's frequencies.
+
 **Mode animation:** the **Animate** button beside a mode in the results' Modes
 table, or in the root locus plot after a click on a root, moves the model in
 the 3D view as that mode does, as the `X` of AVL's MODE menu does. The dashed
