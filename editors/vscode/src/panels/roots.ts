@@ -131,6 +131,18 @@ export class RootsPanel extends PlotPanel {
 
   /** Finds every run case's roots of `uri` and draws them; T3288: with the curves of case `over` over its speed. */
   async show(uri: vscode.Uri, over?: number): Promise<RunAnswer | null> {
+    return this.find(uri, over, () => this.open());
+  }
+
+  /** T3336: finds the roots on show and their sweep again, where the panel is; nothing without one. */
+  async refind(): Promise<void> {
+    if (this.visible && this.shownUri !== undefined) {
+      await this.find(vscode.Uri.parse(this.shownUri));
+    }
+  }
+
+  /** What `show` does, with `open` before the page gets the roots. */
+  private async find(uri: vscode.Uri, over?: number, open?: () => Promise<void>): Promise<RunAnswer | null> {
     const name = fileName(uri.toString());
     const [answer, apart, model] = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Window, title: `VOLAR: finding the roots of ${name}` },
@@ -152,7 +164,7 @@ export class RootsPanel extends PlotPanel {
       return null;
     }
     this.shownUri = uri.toString();
-    await this.open();
+    await open?.();
     this.post(
       {
         type: "plot",

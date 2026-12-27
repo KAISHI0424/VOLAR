@@ -351,17 +351,43 @@ suite("Root locus panel", () => {
         lines[5],
         "the phugoid: worse than Level 3 at 3, level 3 (controllable) at 3.5, level 2 (acceptable) at 4, level 1 (satisfactory) from 4.5 to 6",
       );
-    } finally {
+      // T3336: another setting finds the roots and the curves on show again: of another class, and without levels.
+      const other = drawn("another class", (d) => d.levels.includes(", category A, class II-L "));
+      await config().update("levels", "A,IIL", vscode.ConfigurationTarget.Global);
+      const second = await other;
+      assert.deepStrictEqual([second.dots, second.sweep.range, second.roots], [35, "3:6:7", plain.roots]);
+      const without = drawn("the curves without levels", (d) => d.levels === "" && d.dots === 35);
       await config().update("levels", undefined, vscode.ConfigurationTarget.Global);
+      assert.strictEqual((await without).below, 0);
+      const forced = drawn("the curves with AVL's trailing legs", (d) => d.title.includes("trailing legs"));
+      await config().update("forceOptions", ["trailing-legs"], vscode.ConfigurationTarget.Global);
+      assert.strictEqual((await forced).sweep.range, "3:6:7");
+      // One of no concern to the runs, and a closed panel, ask for nothing.
+      let asked = 0;
+      const find = roots["find"];
+      roots["find"] = (...args) => {
+        asked++;
+        return find.apply(roots, args);
+      };
+      try {
+        await config().update("conditionNumbers", true, vscode.ConfigurationTarget.Global);
+        assert.strictEqual(asked, 0);
+        const again = drawn("the levels again", (d) => d.below === 3);
+        await config().update("levels", "B,I", vscode.ConfigurationTarget.Global);
+        await again;
+        assert.strictEqual(asked, 1);
+        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+        assert.strictEqual(roots.visible, false);
+        await config().update("levels", "C,I", vscode.ConfigurationTarget.Global);
+        assert.strictEqual(asked, 1);
+      } finally {
+        roots["find"] = find;
+      }
+    } finally {
+      for (const name of ["levels", "forceOptions", "conditionNumbers"]) {
+        await config().update(name, undefined, vscode.ConfigurationTarget.Global);
+      }
     }
-    // Without the setting the next curves have none.
-    const without = drawn("the curves without levels", (d) => d.dots === 25);
-    roots.setSweep("range", "3:6:5");
-    const { levels, below } = await without;
-    assert.deepStrictEqual([levels, below], ["", 0]);
-    const none = drawn("no curves", (d) => d.curves === 0);
-    roots.setSweep("what", "");
-    await none;
   });
 
   test("T3288: from the modes of a run case to their curves over its speed", async () => {
