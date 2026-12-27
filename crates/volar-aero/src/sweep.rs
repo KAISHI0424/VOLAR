@@ -532,6 +532,20 @@ pub fn solve_grid_with(
     mesh: &volar_geom::mesh::Mesh,
     points: &[OperatingPoint],
     deldes: &[f64],
+    how: (bool, crate::ForceOptions),
+    progress: &mut dyn FnMut(usize),
+) -> (Vec<Result<Solution, SolveError>>, usize) {
+    solve_states(file, mesh, points, &|_| deldes, how, progress)
+}
+
+/// [`solve_grid_with`] with design changes of each state's own, `deldes(k)`
+/// for `points[k]` (T1280): a setup doesn't depend on them, so states that
+/// differ in nothing else share one.
+fn solve_states<'a>(
+    file: &volar_io::avl::AvlFile,
+    mesh: &volar_geom::mesh::Mesh,
+    points: &[OperatingPoint],
+    deldes: &(dyn Fn(usize) -> &'a [f64] + Sync),
     (fast, forces): (bool, crate::ForceOptions),
     progress: &mut dyn FnMut(usize),
 ) -> (Vec<Result<Solution, SolveError>>, usize) {
@@ -622,9 +636,9 @@ pub fn solve_grid_with(
                     .map(|&(setup, k)| {
                         let prep = setup.as_ref().map_err(Clone::clone)?;
                         if fast {
-                            prep.solve_fast(file, mesh, &points[k], deldes)
+                            prep.solve_fast(file, mesh, &points[k], deldes(k))
                         } else {
-                            prep.solve(file, mesh, &points[k], deldes)
+                            prep.solve(file, mesh, &points[k], deldes(k))
                         }
                     })
                     .collect();
@@ -802,8 +816,8 @@ impl std::error::Error for SweepFileError {}
 /// parameter (its path, the point's value in the file's units) and
 /// `[[derived]]` value (T1602; [`input_columns`]), then the `[output]` columns in their order ([`OUTPUTS`] when none are given),
 /// then `error`. The points come from [`bind_points`] on `base` and
-/// `base_deldes`, are solved with [`solve_grid`] (one call per distinct
-/// set of design changes, `fast` as it takes it) and written in the
+/// `base_deldes`, are solved as [`solve_grid`] does (`fast` as it takes it),
+/// design changes sharing the setups, and written in the
 /// sweep's order; numbers in Rust's shortest round-trip form, a failed
 /// state with empty outputs and its error text.
 ///
@@ -1166,7 +1180,7 @@ pub fn sweep_file_csv_models_with(
                     }
                     .ok()?;
                 }
-                // One solve per design-change set, as `solve_bound` groups them.
+                // One solve per design-change set: `solve_batch` takes one.
                 for &i in here {
                     if results[*g][i].is_some() {
                         continue;
@@ -2620,9 +2634,9 @@ fn output_columns(
 
 type Bound = (crate::exec::CaseValues, Vec<f64>);
 
-/// The operating points of `bound` on `file`'s header and their results:
-/// one [`solve_grid`] per distinct set of design changes, results in
-/// order; `progress(done)` after each set.
+/// The operating points of `bound` on `file`'s header and their results, as
+/// [`solve_grid`] solves them, one setup for all design changes (T1280);
+/// `progress(done)` after each batch.
 fn solve_bound(
     file: &volar_io::avl::AvlFile,
     mesh: &volar_geom::mesh::Mesh,
@@ -2635,40 +2649,9 @@ fn solve_bound(
         .iter()
         .map(|(v, _)| v.point(&file.header, axes))
         .collect();
-    // One solve_grid per distinct design-change set, results in order.
-    let mut results: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
-    let mut done = vec![false; points.len()];
-    let mut n_done = 0;
-    for i in 0..points.len() {
-        if done[i] {
-            continue;
-        }
-        let key: Vec<u64> = bound[i].1.iter().map(|x| x.to_bits()).collect();
-        let members: Vec<usize> = (i..points.len())
-            .filter(|&j| {
-                !done[j]
-                    && bound[j]
-                        .1
-                        .iter()
-                        .map(|x| x.to_bits())
-                        .eq(key.iter().copied())
-            })
-            .collect();
-        let pts: Vec<OperatingPoint> = members.iter().map(|&j| points[j].clone()).collect();
-        let how = (fast, crate::ForceOptions::default());
-        let (solved, _) = solve_grid_with(file, mesh, &pts, &bound[i].1, how, &mut |n| {
-            progress(n_done + n);
-        });
-        n_done += members.len();
-        for (j, r) in members.into_iter().zip(solved) {
-            results[j] = Some(r);
-            done[j] = true;
-        }
-    }
-    let results = results
-        .into_iter()
-        .map(|r| r.expect("every point solved"))
-        .collect();
+    let how = (fast, crate::ForceOptions::default());
+    let deldes = |k: usize| bound[k].1.as_slice();
+    let (results, _) = solve_states(file, mesh, &points, &deldes, how, progress);
     (points, results)
 }
 

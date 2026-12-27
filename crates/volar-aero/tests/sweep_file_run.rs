@@ -5,7 +5,7 @@
 //! names that are missing reported with their resolved paths; a trimmed
 //! base case refused with AVL's `variable -> constraint` names.
 //! T1248: `run_sweep_file_to` writes the text to the `csv` key's file.
-//! T1250: `run_sweep_file_with` reports progress after each design set.
+//! T1250: `run_sweep_file_with` reports progress after each batch.
 //! T1251: `max_points` refuses a larger sweep before loading anything.
 //! T1252: the file's `fast` key picks the path unless the caller does.
 
@@ -317,8 +317,8 @@ fn csv_key_writes_the_text() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// With two threads the calls count two states at a time (T2805), and stop
-/// at the end of each set of design changes.
+/// With two threads the calls count two states at a time (T2805), whatever
+/// their design changes are (T1280).
 #[test]
 fn progress_after_each_batch() {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(2);
@@ -338,7 +338,7 @@ fn progress_on_two_threads() {
     assert_eq!(text, run_sweep_file(&path, axes, Some(false)).unwrap());
 
     // testdes (no run file: AVL's default case) over a design variable:
-    // the sets in the order they first appear, no call covering two of them.
+    // two states at a time too.
     let model = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../reference/avl-3.52/runs/testdes.avl")
         .canonicalize()
@@ -359,7 +359,7 @@ fn progress_on_two_threads() {
             "factorial",
             "[0, 1]",
             "[1, 3, 5]",
-            vec![(2, 6), (3, 6), (5, 6), (6, 6)],
+            vec![(2, 6), (4, 6), (6, 6)],
         ),
     ] {
         let mut f = parse_sweep(&format!(
