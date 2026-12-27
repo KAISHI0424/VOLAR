@@ -1411,7 +1411,7 @@ dependencies = [
 
 [[package]]
 name = "volar-py"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "numpy",
  "pyo3",

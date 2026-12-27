@@ -142,6 +142,94 @@ fn surfaces_bodies_and_onset_cancel() {
     }
 }
 
+/// T3237: `Prepared::normalwash_parts` at a state with every angle, rate,
+/// control and design variable set: each part is that of the unit solutions
+/// put together (the bodies' with [`body_normalwash`], the vortices' with
+/// the state's circulation, the turned controls' minus GUCALC's right-hand
+/// sides), and on every row that holds V.n they sum to zero.
+#[test]
+fn parts_at_a_state() {
+    use volar_aero::unit::{control_unit_rhs, design_unit_rhs, unit_rhs};
+    for name in ["bd", "supra", "b737", "testdes"] {
+        let (case, mesh) = common::load_case(name);
+        let h = &case.avl.header;
+        let p = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+        let of = |n: usize, by: f64| (0..n).map(|k| by * (k as f64 - 0.7)).collect::<Vec<_>>();
+        let deldes = of(mesh.n_designs, 0.8);
+        let point = volar_aero::OperatingPoint {
+            alpha: 0.07,
+            beta: -0.04,
+            wrot: Vec3::new(0.01, -0.006, 0.013),
+            mach: h.mach,
+            xyz_ref: h.xyz_ref,
+            cdref: 0.0,
+            delcon: of(mesh.n_controls, 1.9),
+        };
+        let v = volar_aero::vinfab(point.alpha, point.beta).v;
+        let w = point.wrot;
+        let flow = [v.x, v.y, v.z, w.x, w.y, w.z];
+        let got = p.normalwash_parts(&mesh, &point, &deldes).unwrap();
+        let gam = p.circulations(&mesh, &point, &deldes).unwrap();
+        assert_eq!(got.surfaces, surface_normalwash(&mesh, p.aic(), &gam));
+
+        let n = mesh.vortices.len();
+        let lvnc = &p.aic().lvnc;
+        let sum = |per_unit: &dyn Fn(usize) -> Vec<f64>| {
+            let mut out = vec![0.0; n];
+            for (u, f) in flow.iter().enumerate() {
+                for (o, x) in out.iter_mut().zip(per_unit(u)) {
+                    *o += f * x;
+                }
+            }
+            out
+        };
+        let bodies = p.body_velocities();
+        let want_bodies = match bodies {
+            Some(b) => sum(&|u| body_normalwash(&mesh, b, u)),
+            None => vec![0.0; n],
+        };
+        let onset = unit_rhs(&mesh, lvnc, h.xyz_ref, None);
+        let want_onset = sum(&|u| onset[u].iter().map(|x| -x).collect());
+        let mut want_controls = vec![0.0; n];
+        let turned = (point.delcon.iter().enumerate())
+            .map(|(k, d)| (control_unit_rhs(&mesh, lvnc, h.xyz_ref, bodies, k), d))
+            .chain(
+                (deldes.iter().enumerate())
+                    .map(|(k, d)| (design_unit_rhs(&mesh, lvnc, h.xyz_ref, bodies, k), d)),
+            );
+        for (rhs, d) in turned {
+            for (o, x) in (want_controls.iter_mut()).zip(sum(&|u| rhs[u].clone())) {
+                *o -= d * x;
+            }
+        }
+        let rows: Vec<usize> = (0..n).filter(|i| lvnc[*i]).collect();
+        assert!(rows.len() > 100, "{name}");
+        let peak = (got
+            .surfaces
+            .iter()
+            .chain([&got.onset, &got.controls])
+            .flatten())
+        .fold(0.0f64, |m, x| m.max(x.abs()));
+        for i in rows {
+            for (what, a, b) in [
+                ("bodies", got.bodies[i], want_bodies[i]),
+                ("onset", got.onset[i], want_onset[i]),
+                ("controls", got.controls[i], want_controls[i]),
+            ] {
+                assert!((a - b).abs() <= 1e-14 * peak, "{name} {what} {i}: {a} {b}");
+            }
+            let left = got.surfaces.iter().map(|s| s[i]).sum::<f64>()
+                + got.bodies[i]
+                + got.onset[i]
+                + got.controls[i];
+            assert!(left.abs() <= 1e-12 * peak, "{name} {i}: {left} of {peak}");
+        }
+        let any = |v: &[f64]| v.iter().any(|x| x.abs() > 1e-4);
+        assert!(any(&got.controls), "{name}");
+        assert_eq!(any(&got.bodies), bodies.is_some(), "{name}");
+    }
+}
+
 #[test]
 #[should_panic(expected = "six velocities per vortex")]
 fn body_velocities_of_another_mesh_are_refused() {

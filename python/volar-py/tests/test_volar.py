@@ -10,6 +10,7 @@ workspace's target/release/volar.
 """
 
 import csv
+import importlib.metadata
 import json
 import io
 import math
@@ -50,9 +51,22 @@ def state(row, n_controls):
     }
 
 
+def strict_zip(*lists):
+    """`zip(..., strict=True)` for Python 3.9, the oldest that the wheel takes."""
+    assert len({len(x) for x in lists}) == 1, [len(x) for x in lists]
+    return zip(*lists)
+
+
 def same(a, b):
     """Bit for bit (NaN equals NaN)."""
     return a == b or (math.isnan(a) and math.isnan(b))
+
+
+def test_version_is_the_package_s():
+    """T3261: `volar.__version__` is what pip says and Cargo.toml's."""
+    text = (ROOT / "python" / "volar-py" / "Cargo.toml").read_text(encoding="utf-8")
+    assert volar.__version__ == importlib.metadata.version("volar")
+    assert re.findall(r'^version = "(.*)"$', text, re.MULTILINE) == [volar.__version__]
 
 
 @pytest.mark.parametrize("sample", SAMPLES)
@@ -1531,7 +1545,7 @@ def test_run_case_names(tmp_path):
     """T1894: `volar.RUN_CASE_NAMES` are the names a sweep parameter may set
     without the model's controls or design variables: a sweep of each alone
     dry-runs, and an unknown name in the same place is refused by the run."""
-    assert volar.RUN_CASE_NAMES == ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"]
+    assert volar.RUN_CASE_NAMES == ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo", "X_cg", "Y_cg", "Z_cg"]
     model = json.dumps(str(RUNS / "plane.avl"))
     for name in volar.RUN_CASE_NAMES + ["Alpha"]:
         path = tmp_path / f"{name}.toml"
@@ -1640,7 +1654,7 @@ def test_sweep_points_refuse_what_only_the_model_shows(tmp_path):
         (base.replace("case = 1", "case = 99"), "99"),
     ]:
         assert text != base
-        path.write_text(text, newline="\n")
+        path.write_bytes(text.encode())
         with pytest.raises(ValueError) as e:
             volar.sweep_points(path)
         assert part in str(e.value)
@@ -1657,7 +1671,7 @@ def test_sweep_points_refuse_a_division_by_zero(tmp_path):
     """T1934: a derived expression dividing by zero raises the message the text `--dry-run` gives."""
     path = sweep_folder(tmp_path)
     text = path.read_text() + '\n[[derived]]\npath = "Cref"\nexpr = "1 / alpha"\n'
-    path.write_text(text, newline="\n")
+    path.write_bytes(text.encode())
     line = len(text.splitlines()) - 2
     with pytest.raises(ValueError) as e:
         volar.sweep_points(path)
@@ -1665,7 +1679,7 @@ def test_sweep_points_refuse_a_division_by_zero(tmp_path):
     dry = subprocess.run([VOLAR, "sweep", str(path), "--dry-run"], capture_output=True, text=True)
     assert dry.returncode == 1
     assert dry.stderr == f"volar sweep: {e.value}\n"
-    path.write_text(text.replace("1 / alpha", "1 / (alpha + 10)"), newline="\n")
+    path.write_bytes(text.replace("1 / alpha", "1 / (alpha + 10)").encode())
     assert volar.sweep_points(path)["points"].shape == (6, 2)
 
 
@@ -1673,7 +1687,7 @@ def test_sweep_refuses_a_division_by_zero_as_the_cli(tmp_path):
     """T1937: volar.sweep raises the run's message for a dividing derived expression."""
     path = sweep_folder(tmp_path)
     text = path.read_text() + '\n[[derived]]\npath = "Cref"\nexpr = "1 / alpha"\n'
-    path.write_text(text, newline="\n")
+    path.write_bytes(text.encode())
     with pytest.raises(ValueError) as e:
         volar.sweep(path)
     run = subprocess.run([VOLAR, "sweep", str(path)], capture_output=True, text=True)
@@ -1862,7 +1876,7 @@ def test_rerun_failed_and_points(tmp_path):
         broken[k] = f"{cells[0]},{cells[1]}," + "," * (width - 4) + ",singular"
     bad = tmp_path / "bad.csv"
     # LF on every system (the rerun keeps each kept line's own end).
-    bad.write_text("\n".join(broken) + "\n", newline="\n")
+    bad.write_bytes(("\n".join(broken) + "\n").encode())
     cli = subprocess.run(
         [VOLAR, "sweep", str(path), "--rerun-failed", str(bad), "--no-summary"],
         check=True,
@@ -1905,7 +1919,7 @@ def test_failed_parameters(tmp_path):
         broken[k] = f"{cells[0]},{cells[1]}," + "," * (width - 4) + ",singular"
     bad = tmp_path / "bad.csv"
     # LF on every system (the rerun keeps each kept line's own end).
-    bad.write_text("\n".join(broken) + "\n", newline="\n")
+    bad.write_bytes(("\n".join(broken) + "\n").encode())
     want = '[[parameter]]\npath = "alpha"\nvalues = [-2, 4]\n\n[[parameter]]\npath = "rudder"\nvalues = [3, 0]\n'
     assert volar.failed_parameters(path, bad) == want
     good = tmp_path / "good.csv"
@@ -2020,7 +2034,7 @@ def test_levels_are_the_cli_words(tmp_path):
     assert sorted(volar.LEVELS) == [1, 2, 3, 4]
     for lo, hi in ((1, 2), (3, 4)):
         f = tmp_path / f"l{lo}.csv"
-        f.write_text(f"alpha,sp_level,error\n0,{lo},\n2,{hi},\n", newline="\n")
+        f.write_bytes(f"alpha,sp_level,error\n0,{lo},\n2,{hi},\n".encode())
         out = subprocess.run([VOLAR, "sweep", "--summary", str(f)], check=True, capture_output=True, text=True).stdout
         line = [x for x in out.splitlines() if x.strip().startswith("sp_level")][0]
         assert f"{lo} ({volar.LEVELS[lo]}) (row 1) to {hi} ({volar.LEVELS[hi]}) (row 2)" in line, line
@@ -2251,13 +2265,19 @@ def test_failed_point_error_is_the_csv_message(tmp_path):
 
 def test_the_release_tests_with_the_same_packages():
     """T2876: the release runs these tests with every package CI installs
-    for them, so a test that needs a new one can't stop a release."""
+    for them, so a test that needs a new one can't stop a release. So do the
+    jobs on the oldest and the newest Python (T1584), but for the two packages
+    that only the build and the stubs need."""
     packages = {}
+    named = lambda step: {re.match(r"[a-z]+", word).group() for word in shlex.split(step)}
     for name in ["python.yml", "release-py.yml"]:
         workflow = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
         steps = [line.split("pip install", 1)[1] for line in workflow.splitlines() if "pip install" in line and "pytest" in line]
-        assert len(steps) == 1, (name, steps)
-        packages[name] = {re.match(r"[a-z]+", word).group() for word in shlex.split(steps[0])}
+        others = [s.replace(" --python other ", " ") for s in steps if " --python other " in s]
+        steps = [s for s in steps if " --python other " not in s]
+        assert (len(steps), len(others)) == (1, name == "python.yml"), (name, steps, others)
+        packages[name] = named(steps[0])
+        assert all(named(s) == packages[name] - {"maturin", "mypy"} for s in others), others
     assert packages["python.yml"] >= {"maturin", "pytest", "numpy", "pandas", "pyarrow", "mypy"}
     assert packages["release-py.yml"] == packages["python.yml"]
 
@@ -2391,7 +2411,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
     columns = volar.sweep("s.toml")
     assert all(math.isnan(x) for x in columns["CL"]) and len(columns["CL"]) == 2
     assert all(e.startswith("Cannot trim.  Alpha too large.  a = ") for e in columns["error"])
-    [path] = volar.sensitivities("s.toml", ["Mach"])["paths"]
+    [path] = volar.sensitivities("s.toml", ["Cref"])["paths"]
     assert path["derivatives"] is None and path["error"] == columns["error"][0].rstrip()
 
     # Every other public function solves no run case.
@@ -2900,7 +2920,7 @@ def test_modes_of_a_fresh_session():
     shared, fresh = (volar.modes(path, None, fresh=f) for f in [False, True])
     assert len(shared) == len(fresh) > 1
     moved = [max(abs(complex(a["re"], a["im"]) - complex(b["re"], b["im"])) for a, b in
-                 zip(s["modes"], f["modes"], strict=True)) for s, f in zip(shared, fresh, strict=True)]
+                 strict_zip(s["modes"], f["modes"])) for s, f in strict_zip(shared, fresh)]
     assert moved[0] < 1e-11 and 1e-4 < moved[1] < 0.1, moved
     # Any one case asked for alone is the same as from the list.
     assert volar.modes(path, 2, fresh=True) == fresh[1]
@@ -3245,7 +3265,7 @@ def test_modes_matrices_equal_the_cli(sample, tmp_path):
         out = subprocess.run(args, check=True, capture_output=True, text=True).stdout
         got = volar.modes(path, None, matrices=True, **kwargs)
         assert got == json.loads(out)["cases"], kwargs
-        for case, plain in zip(got, volar.modes(path, None, **kwargs), strict=True):
+        for case, plain in strict_zip(got, volar.modes(path, None, **kwargs)):
             m = case.pop("matrices")
             assert case == plain, kwargs
             assert m["states"] == [c["state"] for c in case["modes"][0]["vector"]]
@@ -4102,7 +4122,7 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     """`volar.check_sweep`'s and `volar.sweep_points`' TypedDicts, nested
     ones too, have the keys and enum values of check-sweep.schema.json and
     sweep-dry-run.schema.json (`sweep_points` leaves out only the dry
-    run's optional `derived_error` and `refusal`), and the dicts returned
+    run's optional `derived_error`, `refusal` and `refusals`), and the dicts returned
     fit them."""
     folder = ROOT / "docs" / "schema"
     dicts = _stub_dicts()
@@ -4127,7 +4147,7 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     req, opt, _ = dicts["_SweepPoints"]
     assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag"}
     # Both are a ValueError in Python (T1934, T2781), never a key.
-    assert set(dry["properties"]) - req - opt == {"derived_error", "refusal"}
+    assert set(dry["properties"]) - req - opt == {"derived_error", "refusal", "refusals"}
     for schema, key, stub in [
         (check, "error", "_CheckError"),
         (check, "errors", "_CheckError"),
@@ -4684,7 +4704,7 @@ def test_sweep_first_between_equals_the_cli(tmp_path):
 @pytest.mark.parametrize("sample", ["plane", "bd", "b737"])
 def test_solve_elements_equal_the_cli(sample):
     avl = RUNS / f"{sample}.avl"
-    for names in ["gamma,force", "gamma", "force,dcp", "dcp"]:
+    for names in ["normalwash", "gamma,force", "gamma", "force,dcp", "dcp"]:
         want = derivs_json(avl, "--case=all", f"--elements={names}", command="solve")["cases"]
         assert volar.solve(avl, None, elements=names) == want
     assert volar.solve(avl, None, elements=True) == want
@@ -4702,7 +4722,7 @@ def test_solve_elements_refusals():
     avl = RUNS / "plane.avl"
     with pytest.raises(ValueError) as e:
         volar.solve(avl, elements="gamma,lift")
-    assert str(e.value) == "`lift` is not one of dcp, gamma, force"
+    assert str(e.value) == "`lift` is not one of dcp, gamma, force, normalwash"
     with pytest.raises(TypeError):
         volar.solve(avl, elements=["gamma"])
 
@@ -5245,6 +5265,51 @@ def test_solve_stub_matches_the_schema():
     assert req | opt == set(schema["strip"]["properties"])
 
 
+def test_solve_whole_angles_equals_the_cli():
+    """`whole_angles=True` gives `volar solve --whole-angles --json`'s case, bit
+    for bit; without it the dict has no such key."""
+    for sample, case, controls, forces in [("plane", 1, {}, {}), ("b737", 1, {"flap": 10.0}, {"trailing_legs": True})]:
+        path = RUNS / f"{sample}.avl"
+        flags = [x for n, d in controls.items() for x in ("--control", f"{n}={d}")]
+        flags += ["--trailing-legs"] if forces else []
+        program = derivs_json(path, "--case", str(case), "--whole-angles", *flags, command="solve")["cases"][0]
+        got = volar.solve(path, case, controls=controls, whole_angles=True, **forces)
+        assert got == program, sample
+        without = volar.solve(path, case, controls=controls, **forces)
+        assert "whole_angles" not in without
+        whole = got.pop("whole_angles")
+        assert got == without, sample
+        assert whole.keys() == without["totals"].keys() and whole != without["totals"], sample
+    with pytest.raises(ValueError, match="^whole_angles can't go with polars$"):
+        volar.solve(path, whole_angles=True, polars="x.polars")
+
+
+def test_whole_angle_trim_equals_the_cli():
+    """`whole_angle_trim=True` gives `volar trim --whole-angles --json`'s case,
+    bit for bit; without it the dict has no such key."""
+    for sample, args, flags in [
+        ("plane", {"cl": 1.0, "cm_zero": "elevator"}, ["--cl", "1", "--cm-zero", "elevator"]),
+        (
+            "b737",
+            {"controls": {"flap": 10.0}, "trailing_legs": True},
+            ["--control", "flap=10", "--trailing-legs"],
+        ),
+    ]:
+        path = RUNS / f"{sample}.avl"
+        program = derivs_json(path, "--whole-angles", *flags, command="trim")["cases"][0]
+        got = volar.solve(path, whole_angle_trim=True, **args)
+        assert got == program, sample
+        without = volar.solve(path, **args)
+        whole = got.pop("whole_angle_trim")
+        assert got == without, sample
+        assert set(whole) == {"state", "controls", "totals"}
+        assert abs(whole["totals"]["CL"] - without["totals"]["CL"]) < 1e-9, sample
+        assert abs(whole["totals"]["Cm"]) < 1e-9, sample
+        assert whole["controls"] != without["controls"], sample
+    with pytest.raises(ValueError, match="^whole_angle_trim can't go with polars$"):
+        volar.solve(path, whole_angle_trim=True, polars="x.polars")
+
+
 def test_solve_convergence_equals_the_cli():
     """`convergence=True` gives `volar solve --convergence --json`'s case,
     bit for bit; without it the dict has no such key."""
@@ -5431,7 +5496,7 @@ def test_force_options_equal_the_programs(tmp_path, monkeypatch, kwargs, args):
     assert volar.hinge_moments("bd.avl", **kwargs)["hinges"] == want["hinges"]
     want = volar_json("shear", "bd.avl", "--torsion", *args)[0]["cases"][0]
     curves, no_options = (volar.shear("bd.avl", torsion=True, **k)["surfaces"] for k in (kwargs, {}))
-    for ours, theirs in zip(curves, want["surfaces"], strict=True):
+    for ours, theirs in strict_zip(curves, want["surfaces"]):
         for name in ["y", "shear", "moment", "torsion"]:
             assert ours["stations"][name].tolist() == [s[name] for s in theirs["stations"]]
     changed = [a["stations"]["shear"].tolist() != b["stations"]["shear"].tolist() for a, b in zip(curves, no_options)]
@@ -5784,7 +5849,7 @@ def test_shear_torsion_equals_volar_shear_json(tmp_path):
             warnings.simplefilter("ignore")  # strips read past the tables' edges
             got = volar.shear(avl, torsion=True, **kwargs)
         most = 0.0
-        for g, w in zip(got["surfaces"], want["surfaces"], strict=True):
+        for g, w in strict_zip(got["surfaces"], want["surfaces"]):
             assert list(g["stations"]) == ["y", "shear", "moment", "torsion"]
             for name, column in g["stations"].items():
                 assert column.tolist() == [s[name] for s in w["stations"]], name

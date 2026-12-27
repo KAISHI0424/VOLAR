@@ -181,8 +181,9 @@ have, and a name that is no run-case, control or design variable. The
 VS Code editor marks the same problems on their lines while you type
 (`docs/vscode-model.md`).
 
-`volar sweep` stops with the first refusal. `volar check` tells it and then,
-from the top, every other `[[parameter]]` and `[[derived]]` table that is
+`volar sweep` stops with the first refusal. `volar check` and `volar sweep
+--dry-run` (T3251) tell it and then, from the top, every other
+`[[parameter]]` and `[[derived]]` table, sensitivity and lag pair that is
 refused, unequal counts and the first fault of `[output]` (T3078,
 `volar_io::sweep::sweep_refusals`), one line each, and the editor marks them
 all, each with its own quick fix (T3082). An expression is not told for the name of a parameter that is itself
@@ -363,11 +364,18 @@ Its first point is alpha = 0.3743954395421172, rudder = 0.15533992101751776
 `volar_aero::sweep::bind_points` sets each point's values on a base run
 case (`volar_aero::exec::CaseValues`, in the run file's units) and the
 design changes: the names `alpha`, `beta` (degrees), `pb2V`, `qc2V`,
-`rb2V`, `Mach` and `CDo` (`RUN_CASE_NAMES`), then the `.avl` file's
-control names, then its design names. Any other name is refused with its
+`rb2V`, `Mach`, `CDo` and the center of gravity `X_cg`, `Y_cg` and `Z_cg`
+(in the model file's length unit; the moments are taken about it)
+(`RUN_CASE_NAMES`), then the `.avl` file's control names, then its design
+names. Any other name is refused with its
 parameter's line and the name meant (`alpah`: did you mean `alpha`?).
 `CaseValues::point` gives the operating point, as
 `operating_point` does for a run case.
+
+`X_cg` is the way to see how the stability changes with the loading: a trimmed
+base case is trimmed again at each place, and the mode columns are about it (the
+mass file's inertia stays as it is). Each row is the one of a run file with that
+place in its `X_cg` line (`sweep_cg.rs`).
 
 A base run case that needs trim (`alpha -> CL`, `elevator -> Cm
 pitchmom`) is trimmed at every point instead (T1553), as `volar trim`
@@ -708,8 +716,10 @@ path edits the `.avl` file. The points are grouped by their model values;
 each group's edited file is meshed once and its states solved as before,
 the groups in parallel. Each row equals the run-case sweep of that
 group's edited file bit for bit. `Mach` stays the run case's Mach number
-(run-case names come first), and a run case's own values (its `X_cg`)
-still win over the header's, as in AVL. A geometry that can't be built
+(run-case names come first). Beside a run file `Xref`, `Yref`, `Zref` and
+`CDp` would change nothing, since AVL takes the run case's own `X_cg`, `Y_cg`,
+`Z_cg` and `CDo`: such a sweep is refused with the name to sweep instead.
+Without a run file each point takes the edited header's (`sweep_header.rs`). A geometry that can't be built
 gives its rows the error `geometry: <message>` on one line. Tests:
 `crates/volar-aero/tests/sweep_geometry.rs`.
 
@@ -791,7 +801,9 @@ same state, divided by the exact difference of the two values. The step
 is the caller's, or `default_step(x) = 1e-4 max(|x|, 1)`; the paths run in
 parallel and equal a serial run bit for bit. A path that names no value,
 or a step that is not positive, is refused; a side whose geometry or
-solve fails gives that path its message. `geomsens::outputs` is the
+solve fails gives that path its message. A step of `Mach` below 0 counts as
+the one above (T3262: the loads depend on its square), so the derivative at
+Mach 0 is 0. `geomsens::outputs` is the
 single evaluation behind it. Tests: `crates/volar-aero/tests/geomsens.rs`
 (the 1/Sref scaling analytically, and a Richardson-extrapolated fine
 reference on plane to 1e-6).
@@ -866,7 +878,13 @@ command's exit code is 1
 takes every model path of the `.avl` file (T2609), the reference values and
 the vortex spacings too, whose derivatives say nothing about the airplane's
 shape; `--sensitivities shape` (T2642) leaves those out, with the lift-curve
-factors `claf`, the control gains and their image signs. `--columns CL,CD` prints only those outputs. `--sort CD` puts the
+factors `claf`, the control gains and their image signs. The header's `Mach`,
+`Xref`, `Yref`, `Zref` and `CDp` move the case's own Mach number, center of
+gravity and drag (T3244,
+`crates/volar-aero/tests/sensitivity_header.rs`). A run case of a run file
+holds its own of them, which AVL takes instead, so there the sweep file's
+`sensitivities` and `--sensitivities` refuse them and `all` leaves them out.
+`--columns CL,CD` prints only those outputs. `--sort CD` puts the
 path first whose value, changed by the same fraction, changes CD most (the
 size of the derivative times the value; a path at zero, then one that
 failed, come last), and `--top 5` prints only the first five (T2613).

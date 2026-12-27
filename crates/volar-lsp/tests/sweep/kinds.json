@@ -78,6 +78,7 @@
     "polars": null,
     "run": null
   },
+  "held": [],
   "mach_warnings": [],
   "no_wake_lag": null,
   "paths": [
@@ -87,7 +88,10 @@
     "qc2V",
     "rb2V",
     "Mach",
-    "CDo"
+    "CDo",
+    "X_cg",
+    "Y_cg",
+    "Z_cg"
   ],
   "points": 2,
   "schema": 1,

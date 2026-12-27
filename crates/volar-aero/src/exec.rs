@@ -637,6 +637,10 @@ pub enum TrimLimit {
     RollRate,
     PitchRate,
     YawRate,
+    /// VOLAR's own (T3247): control `n` (from 0) would turn a surface to a
+    /// right angle, in a trim with the normals turned by the whole
+    /// deflections. AVL's trims have no such limit.
+    Control(usize),
 }
 
 /// Why [`exec`] stopped without a solution.
@@ -705,6 +709,7 @@ impl TrimError {
                     TrimLimit::RollRate => "Roll rate too large.  pb/2V =",
                     TrimLimit::PitchRate => "Pitch rate too large.  qc/2V =",
                     TrimLimit::YawRate => "Yaw rate too large.  rb/2V =",
+                    TrimLimit::Control(n) => &format!("Control {} too large.  d =", n + 1),
                 };
                 format!(
                     " Cannot trim.  {what}{}",
@@ -971,7 +976,7 @@ pub fn exec_with_polars(
 /// `EXEC`'s start: the constraint tables checked against the number of
 /// controls, then (with `niter` > 0) the flight variables the run case
 /// gives directly set from `start`.
-fn exec_start(
+pub(crate) fn exec_start(
     file: &AvlFile,
     icon: &[usize],
     conval: &[f64],
@@ -1027,28 +1032,153 @@ fn newton_loop(
     opts: TrimOptions,
     polar: Option<(&StripPolarFn<'_>, Option<&StripPolarFn<'_>>)>,
 ) -> Result<Trimmed, TrimError> {
-    let refs = references(&file.header);
-    let dtr = std::f64::consts::PI / 180.0;
-    let mut p = start;
     let solve_at =
         |p: &OperatingPoint| prepared.solve_with(file, mesh, p, deldes, opts.fast_solve, polar);
+    newton_loop_with(
+        &references(&file.header),
+        icon,
+        conval,
+        start,
+        niter,
+        axes,
+        opts.exact_jacobian,
+        None,
+        &solve_at,
+    )
+}
+
+/// What a trim's steps show of the controls' columns of its Newton system
+/// (T3247, VOLAR's own). Those columns are AVL's, a control's effect as a
+/// straight line with the vortices' own flow along the turned normals left
+/// out, which is up to a quarter off for a surface that turns as a whole and
+/// more at large deflections. After each step the change of the residuals
+/// that the system did not foresee is put on the controls in proportion to
+/// how far each moved (Broyden's update, on these columns alone).
+#[derive(Default)]
+struct Correction {
+    /// The last step's residuals and AVL's system there, by rows.
+    last: Option<(Vec<f64>, Vec<f64>)>,
+    /// The last step's solution: the state changed by its negative.
+    delta: Vec<f64>,
+    /// What is added to AVL's system, by rows; empty before the first step.
+    added: Vec<f64>,
+}
+
+impl Correction {
+    /// Learns from the last step, now that the residuals are `residuals`
+    /// and AVL's system is `rows`, and corrects `rows`.
+    fn correct(&mut self, residuals: &[f64], rows: &mut [f64]) {
+        let nv = residuals.len();
+        if self.added.is_empty() {
+            self.added = vec![0.0; nv * nv];
+        }
+        let here = (residuals.to_vec(), rows.to_vec());
+        if let Some((before, system)) = self.last.replace(here) {
+            let moved: f64 = self.delta[IVTOT..].iter().map(|d| d * d).sum();
+            // No control moved (or a state that is not a number): nothing to
+            // learn.
+            if moved > 0.0 && moved.is_finite() {
+                for k in 0..nv {
+                    // The mean of the systems at both ends follows the bends
+                    // that AVL's own columns know.
+                    let foreseen: f64 = (0..nv)
+                        .map(|j| {
+                            let i = k * nv + j;
+                            (0.5 * (system[i] + rows[i]) + self.added[i]) * self.delta[j]
+                        })
+                        .sum();
+                    let missed = (before[k] - residuals[k]) - foreseen;
+                    for j in IVTOT..nv {
+                        self.added[k * nv + j] += missed * self.delta[j] / moved;
+                    }
+                }
+            }
+        }
+        for (r, a) in rows.iter_mut().zip(&self.added) {
+            *r += a;
+        }
+    }
+}
+
+/// How [`newton_loop_with`] trims with the normals turned (VOLAR's own).
+pub(crate) struct WholeAngles {
+    /// The largest constraint residual to stop at.
+    pub tol: f64,
+    /// Per control the degrees that its surfaces turn by per degree of
+    /// deflection, the largest of them.
+    pub gains: Vec<f64>,
+}
+
+/// The largest turn of a surface in one step of a trim with the normals
+/// turned, degrees: a longer step is shortened, since the straight lines it
+/// follows say little about a surface turned that far.
+const WHOLE_ANGLE_STEP: f64 = 30.0;
+
+/// Whether control `n` (from 0) is on another constraint than its own.
+fn trims(icon: &[usize], n: usize) -> bool {
+    icon[IVTOT + n] != ICTOT + 1 + n
+}
+
+impl WholeAngles {
+    /// The part of a step to take: the controls at `delcon` that trim would
+    /// change by `-delta`. No surface may turn by more than
+    /// [`WHOLE_ANGLE_STEP`], nor by more than half of what it has left to a
+    /// right angle.
+    fn part_of(&self, icon: &[usize], delcon: &[f64], delta: &[f64]) -> f64 {
+        let mut part = 1.0_f64;
+        for (n, ((at, d), gain)) in delcon.iter().zip(delta).zip(&self.gains).enumerate() {
+            let turn = (d * gain).abs();
+            if !trims(icon, n) || turn == 0.0 {
+                continue;
+            }
+            part = part.min(WHOLE_ANGLE_STEP / turn);
+            if at * d <= 0.0 {
+                part = part.min(0.5 * (90.0 - (at * gain).abs()) / turn);
+            }
+        }
+        part
+    }
+}
+
+/// [`newton_loop`] with the solve at a state from `solve_at`. `whole`
+/// stops at its residual, corrects the controls' columns by what each step
+/// did ([`Correction`]), and holds the controls' turns
+/// ([`WholeAngles::part_of`]) until one is within a degree of a right angle;
+/// `None` is AVL's loop:
+/// its test, every step below [`TRIM_EPS`], and its system as it is.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn newton_loop_with(
+    refs: &References,
+    icon: &[usize],
+    conval: &[f64],
+    start: OperatingPoint,
+    niter: usize,
+    axes: AxisOptions,
+    exact_jacobian: bool,
+    whole: Option<&WholeAngles>,
+    solve_at: &dyn Fn(&OperatingPoint) -> Result<Solution, SolveError>,
+) -> Result<Trimmed, TrimError> {
+    let dtr = std::f64::consts::PI / 180.0;
+    let mut p = start;
     let mut solution = solve_at(&p).map_err(TrimError::Solve)?;
     let mut steps: Vec<TrimStep> = Vec::new();
     let dmaxa = TRIM_DMAX;
     let dmaxr = 5.0 * TRIM_DMAX / refs.bref;
+    let mut correction = whole.map(|_| Correction::default());
     for _ in 0..niter {
-        let bodies_cd = opts
-            .exact_jacobian
-            .then(|| solution.bodies.iter().map(|b| b.cd).sum::<f64>());
+        let bodies_cd = exact_jacobian.then(|| solution.bodies.iter().map(|b| b.cd).sum::<f64>());
         let (vres, vsys) =
-            newton_system_with(icon, conval, &p, &solution.totals, &refs, axes, bodies_cd)
+            newton_system_with(icon, conval, &p, &solution.totals, refs, axes, bodies_cd)
                 .map_err(TrimError::Constraint)?;
         let nv = vres.len();
         let residuals = vres.clone();
         let largest_residual = largest_magnitude(&residuals);
-        let rows: Vec<f64> = vsys.into_iter().flatten().collect();
+        let mut rows: Vec<f64> = vsys.into_iter().flatten().collect();
+        if let Some(c) = &mut correction {
+            c.correct(&residuals, &mut rows);
+        }
         let solved = Lu::from_rows(nv, &rows).and_then(|lu| lu.solve(&vres));
-        let delta = match solved {
+        let mut delta = match solved {
             Ok(x) => x,
             // A system holding a NaN (the state went NaN on a NaN or
             // infinite target): AVL's LUDCMP and BAKSUB carry the NaN into
@@ -1062,6 +1192,13 @@ fn newton_loop(
                 });
             }
         };
+        if let (Some(c), Some(w)) = (&mut correction, whole) {
+            let part = w.part_of(icon, &p.delcon, &delta[IVTOT..]);
+            if part < 1.0 {
+                delta.iter_mut().for_each(|d| *d *= part);
+            }
+            c.delta.clone_from(&delta);
+        }
         let (dal, dbe) = (-delta[0], -delta[1]);
         let (dwx, dwy, dwz) = (-delta[2], -delta[3], -delta[4]);
         let ddc: Vec<f64> = delta[IVTOT..].iter().map(|d| -d).collect();
@@ -1093,7 +1230,12 @@ fn newton_loop(
         } else if (p.wrot.z + dwz).abs() > dmaxr {
             Some((TrimLimit::YawRate, (p.wrot.z + dwz) * refs.bref * 0.5))
         } else {
-            None
+            whole.and_then(|w| {
+                (0..ddc.len())
+                    .map(|n| (n, p.delcon[n] + ddc[n]))
+                    .find(|&(n, d)| trims(icon, n) && (d * w.gains[n]).abs() > 89.0)
+                    .map(|(n, d)| (TrimLimit::Control(n), d))
+            })
         };
         if let Some((limit, value)) = too_large {
             return Err(TrimError::TooLarge {
@@ -1121,8 +1263,16 @@ fn newton_loop(
             dwz * refs.bref / 2.0,
         ];
         parts.extend(&ddc);
-        let delmax = largest_magnitude(&parts);
-        if delmax < TRIM_EPS {
+        let done = match whole {
+            None => largest_magnitude(&parts) < TRIM_EPS,
+            Some(w) => {
+                let loads = &solution.totals.loads;
+                let left = constraint_residuals(icon, conval, &p, loads, refs, axes)
+                    .map_err(TrimError::Constraint)?;
+                largest_magnitude(&left) < w.tol
+            }
+        };
+        if done {
             return Ok(Trimmed {
                 point: p,
                 solution,
@@ -2948,6 +3098,50 @@ impl Prepared {
             wrot: point.wrot,
         };
         Ok(gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow).gam)
+    }
+
+    /// VOLAR's own (T3237): the flow through the lattice at `point` by its
+    /// source, each surface's vortices, the bodies, the flight speed with
+    /// the turn rates, and the turned controls.
+    ///
+    /// # Errors
+    /// As [`Prepared::vortex_forces`].
+    pub fn normalwash_parts(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<crate::lag::NormalwashParts, SolveError> {
+        let gam = self.circulations(mesh, point, deldes)?;
+        let vinf = vinfab(point.alpha, point.beta).v;
+        let w = point.wrot;
+        let flow = [vinf.x, vinf.y, vinf.z, w.x, w.y, w.z];
+        let units = crate::unit::UNITS;
+        let of_bodies = self.body_velocities();
+        let n = mesh.vortices.len();
+        let mut parts = crate::lag::NormalwashParts {
+            surfaces: crate::lag::surface_normalwash(mesh, &self.aic, &gam),
+            bodies: Vec::with_capacity(n),
+            onset: Vec::with_capacity(n),
+            controls: Vec::with_capacity(n),
+        };
+        for (i, v) in mesh.vortices.iter().enumerate() {
+            let mut onset = Vec3::ZERO;
+            let mut body = Vec3::ZERO;
+            for (u, f) in flow.iter().enumerate() {
+                onset += crate::unit::unit_velocity(mesh, i, u, point.xyz_ref, None) * *f;
+                if let Some(b) = of_bodies {
+                    body += b[i * units + u] * *f;
+                }
+            }
+            let turned = (v.normal_control_d.iter().zip(&point.delcon))
+                .chain(v.normal_control_g.iter().zip(deldes))
+                .fold(Vec3::ZERO, |sum, (e, d)| sum + *e * *d);
+            parts.onset.push(onset.dot(v.normal_control));
+            parts.bodies.push(body.dot(v.normal_control));
+            parts.controls.push((onset + body).dot(turned));
+        }
+        Ok(parts)
     }
 
     /// The influence matrices of an off-body survey at `points`

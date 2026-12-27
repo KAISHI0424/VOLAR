@@ -38,6 +38,34 @@ pub struct Sensitivity {
     pub derivatives: Result<[f64; COLUMNS], String>,
 }
 
+/// Moves a state's Mach number, reference point and baseline drag with the
+/// header of `edited`, as `file` was before one of its values changed
+/// (T3244). A state set up from the header has the edited file's own; any
+/// other moves by as much. A step from Mach 0 to below it goes above it
+/// instead (T3262): the loads depend on the square of the Mach number, so
+/// both sides are the same and the derivative there is 0.
+fn follow(
+    file: &volar_io::avl::AvlFile,
+    edited: &volar_io::avl::AvlFile,
+    mach: &mut f64,
+    xyz_ref: &mut [f64; 3],
+    cdref: &mut f64,
+) {
+    let (a, b) = (&file.header, &edited.header);
+    let to = |x: &mut f64, from: f64, to: f64| {
+        *x = if *x == from { to } else { *x + (to - from) };
+    };
+    let below = *mach < 0.0;
+    to(mach, a.mach, b.mach);
+    if !below {
+        *mach = mach.abs();
+    }
+    for (x, (a, b)) in xyz_ref.iter_mut().zip(a.xyz_ref.iter().zip(&b.xyz_ref)) {
+        to(x, *a, *b);
+    }
+    to(cdref, a.cdp_used(), b.cdp_used());
+}
+
 /// The outputs and derivatives of `file` (meshed in `model_dir`) at the
 /// state `base` with design changes `deldes`, solved as a sweep row is
 /// ([`solve_grid`]; `fast` as it takes it).
@@ -314,7 +342,9 @@ impl From<Differences> for Sensitivity {
 
 /// The sensitivities of the outputs to each `(path, step)` of `paths` (a
 /// `None` step takes [`default_step`] of the path's value), by central
-/// differences on `file` at the state `base`, the paths in parallel.
+/// differences on `file` at the state `base`, the paths in parallel. The
+/// header's `Mach`, `Xref`, `Yref`, `Zref` and `CDp` move the state's own
+/// Mach number, reference point and baseline drag (T3244).
 ///
 /// # Errors
 /// The first path that names no value of `file`
@@ -334,12 +364,14 @@ pub fn sensitivities(
     let state = (base.mach, base.xyz_ref);
     let near = Near::new(file, model_dir, latin1, state, paths.len());
     let eval = |f: &volar_io::avl::AvlFile| {
+        let mut base = base.clone();
+        follow(file, f, &mut base.mach, &mut base.xyz_ref, &mut base.cdo);
         outputs_near(
             near.as_ref(),
             f,
             model_dir,
             latin1,
-            base,
+            &base,
             deldes,
             axes,
             fast,
@@ -395,12 +427,14 @@ pub fn estimated_sensitivities(
     let state = (base.mach, base.xyz_ref);
     let near = Near::new(file, model_dir, latin1, state, paths.len());
     let eval = |f: &volar_io::avl::AvlFile| {
+        let mut base = base.clone();
+        follow(file, f, &mut base.mach, &mut base.xyz_ref, &mut base.cdo);
         outputs_near(
             near.as_ref(),
             f,
             model_dir,
             latin1,
-            base,
+            &base,
             deldes,
             axes,
             fast,
@@ -552,7 +586,9 @@ pub fn trimmed_sensitivities(
     let state = (base.mach, base.xyz_ref);
     let near = Near::new(file, model_dir, latin1, state, paths.len());
     let eval = |f: &volar_io::avl::AvlFile| {
-        trimmed_outputs_near(near.as_ref(), f, model_dir, latin1, base, deldes, axes)
+        let mut base = base.clone();
+        follow(file, f, &mut base.mach, &mut base.xyz_ref, &mut base.cdref);
+        trimmed_outputs_near(near.as_ref(), f, model_dir, latin1, &base, deldes, axes)
     };
     let d = match tol {
         Some(tol) => estimated_differences(file, paths, tol, &eval)?,

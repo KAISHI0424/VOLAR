@@ -51,6 +51,78 @@ fn numbers(pairs: &[(&str, f64)]) -> Value {
     )
 }
 
+/// A case's `totals`: the FT listing's coefficients.
+fn totals_of(v: &volar_aero::TotalForceValues) -> Value {
+    numbers(&[
+        ("CX", v.cx),
+        ("CY", v.cy),
+        ("CZ", v.cz),
+        ("Cl", v.cl_roll),
+        ("Cm", v.cm),
+        ("Cn", v.cn),
+        ("Cl'", v.cl_roll_s),
+        ("Cn'", v.cn_s),
+        ("CL", v.cl),
+        ("CD", v.cd),
+        ("CDvis", v.cdv),
+        ("CDind", v.cdi),
+        ("CLff", v.clff),
+        ("CDff", v.cdff),
+        ("CYff", v.cyff),
+        ("e", v.e),
+    ])
+}
+
+/// The FT coefficients of `solution` at `point`: the object `whole_angles`
+/// of `--whole-angles` (T3234), with the keys of the case's `totals`.
+#[must_use]
+pub fn totals_json(file: &AvlFile, point: &OperatingPoint, solution: &Solution) -> Value {
+    let refs = references(&file.header);
+    totals_of(&total_force_values(
+        point,
+        solution,
+        refs,
+        AxisOptions::default(),
+    ))
+}
+
+/// A case's `controls`: each one's name and deflection.
+fn controls_of(file: &AvlFile, delcon: &[f64]) -> Value {
+    file.control_names()
+        .iter()
+        .zip(delcon)
+        .map(|(n, d)| json!({"name": n, "deflection": number(*d)}))
+        .collect()
+}
+
+/// A case's `state`: the head of the FT listing.
+fn state_of(v: &volar_aero::TotalForceValues) -> Value {
+    numbers(&[
+        ("alpha", v.alpha),
+        ("beta", v.beta),
+        ("Mach", v.mach),
+        ("pb/2V", v.pb2v),
+        ("qc/2V", v.qc2v),
+        ("rb/2V", v.rb2v),
+        ("p'b/2V", v.pb2v_s),
+        ("r'b/2V", v.rb2v_s),
+    ])
+}
+
+/// The object `whole_angle_trim` of `volar trim --whole-angles` (T3246):
+/// `state`, `controls` and `totals` of `solution` at `point`, as the case
+/// has them for AVL's own trim.
+#[must_use]
+pub fn state_json(file: &AvlFile, point: &OperatingPoint, solution: &Solution) -> Value {
+    let refs = references(&file.header);
+    let v = total_force_values(point, solution, refs, AxisOptions::default());
+    json!({
+        "state": state_of(&v),
+        "controls": controls_of(file, &point.delcon),
+        "totals": totals_of(&v),
+    })
+}
+
 /// `volar solve --json`'s object of a run case of `file`: the raw numbers
 /// the FT and FS listings print (and the C.P. as the MRF file writes it).
 pub fn solve_json(file: &AvlFile, mesh: &Mesh, s: &SolvedCase<'_>) -> Value {
@@ -58,12 +130,6 @@ pub fn solve_json(file: &AvlFile, mesh: &Mesh, s: &SolvedCase<'_>) -> Value {
     let refs = references(&file.header);
     let p = s.point;
     let v = total_force_values(p, s.solution, refs, axes);
-    let controls: Vec<Value> = file
-        .control_names()
-        .iter()
-        .zip(&p.delcon)
-        .map(|(n, d)| json!({"name": n, "deflection": number(*d)}))
-        .collect();
     let designs: Vec<Value> = file
         .design_names()
         .iter()
@@ -169,36 +235,10 @@ pub fn solve_json(file: &AvlFile, mesh: &Mesh, s: &SolvedCase<'_>) -> Value {
             "strips": mesh.strips.len(),
             "vortices": mesh.vortices.len(),
         },
-        "state": numbers(&[
-            ("alpha", v.alpha),
-            ("beta", v.beta),
-            ("Mach", v.mach),
-            ("pb/2V", v.pb2v),
-            ("qc/2V", v.qc2v),
-            ("rb/2V", v.rb2v),
-            ("p'b/2V", v.pb2v_s),
-            ("r'b/2V", v.rb2v_s),
-        ]),
-        "controls": controls,
+        "state": state_of(&v),
+        "controls": controls_of(file, &p.delcon),
         "designs": designs,
-        "totals": numbers(&[
-            ("CX", v.cx),
-            ("CY", v.cy),
-            ("CZ", v.cz),
-            ("Cl", v.cl_roll),
-            ("Cm", v.cm),
-            ("Cn", v.cn),
-            ("Cl'", v.cl_roll_s),
-            ("Cn'", v.cn_s),
-            ("CL", v.cl),
-            ("CD", v.cd),
-            ("CDvis", v.cdv),
-            ("CDind", v.cdi),
-            ("CLff", v.clff),
-            ("CDff", v.cdff),
-            ("CYff", v.cyff),
-            ("e", v.e),
-        ]),
+        "totals": totals_of(&v),
         "surfaces": surfaces,
         "trim": trim,
         // T940: VOLAR's own solver warnings (T995), as text.
@@ -233,15 +273,20 @@ pub fn solve_json(file: &AvlFile, mesh: &Mesh, s: &SolvedCase<'_>) -> Value {
 /// `x_c`, and the values asked for by name.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Elements {
+    /// `dcp` by name (or `--elements` alone): the text command then prints
+    /// AVL's FE listing.
+    pub dcp: bool,
     /// `gamma`: each vortex's circulation.
     pub gamma: bool,
     /// `force`: each vortex's force.
     pub force: bool,
+    /// `normalwash`: the flow through each control point by its source.
+    pub normalwash: bool,
 }
 
 impl Elements {
-    /// `--elements`' value: `dcp` (what it always gives), `gamma` and
-    /// `force`, separated by commas.
+    /// `--elements`' value: `dcp` (what it always gives), `gamma`, `force`
+    /// and `normalwash`, separated by commas.
     ///
     /// # Errors
     /// The message for any other name.
@@ -249,16 +294,27 @@ impl Elements {
         let mut e = Self::default();
         for name in text.split(',').map(str::trim) {
             match name {
-                "dcp" => {}
+                "dcp" => e.dcp = true,
                 "gamma" => e.gamma = true,
                 "force" => e.force = true,
-                _ => return Err(format!("`{name}` is not one of dcp, gamma, force")),
+                "normalwash" => e.normalwash = true,
+                _ => {
+                    return Err(format!(
+                        "`{name}` is not one of dcp, gamma, force, normalwash"
+                    ));
+                }
             }
         }
         Ok(e)
     }
 
-    /// Whether it asks for more than `dcp`, which only the JSON gives.
+    /// Whether it asks for more than `dcp`, for [`add_elements_json`].
+    #[must_use]
+    pub fn adds(self) -> bool {
+        self.needs_json() || self.normalwash
+    }
+
+    /// Whether it asks for what only the JSON gives.
     #[must_use]
     pub fn needs_json(self) -> bool {
         self.gamma || self.force
@@ -303,7 +359,8 @@ pub(crate) fn for_each_strip<T>(case: &mut Value, rows: &[T], mut f: impl FnMut(
 
 /// Adds each strip's `gamma` (its vortices' circulations over the flight
 /// speed, front to back, in the geometry's length unit) and `force` (their
-/// forces `[x, y, z]` per unit dynamic pressure, geometry axes) to
+/// forces `[x, y, z]` per unit dynamic pressure, geometry axes) and
+/// `normalwash` (the flow through its control points by source, T3237) to
 /// [`solve_json`]'s object, as `wanted` names them, from `prep`, a setup
 /// that serves `point`.
 ///
@@ -325,6 +382,10 @@ pub fn add_elements_json(
         .force
         .then(|| prep.vortex_forces(mesh, point, deldes))
         .transpose()?;
+    let wash = wanted
+        .normalwash
+        .then(|| prep.normalwash_parts(mesh, point, deldes))
+        .transpose()?;
     let surfaces = value["surfaces"].as_array_mut().into_iter().flatten();
     for strip in surfaces.flat_map(|s| s["strips"].as_array_mut().into_iter().flatten()) {
         let number_of = strip["number"]
@@ -338,10 +399,20 @@ pub fn add_elements_json(
             strip["gamma"] = g[range.clone()].iter().map(|x| number(*x)).collect();
         }
         if let Some(f) = &force {
-            strip["force"] = f[range]
+            strip["force"] = f[range.clone()]
                 .iter()
                 .map(|f| json!([number(f.force.x), number(f.force.y), number(f.force.z)]))
                 .collect();
+        }
+        if let Some(w) = &wash {
+            let list =
+                |v: &[f64]| -> Value { v[range.clone()].iter().map(|x| number(*x)).collect() };
+            strip["normalwash"] = json!({
+                "surfaces": w.surfaces.iter().map(|s| list(s)).collect::<Vec<_>>(),
+                "bodies": list(&w.bodies),
+                "onset": list(&w.onset),
+                "controls": list(&w.controls),
+            });
         }
     }
     Ok(())

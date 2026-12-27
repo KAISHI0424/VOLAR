@@ -208,6 +208,50 @@
             "maxItems": 3
           }
         },
+        "normalwash": {
+          "type": "object",
+          "description": "Only with --elements=normalwash (T3237): the flow through each vortex's control point by its source, over the flight speed and along the strip's normal (a downwash on a wing is negative), front to back; the sources sum to zero where the flow is held along the surface",
+          "properties": {
+            "surfaces": {
+              "description": "From the vortices of each surface, in the order of the case's surfaces",
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/float"
+                }
+              }
+            },
+            "bodies": {
+              "description": "From the bodies; zeros without a body",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/float"
+              }
+            },
+            "onset": {
+              "description": "From the flight speed and the turn rates",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/float"
+              }
+            },
+            "controls": {
+              "description": "From the controls and design variables, which turn the normals",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/float"
+              }
+            }
+          },
+          "required": [
+            "surfaces",
+            "bodies",
+            "onset",
+            "controls"
+          ],
+          "additionalProperties": false
+        },
         "t_c": {
           "description": "Only with --critical-mach (T1338): the strip's thickness ratio, its sections' largest thickness over the chord",
           "$ref": "#/$defs/float"
@@ -432,52 +476,7 @@
         },
         "state": {
           "description": "The state solved (the head of the FT listing)",
-          "type": "object",
-          "properties": {
-            "alpha": {
-              "description": "The angle of attack, degrees",
-              "$ref": "#/$defs/float"
-            },
-            "beta": {
-              "description": "The sideslip angle, degrees; positive with the wind from the right",
-              "$ref": "#/$defs/float"
-            },
-            "Mach": {
-              "description": "The Mach number of the Prandtl-Glauert correction",
-              "$ref": "#/$defs/float"
-            },
-            "pb/2V": {
-              "description": "The roll rate about the body x axis times Bref/2V; positive right wing down",
-              "$ref": "#/$defs/float"
-            },
-            "qc/2V": {
-              "description": "The pitch rate times Cref/2V; positive nose up",
-              "$ref": "#/$defs/float"
-            },
-            "rb/2V": {
-              "description": "The yaw rate about the body z axis times Bref/2V; positive nose right",
-              "$ref": "#/$defs/float"
-            },
-            "p'b/2V": {
-              "description": "The roll rate about the stability x axis (along the flight direction) times Bref/2V",
-              "$ref": "#/$defs/float"
-            },
-            "r'b/2V": {
-              "description": "The yaw rate about the stability z axis times Bref/2V",
-              "$ref": "#/$defs/float"
-            }
-          },
-          "required": [
-            "alpha",
-            "beta",
-            "Mach",
-            "pb/2V",
-            "qc/2V",
-            "rb/2V",
-            "p'b/2V",
-            "r'b/2V"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/state"
         },
         "controls": {
           "description": "The control deflections, in the .avl file's order",
@@ -495,92 +494,7 @@
         },
         "totals": {
           "description": "The forces and moments of the whole airplane (the FT listing), bodies and the baseline drag included",
-          "type": "object",
-          "properties": {
-            "CX": {
-              "description": "The force along the body x axis over Sref (CXtot in the FT listing); positive forward",
-              "$ref": "#/$defs/float"
-            },
-            "CY": {
-              "description": "The side force over Sref (CYtot); positive right",
-              "$ref": "#/$defs/float"
-            },
-            "CZ": {
-              "description": "The force along the body z axis over Sref (CZtot); positive down",
-              "$ref": "#/$defs/float"
-            },
-            "Cl": {
-              "description": "The rolling moment about the body x axis over Sref Bref (Cltot); positive right wing down",
-              "$ref": "#/$defs/float"
-            },
-            "Cm": {
-              "description": "The pitching moment over Sref Cref (Cmtot); positive nose up",
-              "$ref": "#/$defs/float"
-            },
-            "Cn": {
-              "description": "The yawing moment about the body z axis over Sref Bref (Cntot); positive nose right",
-              "$ref": "#/$defs/float"
-            },
-            "Cl'": {
-              "description": "The rolling moment about the stability x axis over Sref Bref (Cl'tot)",
-              "$ref": "#/$defs/float"
-            },
-            "Cn'": {
-              "description": "The yawing moment about the stability z axis over Sref Bref (Cn'tot)",
-              "$ref": "#/$defs/float"
-            },
-            "CL": {
-              "description": "The lift coefficient over Sref (CLtot), from the forces on the surfaces and bodies, in stability axes",
-              "$ref": "#/$defs/float"
-            },
-            "CD": {
-              "description": "The drag coefficient over Sref (CDtot), CDvis plus CDind, in stability axes: turned by alpha, not by beta",
-              "$ref": "#/$defs/float"
-            },
-            "CDvis": {
-              "description": "The profile drag coefficient over Sref: the strips' and the run case's baseline drag CDo",
-              "$ref": "#/$defs/float"
-            },
-            "CDind": {
-              "description": "The induced drag coefficient over Sref from the forces on the surfaces; CDff is the more accurate one",
-              "$ref": "#/$defs/float"
-            },
-            "CLff": {
-              "description": "The lift coefficient over Sref from the far wake (the Trefftz plane)",
-              "$ref": "#/$defs/float"
-            },
-            "CDff": {
-              "description": "The induced drag coefficient over Sref from the far wake (the Trefftz plane)",
-              "$ref": "#/$defs/float"
-            },
-            "CYff": {
-              "description": "The side force coefficient over Sref from the far wake (the Trefftz plane)",
-              "$ref": "#/$defs/float"
-            },
-            "e": {
-              "description": "The span efficiency from the far wake: (CLff^2 + CYff^2) / (pi Bref^2/Sref CDff)",
-              "$ref": "#/$defs/float"
-            }
-          },
-          "required": [
-            "CX",
-            "CY",
-            "CZ",
-            "Cl",
-            "Cm",
-            "Cn",
-            "Cl'",
-            "Cn'",
-            "CL",
-            "CD",
-            "CDvis",
-            "CDind",
-            "CLff",
-            "CDff",
-            "CYff",
-            "e"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/totals"
         },
         "surfaces": {
           "description": "The forces of each surface and strip (the FS listing)",
@@ -855,6 +769,37 @@
           ],
           "additionalProperties": false
         },
+        "whole_angles": {
+          "description": "Only with --whole-angles (T3234): the totals of the same state with the normals turned by the controls' (and design variables') whole angles, where totals takes each deflection as AVL does, as a straight-line change",
+          "$ref": "#/$defs/totals"
+        },
+        "whole_angle_trim": {
+          "description": "Only with volar trim --whole-angles (T3246): the case trimmed again to the same constraints with the normals turned by the controls' whole angles, where the case itself is AVL's trim",
+          "type": "object",
+          "properties": {
+            "state": {
+              "description": "The state trimmed that way",
+              "$ref": "#/$defs/state"
+            },
+            "controls": {
+              "description": "The control deflections that trim it, in the .avl file's order",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/named"
+              }
+            },
+            "totals": {
+              "description": "The totals at that state",
+              "$ref": "#/$defs/totals"
+            }
+          },
+          "required": [
+            "state",
+            "controls",
+            "totals"
+          ],
+          "additionalProperties": false
+        },
         "convergence": {
           "description": "Only with --convergence (T1601): CL and CDind on the file's mesh, solved again with twice the vortices along the chord and the span, Richardson's first-order estimate for an endlessly fine mesh (twice + (twice - mesh)) and the file's mesh's error (mesh - extrapolated)",
           "type": "object",
@@ -941,6 +886,143 @@
         "trim",
         "warnings"
       ]
+    },
+    "state": {
+      "description": "The state solved (the head of the FT listing)",
+      "type": "object",
+      "properties": {
+        "alpha": {
+          "description": "The angle of attack, degrees",
+          "$ref": "#/$defs/float"
+        },
+        "beta": {
+          "description": "The sideslip angle, degrees; positive with the wind from the right",
+          "$ref": "#/$defs/float"
+        },
+        "Mach": {
+          "description": "The Mach number of the Prandtl-Glauert correction",
+          "$ref": "#/$defs/float"
+        },
+        "pb/2V": {
+          "description": "The roll rate about the body x axis times Bref/2V; positive right wing down",
+          "$ref": "#/$defs/float"
+        },
+        "qc/2V": {
+          "description": "The pitch rate times Cref/2V; positive nose up",
+          "$ref": "#/$defs/float"
+        },
+        "rb/2V": {
+          "description": "The yaw rate about the body z axis times Bref/2V; positive nose right",
+          "$ref": "#/$defs/float"
+        },
+        "p'b/2V": {
+          "description": "The roll rate about the stability x axis (along the flight direction) times Bref/2V",
+          "$ref": "#/$defs/float"
+        },
+        "r'b/2V": {
+          "description": "The yaw rate about the stability z axis times Bref/2V",
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "alpha",
+        "beta",
+        "Mach",
+        "pb/2V",
+        "qc/2V",
+        "rb/2V",
+        "p'b/2V",
+        "r'b/2V"
+      ],
+      "additionalProperties": false
+    },
+    "totals": {
+      "type": "object",
+      "properties": {
+        "CX": {
+          "description": "The force along the body x axis over Sref (CXtot in the FT listing); positive forward",
+          "$ref": "#/$defs/float"
+        },
+        "CY": {
+          "description": "The side force over Sref (CYtot); positive right",
+          "$ref": "#/$defs/float"
+        },
+        "CZ": {
+          "description": "The force along the body z axis over Sref (CZtot); positive down",
+          "$ref": "#/$defs/float"
+        },
+        "Cl": {
+          "description": "The rolling moment about the body x axis over Sref Bref (Cltot); positive right wing down",
+          "$ref": "#/$defs/float"
+        },
+        "Cm": {
+          "description": "The pitching moment over Sref Cref (Cmtot); positive nose up",
+          "$ref": "#/$defs/float"
+        },
+        "Cn": {
+          "description": "The yawing moment about the body z axis over Sref Bref (Cntot); positive nose right",
+          "$ref": "#/$defs/float"
+        },
+        "Cl'": {
+          "description": "The rolling moment about the stability x axis over Sref Bref (Cl'tot)",
+          "$ref": "#/$defs/float"
+        },
+        "Cn'": {
+          "description": "The yawing moment about the stability z axis over Sref Bref (Cn'tot)",
+          "$ref": "#/$defs/float"
+        },
+        "CL": {
+          "description": "The lift coefficient over Sref (CLtot), from the forces on the surfaces and bodies, in stability axes",
+          "$ref": "#/$defs/float"
+        },
+        "CD": {
+          "description": "The drag coefficient over Sref (CDtot), CDvis plus CDind, in stability axes: turned by alpha, not by beta",
+          "$ref": "#/$defs/float"
+        },
+        "CDvis": {
+          "description": "The profile drag coefficient over Sref: the strips' and the run case's baseline drag CDo",
+          "$ref": "#/$defs/float"
+        },
+        "CDind": {
+          "description": "The induced drag coefficient over Sref from the forces on the surfaces; CDff is the more accurate one",
+          "$ref": "#/$defs/float"
+        },
+        "CLff": {
+          "description": "The lift coefficient over Sref from the far wake (the Trefftz plane)",
+          "$ref": "#/$defs/float"
+        },
+        "CDff": {
+          "description": "The induced drag coefficient over Sref from the far wake (the Trefftz plane)",
+          "$ref": "#/$defs/float"
+        },
+        "CYff": {
+          "description": "The side force coefficient over Sref from the far wake (the Trefftz plane)",
+          "$ref": "#/$defs/float"
+        },
+        "e": {
+          "description": "The span efficiency from the far wake: (CLff^2 + CYff^2) / (pi Bref^2/Sref CDff)",
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "CX",
+        "CY",
+        "CZ",
+        "Cl",
+        "Cm",
+        "Cn",
+        "Cl'",
+        "Cn'",
+        "CL",
+        "CD",
+        "CDvis",
+        "CDind",
+        "CLff",
+        "CDff",
+        "CYff",
+        "e"
+      ],
+      "additionalProperties": false
     },
     "skipped": {
       "type": "object",

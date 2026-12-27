@@ -2,14 +2,14 @@
 .vscode-test/**
 .vscode-test.mjs
 src/**
-out/test/**
+# dist/extension.js holds the extension and the packages it needs (T3253).
+out/**
+!out/vendor/**
+!out/schemas/**
+node_modules/**
 **/*.map
 **/tsconfig.json
 **/eslint.config.mjs
 .gitignore
 test/**
-out/grammar-test/**
-out/unit-test/**
 scripts/**
-node_modules/three/**
-out/test-standin/**

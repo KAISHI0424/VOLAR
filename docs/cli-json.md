@@ -210,7 +210,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `status` | string | `ok` (exit code 0) or `error` (exit code 1) |
 | `points` | number or null | The point count; null when refused |
 | `error` | object or null | The first refusal: `line` (from the message's `line N: `, or null) and `message` (the rest); null when it passes |
-| `errors` | array | `error`, and then from the top every other refused `[[parameter]]` and `[[derived]]` table (T3078), in the same form; empty when it passes |
+| `errors` | array | `error`, and then from the top every other refused `[[parameter]]` and `[[derived]]` table (T3078), sensitivity and lag pair (T3251), in the same form; empty when it passes |
 | `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
 | `dropped_trims` | array | `{path, message}` for each swept path whose trim in the base run case the sweep drops (T2364), as `volar sweep --dry-run --json` lists them; a note, not a refusal |
 | `uses` | object | Only when a sweep passes (T3084): what the text's indented lines name: the `model`, `mass` and `run` files (null for a companion that does not exist), the base run `case`, the section `polars` (null, or `file` as the sweep names it, `path` as `model` is given (T3094), `karman_tsien` and `wave_drag`) and `mode_system` (`approximate`, `rate_terms`, `lag` and `lag_pairs`, as `volar modes` takes them) |
@@ -420,6 +420,13 @@ Each case holds:
   at `alpha_eff`, or its `CDCL` line's, null with neither), and in degrees
   `decambering` (its camber change), `alpha_eff`, `alpha_stall` and
   `margin`, the block's columns, null for a strip without a polar;
+- `whole_angles` (T3234), only with `--whole-angles`: an object with the keys
+  of `totals`, the same state solved with the controls (and design variables)
+  turned by their whole angles instead of AVL's straight-line change
+  ([trim.md](trim.md#how-exact-are-the-control-derivatives));
+- `whole_angle_trim` (T3246), only with `volar trim --whole-angles`: `state`,
+  `controls` and `totals` of the case trimmed again that way, each as the case
+  has it for AVL's trim;
 - `convergence` (T1601), only with `--convergence` (`volar solve`, and T3205
   `volar trim`, at the trimmed state): for `CL` and `CDind`
   each `mesh` (the file's own vortex counts, the case's `totals`), `twice`
@@ -438,7 +445,10 @@ Each case holds:
   `--elements=gamma,force` (T2655; either name alone too) also `gamma`,
   each vortex's circulation over the flight speed in the geometry's length
   unit, and `force`, its force `[x, y, z]` per unit dynamic pressure in
-  geometry axes, as `volar loads` lists it for `q` 1; with `--critical-mach`
+  geometry axes, as `volar loads` lists it for `q` 1; with
+  `--elements=normalwash` (T3237) also `normalwash`,
+  [what the flow through its control points comes from](#what-a-tails-downwash-comes-from-t3237);
+  with `--critical-mach`
   (T1338) also `t_c`, its thickness ratio, `sweep`, the size of its
   quarter-chord sweep in degrees, and `mcr`, its critical Mach number
   from Korn's equation at its `cl` with the top-level `kappa`; with
@@ -449,6 +459,37 @@ Each case holds:
 Any other error (a file that can't be read or is refused, a run case that
 doesn't exist) prints the text's message on stderr, no JSON, and exit
 code 1.
+
+### What a tail's downwash comes from (T3237)
+
+`--elements=normalwash` gives each strip an object `normalwash`: the flow
+through each of its control points, over the flight speed and along the
+strip's own normal, by its source. `surfaces` has one list per surface, in
+the order of the case's `surfaces`, `bodies` is from the bodies, `onset`
+from the flight speed and the turn rates, and `controls` from the turned
+controls and design variables. The normal of a wing points up, so a downwash
+is negative; times 57.3 a value is an angle in degrees. The lattice lets no
+flow through the surface, so the sources sum to zero at every control point
+(a surface with `NOWAKE` aside).
+
+On b737's sample case, at 1.92 degrees angle of attack, the middle strip of
+the right half of the tail (averages along the chord, in degrees):
+
+| From | Angle |
+|---|---|
+| the flight speed and the tail's incidence | 1.89 |
+| the elevator | 0.29 |
+| both halves of the wing | -2.63 |
+| the fuselage's four surfaces | 0.81 |
+| the two nacelles | -0.12 |
+| the tail itself | -0.25 |
+
+The wing takes away more than the angle of attack gives, and the fuselage
+gives back a third of that.
+
+Without `--json` the same option prints a table of such averages over each
+surface that lies behind another one (T3255,
+[cli-recipes.md](cli-recipes.md#what-does-a-tails-downwash-come-from)).
 
 `volar compare FIRST.json SECOND.json` (T2960) puts two such files side by
 side: each number of both and its change, by run case and by surface name;
@@ -463,7 +504,8 @@ the converged `state`, `controls` and `totals`, the surfaces and strips,
 and `trim`, EXEC's Newton steps (one step for a case that needs no
 trim). A case whose trim fails is listed under `skipped` with AVL's
 message (exit code 1). `--elements` adds each strip's `dcp` (T1692), and
-`--elements=gamma,force` the two values more (T2655).
+`--elements=gamma,force` the two values more (T2655), and
+`--elements=normalwash` the flow by its source (T3237).
 For `plane.avl` (trimmed in 3 steps), shortened (`...`):
 
 ```text
@@ -1101,7 +1143,9 @@ before its first point, such as for a path, column or run case the model
 does not have or a model that does not parse: `{"line", "message"}`, the
 line `null` when the message names none, as `volar check --json`'s `error`;
 the points are given all the same (the text `--dry-run` refuses such a file
-with that message, exit code 1).
+with that message, exit code 1). With it `refusals` (T3251) lists it and
+then every other refusal, as `volar check --json`'s `errors` (the text has a
+line for each).
 `mach_warnings` (T2207) holds one `{"point", "message"}` per point (from
 1) whose `Mach` parameter value is outside 0 <= Mach < 1, the failure the
 run will give it (the text `--dry-run` warns of them on stderr, T2206);

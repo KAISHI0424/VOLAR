@@ -251,5 +251,69 @@
   {
    "message": "The job was not acquired by Runner of type hosted even after multiple attempts"
   }
+ ],
+ "repos/o/r/commits/cccccccccccccccccccccccccccccccccccccccc/check-runs?filter=latest&per_page=100&page=1": {
+  "check_runs": [
+   {
+    "id": 410,
+    "name": "coverage report (llvm-cov, no gate)",
+    "conclusion": "success",
+    "output": {
+     "annotations_count": 2
+    }
+   },
+   {
+    "id": 411,
+    "name": "wheel (ubuntu-latest)",
+    "conclusion": "success",
+    "output": {
+     "annotations_count": 2
+    }
+   },
+   {
+    "id": 412,
+    "name": "rustfmt",
+    "conclusion": "success",
+    "output": {
+     "annotations_count": 0
+    }
+   },
+   {
+    "id": 332,
+    "name": "extension (darwin-x64)",
+    "conclusion": "timed_out",
+    "output": {
+     "annotations_count": 1
+    }
+   },
+   {
+    "id": 131,
+    "name": "clippy + test (macos-latest)",
+    "conclusion": null,
+    "output": {
+     "annotations_count": 0
+    }
+   }
+  ]
+ },
+ "repos/o/r/check-runs/410/annotations": [
+  {
+   "annotation_level": "warning",
+   "message": "2 test programs failed with coverage on: the report lacks what they cover."
+  },
+  {
+   "annotation_level": "warning",
+   "message": "Node.js 20 is deprecated. The following actions target Node.js 20: actions/upload-artifact@v4."
+  }
+ ],
+ "repos/o/r/check-runs/411/annotations": [
+  {
+   "annotation_level": "notice",
+   "message": "Due to capacity constraints, jobs may wait."
+  },
+  {
+   "annotation_level": "warning",
+   "message": "Node.js 20 is deprecated. The following actions target Node.js 20: actions/download-artifact@v4."
+  }
  ]
 }

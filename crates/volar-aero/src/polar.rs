@@ -2888,6 +2888,27 @@ impl PolarSession {
         prepared.loads_with_polar_moments(mesh, point, deldes, &drag, &moment)
     }
 
+    /// [`PolarSession::loads_with_couples`] at every state of `points` (each
+    /// with the design-variable values `deldes`), in parallel over the
+    /// states, as [`crate::exec::Prepared::vortex_forces_batch`] does for the
+    /// vortex forces (T1579). Each state is computed on its own, so the
+    /// results equal a serial loop bit for bit, in `points` order, and one
+    /// state's error leaves the others.
+    #[must_use]
+    pub fn loads_with_couples_batch(
+        &self,
+        prepared: &crate::exec::Prepared,
+        mesh: &volar_geom::mesh::Mesh,
+        points: &[crate::exec::OperatingPoint],
+        deldes: &[f64],
+    ) -> Vec<Result<Vec<crate::loads::Load>, crate::exec::SolveError>> {
+        use rayon::prelude::*;
+        points
+            .par_iter()
+            .map(|p| self.loads_with_couples(prepared, mesh, p, deldes))
+            .collect()
+    }
+
     /// The session's [`PolarSetup`].
     #[must_use]
     pub fn setup(&self) -> PolarSetup<'_> {

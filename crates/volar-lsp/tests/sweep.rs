@@ -152,7 +152,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         // T1746: the lhs sample count.
         "points": 5,
         // T1751: the model does not read: the run-case names only.
-        "paths": ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"],
+        "paths": ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo", "X_cg", "Y_cg", "Z_cg"],
         // T1753: the column names volar sweep knows.
         "columns": volar_lsp::sweep::column_names(),
         // T1758: no mass or run file reads, so no run cases.
@@ -166,6 +166,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "mach_warnings": [],
         // T2363: always there.
         "dropped_trims": [],
+            "held": [],
         "companion_notes": {"mass": null, "run": null},
         // T2771: the model does not read.
         "no_wake_lag": null,
@@ -608,6 +609,201 @@ fn an_unknown_parameter_gets_volar_sweeps_message() {
     let d = sweep_diagnostics_at(&both, Some(&here));
     assert!(d.iter().all(|d| !d.message.contains("nope")), "{d:?}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3242: a header value that the base run case holds its own of is marked
+/// with `volar sweep`'s message, and one quick fix writes the run case's name;
+/// neither without a run file, nor for a case the file lacks.
+#[test]
+fn a_header_value_the_run_case_holds_is_marked() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-held-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.run"] {
+        std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let here = dir.join("s.toml");
+    let text = |path: &str, case: u32| {
+        format!(
+            "[sweep]\nmodel = \"plane.avl\"\ncase = {case}\n\n[[parameter]]\npath = \"{path}\"\n\
+             values = [0, 0.1]\n"
+        )
+    };
+    let uri = volar_lsp::diagnostics::path_to_uri(&here).unwrap();
+    let fixes = |t: &str| volar_lsp::sweep::sweep_fixes(t, &uri, Some(&here), 0, 9);
+    for (header, own) in [("Xref", "X_cg"), ("Yref", "Y_cg"), ("Zref", "Z_cg")] {
+        let t = text(header, 1);
+        let marks = sweep_diagnostics_at(&t, Some(&here));
+        assert_eq!(marks.len(), 1, "{marks:?}");
+        assert_eq!(marks[0].range.start.line, 4);
+        assert_eq!(marks[0].severity, Some(DiagnosticSeverity::ERROR));
+        assert_eq!(
+            marks[0].message,
+            volar_io::sweep::held_refusal(header, 1, std::path::Path::new("plane.run")).unwrap()
+        );
+        let [fix] = &fixes(&t)[..] else {
+            panic!("{:?}", fixes(&t));
+        };
+        assert_eq!(fix.is_preferred, Some(true));
+        assert_eq!(fix.diagnostics.as_deref(), Some(&marks[..]));
+        #[allow(clippy::mutable_key_type)]
+        let changes = fix.edit.clone().unwrap().changes.unwrap();
+        let [e] = &changes[&uri][..] else { panic!() };
+        assert_eq!((e.range.start.line, e.new_text.as_str()), (5, own));
+        assert_eq!((e.range.start.character, e.range.end.character), (8, 12));
+        assert!(sweep_diagnostics_at(&text(own, 1), Some(&here)).is_empty());
+    }
+    // T3244: a sensitivity to one, and to the Mach number; T3249: each with
+    // one fix, which takes it out of the list.
+    let slopes = text("beta", 1)
+        + "\n[output]\ncolumns = [\"CL\"]\nsensitivities = [\"Sref\",\n\"Mach\", \"Zref\"]\n";
+    let marks = sweep_diagnostics_at(&slopes, Some(&here));
+    let said: Vec<_> = marks.iter().map(|m| &*m.message).collect();
+    let want = ["Mach", "Zref"].map(|p| {
+        volar_io::sweep::held_sensitivity(p, 1, std::path::Path::new("plane.run")).unwrap()
+    });
+    assert_eq!(said, want);
+    assert!(marks.iter().all(|m| m.range.start.line == 11), "{marks:?}");
+    let after = |t: &str, fix: &lsp_types::CodeAction| {
+        #[allow(clippy::mutable_key_type)]
+        let changes = fix.edit.clone().unwrap().changes.unwrap();
+        apply_edit(t, &changes[&uri][0])
+    };
+    let on = |t: &str| volar_lsp::sweep::sweep_fixes(t, &uri, Some(&here), 11, 11);
+    let of_list = |list: &str| text("beta", 1) + "\n[output]\ncolumns = [\"CL\"]\n" + list;
+    let both = on(&slopes);
+    let titles: Vec<_> = both.iter().map(|f| &*f.title).collect();
+    let title = |p: &str| format!("Remove `{p}` from the sensitivities");
+    assert_eq!(titles, [title("Mach"), title("Zref")]);
+    for (k, (fix, left)) in both.iter().zip(["\"Zref\"", "\"Mach\""]).enumerate() {
+        assert_eq!(fix.diagnostics.as_deref(), Some(&marks[k..=k]));
+        assert_eq!(fix.is_preferred, Some(true));
+        let want = of_list(&format!("sensitivities = [\"Sref\",\n{left}]\n"));
+        // The new line stays where it was: before the second path.
+        let got = after(&slopes, fix);
+        assert_eq!(got.replace(",\n", ", "), want.replace(",\n", ", "), "{k}");
+    }
+    assert!(fixes(&slopes).is_empty(), "none on another line");
+    // With steps, comments and a list over several lines.
+    let list = "sensitivities = [\n  \"Mach\", # one\n  \"Sref\", # two\n  \"CDp\",\n]\n\
+                sensitivity_steps = [0.1, 0.2, 0.3] # steps\nsensitivity_tol = 1e-3\n";
+    let t = of_list(list);
+    let of = |line: u32| volar_lsp::sweep::sweep_fixes(&t, &uri, Some(&here), line, line);
+    let [mach] = &of(11)[..] else { panic!() };
+    let mach = after(&t, mach);
+    assert!(
+        mach.contains("sensitivity_steps = [0.2, 0.3] # steps\n"),
+        "{mach}"
+    );
+    assert!(mach.contains("\"Sref\", # two\n  \"CDp\",\n]"), "{mach}");
+    let [cdp] = &of(13)[..] else { panic!() };
+    let cdp = after(&t, cdp);
+    assert!(cdp.contains("[\n  \"Mach\", # one\n  \"Sref\","), "{cdp}");
+    assert!(
+        cdp.contains("sensitivity_steps = [0.1, 0.2] # steps\n"),
+        "{cdp}"
+    );
+    for t in [&mach, &cdp] {
+        assert_eq!(sweep_diagnostics_at(t, Some(&here)).len(), 1, "{t}");
+    }
+    // The last one goes with the steps and the tolerance.
+    let alone =
+        of_list("sensitivities = [\"Mach\"]\nsensitivity_steps = [0.1]\nsensitivity_tol = 1e-3\n");
+    let [fix] = &volar_lsp::sweep::sweep_fixes(&alone, &uri, Some(&here), 10, 10)[..] else {
+        panic!()
+    };
+    assert_eq!(after(&alone, fix), of_list(""));
+    // A derived value too, and a case the file lacks has its own mark.
+    let derived = text("Sref", 1) + "\n[[derived]]\npath = \"Xref\"\nexpr = \"Sref / 10\"\n";
+    let marks = sweep_diagnostics_at(&derived, Some(&here));
+    assert_eq!(marks.len(), 1, "{marks:?}");
+    assert_eq!(marks[0].range.start.line, 8);
+    let missing = sweep_diagnostics_at(&text("Xref", 99), Some(&here));
+    assert!(!missing.is_empty() && missing.iter().all(|m| !m.message.contains("nothing")));
+    // Without the run file the sweep moves the header's value.
+    std::fs::remove_file(dir.join("plane.run")).unwrap();
+    for t in [text("Xref", 1), derived, slopes] {
+        assert!(sweep_diagnostics_at(&t, Some(&here)).is_empty());
+        assert!(fixes(&t).is_empty());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `text` with one edit made.
+fn apply_edit(text: &str, e: &lsp_types::TextEdit) -> String {
+    let at = |p: lsp_types::Position| {
+        let line: usize = text
+            .split_inclusive('\n')
+            .take(p.line as usize)
+            .map(str::len)
+            .sum();
+        line + p.character as usize
+    };
+    [
+        &text[..at(e.range.start)],
+        &e.new_text,
+        &text[at(e.range.end)..],
+    ]
+    .concat()
+}
+
+/// T3249: a header value that the base run case holds its own of isn't
+/// offered where `volar sweep` refuses it, and `volar/sweep` lists it with
+/// what it says; the Mach number stays a parameter.
+#[test]
+fn a_held_header_value_is_not_offered() {
+    use lsp_types::Position;
+    let dir = std::env::temp_dir().join(format!("volar-lsp-offer-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.run"] {
+        std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let here = dir.join("s.toml");
+    let all =
+        volar_io::avl::model_paths(&volar_io::case::load(&dir.join("plane.avl")).unwrap().avl);
+    let typed =
+        |case: u32, rest: &str| format!("[sweep]\nmodel = \"plane.avl\"\ncase = {case}\n{rest}");
+    let offered = |text: &str| -> Vec<String> {
+        let last = text.lines().last().unwrap();
+        let at = Position::new(text.lines().count() as u32 - 1, last.len() as u32);
+        let items = volar_lsp::sweep::sweep_path_completion(text, Some(&here), at);
+        items.into_iter().map(|i| i.label).collect()
+    };
+    let list = "[output]\nsensitivities = [\"Sref\", \"";
+    let derived = "[[derived]]\npath = \"";
+    let swept = "[[parameter]]\npath = \"";
+    let held = ["Mach", "Xref", "Yref", "Zref", "CDp"];
+    let without = |names: &[&str]| -> Vec<String> {
+        let left = all.iter().filter(|p| !names.contains(&p.as_str()));
+        left.cloned().collect()
+    };
+    assert_eq!(offered(&typed(1, list)), without(&held));
+    assert_eq!(offered(&typed(1, derived)), without(&held[1..]));
+    let names = offered(&typed(1, swept));
+    assert!(names.iter().any(|n| n == "Mach") && names.iter().any(|n| n == "X_cg"));
+    assert!(held[1..].iter().all(|h| !names.iter().any(|n| n == h)));
+    // A case the file lacks holds nothing.
+    assert_eq!(offered(&typed(9, list)), all);
+
+    let whole = typed(1, "[[parameter]]\npath = \"alpha\"\nvalues = [0]\n");
+    let answer = |t: &str| volar_lsp::sweep::sweep_form_at(t, Some(&here));
+    let run = std::path::Path::new("plane.run");
+    let want: Vec<serde_json::Value> = ["Mach", "Xref", "Yref", "Zref", "CDp"]
+        .map(|p| {
+            serde_json::json!({
+                "path": p,
+                "swept": volar_io::sweep::held_refusal(p, 1, run),
+                "sensitivity": volar_io::sweep::held_sensitivity(p, 1, run).unwrap(),
+            })
+        })
+        .into();
+    assert_eq!(answer(&whole)["held"], serde_json::json!(want));
+    assert_eq!(want[0]["swept"], serde_json::Value::Null);
+
+    std::fs::remove_file(dir.join("plane.run")).unwrap();
+    assert_eq!(offered(&typed(1, list)), all);
+    assert_eq!(offered(&typed(1, derived)), all);
+    assert_eq!(answer(&whole)["held"], serde_json::json!([]));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// T1926: a sensitivity path that names no value of the model gets
@@ -2201,6 +2397,30 @@ fn rate_values_hover() {
             format!("**{path}**: {meaning}.\n\nThis list: -0.1 to 0.05 (3 values).")
         );
         assert!(volar_lsp::sweep::sweep_value_hover(&text, Position::new(4, 0)).is_none());
+    }
+}
+
+/// T3241: the center of gravity's three names, by hand on the values line.
+#[test]
+fn center_of_gravity_hover() {
+    let side = |name: &str| {
+        let text = format!(
+            "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"{name}\"\nvalues = [3.2, 3.6]\n"
+        );
+        let h = volar_lsp::sweep::sweep_value_hover(&text, lsp_types::Position::new(5, 0)).unwrap();
+        let lsp_types::HoverContents::Markup(m) = h.contents else {
+            panic!()
+        };
+        m.value
+    };
+    for (name, to) in [("X_cg", "aft"), ("Y_cg", "to the right"), ("Z_cg", "up")] {
+        assert_eq!(
+            side(name),
+            format!(
+                "**{name}**: the center of gravity's place {to}, which is also the moment reference \
+                 point, in the model file's length unit.\n\nThis list: 3.2 to 3.6 (2 values)."
+            )
+        );
     }
 }
 

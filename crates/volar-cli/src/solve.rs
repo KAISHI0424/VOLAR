@@ -511,6 +511,24 @@ pub const SETUP_STAGE: &str = "setup (AIC, LU, unit solutions, velocity matrices
 pub const SOLVE_STAGE: &str = "solve (GAMSUM, VELSUM, forces)";
 /// EXEC's whole trim, instead of the two above.
 pub const TRIM_STAGE: &str = "trim (EXEC: setup and Newton steps)";
+/// The names of `--whole-angles`' totals.
+const TOTAL_NAMES: [&str; 7] = [
+    "CLtot", "CYtot", "CDtot", "CDind", "Cltot", "Cmtot", "Cntot",
+];
+
+/// A row of `--whole-angles` (T3234): AVL's number `a`, that with the
+/// controls turned by their whole angles, `b`, and what `b` is above `a`.
+fn beside(name: &str, a: f64, b: f64) -> String {
+    // Round-off prints as 0, whatever its sign.
+    let shown = |x: f64| if x.abs() < 5e-8 { 0.0 } else { x };
+    let (a, b, d) = (shown(a), shown(b), shown(b - a));
+    let mut out = format!("{name} {a:>12.7} {b:>14.7} {d:>14.7}");
+    if a != 0.0 && d != 0.0 {
+        out += &format!(" ({:+.2} %)", 100.0 * d / a.abs());
+    }
+    out + "\n"
+}
+
 /// `--convergence`'s setup and solve at twice the vortex counts (T1601).
 pub const CONVERGENCE_STAGE: &str = "mesh convergence (setup and solve at twice the counts)";
 /// The listings' text, after the solve.
@@ -683,6 +701,12 @@ pub struct Listings {
     /// state (T3205): CL and CDind against their Richardson estimates from a mesh at twice the vortex counts, after
     /// the listings.
     pub convergence: bool,
+    /// `volar solve --whole-angles` (T3234): the totals with the controls
+    /// turned by their whole angles beside AVL's, after the listings.
+    pub whole_angles: bool,
+    /// `volar trim --whole-angles` (T3246): the case trimmed again with the
+    /// controls turned by their whole angles, after the listings.
+    pub whole_angle_trim: bool,
     /// `volar derivs --alpha-dot` (T1106): VOLAR's alpha-dot block
     /// (`volar_aero::operx::alpha_dot_text`) after the ST listing.
     pub alpha_dot: bool,
@@ -1419,6 +1443,141 @@ impl Model<'_> {
         Ok(out)
     }
 
+    /// The block of `--elements=normalwash` (T3255): what the flow at each
+    /// surface behind another one comes from.
+    fn downwash_text(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<String, Stop> {
+        let parts = self
+            .prepared(point.mach, point.xyz_ref)
+            .and_then(|prep| prep.normalwash_parts(self.mesh, point, &self.deldes))
+            .map_err(|e| {
+                Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
+            })?;
+        let dir = AxisOptions::default().dir();
+        let blocks = strip_force_blocks(self.mesh, solution, point.xyz_ref, dir);
+        let sources = volar_cli::downwash::sources(self.mesh, &blocks, &parts);
+        Ok(volar_cli::downwash::text(case, sources.as_deref()))
+    }
+
+    /// `volar solve --whole-angles` (T3234): run case `case` solved at
+    /// `point` with the controls turned by their whole angles.
+    fn whole_angles(&self, case: usize, point: &OperatingPoint) -> Result<Solution, Stop> {
+        volar_aero::whole_angles::solve_whole_angles(
+            self.file,
+            self.mesh,
+            point,
+            &self.deldes,
+            self.listings.forces,
+        )
+        .map_err(|e| {
+            Stop::Error(format!(
+                "run case {case} of {}: --whole-angles: {e}",
+                self.name
+            ))
+        })
+    }
+
+    /// [`Self::whole_angles`]'s block, a line of dashes above it.
+    fn whole_angles_text(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<String, Stop> {
+        let whole = self.whole_angles(case, point)?;
+        let refs = references(&self.file.header);
+        let [a, b] = [solution, &whole].map(|s| {
+            let v = volar_aero::total_force_values(point, s, refs, AxisOptions::default());
+            [v.cl, v.cy, v.cd, v.cdi, v.cl_roll, v.cm, v.cn]
+        });
+        let mut out = format!(
+            " {}\n Controls turned by their whole angles, run case {case} (VOLAR's own)\n\n",
+            "-".repeat(63)
+        );
+        out += "               AVL's   whole angles     difference\n";
+        for (name, (a, b)) in TOTAL_NAMES.iter().zip(a.into_iter().zip(b)) {
+            out += &beside(&format!("  {name}"), a, b);
+        }
+        Ok(out)
+    }
+
+    /// `volar trim --whole-angles` (T3246): run case `case`, trimmed by AVL's
+    /// loop to `point`, trimmed again with the controls turned by their
+    /// whole angles.
+    fn whole_angle_trim(&self, case: usize, point: &OperatingPoint) -> Result<Trimmed, Stop> {
+        let c = self.constraints(case)?;
+        volar_aero::whole_angles::trim_whole_angles(
+            self.file,
+            self.mesh,
+            &c.icon,
+            &c.conval,
+            point,
+            &self.deldes,
+            AxisOptions::default(),
+            self.listings.forces,
+        )
+        .map_err(|e| {
+            Stop::TrimFailed(format!(
+                "run case {case} of {}: --whole-angles: {}",
+                self.run_name(),
+                e.to_string().trim_end()
+            ))
+        })
+    }
+
+    /// [`Self::whole_angle_trim`]'s block, a line of dashes above it: alpha,
+    /// the other variables of flight that aren't 0, every control, and the
+    /// totals.
+    fn whole_angle_trim_text(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<String, Stop> {
+        let whole = self.whole_angle_trim(case, point)?;
+        let refs = references(&self.file.header);
+        let of = |p, s| volar_aero::total_force_values(p, s, refs, AxisOptions::default());
+        let (a, b) = (of(point, solution), of(&whole.point, &whole.solution));
+        let names = self.file.control_names();
+        let width = names.iter().map(|n| n.chars().count()).max().unwrap_or(0);
+        let width = width.max(5);
+        let mut out = format!(
+            " {}\n Trimmed with the controls turned by their whole angles, run case {case} (VOLAR's own)\n\n",
+            "-".repeat(63)
+        );
+        out += &format!(
+            "  {:width$}        AVL's   whole angles     difference\n",
+            ""
+        );
+        let mut row = |name: &str, a, b| out += &beside(&format!("  {name:<width$}"), a, b);
+        row("alpha", a.alpha, b.alpha);
+        for (name, a, b) in [
+            ("beta", a.beta, b.beta),
+            ("pb/2V", a.pb2v, b.pb2v),
+            ("qc/2V", a.qc2v, b.qc2v),
+            ("rb/2V", a.rb2v, b.rb2v),
+        ] {
+            if a.abs().max(b.abs()) >= 5e-8 {
+                row(name, a, b);
+            }
+        }
+        for (name, (a, b)) in names
+            .iter()
+            .zip(point.delcon.iter().zip(&whole.point.delcon))
+        {
+            row(name, *a, *b);
+        }
+        let [a, b] = [a, b].map(|v| [v.cl, v.cy, v.cd, v.cdi, v.cl_roll, v.cm, v.cn]);
+        for (name, (a, b)) in TOTAL_NAMES.iter().zip(a.into_iter().zip(b)) {
+            row(name, a, b);
+        }
+        Ok(out)
+    }
+
     /// `volar solve --critical-mach` (T1338): the table of every strip's
     /// critical Mach number, a line of dashes above it as AVL's listings
     /// have; a strip the case's Mach number passes is marked `past`, one
@@ -1614,14 +1773,12 @@ impl Model<'_> {
         Ok(())
     }
 
-    /// EXEC on run case `case` (from 1) with the overrides, from a fresh
-    /// session's state (zero angles, rates and deflections), the bodies set
-    /// up about the case's own reference point (T759, T396).
-    fn exec_case(&self, case: usize) -> Result<Trimmed, Stop> {
-        let (file, mesh) = (self.file, self.mesh);
+    /// The constraints of run case `case` (from 1) with the overrides.
+    fn constraints(&self, case: usize) -> Result<volar_aero::RunConstraints, Stop> {
+        let file = self.file;
+        let n = file.control_names().len();
         let edited = self.edited_run(case);
         let run = edited.as_ref().unwrap_or(self.run);
-        let n = file.control_names().len();
         let mut c = case_constraints(run, &file.header, n, case - 1)
             .map_err(|e| Stop::Error(format!("{}: {e}", self.run_name())))?;
         if edited.is_none() {
@@ -1629,6 +1786,16 @@ impl Model<'_> {
             // values of the variables' own constraints.
             edit_default_constraints(&mut c, &self.targets());
         }
+        Ok(c)
+    }
+
+    /// EXEC on run case `case` (from 1) with the overrides, from a fresh
+    /// session's state (zero angles, rates and deflections), the bodies set
+    /// up about the case's own reference point (T759, T396).
+    fn exec_case(&self, case: usize) -> Result<Trimmed, Stop> {
+        let (file, mesh) = (self.file, self.mesh);
+        let n = file.control_names().len();
+        let c = self.constraints(case)?;
         let start = Session::new().start(&c, n);
         let niter = self.listings.max_iterations.unwrap_or(TRIM_ITERATIONS);
         let r = match &self.polars {
@@ -1770,14 +1937,8 @@ impl Model<'_> {
                     self.json(s)
                 }
             };
-            match self.solved(k) {
-                Ok(s) => match solved_json(&s) {
-                    Ok(v) => solved.push(v),
-                    Err(Stop::TrimFailed(why) | Stop::Error(why)) => {
-                        eprintln!("{}: {why}", self.command());
-                        return ExitCode::FAILURE;
-                    }
-                },
+            match self.solved(k).and_then(|s| solved_json(&s)) {
+                Ok(v) => solved.push(v),
                 Err(Stop::TrimFailed(why)) => {
                     skipped.push(json!({"case": k, "message": why}));
                 }
@@ -1855,7 +2016,7 @@ impl Model<'_> {
             },
         );
         // T2655: the values `--elements` names beside `dcp`.
-        if let Some(e) = self.listings.elements.filter(|e| e.needs_json()) {
+        if let Some(e) = self.listings.elements.filter(|e| e.adds()) {
             let fail = |e: String| {
                 Stop::Error(format!(
                     "can't solve run case {} of {}: {e}",
@@ -1897,6 +2058,17 @@ impl Model<'_> {
         if self.listings.convergence {
             let c = self.convergence(s.case, &s.point, &s.solution)?;
             case["convergence"] = volar_cli::solve_json::convergence_json(&c);
+        }
+        // T3234: the controls turned by their whole angles.
+        if self.listings.whole_angles {
+            let whole = self.whole_angles(s.case, &s.point)?;
+            case["whole_angles"] = volar_cli::solve_json::totals_json(self.file, &s.point, &whole);
+        }
+        // T3246: and trimmed that way.
+        if self.listings.whole_angle_trim {
+            let t = self.whole_angle_trim(s.case, &s.point)?;
+            case["whole_angle_trim"] =
+                volar_cli::solve_json::state_json(self.file, &t.point, &t.solution);
         }
         Ok(case)
     }
@@ -3019,6 +3191,12 @@ impl Model<'_> {
             if l.convergence {
                 out += &self.convergence_text(case, &point, &solution)?;
             }
+            if l.whole_angles {
+                out += &self.whole_angles_text(case, &point, &solution)?;
+            }
+            if l.whole_angle_trim {
+                out += &self.whole_angle_trim_text(case, &point, &solution)?;
+            }
             return Ok(out);
         }
         if l.surfaces {
@@ -3029,7 +3207,7 @@ impl Model<'_> {
             let blocks = strip_force_blocks(mesh, &solution, xyz_ref, dir);
             out += &strip_forces_text(refs, xyz_ref, axes, &blocks);
         }
-        if l.elements.is_some() {
+        if l.elements.is_some_and(|e| e.dcp) {
             out += &element_forces_text(axes, &element_blocks(mesh, &solution, xyz_ref, dir));
         }
         if let (Some(kind), Some(_)) = (l.derivs, &l.mrf_file) {
@@ -3094,6 +3272,9 @@ impl Model<'_> {
             };
             out += &body_forces_text(&head, &values, &rows);
         }
+        if l.elements.is_some_and(|e| e.normalwash) {
+            out += &self.downwash_text(case, &point, &solution)?;
+        }
         if l.critical_mach {
             out += &self.critical_text(case, &point, &solution)?;
         }
@@ -3102,6 +3283,12 @@ impl Model<'_> {
         }
         if l.convergence {
             out += &self.convergence_text(case, &point, &solution)?;
+        }
+        if l.whole_angles {
+            out += &self.whole_angles_text(case, &point, &solution)?;
+        }
+        if l.whole_angle_trim {
+            out += &self.whole_angle_trim_text(case, &point, &solution)?;
         }
         Ok(out)
     }

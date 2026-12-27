@@ -769,7 +769,8 @@ fn dry_run_json_names_a_division_by_zero() {
 
 /// T1936: the run refuses a dividing derived expression before the model
 /// is used: a wrong model-path parameter in the same file does not come
-/// first, the same message as `--dry-run` gives.
+/// first, the same message as `--dry-run` gives, which tells the other too
+/// (T3251).
 #[test]
 fn the_run_refuses_a_division_by_zero_first() {
     let text = format!(
@@ -778,8 +779,13 @@ fn the_run_refuses_a_division_by_zero_first() {
     );
     let line = text.lines().count() - 2;
     let dir = folder(&text);
-    let want = format!("volar sweep: line {line}: `expr` of `Cref` divides by zero\n");
-    for args in [&["s.toml"][..], &["s.toml", "--dry-run"]] {
+    let first = format!("volar sweep: line {line}: `expr` of `Cref` divides by zero\n");
+    let both = format!(
+        "{first}volar sweep: line {}: `WING.nope` names no header value (Mach, Sref, Cref, Bref, \
+         Xref, Yref, Zref, Zsym, CDp), SURFACE or BODY\n",
+        line - 4
+    );
+    for (args, want) in [(&["s.toml"][..], first), (&["s.toml", "--dry-run"], both)] {
         let out = volar(&dir, args);
         assert_eq!(out.status.code(), Some(1), "{args:?}");
         assert!(out.stdout.is_empty(), "{args:?}");

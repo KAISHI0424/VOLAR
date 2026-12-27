@@ -231,6 +231,7 @@ pub mod unit;
 pub mod validation;
 pub mod velsum;
 pub mod vortex;
+pub mod whole_angles;
 
 pub use aic::{
     Aic, changed_vortices, core_size, full_assemblies, image_planes, normalwash_aic,

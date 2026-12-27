@@ -42,7 +42,7 @@ jobs:
           workspaces: |
             . -> target
             python/volar-py -> target
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: python -m pip install maturin pytest numpy pandas pyarrow mypy
@@ -70,7 +70,45 @@ jobs:
           # Each error's line and code (mypy's wording may change between versions).
           sed -nE 's/^.*wrong\.py:([0-9]+): error: .*\[([a-z-]+)\][[:space:]]*$/\1 \2/p' mypy-wrong.txt > mypy-wrong-codes.txt
           diff --strip-trailing-cr python/volar-py/tests/typing/wrong.expected mypy-wrong-codes.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: wheel-${{ matrix.os }}
           path: dist/*.whl
+
+  # T1584: the one wheel that Python 3.12 builds works on the oldest Python
+  # it names (cp39-abi3, `requires-python` in pyproject.toml) and on the
+  # newest. Both come from uv: actions/setup-python has no Python 3.9 for
+  # ubuntu-latest.
+  interpreters:
+    name: wheel on Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.15"]
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            python/volar-py -> target
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install maturin uv
+      - name: The volar program the tests compare with
+        run: cargo build --release -p volar-cli
+      - name: Build the wheel with Python 3.12
+        run: maturin build --release --manifest-path python/volar-py/Cargo.toml --out dist
+      - name: One wheel for every Python from 3.9 on
+        run: ls dist/volar-*-cp39-abi3-*.whl
+      - name: Install it on Python ${{ matrix.python }}
+        run: |
+          uv venv --python "${{ matrix.python }}" other
+          uv pip install --python other pytest numpy pandas pyarrow
+          uv pip install --python other --no-index --find-links dist volar
+          other/bin/python -c 'import sys; print(sys.version); assert "%d.%d" % sys.version_info[:2] == "${{ matrix.python }}"'
+      - name: Python tests
+        run: VOLAR_BIN="$PWD/target/release/volar" other/bin/python -m pytest -q -W error::UserWarning python/volar-py/tests

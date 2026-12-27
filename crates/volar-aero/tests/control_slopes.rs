@@ -173,6 +173,15 @@ fn both(case: &Case, mesh: &Mesh, n: usize, delta: f64) -> [Totals; 2] {
     };
     let exact = at(&turned, &p);
     p.delcon = delcon;
+    // T3234: the library's own.
+    let whole = volar_aero::whole_angles::solve_whole_angles(
+        &case.avl,
+        mesh,
+        &p,
+        &none,
+        volar_aero::ForceOptions::default(),
+    );
+    assert_eq!(whole.unwrap().totals, exact);
     [at(mesh, &p), exact]
 }
 

@@ -1,4 +1,6 @@
-// Checks that a .vsix holds the given programs in extension/server/ (T1618):
+// Checks that a .vsix holds the given programs in extension/server/ (T1618),
+// and besides them one file for the extension's code, the pages' own files and
+// nothing that belongs in neither (T3253):
 // node scripts/check-vsix.mjs volar-linux-x64.vsix volar-lsp volar
 // Reads the zip's central directory itself: unzip is not on every runner.
 import * as fs from "fs";
@@ -26,6 +28,29 @@ if (programs.length === 0 || missing.length > 0) {
   console.error(`${file}: no ${missing.join(", ") || "programs named"} in extension/server/`);
   process.exit(1);
 }
+/** What the extension runs on besides its programs. */
+const NEEDED = [
+  "package.json",
+  "dist/extension.js",
+  "dist/LICENSES.txt",
+  "media/geometry.js",
+  "out/vendor/three/three.module.js",
+  "out/vendor/three/three.core.js",
+  "out/vendor/three/LICENSE",
+  "out/schemas/solve.schema.json",
+];
+const absent = NEEDED.filter((f) => !(sizes.get(`extension/${f}`) > 0));
+/** Where a package's files lie: at its top, and in these folders. */
+const PLACES =
+  /^(\[Content_Types\]\.xml|extension\.vsixmanifest|extension\/(?:[^/]+|(?:server|media|syntaxes|out\/schemas|out\/vendor\/three)\/[^/]+|dist\/(?:extension\.js|LICENSES\.txt)))$/;
+const odd = [...sizes.keys()].filter((name) => !PLACES.test(name) || name.endsWith(".map"));
+if (absent.length > 0 || odd.length > 0) {
+  console.error(
+    `${file}: ${[...absent.map((f) => `no ${f}`), ...odd.map((f) => `${f} belongs in no package`)].join("; ")}`,
+  );
+  process.exit(1);
+}
+console.log(`${file}: ${sizes.size} files`);
 for (const p of programs) {
   console.log(`${file}: extension/server/${p}, ${sizes.get(`extension/server/${p}`)} bytes`);
 }

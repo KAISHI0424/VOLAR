@@ -389,3 +389,79 @@ fn plane_polar_trim_with(csv: &str, couples: Couples) -> ([f64; 6], [f64; 6], f6
     };
     (got, want, tl.cm.y)
 }
+
+/// T1579: test.avl with one polar for every section at eight states, one of them with a
+/// deflection too few: the batch gives each state's list bit for bit as the
+/// serial call, in order, and that state's error alone.
+#[test]
+fn a_batch_is_the_serial_loop() {
+    let dir = volar_testdata::runs_dir();
+    let case = volar_io::case::load(&dir.join("test.avl")).unwrap();
+    let mesh = Mesh::from_avl(&case.avl, &dir, false).unwrap();
+    let h = &case.avl.header;
+    let csv = "re,mach,alpha,cl,cd,cm\n\
+               1e5,0,-10,-1.0,0.012,0.02\n1e5,0,15,1.6,0.030,-0.11\n\
+               1e7,0,-10,-1.0,0.009,0.02\n1e7,0,15,1.6,0.022,-0.11\n";
+    let polars = SpanPolars {
+        sweep_cos: None,
+        karman_tsien: false,
+        wave_drag: None,
+        tables: vec![read_polar_csv(csv).unwrap()],
+        sections: case
+            .avl
+            .surfaces
+            .iter()
+            .map(|s| vec![Some(0); s.sections.len()])
+            .collect(),
+    };
+    let volar_io::case::RunFile::Read { tables, .. } = &case.run else {
+        panic!("test has a .run file");
+    };
+    let conditions = volar_aero::polar::strip_conditions_in_units(
+        &mesh,
+        &tables.parval[0],
+        volar_aero::polar::unit_scales(case.mass.as_ref()).unwrap(),
+    )
+    .unwrap();
+    let session = PolarSession::new(polars, &case.avl, &mesh, conditions).unwrap();
+    let prepared = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+    let mut points: Vec<OperatingPoint> = (0..8)
+        .map(|k| {
+            let x = f64::from(k);
+            OperatingPoint {
+                alpha: 0.02 * x - 0.05,
+                beta: 0.01 * x,
+                wrot: Vec3::new(0.001 * x, -0.002 * x, 0.0),
+                delcon: vec![1.5 * x - 4.0; mesh.n_controls],
+                mach: h.mach,
+                xyz_ref: h.xyz_ref,
+                cdref: 0.0,
+            }
+        })
+        .collect();
+    points[3].delcon.pop();
+    let deldes = vec![0.0; mesh.n_designs];
+    let got = session.loads_with_couples_batch(&prepared, &mesh, &points, &deldes);
+    let text = |l: &[Load]| volar_aero::loads::write_csv(l);
+    assert_eq!(got.len(), 8);
+    let mut lists = Vec::new();
+    for (k, (got, p)) in got.iter().zip(&points).enumerate() {
+        let want = session.loads_with_couples(&prepared, &mesh, p, &deldes);
+        assert_eq!(got.is_err(), k == 3, "{k}");
+        assert_eq!(got, &want, "{k}");
+        if let Ok(l) = got {
+            let couples = l.iter().filter(|x| matches!(x, Load::Couple(_))).count();
+            assert_eq!(couples, mesh.strips.len(), "{k}");
+            lists.push(text(l));
+        }
+    }
+    // No two states have the same loads.
+    lists.sort();
+    lists.dedup();
+    assert_eq!(lists.len(), 7);
+    assert!(
+        session
+            .loads_with_couples_batch(&prepared, &mesh, &[], &deldes)
+            .is_empty()
+    );
+}

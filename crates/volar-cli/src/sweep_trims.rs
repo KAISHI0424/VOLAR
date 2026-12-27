@@ -139,7 +139,8 @@ pub fn dropped_trims(sweep: &SweepFile, model: &Path, run: &Path) -> Vec<(String
 
 /// Every refusal of the sweep file at `path` (T3078), each as `line N: ...`:
 /// `first`, which `volar sweep` stops with, then every other refused
-/// parameter and `[[derived]]` table ([`volar_io::sweep::sweep_refusals`]).
+/// parameter, `[[derived]]` table, sensitivity and lag pair
+/// ([`volar_io::sweep::sweep_refusals`]).
 #[must_use]
 pub fn every_refusal(path: &Path, first: String) -> Vec<String> {
     let dir = path.parent().unwrap_or(Path::new(""));

@@ -223,7 +223,10 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   (run-case values, the model's controls, design variables and model
   paths), each with what it sets; a `[[derived]]` path and an `[output]`
   sensitivities item offer the model paths, and a columns item the known
-  columns, whose meaning hovering an item also shows. A parameter's `path`
+  columns, whose meaning hovering an item also shows. A header value that the
+  base run case has its own of, such as `Xref`, is offered nowhere: sweep the
+  run case's `X_cg` instead (a quick fix writes it, and one takes such a value
+  out of the sensitivities). A parameter's `path`
   also offers the trim targets the base run case uses (`CL`, `CY`, `Cl`,
   `Cm`, `Cn`): sweeping one trims each point to that value. At the start of a
   line, completion offers the table's keys it doesn't hold yet, and inside
@@ -677,6 +680,8 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Show Stall Curve** | yes | yes |  | yes |
 | **VOLAR: Show Shear and Bending** | yes |  |  | yes |
 | **VOLAR: Check Mesh Convergence** | yes |  |  | yes |
+| **VOLAR: Check Large Deflections** | yes |  |  | yes |
+| **VOLAR: Show Downwash by Source** | yes |  |  | yes |
 | **VOLAR: Run All Cases** | yes |  |  | yes |
 | **VOLAR: Run Failed Cases** | yes |  |  | yes |
 | **VOLAR: Stop Running Cases** | yes |  |  |  |
@@ -800,7 +805,7 @@ The line under each field while it has no note (T1981):
 | Seed | the random seed: the same seed gives the same points on every system |
 | Most points | refuse the sweep when it has more points than this |
 | Fast path | reuse one setup for every state: totals equal a fresh solve to round-off, much faster |
-| Parameter N | a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable, a trim target of the base run case (such as CL) or a model path |
+| Parameter N | a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo, X_cg, Y_cg, Z_cg), a control, a design variable, a trim target of the base run case (such as CL) or a model path |
 | Values | list (values): the values as listed; count (start, stop, count): evenly spaced, both ends included; step (start, stop, step): from start while not past stop; bounds (start, stop): a range for lhs sampling |
 | Derived N | a model path set at each point from the expression (its CSV column comes after the parameters') |
 | Expression | numbers, the sweep's parameter paths, + - * /, unary minus and parentheses |
@@ -843,6 +848,18 @@ The line under each field while it has no note (T1981):
   so a re-run on save leaves it out. From the Command Palette with a trimmed
   run shown, it checks that run, at its trimmed angles and deflections. When a surface can't have twice its
   vortices (AVL's limits), the panel says which one.
+- **VOLAR: Check Large Deflections** trims the case again with its controls
+  turned by their whole angles, where AVL takes each deflection as a
+  straight-line change, and adds a Controls by whole angles table: alpha, the
+  deflections and the totals beside AVL's, as `volar trim --whole-angles`
+  prints them. A re-run on save leaves it out, a trimmed run is checked as the
+  mesh is, and it can't go with section polars.
+- **VOLAR: Show Downwash by Source** adds a Downwash by source table: for each
+  surface behind another one, such as a tail, how many degrees of the flow it
+  sees come from the flight speed, the controls, each other surface, the
+  bodies and itself, on average and at the lowest and highest strip (`volar
+  solve --elements=normalwash`). From the Command Palette with a trimmed run
+  shown, it is that run's.
 - **VOLAR: Run All Cases** runs every case in turn and fills the All cases
   table as they run. While it runs, the status bar shows "case k of n";
   only one Run All Cases (or Run Failed Cases) runs at a time.
@@ -912,6 +929,8 @@ npm test        # runs the tests inside a real VS Code (build the server first:
                 # ../../tools/vscode_tests.py: the same with a VS Code of
                 # your own (--code), one test (--grep), each test alone
                 # (--each) or a small screen (--screen 1024x768)
-npm run package # builds volar.vsix
+npm run package # builds volar.vsix; the extension's code is one file in it,
+                # dist/extension.js (scripts/bundle.mjs)
+npm run watch   # rebuilds that file after every change
 node scripts/geometry-page.mjs DIR  # the 3D panel as a page for a browser, with a sample model
 ```

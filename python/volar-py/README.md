@@ -8,7 +8,8 @@ installs the last release from [PyPI](https://pypi.org/project/volar/)
 (wheels for Linux, Windows and macOS, Python 3.9 or later); the module is
 `volar` too. What was added since that release needs a build from the
 [repository](https://github.com/KAISHI0424/VOLAR), at the end of this page;
-the pages named `docs/...` here are there too.
+the pages named `docs/...` here are there too. `volar.__version__` tells which
+one you have.
 
 New to VOLAR? [VOLAR from Python, step by step](https://github.com/KAISHI0424/VOLAR/blob/main/docs/python.md) goes from
 the installation to a trimmed airplane, its stability and a sweep.
@@ -248,6 +249,9 @@ one dict of arrays, such as `{"alpha": alphas, "delcon": rows}` with a row of
 `["state"]["alpha"]` (degrees), each control's `deflection`, and the
 surfaces with their strips. `elements=True` adds each vortex's Delta Cp, and
 `elements="gamma,force"` its circulation and force too.
+`elements="normalwash"` splits the flow through each control point by its
+source: how much of a tail's downwash the wing makes, and how much the
+fuselage.
 `alpha=5`, `beta=2` (degrees), `mach=0.3` and `controls={"elevator": -2}`
 set those directly instead of the run case's values, in
 `derivatives`, `hinge_moments`, `shear`, `loads` and `solve_table` too, and
@@ -340,6 +344,12 @@ strip of `volar.solve` also says where its drag comes from: `drag_source` is
 `volar.solve("bd.avl", convergence=True)` solves the case again on a
 mesh of twice the counts and adds how far `CL` and `CDind` are from an
 endlessly fine mesh, as `volar solve --convergence` does.
+`volar.solve("b737.avl", controls={"flap": 10}, whole_angles=True)` solves its
+state once more with the controls turned by their whole angles, where AVL takes
+a deflection as a straight-line change (5 % less lift from that flap), and adds
+`whole_angles`, with the keys of `totals`. `whole_angle_trim=True` trims the
+case again that way and adds the `state`, `controls` and `totals` it finds, as
+`volar trim --whole-angles` does.
 `volar.solve_table("bd.avl")` returns the run cases as one table for
 pandas, a row per case: numpy columns `case`, `alpha`, `Mach`, `CL`, `CD` and
 the rest of `solve`'s `state` and `totals`, and `deflection(elevator)` for

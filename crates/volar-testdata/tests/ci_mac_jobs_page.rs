@@ -147,7 +147,9 @@ fn the_counts_agree() {
 /// answers (a `gh` that reads them stands in for the real one): every state,
 /// a retry (its last attempt counts), and a commit older than the last three
 /// (left out). The exit code follows the newest run of each job: the older
-/// failure of the tests is covered by the run that is going on.
+/// failure of the tests is covered by the run that is going on. T3045: the
+/// warnings of the newest commit's jobs that passed, of every workflow; not
+/// the notices, nor those of a job that failed.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_script_shows_mains_jobs() {
@@ -200,6 +202,9 @@ ccccccc:
   waiting   extension (darwin-arm64)  {url}/33/job/331
   failed    extension (darwin-x64)  {url}/33/job/332
 The newest run of each job: 2 failed or dropped.
+Warnings of jobs that passed on ccccccc: 2.
+  2 test programs failed with coverage on: the report lacks what they cover: coverage report (llvm-cov, no gate)
+  Node.js 20 is deprecated: coverage report (llvm-cov, no gate), wheel (ubuntu-latest)
 "
     );
     assert_eq!(run(&saved), (want.clone(), 1));
@@ -220,7 +225,16 @@ The newest run of each job: 2 failed or dropped.
         )
         .replace("failed    extension", "passed    extension")
         .replace("2 failed", "none failed");
-    assert_eq!(run(&later), (want, 0));
+    assert_eq!(run(&later), (want.clone(), 0));
+    // T3045: no warning.
+    let quiet = text.replace("\"annotations_count\": 2", "\"annotations_count\": 0");
+    std::fs::write(&later, quiet).unwrap();
+    let (got, code) = run(&later);
+    assert!(
+        got.ends_with("\nWarnings of jobs that passed on ccccccc: none.\n"),
+        "{got}"
+    );
+    assert_eq!(code, 1);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

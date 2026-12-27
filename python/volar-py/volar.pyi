@@ -17,6 +17,7 @@ _States = Union[Sequence[Mapping[str, object]], Mapping[str, object]]
 # Called with the points done and their total (T1583).
 _Progress = Callable[[int, int], object]
 
+__version__: str
 OUTPUTS: list[str]
 RUN_CASE_NAMES: list[str]
 MODE_COLUMNS: list[str]
@@ -165,12 +166,20 @@ class _Deflection(TypedDict):
     name: str
     deflection: float
 
+class _Normalwash(TypedDict):
+    surfaces: list[list[float]]
+    bodies: list[float]
+    onset: list[float]
+    controls: list[float]
+
 class _StripElements(TypedDict, total=False):
     dcp: list[float]
     x_c: list[float]
     # Only with `elements="gamma,force"` (T2693).
     gamma: list[float]
     force: list[list[float]]
+    # Only with `elements="normalwash"`.
+    normalwash: _Normalwash
     # Only with `critical_mach=True` (T2677).
     t_c: float
     sweep: float
@@ -245,6 +254,19 @@ class _Convergence(TypedDict):
 # Only with `convergence=True` (T2825).
 class _ConvergenceKey(TypedDict, total=False):
     convergence: _Convergence
+
+# Only with `whole_angles=True` (T3234): the keys of `totals`.
+class _WholeAnglesKey(TypedDict, total=False):
+    whole_angles: dict[str, Optional[float]]
+
+class _WholeAngleTrim(TypedDict):
+    state: dict[str, float]
+    controls: list[_Deflection]
+    totals: dict[str, Optional[float]]
+
+# Only with `whole_angle_trim=True` (T3246).
+class _WholeAngleTrimKey(TypedDict, total=False):
+    whole_angle_trim: _WholeAngleTrim
 
 class _BodyLoading(TypedDict):
     name: str
@@ -333,7 +355,7 @@ class _ComparedTables(TypedDict):
     only_first: list[str]
     only_second: list[str]
 
-class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _BodiesKey):
+class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _WholeAnglesKey, _WholeAngleTrimKey, _BodiesKey):
     case: int
     title: str
     configuration: str
@@ -1346,6 +1368,8 @@ def solve(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
     convergence: bool = False,
+    whole_angles: bool = False,
+    whole_angle_trim: bool = False,
     trailing_legs: bool = False,
     profile_drag: bool = True,
     body_velocity: bool = False,
@@ -1372,6 +1396,8 @@ def solve(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
     convergence: bool = False,
+    whole_angles: bool = False,
+    whole_angle_trim: bool = False,
     trailing_legs: bool = False,
     profile_drag: bool = True,
     body_velocity: bool = False,

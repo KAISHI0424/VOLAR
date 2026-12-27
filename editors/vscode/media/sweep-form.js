@@ -309,6 +309,12 @@ export function unknownNames(answer, id, names) {
     return {};
   }
   const unknown = names.filter((n) => !known.includes(n));
+  // T3249: the header values that the base run case has its own of.
+  const held = id === "output.sensitivities" ? heldPaths(answer, id) : new Map();
+  const refused = names.filter((n) => held.has(n)).map((n) => held.get(n));
+  if (unknown.length === 0 && refused.length > 0) {
+    return { note: refused.join("; ") };
+  }
   if (unknown.length === 0) {
     // T1756: mode columns need the sweep's mass file, as volar sweep says.
     // T1758: the mass file volar sweep reads may be the model's companion,
@@ -336,7 +342,7 @@ export function unknownNames(answer, id, names) {
           .map(([n, near]) => `; for \`${n}\` did you mean ${orList(near.map((x) => `\`${x}\``))}?`)
           .join("")
       : "";
-  return { note: `${list} ${what}${hints}` };
+  return { note: [`${list} ${what}${hints}`, ...refused].join("; ") };
 }
 
 /**
@@ -437,7 +443,7 @@ export function titleOf(name, answer) {
 }
 
 /** T1752: the run-case names (the start of every answer's `paths`). */
-export const RUN_CASE_NAMES = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+export const RUN_CASE_NAMES = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo", "X_cg", "Y_cg", "Z_cg"];
 
 /**
  * T1752: `{note}` for a parameter path the model does not have, when the
@@ -446,6 +452,10 @@ export const RUN_CASE_NAMES = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", 
  */
 export function unknownPath(answer, path) {
   const known = pathOptions(answer);
+  const held = heldPaths(answer, "path").get(path);
+  if (held !== undefined) {
+    return { note: held };
+  }
   if (known.length <= RUN_CASE_NAMES.length || known.includes(path)) {
     return {};
   }
@@ -463,12 +473,35 @@ export function unknownPath(answer, path) {
  */
 export function unknownDerived(answer, path) {
   const model = namesFor(answer, "output.sensitivities");
+  const held = heldPaths(answer, "path").get(path);
+  if (held !== undefined) {
+    return { note: held };
+  }
   if (pathOptions(answer).length <= RUN_CASE_NAMES.length || model.includes(path)) {
     return {};
   }
   const near = nearestNames(path, model);
   const hint = near.length === 0 ? "" : `; did you mean ${orList(near.map((x) => `\`${x}\``))}?`;
   return { note: `\`${path}\` is not a model path of the model${hint}` };
+}
+
+/**
+ * T3249: the header values that the base run case has its own of, from the
+ * server's `held`: per path why `volar sweep` refuses it as a sensitivity
+ * (`output.sensitivities`) or else as a parameter or derived path. `Mach` is
+ * refused as a sensitivity only.
+ */
+function heldPaths(answer, id) {
+  const key = id === "output.sensitivities" ? "sensitivity" : "swept";
+  const held = Array.isArray(answer?.held) ? answer.held : [];
+  return new Map(held.filter((h) => typeof h?.[key] === "string").map((h) => [h.path, h[key]]));
+}
+
+/** T3249: the names that field `id` suggests: those it knows but the held ones. */
+export function offeredFor(answer, id) {
+  const held = heldPaths(answer, id);
+  const known = /^parameter\.\d+\.path$/.test(id) ? pathOptions(answer) : namesFor(answer, id);
+  return known.filter((n) => id === "output.columns" || !held.has(n));
 }
 
 /**
@@ -603,7 +636,7 @@ export const FIELD_HINTS = {
  * "Run-case parameters" and the model paths).
  */
 export const PARAMETER_PATH_HINT =
-  "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable, a trim target of the base run case (such as CL) or a model path";
+  "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo, X_cg, Y_cg, Z_cg), a control, a design variable, a trim target of the base run case (such as CL) or a model path";
 
 /** T2834: what the empty Derived values section says: how to add one (docs/sweep.md, `[[derived]]`). */
 export const DERIVED_HINT =

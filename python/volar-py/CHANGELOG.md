@@ -1,5 +1,74 @@
 # What is new in volar (Python)
 
+## 0.0.3
+
+New functions:
+
+- `volar.mass`: a mass file's total mass, center of gravity and inertia, and
+  with `apparent=True` the mass of the air that moves with the wings.
+- `volar.compare_tables`: two tables of `volar.grid` or `volar.sweep` beside
+  each other, each output with its largest change.
+- `volar.response`: the time history after a control step, a doublet or a
+  gust, as numpy columns.
+- `volar.frequency_response`: each state's gain and phase to a control or a
+  gust over a list of frequencies.
+- `volar.frequency_summary`: each state's largest gain, where it is, and the
+  bandwidth.
+- `volar.loop_margins`: the gain and phase margins of a pitch or yaw damper,
+  and whether the airplane is stable with it.
+- `volar.locus`: the root locus over the flight speed, the mass or a damper's
+  gain, a complex column per mode; `trim_each=True` trims every speed again
+  with section polars.
+- `volar.sweep_models`: each geometry of a sweep's points as an `.avl` file
+  that AVL opens, with the files it needs.
+- `volar.track_modes`: which mode of each answer of `volar.modes` goes on from
+  which, over a range of speeds or CG places.
+
+New options:
+
+- `cl=`, `velocity=`, `cm_zero=`, `roll_zero=` and `yaw_zero=`: `volar
+  trim`'s targets, in `volar.solve`, `volar.solve_table`, `volar.derivatives`,
+  `volar.hinge_moments`, `volar.shear`, `volar.loads`, `volar.survey`,
+  `volar.pressures` and `volar.grid`.
+- `trailing_legs=`, `profile_drag=` and `body_velocity=`: the force options of
+  AVL's OPER menu, in `Model.prepare`, in the functions of the line above and
+  in `volar.modes`, `volar.response`, `volar.frequency_response`,
+  `volar.frequency_summary`, `volar.loop_margins` and `volar.locus`.
+- `volar.solve`: `whole_angles=True` compares with controls turned by their
+  whole angles, `whole_angle_trim=True` trims with them, and
+  `elements="normalwash"` shows what a tail's downwash comes from.
+- `volar.stall_polar`: the pitching moment past stall, and the largest lift at
+  each of several deflections of a control
+  (`controls={"flap": [0, 10, 20]}`).
+- `volar.modes`: how far each derivative can change before a mode turns
+  (`margins=`), the size and phase of every state in each mode (`shapes=`),
+  each case from a session of its own (`fresh=`), and with `rate_terms=` each
+  mode before its terms (`without_rate_terms`).
+- `volar.check_sweep` tells every line that a sweep refuses, not only the
+  first, and which files, run case and modes it uses.
+- Sweep files take the center of gravity as parameters: `X_cg`, `Y_cg` and
+  `Z_cg` (also in `volar.RUN_CASE_NAMES`).
+
+- `volar.__version__`: the version of the package.
+
+Numbers that change:
+
+- A section polar's measured `cm` takes the place of the moment that the
+  lattice gives the airfoil's camber line. Before, the camber counted twice.
+- `volar.modes` for a model without a `.mass` file has no apparent mass of the
+  air, as in AVL. Before, it was added, which moved the modes of a light
+  airplane far.
+- A sweep over `Xref`, `Yref`, `Zref` or `CDp` gave the same row at every
+  point. It moves them now when there is no run file, and raises a
+  `ValueError` with the name to sweep when there is one.
+- `volar.sensitivities` by the Mach number, `Xref`, `Yref`, `Zref` or `CDp`
+  were 0. They are the derivatives now.
+
+Messages:
+
+- A trim that stops because its control is only on surfaces without vortex
+  elements names the control in its `ValueError`, and in a sweep's `error`.
+
 ## 0.0.2
 
 New functions:
@@ -9,12 +78,8 @@ New functions:
   them with a finer mesh.
 - `volar.check`: a model file's warnings, counts and notes before solving, such
   as a tail whose downwash depends on the mesh.
-- `volar.mass`: a mass file's total mass, center of gravity and inertia, and
-  with `apparent=True` the mass of the air that moves with the wings.
 - `volar.compare`: two results of `volar.solve`, such as two versions of an
   airplane's, beside each other with the change of each number.
-- `volar.compare_tables`: the same for two tables of `volar.grid` or
-  `volar.sweep`, each output with its largest change.
 - `volar.derivatives`: the stability derivatives of a run case.
 - `volar.grid`: every combination of angles, rates, controls and Mach
   numbers, or the states of a table.
@@ -25,24 +90,10 @@ New functions:
   the model, and the pressures on the wings' two surfaces.
 - `volar.strip_polars`: each strip's section numbers from a side file's
   polars.
-- `volar.stall_polar`: the lift curve, the profile drag and the pitching
-  moment past stall as a table, or the largest lift at each of several deflections of a control.
-- `volar.response`: the time history after a control step, a doublet or a
-  gust, as numpy columns.
-- `volar.frequency_response`: each state's gain and phase to a control or a
-  gust over a list of frequencies.
-- `volar.frequency_summary`: each state's largest gain, where it is, and the
-  bandwidth.
-- `volar.loop_margins`: the gain and phase margins of a pitch or yaw damper,
-  and whether the airplane is stable with it.
-- `volar.locus`: the root locus over the flight speed, the mass or a damper's
-  gain, a complex column per mode; `trim_each=True` trims every speed again with section polars.
+- `volar.stall_polar`: the lift curve and the profile drag past stall as a
+  table.
 - `volar.sensitivities`: the derivatives of a sweep's outputs by its
   parameters, with error bounds.
-- `volar.sweep_models`: each geometry of a sweep's points as an `.avl` file
-  that AVL opens, with the files it needs.
-- `volar.track_modes`: which mode of each answer of `volar.modes` goes on from
-  which, over a range of speeds or CG places.
 - `volar.write_csv` and `volar.read_csv`: the columns of `volar.sweep` or
   `volar.grid` as the CSV the programs write, and back.
 - `volar.sweep_best` and `volar.sweep_first`: the best row of a sweep's
@@ -56,9 +107,7 @@ New options:
 
 - `polars=`, `karman_tsien=` and `kappa=`: section polars and the
   compressibility corrections, in the functions above, `Prepared.evaluate`,
-  `Prepared.evaluate_batch`, `Prepared.evaluate_arrays` and `volar.modes`. A
-  polar's measured `cm` takes the place of the moment that the lattice gives
-  the airfoil's camber line, so the camber counts once.
+  `Prepared.evaluate_batch`, `Prepared.evaluate_arrays` and `volar.modes`.
 - `wave_drag=KAPPA`: Lock's wave drag with section polars, in the functions
   above that take them but the stall ones.
 - `damping=True`: the roll damping and the controls' rolling moments past
@@ -75,35 +124,16 @@ New options:
   `Prepared.evaluate_arrays`, `Prepared.derivatives` and the states of the
   batches take them per state: fifty twists of supra in 0.18 s instead of the
   2.2 s of preparing a setup for each.
-- `trailing_legs=`, `profile_drag=` and `body_velocity=`: the force options of
-  AVL's OPER menu, in `Model.prepare` and in `volar.solve`,
-  `volar.solve_table`, `volar.derivatives`, `volar.loads`,
-  `volar.hinge_moments`, `volar.shear`, `volar.survey`, `volar.pressures`,
-  `volar.grid`, `volar.modes`, `volar.response`, `volar.frequency_response`,
-  `volar.frequency_summary`, `volar.loop_margins` and `volar.locus`.
-- `cl=`, `velocity=`, `cm_zero=`, `roll_zero=` and `yaw_zero=`: `volar
-  trim`'s targets, in `volar.solve`, `volar.solve_table`, `volar.derivatives`,
-  `volar.hinge_moments`, `volar.shear`, `volar.loads`, `volar.survey`,
-  `volar.pressures` and `volar.grid`.
 - `volar.modes`: trim targets (`cl=`, `velocity=`, `cm_zero=`, `roll_zero=`,
-  `yaw_zero=`), the wake's lag (`rate_terms=`, with each mode before its terms
-  in `without_rate_terms`; `lag=`, `lag_pairs=`), the
+  `yaw_zero=`), the wake's lag (`rate_terms=`, `lag=`, `lag_pairs=`), the
   system's matrices (`matrices=`), Etkin's approximate equations of motion
-  (`approximate=`), how far aft the CG can go (`cg_margin=`), how far
-  each derivative can change before a mode turns (`margins=`), the air's
-  apparent inertia about the CG (`apparent_about_cg=`), each case from a
-  session of its own (`fresh=`) and the size and phase of every state in each
-  mode (`shapes=`).
+  (`approximate=`), how far aft the CG can go (`cg_margin=`) and the air's
+  apparent inertia about the CG (`apparent_about_cg=`).
 - Sweep files take section polars: `polars`, `karman_tsien` and `wave_drag`
   in `[sweep]` trim every point with a side file's drag and moments and
   Lock's wave drag.
 - `progress=` in `volar.sweep`, `volar.sweep_csv` and `volar.rerun_failed`: a
   function told how far the run is, which can stop it.
-- A trim that stops because its control is only on surfaces without vortex
-  elements names the control in its `ValueError`, and in a sweep's `error`.
-- `volar.modes` and the other functions with a system of motion: a model
-  without a `.mass` file has no apparent mass of the air, as in AVL; 0.0.1
-  added it, which moved the modes of a light airplane far.
 
 ## 0.0.1
 

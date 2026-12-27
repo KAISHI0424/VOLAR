@@ -506,13 +506,20 @@ fn print_mach_warnings(who: &str, sweep: &volar_io::sweep::SweepFile, points: &[
 /// T2354: each swept path whose trim in the base case the sweep drops:
 /// `volar sweep: note: Run case N trims alpha; ...` on stderr, and the
 /// JSON's `dropped_trims` (`{path, message}` each, always there).
+///
+/// T3251: a refused file has a line per refusal, as `volar check` tells them
+/// ([`volar_cli::sweep_trims::every_refusal`]); the JSON has them in
+/// `refusals`, the first one `refusal`.
 pub fn dry_run(path: &Path, json: bool) -> ExitCode {
+    let refused = |first: String| {
+        for message in volar_cli::sweep_trims::every_refusal(path, first) {
+            eprintln!("volar sweep: {message}");
+        }
+        ExitCode::FAILURE
+    };
     let (sweep, model, mass, run) = match volar_aero::sweep::checked_sweep_file(path) {
         Ok(c) => c,
-        Err(e) => {
-            eprintln!("volar sweep: {e}");
-            return ExitCode::FAILURE;
-        }
+        Err(e) => return refused(e.to_string()),
     };
     let exists = |p: &Path| std::fs::read(p).is_ok();
     let groups = volar_aero::sweep::dry_run_groups(&sweep, &model);
@@ -553,7 +560,13 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         // T2781: what the run refuses before its first point, this or
         // something that only the loaded model shows.
         if let Err(e) = volar_aero::sweep::sweep_file_refusal(path) {
-            v["refusal"] = volar_cli::sweep_trims::at_line(&e.to_string());
+            let all: Vec<serde_json::Value> =
+                volar_cli::sweep_trims::every_refusal(path, e.to_string())
+                    .iter()
+                    .map(|m| volar_cli::sweep_trims::at_line(m))
+                    .collect();
+            v["refusal"] = all[0].clone();
+            v["refusals"] = all.into();
         }
         // T2207: the points whose Mach the solve refuses; T2231: always
         // there, empty when none is.
@@ -576,8 +589,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     // T1933, T2781: without --json whatever the run refuses before its first
     // point is refused as the run refuses it (the JSON names it instead).
     if let Err(e) = volar_aero::sweep::sweep_file_refusal(path) {
-        eprintln!("volar sweep: {e}");
-        return ExitCode::FAILURE;
+        return refused(e.to_string());
     }
     let mut out = String::new();
     // T2593: with the derived values, as the CSV has them.

@@ -137,7 +137,85 @@ pub fn sweep_fixes(
         }
         out.extend(derived_fixes(&s, avl, place, &in_range));
     }
+    out.extend(held_fixes(&s, text, path, uri, &published, &in_range));
     out
+}
+
+/// T3249: for each `[output]` sensitivity on a line in range that is a
+/// header value the base run case holds its own of, the fix that takes it out
+/// of the list, with its step.
+fn held_fixes(
+    s: &SweepFile,
+    text: &str,
+    path: Option<&std::path::Path>,
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Vec<lsp_types::CodeAction> {
+    let held = held_paths(s, path);
+    let mut out = Vec::new();
+    for (k, (p, &line)) in s.sensitivities.iter().zip(&s.sensitivity_lines).enumerate() {
+        let Some(h) = held.iter().find(|h| h.path == p && in_range(line - 1)) else {
+            continue;
+        };
+        let edit = crate::sweep_edit::without_sensitivity(text, k)
+            .and_then(|new| crate::sweep_edit::minimal_edit(text, &new));
+        let Some(edit) = edit else { continue };
+        let marks: Vec<Diagnostic> = published
+            .iter()
+            .filter(|d| d.message == h.sensitivity)
+            .cloned()
+            .collect();
+        out.push(lsp_types::CodeAction {
+            title: format!("Remove `{p}` from the sensitivities"),
+            kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+            is_preferred: Some(true),
+            edit: Some(lsp_types::WorkspaceEdit {
+                changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+                ..lsp_types::WorkspaceEdit::default()
+            }),
+            diagnostics: (!marks.is_empty()).then_some(marks),
+            ..lsp_types::CodeAction::default()
+        });
+    }
+    out
+}
+
+/// A header value that the base run case holds its own of, with what
+/// `volar sweep` says to a sweep over it (`None` for `Mach`, which sweeps the
+/// run case's own) and to its sensitivity.
+struct Held {
+    path: &'static str,
+    swept: Option<String>,
+    sensitivity: String,
+}
+
+/// T3249: every [`Held`] value of the sweep at `path`; none without a run
+/// file that has its base run case. A sweep over a control or design variable
+/// with such a name is one over that variable.
+fn held_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<Held> {
+    let Some(run) = holding_run(s, path) else {
+        return Vec::new();
+    };
+    let case = s.case.unwrap_or(1);
+    let model = read_model(s, path);
+    let named = |p: &str| {
+        let of = |m: &volar_io::avl::AvlFile| {
+            m.control_names().contains(&p) || m.design_names().contains(&p)
+        };
+        model.as_ref().is_some_and(of)
+    };
+    let names = volar_io::sweep::HELD_NAMES.iter().map(|(p, _)| *p);
+    std::iter::once("Mach")
+        .chain(names)
+        .filter_map(|p| {
+            Some(Held {
+                path: p,
+                swept: volar_io::sweep::held_refusal(p, case, &run).filter(|_| !named(p)),
+                sensitivity: volar_io::sweep::held_sensitivity(p, case, &run)?,
+            })
+        })
+        .collect()
 }
 
 /// [`sweep_fixes`] of a file that `volar sweep` refuses to read: those of each
@@ -193,9 +271,16 @@ fn parameter_fixes(
     in_range: &dyn Fn(usize) -> bool,
 ) -> Vec<lsp_types::CodeAction> {
     let paths = parameter_paths(s, path);
+    let holds = holding_run(s, path).is_some();
+    let named = model.map(|m| [m.control_names(), m.design_names()].concat());
+    let named = named.unwrap_or_default();
     let mut out = Vec::new();
     for p in &s.parameters {
-        if paths.contains(&p.path) {
+        // T3242: the run case's name for a header value it holds.
+        let mut held = volar_io::sweep::HELD_NAMES.iter();
+        let held = held.find(|(n, _)| holds && *n == p.path && !named.contains(n));
+        let own = held.map(|(_, own)| (*own).to_string());
+        if own.is_none() && paths.contains(&p.path) {
             continue;
         }
         // T2922: the name its refusal offers.
@@ -213,13 +298,14 @@ fn parameter_fixes(
             let l = lines[r].trim_start();
             l.starts_with("path") && l.contains(&quoted)
         });
+        let known = own.as_ref().map_or(&*paths, std::slice::from_ref);
         // T2612: from the header too, which the diagnostic marks.
         if let Some(row) = row.filter(|&r| in_range(r) || in_range(p.line - 1)) {
             out.extend(fixes_at(
                 lines,
                 (row, p.line - 1),
                 &p.path,
-                (&paths, meant),
+                (known, own.clone().or(meant)),
                 uri,
                 published,
             ));
@@ -271,6 +357,16 @@ fn name_meaning(name: &str, controls: &[String], designs: &[String]) -> Option<&
         "rb2V" => "the nondimensional yaw rate r b/2V",
         // T2273.
         "CDo" => "the baseline drag coefficient added to CD, as the run case's CDo",
+        // T3241.
+        "X_cg" => {
+            "the center of gravity's place aft, which is also the moment reference point, in the model file's length unit"
+        }
+        "Y_cg" => {
+            "the center of gravity's place to the right, which is also the moment reference point, in the model file's length unit"
+        }
+        "Z_cg" => {
+            "the center of gravity's place up, which is also the moment reference point, in the model file's length unit"
+        }
         // T2274: the model's controls (T2275: then its design variables).
         n if controls.iter().any(|c| c == n) => "a control deflection of the model, in degrees",
         n if designs.iter().any(|d| d == n) => {
@@ -292,10 +388,22 @@ fn name_meaning(name: &str, controls: &[String], designs: &[String]) -> Option<&
 
 /// T2589: the trim targets ([`volar_io::sweep::TARGET_NAMES`]) a parameter
 /// of the sweep file `text` may name, in that order, for the `path` value
-/// on line `at` (from 0). The file need not parse: the `[sweep]` table's
-/// `model`, `run` and `case` lines and the other parameters' `path` lines
-/// are enough.
+/// on line `at` (from 0). The file need not parse ([`typed_sweep`]).
 fn typed_targets(text: &str, path: Option<&std::path::Path>, at: usize) -> Vec<&'static str> {
+    let Some(s) = typed_sweep(text, at) else {
+        return Vec::new();
+    };
+    volar_io::sweep::TARGET_NAMES
+        .iter()
+        .map(|&(n, _)| n)
+        .filter(|n| target_error(n, &s, path).is_none())
+        .collect()
+}
+
+/// The sweep file `text` with a value on line `at` (from 0) half typed: its
+/// `[sweep]` table's `model`, `run` and `case` lines and the other
+/// parameters' `path` lines. The file itself need not parse.
+fn typed_sweep(text: &str, at: usize) -> Option<SweepFile> {
     let mut table = "";
     let mut head = String::from("[sweep]\n");
     // A parameter of its own, so that a file with only this one parses.
@@ -326,14 +434,7 @@ fn typed_targets(text: &str, path: Option<&std::path::Path>, at: usize) -> Vec<&
     for name in others {
         head.push_str(&format!("[[parameter]]\npath = \"{name}\"\nvalues = [0]\n"));
     }
-    let Ok(s) = volar_io::sweep::parse_sweep(&head) else {
-        return Vec::new();
-    };
-    volar_io::sweep::TARGET_NAMES
-        .iter()
-        .map(|&(n, _)| n)
-        .filter(|n| target_error(n, &s, path).is_none())
-        .collect()
+    volar_io::sweep::parse_sweep(&head).ok()
 }
 
 /// The flight phase categories and airplane classes `volar modes --levels`
@@ -778,7 +879,9 @@ pub fn sweep_key_completion(
 /// (`Mach`: the run case's Mach number; model paths:
 /// `volar_io::avl::key_meaning`). In a `[[derived]]` table, the model paths
 /// only (T2282), as inside an open quote of the `[output]` table's
-/// one-line `sensitivities = [...]` (T2283). Empty elsewhere.
+/// one-line `sensitivities = [...]` (T2283). A header value that the base
+/// run case holds its own of, which `volar sweep` refuses, is left out
+/// (T3249). Empty elsewhere.
 pub fn sweep_path_completion(
     text: &str,
     path: Option<&std::path::Path>,
@@ -873,8 +976,15 @@ pub fn sweep_path_completion(
                 }
             }
         }
+        // T3249: not those that `volar sweep` refuses here.
+        let typed = typed_sweep(text, pos.line as usize);
+        let held = typed.map_or_else(Vec::new, |s| held_paths(&s, path));
+        let refused = |p: &str| {
+            let of = held.iter().find(|h| h.path == p);
+            of.is_some_and(|h| sensitivity || h.swept.is_some())
+        };
         for p in volar_io::avl::model_paths(avl) {
-            if !names.contains(&p) {
+            if !names.contains(&p) && !refused(&p) {
                 names.push(p);
             }
         }
@@ -2226,7 +2336,6 @@ fn values_hover(
     // The parameter whose `values = [...]` (or `start = ...`) line, before
     // the next table, is the hovered one.
     let (p, what) = s.parameters.iter().find_map(|p| {
-        let known = ["Mach", "alpha", "beta", "pb2V", "qc2V", "rb2V", "CDo"];
         // T2277: a model path the model has.
         let in_model = || {
             volar_io::avl::is_model_path(&p.path)
@@ -2234,7 +2343,7 @@ fn values_hover(
                     .as_ref()
                     .is_some_and(|avl| volar_io::avl::model_value(avl, &p.path).is_ok())
         };
-        if !known.contains(&p.path.as_str())
+        if !RUN_CASE_NAMES.contains(&p.path.as_str())
             && !controls.contains(&p.path)
             && !designs.contains(&p.path)
             && !in_model()
@@ -3140,7 +3249,8 @@ fn read_model_named(
 
 /// T1926/T1944: every `[output]` sensitivity path that names no value of
 /// the model beside the sweep file (when it reads), each with its line and
-/// `volar_io::avl::model_value`'s message, as `volar sweep` refuses the first.
+/// `volar_io::avl::model_value`'s message, as `volar sweep` refuses the first,
+/// or a header value that the base run case holds its own of (T3244).
 fn sensitivity_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, String)> {
     if s.sensitivities.is_empty() {
         return Vec::new();
@@ -3148,10 +3258,16 @@ fn sensitivity_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usi
     let Some(avl) = read_model(s, path) else {
         return Vec::new();
     };
+    let run = holding_run(s, path);
+    let held =
+        |p: &String| volar_io::sweep::held_sensitivity(p, s.case.unwrap_or(1), run.as_deref()?);
     s.sensitivities
         .iter()
         .zip(&s.sensitivity_lines)
-        .filter_map(|(p, &line)| volar_io::avl::model_value(&avl, p).err().map(|m| (line, m)))
+        .filter_map(|(p, &line)| {
+            let unknown = volar_io::avl::model_value(&avl, p).err();
+            unknown.or_else(|| held(p)).map(|m| (line, m))
+        })
         .collect()
 }
 
@@ -3198,6 +3314,19 @@ fn target_error(name: &str, s: &SweepFile, path: Option<&std::path::Path>) -> Op
         name,
         to_it.first().and_then(swept),
     ))
+}
+
+/// The run file of the sweep at `path` when its base run case is one of the
+/// file's, which holds its own `X_cg`, `Y_cg`, `Z_cg` and `CDo` (T3242).
+fn holding_run(s: &SweepFile, path: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+    let model = path?.with_file_name("").join(&s.model);
+    let [_, run] = used_files(s, path);
+    let run = run?;
+    let case = volar_io::case::load_with(&model, std::path::Path::new(""), &run).ok()?;
+    let volar_io::case::RunFile::Read { tables, .. } = case.run else {
+        return None;
+    };
+    (s.case.unwrap_or(1) <= tables.nrun).then_some(run)
 }
 
 /// T1925: the parameters and derived paths `volar sweep` refuses to bind,
@@ -3259,7 +3388,15 @@ fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, 
         let message = volar_io::sweep::lag_pair_error(&avl, pair)?;
         Some((line, message))
     });
-    model.chain(derived).chain(plain).chain(lagged).collect()
+    // T3242: header values that the base run case holds its own of.
+    let run = holding_run(s, path);
+    let paths = (s.parameters.iter().map(|p| (&p.path, p.line)))
+        .chain(s.derived.iter().map(|d| (&d.path, d.line)));
+    let held = paths.filter(|(p, _)| !named(p)).filter_map(|(p, line)| {
+        let message = volar_io::sweep::held_refusal(p, s.case.unwrap_or(1), run.as_deref()?)?;
+        Some((line, message))
+    });
+    (model.chain(derived).chain(plain).chain(lagged).chain(held)).collect()
 }
 
 /// The mass and run files `volar sweep` reads for the sweep at `path`
@@ -4199,6 +4336,11 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                 "files": files,
                 "points": s.point_count(),
                 "paths": parameter_paths(&s, path),
+                // T3249: the header values that the base run case has its own of.
+                "held": held_paths(&s, path)
+                    .into_iter()
+                    .map(|h| json!({"path": h.path, "swept": h.swept, "sensitivity": h.sensitivity}))
+                    .collect::<Vec<_>>(),
                 "columns": column_names(),
                 // Without a path nothing is known about the files.
                 "uses": path.map(|_| json!({"mass": uses[0].as_ref().map(|p| p.display().to_string()),

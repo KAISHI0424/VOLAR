@@ -598,6 +598,148 @@ function convergenceTable(c: unknown, num: (v: unknown, d: number) => string): T
       };
 }
 
+/** T3245: the title of the table of the controls turned by their whole angles. */
+export const WHOLE_ANGLES_TABLE = "Controls by whole angles";
+
+/**
+ * T3245: the `whole_angle_trim` object of `volar trim --whole-angles --json`
+ * beside AVL's own trim `c`, the block the text command prints: alpha, the
+ * other variables of flight that aren't 0, every control and the totals;
+ * undefined when the answer has none (not asked for, or refused).
+ */
+function wholeAnglesTable(w: unknown, c: Json, num: (v: unknown, d: number) => string): Table | undefined {
+  const whole = obj(w);
+  if (typeof obj(whole.state).alpha !== "number") {
+    return undefined;
+  }
+  const list = (v: unknown) => (Array.isArray(v) ? (v as Json[]) : []);
+  const turned = list(whole.controls);
+  // Round-off is 0, whatever its sign.
+  const shown = (v: unknown) => (typeof v === "number" && Math.abs(v) < 5e-8 ? 0 : v);
+  const pairsOf: [string, unknown, unknown][] = [
+    ...["alpha", "beta", "pb/2V", "qc/2V", "rb/2V"]
+      .map((k): [string, unknown, unknown] => [k, shown(obj(c.state)[k]), shown(obj(whole.state)[k])])
+      .filter(([k, a, b]) => k === "alpha" || a !== 0 || b !== 0),
+    ...list(c.controls).map((k, i): [string, unknown, unknown] => [
+      String(k.name),
+      shown(k.deflection),
+      shown(turned[i]?.deflection),
+    ]),
+    ...["CL", "CY", "CD", "CDind", "Cl", "Cm", "Cn"].map((k): [string, unknown, unknown] => [
+      k === "CDind" ? k : `${k}tot`,
+      shown(obj(c.totals)[k]),
+      shown(obj(whole.totals)[k]),
+    ]),
+  ];
+  return {
+    title: WHOLE_ANGLES_TABLE,
+    columns: ["", "AVL's", "whole angles", "difference", "%"],
+    rows: pairsOf.map(([label, a, b]) => {
+      const d = typeof a === "number" && typeof b === "number" ? shown(b - a) : undefined;
+      const percent = typeof a === "number" && typeof d === "number" ? (100 * d) / Math.abs(a) : NaN;
+      const text = avlNumber(percent, 2);
+      const off = Number.isFinite(percent) && d !== 0 ? `${percent > 0 ? "+" : ""}${text}` : "-";
+      return [label, num(a, 7), num(b, 7), num(d, 7), off];
+    }),
+    caption:
+      "The case trimmed again with each control turned by its whole angle, where AVL takes a deflection as a straight-line change; no stall in either (volar trim --whole-angles)",
+  };
+}
+
+/** T3250: the title of the table of the flow at the surfaces behind another one, by its source. */
+export const DOWNWASH_TABLE = "Downwash by source";
+
+/** A strip's number averaged over its surface by strip area, and its lowest and highest strip. */
+interface Spread {
+  readonly mean: number;
+  readonly low: number;
+  readonly high: number;
+}
+
+/**
+ * T3250: the `normalwash` of `volar solve --elements=normalwash` at each
+ * surface that lies behind another one (its leading edge aft of the other's
+ * trailing edge, both averaged by strip area): a row per source, the angle
+ * its flow makes with the surface, in degrees. A mirrored surface counts with
+ * its original as one source, and shares its rows when they read the same.
+ * undefined when the run has no `normalwash`.
+ */
+function downwashTable(surfaces: readonly Json[], num: (v: unknown, d: number) => string): Table | undefined {
+  const stripsOf = (f: Json) => (Array.isArray(f.strips) ? (f.strips as Json[]) : []);
+  if (!surfaces.some((f) => stripsOf(f).some((t) => typeof t.normalwash === "object" && t.normalwash !== null))) {
+    return undefined;
+  }
+  const spread = (f: Json, of: (t: Json) => number): Spread => {
+    const strips = stripsOf(f).map((t) => ({ area: Number(t.area), value: of(t) }));
+    const area = strips.reduce((sum, t) => sum + t.area, 0);
+    const values = strips.map((t) => t.value);
+    return {
+      mean: strips.reduce((sum, t) => sum + t.area * t.value, 0) / area,
+      low: Math.min(...values),
+      high: Math.max(...values),
+    };
+  };
+  // The surface of the file that each one is, or mirrors.
+  const original = surfaces.map((f, i) => (typeof f.image_of === "number" ? f.image_of : i));
+  const chordwise = surfaces.map((f) => stripsOf(f).length > 0 && f.chordwise !== 0);
+  const front = surfaces.map((f) => spread(f, (t) => Number(t.Xle)).mean);
+  const back = surfaces.map((f) => spread(f, (t) => Number(t.Xle) + Number(t.chord)).mean);
+  const behind = (i: number) =>
+    chordwise[i] && surfaces.some((_, k) => chordwise[k] && original[k] !== original[i] && back[k] < front[i]);
+  const average = (list: unknown) => {
+    const values = (Array.isArray(list) ? list : []).map(Number);
+    return ((values.reduce((sum, v) => sum + v, 0) / values.length) * 180) / Math.PI;
+  };
+  const rowsAt = (i: number): string[][] => {
+    const part = (key: string) => spread(surfaces[i], (t) => average(obj(t.normalwash)[key]));
+    const from = (source: number) =>
+      spread(surfaces[i], (t) =>
+        surfaces.reduce(
+          (sum, _, k) => (original[k] === source ? sum + average((obj(t.normalwash).surfaces as unknown[])[k]) : sum),
+          0,
+        ),
+      );
+    const others = surfaces.flatMap((f, k): [string, Spread][] =>
+      original[k] === k && k !== original[i] ? [[String(f.name), from(k)]] : [],
+    );
+    const sources: [string, Spread][] = [
+      ["the flight speed", part("onset")],
+      ["the controls", part("controls")],
+      ...others,
+      ["the bodies", part("bodies")],
+      ["itself", from(original[i])],
+    ];
+    return (
+      sources
+        .map(([name, s]) => [name, ...[s.mean, s.low, s.high].map((v) => num(Math.abs(v) < 5e-4 ? 0 : v, 3))])
+        // A source that reads 0 at every strip says nothing.
+        .filter((r) => r.slice(1).some((cell) => Number(cell) !== 0))
+    );
+  };
+  const rows: string[][] = [];
+  for (const i of surfaces.keys()) {
+    if (!behind(i)) {
+      continue;
+    }
+    const own = rowsAt(i);
+    if (original[i] === i || JSON.stringify(own) !== JSON.stringify(rowsAt(original[i]))) {
+      rows.push(...own.map(([name, ...cells]) => [`${String(surfaces[i].name)} from ${name}`, ...cells]));
+    }
+  }
+  return {
+    title: DOWNWASH_TABLE,
+    columns: ["", "average deg", "lowest", "highest"],
+    rows,
+    caption:
+      rows.length === 0
+        ? surfaces.some((_, i) => behind(i))
+          ? "Every source reads 0 at the surfaces that lie behind another one"
+          : "Nothing upstream: no surface of this model lies behind another one"
+        : "The flow at each surface that lies behind another one, by where it comes from: the angle it adds along the surface's own normal (a wing's downwash on a tail is negative), averaged over the surface and at its lowest and highest strip. " +
+          "The averages add up to 0, since no flow goes through a surface; sources that read 0 are left out (volar solve --elements=normalwash)",
+  };
+}
+
 /** T2671: the title of the table of AVL's VM curves (`volar shear --torsion`). */
 export const SHEAR_TABLE = "Shear and bending";
 
@@ -1015,6 +1157,14 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     if (convergence !== undefined) {
       tables.push(convergence);
     }
+    const whole = wholeAnglesTable(a.wholeAngles, c, num);
+    if (whole !== undefined) {
+      tables.push(whole);
+    }
+    const downwash = downwashTable(Array.isArray(c.surfaces) ? (c.surfaces as Json[]) : [], num);
+    if (downwash !== undefined) {
+      tables.push(downwash);
+    }
   }
   if (Object.keys(d).length > 0) {
     const der = obj(d.derivatives);
@@ -1271,7 +1421,9 @@ export function captionLines(t: Table): string[] {
 export function tableText(t: Table): string {
   const cell = (s: string) => spreadsheetCell(s.replace(/\s*[\t\r\n]+\s*/g, " "));
   const line = (cells: readonly string[]) => cells.map(cell).join("\t");
-  return [cell(t.title), line(t.columns), ...t.rows.map(line), ...captionLines(t).map(cell)].map((l) => `${l}\n`).join("");
+  return [cell(t.title), line(t.columns), ...t.rows.map(line), ...captionLines(t).map(cell)]
+    .map((l) => `${l}\n`)
+    .join("");
 }
 
 /**

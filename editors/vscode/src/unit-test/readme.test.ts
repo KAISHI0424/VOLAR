@@ -32,6 +32,8 @@ test("T1825: README's Running cases section names every run command", () => {
     "modesOptions",
     "showShear",
     "checkConvergence",
+    "checkDeflections",
+    "showDownwash",
   ];
   for (const id of run) {
     const title = titles.get(`volar.${id}`);

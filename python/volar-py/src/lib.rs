@@ -2634,7 +2634,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Paths {
 
 /// How the outputs of the sweep file at `path`'s base run case change with
 /// the model paths `paths` (one, a list, "all" for every path of the
-/// model, or "shape" for those that change the airplane's shape), as
+/// model but the header values the run case has its own of, or "shape" for those that change the airplane's shape), as
 /// `volar sweep FILE --sensitivities PATH,... --json` gives them: a dict
 /// with `case`, `columns` (the outputs' names) and `paths`, one dict per
 /// path with `path`, its `value` and the `step` used,
@@ -4626,8 +4626,10 @@ impl ElementsArg {
 /// `dcp` and `x_c`, as `--elements` gives them; `elements="gamma,force"`
 /// (or one of the two) adds their circulations over the flight speed,
 /// `gamma`, and their forces `[x, y, z]` per unit dynamic pressure in
-/// geometry axes, `force`. A case that is not there
-/// or can't be solved raises ValueError with the message `volar solve`
+/// geometry axes, `force`; `elements="normalwash"` adds `normalwash`, the
+/// flow through each control point by its source: a list per surface
+/// (`surfaces`), `bodies`, `onset` (the flight speed) and `controls`, over
+/// the flight speed and along the normal. A case that is not there or can't be solved raises ValueError with the message `volar solve`
 /// prints.
 /// `case=None` gives every run case's dict, in a list, and a list of cases
 /// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
@@ -4674,6 +4676,13 @@ impl ElementsArg {
 /// --convergence` does: for `CL` and `CDind` the value on the file's `mesh`,
 /// at `twice` its counts and `extrapolated` to an endlessly fine mesh, and
 /// the `error` of the file's own (not with `polars`).
+/// `whole_angles=True` solves each case's state once more with the controls
+/// and design variables turned by their whole angles, where AVL takes a
+/// deflection as a straight-line change, and adds `whole_angles`, a dict with
+/// the keys of `totals`, as `volar solve --whole-angles` does (not with
+/// `polars`). `whole_angle_trim=True` trims each case again that way and adds
+/// `whole_angle_trim`, a dict with the `state`, `controls` and `totals` found,
+/// as `volar trim --whole-angles` does (not with `polars` either).
 /// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
 /// AVL's force options (OPER's `O` menu, T, V and N), as `--trailing-legs`,
 /// `--no-profile-drag` (not with `polars`) and `--body-velocity` switch them:
@@ -4682,7 +4691,7 @@ impl ElementsArg {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, convergence = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, convergence = false, whole_angles = false, whole_angle_trim = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn solve<'py>(
     py: Python<'py>,
@@ -4705,14 +4714,26 @@ fn solve<'py>(
     karman_tsien: bool,
     wave_drag: Option<f64>,
     convergence: bool,
+    whole_angles: bool,
+    whole_angle_trim: bool,
     trailing_legs: bool,
     profile_drag: bool,
     body_velocity: bool,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    use volar_cli::solve_json::{SolvedCase, convergence_json, run_title, solve_json};
+    use volar_cli::solve_json::{
+        SolvedCase, convergence_json, run_title, solve_json, state_json, totals_json,
+    };
     if convergence && polars.is_some() {
         return Err(PyValueError::new_err("convergence can't go with polars"));
+    }
+    if whole_angles && polars.is_some() {
+        return Err(PyValueError::new_err("whole_angles can't go with polars"));
+    }
+    if whole_angle_trim && polars.is_some() {
+        return Err(PyValueError::new_err(
+            "whole_angle_trim can't go with polars",
+        ));
     }
     if convergence && (trailing_legs || !profile_drag || body_velocity) {
         return Err(PyValueError::new_err(
@@ -4747,7 +4768,7 @@ fn solve<'py>(
             elements: elements.is_some(),
         };
         let mut value = solve_json(&m.case.avl, &m.mesh, &solved);
-        if let Some(e) = elements.filter(|e| e.needs_json()) {
+        if let Some(e) = elements.filter(|e| e.adds()) {
             let (prep, point) = (&r.setup.prepared, &r.solved.point);
             let deldes = r.setup.deldes();
             volar_cli::solve_json::add_elements_json(&mut value, e, &m.mesh, prep, point, &deldes)
@@ -4780,6 +4801,47 @@ fn solve<'py>(
                 })
                 .map_err(|e| PyValueError::new_err(format!("run case {case}: convergence: {e}")))?;
             value["convergence"] = convergence_json(&c);
+        }
+        if whole_angles {
+            let (point, deldes) = (&r.solved.point, r.setup.deldes());
+            let forces = r.setup.prepared.force_options();
+            let whole = py
+                .detach(|| {
+                    volar_aero::whole_angles::solve_whole_angles(
+                        &m.case.avl,
+                        &m.mesh,
+                        point,
+                        &deldes,
+                        forces,
+                    )
+                })
+                .map_err(|e| solve_err(&e))?;
+            value["whole_angles"] = totals_json(&m.case.avl, point, &whole);
+        }
+        if whole_angle_trim {
+            let (point, deldes) = (&r.solved.point, r.setup.deldes());
+            let forces = r.setup.prepared.force_options();
+            let t = py
+                .detach(|| {
+                    volar_aero::whole_angles::trim_whole_angles(
+                        &m.case.avl,
+                        &m.mesh,
+                        &r.run.icon,
+                        &r.run.conval,
+                        point,
+                        &deldes,
+                        AxisOptions::default(),
+                        forces,
+                    )
+                })
+                .map_err(|e| {
+                    let e = e.to_string();
+                    PyValueError::new_err(format!(
+                        "run case {case}: whole_angle_trim: {}",
+                        e.trim_end()
+                    ))
+                })?;
+            value["whole_angle_trim"] = state_json(&m.case.avl, &t.point, &t.solution);
         }
         json_loads(py, &value)
     })
@@ -5911,6 +5973,8 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(failed_parameters, m)?)?;
     m.add_class::<Model>()?;
     m.add_class::<Prepared>()?;
+    // T3261: as `pip show volar` tells it.
+    m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("OUTPUTS", OUTPUTS.to_vec())?;
     // T1894: the run-case names a sweep parameter may set (besides the
     // model's controls, design variables and model paths).

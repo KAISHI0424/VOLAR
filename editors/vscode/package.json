@@ -16,7 +16,7 @@
     "Programming Languages",
     "Visualization"
   ],
-  "main": "./out/extension.js",
+  "main": "./dist/extension.js",
   "activationEvents": [
     "onLanguage:avl",
     "onLanguage:avl-mass",
@@ -294,6 +294,16 @@
         "command": "volar.checkConvergence",
         "title": "VOLAR: Check Mesh Convergence",
         "icon": "$(symbol-numeric)"
+      },
+      {
+        "command": "volar.checkDeflections",
+        "title": "VOLAR: Check Large Deflections",
+        "icon": "$(symbol-ruler)"
+      },
+      {
+        "command": "volar.showDownwash",
+        "title": "VOLAR: Show Downwash by Source",
+        "icon": "$(arrow-down)"
       },
       {
         "command": "volar.runAllCases",
@@ -733,6 +743,14 @@
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
         {
+          "command": "volar.checkDeflections",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
+        },
+        {
+          "command": "volar.showDownwash",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
+        },
+        {
           "command": "volar.runAllCases",
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
@@ -828,9 +846,19 @@
           "group": "1_run@7"
         },
         {
-          "command": "volar.showStallCurve",
+          "command": "volar.checkDeflections",
           "when": "view == volar.model && viewItem == runCase",
           "group": "1_run@8"
+        },
+        {
+          "command": "volar.showDownwash",
+          "when": "view == volar.model && viewItem == runCase",
+          "group": "1_run@9"
+        },
+        {
+          "command": "volar.showStallCurve",
+          "when": "view == volar.model && viewItem == runCase",
+          "group": "1_run@10"
         },
         {
           "command": "volar.runAllCases",
@@ -911,8 +939,10 @@
     }
   },
   "scripts": {
-    "compile": "tsc -p ./ && node scripts/copy-vendor.mjs",
-    "watch": "tsc -watch -p ./",
+    "compile": "tsc -p ./ && node scripts/copy-vendor.mjs && npm run bundle",
+    "bundle": "node scripts/bundle.mjs",
+    "vscode:prepublish": "npm run compile",
+    "watch": "npm run compile && node scripts/bundle.mjs --watch",
     "lint": "eslint src media",
     "pretest": "npm run compile",
     "test": "vscode-test",
@@ -928,6 +958,7 @@
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
     "eslint": "^10.0.0",
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.74.0",

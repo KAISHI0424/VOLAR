@@ -161,6 +161,19 @@ fn the_python_changelog_is_complete() {
     for w in versions.windows(2) {
         assert!(numbers(w[0]) > numbers(w[1]), "{w:?}");
     }
+    // What a version on PyPI says it has stays as it was: a package can't
+    // change once it is out there. New lines go under the next version.
+    let published = [("0.0.2", 64), ("0.0.1", 6)];
+    assert_eq!(
+        versions[1..],
+        published.map(|(v, _)| v),
+        "is {version} out?"
+    );
+    for (v, lines) in published {
+        let section = page.split(&format!("## {v}\n")).nth(1).unwrap();
+        let section = section.split("\n## ").next().unwrap();
+        assert_eq!(section.lines().count(), lines, "volar {v} is on PyPI");
+    }
     assert_eq!(task_numbers(&page), []);
     let functions = stub_functions(&doc_text("python/volar-py/volar.pyi"));
     assert!(functions.len() > 25, "{functions:?}");

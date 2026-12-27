@@ -55,6 +55,9 @@ fn each_name_sets_its_field() {
             "rb2V" => want.rb2v = x,
             "Mach" => want.mach = x,
             "CDo" => want.cdo = x,
+            "X_cg" => want.xyz_ref[0] = x,
+            "Y_cg" => want.xyz_ref[1] = x,
+            "Z_cg" => want.xyz_ref[2] = x,
             n => match controls.iter().position(|c| *c == n) {
                 Some(k) => want.controls[k] = x,
                 None => wd[designs.iter().position(|c| *c == n).unwrap()] = x,

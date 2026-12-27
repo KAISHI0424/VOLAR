@@ -12,7 +12,7 @@ import volar
 def main(folder: pathlib.Path) -> None:
     model = volar.load(folder / "plane.avl")
     names: list[str] = model.controls
-    print(model.title, model.n_cases, names, volar.OUTPUTS)
+    print(volar.__version__.split("."), model.title, model.n_cases, names, volar.OUTPUTS)
     prepared = model.prepare(1, mach=0.3, xyz_ref=[0.0, 0.0, 0.0], cdref=0.01)
     print(prepared.mach, prepared.xyz_ref, prepared.cdref)
     posed = model.prepare(designs={name: 0.5 for name in model.designs})
@@ -130,6 +130,8 @@ def main(folder: pathlib.Path) -> None:
     vortex = volar.solve(folder / "plane.avl", 1, elements="gamma,force")
     tip = vortex["surfaces"][0]["strips"][0]
     print(sum(tip["gamma"]), tip["force"][0][2])
+    wash = volar.solve(folder / "plane.avl", 1, elements="normalwash")["surfaces"][0]["strips"][0]
+    print(sum(wash["normalwash"]["surfaces"][0]), wash["normalwash"]["onset"][0])
     lift: float = answer["totals"]["CL"]
     strip = answer["surfaces"][0]["strips"][0]
     print(lift, strip["cl"], strip["dcp"][0], answer["trim"][-1]["largest_residual"])

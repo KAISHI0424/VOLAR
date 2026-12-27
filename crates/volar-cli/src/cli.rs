@@ -440,6 +440,14 @@ pub enum Command {
         /// with --json, each case's `convergence`
         #[arg(long, conflicts_with_all = ["polars", "trailing_legs", "no_profile_drag", "body_velocity"])]
         convergence: bool,
+        /// Also print each case's totals with its controls (and design
+        /// variables) turned by their whole angles, beside AVL's, which
+        /// takes each deflection as a straight-line change (VOLAR's own; the
+        /// state is held, so a trimmed case shows what is left of its
+        /// moments, and `volar trim --whole-angles` trims it again; see
+        /// docs/trim.md); with --json, each case's `whole_angles`
+        #[arg(long = "whole-angles", conflicts_with = "polars")]
+        whole_angles: bool,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
         surfaces: bool,
@@ -451,7 +459,11 @@ pub enum Command {
         /// as "dcp" and their places along the chord as "x_c", and with
         /// --elements=gamma,force also their circulations over the flight
         /// speed as "gamma" and their forces [x, y, z] per unit dynamic
-        /// pressure in geometry axes as "force"
+        /// pressure in geometry axes as "force". --elements=normalwash
+        /// prints instead what the flow at each surface behind another one
+        /// comes from (each other surface, the bodies, the flight speed, the
+        /// controls), as angles: a tail's downwash; with --json, that flow
+        /// through each control point
         #[arg(
             long,
             value_name = "VALUES",
@@ -998,12 +1010,23 @@ pub enum Command {
         /// `convergence`
         #[arg(long, conflicts_with_all = ["polars", "trailing_legs", "no_profile_drag", "body_velocity"])]
         convergence: bool,
+        /// Also trim each case again with its controls (and design
+        /// variables) turned by their whole angles, where AVL takes each
+        /// deflection as a straight-line change (VOLAR's own; see
+        /// docs/trim.md), and print the angles, deflections and totals
+        /// beside AVL's; with --json, each case's `whole_angle_trim`
+        #[arg(long = "whole-angles", conflicts_with = "polars")]
+        whole_angles: bool,
         /// Also print the vortex strengths and loads of each element (AVL's
         /// FE listing) after each trimmed case; with --json, each strip
         /// gains its vortices' Delta Cp as "dcp" and their places along the
         /// chord as "x_c", and with --elements=gamma,force also their
         /// circulations over the flight speed as "gamma" and their forces
-        /// [x, y, z] per unit dynamic pressure in geometry axes as "force"
+        /// [x, y, z] per unit dynamic pressure in geometry axes as "force".
+        /// --elements=normalwash prints instead what the flow at each surface
+        /// behind another one comes from (each other surface, the bodies, the
+        /// flight speed, the controls), as angles: a tail's downwash; with
+        /// --json, that flow through each control point
         #[arg(
             long,
             value_name = "VALUES",
