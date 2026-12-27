@@ -12,7 +12,7 @@ import volar
 def main(folder: pathlib.Path) -> None:
     model = volar.load(folder / "plane.avl")
     names: list[str] = model.controls
-    print(model.title, model.n_cases, names, volar.OUTPUTS)
+    print(volar.__version__.split("."), model.title, model.n_cases, names, volar.OUTPUTS)
     prepared = model.prepare(1, mach=0.3, xyz_ref=[0.0, 0.0, 0.0], cdref=0.01)
     print(prepared.mach, prepared.xyz_ref, prepared.cdref)
     posed = model.prepare(designs={name: 0.5 for name in model.designs})

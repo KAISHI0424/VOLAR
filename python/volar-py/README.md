@@ -8,7 +8,8 @@ installs the last release from [PyPI](https://pypi.org/project/volar/)
 (wheels for Linux, Windows and macOS, Python 3.9 or later); the module is
 `volar` too. What was added since that release needs a build from the
 [repository](https://github.com/KAISHI0424/VOLAR), at the end of this page;
-the pages named `docs/...` here are there too.
+the pages named `docs/...` here are there too. `volar.__version__` tells which
+one you have.
 
 New to VOLAR? [VOLAR from Python, step by step](https://github.com/KAISHI0424/VOLAR/blob/main/docs/python.md) goes from
 the installation to a trimmed airplane, its stability and a sweep.

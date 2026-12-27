@@ -49,6 +49,8 @@ New options:
 - Sweep files take the center of gravity as parameters: `X_cg`, `Y_cg` and
   `Z_cg` (also in `volar.RUN_CASE_NAMES`).
 
+- `volar.__version__`: the version of the package.
+
 Numbers that change:
 
 - A section polar's measured `cm` takes the place of the moment that the

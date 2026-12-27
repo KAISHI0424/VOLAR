@@ -5973,6 +5973,8 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(failed_parameters, m)?)?;
     m.add_class::<Model>()?;
     m.add_class::<Prepared>()?;
+    // T3261: as `pip show volar` tells it.
+    m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("OUTPUTS", OUTPUTS.to_vec())?;
     // T1894: the run-case names a sweep parameter may set (besides the
     // model's controls, design variables and model paths).

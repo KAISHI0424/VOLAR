@@ -10,6 +10,7 @@ workspace's target/release/volar.
 """
 
 import csv
+import importlib.metadata
 import json
 import io
 import math
@@ -59,6 +60,13 @@ def strict_zip(*lists):
 def same(a, b):
     """Bit for bit (NaN equals NaN)."""
     return a == b or (math.isnan(a) and math.isnan(b))
+
+
+def test_version_is_the_package_s():
+    """T3261: `volar.__version__` is what pip says and Cargo.toml's."""
+    text = (ROOT / "python" / "volar-py" / "Cargo.toml").read_text(encoding="utf-8")
+    assert volar.__version__ == importlib.metadata.version("volar")
+    assert re.findall(r'^version = "(.*)"$', text, re.MULTILINE) == [volar.__version__]
 
 
 @pytest.mark.parametrize("sample", SAMPLES)

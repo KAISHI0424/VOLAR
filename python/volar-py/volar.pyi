@@ -17,6 +17,7 @@ _States = Union[Sequence[Mapping[str, object]], Mapping[str, object]]
 # Called with the points done and their total (T1583).
 _Progress = Callable[[int, int], object]
 
+__version__: str
 OUTPUTS: list[str]
 RUN_CASE_NAMES: list[str]
 MODE_COLUMNS: list[str]
