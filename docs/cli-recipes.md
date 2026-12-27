@@ -147,8 +147,23 @@ $ volar derivs b737.avl --by-surface
 ```
 
 By `beta`, the fuselage and the nacelles take a third of what the fin gives.
-The `Cm` table shows the same for the pitch, where the tail works against
-the fuselage and the nacelles. With `--json` each
+The `Cm` table shows the same for the pitch, and the end of the listing how
+far each part moves the neutral point:
+
+```text
+  Neutral point 68.108782: where it is without each part's CLa and Cma, and how far aft the part moves it
+                    Xnp without   moves aft   % of Cref
+  Wing                74.841488   -6.732706      -61.21
+  Stab                61.114053    6.994729       63.59
+  Fin                 68.108782    0.000000        0.00
+  Fuselage H          71.503869   -3.395087      -30.86
+  Fuselage V Bottom   68.108782    0.000000        0.00
+  Fuselage V Top      68.108782    0.000000        0.00
+  Nacelle             69.289660   -1.180878      -10.74
+```
+
+The tail moves it aft by 64 % of the chord, the fuselage and the nacelles
+move it forward by 31 and 11 %. With `--json` each
 case has the parts as `by_surface`
 ([cli-json.md](cli-json.md#volar-derivs---json-fileavl-t735)).
 

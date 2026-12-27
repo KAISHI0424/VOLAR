@@ -557,7 +557,9 @@ names:
   each body adds, its `name`, its `kind` (`surface` or `body`) and its share
   of `derivatives`, `controls` and `designs` (without `CDff` and `e`, which
   belong to the whole wake). The shares add up to the case's own numbers; a
-  surface with `NOLOAD` has none;
+  surface with `NOLOAD` has none. `neutral_point_without` (T3275) is the
+  neutral point that is left without the part's `CLa` and `Cma`, `null` when
+  no lift slope is left;
 - with `--alpha-dot` (T1115), `"ST"` cases also hold `alpha_dot`: the
   numbers of VOLAR's alpha-dot block, `CLad`, `CYad`, `CDad`, `Clad`,
   `Cmad`, `Cnad` (per alpha-dot Cref/2V) and `CLbd` ... `Cnbd` (per

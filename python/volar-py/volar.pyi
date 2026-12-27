@@ -145,6 +145,7 @@ class _PolarOutputs(_PolarState):
 # variable's dict holds its `name` and its derivatives by AVL's names.
 class _DerivativePart(TypedDict):
     name: str
+    neutral_point_without: Optional[float]
     kind: Literal["surface", "body"]
     derivatives: dict[str, float]
     controls: list[dict[str, Union[str, float]]]

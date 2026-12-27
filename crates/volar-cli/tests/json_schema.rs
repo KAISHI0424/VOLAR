@@ -2197,7 +2197,7 @@ fn derivs_by_surface_output() {
         let parts = v["cases"][0]["by_surface"].as_array().unwrap();
         assert_eq!(parts.len(), 4);
         let keys: Vec<&String> = parts[0].as_object().unwrap().keys().collect();
-        assert_eq!(keys.len(), 5);
+        assert_eq!(keys.len(), 6);
         for k in keys {
             let mut m = v.clone();
             let part = m["cases"][0]["by_surface"][0].as_object_mut().unwrap();
@@ -2207,6 +2207,7 @@ fn derivs_by_surface_output() {
         for (at, wrong) in [
             ("", json!({})),
             ("/3/kind", json!("fuselage")),
+            ("/1/neutral_point_without", json!("none")),
             ("/0/name", json!(1)),
             ("/0/derivatives/CLa", json!("1")),
             ("/0/controls/0/CD", json!(null)),

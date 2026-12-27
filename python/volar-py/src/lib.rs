@@ -5796,7 +5796,9 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `by_surface=True` adds `by_surface`, a list of dicts: what each surface (with its
 /// mirror image) and then each body adds to them: its `name`, its `kind`
 /// ("surface" or "body") and its share of `derivatives`, `controls` and
-/// `designs`, as `volar derivs --by-surface` does (not with `axes="body"`).
+/// `designs`, and `neutral_point_without`, the neutral point that is left
+/// without its lift and moment slopes, as `volar derivs --by-surface` does
+/// (not with `axes="body"`).
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar derivs --polars` does, and
 /// its dict has `clamped` (a dict per strip read past a table's edge:

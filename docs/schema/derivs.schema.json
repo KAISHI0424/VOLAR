@@ -925,6 +925,17 @@
           "items": {
             "$ref": "#/$defs/st_part_variable"
           }
+        },
+        "neutral_point_without": {
+          "description": "The x of the neutral point that is left without this part's CLa and Cma, the other parts as they are (T3275), the geometry's length unit: the case's neutral_point minus this is how far aft the part moves it; null when no lift slope is left",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/float"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -932,7 +943,8 @@
         "kind",
         "derivatives",
         "controls",
-        "designs"
+        "designs",
+        "neutral_point_without"
       ],
       "additionalProperties": false
     },

@@ -85,7 +85,8 @@
             },
             "designs": [],
             "kind": "surface",
-            "name": "Wing"
+            "name": "Wing",
+            "neutral_point_without": 74.84148837540326
           },
           {
             "controls": [
@@ -169,7 +170,8 @@
             },
             "designs": [],
             "kind": "surface",
-            "name": "Stab"
+            "name": "Stab",
+            "neutral_point_without": 61.114052904663616
           },
           {
             "controls": [
@@ -253,7 +255,8 @@
             },
             "designs": [],
             "kind": "surface",
-            "name": "Fin"
+            "name": "Fin",
+            "neutral_point_without": 68.10878237511722
           },
           {
             "controls": [
@@ -337,7 +340,8 @@
             },
             "designs": [],
             "kind": "surface",
-            "name": "Fuselage H"
+            "name": "Fuselage H",
+            "neutral_point_without": 71.50386900332278
           },
           {
             "controls": [
@@ -421,7 +425,8 @@
             },
             "designs": [],
             "kind": "surface",
-            "name": "Fuselage V Bottom"
+            "name": "Fuselage V Bottom",
+            "neutral_point_without": 68.10878237511722
           },
           {
             "controls": [
@@ -505,7 +510,8 @@
             },
             "designs": [],
             "kind": "surface",
-            "name": "Fuselage V Top"
+            "name": "Fuselage V Top",
+            "neutral_point_without": 68.10878237511722
           },
           {
             "controls": [
@@ -589,7 +595,8 @@
             },
             "designs": [],
             "kind": "surface",
-            "name": "Nacelle"
+            "name": "Nacelle",
+            "neutral_point_without": 69.28965987532241
           }
         ],
         "case": 1,

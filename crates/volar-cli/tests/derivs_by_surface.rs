@@ -6,6 +6,8 @@
 //!   add up to the case's own derivatives, controls and designs;
 //! - the text is the listing without the option, then a table per coefficient
 //!   whose every cell is the JSON's number, and the table in the recipe;
+//! - T3275: the neutral point without each part, from the parts' `CLa` and
+//!   `Cma`, and how far the part moves it; none is left without testdes's wing;
 //! - without the option neither changes; `--body` is refused with it.
 
 use std::process::Output;
@@ -164,13 +166,72 @@ fn the_tables_show_the_jsons_numbers() {
                     .collect();
                 assert_eq!(got, want, "{file} {title}");
             }
+            let shifts = tables.next().unwrap();
             assert_eq!(tables.next(), None);
+            check_shifts(file, shifts, &c);
             if file == "b737.avl" && mixed.is_empty() {
-                let last = added.split("\n\n").last().unwrap();
-                assert!(doc_text("docs/cli-recipes.md").contains(&format!("```text\n{last}```\n")));
+                let page = doc_text("docs/cli-recipes.md");
+                let yaw = added.split("\n\n").nth(6).unwrap();
+                assert!(yaw.starts_with("  Cn'"));
+                assert!(page.contains(&format!("```text\n{yaw}\n```\n")));
+                assert!(page.contains(&format!("```text\n{shifts}```\n")));
             }
         }
     }
+}
+
+/// The block of the neutral point: each part's row from the case's `CLa` and
+/// `Cma` without the part's, and the JSON's number.
+fn check_shifts(file: &str, block: &str, c: &Value) {
+    let header = volar_io::case::load(&runs_dir().join(file))
+        .unwrap()
+        .avl
+        .header;
+    let cref = header.cref_used();
+    let of = |v: &Value, key: &str| v["derivatives"][key].as_f64().unwrap();
+    let whole = c["neutral_point"].as_f64().unwrap();
+    let xref = whole + cref * of(c, "Cma") / of(c, "CLa");
+    let mut lines = block.lines();
+    let first = lines.next().unwrap();
+    assert!(
+        first.starts_with(&format!("  Neutral point {whole:.6}: ")),
+        "{first}"
+    );
+    lines.next().unwrap();
+    for part in c["by_surface"].as_array().unwrap() {
+        let row = lines.next().unwrap();
+        let name = part["name"].as_str().unwrap();
+        let cells = row.trim_start().strip_prefix(name).unwrap();
+        let lift = of(c, "CLa") - of(part, "CLa");
+        let Some(got) = part["neutral_point_without"].as_f64() else {
+            assert!(part["neutral_point_without"].is_null() && file == "testdes.avl");
+            assert!(lift.abs() < 1e-9, "{lift}");
+            assert_eq!(cells.trim(), "no lift slope is left without it");
+            continue;
+        };
+        let want = xref - cref * (of(c, "Cma") - of(part, "Cma")) / lift;
+        assert!(
+            (got - want).abs() < 1e-9 * want.abs().max(1.0),
+            "{file} {name}: {got} {want}"
+        );
+        let cells: Vec<f64> = cells
+            .split_whitespace()
+            .map(|x| x.parse().unwrap())
+            .collect();
+        let moved = whole - got;
+        for (cell, (value, digit)) in
+            cells
+                .iter()
+                .zip([(got, 1e-6), (moved, 1e-6), (100.0 * moved / cref, 1e-2)])
+        {
+            assert!(
+                (cell - value).abs() < 0.51 * digit,
+                "{file} {name}: {cell} {value}"
+            );
+        }
+        assert_eq!(cells.len(), 3);
+    }
+    assert_eq!(lines.next(), None);
 }
 
 #[test]

@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 use volar_aero::exec::{OperatingPoint, Solution};
-use volar_aero::{BodyMomentDerivatives, Share, StabilityDeriv, VariableDerivative};
+use volar_aero::{BodyMomentDerivatives, Share, StabilityDeriv, VariableDerivative, references};
 use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 
@@ -21,7 +21,13 @@ pub struct Part {
     pub body: bool,
     /// Its share of every derivative (the `summary` of a share means nothing).
     pub derivs: BodyMomentDerivatives,
+    /// T3275: the airplane's neutral point without this share of `CLa` and
+    /// `Cma`, the others as they are; `None` when no lift slope is left.
+    pub neutral_point_without: Option<f64>,
 }
+
+/// What is left of a lift slope of `whole` and counts as none: round-off.
+const NO_SLOPE: f64 = 1e-9;
 
 /// The parts of the ST (or, for `Derivs::Mixed`, SM) derivatives of a solved
 /// case, the surfaces in the file's order and then the bodies. They add up to
@@ -34,16 +40,26 @@ pub fn parts(
     point: &OperatingPoint,
     solution: &Solution,
 ) -> Vec<Part> {
+    let total = stability_parts(&file.header, kind, point, &solution.totals);
+    let without = |d: &BodyMomentDerivatives| {
+        let lift = total.forces.cl.alpha - d.forces.cl.alpha;
+        let pitch = total.moments.cm.alpha - d.moments.cm.alpha;
+        let cref = references(&file.header).cref;
+        let some = lift.abs() > NO_SLOPE * total.forces.cl.alpha.abs().max(1.0);
+        some.then(|| point.xyz_ref[0] - cref * pitch / lift)
+    };
     (solution.shares(&file.header, mesh).into_iter())
         .map(|(share, totals)| {
             let (name, body) = match share {
                 Share::Surface(k) => (&mesh.surfaces[k].name, false),
                 Share::Body(k) => (&mesh.bodies[k].name, true),
             };
+            let derivs = stability_parts(&file.header, kind, point, &totals);
             Part {
                 name: name.trim().to_string(),
                 body,
-                derivs: stability_parts(&file.header, kind, point, &totals),
+                neutral_point_without: without(&derivs),
+                derivs,
             }
         })
         .collect()
@@ -51,7 +67,7 @@ pub fn parts(
 
 /// [`parts`] as the case's `by_surface`: an object each with its `name`, the
 /// `kind` `surface` or `body`, `derivatives`, `controls` and `designs` under
-/// the names of the case's own.
+/// the names of the case's own, and `neutral_point_without`.
 #[must_use]
 pub fn json(file: &AvlFile, parts: &[Part]) -> Value {
     let named = |names: &[&str], list: &[VariableDerivative]| -> Value {
@@ -72,6 +88,7 @@ pub fn json(file: &AvlFile, parts: &[Part]) -> Value {
             "derivatives": by_angles_and_rates(&p.derivs),
             "controls": named(&file.control_names(), &p.derivs.controls),
             "designs": named(&file.design_names(), &p.derivs.designs),
+            "neutral_point_without": p.neutral_point_without.map_or(Value::Null, number),
         })
     };
     let mut all = parts.iter().map(part).collect();
@@ -91,7 +108,8 @@ fn drop_zero_signs(v: &mut Value) {
 }
 
 /// [`parts`] as text, under the listing of run case `case` whose derivatives
-/// `total` are: a table per coefficient with a row per part and their sum.
+/// `total` are: a table per coefficient with a row per part and their sum,
+/// and how far each part moves the neutral point.
 #[must_use]
 pub fn text(
     case: usize,
@@ -147,6 +165,30 @@ pub fn text(
             line(&p.name, &row(&p.derivs));
         }
         line("all of them", &row(total));
+    }
+    if let Some(whole) = total.summary.neutral_point {
+        out += &format!(
+            "\n  Neutral point {whole:.6}: where it is without each part's CLa and Cma, and how far aft the part moves it\n"
+        );
+        out += &format!(
+            "  {:<width$}{:>12}{:>12}{:>12}\n",
+            "", "Xnp without", "moves aft", "% of Cref"
+        );
+        for p in parts {
+            out += &format!("  {:<width$}", p.name);
+            match p.neutral_point_without {
+                None => out += "  no lift slope is left without it\n",
+                Some(x) => {
+                    let moved = if (whole - x).abs() < 5e-7 {
+                        0.0
+                    } else {
+                        whole - x
+                    };
+                    let percent = 100.0 * moved / references(&file.header).cref;
+                    out += &format!("{x:>12.6}{moved:>12.6}{percent:>12.2}\n");
+                }
+            }
+        }
     }
     out
 }

@@ -58,7 +58,8 @@
             },
             "designs": [],
             "kind": "surface",
-            "name": "WING"
+            "name": "WING",
+            "neutral_point_without": 39.4085372844105
           },
           {
             "controls": [
@@ -115,7 +116,8 @@
             },
             "designs": [],
             "kind": "surface",
-            "name": "Horizontal tail"
+            "name": "Horizontal tail",
+            "neutral_point_without": 2.9461761028912727
           },
           {
             "controls": [
@@ -172,7 +174,8 @@
             },
             "designs": [],
             "kind": "surface",
-            "name": "Vertical tail"
+            "name": "Vertical tail",
+            "neutral_point_without": 4.999512226137786
           },
           {
             "controls": [
@@ -229,7 +232,8 @@
             },
             "designs": [],
             "kind": "body",
-            "name": "Fuse pod"
+            "name": "Fuse pod",
+            "neutral_point_without": 5.020991467528682
           }
         ],
         "case": 2,
