@@ -781,6 +781,13 @@ impl Server {
                         path.as_deref(),
                         p.range.start.line,
                     ))
+                    // T3320: and what a case leaves out of the .avl file's.
+                    .chain(run::run_fill_left_out(
+                        doc.text(),
+                        uri,
+                        path.as_deref(),
+                        p.range.start.line,
+                    ))
                     // T2542: and every unit, missing or differing.
                     .chain(run::run_write_avl_units(doc.text(), uri, path.as_deref()))
                     // T2511: and every missing unit at once.

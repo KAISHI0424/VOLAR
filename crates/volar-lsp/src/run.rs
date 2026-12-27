@@ -2721,6 +2721,104 @@ pub fn run_constraint_completion(
         .collect()
 }
 
+/// The `.avl` file beside the `.run` file `path`, when it loads.
+fn model_beside(path: &Path) -> Option<volar_io::avl::AvlFile> {
+    let avl = volar_io::case::companion_path(path, "avl");
+    let dir = avl.parent().unwrap_or(Path::new(""));
+    volar_geom::input::load_avl_bytes(&std::fs::read(&avl).ok()?, dir).ok()
+}
+
+/// T3320: a quick fix on the header of a run case that leaves out what the
+/// `.avl` file gives (T3319): write the missing parameter lines after the
+/// case's last one (or its last constraint line, a blank line between), in
+/// AVL's columns, with the unit AVL writes there and the `.avl` file's value
+/// in full.
+pub fn run_fill_left_out(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    use volar_io::run::lines::{RunLine, RunLines};
+    use volar_io::run::names::RunNames;
+    use volar_io::run::read::{RunTables, left_out, read_run_bytes};
+    use volar_io::run::tables::UnitNames;
+    let path = path?;
+    let file = model_beside(path)?;
+    let controls = file.control_name_bytes();
+    let names = RunNames::new(&controls);
+    let bytes = crate::diagnostics::load_bytes(text, Some(path));
+    let report = read_run_bytes(&bytes, &names, &mut RunTables::zeroed(controls.len()));
+    let case = left_out(&bytes, &names, &report, &file.header)
+        .into_iter()
+        .find(|c| c.line == line as usize + 1)?;
+    // The line to write them after.
+    let lines = crate::layout::lsp_lines(text);
+    let mut state = RunLines::new();
+    let (mut parameter, mut constraint) = (None, None);
+    for (row, l) in lines.iter().enumerate().skip(line as usize) {
+        match state.next_line(l) {
+            RunLine::Parameter { .. } => parameter = Some(row),
+            RunLine::Constraint { .. } => constraint = Some(row),
+            RunLine::Other => {}
+            _ if row == line as usize => {}
+            _ => break,
+        }
+    }
+    let after = parameter.or(constraint).unwrap_or(line as usize);
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let units = volar_io::mass::read_mass_file(&volar_io::case::companion_path(path, "mass"))
+        .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m));
+    let mut new = String::new();
+    if parameter.is_none() {
+        new.push_str(eol);
+    }
+    for (p, value) in &case.parameters {
+        let name = p.name();
+        let l = format!(
+            " {}={:>14} {}",
+            String::from_utf8_lossy(&name),
+            value.to_string(),
+            p.unit(&units),
+        );
+        new.push_str(eol);
+        new.push_str(l.trim_end());
+    }
+    let end = lsp_types::Position::new(after as u32, lines[after].encode_utf16().count() as u32);
+    let title = match &case.parameters[..] {
+        [(p, value)] => format!(
+            "Add {} = {value} from the .avl file",
+            String::from_utf8_lossy(&p.name()).trim_end()
+        ),
+        several => format!(
+            "Add {} from the .avl file",
+            volar_io::run::read::listed(
+                several
+                    .iter()
+                    .map(|(p, _)| { String::from_utf8_lossy(&p.name()).trim_end().to_string() })
+            )
+        ),
+    };
+    Some(lsp_types::CodeAction {
+        title,
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(
+                std::iter::once((
+                    uri.clone(),
+                    vec![lsp_types::TextEdit::new(
+                        lsp_types::Range::new(end, end),
+                        new,
+                    )],
+                ))
+                .collect(),
+            ),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
 /// T2424: the marks of a `.run` editor `text` at `path`, as `volar check
 /// FILE.run` gives them: a warning on each line RUNGET warns about or
 /// skips, read with the controls of the `.avl` file beside it, and an
@@ -2733,12 +2831,7 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
     let Some(path) = path else {
         return Vec::new();
     };
-    let avl = volar_io::case::companion_path(path, "avl");
-    let dir = avl.parent().unwrap_or(Path::new("")).to_path_buf();
-    let Ok(file) = std::fs::read(&avl)
-        .map_err(|e| e.to_string())
-        .and_then(|b| volar_geom::input::load_avl_bytes(&b, &dir).map_err(|e| e.to_string()))
-    else {
+    let Some(file) = model_beside(path) else {
         return Vec::new();
     };
     let controls = file.control_name_bytes();

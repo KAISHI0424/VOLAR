@@ -151,7 +151,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   differing unit as information.
 - A run case without a line for its center of gravity, Mach number or `CDo`
   that the `.avl` file gives gets an information mark on its header: AVL
-  takes 0 there, not the `.avl` file's value.
+  takes 0 there, not the `.avl` file's value. The mark's quick fix writes the
+  missing lines with those values.
 - NUL bytes that AVL left after a value (`vanilla.run` has some) are not
   drawn; the file keeps them.
 - Between a constraint line's `->` and `=`, completion offers AVL's
