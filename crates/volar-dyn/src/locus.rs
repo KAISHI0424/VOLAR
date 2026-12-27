@@ -3,9 +3,10 @@
 //! a sweep of one run-case parameter, with each mode followed from one
 //! row to the next.
 
-use crate::eigen::{EigenError, Eigenvalue, eigenvalues, pair_with_data};
+use crate::eigen::{EigenError, Eigenvalue, eigenmodes, eigenvalues, pair_with_data};
+use crate::names::{ModeName, mode_infos};
 use crate::response::closed_loop;
-use crate::sysmat::{Missing, StateSpace, SysInputs, ip, sysmat};
+use crate::sysmat::{Missing, NSYS, StateSpace, SysInputs, ip, sysmat};
 
 /// One row of a root-locus table: the swept value and the eigenvalues,
 /// one column per mode (`None` where a mode has no eigenvalue in this
@@ -17,6 +18,11 @@ pub struct LocusRow {
     pub value: f64,
     /// The eigenvalues, one column per followed mode.
     pub eigenvalues: Vec<Option<Eigenvalue>>,
+    /// Each eigenvalue's mode by name, as [`mode_infos`] names those of the
+    /// row's system together (T3289): `None` where there is no eigenvalue, or
+    /// no eigenvector to name it by. A column can change its name along the
+    /// sweep, as its eigenvalue's motion does.
+    pub names: Vec<Option<ModeName>>,
 }
 
 /// Why a root locus stopped.
@@ -222,9 +228,7 @@ pub fn inputs_locus_with(
 ) -> Result<Vec<LocusRow>, LocusError> {
     followed(rows.iter().map(|&(value, ref p)| {
         let system = build(p).map_err(|m| LocusError::Refused(value, m))?;
-        let vee = p.parval[ip::VEE];
-        let found = eigenvalues(&system.a, vee, p.bref, p.unitl)
-            .map_err(|e| LocusError::Eigen(value, e))?;
+        let found = named(&system.a, p).map_err(|e| LocusError::Eigen(value, e))?;
         Ok((value, found))
     }))
 }
@@ -246,42 +250,67 @@ pub fn gain_locus(
     (state, control): (usize, usize),
     gains: &[f64],
 ) -> Result<Vec<LocusRow>, LocusError> {
-    let vee = inp.parval[ip::VEE];
     followed(gains.iter().map(|&k| {
         let closed = closed_loop(&system.a, &system.b, (state, control), k);
-        let found = eigenvalues(&closed, vee, inp.bref, inp.unitl);
+        let found = named(&closed, inp);
         Ok((k, found.map_err(|e| LocusError::Eigen(k, e))?))
     }))
 }
 
-/// The rows of a locus from each one's value and eigenvalues, which are put
-/// in the columns of the row before ([`follow`]).
+/// An eigenvalue and its mode's name, if it has an eigenvector.
+type Named = (Eigenvalue, Option<ModeName>);
+
+/// The eigenvalues of `a`, the system of the inputs `p` (with a loop closed
+/// or not), each with its mode's name.
+fn named(a: &[[f64; NSYS]; NSYS], p: &SysInputs) -> Result<Vec<Named>, EigenError> {
+    let vee = p.parval[ip::VEE];
+    let values = eigenvalues(a, vee, p.bref, p.unitl)?;
+    // The eigenvectors are for the names only: a row without them keeps its
+    // eigenvalues.
+    let modes = eigenmodes(a, vee, p.bref, p.unitl).unwrap_or_default();
+    let infos = mode_infos(&modes, vee);
+    let theirs: Vec<Eigenvalue> = modes.iter().map(|m| m.value).collect();
+    let mut names = vec![None; values.len()];
+    for &(i, j, _) in &pair_with_data(&values, &theirs).pairs {
+        names[i] = Some(infos[j].name);
+    }
+    Ok(values.into_iter().zip(names).collect())
+}
+
+/// The rows of a locus from each one's value and named eigenvalues, which are
+/// put in the columns of the row before ([`follow`]).
 fn followed(
-    rows: impl Iterator<Item = Result<(f64, Vec<Eigenvalue>), LocusError>>,
+    rows: impl Iterator<Item = Result<(f64, Vec<Named>), LocusError>>,
 ) -> Result<Vec<LocusRow>, LocusError> {
     let mut out: Vec<LocusRow> = Vec::new();
     for row in rows {
         let (value, found) = row?;
-        let eigenvalues = match out.last() {
+        let columns: Vec<Option<Named>> = match out.last() {
             None => found.into_iter().map(Some).collect(),
             Some(prev) => follow(&prev.eigenvalues, &found),
         };
-        out.push(LocusRow { value, eigenvalues });
+        out.push(LocusRow {
+            value,
+            eigenvalues: columns.iter().map(|c| c.map(|(e, _)| e)).collect(),
+            names: columns.iter().map(|c| c.and_then(|(_, n)| n)).collect(),
+        });
     }
     // Earlier rows get empty cells for the columns started later.
     let width = out.last().map_or(0, |r| r.eigenvalues.len());
     for r in &mut out {
         r.eigenvalues.resize(width, None);
+        r.names.resize(width, None);
     }
     Ok(out)
 }
 
 /// Puts `found` in the columns of `prev` by nearest value; leftovers go to
 /// new columns.
-fn follow(prev: &[Option<Eigenvalue>], found: &[Eigenvalue]) -> Vec<Option<Eigenvalue>> {
+fn follow(prev: &[Option<Eigenvalue>], found: &[Named]) -> Vec<Option<Named>> {
     let cols: Vec<usize> = (0..prev.len()).filter(|&c| prev[c].is_some()).collect();
     let known: Vec<Eigenvalue> = cols.iter().filter_map(|&c| prev[c]).collect();
-    let pairing = pair_with_data(found, &known);
+    let values: Vec<Eigenvalue> = found.iter().map(|(e, _)| *e).collect();
+    let pairing = pair_with_data(&values, &known);
     let mut row = vec![None; prev.len()];
     for &(i, j, _) in &pairing.pairs {
         row[cols[j]] = Some(found[i]);

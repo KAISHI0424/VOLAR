@@ -291,7 +291,8 @@ pub fn run(
 /// then `re1`, `im1`, ... as the table's header names them) and
 /// `series`, each column's values by name (null where the table prints
 /// `-`, a mode with no eigenvalue in that row: a complex pair split or
-/// the value was dropped).
+/// the value was dropped), and `names`, for each column pair the mode's name
+/// at each value as `volar modes` has it (T3289; null with no eigenvalue).
 #[must_use]
 pub fn locus_json(parameter: &str, rows: &[volar_dyn::locus::LocusRow]) -> serde_json::Value {
     use serde_json::Value;
@@ -313,8 +314,12 @@ pub fn locus_json(parameter: &str, rows: &[volar_dyn::locus::LocusRow]) -> serde
             series[2 + 2 * c].push(im);
         }
     }
+    let names: Vec<Vec<_>> = (0..width)
+        .map(|c| rows.iter().map(|r| r.names[c]).collect())
+        .collect();
     serde_json::json!({
         "parameter": parameter,
+        "names": names,
         "columns": columns,
         "series": columns
             .iter()

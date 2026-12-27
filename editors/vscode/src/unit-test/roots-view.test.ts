@@ -189,7 +189,7 @@ test("T2845: the parameters' and the hover box's text", async () => {
       time_to_double: null,
     }),
     [
-      "Case 2, dutch roll",
+      "Case 2, Dutch roll",
       "sigma -1.5091 1/s, omega 3.1971 rad/s",
       "natural frequency 3.5354 rad/s",
       "damping ratio 0.42686",
@@ -306,7 +306,7 @@ interface Curves {
   readonly from: number;
   readonly to: number;
   readonly lines: { re: number; im: number }[][];
-  readonly dots: { re: number; im: number; value: number; last: boolean }[];
+  readonly dots: { re: number; im: number; value: number; name: string | null; last: boolean }[];
 }
 
 /** The curves of a sweep of bd's first run case (tests/data/plots/bd/locus-KIND.json), and its object. */
@@ -341,11 +341,18 @@ test("T3285: the curves of a sweep are the series' roots, and pass through the c
   // The middle speed is the run case's own: a dot at each of its roots.
   const middle = curves.dots.filter((d) => d.value === velocity[10]);
   for (const r of cases[0].roots) {
-    assert.ok(
-      middle.some((d) => Math.hypot(d.re - r.re, d.im - r.im) < 1e-6),
-      `${r.re} ${r.im}`,
-    );
+    const dot = middle.find((d) => Math.hypot(d.re - r.re, d.im - r.im) < 1e-6);
+    assert.ok(dot, `${r.re} ${r.im}`);
+    // T3289: by its mode's name too.
+    assert.strictEqual(dot.name, r.name);
   }
+  assert.deepStrictEqual([...new Set(middle.map((d) => d.name))].sort(), [
+    "dutch_roll",
+    "phugoid",
+    "roll",
+    "short_period",
+    "spiral",
+  ]);
 });
 
 test("T3285: a pair that meets the axis, or a root that isn't there, breaks a curve", async () => {
@@ -464,6 +471,11 @@ test("T3285: the curves are drawn where their roots are, cut at the edge, in the
     "natural frequency 5 rad/s",
     "damping ratio 0.6",
   ]);
+  // T3289: with the mode's name, when the server gives it.
+  assert.deepStrictEqual(
+    ["dutch_roll", "spiral", null].map((name) => lineOf({ re: -3, im: 0, value: 1.5, name })[0]),
+    ["Case 3, mass 1.5: Dutch roll", "Case 3, mass 1.5: spiral", "Case 3, mass 1.5"],
+  );
   assert.deepStrictEqual(lineOf({ re: -3, im: 0, value: 1.5 }), ["Case 3, mass 1.5", "sigma -3 1/s, omega 0 rad/s"]);
   const file = view.rootsFile(cases, size, axes, { curves }, "bd") as string;
   assert.ok(file.includes(".curve { fill: none; stroke-width: 1.5; }"));

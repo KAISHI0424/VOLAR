@@ -10,8 +10,11 @@ use std::path::{Path, PathBuf};
 use assert_cmd::Command;
 use volar_cli::cli::{Sweep, sweep_arg};
 use volar_cli::dynamics::{CaseSystem, Loaded, Outcome, session_systems};
-use volar_dyn::eigen::eigenvalues;
-use volar_dyn::locus::{gain_locus, level_speed_locus, locus_table, mass_locus, root_locus};
+use volar_dyn::eigen::{eigenmodes, eigenvalues};
+use volar_dyn::locus::{
+    gain_locus, level_speed_locus, locus_table, mass_locus, root_locus, sweep_inputs,
+};
+use volar_dyn::names::mode_infos;
 use volar_dyn::sysmat::{appmat, ip, sysmat};
 use volar_geom::mesh::Mesh;
 use volar_io::case::{RunFile, companion_path};
@@ -229,6 +232,132 @@ fn b737_mass_sweep_matches_the_library() {
     let got = stdout_of(&["locus", path.to_str().unwrap(), "--mass", "50000:110000:4"]);
     assert_eq!(got, want);
     assert_eq!(got.lines().count(), 6);
+}
+
+/// `volar ARGS --json`.
+fn json_of(args: &[&str]) -> serde_json::Value {
+    serde_json::from_str(&stdout_of(&[args, &["--json", "-q"]].concat())).unwrap()
+}
+
+/// The names at `row` of the locus `v`, each checked to be of the one mode of
+/// `modes` (value and name) with its eigenvalue; how many there are.
+fn named_as(v: &serde_json::Value, row: usize, modes: &[(f64, f64, String)], what: &str) -> usize {
+    let names = v["names"].as_array().unwrap();
+    assert_eq!(2 * names.len() + 1, v["columns"].as_array().unwrap().len());
+    let mut used = vec![false; modes.len()];
+    for (k, column) in names.iter().enumerate() {
+        let at = |c: &str| v["series"][format!("{c}{}", k + 1)][row].as_f64();
+        let what = format!("{what}, row {row}, mode {}", k + 1);
+        let (Some(re), Some(im)) = (at("re"), at("im")) else {
+            assert!(column[row].is_null(), "{what}: a name without a value");
+            continue;
+        };
+        let far = |m: &(f64, f64, String)| (m.0 - re).hypot(m.1 - im);
+        let near = (0..modes.len()).min_by(|&a, &b| far(&modes[a]).total_cmp(&far(&modes[b])));
+        let near = near.unwrap();
+        assert!(far(&modes[near]) <= 1e-7 * re.hypot(im), "{what}");
+        assert!(!used[near], "{what}: two columns of one mode");
+        used[near] = true;
+        assert_eq!(column[row], *modes[near].2, "{what}");
+    }
+    assert!(
+        used.iter().all(|u| *u),
+        "{what}, row {row}: a mode is missing"
+    );
+    used.len()
+}
+
+/// T3289: at a case's own speed, mass and a gain of zero, the names of
+/// `volar locus --json` are those `volar modes --json` gives.
+#[test]
+fn the_names_are_those_of_volar_modes() {
+    for (file, control) in [("bd.avl", "rudder"), ("b737.avl", "rudder")] {
+        let path = sample(file);
+        let p = path.to_str().unwrap();
+        let all = json_of(&["modes", p]);
+        let all = all["cases"].as_array().unwrap();
+        assert!(!all.is_empty());
+        for (n, theirs) in all.iter().enumerate() {
+            let case = (n + 1).to_string();
+            let modes: Vec<(f64, f64, String)> = theirs["modes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| {
+                    let x = |k: &str| m[k].as_f64().unwrap();
+                    (x("re"), x("im"), m["name"].as_str().unwrap().to_string())
+                })
+                .collect();
+            let cs = case_system(&path, n + 1);
+            let own = |i: usize| cs.inputs.parval[i];
+            let (v, m) = (own(ip::VEE), own(ip::MASS));
+            let (rudder, speed) = (
+                format!("--control={control}"),
+                format!("{v:e}:{}:2", 2.0 * v),
+            );
+            let mass = format!("{}:{m:e}:2", 0.5 * m);
+            for (sweep, row) in [
+                (vec!["--speed", &speed], 0),
+                (vec!["--mass", &mass], 1),
+                (vec!["--loop=r=0:1:2", &rudder], 0),
+            ] {
+                let got = json_of(&[&["locus", p, "--case", &case], &sweep[..]].concat());
+                assert_eq!(
+                    named_as(&got, row, &modes, &format!("{file} {case} {sweep:?}")),
+                    modes.len()
+                );
+            }
+        }
+    }
+}
+
+/// T3289: every row's names are `mode_infos`' of its own system, and null
+/// where there is no eigenvalue; a column can change its name.
+#[test]
+fn every_row_names_its_own_modes() {
+    // test.avl's own run file has no speeds.
+    let dir = std::env::temp_dir().join(format!("volar-locus-names-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(sample(f), dir.join(f)).unwrap();
+    }
+    let run = volar_testdata::workspace_root().join("tests/data/polars/test.run");
+    std::fs::copy(run, dir.join("test.run")).unwrap();
+    let mut nulls = 0;
+    let mut changes = 0;
+    for (path, case, range) in [
+        (sample("bd.avl"), 3, "3:12:7"),
+        (sample("plane.avl"), 1, "5:60:9"),
+        (dir.join("test.avl"), 1, "1:200:5"),
+    ] {
+        let p = path.to_str().unwrap();
+        let got = json_of(&["locus", p, "--case", &case.to_string(), "--speed", range]);
+        let inputs = case_system(&path, case).inputs;
+        let speeds = sweep_arg(range).unwrap().values();
+        for (row, (v, inp)) in sweep_inputs(&inputs, ip::VEE, &speeds).iter().enumerate() {
+            let modes = eigenmodes(&sysmat(inp).unwrap().a, *v, inp.bref, inp.unitl).unwrap();
+            let modes: Vec<(f64, f64, String)> = mode_infos(&modes, *v)
+                .iter()
+                .zip(&modes)
+                .map(|(i, m)| {
+                    let name = i.name.label().to_lowercase().replace([' ', '-'], "_");
+                    (m.value.re, m.value.im, name)
+                })
+                .collect();
+            named_as(&got, row, &modes, p);
+        }
+        for column in got["names"].as_array().unwrap() {
+            let column = column.as_array().unwrap();
+            nulls += column.iter().filter(|n| n.is_null()).count();
+            let said = |w: &[serde_json::Value]| w[0].is_string() && w[1].is_string();
+            changes += column
+                .windows(2)
+                .filter(|w| said(w) && w[0] != w[1])
+                .count();
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(nulls > 0 && changes > 0, "{nulls} nulls, {changes} changes");
 }
 
 /// T3174: a damper's gain, with a rate in radians or degrees, of the full and

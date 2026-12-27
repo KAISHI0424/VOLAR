@@ -175,9 +175,12 @@ export function parameterText(v) {
 
 const short = (v) => String(Number(v.toPrecision(5)) + 0);
 
+/** A mode's name in words: `dutch_roll` as "Dutch roll". */
+const modeName = (r) => (typeof r.name === "string" ? r.name.replace(/_/g, " ").replace(/^dutch/, "Dutch") : "mode");
+
 /** The hover text of root `r` of run case `n`: its mode's name, sigma and omega, and the mode's numbers. */
 export function rootLines(n, r, apart = "") {
-  const name = typeof r.name === "string" ? r.name.replace(/_/g, " ") : "mode";
+  const name = modeName(r);
   const numbers = [
     ["natural frequency", r.natural_frequency, "rad/s"],
     ["damping ratio", r.damping_ratio, ""],
@@ -194,11 +197,11 @@ export function rootLines(n, r, apart = "") {
   ];
 }
 
-/** T3285: the hover text of dot `p` of `curves` (sweepCurves). */
+/** T3285: the hover text of dot `p` of `curves` (sweepCurves), with its mode's name (T3289). */
 export function curveLines(curves, p) {
   const frequency = Math.hypot(p.re, p.im);
   return [
-    `Case ${curves.case}, ${curves.name} ${short(p.value)}`,
+    `Case ${curves.case}, ${curves.name} ${short(p.value)}${typeof p.name === "string" ? `: ${modeName(p)}` : ""}`,
     `sigma ${short(p.re)} 1/s, omega ${short(p.im)} rad/s`,
     ...(p.im > 1e-4
       ? [`natural frequency ${short(frequency)} rad/s`, `damping ratio ${short(-p.re / frequency)}`]

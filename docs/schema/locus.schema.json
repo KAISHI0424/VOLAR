@@ -106,6 +106,25 @@
         "minItems": 1
       }
     },
+    "names": {
+      "description": "One array per followed mode, in the order of the columns (re1 and im1 first): the mode's name at each value as volar modes names it (T3289), null where the table prints - or the eigenvector is missing. A name can change along the sweep.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "enum": [
+            "short_period",
+            "phugoid",
+            "dutch_roll",
+            "roll",
+            "spiral",
+            "roll_spiral",
+            null
+          ]
+        },
+        "minItems": 1
+      }
+    },
     "polars": {
       "description": "Only with --polars: the side file as given",
       "type": "string"
@@ -185,7 +204,8 @@
     "case",
     "parameter",
     "columns",
-    "series"
+    "series",
+    "names"
   ],
   "oneOf": [
     {

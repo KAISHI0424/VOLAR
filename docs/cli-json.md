@@ -838,7 +838,7 @@ The root-locus table `volar locus` prints, as one object at full
 precision:
 
 ```text
-{"case":1,"columns":["velocity","re1","im1",...,"im8"],"file":"test.avl","parameter":"velocity","run":"test.run","series":{"im1":[46.02880711018166,86.41704377492684],...,"velocity":[20.0,30.0]}}
+{"case":1,"columns":["velocity","re1","im1",...,"im8"],"file":"test.avl","names":[["short_period","spiral"],...],"parameter":"velocity","run":"test.run","series":{"im1":[46.02880711018166,86.41704377492684],...,"velocity":[20.0,30.0]}}
 ```
 
 `file`, `run` and `case` are as for `volar response --json`. `parameter` is
@@ -848,7 +848,10 @@ with `--degrees`, in `loop`; T3174), `columns` the table header's names in order
 `re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
 mode with no eigenvalue in a row (a complex pair split, or the value was
 dropped) is null there, where the table prints `-` (test.avl's run case
-swept with `--speed 1:200:5` shows some, T1394). `designs`, `force_options`
+swept with `--speed 1:200:5` shows some, T1394). `names` has an array per
+mode, the one of `re1` and `im1` first, with the mode's name at each value as
+`volar modes --json` has it (T3289); it is null where the series are, and it can
+change along the sweep, as the motion does. `designs`, `force_options`
 and `no_apparent_mass` are as for `volar response --json` (T3030, T3177, T3138). With `--polars FILE`, `polars` names the side file, `clamped` the strips
 clamped at the trimmed state, `re_range` their Reynolds number range
 (T1485) and `re_range_at` whose tables its ends read (T2660); `karman_tsien` and `wave_drag` are there

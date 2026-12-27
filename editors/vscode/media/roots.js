@@ -171,7 +171,9 @@ export function sweepCurves(result) {
       } else if (above(p)) {
         // From the lower root of a pair: the one above it.
         line.push(...(last !== null && !above(last) ? [{ re: last.re, im: -last.im }] : []), p);
-        dots.push({ ...p, value, last: row === values.length - 1 });
+        // T3289: the mode's name there; a server of an older version gives none.
+        const name = result.names?.[k - 1]?.[row] ?? null;
+        dots.push({ ...p, value, name, last: row === values.length - 1 });
       } else if (line.length > 0) {
         line.push({ re, im: -im });
         end();
