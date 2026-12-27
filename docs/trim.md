@@ -141,6 +141,8 @@ Most of the gap at 1 degree is the missing velocity; it grows by about 1 to 3 po
 
 In AVL's trim the controls turn up to 2.4 % further, but for b737's rudder in the sideslip (0.2 % less). The gap is largest where another control is held: with b737's flap at 10 degrees AVL gives the flap too little lift, so alpha makes up for it with 0.18 degrees and the elevator follows with 0.24. On a tail that turns as a whole the deflection found is the incidence that trims the model (`crates/volar-aero/tests/trim_whole_angles.rs::an_all_moving_tail_trims_at_its_incidence`).
 
+`volar trim --whole-angles` (`volar.solve(..., whole_angle_trim=True)` in Python) prints this trim beside AVL's.
+
 The tests: `crates/volar-aero/tests/trim_whole_angles.rs::the_page_has_the_table_of_whole_angle_trims` makes the table and checks every constraint; `crates/volar-aero/tests/trim_whole_angles.rs::any_start_and_either_side`, `crates/volar-aero/tests/trim_whole_angles.rs::a_held_state_is_only_solved` and `crates/volar-aero/tests/trim_whole_angles.rs::what_cannot_be_trimmed_says_so` check the start, a case with nothing to trim and the failures.
 
 ## Where the reference data comes from

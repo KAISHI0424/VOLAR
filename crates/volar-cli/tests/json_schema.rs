@@ -2454,6 +2454,42 @@ fn solve_whole_angles() {
     assert!(check_against(&bad, &s).is_some());
 }
 
+/// T3246: `volar trim --json --whole-angles` gives each case
+/// `whole_angle_trim`: its `state`, `controls` and `totals` in the shapes of
+/// the case's own, every key needed.
+#[test]
+fn trim_whole_angles() {
+    let s = schema("solve.schema.json");
+    let runs = volar_testdata::runs_dir();
+    let v = volar(
+        &runs,
+        &["trim", "--json", "-q", "plane.avl", "--whole-angles"],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    let c = &v["cases"][0];
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    let whole = &c["whole_angle_trim"];
+    assert_eq!(keys(whole), ["controls", "state", "totals"]);
+    for part in ["state", "totals"] {
+        assert_eq!(keys(&whole[part]), keys(&c[part]));
+        for key in keys(&whole[part]) {
+            let mut bad = v.clone();
+            let of = bad["cases"][0]["whole_angle_trim"][part].as_object_mut();
+            of.unwrap().remove(&key).unwrap();
+            assert!(check_against(&bad, &s).is_some(), "without {part}'s {key}");
+        }
+    }
+    for part in keys(whole) {
+        let mut bad = v.clone();
+        let of = bad["cases"][0]["whole_angle_trim"].as_object_mut();
+        of.unwrap().remove(&part).unwrap();
+        assert!(check_against(&bad, &s).is_some(), "without {part}");
+    }
+    let mut bad = v.clone();
+    bad["cases"][0]["whole_angle_trim"]["controls"][0]["name"] = json!(1);
+    assert!(check_against(&bad, &s).is_some());
+}
+
 /// T2714: `volar solve --json --polars --decamber` gives each case
 /// `decambered`, with a polar on every section of plane.avl but its
 /// first surface's: before stall and past it (alpha 22) against the schema,

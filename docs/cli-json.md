@@ -424,6 +424,9 @@ Each case holds:
   of `totals`, the same state solved with the controls (and design variables)
   turned by their whole angles instead of AVL's straight-line change
   ([trim.md](trim.md#how-exact-are-the-control-derivatives));
+- `whole_angle_trim` (T3246), only with `volar trim --whole-angles`: `state`,
+  `controls` and `totals` of the case trimmed again that way, each as the case
+  has it for AVL's trim;
 - `convergence` (T1601), only with `--convergence` (`volar solve`, and T3205
   `volar trim`, at the trimmed state): for `CL` and `CDind`
   each `mesh` (the file's own vortex counts, the case's `totals`), `twice`

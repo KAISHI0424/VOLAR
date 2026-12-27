@@ -444,8 +444,8 @@ pub enum Command {
         /// variables) turned by their whole angles, beside AVL's, which
         /// takes each deflection as a straight-line change (VOLAR's own; the
         /// state is held, so a trimmed case shows what is left of its
-        /// moments; see docs/trim.md); with --json, each case's
-        /// `whole_angles`
+        /// moments, and `volar trim --whole-angles` trims it again; see
+        /// docs/trim.md); with --json, each case's `whole_angles`
         #[arg(long = "whole-angles", conflicts_with = "polars")]
         whole_angles: bool,
         /// Also print the forces of each surface (AVL's FN listing)
@@ -1006,6 +1006,13 @@ pub enum Command {
         /// `convergence`
         #[arg(long, conflicts_with_all = ["polars", "trailing_legs", "no_profile_drag", "body_velocity"])]
         convergence: bool,
+        /// Also trim each case again with its controls (and design
+        /// variables) turned by their whole angles, where AVL takes each
+        /// deflection as a straight-line change (VOLAR's own; see
+        /// docs/trim.md), and print the angles, deflections and totals
+        /// beside AVL's; with --json, each case's `whole_angle_trim`
+        #[arg(long = "whole-angles", conflicts_with = "polars")]
+        whole_angles: bool,
         /// Also print the vortex strengths and loads of each element (AVL's
         /// FE listing) after each trimmed case; with --json, each strip
         /// gains its vortices' Delta Cp as "dcp" and their places along the

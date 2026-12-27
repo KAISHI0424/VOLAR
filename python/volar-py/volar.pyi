@@ -250,6 +250,15 @@ class _ConvergenceKey(TypedDict, total=False):
 class _WholeAnglesKey(TypedDict, total=False):
     whole_angles: dict[str, Optional[float]]
 
+class _WholeAngleTrim(TypedDict):
+    state: dict[str, float]
+    controls: list[_Deflection]
+    totals: dict[str, Optional[float]]
+
+# Only with `whole_angle_trim=True` (T3246).
+class _WholeAngleTrimKey(TypedDict, total=False):
+    whole_angle_trim: _WholeAngleTrim
+
 class _BodyLoading(TypedDict):
     name: str
     dcp: list[list[float]]
@@ -337,7 +346,7 @@ class _ComparedTables(TypedDict):
     only_first: list[str]
     only_second: list[str]
 
-class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _WholeAnglesKey, _BodiesKey):
+class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _WholeAnglesKey, _WholeAngleTrimKey, _BodiesKey):
     case: int
     title: str
     configuration: str
@@ -1351,6 +1360,7 @@ def solve(
     wave_drag: Optional[float] = None,
     convergence: bool = False,
     whole_angles: bool = False,
+    whole_angle_trim: bool = False,
     trailing_legs: bool = False,
     profile_drag: bool = True,
     body_velocity: bool = False,
@@ -1378,6 +1388,7 @@ def solve(
     wave_drag: Optional[float] = None,
     convergence: bool = False,
     whole_angles: bool = False,
+    whole_angle_trim: bool = False,
     trailing_legs: bool = False,
     profile_drag: bool = True,
     body_velocity: bool = False,

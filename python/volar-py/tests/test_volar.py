@@ -5264,6 +5264,32 @@ def test_solve_whole_angles_equals_the_cli():
         volar.solve(path, whole_angles=True, polars="x.polars")
 
 
+def test_whole_angle_trim_equals_the_cli():
+    """`whole_angle_trim=True` gives `volar trim --whole-angles --json`'s case,
+    bit for bit; without it the dict has no such key."""
+    for sample, args, flags in [
+        ("plane", {"cl": 1.0, "cm_zero": "elevator"}, ["--cl", "1", "--cm-zero", "elevator"]),
+        (
+            "b737",
+            {"controls": {"flap": 10.0}, "trailing_legs": True},
+            ["--control", "flap=10", "--trailing-legs"],
+        ),
+    ]:
+        path = RUNS / f"{sample}.avl"
+        program = derivs_json(path, "--whole-angles", *flags, command="trim")["cases"][0]
+        got = volar.solve(path, whole_angle_trim=True, **args)
+        assert got == program, sample
+        without = volar.solve(path, **args)
+        whole = got.pop("whole_angle_trim")
+        assert got == without, sample
+        assert set(whole) == {"state", "controls", "totals"}
+        assert abs(whole["totals"]["CL"] - without["totals"]["CL"]) < 1e-9, sample
+        assert abs(whole["totals"]["Cm"]) < 1e-9, sample
+        assert whole["controls"] != without["controls"], sample
+    with pytest.raises(ValueError, match="^whole_angle_trim can't go with polars$"):
+        volar.solve(path, whole_angle_trim=True, polars="x.polars")
+
+
 def test_solve_convergence_equals_the_cli():
     """`convergence=True` gives `volar solve --convergence --json`'s case,
     bit for bit; without it the dict has no such key."""

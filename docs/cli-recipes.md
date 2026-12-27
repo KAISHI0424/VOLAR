@@ -268,7 +268,33 @@ $ volar solve b737.avl --alpha 4 --control flap=10 --whole-angles
 
 The case trims its pitching moment with the elevator; the state is held, so
 the second column's `Cmtot` is what AVL's trimmed elevator leaves. Neither has
-stall, which a real flap has at large angles.
+stall, which a real flap has at large angles. `volar trim --whole-angles` trims
+the case again instead:
+
+```console
+$ volar trim b737.avl --cl 1 --cm-zero elevator --control flap=10 --whole-angles
+```
+
+```text
+ Trimmed with the controls turned by their whole angles, run case 1 (VOLAR's own)
+
+                  AVL's   whole angles     difference
+  alpha       2.3149875      2.1457534     -0.1692341 (-7.31 %)
+  slat        0.0000000      0.0000000      0.0000000
+  flap       10.0000000     10.0000000      0.0000000
+  aileron     0.0000000      0.0000000      0.0000000
+  elevator    3.9108356      4.0908636      0.1800279 (+4.60 %)
+  rudder      0.0000000      0.0000000      0.0000000
+  CLtot       1.0000000      1.0000000      0.0000000
+  CYtot       0.0000000      0.0000000      0.0000000
+  CDtot       0.0382130      0.0384945      0.0002815 (+0.74 %)
+  CDind       0.0382130      0.0384945      0.0002815 (+0.74 %)
+  Cltot       0.0000000      0.0000000      0.0000000
+  Cmtot       0.0000000      0.0000000      0.0000000
+  Cntot       0.0000000      0.0000000      0.0000000
+```
+
+The turned flap lifts more, so the same `CL` needs less alpha.
 
 ## Quiet runs in scripts
 

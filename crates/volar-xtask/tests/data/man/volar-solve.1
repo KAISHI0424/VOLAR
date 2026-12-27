@@ -64,7 +64,7 @@ Also print which strips stall (VOLAR\*(Aqs own): each strip\*(Aqs lift by decamb
 Also print how far CL and CDind are from their values on an endlessly fine mesh, estimated (Richardson) by solving each case\*(Aqs state once more with twice the vortices along the chord and the span (VOLAR\*(Aqs own; a setup of four times the vortices); with \-\-json, each case\*(Aqs `convergence`
 .TP
 \fB\-\-whole\-angles\fR
-Also print each case\*(Aqs totals with its controls (and design variables) turned by their whole angles, beside AVL\*(Aqs, which takes each deflection as a straight\-line change (VOLAR\*(Aqs own; the state is held, so a trimmed case shows what is left of its moments; see docs/trim.md); with \-\-json, each case\*(Aqs `whole_angles`
+Also print each case\*(Aqs totals with its controls (and design variables) turned by their whole angles, beside AVL\*(Aqs, which takes each deflection as a straight\-line change (VOLAR\*(Aqs own; the state is held, so a trimmed case shows what is left of its moments, and `volar trim \-\-whole\-angles` trims it again; see docs/trim.md); with \-\-json, each case\*(Aqs `whole_angles`
 .TP
 \fB\-\-surfaces\fR
 Also print the forces of each surface (AVL\*(Aqs FN listing)

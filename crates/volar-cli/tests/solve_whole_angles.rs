@@ -1,6 +1,8 @@
 //! T3234: `volar solve --whole-angles`, each case's totals with its controls
 //! turned by their whole angles beside AVL's: docs/trim.md's table on plane,
 //! supra and b737 from the command alone, the block's text, and the JSON.
+//! T3246: `volar trim --whole-angles`, the case trimmed that way: the page's
+//! table of trims, the block and the JSON.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -26,9 +28,13 @@ fn folder(tag: &str) -> PathBuf {
 }
 
 fn volar(dir: &Path, args: &[&str]) -> Output {
+    run(dir, "solve", args)
+}
+
+fn run(dir: &Path, command: &str, args: &[&str]) -> Output {
     std::process::Command::new(env!("CARGO_BIN_EXE_volar"))
         .current_dir(dir)
-        .arg("solve")
+        .arg(command)
         .args(args)
         .arg("-q")
         .output()
@@ -178,3 +184,222 @@ fn the_state_and_the_force_options_are_kept() {
     let refused = volar(&runs, &["plane.avl", "--whole-angles", "--polars", "x"]);
     assert_eq!(refused.status.code(), Some(2));
 }
+
+/// `volar trim`'s text, and the case of its JSON.
+fn trimmed(dir: &Path, args: &[&str]) -> (String, Value) {
+    let printed = |args: &[&str]| {
+        let out = run(dir, "trim", args);
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(out.status.success() && err.is_empty(), "{args:?}: {err}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let mut v: Value = serde_json::from_str(&printed(&[args, &["--json"]].concat())).unwrap();
+    (printed(args), v["cases"][0].take())
+}
+
+/// `sample`'s run file of one case, everything 0 but its roll rate `pb/2V`
+/// and what the model's header gives: the options that trim a moment need
+/// one.
+fn run_file(dir: &Path, sample: &str, roll: f64) {
+    let controls: &[&str] = match sample {
+        "plane" => &["aileron", "elevator", "rudder"],
+        "supra" => &["flap", "aileron", "elevator", "rudder"],
+        _ => &["slat", "flap", "aileron", "elevator", "rudder"],
+    };
+    let mut text = String::from(" Run case  1:  t\n\n");
+    let flight = ["alpha", "beta", "pb/2V", "qc/2V", "rb/2V"];
+    for name in flight.iter().chain(controls) {
+        let value = if *name == "pb/2V" { roll } else { 0.0 };
+        text += &format!(" {name:<12} ->  {name:<12} = {value}\n");
+    }
+    let model = std::fs::read(dir.join(format!("{sample}.avl"))).unwrap();
+    let model = volar_io::text::decode(&model).text;
+    let header = volar_io::avl::parse_avl(&model).unwrap().header;
+    let [x, y, z] = header.xyz_ref;
+    for (name, value) in [
+        ("Mach", header.mach),
+        ("X_cg", x),
+        ("Y_cg", y),
+        ("Z_cg", z),
+        ("CDo", header.cdp_used()),
+    ] {
+        text += &format!(" {name:<9} = {value}\n");
+    }
+    std::fs::write(dir.join(format!("{sample}.run")), text).unwrap();
+}
+
+/// Every row of docs/trim.md's table of trims, from the command alone.
+#[test]
+fn the_pages_trims_come_out() {
+    let dir = folder("trims");
+    let page = volar_testdata::doc_text("docs/trim.md");
+    let (_, table) = page
+        .split_once("| Sample | Trimmed to | Variable | AVL | Normals turned |")
+        .unwrap();
+    let mut cases = std::collections::BTreeMap::new();
+    let mut n = 0;
+    for row in table.lines().skip(2).take_while(|l| l.starts_with('|')) {
+        let cells: Vec<&str> = row.split('|').map(str::trim).collect();
+        let [_, sample, words, name, avl, whole, ..] = cells[..] else {
+            panic!("{row}");
+        };
+        let (_, case) = cases.entry((sample, words)).or_insert_with(|| {
+            let model = format!("{sample}.avl");
+            let cl = words.strip_prefix("`CL` ").unwrap();
+            let cl = cl.split(',').next().unwrap();
+            let mut args = vec![&*model, "--whole-angles", "--cl", cl];
+            args.extend(["--cm-zero", "elevator"]);
+            let roll = words.contains("`pb/2V` 0.05");
+            run_file(&dir, sample, if roll { 0.05 } else { 0.0 });
+            if words.contains("beta 5") {
+                args.extend(["--beta", "5", "--roll-zero", "aileron"]);
+                args.extend(["--yaw-zero", "rudder"]);
+            }
+            if roll {
+                args.extend(["--roll-zero", "aileron"]);
+            }
+            if words.contains("flap 10") {
+                args.extend(["--control", "flap=10"]);
+            }
+            trimmed(&dir, &args)
+        });
+        let of = |v: &Value| {
+            if name == "alpha" {
+                return v["state"]["alpha"].as_f64().unwrap();
+            }
+            let list = v["controls"].as_array().unwrap();
+            let c = list.iter().find(|c| c["name"] == name).unwrap();
+            c["deflection"].as_f64().unwrap()
+        };
+        assert_eq!(format!("{:.3}", of(case)), avl, "{row}");
+        assert_eq!(
+            format!("{:.3}", of(&case["whole_angle_trim"])),
+            whole,
+            "{row}"
+        );
+        n += 1;
+    }
+    assert_eq!((cases.len(), n), (9, 25));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The block follows the listings, which stay as they are without it, and
+/// its numbers are the JSON's; a run case without a trim keeps its state.
+#[test]
+fn the_block_of_trims() {
+    let dir = folder("trim-text");
+    let args = [
+        "b737.avl",
+        "--cl",
+        "0.6",
+        "--beta",
+        "5",
+        "--cm-zero",
+        "elevator",
+        "--roll-zero",
+        "aileron",
+        "--yaw-zero",
+        "rudder",
+    ];
+    run_file(&dir, "b737", 0.0);
+    let (plain, _) = trimmed(&dir, &args);
+    let (text, case) = trimmed(&dir, &[&args[..], &["--whole-angles"]].concat());
+    let block = text.strip_prefix(&plain).expect("the listings first");
+    assert_eq!(block, TRIM_BLOCK);
+    let whole = &case["whole_angle_trim"];
+    for line in block.lines().skip(4) {
+        let mut words = line.split_whitespace();
+        let name = words.next().unwrap();
+        let cells: Vec<f64> = words.take(3).map(|x| x.parse().unwrap()).collect();
+        let of = |v: &Value| {
+            let listed = v["controls"].as_array().unwrap();
+            if let Some(c) = listed.iter().find(|c| c["name"] == name) {
+                return c["deflection"].as_f64().unwrap();
+            }
+            let part = if name == "alpha" || name == "beta" {
+                &v["state"][name]
+            } else {
+                &v["totals"][name.trim_end_matches("tot")]
+            };
+            part.as_f64().unwrap()
+        };
+        let (a, b) = (of(&case), of(whole));
+        for (x, want) in cells.iter().zip([a, b, b - a]) {
+            assert!((x - want).abs() <= 5.1e-8, "{line}: {want}");
+        }
+    }
+
+    // Nothing to trim, nothing turned: the same state and totals.
+    let (_, case) = trimmed(&dir, &["plane.avl", "--alpha", "3", "--whole-angles"]);
+    for part in ["state", "controls", "totals"] {
+        assert_eq!(case["whole_angle_trim"][part], case[part], "{part}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// What AVL trims and the turned controls can't is skipped with the reason,
+/// as a case that AVL can't trim. Section polars don't go with it.
+#[test]
+fn a_trim_that_fails_says_so() {
+    let runs = runs_dir();
+    let polars = run(
+        &runs,
+        "trim",
+        &["plane.avl", "--whole-angles", "--polars", "x"],
+    );
+    assert_eq!(polars.status.code(), Some(2));
+    // AVL's trim itself fails first, with its own words.
+    let args = ["plane.avl", "--cl", "50", "--whole-angles"];
+    let [with, without] = [&args[..], &args[..3]].map(|a| run(&runs, "trim", a));
+    assert_eq!(with.status.code(), Some(1));
+    assert_eq!(with.stderr, without.stderr);
+    assert_eq!(with.stdout, without.stdout);
+
+    // With the center of gravity 3 chords ahead AVL's elevator goes to 50
+    // degrees and more, and no turned one holds the nose up.
+    let dir = folder("trim-fails");
+    run_file(&dir, "plane", 0.0);
+    let path = dir.join("plane.run");
+    let level = std::fs::read_to_string(&path).unwrap();
+    assert!(level.contains(" X_cg      = 0\n"));
+    let ahead = level
+        .replace("case  1", "case  2")
+        .replace(" X_cg      = 0\n", " X_cg      = -3\n");
+    std::fs::write(&path, level + &ahead).unwrap();
+    let args = ["plane.avl", "--case", "all", "--cl", "1"];
+    let args = [&args[..], &["--cm-zero", "elevator", "--json"]].concat();
+    let cases = |out: &Output| -> Value { serde_json::from_slice(&out.stdout).unwrap() };
+    let avl = run(&dir, "trim", &args);
+    assert_eq!(avl.status.code(), Some(0));
+    assert_eq!(cases(&avl)["cases"].as_array().unwrap().len(), 2);
+    let whole = run(&dir, "trim", &[&args[..], &["--whole-angles"]].concat());
+    assert_eq!(whole.status.code(), Some(1));
+    let whole = cases(&whole);
+    assert_eq!(whole["cases"].as_array().unwrap().len(), 1);
+    let why = "run case 2 of plane.run: --whole-angles: Trim convergence failed";
+    assert_eq!(
+        whole["skipped"],
+        serde_json::json!([{"case": 2, "message": why}])
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+const TRIM_BLOCK: &str = " ---------------------------------------------------------------
+ Trimmed with the controls turned by their whole angles, run case 1 (VOLAR's own)
+
+                  AVL's   whole angles     difference
+  alpha       2.5646323      2.5604251     -0.0042072 (-0.16 %)
+  beta        5.0000000      5.0000000      0.0000000
+  slat        0.0000000      0.0000000      0.0000000
+  flap        0.0000000      0.0000000      0.0000000
+  aileron     6.1092549      6.0069970     -0.1022578 (-1.67 %)
+  elevator   -3.3660157     -3.3524001      0.0136155 (+0.40 %)
+  rudder     -5.5841289     -5.5965076     -0.0123787 (-0.22 %)
+  CLtot       0.6000000      0.6000000      0.0000000
+  CYtot      -0.0622149     -0.0622311     -0.0000162 (-0.03 %)
+  CDtot       0.0108560      0.0108700      0.0000140 (+0.13 %)
+  CDind       0.0108560      0.0108700      0.0000140 (+0.13 %)
+  Cltot       0.0000000      0.0000000      0.0000000
+  Cmtot       0.0000000      0.0000000      0.0000000
+  Cntot       0.0000000      0.0000000      0.0000000
+";

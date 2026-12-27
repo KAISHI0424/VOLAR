@@ -86,6 +86,43 @@ pub fn totals_json(file: &AvlFile, point: &OperatingPoint, solution: &Solution) 
     ))
 }
 
+/// A case's `controls`: each one's name and deflection.
+fn controls_of(file: &AvlFile, delcon: &[f64]) -> Value {
+    file.control_names()
+        .iter()
+        .zip(delcon)
+        .map(|(n, d)| json!({"name": n, "deflection": number(*d)}))
+        .collect()
+}
+
+/// A case's `state`: the head of the FT listing.
+fn state_of(v: &volar_aero::TotalForceValues) -> Value {
+    numbers(&[
+        ("alpha", v.alpha),
+        ("beta", v.beta),
+        ("Mach", v.mach),
+        ("pb/2V", v.pb2v),
+        ("qc/2V", v.qc2v),
+        ("rb/2V", v.rb2v),
+        ("p'b/2V", v.pb2v_s),
+        ("r'b/2V", v.rb2v_s),
+    ])
+}
+
+/// The object `whole_angle_trim` of `volar trim --whole-angles` (T3246):
+/// `state`, `controls` and `totals` of `solution` at `point`, as the case
+/// has them for AVL's own trim.
+#[must_use]
+pub fn state_json(file: &AvlFile, point: &OperatingPoint, solution: &Solution) -> Value {
+    let refs = references(&file.header);
+    let v = total_force_values(point, solution, refs, AxisOptions::default());
+    json!({
+        "state": state_of(&v),
+        "controls": controls_of(file, &point.delcon),
+        "totals": totals_of(&v),
+    })
+}
+
 /// `volar solve --json`'s object of a run case of `file`: the raw numbers
 /// the FT and FS listings print (and the C.P. as the MRF file writes it).
 pub fn solve_json(file: &AvlFile, mesh: &Mesh, s: &SolvedCase<'_>) -> Value {
@@ -93,12 +130,6 @@ pub fn solve_json(file: &AvlFile, mesh: &Mesh, s: &SolvedCase<'_>) -> Value {
     let refs = references(&file.header);
     let p = s.point;
     let v = total_force_values(p, s.solution, refs, axes);
-    let controls: Vec<Value> = file
-        .control_names()
-        .iter()
-        .zip(&p.delcon)
-        .map(|(n, d)| json!({"name": n, "deflection": number(*d)}))
-        .collect();
     let designs: Vec<Value> = file
         .design_names()
         .iter()
@@ -204,17 +235,8 @@ pub fn solve_json(file: &AvlFile, mesh: &Mesh, s: &SolvedCase<'_>) -> Value {
             "strips": mesh.strips.len(),
             "vortices": mesh.vortices.len(),
         },
-        "state": numbers(&[
-            ("alpha", v.alpha),
-            ("beta", v.beta),
-            ("Mach", v.mach),
-            ("pb/2V", v.pb2v),
-            ("qc/2V", v.qc2v),
-            ("rb/2V", v.rb2v),
-            ("p'b/2V", v.pb2v_s),
-            ("r'b/2V", v.rb2v_s),
-        ]),
-        "controls": controls,
+        "state": state_of(&v),
+        "controls": controls_of(file, &p.delcon),
         "designs": designs,
         "totals": totals_of(&v),
         "surfaces": surfaces,

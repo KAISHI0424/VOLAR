@@ -432,52 +432,7 @@
         },
         "state": {
           "description": "The state solved (the head of the FT listing)",
-          "type": "object",
-          "properties": {
-            "alpha": {
-              "description": "The angle of attack, degrees",
-              "$ref": "#/$defs/float"
-            },
-            "beta": {
-              "description": "The sideslip angle, degrees; positive with the wind from the right",
-              "$ref": "#/$defs/float"
-            },
-            "Mach": {
-              "description": "The Mach number of the Prandtl-Glauert correction",
-              "$ref": "#/$defs/float"
-            },
-            "pb/2V": {
-              "description": "The roll rate about the body x axis times Bref/2V; positive right wing down",
-              "$ref": "#/$defs/float"
-            },
-            "qc/2V": {
-              "description": "The pitch rate times Cref/2V; positive nose up",
-              "$ref": "#/$defs/float"
-            },
-            "rb/2V": {
-              "description": "The yaw rate about the body z axis times Bref/2V; positive nose right",
-              "$ref": "#/$defs/float"
-            },
-            "p'b/2V": {
-              "description": "The roll rate about the stability x axis (along the flight direction) times Bref/2V",
-              "$ref": "#/$defs/float"
-            },
-            "r'b/2V": {
-              "description": "The yaw rate about the stability z axis times Bref/2V",
-              "$ref": "#/$defs/float"
-            }
-          },
-          "required": [
-            "alpha",
-            "beta",
-            "Mach",
-            "pb/2V",
-            "qc/2V",
-            "rb/2V",
-            "p'b/2V",
-            "r'b/2V"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/state"
         },
         "controls": {
           "description": "The control deflections, in the .avl file's order",
@@ -774,6 +729,33 @@
           "description": "Only with --whole-angles (T3234): the totals of the same state with the normals turned by the controls' (and design variables') whole angles, where totals takes each deflection as AVL does, as a straight-line change",
           "$ref": "#/$defs/totals"
         },
+        "whole_angle_trim": {
+          "description": "Only with volar trim --whole-angles (T3246): the case trimmed again to the same constraints with the normals turned by the controls' whole angles, where the case itself is AVL's trim",
+          "type": "object",
+          "properties": {
+            "state": {
+              "description": "The state trimmed that way",
+              "$ref": "#/$defs/state"
+            },
+            "controls": {
+              "description": "The control deflections that trim it, in the .avl file's order",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/named"
+              }
+            },
+            "totals": {
+              "description": "The totals at that state",
+              "$ref": "#/$defs/totals"
+            }
+          },
+          "required": [
+            "state",
+            "controls",
+            "totals"
+          ],
+          "additionalProperties": false
+        },
         "convergence": {
           "description": "Only with --convergence (T1601): CL and CDind on the file's mesh, solved again with twice the vortices along the chord and the span, Richardson's first-order estimate for an endlessly fine mesh (twice + (twice - mesh)) and the file's mesh's error (mesh - extrapolated)",
           "type": "object",
@@ -860,6 +842,55 @@
         "trim",
         "warnings"
       ]
+    },
+    "state": {
+      "description": "The state solved (the head of the FT listing)",
+      "type": "object",
+      "properties": {
+        "alpha": {
+          "description": "The angle of attack, degrees",
+          "$ref": "#/$defs/float"
+        },
+        "beta": {
+          "description": "The sideslip angle, degrees; positive with the wind from the right",
+          "$ref": "#/$defs/float"
+        },
+        "Mach": {
+          "description": "The Mach number of the Prandtl-Glauert correction",
+          "$ref": "#/$defs/float"
+        },
+        "pb/2V": {
+          "description": "The roll rate about the body x axis times Bref/2V; positive right wing down",
+          "$ref": "#/$defs/float"
+        },
+        "qc/2V": {
+          "description": "The pitch rate times Cref/2V; positive nose up",
+          "$ref": "#/$defs/float"
+        },
+        "rb/2V": {
+          "description": "The yaw rate about the body z axis times Bref/2V; positive nose right",
+          "$ref": "#/$defs/float"
+        },
+        "p'b/2V": {
+          "description": "The roll rate about the stability x axis (along the flight direction) times Bref/2V",
+          "$ref": "#/$defs/float"
+        },
+        "r'b/2V": {
+          "description": "The yaw rate about the stability z axis times Bref/2V",
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "alpha",
+        "beta",
+        "Mach",
+        "pb/2V",
+        "qc/2V",
+        "rb/2V",
+        "p'b/2V",
+        "r'b/2V"
+      ],
+      "additionalProperties": false
     },
     "totals": {
       "type": "object",
