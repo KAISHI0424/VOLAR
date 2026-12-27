@@ -280,8 +280,11 @@ export function namesFor(answer, id) {
 /** T2733: the columns that hold a MIL-F-8785C level (volar_io::sweep::LEVEL_COLUMNS). */
 export const LEVEL_COLUMNS = ["sp_level", "dutch_roll_level", "phugoid_level", "roll_level", "spiral_level", "roll_spiral_level"];
 
-/** T3259: a column of the flow that a surface gets from the others (volar_io::sweep::downwash_surface). */
-const DOWNWASH = /^downwash\(.+\)$/;
+/**
+ * T3259, T3277: a column about one surface or body (volar_io::sweep::part_column):
+ * the flow it gets from the others, or its part of a derivative.
+ */
+const OF_PART = /^(downwash|C[LYDlmn][abpqr])\(.+\)$/;
 
 /** T2597: whether `volar sweep` builds the modes' system for column `name` (T1554, T1283, T1905). */
 export function isModeColumn(name) {
@@ -312,8 +315,8 @@ export function unknownNames(answer, id, names) {
     return {};
   }
   // T3259: a surface's name is known only when the model reads.
-  const surfaces = known.some((k) => DOWNWASH.test(k));
-  const unknown = names.filter((n) => !known.includes(n) && (surfaces || !DOWNWASH.test(n)));
+  const surfaces = known.some((k) => OF_PART.test(k));
+  const unknown = names.filter((n) => !known.includes(n) && (surfaces || !OF_PART.test(n)));
   // T3249: the header values that the base run case has its own of.
   const held = id === "output.sensitivities" ? heldPaths(answer, id) : new Map();
   const refused = names.filter((n) => held.has(n)).map((n) => held.get(n));
@@ -1313,7 +1316,7 @@ export function bestLines(reply, answer) {
  * file's columns that have sensitivities, else AVL's totals and derivatives.
  */
 export function strongestOutputs(answer) {
-  const without = (c) => isModeColumn(c) || DOWNWASH.test(c) || /^(past_mcr|\w+_mesh_error)$/.test(c);
+  const without = (c) => isModeColumn(c) || OF_PART.test(c) || /^(past_mcr|\w+_mesh_error)$/.test(c);
   const own = (answer?.sweep?.columns ?? []).map((c) => c.name).filter((c) => !without(c));
   return own.length > 0
     ? own

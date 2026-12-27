@@ -185,8 +185,10 @@ without their category and class, and `LEVEL_WORDS` says what each number 1 to 4
 means, as `volar sweep --summary` and Python's `volar.LEVELS` give it
 (T1987). `PAST_MCR` and the `MESH_ERRORS` columns (`CL_mesh_error`,
 `CDind_mesh_error`; T2828, `convergence::Doubled`, set up once for the points that share a setup, T2829) go this
-way too (docs/sweep.md), as do a surface's `DOWNWASH_COLUMN` (T3259: `downwash_surface`
-gives the name in one, `lag::NormalwashParts::from_others` its value), and so does a sweep with section polars (T2992): its
+way too (docs/sweep.md), as do the `PART_COLUMNS` about one surface or body: `part_column` gives the name
+in one and its `PartValue`, the flow the surface gets from the others (T3259,
+`lag::NormalwashParts::from_others`) or its part of one of the
+`PART_DERIVATIVES` (T3277, `Solution::shares`), and so does a sweep with section polars (T2992): its
 `PolarBase` holds the side file's tables and what the strips' Reynolds
 numbers need, and the table gets `WAVE_DRAG_COLUMN` (`cdw`) and
 `volar_aero::polar::CLAMPED_COLUMN`. A `RunSweepError`

@@ -4803,11 +4803,11 @@ fn lag_pair_names_are_checked_against_the_model() {
     );
 }
 
-/// T3259: the `downwash(...)` columns of the model's surfaces: offered as you
-/// type and in the form, explained on hover, a wrong surface marked in `volar
-/// sweep`'s words with a quick fix to the one meant.
+/// T3259, T3277: the columns about one surface or body of the model: offered
+/// as you type and in the form, explained on hover, a wrong name marked in
+/// `volar sweep`'s words with a quick fix to the one meant.
 #[test]
-fn downwash_columns_follow_the_models_surfaces() {
+fn part_columns_follow_the_models_surfaces() {
     use lsp_types::Position;
     let beside = volar_testdata::runs_dir().join("wash.sweep.toml");
     let text = |columns: &str| {
@@ -4821,9 +4821,11 @@ fn downwash_columns_follow_the_models_surfaces() {
         "downwash(Horizontal tail)",
         "downwash(Vertical tail)",
     ];
-    let every: Vec<String> = (volar_lsp::sweep::column_names().into_iter())
-        .chain(of_bd.map(String::from))
-        .collect();
+    let mut every = volar_lsp::sweep::column_names();
+    every.extend(of_bd.map(String::from));
+    for name in ["WING", "Horizontal tail", "Vertical tail", "Fuse pod"] {
+        every.extend(volar_io::sweep::PART_DERIVATIVES.map(|d| format!("{d}({name})")));
+    }
     let good = text("\"downwash(Horizontal tail)\", \"CL\"");
     let errors = |t: &str, at: Option<&std::path::Path>| -> Vec<(u32, String)> {
         (sweep_diagnostics_at(t, at).into_iter())
@@ -4866,11 +4868,35 @@ fn downwash_columns_follow_the_models_surfaces() {
                    degrees along its own normal (negative for a downwash)";
     let tail = items.iter().find(|i| i.label == of_bd[1]).unwrap();
     assert_eq!(tail.detail.as_deref(), Some(meaning));
+    for (column, meaning) in [
+        (
+            "Cma(Fuse pod)",
+            "what `Fuse pod` adds to dCm/dalpha, per radian",
+        ),
+        ("CYb(WING)", "what `WING` adds to dCY/dbeta, per radian"),
+        ("Clp(WING)", "what `WING` adds to dCl/d(pb/2V)"),
+        ("CDq(WING)", "what `WING` adds to dCD/d(qc/2V)"),
+        (
+            "Cnr(Vertical tail)",
+            "what `Vertical tail` adds to dCn/d(rb/2V)",
+        ),
+    ] {
+        assert_eq!(volar_lsp::sweep::column_meaning(column), meaning);
+    }
     let hover = volar_lsp::sweep::sweep_hover_at(&good, Some(&beside), Position::new(8, 20));
     let Some(lsp_types::HoverContents::Markup(m)) = hover.map(|h| h.contents) else {
         panic!("no hover");
     };
     assert_eq!(m.value, format!("**{}**: {meaning}.", of_bd[1]));
+
+    // A part of a derivative: the bodies are named too.
+    let part = text("\"Cma(Fuse pd)\"");
+    let mark = format!(
+        "column `Cma(Fuse pd)`: no surface or body is named `Fuse pd` {}; did you mean `Fuse pod`?",
+        has.replace(')', ", Fuse pod)")
+    );
+    assert_eq!(errors(&part, Some(&beside)), [(8, mark)]);
+    assert_eq!(errors(&part, None), []);
 
     // The fix writes the name meant.
     let uri = volar_lsp::diagnostics::path_to_uri(&beside).unwrap();

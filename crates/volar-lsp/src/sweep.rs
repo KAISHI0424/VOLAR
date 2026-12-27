@@ -89,7 +89,7 @@ pub fn sweep_fixes(
     let names = column_names();
     let all: Vec<&str> = names.iter().map(String::as_str).collect();
     for (name, &line) in s.columns.iter().zip(&s.column_lines) {
-        let known = names.contains(name) || volar_io::sweep::downwash_surface(name).is_some();
+        let known = names.contains(name) || volar_io::sweep::part_column(name).is_some();
         if !known && in_range(line - 1) {
             out.extend(fixes_at(
                 &lines,
@@ -102,11 +102,11 @@ pub fn sweep_fixes(
         }
     }
     let model = read_model(&s, path);
-    // T3259: a downwash column of a surface that the model does not have.
-    let of_model = (model.as_ref()).map_or(Vec::new(), volar_io::sweep::downwash_columns);
+    // T3259: a column about a surface that the model does not have.
+    let of_model = (model.as_ref()).map_or(Vec::new(), volar_io::sweep::part_columns);
     let near: Vec<&str> = of_model.iter().map(String::as_str).collect();
     for (name, &line) in s.columns.iter().zip(&s.column_lines) {
-        let error = (model.as_ref()).and_then(|m| volar_io::sweep::downwash_error(m, name));
+        let error = (model.as_ref()).and_then(|m| volar_io::sweep::part_column_error(m, name));
         if error.is_some() && in_range(line - 1) {
             let meant = volar_io::sweep::column_meant(name, &near);
             out.extend(fixes_at(
@@ -962,7 +962,7 @@ pub fn sweep_path_completion(
         return Vec::new();
     }
     if columns {
-        let of_model = (model.as_ref()).map_or(Vec::new(), volar_io::sweep::downwash_columns);
+        let of_model = (model.as_ref()).map_or(Vec::new(), volar_io::sweep::part_columns);
         return (column_names().into_iter().chain(of_model))
             .map(|c| lsp_types::CompletionItem {
                 detail: Some(column_meaning(&c)),
@@ -3406,10 +3406,10 @@ fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, 
         let message = volar_io::sweep::lag_pair_error(&avl, pair)?;
         Some((line, message))
     });
-    // T3259: the downwash columns' surface names.
+    // T3259, T3277: the names in the columns about one surface.
     let columns = s.columns.iter().zip(&s.column_lines);
     let columns = columns.filter_map(|(c, &line)| {
-        let message = volar_io::sweep::downwash_error(&avl, c)?;
+        let message = volar_io::sweep::part_column_error(&avl, c)?;
         Some((line, message))
     });
     // T3242: header values that the base run case holds its own of.
@@ -3502,11 +3502,11 @@ fn all_cases(
     answer["cases"].as_array().cloned().unwrap_or_default()
 }
 
-/// T3259: [`column_names`] and the `downwash(...)` columns of the model that
+/// T3259: [`column_names`] and the columns about one surface of the model that
 /// the sweep `s` at `path` names, when it reads.
 fn columns_of(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
     let model = read_model(s, path);
-    let of_model = model.as_ref().map(volar_io::sweep::downwash_columns);
+    let of_model = model.as_ref().map(volar_io::sweep::part_columns);
     let mut names = column_names();
     names.extend(of_model.unwrap_or_default());
     names
@@ -3519,8 +3519,8 @@ const OTHER_COLUMNS: usize = 23;
 /// derivatives (`volar_aero::sweep::OUTPUTS`, `DERIVATIVES`), the moments as
 /// AVL prints them (T2595, `PRINTED_MOMENTS`), `past_mcr` (T2680), the mesh errors (T2828, `MESH_ERRORS`), then the mode
 /// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap`, `sp_level`, `dutch_roll.phi_beta`, `dutch_roll.omega2_phi_beta`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level` and `roll_spiral_level`); a test
-/// checks they are the CLI's. A model's `downwash(...)` columns
-/// (`volar_io::sweep::downwash_columns`, T3259) are not among them.
+/// checks they are the CLI's. The columns about one surface of the model
+/// (`volar_io::sweep::part_columns`, T3259, T3277) are not among them.
 pub fn column_names() -> Vec<String> {
     const OUTPUTS: [&str; OTHER_COLUMNS] = [
         "CL",
@@ -3583,11 +3583,23 @@ pub fn column_names() -> Vec<String> {
 /// line, as the completion's detail.
 #[must_use]
 pub fn column_meaning(column: &str) -> String {
-    // T3259.
-    if let Some(name) = volar_io::sweep::downwash_surface(column) {
-        return format!(
-            "the flow that `{name}` gets from the other surfaces and the bodies, degrees along its own normal (negative for a downwash)"
-        );
+    // T3259, T3277.
+    if let Some((value, name)) = volar_io::sweep::part_column(column) {
+        use volar_io::sweep::{PART_DERIVATIVES, PartValue};
+        let PartValue::Derivative(k) = value else {
+            return format!(
+                "the flow that `{name}` gets from the other surfaces and the bodies, degrees along its own normal (negative for a downwash)"
+            );
+        };
+        let coefficient = &PART_DERIVATIVES[k][..2];
+        let by = [
+            "dalpha, per radian",
+            "dbeta, per radian",
+            "d(pb/2V)",
+            "d(qc/2V)",
+            "d(rb/2V)",
+        ][k % 5];
+        return format!("what `{name}` adds to d{coefficient}/{by}");
     }
     let fixed = match column {
         "CL" => "the lift coefficient",
@@ -4144,7 +4156,7 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
             let all: Vec<&str> = names.iter().map(String::as_str).collect();
             // T1943: every such column, each on its line.
             let unknown =
-                |c: &String| !names.contains(c) && volar_io::sweep::downwash_surface(c).is_none();
+                |c: &String| !names.contains(c) && volar_io::sweep::part_column(c).is_none();
             for k in (0..s.columns.len()).filter(|&k| unknown(&s.columns[k])) {
                 d.push(diagnostics::line_diagnostic(
                     text,
@@ -4154,7 +4166,7 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                         "[output] column `{}` is none of {}, {} and the mode columns {}{}",
                         s.columns[k],
                         names[..OTHER_COLUMNS].join(", "),
-                        volar_io::sweep::DOWNWASH_COLUMN,
+                        volar_io::sweep::PART_COLUMNS,
                         names[OTHER_COLUMNS..].join(", "),
                         volar_io::sweep::column_hint(&s.columns[k], &all)
                     ),

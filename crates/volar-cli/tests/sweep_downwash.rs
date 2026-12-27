@@ -341,7 +341,7 @@ fn a_surface_that_is_not_there_is_refused_on_its_line() {
         let (_, err) = volar(&d, &["sweep", "s.toml"], 1);
         let start = format!("volar sweep: line 10: [output] column `{column}` is none of CL, ");
         assert!(err.starts_with(&start), "{err}");
-        assert!(err.contains(", CDind_mesh_error, downwash(SURFACE) and the mode columns "));
+        assert!(err.contains(", CDind_mesh_error, downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE) and the mode columns "));
     }
     // `volar check` tells every wrong one.
     sweep("\"downwash(A)\", \"nope\", \"downwash(B)\"");

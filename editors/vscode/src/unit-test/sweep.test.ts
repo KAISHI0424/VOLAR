@@ -2366,11 +2366,11 @@ test("T2611: a path whose surface name holds a space stays one name", async () =
   });
 });
 
-test("T3259: the downwash columns of the model's surfaces", async () => {
+test("T3259, T3277: the columns about one surface or body of the model", async () => {
   const f = await form();
   const full = answer("full") as Answer & { sweep: Record<string, unknown>; columns: string[] };
   // A surface's name may hold spaces and brackets: they stay in the column.
-  const value = ["CL", "downwash(Outer Wing)", "downwash(Tail (low))", "Cm"];
+  const value = ["CL", "downwash(Outer Wing)", "downwash(Tail (low))", "Cma(Fuse pod)", "Cm"];
   for (const text of [value.join(", "), value.join(" "), ` ${value.join(" , ")},`]) {
     assert.deepStrictEqual(f.changeOf(full, "output.columns", text), {
       change: { op: "set", table: "output", key: "columns", value },
@@ -2388,7 +2388,8 @@ test("T3259: the downwash columns of the model's surfaces", async () => {
     "`downwash(Stb)` is not a column volar sweep knows; for `downwash(Stb)` did you mean `downwash(Stab)`?",
   );
   // The model did not read: no surface is known, so none is refused.
-  assert.strictEqual(note(["downwash(Stb)"], full.columns), undefined);
+  assert.strictEqual(note(["downwash(Stb)", "Cnb(Fin)", "CYr(Fin)"], full.columns), undefined);
+  assert.strictEqual(note(["Cnx(Fin)"], full.columns)?.startsWith("`Cnx(Fin)` is not a column"), true);
   assert.strictEqual(note(["downwash"], full.columns)?.startsWith("`downwash` is not a column"), true);
   // It needs no mass file, whatever its surface is called.
   const uses = { uses: { mass: null, run: null } };
@@ -2514,7 +2515,7 @@ test("T2643: the strongest dimensions and the parameter each becomes", async () 
   assert.strictEqual(f.strongestOutputs(named(["phugoid.zeta"]))[0], "CL");
   assert.strictEqual(f.strongestOutputs(null).length, 14);
   // Nor one that has no sensitivities.
-  const without = ["past_mcr", "CL_mesh_error", "CDind_mesh_error", "downwash(Outer Wing)"];
+  const without = ["past_mcr", "CL_mesh_error", "CDind_mesh_error", "downwash(Outer Wing)", "Cma(Stab)"];
   assert.deepStrictEqual(f.strongestOutputs(named([...without, "Cl_std"])), ["Cl_std"]);
   assert.strictEqual(f.strongestOutputs(named(without))[0], "CL");
 

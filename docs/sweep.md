@@ -533,6 +533,19 @@ counts with it. The columns stand after the mesh errors, the table also has
 the `iterations` column, and they have no sensitivity columns. Tests:
 `crates/volar-cli/tests/sweep_downwash.rs`.
 
+### One surface's part of a derivative
+
+The `[output]` column `DERIVATIVE(SURFACE)` (T3277), such as `Cma(Stab)` or
+`Cnb(Fin)`, holds what the surface (with its `YDUPLICATE` image) or body adds
+to the derivative at each point, as `volar derivs --by-surface` lists it: any
+of `CL`, `CY`, `CD`, `Cl`, `Cm` and `Cn` by `a`, `b`, `p`, `q` or `r`, in the
+`ST` listing's axes and signs. A sweep over a fin's height then shows what the
+fin gives and what the fuselage takes. The parts of one derivative add up to
+the whole airplane's (without the header's `CDp`). A name that no surface or
+body has, or that two have, and a `NOLOAD` surface are refused on their line.
+The columns stand with the `downwash(...)` ones, in the file's order. Tests:
+`crates/volar-cli/tests/sweep_part_columns.rs`.
+
 ### Mode columns
 
 The `[output]` columns may also ask for each point's eigenmodes (T1554,
