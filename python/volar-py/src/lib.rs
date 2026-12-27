@@ -2733,6 +2733,7 @@ fn response<'py>(
                     control: sweep.control,
                     gain: sweep.per_unit(sweep.gains[0]),
                     washout,
+                    servo: None,
                 };
                 let plant = (&system.a, &system.b[..]);
                 let answer = at_work.response(plant, (&inputs, &u), doublet, &times);

@@ -395,6 +395,7 @@ fn a_damper_at_work_matches_the_library() {
                     control: column,
                     gain: if degrees { gain.to_degrees() } else { gain },
                     washout,
+                    servo: None,
                 };
                 let x = d.response(plant, (columns, u), half, &t);
                 let want = match degrees {

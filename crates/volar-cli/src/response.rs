@@ -302,6 +302,7 @@ pub fn run(
                         control: d.control,
                         gain: d.per_unit(gain),
                         washout: d.washout,
+                        servo: None,
                     };
                     let mut own = serde_json::json!({
                         "control": controls[d.control],

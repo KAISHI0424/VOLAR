@@ -6,84 +6,18 @@
 
 mod common;
 
-use common::inputs_of;
-use faer::linalg::solvers::Solve;
-use faer::{Mat, c64};
+use common::loops::{each_loop, every, furthest, newton_step, washout};
+use faer::c64;
 use volar_dyn::eigen::{Eigenvalue, eigenvalues};
 use volar_dyn::response::{
     NWASHED, bode_summary, closed_loop, closed_loop_mode, frequency_response, log_frequencies,
     loop_margins, washed_loop, washed_loop_margins, washed_loop_mode,
 };
-use volar_dyn::sysmat::{NSYS, StateSpace, sysmat};
-use volar_testdata::{SYS_CASES, sys_dump};
+use volar_dyn::sysmat::NSYS;
 
 /// The time constants looked at, from much faster to much slower than the
 /// samples' modes, in s.
 const TIMES: [f64; 5] = [0.01, 0.3, 1.0, 4.0, 200.0];
-
-/// Every eigenvalue, without AVL's limit on their size.
-fn every<const N: usize>(a: &[[f64; N]; N]) -> Vec<Eigenvalue> {
-    eigenvalues(a, 0.0, 1.0, 1.0).unwrap()
-}
-
-/// The step that Newton's method takes from `s` on the determinant of
-/// `M(s) = sI - A + k H(s) b e^T`, `1 / tr(M^-1 dM/ds)`: how far the nearest
-/// zero of the determinant is.
-fn newton_step(system: &StateSpace, at: (usize, usize), k: f64, t: f64, s: c64) -> f64 {
-    let one = c64::new(1.0, 0.0);
-    let filter = s * t / (s * t + one);
-    let slope = one * t / ((s * t + one) * (s * t + one));
-    let build = |diagonal: c64, by: c64, a: f64| {
-        Mat::<c64>::from_fn(NSYS, NSYS, |i, j| {
-            let own = c64::new(-a * system.a[i][j], 0.0);
-            let own = if i == j { own + diagonal } else { own };
-            if j == at.0 {
-                own + by * (k * system.b[i][at.1])
-            } else {
-                own
-            }
-        })
-    };
-    let m = build(s, filter, 1.0).partial_piv_lu();
-    let x = m.solve(&build(one, slope, 0.0));
-    let trace = (0..NSYS).fold(c64::new(0.0, 0.0), |sum, i| sum + x[(i, i)]);
-    1.0 / trace.re.hypot(trace.im)
-}
-
-/// The largest distance from one of `of` to the nearest of `to`, relative to
-/// its size, or to 1 1/s when that is larger.
-fn furthest(of: &[Eigenvalue], to: &[Eigenvalue]) -> f64 {
-    let far = of.iter().map(|e| {
-        let near = to.iter().map(|o| (e.re - o.re).hypot(e.im - o.im));
-        near.fold(f64::INFINITY, f64::min) / e.re.hypot(e.im).max(1.0)
-    });
-    far.fold(0.0, f64::max)
-}
-
-/// Runs `look` on every sample's first case, control and one of the first
-/// eight states with a gain of each sign that is neither tiny nor huge for it.
-fn each_loop(mut look: impl FnMut(&str, &StateSpace, (usize, usize), f64)) {
-    for name in SYS_CASES {
-        let system = sysmat(&inputs_of(&sys_dump(name).unwrap()[0].state)).unwrap();
-        for control in 0..system.b[0].len() {
-            for state in 0..8 {
-                // The gain that moves the state's own damping by 0.5 1/s, or
-                // the fastest other state's rate where it has none.
-                let own = system.b[state][control].abs();
-                let most = system.b[..8]
-                    .iter()
-                    .fold(0.0, |m: f64, b| m.max(b[control].abs()));
-                let size = if own > 1e-3 * most { own } else { most };
-                if size == 0.0 {
-                    continue;
-                }
-                for k in [0.5 / size, -0.5 / size] {
-                    look(name, &system, (state, control), k);
-                }
-            }
-        }
-    }
-}
 
 #[test]
 fn the_eigenvalues_are_the_zeros_of_the_determinant() {
@@ -116,7 +50,10 @@ fn the_eigenvalues_are_the_zeros_of_the_determinant() {
             let size: f64 = found.iter().map(|e| e.re.abs()).sum();
             assert!((sum - trace).abs() <= 1e-12 * size, "{name} {at:?} {t}");
             for e in found.iter().filter(|e| e.re != 0.0 || e.im != 0.0) {
-                let step = newton_step(system, at, k, t, c64::new(e.re, e.im));
+                let step = {
+                    let z = c64::new(e.re, e.im);
+                    newton_step(system, at, k, washout(t, z), z)
+                };
                 let off = step / e.re.hypot(e.im);
                 worst = worst.max(off);
                 assert!(off <= 1e-9, "{name} {at:?} k {k} T {t}: {e:?} off {off:e}");

@@ -1077,8 +1077,8 @@ pub fn washed_loop(
 }
 
 /// A damper at work in a time response (T3355): a control that moves by minus
-/// `gain` times a state, the loop of [`closed_loop`], or of [`washed_loop`]
-/// with a washout filter in it.
+/// `gain` times a state, the loop of [`closed_loop`], of [`washed_loop`] with a
+/// washout filter in it, or of [`lagged_loop`] with a servo.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Damper {
     /// The state that it feels, SYSMAT's index.
@@ -1089,6 +1089,9 @@ pub struct Damper {
     pub gain: f64,
     /// The time constant of the washout filter, in seconds.
     pub washout: Option<f64>,
+    /// The time constant of the control's servo, in seconds: the control then
+    /// follows the damper with a lag, as [`lagged_loop`] has it (T3360).
+    pub servo: Option<f64>,
 }
 
 /// What [`Damper::response`] gives, a row per time.
@@ -1113,7 +1116,7 @@ impl Damper {
     /// A `gain` of zero is the airplane alone, bit for bit.
     ///
     /// # Panics
-    /// As [`step_response`] and [`washed_loop`].
+    /// As [`step_response`], [`washed_loop`] and [`lagged_loop`].
     #[must_use]
     pub fn response(
         &self,
@@ -1129,13 +1132,27 @@ impl Damper {
             moved: states.iter().map(|x| by(x[self.state])).collect(),
             states,
         };
-        match self.washout {
+        match (self.washout, self.servo) {
             _ if self.gain == 0.0 => plain(answer(a, inputs, u, half, times)),
-            None => {
+            (t, Some(servo)) => {
+                let lags = (t.unwrap_or(f64::INFINITY), servo);
+                let lagged = lagged_loop(a, b, at, self.gain, lags);
+                // The input reaches neither the filter nor the servo.
+                let mut inputs = inputs.to_vec();
+                inputs.extend([vec![0.0; u.len()], vec![0.0; u.len()]]);
+                let all = answer(&lagged, &inputs, u, half, times);
+                DampedResponse {
+                    states: (all.iter())
+                        .map(|x| std::array::from_fn(|i| x[i]))
+                        .collect(),
+                    moved: all.iter().map(|x| x[NLAGGED - 1]).collect(),
+                }
+            }
+            (None, None) => {
                 let closed = closed_loop(a, b, at, self.gain);
                 plain(answer(&closed, inputs, u, half, times))
             }
-            Some(t) => {
+            (Some(t), None) => {
                 let washed = washed_loop(a, b, at, self.gain, t);
                 // The input does not reach the filter's own state.
                 let mut inputs = inputs.to_vec();
@@ -1165,6 +1182,49 @@ fn answer<const N: usize>(
         Some(half) => doublet_response(a, b, u, half, times),
         None => step_response(a, b, u, times),
     }
+}
+
+/// The states of [`lagged_loop`]: the airplane's, the washout filter's and the
+/// servo's.
+pub const NLAGGED: usize = NSYS + 2;
+
+/// The system of [`washed_loop`] with a servo in the loop too (T3360): the
+/// control does not follow what the damper asks for at once but with a lag of
+/// the first order, `1 / (S s + 1)` with `servo` the time constant `S` in
+/// seconds. The washout's `t` may be endless, for none.
+///
+/// The last state is how far the damper has moved the control, `d`, with
+/// `dd/dt = (-k (x - y) - d) / servo`, `x` and `y` as there. Towards a `servo`
+/// of zero the loop is that without it. A slow servo takes the damper's
+/// movements late and small, which makes it weaker and in the end harmful.
+///
+/// # Panics
+/// As [`washed_loop`], or when `servo` is not a number above zero.
+#[must_use]
+pub fn lagged_loop(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    (state, control): (usize, usize),
+    k: f64,
+    (t, servo): (f64, f64),
+) -> [[f64; NLAGGED]; NLAGGED] {
+    assert!(t > 0.0, "a washout filter's time constant of {t} s");
+    assert!(
+        servo > 0.0 && servo.is_finite(),
+        "a servo's time constant of {servo} s"
+    );
+    let (filter, moved) = (NSYS, NSYS + 1);
+    let mut lagged = [[0.0; NLAGGED]; NLAGGED];
+    for ((row, a), b) in lagged.iter_mut().zip(a).zip(b) {
+        row[..NSYS].copy_from_slice(a);
+        row[moved] = b[control];
+    }
+    lagged[filter][state] = 1.0 / t;
+    lagged[filter][filter] = -1.0 / t;
+    lagged[moved][state] = -k / servo;
+    lagged[moved][filter] = k / servo;
+    lagged[moved][moved] = -1.0 / servo;
+    lagged
 }
 
 /// A mode is outside a loop when the loop's gain moves its eigenvalue by less
