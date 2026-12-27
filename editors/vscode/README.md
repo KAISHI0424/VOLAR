@@ -909,7 +909,8 @@ The line under each field while it has no note (T1981):
 - **VOLAR: Run Case** runs one run case of the `.avl` file (a click on a run
   case in the VOLAR Model tree does the same) and shows its results. From the
   `.run` file it runs the case the cursor is in, on the `.avl` file of the
-  same name.
+  same name. The same case asked for again (a save, say) ends the run before it;
+  a run of more than five seconds shows a notification with **Cancel**.
   **VOLAR: Trim** and **VOLAR: Trim to This CL...** trim the case first;
   **VOLAR: Show Modes** adds its eigenvalues and mode shapes.
 - **Over speed** above the Modes table draws the run case's modes over its
