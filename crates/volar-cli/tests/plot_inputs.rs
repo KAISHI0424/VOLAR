@@ -213,7 +213,7 @@ fn the_locus_curves_inputs_are_what_volar_gives() {
     let cli = std::path::Path::new(env!("CARGO_BIN_EXE_volar"));
     let damper = json!({"parameter": "loop", "control": "elevator", "state": "q",
         "degrees": true, "range": "-1:1:21", "crossings": true});
-    let few = json!({"parameter": "speed", "range": "3:6:7"});
+    let few = json!({"parameter": "speed", "range": "3:6:7", "crossings": true});
     for (kind, sweep, levels) in [
         (
             "speed",

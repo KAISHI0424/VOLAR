@@ -2066,7 +2066,9 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// the two rows, the mode's `name`, its `frequency` in rad/s (0 for a real root)
 /// and what it `turns`. `levels` ("A,IIL" and the like, as `volar.modes` takes
 /// it) adds `levels`, a list per row with each column's MIL-F-8785C level ("one",
-/// "two", "three" or "worse"), None where `names` is. `eig=PATH` also writes the
+/// "two", "three" or "worse"), None where `names` is; with both, `level_changes`
+/// is a dict per place where a mode changes its level: the `value`, the mode's
+/// `name` and the levels it goes `from` and `to`. `eig=PATH` also writes the
 /// rows as AVL's eigenvalue file, a run case per row, which AVL's MODE menu lays
 /// over its root plot (its `D`), as `volar locus --eig` does; a file there
 /// already is kept (FileExistsError) unless `force=True`. Raises ValueError with
@@ -2107,7 +2109,8 @@ fn locus<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::{Complex64, PyArray1, PyArray2};
     use volar_cli::locus_rows::{
-        GainSweep, Swept, crossings_json, locus_rows, row_levels, sweep_crossings, trims_json,
+        GainSweep, Swept, crossings_json, level_changes_json, locus_rows, row_levels,
+        sweep_crossings, sweep_level_changes, trims_json,
     };
     let refuse = |text: String| Err(PyValueError::new_err(text));
     let (name, values) = match (speed, mass, cg, gain) {
@@ -2181,15 +2184,16 @@ fn locus<'py>(
     let label = swept
         .as_ref()
         .map_or(volar_cli::dynamics::X_CG, Swept::label);
-    let (title, rows, trims, found) = match swept.as_mut() {
+    let (title, rows, trims, (found, changes)) = match swept.as_mut() {
         None => {
             let setup = args.setup()?;
-            let asked = (approximate, crossings);
+            let asked = (approximate, crossings, levels);
             let of = || volar_cli::modes_json::file_cg_locus(&path, case, &setup, &values, asked);
             let locus = py.detach(of).map_err(PyValueError::new_err)?;
             warn_notes(py, &path, case, &locus.case)?;
             let trims = side_file.is_some().then(|| trims_json(&locus.trimmed));
-            (locus.case.title, locus.rows, trims, locus.crossings)
+            let found = (locus.crossings, locus.level_changes);
+            (locus.case.title, locus.rows, trims, found)
         }
         Some(swept) if trim_each => {
             let setup = args.setup()?;
@@ -2197,7 +2201,7 @@ fn locus<'py>(
                 .detach(|| volar_cli::modes_json::file_trimmed_locus(&path, case, &setup, swept))
                 .map_err(PyValueError::new_err)?;
             warn_notes(py, &path, case, &built)?;
-            (built.title, rows, Some(trims_json(&trims)), None)
+            (built.title, rows, Some(trims_json(&trims)), (None, None))
         }
         Some(swept) => {
             let built = args.of_case(py, &path, case)?;
@@ -2213,7 +2217,12 @@ fn locus<'py>(
             let find = || sweep_crossings(&built.case, &built.run_name, swept, approximate);
             let found = crossings.then(|| py.detach(find)).transpose();
             let found = found.map_err(PyValueError::new_err)?;
-            (built.title, rows, None, found)
+            let changes = levels.filter(|_| crossings).map(|l| {
+                let (case, run) = (&built.case, &built.run_name);
+                py.detach(|| sweep_level_changes(case, run, swept, approximate, l))
+            });
+            let changes = changes.transpose().map_err(PyValueError::new_err)?;
+            (built.title, rows, None, (found, changes))
         }
     };
     if let Some(eig) = &eig {
@@ -2258,6 +2267,10 @@ fn locus<'py>(
     }
     if let Some(l) = levels {
         d.set_item("levels", json_loads(py, &row_levels(&rows, l))?)?;
+    }
+    if let Some(changes) = changes {
+        let changes = level_changes_json(&changes);
+        d.set_item("level_changes", json_loads(py, &changes)?)?;
     }
     Ok(d)
 }

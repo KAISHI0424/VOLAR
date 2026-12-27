@@ -203,7 +203,10 @@ export function sweepCurves(result) {
   const crossings = result.crossings ?? [];
   // T3335: the category and class that the levels are for.
   const levels = result.levels ?? null;
-  return { case: result.case, name, trims, from: values[0], to: values.at(-1), lines, dots, crossings, levels };
+  // T3339: and where a mode changes its level.
+  const changes = result.level_changes ?? [];
+  const [from, to] = [values[0], values.at(-1)];
+  return { case: result.case, name, trims, from, to, lines, dots, crossings, levels, changes };
 }
 
 /** T3335: MIL-F-8785C's levels from the best: their names in the JSON and in words, as `volar locus --levels` has them. */

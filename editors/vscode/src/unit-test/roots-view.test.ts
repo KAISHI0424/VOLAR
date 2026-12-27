@@ -741,8 +741,11 @@ test("T3335: the levels of a sweep's modes: the marks of what is below Level 1, 
   assert.deepStrictEqual(view.levelLines(curves), [
     "MIL-F-8785C levels over velocity, category B, class I (marked: square level 2, triangle level 3, cross worse)",
     ...["roll", "short period", "Dutch roll", "spiral"].map((n) => `the ${n}: level 1 (satisfactory) from 3 to 6`),
-    "the phugoid: worse than Level 3 at 3, level 3 (controllable) at 3.5, level 2 (acceptable) at 4, level 1 (satisfactory) from 4.5 to 6",
+    "the phugoid: worse than Level 3 at 3, level 3 (controllable) at 3.5, level 2 (acceptable) at 4, level 1 (satisfactory) from 4.5 to 6; it changes at 3.4497, 3.6254, 4.2897",
   ]);
+  // T3339: a server of an older version gives no such values.
+  const older = view.levelLines(sweepCurves({ ...result, level_changes: undefined })) as string[];
+  assert.ok(older[5].endsWith(" from 4.5 to 6") && !older.some((l) => l.includes("changes")));
 
   // A mark on the phugoid's dots at 3, 3.5 and 4, in both plots.
   const size = { width: 900, height: 400 };

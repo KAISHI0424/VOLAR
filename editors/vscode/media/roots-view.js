@@ -62,7 +62,8 @@ function levelMark(x, y, level, colour) {
 /**
  * T3335: the lines on the levels of `curves`: what they are for and what the
  * marks stand for, and each mode's levels over the swept value as `volar locus
- * --levels` prints them; none without levels.
+ * --levels` prints them, with the values at which it changes them; none
+ * without levels.
  */
 export function levelLines(curves) {
   const given = curves?.levels ?? null;
@@ -72,10 +73,12 @@ export function levelLines(curves) {
   const place = ({ from, to }) => (from === to ? `at ${short(from)}` : `from ${short(from)} to ${short(to)}`);
   return [
     `MIL-F-8785C levels over ${curves.name}, category ${given.category}, class ${given.class.replace(/^II(?=[LC]$)/, "II-")} (marked: square level 2, triangle level 3, cross worse)`,
-    ...levelSpans(curves).map(
-      ([name, spans]) =>
-        `the ${modeName({ name })}: ${spans.map((s) => `${LEVELS[s.level][1]} ${place(s)}`).join(", ")}`,
-    ),
+    ...levelSpans(curves).map(([name, spans]) => {
+      // T3339: the values between the dots at which it changes them.
+      const at = curves.changes.filter((c) => c.name === name).map((c) => short(c.value));
+      const found = at.length === 0 ? "" : `; it changes at ${at.join(", ")}`;
+      return `the ${modeName({ name })}: ${spans.map((s) => `${LEVELS[s.level][1]} ${place(s)}`).join(", ")}${found}`;
+    }),
   ];
 }
 

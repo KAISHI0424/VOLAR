@@ -349,7 +349,7 @@ suite("Root locus panel", () => {
       assert.match(lines[0], /^MIL-F-8785C levels over velocity, category B, class I \(marked: /);
       assert.strictEqual(
         lines[5],
-        "the phugoid: worse than Level 3 at 3, level 3 (controllable) at 3.5, level 2 (acceptable) at 4, level 1 (satisfactory) from 4.5 to 6",
+        "the phugoid: worse than Level 3 at 3, level 3 (controllable) at 3.5, level 2 (acceptable) at 4, level 1 (satisfactory) from 4.5 to 6; it changes at 3.4497, 3.6254, 4.2897",
       );
       // T3336: another setting finds the roots and the curves on show again: of another class, and without levels.
       const other = drawn("another class", (d) => d.levels.includes(", category A, class II-L "));

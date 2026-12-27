@@ -3692,7 +3692,7 @@ def same_locus(got, path, *args):
     want = json.loads(out)
     label, roots = list(got)[:2]
     assert label == want["parameter"]
-    assert list(got)[2:] == ["names"] + [k for k in ("trims", "crossings", "levels") if k in want]
+    assert list(got)[2:] == ["names"] + [k for k in ("trims", "crossings", "levels", "level_changes") if k in want]
     if "levels" in got:
         assert [list(column) for column in zip(*got["levels"])] == want["mode_levels"]
     assert got.get("trims") == want.get("trims") and got.get("crossings") == want.get("crossings")
@@ -4012,7 +4012,8 @@ def test_locus_levels_equal_the_cli():
     per row, and adds nothing else."""
     for sample, kwargs, args, seen in [
         ("bd.avl", {"speed": [3.0, 4.0, 5.0, 6.0]}, ["--speed=3:6:4"], {"one", "two", "worse"}),
-        ("b737.avl", {"cg": [64.0, 68.0, 72.0], "crossings": True}, ["--cg=64:72:3", "--crossings"], {"one", "two", "worse"}),
+        ("plane.avl", {"cg": [0.0, 0.25, 0.5], "crossings": True}, ["--cg=0:0.5:3", "--crossings"], {"one", "two", "worse"}),
+        ("bd.avl", {"speed": [3.0, 6.0], "crossings": True}, ["--speed=3:6:2", "--crossings"], {"one", "worse"}),
         ("supra.avl", {"mass": [0.5, 1.0, 1.5]}, ["--mass=0.5:1.5:3"], {"one"}),
     ]:
         path = RUNS / sample
@@ -4022,6 +4023,9 @@ def test_locus_levels_equal_the_cli():
             assert [[n is None for n in row] for row in got["names"]] == [[x is None for x in row] for row in got["levels"]]
             plain = volar.locus(path, **kwargs)
             assert "levels" not in plain and plain["names"] == got["names"]
+            assert ("level_changes" in got) == ("crossings" in kwargs)
+            if "crossings" in kwargs:
+                assert len(got["level_changes"]) == 3
             if levels == "B,I":
                 assert seen <= {x for row in got["levels"] for x in row}
     said = "expected CAT,CLASS such as A,IIL (CAT A, B or C; CLASS I, IIL, IIC, III or IV), not `D,I`"

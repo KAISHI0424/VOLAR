@@ -20,7 +20,8 @@ New functions:
   gravity (`cg=`, trimmed again at each place) or a damper's gain, a complex column per mode, and each one's name; `trim_each=True` trims
   every speed again with section polars, `crossings=True` finds where a mode
   turns unstable or stable, such as the most aft center of gravity, `levels="B,I"` gives each mode's
-  MIL-F-8785C level along the sweep, and `eig=PATH` also writes AVL's eigenvalue file.
+  MIL-F-8785C level along the sweep, with both `level_changes` where a mode
+  changes it, and `eig=PATH` also writes AVL's eigenvalue file.
 - `volar.write_eig`: the eigenvalues of answers of `volar.modes`, such as a
   loop over CG places, as AVL's eigenvalue file.
 - `volar.sweep_models`: each geometry of a sweep's points as an `.avl` file

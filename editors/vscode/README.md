@@ -444,7 +444,7 @@ the curves as a table, a row per value and mode with its damping ratio and
 natural frequency.
 
 **Levels along the sweep:** with the `volar.levels` setting, the lines above the
-plot give each mode's MIL-F-8785C level, and a dot below Level 1 is marked: a
+plot give each mode's MIL-F-8785C level and the values at which it changes, and a dot below Level 1 is marked: a
 square at level 2, a triangle at level 3, a cross where it is worse. **Save CSV**
 then has the level too.
 

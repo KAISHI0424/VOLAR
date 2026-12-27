@@ -235,7 +235,8 @@ none, and `names`, a list per row of what mode each column is there. `plot(e.rea
 Reynolds numbers change with it, and `trims` says what each trim read of them.
 `crossings=True` finds the critical speed, mass, center of gravity or gain: `crossings` has a dict per
 place where a mode turns unstable or stable, with its `value` and the mode's `name`.
-`levels="B,I"` gives each mode's MIL-F-8785C level at each value, as `names` its name.
+`levels="B,I"` gives each mode's MIL-F-8785C level at each value, as `names` its name; with
+both, `level_changes` says at which `value` a mode goes `from` one level `to` another.
 `eig="locus.eig"` also writes the rows as AVL's eigenvalue file, a run case per
 row, for the `D` of AVL's MODE menu (`force=True` replaces a file).
 `volar.derivatives("plane.avl", 1)` returns run case 1's stability
