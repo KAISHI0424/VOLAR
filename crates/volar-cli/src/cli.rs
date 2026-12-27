@@ -440,6 +440,14 @@ pub enum Command {
         /// with --json, each case's `convergence`
         #[arg(long, conflicts_with_all = ["polars", "trailing_legs", "no_profile_drag", "body_velocity"])]
         convergence: bool,
+        /// Also print each case's totals with its controls (and design
+        /// variables) turned by their whole angles, beside AVL's, which
+        /// takes each deflection as a straight-line change (VOLAR's own; the
+        /// state is held, so a trimmed case shows what is left of its
+        /// moments; see docs/trim.md); with --json, each case's
+        /// `whole_angles`
+        #[arg(long = "whole-angles", conflicts_with = "polars")]
+        whole_angles: bool,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
         surfaces: bool,

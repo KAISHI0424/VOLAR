@@ -420,6 +420,10 @@ Each case holds:
   at `alpha_eff`, or its `CDCL` line's, null with neither), and in degrees
   `decambering` (its camber change), `alpha_eff`, `alpha_stall` and
   `margin`, the block's columns, null for a strip without a polar;
+- `whole_angles` (T3234), only with `--whole-angles`: an object with the keys
+  of `totals`, the same state solved with the controls (and design variables)
+  turned by their whole angles instead of AVL's straight-line change
+  ([trim.md](trim.md#how-exact-are-the-control-derivatives));
 - `convergence` (T1601), only with `--convergence` (`volar solve`, and T3205
   `volar trim`, at the trimmed state): for `CL` and `CDind`
   each `mesh` (the file's own vortex counts, the case's `totals`), `twice`

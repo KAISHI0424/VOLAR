@@ -495,92 +495,7 @@
         },
         "totals": {
           "description": "The forces and moments of the whole airplane (the FT listing), bodies and the baseline drag included",
-          "type": "object",
-          "properties": {
-            "CX": {
-              "description": "The force along the body x axis over Sref (CXtot in the FT listing); positive forward",
-              "$ref": "#/$defs/float"
-            },
-            "CY": {
-              "description": "The side force over Sref (CYtot); positive right",
-              "$ref": "#/$defs/float"
-            },
-            "CZ": {
-              "description": "The force along the body z axis over Sref (CZtot); positive down",
-              "$ref": "#/$defs/float"
-            },
-            "Cl": {
-              "description": "The rolling moment about the body x axis over Sref Bref (Cltot); positive right wing down",
-              "$ref": "#/$defs/float"
-            },
-            "Cm": {
-              "description": "The pitching moment over Sref Cref (Cmtot); positive nose up",
-              "$ref": "#/$defs/float"
-            },
-            "Cn": {
-              "description": "The yawing moment about the body z axis over Sref Bref (Cntot); positive nose right",
-              "$ref": "#/$defs/float"
-            },
-            "Cl'": {
-              "description": "The rolling moment about the stability x axis over Sref Bref (Cl'tot)",
-              "$ref": "#/$defs/float"
-            },
-            "Cn'": {
-              "description": "The yawing moment about the stability z axis over Sref Bref (Cn'tot)",
-              "$ref": "#/$defs/float"
-            },
-            "CL": {
-              "description": "The lift coefficient over Sref (CLtot), from the forces on the surfaces and bodies, in stability axes",
-              "$ref": "#/$defs/float"
-            },
-            "CD": {
-              "description": "The drag coefficient over Sref (CDtot), CDvis plus CDind, in stability axes: turned by alpha, not by beta",
-              "$ref": "#/$defs/float"
-            },
-            "CDvis": {
-              "description": "The profile drag coefficient over Sref: the strips' and the run case's baseline drag CDo",
-              "$ref": "#/$defs/float"
-            },
-            "CDind": {
-              "description": "The induced drag coefficient over Sref from the forces on the surfaces; CDff is the more accurate one",
-              "$ref": "#/$defs/float"
-            },
-            "CLff": {
-              "description": "The lift coefficient over Sref from the far wake (the Trefftz plane)",
-              "$ref": "#/$defs/float"
-            },
-            "CDff": {
-              "description": "The induced drag coefficient over Sref from the far wake (the Trefftz plane)",
-              "$ref": "#/$defs/float"
-            },
-            "CYff": {
-              "description": "The side force coefficient over Sref from the far wake (the Trefftz plane)",
-              "$ref": "#/$defs/float"
-            },
-            "e": {
-              "description": "The span efficiency from the far wake: (CLff^2 + CYff^2) / (pi Bref^2/Sref CDff)",
-              "$ref": "#/$defs/float"
-            }
-          },
-          "required": [
-            "CX",
-            "CY",
-            "CZ",
-            "Cl",
-            "Cm",
-            "Cn",
-            "Cl'",
-            "Cn'",
-            "CL",
-            "CD",
-            "CDvis",
-            "CDind",
-            "CLff",
-            "CDff",
-            "CYff",
-            "e"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/totals"
         },
         "surfaces": {
           "description": "The forces of each surface and strip (the FS listing)",
@@ -855,6 +770,10 @@
           ],
           "additionalProperties": false
         },
+        "whole_angles": {
+          "description": "Only with --whole-angles (T3234): the totals of the same state with the normals turned by the controls' (and design variables') whole angles, where totals takes each deflection as AVL does, as a straight-line change",
+          "$ref": "#/$defs/totals"
+        },
         "convergence": {
           "description": "Only with --convergence (T1601): CL and CDind on the file's mesh, solved again with twice the vortices along the chord and the span, Richardson's first-order estimate for an endlessly fine mesh (twice + (twice - mesh)) and the file's mesh's error (mesh - extrapolated)",
           "type": "object",
@@ -941,6 +860,94 @@
         "trim",
         "warnings"
       ]
+    },
+    "totals": {
+      "type": "object",
+      "properties": {
+        "CX": {
+          "description": "The force along the body x axis over Sref (CXtot in the FT listing); positive forward",
+          "$ref": "#/$defs/float"
+        },
+        "CY": {
+          "description": "The side force over Sref (CYtot); positive right",
+          "$ref": "#/$defs/float"
+        },
+        "CZ": {
+          "description": "The force along the body z axis over Sref (CZtot); positive down",
+          "$ref": "#/$defs/float"
+        },
+        "Cl": {
+          "description": "The rolling moment about the body x axis over Sref Bref (Cltot); positive right wing down",
+          "$ref": "#/$defs/float"
+        },
+        "Cm": {
+          "description": "The pitching moment over Sref Cref (Cmtot); positive nose up",
+          "$ref": "#/$defs/float"
+        },
+        "Cn": {
+          "description": "The yawing moment about the body z axis over Sref Bref (Cntot); positive nose right",
+          "$ref": "#/$defs/float"
+        },
+        "Cl'": {
+          "description": "The rolling moment about the stability x axis over Sref Bref (Cl'tot)",
+          "$ref": "#/$defs/float"
+        },
+        "Cn'": {
+          "description": "The yawing moment about the stability z axis over Sref Bref (Cn'tot)",
+          "$ref": "#/$defs/float"
+        },
+        "CL": {
+          "description": "The lift coefficient over Sref (CLtot), from the forces on the surfaces and bodies, in stability axes",
+          "$ref": "#/$defs/float"
+        },
+        "CD": {
+          "description": "The drag coefficient over Sref (CDtot), CDvis plus CDind, in stability axes: turned by alpha, not by beta",
+          "$ref": "#/$defs/float"
+        },
+        "CDvis": {
+          "description": "The profile drag coefficient over Sref: the strips' and the run case's baseline drag CDo",
+          "$ref": "#/$defs/float"
+        },
+        "CDind": {
+          "description": "The induced drag coefficient over Sref from the forces on the surfaces; CDff is the more accurate one",
+          "$ref": "#/$defs/float"
+        },
+        "CLff": {
+          "description": "The lift coefficient over Sref from the far wake (the Trefftz plane)",
+          "$ref": "#/$defs/float"
+        },
+        "CDff": {
+          "description": "The induced drag coefficient over Sref from the far wake (the Trefftz plane)",
+          "$ref": "#/$defs/float"
+        },
+        "CYff": {
+          "description": "The side force coefficient over Sref from the far wake (the Trefftz plane)",
+          "$ref": "#/$defs/float"
+        },
+        "e": {
+          "description": "The span efficiency from the far wake: (CLff^2 + CYff^2) / (pi Bref^2/Sref CDff)",
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "CX",
+        "CY",
+        "CZ",
+        "Cl",
+        "Cm",
+        "Cn",
+        "Cl'",
+        "Cn'",
+        "CL",
+        "CD",
+        "CDvis",
+        "CDind",
+        "CLff",
+        "CDff",
+        "CYff",
+        "e"
+      ],
+      "additionalProperties": false
     },
     "skipped": {
       "type": "object",

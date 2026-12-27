@@ -4,7 +4,7 @@
 .SH NAME
 volar\-solve \- Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH SYNOPSIS
-\fBvolar solve\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-critical\-mach\fR] [\fB\-\-decamber\fR] [\fB\-\-convergence\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-\-trace\fR] [\fB\-\-timing\fR] [\fB\-\-listing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar solve\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-critical\-mach\fR] [\fB\-\-decamber\fR] [\fB\-\-convergence\fR] [\fB\-\-whole\-angles\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-\-trace\fR] [\fB\-\-timing\fR] [\fB\-\-listing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH OPTIONS
@@ -62,6 +62,9 @@ Also print which strips stall (VOLAR\*(Aqs own): each strip\*(Aqs lift by decamb
 .TP
 \fB\-\-convergence\fR
 Also print how far CL and CDind are from their values on an endlessly fine mesh, estimated (Richardson) by solving each case\*(Aqs state once more with twice the vortices along the chord and the span (VOLAR\*(Aqs own; a setup of four times the vortices); with \-\-json, each case\*(Aqs `convergence`
+.TP
+\fB\-\-whole\-angles\fR
+Also print each case\*(Aqs totals with its controls (and design variables) turned by their whole angles, beside AVL\*(Aqs, which takes each deflection as a straight\-line change (VOLAR\*(Aqs own; the state is held, so a trimmed case shows what is left of its moments; see docs/trim.md); with \-\-json, each case\*(Aqs `whole_angles`
 .TP
 \fB\-\-surfaces\fR
 Also print the forces of each surface (AVL\*(Aqs FN listing)

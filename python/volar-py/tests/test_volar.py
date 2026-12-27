@@ -5245,6 +5245,25 @@ def test_solve_stub_matches_the_schema():
     assert req | opt == set(schema["strip"]["properties"])
 
 
+def test_solve_whole_angles_equals_the_cli():
+    """`whole_angles=True` gives `volar solve --whole-angles --json`'s case, bit
+    for bit; without it the dict has no such key."""
+    for sample, case, controls, forces in [("plane", 1, {}, {}), ("b737", 1, {"flap": 10.0}, {"trailing_legs": True})]:
+        path = RUNS / f"{sample}.avl"
+        flags = [x for n, d in controls.items() for x in ("--control", f"{n}={d}")]
+        flags += ["--trailing-legs"] if forces else []
+        program = derivs_json(path, "--case", str(case), "--whole-angles", *flags, command="solve")["cases"][0]
+        got = volar.solve(path, case, controls=controls, whole_angles=True, **forces)
+        assert got == program, sample
+        without = volar.solve(path, case, controls=controls, **forces)
+        assert "whole_angles" not in without
+        whole = got.pop("whole_angles")
+        assert got == without, sample
+        assert whole.keys() == without["totals"].keys() and whole != without["totals"], sample
+    with pytest.raises(ValueError, match="^whole_angles can't go with polars$"):
+        volar.solve(path, whole_angles=True, polars="x.polars")
+
+
 def test_solve_convergence_equals_the_cli():
     """`convergence=True` gives `volar solve --convergence --json`'s case,
     bit for bit; without it the dict has no such key."""

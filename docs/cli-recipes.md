@@ -243,6 +243,33 @@ b737 (6020 against 5000): that takes about 8 seconds and 1.1 GB.
 deflections on the finer mesh, so the block says how much CL there is off
 from the target, not how much more alpha the finer mesh would need.
 
+## Is a large deflection still a straight line?
+
+AVL takes each deflection as a straight-line change and leaves out part of it
+([trim.md](trim.md)). `--whole-angles` solves the case's state once more with
+the controls turned by their whole angles (a VOLAR addition):
+
+```console
+$ volar solve b737.avl --alpha 4 --control flap=10 --whole-angles
+```
+
+```text
+ Controls turned by their whole angles, run case 1 (VOLAR's own)
+
+               AVL's   whole angles     difference
+  CLtot    1.1978801      1.2181098      0.0202298 (+1.69 %)
+  CYtot    0.0000000      0.0000000      0.0000000
+  CDtot    0.0534802      0.0554681      0.0019879 (+3.72 %)
+  CDind    0.0534802      0.0554681      0.0019879 (+3.72 %)
+  Cltot    0.0000000      0.0000000      0.0000000
+  Cmtot    0.0000000      0.0078893      0.0078893
+  Cntot    0.0000000      0.0000000      0.0000000
+```
+
+The case trims its pitching moment with the elevator; the state is held, so
+the second column's `Cmtot` is what AVL's trimmed elevator leaves. Neither has
+stall, which a real flap has at large angles.
+
 ## Quiet runs in scripts
 
 `-q` leaves the files' warnings off stderr (suprabad.avl's missing body

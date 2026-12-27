@@ -246,6 +246,10 @@ class _Convergence(TypedDict):
 class _ConvergenceKey(TypedDict, total=False):
     convergence: _Convergence
 
+# Only with `whole_angles=True` (T3234): the keys of `totals`.
+class _WholeAnglesKey(TypedDict, total=False):
+    whole_angles: dict[str, Optional[float]]
+
 class _BodyLoading(TypedDict):
     name: str
     dcp: list[list[float]]
@@ -333,7 +337,7 @@ class _ComparedTables(TypedDict):
     only_first: list[str]
     only_second: list[str]
 
-class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _BodiesKey):
+class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _WholeAnglesKey, _BodiesKey):
     case: int
     title: str
     configuration: str
@@ -1346,6 +1350,7 @@ def solve(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
     convergence: bool = False,
+    whole_angles: bool = False,
     trailing_legs: bool = False,
     profile_drag: bool = True,
     body_velocity: bool = False,
@@ -1372,6 +1377,7 @@ def solve(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
     convergence: bool = False,
+    whole_angles: bool = False,
     trailing_legs: bool = False,
     profile_drag: bool = True,
     body_velocity: bool = False,

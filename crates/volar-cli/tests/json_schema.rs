@@ -629,12 +629,12 @@ fn solve_fields_are_described() {
     undescribed(&s, "", &mut out);
     assert_eq!(out, Vec::<String>::new());
     // The check finds one that is gone, however deep.
-    s["$defs"]["case"]["properties"]["totals"]["properties"]["CX"]
+    s["$defs"]["totals"]["properties"]["CX"]
         .as_object_mut()
         .unwrap()
         .remove("description");
     undescribed(&s, "", &mut out);
-    assert_eq!(out, ["/$defs/case/properties/totals/CX"]);
+    assert_eq!(out, ["/$defs/totals/CX"]);
 }
 
 /// T2879: every field of `derivs.schema.json` and `modes.schema.json` has a
@@ -2421,6 +2421,37 @@ fn solve_convergence() {
         bad.pointer_mut(&place).unwrap()["more"] = json!(1);
         assert!(check_against(&bad, &s).is_some(), "an extra key");
     }
+}
+
+/// T3234: `volar solve --json --whole-angles` gives each case `whole_angles`,
+/// whose keys are those of `totals`, every one needed.
+#[test]
+fn solve_whole_angles() {
+    let s = schema("solve.schema.json");
+    let runs = volar_testdata::runs_dir();
+    let v = volar(
+        &runs,
+        &["solve", "--json", "-q", "plane.avl", "--whole-angles"],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    let c = &v["cases"][0];
+    let keys = |k: &str| {
+        c[k].as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys("whole_angles"), keys("totals"));
+    for key in keys("totals") {
+        let mut bad = v.clone();
+        let of = bad["cases"][0]["whole_angles"].as_object_mut().unwrap();
+        of.remove(&key).unwrap();
+        assert!(check_against(&bad, &s).is_some(), "without {key}");
+    }
+    let mut bad = v.clone();
+    bad["cases"][0]["whole_angles"]["more"] = json!(1);
+    assert!(check_against(&bad, &s).is_some());
 }
 
 /// T2714: `volar solve --json --polars --decamber` gives each case

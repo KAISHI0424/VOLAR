@@ -208,6 +208,7 @@ fn run(cli: Cli) -> ExitCode {
             critical_mach,
             decamber,
             convergence,
+            whole_angles,
         } => solve::run(
             &file,
             case,
@@ -245,6 +246,7 @@ fn run(cli: Cli) -> ExitCode {
                 critical_mach,
                 decamber,
                 convergence,
+                whole_angles,
                 alpha_dot: false,
                 lag_along: false,
                 lag_pairs: Vec::new(),

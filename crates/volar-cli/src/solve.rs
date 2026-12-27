@@ -683,6 +683,9 @@ pub struct Listings {
     /// state (T3205): CL and CDind against their Richardson estimates from a mesh at twice the vortex counts, after
     /// the listings.
     pub convergence: bool,
+    /// `volar solve --whole-angles` (T3234): the totals with the controls
+    /// turned by their whole angles beside AVL's, after the listings.
+    pub whole_angles: bool,
     /// `volar derivs --alpha-dot` (T1106): VOLAR's alpha-dot block
     /// (`volar_aero::operx::alpha_dot_text`) after the ST listing.
     pub alpha_dot: bool,
@@ -1419,6 +1422,58 @@ impl Model<'_> {
         Ok(out)
     }
 
+    /// `volar solve --whole-angles` (T3234): run case `case` solved at
+    /// `point` with the controls turned by their whole angles.
+    fn whole_angles(&self, case: usize, point: &OperatingPoint) -> Result<Solution, Stop> {
+        volar_aero::whole_angles::solve_whole_angles(
+            self.file,
+            self.mesh,
+            point,
+            &self.deldes,
+            self.listings.forces,
+        )
+        .map_err(|e| {
+            Stop::Error(format!(
+                "run case {case} of {}: --whole-angles: {e}",
+                self.name
+            ))
+        })
+    }
+
+    /// [`Self::whole_angles`]'s block, a line of dashes above it.
+    fn whole_angles_text(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<String, Stop> {
+        let whole = self.whole_angles(case, point)?;
+        let refs = references(&self.file.header);
+        let [a, b] = [solution, &whole].map(|s| {
+            let v = volar_aero::total_force_values(point, s, refs, AxisOptions::default());
+            [v.cl, v.cy, v.cd, v.cdi, v.cl_roll, v.cm, v.cn]
+        });
+        let mut out = format!(
+            " {}\n Controls turned by their whole angles, run case {case} (VOLAR's own)\n\n",
+            "-".repeat(63)
+        );
+        out += "               AVL's   whole angles     difference\n";
+        let names = [
+            "CLtot", "CYtot", "CDtot", "CDind", "Cltot", "Cmtot", "Cntot",
+        ];
+        for (name, (a, b)) in names.iter().zip(a.into_iter().zip(b)) {
+            // Round-off prints as 0, whatever its sign.
+            let shown = |x: f64| if x.abs() < 5e-8 { 0.0 } else { x };
+            let (a, b, d) = (shown(a), shown(b), shown(b - a));
+            out += &format!("  {name} {a:>12.7} {b:>14.7} {d:>14.7}");
+            if a != 0.0 && d != 0.0 {
+                out += &format!(" ({:+.2} %)", 100.0 * d / a.abs());
+            }
+            out.push('\n');
+        }
+        Ok(out)
+    }
+
     /// `volar solve --critical-mach` (T1338): the table of every strip's
     /// critical Mach number, a line of dashes above it as AVL's listings
     /// have; a strip the case's Mach number passes is marked `past`, one
@@ -1897,6 +1952,11 @@ impl Model<'_> {
         if self.listings.convergence {
             let c = self.convergence(s.case, &s.point, &s.solution)?;
             case["convergence"] = volar_cli::solve_json::convergence_json(&c);
+        }
+        // T3234: the controls turned by their whole angles.
+        if self.listings.whole_angles {
+            let whole = self.whole_angles(s.case, &s.point)?;
+            case["whole_angles"] = volar_cli::solve_json::totals_json(self.file, &s.point, &whole);
         }
         Ok(case)
     }
@@ -3019,6 +3079,9 @@ impl Model<'_> {
             if l.convergence {
                 out += &self.convergence_text(case, &point, &solution)?;
             }
+            if l.whole_angles {
+                out += &self.whole_angles_text(case, &point, &solution)?;
+            }
             return Ok(out);
         }
         if l.surfaces {
@@ -3102,6 +3165,9 @@ impl Model<'_> {
         }
         if l.convergence {
             out += &self.convergence_text(case, &point, &solution)?;
+        }
+        if l.whole_angles {
+            out += &self.whole_angles_text(case, &point, &solution)?;
         }
         Ok(out)
     }

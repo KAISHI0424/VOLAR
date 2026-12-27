@@ -340,6 +340,10 @@ strip of `volar.solve` also says where its drag comes from: `drag_source` is
 `volar.solve("bd.avl", convergence=True)` solves the case again on a
 mesh of twice the counts and adds how far `CL` and `CDind` are from an
 endlessly fine mesh, as `volar solve --convergence` does.
+`volar.solve("b737.avl", controls={"flap": 10}, whole_angles=True)` solves its
+state once more with the controls turned by their whole angles, where AVL takes
+a deflection as a straight-line change (5 % less lift from that flap), and adds
+`whole_angles`, with the keys of `totals`.
 `volar.solve_table("bd.avl")` returns the run cases as one table for
 pandas, a row per case: numpy columns `case`, `alpha`, `Mach`, `CL`, `CD` and
 the rest of `solve`'s `state` and `totals`, and `deflection(elevator)` for

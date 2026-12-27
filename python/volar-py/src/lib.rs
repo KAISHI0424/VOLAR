@@ -4674,6 +4674,11 @@ impl ElementsArg {
 /// --convergence` does: for `CL` and `CDind` the value on the file's `mesh`,
 /// at `twice` its counts and `extrapolated` to an endlessly fine mesh, and
 /// the `error` of the file's own (not with `polars`).
+/// `whole_angles=True` solves each case's state once more with the controls
+/// and design variables turned by their whole angles, where AVL takes a
+/// deflection as a straight-line change, and adds `whole_angles`, a dict with
+/// the keys of `totals`, as `volar solve --whole-angles` does (not with
+/// `polars`).
 /// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
 /// AVL's force options (OPER's `O` menu, T, V and N), as `--trailing-legs`,
 /// `--no-profile-drag` (not with `polars`) and `--body-velocity` switch them:
@@ -4682,7 +4687,7 @@ impl ElementsArg {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, convergence = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, convergence = false, whole_angles = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn solve<'py>(
     py: Python<'py>,
@@ -4705,14 +4710,18 @@ fn solve<'py>(
     karman_tsien: bool,
     wave_drag: Option<f64>,
     convergence: bool,
+    whole_angles: bool,
     trailing_legs: bool,
     profile_drag: bool,
     body_velocity: bool,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    use volar_cli::solve_json::{SolvedCase, convergence_json, run_title, solve_json};
+    use volar_cli::solve_json::{SolvedCase, convergence_json, run_title, solve_json, totals_json};
     if convergence && polars.is_some() {
         return Err(PyValueError::new_err("convergence can't go with polars"));
+    }
+    if whole_angles && polars.is_some() {
+        return Err(PyValueError::new_err("whole_angles can't go with polars"));
     }
     if convergence && (trailing_legs || !profile_drag || body_velocity) {
         return Err(PyValueError::new_err(
@@ -4780,6 +4789,22 @@ fn solve<'py>(
                 })
                 .map_err(|e| PyValueError::new_err(format!("run case {case}: convergence: {e}")))?;
             value["convergence"] = convergence_json(&c);
+        }
+        if whole_angles {
+            let (point, deldes) = (&r.solved.point, r.setup.deldes());
+            let forces = r.setup.prepared.force_options();
+            let whole = py
+                .detach(|| {
+                    volar_aero::whole_angles::solve_whole_angles(
+                        &m.case.avl,
+                        &m.mesh,
+                        point,
+                        &deldes,
+                        forces,
+                    )
+                })
+                .map_err(|e| solve_err(&e))?;
+            value["whole_angles"] = totals_json(&m.case.avl, point, &whole);
         }
         json_loads(py, &value)
     })

@@ -51,6 +51,41 @@ fn numbers(pairs: &[(&str, f64)]) -> Value {
     )
 }
 
+/// A case's `totals`: the FT listing's coefficients.
+fn totals_of(v: &volar_aero::TotalForceValues) -> Value {
+    numbers(&[
+        ("CX", v.cx),
+        ("CY", v.cy),
+        ("CZ", v.cz),
+        ("Cl", v.cl_roll),
+        ("Cm", v.cm),
+        ("Cn", v.cn),
+        ("Cl'", v.cl_roll_s),
+        ("Cn'", v.cn_s),
+        ("CL", v.cl),
+        ("CD", v.cd),
+        ("CDvis", v.cdv),
+        ("CDind", v.cdi),
+        ("CLff", v.clff),
+        ("CDff", v.cdff),
+        ("CYff", v.cyff),
+        ("e", v.e),
+    ])
+}
+
+/// The FT coefficients of `solution` at `point`: the object `whole_angles`
+/// of `--whole-angles` (T3234), with the keys of the case's `totals`.
+#[must_use]
+pub fn totals_json(file: &AvlFile, point: &OperatingPoint, solution: &Solution) -> Value {
+    let refs = references(&file.header);
+    totals_of(&total_force_values(
+        point,
+        solution,
+        refs,
+        AxisOptions::default(),
+    ))
+}
+
 /// `volar solve --json`'s object of a run case of `file`: the raw numbers
 /// the FT and FS listings print (and the C.P. as the MRF file writes it).
 pub fn solve_json(file: &AvlFile, mesh: &Mesh, s: &SolvedCase<'_>) -> Value {
@@ -181,24 +216,7 @@ pub fn solve_json(file: &AvlFile, mesh: &Mesh, s: &SolvedCase<'_>) -> Value {
         ]),
         "controls": controls,
         "designs": designs,
-        "totals": numbers(&[
-            ("CX", v.cx),
-            ("CY", v.cy),
-            ("CZ", v.cz),
-            ("Cl", v.cl_roll),
-            ("Cm", v.cm),
-            ("Cn", v.cn),
-            ("Cl'", v.cl_roll_s),
-            ("Cn'", v.cn_s),
-            ("CL", v.cl),
-            ("CD", v.cd),
-            ("CDvis", v.cdv),
-            ("CDind", v.cdi),
-            ("CLff", v.clff),
-            ("CDff", v.cdff),
-            ("CYff", v.cyff),
-            ("e", v.e),
-        ]),
+        "totals": totals_of(&v),
         "surfaces": surfaces,
         "trim": trim,
         // T940: VOLAR's own solver warnings (T995), as text.

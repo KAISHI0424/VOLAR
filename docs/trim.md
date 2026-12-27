@@ -107,7 +107,7 @@ The table is for small angles. `Mesh::set_deflections` turns the normals themsel
 | b737 | rudder | Cn | 5 | -2.5180e-2 | -2.5890e-2 | 2.7 % |
 | b737 | rudder | Cn | 10 | -5.0360e-2 | -5.2142e-2 | 3.4 % |
 
-Most of the gap at 1 degree is the missing velocity; it grows by about 1 to 3 points up to 10 degrees. The panels stay where they are in both, and there is no stall in either, so a real flap at large angles usually gives less than both. On a rectangular tail that turns as a whole, the turned solve is the solve with the same angle in the tail's `Ainc`, to round-off (`crates/volar-aero/tests/control_slopes.rs::an_all_moving_tail_is_its_incidence`). `volar` itself solves AVL's way; the turned normals are for programs that use the library.
+Most of the gap at 1 degree is the missing velocity; it grows by about 1 to 3 points up to 10 degrees. The panels stay where they are in both, and there is no stall in either, so a real flap at large angles usually gives less than both. On a rectangular tail that turns as a whole, the turned solve is the solve with the same angle in the tail's `Ainc`, to round-off (`crates/volar-aero/tests/control_slopes.rs::an_all_moving_tail_is_its_incidence`). `volar` itself solves AVL's way; `volar solve --whole-angles` (`volar.solve(..., whole_angles=True)` in Python) prints the totals with the normals turned beside AVL's. It holds the state, so for a trimmed case it shows the moment that is left. The library has `volar_aero::whole_angles::solve_whole_angles`.
 
 ## Where the reference data comes from
 
