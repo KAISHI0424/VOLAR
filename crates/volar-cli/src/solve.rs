@@ -495,6 +495,8 @@ pub struct Overrides {
     /// `volar derivs --roll-rate`, `--pitch-rate`, `--yaw-rate` (T1649):
     /// p'b/2V, qc/2V and r'b/2V set directly, as a .run file's rate lines.
     pub rates: [Option<f64>; 3],
+    /// `volar trim --cg` (T3313): the x of the center of gravity.
+    pub x_cg: Option<f64>,
 }
 
 /// Why one run case printed no listing.
@@ -2173,6 +2175,7 @@ impl Model<'_> {
             moment_zero: self.moment_zero.clone(),
             velocity: o.velocity,
             mach: o.mach,
+            x_cg: o.x_cg,
         }
     }
 

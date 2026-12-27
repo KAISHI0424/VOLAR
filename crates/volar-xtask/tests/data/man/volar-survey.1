@@ -4,7 +4,7 @@
 .SH NAME
 volar\-survey \- Print the flow\*(Aqs velocity at points off the configuration for a run case\*(Aqs solved (or trimmed) state, as AVL\*(Aqs OB menu lists its off\-body flow survey: the velocity over the freestream speed, its size, the Mach number, the flow angles and the pressure coefficient
 .SH SYNOPSIS
-\fBvolar survey\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-state\-from\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-\-csv\fR] [\fB\-\-json\fR] [\fB\-\-vtk\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-points\fR|\fB\-\-line\fR|\fB\-\-grid\fR> <\fIFILE\fR> 
+\fBvolar survey\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-state\-from\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-cg\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-\-csv\fR] [\fB\-\-json\fR] [\fB\-\-vtk\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-points\fR|\fB\-\-line\fR|\fB\-\-grid\fR> <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the flow\*(Aqs velocity at points off the configuration for a run case\*(Aqs solved (or trimmed) state, as AVL\*(Aqs OB menu lists its off\-body flow survey: the velocity over the freestream speed, its size, the Mach number, the flow angles and the pressure coefficient
 .SH OPTIONS
@@ -56,6 +56,9 @@ Trim this control to zero rolling moment (Cl), as a .run line `NAME \-> Cl roll 
 .TP
 \fB\-\-yaw\-zero\fR \fI<CONTROL>\fR
 Trim this control to zero yawing moment (Cn), as a .run line `NAME \-> Cn yaw mom = 0` does; may be given once per control
+.TP
+\fB\-\-cg\fR \fI<X>\fR
+Put the center of gravity at this x (in the .avl file\*(Aqs lengths), as the run case\*(Aqs X_cg does, and trim there; the mass and the inertia stay
 .TP
 \fB\-\-trailing\-legs\fR
 Count the forces on the vortices\*(Aq trailing legs along the surfaces too (AVL\*(Aqs option T in OPER\*(Aqs O menu, off there as here); a note on stderr says so, since AVL\*(Aqs listings have no line for it

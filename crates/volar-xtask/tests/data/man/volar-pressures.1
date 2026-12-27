@@ -4,7 +4,7 @@
 .SH NAME
 volar\-pressures \- Print the pressure coefficients on the wing\*(Aqs real upper and lower surfaces for a run case\*(Aqs solved (or trimmed) state, as AVL\*(Aqs CPOM finds them: each vortex element\*(Aqs load, half on either side, and the pressure from the airfoil\*(Aqs thickness
 .SH SYNOPSIS
-\fBvolar pressures\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-\-format\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar pressures\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-cg\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-\-format\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the pressure coefficients on the wing\*(Aqs real upper and lower surfaces for a run case\*(Aqs solved (or trimmed) state, as AVL\*(Aqs CPOM finds them: each vortex element\*(Aqs load, half on either side, and the pressure from the airfoil\*(Aqs thickness
 .SH OPTIONS
@@ -44,6 +44,9 @@ Trim this control to zero rolling moment (Cl), as a .run line `NAME \-> Cl roll 
 .TP
 \fB\-\-yaw\-zero\fR \fI<CONTROL>\fR
 Trim this control to zero yawing moment (Cn), as a .run line `NAME \-> Cn yaw mom = 0` does; may be given once per control
+.TP
+\fB\-\-cg\fR \fI<X>\fR
+Put the center of gravity at this x (in the .avl file\*(Aqs lengths), as the run case\*(Aqs X_cg does, and trim there; the mass and the inertia stay
 .TP
 \fB\-\-trailing\-legs\fR
 Count the forces on the vortices\*(Aq trailing legs along the surfaces too (AVL\*(Aqs option T in OPER\*(Aqs O menu, off there as here); a note on stderr says so, since AVL\*(Aqs listings have no line for it

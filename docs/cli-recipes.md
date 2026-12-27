@@ -1194,8 +1194,12 @@ feet, so it can go aft by 2.83 feet, a quarter of the 11 feet of `Cref`.
 The two places are 0.015 feet apart because they belong to two airplanes.
 `volar derivs` takes the one trimmed at 65.27 feet. `volar locus` trims it
 again at each place: with the weight further aft the tail pushes down less,
-so the angle of attack and the elevator are others. With `X_cg = 68.0937` in the
-.run file, `volar derivs` says 68.0937 as well.
+so the angle of attack and the elevator are others. With the weight at the
+place found, `volar derivs` says 68.0937 as well:
+
+```console
+$ volar derivs b737.avl --cg 68.0937
+```
 
 This is the last place where the airplane is stable at all, not one to fly at.
 How far ahead of it to stay is usually given as the static margin, the distance

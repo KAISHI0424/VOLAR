@@ -134,6 +134,11 @@ pub struct TrimArgs {
     /// `NAME -> Cn yaw mom = 0` does; may be given once per control
     #[arg(long = "yaw-zero", value_name = "CONTROL")]
     pub yaw_zero: Vec<String>,
+    /// Put the center of gravity at this x (in the .avl file's lengths), as
+    /// the run case's X_cg does, and trim there; the mass and the inertia
+    /// stay
+    #[arg(long = "cg", value_name = "X", value_parser = finite, allow_negative_numbers = true)]
+    pub x_cg: Option<f64>,
 }
 
 #[derive(Debug, Subcommand)]

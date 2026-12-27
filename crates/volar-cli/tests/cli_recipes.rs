@@ -183,7 +183,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 155);
+    assert_eq!(list.len(), 156);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -979,23 +979,15 @@ fn aft_center_of_gravity(page: &str, dir: &Path) {
     for words in [
         format!("at {x_cg:.2}\nfeet, so it can go aft by {room:.2} feet, a quarter of the 11 feet"),
         format!("are {:.3} feet apart", own - last),
-        format!("With `X_cg = {last:.4}` in the\n.run file, `volar derivs` says {last:.4} as well"),
+        format!("place found, `volar derivs` says {last:.4} as well"),
+        format!("$ volar derivs b737.avl --cg {last:.4}\n"),
     ] {
         assert!(page.contains(&words), "{words}");
     }
     assert!((room / 11.0 - 0.25).abs() < 0.01, "{room}");
 
     // Trimmed at the place found, the neutral point is that place: Cma is zero.
-    let there = |x: f64| {
-        let text: String = (case.lines())
-            .map(|l| match l.trim_start().starts_with("X_cg ") {
-                true => format!(" X_cg      =   {x}     Lunit\n"),
-                false => format!("{l}\n"),
-            })
-            .collect();
-        std::fs::write(dir.join("b737-aft.run"), text).unwrap();
-        number(&said("volar derivs b737.avl --run b737-aft.run"), "Xnp =").0
-    };
+    let there = |x: f64| number(&said(&format!("volar derivs b737.avl --cg {x}")), "Xnp =").0;
     let xnp = there(last);
     assert!((xnp - last).abs() < 2e-5, "{xnp} {last}");
     // At the file's own place it is the one that the page shows first.
