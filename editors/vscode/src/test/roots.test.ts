@@ -279,6 +279,72 @@ suite("Root locus panel", () => {
     assert.deepStrictEqual((await none).sweep, { what: "" });
   });
 
+  test("T3166: with section polars, a sweep of the speed trims each one again when asked", async () => {
+    const root = path.resolve(__dirname, "..", "..", "..", "..");
+    const [data, samples] = [path.join(root, "tests", "data", "polars"), path.join(root, "reference/avl-3.52/runs")];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-each-"));
+    for (const f of ["test.polars", "test.run", "root.csv", "tip.csv"]) {
+      fs.copyFileSync(path.join(data, f), path.join(dir, f));
+    }
+    for (const f of ["test.avl", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(samples, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "test.avl"));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { roots, serverPath } = await ext.activate();
+    assert.ok(roots);
+    const drawn = (what: string, ok: (d: RootsDrawn) => boolean) => next(roots.onDidDraw, what, ok);
+    /** The curves' eigenvalue file, and the program's own with `args`. */
+    const files = async (args: string[]) => {
+      const file = path.join(dir, "curves.eig");
+      const written = next(roots.onDidSaveEigenvalues, "the eigenvalue file");
+      roots.saveEigenvalueFile(vscode.Uri.file(file));
+      await written;
+      return [fs.readFileSync(file), ownFile(serverPath, ["locus", uri.fsPath, "--speed=20:40:3", ...args])];
+    };
+    const config = vscode.workspace.getConfiguration("volar");
+    try {
+      await vscode.window.showTextDocument(uri);
+      // Without the polars there is no such box.
+      let plot = drawn("the plot", (d) => d.title === "test.avl, every run case" && d.roots > 0);
+      await roots.show(uri);
+      await plot;
+      plot = drawn("the speeds", (d) => d.curves > 0);
+      roots.setSweep("what", "speed");
+      await plot;
+      plot = drawn("three speeds", (d) => d.title.endsWith("from 20 to 40 (large dots)"));
+      roots.setSweep("range", "20:40:3");
+      assert.deepStrictEqual((await plot).sweep, { what: "speed", case: "1", range: "20:40:3" });
+
+      await config.update("sectionPolars", true, vscode.ConfigurationTarget.Global);
+      const heading = "test.avl, every run case, with test.polars. Curves: case 1, velocity from 20 to 40 (large dots)";
+      plot = drawn("the speeds with polars", (d) => d.title === `${heading}, at the run case's trim`);
+      await roots.show(uri);
+      assert.deepStrictEqual((await plot).sweep, { what: "speed", case: "1", range: "20:40:3", each: "false" });
+      const polars = `--polars=${path.join(dir, "test.polars")}`;
+      const [once, own] = await files([polars]);
+      assert.deepStrictEqual(once, own);
+      plot = drawn("each speed trimmed", (d) => d.title === `${heading}, trimmed at each speed`);
+      roots.setSweep("each");
+      assert.strictEqual((await plot).sweep.each, "true");
+      const [each, ownEach] = await files([polars, "--trim-each"]);
+      assert.deepStrictEqual(each, ownEach);
+      assert.notDeepStrictEqual(each, once);
+
+      // Not over the mass.
+      plot = drawn("the masses", (d) => d.curves > 0 && d.title.includes(", mass from "));
+      roots.setSweep("what", "mass");
+      const mass = await plot;
+      assert.deepStrictEqual(Object.keys(mass.sweep), ["what", "case", "range"]);
+      assert.ok(mass.title.endsWith("(large dots)"), mass.title);
+    } finally {
+      await config.update("sectionPolars", undefined, vscode.ConfigurationTarget.Global);
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
+  });
+
   test("T2902: the compared case's roots are joined to the run's own", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);

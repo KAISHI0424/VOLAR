@@ -32,7 +32,7 @@ let limits = { x: "auto", y: "auto", ...saved.limits };
 /** The eigenvalue file laid over the plot: `{name, roots}`, or null. */
 let overlay = saved.overlay ?? null;
 let overlayError = "";
-/** T3285: the sweep asked for, `{what, case, control, state, range}` (what: SWEEPS' key), or null, and the server's answer. */
+/** T3285: the sweep asked for, `{what, case, control, state, range}` (what: SWEEPS' key; T3166: and `each`, to trim every speed again), or null, and the server's answer. */
 let wanted = saved.wanted ?? null;
 let locus = saved.locus ?? null;
 /** What the answer draws (sweepCurves), or null. */
@@ -100,10 +100,17 @@ const copyButton = add("options", "copy", "Copy picture", COPY_TITLE, async () =
   vscode.postMessage(await copyPicture(await pngOf(svgNow()), copyButton));
 });
 /** T3286: the sweep of the curves on show, as the server takes it. */
-const sweepOf = ({ what, case: n, control, state, range }) => ({
-  case: n,
-  sweep: { ...SWEEPS.find(([key]) => key === what)[2], range, ...(what === "loop" ? { control, state } : {}) },
+const sweepOf = (w) => ({
+  case: w.case,
+  sweep: {
+    ...SWEEPS.find(([key]) => key === w.what)[2],
+    range: w.range,
+    ...(w.what === "loop" ? { control: w.control, state: w.state } : {}),
+    ...(w.each === true && canTrimEach(w) ? { trimEach: true } : {}),
+  },
 });
+/** T3166: whether each value of sweep `w` can be trimmed again: a speed, with the section polars that the runs take. */
+const canTrimEach = (w) => message?.polars === true && ["speed", "level"].includes(w?.what);
 add(
   "options",
   "eig",
@@ -135,6 +142,8 @@ for (const [name, box] of Object.entries(boxes)) {
 const sweepBoxes = Object.fromEntries(
   ["what", "case", "control", "state", "range"].map((name) => [name, element(`sweep-${name}`)]),
 );
+/** T3166: the box to trim every speed again. */
+const each = element("sweep-each");
 const fill = (select, options, value) => {
   select.replaceChildren(
     ...options.map(([key, label]) => {
@@ -166,6 +175,8 @@ function showSweep() {
   if (document.activeElement !== sweepBoxes.range || wanted === null) {
     sweepBoxes.range.value = wanted?.range ?? "";
   }
+  each.checked = wanted?.each === true;
+  each.parentElement.hidden = !canTrimEach(wanted);
   for (const [name, box] of Object.entries(sweepBoxes)) {
     box.parentElement.hidden =
       name !== "what" && (wanted === null || (wanted.what !== "loop" && ["control", "state"].includes(name)));
@@ -180,6 +191,10 @@ function askSweep() {
   }
   draw();
 }
+each.addEventListener("change", () => {
+  wanted = { ...wanted, each: each.checked };
+  askSweep();
+});
 for (const [name, box] of Object.entries(sweepBoxes)) {
   box.addEventListener("change", () => {
     if (name === "what") {
@@ -319,7 +334,8 @@ function draw() {
     sweep: Object.fromEntries(
       Object.entries(sweepBoxes)
         .filter(([, box]) => !box.parentElement.hidden && !element("sweep").hidden)
-        .map(([name, box]) => [name, box.value]),
+        .map(([name, box]) => [name, box.value])
+        .concat(each.parentElement.hidden ? [] : [["each", String(each.checked)]]),
     ),
     title: heading.textContent,
     parameters: [...element("parameters").rows].map((r) => [...r.cells].map((c) => c.textContent.trim())),
@@ -395,8 +411,12 @@ window.addEventListener("message", ({ data: m }) => {
     }
   } else if (m.type === "sweep") {
     // For tests: a sweep's box typed or picked.
-    sweepBoxes[m.box].value = m.text;
-    sweepBoxes[m.box].dispatchEvent(new Event("change"));
+    if (m.box === "each") {
+      each.click();
+    } else {
+      sweepBoxes[m.box].value = m.text;
+      sweepBoxes[m.box].dispatchEvent(new Event("change"));
+    }
   } else if (m.type === "overlay") {
     overlay = m.error === null ? { name: m.name, roots: m.roots } : null;
     overlayError = m.error === null ? "" : `${m.name}: ${m.error}`;

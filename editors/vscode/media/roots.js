@@ -142,7 +142,9 @@ export function firstRange(key, c) {
  * roots as `{re, im}` from row to row, and `dots`, the roots with their row's
  * `value` (`last` in the last row); of a pair only the one above, as in
  * rootCases. A row without the mode breaks its line, and where a pair meets
- * the axis its two real roots each have a line from it. Null for no such object.
+ * the axis its two real roots each have a line from it. T3166: `trims` is
+ * whether each speed was trimmed again, null without section polars. Null for
+ * no such object.
  */
 export function sweepCurves(result) {
   const { columns, series, parameter } = result ?? {};
@@ -180,5 +182,7 @@ export function sweepCurves(result) {
   }
   const loop = result.loop ?? null;
   const name = loop === null ? parameter : `gain of ${loop.control} on ${loop.state}`;
-  return { case: result.case, name, from: values[0], to: values.at(-1), lines, dots };
+  // T3166: with section polars, whether each speed is trimmed again or takes the run case's trimmed state.
+  const trims = parameter !== "velocity" || typeof result.polars !== "string" ? null : Array.isArray(result.trims);
+  return { case: result.case, name, trims, from: values[0], to: values.at(-1), lines, dots };
 }

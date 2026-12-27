@@ -208,9 +208,13 @@ export function curveLines(curves, p) {
 
 /** T3285: what the plot's heading says of `curves`; "" without any. */
 export function curveText(curves) {
-  return curves === null
-    ? ""
-    : `. Curves: case ${curves.case}, ${curves.name} from ${short(curves.from)} to ${short(curves.to)} (large dots)`;
+  if (curves === null) {
+    return "";
+  }
+  // T3166: what state the speeds of a run with section polars are at.
+  const state =
+    typeof curves.trims !== "boolean" ? "" : curves.trims ? ", trimmed at each speed" : ", at the run case's trim";
+  return `. Curves: case ${curves.case}, ${curves.name} from ${short(curves.from)} to ${short(curves.to)} (large dots)${state}`;
 }
 
 /** The colours of run cases 1 to 8, by plot-frame.js's names (AVL's IRCOLOR order). */

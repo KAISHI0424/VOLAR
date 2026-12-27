@@ -401,7 +401,7 @@ test("T3285: a pair that meets the axis, or a root that isn't there, breaks a cu
 test("T3285: the curves are drawn where their roots are, cut at the edge, in the saved file too", async () => {
   const { view, cases } = await drawing("bd");
   const { rootAxes } = await media("roots.js");
-  const { curves } = await curvesOf("speed");
+  const { result, curves } = await curvesOf("speed");
   const size = { width: 900, height: 700 };
   const plain = view.rootsSvg(cases, size) as Drawn;
   assert.deepStrictEqual((plain as Drawn & { dots: unknown[] }).dots, []);
@@ -447,6 +447,16 @@ test("T3285: the curves are drawn where their roots are, cut at the edge, in the
   // The heading and a dot's words.
   assert.strictEqual(view.curveText(null), "");
   assert.strictEqual(view.curveText(curves), ". Curves: case 1, velocity from 2.824 to 8.4721 (large dots)");
+  // T3166: with section polars, what state the speeds are at.
+  const { sweepCurves } = await media("roots.js");
+  const said = (more: object) =>
+    (view.curveText(sweepCurves({ ...result, ...more })) as string).replace(/^.*dots\)/, "");
+  assert.deepStrictEqual(
+    [{}, { polars: "a.polars" }, { polars: "a.polars", trims: [{}] }, { polars: "a.polars", parameter: "mass" }].map(
+      said,
+    ),
+    ["", ", at the run case's trim", ", trimmed at each speed", ""],
+  );
   const lineOf = (p: object) => view.curveLines({ case: 3, name: "mass" }, p);
   assert.deepStrictEqual(lineOf({ re: -3, im: 4, value: 1.5 }), [
     "Case 3, mass 1.5",

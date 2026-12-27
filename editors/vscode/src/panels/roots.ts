@@ -5,7 +5,7 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { openForServer } from "../commands/run";
-import { ranWith, type ComparedRun, type RunAnswer } from "../commands/report";
+import { ranPolars, ranWith, type ComparedRun, type RunAnswer } from "../commands/report";
 import { saveEigenvalues, type SavedEigenvalues } from "./eigenvalue-file";
 import type { AnimationWanted, ModesCase } from "./geometry";
 import { PlotPanel, fileName, type PlotPlace } from "./plot";
@@ -21,7 +21,7 @@ const PAGE = {
   script: "roots-panel.js",
   body: `<div id="table"><table id="parameters"></table></div>
 <div id="note" role="status" hidden></div>
-<div id="toolbar" role="toolbar" aria-label="Root locus plot"><div id="limits" role="group" aria-label="Limits"><label>sigma limits <input id="x"></label><label>omega limits <input id="y"></label></div><div id="sweep" role="group" aria-label="Sweep"><label title="Draws each mode's curve over a sweep of a run case, as volar locus gives it">sweep <select id="sweep-what"></select></label><label>of case <select id="sweep-case"></select></label><label title="The control that the damper moves, by minus the gain times the state">with <select id="sweep-control"></select></label><label title="In degrees and degrees per second">on <select id="sweep-state"></select></label><label title="FROM:TO:COUNT; an emptied box takes a range about the run case's own">range <input id="sweep-range"></label></div><div id="options" role="group" aria-label="Options"></div></div>`,
+<div id="toolbar" role="toolbar" aria-label="Root locus plot"><div id="limits" role="group" aria-label="Limits"><label>sigma limits <input id="x"></label><label>omega limits <input id="y"></label></div><div id="sweep" role="group" aria-label="Sweep"><label title="Draws each mode's curve over a sweep of a run case, as volar locus gives it">sweep <select id="sweep-what"></select></label><label>of case <select id="sweep-case"></select></label><label title="The control that the damper moves, by minus the gain times the state">with <select id="sweep-control"></select></label><label title="In degrees and degrees per second">on <select id="sweep-state"></select></label><label title="FROM:TO:COUNT; an emptied box takes a range about the run case's own">range <input id="sweep-range"></label><label title="Trims the run case again at each speed, whose Reynolds numbers the section polars read, instead of keeping its trimmed state (slower)"><input type="checkbox" id="sweep-each">trim each speed</label></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
   #table { overflow-x: auto; margin-bottom: 8px; }
   #parameters th { text-align: right; }
@@ -32,6 +32,7 @@ const PAGE = {
   .zero { stroke-dasharray: 1 3; }
   .root { fill: none; stroke-width: 2; }
   .moved { fill: none; stroke-width: 1; }
+  #sweep-each { width: auto; margin: 0 4px 0 0; vertical-align: middle; }
   .curve { fill: none; stroke-width: 1.5; }
   select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; font-size: 12px; }
   .selected { stroke: var(--vscode-foreground); }
@@ -136,6 +137,8 @@ export class RootsPanel extends PlotPanel {
         // T2867: what tells the cases of one title apart, by number.
         apart: Object.fromEntries([...apart].filter(([, text]) => text !== "")),
         moved: this.moved(),
+        // T3166: the runs take section polars, so a sweep of the speed can trim each one.
+        polars: ranPolars(answer) !== undefined,
         // T3285: what a damper can move.
         controls: (model?.controls ?? []).map((c) => c.name),
       },
@@ -224,8 +227,8 @@ export class RootsPanel extends PlotPanel {
     this.press("options/eig");
   }
 
-  /** For tests: type `text` in a sweep's box, or pick it. */
-  setSweep(box: "what" | "case" | "control" | "state" | "range", text: string): void {
+  /** For tests: type `text` in a sweep's box, or pick it; T3166: a click on "each". */
+  setSweep(box: "what" | "case" | "control" | "state" | "range" | "each", text = ""): void {
     this.post({ type: "sweep", box, text });
   }
 
