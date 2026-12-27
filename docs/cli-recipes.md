@@ -1230,6 +1230,46 @@ The answer is 67.00 feet: 10 % of 11 feet ahead of the neutral point.
 `volar modes --table --levels` with `--cg` ahead of it says how well the
 airplane flies there ([dynamics.md](dynamics.md)).
 
+## How strong must a yaw damper be?
+
+A Dutch roll that dies out too slowly is often helped by a damper: a gyro feels
+the yaw rate and turns the rudder against it. MIL-F-8785C says how much damping is
+enough. For a large airplane (class III) in rapid maneuvers (category A) the b737's
+Dutch roll has not enough, so it is of Level 2:
+
+```console
+$ volar modes b737.avl --table --levels A,III
+```
+
+`volar locus --loop` sweeps the damper's gain, and with `--levels` and `--crossings`
+it finds the gain at which a mode changes its level:
+
+```console
+$ volar locus b737.avl --control rudder --loop r=0:-1:2 --degrees --levels A,III --crossings
+```
+
+Under the table of the modes without a damper and with a gain of -1 it says
+
+```text
+# the Dutch roll goes from level 2 (acceptable) to level 1 (satisfactory) at gain -4.440669e-2
+```
+
+So 0.044 degrees of rudder for each degree per second of yaw rate are enough. The
+gain is below zero because the rudder has to turn with the yaw rate's sign here; the
+sweep the other way, `r=0:1:2`, makes the Dutch roll worse. At that gain its damping
+ratio is 0.190, up from 0.154, and 0.19 is what Level 1 asks for. The other lines
+say that no mode turns unstable on the way to -1, and that the other modes keep
+their levels.
+
+Two values are enough where a mode gets steadily better. A level that it only has
+somewhere in between shows with more of them, such as `r=0:-1:11`. This damper is
+an ideal one: it has no delay, and it also works against a steady turn. A real one
+needs some more gain, and a filter that lets the slow yaw rate of a turn through.
+
+The same command answers for a pitch damper, `--control elevator --loop q=...`, and
+for the center of gravity, `--cg`. Over a speed, see first which limit to believe
+([dynamics.md](dynamics.md#which-speed-limit-to-believe)).
+
 ## The least sweep angle that clears drag rise
 
 Past its critical Mach number a wing section's drag starts to climb. Sweeping

@@ -183,7 +183,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 156);
+    assert_eq!(list.len(), 158);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -393,6 +393,7 @@ fn every_recipe_runs() {
     least_sweep_angle(&page, &dir);
     fin_height(&page, &dir);
     aft_center_of_gravity(&page, &dir);
+    yaw_damper(&page, &dir);
     beam_loads(&dir);
     build_job(&page, &dir);
     // T1215: the twist changes the strips' polars of the same sweep.
@@ -1002,6 +1003,52 @@ fn aft_center_of_gravity(page: &str, dir: &Path) {
         "{at}"
     );
     assert!((there(at) - at - 1.1).abs() < 1e-3, "{at}");
+}
+
+/// T3340: the gain of the yaw damper that the page gives is the one at which the
+/// Dutch roll's damping ratio is Level 1's 0.19, and what the page says of the
+/// levels is what the commands print.
+fn yaw_damper(page: &str, dir: &Path) {
+    let said = |line: &str| {
+        let out = run(dir, line);
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let locus = "volar locus b737.avl --control rudder --degrees --levels A,III --crossings";
+    let text = said(&format!("{locus} --loop r=0:-1:2"));
+    let changes: Vec<&str> = text.lines().filter(|l| l.contains(" goes from ")).collect();
+    let [line] = changes[..] else {
+        panic!("{changes:?}")
+    };
+    assert!(page.contains(&format!("```text\n{line}\n```\n")), "{line}");
+    assert!(text.contains("# no mode turns unstable or stable\n"));
+    let gain: f64 = line.rsplit(' ').next().unwrap().parse().unwrap();
+    assert!(page.contains(&format!("So {:.3} degrees of rudder", -gain)));
+
+    // The Dutch roll's damping ratio and level at the gains of a sweep.
+    let rolls = |sweep: &str| -> Vec<(f64, String)> {
+        let v = said(&format!("{locus} --json --loop r={sweep}"));
+        let v: serde_json::Value = serde_json::from_str(&v).unwrap();
+        let k = (v["names"].as_array().unwrap().iter())
+            .position(|n| n[0] == "dutch_roll")
+            .unwrap();
+        let part =
+            |c: &str, row: usize| v["series"][format!("{c}{}", k + 1)][row].as_f64().unwrap();
+        (0..v["names"][k].as_array().unwrap().len())
+            .map(|row| {
+                let (re, im) = (part("re", row), part("im", row));
+                let level = v["mode_levels"][k][row].as_str().unwrap().to_string();
+                (-re / re.hypot(im), level)
+            })
+            .collect()
+    };
+    let at = rolls(&format!("0:{gain}:2"));
+    assert!((at[1].0 - 0.19).abs() < 1e-6, "{at:?}");
+    let ratio = format!("ratio is {:.3}, up from {:.3}", at[1].0, at[0].0);
+    assert!(page.replace('\n', " ").contains(&ratio), "{ratio}");
+    let levels = |sweep: &str| rolls(sweep).into_iter().map(|r| r.1).collect::<Vec<_>>();
+    assert_eq!(levels("0:-1:2"), ["two", "one"]);
+    assert_eq!(levels("0:1:2"), ["two", "worse"]);
 }
 
 /// T3282: the table of the fin's height, the parts' sum, and the two heights
