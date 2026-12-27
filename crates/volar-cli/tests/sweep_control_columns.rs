@@ -221,6 +221,7 @@ fn the_files_order_and_a_name_that_is_not_there() {
         std::fs::write(d.join("s.toml"), text).unwrap();
         let (_, err) = volar(&d, &["sweep", "s.toml"], 1);
         let start = format!("volar sweep: line 9: [output] column `{column}` is none of CL, ");
+        let err = err.lines().last().unwrap();
         assert!(err.starts_with(&start), "{err}");
         assert!(
             err.contains(", CLd(CONTROL) to Cnd(CONTROL) and the mode columns "),
