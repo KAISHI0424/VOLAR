@@ -1,0 +1,229 @@
+// T3349: a run case's frequency response (`volar bode --json`): each picked
+// state's gain, on a log scale, over its phase, both over the frequency on a
+// log scale. Free of the DOM, for the unit tests.
+
+import { axesSvg, escape, pathOf, placeTexts, tickLabel } from "./plot-frame.js";
+import { ticksOf } from "./trefftz.js";
+
+/** The states of `volar bode` in its order, with words for them (those of a damper first, as roots.js' STATES). */
+export const BODE_STATES = [
+  ["u", "u"],
+  ["w", "w"],
+  ["q", "q (pitch rate)"],
+  ["theta", "theta (pitch)"],
+  ["v", "v"],
+  ["p", "p (roll rate)"],
+  ["r", "r (yaw rate)"],
+  ["phi", "phi (bank)"],
+  ["x", "x"],
+  ["y", "y"],
+  ["z", "z"],
+  ["psi", "psi (heading)"],
+];
+
+/** The margins about each plot, in pixels: numbers and a name left and right, numbers and the name under the lower one. */
+const MARGIN = { left: 70, right: 66, top: 12, between: 34, bottom: 44 };
+/** A gain further than this many decades under the largest one is left out: next to the others it is nothing. */
+const DECADES = 8;
+
+const number = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/**
+ * The response in `result` (`volar bode --json`, without `--db`):
+ * `frequency` and `states`, in BODE_STATES' order, `{name, degrees, colour,
+ * gain, phase}`: `colour` the state's place in that order, whichever are
+ * drawn, `gain` and `phase` (degrees) a number for each frequency, both null
+ * where the state does not move or only rounding moves it (it has no phase).
+ * Null when it is no such result.
+ */
+export function bodeData(result) {
+  const series = result?.series;
+  const frequency = series?.frequency;
+  if (!Array.isArray(frequency) || frequency.length === 0 || !frequency.every((f) => number(f) !== null && f > 0)) {
+    return null;
+  }
+  const states = BODE_STATES.flatMap(([name], colour) => {
+    const degrees = Array.isArray(series[`${name}_deg_gain`]);
+    const key = degrees ? `${name}_deg` : name;
+    const [gains, phases] = [series[`${key}_gain`], series[`${key}_phase`]];
+    if (!Array.isArray(gains) || !Array.isArray(phases)) {
+      return [];
+    }
+    const at = frequency.map((_, k) => [number(gains[k]), number(phases[k])]);
+    const both = at.map(([g, p]) => (g === null || g <= 0 || p === null ? [null, null] : [g, p]));
+    return [{ name, degrees, colour, gain: both.map(([g]) => g), phase: both.map(([, p]) => p) }];
+  });
+  return states.length === 0 ? null : { frequency, states };
+}
+
+/** Whether state `s` of {@link bodeData} answers the input at all. */
+export const moves = (s) => s.gain.some((g) => g !== null);
+
+/** Whole decades around the exponents `low` to `high`, at least one. */
+function decades(low, high) {
+  const [min, max] = [Math.floor(low + 1e-9), Math.ceil(high - 1e-9)];
+  return min < max ? { min, max } : { min: min - 1, max: max + 1 };
+}
+
+/**
+ * The plot's axes for the states `picked` (names) of `data`: `x` and `gain`
+ * as exponents of ten `{min, max}`, `x` from the slowest to the fastest
+ * frequency (half a decade to either side of a lone one), `gain` whole
+ * decades; `phase` in degrees `{min, max, step}`, multiples of the step. Null
+ * when none of them moves.
+ */
+export function bodeAxes(data, picked) {
+  const shown = data.states.filter((s) => picked.includes(s.name));
+  const gains = shown.flatMap((s) => s.gain.filter((g) => g !== null)).map(Math.log10);
+  if (gains.length === 0) {
+    return null;
+  }
+  const f = data.frequency.map(Math.log10);
+  const [slow, fast] = [Math.min(...f), Math.max(...f)];
+  const high = Math.max(...gains);
+  const gain = decades(Math.max(Math.min(...gains), high - DECADES), high);
+  const phases = shown.flatMap((s) => s.phase.filter((p, k) => p !== null && Math.log10(s.gain[k]) >= gain.min));
+  const [low, top] = [Math.min(...phases), Math.max(...phases)];
+  const step = [15, 30, 45, 90, 180, 360, 720].find((s) => Math.ceil(top / s) - Math.floor(low / s) <= 6) ?? 1440;
+  const [min, max] = [step * Math.floor(low / step), step * Math.ceil(top / step)];
+  return {
+    x: slow < fast ? { min: slow, max: fast } : { min: slow - 0.5, max: fast + 0.5 },
+    gain,
+    phase: min < max ? { min, max, step } : { min: min - step, max: max + step, step },
+  };
+}
+
+/** A power of ten as a tick has it: 0.001 to 1000 written out, 1e-4 and 1e4 not. */
+const logLabel = (v) => {
+  const e = Math.log10(v);
+  return e < -3.0001 || e > 3.9999 ? v.toExponential().replace("e+", "e") : String(v);
+};
+
+/**
+ * The ticks of a log axis `{min, max}` (exponents of ten), `{exponent,
+ * label}`: the powers of ten, with 2 and 5 times them over less than three
+ * decades and every digit over less than one, and over many decades every
+ * second or third power, for ten at most.
+ */
+export function logTicks({ min, max }) {
+  const span = max - min;
+  const digits = span >= 3 ? [1] : span >= 1 ? [1, 2, 5] : [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const every = Math.max(1, Math.ceil(span / 10));
+  const ticks = [];
+  for (let e = Math.floor(min); e <= Math.ceil(max); e++) {
+    for (const d of e % every === 0 ? digits : []) {
+      const value = Number(`${d}e${e}`);
+      const exponent = Math.log10(value);
+      if (exponent >= min - 1e-9 && exponent <= max + 1e-9) {
+        ticks.push({ exponent, label: logLabel(value) });
+      }
+    }
+  }
+  return ticks;
+}
+
+/**
+ * The plot of the states `picked` (names) of `data` (bodeData), `size` pixels
+ * large: its SVG, or null when none of them moves, and `points`, where each
+ * drawn number is: `{x, y, state, k, part}`, `state` the index in
+ * `data.states`, `k` the frequency's, `part` "gain" or "phase". Each state is
+ * a line in its colour with its name beside it, broken where the state has no
+ * phase; a number without a neighbour is a dot. The gains have decibels on the
+ * right.
+ */
+export function bodeSvg(data, picked, size) {
+  const axes = bodeAxes(data, picked);
+  if (axes === null) {
+    return null;
+  }
+  const [left, right] = [MARGIN.left, Math.max(MARGIN.left + 40, size.width - MARGIN.right)];
+  const each = Math.max(40, (size.height - MARGIN.top - MARGIN.between - MARGIN.bottom) / 2);
+  const upper = { left, right, top: MARGIN.top, bottom: MARGIN.top + each };
+  const lower = { left, right, top: upper.bottom + MARGIN.between, bottom: upper.bottom + MARGIN.between + each };
+  const across = (e) => left + ((e - axes.x.min) / (axes.x.max - axes.x.min)) * (right - left);
+  const up = (box, axis, v) => box.bottom - ((v - axis.min) / (axis.max - axis.min)) * (box.bottom - box.top);
+  const points = data.states.flatMap((s, state) =>
+    !picked.includes(s.name)
+      ? []
+      : ["gain", "phase"].flatMap((part) =>
+          data.frequency.flatMap((f, k) => {
+            const e = s.gain[k] === null ? -Infinity : Math.log10(s.gain[k]);
+            if (e < axes.gain.min) {
+              return [];
+            }
+            const y = part === "gain" ? up(upper, axes.gain, e) : up(lower, axes.phase, s.phase[k]);
+            return [{ x: across(Math.log10(f)), y, state, k, part }];
+          }),
+        ),
+  );
+  // The points of a line are next to each other, of one state and part, at frequencies next to each other.
+  const lines = [];
+  for (const p of points) {
+    const last = lines.at(-1)?.at(-1);
+    if (last !== undefined && last.state === p.state && last.part === p.part && last.k === p.k - 1) {
+      lines.at(-1).push(p);
+    } else {
+      lines.push([p]);
+    }
+  }
+  const classes = (p) => {
+    const { colour } = data.states[p.state];
+    return `bode c${colour % 8}${colour < 8 ? "" : " dashed"}`;
+  };
+  const drawn = lines.map((l) =>
+    l.length > 1
+      ? `<path class="${classes(l[0])}" d="${pathOf(l.map((p) => [p.x, p.y]))}"/>`
+      : `<circle class="${classes(l[0])}" cx="${l[0].x.toFixed(2)}" cy="${l[0].y.toFixed(2)}" r="2"/>`,
+  );
+  const names = ["gain", "phase"].flatMap((part) => {
+    const of = data.states.flatMap((s, state) => {
+      const its = points.filter((p) => p.state === state && p.part === part).reverse();
+      return its.length === 0 ? [] : [{ text: s.name, at: its.map((p) => [p.x, p.y]) }];
+    });
+    const places = placeTexts(of, { area: part === "gain" ? upper : lower, gap: 6 });
+    return of.flatMap(({ text }, j) =>
+      places[j] === null
+        ? []
+        : [`<text class="name" x="${places[j][0].toFixed(2)}" y="${places[j][1].toFixed(2)}">${escape(text)}</text>`],
+    );
+  });
+  const xs = logTicks(axes.x).map((t) => ({ at: across(t.exponent), label: t.label }));
+  const ys = logTicks(axes.gain).map((t) => ({ ...t, at: up(upper, axes.gain, t.exponent) }));
+  const markup = [
+    ...axesSvg(upper, {
+      xs: xs.map((t) => ({ ...t, label: "" })),
+      ys,
+      right: ys.map((t) => ({ at: t.at, label: String(Number((20 * t.exponent).toFixed(1))) })),
+      xName: "",
+      yName: "gain",
+      rightName: "gain (dB)",
+    }),
+    ...axesSvg(lower, {
+      xs,
+      ys: ticksOf(axes.phase).map((v) => ({ at: up(lower, axes.phase, v), label: tickLabel(v, axes.phase.step) })),
+      xName: "frequency (rad/s)",
+      yName: "phase (degrees)",
+    }),
+    ...drawn,
+    ...names,
+  ];
+  const height = Math.ceil(lower.bottom + MARGIN.bottom);
+  return {
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${height}" viewBox="0 0 ${size.width} ${height}" role="img" aria-label="Frequency response plot">${markup.join("")}</svg>`,
+    points,
+    height,
+  };
+}
+
+const short = (v) => String(Number(v.toPrecision(5)) + 0);
+
+/** The hover text of a point (bodeSvg) of `data`, the answer to `input` ("elevator", "gust w"). */
+export function bodeLines(data, { state, k }, input) {
+  const s = data.states[state];
+  const [f, gain] = [data.frequency[k], s.gain[k]];
+  return [
+    `${s.name} to ${input} at ${short(f)} rad/s (${short(f / (2 * Math.PI))} cycles/s)`,
+    `gain ${short(gain)} (${short(20 * Math.log10(gain))} dB)`,
+    `phase ${short(s.phase[k])} degrees`,
+  ];
+}
