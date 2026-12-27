@@ -16,8 +16,8 @@ pip install volar
 ```
 
 There are ready builds for Windows, macOS and Linux with Python 3.9 or later.
-This page needs version 0.0.2 or later; if `pip` still gives you 0.0.1, build
-the package from this repository as the end of its own page says.
+This page needs version 0.0.3 or later; if `pip` still gives you an older one,
+build the package from this repository as the end of its own page says.
 
 ## 2. Get an airplane
 
