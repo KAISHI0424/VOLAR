@@ -1270,6 +1270,7 @@ Its run case holds `CL` 0.5 at Mach 0.74 (swept-wing.run):
  rb/2V        ->  rb/2V       =   0.0
 
  Mach      =   0.74
+ X_cg      =   0.25
 ```
 
 The sweep file moves the tip's leading edge aft and counts the strips past

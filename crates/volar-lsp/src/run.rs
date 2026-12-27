@@ -2729,7 +2729,7 @@ pub fn run_constraint_completion(
 pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagnostic> {
     use lsp_types::DiagnosticSeverity as S;
     use volar_io::run::names::RunNames;
-    use volar_io::run::read::{RunGetError, RunTables, read_run_bytes};
+    use volar_io::run::read::{RunGetError, RunTables, left_out, read_run_bytes};
     let Some(path) = path else {
         return Vec::new();
     };
@@ -2744,16 +2744,17 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
     let controls = file.control_name_bytes();
     let mut tables = RunTables::zeroed(controls.len());
     let bytes = crate::diagnostics::load_bytes(text, Some(path));
-    let report = read_run_bytes(&bytes, &RunNames::new(&controls), &mut tables);
+    let names = RunNames::new(&controls);
+    let report = read_run_bytes(&bytes, &names, &mut tables);
     let mut out: Vec<lsp_types::Diagnostic> = report
         .warnings
         .iter()
         .map(|w| crate::diagnostics::line_diagnostic(text, w.line, S::WARNING, &w.message()))
         .collect();
-    match report.error {
+    match &report.error {
         Some(RunGetError::ReadError { line, text: l }) => out.push(crate::diagnostics::line_diagnostic(
             text,
-            line,
+            *line,
             S::ERROR,
             &format!(
                 "not a number: {l}; AVL 3.52 reads no run cases from the file and uses its default ones"
@@ -2761,12 +2762,20 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
         )),
         Some(RunGetError::AvlCrash { line }) => out.push(crate::diagnostics::line_diagnostic(
             text,
-            line,
+            *line,
             S::ERROR,
             "a blank value or run-case index; AVL 3.52 stops with \"Fortran runtime error: End of file\"",
         )),
         None => {}
     }
+    // T3319: what a case leaves out is 0, not the .avl file's, as information.
+    out.extend(
+        left_out(&bytes, &names, &report, &file.header)
+            .iter()
+            .map(|c| {
+                crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message())
+            }),
+    );
     // T2544: a unit AVL writes differently, as information.
     out.extend(differing_unit_diagnostics(text, path));
     out

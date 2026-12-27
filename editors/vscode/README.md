@@ -149,6 +149,9 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   the source action "Write AVL 3.52's units everywhere" fixes both kinds
   at once. With a `.mass` file beside it, the Problems view lists each
   differing unit as information.
+- A run case without a line for its center of gravity, Mach number or `CDo`
+  that the `.avl` file gives gets an information mark on its header: AVL
+  takes 0 there, not the `.avl` file's value.
 - NUL bytes that AVL left after a value (`vanilla.run` has some) are not
   drawn; the file keeps them.
 - Between a constraint line's `->` and `=`, completion offers AVL's

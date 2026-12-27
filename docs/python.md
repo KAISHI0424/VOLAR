@@ -360,6 +360,7 @@ of 16 % there. Three centimeters further aft it has almost none left.
 
 Every variable of the airplane needs its line. Do not leave `X_cg` out of a run
 file: AVL, and VOLAR with it, then takes 0, not the place in the `.avl` file.
+(`volar check glider.avl` on the command line says so.)
 
 [AVL's limits](avl-limits.md) lists what AVL does with a file that is too long
 or not quite right.

@@ -22,7 +22,7 @@
 
 use super::lines::{LINE_LEN, NRMAX, RunLine, RunLines, out_of_range_message};
 use super::names::RunNames;
-use super::tables::{ICTOT, IPTOT, IVTOT, Slot, Variable};
+use super::tables::{ICTOT, IPTOT, IVTOT, Parameter, Slot, Variable};
 use crate::userio::{ReadError, read_reals};
 
 /// AVL's run-case arrays as `RUNGET` leaves them. Case `ir` (1-based) is
@@ -302,6 +302,90 @@ pub fn read_run_bytes(bytes: &[u8], names: &RunNames, tables: &mut RunTables) ->
         report.warnings.insert(0, RunWarning { line: 1, kind });
     }
     report
+}
+
+/// T3319: a run case without a line for a parameter that the `.avl` file
+/// gives a value other than 0. `RUNGET` starts from zeros, not from that
+/// value (`RUNINI` copies it only into a case made without a `.run` file),
+/// so the case flies about x = 0 or at Mach 0 without a word from AVL.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LeftOut {
+    /// The line of the run case's (first) header, from 1.
+    pub line: usize,
+    /// The run case, from 1.
+    pub case: usize,
+    /// The parameters without a line, in [`Parameter::ALL`] order, with the
+    /// `.avl` file's values: of `CDo`, `Mach`, `X_cg`, `Y_cg` and `Z_cg`.
+    pub parameters: Vec<(Parameter, f64)>,
+}
+
+impl LeftOut {
+    /// The note, without its line number: `run case 1 has no X_cg line; AVL
+    /// 3.52 takes 0 there, not the .avl file's 0.05`.
+    pub fn message(&self) -> String {
+        let and = |words: Vec<String>| match words.split_last() {
+            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+            _ => words.concat(),
+        };
+        let names = and(self
+            .parameters
+            .iter()
+            .map(|(p, _)| String::from_utf8_lossy(&p.name()).trim_end().to_string())
+            .collect());
+        let values = and(self.parameters.iter().map(|(_, x)| x.to_string()).collect());
+        format!(
+            "run case {} has no {names} line{}; AVL 3.52 takes 0 there, not the .avl file's {values}",
+            self.case,
+            if self.parameters.len() == 1 { "" } else { "s" },
+        )
+    }
+}
+
+/// The run cases of a `.run` file that leave out what the `.avl` file's
+/// `header` gives ([`LeftOut`]), in the order of their headers; `report` is
+/// [`read_run_bytes`]'s for the same bytes and names. None when AVL stops on
+/// the file or takes its default case instead.
+pub fn left_out(
+    bytes: &[u8],
+    names: &RunNames,
+    report: &RunGetReport,
+    header: &crate::avl::Header,
+) -> Vec<LeftOut> {
+    if report.error.is_some() {
+        return Vec::new();
+    }
+    let given = [
+        (Parameter::Cd0, header.cdp_used()),
+        (Parameter::Mach, header.mach),
+        (Parameter::XCg, header.xyz_ref[0]),
+        (Parameter::YCg, header.xyz_ref[1]),
+        (Parameter::ZCg, header.xyz_ref[2]),
+    ];
+    let names = names.clone().with_latin1(report.latin1);
+    let mut out: Vec<LeftOut> = Vec::new();
+    let mut state = RunLines::new();
+    for (k, line) in byte_lines(bytes).enumerate() {
+        match state.next_line_bytes(line, report.latin1) {
+            RunLine::Case { index, .. } if out.iter().all(|c| c.case != index) => {
+                out.push(LeftOut {
+                    line: k + 1,
+                    case: index,
+                    parameters: given.into_iter().filter(|(_, x)| *x != 0.0).collect(),
+                });
+            }
+            RunLine::Parameter { name, .. } => {
+                let case = state.current() as usize;
+                if let Ok(p) = names.parameter(&name)
+                    && let Some(c) = out.iter_mut().find(|c| c.case == case)
+                {
+                    c.parameters.retain(|(q, _)| *q != p);
+                }
+            }
+            _ => {}
+        }
+    }
+    out.retain(|c| !c.parameters.is_empty());
+    out
 }
 
 fn read_lines(

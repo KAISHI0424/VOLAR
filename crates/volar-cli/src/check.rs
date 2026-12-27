@@ -1198,7 +1198,8 @@ pub fn reference_lines(name: &str, bytes: &[u8], file: &AvlFile) -> (String, boo
 /// start-up reads beside `path` (`<name>.run`, task T628), and whether AVL
 /// would stop on it: nothing when there is no such file; else its
 /// warnings (`<run>:<line>: warning: ...`) and one summary line, the run
-/// cases read (`<run>: 2 run cases, 1 warning`), or the error that makes
+/// cases read (`<run>: 2 run cases, 1 warning`) with a note under it for
+/// each that leaves out what the `.avl` file gives (T3319), or the error that makes
 /// AVL use its default run cases or stop. Text output only.
 pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
     let run = volar_io::case::companion_path(path, "run");
@@ -1208,11 +1209,8 @@ pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
     let name = run.display().to_string();
     let controls = file.control_name_bytes();
     let mut tables = volar_io::run::read::RunTables::zeroed(controls.len());
-    let report = volar_io::run::read::read_run_bytes(
-        &bytes,
-        &volar_io::run::names::RunNames::new(&controls),
-        &mut tables,
-    );
+    let names = volar_io::run::names::RunNames::new(&controls);
+    let report = volar_io::run::read::read_run_bytes(&bytes, &names, &mut tables);
     let mut text = String::new();
     for w in &report.warnings {
         text.push_str(&format!("{name}:{}: warning: {}\n", w.line, w.message()));
@@ -1226,6 +1224,10 @@ pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
                 "{name}: {}, {warnings}\n",
                 plural(tables.nrun, "run case", "run cases")
             ));
+            // T3319: what a case leaves out is 0, not the .avl file's.
+            for c in volar_io::run::read::left_out(&bytes, &names, &report, &file.header) {
+                text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message()));
+            }
             (text, false)
         }
         Some(volar_io::run::read::RunGetError::ReadError { line, text: l }) => {
