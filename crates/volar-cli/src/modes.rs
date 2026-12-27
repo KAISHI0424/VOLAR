@@ -1037,10 +1037,14 @@ pub fn animate(
     ) {
         Ok(a) => a,
         Err(e) => {
-            return fail(format!(
-                "run case {k} of {run_name}: {}",
-                e.to_string().trim_end()
-            ));
+            let (run, header) = (&loaded.run, &loaded.file.header);
+            let c = volar_aero::exec::case_constraints(run, header, loaded.mesh.n_controls, k - 1);
+            let why = c.map_or_else(
+                |_| String::new(),
+                |c| volar_geom::input::IdleControl::trim_reason(&loaded.file, &c.icon),
+            );
+            let e = e.to_string();
+            return fail(format!("run case {k} of {run_name}: {}{why}", e.trim_end()));
         }
     };
     let stem = path

@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use volar_geom::input::{BothPlanes, EmptySurfaces};
+use volar_geom::input::{BothPlanes, EmptySurfaces, IdleControl};
 use volar_geom::mesh::NoWakeLag;
 use volar_io::avl::AvlFile;
 use volar_io::polar_side::{FlapLines, refused_lines};
@@ -435,6 +435,10 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
                 let names = empty.iter().map(|&k| file.surfaces[k].name.as_str());
                 v["empty_surfaces"] = names.collect();
             }
+            let idle = IdleControl::of(file);
+            if !idle.is_empty() {
+                v["idle_controls"] = idle.iter().map(|c| c.name.as_str()).collect();
+            }
             if let Some(n) = BothPlanes::of(file) {
                 v["slopes_off"] = n.slopes().into();
             }
@@ -703,11 +707,15 @@ pub fn run(
             // the rate terms can't lag; T2675: wakes whose cores reach a tail.
             // T3129: slopes AVL gets wrong with both symmetry planes.
             let empty = EmptySurfaces::of(&file).notes(&file);
+            let idle = IdleControl::of(&file);
+            let empty = empty
+                .into_iter()
+                .chain(idle.iter().map(ToString::to_string));
             let planes = BothPlanes::of(&file).map(|n| n.to_string());
             let wakes = wake_notes(&file, dir, latin1);
             let lag = wakes.lag.map(|n| n.to_string());
             let cores = wakes.cores.iter().map(ToString::to_string);
-            for note in empty.into_iter().chain(planes).chain(lag).chain(cores) {
+            for note in empty.chain(planes).chain(lag).chain(cores) {
                 use std::io::Write;
                 let text = file_text(&format!("{name}: note: {note}\n"), latin1);
                 let mut out = std::io::stdout().lock();
@@ -1273,10 +1281,13 @@ pub fn warning_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
 
 /// [`warning_lines`] of a command that solves `file`, then (T3114) one
 /// `<name>: note: ...` line per surface without vortex elements, in `volar
-/// check`'s words, as its loads of 0 look like results.
+/// check`'s words, as its loads of 0 look like results, and (T3215) per
+/// control that is on such surfaces only.
 pub fn solve_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
     let mut out = warning_lines(name, file, latin1);
-    for note in EmptySurfaces::of(file).notes(file) {
+    let idle = IdleControl::of(file);
+    let idle = idle.iter().map(ToString::to_string);
+    for note in EmptySurfaces::of(file).notes(file).into_iter().chain(idle) {
         out.extend(file_text(&format!("{name}: note: {note}\n"), latin1));
     }
     out

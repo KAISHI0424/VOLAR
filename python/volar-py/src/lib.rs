@@ -778,7 +778,8 @@ impl Prepared {
             run.conval[constraint.index() - 1] = value;
         }
         let stopped = |e: TrimError| {
-            PyValueError::new_err(format!("run case {case}: {}", e.to_string().trim_end()))
+            let why = trim_why(&e, m, &run);
+            PyValueError::new_err(format!("run case {case}: {why}"))
         };
         let name = m.case.avl_path.display();
         let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
@@ -3083,7 +3084,8 @@ fn no_wake_lag_item(
 /// `message` each), the counts `surfaces` and `bodies` (images included) and
 /// `summary` (AVL's own after LOAD). Only when they apply: `empty_surfaces`
 /// (the names of the surfaces without vortex elements, whose loads are all
-/// 0), `mass` (the
+/// 0), `idle_controls` (the names of the controls on such surfaces alone,
+/// which move nothing), `mass` (the
 /// .mass file beside it), `polars` (the side file `polars`, or the one of
 /// the model's name beside it), `no_wake_lag` (the surfaces share one
 /// COMPONENT) and `wake_cores` (a list of the tails that lie inside the
@@ -3100,6 +3102,35 @@ fn check<'py>(
     polars: Option<std::path::PathBuf>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let (text, _) = volar_cli::check::file_json(&path, Default::default(), polars.as_deref());
+    py.import("json")?.getattr("loads")?.call1((text,))
+}
+
+/// A mass file's summary, as `volar mass --json` prints it: a dict with
+/// `file` (the path as given), `status` ("loaded"), `avl` (the model file
+/// that gave the reference point: `avl`, or the one of the mass file's name
+/// beside it; None without one), `mass`, `cg` and `inertia` (a dict with
+/// `ixx`, `iyy`, `izz`, `ixy`, `ixz` and `iyz`, about the center of gravity)
+/// in the file's named units, `reference_point`, `units` and `derived_units`
+/// (a dict with `name`, `name_bytes` and `value` for each quantity), `latin1`
+/// and `warnings` (a dict with `line` and `message` for each line AVL skips).
+/// With `apparent=True` also `apparent`, the apparent mass and inertia of the
+/// air around the model about the model file's origin: `mass`, `inertia` and
+/// `surfaces`, each surface's share. Raises ValueError for a file that can't
+/// be read.
+#[pyfunction]
+#[pyo3(signature = (path, *, avl=None, apparent=false))]
+fn mass<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    avl: Option<std::path::PathBuf>,
+    apparent: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let text = volar_cli::mass::file_json(&path, avl.as_deref(), apparent).map_err(|e| {
+        PyValueError::new_err(
+            e.replacen("--apparent needs", "apparent=True needs", 1)
+                .replace("give --avl FILE", "give avl=FILE"),
+        )
+    })?;
     py.import("json")?.getattr("loads")?.call1((text,))
 }
 
@@ -4021,6 +4052,13 @@ fn check_wave_drag(wave_drag: Option<f64>, kappa: Option<f64>) -> PyResult<()> {
     Ok(())
 }
 
+/// Why the trim of `run` stopped, as the command line says it: the trim's
+/// own message and any control that moves nothing.
+fn trim_why(e: &TrimError, m: &Loaded, run: &RunConstraints) -> String {
+    let idle = volar_geom::input::IdleControl::trim_reason(&m.case.avl, &run.icon);
+    format!("{}{idle}", e.to_string().trim_end())
+}
+
 /// Lock's wave drag of the configuration's strips with the technology
 /// factor `kappa`.
 fn lock_wave_drag(m: &Loaded, kappa: f64) -> PyResult<volar_aero::polar::WaveDrag> {
@@ -4179,8 +4217,8 @@ fn solved_case(
     let not_solved =
         |e: String| PyValueError::new_err(format!("can't solve run case {case} of {name}: {e}"));
     let not_trimmed = |e: TrimError| {
-        let why = e.to_string();
-        PyValueError::new_err(format!("run case {case} of {run_name}: {}", why.trim_end()))
+        let why = trim_why(&e, &model.inner, &run);
+        PyValueError::new_err(format!("run case {case} of {run_name}: {why}"))
     };
     if let Some(polars) = polars {
         let reynolds = side_reynolds(&model.inner, case, polars)?;
@@ -5843,6 +5881,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(track_modes, m)?)?;
     m.add_function(wrap_pyfunction!(check, m)?)?;
     m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
+    m.add_function(wrap_pyfunction!(mass, m)?)?;
     m.add_function(wrap_pyfunction!(modes, m)?)?;
     m.add_function(wrap_pyfunction!(response, m)?)?;
     m.add_function(wrap_pyfunction!(frequency_response, m)?)?;

@@ -92,16 +92,73 @@ fn bodies_only() {
     assert_eq!(keys(head), []);
 }
 
+/// T3215: a control on empty surfaces alone is marked at its name on each of
+/// its lines, and nowhere when one of them can move it.
+#[test]
+fn a_control_that_moves_nothing() {
+    let with = |wing: &str, tail: &str| {
+        let text = model("4 1.0 6 1.0", "0 1.0 4 1.0");
+        let second = text.rfind("SURFACE").unwrap();
+        let (a, b) = text.split_at(second);
+        format!("{a}{wing}{b}{tail}")
+    };
+    let found = |text: &str| -> Vec<(u32, u32, u32, String)> {
+        let of = |d: &lsp_types::Diagnostic| {
+            let r = d.range;
+            assert_eq!(r.start.line, r.end.line);
+            assert_eq!(d.severity, Some(lsp_types::DiagnosticSeverity::INFORMATION));
+            let at = (r.start.line, r.start.character, r.end.character);
+            (at.0, at.1, at.2, d.message.clone())
+        };
+        let all = volar_lsp::diagnostics::avl_diagnostics(text, None);
+        let idle = all.iter().filter(|d| d.message.contains("moves nothing"));
+        idle.map(of).collect()
+    };
+    let line = |text: &str, n: usize, what: &str| {
+        let at = text.match_indices(what).nth(n).unwrap().0;
+        text[..at].matches('\n').count() as u32
+    };
+    let note = |name: &str| {
+        format!("control `{name}` moves nothing: its surface `Tail é` has no vortex elements")
+    };
+    let tail = "CONTROL\n  flap 1 0.6\nCONTROL\ntab 1\t0.6\n";
+    let text = with("", tail);
+    let want = vec![
+        (line(&text, 0, "flap"), 2, 6, note("flap")),
+        (line(&text, 0, "tab 1"), 0, 3, note("tab")),
+    ];
+    assert_eq!(found(&text), want);
+    let text = with("CONTROL\nflap 1 0.6\n", tail);
+    let want = vec![(line(&text, 0, "tab 1"), 0, 3, note("tab"))];
+    assert_eq!(found(&text), want);
+    // AVL ends a name at a blank, not at a tab.
+    let text = with("", "CONTROL\ntab\t1 0.6\n");
+    let want = vec![(line(&text, 0, "tab\t"), 0, 5, note("tab\t1"))];
+    assert_eq!(found(&text), want);
+    // It keeps 16 bytes of one; the whole word is marked.
+    let text = with("", "CONTROL\na-name-of-20-letters 1 0.6\n");
+    let want = vec![(line(&text, 0, "a-name"), 0, 20, note("a-name-of-20-let"))];
+    assert_eq!(found(&text), want);
+    assert_eq!(found(&with("", "")), []);
+}
+
 #[test]
 fn the_recorded_files() {
     let dir = workspace_root().join("tests/data/empty-strips");
-    for (file, line, message) in [
-        ("tail-last.avl", 16, one("Tail")),
-        ("all-empty.avl", 7, ALL.to_string()),
+    for (file, line, message, controls) in [
+        ("tail-last.avl", 16, one("Tail"), &[20, 24][..]),
+        ("all-empty.avl", 7, ALL.to_string(), &[]),
     ] {
         let path = dir.join(file);
         let text = std::fs::read_to_string(&path).unwrap();
-        let got = notes(&text, Some(&path));
+        // T3215: the elevator's two lines.
+        let (idle, got): (Vec<_>, Vec<_>) = notes(&text, Some(&path))
+            .into_iter()
+            .partition(|d| d.message.starts_with("control `elevator` moves nothing: "));
+        let of = |&l: &u32| Range::new(Position::new(l, 0), Position::new(l, 8));
+        let want: Vec<Range> = controls.iter().map(of).collect();
+        let idle: Vec<Range> = idle.iter().map(|d| d.range).collect();
+        assert_eq!(idle, want, "{file}");
         let [d] = &got[..] else {
             panic!("{file}: {got:?}");
         };

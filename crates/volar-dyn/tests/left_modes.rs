@@ -199,3 +199,101 @@ proptest::proptest! {
         }
     }
 }
+
+/// T3229: without gravity nothing but the positions depends on the angles.
+/// Straight flight's turn rates are round-off, and with them how bank and
+/// pitch turn into each other and into the heading: a mode's vectors come out
+/// as they do without that round-off. (Balanced as if it were the angles'
+/// size, it left vectors `v` with `A v` nowhere near `lambda v`.) A turn that
+/// is real, however slow, stays.
+#[test]
+fn round_off_turns_leave_the_vectors_alone_without_gravity() {
+    use volar_dyn::eigen::Mode;
+    use volar_dyn::sysmat::je;
+    let rel_residual = |a: &[[f64; NSYS]; NSYS], l: &Complex, v: &[Complex; NSYS], left: bool| {
+        let anorm = a.iter().flatten().map(|x| x * x).sum::<f64>().sqrt();
+        let mut res = 0.0f64;
+        for i in 0..NSYS {
+            let (mut re, mut im) = (0.0, 0.0);
+            for (k, x) in v.iter().enumerate() {
+                let entry = if left { a[k][i] } else { a[i][k] };
+                re += x.re * entry;
+                im += x.im * entry;
+            }
+            re -= l.re * v[i].re - l.im * v[i].im;
+            im -= l.re * v[i].im + l.im * v[i].re;
+            res = res.max(re.hypot(im));
+        }
+        res / (anorm * norm(v))
+    };
+    let mut seen = 0;
+    for name in SYS_CASES {
+        for s in sys_dump(name).unwrap() {
+            let mut inp = inputs_of(&s.state);
+            inp.parval[ip::GEE] = 0.0;
+            let mut still = sysmat(&inp).unwrap().a;
+            for i in [je::TH, je::PH, je::PS] {
+                for j in [je::TH, je::PH, je::PS] {
+                    still[i][j] = 0.0;
+                }
+            }
+            let (vee, bref, unitl) = (inp.parval[ip::VEE], inp.bref, inp.unitl);
+            let modes_of = |a: &[[f64; NSYS]; NSYS]| -> Vec<Mode> {
+                let mut modes = eigenmodes(a, vee, bref, unitl).unwrap();
+                modes.sort_by(|p, q| {
+                    let (p, q) = (p.value, q.value);
+                    p.re.total_cmp(&q.re).then(p.im.total_cmp(&q.im))
+                });
+                modes
+            };
+            let plain = modes_of(&still);
+            for turn in [0.0, 1e-300, 3.9e-34, 1e-25, 1e-20, 1e-17] {
+                let mut a = still;
+                a[je::TH][je::PH] = turn;
+                a[je::PH][je::TH] = -turn;
+                a[je::PS][je::PH] = -0.3 * turn;
+                let modes = modes_of(&a);
+                let what = format!("{name} run {} turn {turn:e}", s.run);
+                assert_eq!(modes.len(), plain.len(), "{what}");
+                let left = left_modes(&a, &modes).unwrap();
+                for ((m, l), p) in modes.iter().zip(&left).zip(&plain) {
+                    let (value, was) = (m.value, p.value);
+                    assert_eq!((value.re, value.im), (was.re, was.im), "{what}");
+                    let l_value = Complex {
+                        re: value.re,
+                        im: value.im,
+                    };
+                    let r = rel_residual(&a, &l_value, &m.vector, false);
+                    assert!(r <= 1e-12, "{what}: {value:?} residual {r:e}");
+                    // `conj(w)` is the row vector of `w^H A = lambda w^H`.
+                    let w = l.vector.map(|c| Complex {
+                        re: c.re,
+                        im: -c.im,
+                    });
+                    let r = rel_residual(&a, &l_value, &w, true);
+                    assert!(r <= 1e-10, "{what}: {value:?} left residual {r:e}");
+                    seen += 1;
+                }
+            }
+            // A turn of 0.001 1/s swings bank and pitch round each other.
+            let mut a = still;
+            a[je::TH][je::PH] = 1e-3;
+            a[je::PH][je::TH] = -1e-3;
+            let swing = eigenmodes(&a, vee, bref, unitl).unwrap();
+            let is =
+                |m: &&Mode| m.value.re.abs() < 1e-12 && (m.value.im.abs() - 1e-3).abs() < 1e-12;
+            let expect = if 1e-3 >= 1e-5 * vee / (bref * unitl) {
+                2
+            } else {
+                0
+            };
+            assert_eq!(
+                swing.iter().filter(is).count(),
+                expect,
+                "{name} run {}",
+                s.run
+            );
+        }
+    }
+    assert!(seen > 1000, "{seen}");
+}

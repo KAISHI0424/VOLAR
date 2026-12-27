@@ -146,6 +146,19 @@ model, with any masses, brings the air's share back. `volar modes`,
 `no_apparent_mass`, and the extension's Modes table has the note under it
 (T3131, T3138).
 
+### Shapes without gravity
+
+With `grav.acc. = 0` in the run case AVL's eigenvalues are right but some of
+its mode shapes are noise. Nothing but the positions depends on the bank and
+pitch angles then, save the round-off (about 1e-34) of straight flight's turn
+rates, and `RG` balances the matrix as if that were the angles' size: for the
+plane sample at CL 0.3 AVL prints a short period with a bank angle of 5.7 and
+no roll rate. VOLAR takes how the angles turn one another for nothing below
+1e-12 of the fastest state's own rate (T3229), so its shapes hold
+`A v = lambda v`, and the modes get their right names. AVL's session is in
+`tests/data/nogravity` (`crates/volar-cli/tests/modes_neutral_states.rs`,
+T3230).
+
 ### Names in a banked turn
 
 `volar_dyn::names::mode_infos` names a run case's modes together only

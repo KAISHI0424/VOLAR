@@ -99,6 +99,8 @@ test("T3076: a copied cell is no formula in a spreadsheet, and every number stay
       "+.",
       "-Infinity+1",
       "=",
+      `"Wing`,
+      `"a" b`,
     ]) {
       assert.strictEqual(write(text), `'${text}`);
     }

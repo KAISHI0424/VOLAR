@@ -163,6 +163,10 @@ test("the columns the plot offers", async () => {
   // One value only, and an output no row has.
   const one = r.readResults("alpha,Mach,CL,CD,error\n1,0,0.5,,\n1,0.2,NaN,,\n");
   assert.deepStrictEqual(r.plotColumns(one, { parameters: 2, inputs: 2 }), { across: [1], up: [2] });
+  // A cell without a value (NaN, a mode that is neutral there) has no dot.
+  assert.deepStrictEqual(r.plotLines(one, { parameters: 2, inputs: 2 }, 1, 2), [
+    { label: "", points: [[0, 0.5, 1]], joined: true },
+  ]);
 });
 
 test("the plot's lines: one for each set of the other parameters", async () => {

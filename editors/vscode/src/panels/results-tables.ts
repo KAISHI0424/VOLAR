@@ -1249,7 +1249,7 @@ export function errorsText(t: Table): string {
 }
 
 /** T1911: the lines of `t`'s caption (none without one). */
-function captionLines(t: Table): string[] {
+export function captionLines(t: Table): string[] {
   const caption = typeof t.caption === "string" && t.caption !== "" ? t.caption.split("\n") : [];
   // T1995: the rows' notes under their heading.
   const noted = (t.notes ?? []).flatMap((n, i) =>
@@ -1266,12 +1266,12 @@ function captionLines(t: Table): string[] {
  * Table `t` as tab-separated text: its title, headings and rows, then
  * (T1911) its caption's lines. T2991: a tab or a line end inside a cell (a
  * run case's title, a failed case's error) is a space; T3076: and none is
- * pasted as a formula.
+ * pasted as a formula, nor (T3103) a line of the caption.
  */
 export function tableText(t: Table): string {
   const cell = (s: string) => spreadsheetCell(s.replace(/\s*[\t\r\n]+\s*/g, " "));
   const line = (cells: readonly string[]) => cells.map(cell).join("\t");
-  return [cell(t.title), line(t.columns), ...t.rows.map(line), ...captionLines(t)].map((l) => `${l}\n`).join("");
+  return [cell(t.title), line(t.columns), ...t.rows.map(line), ...captionLines(t).map(cell)].map((l) => `${l}\n`).join("");
 }
 
 /**

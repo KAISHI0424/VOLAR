@@ -33,7 +33,7 @@ fn json(args: &[&str]) -> Value {
     serde_json::from_str(&stdout(args)).unwrap()
 }
 
-const SAMPLES: [&str; 3] = ["plane.avl", "b737.avl", "bd.avl"];
+const SAMPLES: [&str; 4] = ["plane.avl", "b737.avl", "supra.avl", "bd.avl"];
 
 /// The scaled vector of a mode of the JSON, worked out here: its components
 /// over the angle's as `(amplitude, phase in degrees)`.
@@ -87,20 +87,36 @@ fn the_json_has_the_vectors_own_shape() {
                 let most = hand.iter().map(|h| h.0).fold(0.0, f64::max);
                 let states = shape["states"].as_array().unwrap();
                 assert_eq!(states.len(), 12);
+                let mut still = Vec::new();
                 for (j, (s, (amplitude, phase))) in states.iter().zip(hand).enumerate() {
                     let what = format!("{file} {name} {s} {amplitude} {phase}");
                     assert_eq!(s["state"], STATE_NAMES[j].0, "{what}");
                     let a = s["amplitude"].as_f64().unwrap();
-                    let p = s["phase"].as_f64().unwrap();
                     assert!((a - amplitude).abs() <= 1e-12 * amplitude, "{what}");
+                    // T3225: rounding has no phase.
+                    if amplitude <= 1e-10 * most {
+                        assert_eq!(s["phase"], Value::Null, "{what}");
+                        still.push(STATE_NAMES[j].0);
+                        checked += 1;
+                        continue;
+                    }
+                    let p = s["phase"].as_f64().unwrap();
                     assert!(p > -180.0 && p <= 180.0, "{what}");
                     let apart = (p - phase) / 360.0;
                     let apart = 360.0 * (apart - apart.round());
-                    assert!(amplitude <= 1e-10 * most || apart.abs() <= 1e-9, "{what}");
+                    assert!(apart.abs() <= 1e-9, "{what}");
                     if j == at {
                         assert_eq!((a, p), (1.0, 0.0), "{what}");
                     }
                     checked += 1;
+                }
+                // A symmetric airplane in level flight: its longitudinal
+                // modes move no lateral state, nor these a longitudinal one.
+                // (supra's `Ixy` of 7e-10 couples them by 1e-8, no rounding.)
+                if ["plane.avl", "b737.avl"].contains(&file) {
+                    let lateral = ["v", "p", "r", "phi", "y", "psi"];
+                    still.retain(|s| lateral.contains(s) == (over == "the"));
+                    assert_eq!(still.len(), 6, "{file} {name}: {still:?}");
                 }
             }
         }
@@ -149,10 +165,11 @@ fn the_table_has_a_column_per_mode() {
                     let states = m["shape"]["states"].as_array().unwrap();
                     let size = |s: &Value| s["amplitude"].as_f64().unwrap();
                     let most = states.iter().map(size).fold(0.0, f64::max);
-                    let (a, p) = (size(&states[j]), states[j]["phase"].as_f64().unwrap());
+                    let a = size(&states[j]);
                     if a <= 1e-10 * most {
                         want.extend(["0".to_owned(), "-".to_owned()]);
                     } else {
+                        let p = states[j]["phase"].as_f64().unwrap();
                         let p = format!("{p:.1}");
                         let p = p.replace("-180.0", "180.0");
                         let p = if p == "-0.0" { "0.0".into() } else { p };

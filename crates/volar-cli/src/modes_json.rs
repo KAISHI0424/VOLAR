@@ -290,7 +290,10 @@ fn shape_json(mode: &Mode, info: &ModeInfo, vee: f64) -> Value {
         serde_json::json!({
             "state": name,
             "amplitude": number(shape.amplitude(j)),
-            "phase": number(shape.phase_degrees(j)),
+            "phase": match stands_still(&shape, j) {
+                true => Value::Null,
+                false => number(shape.phase_degrees(j)),
+            },
         })
     });
     serde_json::json!({ "over": state_name(shape.reference), "states": states })
@@ -304,10 +307,17 @@ fn state_name(j: usize) -> &'static str {
         .map_or("?", |(name, _)| name)
 }
 
-/// The share of a mode's largest amplitude below which `--shapes --table`
-/// prints that a state stands still: rounding in the eigenvector, as in the
-/// lateral states of a symmetric airplane's phugoid.
+/// The share of a mode's largest amplitude below which a state stands still:
+/// rounding in the eigenvector, as in the lateral states of a symmetric
+/// airplane's phugoid. `--shapes --table` prints 0 and no phase for it, and
+/// the JSON has null for its phase (T3225).
 const STANDS_STILL: f64 = 1e-10;
+
+/// Whether only rounding moves state `j` in the mode ([`STANDS_STILL`]).
+fn stands_still(shape: &volar_dyn::names::ModeShape, j: usize) -> bool {
+    let most = (0..STATE_NAMES.len()).map(|i| shape.amplitude(i));
+    shape.amplitude(j) <= STANDS_STILL * most.fold(0.0, f64::max)
+}
 
 /// What `volar modes --shapes --table` adds under a case's table (T3095): a
 /// row per state and a column per mode (a pair once, in the table's order)
@@ -341,10 +351,8 @@ pub fn shapes_text(modes: &[Mode], infos: &[ModeInfo], vee: f64) -> String {
             let Some(s) = shape else {
                 return format!("{:>12}{:>8}", "-", "-");
             };
-            let most = (0..STATE_NAMES.len()).map(|i| s.amplitude(i));
-            let most = most.fold(0.0, f64::max);
             let size = s.amplitude(j);
-            if size <= STANDS_STILL * most {
+            if stands_still(s, j) {
                 return format!("{:>12}{:>8}", "0", "-");
             }
             let phase = format!("{:.1}", s.phase_degrees(j));

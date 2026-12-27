@@ -485,6 +485,14 @@
           "minItems": 1,
           "description": "Only when a surface has no vortex elements (Nchordwise below 1, T3085): the names of all that have none, which carry no load"
         },
+        "idle_controls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "Only when a control is on surfaces without vortex elements alone while others have some (T3215): the names of all such controls, which move nothing"
+        },
         "slopes_off": {
           "type": "array",
           "items": {

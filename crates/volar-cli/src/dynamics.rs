@@ -357,7 +357,10 @@ fn polar_systems_of(
                     &drag,
                     &moment,
                 )
-                .map_err(|e| e.to_string().trim_end().to_string())
+                .map_err(|e| {
+                    let why = volar_geom::input::IdleControl::trim_reason(file, &c.icon);
+                    format!("{}{why}", e.to_string().trim_end())
+                })
             });
         let trimmed = match trimmed {
             Ok(t) => t,
@@ -636,9 +639,10 @@ fn one_session(
             .exec(file, mesh, &c, &deldes, niter, axes)
             .map_err(|e| {
                 format!(
-                    "run case {} of {run_name}: {}",
+                    "run case {} of {run_name}: {}{}",
                     ir + 1,
-                    e.to_string().trim_end()
+                    e.to_string().trim_end(),
+                    volar_geom::input::IdleControl::trim_reason(file, &c.icon)
                 )
             })
     };

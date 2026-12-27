@@ -7,7 +7,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import { COMMANDS } from "../commands/messages";
+import { COMMANDS, type CheckedModel } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
 import type { VolarApi } from "../extension";
 import { CONVERGENCE_TABLE, MODES_TABLE, SHEAR_TABLE, resultTables } from "../panels/results-tables";
@@ -252,6 +252,49 @@ suite("commands", () => {
     assert.strictEqual(answer?.schema, 1);
     solved(answer);
     assert.strictEqual(a.results?.last?.case, 3);
+  });
+
+  test("T3218: Check All Models marks every model of the workspace, open or not", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    const a = await ext?.activate();
+    assert.ok(a?.client, "the server is running");
+    const dir = vscode.workspace.workspaceFolders?.[0].uri.fsPath ?? "";
+    const models = fs.readdirSync(dir).filter((n) => /\.avl$/i.test(n));
+    const count = (uri: vscode.Uri, severity: vscode.DiagnosticSeverity) =>
+      vscode.languages.getDiagnostics(uri).filter((d) => d.severity === severity).length;
+    try {
+      const files = await vscode.commands.executeCommand<CheckedModel[]>(COMMANDS.checkModels);
+      const uris = files.map((f) => vscode.Uri.parse(f.uri));
+      assert.deepStrictEqual(uris.map((u) => path.basename(u.fsPath)).sort(), models.sort());
+      assert.ok(models.length > 50, `${models.length} models`);
+      // The Problems panel lists them: the marks counted in the answer.
+      for (const [k, uri] of uris.entries()) {
+        const { Error, Warning } = vscode.DiagnosticSeverity;
+        assert.deepStrictEqual(
+          [count(uri, Error), count(uri, Warning)],
+          [files[k].errors, files[k].warnings],
+          files[k].uri,
+        );
+      }
+      // An editor of one with marks shows the same ones.
+      const marked = uris[files.findIndex((f) => (f.warnings ?? 0) > 0)];
+      const shown = () => vscode.languages.getDiagnostics(marked).map((d) => [d.range.start.line, d.message]);
+      const before = shown();
+      assert.ok(before.length > 0);
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(marked));
+      // Any answer comes after the marks of the file just opened.
+      await a.client.sendRequest("volar/runCases", { textDocument: { uri: marked.toString() } });
+      assert.deepStrictEqual(shown(), before);
+    } finally {
+      await a.client.sendRequest("volar/checkFiles", { uris: [] });
+    }
+    // All gone, but for the models still open.
+    const open = new Set(vscode.workspace.textDocuments.map((d) => d.uri.toString()));
+    const left = vscode.languages.getDiagnostics().filter(([uri, d]) => /\.avl$/i.test(uri.path) && d.length > 0);
+    assert.deepStrictEqual(
+      left.map(([uri]) => uri.toString()).filter((u) => !open.has(u)),
+      [],
+    );
   });
 
   // T2588: from a folder whose name every shell would read otherwise, in the

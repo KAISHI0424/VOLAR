@@ -481,13 +481,13 @@ export function pathOptions(answer) {
 }
 
 /**
- * T1770: the files line above the points preview, as the dry run names
+ * T1770, T3112: the line under the model files, as the dry run names
  * them: "Reads model M, mass X, run R" (file names; "none" for a mass or
  * run file that does not exist), or null when the files are unknown.
  * T3105: where the server gives them, the lines `volar check` prints
  * (`used_lines`) say the rest: the run case, polars, levels, mode system.
  */
-export function previewFiles(answer) {
+export function readsLine(answer) {
   if (!answer?.sweep || answer.uses === null || answer.uses === undefined) {
     return null;
   }

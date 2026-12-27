@@ -1689,9 +1689,10 @@ impl Model<'_> {
         };
         r.map_err(|e| {
             Stop::TrimFailed(format!(
-                "run case {case} of {}: {}",
+                "run case {case} of {}: {}{}",
                 self.run_name(),
-                e.to_string().trim_end()
+                e.to_string().trim_end(),
+                volar_geom::input::IdleControl::trim_reason(file, &c.icon)
             ))
         })
     }

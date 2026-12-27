@@ -113,6 +113,9 @@ pub const SWEEP_LANGUAGE: &str = "volar-sweep";
 /// place of the file on disk for `volar/runCases`).
 pub const RUN_LANGUAGE: &str = "avl-run";
 
+/// T3218: the request that marks models which are not open.
+pub const CHECK_METHOD: &str = "volar/checkFiles";
+
 /// The server's state: the open documents and the messages waiting to go
 /// to the client.
 #[derive(Debug, Default)]
@@ -133,6 +136,9 @@ pub struct Server {
     next_request: i32,
     /// T2507: the client's `volar.startValueHints` setting (off until it says so).
     start_value_hints: bool,
+    /// T3218: the models of the last `volar/checkFiles`, whose marks stay
+    /// and follow the disk while no editor has them open.
+    checked: Vec<Uri>,
 }
 
 impl Server {
@@ -214,9 +220,15 @@ impl Server {
     /// Queue the diagnostics of an open document (none for languages that
     /// have no checks).
     fn publish(&mut self, uri: &Uri) {
-        let Some((doc, language)) = self.documents.get(uri) else {
-            return;
-        };
+        if let Some((found, version)) = self.open_diagnostics(uri) {
+            self.send_diagnostics(uri.clone(), found, Some(version));
+        }
+    }
+
+    /// The diagnostics of an open document and its version (`None`: not
+    /// open, or a language that has no checks).
+    fn open_diagnostics(&self, uri: &Uri) -> Option<(Vec<lsp_types::Diagnostic>, i32)> {
+        let (doc, language) = self.documents.get(uri)?;
         let path = diagnostics::uri_to_path(uri);
         let found = match language.as_str() {
             AVL_LANGUAGE => diagnostics::avl_diagnostics(doc.text(), path.as_deref()),
@@ -224,20 +236,74 @@ impl Server {
             SWEEP_LANGUAGE => sweep::sweep_diagnostics_at(doc.text(), path.as_deref()),
             // T2424: AVL's reading warnings, with the model's controls.
             RUN_LANGUAGE => run::run_diagnostics(doc.text(), path.as_deref()),
-            SIDE_LANGUAGE => match &path {
-                Some(side) => self.side_diagnostics(doc.text(), side),
-                None => return,
-            },
-            _ => return,
+            SIDE_LANGUAGE => self.side_diagnostics(doc.text(), &path?),
+            _ => return None,
         };
-        let params = lsp_types::PublishDiagnosticsParams {
-            uri: uri.clone(),
-            diagnostics: found,
-            version: Some(doc.version()),
-        };
+        Some((found, doc.version()))
+    }
+
+    /// T3218: the marks of the model `uri` as it is on disk (`None`: it
+    /// can't be read).
+    fn saved_diagnostics(uri: &Uri) -> Option<Vec<lsp_types::Diagnostic>> {
+        let path = diagnostics::uri_to_path(uri)?;
+        let text = diagnostics::file_text(&std::fs::read(&path).ok()?);
+        // As an editor shows it: without a byte order mark.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        Some(diagnostics::avl_diagnostics(text, Some(&path)))
+    }
+
+    /// T3218: queue the marks of a checked model that no editor has open:
+    /// those of the file on disk, none when it is gone.
+    fn publish_checked(&mut self, uri: &Uri) {
+        if !self.documents.contains_key(uri) {
+            let found = Self::saved_diagnostics(uri).unwrap_or_default();
+            self.send_diagnostics(uri.clone(), found, None);
+        }
+    }
+
+    /// T3218: mark the models `uris`, open or not, and follow the closed
+    /// ones on disk from now on in place of those checked before. Per model:
+    /// how many errors and warnings it has, null when it can't be read.
+    fn check_files(&mut self, uris: Vec<Uri>) -> serde_json::Value {
+        for old in std::mem::take(&mut self.checked) {
+            if !uris.contains(&old) && !self.documents.contains_key(&old) {
+                self.clear(old);
+            }
+        }
+        let mut files = Vec::new();
+        for uri in &uris {
+            let open = self.open_diagnostics(uri).map(|(found, _)| found);
+            let found = open.or_else(|| Self::saved_diagnostics(uri));
+            let count = |severity| {
+                let marks = found.as_ref()?.iter();
+                Some(marks.filter(|d| d.severity == Some(severity)).count())
+            };
+            files.push(serde_json::json!({
+                "uri": uri.as_str(),
+                "errors": count(lsp_types::DiagnosticSeverity::ERROR),
+                "warnings": count(lsp_types::DiagnosticSeverity::WARNING),
+            }));
+            if !self.documents.contains_key(uri) {
+                self.send_diagnostics(uri.clone(), found.unwrap_or_default(), None);
+            }
+        }
+        self.checked = uris;
+        serde_json::json!({ "files": files })
+    }
+
+    fn send_diagnostics(
+        &mut self,
+        uri: Uri,
+        diagnostics: Vec<lsp_types::Diagnostic>,
+        version: Option<i32>,
+    ) {
         self.outbox.push(Notification::new(
             lsp_types::notification::PublishDiagnostics::METHOD.to_string(),
-            params,
+            lsp_types::PublishDiagnosticsParams {
+                uri,
+                diagnostics,
+                version,
+            },
         ));
     }
 
@@ -264,6 +330,26 @@ impl Server {
             let text = open.or_else(saved)?;
             Some((m, text))
         })
+    }
+
+    /// T3216: the total's hint `h` of the mass file `text` at `path` with the
+    /// apparent mass of the model beside it (as its editor has it) in its
+    /// tooltip; `h` itself where there is none or AVL refuses it.
+    fn with_apparent_mass(
+        &self,
+        h: lsp_types::InlayHint,
+        text: &str,
+        path: Option<&std::path::Path>,
+    ) -> lsp_types::InlayHint {
+        let model = path.and_then(|p| side_file::model_beside(p, "mass"));
+        let words = model.and_then(|m| {
+            let bytes = match self.open_text(&m, AVL_LANGUAGE) {
+                Some(open) => diagnostics::load_bytes(open, Some(&m)),
+                None => std::fs::read(&m).ok()?,
+            };
+            mass::apparent_words(text, &m, &bytes)
+        });
+        mass::with_words(h, words.as_deref())
     }
 
     /// T3067: `read` with the side file's folder and its model, when that
@@ -301,14 +387,7 @@ impl Server {
     }
 
     fn clear(&mut self, uri: Uri) {
-        self.outbox.push(Notification::new(
-            lsp_types::notification::PublishDiagnostics::METHOD.to_string(),
-            lsp_types::PublishDiagnosticsParams {
-                uri,
-                diagnostics: Vec::new(),
-                version: None,
-            },
-        ));
+        self.send_diagnostics(uri, Vec::new(), None);
     }
 
     /// Handle one notification from the client.
@@ -358,7 +437,11 @@ impl Server {
                     && [AVL_LANGUAGE, MASS_LANGUAGE, SWEEP_LANGUAGE, SIDE_LANGUAGE]
                         .contains(&language.as_str())
                 {
-                    self.clear(p.text_document.uri);
+                    if self.checked.contains(&p.text_document.uri) {
+                        self.publish_checked(&p.text_document.uri);
+                    } else {
+                        self.clear(p.text_document.uri);
+                    }
                     if language == AVL_LANGUAGE {
                         self.publish_all(&[SIDE_LANGUAGE]);
                     }
@@ -378,6 +461,11 @@ impl Server {
                 };
                 if changed(&[".avl", ".dat", ".csv", ".pol", ".txt"]) {
                     self.publish_all(&[SIDE_LANGUAGE]);
+                }
+                if changed(&[".avl", ".dat"]) {
+                    for uri in self.checked.clone() {
+                        self.publish_checked(&uri);
+                    }
                 }
                 if changed(&[".avl", ".mass", ".run", ".dat", ".polars"]) {
                     // T2426: and .run files, whose marks read the model's controls.
@@ -539,7 +627,12 @@ impl Server {
                 }
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     let mut h = mass::mass_inlay_hints(doc.text(), p.range);
-                    h.extend(mass::mass_total_hint(doc.text(), p.range));
+                    let total = mass::mass_total_hint(doc.text(), p.range);
+                    h.extend(total.map(|h| {
+                        // T3216: and the air's apparent mass, with a model.
+                        let path = diagnostics::uri_to_path(&p.text_document.uri);
+                        self.with_apparent_mass(h, doc.text(), path.as_deref())
+                    }));
                     // T2457: the row count after each `*` and `+` line.
                     h.extend(mass::mass_factor_hints(doc.text(), p.range));
                     // T2513: SI values of named non-SI units.
@@ -1470,6 +1563,18 @@ impl Server {
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
         }
+        if r.method == CHECK_METHOD {
+            let uris = r.params.get("uris").cloned().unwrap_or_default();
+            let Ok(uris) = serde_json::from_value::<Vec<Uri>>(uris) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/checkFiles parameters".to_string(),
+                );
+            };
+            let answer = self.check_files(uris);
+            return Response::new_ok(r.id, answer);
+        }
         if r.method == sweep::METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
                 r.params.get("textDocument").cloned().unwrap_or_default(),
@@ -1717,19 +1822,23 @@ pub fn run(connection: &Connection) -> Result<(), Box<dyn std::error::Error + Se
         server.set_client_capabilities(&p.capabilities);
     }
     for msg in &connection.receiver {
+        let mut response = None;
         match msg {
             Message::Request(r) => {
                 if connection.handle_shutdown(&r)? {
                     return Ok(());
                 }
-                let resp = server.handle_request(r);
-                connection.sender.send(Message::Response(resp))?;
+                response = Some(server.handle_request(r));
             }
             Message::Notification(n) => server.handle_notification(n),
             Message::Response(_) => {}
         }
         for n in server.take_outbox() {
             connection.sender.send(Message::Notification(n))?;
+        }
+        // After the marks it queued (T3218): who has the answer has those.
+        if let Some(r) = response {
+            connection.sender.send(Message::Response(r))?;
         }
         for r in server.take_requests() {
             connection.sender.send(Message::Request(r))?;

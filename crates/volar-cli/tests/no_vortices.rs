@@ -13,6 +13,7 @@ use std::process::{Command, Output};
 const HEAD: &str = "T\n0.0\n0 0 0.0\n4.0 1.0 4.0\n0.0 0.0 0.0\n";
 const WING: &str = "SURFACE\nWing\n4 1.0 6 1.0\nSECTION\n0.0 0.0 0 1 0\nSECTION\n0.1 2.0 0 0.6 0\n";
 const BODY: &str = "BODY\nFuse\n12 1.0\nBFILE\nb.dat\n";
+const IDLE: &str = "control `elevator` moves nothing: its surface `Tail` has no vortex elements";
 const WHAT: &str = "no surface has vortex elements (Nchordwise is 0)";
 
 fn volar(dir: &Path, args: &[&str]) -> Output {
@@ -341,8 +342,16 @@ fn solving_commands_note_each_empty_surface() {
         assert_eq!(plain, quiet, "{command}");
         let note = format!("wing.avl: note: {tail}\n");
         assert_eq!(err.matches(&note).count(), 1, "{command}: {err}");
+        // T3215: the elevator is on the tail alone.
+        let note = format!("wing.avl: note: {IDLE}\n");
+        assert_eq!(err.matches(&note).count(), 1, "{command}: {err}");
+        assert!(!silent.contains("moves nothing"), "{command}: {silent}");
         assert!(!silent.contains("carr"), "{command}: {silent}");
-        assert!(!of("full", &[]).1.contains("carr"), "{command}");
+        let full = of("full", &[]).1;
+        assert!(
+            !full.contains("carr") && !full.contains("moves nothing"),
+            "{command}"
+        );
     }
     // Every surface empty: the note for all, but where the command refuses
     // the model in those words (`modes_are_refused_in_one_line`).
@@ -366,5 +375,291 @@ fn solving_commands_note_each_empty_surface() {
     let out = volar(&dir, &["check", "wing.avl", "--solve"]);
     let all = text(&out.stdout) + &text(&out.stderr);
     assert_eq!(all.matches(tail).count(), 1, "{all}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// T3215: a control on empty surfaces alone, in `volar check`, and why a run
+/// case that sets it by a force or moment has no solution, in the commands
+/// that trim.
+#[test]
+fn a_control_that_moves_nothing() {
+    let dir = set_up("idle");
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let idle = |file: &str| -> (Vec<String>, Option<serde_json::Value>) {
+        let out = volar(&dir, &["check", file]);
+        assert_eq!(out.status.code(), Some(0), "{file}: {}", text(&out.stderr));
+        let out = text(&out.stdout);
+        let start = format!("{file}: note: control ");
+        let notes = out.lines().filter_map(|l| l.strip_prefix(&start));
+        let notes = notes.map(str::to_string).collect();
+        let out = volar(&dir, &["check", "--json", file]);
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        (notes, v.get("idle_controls").cloned())
+    };
+    // A surface with controls, by name, on each of its two sections.
+    let surface = |name: &str, n: i32, first: &[&str], second: &[&str]| {
+        let lines = |c: &[&str]| -> String {
+            let line = |c: &&str| format!("CONTROL\n{c} 1 0.7 0 0 0 1\n");
+            c.iter().map(line).collect()
+        };
+        format!(
+            "SURFACE\n{name}\n{n} 1.0 6 1.0\nSECTION\n0 0 0 1 0\n{}SECTION\n0.1 2 0 0.6 0\n{}",
+            lines(first),
+            lines(second)
+        )
+    };
+    let both = ["flap", "tab"];
+    let long = "a-name-of-20-letters";
+    type Case<'a> = (
+        &'a str,
+        [String; 3],
+        &'a [&'a str],
+        Option<serde_json::Value>,
+    );
+    let cases: [Case; 6] = [
+        (
+            "one.avl",
+            [
+                surface("A", 4, &["flap"], &["flap"]),
+                surface("B", 0, &both, &["tab"]),
+                surface("C", 0, &[], &["fin", "flap"]),
+            ],
+            &[
+                "`tab` moves nothing: its surface `B` has no vortex elements",
+                "`fin` moves nothing: its surface `C` has no vortex elements",
+            ],
+            Some(serde_json::json!(["tab", "fin"])),
+        ),
+        (
+            "two.avl",
+            [
+                surface("A", 0, &["tab"], &both),
+                surface("B", 2, &[], &[]),
+                surface("C", -1, &["tab"], &[]),
+            ],
+            &[
+                "`tab` moves nothing: its surfaces `A`, `C` have no vortex elements",
+                "`flap` moves nothing: its surface `A` has no vortex elements",
+            ],
+            Some(serde_json::json!(["tab", "flap"])),
+        ),
+        (
+            // An empty surface without a control, a control that works.
+            "none.avl",
+            [
+                surface("A", 4, &both, &both),
+                surface("B", 0, &[], &[]),
+                surface("C", 1, &[], &["fin"]),
+            ],
+            &[],
+            None,
+        ),
+        (
+            // The one note for all says more.
+            "all.avl",
+            [
+                surface("A", 0, &both, &both),
+                surface("B", 0, &[], &[]),
+                surface("C", 0, &[], &["fin"]),
+            ],
+            &[],
+            None,
+        ),
+        (
+            "full.avl",
+            [
+                surface("A", 1, &both, &both),
+                surface("B", 1, &[], &[]),
+                surface("C", 1, &[], &["fin"]),
+            ],
+            &[],
+            None,
+        ),
+        (
+            // AVL keeps 16 bytes and takes each line for a control.
+            "long.avl",
+            [
+                surface("A", 1, &[], &[]),
+                surface("B", 0, &[long], &[long]),
+                surface("C", 1, &[long], &[]),
+            ],
+            &[
+                "`a-name-of-20-let` moves nothing: its surface `B` has no vortex elements",
+                "`a-name-of-20-let` moves nothing: its surface `B` has no vortex elements",
+            ],
+            Some(serde_json::json!(["a-name-of-20-let", "a-name-of-20-let"])),
+        ),
+    ];
+    for (file, surfaces, notes, names) in cases {
+        write(file, &format!("{HEAD}{}", surfaces.concat()));
+        let notes = notes.iter().map(|s| (*s).to_string()).collect();
+        assert_eq!(idle(file), (notes, names), "{file}");
+    }
+
+    // The elevator holds a moment, a force, or another variable does.
+    let run = |alpha: &str, elevator: &str| {
+        let text = std::fs::read_to_string(dir.join("wing.run")).unwrap();
+        let text: Vec<String> = text
+            .lines()
+            .map(|l| match l.split_whitespace().next() {
+                Some("alpha") => format!(" alpha -> {alpha}"),
+                Some("elevator") => format!(" elevator -> {elevator}"),
+                _ => l.to_string(),
+            })
+            .collect();
+        write("wing.run", &(text.join("\n") + "\n"));
+    };
+    for (alpha, elevator, held) in [
+        ("CL = 0.3", "Cm pitchmom = 0", Some("Cm pitchmom")),
+        ("alpha = 1", "Cl roll mom = 0", Some("Cl roll mom")),
+        ("alpha = 1", "CL = 0.3", Some("CL")),
+        ("Cm pitchmom = 0", "elevator = 2", None),
+    ] {
+        run(alpha, elevator);
+        for command in ["solve", "trim", "derivs", "loads", "modes"] {
+            let out = volar(&dir, &[command, "wing.avl"]);
+            let err = text(&out.stderr);
+            let reason = held.map(|h| format!(" ({IDLE}, so it can't hold {h})\n"));
+            let last = err.lines().last().unwrap_or_default().to_string() + "\n";
+            match reason {
+                Some(r) => {
+                    assert_eq!(out.status.code(), Some(1), "{command} {elevator}: {err}");
+                    let start = format!("volar {command}: run case 1 of wing.run: ");
+                    assert!(last.starts_with(&start), "{command} {elevator}: {err}");
+                    assert!(last.ends_with(&r), "{command} {elevator}: {err}");
+                }
+                None => assert!(!err.contains("can't hold"), "{command}: {err}"),
+            }
+        }
+    }
+
+    // T3221: every other way to trim a run case.
+    write(
+        "p.toml",
+        "[sweep]\nmodel = \"wing.avl\"\n[[parameter]]\npath = \"CL\"\nvalues = [0.1, 0.2]\n\
+         [output]\ncolumns = [\"CL\"]\n",
+    );
+    write(
+        "wing.csv",
+        "re,mach,alpha,cl,cd,cm\n1e6,0,-10,-1,0.02,0\n1e6,0,0,0,0.01,0\n1e6,0,10,1,0.02,0\n",
+    );
+    write("wing.polars", "Wing, 1, wing.csv\nWing, 2, wing.csv\n");
+    let ways: [&[&str]; 9] = [
+        &["run", "wing.run"],
+        &["grid", "wing.avl", "--vary", "alpha=0:2:2"],
+        &[
+            "response",
+            "wing.avl",
+            "--step",
+            "1",
+            "--control",
+            "elevator",
+        ],
+        &["bode", "wing.avl", "--control", "elevator"],
+        &["locus", "wing.avl", "--speed", "18:22:2"],
+        &["shear", "wing.avl"],
+        &["trim", "wing.avl", "--polars", "wing.polars"],
+        &["modes", "wing.avl", "--polars", "wing.polars"],
+        &["modes", "wing.avl", "--case", "1", "--animate", "frames"],
+    ];
+    let reason = format!(" ({IDLE}, so it can't hold Cm pitchmom)");
+    for (elevator, held) in [("Cm pitchmom = 0", true), ("elevator = 2", false)] {
+        run("CL = 0.3", elevator);
+        for args in ways {
+            let out = volar(&dir, args);
+            let err = text(&out.stderr);
+            let want = if held { Some(1) } else { Some(0) };
+            assert_eq!(out.status.code(), want, "{args:?}: {err}");
+            let said = err.matches("can't hold").count();
+            assert_eq!(said, usize::from(held), "{args:?}: {err}");
+            if held {
+                let line = err.lines().find(|l| l.contains("can't hold"));
+                let line = line.unwrap();
+                assert!(line.starts_with(&format!("volar {}: ", args[0])), "{line}");
+                assert!(line.contains("run case 1 of wing.run: "), "{line}");
+                assert!(line.ends_with(&reason), "{line}");
+            }
+        }
+        // A sweep's row says it in its `error` cell, once.
+        let out = volar(&dir, &["sweep", "p.toml"]);
+        let table = text(&out.stdout);
+        let rows: Vec<&str> = table.lines().skip(1).collect();
+        assert_eq!(rows.len(), 2, "{table}");
+        for row in rows {
+            assert_eq!(row.ends_with(&reason), held, "{row}");
+            assert_eq!(
+                row.matches("can't hold").count(),
+                usize::from(held),
+                "{row}"
+            );
+        }
+    }
+
+    // T3222: a command told to move it says why its answer doesn't change.
+    write(
+        "e.toml",
+        "[sweep]\nmodel = \"wing.avl\"\n[[parameter]]\npath = \"elevator\"\nvalues = [0, 2]\n",
+    );
+    let moved: [&[&str]; 13] = [
+        &[
+            "response",
+            "wing.avl",
+            "--step",
+            "1",
+            "--control",
+            "elevator",
+        ],
+        &["bode", "wing.avl", "--control", "elevator"],
+        &[
+            "locus",
+            "wing.avl",
+            "--control",
+            "elevator",
+            "--loop",
+            "q=0:1:3",
+        ],
+        &["solve", "wing.avl", "--control", "elevator=2"],
+        &["trim", "wing.avl", "--control", "elevator=2"],
+        &["derivs", "wing.avl", "--control", "elevator=2"],
+        &["loads", "wing.avl", "--control", "elevator=2"],
+        &["hinge", "wing.avl"],
+        &["grid", "wing.avl", "--vary", "elevator=0:2:2"],
+        &["run", "wing.run"],
+        &["polars", "wing.avl", "--alpha", "0"],
+        &[
+            "stall",
+            "wing.avl",
+            "--polars",
+            "wing.polars",
+            "--alpha",
+            "1",
+            "--control",
+            "elevator=2",
+        ],
+        &["sweep", "e.toml"],
+    ];
+    for args in moved {
+        let out = volar(&dir, args);
+        let err = text(&out.stderr);
+        // No loop can be closed with it.
+        let code = i32::from(args[0] == "locus");
+        assert_eq!(out.status.code(), Some(code), "{args:?}: {err}");
+        let note = format!("wing.avl: note: {IDLE}");
+        assert_eq!(
+            err.lines().filter(|l| *l == note).count(),
+            1,
+            "{args:?}: {err}"
+        );
+    }
+    // With vortices on the tail there is none, and the answer changes.
+    let full = std::fs::read_to_string(dir.join("wing.avl")).unwrap();
+    let full = full.replace("\n0 1.0 ", "\n2 1.0 ");
+    write("wing.avl", &full);
+    for args in moved {
+        let out = volar(&dir, args);
+        let err = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {err}");
+        assert!(!err.contains("moves nothing"), "{args:?}: {err}");
+    }
     let _ = std::fs::remove_dir_all(dir);
 }

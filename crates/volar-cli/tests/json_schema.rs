@@ -4606,11 +4606,14 @@ fn bode_outputs() {
         let mut lines = csv.lines();
         let names: Vec<&str> = lines.next().unwrap().split(',').collect();
         assert_eq!(v["columns"], json!(names), "{extra:?}");
-        let rows: Vec<Vec<f64>> = lines
-            .map(|l| l.split(',').map(|x| x.parse().unwrap()).collect())
-            .collect();
+        // An empty cell, a phase beside a gain of zero (T3223), as NaN.
+        let cell = |x: &str| match x {
+            "" => f64::NAN,
+            x => x.parse().unwrap(),
+        };
+        let rows: Vec<Vec<f64>> = lines.map(|l| l.split(',').map(cell).collect()).collect();
         assert_eq!(rows.len(), 5);
-        let mut infinite = 0;
+        let (mut infinite, mut empty) = (0, 0);
         for (j, name) in names.iter().enumerate() {
             let col = v["series"][*name].as_array().unwrap();
             assert_eq!(col.len(), rows.len(), "{name}");
@@ -4619,6 +4622,10 @@ fn bode_outputs() {
                     assert_eq!(x, "-Infinity", "{name}");
                     assert!(name.ends_with("_db"), "{name}");
                     infinite += 1;
+                } else if row[j].is_nan() {
+                    assert_eq!(x, &Value::Null, "{name}");
+                    assert!(name.ends_with("_phase"), "{name}");
+                    empty += 1;
                 } else {
                     assert_eq!(x.as_f64().unwrap().to_bits(), row[j].to_bits(), "{name}");
                 }
@@ -4626,6 +4633,7 @@ fn bode_outputs() {
         }
         // Six lateral states at five frequencies.
         assert_eq!(infinite, if still { 30 } else { 0 }, "{extra:?}");
+        assert_eq!(empty, 30, "{extra:?}");
         if extra.is_empty() {
             assert_mutations_fail(&v, &s, "bode");
             let mut bad = v.clone();

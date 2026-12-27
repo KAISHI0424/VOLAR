@@ -86,10 +86,7 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
 
 /// T3211: why the keystroke file or log `name` is refused.
 fn utf16_message(name: &str) -> String {
-    format!(
-        "{name} is UTF-16 text (Windows PowerShell's > and Notepad's \"UTF-16\" write it), which \
-         AVL can't read: save it as UTF-8 without a byte order mark"
-    )
+    format!("{name} is {}", volar_io::text::UTF16_TEXT)
 }
 
 /// Why a top-level command stops the replay where VOLAR does not do as AVL,
@@ -469,7 +466,12 @@ pub fn run(
             // the menus' options stay, the state and the solution go.
             "LOAD" => {
                 let mut text = Vec::new();
-                let read = loaded.read((&arg, latin1), || lines.next(), &files_dir, &mut text);
+                let read = loaded.read(
+                    (&arg, latin1),
+                    || lines.next(),
+                    (&files_dir, tables.nrun),
+                    &mut text,
+                );
                 if !json {
                     let _ = stdout.write_all(&text);
                 }
@@ -508,6 +510,12 @@ pub fn run(
                         avl = new.avl.clone();
                         solver.load(new.avl, new.path, new.mesh, &options);
                         runini = default_tables(&solver.case, solver.mesh.n_controls);
+                        if tables.nrun == 0 {
+                            tables = runini.clone();
+                            loaded.run_cases_set_up();
+                            irun = 1;
+                            irune = 0;
+                        }
                         msho = match (&solver.case.mass, &solver.apparent) {
                             (Some(m), Some(a)) => {
                                 crate::mass::msho_bytes_with(m, avl.header.xyz_ref, a)
@@ -532,7 +540,7 @@ pub fn run(
                 loaded.run_cases_set_up();
                 irun = 1;
                 irune = 0;
-                let text = b"\n Initializing run cases...\n";
+                let text = replay_load::RUNINI;
                 if !json {
                     let _ = stdout.write_all(text);
                 }

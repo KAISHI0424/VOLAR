@@ -19,6 +19,8 @@ export const COMMANDS = {
   runSweep: "volar.runSweep",
   // T2226: `volar check FILE.toml` in a terminal.
   checkSweep: "volar.checkSweep",
+  // T3218: the marks of every .avl file of the workspace.
+  checkModels: "volar.checkModels",
   writeModels: "volar.writeModels",
   exportStl: "volar.exportStl",
   openSettings: "volar.openSettings",
@@ -269,6 +271,40 @@ export function checkSweepDone(file: string, code: number): { text: string; fail
   return code === 1
     ? { text: `VOLAR: ${name} can't run as it is (exit code 1); its terminal says why.`, failed: true }
     : { text: `VOLAR: Check Sweep File failed (exit code ${code}); its terminal says why.`, failed: true };
+}
+
+/** T3218: a model in the answer of `volar/checkFiles` (null: it can't be read). */
+export interface CheckedModel {
+  readonly uri: string;
+  readonly errors: number | null;
+  readonly warnings: number | null;
+}
+
+/** T3218: what Check All Models says about `files`, and whether the Problems panel has marks of them. */
+export function checkedModels(files: readonly CheckedModel[]): { text: string; marked: boolean } {
+  if (files.length === 0) {
+    return { text: "VOLAR: the workspace has no .avl file.", marked: false };
+  }
+  const kind = (what: string, of: readonly CheckedModel[]): string[] => {
+    const names = of.map((f) => decodeURIComponent(f.uri.replace(/^.*\//, "")));
+    const more = names.length > 4 ? ` and ${names.length - 4} more` : "";
+    return names.length === 0 ? [] : [`${names.length} ${what} (${names.slice(0, 4).join(", ")}${more})`];
+  };
+  const broken = files.filter((f) => (f.errors ?? 0) > 0);
+  const warned = files.filter((f) => f.errors === 0 && (f.warnings ?? 0) > 0);
+  const found = [
+    ...kind("with errors", broken),
+    ...kind("with warnings", warned),
+    ...kind(
+      "that can't be read",
+      files.filter((f) => f.errors === null),
+    ),
+  ];
+  const count = `${files.length} model${files.length === 1 ? "" : "s"}`;
+  return {
+    text: `VOLAR: checked ${count}: ${found.length === 0 ? "no errors or warnings" : found.join(", ")}.`,
+    marked: broken.length + warned.length > 0,
+  };
 }
 
 /** T2809: the terminal line that writes the models of the sweep file `file` into `folder`, over others with `replace`. */

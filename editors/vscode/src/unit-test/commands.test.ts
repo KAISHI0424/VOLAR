@@ -32,6 +32,7 @@ import {
   sweepDone,
   checkSweepCommand,
   checkSweepDone,
+  checkedModels,
   holdsModels,
   modelsCommand,
   modelsDone,
@@ -80,6 +81,8 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "volar.runSweep", title: "VOLAR: Run Sweep", icon: "$(run-all)" },
     // T2226: `volar check FILE.toml` in a terminal.
     { command: "volar.checkSweep", title: "VOLAR: Check Sweep File", icon: "$(checklist)" },
+    // T3218: the marks of every .avl file of the workspace.
+    { command: "volar.checkModels", title: "VOLAR: Check All Models", icon: "$(checklist)" },
     { command: "volar.writeModels", title: "VOLAR: Write Sweep Models...", icon: "$(file-directory)" },
     // T1805: the failed points of a sweep's CSV as [[parameter]] tables.
     { command: "volar.copyFailedParameters", title: "VOLAR: Copy Failed Points as Parameters", icon: "$(clippy)" },
@@ -104,6 +107,7 @@ test("the commands, their titles and codicons, exact", () => {
     "volar.allCasesColumns",
     "volar.runSweep",
     "volar.checkSweep",
+    "volar.checkModels",
     "volar.writeModels",
     "volar.exportStl",
     "volar.openSettings",
@@ -213,10 +217,42 @@ test("menus and when clauses, exact", () => {
     { command: "volar.allCasesColumns", when: "activeWebviewPanelId == volar.results" },
     { command: "volar.runSweep", when: "editorLangId == volar-sweep" },
     { command: "volar.checkSweep", when: "editorLangId == volar-sweep" },
+    { command: "volar.checkModels", when: "workspaceFolderCount != 0" },
     { command: "volar.writeModels", when: "editorLangId == volar-sweep" },
     { command: "volar.copyFailedParameters", when: "editorLangId == volar-sweep" },
     { command: "volar.rerunFailedSweep", when: "editorLangId == volar-sweep" },
     { command: "volar.exportStl", when: avl },
+  ]);
+});
+
+test("T3218: what Check All Models says", () => {
+  const file = (name: string, errors: number | null, warnings: number | null) => ({
+    uri: `file:///c%3A/My%20Planes/${name}`,
+    errors,
+    warnings,
+  });
+  const said = (...files: ReturnType<typeof file>[]) => {
+    const { text, marked } = checkedModels(files);
+    return [text, marked];
+  };
+  assert.deepStrictEqual(said(), ["VOLAR: the workspace has no .avl file.", false]);
+  assert.deepStrictEqual(said(file("a.avl", 0, 0)), ["VOLAR: checked 1 model: no errors or warnings.", false]);
+  assert.deepStrictEqual(said(file("a.avl", 0, 0), file("b.avl", 0, 0)), [
+    "VOLAR: checked 2 models: no errors or warnings.",
+    false,
+  ]);
+  assert.deepStrictEqual(said(file("a%20b.avl", 1, 3), file("b.avl", 0, 2), file("c.avl", 0, 0)), [
+    "VOLAR: checked 3 models: 1 with errors (a b.avl), 1 with warnings (b.avl).",
+    true,
+  ]);
+  assert.deepStrictEqual(said(file("a.avl", null, null)), [
+    "VOLAR: checked 1 model: 1 that can't be read (a.avl).",
+    false,
+  ]);
+  // At most four names of each kind.
+  assert.deepStrictEqual(said(...[..."abcdef"].map((n) => file(`${n}.avl`, 2, 0)), file("g.avl", 0, 1)), [
+    "VOLAR: checked 7 models: 6 with errors (a.avl, b.avl, c.avl, d.avl and 2 more), 1 with warnings (g.avl).",
+    true,
   ]);
 });
 

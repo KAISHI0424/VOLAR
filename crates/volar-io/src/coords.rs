@@ -51,6 +51,9 @@ pub struct CoordinateFile {
     /// Warnings: a name line whose 80-byte cut falls inside a UTF-8
     /// character, which VOLAR drops.
     pub warnings: Vec<Warning>,
+    /// The file starts with a UTF-8 byte order mark and has no name line, so
+    /// AVL takes its first line of numbers for the name (T3213).
+    pub mark_hides_point: bool,
 }
 
 impl CoordinateFile {
@@ -105,7 +108,31 @@ pub fn read_coordinates_bytes(bytes: &[u8]) -> Result<CoordinateFile, LexError> 
     coordinates(&d.text, d.latin1)
 }
 
+/// [`coordinates_in`], with what a byte order mark does to the file (T3213).
 fn coordinates(text: &str, latin1: bool) -> Result<CoordinateFile, LexError> {
+    use crate::text::{Mark, mark};
+    let read = coordinates_in(text, latin1);
+    match mark(text) {
+        None => read,
+        // The lines are no numbers to AVL.
+        Some(Mark::Utf16) => read.map_err(|mut e| {
+            if is_file_read_error(&e) {
+                e.message = format!("{} {READ_ERROR_TAG}", Mark::Utf16.message());
+            }
+            e
+        }),
+        Some(Mark::Utf8) => read.map(|mut f| {
+            let first = crate::lexer::records(text).next().unwrap_or_default();
+            let rest = first.trim_start_matches(['\u{feff}', '\u{ef}', '\u{bb}', '\u{bf}']);
+            if !rest.trim().is_empty() && rest.chars().all(|c| NUMERIC_CHARS.contains(c)) {
+                f.mark_hides_point = true;
+            }
+            f
+        }),
+    }
+}
+
+fn coordinates_in(text: &str, latin1: bool) -> Result<CoordinateFile, LexError> {
     let lines: Vec<&str> = crate::lexer::records(text).collect();
     let err = |line: usize, column: usize, message: String| LexError {
         line,
@@ -250,6 +277,7 @@ fn coordinates(text: &str, latin1: bool) -> Result<CoordinateFile, LexError> {
         format,
         reversed,
         warnings,
+        mark_hides_point: false,
     })
 }
 

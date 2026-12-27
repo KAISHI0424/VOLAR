@@ -8,7 +8,7 @@ volar\-bode \- Print how a run case\*(Aqs linear dynamics (the state\-space syst
 .SH DESCRIPTION
 Print how a run case\*(Aqs linear dynamics (the state\-space system `volar modes` uses, about the case trimmed as AVL\*(Aqs session does) answer a sine of a control or of the air, as CSV: the frequency (rad/s), then the gain and the phase (degrees) of each of the twelve states (a VOLAR addition)
 .PP
-A gain is the state\*(Aqs change per unit of the input (per degree for AVL\*(Aqs controls, or per unit of the air\*(Aqs velocity); a phase runs on past 180 degrees rather than jumping back. With \-\-json the series are the CSV\*(Aqs numbers bit for bit
+A gain is the state\*(Aqs change per unit of the input (per degree for AVL\*(Aqs controls, or per unit of the air\*(Aqs velocity); a phase runs on past 180 degrees rather than jumping back, and is empty for a state that only rounding moves. With \-\-json the series are the CSV\*(Aqs numbers bit for bit
 .SH OPTIONS
 .TP
 \fB\-\-case\fR \fI<N>\fR [default: 1]

@@ -846,8 +846,15 @@
                         "$ref": "#/$defs/float"
                       },
                       "phase": {
-                        "description": "How far the state leads the angle, degrees in (-180, 180]",
-                        "$ref": "#/$defs/float"
+                        "description": "How far the state leads the angle, degrees in (-180, 180]; null for a state that only rounding moves, below 1e-10 of the mode's largest amplitude",
+                        "oneOf": [
+                          {
+                            "$ref": "#/$defs/float"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [

@@ -38,6 +38,7 @@ The file loads (exit code 0):
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
 | `summary` | object | AVL's own summary after `LOAD` (the text output's ` Mach =` ... lines; T271), below |
 | `empty_surfaces` | array | Only when a surface has no vortex elements (`Nchordwise` below 1, T3085): the names of all that have none, which carry no load (the text output's `note: surface ... has no vortex elements` lines) |
+| `idle_controls` | array | Only when a control is on surfaces without vortex elements alone while others have some (T3215): the names of all such controls, which move nothing (the text output's `note: control ... moves nothing` lines) |
 | `slopes_off` | array | Only when `iYsym` and `iZsym` are both on and the file has controls or design variables (T3129): the listed slopes that are off then, as in AVL (`CDffd`, `ed` for controls, `CDffg`, `eg` for design variables; [ground-effect.md](ground-effect.md)) (the text output's `note: iYsym and iZsym are both on` line) |
 | `no_wake_lag` | object | Only when every surface shares one `COMPONENT` though one lies behind another (T2761), so that `volar modes --rate-terms` finds no wake lag: `component`, `surfaces` (how many share it, images included) and `lag_pairs`, the `[upstream, downstream]` names `--lag-pairs` can lag instead (the text output's `note: all 11 surfaces share COMPONENT 1` line) |
 | `wake_cores` | array | Only when a surface's wake passes a surface of another component inside its vortex cores (T2675): per pair `upstream`, `downstream`, `height` (the surface's least height over the wake), `radius` (the largest core there), `strip_width` (the strips of `upstream` that would clear it, or null) and `core`, a `CORE` line's three numbers that do (the text output's `note: the wake of ...` line) |
@@ -686,8 +687,10 @@ drops a mode there for the rest of the range or another one comes up, else
 `over` (`the` for the short period and the phugoid, `phi` for the others) and
 under `states` each state's `amplitude` and `phase` (degrees) over that
 angle's, u, v and w taken over the speed, p, q and r over the mode's
-`natural_frequency` and x, y and z over the speed by it; `null` when the angle
-does not move in the mode. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
+`natural_frequency` and x, y and z over the speed by it. A state that only
+rounding moves (below 1e-10 of the mode's largest amplitude, as a symmetric
+airplane's lateral states in its phugoid) has `null` for its `phase` (T3225),
+and `shape` itself is `null` when the angle does not move in the mode. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
 ## `volar response --json <file.avl>` (T1296)
@@ -731,8 +734,11 @@ The keys are those of `volar response --json`. `columns` holds the
 frequency (rad/s) and then, for each of the twelve states, the output's
 amplitude over the input's (`NAME_gain`, or `NAME_db`, 20 log10 of it, with
 `--db`) and its phase in degrees (`NAME_phase`); with `--degrees` the angles
-and rates are `NAME_deg_gain` and `NAME_deg_phase`. A state that does not
-move at all has no decibels: its `NAME_db` is `"-Infinity"`.
+and rates are `NAME_deg_gain` and `NAME_deg_phase`. A state that does
+not move, or that only rounding moves (below 1e-8 of what a gust gives it, as
+a symmetric airplane's lateral states under its elevator), has no phase: its
+`NAME_phase` is `null` (an empty cell of the CSV). A gain of exactly zero has
+no decibels: its `NAME_db` is `"-Infinity"`.
 
 With `--summary` (T3075) `frequencies` (the slowest and the fastest) and
 `summary`, a row per state, take the place of `columns` and `series`:

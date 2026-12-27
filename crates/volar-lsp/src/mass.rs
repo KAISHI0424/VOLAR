@@ -677,6 +677,43 @@ pub fn mass_total_hint(text: &str, range: Range) -> Option<InlayHint> {
     })
 }
 
+/// T3216: `h` with `words` after its tooltip's text.
+pub fn with_words(mut h: InlayHint, words: Option<&str>) -> InlayHint {
+    if let (Some(words), Some(InlayHintTooltip::String(tip))) = (words, &mut h.tooltip) {
+        tip.push(' ');
+        tip.push_str(words);
+    }
+    h
+}
+
+/// T3216: the apparent mass of the air around the model `avl` (its bytes
+/// `model`) and its inertia about the model's origin, in the units of the
+/// mass file `text` and at its density, as `volar mass --apparent --json`
+/// gives them: AVL adds them to the airplane's own for the modes. None for a
+/// model AVL refuses.
+pub fn apparent_words(text: &str, avl: &std::path::Path, model: &[u8]) -> Option<String> {
+    let mass = parsed(text);
+    let dir = avl.parent().unwrap_or(std::path::Path::new(""));
+    let file = volar_geom::input::load_avl_bytes(model, dir).ok()?;
+    let latin1 = volar_io::text::decode(model).latin1;
+    let mesh = volar_geom::mesh::Mesh::from_avl(&file, dir, latin1).ok()?;
+    let a = volar_geom::apparent::apparent_mass(&mesh, mass.length_unit.value);
+    let n = |x: f64| short_number(x * mass.density.value);
+    let (m, l) = (&mass.mass_unit.unit, &mass.length_unit.unit);
+    let (p, i) = (&a.mass, &a.inertia);
+    Some(format!(
+        "The air around {} adds (for the modes) an apparent mass, in {m}, of mxx {}, myy {}, \
+         mzz {}, and about the model's origin, in {m}-{l}^2, Ixx {}, Iyy {}, Izz {}.",
+        avl.file_name()?.to_string_lossy(),
+        n(p[0][0]),
+        n(p[1][1]),
+        n(p[2][2]),
+        n(i[0][0]),
+        n(i[1][1]),
+        n(i[2][2])
+    ))
+}
+
 /// T2449: the words for a parameter line's value: `1 Lunit = 0.3048 m`
 /// for a unit line, `g = 9.81 m/s^2` with the unit AVL gives g or rho
 /// from the file's unit names, and a note when another line of the file

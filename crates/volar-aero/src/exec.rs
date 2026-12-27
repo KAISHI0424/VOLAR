@@ -180,7 +180,6 @@ pub fn case_constraints(
     n_controls: usize,
     case: usize,
 ) -> Result<RunConstraints, DirectError> {
-    let nv = IVTOT + n_controls;
     match run {
         RunFile::Read { tables, .. } => {
             if case >= tables.nrun {
@@ -189,29 +188,7 @@ pub fn case_constraints(
                     nrun: tables.nrun,
                 });
             }
-            let (icon, conval, p) = (
-                &tables.icon[case],
-                &tables.conval[case],
-                &tables.parval[case],
-            );
-            if icon.len() != nv || conval.len() != ICTOT + n_controls {
-                return Err(DirectError::Controls {
-                    expected: n_controls,
-                    found: icon.len().saturating_sub(IVTOT),
-                });
-            }
-            let par = |k: Parameter| p[k as usize];
-            Ok(RunConstraints {
-                icon: icon.clone(),
-                conval: conval.clone(),
-                mach: par(Parameter::Mach),
-                xyz_ref: [
-                    par(Parameter::XCg),
-                    par(Parameter::YCg),
-                    par(Parameter::ZCg),
-                ],
-                cdref: par(Parameter::Cd0),
-            })
+            table_constraints(tables, n_controls, case)
         }
         RunFile::Missing | RunFile::ReadError { .. } => {
             if case >= 1 {
@@ -231,6 +208,40 @@ pub fn case_constraints(
             })
         }
     }
+}
+
+/// What run case `case` (from 0) of `tables` gives the solver, whether or
+/// not it is one of the `NRUN` cases: OPER's `X` solves its current case
+/// also when a `CASE` file AVL could not read left none (T3219).
+pub(crate) fn table_constraints(
+    tables: &volar_io::run::read::RunTables,
+    n_controls: usize,
+    case: usize,
+) -> Result<RunConstraints, DirectError> {
+    let nv = IVTOT + n_controls;
+    let (icon, conval, p) = (
+        &tables.icon[case],
+        &tables.conval[case],
+        &tables.parval[case],
+    );
+    if icon.len() != nv || conval.len() != ICTOT + n_controls {
+        return Err(DirectError::Controls {
+            expected: n_controls,
+            found: icon.len().saturating_sub(IVTOT),
+        });
+    }
+    let par = |k: Parameter| p[k as usize];
+    Ok(RunConstraints {
+        icon: icon.clone(),
+        conval: conval.clone(),
+        mach: par(Parameter::Mach),
+        xyz_ref: [
+            par(Parameter::XCg),
+            par(Parameter::YCg),
+            par(Parameter::ZCg),
+        ],
+        cdref: par(Parameter::Cd0),
+    })
 }
 
 /// The operating point of run case `case` (from 0) when each of its
@@ -2459,7 +2470,8 @@ impl Prepared {
 
     /// The bodies' velocities at the control points (six per vortex), `None`
     /// without a body.
-    pub(crate) fn body_velocities(&self) -> Option<&[volar_geom::Vec3]> {
+    #[must_use]
+    pub fn body_velocities(&self) -> Option<&[volar_geom::Vec3]> {
         self.body_v.as_ref().map(|b| b.at_control.as_slice())
     }
 

@@ -101,7 +101,7 @@ A sweep file (TOML, described in docs/sweep.md) lists parameters by name.
 (`alpha`, `beta` in degrees, `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`), then
 the file's control and design names; any other name gives a `BindError`
 with the parameter's line. `sweep_file_csv` solves the bound points
-(`solve_grid`, one call per set of design changes) and writes one row per
+(as `solve_grid` does, design changes sharing the setups: T1280, `sweep_design_count.rs`) and writes one row per
 point: the parameters' values, the `[output]` columns (any of `OUTPUTS`
 and `DERIVATIVES`, `OUTPUTS` when none are given) and `error`; an unknown
 column gives a `SweepFileError`. `PRINTED_MOMENTS` (T2595: `Cl_std`,
@@ -174,7 +174,8 @@ trimmed, in the run file's units, a `TARGET_NAMES` parameter (`CL`, `CY`,
 `Cl`, `Cm`, `Cn`; T1560) sets the value its variable is trimmed to at each
 point (`sweep_targets.rs`; `parameter_column` names its column
 `target(CL)`), and a failed trim leaves AVL's message
-(`Cannot trim.  Alpha too large. ...`) in `error`. With any of
+(`Cannot trim.  Alpha too large. ...`) in `error`, with the control that
+moves nothing (`IdleControl`) where one can't hold its moment. With any of
 the `MODE_COLUMNS` in `[output]` (T1554) every point goes this way, and
 its `ModeBase` (the base case's `PARVAL` and the mass file's length
 unit) builds each point's system as `volar modes` does (docs/sweep.md,
@@ -196,7 +197,7 @@ returns a `SweepOutput`: `SweepOutput::Written` with its path, or `SweepOutput::
 no `csv` is named; nothing is written when the sweep fails.
 `sweep_file_csv_with` and `run_sweep_file_with` take a
 `progress(done, total)` callback, called after every few points, as many as
-there are threads (T1583, T2805: fewer at the end of a set of design changes;
+there are threads (T1583, T2805;
 the last call is `(total, total)`; none for a refused sweep).
 `solve_grid_with` is `solve_grid` with such a callback, `progress(done)`, and
 OPER's force options (`ForceOptions`, T3178) for every state.

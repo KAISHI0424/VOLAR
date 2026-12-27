@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, shortNumber, strongestOutputs, strongestRows, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, shortNumber, strongestOutputs, strongestRows, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, PLOT, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
@@ -249,6 +249,11 @@ function farRight(box) {
   return far;
 }
 
+/** T3112, for the tests: the line under the model files, or null for none. */
+function readsShown() {
+  return document.querySelector("#form section:first-of-type > .reads:last-child")?.textContent ?? null;
+}
+
 function showPreview(points) {
   const box = document.getElementById("preview");
   if (box === null) {
@@ -257,11 +262,6 @@ function showPreview(points) {
   preview = { key: sweepKey(answer), points };
   const p = previewOf(points);
   box.replaceChildren(el("p", {}, p.caption));
-  // T1770: the files the sweep reads, as the dry run names them.
-  const files = previewFiles(answer);
-  if (files !== null) {
-    box.prepend(el("p", { class: "preview-files" }, files));
-  }
   if (p.rows.length > 0) {
     // T1750: the rows as tab-separated text for a spreadsheet.
     box.lastChild.append(" ", el("button", {
@@ -769,6 +769,12 @@ function draw() {
       files.append(row(f));
     }
   }
+  // T3112: what the sweep reads, companion files and all, as the dry run
+  // names it (T1770), from the start and not only above the points.
+  const reads = readsLine(answer);
+  if (reads !== null) {
+    files.append(el("div", { class: "hint reads" }, reads));
+  }
   params.append(el("button", { onclick: () => vscode.postMessage({ type: "change", change: addParameter(answer) }) }, "Add parameter"));
   // T1801: [[parameter]] tables from the clipboard (as "Copy as parameters" copies them).
   params.append(" ", el("button", {
@@ -836,7 +842,7 @@ window.addEventListener("message", (e) => {
     name = typeof m.name === "string" ? m.name : "";
     showError(null);
     draw();
-    vscode.postMessage({ type: "drawn", fields: fieldsOf(answer).fields.length });
+    vscode.postMessage({ type: "drawn", fields: fieldsOf(answer).fields.length, reads: readsShown() });
   } else if (m.type === "summary") {
     showSummary(m.reply);
   } else if (m.type === "strongest") {

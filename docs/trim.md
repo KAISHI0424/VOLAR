@@ -72,6 +72,43 @@ AVL doesn't turn the lattice for a control: it solves once for the circulation's
 
 `crates/volar-aero/tests/control_slopes.rs::the_page_has_the_table` makes the table. `crates/volar-aero/tests/control_slopes.rs::the_full_slope_is_the_tangent` checks the reason: with the vortices' own velocity added, the circulation's slope is the tangent of the turned solve.
 
+The table is for small angles. `Mesh::set_deflections` turns the normals themselves by the whole deflection (the finite rotation that AVL's ENCALC has in lines it commented out), so its solve has neither of AVL's two approximations: the missing velocity above, and the straight line. What each control's main coefficient gains from zero deflection, at 4 degrees of alpha:
+
+| Sample | Control | Coefficient | Degrees | AVL | Normals turned | AVL is below by |
+| --- | --- | --- | --- | --- | --- | --- |
+| plane | aileron | Cl | 1 | 2.0158e-2 | 2.0368e-2 | 1.0 % |
+| plane | aileron | Cl | 5 | 1.0079e-1 | 1.0209e-1 | 1.3 % |
+| plane | aileron | Cl | 10 | 2.0158e-1 | 2.0578e-1 | 2.0 % |
+| plane | elevator | Cm | 1 | -6.1332e-2 | -6.1371e-2 | 0.1 % |
+| plane | elevator | Cm | 5 | -3.0640e-1 | -3.0735e-1 | 0.3 % |
+| plane | elevator | Cm | 10 | -6.1217e-1 | -6.1877e-1 | 1.1 % |
+| plane | rudder | Cn | 1 | -6.1617e-4 | -6.1973e-4 | 0.6 % |
+| plane | rudder | Cn | 5 | -3.0808e-3 | -3.1062e-3 | 0.8 % |
+| plane | rudder | Cn | 10 | -6.1617e-3 | -6.2604e-3 | 1.6 % |
+| supra | flap | CL | 1 | 5.3041e-2 | 5.3913e-2 | 1.6 % |
+| supra | flap | CL | 5 | 2.6529e-1 | 2.7194e-1 | 2.4 % |
+| supra | flap | CL | 10 | 5.3078e-1 | 5.5234e-1 | 3.9 % |
+| supra | aileron | Cl | 1 | -1.0487e-2 | -1.0634e-2 | 1.4 % |
+| supra | aileron | Cl | 5 | -5.2434e-2 | -5.3295e-2 | 1.6 % |
+| supra | aileron | Cl | 10 | -1.0487e-1 | -1.0737e-1 | 2.3 % |
+| supra | elevator | Cm | 1 | -3.0348e-2 | -3.0374e-2 | 0.1 % |
+| supra | elevator | Cm | 5 | -1.5170e-1 | -1.5221e-1 | 0.3 % |
+| supra | elevator | Cm | 10 | -3.0332e-1 | -3.0667e-1 | 1.1 % |
+| b737 | flap | CL | 1 | 3.8726e-2 | 3.9770e-2 | 2.6 % |
+| b737 | flap | CL | 5 | 1.9356e-1 | 2.0080e-1 | 3.6 % |
+| b737 | flap | CL | 10 | 3.8695e-1 | 4.0845e-1 | 5.3 % |
+| b737 | aileron | Cl | 1 | -2.9435e-3 | -2.9931e-3 | 1.7 % |
+| b737 | aileron | Cl | 5 | -1.4717e-2 | -1.5000e-2 | 1.9 % |
+| b737 | aileron | Cl | 10 | -2.9435e-2 | -3.0218e-2 | 2.6 % |
+| b737 | elevator | Cm | 1 | -8.4219e-2 | -8.5171e-2 | 1.1 % |
+| b737 | elevator | Cm | 5 | -4.2153e-1 | -4.2851e-1 | 1.6 % |
+| b737 | elevator | Cm | 10 | -8.4416e-1 | -8.6755e-1 | 2.7 % |
+| b737 | rudder | Cn | 1 | -5.0360e-3 | -5.1665e-3 | 2.5 % |
+| b737 | rudder | Cn | 5 | -2.5180e-2 | -2.5890e-2 | 2.7 % |
+| b737 | rudder | Cn | 10 | -5.0360e-2 | -5.2142e-2 | 3.4 % |
+
+Most of the gap at 1 degree is the missing velocity; it grows by about 1 to 3 points up to 10 degrees. The panels stay where they are in both, and there is no stall in either, so a real flap at large angles usually gives less than both. On a rectangular tail that turns as a whole, the turned solve is the solve with the same angle in the tail's `Ainc`, to round-off (`crates/volar-aero/tests/control_slopes.rs::an_all_moving_tail_is_its_incidence`). `volar` itself solves AVL's way; the turned normals are for programs that use the library.
+
 ## Where the reference data comes from
 
 - `tools/run_avl_ref.sh` runs one AVL session per sample over all its run cases; the logs in `reference/outputs/<case>/avl.log` hold the printed steps and the FT and ST files hold the converged states.

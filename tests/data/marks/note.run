@@ -1,0 +1,10 @@
+﻿
+ Run case  1:  slow
+
+ alpha -> alpha = 3.0
+ beta -> beta = 0.0
+ pb/2V -> pb/2V = 0.0
+ qc/2V -> qc/2V = 0.0
+ rb/2V -> rb/2V = 0.0
+ velocity = 10.0 m/s
+ density = 1.225 kg/m^3

@@ -9,6 +9,8 @@ New functions:
   them with a finer mesh.
 - `volar.check`: a model file's warnings, counts and notes before solving, such
   as a tail whose downwash depends on the mesh.
+- `volar.mass`: a mass file's total mass, center of gravity and inertia, and
+  with `apparent=True` the mass of the air that moves with the wings.
 - `volar.compare`: two results of `volar.solve`, such as two versions of an
   airplane's, beside each other with the change of each number.
 - `volar.compare_tables`: the same for two tables of `volar.grid` or
@@ -97,6 +99,8 @@ New options:
   Lock's wave drag.
 - `progress=` in `volar.sweep`, `volar.sweep_csv` and `volar.rerun_failed`: a
   function told how far the run is, which can stop it.
+- A trim that stops because its control is only on surfaces without vortex
+  elements names the control in its `ValueError`, and in a sweep's `error`.
 - `volar.modes` and the other functions with a system of motion: a model
   without a `.mass` file has no apparent mass of the air, as in AVL; 0.0.1
   added it, which moved the modes of a light airplane far.

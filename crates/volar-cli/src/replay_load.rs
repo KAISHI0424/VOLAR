@@ -9,6 +9,9 @@ use volar_io::run::read::RunTables;
 use volar_io::run::tables::{ICTOT, IVTOT};
 use volar_io::text::typed_file_name;
 
+/// What `RUNINI` says as it sets up the default run case.
+pub const RUNINI: &[u8] = b"\n Initializing run cases...\n";
+
 /// A configuration `LOAD` read.
 pub struct Loaded {
     pub avl: AvlFile,
@@ -75,6 +78,7 @@ impl Loads {
 
     /// The command with its argument `arg` (of a session of bytes: `latin1`);
     /// `answer` gives the next keystroke line, files are named from `dir` (AVL's current folder)
+    /// `nrun` is the number of run cases there are,
     /// and AVL's text goes to `text`. `None`: no file by that name (AVL
     /// says so and keeps the configuration), or no name at all.
     // Ported from AVL 3.52 avl.f: AVL (the LOAD command)
@@ -82,7 +86,7 @@ impl Loads {
         &mut self,
         (arg, latin1): (&str, bool),
         answer: impl FnOnce() -> Option<&'a str>,
-        dir: &Path,
+        (dir, nrun): (&Path, usize),
         text: &mut Vec<u8>,
     ) -> Result<Option<Loaded>, Stop> {
         let arg = arg.trim_matches(' ');
@@ -142,9 +146,13 @@ impl Loads {
         let mesh = Mesh::from_avl(&avl, dir, latin1)
             .map_err(|e| unlike(format!("can't build the vortex lattice: {e}")))?;
         text.extend(load.bytes);
-        text.extend_from_slice(
-            b"\n Existing run cases will be used.\n Issue CASE or CINI command if necessary.\n",
-        );
+        // T3219: with no run case left (a `CASE` file AVL could not read)
+        // the caller sets up the default one, as RUNINI.
+        text.extend_from_slice(if nrun == 0 {
+            RUNINI
+        } else {
+            b"\n Existing run cases will be used.\n Issue CASE or CINI command if necessary.\n"
+        });
         self.any = true;
         Ok(Some(Loaded {
             avl,

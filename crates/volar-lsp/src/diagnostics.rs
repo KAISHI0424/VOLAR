@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use lsp_types::{Diagnostic, DiagnosticSeverity, Position, Range, Uri};
-use volar_io::text::{decode, latin1_bytes};
+use volar_io::text::{UTF8_MARK, decode, is_utf16, latin1_bytes};
 
 /// The `source` every VOLAR diagnostic carries.
 pub const SOURCE: &str = "volar";
@@ -19,13 +19,28 @@ pub const SOURCE: &str = "volar";
 /// text, a byte per character for an edited file that is Latin-1 on disk
 /// (T3195; an editor shows its letters only when it reads it, and so saves
 /// it, as Latin-1), and otherwise the text as UTF-8, the default of editors.
+/// An editor shows a file without its byte order mark and saves it with the
+/// same one (T3213): such a file's bytes start with it, and a UTF-16 file's
+/// are those on disk.
 pub fn load_bytes(text: &str, path: Option<&Path>) -> Vec<u8> {
     let Some(disk) = path.and_then(|p| std::fs::read(p).ok()) else {
         return text.as_bytes().to_vec();
     };
-    let saved = decode(&disk);
-    if saved.text == text {
+    if is_utf16(&disk) {
         return disk;
+    }
+    if let Some(rest) = disk.strip_prefix(UTF8_MARK) {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        return [UTF8_MARK, unmarked_bytes(text, rest).as_slice()].concat();
+    }
+    unmarked_bytes(text, &disk)
+}
+
+/// [`load_bytes`] of a file that is `disk` without a byte order mark.
+fn unmarked_bytes(text: &str, disk: &[u8]) -> Vec<u8> {
+    let saved = decode(disk);
+    if saved.text == text {
+        return disk.to_vec();
     }
     saved
         .latin1
@@ -55,6 +70,7 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
                 .chain(both_planes(text, &file))
                 .chain(mesh.and_then(|m| wake_lag_hint(text, m)))
                 .chain(empty_surfaces(text, &file))
+                .chain(idle_controls(text, &file))
                 // T3014: the wakes whose vortex cores reach a tail.
                 .chain(mesh.map_or(Vec::new(), |m| {
                     let cores = m.wake_cores(file.header.core_used());
@@ -131,6 +147,37 @@ fn empty_surfaces(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> 
         d
     };
     empty.surfaces.iter().map(of).collect()
+}
+
+/// T3215: `volar check`'s note on a control that moves nothing, on the name
+/// in each of its `CONTROL` lines.
+fn idle_controls(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> {
+    use crate::layout::{Data, Role, roles};
+    let idle = volar_geom::input::IdleControl::of(file);
+    if idle.is_empty() {
+        return Vec::new();
+    }
+    let info = DiagnosticSeverity::INFORMATION;
+    let mut out = Vec::new();
+    let rows = roles(text);
+    for row in rows.iter().filter(|r| r.role == Role::Data(Data::Control)) {
+        // AVL's name ends at the first blank (a tab is none) and keeps 16
+        // bytes.
+        let line = row.line.text;
+        let blank = line.len() - line.trim_start_matches(' ').len();
+        let name = line[blank..].split(' ').next().unwrap_or_default();
+        let is = |c: &&volar_geom::input::IdleControl| {
+            c.name == name || c.name.len() > 12 && name.starts_with(&c.name)
+        };
+        if let Some(c) = idle.iter().find(is) {
+            let (at, column) = (row.line.number, row.line.column + blank);
+            let mut d = diagnostic(text, at, column, info, &c.to_string());
+            let width = name.encode_utf16().count() as u32;
+            d.range.end.character = d.range.start.character + width;
+            out.push(d);
+        }
+    }
+    out
 }
 
 /// Diagnostics for the text of a `.mass` file at `path` (if it has one on

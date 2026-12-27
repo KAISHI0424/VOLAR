@@ -89,6 +89,8 @@ test("the 3D view command is on the .avl editor title bar, the tree title bar an
   assert.deepStrictEqual(menus["view/title"], [
     { command: "volar.showGeometry", when: "view == volar.model", group: "navigation" },
     { command: "volar.openSettings", when: "view == volar.model", group: "navigation" },
+    // T3218: under the title bar's "...".
+    { command: "volar.checkModels", when: "view == volar.model", group: "1_volar" },
   ]);
   has("commandPalette", {
     command: "volar.showGeometry",

@@ -4,7 +4,6 @@
 use std::path::Path;
 
 use volar_geom::mesh::Mesh;
-use volar_io::text::latin1_bytes;
 
 /// AVL's banner (avl.f FORMAT 1005).
 const BANNER: &str = "\n ===================================================\n  Athena Vortex Lattice  Program      Version  3.52\n  Copyright (C) 2002   Mark Drela, Harold Youngren\n\n  This software comes with ABSOLUTELY NO WARRANTY,\n    subject to the GNU General Public License.\n\n  Caveat computor\n ===================================================\n";
@@ -78,7 +77,7 @@ pub fn units_as_bytes(mass: &mut volar_io::mass::MassFile) {
 }
 
 /// AVL's messages about a mass file's bad rows (MASGET's FORMAT 1500): the
-/// line's first 80 characters, padded (T1548).
+/// line's first 80 bytes, padded (T1548, T3213).
 ///
 /// AVL prints nothing for VOLAR's other mass warnings (T1549: text past a
 /// column, more than ten numbers, a short row, a value set again) or for a
@@ -86,23 +85,14 @@ pub fn units_as_bytes(mass: &mut volar_io::mass::MassFile) {
 // Ported from AVL 3.52 amass.f: MASGET (WRITE 1500)
 pub fn bad_mass_rows(bytes: &[u8], file: &volar_io::mass::MassFile) -> Vec<u8> {
     let mut text = Vec::new();
-    let decoded: std::borrow::Cow<str> = if file.latin1 {
-        bytes.iter().map(|&b| char::from(b)).collect()
-    } else {
-        volar_io::text::decode(bytes).text
-    };
-    let rows: Vec<&str> = decoded.split('\n').collect();
+    let rows: Vec<&[u8]> = bytes.split(|&b| b == b'\n').collect();
     let bad = |w: &&volar_io::Warning| w.message.starts_with("bad data line ignored");
     for w in file.warnings.iter().filter(bad) {
-        let row = rows
-            .get(w.line - 1)
-            .map_or("", |r| r.trim_end_matches('\r'));
-        let row: String = row.chars().take(80).collect();
-        let msg = format!(" * Bad data line{:5}  ignored:  {row:<80}\n", w.line);
-        match latin1_bytes(&msg).filter(|_| file.latin1) {
-            Some(b) => text.extend(b),
-            None => text.extend_from_slice(msg.as_bytes()),
-        }
+        let row = rows.get(w.line - 1).copied().unwrap_or_default();
+        let row = row.strip_suffix(b"\r").unwrap_or(row);
+        text.extend(format!(" * Bad data line{:5}  ignored:  ", w.line).bytes());
+        text.extend(row.iter().copied().chain(std::iter::repeat(b' ')).take(80));
+        text.push(b'\n');
     }
     text
 }

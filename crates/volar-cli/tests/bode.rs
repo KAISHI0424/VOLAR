@@ -99,14 +99,21 @@ const Q: usize = 2;
 /// The angles and rates among the states: q, theta, p, r, phi, psi.
 const ANGLES: [usize; 6] = [2, 3, 5, 6, 7, 11];
 
-/// The CSV's header and its rows.
+/// The CSV's header and its rows, an empty cell as NaN.
 fn table(csv: &str) -> (Vec<String>, Vec<Vec<f64>>) {
     let mut lines = csv.lines();
     let names = lines.next().unwrap().split(',').map(str::to_owned);
     let names: Vec<String> = names.collect();
     let rows: Vec<Vec<f64>> = lines
-        .map(|l| l.split(',').map(|x| x.parse().unwrap()).collect())
+        .map(|l| {
+            let cell = |x: &str| match x {
+                "" => f64::NAN,
+                x => x.parse().unwrap(),
+            };
+            l.split(',').map(cell).collect()
+        })
         .collect();
+    assert!(!csv.contains("NaN"), "{csv}");
     assert!(rows.iter().all(|r| r.len() == names.len()));
     (names, rows)
 }
@@ -116,6 +123,7 @@ fn table(csv: &str) -> (Vec<String>, Vec<Vec<f64>>) {
 fn same(got: &str, sys: (&StateSpace, &[Vec<f64>], usize), w: &[f64], what: &str) {
     let (a, b, column) = (&sys.0.a, sys.1, sys.2);
     let (names, rows) = table(got);
+    let summary = bode_summary(a, b, column, w);
     assert_eq!(names.len(), 1 + 2 * STATES, "{what}");
     assert_eq!(rows.len(), w.len(), "{what}");
     for (row, w) in rows.iter().zip(w) {
@@ -133,7 +141,10 @@ fn same(got: &str, sys: (&StateSpace, &[Vec<f64>], usize), w: &[f64], what: &str
         for (row, p) in rows.iter().zip(bode(a, b, state, column, w)) {
             let at = format!("{what}: state {state} at {}", row[0]);
             assert_eq!(row[1 + 2 * state].to_bits(), p.gain.to_bits(), "{at}");
-            assert_eq!(row[2 + 2 * state].to_bits(), p.phase_deg.to_bits(), "{at}");
+            // T3223, T3224: no phase where nothing but rounding moves it.
+            let still = p.gain == 0.0 || summary[state].peak_frequency.is_none();
+            let phase = if still { f64::NAN } else { p.phase_deg };
+            assert_eq!(row[2 + 2 * state].to_bits(), phase.to_bits(), "{at}");
         }
     }
 }
@@ -160,6 +171,16 @@ fn rows_are_the_librarys_table() {
             &w,
             &format!("{file} {control}"),
         );
+        // These airplanes are symmetric: the elevator moves none of v, p, r,
+        // phi, y and psi, the others none of u, w, q, theta, x and z.
+        let still = match control {
+            "elevator" => [4, 5, 6, 7, 9, 11],
+            _ => [0, 1, 2, 3, 8, 10],
+        };
+        for row in table(&got).1 {
+            let empty = (0..STATES).filter(|s| row[2 + 2 * s].is_nan());
+            assert_eq!(empty.collect::<Vec<_>>(), still, "{file} {control}");
+        }
     }
 }
 
@@ -558,4 +579,63 @@ fn a_loop_refused() {
     assert_eq!(out.status.code(), Some(2));
     let err = String::from_utf8(out.stderr).unwrap();
     assert!(err.contains("cannot be used with"), "{err}");
+}
+
+/// T3223: a control on a surface without vortices moves no state: each gain
+/// is 0 (`-inf` dB), and each phase is empty in the CSV and null in the JSON.
+#[test]
+fn a_gain_of_zero_has_no_phase() {
+    let dir = std::env::temp_dir().join(format!("volar-bode-still-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let from = volar_testdata::workspace_root().join("tests/data/empty-strips/tail-last.avl");
+    let avl = dir.join("t.avl");
+    std::fs::copy(from, &avl).unwrap();
+    let mut run = String::from(" Run case  1:  t\n\n alpha -> CL = 0.4\n");
+    for line in [
+        "beta -> beta = 0",
+        "pb/2V -> pb/2V = 0",
+        "qc/2V -> qc/2V = 0",
+        "rb/2V -> rb/2V = 0",
+        "elevator -> elevator = 0",
+        "velocity = 20 m/s",
+        "density = 1.225 kg/m^3",
+        "grav.acc. = 9.81",
+        "mass = 5",
+        "Ixx = 2",
+        "Iyy = 2",
+        "Izz = 2",
+    ] {
+        run += &format!(" {line}\n");
+    }
+    std::fs::write(dir.join("t.run"), run).unwrap();
+    let base = ["bode", avl.to_str().unwrap(), "--frequency", "1,10", "-q"];
+    for (extra, gain, json) in [
+        (&[][..], "0", serde_json::json!(0.0)),
+        (&["--db", "--degrees"][..], "-inf", "-Infinity".into()),
+    ] {
+        let args = [&base[..], &["--control", "elevator"], extra].concat();
+        let csv = stdout_of(&args);
+        let rows: Vec<&str> = csv.lines().skip(1).collect();
+        let still = format!(",{gain},").repeat(STATES);
+        assert_eq!(rows, [format!("1{still}"), format!("10{still}")]);
+        let v: serde_json::Value =
+            serde_json::from_str(&stdout_of(&[&args[..], &["--json"]].concat())).unwrap();
+        for (name, column) in v["series"].as_object().unwrap() {
+            let want = match name.rsplit_once('_') {
+                Some((_, "phase")) => serde_json::json!([null, null]),
+                Some(_) => serde_json::json!([json, json]),
+                None => serde_json::json!([1.0, 10.0]),
+            };
+            assert_eq!(column, &want, "{name}");
+        }
+    }
+    // A gust moves the wing, and so the states it reaches have a phase.
+    let csv = stdout_of(&[&base[..], &["--gust", "w"]].concat());
+    let (_, rows) = table(&csv);
+    for row in rows {
+        for state in [0, 1, Q, 3] {
+            assert!(row[1 + 2 * state] > 0.0 && row[2 + 2 * state].is_finite());
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
 }

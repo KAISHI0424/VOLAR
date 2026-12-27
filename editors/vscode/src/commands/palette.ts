@@ -36,6 +36,8 @@ import {
   sweepDone,
   checkSweepCommand,
   checkSweepDone,
+  checkedModels,
+  type CheckedModel,
   holdsModels,
   MODELS_INDEX,
   modelsCommand,
@@ -1035,6 +1037,20 @@ export function registerCommands(
         const { text, failed } = checkSweepDone(uri.fsPath, code);
         void (failed ? vscode.window.showErrorMessage(text) : vscode.window.showInformationMessage(text));
       });
+    }),
+    // T3218: every .avl file of the workspace, open or not, marked by the
+    // server; it follows them on disk from then on.
+    vscode.commands.registerCommand(COMMANDS.checkModels, async (): Promise<CheckedModel[]> => {
+      const found = await vscode.workspace.findFiles("**/*.[aA][vV][lL]");
+      const uris = found.filter((u) => u.scheme === "file").map(String);
+      const params = { uris: uris.sort() };
+      const { files } = await client.sendRequest<{ files: CheckedModel[] }>("volar/checkFiles", params);
+      const { text, marked } = checkedModels(files);
+      if (marked) {
+        await vscode.commands.executeCommand("workbench.actions.view.problems");
+      }
+      void (marked ? vscode.window.showWarningMessage(text) : vscode.window.showInformationMessage(text));
+      return files;
     }),
     // T2809: the same targets' geometries as files for AVL; `to`: the folder, asked for without it.
     vscode.commands.registerCommand(COMMANDS.writeModels, async (arg?: unknown, to?: unknown) => {

@@ -1834,7 +1834,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 52  # loop_margins, compare_tables, track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 53  # mass, loop_margins, compare_tables, track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -1931,7 +1931,7 @@ def readme_example(word):
     test here that runs it."""
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
     examples = [b.split("```")[0] for b in readme.replace("\r\n", "\n").split("```python\n")[1:]]
-    assert len(examples) == 7
+    assert len(examples) == 8
     [code] = [e for e in examples if word in e]
     return code
 
@@ -2398,7 +2398,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
     others = {n for n in dir(volar) if not n.startswith("_") and callable(getattr(volar, n))}
     others |= {f"Prepared.{m}" for m in dir(volar.Prepared) if not m.startswith("_") and callable(getattr(volar.Prepared, m))}
     assert others - {n for row in rows for n in row} == {
-        "Model", "Prepared", "load", "check", "check_sweep", "compare", "compare_tables", "sweep_points", "sweep_models", "track_modes", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
+        "Model", "Prepared", "load", "check", "check_sweep", "mass", "compare", "compare_tables", "sweep_points", "sweep_models", "track_modes", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
     }
 
 
@@ -2441,6 +2441,45 @@ def test_check_equals_the_cli(tmp_path, monkeypatch):
         volar.check("v.avl", "other.polars")
 
 
+def test_a_failed_trim_names_the_control_that_moves_nothing(tmp_path, monkeypatch):
+    """A trim that stops because its control is on a surface without vortex
+    elements says so, as `volar solve` does; another run case is as it was."""
+    monkeypatch.chdir(tmp_path)
+    text = (ROOT / "tests/data/empty-strips/tail-last.avl").read_text(encoding="utf-8")
+    pathlib.Path("t.avl").write_bytes(text.encode())
+    run = (
+        " Run case  1:  t\n\n alpha -> CL = 0.4\n beta -> beta = 0\n pb/2V -> pb/2V = 0\n"
+        " qc/2V -> qc/2V = 0\n rb/2V -> rb/2V = 0\n elevator -> {}\n velocity = 20 m/s\n"
+        " density = 1.225 kg/m^3\n mass = 5\n Ixx = 2\n Iyy = 2\n Izz = 2\n grav.acc. = 9.81\n"
+    )
+    pathlib.Path("s.toml").write_text('[sweep]\nmodel = "t.avl"\n[[parameter]]\npath = "CL"\nvalues = [0.1]\n')
+    calls = {
+        "solve": lambda: volar.solve("t.avl"),
+        "derivatives": lambda: volar.derivatives("t.avl"),
+        "loads": lambda: volar.loads("t.avl"),
+        "modes": lambda: volar.modes("t.avl"),
+        "grid": lambda: volar.grid("t.avl", {"alpha": [1.0]}),
+        "Model.trim": lambda: volar.load("t.avl").prepare(1).trim(),
+    }
+    pathlib.Path("t.run").write_bytes(run.format("Cm pitchmom = 0").encode())
+    reason = (
+        " (control `elevator` moves nothing: its surface `Tail` has no vortex elements,"
+        " so it can't hold Cm pitchmom)"
+    )
+    err = subprocess.run([VOLAR, "solve", "t.avl"], capture_output=True, text=True).stderr.splitlines()[-1]
+    assert err.endswith(reason)
+    want = err.removeprefix("volar solve: run case 1 of t.run: ")
+    for name, call in calls.items():
+        with pytest.raises(ValueError) as e:
+            call()
+        assert str(e.value) in (f"run case 1 of t.run: {want}", f"run case 1: {want}"), name
+    assert volar.sweep("s.toml")["error"] == [want]
+    pathlib.Path("t.run").write_bytes(run.format("elevator = 1").encode())
+    for call in calls.values():
+        call()
+    assert volar.sweep("s.toml")["error"] == [None]
+
+
 def test_only_check_tells_of_the_files_own_warnings(tmp_path, monkeypatch, capfd):
     """A line AVL ignores and a surface without vortex elements are in
     `volar.check`'s dict, as `volar solve` prints them on stderr; the
@@ -2451,12 +2490,14 @@ def test_only_check_tells_of_the_files_own_warnings(tmp_path, monkeypatch, capfd
     pathlib.Path("t.avl").write_bytes(text.replace("SURFACE\n", "Ailron 1\nSURFACE\n", 1).encode())
     got = volar.check("t.avl")
     assert got["empty_surfaces"] == ["Tail"]
+    assert got["idle_controls"] == ["elevator"]
     [w] = got["warnings"]
     assert w["line"] == line and "Ailron" in w["message"]
     err = subprocess.run([VOLAR, "solve", "t.avl"], capture_output=True, text=True).stderr
     assert err == (
         f"t.avl:{line}: warning: {w['message']}\n"
         "t.avl: note: surface `Tail` has no vortex elements (Nchordwise is below 1): it carries no load, as in AVL\n"
+        "t.avl: note: control `elevator` moves nothing: its surface `Tail` has no vortex elements\n"
     )
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -2492,6 +2533,89 @@ def test_check_stub_follows_the_schema():
     ]:
         req, opt = dicts[stub][:2]
         assert req == set(item["required"]) == set(item["properties"]) and not opt, stub
+
+
+def test_mass_equals_the_cli(tmp_path, monkeypatch):
+    """`volar.mass` is `volar mass --json`'s object for every sample mass file,
+    with and without the air's; its refusals are the program's, with Python's
+    names for the options."""
+    monkeypatch.chdir(RUNS)
+
+    def cli(*args):
+        return json.loads(subprocess.run([VOLAR, "mass", "--json", *args], capture_output=True).stdout)
+
+    seen = []
+    for f in sorted(RUNS.glob("*.mass")):
+        got = volar.mass(f.name)
+        assert got == cli(f.name) and got["status"] == "loaded" and "apparent" not in got, f.name
+        if got["avl"] is None:
+            continue
+        air = volar.mass(f, apparent=True)
+        assert air == cli(str(f), "--apparent"), f.name
+        assert air["mass"] == got["mass"] and air["apparent"]["mass"]["mzz"] > 0, f.name
+        assert math.isclose(sum(s["mass"]["mzz"] for s in air["apparent"]["surfaces"]), air["apparent"]["mass"]["mzz"], rel_tol=1e-12)
+        seen.append(f.stem)
+    assert {"supra", "b737", "plane"} <= set(seen), seen
+
+    # Another model's reference point and air.
+    other = volar.mass("plane.mass", avl=pathlib.Path("supra.avl"), apparent=True)
+    assert other == cli("plane.mass", "--avl", "supra.avl", "--apparent") != volar.mass("plane.mass", apparent=True)
+
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(RUNS / "plane.mass", "alone.mass")
+    alone = volar.mass("alone.mass")
+    assert alone["avl"] is None and alone["reference_point"] == [0, 0, 0] and alone == cli("alone.mass")
+    pathlib.Path("zero.mass").write_text("1 0 0 0 1 1 1\n-1 0 0 0 1 1 1\nx y\n")
+    zero = volar.mass("zero.mass")
+    assert zero == cli("zero.mass") and zero["cg"] == [None] * 3 and zero["warnings"][0]["line"] == 3
+    pathlib.Path("bad.avl").write_text("bad\n0\nx\n")
+    for args, kwargs in [
+        (["gone.mass"], {}),
+        (["alone.mass", "--avl", "gone.avl"], {"avl": "gone.avl"}),
+        (["alone.mass", "--avl", "bad.avl"], {"avl": "bad.avl"}),
+        (["alone.mass", "--apparent"], {"apparent": True}),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.mass(args[0], **kwargs)
+        want = cli(*args)["error"]["message"]
+        assert str(e.value) == want.replace("--apparent", "apparent=True").replace("--avl FILE", "avl=FILE")
+    assert str(e.value) == "apparent=True needs the configuration: no alone.avl beside alone.mass; give avl=FILE"
+
+
+def test_readme_mass_example_runs(monkeypatch, capsys):
+    """The README's mass example runs and prints supra's numbers."""
+    monkeypatch.chdir(RUNS)
+    exec(readme_example("volar.mass("), {"volar": volar})
+    first, second = capsys.readouterr().out.splitlines()
+    m = json.loads(subprocess.run([VOLAR, "mass", "--json", "--apparent", "supra.mass"], capture_output=True).stdout)
+    unit = m["units"]["mass"]["name"]
+    assert first == f"{m['mass']} {unit} {m['cg']} {m['inertia']['iyy']}"
+    assert second == f"air moving up and down with the wings: {m['apparent']['mass']['mzz']} {unit}"
+
+
+def test_mass_stubs_follow_the_schema():
+    """`volar.mass`'s TypedDicts name docs/schema/mass.schema.json's keys."""
+    dicts = _stub_dicts()
+    schema = json.loads((ROOT / "docs" / "schema" / "mass.schema.json").read_text(encoding="utf-8"))["$defs"]
+
+    def follows(item, stub):
+        while "$ref" in item:
+            item = schema[item["$ref"].rsplit("/", 1)[1]]
+        req, opt = dicts[stub][:2]
+        assert req == set(item["required"]) and req | opt == set(item["properties"]), stub
+        return item["properties"]
+
+    loaded = follows(schema["loaded"], "_Mass")
+    follows(loaded["warnings"]["items"], "_FileWarning")
+    follows(loaded["inertia"], "_MassInertia")
+    for key, stub in [("units", "_MassUnits"), ("derived_units", "_MassDerivedUnits")]:
+        for q in follows(loaded[key], stub).values():
+            follows(q, "_MassQuantity")
+    air = follows(loaded["apparent"], "_Apparent")
+    share = follows(air["surfaces"]["items"], "_ApparentSurface")
+    for of in (air, share):
+        follows(of["mass"], "_ApparentMasses")
+        follows(of["inertia"], "_MassInertia")
 
 
 def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
@@ -3298,13 +3422,24 @@ def test_frequency_response_is_the_programs_bode_table(sample, kwargs, args):
 
     path = RUNS / f"{sample}.avl"
     out = subprocess.run([VOLAR, "bode", str(path), "-q", "--json", *args], check=True, capture_output=True, text=True)
-    series = {k: np.array(v) for k, v in json.loads(out.stdout)["series"].items()}
+    series = {k: np.array(v, dtype=float) for k, v in json.loads(out.stdout)["series"].items()}
+    # No phase, a null, for a state that only rounding moves, and only there:
+    # its size alone is compared.
+    unmoved = []
+    for name in [n for n in series if n.endswith("_phase")]:
+        gain = series[name.replace("_phase", "_gain")]
+        still = np.isnan(series[name])
+        assert still.all() or not still.any(), name
+        assert (gain.max() < 1e-6) == still.all(), (name, gain.max())
+        if still.all():
+            unmoved.append(name.removesuffix("_phase"))
+            series[name][:] = 0
     got = volar.frequency_response(path, series["frequency"], **kwargs)
     assert len(series["frequency"]) == 41
     assert sorted(series) == sorted(["frequency", *(f"{n}_{k}" for n in got if n != "frequency" for k in ("gain", "phase"))])
     names = [n for n in got if n != "frequency"]
     want = np.array([series[f"{n}_gain"] * np.exp(1j * np.radians(series[f"{n}_phase"])) for n in names])
-    off = np.abs(np.array([got[n] for n in names]) - want)
+    off = np.abs(np.array([np.abs(got[n]) if n in unmoved else got[n] for n in names]) - want)
     most = np.abs(want).max(axis=0)
     assert (off <= 1e-12 * most).all()
     strong = np.abs(want) > 1e-6 * most
@@ -5356,7 +5491,8 @@ def test_force_options_of_the_systems_functions(tmp_path, monkeypatch, kwargs, a
     series = json.loads(program("bode", "--gust=w", "--json"))["series"]
     got = volar.frequency_response(path, series["frequency"], gust="w", **kwargs)
     names = [n for n in got if n != "frequency"]
-    want = np.array([np.array(series[f"{n}_gain"]) * np.exp(1j * np.radians(series[f"{n}_phase"])) for n in names])
+    phase = {n: np.nan_to_num(np.array(series[f"{n}_phase"], dtype=float)) for n in names}
+    want = np.array([np.array(series[f"{n}_gain"]) * np.exp(1j * np.radians(phase[n])) for n in names])
     most = np.abs(want).max(axis=0)
     assert (np.abs(np.array([got[n] for n in names]) - want) <= 1e-12 * most).all()
     plain = volar.frequency_response(path, series["frequency"], gust="w")

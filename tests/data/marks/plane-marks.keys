@@ -1,0 +1,25 @@
+load title
+mass title.mass
+msho
+case title.run
+oper
+x
+
+load note
+mass note.mass
+msho
+case note.run
+oper
+x
+
+load foil
+oper
+x
+
+load widefoil
+oper
+x
+
+load widerun
+case widerun.run
+quit

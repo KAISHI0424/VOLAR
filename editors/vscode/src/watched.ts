@@ -5,11 +5,26 @@
 // and the side files of section polars; T3066: and the polar files that
 // those name (tables and XFOIL's).
 
+import * as path from "path";
+
 /** The glob of the watched files. */
 export const WATCHED_FILES = "**/*.{avl,mass,run,dat,polars,csv,pol,txt}";
 
 /** T2385: the files a folder watcher outside the workspace looks at. */
 export const FOLDER_FILES = "*.{avl,mass,run,dat,polars}";
+
+/**
+ * T3231: the folders, apart from the sweep file's own `dir`, of the model,
+ * mass, run and polar side files that a `volar/sweep` answer names, sorted:
+ * the files beside a model in another folder are read from there.
+ */
+export function namedFolders(answer: unknown, dir: string, paths: typeof path = path): string[] {
+  const sweep = ((answer as { sweep?: unknown } | null)?.sweep ?? {}) as Record<string, unknown>;
+  const polars = (sweep.polars as { file?: unknown } | null | undefined)?.file;
+  const names = [sweep.model, sweep.mass, sweep.run, polars].filter((n) => typeof n === "string" && n !== "");
+  const folders = names.map((n) => paths.dirname(paths.resolve(dir, n as string)));
+  return [...new Set(folders)].filter((f) => f !== paths.resolve(dir)).sort();
+}
 
 /**
  * T2385: how many open sweep documents each folder outside the workspace

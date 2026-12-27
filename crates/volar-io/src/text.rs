@@ -45,6 +45,45 @@ pub fn is_utf16(bytes: &[u8]) -> bool {
     bytes.starts_with(b"\xff\xfe") || bytes.starts_with(b"\xfe\xff")
 }
 
+/// A byte order mark at the start of a file's text (T3213).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    /// [`UTF8_MARK`]: AVL reads its three bytes as text.
+    Utf8,
+    /// UTF-16's ([`is_utf16`]): AVL can't read the file.
+    Utf16,
+}
+
+/// The mark that `text`, from [`decode`] or with a character per byte,
+/// starts with.
+#[must_use]
+pub fn mark(text: &str) -> Option<Mark> {
+    if text.starts_with(['\u{feff}']) || text.starts_with("\u{ef}\u{bb}\u{bf}") {
+        Some(Mark::Utf8)
+    } else if text.starts_with("\u{ff}\u{fe}") || text.starts_with("\u{fe}\u{ff}") {
+        Some(Mark::Utf16)
+    } else {
+        None
+    }
+}
+
+/// What a UTF-16 file is, after "the file is ".
+pub const UTF16_TEXT: &str = "UTF-16 text (Windows PowerShell's > and Notepad's \"UTF-16\" write it), which AVL can't read: save it as UTF-8 without a byte order mark";
+
+impl Mark {
+    /// What the mark means for the file: a warning's message, or a UTF-16
+    /// file's error.
+    #[must_use]
+    pub fn message(self) -> String {
+        match self {
+            Self::Utf8 => "the file starts with a UTF-8 byte order mark, which AVL reads as text \
+                           of its first line: save it without one"
+                .to_string(),
+            Self::Utf16 => format!("the file is {UTF16_TEXT}"),
+        }
+    }
+}
+
 /// Text read back as Latin-1 bytes: each character U+0000 to U+00FF as its
 /// byte, or `None` if the text has a character beyond U+00FF.
 pub fn latin1_bytes(text: &str) -> Option<Vec<u8>> {

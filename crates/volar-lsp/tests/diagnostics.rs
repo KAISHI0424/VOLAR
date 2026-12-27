@@ -439,3 +439,72 @@ fn a_broken_file_gets_one_error_at_the_column() {
         }])
     );
 }
+
+/// T3213: an editor shows a file without its byte order mark and saves it
+/// with the same one, so the marked file is what is loaded, edited or not,
+/// and its diagnostics name the mark on the line AVL stops at.
+#[test]
+fn a_file_with_a_byte_order_mark() {
+    use volar_lsp::diagnostics::{avl_diagnostics, load_bytes};
+    let marks = workspace_root().join("tests/data/marks");
+    let read = |name: &str| std::fs::read(marks.join(name)).unwrap();
+    let shown = |name: &str| {
+        let text = String::from_utf8(read(name)).unwrap();
+        text.strip_prefix('\u{feff}').unwrap().to_string()
+    };
+    for name in [
+        "comment.avl",
+        "title.avl",
+        "title.mass",
+        "note.run",
+        "foil.dat",
+    ] {
+        let (path, text) = (marks.join(name), shown(name));
+        assert_eq!(load_bytes(&text, Some(&path)), read(name), "{name}");
+        // An editor that shows the mark as a character has it once too.
+        let whole = format!("\u{feff}{text}");
+        assert_eq!(load_bytes(&whole, Some(&path)), read(name), "{name}");
+        let edited = format!("{text}# \u{e9}\n");
+        let want = [b"\xef\xbb\xbf", edited.as_bytes()].concat();
+        assert_eq!(load_bytes(&edited, Some(&path)), want, "{name}");
+    }
+    let wide = marks.join("wide.avl");
+    let text = shown("title.avl");
+    assert_eq!(load_bytes(&text, Some(&wide)), read("wide.avl"));
+
+    let one = |text: &str, name: &str| {
+        let mut d = avl_diagnostics(text, Some(&marks.join(name)));
+        d.retain(|d| d.severity != Some(lsp_types::DiagnosticSeverity::HINT));
+        assert_eq!(d.len(), 1, "{name}: {d:?}");
+        (
+            d[0].severity.unwrap(),
+            d[0].range.start.line,
+            d[0].message.clone(),
+        )
+    };
+    let error = lsp_types::DiagnosticSeverity::ERROR;
+    let (severity, line, message) = one(&shown("comment.avl"), "comment.avl");
+    assert_eq!((severity, line), (error, 1));
+    assert_eq!(
+        message,
+        "expected a number, found 'Marked'; the file starts with a UTF-8 byte order mark, so AVL \
+         takes line 1 for the title: save it without one"
+    );
+    let (severity, line, message) = one(&text, "wide.avl");
+    assert_eq!((severity, line), (error, 1));
+    assert!(
+        message.starts_with("the file is UTF-16 text ("),
+        "{message}"
+    );
+    let (severity, line, message) = one(&text, "title.avl");
+    assert_eq!(
+        (severity, line),
+        (lsp_types::DiagnosticSeverity::WARNING, 0)
+    );
+    assert!(message.contains("UTF-8 byte order mark"), "{message}");
+    // Without the mark nothing is wrong: a file not on disk, or the text
+    // of a file saved without it.
+    let d = avl_diagnostics(&shown("comment.avl"), None);
+    let hint = Some(lsp_types::DiagnosticSeverity::HINT);
+    assert!(d.iter().all(|d| d.severity == hint), "{d:?}");
+}

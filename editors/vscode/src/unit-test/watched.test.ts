@@ -4,7 +4,7 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
-import { FOLDER_FILES, FolderWatches, TREE_WATCH_GLOB, WATCHED_FILES, treeWatches } from "../watched";
+import { FOLDER_FILES, FolderWatches, TREE_WATCH_GLOB, WATCHED_FILES, namedFolders, treeWatches } from "../watched";
 
 test("T2384: the watched files are the .avl, .mass and .run files", () => {
   assert.strictEqual(WATCHED_FILES, "**/*.{avl,mass,run,dat,polars,csv,pol,txt}"); // T2391: .dat too; T3066: polars
@@ -58,6 +58,30 @@ test("T2388: the sweep editor form refetches on model, mass and run changes", ()
   assert.ok(src.includes("const refetch = (): void => void sendForm();"));
   // Disposed with the panel.
   assert.ok(src.includes("{ dispose: () => files?.dispose() },"));
+});
+
+test("T3231: the folders of the files a sweep names, apart from its own", () => {
+  const of = (sweep: unknown, dir = "/w/s") => namedFolders({ sweep }, dir, path.posix);
+  assert.deepStrictEqual(of({ model: "plane.avl", mass: null, run: null }), []);
+  assert.deepStrictEqual(of({ model: "./plane.avl", run: "../s/plane.run" }), []);
+  assert.deepStrictEqual(of({ model: "../m/plane.avl", mass: "a/b/p.mass", run: "/r/p.run" }), [
+    "/r",
+    "/w/m",
+    "/w/s/a/b",
+  ]);
+  assert.deepStrictEqual(of({ model: "m/plane.avl", mass: "m/p.mass", polars: { file: "p/w.polars" } }), [
+    "/w/s/m",
+    "/w/s/p",
+  ]);
+  assert.deepStrictEqual(of({ model: "", polars: null }, "/w/s/"), []);
+  // A file that does not parse names none.
+  for (const answer of [null, undefined, {}, { sweep: null }, { sweep: {} }, { sweep: { model: 3 } }]) {
+    assert.deepStrictEqual(namedFolders(answer, "/w", path.posix), [], JSON.stringify(answer));
+  }
+  const win = (model: string) => namedFolders({ sweep: { model } }, "C:\\w", path.win32);
+  assert.deepStrictEqual(win("m/plane.avl"), ["C:\\w\\m"]);
+  assert.deepStrictEqual(win("D:\\m\\plane.avl"), ["D:\\m"]);
+  assert.deepStrictEqual(win("plane.avl"), []);
 });
 
 test("T2390: docs/vscode-model.md names the watched files and the refresh", () => {

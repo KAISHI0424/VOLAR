@@ -78,7 +78,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 
 - The last row of a `.mass` file's table shows the total mass and the CG
   in the file's units, as AVL sums them, with the inertia about the CG on
-  its tooltip.
+  its tooltip, and with the `.avl` file beside it the apparent mass and
+  inertia of the air around the model.
 - Hovering a `Lunit`, `Munit` or `Tunit` line lists the units AVL derives
   from them (force, area, velocity, acceleration, inertia and density).
 - A unit line naming a common non-SI unit (`ft`, `in`, `slug`, `lb`,
@@ -112,6 +113,13 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - The cursor on a row's `!` label highlights the rows with the same label,
   and on a `*` or `+` line it highlights the rows that line applies to.
   Rename Symbol on a label renames it on every row with that label.
+
+**All models at once:**
+
+- **VOLAR: Check All Models** (the command palette, or `...` above the VOLAR
+  Model tree) marks every `.avl` file of the workspace, open or not, and
+  lists what is wrong in the Problems panel. The marks follow the files on
+  disk from then on.
 
 **Run files:**
 
@@ -272,6 +280,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name
   that leaves the sweep file's folder gets a grey hint under its field.
+  A line under the model files says what the sweep reads, with the mass and
+  run files it takes from beside the model and the run case.
 - **Run sweep** runs `volar sweep` on the file in a terminal (trusted folders
   only; it is off while a named file is missing or the sweep has more points
   than max_points); beside it the form says how many points the sweep runs,
@@ -291,8 +301,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   reads, re-runs the case shown (setting `volar.autoRun`, on by default); with
   section polars, saving `NAME.polars` or a polar file it names does too.
 - Each table's **Copy** button copies it as tab-separated text (pastes into
-  a spreadsheet as columns; a title or name such as `=1+1` with an
-  apostrophe before it, so that it stays text), **MD** copies it as a Markdown table, **Copy
+  a spreadsheet as columns; a title or name such as `=1+1` or `"Wing`
+  with an apostrophe before it, so that it stays text), **MD** copies it as a Markdown table, **Copy
   report** copies every table as one Markdown report (**Save report** writes
   it to a `.md` file), **Save JSON** saves the run's answer as
   `NAME-case-N.volar-solve.json` (checked against the solve schema, below;
@@ -674,6 +684,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: All Cases Columns...** | yes |  |  |  |
 | **VOLAR: Run Sweep** | yes | yes |  | yes |
 | **VOLAR: Check Sweep File** | yes | yes |  | yes |
+| **VOLAR: Check All Models** | yes |  | yes |  |
 | **VOLAR: Write Sweep Models...** | yes | yes |  | yes |
 | **VOLAR: Copy Failed Points as Parameters** | yes |  |  | yes |
 | **VOLAR: Rerun Failed Sweep Points** | yes |  |  | yes |

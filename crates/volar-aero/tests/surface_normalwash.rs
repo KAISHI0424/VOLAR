@@ -2,14 +2,18 @@
 //! split by the surface that induced it. On plane, b737, supra and bd the
 //! parts sum to the whole to 1e-12 of its peak; where the wake-shedding
 //! rows hold, the whole cancels the unit onset's normalwash (bodies'
-//! sources aside); a one-surface mesh gives the whole bit for bit.
+//! sources aside); a one-surface mesh gives the whole bit for bit. T1060:
+//! with the bodies' own part they cancel the onset on the samples with
+//! bodies too, for every unit solution.
 
 mod common;
 
 use volar_aero::aic::{core_size, image_planes, normalwash_aic};
 use volar_aero::exec::Prepared;
-use volar_aero::lag::{normalwash, surface_normalwash};
+use volar_aero::lag::{body_normalwash, normalwash, surface_normalwash};
 use volar_aero::prandtl_glauert;
+use volar_aero::unit::UNITS;
+use volar_geom::Vec3;
 
 /// Unit 2: the z freestream, the alpha unit at alpha 0.
 const UNIT_Z: usize = 2;
@@ -84,4 +88,63 @@ fn one_surface_is_the_whole_bit_for_bit() {
     for (a, b) in parts[0].iter().zip(&whole) {
         assert_eq!(a.to_bits(), b.to_bits());
     }
+}
+
+/// T1060: on every row that holds V.n, the surfaces' parts, the bodies' and
+/// the unit onset's normalwash sum to zero, for the three freestreams and
+/// the three rotations. The bodies' part is what is missing without it.
+#[test]
+fn surfaces_bodies_and_onset_cancel() {
+    for name in ["bd", "bd2", "supra", "b737"] {
+        let (case, mesh) = common::load_case(name);
+        let h = &case.avl.header;
+        let beta = prandtl_glauert(h.mach).unwrap();
+        let aic = normalwash_aic(&mesh, beta, &image_planes(h), &core_size(h));
+        let p = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+        let bodies = p.body_velocities();
+        assert_eq!(bodies.is_some(), !mesh.bodies.is_empty(), "{name}");
+        let [x, y, z] = h.xyz_ref;
+        let about = Vec3::new(x, y, z);
+        let mut largest = 0.0f64;
+        for unit in 0..UNITS {
+            let parts = surface_normalwash(&mesh, &aic, p.unit_gamma(unit));
+            let of_bodies = match bodies {
+                Some(b) => body_normalwash(&mesh, b, unit),
+                None => vec![0.0; mesh.vortices.len()],
+            };
+            let axis = [Vec3::X, Vec3::Y, Vec3::Z][unit % 3];
+            let onset = mesh.vortices.iter().map(|v| {
+                let seen = if v.sees_freestream { axis } else { Vec3::ZERO };
+                let v_unit = if unit < 3 {
+                    seen
+                } else {
+                    (v.control_point - about).cross(seen)
+                };
+                v_unit.dot(v.normal_control)
+            });
+            let rows: Vec<[f64; 3]> = (onset.enumerate())
+                .filter(|(i, _)| aic.lvnc[*i])
+                .map(|(i, on)| [parts.iter().map(|p| p[i]).sum(), of_bodies[i], on])
+                .collect();
+            assert!(rows.len() > 100, "{name}");
+            let peak = rows.iter().flatten().fold(0.0f64, |m, w| m.max(w.abs()));
+            let left = |r: &[f64; 3]| r.iter().sum::<f64>().abs();
+            let worst = rows.iter().map(left).fold(0.0, f64::max);
+            assert!(
+                worst <= 1e-12 * peak,
+                "{name} unit {unit}: {worst} of {peak}"
+            );
+            let body = rows.iter().fold(0.0f64, |m, r| m.max(r[1].abs()));
+            largest = largest.max(body / peak);
+        }
+        // The bodies' part is no small thing where there are bodies.
+        assert_eq!(largest > 0.05, bodies.is_some(), "{name}: {largest}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "six velocities per vortex")]
+fn body_velocities_of_another_mesh_are_refused() {
+    let (_, mesh) = common::load_case("plane");
+    let _ = body_normalwash(&mesh, &[Vec3::ZERO; 12], 0);
 }

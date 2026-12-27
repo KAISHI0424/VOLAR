@@ -182,6 +182,9 @@ pub enum RunWarningKind {
     /// A value line after a header whose index is outside `1..=NRMAX`
     /// (the index): AVL ignores it without a message.
     AfterOutOfRange(i64),
+    /// The file starts with a byte order mark (T3213). In UTF-16 text this is
+    /// the only warning.
+    Mark(crate::text::Mark),
     /// Text past column 80: AVL reads only `LINE`'s 80 columns and drops
     /// the rest without a message.
     PastColumn80,
@@ -215,6 +218,7 @@ impl RunWarning {
             RunWarningKind::AfterOutOfRange(i) => {
                 format!("value line in run case {i} (outside 1..{NRMAX}) is ignored")
             }
+            RunWarningKind::Mark(mark) => mark.message(),
             RunWarningKind::PastColumn80 => {
                 "text past column 80 is ignored (AVL reads 80 columns)".to_string()
             }
@@ -287,8 +291,17 @@ pub fn read_run(text: &str, names: &RunNames, tables: &mut RunTables) -> RunGetR
 /// that is not UTF-8 is read as Latin-1 ([`crate::text::decode`]), and every
 /// cut and match is on the file's own bytes.
 pub fn read_run_bytes(bytes: &[u8], names: &RunNames, tables: &mut RunTables) -> RunGetReport {
-    let latin1 = crate::text::decode(bytes).latin1;
-    read_lines(bytes, latin1, &names.clone().with_latin1(latin1), tables)
+    let decoded = crate::text::decode(bytes);
+    let latin1 = decoded.latin1;
+    let mut report = read_lines(bytes, latin1, &names.clone().with_latin1(latin1), tables);
+    if let Some(mark) = crate::text::mark(&decoded.text) {
+        if mark == crate::text::Mark::Utf16 {
+            report.warnings.clear();
+        }
+        let kind = RunWarningKind::Mark(mark);
+        report.warnings.insert(0, RunWarning { line: 1, kind });
+    }
+    report
 }
 
 fn read_lines(

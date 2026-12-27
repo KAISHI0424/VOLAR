@@ -396,7 +396,8 @@ class _ModeBefore(TypedDict):
 class _StateShape(TypedDict):
     state: str
     amplitude: float
-    phase: float
+    # None for a state that only rounding moves.
+    phase: Optional[float]
 
 class _Shape(TypedDict):
     over: Literal["the", "phi"]
@@ -628,9 +629,74 @@ class _Check(_CheckBase, total=False):
     mass: dict[str, object]
     polars: dict[str, object]
     empty_surfaces: list[str]
+    idle_controls: list[str]
     slopes_off: list[Literal["CDffd", "ed", "CDffg", "eg"]]
     no_wake_lag: _NoWakeLagPairs
     wake_cores: list[_WakeCore]
+
+class _MassQuantity(TypedDict):
+    name: str
+    name_bytes: list[int]
+    value: Optional[float]
+
+class _MassUnits(TypedDict):
+    length: _MassQuantity
+    mass: _MassQuantity
+    time: _MassQuantity
+    gravity: _MassQuantity
+    density: _MassQuantity
+
+class _MassDerivedUnits(TypedDict):
+    acceleration: _MassQuantity
+    area: _MassQuantity
+    density: _MassQuantity
+    force: _MassQuantity
+    inertia: _MassQuantity
+    velocity: _MassQuantity
+
+class _MassInertia(TypedDict):
+    ixx: Optional[float]
+    iyy: Optional[float]
+    izz: Optional[float]
+    ixy: Optional[float]
+    ixz: Optional[float]
+    iyz: Optional[float]
+
+class _ApparentMasses(TypedDict):
+    mxx: Optional[float]
+    myy: Optional[float]
+    mzz: Optional[float]
+    mxy: Optional[float]
+    mxz: Optional[float]
+    myz: Optional[float]
+
+class _ApparentSurface(TypedDict):
+    name: str
+    mass: _ApparentMasses
+    inertia: _MassInertia
+
+class _Apparent(TypedDict):
+    mass: _ApparentMasses
+    inertia: _MassInertia
+    surfaces: list[_ApparentSurface]
+
+class _MassBase(TypedDict):
+    file: str
+    status: Literal["loaded"]
+    avl: Optional[str]
+    mass: Optional[float]
+    # None each when the masses add up to zero.
+    cg: list[Optional[float]]
+    inertia: _MassInertia
+    reference_point: list[Optional[float]]
+    units: _MassUnits
+    derived_units: _MassDerivedUnits
+    latin1: bool
+    warnings: list[_FileWarning]
+
+class _Mass(_MassBase, total=False):
+    # Only with apparent=True.
+    apparent: _Apparent
 
 class _CheckSweepBase(TypedDict):
     file: str
@@ -1159,6 +1225,7 @@ def track_modes(answers: Sequence[_ModesCase]) -> list[list[int]]: ...
 def sweep_models(path: _Path, folder: _Path, *, force: bool = False) -> _SweepModels: ...
 def check(path: _Path, *, polars: Optional[_Path] = None) -> _Check: ...
 def check_sweep(path: _Path) -> _CheckSweep: ...
+def mass(path: _Path, *, avl: Optional[_Path] = None, apparent: bool = False) -> _Mass: ...
 @overload
 def derivatives(
     path: _Path,
