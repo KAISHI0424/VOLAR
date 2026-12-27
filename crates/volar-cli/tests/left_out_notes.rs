@@ -1,7 +1,7 @@
 //! T3322: the commands that fly a run case say on stderr, before the
 //! answer, what that case leaves out of the `.avl` file's (T3319), in
 //! `volar check`'s words: for the cases asked for alone, less what an option
-//! gives, and not with `-q`.
+//! gives, and not with `-q`. T3323: so do the sweeps and `volar stall`.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -29,7 +29,9 @@ fn folder(name: &str) -> (PathBuf, Vec<usize>) {
         volar_testdata::test_id()
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::copy(runs().join("bd.mass"), dir.join("bd.mass")).unwrap();
+    for f in ["bd.mass", "fuseBD.dat", "ag35.dat", "ag36.dat", "ag37.dat"] {
+        std::fs::copy(runs().join(f), dir.join(f)).unwrap();
+    }
     let read = |f: &str| {
         std::fs::read_to_string(runs().join(f))
             .unwrap()
@@ -134,6 +136,131 @@ fn the_flown_case_says_what_it_leaves_out() {
     assert!(stdout.contains(&every), "{stdout}");
     assert_eq!(stdout.matches(": note: run case").count(), 2);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3323: `volar sweep`, its dry run and `volar check FILE.toml` say it of
+/// the base run case, less what the sweep sets itself.
+#[test]
+fn a_sweep_s_base_case_says_what_it_leaves_out() {
+    let (dir, headers) = folder("sweep");
+    let note = |what: &str, values: &str| {
+        format!(
+            "bd.run:{}: note: run case 3 has no {what}; AVL 3.52 takes 0 there, not the .avl \
+             file's {values}\n",
+            headers[2]
+        )
+    };
+    let both = note("Mach and X_cg lines", "0.1 and 3.4");
+    for (case, path, values, want) in [
+        (3, "alpha", "1, 2", both.as_str()),
+        (3, "Mach", "0, 0.1", &note("X_cg line", "3.4")),
+        (3, "X_cg", "3.3, 3.4", &note("Mach line", "0.1")),
+        (1, "alpha", "1, 2", ""),
+    ] {
+        let text = format!(
+            "[sweep]\nmodel = \"bd.avl\"\ncase = {case}\n\n[[parameter]]\npath = \
+             \"{path}\"\nvalues = [{values}]\n\n[output]\ncolumns = [\"CL\"]\n"
+        );
+        std::fs::write(dir.join("s.toml"), text).unwrap();
+        for args in [
+            &["sweep", "s.toml"][..],
+            &["sweep", "s.toml", "--dry-run"],
+            &["check", "s.toml"],
+        ] {
+            let out = volar(&dir, args);
+            let stderr = String::from_utf8(out.stderr).unwrap();
+            assert!(out.status.success(), "{args:?}: {stderr}");
+            let got: String = stderr
+                .split_inclusive('\n')
+                .filter(|l| l.contains(": note: run case"))
+                .collect();
+            assert_eq!(got, want, "{args:?} {path}");
+        }
+    }
+    let out = volar(&dir, &["sweep", "s.toml", "--quiet", "--no-summary"]);
+    assert_eq!(String::from_utf8(out.stderr).unwrap(), "");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3323: `volar stall`, less what `--mach` gives.
+#[test]
+fn a_stall_run_s_case_says_what_it_leaves_out() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-left-out-stall-{}",
+        volar_testdata::test_id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    for f in ["stall.polars", "stall.csv"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/polars").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    let read = |f: &str| {
+        std::fs::read_to_string(runs().join(f))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    // The header's third line is the Mach number.
+    let avl = read("test.avl").replacen(" 0.0    \n", " 0.1\n", 1);
+    assert_eq!(avl.lines().nth(2), Some(" 0.1"));
+    std::fs::write(dir.join("test.avl"), avl).unwrap();
+    let run: String = read("test.run")
+        .split_inclusive('\n')
+        .filter(|l| !l.starts_with(" Mach") && !l.starts_with(" X_cg"))
+        .collect();
+    std::fs::write(dir.join("test.run"), run).unwrap();
+    let note = |what: &str, values: &str| {
+        format!(
+            "test.run:3: note: run case 1 has no {what}; AVL 3.52 takes 0 there, not the .avl \
+             file's {values}\n"
+        )
+    };
+    let args = [
+        "stall",
+        "test.avl",
+        "--polars",
+        "stall.polars",
+        "--alpha",
+        "0:2:2",
+    ];
+    for (more, want) in [
+        (&[][..], note("Mach and X_cg lines", "0.1 and 0.5")),
+        (&["--mach", "0.1"], note("X_cg line", "0.5")),
+        (&["-q"], String::new()),
+    ] {
+        let out = volar(&dir, &[&args[..], more].concat());
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(out.status.success(), "{more:?}: {stderr}");
+        let got: String = stderr
+            .split_inclusive('\n')
+            .filter(|l| l.contains(": note: run case"))
+            .collect();
+        assert_eq!(got, want, "{more:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// None of the repository's sweep files gains a line.
+#[test]
+fn the_sweep_files_say_nothing() {
+    let mut seen = 0;
+    for dir in ["recipes", "sweepfile"] {
+        let dir = workspace_root().join("tests/data").join(dir);
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let file = entry.unwrap().path();
+            if file.extension().is_none_or(|e| e != "toml") {
+                continue;
+            }
+            let name = file.file_name().unwrap().to_str().unwrap();
+            let stderr = String::from_utf8(volar(&dir, &["check", name]).stderr).unwrap();
+            assert!(!stderr.contains(": note: run case"), "{name}: {stderr}");
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 8);
 }
 
 /// None of AVL's samples gains a line.

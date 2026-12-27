@@ -255,7 +255,7 @@ pub fn run(
 /// stderr, named as the sweep file names them (relative to its folder),
 /// in the words `volar solve` uses (T1555).
 fn model_warnings(path: &Path) {
-    let Ok((_, model, _, run)) = volar_aero::sweep::checked_sweep_file(path) else {
+    let Ok((sweep, model, _, run)) = volar_aero::sweep::checked_sweep_file(path) else {
         return;
     };
     let Ok(bytes) = std::fs::read(&model) else {
@@ -271,6 +271,15 @@ fn model_warnings(path: &Path) {
         .lock()
         .write_all(&crate::check::solve_lines(&name, &file, latin1));
     let _ = crate::solve::run_file(&run, &file.control_name_bytes(), false);
+    print_left_out(&sweep, &model, &run);
+}
+
+/// T3323: what the base run case leaves out though the model gives it, on
+/// stderr as `volar solve` prints it.
+fn print_left_out(sweep: &volar_io::sweep::SweepFile, model: &Path, run: &Path) {
+    if let Some((line, note)) = volar_cli::sweep_trims::left_out(sweep, model, run) {
+        eprintln!("{}:{line}: note: {note}", run.display());
+    }
 }
 
 /// `volar sweep FILE --rerun-failed CSV` (T1787): the CSV's text with its
@@ -371,6 +380,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     );
     print!("{}", used_lines(&sweep, (&model, &mass, &run)));
     print_mach_warnings("volar check", &sweep, &points);
+    print_left_out(&sweep, &model, &run);
     // T2364: the base case's trims the sweep drops (T2354).
     for (_, note) in &volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {
         eprintln!("volar check: note: {note}");
@@ -624,6 +634,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     // T2206: a Mach parameter value the solve will refuse, named per point
     // (the run lists such points as failed rows).
     print_mach_warnings("volar sweep", &sweep, &points);
+    print_left_out(&sweep, &model, &run);
     // T2354: the base case's trims the sweep drops.
     for (_, note) in volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {
         eprintln!("volar sweep: note: {note}");
