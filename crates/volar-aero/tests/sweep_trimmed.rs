@@ -274,6 +274,7 @@ fn sensitivities_of_a_trimmed_sweep() {
             &[(w.to_string(), None), (s.to_string(), None)],
             None,
             AxisOptions::default(),
+            false,
         )
         .unwrap();
         let mut checked = 0;
@@ -372,6 +373,7 @@ fn chosen_steps_in_a_trimmed_sweep() {
         &[(w.to_string(), Some(0.01)), (s.to_string(), Some(0.5))],
         Some(1e-5),
         AxisOptions::default(),
+        false,
     )
     .unwrap();
     let mut checked = 0;

@@ -215,7 +215,8 @@ fn a_trim_follows_too() {
     };
     let base = trim(&file);
     let paths = HEADER.map(|p| (p.to_string(), Some(0.01)));
-    let got = trimmed_sensitivities(&file, &dir, false, &base, &none, &paths, None, axes).unwrap();
+    let got =
+        trimmed_sensitivities(&file, &dir, false, &base, &none, &paths, None, axes, false).unwrap();
     let columns = trimmed_columns(&base, &file.control_names());
     for (s, path) in got.iter().zip(HEADER) {
         let hand = |v: f64| {

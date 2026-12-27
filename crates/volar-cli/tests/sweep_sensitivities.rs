@@ -170,6 +170,7 @@ fn a_trimmed_case_is_trimmed_again_on_each_side() {
         &[("STAB.angle".to_string(), None)],
         Some(1e-6),
         AxisOptions::default(),
+        false,
     )
     .unwrap();
     assert_eq!((rows.len(), want.len()), (1, 1));

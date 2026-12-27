@@ -177,7 +177,8 @@ fn many_paths_equal_each_path_alone() {
     let case = volar_io::case::load(&runs().join("plane.avl")).unwrap();
     let n = avl.control_names().len();
     let c = volar_aero::exec::case_constraints(&case.run, &avl.header, n, 0).unwrap();
-    let run = |p| trimmed_sensitivities(&avl, &runs(), false, &c, &[], p, None, axes).unwrap();
+    let run =
+        |p| trimmed_sensitivities(&avl, &runs(), false, &c, &[], p, None, axes, false).unwrap();
     for (one, got) in few.iter().zip(run(few)) {
         // Whole rows hold a NaN: there is no error bound without a tolerance.
         assert!(got.derivatives.is_ok(), "{}", one.0);
@@ -397,7 +398,8 @@ fn trimmed_sensitivities_hold_the_balance_and_the_chain_rule() {
     let at = |n: &str| names.iter().position(|c| c == n).unwrap();
     let paths = ["WING.section2.chord", "STAB.translate_x", "Sref"];
     let p: Vec<(String, Option<f64>)> = paths.iter().map(|s| ((*s).to_string(), None)).collect();
-    let got = trimmed_sensitivities(avl, &runs(), false, &base, &[], &p, None, axes).unwrap();
+    let got =
+        trimmed_sensitivities(avl, &runs(), false, &base, &[], &p, None, axes, false).unwrap();
     // The trimmed state, and the outputs' slopes along alpha and elevator
     // there (per degree) on the unchanged geometry.
     let mesh = volar_geom::mesh::Mesh::from_avl(avl, &runs(), false).unwrap();
@@ -462,8 +464,18 @@ fn trimmed_sensitivities_hold_the_balance_and_the_chain_rule() {
     let cd = |k: usize| got[k].derivatives.as_ref().unwrap()[at("CDff")];
     assert!(cd(0).abs() > 1e-5, "{}", cd(0));
     // With a tolerance: the same derivatives within the two's bounds.
-    let est =
-        trimmed_sensitivities(avl, &runs(), false, &base, &[], &p[..1], Some(1e-4), axes).unwrap();
+    let est = trimmed_sensitivities(
+        avl,
+        &runs(),
+        false,
+        &base,
+        &[],
+        &p[..1],
+        Some(1e-4),
+        axes,
+        false,
+    )
+    .unwrap();
     let (e, g) = (&est[0], got[0].derivatives.as_ref().unwrap());
     assert_eq!(e.error.len(), names.len());
     for (k, d) in e.derivatives.as_ref().unwrap().iter().enumerate() {
@@ -480,7 +492,8 @@ fn trimmed_sensitivities_hold_the_balance_and_the_chain_rule() {
     far.conval[5] = 50.0;
     let bad = trimmed_outputs(avl, &runs(), false, &far, &[], axes).unwrap_err();
     assert!(bad.contains("Cannot trim.  Alpha too large"), "{bad}");
-    let s = trimmed_sensitivities(avl, &runs(), false, &far, &[], &p[..1], None, axes).unwrap();
+    let s =
+        trimmed_sensitivities(avl, &runs(), false, &far, &[], &p[..1], None, axes, false).unwrap();
     let mut up = avl.clone();
     set_model_value(&mut up, paths[0], s[0].value + s[0].step).unwrap();
     let side = trimmed_outputs(&up, &runs(), false, &far, &[], axes).unwrap_err();

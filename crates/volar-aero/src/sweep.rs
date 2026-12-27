@@ -2619,6 +2619,7 @@ fn trimmed_csv(
                         &sens_paths,
                         tol,
                         axes,
+                        false,
                     )
                     .expect("checked above")
                 };
@@ -4500,6 +4501,7 @@ pub fn base_sensitivities(
                 &paths,
                 Some(tol),
                 axes,
+                false,
             )
             .map_err(RunSweepError::Sensitivity)?;
             Ok((trimmed_columns(&c, &controls), rows))

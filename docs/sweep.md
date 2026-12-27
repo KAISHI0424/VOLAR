@@ -911,6 +911,16 @@ above. Tests: `geomsens.rs` (the balance holds, and the chain rule through
 alpha and the elevator) and `crates/volar-cli/tests/trimmed_sensitivities.rs`
 (the difference of two `volar trim --json` runs on edited files).
 
+With `fast` (T3386) the three functions take the sides of a dimension that
+moves at most half of the vortices (a section's chord, a tail's place) from
+the factors of the unedited model's matrix, as `Prepared::with_moved_fast`
+does, instead of factoring each side's own; a path's later sides also change
+the matrices of the one before instead of copying the model's. The numbers
+equal the exact ones to rounding, which the stated bounds hold; without
+`fast` they are bit for bit those of a new setup. Tests:
+`crates/volar-aero/tests/geomsens_fast.rs` (every shape dimension of
+vanilla, bd and supra, and bd trimmed).
+
 The `[output]` key `sensitivities` (T804, plan B6c) lists model paths;
 the CSV then has, after the output columns, a column `d(COLUMN)/d(PATH)`
 for each path and each output column, path by path. Each cell is
