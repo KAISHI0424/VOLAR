@@ -26,6 +26,7 @@ pub mod critical;
 pub mod decambered;
 pub mod derivs_json;
 pub mod diagnostic;
+pub mod downwash;
 pub mod dynamics;
 pub mod force_options;
 pub mod grid_table;

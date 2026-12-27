@@ -487,6 +487,10 @@ the right half of the tail (averages along the chord, in degrees):
 The wing takes away more than the angle of attack gives, and the fuselage
 gives back a third of that.
 
+Without `--json` the same option prints a table of such averages over each
+surface that lies behind another one (T3255,
+[cli-recipes.md](cli-recipes.md#what-does-a-tails-downwash-come-from)).
+
 `volar compare FIRST.json SECOND.json` (T2960) puts two such files side by
 side: each number of both and its change, by run case and by surface name;
 `volar compare --json` is described [below](#volar-compare---json-firstjson-secondjson-t2964).

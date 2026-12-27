@@ -273,6 +273,9 @@ pub fn solve_json(file: &AvlFile, mesh: &Mesh, s: &SolvedCase<'_>) -> Value {
 /// `x_c`, and the values asked for by name.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Elements {
+    /// `dcp` by name (or `--elements` alone): the text command then prints
+    /// AVL's FE listing.
+    pub dcp: bool,
     /// `gamma`: each vortex's circulation.
     pub gamma: bool,
     /// `force`: each vortex's force.
@@ -291,7 +294,7 @@ impl Elements {
         let mut e = Self::default();
         for name in text.split(',').map(str::trim) {
             match name {
-                "dcp" => {}
+                "dcp" => e.dcp = true,
                 "gamma" => e.gamma = true,
                 "force" => e.force = true,
                 "normalwash" => e.normalwash = true,
@@ -305,10 +308,16 @@ impl Elements {
         Ok(e)
     }
 
-    /// Whether it asks for more than `dcp`, which only the JSON gives.
+    /// Whether it asks for more than `dcp`, for [`add_elements_json`].
+    #[must_use]
+    pub fn adds(self) -> bool {
+        self.needs_json() || self.normalwash
+    }
+
+    /// Whether it asks for what only the JSON gives.
     #[must_use]
     pub fn needs_json(self) -> bool {
-        self.gamma || self.force || self.normalwash
+        self.gamma || self.force
     }
 }
 

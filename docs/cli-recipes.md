@@ -296,6 +296,46 @@ $ volar trim b737.avl --cl 1 --cm-zero elevator --control flap=10 --whole-angles
 
 The turned flap lifts more, so the same `CL` needs less alpha.
 
+## What does a tail's downwash come from?
+
+`--elements=normalwash` shows, at each surface that lies behind another one,
+how many degrees of the flow along its own normal come from each source (a
+VOLAR addition). A downwash is negative; the average is by strip area, beside
+the lowest and the highest strip. On AVL's bd.avl in a sideslip of 5 degrees:
+
+```console
+$ volar solve bd.avl --beta 5 --elements=normalwash
+```
+
+```text
+ Downwash by source of run case 1 (degrees along the surface's normal; VOLAR's own)
+
+                                                  average     lowest    highest
+  Horizontal tail from the flight speed             2.820      2.820      2.820
+  Horizontal tail from the controls                -0.592     -0.592     -0.592
+  Horizontal tail from WING                        -2.138     -2.320     -2.044
+  Horizontal tail from Vertical tail               -0.002     -0.018      0.033
+  Horizontal tail from itself                      -0.088     -0.189      0.104
+  Horizontal tail (YDUP) from the flight speed      2.820      2.820      2.820
+  Horizontal tail (YDUP) from the controls         -0.592     -0.592     -0.592
+  Horizontal tail (YDUP) from WING                 -2.146     -2.362     -2.039
+  Horizontal tail (YDUP) from Vertical tail         0.002     -0.033      0.018
+  Horizontal tail (YDUP) from itself               -0.083     -0.190      0.122
+  Vertical tail from the flight speed               4.994      4.994      4.994
+  Vertical tail from the controls                  -2.223     -2.223     -2.223
+  Vertical tail from WING                          -0.096     -0.219      0.110
+  Vertical tail from Horizontal tail                0.000     -0.001      0.001
+  Vertical tail from the bodies                     0.000      0.000      0.001
+  Vertical tail from itself                        -2.675     -2.882     -2.552
+```
+
+The wing takes 2.1 of the 2.8 degrees that the horizontal tail would have, and
+the turned rudder 2.2 of the fin's 5. Each surface's averages add up to
+0, since no flow goes through it, and a mirrored half has rows of its own only
+where it sees another flow. VS Code has the same as **VOLAR: Show Downwash by
+Source**; with `--json` there is a number per vortex
+([cli-json.md](cli-json.md#what-a-tails-downwash-comes-from-t3237)).
+
 ## Quiet runs in scripts
 
 `-q` leaves the files' warnings off stderr (suprabad.avl's missing body

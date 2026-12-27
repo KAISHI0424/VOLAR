@@ -459,10 +459,11 @@ pub enum Command {
         /// as "dcp" and their places along the chord as "x_c", and with
         /// --elements=gamma,force also their circulations over the flight
         /// speed as "gamma" and their forces [x, y, z] per unit dynamic
-        /// pressure in geometry axes as "force"; normalwash
-        /// adds the flow through each control point by its source (each
-        /// surface, the bodies, the flight speed and the turned controls),
-        /// which shows what a tail's downwash comes from
+        /// pressure in geometry axes as "force". --elements=normalwash
+        /// prints instead what the flow at each surface behind another one
+        /// comes from (each other surface, the bodies, the flight speed, the
+        /// controls), as angles: a tail's downwash; with --json, that flow
+        /// through each control point
         #[arg(
             long,
             value_name = "VALUES",
@@ -1021,10 +1022,11 @@ pub enum Command {
         /// gains its vortices' Delta Cp as "dcp" and their places along the
         /// chord as "x_c", and with --elements=gamma,force also their
         /// circulations over the flight speed as "gamma" and their forces
-        /// [x, y, z] per unit dynamic pressure in geometry axes as "force"; normalwash
-        /// adds the flow through each control point by its source (each
-        /// surface, the bodies, the flight speed and the turned controls),
-        /// which shows what a tail's downwash comes from
+        /// [x, y, z] per unit dynamic pressure in geometry axes as "force".
+        /// --elements=normalwash prints instead what the flow at each surface
+        /// behind another one comes from (each other surface, the bodies, the
+        /// flight speed, the controls), as angles: a tail's downwash; with
+        /// --json, that flow through each control point
         #[arg(
             long,
             value_name = "VALUES",

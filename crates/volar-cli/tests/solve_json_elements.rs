@@ -276,7 +276,7 @@ fn refusals() {
             (
                 &["--elements=force"],
                 1,
-                "--elements=gamma,force,normalwash adds to the JSON: give --json too\n",
+                "--elements=gamma,force adds to the JSON: give --json too\n",
             ),
         ] {
             let out = volar(&dir, &[&[command, "plane.avl"], args].concat());

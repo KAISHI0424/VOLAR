@@ -120,9 +120,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         ExitCode::FAILURE
     };
     if !listings.json && listings.elements.is_some_and(|e| e.needs_json()) {
-        return fail(
-            "--elements=gamma,force,normalwash adds to the JSON: give --json too".to_string(),
-        );
+        return fail("--elements=gamma,force adds to the JSON: give --json too".to_string());
     }
     // `volar loads`, `survey` and `pressures` for several cases (T942,
     // T3033): `--output` is a folder.
@@ -1445,6 +1443,26 @@ impl Model<'_> {
         Ok(out)
     }
 
+    /// The block of `--elements=normalwash` (T3255): what the flow at each
+    /// surface behind another one comes from.
+    fn downwash_text(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<String, Stop> {
+        let parts = self
+            .prepared(point.mach, point.xyz_ref)
+            .and_then(|prep| prep.normalwash_parts(self.mesh, point, &self.deldes))
+            .map_err(|e| {
+                Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
+            })?;
+        let dir = AxisOptions::default().dir();
+        let blocks = strip_force_blocks(self.mesh, solution, point.xyz_ref, dir);
+        let sources = volar_cli::downwash::sources(self.mesh, &blocks, &parts);
+        Ok(volar_cli::downwash::text(case, sources.as_deref()))
+    }
+
     /// `volar solve --whole-angles` (T3234): run case `case` solved at
     /// `point` with the controls turned by their whole angles.
     fn whole_angles(&self, case: usize, point: &OperatingPoint) -> Result<Solution, Stop> {
@@ -1998,7 +2016,7 @@ impl Model<'_> {
             },
         );
         // T2655: the values `--elements` names beside `dcp`.
-        if let Some(e) = self.listings.elements.filter(|e| e.needs_json()) {
+        if let Some(e) = self.listings.elements.filter(|e| e.adds()) {
             let fail = |e: String| {
                 Stop::Error(format!(
                     "can't solve run case {} of {}: {e}",
@@ -3189,7 +3207,7 @@ impl Model<'_> {
             let blocks = strip_force_blocks(mesh, &solution, xyz_ref, dir);
             out += &strip_forces_text(refs, xyz_ref, axes, &blocks);
         }
-        if l.elements.is_some() {
+        if l.elements.is_some_and(|e| e.dcp) {
             out += &element_forces_text(axes, &element_blocks(mesh, &solution, xyz_ref, dir));
         }
         if let (Some(kind), Some(_)) = (l.derivs, &l.mrf_file) {
@@ -3253,6 +3271,9 @@ impl Model<'_> {
                 run_title: &run_title,
             };
             out += &body_forces_text(&head, &values, &rows);
+        }
+        if l.elements.is_some_and(|e| e.normalwash) {
+            out += &self.downwash_text(case, &point, &solution)?;
         }
         if l.critical_mach {
             out += &self.critical_text(case, &point, &solution)?;
