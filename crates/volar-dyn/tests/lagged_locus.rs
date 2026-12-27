@@ -403,6 +403,60 @@ fn a_mode_that_the_loop_does_not_move_keeps_its_name() {
     assert!(loops >= 100 && passed >= 40, "{loops} {passed}");
 }
 
+/// T3369: an airplane that is not quite symmetric, or turns slowly, has
+/// longitudinal and lateral modes that a damper of the other half moves a
+/// little. The own roots stay as near to those without that coupling as the
+/// coupling is small, on both sides of a mode they pass (b737's pitch damper
+/// with a servo of 0.2 s and the roll mode).
+#[test]
+fn a_mode_that_the_loop_hardly_moves_is_passed_too() {
+    const STEPS: usize = 6;
+    let half = |i: usize| (LONGITUDINAL.contains(&i), LATERAL.contains(&i));
+    let (mut passed, mut worst) = (0, 0.0_f64);
+    for (name, system, _) in samples() {
+        for (at, unit) in dampers(&system) {
+            for coupling in [1e-5, 1e-4] {
+                let (mut alone, mut both) = (system.clone(), system.clone());
+                for i in 0..NSYS {
+                    for j in 0..NSYS {
+                        if (half(i).0 && half(j).1) || (half(i).1 && half(j).0) {
+                            alone.a[i][j] = 0.0;
+                            // Of either sign, so that two may veer or meet.
+                            let sign = if (3 * i + 5 * j) % 4 < 2 { 1.0 } else { -1.0 };
+                            both.a[i][j] = sign * coupling;
+                        }
+                    }
+                }
+                let still = eigenvalues(&alone.a, 0.0, 1.0, 1.0).unwrap();
+                for lags in [(4.0, 0.1), (1.0, 0.1), (ENDLESS, 0.2)] {
+                    for k in (1..=STEPS).flat_map(|k| [k as f64, -(k as f64)]) {
+                        let gain = 6.0 * unit * k / STEPS as f64;
+                        let of = |s| LaggedLoop::new(s, at, gain, lags).own_roots().unwrap();
+                        let (a, b) = (of(&both), of(&alone));
+                        let what = format!("{name} {at:?} {lags:?} gain {gain}, {coupling}");
+                        for (a, b, from) in [
+                            (a.filter, b.filter, -1.0 / lags.0),
+                            (a.servo, b.servo, -1.0 / lags.1),
+                        ] {
+                            let (Some(a), Some(b)) = (a, b) else {
+                                assert_eq!(a, b, "{what}");
+                                continue;
+                            };
+                            let off = far(a, b) / coupling;
+                            assert!(off <= 10.0, "{what}: {a:?} {b:?}");
+                            worst = worst.max(off);
+                            let past = |e: &&Eigenvalue| (e.re - from) * (e.re - b.re) < 0.0;
+                            passed += still.iter().filter(|e| e.im == 0.0).filter(past).count();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("{passed} gains past a mode, {worst} off");
+    assert!(passed >= 40, "{passed}");
+}
+
 /// b737's yaw damper with a servo of 0.2 s, whose mode meets the airplane's
 /// roll: up to 1.8 times the gain that adds 1 1/s of yaw damping that is still
 /// the roll, as fast as it was, and the spiral, now the only lateral real mode,

@@ -162,12 +162,58 @@ impl LaggedLoop {
     }
 }
 
+/// Two real eigenvalues that come nearer than this part of their size, and are
+/// as far apart again without having become an oscillation of that frequency,
+/// have passed each other (T3369).
+const PASSING: f64 = 0.01;
+
+/// Whether the real eigenvalue `root` passes the real one beside it, `other`,
+/// that a loop hardly moves, as the part of the gain grows from `part`, first
+/// by `step`: the part where it is past, and what it is there; `every` gives
+/// the eigenvalues at a part. `None` where the two meet, and past the whole
+/// gain. Where that ends while they are together, `root` is the one that is
+/// further from where `other` was.
+fn passed(
+    every: impl Fn(f64) -> Result<Vec<Eigenvalue>, EigenError>,
+    (root, other): (Eigenvalue, Eigenvalue),
+    (part, mut step): (f64, f64),
+) -> Result<Option<(f64, Eigenvalue)>, EigenError> {
+    let far = |e: &Eigenvalue| (e.re - other.re).phypot(e.im);
+    let apart = PASSING * other.re.abs();
+    loop {
+        let to = if part + step >= 1.0 { 1.0 } else { part + step };
+        let mut near = every(to)?;
+        near.retain(|e| far(e) <= 4.0 * apart);
+        near.sort_by(|a, b| a.re.total_cmp(&b.re).then(b.im.total_cmp(&a.im)));
+        let &[low, high] = &near[..] else {
+            return Ok(None);
+        };
+        if low.im.abs() >= apart {
+            return Ok(None);
+        }
+        if low.im == 0.0 && high.re - low.re >= apart {
+            return Ok(Some((to, if root.re < other.re { high } else { low })));
+        }
+        if to == 1.0 {
+            let last = if low.im != 0.0 || far(&low) > far(&high) {
+                low
+            } else {
+                high
+            };
+            return Ok(Some((to, last)));
+        }
+        step *= 1.5;
+    }
+}
+
 /// What the real eigenvalues `own` of `at(0.0)`, a loop without its gain, have
 /// turned into in `at(1.0)`, with the whole of it. Of two that become one
 /// oscillation both have the half with the positive frequency; of the two real
 /// roots after it the first has the faster one. The modes that the loop does not
 /// move are left out (T3368): in level flight a pitch damper's servo passes the
-/// roll mode without the two having met.
+/// roll mode without the two having met. One that it moves a little, as in a
+/// slow turn or for an airplane that is not quite symmetric, is passed too
+/// ([`passed`]).
 fn own_roots<const N: usize, const M: usize>(
     at: impl Fn(f64) -> [[f64; N]; N],
     own: [f64; M],
@@ -221,11 +267,42 @@ fn own_roots<const N: usize, const M: usize>(
     };
     before = moving(before);
     let (mut part, mut step, mut least) = (0.0, WIDEST, NARROWEST);
+    // Where one that is passing another is past it, and what it is there.
+    let mut past: [Option<(f64, Eigenvalue)>; M] = [None; M];
+    // Whether one is, or has just been, half of an oscillation, or is about to
+    // be: real ones that part from one are beside each other without passing.
+    let mut joined = [false; M];
     while part < 1.0 {
+        for (i, root) in now.into_iter().enumerate() {
+            let beside = |e: &&Eigenvalue| {
+                let near = far(e, &root) < PASSING * e.re.abs();
+                near && e.im == 0.0 && root.im == 0.0 && !now.contains(e)
+            };
+            let beside = before.iter().find(beside);
+            joined[i] = root.im != 0.0 || (joined[i] && beside.is_some());
+            if past[i].is_none()
+                && !joined[i]
+                && let Some(other) = beside
+            {
+                let all = |part: f64| every(part).map(&moving);
+                past[i] = passed(all, (root, *other), (part, step))?;
+                joined[i] = past[i].is_none();
+            }
+        }
         // The last step ends at the whole gain itself.
-        let to = if part + step >= 1.0 { 1.0 } else { part + step };
+        let ends = past.iter().flatten().map(|p| p.0).fold(1.0, f64::min);
+        let to = if part + step >= ends {
+            ends
+        } else {
+            part + step
+        };
         let after = moving(every(to)?);
+        let mut i = 0;
         let sure = now.map(|root| {
+            i += 1;
+            if past[i - 1].is_some() {
+                return true;
+            }
             let room = nearest(&root, &without(&before, &root)) / 3.0;
             // Followed: one root, and no other, is where only it can be.
             let within = after.iter().filter(|e| far(&root, e) <= room);
@@ -244,7 +321,19 @@ fn own_roots<const N: usize, const M: usize>(
         // The real roots that are not another's yet; the halves of an
         // oscillation can be two's.
         let mut left = after.clone();
-        for (root, sure) in now.iter_mut().zip(sure) {
+        for (root, past) in now.iter_mut().zip(&past) {
+            if let Some((end, there)) = *past
+                && end == to
+            {
+                *root = there;
+                left = without(&left, &there);
+            }
+        }
+        for ((root, sure), past) in now.iter_mut().zip(sure).zip(&mut past) {
+            if let Some((end, _)) = *past {
+                *past = past.filter(|_| end > to);
+                continue;
+            }
             let moved = nearest(root, &left);
             let by = if sure { moved } else { 1.5 * moved };
             let of = |e: &&Eigenvalue| (e.re.phypot(e.im), e.im);
