@@ -215,7 +215,30 @@ suite("Root locus panel", () => {
     const box = next(roots.onDidHover, "the hover box");
     roots.hover(0, 20);
     const lines = await box;
-    assert.strictEqual(lines?.[0], "Case 1, velocity 8.47");
+    assert.strictEqual(lines?.[0], "Case 1, velocity 8.47: short period");
+
+    // T3290: the damping ratios under it, whose dots say the same as the roots'.
+    assert.deepStrictEqual(speed.lower, { of: "", lines: 0, dots: 0 });
+    curves = drawn("the damping under the roots", (d) => d.lower.of === "damping");
+    roots.setSweep("lower", "damping");
+    const damped = await curves;
+    assert.deepStrictEqual([damped.lower, damped.dots], [{ of: "damping", lines: 3, dots: 63 }, 105]);
+    const under = next(roots.onDidHover, "the hover box of the lower plot");
+    roots.hover(0, 105);
+    assert.match(String((await under)?.[0]), /^Case 1, velocity 2\.82: (short period|phugoid|Dutch roll)$/);
+    const picture = vscode.Uri.file(path.join(folder.uri.fsPath, "bd-damping.svg"));
+    const kept = next(roots.onDidSave, "the SVG file with the damping");
+    roots.savePlot(picture);
+    await kept;
+    const both = Buffer.from(await vscode.workspace.fs.readFile(picture)).toString("utf8");
+    await vscode.workspace.fs.delete(picture);
+    assert.deepStrictEqual(
+      ["curve c0", "curve lower c0"].map((c) => both.match(new RegExp(`<path class="${c}"`, "g"))?.length),
+      [5, 3],
+    );
+    curves = drawn("the roots alone again", (d) => d.lower.of === "" && d.dots === 105);
+    roots.setSweep("lower", "");
+    await curves;
 
     // T3286: AVL reads 25 run cases of such a file; more are written.
     curves = drawn("26 speeds", (d) => d.dots === 5 * 26);

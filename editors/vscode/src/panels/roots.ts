@@ -21,7 +21,7 @@ const PAGE = {
   script: "roots-panel.js",
   body: `<div id="table"><table id="parameters"></table></div>
 <div id="note" role="status" hidden></div>
-<div id="toolbar" role="toolbar" aria-label="Root locus plot"><div id="limits" role="group" aria-label="Limits"><label>sigma limits <input id="x"></label><label>omega limits <input id="y"></label></div><div id="sweep" role="group" aria-label="Sweep"><label title="Draws each mode's curve over a sweep of a run case, as volar locus gives it">sweep <select id="sweep-what"></select></label><label>of case <select id="sweep-case"></select></label><label title="The control that the damper moves, by minus the gain times the state">with <select id="sweep-control"></select></label><label title="In degrees and degrees per second">on <select id="sweep-state"></select></label><label title="FROM:TO:COUNT; an emptied box takes a range about the run case's own">range <input id="sweep-range"></label><label title="Trims the run case again at each speed, whose Reynolds numbers the section polars read, instead of keeping its trimmed state (slower)"><input type="checkbox" id="sweep-each">trim each speed</label></div><div id="options" role="group" aria-label="Options"></div></div>`,
+<div id="toolbar" role="toolbar" aria-label="Root locus plot"><div id="limits" role="group" aria-label="Limits"><label>sigma limits <input id="x"></label><label>omega limits <input id="y"></label></div><div id="sweep" role="group" aria-label="Sweep"><label title="Draws each mode's curve over a sweep of a run case, as volar locus gives it">sweep <select id="sweep-what"></select></label><label>of case <select id="sweep-case"></select></label><label title="The control that the damper moves, by minus the gain times the state">with <select id="sweep-control"></select></label><label title="In degrees and degrees per second">on <select id="sweep-state"></select></label><label title="FROM:TO:COUNT; an emptied box takes a range about the run case's own">range <input id="sweep-range"></label><label title="Draws this number of each mode against the swept value in a plot under the roots">plot under it <select id="sweep-lower"></select></label><label title="Trims the run case again at each speed, whose Reynolds numbers the section polars read, instead of keeping its trimmed state (slower)"><input type="checkbox" id="sweep-each">trim each speed</label></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
   #table { overflow-x: auto; margin-bottom: 8px; }
   #parameters th { text-align: right; }
@@ -68,6 +68,8 @@ export interface RootsDrawn {
   readonly curves: number;
   readonly dots: number;
   readonly sweep: Readonly<Record<string, string>>;
+  /** T3290: the plot under the roots: what it draws ("" none), its lines and dots. */
+  readonly lower: { readonly of: string; readonly lines: number; readonly dots: number };
   /** T2887: the notes drawn on the plot. */
   readonly notes: number;
   /** T2899: where the plot is in the page. */
@@ -228,8 +230,8 @@ export class RootsPanel extends PlotPanel {
     this.press("options/eig");
   }
 
-  /** For tests: type `text` in a sweep's box, or pick it; T3166: a click on "each". */
-  setSweep(box: "what" | "case" | "control" | "state" | "range" | "each", text = ""): void {
+  /** For tests: type `text` in a sweep's box, or pick it; T3166: a click on "each"; T3290: "lower" for the plot under the roots. */
+  setSweep(box: "what" | "case" | "control" | "state" | "range" | "each" | "lower", text = ""): void {
     this.post({ type: "sweep", box, text });
   }
 
@@ -308,6 +310,7 @@ export class RootsPanel extends PlotPanel {
         curves: Number(m.curves),
         dots: Number(m.dots),
         sweep: (m.sweep as Record<string, string> | undefined) ?? {},
+        lower: m.lower as RootsDrawn["lower"],
         notes: Number(m.notes),
         place: m.place as PlotPlace,
       });

@@ -2,12 +2,55 @@
 // colours, for the size of the panel, with the places of its roots for the
 // mouse. Free of the DOM, for the unit tests.
 
-import { axesSvg, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
-import { PARAMETERS, caseColour, hertzAxis, numbered, rootAxes } from "./roots.js";
+import { axesSvg, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
+import { PARAMETERS, caseColour, hertzAxis, lowerCurves, numbered, rootAxes } from "./roots.js";
 import { ticksOf } from "./trefftz.js";
 
 const TPI = 6.2831853071795864769;
 const MARGIN = { left: 60, right: 64, top: 12, bottom: 44 };
+/** T3290: the height of the plot under the roots. */
+const LOWER_HEIGHT = 180;
+
+/** A mode's name in words: `dutch_roll` as "Dutch roll". */
+const modeName = (r) => (typeof r.name === "string" ? r.name.replace(/_/g, " ").replace(/^dutch/, "Dutch") : "mode");
+
+/**
+ * T3290: the plot of `lower` (lowerCurves) in `box`, in `colour`: its markup
+ * and `dots`, where its points are: `{x, y, dot, low: true}`. Each line has its
+ * mode's name beside one of its points, the last one if there is room.
+ */
+function lowerSvg(lower, box, colour, xName) {
+  const { x, y } = lower;
+  const across = (v) => box.left + ((v - x.min) / (x.max - x.min)) * (box.right - box.left);
+  const up = (v) => box.bottom - ((v - y.min) / (y.max - y.min)) * (box.bottom - box.top);
+  const at = lower.lines.map((l) => l.map((p) => ({ ...p, x: across(p.value), y: up(p.y) })));
+  const dots = at.flat().map((p) => ({ x: p.x, y: p.y, dot: p.dot, low: true }));
+  const labels = at.flatMap((l) => {
+    const end = l.at(-1);
+    const named = l.filter((p) => p.name === end.name).reverse();
+    return typeof end.name === "string" ? [{ text: modeName(end), at: named.map((p) => [p.x, p.y]) }] : [];
+  });
+  const places = placeTexts(labels, { area: box, gap: 6, circles: dots });
+  const markup = [
+    ...axesSvg(box, {
+      xs: ticksOf(x).map((v) => ({ at: across(v), label: tickLabel(v, x.step) })),
+      ys: ticksOf(y).map((v) => ({ at: up(v), label: tickLabel(v, y.step) })),
+      xName,
+      yName: lower.name,
+    }),
+    `<path class="axis zero" d="M ${box.left} ${up(0).toFixed(2)} H ${box.right}"/>`,
+    ...at
+      .filter((l) => l.length > 1)
+      .map((l) => `<path class="curve lower ${colour}" d="${pathOf(l.map((p) => [p.x, p.y]))}"/>`),
+    ...dots.map((d) => `<circle class="curve lower ${colour}" cx="${d.x.toFixed(2)}" cy="${d.y.toFixed(2)}" r="1"/>`),
+    ...labels.flatMap(({ text }, k) =>
+      places[k] === null
+        ? []
+        : [`<text class="name" x="${places[k][0].toFixed(2)}" y="${places[k][1].toFixed(2)}">${text}</text>`],
+    ),
+  ];
+  return { markup, dots };
+}
 
 /** T2916: the part of the line from `a` to `b` ([x, y]) inside the axes `x` and `y` ({min, max}): its ends, or null for none. */
 export function cutLine(a, b, { x, y }) {
@@ -43,13 +86,15 @@ export function cutLine(a, b, { x, y }) {
  * small circle; T2916: a line that leaves the axes is cut at their edge.
  * T3285: `curves` (sweepCurves) are lines in their case's colour with a dot
  * for each root, a larger one at the sweep's end; `dots` is where they are:
- * `{x, y, dot}`, its index from 0.
+ * `{x, y, dot}`, its index from 0. T3290: `lower`, a key of LOWER, is drawn
+ * against the swept value in a plot under it, its points in `dots` with
+ * `low` true.
  */
 export function rootsSvg(
   cases,
   size,
   axes = rootAxes(cases),
-  { overlay = [], selected = null, moved = null, curves = null } = {},
+  { overlay = [], selected = null, moved = null, curves = null, lower = "" } = {},
 ) {
   const { x, y } = axes;
   const [w, h] = [x.max - x.min, y.max - y.min];
@@ -139,6 +184,16 @@ export function rootsSvg(
         : []),
     ];
   });
+  const high1 = Math.ceil(box.bottom + MARGIN.bottom);
+  const under =
+    curves === null || lower === ""
+      ? null
+      : lowerSvg(
+          lowerCurves(curves, lower),
+          { ...box, right: MARGIN.left + wide, top: high1 + 16, bottom: high1 + 16 + LOWER_HEIGHT },
+          curveColour,
+          curves.name,
+        );
   const markup = [
     `<path class="grid half" d="${halves.join(" ")}"/>`,
     ...axesSvg(box, {
@@ -155,12 +210,13 @@ export function rootsSvg(
     ...swept,
     ...beads,
     ...marks,
+    ...(under?.markup ?? []),
   ];
-  const height = Math.ceil(box.bottom + MARGIN.bottom);
+  const height = high1 + (under === null ? 0 : 16 + LOWER_HEIGHT + MARGIN.bottom);
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${height}" viewBox="0 0 ${size.width} ${height}" role="img" aria-label="Root locus plot">${markup.join("")}</svg>`,
     points,
-    dots,
+    dots: [...dots, ...(under?.dots ?? [])],
     height,
     // T2910: the values at the plot's edges, for a box dragged over it.
     area: { box, x: { min: x.min, max: x.max }, y: { min: y.min, max: y.max } },
@@ -174,9 +230,6 @@ export function parameterText(v) {
 }
 
 const short = (v) => String(Number(v.toPrecision(5)) + 0);
-
-/** A mode's name in words: `dutch_roll` as "Dutch roll". */
-const modeName = (r) => (typeof r.name === "string" ? r.name.replace(/_/g, " ").replace(/^dutch/, "Dutch") : "mode");
 
 /** The hover text of root `r` of run case `n`: its mode's name, sigma and omega, and the mode's numbers. */
 export function rootLines(n, r, apart = "") {

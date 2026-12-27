@@ -17,7 +17,17 @@ import {
   toolbar,
 } from "./plot-page.js";
 import { Zoom } from "./plot-zoom.js";
-import { PARAMETERS, STATES, SWEEPS, caseColour, firstRange, rootAxes, rootCases, sweepCurves } from "./roots.js";
+import {
+  LOWER,
+  PARAMETERS,
+  STATES,
+  SWEEPS,
+  caseColour,
+  firstRange,
+  rootAxes,
+  rootCases,
+  sweepCurves,
+} from "./roots.js";
 import { curveLines, curveText, parameterText, rootLines, rootsFile, rootsSvg } from "./roots-view.js";
 import { typedAxis } from "./trefftz.js";
 
@@ -35,6 +45,8 @@ let overlayError = "";
 /** T3285: the sweep asked for, `{what, case, control, state, range}` (what: SWEEPS' key; T3166: and `each`, to trim every speed again), or null, and the server's answer. */
 let wanted = saved.wanted ?? null;
 let locus = saved.locus ?? null;
+/** T3290: what the plot under the curves draws (a key of LOWER, "" none). */
+let lower = saved.lower ?? "";
 /** What the answer draws (sweepCurves), or null. */
 let curves = null;
 /** The root clicked: `{case, root}` from 0. */
@@ -88,7 +100,7 @@ const svgNow = () =>
     cases,
     size,
     axes,
-    { overlay: overlay?.roots, selected, notes: notes.visible, moved: message.moved, curves },
+    { overlay: overlay?.roots, selected, notes: notes.visible, moved: message.moved, curves, lower },
     headingText(),
     themeColours(),
   );
@@ -129,7 +141,7 @@ const notes = new Notes(
   },
   () => area,
 );
-const keep = () => vscode.setState({ message, limits, overlay, notes: notes.all, wanted, locus });
+const keep = () => vscode.setState({ message, limits, overlay, notes: notes.all, wanted, locus, lower });
 const boxes = { x: element("x"), y: element("y") };
 for (const [name, box] of Object.entries(boxes)) {
   box.addEventListener("change", () => {
@@ -144,6 +156,8 @@ const sweepBoxes = Object.fromEntries(
 );
 /** T3166: the box to trim every speed again. */
 const each = element("sweep-each");
+/** T3290: what the plot under the curves draws. */
+const under = element("sweep-lower");
 const fill = (select, options, value) => {
   select.replaceChildren(
     ...options.map(([key, label]) => {
@@ -175,6 +189,8 @@ function showSweep() {
   if (document.activeElement !== sweepBoxes.range || wanted === null) {
     sweepBoxes.range.value = wanted?.range ?? "";
   }
+  fill(under, [["", "nothing"], ...LOWER], lower);
+  under.parentElement.hidden = wanted === null;
   each.checked = wanted?.each === true;
   each.parentElement.hidden = !canTrimEach(wanted);
   for (const [name, box] of Object.entries(sweepBoxes)) {
@@ -201,6 +217,10 @@ const sweepFrom = (what, n) => ({
     what,
     cases.find((c) => c.case === n),
   ),
+});
+under.addEventListener("change", () => {
+  lower = under.value;
+  draw();
 });
 each.addEventListener("change", () => {
   wanted = { ...wanted, each: each.checked };
@@ -299,7 +319,13 @@ function draw() {
     const l = limited();
     [axes, errors] = [l.typed, l.errors];
     size = roomFor(plot);
-    const drawn = rootsSvg(cases, size, axes, { overlay: overlay?.roots, selected, moved: message.moved, curves });
+    const drawn = rootsSvg(cases, size, axes, {
+      overlay: overlay?.roots,
+      selected,
+      moved: message.moved,
+      curves,
+      lower,
+    });
     plot.innerHTML = drawn.svg;
     ({ points, dots, outside, area } = drawn);
   } else {
@@ -331,8 +357,13 @@ function draw() {
     crosses: plot.querySelectorAll(".over").length,
     selected: plot.querySelectorAll(".selected").length,
     moved: plot.querySelectorAll("path.moved").length,
-    curves: plot.querySelectorAll("path.curve").length,
-    dots: dots.length,
+    curves: plot.querySelectorAll("path.curve:not(.lower)").length,
+    dots: dots.filter((d) => d.low !== true).length,
+    lower: {
+      of: under.parentElement.hidden ? "" : lower,
+      lines: plot.querySelectorAll("path.lower").length,
+      dots: dots.filter((d) => d.low === true).length,
+    },
     sweep: Object.fromEntries(
       Object.entries(sweepBoxes)
         .filter(([, box]) => !box.parentElement.hidden && !element("sweep").hidden)
@@ -353,7 +384,9 @@ function draw() {
 function show(k) {
   const d = dots[k - points.length];
   if (d !== undefined) {
-    return showTip(plot, d, curveLines(curves, curves.dots[d.dot]), [d]);
+    // T3290: the same root in the other plot is marked too.
+    const same = dots.filter((o) => o.dot === d.dot);
+    return showTip(plot, d, curveLines(curves, curves.dots[d.dot]), same);
   }
   const p = points[k];
   const c = cases[p?.case];
@@ -370,11 +403,11 @@ const pick = (k) => {
   }
 };
 // A root by the mouse before the dots of the curves through it.
-const under = (x, y) => {
+const byMouse = (x, y) => {
   const k = nearest(points, x, y, 6);
   return k >= 0 ? k : nearest([...points, ...dots], x, y);
 };
-follow(plot, under, show, pick);
+follow(plot, byMouse, show, pick);
 const zoom = new Zoom(
   plot,
   () => area,
@@ -419,6 +452,9 @@ window.addEventListener("message", ({ data: m }) => {
     // For tests: a sweep's box typed or picked.
     if (m.box === "each") {
       each.click();
+    } else if (m.box === "lower") {
+      under.value = m.text;
+      under.dispatchEvent(new Event("change"));
     } else {
       sweepBoxes[m.box].value = m.text;
       sweepBoxes[m.box].dispatchEvent(new Event("change"));

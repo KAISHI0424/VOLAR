@@ -173,7 +173,7 @@ export function sweepCurves(result) {
         line.push(...(last !== null && !above(last) ? [{ re: last.re, im: -last.im }] : []), p);
         // T3289: the mode's name there; a server of an older version gives none.
         const name = result.names?.[k - 1]?.[row] ?? null;
-        dots.push({ ...p, value, name, last: row === values.length - 1 });
+        dots.push({ ...p, value, name, mode: k, row, last: row === values.length - 1 });
       } else if (line.length > 0) {
         line.push({ re, im: -im });
         end();
@@ -187,4 +187,43 @@ export function sweepCurves(result) {
   // T3166: with section polars, whether each speed is trimmed again or takes the run case's trimmed state.
   const trims = parameter !== "velocity" || typeof result.polars !== "string" ? null : Array.isArray(result.trims);
   return { case: result.case, name, trims, from: values[0], to: values.at(-1), lines, dots };
+}
+
+/** T3290: what the plot under a sweep's curves can draw against the swept value: its key, its name and each root's number (null for none: a real root doesn't oscillate). */
+export const LOWER = [
+  ["damping", "damping ratio", (p) => (p.im > 1e-4 ? -p.re / Math.hypot(p.re, p.im) : null)],
+  ["frequency", "natural frequency (rad/s)", (p) => (p.im > 1e-4 ? Math.hypot(p.re, p.im) : null)],
+  ["sigma", "sigma (1/s)", (p) => p.re],
+];
+
+/**
+ * T3290: the lines of `key` (of {@link LOWER}) of `curves` (sweepCurves)
+ * against the swept value: `lines`, each the points `{value, y, dot, name}` of
+ * one mode over values that follow each other (`dot` the index of its root in
+ * `curves.dots`), broken where the mode has no number, and the `x` and `y`
+ * axes, with 0 on the latter.
+ */
+export function lowerCurves(curves, key) {
+  const [, name, number] = LOWER.find(([k]) => k === key);
+  const lines = [];
+  let last = null;
+  curves.dots.forEach((p, dot) => {
+    const y = number(p);
+    if (y === null) {
+      return;
+    }
+    if (last === null || last.mode !== p.mode || last.row + 1 !== p.row) {
+      lines.push([]);
+    }
+    lines.at(-1).push({ value: p.value, y, dot, name: p.name });
+    last = p;
+  });
+  const axis = (from, to) => (to - from > 1e-9 ? axisAdjust(from, to) : axisAdjust(from - 1, to + 1));
+  const ys = lines.flat().map((p) => p.y);
+  return {
+    name,
+    lines,
+    x: axis(Math.min(curves.from, curves.to), Math.max(curves.from, curves.to)),
+    y: axis(Math.min(0, ...ys), Math.max(0, ...ys)),
+  };
 }
