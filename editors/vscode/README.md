@@ -195,7 +195,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   a count, a step or bounds; the path field suggests the run-case names and
   the model's controls and paths, and notes a name the model does not have),
   derived values and outputs (the columns and sensitivities fields suggest
-  names as you type, and the run case field the run file's cases).
+  names as you type, those about one surface once `Cma` or `downwash(` is
+  typed, and the run case field the run file's cases).
 - A form that is on show opens again under the new name when its file or
   folder is renamed in VS Code.
 - Each change is written to the file as the edit you would make by hand, so

@@ -162,7 +162,10 @@ export function previewOf(points) {
 /**
  * T1753: the suggestions for a comma-separated names field holding
  * `text`: each of `names` that starts with the name being typed (after
- * the last comma) and is not listed yet, as the whole field's text.
+ * the last comma) and is not listed yet, as the whole field's text. T3281:
+ * a model of seven surfaces has over 200 columns about one of them, so
+ * `Cma(Stab)` is offered only once `Cma` is typed; a kind that the whole
+ * airplane has no column of (`downwash`) is offered by its start, `downwash(`.
  */
 export function listCompletions(text, names) {
   const cut = text.lastIndexOf(",");
@@ -175,7 +178,14 @@ export function listCompletions(text, names) {
       .map((n) => n.trim())
       .filter((n) => n !== ""),
   );
-  return names.filter((n) => n.startsWith(typed) && !listed.has(n)).map((n) => head + n);
+  const offered = names.flatMap((n) => {
+    const kind = OF_PART.exec(n)?.[1];
+    if (kind === undefined || typed.startsWith(kind)) {
+      return [n];
+    }
+    return names.includes(kind) ? [] : [`${kind}(`];
+  });
+  return [...new Set(offered)].filter((n) => n.startsWith(typed) && !listed.has(n)).map((n) => head + n);
 }
 
 /**

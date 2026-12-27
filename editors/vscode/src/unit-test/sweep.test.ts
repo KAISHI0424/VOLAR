@@ -798,6 +798,40 @@ test("T1753: the names fields complete the name after the last comma", async () 
   assert.deepStrictEqual(f.listCompletions("", ["CL", "CD"]), ["CL", "CD"]);
   assert.deepStrictEqual(f.listCompletions("CL, ", ["CL", "CD"]), ["CL, CD"]);
   assert.deepStrictEqual(f.listCompletions("CL, x", ["CL", "CD"]), []);
+
+  // T3281: the columns about one surface or body once their kind is typed.
+  const parts = ["Wing", "Stab", "Fuselage H"];
+  const kinds = ["CLa", "Cma", "Cmq", "Cnb"];
+  const model = [
+    ...columns,
+    ...parts.map((p) => `downwash(${p})`),
+    ...parts.flatMap((p) => kinds.map((k) => `${k}(${p})`)),
+  ];
+  const starting = (start: string) => columns.filter((c) => c.startsWith(start));
+  assert.deepStrictEqual(f.listCompletions("C", model), starting("C"));
+  assert.deepStrictEqual(f.listCompletions("Cm", model), ["Cm", "Cmq", "Cma", "Cmb", "Cmp", "Cmr"]);
+  const cma = parts.map((p) => `Cma(${p})`);
+  assert.deepStrictEqual(f.listCompletions("Cma", model), ["Cma", ...cma]);
+  assert.deepStrictEqual(f.listCompletions("Cma(", model), cma);
+  assert.deepStrictEqual(f.listCompletions("CL, Cma(Stab), Cma(", model), [
+    "CL, Cma(Stab), Cma(Wing)",
+    "CL, Cma(Stab), Cma(Fuselage H)",
+  ]);
+  assert.deepStrictEqual(f.listCompletions("Cma(F", model), ["Cma(Fuselage H)"]);
+  // No `downwash` for the whole airplane: its start, once.
+  assert.deepStrictEqual(f.listCompletions("", model), [...columns, "downwash("]);
+  assert.deepStrictEqual(f.listCompletions("CL, do", model), ["CL, downwash("]);
+  assert.deepStrictEqual(
+    f.listCompletions("downwash", model),
+    parts.map((p) => `downwash(${p})`),
+  );
+  // Every column is offered in the end.
+  for (const name of model) {
+    assert.ok(
+      f.listCompletions(name.replace(/\(.*/, "("), model).concat(f.listCompletions(name, model)).includes(name),
+      name,
+    );
+  }
   const withModel = { ...full, paths: [...f.RUN_CASE_NAMES, "flap", "Sref", "Wing.section2.chord"] };
   assert.deepStrictEqual(f.namesFor(withModel, "output.sensitivities"), ["Mach", "Sref", "Wing.section2.chord"]);
   assert.deepStrictEqual(f.namesFor(withModel, "sweep.model"), []);
