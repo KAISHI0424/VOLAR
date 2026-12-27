@@ -330,6 +330,9 @@ export class ResultsPanel implements vscode.Disposable {
   readonly onDidAskColumns = this.askedColumns.event;
   /** T1912: fires when the Modes table's Options... button was pressed. */
   readonly onDidAskModesOptions = this.askedModesOptions.event;
+  private readonly askedOverSpeed = new vscode.EventEmitter<{ uri: string; case: number }>();
+  /** T3288: fires when the modes table's Over speed button is pressed, with the run case shown. */
+  readonly onDidAskOverSpeed = this.askedOverSpeed.event;
   /** T1723: fires when a click on a row of the All cases table picks its run case. */
   readonly onDidPickCase = this.pickedCase.event;
   /**
@@ -769,6 +772,10 @@ export class ResultsPanel implements vscode.Disposable {
           this.askedColumns.fire();
         } else if (m.type === "modes-options") {
           this.askedModesOptions.fire();
+        } else if (m.type === "over-speed") {
+          if (this.last !== undefined) {
+            this.askedOverSpeed.fire({ uri: this.last.uri, case: this.last.case });
+          }
         } else if (m.type === "run-failed") {
           // T1809: the All cases table's file runs its failed cases again.
           const of = this.shown?.allCasesOf;
@@ -1337,6 +1344,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "sort"
       | "columns"
       | "options"
+      | "over-speed"
       | "run-failed",
     title?: string,
     row?: number,
@@ -1555,6 +1563,7 @@ export class ResultsPanel implements vscode.Disposable {
     this.pickedCase.dispose();
     this.askedColumns.dispose();
     this.askedModesOptions.dispose();
+    this.askedOverSpeed.dispose();
     this.askedAnimation.dispose();
   }
 }

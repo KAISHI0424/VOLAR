@@ -203,6 +203,12 @@ function draw(r) {
       opts.title = "Add condition numbers or flying-quality levels to this table";
       opts.addEventListener("click", () => vscode.postMessage({ type: "modes-options" }));
       h.append(opts);
+      // T3288: from these modes to their curves over the speed.
+      const speed = el("button", "Over speed");
+      speed.className = "over-speed";
+      speed.title = "Show this run case's modes over its speed, from half to one and a half times its own, in the root locus plot";
+      speed.addEventListener("click", () => vscode.postMessage({ type: "over-speed" }));
+      h.append(speed);
     }
     // T1809: the All cases table runs its failed cases again.
     // T1811: the button says how many failed and its tooltip which.

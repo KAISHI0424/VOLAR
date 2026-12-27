@@ -191,6 +191,17 @@ function askSweep() {
   }
   draw();
 }
+/** Sweep `what` of case `n` with what it begins with. */
+const sweepFrom = (what, n) => ({
+  what,
+  case: n,
+  control: message.controls.find((c) => /^elev/i.test(c)) ?? message.controls[0] ?? "",
+  state: "q",
+  range: firstRange(
+    what,
+    cases.find((c) => c.case === n),
+  ),
+});
 each.addEventListener("change", () => {
   wanted = { ...wanted, each: each.checked };
   askSweep();
@@ -199,16 +210,7 @@ for (const [name, box] of Object.entries(sweepBoxes)) {
   box.addEventListener("change", () => {
     if (name === "what") {
       const n = wanted?.case ?? cases.find((c) => c.roots.length > 0).case;
-      wanted =
-        box.value === ""
-          ? null
-          : {
-              what: box.value,
-              case: n,
-              control: message.controls.find((c) => /^elev/i.test(c)) ?? message.controls[0] ?? "",
-              state: "q",
-              range: "",
-            };
+      wanted = box.value === "" ? null : sweepFrom(box.value, n);
     } else {
       wanted = { ...wanted, [name]: name === "case" ? Number(box.value) : box.value.trim() };
     }
@@ -393,6 +395,10 @@ window.addEventListener("message", ({ data: m }) => {
     [message, selected, overlayError] = [m, null, ""];
     draw();
     // T3285: found again, so are the curves, unless their case has no roots now.
+    // T3288: or those of the case asked for over its speed come first.
+    if (typeof m.over === "number") {
+      wanted = sweepFrom("speed", m.over);
+    }
     if (wanted !== null) {
       wanted = cases.some((c) => c.case === wanted.case && c.roots.length > 0) ? wanted : null;
       askSweep();

@@ -390,6 +390,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
           rp.revealMode(p.uri, p.case, p.mode);
         }
       }),
+      // T3288: the modes of the run case shown, over its speed.
+      rp.onDidAskOverSpeed((p) => void locus.show(vscode.Uri.parse(p.uri), p.case)),
       // T1640: their Animate buttons show a mode's motion in the 3D view.
       rp.onDidAskAnimation((wanted) => void animate(wanted)),
       locus.onDidAskAnimation((wanted) => void animate(wanted)),

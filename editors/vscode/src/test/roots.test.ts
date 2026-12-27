@@ -11,6 +11,7 @@ import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { layout } from "./layout";
 import { assertCopied, assertPictureOf } from "./png";
+import { MODES_TABLE } from "../panels/results-tables";
 import type { RootsDrawn, RootsPanel } from "../panels/roots";
 
 function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
@@ -277,6 +278,32 @@ suite("Root locus panel", () => {
     const none = drawn("no curves", (d) => d.curves === 0);
     roots.setSweep("what", "");
     assert.deepStrictEqual((await none).sweep, { what: "" });
+  });
+
+  test("T3288: from the modes of a run case to their curves over its speed", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { roots, results } = await ext.activate();
+    assert.ok(roots && results);
+    // Case 7 flies faster than the first: 7.988 against 5.648; and again, with a sweep on show.
+    for (const [n, range, title] of [
+      [7, "3.99:12:21", "case 7, velocity from 3.99 to 12"],
+      [1, "2.82:8.47:21", "case 1, velocity from 2.82 to 8.47"],
+    ] as const) {
+      // A page that is still being opened hears no button.
+      const tables = next(results.onDidReport, "the tables", (r) => r.type === "drawn" && r.tables > 0);
+      await vscode.commands.executeCommand("volar.showModes", uri, n);
+      await tables;
+      const curves: Promise<RootsDrawn> = next(roots.onDidDraw, `the curves of case ${n}`, (d) =>
+        d.title.includes(title),
+      );
+      assert.strictEqual(results.press("over-speed", MODES_TABLE), true);
+      assert.deepStrictEqual((await curves).sweep, { what: "speed", case: String(n), range });
+    }
   });
 
   test("T3166: with section polars, a sweep of the speed trims each one again when asked", async () => {

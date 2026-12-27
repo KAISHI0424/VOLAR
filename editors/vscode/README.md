@@ -844,6 +844,8 @@ The line under each field while it has no note (T1981):
   same name.
   **VOLAR: Trim** and **VOLAR: Trim to This CL...** trim the case first;
   **VOLAR: Show Modes** adds its eigenvalues and mode shapes.
+- **Over speed** above the Modes table draws the run case's modes over its
+  speed in the root locus plot.
 - **VOLAR: Modes Options...** (the gear on a run's Modes item, or
   **Options...** above the Modes table) adds each eigenvalue's condition
   number or the flying-quality levels, asks for the levels' flight phase and

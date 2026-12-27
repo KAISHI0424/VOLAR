@@ -105,8 +105,8 @@ export class RootsPanel extends PlotPanel {
     super(extensionUri, PAGE);
   }
 
-  /** Finds every run case's roots of `uri` and draws them. */
-  async show(uri: vscode.Uri): Promise<RunAnswer | null> {
+  /** Finds every run case's roots of `uri` and draws them; T3288: with the curves of case `over` over its speed. */
+  async show(uri: vscode.Uri, over?: number): Promise<RunAnswer | null> {
     const name = fileName(uri.toString());
     const [answer, apart, model] = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Window, title: `VOLAR: finding the roots of ${name}` },
@@ -141,6 +141,7 @@ export class RootsPanel extends PlotPanel {
         polars: ranPolars(answer) !== undefined,
         // T3285: what a damper can move.
         controls: (model?.controls ?? []).map((c) => c.name),
+        over,
       },
       name,
     );
