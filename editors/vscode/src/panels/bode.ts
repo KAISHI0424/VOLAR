@@ -4,7 +4,6 @@
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { openForServer } from "../commands/run";
 import { InputPanel, inputDrawn, inputOf, type InputDrawn } from "./input-panel";
 
 export const BODE_VIEW_TYPE = "volar.bode";
@@ -81,14 +80,6 @@ export class BodePanel extends InputPanel {
     return { ...inputOf(input), frequency: this.frequency };
   }
 
-  /** T3351: finds the margins of the page's damper `m.loop`, of what the plot on show moves and over its frequencies. */
-  private async margins(at: { uri: string; case: number }, m: Record<string, unknown>): Promise<void> {
-    await openForServer(vscode.Uri.parse(at.uri));
-    const asked = { ...inputOf(String(m.input)), frequency: m.frequency, loop: m.loop };
-    const { result = null, error = null } = (await this.ask(at.uri, at.case, asked)) ?? {};
-    this.post({ type: "margins", ...at, input: m.input, frequency: m.frequency, loop: m.loop, result, error });
-  }
-
   /** For tests: pick `text` in "input" or "loop-state", or type it in another box. */
   type(box: "input" | "frequency" | "loop-state" | "loop-gain" | "loop-washout", text: string): void {
     this.post({ type: "type", box, text });
@@ -109,8 +100,9 @@ export class BodePanel extends InputPanel {
         loop: (m.loop as Record<string, string> | undefined) ?? {},
         margins: String(m.margins ?? ""),
       });
-    } else if (m.type === "loop" && this.shown !== undefined) {
-      void this.margins(this.shown, m);
+    } else if (m.type === "loop") {
+      // T3351: the margins of the page's damper, of what the plot on show moves and over its frequencies.
+      void this.answer(m, "margins", { ...inputOf(String(m.input)), frequency: m.frequency, loop: m.loop });
     }
   }
 }

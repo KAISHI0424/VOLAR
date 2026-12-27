@@ -928,14 +928,24 @@ pub const RESPONSE_METHOD: &str = "volar/response";
 
 /// T3352: `volar response`'s options from a `volar/response` request's `input`:
 /// `{"control": NAME}` or `{"gust": "u" | "v" | "w"}` and the text `step`,
-/// optionally with the texts `doublet`, `time` and `dt` and with `degrees`.
-/// What the command refuses is left to it. `None` for anything else.
+/// optionally with the texts `doublet`, `time` and `dt`, with `degrees`, and
+/// with a `damper` (T3357), `{"control": NAME, "state": ..., "gain": TEXT}` and
+/// an optional `washout`. What the command refuses is left to it. `None` for
+/// anything else.
 pub fn response_args(input: &Value) -> Option<Vec<String>> {
     let step = input.get("step")?.as_str()?;
     let mut args = vec![what_moves(input)?, format!("--step={}", step.trim())];
     for key in ["doublet", "time", "dt"] {
         if let Some(number) = input.get(key) {
             args.push(format!("--{key}={}", number.as_str()?.trim()));
+        }
+    }
+    if let Some(damper) = input.get("damper") {
+        let text = |key: &str| damper.get(key)?.as_str().map(str::trim);
+        let at = [damper.get("control")?.as_str()?, text("state")?];
+        args.push(format!("--damper={}={}", at.join(":"), text("gain")?));
+        if damper.get("washout").is_some() {
+            args.push(format!("--washout={}", text("washout")?));
         }
     }
     if input.get("degrees").map_or(Some(false), Value::as_bool)? {

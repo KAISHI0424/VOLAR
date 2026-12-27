@@ -160,6 +160,20 @@ export abstract class InputPanel extends PlotPanel {
     });
   }
 
+  /**
+   * Asks the server for `input` too, of the case on show, for the page's
+   * message `m`, and posts the answer as `type` with what the message had.
+   */
+  protected async answer(m: Message, type: string, input: Record<string, unknown>): Promise<void> {
+    const at = this.shown;
+    if (at === undefined) {
+      return;
+    }
+    await openForServer(vscode.Uri.parse(at.uri));
+    const { result = null, error = null } = (await this.ask(at.uri, at.case, input)) ?? {};
+    this.post({ ...m, ...at, type, result, error });
+  }
+
   /** Saves the table `text` of the response where the user says. */
   private async saveCsv(at: { readonly uri: string; readonly case: number }, text: string): Promise<void> {
     const target =

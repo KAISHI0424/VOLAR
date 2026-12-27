@@ -58,6 +58,55 @@ export function responseData(result) {
 }
 
 /**
+ * T3357: `data` (responseData) with what the same input does with a damper at
+ * work beside it, `result` (`volar response --damper --json`): each state's
+ * `damped` values, `still` only for one that rests in both, and `damper`,
+ * `{control, state, gain, washout, still, moved}`, `moved` how far the damper
+ * has turned its control at each time, all zero where the state it feels
+ * rests. `data` itself for another result.
+ */
+export function withDamper(data, result) {
+  const damped = responseData(result);
+  const { damper, series } = result ?? {};
+  if (
+    data === null ||
+    damped === null ||
+    !Array.isArray(series.damper) ||
+    damped.time.length !== data.time.length ||
+    damped.time.some((t, k) => t !== data.time[k])
+  ) {
+    return data;
+  }
+  const of = (name) => damped.states.find((s) => s.name === name);
+  const state = damper.state.replace(/_deg$/, "");
+  const still = of(state)?.still !== false;
+  return {
+    ...data,
+    states: data.states.map((s) => ({
+      ...s,
+      still: s.still && of(s.name)?.still !== false,
+      damped: of(s.name)?.values ?? data.time.map(() => null),
+    })),
+    damper: { ...damper, state, still, moved: data.time.map((_, k) => (still ? 0 : number(series.damper[k]))) },
+  };
+}
+
+/** T3357: what is said of the damper of `data` (withDamper) above the plots, "" without one. */
+export function damperText({ damper, time }) {
+  if (damper === undefined) {
+    return "";
+  }
+  const washout = typeof damper.washout === "number" ? `, washout ${short(damper.washout)} s` : "";
+  const loop = `${damper.control} by minus ${short(damper.gain)} times ${damper.state}${washout}`;
+  if (damper.still) {
+    return `${loop}: this input does not move ${damper.state}, so the damper does nothing`;
+  }
+  const sizes = damper.moved.map((v) => Math.abs(v ?? 0));
+  const most = Math.max(...sizes);
+  return `${loop}: at most ${short(most)} degrees, at ${short(time[sizes.indexOf(most)])} s; the thin lines are without it`;
+}
+
+/**
  * What moves, as corners `[time, value]` until `end`: `step` from time 0, or
  * for a `doublet` (s, null for none) as long, then its negative as long, then
  * nothing.
@@ -105,7 +154,9 @@ function unitOf({ name, degrees }) {
 
 /**
  * The plots of the states `picked` (names) of `data` (responseData) under one
- * of what moves (`input`: `{name, step, doublet}`), `size` pixels large, or
+ * of what moves (`input`: `{name, step, doublet}`) and, with a damper at work
+ * (withDamper), one of how far it turns its control; each state is then drawn
+ * thin without the damper, and its points are those with it. `size` pixels large, or
  * higher where the plots need it: its SVG, `height`, and `points`, where each
  * number is: `{x, y, state, k}`, `state` the index in `data.states`, `k` the
  * time's. Null when none is picked.
@@ -115,7 +166,9 @@ export function responseSvg(data, picked, size, input) {
   if (shown.length === 0) {
     return null;
   }
-  const count = shown.length + 1;
+  // The plots above the states'.
+  const over = data.damper === undefined ? 1 : 2;
+  const count = shown.length + over;
   const [left, right] = [MARGIN.left, Math.max(MARGIN.left + 40, size.width - MARGIN.right)];
   const room = size.height - MARGIN.top - MARGIN.bottom - (count - 1) * MARGIN.between;
   const high = Math.max(LEAST, Math.floor(room / count));
@@ -149,31 +202,40 @@ export function responseSvg(data, picked, size, input) {
   const corners = inputCorners(input, first + span);
   const inputAxis = valueAxis(corners.map(([, v]) => v));
   const points = [];
-  const plots = shown.flatMap(({ s, state }, j) => {
-    const box = boxOf(j + 1);
-    const axis = valueAxis(s.values);
-    // A line for each run of numbers.
+  /** The curve of `values` in plot `j`: a line for each run of numbers. */
+  const curve = (j, axis, values, style, drawn = () => {}) => {
     const lines = [[]];
-    s.values.forEach((v, k) => {
+    values.forEach((v, k) => {
       if (v === null) {
         lines.push([]);
         return;
       }
-      const p = { x: across(data.time[k]), y: up(box, axis, v), state, k };
-      points.push(p);
-      lines.at(-1).push([p.x, p.y]);
+      const [x, y] = [across(data.time[k]), up(boxOf(j), axis, v)];
+      drawn({ x, y, k });
+      lines.at(-1).push([x, y]);
     });
+    return lines
+      .filter((l) => l.length > 0)
+      .map((l) => `<path class="response ${style}" d="${pathOf(l.length > 1 ? l : [l[0], l[0]])}"/>`);
+  };
+  const plots = shown.flatMap(({ s, state }, i) => {
+    const [j, colour] = [i + over, `c${s.colour % 8}`];
+    const axis = valueAxis([...s.values, ...(s.damped ?? [])]);
     const unit = unitOf(s);
     return [
-      ...frame(j + 1, axis, `${s.name}${unit === "" ? "" : ` (${unit})`}`),
-      ...lines
-        .filter((l) => l.length > 0)
-        .map((l) => `<path class="response c${s.colour % 8}" d="${pathOf(l.length > 1 ? l : [l[0], l[0]])}"/>`),
+      ...frame(j, axis, `${s.name}${unit === "" ? "" : ` (${unit})`}`),
+      ...(s.damped === undefined ? [] : curve(j, axis, s.values, `without ${colour}`)),
+      ...curve(j, axis, s.damped ?? s.values, colour, (p) => points.push({ ...p, state })),
     ];
   });
+  const damper = () => {
+    const axis = valueAxis(data.damper.moved);
+    return [...frame(1, axis, `${data.damper.control} (damper)`), ...curve(1, axis, data.damper.moved, "input")];
+  };
   const markup = [
     ...frame(0, inputAxis, input.name),
     `<path class="response input" d="${pathOf(corners.map(([t, v]) => [across(t), up(boxOf(0), inputAxis, v)]))}"/>`,
+    ...(over === 2 ? damper() : []),
     ...plots,
   ];
   const height = boxOf(count - 1).bottom + MARGIN.bottom;
@@ -191,20 +253,28 @@ export function responseLines(data, { state, k }) {
   const s = data.states[state];
   const unit = unitOf(s);
   const still = s.still ? ["the input does not move it"] : [];
-  return [`${s.name} ${short(s.values[k])}${unit === "" ? "" : ` ${unit}`}`, `at ${short(data.time[k])} s`, ...still];
+  const said = (v) => `${v === null ? "none" : short(v)}${unit === "" ? "" : ` ${unit}`}`;
+  return [
+    `${s.name} ${said((s.damped ?? s.values)[k])}`,
+    ...(s.damped === undefined || s.still ? [] : [`without the damper ${said(s.values[k])}`]),
+    `at ${short(data.time[k])} s`,
+    ...still,
+  ];
 }
 
 /** T3354: the plots as an SVG file under their heading (see pictureFile). */
 export function responseFile(data, picked, size, input, { heading, notes }, colours = {}) {
+  const text = damperText(data);
   const { svg, height } = responseSvg(data, picked, size, input);
   return pictureFile({
     svg,
     size: { width: size.width, height },
     heading,
-    texts: [],
+    texts: text === "" ? [] : [{ text, x: 12, line: 0 }],
     styles: (colour) => [
       ".response { fill: none; stroke-width: 1.75; stroke-linejoin: round; }",
       `.input { stroke: ${colour.text}; }`,
+      ".without { stroke-width: 0.75; }",
       ".zero { stroke-dasharray: 1 3; }",
       ...COLOURS.map((c, k) => `.c${k} { stroke: ${colour[c]}; }`),
     ],

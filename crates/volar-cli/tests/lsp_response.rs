@@ -149,10 +149,36 @@ fn every_case_and_input_is_volar_response_json() {
                     json!({"gust": "w", "step": "-1.5", "time": "2", "dt": "0.25"}),
                     vec!["--gust=w", "--step=-1.5", "--time=2", "--dt=0.25"],
                 ),
+                // T3357: with a damper at work.
+                (
+                    json!({"gust": "v", "step": "1", "time": "2", "dt": "0.25",
+                        "damper": {"control": "rudder", "state": "r", "gain": " -0.5 "}}),
+                    vec![
+                        "--gust=v",
+                        "--step=1",
+                        "--time=2",
+                        "--dt=0.25",
+                        "--damper=rudder:r=-0.5",
+                    ],
+                ),
+                (
+                    json!({"gust": "v", "step": "1", "time": "2", "dt": "0.25", "degrees": true,
+                        "damper": {"control": "rudder", "state": "r", "gain": "-0.5",
+                            "washout": " 2"}}),
+                    vec![
+                        "--gust=v",
+                        "--step=1",
+                        "--time=2",
+                        "--dt=0.25",
+                        "--degrees",
+                        "--damper=rudder:r=-0.5",
+                        "--washout=2",
+                    ],
+                ),
             ] {
                 let of = format!("--control={control}");
                 let mut all = args.clone();
-                if !all.contains(&"--gust=w") {
+                if !all.iter().any(|a| a.starts_with("--gust")) {
                     all.push(&of);
                 }
                 let got = ask(&mut s, &uri, case, input, json!({})).unwrap();
@@ -263,6 +289,16 @@ fn what_is_refused() {
             json!({"gust": "w", "step": "1", "doublet": "1"}),
             vec!["--gust=w", "--step=1", "--doublet=1"],
         ),
+        (
+            json!({"gust": "w", "step": "1",
+                "damper": {"control": "none", "state": "r", "gain": "1"}}),
+            vec!["--gust=w", "--step=1", "--damper=none:r=1"],
+        ),
+        (
+            json!({"gust": "w", "step": "1",
+                "damper": {"control": "rudder", "state": "q", "gain": "soon"}}),
+            vec!["--gust=w", "--step=1", "--damper=rudder:q=soon"],
+        ),
     ] {
         let got = ask(&mut s, &uri, 1, input, json!({})).unwrap();
         let (none, message) = m.cli("bd.avl", 1, &args);
@@ -276,7 +312,8 @@ fn what_is_refused() {
     }
     // What is no request: one key of a good one wrong or gone.
     let good = json!({"textDocument": {"uri": uri}, "case": 1, "input": {"control": "elevator",
-        "step": "1", "doublet": "0.5", "time": "1", "dt": "0.5", "degrees": true}});
+        "step": "1", "doublet": "0.5", "time": "1", "dt": "0.5", "degrees": true,
+        "damper": {"control": "elevator", "state": "q", "gain": "0.1", "washout": "2"}}});
     assert!(request(&mut s, good.clone()).is_ok());
     for (at, bad) in [
         ("/textDocument", json!(1)),
@@ -294,6 +331,12 @@ fn what_is_refused() {
         ("/input/time", json!(1)),
         ("/input/dt", json!([])),
         ("/input/degrees", json!("yes")),
+        ("/input/damper", Value::Null),
+        ("/input/damper", json!("elevator:q=0.1")),
+        ("/input/damper/control", json!(1)),
+        ("/input/damper/state", Value::Null),
+        ("/input/damper/gain", json!(0.1)),
+        ("/input/damper/washout", json!(2)),
     ] {
         let mut params = good.clone();
         *params.pointer_mut(at).unwrap() = bad;

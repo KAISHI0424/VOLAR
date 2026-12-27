@@ -130,6 +130,63 @@ suite("Time response panel", () => {
     const gust = ["--gust=v", "--step=-2", "--time=4", "--dt=0.02"];
     assert.deepStrictEqual(all.points, volar(3, gust, all.states));
 
+    // T3357: a yaw damper at work beside it, a rudder where the model has one.
+    assert.deepStrictEqual(all.damper, { control: "rudder", state: "r", gain: "", washout: "" });
+    assert.deepStrictEqual([all.damped, all.moved], ["", []]);
+    /** The program's numbers with the damper and without it, by state, and the damper's own. */
+    const both = (n: number, args: string[], damper: string[], states: readonly string[]) => {
+      const [with_, plain] = [volar(n, [...args, ...damper], [...states, "damper"]), volar(n, args, states)];
+      return {
+        points: Object.fromEntries(states.map((s) => [s, with_[s].map(([t, v], k) => [t, v, plain[s][k][1]])])),
+        moved: with_.damper.map(([, v]) => v),
+      };
+    };
+    const damped = (gain: string, washout: string) =>
+      drawn(`gain ${gain}, washout ${washout}`, (d) => {
+        return d.damper.gain === gain && d.damper.washout === washout && d.damped !== "" && d.states.length > 0;
+      });
+    const told = damped("-0.5", "");
+    panel.type("damper-gain", " -0.5 ");
+    const yaw = await told;
+    assert.deepStrictEqual(
+      { points: yaw.points, moved: yaw.moved },
+      both(3, gust, ["--damper=rudder:r=-0.5"], all.states),
+    );
+    assert.match(yaw.damped, /^rudder by minus -0\.5 times r: at most [\d.]+ degrees, at [\d.]+ s; the thin lines/);
+    const filtered = damped("-0.5", "2");
+    panel.type("damper-washout", "2");
+    const slow = await filtered;
+    const washed = ["--damper=rudder:r=-0.5", "--washout=2"];
+    assert.deepStrictEqual({ points: slow.points, moved: slow.moved }, both(3, gust, washed, all.states));
+    const over = next(panel.onDidHover, "the hover box");
+    panel.hover("r", 50);
+    const at = slow.points.r[50].map((v) => Number(v.toPrecision(5)));
+    assert.deepStrictEqual(await over, [`r ${at[1]} deg/s`, `without the damper ${at[2]} deg/s`, "at 1 s"]);
+    const pictured = (await save("damped.svg")).toString("utf8");
+    assert.ok(pictured.includes(">rudder (damper)</text>") && pictured.includes(`>${slow.damped}</text>`));
+    const withIt = next(panel.onDidSaveCsv, "the table with the damper");
+    panel.saveTable(vscode.Uri.file(path.join(dir, "damped.csv")));
+    await withIt;
+    const rows = fs.readFileSync(path.join(dir, "damped.csv"), "utf8").split("\r\n");
+    assert.match(rows[0], /,psi_deg,damper$/);
+    assert.strictEqual(Number(rows[51].split(",").pop()), slow.moved[50]);
+    // Another gust has the same damper; one that the program refuses is said beside the plain plot.
+    const below = drawn("the gust from below", (d) => d.input === "gust:w" && d.damped !== "" && d.states.length > 0);
+    panel.type("input", "gust:w");
+    const up = await below;
+    const other = ["--gust=w", "--step=-2", "--time=4", "--dt=0.02"];
+    assert.deepStrictEqual({ points: up.points, moved: up.moved }, both(3, other, washed, up.states));
+    await typed("input", "gust:v");
+    const bad = drawn("why the damper is refused", (d) => d.damper.gain === "much" && d.damped !== "");
+    panel.type("damper-gain", "much");
+    const wrong = await bad;
+    assert.match(wrong.damped, /"much" is not a finite number/);
+    assert.deepStrictEqual([wrong.points, wrong.moved, wrong.note], [all.points, [], ""]);
+    // An emptied gain leaves the plain response.
+    const none = drawn("no damper", (d) => d.damper.gain === "" && d.damped === "" && d.states.length > 0);
+    panel.type("damper-gain", "");
+    assert.deepStrictEqual((await none).points, all.points);
+
     // A changed setting of the runs is enough to work it out again.
     const config = vscode.workspace.getConfiguration("volar");
     const global = vscode.ConfigurationTarget.Global;

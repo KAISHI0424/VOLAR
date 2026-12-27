@@ -251,3 +251,112 @@ test("T3354: the saved picture and the table", async () => {
     given.columns.map((c) => given.series[c][6]),
   );
 });
+
+interface Damped extends Data {
+  states: (Data["states"][number] & { damped: (number | null)[] })[];
+  damper: { control: string; state: string; gain: number; washout: number; still: boolean; moved: number[] };
+}
+
+test("T3357: with a damper at work its curves, those without it thin, and how far it turns its control", async () => {
+  const { responseData, responseSvg, responseLines, responseFile, damperText, withDamper } = await response();
+  const [plain, damped] = [result("gust"), result("damped")];
+  const data = withDamper(responseData(plain), damped) as Damped;
+  const gust = { name: "gust v", step: 1, doublet: null };
+  const picked = ["v", "r", "phi"];
+  const { svg, points } = responseSvg(data, picked, SIZE, gust) as Drawn;
+  const { time, own } = plots(svg);
+  assert.deepStrictEqual(
+    own.map((p) => p.name),
+    ["gust v", "rudder (damper)", "v", "r (rad/s)", "phi (rad)"],
+  );
+  const curves = [...svg.matchAll(/<path class="response ([^"]+)" d="M ([^"]*)"\/>/g)].map((m) => ({
+    style: m[1],
+    at: m[2].split(" L ").map((c) => c.split(" ").map(Number)),
+  }));
+  assert.deepStrictEqual(
+    curves.map((c) => c.style),
+    ["input", "input", "without c4", "c4", "without c6", "c6", "without c7", "c7"],
+  );
+  /** Curve `j` is `values` by the ticks of plot `plot`. */
+  const same = (j: number, plot: number, values: (number | null)[]) => {
+    assert.strictEqual(curves[j].at.length, values.length);
+    const span = Math.max(...values.map((v) => Math.abs(v ?? NaN)));
+    assert.ok(span > 0);
+    for (const [k, [x, y]] of curves[j].at.entries()) {
+      near(time(x), data.time[k], 0.02, `curve ${j} at ${k}`);
+      near(own[plot].value(y), values[k] as number, 0.05 * span, `curve ${j} ${k}`);
+    }
+  };
+  same(1, 1, damped.series.damper);
+  for (const [i, name] of picked.entries()) {
+    assert.notDeepStrictEqual(plain.series[name], damped.series[name]);
+    same(2 + 2 * i, 2 + i, plain.series[name]);
+    same(3 + 2 * i, 2 + i, damped.series[name]);
+    // The points for the mouse are those with the damper.
+    const its = points.filter((p) => data.states[p.state].name === name);
+    assert.deepStrictEqual(
+      its.map((p) => [p.x, p.y].map((v) => Number(v.toFixed(2)))),
+      curves[3 + 2 * i].at,
+    );
+  }
+  const [k, r] = [30, data.states.findIndex((s) => s.name === "r")];
+  const words = (v: number | null) => String(Number((v as number).toPrecision(5)));
+  assert.deepStrictEqual(responseLines(data, { state: r, k }), [
+    `r ${words(damped.series.r[k])} rad/s`,
+    `without the damper ${words(plain.series.r[k])} rad/s`,
+    "at 1.5 s",
+  ]);
+  const moved = damped.series.damper as number[];
+  const most = moved.reduce((m, v, j) => (Math.abs(v) > Math.abs(moved[m]) ? j : m), 0);
+  assert.ok(most > 0);
+  const said = damperText(data);
+  assert.strictEqual(
+    said,
+    `rudder by minus -20 times r, washout 1 s: at most ${words(Math.abs(moved[most]))} degrees, ` +
+      `at ${words(data.time[most])} s; the thin lines are without it`,
+  );
+  // The saved picture says it too.
+  const file = responseFile(data, ["r"], SIZE, gust, { heading: "bd", notes: [] }) as string;
+  assert.ok(file.includes(`>${said}</text>`) && file.includes(".without { stroke-width: 0.75; }"));
+  assert.ok(
+    !(responseFile(responseData(plain), ["r"], SIZE, gust, { heading: "bd", notes: [] }) as string).includes("damper"),
+  );
+});
+
+test("T3357: a damper that has nothing to do, and an answer that does not go with the plot", async () => {
+  const { responseData, responseSvg, damperText, withDamper } = await response();
+  const made = (r: number[], more: object) => ({ series: { t: [0, 1, 2], w: [0, 1, 2], r, ...more } });
+  const damper = { control: "fin", state: "r_deg", gain: 0.5 };
+  const base = responseData(made([0, 1e-17, 2e-17], {})) as Data;
+  // The state it feels only moves by rounding, and so would the damper.
+  const idle = withDamper(base, { ...made([0, 2e-17, 0], { damper: [0, 1e-17, 0] }), damper }) as Damped;
+  assert.deepStrictEqual(idle.damper, { ...damper, state: "r", still: true, moved: [0, 0, 0] });
+  assert.strictEqual(
+    damperText(idle),
+    "fin by minus 0.5 times r: this input does not move r, so the damper does nothing",
+  );
+  assert.deepStrictEqual(
+    idle.states.map((s) => [s.name, s.still, s.damped]),
+    [
+      ["w", false, [0, 1, 2]],
+      ["r", true, [0, 0, 0]],
+    ],
+  );
+  assert.doesNotMatch((responseSvg(idle, ["w", "r"], SIZE, ELEVATOR) as Drawn).svg, /NaN|Infinity|undefined/);
+  // One that the damper itself sets moving is drawn.
+  const set = withDamper(base, { ...made([0, 1, 2], { damper: [0, -0.5, -1] }), damper }) as Damped;
+  assert.deepStrictEqual([set.states[1].still, set.damper.moved], [false, [0, -0.5, -1]]);
+  assert.match(damperText(set), /at most 1 degrees, at 2 s/);
+
+  assert.strictEqual(damperText(base), "");
+  for (const other of [
+    null,
+    undefined,
+    made([0, 1, 2], {}),
+    { series: { t: [0, 1], r: [0, 1], damper: [0, 1] }, damper },
+    { series: { t: [0, 1, 3], r: [0, 1, 1], damper: [0, 1, 1] }, damper },
+  ]) {
+    assert.strictEqual(withDamper(base, other), base, JSON.stringify(other));
+  }
+  assert.strictEqual(withDamper(null, { ...made([0, 1, 2], { damper: [0, 1, 2] }), damper }), null);
+});

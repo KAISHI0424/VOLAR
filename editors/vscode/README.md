@@ -492,6 +492,12 @@ time. **size** is the deflection in degrees or the gust's speed, a time in
 **time** is the last time. The states' buttons, the hover and the saved files
 are as in the frequency response.
 
+**With a damper:** a **gain** in the time response's boxes puts a damper to
+work, whose control moves by minus the gain times the state picked, with a
+**washout** filter if that box has a time constant. The plots then have the
+response with it, a thin line without it, and how far it turns its control, as
+`volar response --damper` has them.
+
 **Mode animation:** the **Animate** button beside a mode in the results' Modes
 table, or in the root locus plot after a click on a root, moves the model in
 the 3D view as that mode does, as the `X` of AVL's MODE menu does. The dashed

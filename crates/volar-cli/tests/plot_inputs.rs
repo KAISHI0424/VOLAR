@@ -304,6 +304,13 @@ fn the_time_response_s_inputs_are_what_volar_gives() {
             3,
             json!({"gust": "v", "step": "1", "time": "4", "dt": "0.05"}),
         ),
+        // T3357: the same with a yaw damper at work.
+        (
+            "damped",
+            3,
+            json!({"gust": "v", "step": "1", "time": "4", "dt": "0.05",
+                "damper": {"control": "rudder", "state": "r", "gain": "-20", "washout": "1"}}),
+        ),
     ] {
         let args = volar_lsp::run::response_args(&input).unwrap();
         let of = (case, &args[..]);

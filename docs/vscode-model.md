@@ -522,6 +522,7 @@ time and each state.
 | `"control": NAME` or `"gust": "u"` (`"v"`, `"w"`): one of them | `--control`, `--gust` |
 | `"step": TEXT` | `--step` |
 | `"doublet": TEXT`, `"time": TEXT`, `"dt": TEXT`, each optional | `--doublet`, `--time`, `--dt` |
+| `"damper": {"control": NAME, "state": "r", "gain": TEXT}` with an optional `"washout": TEXT`, optional (T3357) | `--damper`, `--washout` |
 | `"degrees": true`, optional | `--degrees` |
 
 # `volar/stall`: a run case's lift curve past stall (T3009)
