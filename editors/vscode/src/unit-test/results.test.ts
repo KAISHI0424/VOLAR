@@ -13,6 +13,7 @@ import { comparedCases, withPinned } from "../panels/history";
 import {
   DRAG_FROM,
   ALL_CASES_TABLE,
+  allCasesDifferences,
   allCasesTables,
   errorsText,
   failedCases,
@@ -1527,6 +1528,70 @@ test("Delta Cp columns are headed by the first strip's x/c", () => {
 });
 
 // T1722: Run All Cases' table, a row per case.
+test("T3375: the All cases tables of two files, case by case", () => {
+  const [bd, bd2] = [load("bd"), load("bd-2")];
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "volar trim: no trim\nmore", stale: false };
+  const table = (...answers: [number, RunAnswer | null][]) =>
+    allCasesTables(answers.map(([n, answer]) => ({ n, answer })));
+  const only = (r: Results) => {
+    assert.strictEqual(r.tables.length, 1);
+    return r.tables[0];
+  };
+  const now = table([1, bd], [2, bd], [3, failed], [4, bd], [5, failed], [6, bd]);
+  // Equal answers have no change, and say so.
+  const same = allCasesDifferences(now, now, "v2.avl");
+  assert.ok(
+    only(same)
+      .diffs?.flat()
+      .every((d) => d === ""),
+  );
+  assert.deepStrictEqual([only(same).unlike, only(same).caption], [undefined, undefined]);
+  assert.strictEqual(comparisonLine(same), "Differences from the run cases of v2.avl");
+
+  // Case 2 is another state, 3 solves there, 4 fails there, 5 fails in both, 6 is not there, and 7 and 8 are only there.
+  const before = table([8, failed], [7, bd2], [5, failed], [4, failed], [3, bd2], [2, bd2], [1, bd]);
+  const r = allCasesDifferences(now, before, "v2.avl");
+  const t = only(r);
+  const [own, other] = [only(now).rows[1], only(before).rows[5]];
+  const changes = own.slice(2).map((v, k) => {
+    const d = Number(v) - Number(other[k + 2]);
+    return Math.abs(d) < 5e-6 ? "" : `${d < 0 ? "-" : "+"}${Math.abs(d).toFixed(5)}`;
+  });
+  assert.ok(changes.filter((c) => c !== "").length >= 3, String(changes));
+  const blank = ["", "", "", "", ""];
+  assert.notStrictEqual(own[1], other[1]);
+  assert.deepStrictEqual(t.diffs, [
+    ["", "", ...blank],
+    ["", `v2.avl: ${other[1]}`, ...changes],
+    ["", "solved in v2.avl", ...blank],
+    ["", "failed in v2.avl", ...blank],
+    ["", "", ...blank],
+    ["", "not in v2.avl", ...blank],
+  ]);
+  assert.deepStrictEqual(t.rows, only(now).rows);
+  assert.deepStrictEqual(t.unlike, [1, 2, 3, 5]);
+  assert.strictEqual(
+    t.caption,
+    `Only in v2.avl: run case 8, failed: volar trim: no trim\nOnly in v2.avl: run case 7, ${other[1]}`,
+  );
+  // In percent of the other file's.
+  const percent = only(allCasesDifferences(now, before, "v2.avl", "relative")).diffs?.[1] ?? [];
+  own.slice(2).forEach((v, k) => {
+    const [a, b] = [Number(v), Number(other[k + 2])];
+    const want = changes[k] === "" ? "" : `${a < b ? "-" : "+"}${Math.abs((100 * (a - b)) / b).toPrecision(3)}%`;
+    assert.strictEqual(percent[k + 2], want);
+  });
+  // The copies hold the changes in columns of their own.
+  const csv = resultsCsv(r).split("\r\n");
+  assert.strictEqual(csv[1], "Differences from the run cases of v2.avl");
+  assert.ok(csv[4].startsWith("case,title,title change,alpha,alpha change,CL,"), csv[4]);
+  assert.match(csv[8], /^4,0 deg\. bank,failed in v2\.avl,2\.77599,,/);
+  assert.match(resultsMarkdown(r), /\| title change \|/);
+  // Without any case in the other file.
+  const none = only(allCasesDifferences(now, table(), "v2.avl"));
+  assert.ok(none.diffs?.every((d) => d[1] === "not in v2.avl" && d.slice(2).every((x) => x === "")));
+});
+
 test("the All cases table from five answers, one failed, exact", () => {
   const bd = load("bd");
   const bd2 = load("bd-2");

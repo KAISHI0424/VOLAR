@@ -133,6 +133,8 @@ export interface Results {
   readonly compared?: boolean;
   /** T1636: the differences are from a pinned baseline run. */
   readonly pinned?: boolean;
+  /** T3375: the differences of the All cases table are from the run cases of this other file, by its name. */
+  readonly comparedAll?: string;
   /** T1723: the All cases table's file (a click on a row runs its case). */
   readonly allCasesOf?: string;
   /** T1818: the run's JSON answer can be saved (Save JSON). */
@@ -1044,6 +1046,55 @@ export function allCasesTables(
   };
 }
 
+/**
+ * T3375: the All cases table `now` with each case's differences from the case
+ * of the same number in `before`, the All cases table of the file named
+ * `file`, both drawn with the same quantities. Beside a case's title stands
+ * what no number says: that the case failed in the other file, or solved
+ * there alone, that the file has no such case, or its other title. The cases
+ * that only the other file has are named under the table.
+ */
+export function allCasesDifferences(
+  now: Results,
+  before: Results,
+  file: string,
+  mode: DifferenceMode = "absolute",
+): Results {
+  const old = before.tables.find((t) => t.title === ALL_CASES_TABLE);
+  const others = new Map((old?.rows ?? []).map((r, i) => [r[0], { title: r[1], failed: failedRow(old, i) }]));
+  const r = withDifferences(now, before, mode);
+  const tables = r.tables.map((t) => {
+    if (t.title !== ALL_CASES_TABLE) {
+      return t;
+    }
+    const diffs = t.rows.map(([n, title], i) => {
+      const other = others.get(n);
+      const failed = failedRow(t, i);
+      const said =
+        other === undefined
+          ? `not in ${file}`
+          : other.failed && !failed
+            ? `failed in ${file}`
+            : failed && !other.failed
+              ? `solved in ${file}`
+              : failed || other.title === title
+                ? ""
+                : `${file}: ${other.title === "" ? "no title" : other.title}`;
+      return ["", said, ...(t.diffs?.[i] ?? []).slice(2)];
+    });
+    const here = new Set(t.rows.map((x) => x[0]));
+    const only = [...others].flatMap(([n, o]) =>
+      here.has(n) ? [] : [`Only in ${file}: run case ${n}${o.title === "" ? "" : `, ${o.title}`}`],
+    );
+    const caption = [...only, ...(t.caption === undefined ? [] : [t.caption])];
+    return { ...t, diffs, ...(caption.length === 0 ? {} : { caption: caption.join("\n") }) };
+  });
+  return { ...r, tables, comparedAll: file };
+}
+
+/** T3375: whether row `i` of the All cases table `t` is a case that failed, whose note is its error. */
+const failedRow = (t: Table | undefined, i: number): boolean => (t?.notes?.[i] ?? null) !== null;
+
 /** T1731: the cases whose run in `runs` failed (no answer, or not ok), in order. */
 export function failedCases(runs: readonly { readonly n: number; readonly answer: RunAnswer | null }[]): number[] {
   return runs.filter((r) => r.answer?.ok !== true).map((r) => r.n);
@@ -1452,6 +1503,9 @@ export function comparisonLine(r: Results): string | null {
   }
   if (r.compared !== true) {
     return null;
+  }
+  if (r.comparedAll !== undefined) {
+    return `Differences from the run cases of ${r.comparedAll}`;
   }
   return r.pinned === true ? "Differences from the pinned run" : "Differences from the previous run";
 }
