@@ -3773,6 +3773,13 @@ pub fn column_meaning(column: &str) -> String {
     let Some((mode, q)) = column.split_once('.') else {
         return String::new();
     };
+    // T3371: the pairs that can be two real roots which are one motion.
+    let pair = match mode {
+        "short_period" | "dutch_roll" => {
+            " (of two real roots, the two as one motion's; NaN when one of them grows)"
+        }
+        _ => "",
+    };
     let mode = match mode {
         "roll_spiral" => "joined roll and spiral".to_string(),
         _ => mode.replace('_', " "),
@@ -3780,8 +3787,8 @@ pub fn column_meaning(column: &str) -> String {
     match q {
         "re" => format!("the {mode} eigenvalue's real part, 1/s"),
         "im" => format!("the {mode} eigenvalue's imaginary part, rad/s"),
-        "zeta" => format!("the {mode} damping ratio"),
-        "wn" => format!("the {mode} natural frequency, rad/s"),
+        "zeta" => format!("the {mode} damping ratio{pair}"),
+        "wn" => format!("the {mode} natural frequency, rad/s{pair}"),
         "cond" => format!("the {mode} eigenvalue's condition number"),
         _ => String::new(),
     }
