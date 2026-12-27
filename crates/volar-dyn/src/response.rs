@@ -913,7 +913,7 @@ pub fn loop_margins(
     k: f64,
     freqs: &[f64],
 ) -> LoopMargins {
-    margins(a, b, at, (k, None), freqs)
+    margins(a, b, at, (k, None, None), freqs)
 }
 
 /// [`loop_margins`] of a loop with a washout filter of the time constant `t`,
@@ -931,15 +931,35 @@ pub fn washed_loop_margins(
     freqs: &[f64],
 ) -> LoopMargins {
     assert!(t > 0.0, "a washout filter's time constant of {t} s");
-    margins(a, b, at, (k, Some(t)), freqs)
+    margins(a, b, at, (k, Some(t), None), freqs)
 }
 
-/// The margins of the loop of the gain `k`, with a washout filter or without.
+/// [`washed_loop_margins`] of a loop with a servo's lag in it too
+/// ([`lagged_loop`], T3361): the loop's own transfer is that of the loop
+/// without the servo over `i w servo + 1`. `t` may be endless, for no washout
+/// filter.
+///
+/// # Panics
+/// As [`loop_margins`] and [`lagged_loop`].
+#[must_use]
+pub fn lagged_loop_margins(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    at: (usize, usize),
+    (k, (t, servo)): (f64, (f64, f64)),
+    freqs: &[f64],
+) -> LoopMargins {
+    must_lag((t, servo));
+    margins(a, b, at, (k, Some(t), Some(servo)), freqs)
+}
+
+/// The margins of the loop of the gain `k`, with a washout filter and a servo
+/// or without.
 fn margins(
     a: &[[f64; NSYS]; NSYS],
     b: &[Vec<f64>],
     (state, control): (usize, usize),
-    (k, washout): (f64, Option<f64>),
+    (k, washout, servo): (f64, Option<f64>, Option<f64>),
     freqs: &[f64],
 ) -> LoopMargins {
     // A state that only rounding moves is in no loop.
@@ -953,12 +973,21 @@ fn margins(
     let open = |w: f64| {
         let g = frequency_response(a, b, w)[state][control];
         let (re, im) = (k * g.re, k * g.im);
-        match washout {
-            Some(t) => {
+        let (re, im) = match washout {
+            Some(t) if t.is_finite() => {
                 // i x / (i x + 1) = (x^2 + i x) / (1 + x^2) for x = w t.
                 let x = w * t;
                 let (hr, hi) = (1.0 / (1.0 + 1.0 / (x * x)), 1.0 / (x + 1.0 / x));
                 (re * hr - im * hi, re * hi + im * hr)
+            }
+            _ => (re, im),
+        };
+        match servo {
+            Some(s) => {
+                // 1 / (i z + 1) = (1 - i z) / (1 + z^2) for z = w s.
+                let z = w * s;
+                let part = 1.0 / (1.0 + z * z);
+                ((re + im * z) * part, (im - re * z) * part)
             }
             None => (re, im),
         }
@@ -984,9 +1013,16 @@ fn margins(
         }
     }
     let look = |w: f64| {
-        let (gain, slope) = gains_and_slopes(a, b, control, w)[state];
+        let (mut gain, mut slope) = gains_and_slopes(a, b, control, w)[state];
+        if let Some(s) = servo {
+            // The servo's gain squared, and half its slope.
+            let z = w * s;
+            let part = 1.0 / (1.0 + z * z);
+            slope = slope * part - gain * gain * z * s * part * part;
+            gain *= part.sqrt();
+        }
         match washout {
-            Some(t) => {
+            Some(t) if t.is_finite() => {
                 // The filter's gain squared, and half its slope.
                 let x = w * t;
                 let part = 1.0 / (1.0 + 1.0 / (x * x));
@@ -998,7 +1034,7 @@ fn margins(
                 let slope = slope * part + gain * gain * rise;
                 (k.abs() * gain * part.sqrt(), slope)
             }
-            None => (k.abs() * gain, slope),
+            _ => (k.abs() * gain, slope),
         }
     };
     let own: Vec<(f64, f64)> = at.iter().map(|&w| look(w)).collect();
@@ -1184,6 +1220,15 @@ fn answer<const N: usize>(
     }
 }
 
+/// Panics for time constants that [`lagged_loop`] does not take.
+fn must_lag((t, servo): (f64, f64)) {
+    assert!(t > 0.0, "a washout filter's time constant of {t} s");
+    assert!(
+        servo > 0.0 && servo.is_finite(),
+        "a servo's time constant of {servo} s"
+    );
+}
+
 /// The states of [`lagged_loop`]: the airplane's, the washout filter's and the
 /// servo's.
 pub const NLAGGED: usize = NSYS + 2;
@@ -1208,11 +1253,7 @@ pub fn lagged_loop(
     k: f64,
     (t, servo): (f64, f64),
 ) -> [[f64; NLAGGED]; NLAGGED] {
-    assert!(t > 0.0, "a washout filter's time constant of {t} s");
-    assert!(
-        servo > 0.0 && servo.is_finite(),
-        "a servo's time constant of {servo} s"
-    );
+    must_lag((t, servo));
     let (filter, moved) = (NSYS, NSYS + 1);
     let mut lagged = [[0.0; NLAGGED]; NLAGGED];
     for ((row, a), b) in lagged.iter_mut().zip(a).zip(b) {
@@ -1280,6 +1321,29 @@ pub fn washed_loop_mode(
     // The filter itself is there at any gain.
     by_gain[NSYS] = [0.0; NWASHED];
     least_moved(&washed_loop(a, b, at, k, t), &by_gain, units)
+}
+
+/// [`washed_loop_mode`] of a loop with a servo's lag in it too
+/// ([`lagged_loop`], T3361): the servo's own mode is one of those that the
+/// loop moves. `t` may be endless, for no washout filter.
+///
+/// # Errors
+/// As [`closed_loop_mode`].
+///
+/// # Panics
+/// As [`lagged_loop`].
+pub fn lagged_loop_mode(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    at: (usize, usize),
+    (k, lags): (f64, (f64, f64)),
+    units: (f64, f64, f64),
+) -> Result<Option<Eigenvalue>, EigenError> {
+    let lagged = lagged_loop(a, b, at, k, lags);
+    // Only the servo's row has the gain in it.
+    let mut by_gain = [[0.0; NLAGGED]; NLAGGED];
+    (by_gain[NLAGGED - 1][at.0], by_gain[NLAGGED - 1][NSYS]) = (-1.0 / lags.1, 1.0 / lags.1);
+    least_moved(&lagged, &by_gain, units)
 }
 
 /// The least damped mode of `closed` among those that the change `by_gain` of

@@ -773,7 +773,7 @@ With `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T3177),
 `force_options` is that of `volar solve --json`.
 With `--damper` (T3355), `damper` holds its `control`, its `state` (a name of
 `columns`), its `gain` and, with `--washout`, the filter's time constant
-`washout` in seconds, and the last of the columns is `damper`, how far it has turned
+`washout` in seconds and with `--servo` (T3361) the servo's, `servo`, and the last of the columns is `damper`, how far it has turned
 its control, in the control's units (T3359).
 `no_apparent_mass` is `true`, and there, only when no mass file was read (not
 with `--approximate`): the system leaves out the air's apparent mass, as
@@ -840,7 +840,8 @@ airplane that is unstable without the loop the margins alone do not say which
 side of them is stable. Only the modes that the loop moves count: a pitch
 damper leaves the spiral as `volar modes` gives it. A state that the control does not move is refused. With `--washout T`
 (T3345) `loop` also has the filter's time constant `washout` in seconds, and the
-filter's own mode is one of those that count.
+filter's own mode is one of those that count; `servo` with `--servo S` (T3361)
+likewise.
 
 ## `volar locus --json <file.avl>` (T1392)
 

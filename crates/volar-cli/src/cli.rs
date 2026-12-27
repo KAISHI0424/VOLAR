@@ -1648,6 +1648,11 @@ pub enum Command {
         /// lets a lasting state through
         #[arg(long, value_name = "T", value_parser = positive, requires = "damper")]
         washout: Option<f64>,
+        /// With --damper: the control follows it with the lag of a servo,
+        /// 1 / (S s + 1) with this time constant S in seconds; the input of
+        /// --control has none
+        #[arg(long, value_name = "S", value_parser = positive, requires = "damper")]
+        servo: Option<f64>,
         /// The last time, seconds
         #[arg(long, value_name = "END", default_value_t = 10.0, value_parser = positive)]
         time: f64,
@@ -1798,6 +1803,11 @@ pub enum Command {
         /// those that the loop moves
         #[arg(long, value_name = "T", value_parser = positive, requires = "feedback", conflicts_with_all = ["summary", "gust"])]
         washout: Option<f64>,
+        /// With --loop: the control follows the damper with the lag of a
+        /// servo, 1 / (S s + 1) with this time constant S in seconds, whose own
+        /// mode is one of those that the loop moves
+        #[arg(long, value_name = "S", value_parser = positive, requires = "feedback", conflicts_with_all = ["summary", "gust"])]
+        servo: Option<f64>,
         /// Take the angles (theta, phi, psi) and rates (p, q, r) in degrees
         /// and degrees per second instead of radians
         #[arg(long)]

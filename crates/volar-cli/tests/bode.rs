@@ -12,8 +12,8 @@ use volar_cli::dynamics::{CaseSystem, Loaded, Outcome, session_systems};
 use volar_dyn::StateSpace;
 use volar_dyn::eigen::eigenvalues;
 use volar_dyn::response::{
-    CSV_HEADER, CSV_HEADER_DEG, bode, bode_summary, decibels, gust_inputs, log_frequencies,
-    loop_margins, washed_loop_margins, washed_loop_mode,
+    CSV_HEADER, CSV_HEADER_DEG, bode, bode_summary, decibels, gust_inputs, lagged_loop_margins,
+    lagged_loop_mode, log_frequencies, loop_margins, washed_loop_margins, washed_loop_mode,
 };
 use volar_dyn::sysmat::ip;
 use volar_geom::mesh::Mesh;
@@ -536,16 +536,19 @@ fn margins_of_a_loop() {
     assert!(sides[0] >= 3 && sides[1] >= 3, "{sides:?}");
 }
 
-/// T3345: `--washout` puts the filter into the loop: the rows are the library's
-/// of that loop bit for bit, and the JSON has its time constant.
+/// T3345: `--washout` puts the filter into the loop, and T3361 `--servo` a
+/// servo's lag: the rows are the library's of that loop bit for bit, and the
+/// JSON has their time constants.
 #[test]
 fn margins_of_a_washed_loop() {
     let list = log_frequencies(0.01, 100.0, 41);
     let mut differ = 0;
-    for (file, control, name, state, gain, time) in [
-        ("plane.avl", "elevator", "q", Q, 0.5, 1.0),
-        ("b737.avl", "rudder", "r", 6, 20.0, 4.0),
-        ("b737.avl", "rudder", "r", 6, -20.0, 0.3),
+    for (file, control, name, state, gain, time, servo) in [
+        ("plane.avl", "elevator", "q", Q, 0.5, Some(1.0), None),
+        ("b737.avl", "rudder", "r", 6, 20.0, Some(4.0), None),
+        ("b737.avl", "rudder", "r", 6, -20.0, Some(0.3), None),
+        ("b737.avl", "rudder", "r", 6, -20.0, Some(4.0), Some(0.1)),
+        ("plane.avl", "elevator", "q", Q, 0.5, None, Some(0.05)),
     ] {
         let path = sample(file);
         let cs = case_system(&path, 1);
@@ -553,11 +556,18 @@ fn margins_of_a_washed_loop() {
         let at = (state, control_index(&path, control));
         let control = format!("--control={control}");
         let asked = format!("--loop={name}={gain}");
-        let t = format!("--washout={time}");
+        let mut lags: Vec<String> = Vec::new();
+        lags.extend(time.map(|t: f64| format!("--washout={t}")));
+        lags.extend(servo.map(|s: f64| format!("--servo={s}")));
+        let lags: Vec<&str> = lags.iter().map(String::as_str).collect();
         let p = path.to_str().unwrap();
         let base = ["bode", p, &control, &asked, "-q", "--degrees"];
         let k = f64::to_degrees(gain);
-        let want = washed_loop_margins(&sys.a, &sys.b, at, (k, time), &list);
+        let both = (time.unwrap_or(f64::INFINITY), servo.unwrap_or(0.0));
+        let want = match servo {
+            Some(_) => lagged_loop_margins(&sys.a, &sys.b, at, (k, both), &list),
+            None => washed_loop_margins(&sys.a, &sys.b, at, (k, both.0), &list),
+        };
         let mut lines = vec!["margin,frequency,value".to_owned()];
         lines.extend((want.gain.iter()).map(|m| format!("gain_factor,{},{}", m.w, m.factor)));
         lines.extend(
@@ -566,20 +576,28 @@ fn margins_of_a_washed_loop() {
                 .map(|m| format!("phase,{},{}", m.w, m.degrees)),
         );
         let units = (inp.parval[ip::VEE], inp.bref, inp.unitl);
-        let mode = washed_loop_mode(&sys.a, &sys.b, at, (k, time), units);
+        let mode = match servo {
+            Some(_) => lagged_loop_mode(&sys.a, &sys.b, at, (k, both), units),
+            None => washed_loop_mode(&sys.a, &sys.b, at, (k, both.0), units),
+        };
         let mode = mode.unwrap().unwrap();
         lines.push(format!("closed_loop,{},{}", mode.im, mode.re));
-        let got = stdout_of(&[&base[..], &[&t]].concat());
+        let got = stdout_of(&[&base[..], &lags].concat());
         assert_eq!(got.lines().collect::<Vec<_>>(), lines, "{base:?}");
         differ += usize::from(got != stdout_of(&base));
-        let v = stdout_of(&[&base[..], &[&t, "--json"]].concat());
+        let v = stdout_of(&[&base[..], &lags, &["--json"]].concat());
         let v: serde_json::Value = serde_json::from_str(&v).unwrap();
         let state = format!("{name}_deg");
-        let own = serde_json::json!({"state": state, "gain": gain, "washout": time});
+        let mut own = serde_json::json!({"state": state, "gain": gain});
+        for (key, t) in [("washout", time), ("servo", servo)] {
+            if let Some(t) = t {
+                own[key] = serde_json::json!(t);
+            }
+        }
         assert_eq!(v["loop"], own);
         assert_eq!(v["closed_loop"]["re"], serde_json::json!(mode.re));
     }
-    assert_eq!(differ, 3);
+    assert_eq!(differ, 5);
 }
 
 #[test]
@@ -621,6 +639,11 @@ fn a_loop_refused() {
         ),
         (&["--loop", "q=1", "--summary"], "cannot be used with"),
         (&["--washout", "1"], "--loop <STATE=GAIN>"),
+        (&["--servo", "1"], "--loop <STATE=GAIN>"),
+        (
+            &["--loop", "q=1", "--servo", "0"],
+            "invalid value '0' for '--servo <S>': must be a finite number above zero",
+        ),
         (
             &["--loop", "q=1", "--washout", "0"],
             "invalid value '0' for '--washout <T>': must be a finite number above zero",

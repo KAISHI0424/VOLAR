@@ -14,8 +14,9 @@ use volar_cli::locus_rows::GainSweep;
 use volar_cli::names::no_control;
 use volar_dyn::response::{
     ANGLE_STATES, BodePoint, BodeSummary, CSV_HEADER, CSV_HEADER_DEG, Damper, LoopMargins, bode,
-    bode_summary, closed_loop_mode, decibels, doublet_response, gust_inputs, loop_margins,
-    response_csv, response_csv_degrees, step_response, washed_loop_margins, washed_loop_mode,
+    bode_summary, closed_loop_mode, decibels, doublet_response, gust_inputs, lagged_loop_margins,
+    lagged_loop_mode, loop_margins, response_csv, response_csv_degrees, step_response,
+    washed_loop_margins, washed_loop_mode,
 };
 use volar_dyn::sysmat::{NSYS, ip};
 use volar_io::case::RunFile;
@@ -71,6 +72,8 @@ pub struct DamperAsked {
     pub gain: f64,
     /// The time constant of the washout filter in its loop, in seconds.
     pub washout: Option<f64>,
+    /// The time constant of its control's servo, in seconds (T3361).
+    pub servo: Option<f64>,
 }
 
 /// What `volar bode` writes.
@@ -82,8 +85,8 @@ pub enum Frequencies {
     Summary,
     /// The margins of the loop that feeds this state back to the control
     /// with this gain (T3169), the state in the table's units, with a washout
-    /// filter of so many seconds in it (T3345).
-    Loop(usize, f64, Option<f64>),
+    /// filter of so many seconds in it (T3345) and a servo's lag (T3361).
+    Loop(usize, f64, (Option<f64>, Option<f64>)),
 }
 
 impl Asked {
@@ -272,7 +275,7 @@ pub fn run(
             step,
             doublet,
             range: (end, dt),
-            damper: _,
+            damper: asked,
         } => {
             let t = times(*end, *dt);
             let (inputs, column) = match (input, control) {
@@ -302,16 +305,14 @@ pub fn run(
                         control: d.control,
                         gain: d.per_unit(gain),
                         washout: d.washout,
-                        servo: None,
+                        servo: asked.as_ref().and_then(|a| a.servo),
                     };
                     let mut own = serde_json::json!({
                         "control": controls[d.control],
                         "state": d.state_name(),
                         "gain": gain,
                     });
-                    if let Some(t) = d.washout {
-                        own["washout"] = serde_json::json!(t);
-                    }
+                    add_lags(&mut own, (at_work.washout, at_work.servo));
                     damped = Some(own);
                     let plant = (&system.a, &system.b[..]);
                     let answer = at_work.response(plant, (&inputs, &u), *doublet, &t);
@@ -349,7 +350,7 @@ pub fn run(
                     summed = Some(serde_json::json!({ "frequencies": range, "summary": rows }));
                     csv
                 }
-                Frequencies::Loop(state, gain, washout) => {
+                Frequencies::Loop(state, gain, (washout, servo)) => {
                     let still = bode_summary(&system.a, &b, column, list)[state].peak_frequency;
                     if still.is_none() {
                         return fail(format!(
@@ -362,9 +363,11 @@ pub fn run(
                     let turned = degrees && ANGLE_STATES.contains(&state);
                     let k = if turned { gain.to_degrees() } else { gain };
                     let (a, at) = (&system.a, (state, column));
-                    let margins = match washout {
-                        Some(t) => washed_loop_margins(a, &b, at, (k, t), list),
-                        None => loop_margins(a, &b, at, k, list),
+                    let endless = washout.unwrap_or(f64::INFINITY);
+                    let margins = match (washout, servo) {
+                        (_, Some(s)) => lagged_loop_margins(a, &b, at, (k, (endless, s)), list),
+                        (Some(t), None) => washed_loop_margins(a, &b, at, (k, t), list),
+                        (None, None) => loop_margins(a, &b, at, k, list),
                     };
                     let names = if degrees {
                         &CSV_HEADER_DEG
@@ -375,9 +378,10 @@ pub fn run(
                     // T3170: whether that loop is stable.
                     let bref = volar_aero::references(&loaded.file.header).bref;
                     let units = (vee, bref, loaded.length_unit());
-                    let mode = match washout {
-                        Some(t) => washed_loop_mode(a, &b, at, (k, t), units),
-                        None => closed_loop_mode(a, &b, at, k, units),
+                    let mode = match (washout, servo) {
+                        (_, Some(s)) => lagged_loop_mode(a, &b, at, (k, (endless, s)), units),
+                        (Some(t), None) => washed_loop_mode(a, &b, at, (k, t), units),
+                        (None, None) => closed_loop_mode(a, &b, at, k, units),
                     };
                     let mode = match mode {
                         Ok(m) => m,
@@ -390,9 +394,7 @@ pub fn run(
                     }
                     own["frequencies"] = range;
                     own["loop"] = serde_json::json!({ "state": names[1 + state], "gain": gain });
-                    if let Some(t) = washout {
-                        own["loop"]["washout"] = serde_json::json!(t);
-                    }
+                    add_lags(&mut own["loop"], (washout, servo));
                     summed = Some(own);
                     csv
                 }
@@ -444,6 +446,15 @@ pub fn run(
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) if msg.is_empty() => ExitCode::FAILURE,
         Err(msg) => fail(msg),
+    }
+}
+
+/// Puts the time constants of what is in a damper's loop into its JSON object.
+fn add_lags(own: &mut serde_json::Value, (washout, servo): (Option<f64>, Option<f64>)) {
+    for (key, time) in [("washout", washout), ("servo", servo)] {
+        if let Some(t) = time {
+            own[key] = serde_json::json!(t);
+        }
     }
 }
 

@@ -1297,6 +1297,16 @@ without the damper (`r_deg`), and rolls at up to 1.65 (`p_deg`). With it that is
 0.33. The column `damper` shows what it takes: the damper turns the rudder by at most
 0.90 degrees.
 
+A rudder does not follow at once either. `--servo` gives it a lag, here of
+0.1 seconds:
+
+```console
+$ volar bode b737.avl --control rudder --loop r=-0.5 --degrees --washout 4 --servo 0.1
+```
+
+The damper bears that easily: its phase margin at 2.7 rad/s is 100 degrees, and 114
+without the lag. `volar response` takes the same option.
+
 The same command answers for a pitch damper, `--control elevator --loop q=...`, and
 for the center of gravity, `--cg`. Over a speed, see first which limit to believe
 ([dynamics.md](dynamics.md#which-speed-limit-to-believe)).

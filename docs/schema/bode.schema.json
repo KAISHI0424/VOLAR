@@ -177,6 +177,11 @@
           "description": "Only with --washout (T3345): the time constant of the washout filter in the loop, in seconds",
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "servo": {
+          "description": "Only with --servo (T3361): the time constant of the lag with which the control follows the damper, in seconds",
+          "type": "number",
+          "exclusiveMinimum": 0
         }
       },
       "required": [

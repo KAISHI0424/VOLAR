@@ -9,10 +9,11 @@ mod common;
 
 use common::loops::{each_loop, every, furthest, newton_step, washout};
 use faer::c64;
-use volar_dyn::eigen::Eigenvalue;
+use volar_dyn::eigen::{Eigenvalue, eigenvalues};
 use volar_dyn::response::{
-    Damper, NLAGGED, closed_loop, gust_inputs, input_response, lagged_loop, step_response,
-    washed_loop,
+    Damper, NLAGGED, bode_summary, closed_loop, frequency_response, gust_inputs, input_response,
+    lagged_loop, lagged_loop_margins, lagged_loop_mode, log_frequencies, loop_margins,
+    step_response, washed_loop, washed_loop_margins, washed_loop_mode,
 };
 use volar_dyn::sysmat::{NSYS, je};
 
@@ -226,4 +227,132 @@ fn the_servo_needs_a_time_above_zero() {
     let got = d.response((&a, &b), (&b, &[1.0]), None, &[1.0]);
     assert_eq!(got.states, step_response(&a, &b, &[1.0], &[1.0]));
     assert_eq!(got.moved, [0.0]);
+}
+
+/// T3361: every margin is one of the loop's own transfer over `i w S + 1`: where
+/// the gain passes one with that phase, and where a pair of the closed loop's
+/// modes neither grows nor decays with that much more gain.
+#[test]
+fn margins_with_the_servo() {
+    let list = log_frequencies(0.01, 100.0, 41);
+    let (mut gains, mut phases, mut moved) = (0, 0, 0);
+    each_loop(|name, system, at, k| {
+        let (a, b) = (&system.a, &system.b);
+        let k = 2.0 * k;
+        for (t, servo) in [(f64::INFINITY, 0.05), (f64::INFINITY, 0.6), (4.0, 0.2)] {
+            let what = format!("{name} {at:?} k {k} T {t} S {servo}");
+            let open = |w: f64| {
+                let g = frequency_response(a, b, w)[at.0][at.1];
+                let (s, one) = (c64::new(0.0, w), c64::new(1.0, 0.0));
+                let h = if t.is_finite() { washout(t, s).0 } else { one };
+                c64::new(k * g.re, k * g.im) * h / (s * servo + one)
+            };
+            let without = match t.is_finite() {
+                true => washed_loop_margins(a, b, at, (k, t), &list),
+                false => loop_margins(a, b, at, k, &list),
+            };
+            let m = lagged_loop_margins(a, b, at, (k, (t, servo)), &list);
+            moved += usize::from(m != without);
+            for p in &m.phase {
+                let l = open(p.w);
+                assert!(
+                    (l.re.hypot(l.im) - 1.0).abs() <= 1e-9,
+                    "{what}: {p:?} {l:?}"
+                );
+                let phase = (-l.im).atan2(-l.re).to_degrees();
+                let off = (phase - p.degrees).rem_euclid(360.0);
+                assert!(off.min(360.0 - off) <= 1e-9, "{what}: {p:?} {phase}");
+                phases += 1;
+            }
+            for g in &m.gain {
+                let l = open(g.w);
+                assert!((l.re * g.factor + 1.0).abs() <= 1e-9, "{what}: {g:?} {l:?}");
+                let lagged = lagged_loop(a, b, at, k * g.factor, (t, servo));
+                let size = lagged.iter().flatten();
+                let size = size.fold(0.0_f64, |m, x| m.max(x.abs()));
+                let near = every(&lagged);
+                let near = near.iter().map(|e| e.re.hypot(e.im - g.w));
+                let near = near.fold(f64::INFINITY, f64::min);
+                let bound = 1e-6 * size.min(g.w.max(1.0));
+                assert!(near <= bound, "{what}: {g:?} {near:e}");
+                gains += 1;
+            }
+            // None is missed: along the list the gain passes one as often.
+            let passes = (list.windows(2))
+                .filter(|w| {
+                    let over = [w[0], w[1]].map(open).map(|l| l.re.hypot(l.im) > 1.0);
+                    over[0] != over[1]
+                })
+                .count();
+            let still = bode_summary(a, b, at.1, &list)[at.0]
+                .peak_frequency
+                .is_none();
+            assert!(still || m.phase.len() >= passes, "{what}: {passes} {m:?}");
+        }
+    });
+    println!("{gains} gain margins, {phases} phase margins, {moved} loops that differ");
+    assert!(
+        gains > 100 && phases > 300 && moved > 300,
+        "{gains} {phases} {moved}"
+    );
+}
+
+/// An integrator `x' = u` by hand: `L = k / (i w (1 + i w S))` has a gain of one
+/// at `w^2 = (sqrt(1 + 4 k^2 S^2) - 1) / (2 S^2)`, 90 degrees less `atan(w S)`
+/// above -180.
+#[test]
+fn a_margin_by_hand() {
+    let mut b = vec![vec![0.0]; NSYS];
+    b[6][0] = 1.0;
+    let still = [[0.0; NSYS]; NSYS];
+    let (k, servo) = (3.0_f64, 0.5_f64);
+    let lags = (f64::INFINITY, servo);
+    let m = lagged_loop_margins(&still, &b, (6, 0), (k, lags), &[0.1, 50.0]);
+    assert_eq!((m.gain.len(), m.phase.len()), (0, 1), "{m:?}");
+    let square = ((1.0 + 4.0 * k * k * servo * servo).sqrt() - 1.0) / (2.0 * servo * servo);
+    let w = square.sqrt();
+    assert!((m.phase[0].w - w).abs() <= 1e-13 * w, "{m:?} {w}");
+    let degrees = 90.0 - (w * servo).atan().to_degrees();
+    assert!((m.phase[0].degrees - degrees).abs() <= 1e-12, "{m:?}");
+}
+
+/// T3361: the least damped mode that the loop moves is one of the lagged
+/// loop's, and no mode that differs from the airplane's own is less damped; a
+/// fast servo gives that of the loop without it.
+#[test]
+fn the_least_damped_mode_with_the_servo() {
+    let units = (1.0, 1.0, 1.0);
+    let mut seen = 0;
+    each_loop(|name, system, at, k| {
+        let (a, b) = (&system.a, &system.b);
+        let list = log_frequencies(0.01, 100.0, 21);
+        if bode_summary(a, b, at.1, &list)[at.0]
+            .peak_frequency
+            .is_none()
+        {
+            return;
+        }
+        let own = every(a);
+        for t in [f64::INFINITY, 1.3] {
+            for servo in SERVOS {
+                let lagged = lagged_loop(a, b, at, k, (t, servo));
+                let lagged = eigenvalues(&lagged, 1.0, 1.0, 1.0).unwrap();
+                let least = lagged_loop_mode(a, b, at, (k, (t, servo)), units);
+                let least = least.unwrap().unwrap();
+                let what = format!("{name} {at:?} {t} {servo}");
+                assert!(furthest(&[least], &lagged) <= 1e-12, "{what}");
+                for e in &lagged {
+                    let same = furthest(&[*e], &own) <= 1e-6;
+                    assert!(same || e.re <= least.re + 1e-9, "{what} {e:?} {least:?}");
+                }
+                seen += 1;
+            }
+            let fast = lagged_loop_mode(a, b, at, (k, (t, 1e-7)), units)
+                .unwrap()
+                .unwrap();
+            let without = washed_loop_mode(a, b, at, (k, t), units).unwrap().unwrap();
+            assert!(furthest(&[fast], &[without]) <= 1e-4, "{name} {at:?} {t}");
+        }
+    });
+    assert!(seen > 500, "{seen}");
 }

@@ -183,7 +183,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 161);
+    assert_eq!(list.len(), 162);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -1076,6 +1076,24 @@ fn yaw_damper(page: &str, dir: &Path) {
         assert!(page_line.contains(&want), "{want}");
     }
     assert_eq!(none, 0.0);
+
+    // T3361: the phase margin with a servo and without it.
+    let margin = |more: &str| -> (f64, f64) {
+        let bode = "volar bode b737.avl --control rudder --loop r=-0.5 --degrees --washout 4";
+        let v = said(&format!("{bode}{more} --json"));
+        let v: serde_json::Value = serde_json::from_str(&v).unwrap();
+        let last = v["phase_margins"].as_array().unwrap().last().unwrap();
+        (
+            last["frequency"].as_f64().unwrap(),
+            last["degrees"].as_f64().unwrap(),
+        )
+    };
+    let (servo, without) = (margin(" --servo 0.1"), margin(""));
+    let want = format!(
+        "at {:.1} rad/s is {:.0} degrees, and {:.0} without the lag.",
+        servo.0, servo.1, without.1
+    );
+    assert!(page_line.contains(&want), "{want}");
 
     // The Dutch roll's damping ratio and level at the gains of a sweep.
     let rolls = |sweep: &str| -> Vec<(f64, String)> {

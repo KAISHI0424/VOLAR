@@ -4343,6 +4343,8 @@ fn response_outputs() {
             "elevator:theta=0.25",
             "--washout",
             "2",
+            "--servo",
+            "0.05",
             "--degrees",
         ][..],
     ] {
@@ -4357,6 +4359,7 @@ fn response_outputs() {
             }
             ["--damper", ..] => json!({
                 "control": "elevator", "state": "theta_deg", "gain": 0.25, "washout": 2.0,
+                "servo": 0.05,
             }),
             _ => Value::Null,
         };
@@ -5027,6 +5030,12 @@ fn bode_outputs() {
         json!({"state": "r", "gain": 20.0, "washout": 4.0})
     );
     assert_mutations_fail(&v, &s, "bode --washout");
+    // T3361: and a servo.
+    let v = run(&[&washed[..], &["--servo=0.1", "--json"]].concat());
+    let v: Value = serde_json::from_str(&v).unwrap();
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["loop"], json!({"state": "r", "gain": 20.0, "servo": 0.1}));
+    assert_mutations_fail(&v, &s, "bode --servo");
     // T3169: a damper's margins, the CSV's numbers bit for bit.
     for (extra, unit, state) in [
         (&[][..], "factor", "r"),

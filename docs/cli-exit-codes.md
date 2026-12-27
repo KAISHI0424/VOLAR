@@ -186,6 +186,9 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar bode plane.avl --control elevator` | Prints the gain and phase of run case 1's states to a sine of the elevator, as CSV | 0 |
 | `volar bode plane.avl --control elevator --summary` | Prints each state's largest gain and bandwidth instead | 0 |
 | `volar bode plane.avl --control elevator --loop q=-0.5` | Prints the gain and phase margins of a pitch damper's loop instead | 0 |
+| `volar bode plane.avl --control elevator --loop q=-0.5 --servo 0.05` | The same with a servo that lags behind the damper | 0 |
+| `volar bode plane.avl --control elevator --servo 0.05` | A servo needs a damper's loop, --loop | 2 |
+| `volar response plane.avl --gust v --step 1 --damper rudder:r=-0.5 --servo 0.05` | Prints the time history with a yaw damper whose rudder lags behind it | 0 |
 | `volar bode plane.avl --control elevator --loop r=1` | plane.avl's elevator does not move its yaw rate | 1 |
 | `volar bode plane.avl --control elevator --loop q=0` | A gain of zero makes no loop | 2 |
 | `volar bode plane.avl --control flap` | plane.avl has no control named flap | 1 |
