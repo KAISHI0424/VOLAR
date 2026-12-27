@@ -231,6 +231,8 @@ suite("model tree", () => {
     // The panel open and drawn first, so that no drawing waits for it to load.
     a.results?.showTables(() => ({ heading: "before Run All Cases", tables: [], error: null, stale: false }));
     await until("the panel ready", () => (headings.includes("before Run All Cases") ? true : undefined));
+    // What an earlier test showed may have been drawn only now.
+    headings.length = 0;
     const sub = a.runner.onDidRun((e) => ran.push(e.case));
     // T1813: the status bar counts the cases as they run.
     const statusTexts: string[] = [];
