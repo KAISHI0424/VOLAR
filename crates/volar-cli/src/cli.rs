@@ -1907,6 +1907,12 @@ pub enum Command {
         /// r) in degrees and degrees per second instead of radians
         #[arg(long, requires = "feedback", conflicts_with_all = ["speed", "mass", "cg"])]
         degrees: bool,
+        /// With --loop: a washout filter in the loop, T s / (T s + 1) with
+        /// this time constant T in seconds: the damper lets a lasting state
+        /// through, such as the yaw rate of a steady turn, and acts on its
+        /// changes only. The filter has a mode of its own in the table
+        #[arg(long, value_name = "T", value_parser = positive, requires = "feedback", conflicts_with_all = ["speed", "mass", "cg"])]
+        washout: Option<f64>,
         /// Use the dynamics by Etkin's approximate expressions (decoupled
         /// longitudinal and lateral equations, principal inertias, no
         /// apparent mass), as the MODE menu's C command builds them

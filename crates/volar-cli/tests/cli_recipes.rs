@@ -183,7 +183,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 158);
+    assert_eq!(list.len(), 159);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -1024,6 +1024,26 @@ fn yaw_damper(page: &str, dir: &Path) {
     assert!(text.contains("# no mode turns unstable or stable\n"));
     let gain: f64 = line.rsplit(' ').next().unwrap().parse().unwrap();
     assert!(page.contains(&format!("So {:.3} degrees of rudder", -gain)));
+
+    // T3344: with a washout filter.
+    let slow = said(&format!("{locus} --loop r=0:-0.5:2 --washout 4"));
+    let goes = |text: &str| -> Vec<String> {
+        let lines = text.lines().filter(|l| l.contains(" goes from "));
+        lines.map(String::from).collect()
+    };
+    let [washed] = &goes(&slow)[..] else {
+        panic!("{slow}")
+    };
+    assert!(
+        page.contains(&format!("```text\n{washed}\n```\n")),
+        "{washed}"
+    );
+    let its: f64 = washed.rsplit(' ').next().unwrap().parse().unwrap();
+    assert!((its / gain - 1.0).abs() < 0.03, "{its} {gain}");
+    assert!(slow.contains("# the washout filter's own mode: re"));
+    let fast = said(&format!("{locus} --loop r=0:-1:11 --washout 0.3"));
+    assert_eq!(goes(&fast), [] as [String; 0]);
+    assert!(fast.contains("# the Dutch roll: level 2 (acceptable) from 0.000000e0 to -1.000000e0"));
 
     // The Dutch roll's damping ratio and level at the gains of a sweep.
     let rolls = |sweep: &str| -> Vec<(f64, String)> {

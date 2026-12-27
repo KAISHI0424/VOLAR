@@ -849,20 +849,21 @@ precision:
 `file`, `run` and `case` are as for `volar response --json`. `parameter` is
 the swept quantity (`velocity` for `--speed`, also with `--level`, `mass`,
 `X_cg` for `--cg` (T3287), or `gain` for `--loop`, with the damper's `control` and `state`, `q_deg` for `q`
-with `--degrees`, in `loop`; T3174), `columns` the table header's names in order (the parameter, then
+with `--degrees`, in `loop`, and with `--washout` the filter's time constant `washout` in seconds; T3174, T3344), `columns` the table header's names in order (the parameter, then
 `re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
 mode with no eigenvalue in a row (a complex pair split, or the value was
 dropped) is null there, where the table prints `-` (test.avl's run case
 swept with `--speed 1:200:5` shows some, T1394). `names` has an array per
 mode, the one of `re1` and `im1` first, with the mode's name at each value as
 `volar modes --json` has it (T3289); it is null where the series are, and it can
-change along the sweep, as the motion does. With `--crossings` (T3292),
+change along the sweep, as the motion does. The own mode of a `--washout` filter is
+named `filter`. With `--crossings` (T3292),
 `crossings` has an object per place where a mode turns unstable or stable: the
 swept `value`, the mode's `name` and `frequency` there (rad/s, 0 for a real
 root) and what it `turns`. With `--levels` (T3299), `levels` has the `category` and
 `class` and `mode_levels` an array per mode, as `names` does, with the mode's
 MIL-F-8785C level at each value (`one`, `two`, `three` or `worse`, as `volar modes
---json --levels` has it). With both (T3338), `level_changes` has an object per
+--json --levels` has it; null for a filter's own). With both (T3338), `level_changes` has an object per
 place where a mode changes its level: the swept `value`, the mode's `name` and the
 levels it goes `from` and `to`. `designs`, `force_options`
 and `no_apparent_mass` are as for `volar response --json` (T3030, T3177, T3138). With `--polars FILE`, `polars` names the side file, `clamped` the strips

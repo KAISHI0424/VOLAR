@@ -1263,8 +1263,25 @@ their levels.
 
 Two values are enough where a mode gets steadily better. A level that it only has
 somewhere in between shows with more of them, such as `r=0:-1:11`. This damper is
-an ideal one: it has no delay, and it also works against a steady turn. A real one
-needs some more gain, and a filter that lets the slow yaw rate of a turn through.
+an ideal one: it has no delay, so a real one needs some more gain.
+
+It also works against a steady turn, whose yaw rate it feels all the time. So yaw
+dampers have a washout filter, which lets a rate that lasts through and passes only
+its changes on. `--washout` puts one into the loop, here with a time constant of
+4 seconds, longer than the Dutch roll's period:
+
+```console
+$ volar locus b737.avl --control rudder --loop r=0:-0.5:2 --degrees --washout 4 --levels A,III --crossings
+```
+
+```text
+# the Dutch roll goes from level 2 (acceptable) to level 1 (satisfactory) at gain -4.380220e-2
+```
+
+The gain it takes is almost the same: a filter this slow hardly touches the Dutch
+roll. With one of 0.3 seconds, much faster than it, the Dutch roll stays of Level 2
+all the way to a gain of -1. The table has one mode more now, the filter's own, and a line under it says
+which one that is.
 
 The same command answers for a pitch damper, `--control elevator --loop q=...`, and
 for the center of gravity, `--cg`. Over a speed, see first which limit to believe

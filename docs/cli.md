@@ -735,6 +735,7 @@ Usage: `volar locus [OPTIONS] <--speed <FROM:TO:COUNT>|--mass <FROM:TO:COUNT>|--
 | `--control` | `<NAME>` |  | With --loop: the control that the damper moves (its name in the .avl file) |
 | `--loop` | `<STATE=FROM:TO:COUNT>` |  | Instead, sweep the gain of a damper, the loop of volar bode --loop: --control moves by minus the gain times this state (u, w, q, theta, v, p, r, phi, x, y, z or psi; an angle or rate in degrees with --degrees, else in radians), such as q=-1:0:11 |
 | `--degrees` |  |  | With --loop: take the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians |
+| `--washout` | `<T>` |  | With --loop: a washout filter in the loop, T s / (T s + 1) with this time constant T in seconds: the damper lets a lasting state through, such as the yaw rate of a steady turn, and acts on its changes only. The filter has a mode of its own in the table |
 | `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
 | `--rate-terms` |  |  | Add VOLAR's alpha-dot and beta-dot terms (from the lagged wake; not in AVL, those of the run case's trimmed state) to each row's system |
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |

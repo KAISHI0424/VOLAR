@@ -68,6 +68,11 @@
           "description": "The state's name as volar bode has it (an angle or a rate as NAME_deg with --degrees)",
           "type": "string",
           "minLength": 1
+        },
+        "washout": {
+          "description": "Only with --washout (T3344): the time constant of the washout filter in the loop, in seconds",
+          "type": "number",
+          "exclusiveMinimum": 0
         }
       },
       "required": [
@@ -108,7 +113,7 @@
       }
     },
     "names": {
-      "description": "One array per followed mode, in the order of the columns (re1 and im1 first): the mode's name at each value as volar modes names it (T3289), null where the table prints - or the eigenvector is missing. A name can change along the sweep.",
+      "description": "One array per followed mode, in the order of the columns (re1 and im1 first): the mode's name at each value as volar modes names it (T3289), filter for a washout filter's own (--washout, T3344), null where the table prints - or the eigenvector is missing. A name can change along the sweep.",
       "type": "array",
       "items": {
         "type": "array",
@@ -120,6 +125,7 @@
             "roll",
             "spiral",
             "roll_spiral",
+            "filter",
             null
           ]
         },
@@ -145,6 +151,7 @@
               "roll",
               "spiral",
               "roll_spiral",
+              "filter",
               null
             ]
           },
@@ -199,7 +206,7 @@
       "additionalProperties": false
     },
     "mode_levels": {
-      "description": "Only with --levels (T3299): one array per followed mode, as in names: the mode's MIL-F-8785C level at each value as volar modes --levels judges it, null where names is",
+      "description": "Only with --levels (T3299): one array per followed mode, as in names: the mode's MIL-F-8785C level at each value as volar modes --levels judges it, null where names is and for a washout filter's own mode",
       "type": "array",
       "items": {
         "type": "array",

@@ -2161,6 +2161,7 @@ fn locus<'py>(
             state: damper.map_or(0, |(_, _, row)| row),
             gains: values.clone(),
             degrees,
+            washout: None,
         })),
         (_, true) => Some(Swept::LevelSpeed(values.clone())),
         (_, false) => Some(Swept::Speed(values.clone())),
