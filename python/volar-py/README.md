@@ -248,6 +248,9 @@ one dict of arrays, such as `{"alpha": alphas, "delcon": rows}` with a row of
 `["state"]["alpha"]` (degrees), each control's `deflection`, and the
 surfaces with their strips. `elements=True` adds each vortex's Delta Cp, and
 `elements="gamma,force"` its circulation and force too.
+`elements="normalwash"` splits the flow through each control point by its
+source: how much of a tail's downwash the wing makes, and how much the
+fuselage.
 `alpha=5`, `beta=2` (degrees), `mach=0.3` and `controls={"elevator": -2}`
 set those directly instead of the run case's values, in
 `derivatives`, `hinge_moments`, `shear`, `loads` and `solve_table` too, and

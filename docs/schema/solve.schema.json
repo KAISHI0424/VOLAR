@@ -208,6 +208,50 @@
             "maxItems": 3
           }
         },
+        "normalwash": {
+          "type": "object",
+          "description": "Only with --elements=normalwash (T3237): the flow through each vortex's control point by its source, over the flight speed and along the strip's normal (a downwash on a wing is negative), front to back; the sources sum to zero where the flow is held along the surface",
+          "properties": {
+            "surfaces": {
+              "description": "From the vortices of each surface, in the order of the case's surfaces",
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/float"
+                }
+              }
+            },
+            "bodies": {
+              "description": "From the bodies; zeros without a body",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/float"
+              }
+            },
+            "onset": {
+              "description": "From the flight speed and the turn rates",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/float"
+              }
+            },
+            "controls": {
+              "description": "From the controls and design variables, which turn the normals",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/float"
+              }
+            }
+          },
+          "required": [
+            "surfaces",
+            "bodies",
+            "onset",
+            "controls"
+          ],
+          "additionalProperties": false
+        },
         "t_c": {
           "description": "Only with --critical-mach (T1338): the strip's thickness ratio, its sections' largest thickness over the chord",
           "$ref": "#/$defs/float"

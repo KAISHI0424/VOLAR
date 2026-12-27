@@ -8,6 +8,7 @@ New functions:
   strips, or several cases as one table. `solve(convergence=True)` compares
   them with a finer mesh, `solve(whole_angles=True)` with controls turned by
   their whole angles, and `solve(whole_angle_trim=True)` trims with them.
+  `solve(elements="normalwash")` shows what a tail's downwash comes from.
 - `volar.check`: a model file's warnings, counts and notes before solving, such
   as a tail whose downwash depends on the mesh.
 - `volar.mass`: a mass file's total mass, center of gravity and inertia, and

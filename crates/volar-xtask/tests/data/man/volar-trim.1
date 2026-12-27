@@ -82,7 +82,7 @@ Also print how far each trimmed case\*(Aqs CL and CDind are from their values on
 Also trim each case again with its controls (and design variables) turned by their whole angles, where AVL takes each deflection as a straight\-line change (VOLAR\*(Aqs own; see docs/trim.md), and print the angles, deflections and totals beside AVL\*(Aqs; with \-\-json, each case\*(Aqs `whole_angle_trim`
 .TP
 \fB\-\-elements\fR[=\fI<VALUES>\fR]
-Also print the vortex strengths and loads of each element (AVL\*(Aqs FE listing) after each trimmed case; with \-\-json, each strip gains its vortices\*(Aq Delta Cp as "dcp" and their places along the chord as "x_c", and with \-\-elements=gamma,force also their circulations over the flight speed as "gamma" and their forces [x, y, z] per unit dynamic pressure in geometry axes as "force"
+Also print the vortex strengths and loads of each element (AVL\*(Aqs FE listing) after each trimmed case; with \-\-json, each strip gains its vortices\*(Aq Delta Cp as "dcp" and their places along the chord as "x_c", and with \-\-elements=gamma,force also their circulations over the flight speed as "gamma" and their forces [x, y, z] per unit dynamic pressure in geometry axes as "force"; normalwash adds the flow through each control point by its source (each surface, the bodies, the flight speed and the turned controls), which shows what a tail\*(Aqs downwash comes from
 .TP
 \fB\-\-mrf\fR \fI<DIR>\fR
 Also write AVL\*(Aqs machine\-readable files of each trimmed case (ft\-N.txt, st\-N.txt, sb\-N.txt, sm\-N.txt, fn\-N.txt and fs\-N.txt for run case N) into this folder, made if missing, as `volar solve \-\-mrf` does

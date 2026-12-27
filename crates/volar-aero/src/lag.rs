@@ -68,6 +68,24 @@ pub fn body_normalwash(mesh: &Mesh, at_control: &[Vec3], unit: usize) -> Vec<f64
     rows.map(|(v, w)| w[unit].dot(v.normal_control)).collect()
 }
 
+/// The flow through the lattice at a solved state by its source (T3237,
+/// [`crate::Prepared::normalwash_parts`]): over the flight speed, per
+/// control point along its own normal, so a downwash on a wing is negative.
+/// On every row that holds `V.n` the parts sum to zero.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NormalwashParts {
+    /// From the vortices of each surface, as [`surface_normalwash`].
+    pub surfaces: Vec<Vec<f64>>,
+    /// From the bodies' sources and doublets; zeros without a body.
+    pub bodies: Vec<f64>,
+    /// From the flight speed and the turn rates.
+    pub onset: Vec<f64>,
+    /// What the controls and design variables add by turning the normals in
+    /// the onset and the bodies' flow (as AVL has it: a straight line in the
+    /// deflection, the vortices' own flow along the turned normals left out).
+    pub controls: Vec<f64>,
+}
+
 /// One upstream-downstream surface pair and its lag distances.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LagPair {

@@ -1156,6 +1156,26 @@ fn solve_outputs() {
         *bad.pointer_mut(&format!("/cases/0/bodies{at}")).unwrap() = wrong.clone();
         assert!(check_against(&bad, &s).is_some(), "bodies{at} {wrong}");
     }
+    // T3237: --elements=normalwash adds the flow by its source.
+    let v = volar(
+        &dir,
+        &["solve", "--json", "--elements=normalwash", "bd.avl"],
+    );
+    if let Some(e) = check_against(&v, &s) {
+        panic!("bd --elements=normalwash: {e}");
+    }
+    for (at, wrong) in [
+        ("", json!([])),
+        ("/surfaces/0", json!(1.0)),
+        ("/bodies", json!(null)),
+        ("/onset/0", json!([1.0])),
+        ("/controls", json!(0.0)),
+    ] {
+        let mut bad = v.clone();
+        let at = format!("/cases/0/surfaces/0/strips/0/normalwash{at}");
+        *bad.pointer_mut(&at).unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{at} {wrong}");
+    }
     // T2655: --elements=gamma,force adds the circulations and forces.
     let v = volar(
         &dir,

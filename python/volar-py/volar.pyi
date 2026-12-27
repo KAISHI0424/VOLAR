@@ -165,12 +165,20 @@ class _Deflection(TypedDict):
     name: str
     deflection: float
 
+class _Normalwash(TypedDict):
+    surfaces: list[list[float]]
+    bodies: list[float]
+    onset: list[float]
+    controls: list[float]
+
 class _StripElements(TypedDict, total=False):
     dcp: list[float]
     x_c: list[float]
     # Only with `elements="gamma,force"` (T2693).
     gamma: list[float]
     force: list[list[float]]
+    # Only with `elements="normalwash"`.
+    normalwash: _Normalwash
     # Only with `critical_mach=True` (T2677).
     t_c: float
     sweep: float

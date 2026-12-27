@@ -7,6 +7,7 @@
 //! - `volar loads --json`'s surface loads (q 1) are the same forces.
 //! - With the two keys taken out the JSON is `--elements`' own, either
 //!   name alone gives its key only, and `--elements=dcp` is `--elements`.
+//! - `normalwash` (T3237) sums to zero over its sources.
 //! - Other names, and the two without `--json`, are refused.
 
 use std::path::Path;
@@ -151,6 +152,95 @@ fn the_values_are_the_librarys() {
     assert_eq!((cases, vortices), (20, 10154));
 }
 
+/// T3237: `--elements=normalwash` gives the flow through each control point
+/// by its source: the library's numbers, which sum to zero (every row of
+/// these four samples holds `V.n`), one list per surface of the case; without
+/// it the JSON is `--elements`' own.
+#[test]
+fn the_normalwash_by_its_source() {
+    let dir = runs_dir();
+    let (mut points, mut turned, mut of_bodies) = (0, 0, 0);
+    for name in ["bd", "supra", "b737", "plane"] {
+        let c = volar_io::case::load(&dir.join(format!("{name}.avl"))).unwrap();
+        let mesh = Mesh::from_avl(&c.avl, &dir, false).unwrap();
+        let file = format!("{name}.avl");
+        for command in ["solve", "trim"] {
+            let run = |e: &str| json(&dir, &[command, &file, "--json", "-q", "--case=all", e]);
+            let v = run("--elements=normalwash");
+            for c in v["cases"].as_array().unwrap() {
+                let surfaces = c["surfaces"].as_array().unwrap().len();
+                let mut rows: Vec<Vec<f64>> = Vec::new();
+                for t in strips(c) {
+                    let w = &t["normalwash"];
+                    let n = t["dcp"].as_array().unwrap().len();
+                    let per = w["surfaces"].as_array().unwrap();
+                    assert_eq!(per.len(), surfaces, "{name}");
+                    let list = |v: &Value| -> Vec<f64> {
+                        let v = v.as_array().unwrap();
+                        assert_eq!(v.len(), n, "{name}");
+                        v.iter().map(|x| x.as_f64().unwrap()).collect()
+                    };
+                    let mut lists: Vec<Vec<f64>> = per.iter().map(list).collect();
+                    lists.extend(["bodies", "onset", "controls"].map(|k| list(&w[k])));
+                    rows.extend((0..n).map(|i| lists.iter().map(|l| l[i]).collect()));
+                }
+                assert_eq!(rows.len(), mesh.vortices.len());
+                let peak = rows.iter().flatten().fold(0.0f64, |m, w| m.max(w.abs()));
+                assert!(peak > 0.01, "{name}: {peak}");
+                for (i, r) in rows.iter().enumerate() {
+                    let left: f64 = r.iter().sum();
+                    assert!(left.abs() <= 1e-12 * peak, "{name} {i}: {left} of {peak}");
+                }
+                points += rows.len();
+                turned += rows.iter().filter(|r| r[surfaces + 2] != 0.0).count();
+                of_bodies += rows.iter().filter(|r| r[surfaces] != 0.0).count();
+            }
+            assert_eq!(without(v, &["normalwash"]), run("--elements"), "{name}");
+        }
+    }
+    assert!(points > 10_000, "{points}");
+    assert!(turned > 100 && of_bodies > 1000, "{turned} {of_bodies}");
+}
+
+/// The table of docs/cli-json.md's section on a tail's downwash: b737's
+/// middle strip of `Stab`, averaged along the chord, by source.
+#[test]
+fn the_pages_table_of_a_tails_downwash() {
+    let args = ["solve", "b737.avl", "--json", "-q", "--elements=normalwash"];
+    let v = json(&runs_dir(), &args);
+    let surfaces = v["cases"][0]["surfaces"].as_array().unwrap();
+    let name = |s: &Value| s["name"].as_str().unwrap().to_string();
+    let stab = surfaces.iter().find(|s| name(s) == "Stab").unwrap();
+    let strips = stab["strips"].as_array().unwrap();
+    let w = &strips[strips.len() / 2]["normalwash"];
+    let mean = |v: &Value| {
+        let v = v.as_array().unwrap();
+        let sum: f64 = v.iter().map(|x| x.as_f64().unwrap()).sum();
+        (sum / v.len() as f64).to_degrees()
+    };
+    let from = |start: &str| -> f64 {
+        let lists = w["surfaces"].as_array().unwrap();
+        let of = surfaces.iter().zip(lists);
+        of.filter(|(s, _)| name(s).starts_with(start))
+            .map(|(_, l)| mean(l))
+            .sum()
+    };
+    assert_eq!(mean(&w["bodies"]), 0.0);
+    let want = [
+        mean(&w["onset"]),
+        mean(&w["controls"]),
+        from("Wing"),
+        from("Fuselage"),
+        from("Nacelle"),
+        from("Stab"),
+    ];
+    let page = volar_testdata::doc_text("docs/cli-json.md");
+    let (_, table) = page.split_once("| From | Angle |\n|---|---|\n").unwrap();
+    let rows = table.lines().take_while(|l| l.starts_with('|'));
+    let got: Vec<&str> = rows.map(|l| l.split('|').nth(2).unwrap().trim()).collect();
+    assert_eq!(got, want.map(|x| format!("{x:.2}")));
+}
+
 #[test]
 fn volar_loads_lists_the_same_forces() {
     let dir = runs_dir();
@@ -180,13 +270,13 @@ fn refusals() {
             (
                 &["--json", "--elements=gamma,lift"][..],
                 2,
-                "`lift` is not one of dcp, gamma, force",
+                "`lift` is not one of dcp, gamma, force, normalwash",
             ),
             (&["--json", "--elements="], 2, "is not one of dcp"),
             (
                 &["--elements=force"],
                 1,
-                "--elements=gamma,force adds to the JSON: give --json too\n",
+                "--elements=gamma,force,normalwash adds to the JSON: give --json too\n",
             ),
         ] {
             let out = volar(&dir, &[&[command, "plane.avl"], args].concat());

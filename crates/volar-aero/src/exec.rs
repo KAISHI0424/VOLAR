@@ -2983,6 +2983,50 @@ impl Prepared {
         Ok(gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow).gam)
     }
 
+    /// VOLAR's own (T3237): the flow through the lattice at `point` by its
+    /// source, each surface's vortices, the bodies, the flight speed with
+    /// the turn rates, and the turned controls.
+    ///
+    /// # Errors
+    /// As [`Prepared::vortex_forces`].
+    pub fn normalwash_parts(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<crate::lag::NormalwashParts, SolveError> {
+        let gam = self.circulations(mesh, point, deldes)?;
+        let vinf = vinfab(point.alpha, point.beta).v;
+        let w = point.wrot;
+        let flow = [vinf.x, vinf.y, vinf.z, w.x, w.y, w.z];
+        let units = crate::unit::UNITS;
+        let of_bodies = self.body_velocities();
+        let n = mesh.vortices.len();
+        let mut parts = crate::lag::NormalwashParts {
+            surfaces: crate::lag::surface_normalwash(mesh, &self.aic, &gam),
+            bodies: Vec::with_capacity(n),
+            onset: Vec::with_capacity(n),
+            controls: Vec::with_capacity(n),
+        };
+        for (i, v) in mesh.vortices.iter().enumerate() {
+            let mut onset = Vec3::ZERO;
+            let mut body = Vec3::ZERO;
+            for (u, f) in flow.iter().enumerate() {
+                onset += crate::unit::unit_velocity(mesh, i, u, point.xyz_ref, None) * *f;
+                if let Some(b) = of_bodies {
+                    body += b[i * units + u] * *f;
+                }
+            }
+            let turned = (v.normal_control_d.iter().zip(&point.delcon))
+                .chain(v.normal_control_g.iter().zip(deldes))
+                .fold(Vec3::ZERO, |sum, (e, d)| sum + *e * *d);
+            parts.onset.push(onset.dot(v.normal_control));
+            parts.bodies.push(body.dot(v.normal_control));
+            parts.controls.push((onset + body).dot(turned));
+        }
+        Ok(parts)
+    }
+
     /// The influence matrices of an off-body survey at `points`
     /// ([`crate::offbody::off_body_matrices`]) at this setup's Mach number,
     /// image planes and vortex cores. The bodies' rotational part is about

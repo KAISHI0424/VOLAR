@@ -4626,8 +4626,10 @@ impl ElementsArg {
 /// `dcp` and `x_c`, as `--elements` gives them; `elements="gamma,force"`
 /// (or one of the two) adds their circulations over the flight speed,
 /// `gamma`, and their forces `[x, y, z]` per unit dynamic pressure in
-/// geometry axes, `force`. A case that is not there
-/// or can't be solved raises ValueError with the message `volar solve`
+/// geometry axes, `force`; `elements="normalwash"` adds `normalwash`, the
+/// flow through each control point by its source: a list per surface
+/// (`surfaces`), `bodies`, `onset` (the flight speed) and `controls`, over
+/// the flight speed and along the normal. A case that is not there or can't be solved raises ValueError with the message `volar solve`
 /// prints.
 /// `case=None` gives every run case's dict, in a list, and a list of cases
 /// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file

@@ -2391,7 +2391,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
     columns = volar.sweep("s.toml")
     assert all(math.isnan(x) for x in columns["CL"]) and len(columns["CL"]) == 2
     assert all(e.startswith("Cannot trim.  Alpha too large.  a = ") for e in columns["error"])
-    [path] = volar.sensitivities("s.toml", ["Mach"])["paths"]
+    [path] = volar.sensitivities("s.toml", ["Cref"])["paths"]
     assert path["derivatives"] is None and path["error"] == columns["error"][0].rstrip()
 
     # Every other public function solves no run case.
@@ -4684,7 +4684,7 @@ def test_sweep_first_between_equals_the_cli(tmp_path):
 @pytest.mark.parametrize("sample", ["plane", "bd", "b737"])
 def test_solve_elements_equal_the_cli(sample):
     avl = RUNS / f"{sample}.avl"
-    for names in ["gamma,force", "gamma", "force,dcp", "dcp"]:
+    for names in ["normalwash", "gamma,force", "gamma", "force,dcp", "dcp"]:
         want = derivs_json(avl, "--case=all", f"--elements={names}", command="solve")["cases"]
         assert volar.solve(avl, None, elements=names) == want
     assert volar.solve(avl, None, elements=True) == want
@@ -4702,7 +4702,7 @@ def test_solve_elements_refusals():
     avl = RUNS / "plane.avl"
     with pytest.raises(ValueError) as e:
         volar.solve(avl, elements="gamma,lift")
-    assert str(e.value) == "`lift` is not one of dcp, gamma, force"
+    assert str(e.value) == "`lift` is not one of dcp, gamma, force, normalwash"
     with pytest.raises(TypeError):
         volar.solve(avl, elements=["gamma"])
 

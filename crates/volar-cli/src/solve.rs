@@ -120,7 +120,9 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         ExitCode::FAILURE
     };
     if !listings.json && listings.elements.is_some_and(|e| e.needs_json()) {
-        return fail("--elements=gamma,force adds to the JSON: give --json too".to_string());
+        return fail(
+            "--elements=gamma,force,normalwash adds to the JSON: give --json too".to_string(),
+        );
     }
     // `volar loads`, `survey` and `pressures` for several cases (T942,
     // T3033): `--output` is a folder.

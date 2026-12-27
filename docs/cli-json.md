@@ -445,7 +445,10 @@ Each case holds:
   `--elements=gamma,force` (T2655; either name alone too) also `gamma`,
   each vortex's circulation over the flight speed in the geometry's length
   unit, and `force`, its force `[x, y, z]` per unit dynamic pressure in
-  geometry axes, as `volar loads` lists it for `q` 1; with `--critical-mach`
+  geometry axes, as `volar loads` lists it for `q` 1; with
+  `--elements=normalwash` (T3237) also `normalwash`,
+  [what the flow through its control points comes from](#what-a-tails-downwash-comes-from-t3237);
+  with `--critical-mach`
   (T1338) also `t_c`, its thickness ratio, `sweep`, the size of its
   quarter-chord sweep in degrees, and `mcr`, its critical Mach number
   from Korn's equation at its `cl` with the top-level `kappa`; with
@@ -456,6 +459,33 @@ Each case holds:
 Any other error (a file that can't be read or is refused, a run case that
 doesn't exist) prints the text's message on stderr, no JSON, and exit
 code 1.
+
+### What a tail's downwash comes from (T3237)
+
+`--elements=normalwash` gives each strip an object `normalwash`: the flow
+through each of its control points, over the flight speed and along the
+strip's own normal, by its source. `surfaces` has one list per surface, in
+the order of the case's `surfaces`, `bodies` is from the bodies, `onset`
+from the flight speed and the turn rates, and `controls` from the turned
+controls and design variables. The normal of a wing points up, so a downwash
+is negative; times 57.3 a value is an angle in degrees. The lattice lets no
+flow through the surface, so the sources sum to zero at every control point
+(a surface with `NOWAKE` aside).
+
+On b737's sample case, at 1.92 degrees angle of attack, the middle strip of
+the right half of the tail (averages along the chord, in degrees):
+
+| From | Angle |
+|---|---|
+| the flight speed and the tail's incidence | 1.89 |
+| the elevator | 0.29 |
+| both halves of the wing | -2.63 |
+| the fuselage's four surfaces | 0.81 |
+| the two nacelles | -0.12 |
+| the tail itself | -0.25 |
+
+The wing takes away more than the angle of attack gives, and the fuselage
+gives back a third of that.
 
 `volar compare FIRST.json SECOND.json` (T2960) puts two such files side by
 side: each number of both and its change, by run case and by surface name;
@@ -470,7 +500,8 @@ the converged `state`, `controls` and `totals`, the surfaces and strips,
 and `trim`, EXEC's Newton steps (one step for a case that needs no
 trim). A case whose trim fails is listed under `skipped` with AVL's
 message (exit code 1). `--elements` adds each strip's `dcp` (T1692), and
-`--elements=gamma,force` the two values more (T2655).
+`--elements=gamma,force` the two values more (T2655), and
+`--elements=normalwash` the flow by its source (T3237).
 For `plane.avl` (trimmed in 3 steps), shortened (`...`):
 
 ```text

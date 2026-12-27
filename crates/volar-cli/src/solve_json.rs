@@ -277,11 +277,13 @@ pub struct Elements {
     pub gamma: bool,
     /// `force`: each vortex's force.
     pub force: bool,
+    /// `normalwash`: the flow through each control point by its source.
+    pub normalwash: bool,
 }
 
 impl Elements {
-    /// `--elements`' value: `dcp` (what it always gives), `gamma` and
-    /// `force`, separated by commas.
+    /// `--elements`' value: `dcp` (what it always gives), `gamma`, `force`
+    /// and `normalwash`, separated by commas.
     ///
     /// # Errors
     /// The message for any other name.
@@ -292,7 +294,12 @@ impl Elements {
                 "dcp" => {}
                 "gamma" => e.gamma = true,
                 "force" => e.force = true,
-                _ => return Err(format!("`{name}` is not one of dcp, gamma, force")),
+                "normalwash" => e.normalwash = true,
+                _ => {
+                    return Err(format!(
+                        "`{name}` is not one of dcp, gamma, force, normalwash"
+                    ));
+                }
             }
         }
         Ok(e)
@@ -301,7 +308,7 @@ impl Elements {
     /// Whether it asks for more than `dcp`, which only the JSON gives.
     #[must_use]
     pub fn needs_json(self) -> bool {
-        self.gamma || self.force
+        self.gamma || self.force || self.normalwash
     }
 }
 
@@ -343,7 +350,8 @@ pub(crate) fn for_each_strip<T>(case: &mut Value, rows: &[T], mut f: impl FnMut(
 
 /// Adds each strip's `gamma` (its vortices' circulations over the flight
 /// speed, front to back, in the geometry's length unit) and `force` (their
-/// forces `[x, y, z]` per unit dynamic pressure, geometry axes) to
+/// forces `[x, y, z]` per unit dynamic pressure, geometry axes) and
+/// `normalwash` (the flow through its control points by source, T3237) to
 /// [`solve_json`]'s object, as `wanted` names them, from `prep`, a setup
 /// that serves `point`.
 ///
@@ -365,6 +373,10 @@ pub fn add_elements_json(
         .force
         .then(|| prep.vortex_forces(mesh, point, deldes))
         .transpose()?;
+    let wash = wanted
+        .normalwash
+        .then(|| prep.normalwash_parts(mesh, point, deldes))
+        .transpose()?;
     let surfaces = value["surfaces"].as_array_mut().into_iter().flatten();
     for strip in surfaces.flat_map(|s| s["strips"].as_array_mut().into_iter().flatten()) {
         let number_of = strip["number"]
@@ -378,10 +390,20 @@ pub fn add_elements_json(
             strip["gamma"] = g[range.clone()].iter().map(|x| number(*x)).collect();
         }
         if let Some(f) = &force {
-            strip["force"] = f[range]
+            strip["force"] = f[range.clone()]
                 .iter()
                 .map(|f| json!([number(f.force.x), number(f.force.y), number(f.force.z)]))
                 .collect();
+        }
+        if let Some(w) = &wash {
+            let list =
+                |v: &[f64]| -> Value { v[range.clone()].iter().map(|x| number(*x)).collect() };
+            strip["normalwash"] = json!({
+                "surfaces": w.surfaces.iter().map(|s| list(s)).collect::<Vec<_>>(),
+                "bodies": list(&w.bodies),
+                "onset": list(&w.onset),
+                "controls": list(&w.controls),
+            });
         }
     }
     Ok(())
