@@ -1949,6 +1949,12 @@ pub enum Command {
         /// the mode's name and frequency (crossings in the JSON)
         #[arg(long, conflicts_with = "trim_each")]
         crossings: bool,
+        /// Under the table, each mode's MIL-F-8785C level along the sweep for
+        /// a flight-phase category and aircraft class (CAT,CLASS as for volar
+        /// modes --levels, such as A,IIL), so that it shows between which
+        /// values a mode changes it (levels and mode_levels in the JSON)
+        #[arg(long, value_name = "CAT,CLASS", value_parser = levels)]
+        levels: Option<Levels>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]

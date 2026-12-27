@@ -688,21 +688,8 @@ pub fn run(
             v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }
         // T1914: the category and class the levels are for, as the option names them.
-        if let Some((cat, class)) = levels {
-            use volar_dyn::hq::{AircraftClass as K, Category as C};
-            let cat = match cat {
-                C::A => "A",
-                C::B => "B",
-                C::C => "C",
-            };
-            let class = match class {
-                K::I => "I",
-                K::IIL => "IIL",
-                K::IIC => "IIC",
-                K::III => "III",
-                K::IV => "IV",
-            };
-            v["levels"] = serde_json::json!({"category": cat, "class": class});
+        if let Some(l) = levels {
+            v["levels"] = volar_cli::modes_json::levels_json(l);
         }
         match lag {
             LagModel::X => {}

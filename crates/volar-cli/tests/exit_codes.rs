@@ -196,7 +196,7 @@ fn every_row_gives_its_code() {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 266);
+    assert_eq!(rows.len(), 268);
     assert_eq!(untrim_rows, 3);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",

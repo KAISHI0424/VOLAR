@@ -4474,6 +4474,24 @@ fn locus_outputs() {
             }
             if extra.is_empty() {
                 assert_mutations_fail(&v, &s, "locus");
+                // T3299: with the modes' levels.
+                let v: Value =
+                    serde_json::from_str(&run(
+                        &[&args[..], &["--json", "--levels", "A,IIL"]].concat()
+                    ))
+                    .unwrap();
+                assert_eq!(check_against(&v, &s), None, "{args:?}");
+                assert_eq!(v["levels"], json!({"category": "A", "class": "IIL"}));
+                for (at, wrong) in [
+                    ("/levels/class", json!("II-L")),
+                    ("/levels/category", json!("D")),
+                    ("/mode_levels/0/0", json!(1)),
+                    ("/mode_levels/0", json!([])),
+                ] {
+                    let mut bad = v.clone();
+                    *bad.pointer_mut(at).unwrap() = wrong;
+                    assert!(check_against(&bad, &s).is_some(), "{at}");
+                }
                 assert!(v.get("polars").is_none() && v.get("clamped").is_none());
             } else {
                 assert_eq!(v["polars"], json!("test.polars"));

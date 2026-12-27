@@ -243,6 +243,26 @@ impl Hq {
     }
 }
 
+/// The category and class of `levels` as `--levels` names them (T1914): the
+/// `levels` of `volar modes --json` and `volar locus --json`.
+#[must_use]
+pub fn levels_json(levels: Levels) -> serde_json::Value {
+    use volar_dyn::hq::{AircraftClass as K, Category as C};
+    let category = match levels.0 {
+        C::A => "A",
+        C::B => "B",
+        C::C => "C",
+    };
+    let class = match levels.1 {
+        K::I => "I",
+        K::IIL => "IIL",
+        K::IIC => "IIC",
+        K::III => "III",
+        K::IV => "IV",
+    };
+    serde_json::json!({"category": category, "class": class})
+}
+
 /// T2238: a level's meaning, [`volar_aero::sweep::LEVEL_WORDS`]
 /// (`"acceptable"` for Level 2).
 #[must_use]

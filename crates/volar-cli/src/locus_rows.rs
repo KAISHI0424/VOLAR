@@ -2,17 +2,21 @@
 //! the Python module gives the same, T3036): the eigenvalues of a run case's
 //! system over a sweep of the flight speed, the mass or a damper's gain.
 
+use volar_dyn::hq::{Level, mode_level};
 use volar_dyn::lagterms::with_rate_terms;
 use volar_dyn::locus::{
     LocusCrossing, LocusError, LocusRow, gain_locus, inputs_locus, inputs_locus_with,
     level_speed_inputs, locus_crossings, mass_inputs, sweep_inputs, systems_locus,
 };
+use volar_dyn::names::{ModeInfo, ModeName};
 use volar_dyn::response::{
     ANGLE_STATES, CSV_HEADER, CSV_HEADER_DEG, bode_summary, closed_loop, log_frequencies,
 };
 use volar_dyn::sysmat::{Missing, StateSpace, SysInputs, appmat, ip, sysmat};
 
+use crate::cli::Levels;
 use crate::dynamics::{CaseSystem, LagModel, Loaded, cg_row_systems, polar_row_systems};
+use crate::modes_json::{level_meaning, levels_json};
 
 /// What the locus sweeps, and its values.
 #[derive(Debug, Clone)]
@@ -248,6 +252,81 @@ fn gain_rows(
         row.value = *gain;
     }
     Ok(rows)
+}
+
+/// The MIL-F-8785C level of each mode at each value of a locus (T3299), as
+/// `volar modes --levels` judges it: `volar locus --json`'s `levels` (the
+/// category and class) and `mode_levels` (an array per followed mode, null
+/// where `names` is).
+pub fn add_levels_json(v: &mut serde_json::Value, rows: &[LocusRow], levels: Levels) {
+    let width = rows.first().map_or(0, |r| r.infos.len());
+    let level = |info: &Option<ModeInfo>| info.map(|i| mode_level(&i, levels.0, levels.1));
+    v["levels"] = levels_json(levels);
+    v["mode_levels"] = (0..width)
+        .map(|c| {
+            let of = rows.iter().map(|r| level(&r.infos[c]));
+            serde_json::json!(of.collect::<Vec<_>>())
+        })
+        .collect();
+}
+
+/// The lines under the table of [`LocusRow`]s that say each mode's level over
+/// the swept `parameter` (T3299), in the order in which the modes first come:
+/// the values from which and to which it keeps one, so that it changes
+/// between the end of one and the start of the next. Of several modes of one
+/// name at a value (an overdamped short period's two real roots), the worst
+/// level counts.
+#[must_use]
+pub fn levels_text(parameter: &str, rows: &[LocusRow], levels: Levels) -> String {
+    let class = serde_json::to_value(levels.1).expect("a class serializes");
+    let mut out = format!(
+        "# MIL-F-8785C levels over {parameter}, category {:?}, class {}\n",
+        levels.0,
+        class.as_str().unwrap_or("?")
+    );
+    let mut names: Vec<ModeName> = Vec::new();
+    for name in rows.iter().flat_map(|r| r.names.iter().flatten()) {
+        if !names.contains(name) {
+            names.push(*name);
+        }
+    }
+    for name in names {
+        // The spans of one level: its first and last value.
+        let mut spans: Vec<(Level, f64, f64)> = Vec::new();
+        let mut before = None;
+        for r in rows {
+            let its = r.infos.iter().flatten().filter(|i| i.name == name);
+            let now = its.map(|i| mode_level(i, levels.0, levels.1)).max();
+            match (now, spans.last_mut()) {
+                (Some(level), Some(last)) if before == now => {
+                    debug_assert_eq!(last.0, level);
+                    last.2 = r.value;
+                }
+                (Some(level), _) => spans.push((level, r.value, r.value)),
+                (None, _) => {}
+            }
+            before = now;
+        }
+        let spans: Vec<String> = (spans.iter())
+            .map(|(level, from, to)| {
+                let words = level_meaning(*level);
+                let level = match level {
+                    Level::One => format!("level 1 ({words})"),
+                    Level::Two => format!("level 2 ({words})"),
+                    Level::Three => format!("level 3 ({words})"),
+                    Level::Worse => words.to_string(),
+                };
+                let place = if from == to {
+                    format!("at {from:.6e}")
+                } else {
+                    format!("from {from:.6e} to {to:.6e}")
+                };
+                format!("{level} {place}")
+            })
+            .collect();
+        out.push_str(&format!("# the {}: {}\n", name.label(), spans.join(", ")));
+    }
+    out
 }
 
 /// How the rows of a sweep get their systems, and the rate terms' refusal

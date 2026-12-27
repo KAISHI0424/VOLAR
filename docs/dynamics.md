@@ -215,7 +215,10 @@ of gravity (`volar locus --cg`, T3287) trims the case again at every place, so i
 limit is one too: each row is `volar modes` for a run file with that `X_cg`.
 b737's short period, the pair -0.68 +/- 1.43i with the center of gravity at 66, is two
 real roots at 70, one of them unstable: the neutral point is at 68.11. With
-`--crossings` it says where the airplane turns unstable, at 68.09 (T3304).
+`--crossings` it says where the airplane turns unstable, at 68.09 (T3304). With
+`--levels C,III` it says under the table from which place to which each mode keeps
+its flying-qualities level (below; T3299): the short period is worse than Level 3
+from 70 on.
 
 ### Flying-qualities levels
 

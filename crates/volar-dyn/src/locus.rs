@@ -6,7 +6,7 @@
 use crate::eigen::{
     ETOL, EigenError, Eigenvalue, eigenmodes, eigenvalues, moving_modes, pair_with_data,
 };
-use crate::names::{ModeName, mode_infos};
+use crate::names::{ModeInfo, ModeName, mode_infos};
 use crate::response::closed_loop;
 use crate::sysmat::{Missing, NSYS, StateSpace, SysInputs, ip, sysmat};
 use volar_math::Portable;
@@ -26,6 +26,9 @@ pub struct LocusRow {
     /// no eigenvector to name it by. A column can change its name along the
     /// sweep, as its eigenvalue's motion does.
     pub names: Vec<Option<ModeName>>,
+    /// Each eigenvalue's mode with its frequency, damping and time scales, as
+    /// `names` has its name (T3299).
+    pub infos: Vec<Option<ModeInfo>>,
 }
 
 /// Why a root locus stopped.
@@ -293,11 +296,16 @@ fn roots_of(
     Ok(found)
 }
 
-/// An eigenvalue and its mode's name, if it has an eigenvector.
-type Named = (Eigenvalue, Option<ModeName>);
+/// An eigenvalue and its named mode, if it has an eigenvector.
+type Named = (Eigenvalue, Option<ModeInfo>);
+
+/// The mode's name of a [`Named`].
+fn name_of(n: &Named) -> Option<ModeName> {
+    n.1.map(|info| info.name)
+}
 
 /// The eigenvalues of `a`, the system of the inputs `p` (with a loop closed
-/// or not), each with its mode's name; with `all`, those under AVL's size limit
+/// or not), each with its named mode; with `all`, those under AVL's size limit
 /// too. By real part, the positive imaginary part of a pair first.
 fn named(a: &[[f64; NSYS]; NSYS], p: &SysInputs, all: bool) -> Result<Vec<Named>, EigenError> {
     let vee = p.parval[ip::VEE];
@@ -315,7 +323,7 @@ fn named(a: &[[f64; NSYS]; NSYS], p: &SysInputs, all: bool) -> Result<Vec<Named>
     let theirs: Vec<Eigenvalue> = modes.iter().map(|m| m.value).collect();
     let mut names = vec![None; values.len()];
     for &(i, j, _) in &pair_with_data(&values, &theirs).pairs {
-        names[i] = Some(infos[j].name);
+        names[i] = Some(infos[j]);
     }
     Ok(values.into_iter().zip(names).collect())
 }
@@ -335,7 +343,10 @@ fn followed(
         out.push(LocusRow {
             value,
             eigenvalues: columns.iter().map(|c| c.map(|(e, _)| e)).collect(),
-            names: columns.iter().map(|c| c.and_then(|(_, n)| n)).collect(),
+            names: (columns.iter())
+                .map(|c| c.as_ref().and_then(name_of))
+                .collect(),
+            infos: columns.iter().map(|c| c.and_then(|(_, n)| n)).collect(),
         });
     }
     // Earlier rows get empty cells for the columns started later.
@@ -343,6 +354,7 @@ fn followed(
     for r in &mut out {
         r.eigenvalues.resize(width, None);
         r.names.resize(width, None);
+        r.infos.resize(width, None);
     }
     Ok(out)
 }
@@ -354,8 +366,8 @@ fn followed(
 /// ([`reals_by_name`]).
 fn follow(prev: &LocusRow, found: &[Named]) -> Vec<Option<Named>> {
     let width = prev.eigenvalues.len();
-    let named = |c: usize| Some((c, prev.eigenvalues[c]?, prev.names[c]));
-    let before: Vec<(usize, Eigenvalue, Option<ModeName>)> = (0..width).filter_map(named).collect();
+    let named = |c: usize| Some((c, prev.eigenvalues[c]?, prev.infos[c]));
+    let before: Vec<(usize, Eigenvalue, Option<ModeInfo>)> = (0..width).filter_map(named).collect();
     let known: Vec<Eigenvalue> = before.iter().map(|b| b.1).collect();
     let values: Vec<Eigenvalue> = found.iter().map(|(e, _)| *e).collect();
     let pairing = pair_with_data(&values, &known);
@@ -420,12 +432,12 @@ fn reals_by_name(found: &[Named], known: &[Named], places: &mut [(usize, usize)]
     let new: Vec<usize> = ks.iter().map(|&k| places[k].0).collect();
     let old: Vec<usize> = ks.iter().map(|&k| places[k].1).collect();
     let count = |of: &[Named], at: &[usize], name: Option<ModeName>| {
-        at.iter().filter(|&&k| of[k].1 == name).count()
+        at.iter().filter(|&&k| name_of(&of[k]) == name).count()
     };
     // The names that stay come first, each on its own; the rest is one group.
     let ordered = |of: &[Named], at: &[usize]| {
         let group = |k: usize| {
-            let name = of[k].1;
+            let name = name_of(&of[k]);
             let stays = count(found, &new, name) == count(known, &old, name);
             name.filter(|_| stays).map_or(u8::MAX, |n| n as u8)
         };
@@ -641,7 +653,7 @@ pub fn locus_crossings(
                 let same = theirs
                     .iter()
                     .min_by(|(a, _), (b, _)| far(a).total_cmp(&far(b)));
-                crossing.name = same.and_then(|(_, n)| *n);
+                crossing.name = same.and_then(name_of);
             }
             out.push(crossing);
             match hi {
