@@ -28,6 +28,7 @@ import {
   LEVEL_MEANINGS,
   MODE_REQUIREMENTS,
   CONVERGENCE_TABLE,
+  WHOLE_ANGLES_TABLE,
   MODES_TABLE,
   NO_APPARENT_MASS,
   SHEAR_TABLE,
@@ -298,6 +299,50 @@ test("T2827: the mesh convergence table is volar solve --convergence's block", (
   const plain = resultTables(load("bd"), 1).tables;
   for (const none of [undefined, null, {}]) {
     assert.deepStrictEqual(with_(none), plain);
+  }
+});
+
+test("T3245: the whole angles table is volar trim --whole-angles' block", () => {
+  // docs/cli-recipes.md's block: b737 at CL 1 with its flap at 10 degrees.
+  const page = fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", "docs", "cli-recipes.md"), "utf8");
+  const [, after] = page.split(/Trimmed with the controls turned by their whole angles.*\r?\n\r?\n.*\r?\n/);
+  const lines = after.split(/\r?\n/);
+  const block = lines.slice(0, lines.indexOf("```")).map((l) => l.trim().split(/\s+/));
+  assert.strictEqual(block.length, 13);
+  const of = (column: number) => {
+    const value = (name: string) => Number(block.find((r) => r[0] === name)?.[column]);
+    const total = (k: string) => value(k === "CDind" ? k : `${k}tot`);
+    return {
+      state: { alpha: value("alpha"), beta: 0, "pb/2V": 0, "qc/2V": -1e-17, "rb/2V": 0 },
+      controls: ["slat", "flap", "aileron", "elevator", "rudder"].map((name) => ({ name, deflection: value(name) })),
+      totals: Object.fromEntries(["CL", "CY", "CD", "CDind", "Cl", "Cm", "Cn"].map((k) => [k, total(k)])),
+    };
+  };
+  const plain = load("bd") as unknown as { result: { cases: Record<string, unknown>[] } };
+  plain.result.cases[0] = { ...plain.result.cases[0], ...of(1) };
+  const with_ = (wholeAngles: unknown) => resultTables({ ...plain, wholeAngles } as unknown as RunAnswer, 1).tables;
+  const tables = with_(of(2));
+  const i = tables.findIndex((t) => t.title === WHOLE_ANGLES_TABLE);
+  assert.strictEqual(tables[i - 1].title, "Forces and moments (FT)");
+  assert.deepStrictEqual(tables[i].columns, ["", "AVL's", "whole angles", "difference", "%"]);
+  // The block's numbers are rounded, so their differences are off by a unit of the last digit at most.
+  const near = (a: string, b: string) => (Math.abs(Number(a) - Number(b)) < 1.5e-7 ? b : a);
+  assert.deepStrictEqual(
+    tables[i].rows.map((r, k) => [...r.slice(0, 3), near(r[3], block[k][3]), r[4]]),
+    block.map((r) => [...r.slice(0, 4), r.length > 4 ? r[4].replace("(", "") : "-"]),
+  );
+  // A sideslip and a roll have their rows, and round-off none.
+  const flown = of(2);
+  flown.state = { ...flown.state, beta: 5, "pb/2V": 0.05, "rb/2V": 4e-8 };
+  assert.deepStrictEqual(
+    with_(flown)
+      [i].rows.slice(0, 4)
+      .map((r) => r[0]),
+    ["alpha", "beta", "pb/2V", "slat"],
+  );
+  // Not asked for, or refused: the other tables alone.
+  for (const none of [undefined, null, {}]) {
+    assert.deepStrictEqual(with_(none), resultTables(plain as unknown as RunAnswer, 1).tables);
   }
 });
 

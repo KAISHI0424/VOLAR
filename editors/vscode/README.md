@@ -677,6 +677,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Show Stall Curve** | yes | yes |  | yes |
 | **VOLAR: Show Shear and Bending** | yes |  |  | yes |
 | **VOLAR: Check Mesh Convergence** | yes |  |  | yes |
+| **VOLAR: Check Large Deflections** | yes |  |  | yes |
 | **VOLAR: Run All Cases** | yes |  |  | yes |
 | **VOLAR: Run Failed Cases** | yes |  |  | yes |
 | **VOLAR: Stop Running Cases** | yes |  |  |  |
@@ -843,6 +844,12 @@ The line under each field while it has no note (T1981):
   so a re-run on save leaves it out. From the Command Palette with a trimmed
   run shown, it checks that run, at its trimmed angles and deflections. When a surface can't have twice its
   vortices (AVL's limits), the panel says which one.
+- **VOLAR: Check Large Deflections** trims the case again with its controls
+  turned by their whole angles, where AVL takes each deflection as a
+  straight-line change, and adds a Controls by whole angles table: alpha, the
+  deflections and the totals beside AVL's, as `volar trim --whole-angles`
+  prints them. A re-run on save leaves it out, a trimmed run is checked as the
+  mesh is, and it can't go with section polars.
 - **VOLAR: Run All Cases** runs every case in turn and fills the All cases
   table as they run. While it runs, the status bar shows "case k of n";
   only one Run All Cases (or Run Failed Cases) runs at a time.

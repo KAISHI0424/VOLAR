@@ -598,6 +598,54 @@ function convergenceTable(c: unknown, num: (v: unknown, d: number) => string): T
       };
 }
 
+/** T3245: the title of the table of the controls turned by their whole angles. */
+export const WHOLE_ANGLES_TABLE = "Controls by whole angles";
+
+/**
+ * T3245: the `whole_angle_trim` object of `volar trim --whole-angles --json`
+ * beside AVL's own trim `c`, the block the text command prints: alpha, the
+ * other variables of flight that aren't 0, every control and the totals;
+ * undefined when the answer has none (not asked for, or refused).
+ */
+function wholeAnglesTable(w: unknown, c: Json, num: (v: unknown, d: number) => string): Table | undefined {
+  const whole = obj(w);
+  if (typeof obj(whole.state).alpha !== "number") {
+    return undefined;
+  }
+  const list = (v: unknown) => (Array.isArray(v) ? (v as Json[]) : []);
+  const turned = list(whole.controls);
+  // Round-off is 0, whatever its sign.
+  const shown = (v: unknown) => (typeof v === "number" && Math.abs(v) < 5e-8 ? 0 : v);
+  const pairsOf: [string, unknown, unknown][] = [
+    ...["alpha", "beta", "pb/2V", "qc/2V", "rb/2V"]
+      .map((k): [string, unknown, unknown] => [k, shown(obj(c.state)[k]), shown(obj(whole.state)[k])])
+      .filter(([k, a, b]) => k === "alpha" || a !== 0 || b !== 0),
+    ...list(c.controls).map((k, i): [string, unknown, unknown] => [
+      String(k.name),
+      shown(k.deflection),
+      shown(turned[i]?.deflection),
+    ]),
+    ...["CL", "CY", "CD", "CDind", "Cl", "Cm", "Cn"].map((k): [string, unknown, unknown] => [
+      k === "CDind" ? k : `${k}tot`,
+      shown(obj(c.totals)[k]),
+      shown(obj(whole.totals)[k]),
+    ]),
+  ];
+  return {
+    title: WHOLE_ANGLES_TABLE,
+    columns: ["", "AVL's", "whole angles", "difference", "%"],
+    rows: pairsOf.map(([label, a, b]) => {
+      const d = typeof a === "number" && typeof b === "number" ? shown(b - a) : undefined;
+      const percent = typeof a === "number" && typeof d === "number" ? (100 * d) / Math.abs(a) : NaN;
+      const text = avlNumber(percent, 2);
+      const off = Number.isFinite(percent) && d !== 0 ? `${percent > 0 ? "+" : ""}${text}` : "-";
+      return [label, num(a, 7), num(b, 7), num(d, 7), off];
+    }),
+    caption:
+      "The case trimmed again with each control turned by its whole angle, where AVL takes a deflection as a straight-line change; no stall in either (volar trim --whole-angles)",
+  };
+}
+
 /** T2671: the title of the table of AVL's VM curves (`volar shear --torsion`). */
 export const SHEAR_TABLE = "Shear and bending";
 
@@ -1015,6 +1063,10 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     if (convergence !== undefined) {
       tables.push(convergence);
     }
+    const whole = wholeAnglesTable(a.wholeAngles, c, num);
+    if (whole !== undefined) {
+      tables.push(whole);
+    }
   }
   if (Object.keys(d).length > 0) {
     const der = obj(d.derivatives);
@@ -1271,7 +1323,9 @@ export function captionLines(t: Table): string[] {
 export function tableText(t: Table): string {
   const cell = (s: string) => spreadsheetCell(s.replace(/\s*[\t\r\n]+\s*/g, " "));
   const line = (cells: readonly string[]) => cells.map(cell).join("\t");
-  return [cell(t.title), line(t.columns), ...t.rows.map(line), ...captionLines(t).map(cell)].map((l) => `${l}\n`).join("");
+  return [cell(t.title), line(t.columns), ...t.rows.map(line), ...captionLines(t).map(cell)]
+    .map((l) => `${l}\n`)
+    .join("");
 }
 
 /**

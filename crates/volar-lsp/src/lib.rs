@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear is true or false; convergence is true or false)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
 
 pub mod airfoil;
 pub mod completion;
@@ -1266,6 +1266,12 @@ impl Server {
                 .params
                 .get("convergence")
                 .map_or(Some(false), serde_json::Value::as_bool);
+            // T3245: `wholeAngles`, optional, adds `volar trim --whole-angles`'s
+            // trim with the controls turned by their whole angles.
+            let whole_angles = r
+                .params
+                .get("wholeAngles")
+                .map_or(Some(false), serde_json::Value::as_bool);
             // T2671: `shear`, optional, adds `volar shear --torsion`.
             let shear = r
                 .params
@@ -1314,6 +1320,7 @@ impl Server {
                 Some(levels),
                 Some(conditions),
                 Some(convergence),
+                Some(whole_angles),
                 Some(shear),
                 Some(critical_mach),
                 Some(technology_factor),
@@ -1333,6 +1340,7 @@ impl Server {
                 levels,
                 conditions,
                 convergence,
+                whole_angles,
                 shear,
                 critical_mach,
                 technology_factor,
@@ -1357,6 +1365,7 @@ impl Server {
                 levels,
                 conditions,
                 convergence,
+                whole_angles,
                 shear,
                 critical_mach,
                 technology_factor,

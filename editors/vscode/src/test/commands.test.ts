@@ -10,7 +10,13 @@ import * as vscode from "vscode";
 import { COMMANDS, type CheckedModel } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
 import type { VolarApi } from "../extension";
-import { CONVERGENCE_TABLE, MODES_TABLE, SHEAR_TABLE, resultTables } from "../panels/results-tables";
+import {
+  CONVERGENCE_TABLE,
+  MODES_TABLE,
+  SHEAR_TABLE,
+  WHOLE_ANGLES_TABLE,
+  resultTables,
+} from "../panels/results-tables";
 import { solved } from "./bundled";
 
 suite("commands", () => {
@@ -113,6 +119,22 @@ suite("commands", () => {
         table?.rows.map((r) => r[0]),
         ["CLtot", "CDind"],
       );
+    }
+    // T3245: Check Large Deflections, the same way.
+    const turned: RunEvent[] = [];
+    const turnedSub = a.runner?.onDidRun((e) => turned.push(e));
+    const whole = (await vscode.commands.executeCommand(COMMANDS.checkDeflections, vanilla, 1)) as RunAnswer | null;
+    turnedSub?.dispose();
+    assert.ok(whole !== null && whole !== undefined && whole.schema === 1, JSON.stringify(whole));
+    assert.deepStrictEqual(turned, [
+      { uri: vanilla.toString(), case: 1, apart: "beta 0", answer: whole, wholeAngles: true },
+    ]);
+    if (solved(whole)) {
+      assert.strictEqual(whole.error, null);
+      assert.deepStrictEqual(whole.result, modes.result);
+      const table = resultTables(whole, 1).tables.find((t) => t.title === WHOLE_ANGLES_TABLE);
+      assert.strictEqual(table?.rows[0][0], "alpha");
+      assert.strictEqual(table.rows.at(-1)?.[0], "Cntot");
     }
     // T2671: Show Shear and Bending, the same way.
     const sheared: RunEvent[] = [];

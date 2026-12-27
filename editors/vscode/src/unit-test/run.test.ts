@@ -216,6 +216,9 @@ test("volar/run parameters for each kind of run", () => {
     convergence: true,
   });
   assert.deepStrictEqual(runParams(u, 2, { convergence: false }), runParams(u, 2));
+  // T3245: the whole angles, only when asked for.
+  assert.deepStrictEqual(runParams(u, 2, { wholeAngles: true }), { ...runParams(u, 2), wholeAngles: true });
+  assert.deepStrictEqual(runParams(u, 2, { wholeAngles: false }), runParams(u, 2));
   // T2671: the shear curves, only when asked for.
   assert.deepStrictEqual(runParams(u, 2, { shear: true }), { ...runParams(u, 2), shear: true });
   assert.deepStrictEqual(runParams(u, 2, { shear: false }), runParams(u, 2));
@@ -314,6 +317,7 @@ test("Trim's velocity, third argument and progress text", () => {
   assert.strictEqual(runDescription({}), "solving");
   assert.strictEqual(runDescription({ modes: true }), "solving");
   assert.strictEqual(runDescription({ convergence: true }), "checking the mesh convergence of");
+  assert.strictEqual(runDescription({ wholeAngles: true }), "checking the deflections of");
   assert.strictEqual(runDescription({ trimCl: 0.5 }), "trimming to CL 0.5");
   assert.strictEqual(
     runDescription({ trimVelocity: 230, zeroMoments: { cm: ["elevator"], roll: [], yaw: ["rudder"] } }),
@@ -462,6 +466,10 @@ test("T3201, T3205: the shear curves and the mesh error of a run are its trimmed
     trimCl: 0.5,
     convergence: true,
   });
+  assert.deepStrictEqual(trimmedRun({ trimCl: 0.5, convergence: true }, { wholeAngles: true }), {
+    trimCl: 0.5,
+    wholeAngles: true,
+  });
   const zeroMoments = { cm: ["elevator"] };
   assert.deepStrictEqual(trimmedRun({ trimVelocity: 30, zeroMoments }, shear), {
     trimVelocity: 30,
@@ -473,7 +481,14 @@ test("T3201, T3205: the shear curves and the mesh error of a run are its trimmed
 test("T2919: a run as the results page keeps it, without its answer", () => {
   const at = { uri: "file:///a.avl", case: 3 };
   assert.deepStrictEqual(runShown({ ...at, answer: null, apart: "beta 0" } as RunEvent), { ...at, options: {} });
-  const asked = { modes: true, convergence: true, shear: true, trimCl: 0.5, zeroMoments: { cm: ["elevator"] } };
+  const asked = {
+    modes: true,
+    convergence: true,
+    wholeAngles: true,
+    shear: true,
+    trimCl: 0.5,
+    zeroMoments: { cm: ["elevator"] },
+  };
   assert.deepStrictEqual(runShown({ ...at, answer: null, ...asked } as RunEvent, 2), {
     ...at,
     options: asked,

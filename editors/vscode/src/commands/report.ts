@@ -15,6 +15,8 @@ export interface RunAnswer {
   readonly modes?: unknown;
   /** The `convergence` object of `volar solve --convergence --json` (T2827), when asked for. */
   readonly convergence?: unknown;
+  /** The `whole_angle_trim` object of `volar trim --whole-angles --json` (T3245), when asked for. */
+  readonly wholeAngles?: unknown;
   /** `volar shear --torsion --json` for the case (T2671), when asked for. */
   readonly shear?: unknown;
   /** T2961: the files of another .avl file whose run cases this one flew, such as "bd.run and bd.mass". */
@@ -34,6 +36,8 @@ export interface RunEvent {
   readonly modes?: boolean;
   /** T2827: the run also checked the mesh convergence (the re-run on save doesn't: it solves again at twice the counts). */
   readonly convergence?: boolean;
+  /** T3245: the run also trimmed with the controls turned by their whole angles (the re-run on save doesn't). */
+  readonly wholeAngles?: boolean;
   /** T2671: the run also asked for the shear, bending and torsion curves (a re-run asks again). */
   readonly shear?: boolean;
   /** T1630: the run trimmed alpha to this CL (a re-run trims again). */
@@ -75,6 +79,8 @@ export interface RunOptions {
   readonly modes?: boolean;
   /** T2827: how far CL and CDind are from an endlessly fine mesh (`volar solve --convergence`), T3205: of the trimmed state with a trim (`volar trim --convergence`). */
   readonly convergence?: boolean;
+  /** T3245: the case trimmed again with its controls turned by their whole angles (`volar trim --whole-angles`). */
+  readonly wholeAngles?: boolean;
   /** T2671: the shear, bending and torsion along each surface (`volar shear --torsion`), T3201: of the trimmed state with a trim. */
   readonly shear?: boolean;
   /** T1630: trim alpha to this CL (`volar trim --cl`), not with `modes`. */
@@ -200,6 +206,7 @@ export function runParams(
     ...((settings.forceOptions ?? []).length > 0 ? { forceOptions: settings.forceOptions } : {}),
     ...(opts.modes === true ? { modes: true } : {}),
     ...(opts.convergence === true ? { convergence: true } : {}),
+    ...(opts.wholeAngles === true ? { wholeAngles: true } : {}),
     ...(opts.shear === true ? { shear: true } : {}),
     ...(opts.modes === true && levels !== "" ? { levels } : {}),
     ...(opts.modes === true && settings.conditionNumbers === true ? { conditions: true } : {}),
@@ -229,6 +236,9 @@ export function runDescription(opts: RunOptions): string {
     }
   }
   if (targets.length === 0) {
+    if (opts.wholeAngles === true) {
+      return "checking the deflections of";
+    }
     return opts.convergence === true ? "checking the mesh convergence of" : "solving";
   }
   return `trimming ${targets.join(", ")}`;
@@ -296,6 +306,7 @@ export function optionsOf(e: RunOptions): RunOptions {
   return {
     ...trimOptions(e),
     ...(e.convergence === true ? { convergence: true } : {}),
+    ...(e.wholeAngles === true ? { wholeAngles: true } : {}),
     ...(e.shear === true ? { shear: true } : {}),
   };
 }
@@ -332,7 +343,7 @@ export function runShown(
 
 /**
  * T3201: the options of a run that asks `more` (the shear curves, or T3205
- * the mesh convergence) of the trimmed state of the run shown. Without a
+ * the mesh convergence, or T3245 the whole angles) of the trimmed state of the run shown. Without a
  * run, or with one that did not trim, undefined.
  */
 export function trimmedRun(shown: RunOptions | undefined, more: RunOptions): RunOptions | undefined {

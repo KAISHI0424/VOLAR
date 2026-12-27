@@ -131,6 +131,10 @@ pub struct RunOptions {
     /// the vortex counts: its estimate of CL's and CDind's mesh error; with
     /// a trim, `volar trim --convergence`, at the trimmed state (T3205).
     pub convergence: bool,
+    /// T3245: also `volar trim --whole-angles` (with a trim's targets): the
+    /// case trimmed again with the controls turned by their whole angles.
+    /// It takes no section polars.
+    pub whole_angles: bool,
     /// T2671: also `volar shear --torsion --json`, the shear force and the
     /// bending and torsional moments along each surface (AVL's VM listing),
     /// with a trim's targets (T3201).
@@ -257,9 +261,14 @@ pub fn run_case_opts(
     // T3002: `volar solve --convergence` refuses section polars, and T3179:
     // the force options.
     let mesh_args = run_args.clone();
-    if opts.section_polars {
-        run_args.extend(polars_args(avl));
-    }
+    // T3245: the whole angles take the force options, but no polars.
+    let mut whole_args = run_args.clone();
+    whole_args.extend(force_args(&opts.force_options));
+    whole_args.extend(trim.clone().unwrap_or_default());
+    whole_args.push("--whole-angles".to_string());
+    let polars = opts.section_polars.then(|| polars_args(avl)).flatten();
+    let with_polars = polars.is_some();
+    run_args.extend(polars);
     run_args.extend(force_args(&opts.force_options));
     // T3201: the curves of the trimmed state, from the trim's targets.
     let mut shear_args = run_args.clone();
@@ -349,7 +358,34 @@ pub fn run_case_opts(
         }
         answer["convergence"] = v;
     }
+    if opts.whole_angles {
+        let mut v = Value::Null;
+        if answer["ok"] == json!(true)
+            && let Some(cli) = cli
+        {
+            let got = if with_polars {
+                Err(
+                    "not with section polars; switch volar.sectionPolars off for this run"
+                        .to_string(),
+                )
+            } else {
+                volar_json(cli, "trim", avl, case, &whole_args)
+            };
+            match got {
+                Ok((true, got, _)) => v = got["cases"][0]["whole_angle_trim"].clone(),
+                Ok((false, _, e)) | Err(e) => {
+                    errors.push(format!("volar trim --whole-angles: {e}"));
+                }
+            }
+        }
+        answer["wholeAngles"] = v;
+    }
     if !errors.is_empty() {
+        // The solve's own warnings (T3245: the section polars' clamped
+        // strips) stay above what the other commands say.
+        if let Some(e) = answer["error"].as_str() {
+            errors.insert(0, e.trim_end().to_string());
+        }
         answer["error"] = json!(errors.join("\n"));
     }
     answer

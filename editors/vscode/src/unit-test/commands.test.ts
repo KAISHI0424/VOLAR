@@ -72,6 +72,8 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "volar.showShear", title: "VOLAR: Show Shear and Bending", icon: "$(graph)" },
     // T2827: volar solve --convergence.
     { command: "volar.checkConvergence", title: "VOLAR: Check Mesh Convergence", icon: "$(symbol-numeric)" },
+    // T3245: volar trim --whole-angles.
+    { command: "volar.checkDeflections", title: "VOLAR: Check Large Deflections", icon: "$(symbol-ruler)" },
     { command: "volar.runAllCases", title: "VOLAR: Run All Cases", icon: "$(run-all)" },
     { command: "volar.runFailedCases", title: "VOLAR: Run Failed Cases", icon: "$(debug-rerun)" },
     // T1814: stops a running Run All Cases (the status bar item while cases run).
@@ -100,6 +102,7 @@ test("the commands, their titles and codicons, exact", () => {
     "volar.showShear",
     "volar.showStallCurve",
     "volar.checkConvergence",
+    "volar.checkDeflections",
     "volar.runAllCases",
     "volar.runFailedCases",
     "volar.cancelRuns",
@@ -153,7 +156,8 @@ test("menus and when clauses, exact", () => {
     { command: "volar.showTrefftz", when: runCase, group: "1_run@5" },
     { command: "volar.showShear", when: runCase, group: "1_run@6" },
     { command: "volar.checkConvergence", when: runCase, group: "1_run@7" },
-    { command: "volar.showStallCurve", when: runCase, group: "1_run@8" },
+    { command: "volar.checkDeflections", when: runCase, group: "1_run@8" },
+    { command: "volar.showStallCurve", when: runCase, group: "1_run@9" },
     // T1721: the Run cases node runs them all.
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "inline" },
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "1_run@1" },
@@ -206,6 +210,7 @@ test("menus and when clauses, exact", () => {
     { command: "volar.showStallCurve", when: run },
     { command: "volar.showShear", when: run },
     { command: "volar.checkConvergence", when: run },
+    { command: "volar.checkDeflections", when: run },
     { command: "volar.runAllCases", when: run },
     { command: "volar.runFailedCases", when: run },
     { command: "volar.cancelRuns", when: "volar.runningCases" },

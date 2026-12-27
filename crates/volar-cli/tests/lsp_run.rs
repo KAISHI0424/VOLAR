@@ -1420,6 +1420,68 @@ fn convergence_is_volar_solves() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3245: `"wholeAngles": true` adds the `whole_angle_trim` object of `volar
+/// trim --whole-angles --json`, with a trim's targets and the force options,
+/// and leaves the rest; section polars refuse it; without it (or with false)
+/// there is no key.
+#[test]
+fn whole_angles_are_volar_trims() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-whole-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["b737.avl", "b737.run", "b737.mass", "a1.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    // Case 1 trims its Cm with the elevator; with the flap down.
+    let run = std::fs::read_to_string(dir.join("b737.run")).unwrap();
+    let flap = " flap         ->  flap        =   0.00000";
+    assert!(run.contains(flap));
+    let down = run.replacen(flap, " flap         ->  flap        =   10.0000", 1);
+    std::fs::write(dir.join("b737.run"), down).unwrap();
+    let (mut s, uri) = server_at(&dir.join("b737.avl"));
+    let file = volar_lsp::diagnostics::uri_to_path(&uri.parse().unwrap()).unwrap();
+    let mut ask = |more: Value| {
+        let mut p = json!({"textDocument": {"uri": uri}, "case": 1});
+        for (k, v) in more.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let method = volar_lsp::run::METHOD.to_string();
+        s.handle_request(Request::new(RequestId::from(6), method, p))
+            .response_result
+            .unwrap()
+    };
+    for (more, flags) in [
+        (json!({}), &[][..]),
+        (
+            json!({"trimCl": 0.8, "forceOptions": ["trailing-legs"]}),
+            &["--cl=0.8", "--trailing-legs"],
+        ),
+    ] {
+        let mut plain = ask(more.clone());
+        assert_eq!(plain["error"], Value::Null);
+        assert!(plain.get("wholeAngles").is_none());
+        let mut asked = more.clone();
+        asked["wholeAngles"] = json!(false);
+        assert_eq!(ask(asked.clone()), plain);
+        asked["wholeAngles"] = json!(true);
+        let got = ask(asked);
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .current_dir(&dir)
+            .arg("trim")
+            .arg(&file)
+            .args(["--json", "--quiet", "--whole-angles"])
+            .args(flags)
+            .output()
+            .unwrap();
+        let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let want = &want["cases"][0]["whole_angle_trim"];
+        assert!(want["state"]["alpha"].is_number());
+        assert_ne!(want["state"], plain["result"]["cases"][0]["state"]);
+        plain["wholeAngles"] = want.clone();
+        assert_eq!(got, plain, "{more}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T2671: `"shear": true` adds `volar shear FILE --case N --torsion --json
 /// --quiet` under `"shear"` and changes nothing else; without it (or with
 /// false) there is no key. bd's curves are the results panel's fixture
@@ -1981,6 +2043,14 @@ fn section_polars_go_to_every_command() {
         let (c, t) = (&got["shear"]["cases"][0], &got["result"]["cases"][0]);
         assert_eq!(c["CL"], t["totals"]["CL"], "{more}");
     }
+    // T3245: the whole angles say that they take none.
+    let mut p = with.clone();
+    p["wholeAngles"] = json!(true);
+    let refused = ask(p);
+    assert_eq!(refused["wholeAngles"], Value::Null);
+    let why = "volar trim --whole-angles: not with section polars; switch \
+               volar.sectionPolars off for this run";
+    assert_eq!(refused["error"], json!(format!("{}\n{why}", error)));
     // Off, and on without the side file: today's runs.
     let mut off = all.clone();
     off["sectionPolars"] = json!(false);

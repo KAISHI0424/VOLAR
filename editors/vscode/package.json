@@ -296,6 +296,11 @@
         "icon": "$(symbol-numeric)"
       },
       {
+        "command": "volar.checkDeflections",
+        "title": "VOLAR: Check Large Deflections",
+        "icon": "$(symbol-ruler)"
+      },
+      {
         "command": "volar.runAllCases",
         "title": "VOLAR: Run All Cases",
         "icon": "$(run-all)"
@@ -733,6 +738,10 @@
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
         {
+          "command": "volar.checkDeflections",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
+        },
+        {
           "command": "volar.runAllCases",
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
@@ -828,9 +837,14 @@
           "group": "1_run@7"
         },
         {
-          "command": "volar.showStallCurve",
+          "command": "volar.checkDeflections",
           "when": "view == volar.model && viewItem == runCase",
           "group": "1_run@8"
+        },
+        {
+          "command": "volar.showStallCurve",
+          "when": "view == volar.model && viewItem == runCase",
+          "group": "1_run@9"
         },
         {
           "command": "volar.runAllCases",
