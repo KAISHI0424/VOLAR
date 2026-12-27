@@ -50,6 +50,12 @@ def state(row, n_controls):
     }
 
 
+def strict_zip(*lists):
+    """`zip(..., strict=True)` for Python 3.9, the oldest that the wheel takes."""
+    assert len({len(x) for x in lists}) == 1, [len(x) for x in lists]
+    return zip(*lists)
+
+
 def same(a, b):
     """Bit for bit (NaN equals NaN)."""
     return a == b or (math.isnan(a) and math.isnan(b))
@@ -1640,7 +1646,7 @@ def test_sweep_points_refuse_what_only_the_model_shows(tmp_path):
         (base.replace("case = 1", "case = 99"), "99"),
     ]:
         assert text != base
-        path.write_text(text, newline="\n")
+        path.write_bytes(text.encode())
         with pytest.raises(ValueError) as e:
             volar.sweep_points(path)
         assert part in str(e.value)
@@ -1657,7 +1663,7 @@ def test_sweep_points_refuse_a_division_by_zero(tmp_path):
     """T1934: a derived expression dividing by zero raises the message the text `--dry-run` gives."""
     path = sweep_folder(tmp_path)
     text = path.read_text() + '\n[[derived]]\npath = "Cref"\nexpr = "1 / alpha"\n'
-    path.write_text(text, newline="\n")
+    path.write_bytes(text.encode())
     line = len(text.splitlines()) - 2
     with pytest.raises(ValueError) as e:
         volar.sweep_points(path)
@@ -1665,7 +1671,7 @@ def test_sweep_points_refuse_a_division_by_zero(tmp_path):
     dry = subprocess.run([VOLAR, "sweep", str(path), "--dry-run"], capture_output=True, text=True)
     assert dry.returncode == 1
     assert dry.stderr == f"volar sweep: {e.value}\n"
-    path.write_text(text.replace("1 / alpha", "1 / (alpha + 10)"), newline="\n")
+    path.write_bytes(text.replace("1 / alpha", "1 / (alpha + 10)").encode())
     assert volar.sweep_points(path)["points"].shape == (6, 2)
 
 
@@ -1673,7 +1679,7 @@ def test_sweep_refuses_a_division_by_zero_as_the_cli(tmp_path):
     """T1937: volar.sweep raises the run's message for a dividing derived expression."""
     path = sweep_folder(tmp_path)
     text = path.read_text() + '\n[[derived]]\npath = "Cref"\nexpr = "1 / alpha"\n'
-    path.write_text(text, newline="\n")
+    path.write_bytes(text.encode())
     with pytest.raises(ValueError) as e:
         volar.sweep(path)
     run = subprocess.run([VOLAR, "sweep", str(path)], capture_output=True, text=True)
@@ -1862,7 +1868,7 @@ def test_rerun_failed_and_points(tmp_path):
         broken[k] = f"{cells[0]},{cells[1]}," + "," * (width - 4) + ",singular"
     bad = tmp_path / "bad.csv"
     # LF on every system (the rerun keeps each kept line's own end).
-    bad.write_text("\n".join(broken) + "\n", newline="\n")
+    bad.write_bytes(("\n".join(broken) + "\n").encode())
     cli = subprocess.run(
         [VOLAR, "sweep", str(path), "--rerun-failed", str(bad), "--no-summary"],
         check=True,
@@ -1905,7 +1911,7 @@ def test_failed_parameters(tmp_path):
         broken[k] = f"{cells[0]},{cells[1]}," + "," * (width - 4) + ",singular"
     bad = tmp_path / "bad.csv"
     # LF on every system (the rerun keeps each kept line's own end).
-    bad.write_text("\n".join(broken) + "\n", newline="\n")
+    bad.write_bytes(("\n".join(broken) + "\n").encode())
     want = '[[parameter]]\npath = "alpha"\nvalues = [-2, 4]\n\n[[parameter]]\npath = "rudder"\nvalues = [3, 0]\n'
     assert volar.failed_parameters(path, bad) == want
     good = tmp_path / "good.csv"
@@ -2020,7 +2026,7 @@ def test_levels_are_the_cli_words(tmp_path):
     assert sorted(volar.LEVELS) == [1, 2, 3, 4]
     for lo, hi in ((1, 2), (3, 4)):
         f = tmp_path / f"l{lo}.csv"
-        f.write_text(f"alpha,sp_level,error\n0,{lo},\n2,{hi},\n", newline="\n")
+        f.write_bytes(f"alpha,sp_level,error\n0,{lo},\n2,{hi},\n".encode())
         out = subprocess.run([VOLAR, "sweep", "--summary", str(f)], check=True, capture_output=True, text=True).stdout
         line = [x for x in out.splitlines() if x.strip().startswith("sp_level")][0]
         assert f"{lo} ({volar.LEVELS[lo]}) (row 1) to {hi} ({volar.LEVELS[hi]}) (row 2)" in line, line
@@ -2900,7 +2906,7 @@ def test_modes_of_a_fresh_session():
     shared, fresh = (volar.modes(path, None, fresh=f) for f in [False, True])
     assert len(shared) == len(fresh) > 1
     moved = [max(abs(complex(a["re"], a["im"]) - complex(b["re"], b["im"])) for a, b in
-                 zip(s["modes"], f["modes"], strict=True)) for s, f in zip(shared, fresh, strict=True)]
+                 strict_zip(s["modes"], f["modes"])) for s, f in strict_zip(shared, fresh)]
     assert moved[0] < 1e-11 and 1e-4 < moved[1] < 0.1, moved
     # Any one case asked for alone is the same as from the list.
     assert volar.modes(path, 2, fresh=True) == fresh[1]
@@ -3245,7 +3251,7 @@ def test_modes_matrices_equal_the_cli(sample, tmp_path):
         out = subprocess.run(args, check=True, capture_output=True, text=True).stdout
         got = volar.modes(path, None, matrices=True, **kwargs)
         assert got == json.loads(out)["cases"], kwargs
-        for case, plain in zip(got, volar.modes(path, None, **kwargs), strict=True):
+        for case, plain in strict_zip(got, volar.modes(path, None, **kwargs)):
             m = case.pop("matrices")
             assert case == plain, kwargs
             assert m["states"] == [c["state"] for c in case["modes"][0]["vector"]]
@@ -5476,7 +5482,7 @@ def test_force_options_equal_the_programs(tmp_path, monkeypatch, kwargs, args):
     assert volar.hinge_moments("bd.avl", **kwargs)["hinges"] == want["hinges"]
     want = volar_json("shear", "bd.avl", "--torsion", *args)[0]["cases"][0]
     curves, no_options = (volar.shear("bd.avl", torsion=True, **k)["surfaces"] for k in (kwargs, {}))
-    for ours, theirs in zip(curves, want["surfaces"], strict=True):
+    for ours, theirs in strict_zip(curves, want["surfaces"]):
         for name in ["y", "shear", "moment", "torsion"]:
             assert ours["stations"][name].tolist() == [s[name] for s in theirs["stations"]]
     changed = [a["stations"]["shear"].tolist() != b["stations"]["shear"].tolist() for a, b in zip(curves, no_options)]
@@ -5829,7 +5835,7 @@ def test_shear_torsion_equals_volar_shear_json(tmp_path):
             warnings.simplefilter("ignore")  # strips read past the tables' edges
             got = volar.shear(avl, torsion=True, **kwargs)
         most = 0.0
-        for g, w in zip(got["surfaces"], want["surfaces"], strict=True):
+        for g, w in strict_zip(got["surfaces"], want["surfaces"]):
             assert list(g["stations"]) == ["y", "shear", "moment", "torsion"]
             for name, column in g["stations"].items():
                 assert column.tolist() == [s[name] for s in w["stations"]], name

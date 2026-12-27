@@ -4768,7 +4768,7 @@ fn solve<'py>(
             elements: elements.is_some(),
         };
         let mut value = solve_json(&m.case.avl, &m.mesh, &solved);
-        if let Some(e) = elements.filter(|e| e.needs_json()) {
+        if let Some(e) = elements.filter(|e| e.adds()) {
             let (prep, point) = (&r.setup.prepared, &r.solved.point);
             let deldes = r.setup.deldes();
             volar_cli::solve_json::add_elements_json(&mut value, e, &m.mesh, prep, point, &deldes)
