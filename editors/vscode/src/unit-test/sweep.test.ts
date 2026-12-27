@@ -2360,10 +2360,44 @@ test("T2611: a path whose surface name holds a space stays one name", async () =
     const shown = f.fieldsOf(a).fields.find((x) => x.id === "output.sensitivities")?.value ?? "";
     assert.deepStrictEqual(f.parseNames(shown, f.namesFor(a, "output.sensitivities")), list);
   }
-  // Columns hold no spaces: every space splits, known or not.
+  // Columns: every space splits, known or not.
   assert.deepStrictEqual(f.changeOf(withModel, "output.columns", "CL CD,Cmm  Cm"), {
     change: { op: "set", table: "output", key: "columns", value: ["CL", "CD", "Cmm", "Cm"] },
   });
+});
+
+test("T3259: the downwash columns of the model's surfaces", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; columns: string[] };
+  // A surface's name may hold spaces and brackets: they stay in the column.
+  const value = ["CL", "downwash(Outer Wing)", "downwash(Tail (low))", "Cm"];
+  for (const text of [value.join(", "), value.join(" "), ` ${value.join(" , ")},`]) {
+    assert.deepStrictEqual(f.changeOf(full, "output.columns", text), {
+      change: { op: "set", table: "output", key: "columns", value },
+    });
+  }
+  const note = (columns: string[], known: string[], more = {}) => {
+    const names = columns.map((name) => ({ name, line: 28 }));
+    const a = { ...full, ...more, columns: known, sweep: { ...full.sweep, columns: names } };
+    return f.fieldsOf(a).fields.find((x) => x.id === "output.columns")?.note;
+  };
+  const known = [...full.columns, "downwash(Wing)", "downwash(Stab)"];
+  assert.strictEqual(note(["CL", "downwash(Stab)"], known), undefined);
+  assert.strictEqual(
+    note(["CL", "downwash(Stb)"], known),
+    "`downwash(Stb)` is not a column volar sweep knows; for `downwash(Stb)` did you mean `downwash(Stab)`?",
+  );
+  // The model did not read: no surface is known, so none is refused.
+  assert.strictEqual(note(["downwash(Stb)"], full.columns), undefined);
+  assert.strictEqual(note(["downwash"], full.columns)?.startsWith("`downwash` is not a column"), true);
+  // It needs no mass file, whatever its surface is called.
+  const uses = { uses: { mass: null, run: null } };
+  assert.strictEqual(note(["downwash(Wing.2)"], [...known, "downwash(Wing.2)"], uses), undefined);
+  assert.strictEqual(
+    note(["downwash(Stab)", "cap"], known, uses),
+    "mode column `cap` needs a mass file (the system's mass and inertia)",
+  );
+  assert.deepStrictEqual(f.listCompletions("CL, downwash(S", known), ["CL, downwash(Stab)"]);
 });
 
 test("T2702: where an output reaches a value, in sentences", async () => {
@@ -2479,6 +2513,10 @@ test("T2643: the strongest dimensions and the parameter each becomes", async () 
   assert.deepStrictEqual(f.strongestOutputs(named(["phugoid.zeta", "CD"])), ["CD"]);
   assert.strictEqual(f.strongestOutputs(named(["phugoid.zeta"]))[0], "CL");
   assert.strictEqual(f.strongestOutputs(null).length, 14);
+  // Nor one that has no sensitivities.
+  const without = ["past_mcr", "CL_mesh_error", "CDind_mesh_error", "downwash(Outer Wing)"];
+  assert.deepStrictEqual(f.strongestOutputs(named([...without, "Cl_std"])), ["Cl_std"]);
+  assert.strictEqual(f.strongestOutputs(named(without))[0], "CL");
 
   const sweep = (kind: string, values: unknown) => ({
     sweep: { sampling: { kind }, parameters: [{ path: "A.x", values }] },

@@ -133,6 +133,51 @@ pub const PAST_MCR: &str = "past_mcr";
 /// `volar solve --convergence` estimates it.
 pub const MESH_ERRORS: [&str; 2] = ["CL_mesh_error", "CDind_mesh_error"];
 
+/// T3259: how the messages and lists write the `[output]` columns that hold
+/// the flow a surface gets from the others ([`downwash_surface`]).
+pub const DOWNWASH_COLUMN: &str = "downwash(SURFACE)";
+
+/// T3259: the surface that the `[output]` column `column` is about, when it is
+/// one of [`DOWNWASH_COLUMN`]'s kind: `Stab` for `downwash(Stab)`.
+#[must_use]
+pub fn downwash_surface(column: &str) -> Option<&str> {
+    let name = column.strip_prefix("downwash(")?.strip_suffix(')')?;
+    (!name.is_empty()).then_some(name)
+}
+
+/// T3259: the [`DOWNWASH_COLUMN`]s of the model `file`, one for each surface.
+#[must_use]
+pub fn downwash_columns(file: &crate::avl::AvlFile) -> Vec<String> {
+    let names = file.surfaces.iter();
+    names
+        .map(|s| format!("downwash({})", s.name.trim()))
+        .filter(|c| downwash_error(file, c).is_none())
+        .collect()
+}
+
+/// T3259: why the model `file` has no value for the column `column` of
+/// [`DOWNWASH_COLUMN`]'s kind; `None` for one it has and for every other
+/// column.
+#[must_use]
+pub fn downwash_error(file: &crate::avl::AvlFile, column: &str) -> Option<String> {
+    let name = downwash_surface(column)?;
+    let names: Vec<&str> = file.surfaces.iter().map(|s| s.name.trim()).collect();
+    match names.iter().filter(|n| **n == name).count() {
+        1 if !name.contains(',') => None,
+        1 => Some(format!(
+            "column `{column}`: a name with a comma can't stand in the table's header"
+        )),
+        0 => Some(format!(
+            "column `{column}`: no surface is named `{name}` (the model has {}){}",
+            names.join(", "),
+            name_hint(name, &names)
+        )),
+        n => Some(format!(
+            "column `{column}`: {n} surfaces are named `{name}`"
+        )),
+    }
+}
+
 /// T1603: how a sweep's mode columns build each point's system
 /// (`[output]` `approximate`, `rate_terms`, `lag` and `lag_pairs`), as `volar modes`'
 /// options of those names; `None` is a key the file doesn't have.
@@ -677,7 +722,8 @@ pub fn wrong_parameter(text: &str, dir: &std::path::Path) -> Option<WrongParamet
 /// first, then the others from the top. With `dir` those whose names the model
 /// beside the file does not know are among them, those that would change
 /// nothing beside its run case ([`SweepFile::held_refusals`]) and, of both
-/// kinds, the `[output]` sensitivities and `lag_pairs` (T3251). An expression with the name
+/// kinds, the `[output]` sensitivities, `lag_pairs` (T3251) and `downwash(...)`
+/// columns (T3259). An expression with the name
 /// of a parameter that is itself refused is not told for that. Empty for a
 /// file without any; a file that can't be read as a sweep at all has that one
 /// refusal.
@@ -839,7 +885,8 @@ impl Beside {
 
     /// The parameters and derived paths of `file` that name nothing that can
     /// be set, its sensitivities to nothing and its `lag_pairs` with a surface
-    /// that is not there (T3251), as `volar sweep` refuses them.
+    /// or a `downwash(...)` column with a surface that is not there (T3251,
+    /// T3259), as `volar sweep` refuses them.
     fn unknown_names(&self, file: &SweepFile) -> Vec<SweepError> {
         let parameters = file.parameters.iter().filter_map(|p| {
             let message = self.unknown(&p.path)?;
@@ -871,9 +918,17 @@ impl Beside {
                 let message = lag_pair_error(&self.0, pair)?;
                 Some(SweepError { line, message })
             });
+        // T3259.
+        let columns = (file.columns.iter())
+            .zip(&file.column_lines)
+            .filter_map(|(c, &line)| {
+                let message = downwash_error(&self.0, c)?;
+                Some(SweepError { line, message })
+            });
         (parameters.chain(derived))
             .chain(sensitivities)
             .chain(pairs)
+            .chain(columns)
             .collect()
     }
 

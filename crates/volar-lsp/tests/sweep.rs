@@ -4803,6 +4803,86 @@ fn lag_pair_names_are_checked_against_the_model() {
     );
 }
 
+/// T3259: the `downwash(...)` columns of the model's surfaces: offered as you
+/// type and in the form, explained on hover, a wrong surface marked in `volar
+/// sweep`'s words with a quick fix to the one meant.
+#[test]
+fn downwash_columns_follow_the_models_surfaces() {
+    use lsp_types::Position;
+    let beside = volar_testdata::runs_dir().join("wash.sweep.toml");
+    let text = |columns: &str| {
+        format!(
+            "[sweep]\nmodel = \"bd.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0.5]\n\n\
+             [output]\ncolumns = [{columns}]\n"
+        )
+    };
+    let of_bd = [
+        "downwash(WING)",
+        "downwash(Horizontal tail)",
+        "downwash(Vertical tail)",
+    ];
+    let every: Vec<String> = (volar_lsp::sweep::column_names().into_iter())
+        .chain(of_bd.map(String::from))
+        .collect();
+    let good = text("\"downwash(Horizontal tail)\", \"CL\"");
+    let errors = |t: &str, at: Option<&std::path::Path>| -> Vec<(u32, String)> {
+        (sweep_diagnostics_at(t, at).into_iter())
+            .filter(|d| d.severity == Some(DiagnosticSeverity::ERROR))
+            .map(|d| (d.range.start.line, d.message))
+            .collect()
+    };
+    assert_eq!(errors(&good, Some(&beside)), []);
+    let form = |at: Option<&std::path::Path>| volar_lsp::sweep::sweep_form_at(&good, at);
+    assert_eq!(form(Some(&beside))["columns"], json!(every));
+    // Without the model no surface is known, and none is refused.
+    let none = form(None);
+    assert_eq!(none["columns"], json!(volar_lsp::sweep::column_names()));
+    let wrong = text("\"downwash(Vertical tial)\",\n  \"downwash(Nacelle)\"");
+    assert_eq!(errors(&wrong, None), []);
+    let has = "(the model has WING, Horizontal tail, Vertical tail)";
+    let marks = [
+        (
+            8,
+            format!(
+                "column `downwash(Vertical tial)`: no surface is named `Vertical tial` {has}; \
+                 did you mean `Vertical tail`?"
+            ),
+        ),
+        (
+            9,
+            format!("column `downwash(Nacelle)`: no surface is named `Nacelle` {has}"),
+        ),
+    ];
+    assert_eq!(errors(&wrong, Some(&beside)), marks);
+
+    // As you type, each with its meaning.
+    let line = "columns = [\"CL\", \"downwash(Ho";
+    let typed = text("").replace("columns = []", line);
+    let at = Position::new(8, line.len() as u32);
+    let items = volar_lsp::sweep::sweep_path_completion(&typed, Some(&beside), at);
+    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(labels, every);
+    let meaning = "the flow that `Horizontal tail` gets from the other surfaces and the bodies, \
+                   degrees along its own normal (negative for a downwash)";
+    let tail = items.iter().find(|i| i.label == of_bd[1]).unwrap();
+    assert_eq!(tail.detail.as_deref(), Some(meaning));
+    let hover = volar_lsp::sweep::sweep_hover_at(&good, Some(&beside), Position::new(8, 20));
+    let Some(lsp_types::HoverContents::Markup(m)) = hover.map(|h| h.contents) else {
+        panic!("no hover");
+    };
+    assert_eq!(m.value, format!("**{}**: {meaning}.", of_bd[1]));
+
+    // The fix writes the name meant.
+    let uri = volar_lsp::diagnostics::path_to_uri(&beside).unwrap();
+    let fixes = volar_lsp::sweep::sweep_fixes(&wrong, &uri, Some(&beside), 8, 9);
+    let named: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(named, ["Change to `downwash(Vertical tail)`"]);
+    assert_eq!(
+        fixes[0].diagnostics.as_ref().unwrap()[0].message,
+        marks[0].1
+    );
+}
+
 /// T2765: `rate_terms = true` on a model without a wake lag (b737, one
 /// `COMPONENT`) is marked on its line; not with `lag_pairs`, on plane, or
 /// with the rate terms off.

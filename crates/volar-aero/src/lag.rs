@@ -86,6 +86,35 @@ pub struct NormalwashParts {
     pub controls: Vec<f64>,
 }
 
+impl NormalwashParts {
+    /// T3259: the flow that the surface `mesh.surfaces[surface]` gets from the
+    /// other surfaces (their `YDUPLICATE` images with them) and the bodies, as
+    /// an angle in degrees along its own normal: the average over the chord,
+    /// then over the span by strip area. Negative for a downwash. Its own
+    /// vortices and image, the flight speed and the turned controls are left
+    /// out. `NaN` for a surface without strips.
+    ///
+    /// # Panics
+    /// If the parts are not `mesh`'s.
+    #[must_use]
+    pub fn from_others(&self, mesh: &Mesh, surface: usize) -> f64 {
+        let original = |k: usize| mesh.image_of(k).unwrap_or(k);
+        let others = (0..mesh.surfaces.len())
+            .filter(|&k| original(k) != original(surface))
+            .map(|k| &self.surfaces[k]);
+        let lists: Vec<&Vec<f64>> = std::iter::once(&self.bodies).chain(others).collect();
+        let (mut sum, mut area) = (0.0, 0.0);
+        for strip in &mesh.strips[mesh.surface_strips(surface)] {
+            let range = strip.first_vortex..strip.first_vortex + strip.n_vortices;
+            let flow = lists.iter().flat_map(|l| &l[range.clone()]);
+            let mean = flow.fold(0.0, |s, v| s + v) / strip.n_vortices as f64;
+            sum += strip.width * strip.chord * mean;
+            area += strip.width * strip.chord;
+        }
+        (sum / area).to_degrees()
+    }
+}
+
 /// One upstream-downstream surface pair and its lag distances.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LagPair {

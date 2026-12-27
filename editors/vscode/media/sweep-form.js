@@ -280,6 +280,9 @@ export function namesFor(answer, id) {
 /** T2733: the columns that hold a MIL-F-8785C level (volar_io::sweep::LEVEL_COLUMNS). */
 export const LEVEL_COLUMNS = ["sp_level", "dutch_roll_level", "phugoid_level", "roll_level", "spiral_level", "roll_spiral_level"];
 
+/** T3259: a column of the flow that a surface gets from the others (volar_io::sweep::downwash_surface). */
+const DOWNWASH = /^downwash\(.+\)$/;
+
 /** T2597: whether `volar sweep` builds the modes' system for column `name` (T1554, T1283, T1905). */
 export function isModeColumn(name) {
   return /^(\w+\.(re|im|zeta|wn|cond)|n_alpha|cap|dutch_roll\.(omega2_)?phi_beta|(sp|dutch_roll|phugoid|roll|spiral|roll_spiral)_level)$/.test(name);
@@ -308,7 +311,9 @@ export function unknownNames(answer, id, names) {
   if (known.length === 0) {
     return {};
   }
-  const unknown = names.filter((n) => !known.includes(n));
+  // T3259: a surface's name is known only when the model reads.
+  const surfaces = known.some((k) => DOWNWASH.test(k));
+  const unknown = names.filter((n) => !known.includes(n) && (surfaces || !DOWNWASH.test(n)));
   // T3249: the header values that the base run case has its own of.
   const held = id === "output.sensitivities" ? heldPaths(answer, id) : new Map();
   const refused = names.filter((n) => held.has(n)).map((n) => held.get(n));
@@ -320,7 +325,7 @@ export function unknownNames(answer, id, names) {
     // T1758: the mass file volar sweep reads may be the model's companion,
     // so only an answer that names the files used can tell.
     const noMass = answer.uses?.mass === null;
-    const mode = id === "output.columns" && noMass ? names.find((n) => n.includes(".")) : undefined;
+    const mode = id === "output.columns" && noMass ? names.find(isModeColumn) : undefined;
     return mode === undefined
       ? {}
       : { note: `mode column \`${mode}\` needs a mass file (the system's mass and inertia)` };
@@ -893,13 +898,14 @@ const HEADER_PATHS = ["Mach", "Sref", "Cref", "Bref", "Xref", "Yref", "Zref", "Z
  * are split only into names of `known` (the model's paths), or, when that
  * fails, when each word looks like a path by itself (a header value or a
  * word with a dot); otherwise they stay one name. Without `known` (the
- * columns, which hold no spaces) every space splits.
+ * columns) every space splits, but those in a column's brackets
+ * (T3259: "downwash(Outer Wing)").
  */
 export function parseNames(text, known) {
-  const parts = text.split(/,/).map((p) => p.trim().split(/\s+/).filter((w) => w !== ""));
   if (known === undefined) {
-    return parts.flat();
+    return text.match(/\w+\([^,]*?\)+|[^\s,]+/g) ?? [];
   }
+  const parts = text.split(/,/).map((p) => p.trim().split(/\s+/).filter((w) => w !== ""));
   const isKnown = new Set([...known, ...HEADER_PATHS]);
   return parts.flatMap((words) => {
     if (words.length === 0) {
@@ -1302,9 +1308,13 @@ export function bestLines(reply, answer) {
   });
 }
 
-/** T2643: the outputs whose strongest dimensions the form can ask for: the file's columns, else AVL's totals and derivatives. */
+/**
+ * T2643: the outputs whose strongest dimensions the form can ask for: the
+ * file's columns that have sensitivities, else AVL's totals and derivatives.
+ */
 export function strongestOutputs(answer) {
-  const own = (answer?.sweep?.columns ?? []).map((c) => c.name).filter((c) => !isModeColumn(c));
+  const without = (c) => isModeColumn(c) || DOWNWASH.test(c) || /^(past_mcr|\w+_mesh_error)$/.test(c);
+  const own = (answer?.sweep?.columns ?? []).map((c) => c.name).filter((c) => !without(c));
   return own.length > 0
     ? own
     : ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CDff", "e", "CLa", "CYb", "Clp", "Cmq", "Cnr", "Cma"];

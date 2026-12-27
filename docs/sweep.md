@@ -519,6 +519,20 @@ point whose counts AVL can't double fails with `mesh error: ...` naming the
 surface. They stand after `past_mcr` in the file's order, the table also has
 the `iterations` column, and they have no sensitivity columns.
 
+### A tail's downwash
+
+The `[output]` column `downwash(SURFACE)` (T3259), such as `downwash(Stab)`,
+holds the flow that the surface gets from the other surfaces and the bodies at
+each point: the average angle over its chord and by strip area, in degrees
+along its own normal, so a wing's downwash on a tail is negative. It is the
+sum of what `volar solve --elements=normalwash` lists for the surface, without
+its rows of the flight speed, the controls and the surface itself. Two points
+of an `alpha` sweep give the downwash slope. A name that no surface has, or
+that two have, is refused on its line, and a surface's `YDUPLICATE` image
+counts with it. The columns stand after the mesh errors, the table also has
+the `iterations` column, and they have no sensitivity columns. Tests:
+`crates/volar-cli/tests/sweep_downwash.rs`.
+
 ### Mode columns
 
 The `[output]` columns may also ask for each point's eigenmodes (T1554,
