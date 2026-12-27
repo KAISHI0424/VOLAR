@@ -813,11 +813,22 @@ class _BestRow(TypedDict):
     parameters: dict[str, float]
     outputs: dict[str, Optional[float]]
 
+class _Top(TypedDict):
+    parameter: str
+    at: float
+    value: Optional[float]
+    beside: Optional[list[int]]
+    why: Optional[str]
+
+# `between` with `between=True` only.
+class _BestRowBetween(_BestRow, total=False):
+    between: _Top
+
 class _SweepBest(TypedDict):
     column: str
     greatest: bool
     per: Optional[str]
-    rows: list[_BestRow]
+    rows: list[_BestRowBetween]
 
 class _Unreached(TypedDict):
     at: Optional[float]
@@ -2261,11 +2272,21 @@ def sweep_summary(path: Union[_Path, _Columns]) -> _SweepSummary: ...
 def sweep_summary(*, text: str) -> _SweepSummary: ...
 @overload
 def sweep_best(
-    path: Union[_Path, _Columns], column: str, *, greatest: bool = False, per: Optional[str] = None
+    path: Union[_Path, _Columns],
+    column: str,
+    *,
+    greatest: bool = False,
+    per: Optional[str] = None,
+    between: bool = False,
 ) -> _SweepBest: ...
 @overload
 def sweep_best(
-    *, column: str, text: str, greatest: bool = False, per: Optional[str] = None
+    *,
+    column: str,
+    text: str,
+    greatest: bool = False,
+    per: Optional[str] = None,
+    between: bool = False,
 ) -> _SweepBest: ...
 @overload
 def sweep_first(

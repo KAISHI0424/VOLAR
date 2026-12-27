@@ -3837,13 +3837,20 @@ fn sweep_summary<'py>(
 /// `greatest`, `per` and `rows`, each a dict with `row` (from 1),
 /// `parameters` and `outputs` (values by column name, None for NaN). `per`
 /// names a parameter: one row for each of its values. Failed rows and NaN
-/// take no part; the first of equal rows is taken. `text=` reads the CSV
+/// take no part; the first of equal rows is taken. With `between=True`
+/// (`--between`) each row also has `between`, the least or greatest point of
+/// the parabola through it and the two rows beside it: a dict with
+/// `parameter`, the one that varies, `at`, its value there, `value`, the
+/// output's, and `beside`, those two rows, or None where there is no
+/// parabola, `at` and `value` are the row's own and `why` says the reason.
+/// `text=` reads the CSV
 /// text itself instead of a file, and in place of the path it takes the
 /// columns `volar.sweep` or `volar.grid` returned. Raises OSError when the
 /// file can't be read, and ValueError with `volar sweep`'s message for a file that is
-/// not a sweep CSV or a name that is no column of it.
+/// not a sweep CSV, a name that is no column of it, or `between` with more
+/// than one varying parameter.
 #[pyfunction]
-#[pyo3(signature = (path=None, column=None, *, text=None, greatest=false, per=None))]
+#[pyo3(signature = (path=None, column=None, *, text=None, greatest=false, per=None, between=false))]
 fn sweep_best<'py>(
     py: Python<'py>,
     path: Option<TableSource<'py>>,
@@ -3851,6 +3858,7 @@ fn sweep_best<'py>(
     text: Option<String>,
     greatest: bool,
     per: Option<&str>,
+    between: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let (table, name) = csv_table(path, text)?;
     let Some(column) = column else {
@@ -3858,10 +3866,16 @@ fn sweep_best<'py>(
             "give the output column to compare",
         ));
     };
-    let found = volar_aero::sweep::best_rows(&table, column, greatest, per)
-        .map_err(|e| PyValueError::new_err(format!("{name}{e}")))?;
-    let json = volar_cli::sweep_best::best_json(&table, column, greatest, &found).to_string();
-    py.import("json")?.getattr("loads")?.call1((json,))
+    let refused = |e: String| PyValueError::new_err(format!("{name}{e}"));
+    let found = volar_aero::sweep::best_rows(&table, column, greatest, per).map_err(refused)?;
+    let mut json = volar_cli::sweep_best::best_json(&table, column, greatest, &found);
+    if between {
+        let top = volar_aero::sweep::best_between(&table, column, &found).map_err(refused)?;
+        volar_cli::sweep_best::add_vertex_json(&mut json, column, greatest, &top);
+    }
+    py.import("json")?
+        .getattr("loads")?
+        .call1((json.to_string(),))
 }
 
 /// The first row of a CSV `volar sweep` wrote where the output `column`

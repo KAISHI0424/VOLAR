@@ -4695,6 +4695,49 @@ def test_refused_columns(tmp_path):
     assert volar.sweep_summary(nan)["failed_rows"] == [2]
 
 
+def test_sweep_best_between_equals_the_cli(tmp_path):
+    # CD = 1 + (x - 0.5)^2 at flap 0, an end at 5, a gap at 7 and a flat top at 9.
+    csv_file = tmp_path / "b.csv"
+    text = (
+        "flap,alpha,CD,error\n0,1,1.25,\n0,0,1.25,\n0,0.25,1.0625,\n0,2,3.25,\n"
+        "5,1,4,\n5,2,3,\n7,1,4,\n7,2,1,\n7,3,,no trim\n9,2,2,\n9,1,2,\n9,3,2,\n9,0,2.5,\n"
+    )
+    csv_file.write_text(text)
+    got = volar.sweep_best(csv_file, "CD", per="flap", between=True)
+    assert got == cli_best(csv_file, "--best=CD", "--per=flap", "--between")
+    assert got == volar.sweep_best(text=text, column="CD", per="flap", between=True)
+    points = [row["between"] for row in got["rows"]]
+    assert [(p["at"], p["value"], p["beside"]) for p in points] == [
+        (0.5, 1.0, [2, 1]),
+        (2.0, 3.0, None),
+        (2.0, 1.0, None),
+        (2.0, 2.0, None),
+    ]
+    assert [p["parameter"] for p in points] == ["alpha"] * 4
+    assert points[0]["why"] is None
+    for p, why in zip(points[1:], ["at an end of `alpha`", "no finite `CD`", "have the same `CD`"]):
+        assert why in p["why"]
+    # Without it the rows are the same but for that key, and the greatest has its own words.
+    plain = volar.sweep_best(csv_file, "CD", per="flap")
+    assert plain["rows"] == [{k: v for k, v in row.items() if k != "between"} for row in got["rows"]]
+    most = volar.sweep_best(csv_file, "CD", per="flap", greatest=True, between=True)
+    assert most == cli_best(csv_file, "--best=CD", "--greatest", "--per=flap", "--between")
+    assert "may have a greater value" in most["rows"][0]["between"]["why"]
+    # A real sweep, and its columns in place of the path.
+    path = sweep_folder(tmp_path / "sweep")
+    table = volar.sweep(path)
+    out = tmp_path / "out.csv"
+    out.write_text(volar.sweep_csv(path))
+    per = out.read_text().split(",")[0]
+    got = volar.sweep_best(table, "CL", per=per, between=True)
+    assert got == cli_best(out, "--best=CL", f"--per={per}", "--between")
+    # Two parameters vary.
+    with pytest.raises(ValueError) as e:
+        volar.sweep_best(csv_file, "CD", between=True)
+    assert str(e.value) == cli_best(csv_file, "--best=CD", "--between", code=1)
+    assert "flap, alpha vary together" in str(e.value)
+
+
 def test_sweep_best_refusals(tmp_path):
     csv_file = tmp_path / "x.csv"
     csv_file.write_text("a,CL,error\n0,0.1,\n")
@@ -4727,9 +4770,16 @@ def test_sweep_best_stubs_follow_the_schema():
     )
     dicts = _stub_dicts()
     row = schema["properties"]["rows"]["items"]
-    for part, name in [(schema, "_SweepBest"), (row, "_BestRow")]:
+    # T3283: `between` with `between=True` only.
+    top = row["properties"]["between"]
+    for part, name, more in [
+        (schema, "_SweepBest", set()),
+        (row, "_BestRowBetween", {"between"}),
+        (top, "_Top", set()),
+    ]:
         req, opt, _ = dicts[name]
-        assert req == set(part["required"]) == set(part["properties"]) and not opt, name
+        assert (req, opt) == (set(part["required"]), more), name
+        assert req | opt == set(part["properties"]), name
 
 
 # T2690: the first row of a sweep that reaches a value.

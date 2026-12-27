@@ -51,10 +51,15 @@ New options:
   (`margins=`), the size and phase of every state in each mode (`shapes=`),
   each case from a session of its own (`fresh=`), and with `rate_terms=` each
   mode before its terms (`without_rate_terms`).
+- `volar.sweep_best`: `between=True` also gives the point between the rows, on
+  the parabola through the best one and the two beside it.
 - `volar.check_sweep` tells every line that a sweep refuses, not only the
   first, and which files, run case and modes it uses.
 - Sweep files take the center of gravity as parameters: `X_cg`, `Y_cg` and
   `Z_cg` (also in `volar.RUN_CASE_NAMES`).
+- Sweep files take every stability derivative as a column (`Cnb`), what a
+  surface or body adds to it (`Cnb(Fin)`), a control's power (`Cnd(rudder)`)
+  and a tail's downwash (`downwash(Stab)`).
 
 - `volar.__version__`: the version of the package.
 

@@ -146,7 +146,8 @@ column's `least` and `greatest` as `(value, row)` tuples, rows from 1);
 `volar.sweep_summary(text=csv_text)` summarises `sweep_csv`'s text
 without a file, `volar.sweep_best("out.csv", "CD", per="CL")`
 gives the row with the least CD for each CL, as `volar sweep --summary CSV
---best` does (these three also take the columns `volar.sweep` or
+--best` does, and with `between=True` where the parabola through that row and
+the two beside it is least, as `--between` (these three also take the columns `volar.sweep` or
 `volar.grid` returned, in place of the path), `volar.sweep_first("out.csv", "past_mcr", 0)` the first
 row where an output reaches a value, as `--first past_mcr=0` does (with
 `between=True` also the parameter's value on the straight line from
