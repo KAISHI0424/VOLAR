@@ -1628,6 +1628,26 @@ pub enum Command {
         /// its negative for HALF seconds, then zero
         #[arg(long, value_name = "HALF", value_parser = positive, conflicts_with = "gust")]
         doublet: Option<f64>,
+        /// Put a damper to work, the loop of volar bode --loop: besides the
+        /// input, CONTROL (its name in the .avl file) moves by minus GAIN
+        /// times this state (u, w, q, theta, v, p, r, phi, x, y, z or psi; an
+        /// angle or rate in degrees with --degrees, else in radians), such as
+        /// rudder:r=-20. A gain of zero is the airplane alone. The damper
+        /// feels how the airplane moves, not how the air of --gust does. A
+        /// last column, damper, is how far it has turned its control, in the
+        /// control's units; the step of --control comes on top
+        #[arg(
+            long,
+            value_name = "CONTROL:STATE=GAIN",
+            value_parser = damper_arg,
+            allow_hyphen_values = true
+        )]
+        damper: Option<(String, usize, f64)>,
+        /// With --damper: a washout filter in its loop, T s / (T s + 1) with
+        /// this time constant T in seconds, as for volar locus: the damper
+        /// lets a lasting state through
+        #[arg(long, value_name = "T", value_parser = positive, requires = "damper")]
+        washout: Option<f64>,
         /// The last time, seconds
         #[arg(long, value_name = "END", default_value_t = 10.0, value_parser = positive)]
         time: f64,
@@ -1772,6 +1792,12 @@ pub enum Command {
             conflicts_with_all = ["summary", "gust"]
         )]
         feedback: Option<(usize, f64)>,
+        /// With --loop: a washout filter in the loop, T s / (T s + 1) with
+        /// this time constant T in seconds, as for volar locus: the damper
+        /// lets a lasting state through. The filter's own mode is one of
+        /// those that the loop moves
+        #[arg(long, value_name = "T", value_parser = positive, requires = "feedback", conflicts_with_all = ["summary", "gust"])]
+        washout: Option<f64>,
         /// Take the angles (theta, phi, psi) and rates (p, q, r) in degrees
         /// and degrees per second instead of radians
         #[arg(long)]
@@ -1907,6 +1933,12 @@ pub enum Command {
         /// r) in degrees and degrees per second instead of radians
         #[arg(long, requires = "feedback", conflicts_with_all = ["speed", "mass", "cg"])]
         degrees: bool,
+        /// With --loop: a washout filter in the loop, T s / (T s + 1) with
+        /// this time constant T in seconds: the damper lets a lasting state
+        /// through, such as the yaw rate of a steady turn, and acts on its
+        /// changes only. The filter has a mode of its own in the table
+        #[arg(long, value_name = "T", value_parser = positive, requires = "feedback", conflicts_with_all = ["speed", "mass", "cg"])]
+        washout: Option<f64>,
         /// Use the dynamics by Etkin's approximate expressions (decoupled
         /// longitudinal and lateral equations, principal inertias, no
         /// apparent mass), as the MODE menu's C command builds them
@@ -1946,7 +1978,9 @@ pub enum Command {
         trim_each: bool,
         /// Under the table, the swept values at which a mode turns unstable,
         /// or stable again, found between the two rows by solving there, with
-        /// the mode's name and frequency (crossings in the JSON)
+        /// the mode's name and frequency (crossings in the JSON); with
+        /// --levels also those at which a mode changes its level
+        /// (level_changes)
         #[arg(long, conflicts_with = "trim_each")]
         crossings: bool,
         /// Under the table, each mode's MIL-F-8785C level along the sweep for
@@ -2645,6 +2679,32 @@ fn loop_arg(s: &str) -> Result<(usize, f64), String> {
         Ok(_) => Err("must be STATE=GAIN: a gain of zero makes no loop".into()),
         Err(_) => Err(format!(
             "must be STATE=GAIN: {gain:?} is not a finite number"
+        )),
+    }
+}
+
+/// `CONTROL:STATE=GAIN`, for `volar response --damper` (T3355): the control's
+/// name, the state's index and the gain, which may be zero.
+fn damper_arg(s: &str) -> Result<(String, usize, f64), String> {
+    let parts = s
+        .rsplit_once('=')
+        .and_then(|(at, gain)| at.rsplit_once(':').map(|(name, state)| (name, state, gain)));
+    let Some((control, name, gain)) = parts else {
+        return Err("must be CONTROL:STATE=GAIN, such as rudder:r=-20".into());
+    };
+    if control.is_empty() {
+        return Err("must be CONTROL:STATE=GAIN: the control's name is missing".into());
+    }
+    let Some(state) = state_index(name) else {
+        return Err(format!(
+            "must be CONTROL:STATE=GAIN: {name:?} is none of {}",
+            volar_dyn::response::CSV_HEADER[1..].join(", ")
+        ));
+    };
+    match finite(gain) {
+        Ok(k) => Ok((control.to_string(), state, k)),
+        Err(_) => Err(format!(
+            "must be CONTROL:STATE=GAIN: {gain:?} is not a finite number"
         )),
     }
 }

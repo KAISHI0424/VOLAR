@@ -3,7 +3,17 @@
 // mouse. Free of the DOM, for the unit tests.
 
 import { axesSvg, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
-import { LOWER, PARAMETERS, caseColour, hertzAxis, lowerCurves, numbered, rootAxes } from "./roots.js";
+import {
+  LEVELS,
+  LOWER,
+  PARAMETERS,
+  caseColour,
+  hertzAxis,
+  levelSpans,
+  lowerCurves,
+  numbered,
+  rootAxes,
+} from "./roots.js";
 import { ticksOf } from "./trefftz.js";
 
 const TPI = 6.2831853071795864769;
@@ -17,15 +27,22 @@ const modeName = (r) => (typeof r.name === "string" ? r.name.replace(/_/g, " ").
 /**
  * T3293: the curves of a sweep as a table for a spreadsheet (RFC 4180): a row
  * per swept value and mode, of a pair only the one above as in the plot, whose
- * damping ratio and natural frequency a real root has none of.
+ * damping ratio and natural frequency a real root has none of; T3335: with the
+ * levels, each mode's (1, 2, 3 or "worse").
  */
 export function curvesCsv(curves) {
   const cell = (v) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   const [damping, frequency] = ["damping", "frequency"].map((key) => LOWER.find(([k]) => k === key)[2]);
   const rows = [...curves.dots]
     .sort((a, b) => a.row - b.row || a.mode - b.mode)
-    .map((p) => [p.value, modeName(p), p.re, Math.max(p.im, 0), frequency(p) ?? "", damping(p) ?? ""]);
-  const names = [curves.name, "mode", "sigma (1/s)", "omega (rad/s)", "natural frequency (rad/s)", "damping ratio"];
+    .map((p) => [
+      ...[p.value, modeName(p), p.re, Math.max(p.im, 0), frequency(p) ?? "", damping(p) ?? ""],
+      ...(curves.levels === null ? [] : [p.level === null ? "" : p.level === 3 ? "worse" : p.level + 1]),
+    ]);
+  const names = [
+    ...[curves.name, "mode", "sigma (1/s)", "omega (rad/s)", "natural frequency (rad/s)", "damping ratio"],
+    ...(curves.levels === null ? [] : ["level"]),
+  ];
   return [names, ...rows].map((r) => `${r.map((v) => cell(String(v))).join(",")}\r\n`).join("");
 }
 
@@ -33,11 +50,44 @@ export function curvesCsv(curves) {
 const ring = (x, y, colour) => `<circle class="crossing ${colour}" cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="6"/>`;
 
 /**
+ * T3335: the mark of a dot below Level 1 at (`x`, `y`): a square at level 2, a
+ * triangle at level 3, a cross where it is worse; "" at level 1 or without one.
+ */
+function levelMark(x, y, level, colour) {
+  const at = `M ${x.toFixed(2)} ${y.toFixed(2)}`;
+  const shape = ["", "m -3 -3 h 6 v 6 h -6 z", "m 0 -4 l 4 7 h -8 z", "m -3 -3 l 6 6 m 0 -6 l -6 6"][level ?? 0];
+  return shape === "" ? "" : `<path class="level l${level + 1} ${colour}" d="${at} ${shape}"/>`;
+}
+
+/**
+ * T3335: the lines on the levels of `curves`: what they are for and what the
+ * marks stand for, and each mode's levels over the swept value as `volar locus
+ * --levels` prints them, with the values at which it changes them; none
+ * without levels.
+ */
+export function levelLines(curves) {
+  const given = curves?.levels ?? null;
+  if (given === null) {
+    return [];
+  }
+  const place = ({ from, to }) => (from === to ? `at ${short(from)}` : `from ${short(from)} to ${short(to)}`);
+  return [
+    `MIL-F-8785C levels over ${curves.name}, category ${given.category}, class ${given.class.replace(/^II(?=[LC]$)/, "II-")} (marked: square level 2, triangle level 3, cross worse)`,
+    ...levelSpans(curves).map(([name, spans]) => {
+      // T3339: the values between the dots at which it changes them.
+      const at = curves.changes.filter((c) => c.name === name).map((c) => short(c.value));
+      const found = at.length === 0 ? "" : `; it changes at ${at.join(", ")}`;
+      return `the ${modeName({ name })}: ${spans.map((s) => `${LEVELS[s.level][1]} ${place(s)}`).join(", ")}${found}`;
+    }),
+  ];
+}
+
+/**
  * T3290: the plot of `lower` (lowerCurves) in `box`, in `colour`: its markup
  * and `dots`, where its points are: `{x, y, dot, low: true}`. Each line has its
  * mode's name beside one of its points, the last one if there is room.
  */
-function lowerSvg(lower, box, colour, xName) {
+function lowerSvg(lower, box, colour, xName, levelOf, isFilter) {
   const { x, y } = lower;
   const across = (v) => box.left + ((v - x.min) / (x.max - x.min)) * (box.right - box.left);
   const up = (v) => box.bottom - ((v - y.min) / (y.max - y.min)) * (box.bottom - box.top);
@@ -60,7 +110,8 @@ function lowerSvg(lower, box, colour, xName) {
     ...at
       .filter((l) => l.length > 1)
       .map((l) => `<path class="curve lower ${colour}" d="${pathOf(l.map((p) => [p.x, p.y]))}"/>`),
-    ...dots.map((d) => `<circle class="curve lower ${colour}" cx="${d.x.toFixed(2)}" cy="${d.y.toFixed(2)}" r="1"/>`),
+    ...dots.map((d) => bead(d, `lower ${colour}`, isFilter(d.dot), 1)),
+    ...dots.map((d) => levelMark(d.x, d.y, levelOf(d.dot), colour)),
     ...lower.marks.map((m) => ring(across(m.value), up(m.y), colour)),
     ...labels.flatMap(({ text }, k) =>
       places[k] === null
@@ -175,10 +226,9 @@ export function rootsSvg(
     const [px, py] = at(p.re, p.im);
     return shown(p) ? [{ x: px, y: py, dot }] : [];
   });
-  const beads = dots.map(
-    (d) =>
-      `<circle class="curve ${curveColour}" cx="${d.x.toFixed(2)}" cy="${d.y.toFixed(2)}" r="${curves.dots[d.dot].last ? 3 : 1}"/>`,
-  );
+  const isFilter = (dot) => curves.dots[dot].name === "filter";
+  const beads = dots.map((d) => bead(d, curveColour, isFilter(d.dot), curves.dots[d.dot].last ? 3 : 1));
+  const below = dots.map((d) => levelMark(d.x, d.y, curves.dots[d.dot].level, curveColour));
   const rings = (curves?.crossings ?? [])
     .map((c) => ({ re: 0, im: c.frequency }))
     .filter(shown)
@@ -217,6 +267,8 @@ export function rootsSvg(
           { ...box, right: MARGIN.left + wide, top: high1 + 16, bottom: high1 + 16 + LOWER_HEIGHT },
           curveColour,
           curves.name,
+          (dot) => curves.dots[dot].level,
+          isFilter,
         );
   const markup = [
     `<path class="grid half" d="${halves.join(" ")}"/>`,
@@ -233,6 +285,7 @@ export function rootsSvg(
     ...lines,
     ...swept,
     ...beads,
+    ...below,
     ...rings,
     ...marks,
     ...(under?.markup ?? []),
@@ -284,6 +337,7 @@ export function curveLines(curves, p) {
     ...(p.im > 1e-4
       ? [`natural frequency ${short(frequency)} rad/s`, `damping ratio ${short(-p.re / frequency)}`]
       : []),
+    ...(p.level === null || p.level === undefined ? [] : [LEVELS[p.level][1]]),
   ];
 }
 
@@ -300,8 +354,13 @@ export function curveText(curves) {
     (c, k) => `${k === 0 ? "The" : "the"} ${modeName(c)} turns ${c.turns} at ${short(c.value)}`,
   );
   const crossed = turns.length === 0 ? "" : `. ${turns.join(", ")}`;
-  return `. Curves: case ${curves.case}, ${curves.name} from ${short(curves.from)} to ${short(curves.to)} (large dots)${state}${crossed}`;
+  const open = curves.dots.some((p) => p.name === "filter") ? "; open circles: the washout filter's own mode" : "";
+  return `. Curves: case ${curves.case}, ${curves.name} from ${short(curves.from)} to ${short(curves.to)} (large dots${open})${state}${crossed}`;
 }
+
+/** The dot `d` of a sweep's curve with these classes and radius; T3347: a washout filter's own mode has an open circle. */
+const bead = (d, classes, filter, r) =>
+  `<circle class="curve ${filter ? "filter " : ""}${classes}" cx="${d.x.toFixed(2)}" cy="${d.y.toFixed(2)}" r="${filter ? r + 1.5 : r}"/>`;
 
 /** The colours of run cases 1 to 8, by plot-frame.js's names (AVL's IRCOLOR order). */
 export const CASE_COLOURS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"];
@@ -325,6 +384,7 @@ export function rootsFile(cases, size, axes, options, heading, colours = {}) {
           ...(c.apart ? [{ text: c.apart, x: column(PARAMETERS.length), line: j + 1, colour }] : []),
         ];
       }),
+      ...levelLines(options.curves).map((text, k) => ({ text, x: 12, line: cases.length + 1 + k })),
     ],
     styles: (colour) => [
       ".half { stroke-opacity: 0.07; }",
@@ -333,6 +393,8 @@ export function rootsFile(cases, size, axes, options, heading, colours = {}) {
       ".moved { fill: none; stroke-width: 1; }",
       ".curve { fill: none; stroke-width: 1.5; }",
       ".crossing { fill: none; stroke-width: 1; }",
+      ".level { fill: none; stroke-width: 1; }",
+      ".filter { stroke-width: 1; }",
       `.selected { stroke: ${colour.text}; }`,
       ...CASE_COLOURS.map((c, k) => `.c${k} { stroke: ${colour[c]}; }`),
     ],

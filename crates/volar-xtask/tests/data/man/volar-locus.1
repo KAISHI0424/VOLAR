@@ -4,7 +4,7 @@
 .SH NAME
 volar\-locus \- Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed, the mass, the center of gravity or a damper\*(Aqs gain, each mode followed from row to row, one column pair (real, imaginary) per mode
 .SH SYNOPSIS
-\fBvolar locus\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\-file\fR] [\fB\-\-level\fR] [\fB\-\-control\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-trim\-each\fR] [\fB\-\-crossings\fR] [\fB\-\-levels\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-eig\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-speed\fR|\fB\-\-mass\fR|\fB\-\-cg\fR|\fB\-\-loop\fR> <\fIFILE\fR> 
+\fBvolar locus\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\-file\fR] [\fB\-\-level\fR] [\fB\-\-control\fR] [\fB\-\-degrees\fR] [\fB\-\-washout\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-trim\-each\fR] [\fB\-\-crossings\fR] [\fB\-\-levels\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-eig\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-speed\fR|\fB\-\-mass\fR|\fB\-\-cg\fR|\fB\-\-loop\fR> <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed, the mass, the center of gravity or a damper\*(Aqs gain, each mode followed from row to row, one column pair (real, imaginary) per mode
 .PP
@@ -41,6 +41,9 @@ Instead, sweep the gain of a damper, the loop of volar bode \-\-loop: \-\-contro
 \fB\-\-degrees\fR
 With \-\-loop: take the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians
 .TP
+\fB\-\-washout\fR \fI<T>\fR
+With \-\-loop: a washout filter in the loop, T s / (T s + 1) with this time constant T in seconds: the damper lets a lasting state through, such as the yaw rate of a steady turn, and acts on its changes only. The filter has a mode of its own in the table
+.TP
 \fB\-\-approximate\fR
 Use the dynamics by Etkin\*(Aqs approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu\*(Aqs C command builds them
 .TP
@@ -70,7 +73,7 @@ Trim the run case with section polar tables (as volar trim \-\-polars reads them
 With \-\-polars and \-\-speed: trim each row again with the polars at its own speed and density, whose Reynolds numbers they read, instead of keeping the run case\*(Aqs trimmed state (slower: a trim a row; \-\-cg always does)
 .TP
 \fB\-\-crossings\fR
-Under the table, the swept values at which a mode turns unstable, or stable again, found between the two rows by solving there, with the mode\*(Aqs name and frequency (crossings in the JSON)
+Under the table, the swept values at which a mode turns unstable, or stable again, found between the two rows by solving there, with the mode\*(Aqs name and frequency (crossings in the JSON); with \-\-levels also those at which a mode changes its level (level_changes)
 .TP
 \fB\-\-levels\fR \fI<CAT,CLASS>\fR
 Under the table, each mode\*(Aqs MIL\-F\-8785C level along the sweep for a flight\-phase category and aircraft class (CAT,CLASS as for volar modes \-\-levels, such as A,IIL), so that it shows between which values a mode changes it (levels and mode_levels in the JSON)

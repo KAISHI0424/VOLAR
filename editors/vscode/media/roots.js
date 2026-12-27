@@ -183,7 +183,10 @@ export function sweepCurves(result) {
         line.push(...(last !== null && !above(last) ? [{ re: last.re, im: -last.im }] : []), p);
         // T3289: the mode's name there; a server of an older version gives none.
         const name = result.names?.[k - 1]?.[row] ?? null;
-        dots.push({ ...p, value, name, mode: k, row, last: row === values.length - 1 });
+        // T3335: its place in LEVELS, null without the levels.
+        const at = LEVELS.findIndex(([key]) => key === result.mode_levels?.[k - 1]?.[row]);
+        const level = at < 0 ? null : at;
+        dots.push({ ...p, value, name, level, mode: k, row, last: row === values.length - 1 });
       } else if (line.length > 0) {
         line.push({ re, im: -im });
         end();
@@ -193,12 +196,56 @@ export function sweepCurves(result) {
     end();
   }
   const loop = result.loop ?? null;
-  const name = loop === null ? parameter : `gain of ${loop.control} on ${loop.state}`;
+  // T3344: with a washout filter, its time constant.
+  const washed = typeof loop?.washout === "number" ? ` (washout ${loop.washout} s)` : "";
+  const name = loop === null ? parameter : `gain of ${loop.control} on ${loop.state}${washed}`;
   // T3166: with section polars, whether each speed is trimmed again or takes the run case's trimmed state.
   const trims = parameter !== "velocity" || typeof result.polars !== "string" ? null : Array.isArray(result.trims);
   // T3294: where a mode turns unstable or stable; not asked for with a trim at each speed.
   const crossings = result.crossings ?? [];
-  return { case: result.case, name, trims, from: values[0], to: values.at(-1), lines, dots, crossings };
+  // T3335: the category and class that the levels are for.
+  const levels = result.levels ?? null;
+  // T3339: and where a mode changes its level.
+  const changes = result.level_changes ?? [];
+  const [from, to] = [values[0], values.at(-1)];
+  return { case: result.case, name, trims, from, to, lines, dots, crossings, levels, changes };
+}
+
+/** T3335: MIL-F-8785C's levels from the best: their names in the JSON and in words, as `volar locus --levels` has them. */
+export const LEVELS = [
+  ["one", "level 1 (satisfactory)"],
+  ["two", "level 2 (acceptable)"],
+  ["three", "level 3 (controllable)"],
+  ["worse", "worse than Level 3"],
+];
+
+/**
+ * T3335: each mode of `curves` (sweepCurves) with the spans of the swept value
+ * over which it keeps a level: `[name, [{level, from, to}]]` in the order in
+ * which the modes first come, as `volar locus --levels` lists them. Of several
+ * roots of one name at a value the worst counts; a value without the mode
+ * ends its span.
+ */
+export function levelSpans(curves) {
+  const modes = new Map();
+  const roots = curves.dots.filter((p) => p.level !== null && p.name !== null);
+  for (const p of [...roots].sort((a, b) => a.row - b.row || a.mode - b.mode)) {
+    const rows = modes.get(p.name) ?? new Map();
+    rows.set(p.row, { value: p.value, level: Math.max(p.level, rows.get(p.row)?.level ?? 0) });
+    modes.set(p.name, rows);
+  }
+  return [...modes].map(([name, rows]) => {
+    const spans = [];
+    for (const [row, { value, level }] of rows) {
+      const last = spans.at(-1);
+      if (last !== undefined && last.level === level && rows.has(row - 1)) {
+        last.to = value;
+      } else {
+        spans.push({ level, from: value, to: value });
+      }
+    }
+    return [name, spans];
+  });
 }
 
 /** T3290: what the plot under a sweep's curves can draw against the swept value: its key, its name and each root's number (null for none: a real root doesn't oscillate). */

@@ -2033,6 +2033,16 @@ fn state_row(state: &str) -> PyResult<usize> {
     })
 }
 
+/// Refuses a washout filter's time constant that is none.
+fn washout_time(washout: Option<f64>) -> PyResult<()> {
+    match washout {
+        Some(t) if !(t.is_finite() && t > 0.0) => Err(PyValueError::new_err(
+            "washout must be a finite number above zero",
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// That `control` does not move `state` in the system of the file at `path`.
 fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
     PyValueError::new_err(format!(
@@ -2056,7 +2066,8 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// for a .run file with that X_cg, and `gain`, the
 /// gains of the loop in which `control` moves by minus the gain times `state`,
 /// as `volar.loop_margins` has it (an angle or a rate in radians, or with
-/// `degrees=True` in degrees). The other
+/// `degrees=True` in degrees), with `washout=T` through a washout filter
+/// `T s / (T s + 1)` of T seconds, whose own mode is named `filter`. The other
 /// keywords are those of `volar.response`. With polars, every row keeps the
 /// case's trim; `trim_each=True` trims each speed again with them, as their
 /// Reynolds numbers change, and adds `trims`, a dict per row with the
@@ -2066,7 +2077,9 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// the two rows, the mode's `name`, its `frequency` in rad/s (0 for a real root)
 /// and what it `turns`. `levels` ("A,IIL" and the like, as `volar.modes` takes
 /// it) adds `levels`, a list per row with each column's MIL-F-8785C level ("one",
-/// "two", "three" or "worse"), None where `names` is. `eig=PATH` also writes the
+/// "two", "three" or "worse"), None where `names` is and for a filter's own mode; with both, `level_changes`
+/// is a dict per place where a mode changes its level: the `value`, the mode's
+/// `name` and the levels it goes `from` and `to`. `eig=PATH` also writes the
 /// rows as AVL's eigenvalue file, a run case per row, which AVL's MODE menu lays
 /// over its root plot (its `D`), as `volar locus --eig` does; a file there
 /// already is kept (FileExistsError) unless `force=True`. Raises ValueError with
@@ -2074,7 +2087,7 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// eigenvalues.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, cg = None, gain = None, control = None, state = None, degrees = false, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false, crossings = false, levels = None, eig = None, force = false))]
+#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, cg = None, gain = None, control = None, state = None, degrees = false, washout = None, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false, crossings = false, levels = None, eig = None, force = false))]
 fn locus<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2086,6 +2099,7 @@ fn locus<'py>(
     control: Option<&str>,
     state: Option<&str>,
     degrees: bool,
+    washout: Option<f64>,
     level: bool,
     designs: Option<Designs>,
     approximate: bool,
@@ -2107,7 +2121,8 @@ fn locus<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::{Complex64, PyArray1, PyArray2};
     use volar_cli::locus_rows::{
-        GainSweep, Swept, crossings_json, locus_rows, row_levels, sweep_crossings, trims_json,
+        GainSweep, Swept, crossings_json, level_changes_json, locus_rows, row_levels,
+        sweep_crossings, sweep_level_changes, trims_json,
     };
     let refuse = |text: String| Err(PyValueError::new_err(text));
     let (name, values) = match (speed, mass, cg, gain) {
@@ -2145,6 +2160,10 @@ fn locus<'py>(
         (_, None, None) if !degrees => None,
         _ => return refuse("control, state and degrees need gain".into()),
     };
+    if washout.is_some() && name != "gain" {
+        return refuse("washout needs gain".into());
+    }
+    washout_time(washout)?;
     if values.is_empty() {
         return refuse(format!("{name} is empty"));
     }
@@ -2158,6 +2177,7 @@ fn locus<'py>(
             state: damper.map_or(0, |(_, _, row)| row),
             gains: values.clone(),
             degrees,
+            washout,
         })),
         (_, true) => Some(Swept::LevelSpeed(values.clone())),
         (_, false) => Some(Swept::Speed(values.clone())),
@@ -2181,15 +2201,16 @@ fn locus<'py>(
     let label = swept
         .as_ref()
         .map_or(volar_cli::dynamics::X_CG, Swept::label);
-    let (title, rows, trims, found) = match swept.as_mut() {
+    let (title, rows, trims, (found, changes)) = match swept.as_mut() {
         None => {
             let setup = args.setup()?;
-            let asked = (approximate, crossings);
+            let asked = (approximate, crossings, levels);
             let of = || volar_cli::modes_json::file_cg_locus(&path, case, &setup, &values, asked);
             let locus = py.detach(of).map_err(PyValueError::new_err)?;
             warn_notes(py, &path, case, &locus.case)?;
             let trims = side_file.is_some().then(|| trims_json(&locus.trimmed));
-            (locus.case.title, locus.rows, trims, locus.crossings)
+            let found = (locus.crossings, locus.level_changes);
+            (locus.case.title, locus.rows, trims, found)
         }
         Some(swept) if trim_each => {
             let setup = args.setup()?;
@@ -2197,7 +2218,7 @@ fn locus<'py>(
                 .detach(|| volar_cli::modes_json::file_trimmed_locus(&path, case, &setup, swept))
                 .map_err(PyValueError::new_err)?;
             warn_notes(py, &path, case, &built)?;
-            (built.title, rows, Some(trims_json(&trims)), None)
+            (built.title, rows, Some(trims_json(&trims)), (None, None))
         }
         Some(swept) => {
             let built = args.of_case(py, &path, case)?;
@@ -2213,7 +2234,12 @@ fn locus<'py>(
             let find = || sweep_crossings(&built.case, &built.run_name, swept, approximate);
             let found = crossings.then(|| py.detach(find)).transpose();
             let found = found.map_err(PyValueError::new_err)?;
-            (built.title, rows, None, found)
+            let changes = levels.filter(|_| crossings).map(|l| {
+                let (case, run) = (&built.case, &built.run_name);
+                py.detach(|| sweep_level_changes(case, run, swept, approximate, l))
+            });
+            let changes = changes.transpose().map_err(PyValueError::new_err)?;
+            (built.title, rows, None, (found, changes))
         }
     };
     if let Some(eig) = &eig {
@@ -2258,6 +2284,10 @@ fn locus<'py>(
     }
     if let Some(l) = levels {
         d.set_item("levels", json_loads(py, &row_levels(&rows, l))?)?;
+    }
+    if let Some(changes) = changes {
+        let changes = level_changes_json(&changes);
+        d.set_item("level_changes", json_loads(py, &changes)?)?;
     }
     Ok(d)
 }
@@ -2401,12 +2431,14 @@ fn frequency_summary<'py>(
 /// (rad/s; by default 0.01 to 100), between which the margins are found.
 /// `gain` is the control's degrees per unit of the state, whose angles and
 /// rates are in radians, or in degrees with `degrees=True` (`loop` then has
-/// `q_deg` for `q`). The other keywords are those of `volar.response`.
+/// `q_deg` for `q`). `washout=T` puts a washout filter `T s / (T s + 1)` of T
+/// seconds into the loop, as `volar bode --washout` does; `loop` then has
+/// `washout` too, and the filter's own mode is one that the loop moves. The other keywords are those of `volar.response`.
 /// Raises ValueError with the program's message when the file, the case or
 /// the control is refused, or the control does not move the state.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, control, state, gain, case = 1, *, frequencies = None, degrees = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
+#[pyo3(signature = (path, control, state, gain, case = 1, *, frequencies = None, degrees = false, washout = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
 fn loop_margins<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2416,6 +2448,7 @@ fn loop_margins<'py>(
     case: usize,
     frequencies: Option<Frequencies>,
     degrees: bool,
+    washout: Option<f64>,
     designs: Option<Designs>,
     approximate: bool,
     rate_terms: bool,
@@ -2431,7 +2464,7 @@ fn loop_margins<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     use volar_dyn::response::{
         ANGLE_STATES, CSV_HEADER, CSV_HEADER_DEG, bode_summary, closed_loop_mode, log_frequencies,
-        loop_margins,
+        loop_margins, washed_loop_margins, washed_loop_mode,
     };
     let refuse = |text: String| Err(PyValueError::new_err(text));
     let at = state_row(state)?;
@@ -2439,6 +2472,7 @@ fn loop_margins<'py>(
     if gain == 0.0 {
         return refuse("a gain of zero makes no loop".into());
     }
+    washout_time(washout)?;
     let frequencies = match frequencies {
         Some(list) => list.checked()?,
         // The program's own.
@@ -2463,11 +2497,18 @@ fn loop_margins<'py>(
     let vee = built.case.parval[volar_dyn::sysmat::ip::VEE];
     let (still, margins, mode) = py.detach(|| {
         let still = bode_summary(a, &b, column, &frequencies)[at].peak_frequency;
-        (
-            still.is_none(),
-            loop_margins(a, &b, (at, column), k, &frequencies),
-            closed_loop_mode(a, &b, (at, column), k, (vee, inputs.bref, inputs.unitl)),
-        )
+        let (at, units) = ((at, column), (vee, inputs.bref, inputs.unitl));
+        let (margins, mode) = match washout {
+            Some(t) => (
+                washed_loop_margins(a, &b, at, (k, t), &frequencies),
+                washed_loop_mode(a, &b, at, (k, t), units),
+            ),
+            None => (
+                loop_margins(a, &b, at, k, &frequencies),
+                closed_loop_mode(a, &b, at, k, units),
+            ),
+        };
+        (still.is_none(), margins, mode)
     });
     if still {
         return Err(no_loop(&path, control, state));
@@ -2490,6 +2531,9 @@ fn loop_margins<'py>(
     let asked = PyDict::new(py);
     asked.set_item("state", header[at])?;
     asked.set_item("gain", gain)?;
+    if let Some(t) = washout {
+        asked.set_item("washout", t)?;
+    }
     d.set_item("loop", asked)?;
     let gains = margins.gain.iter();
     let gains = gains.map(|m| row(("frequency", m.w), ("factor", m.factor)));
@@ -2580,14 +2624,19 @@ fn frequency_response<'py>(
 /// deflection (degrees) or the air's velocity (the run case's units).
 /// `doublet=HALF` deflects the control by `step` for so many seconds, by its
 /// negative for as many, and then not at all. `time` is the last time and
-/// `dt` the step between two, in seconds. `approximate`, `rate_terms`, `lag`,
+/// `dt` the step between two, in seconds. `damper=(CONTROL, STATE, GAIN)` puts
+/// the damper of `volar.loop_margins` to work: besides the input, the control
+/// moves by minus the gain times the state (one of the twelve names above; an
+/// angle or rate in degrees with `degrees=True`), and a last column, `damper`,
+/// is how far, in degrees. `washout=T` puts a washout filter of that time
+/// constant (seconds) into its loop. `approximate`, `rate_terms`, `lag`,
 /// `lag_pairs`, `polars`, `karman_tsien`, `kappa`, `wave_drag`, `designs`,
 /// `trailing_legs`, `profile_drag` and `body_velocity` are those of
 /// `volar.modes`. Raises ValueError with the program's message when the file,
 /// the case or the control is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = 1, *, step, control = None, gust = None, doublet = None, time = 10.0, dt = 0.1, degrees = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
+#[pyo3(signature = (path, case = 1, *, step, control = None, gust = None, doublet = None, time = 10.0, dt = 0.1, degrees = false, damper = None, washout = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
 fn response<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2599,6 +2648,8 @@ fn response<'py>(
     time: f64,
     dt: f64,
     degrees: bool,
+    damper: Option<(String, String, f64)>,
+    washout: Option<f64>,
     designs: Option<Designs>,
     approximate: bool,
     rate_terms: bool,
@@ -2613,7 +2664,7 @@ fn response<'py>(
     body_velocity: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use volar_dyn::response::{
-        CSV_HEADER, CSV_HEADER_DEG, doublet_response, gust_response, step_response,
+        CSV_HEADER, CSV_HEADER_DEG, Damper, doublet_response, gust_inputs, step_response,
     };
     let refuse = |text: String| Err(PyValueError::new_err(text));
     let axis = gust_axis(control, gust)?;
@@ -2630,6 +2681,25 @@ fn response<'py>(
             return refuse(format!("{name} must be a finite number above zero"));
         }
     }
+    if washout.is_some() && damper.is_none() {
+        return refuse("washout needs damper".into());
+    }
+    washout_time(washout)?;
+    let mut damper = match damper {
+        Some((control, state, gain)) => {
+            all_finite([("gain", gain)].into_iter())?;
+            let sweep = volar_cli::locus_rows::GainSweep {
+                // Known once the file is read.
+                control: 0,
+                state: state_row(&state)?,
+                gains: vec![gain],
+                degrees,
+                washout,
+            };
+            Some((control, sweep))
+        }
+        None => None,
+    };
     let args = SystemArgs {
         designs,
         approximate,
@@ -2642,20 +2712,34 @@ fn response<'py>(
     let column = control
         .map(|c| control_column(&built, &path, c))
         .transpose()?;
-    let times = volar_cli::dynamics::times(time, dt);
-    let states = py.detach(|| match (column, axis) {
-        (Some(i), _) => {
-            let mut u = vec![0.0; system.b[0].len()];
-            u[i] = step;
-            match doublet {
-                Some(half) => doublet_response(&system.a, &system.b, &u, half, &times),
-                None => step_response(&system.a, &system.b, &u, &times),
-            }
+    if let Some((control, sweep)) = &mut damper {
+        sweep.control = control_column(&built, &path, control)?;
+        if !sweep.is_loop(system) {
+            return Err(no_loop(&path, control, sweep.state_name()));
         }
-        (None, axis) => {
-            let mut air = [0.0; 3];
-            air[axis.expect("a control or a gust")] = step;
-            gust_response(&system.a, air, &times)
+    }
+    let times = volar_cli::dynamics::times(time, dt);
+    let (states, turned) = py.detach(|| {
+        let (inputs, i) = match (column, axis) {
+            (Some(i), _) => (system.b.clone(), i),
+            (None, axis) => (gust_inputs(&system.a), axis.expect("a control or a gust")),
+        };
+        let mut u = vec![0.0; inputs[0].len()];
+        u[i] = step;
+        match (&damper, doublet) {
+            (Some((_, sweep)), _) => {
+                let at_work = Damper {
+                    state: sweep.state,
+                    control: sweep.control,
+                    gain: sweep.per_unit(sweep.gains[0]),
+                    washout,
+                };
+                let plant = (&system.a, &system.b[..]);
+                let answer = at_work.response(plant, (&inputs, &u), doublet, &times);
+                (answer.states, Some(answer.moved))
+            }
+            (None, Some(half)) => (doublet_response(&system.a, &inputs, &u, half, &times), None),
+            (None, None) => (step_response(&system.a, &inputs, &u, &times), None),
         }
     });
     let names = if degrees { CSV_HEADER_DEG } else { CSV_HEADER };
@@ -2668,6 +2752,9 @@ fn response<'py>(
         };
         let values = states.iter().map(value).collect();
         d.set_item(*name, numpy::PyArray1::from_vec(py, values))?;
+    }
+    if let Some(turned) = turned {
+        d.set_item("damper", numpy::PyArray1::from_vec(py, turned))?;
     }
     Ok(d)
 }

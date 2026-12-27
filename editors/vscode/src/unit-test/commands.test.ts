@@ -68,6 +68,10 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "volar.showRootLocus", title: "VOLAR: Show Root Locus", icon: "$(graph-scatter)" },
     // T3009: volar stall.
     { command: "volar.showStallCurve", title: "VOLAR: Show Stall Curve", icon: "$(graph-line)" },
+    // T3350: volar bode.
+    { command: "volar.showFrequencyResponse", title: "VOLAR: Show Frequency Response", icon: "$(graph-line)" },
+    // T3354: volar response.
+    { command: "volar.showTimeResponse", title: "VOLAR: Show Time Response", icon: "$(pulse)" },
     // T2671: volar shear --torsion.
     { command: "volar.showShear", title: "VOLAR: Show Shear and Bending", icon: "$(graph)" },
     // T2827: volar solve --convergence.
@@ -103,6 +107,8 @@ test("the commands, their titles and codicons, exact", () => {
     "volar.modesOptions",
     "volar.showShear",
     "volar.showStallCurve",
+    "volar.showFrequencyResponse",
+    "volar.showTimeResponse",
     "volar.checkConvergence",
     "volar.checkDeflections",
     "volar.showDownwash",
@@ -140,6 +146,16 @@ test("menus and when clauses, exact", () => {
       when: "resourceLangId == avl || resourceLangId == avl-run",
       group: "1_volar",
     },
+    {
+      command: "volar.showFrequencyResponse",
+      when: "resourceLangId == avl || resourceLangId == avl-run",
+      group: "1_volar",
+    },
+    {
+      command: "volar.showTimeResponse",
+      when: "resourceLangId == avl || resourceLangId == avl-run",
+      group: "1_volar",
+    },
     { command: "volar.newSweepFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.newAirfoilFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.newPolarsFile", when: "resourceLangId == avl", group: "1_volar" },
@@ -162,6 +178,8 @@ test("menus and when clauses, exact", () => {
     { command: "volar.checkDeflections", when: runCase, group: "1_run@8" },
     { command: "volar.showDownwash", when: runCase, group: "1_run@9" },
     { command: "volar.showStallCurve", when: runCase, group: "1_run@10" },
+    { command: "volar.showFrequencyResponse", when: runCase, group: "1_run@11" },
+    { command: "volar.showTimeResponse", when: runCase, group: "1_run@12" },
     // T1721: the Run cases node runs them all.
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "inline" },
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "1_run@1" },
@@ -212,6 +230,8 @@ test("menus and when clauses, exact", () => {
     { command: "volar.showTrefftz", when: `${run} || activeWebviewPanelId == volar.results` },
     { command: "volar.showRootLocus", when: `${run} || activeWebviewPanelId == volar.results` },
     { command: "volar.showStallCurve", when: run },
+    { command: "volar.showFrequencyResponse", when: run },
+    { command: "volar.showTimeResponse", when: run },
     { command: "volar.showShear", when: run },
     { command: "volar.checkConvergence", when: run },
     { command: "volar.checkDeflections", when: run },

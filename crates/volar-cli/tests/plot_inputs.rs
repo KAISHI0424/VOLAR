@@ -202,7 +202,9 @@ fn the_root_plots_inputs_are_what_volar_gives() {
 
 /// T3285: the curves of the root locus plot: `volar/locus`' results for bd's
 /// first run case, over the speed from half to one and a half times its own
-/// (the middle row is the case itself) and over a pitch damper's gain.
+/// (the middle row is the case itself) and over a pitch damper's gain; T3335:
+/// and over a few speeds with each mode's level; T3347: and over the gain of a
+/// yaw damper with a washout filter.
 #[test]
 fn the_locus_curves_inputs_are_what_volar_gives() {
     let avl = runs_dir().join("bd.avl");
@@ -212,16 +214,23 @@ fn the_locus_curves_inputs_are_what_volar_gives() {
     let cli = std::path::Path::new(env!("CARGO_BIN_EXE_volar"));
     let damper = json!({"parameter": "loop", "control": "elevator", "state": "q",
         "degrees": true, "range": "-1:1:21", "crossings": true});
-    for (kind, sweep) in [
+    let washed = json!({"parameter": "loop", "control": "rudder", "state": "r",
+        "degrees": true, "range": "0:-1:11", "washout": "2", "crossings": true});
+    let few = json!({"parameter": "speed", "range": "3:6:7", "crossings": true});
+    for (kind, sweep, levels) in [
         (
             "speed",
             json!({"parameter": "speed", "range": "2.82403:8.47209:21", "crossings": true}),
+            None,
         ),
-        ("gain", damper),
+        ("gain", damper, None),
+        ("levels", few, Some("B,I")),
+        ("washout", washed, Some("A,I")),
     ] {
         let args = volar_lsp::run::locus_args(&sweep).unwrap();
         let of = (1, &args[..], None);
-        let answer = volar_lsp::run::locus(Some(cli), &avl, of, &text, None, None, (false, &[]));
+        let how = (false, &[][..], levels);
+        let answer = volar_lsp::run::locus(Some(cli), &avl, of, &text, None, None, how);
         assert_eq!(answer["ok"], true, "{answer}");
         let mut result = answer["result"].clone();
         result["file"] = json!("bd.avl");
@@ -229,6 +238,90 @@ fn the_locus_curves_inputs_are_what_volar_gives() {
         let got = rounded(result);
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(format!("../../tests/data/plots/bd/locus-{kind}.json"));
+        if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
+            std::fs::write(&file, format!("{got}\n")).unwrap();
+        }
+        let want: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        same(kind, &got, &want);
+    }
+}
+
+/// T3349: the frequency response plot's: `volar/bode`'s results for bd: level
+/// (case 1) to the elevator, where only the longitudinal states move, and
+/// banked 20 degrees (case 3) to a gust along z, where all twelve do.
+#[test]
+fn the_frequency_response_s_inputs_are_what_volar_gives() {
+    let avl = runs_dir().join("bd.avl");
+    let text = volar_io::text::decode(&std::fs::read(&avl).unwrap())
+        .text
+        .into_owned();
+    let cli = std::path::Path::new(env!("CARGO_BIN_EXE_volar"));
+    for (kind, case, input) in [
+        (
+            "elevator",
+            1,
+            json!({"control": "elevator", "degrees": true, "frequency": "0.01:100:41"}),
+        ),
+        ("gust", 3, json!({"gust": "w", "frequency": "0.1:10:21"})),
+    ] {
+        let args = volar_lsp::run::bode_args(&input).unwrap();
+        let of = (case, &args[..]);
+        let answer = volar_lsp::run::bode(Some(cli), &avl, of, &text, None, None, (false, &[]));
+        assert_eq!(answer["ok"], true, "{answer}");
+        let mut result = answer["result"].clone();
+        result["file"] = json!("bd.avl");
+        result["run"] = json!("bd.run");
+        let got = rounded(result);
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../tests/data/plots/bd/bode-{kind}.json"));
+        if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
+            std::fs::write(&file, format!("{got}\n")).unwrap();
+        }
+        let want: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        same(kind, &got, &want);
+    }
+}
+
+/// T3353: the time response plot's: `volar/response`'s results for bd: level
+/// (case 1) after a doublet of the elevator, which leaves the lateral states
+/// at rest, and banked 20 degrees (case 3) in a gust along y.
+#[test]
+fn the_time_response_s_inputs_are_what_volar_gives() {
+    let avl = runs_dir().join("bd.avl");
+    let text = volar_io::text::decode(&std::fs::read(&avl).unwrap())
+        .text
+        .into_owned();
+    let cli = std::path::Path::new(env!("CARGO_BIN_EXE_volar"));
+    for (kind, case, input) in [
+        (
+            "doublet",
+            1,
+            json!({"control": "elevator", "step": "2", "doublet": "0.5", "degrees": true,
+                "time": "8", "dt": "0.1"}),
+        ),
+        (
+            "gust",
+            3,
+            json!({"gust": "v", "step": "1", "time": "4", "dt": "0.05"}),
+        ),
+        // T3357: the same with a yaw damper at work.
+        (
+            "damped",
+            3,
+            json!({"gust": "v", "step": "1", "time": "4", "dt": "0.05",
+                "damper": {"control": "rudder", "state": "r", "gain": "-20", "washout": "1"}}),
+        ),
+    ] {
+        let args = volar_lsp::run::response_args(&input).unwrap();
+        let of = (case, &args[..]);
+        let answer = volar_lsp::run::response(Some(cli), &avl, of, &text, None, None, (false, &[]));
+        assert_eq!(answer["ok"], true, "{answer}");
+        let mut result = answer["result"].clone();
+        result["file"] = json!("bd.avl");
+        result["run"] = json!("bd.run");
+        let got = rounded(result);
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../tests/data/plots/bd/response-{kind}.json"));
         if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
             std::fs::write(&file, format!("{got}\n")).unwrap();
         }

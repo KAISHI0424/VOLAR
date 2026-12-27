@@ -4,7 +4,7 @@
 .SH NAME
 volar\-response \- Print the time history of a run case\*(Aqs linear dynamics (the state\-space system `volar modes` uses, about the case trimmed as AVL\*(Aqs session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
 .SH SYNOPSIS
-\fBvolar response\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-doublet\fR] [\fB\-\-time\fR] [\fB\-\-dt\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-step\fR> <\fB\-\-control\fR|\fB\-\-gust\fR> <\fIFILE\fR> 
+\fBvolar response\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-doublet\fR] [\fB\-\-damper\fR] [\fB\-\-washout\fR] [\fB\-\-time\fR] [\fB\-\-dt\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-step\fR> <\fB\-\-control\fR|\fB\-\-gust\fR> <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the time history of a run case\*(Aqs linear dynamics (the state\-space system `volar modes` uses, about the case trimmed as AVL\*(Aqs session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
 .PP
@@ -43,6 +43,12 @@ The control\*(Aqs deflection (its units, degrees for AVL\*(Aqs controls) or the 
 .TP
 \fB\-\-doublet\fR \fI<HALF>\fR
 Make the control input a doublet: the step for HALF seconds, its negative for HALF seconds, then zero
+.TP
+\fB\-\-damper\fR \fI<CONTROL:STATE=GAIN>\fR
+Put a damper to work, the loop of volar bode \-\-loop: besides the input, CONTROL (its name in the .avl file) moves by minus GAIN times this state (u, w, q, theta, v, p, r, phi, x, y, z or psi; an angle or rate in degrees with \-\-degrees, else in radians), such as rudder:r=\-20. A gain of zero is the airplane alone. The damper feels how the airplane moves, not how the air of \-\-gust does. A last column, damper, is how far it has turned its control, in the control\*(Aqs units; the step of \-\-control comes on top
+.TP
+\fB\-\-washout\fR \fI<T>\fR
+With \-\-damper: a washout filter in its loop, T s / (T s + 1) with this time constant T in seconds, as for volar locus: the damper lets a lasting state through
 .TP
 \fB\-\-time\fR \fI<END>\fR [default: 10]
 The last time, seconds

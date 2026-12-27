@@ -28,7 +28,16 @@ import {
   rootCases,
   sweepCurves,
 } from "./roots.js";
-import { curveLines, curveText, curvesCsv, parameterText, rootLines, rootsFile, rootsSvg } from "./roots-view.js";
+import {
+  curveLines,
+  curveText,
+  curvesCsv,
+  levelLines,
+  parameterText,
+  rootLines,
+  rootsFile,
+  rootsSvg,
+} from "./roots-view.js";
 import { typedAxis } from "./trefftz.js";
 
 const vscode = acquireVsCodeApi();
@@ -42,7 +51,7 @@ let limits = { x: "auto", y: "auto", ...saved.limits };
 /** The eigenvalue file laid over the plot: `{name, roots}`, or null. */
 let overlay = saved.overlay ?? null;
 let overlayError = "";
-/** T3285: the sweep asked for, `{what, case, control, state, range}` (what: SWEEPS' key; T3166: and `each`, to trim every speed again), or null, and the server's answer. */
+/** T3285: the sweep asked for, `{what, case, control, state, washout, range}` (what: SWEEPS' key; T3166: and `each`, to trim every speed again), or null, and the server's answer. */
 let wanted = saved.wanted ?? null;
 let locus = saved.locus ?? null;
 /** T3290: what the plot under the curves draws (a key of LOWER, "" none). */
@@ -118,6 +127,8 @@ const sweepOf = (w) => ({
     ...SWEEPS.find(([key]) => key === w.what)[2],
     range: w.range,
     ...(w.what === "loop" ? { control: w.control, state: w.state } : {}),
+    // T3347: no filter in an empty box, and in a sweep kept from before there was one.
+    ...(w.what === "loop" && (w.washout ?? "") !== "" ? { washout: w.washout } : {}),
     // T3294: the command finds no crossings where each speed has its own trim.
     ...(w.each === true && canTrimEach(w) ? { trimEach: true } : { crossings: true }),
   },
@@ -160,7 +171,7 @@ for (const [name, box] of Object.entries(boxes)) {
 
 /** T3285: the sweep's boxes. */
 const sweepBoxes = Object.fromEntries(
-  ["what", "case", "control", "state", "range"].map((name) => [name, element(`sweep-${name}`)]),
+  ["what", "case", "control", "state", "washout", "range"].map((name) => [name, element(`sweep-${name}`)]),
 );
 /** T3166: the box to trim every speed again. */
 const each = element("sweep-each");
@@ -194,6 +205,9 @@ function showSweep() {
     wanted?.control ?? "",
   );
   fill(sweepBoxes.state, STATES, wanted?.state ?? "");
+  if (document.activeElement !== sweepBoxes.washout || wanted === null) {
+    sweepBoxes.washout.value = wanted?.washout ?? "";
+  }
   if (document.activeElement !== sweepBoxes.range || wanted === null) {
     sweepBoxes.range.value = wanted?.range ?? "";
   }
@@ -203,7 +217,8 @@ function showSweep() {
   each.parentElement.hidden = !canTrimEach(wanted);
   for (const [name, box] of Object.entries(sweepBoxes)) {
     box.parentElement.hidden =
-      name !== "what" && (wanted === null || (wanted.what !== "loop" && ["control", "state"].includes(name)));
+      name !== "what" &&
+      (wanted === null || (wanted.what !== "loop" && ["control", "state", "washout"].includes(name)));
   }
 }
 /** Asks for the curves of the sweep wanted; what is drawn stays until they come. */
@@ -221,6 +236,7 @@ const sweepFrom = (what, n) => ({
   case: n,
   control: message.controls.find((c) => /^elev/i.test(c)) ?? message.controls[0] ?? "",
   state: "q",
+  washout: "",
   range: firstRange(
     what,
     cases.find((c) => c.case === n),
@@ -310,6 +326,9 @@ function draw() {
   showSweep();
   heading.textContent = message === null ? "VOLAR: Show Root Locus draws a file's roots here." : headingText();
   drawParameters();
+  // T3335: each mode's level along the sweep.
+  element("levels").textContent = levelLines(curves).join("\n");
+  element("levels").hidden = (curves?.levels ?? null) === null;
   element("toolbar").hidden = message === null;
   if (overlay === null) {
     buttons.get("options/overlay").removeAttribute("aria-pressed");
@@ -371,6 +390,9 @@ function draw() {
     curves: plot.querySelectorAll("path.curve:not(.lower)").length,
     dots: dots.filter((d) => d.low !== true).length,
     rings: plot.querySelectorAll(".crossing").length,
+    levels: element("levels").textContent,
+    below: plot.querySelectorAll(".level").length,
+    filter: plot.querySelectorAll(".filter").length,
     lower: {
       of: under.parentElement.hidden ? "" : lower,
       lines: plot.querySelectorAll("path.lower").length,

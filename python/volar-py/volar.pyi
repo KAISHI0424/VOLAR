@@ -33,7 +33,11 @@ class _FrequencySummary(TypedDict):
     peak_frequency: Optional[float]
     bandwidth: Optional[float]
 
-class _Loop(TypedDict):
+# Only with `washout=T`.
+class _Washout(TypedDict, total=False):
+    washout: float
+
+class _Loop(_Washout):
     state: str
     gain: float
 
@@ -2203,6 +2207,8 @@ def response(
     time: float = 10.0,
     dt: float = 0.1,
     degrees: bool = False,
+    damper: Optional[tuple[str, str, float]] = None,
+    washout: Optional[float] = None,
     designs: Optional[Mapping[str, float]] = None,
     approximate: bool = False,
     rate_terms: bool = False,
@@ -2266,6 +2272,7 @@ def loop_margins(
     *,
     frequencies: Union[float, Sequence[float], _Floats, None] = None,
     degrees: bool = False,
+    washout: Optional[float] = None,
     designs: Optional[Mapping[str, float]] = None,
     approximate: bool = False,
     rate_terms: bool = False,
@@ -2281,7 +2288,8 @@ def loop_margins(
 ) -> _LoopMargins: ...
 # `velocity`, `mass`, `X_cg` or `gain` is float64, `eigenvalues` complex128, a row per value,
 # and `names` a list per value; with `trim_each`, or `cg` and polars, also `trims`, a dict per value, and
-# with `crossings` a list of `value`, `name`, `frequency` and `turns`; with `levels` the levels, as `names`.
+# with `crossings` a list of `value`, `name`, `frequency` and `turns`; with `levels` the levels, as `names`,
+# and with both `level_changes`, a list of `value`, `name`, `from` and `to`.
 def locus(
     path: _Path,
     case: int = 1,
@@ -2293,6 +2301,7 @@ def locus(
     control: Optional[str] = None,
     state: Optional[Literal["u", "w", "q", "theta", "v", "p", "r", "phi", "x", "y", "z", "psi"]] = None,
     degrees: bool = False,
+    washout: Optional[float] = None,
     level: bool = False,
     designs: Optional[Mapping[str, float]] = None,
     approximate: bool = False,

@@ -4337,16 +4337,37 @@ fn response_outputs() {
         &[][..],
         &["--degrees"][..],
         &["--polars", "test.polars"][..],
+        &["--damper", "elevator:q=-0.5"][..],
+        &[
+            "--damper",
+            "elevator:theta=0.25",
+            "--washout",
+            "2",
+            "--degrees",
+        ][..],
     ] {
         let args = [&base[..], extra].concat();
         let csv = run(&args);
         let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
         assert_eq!(check_against(&v, &s), None, "{extra:?}");
+        // T3355: the damper as given.
+        let damper = match extra {
+            ["--damper", "elevator:q=-0.5"] => {
+                json!({ "control": "elevator", "state": "q", "gain": -0.5 })
+            }
+            ["--damper", ..] => json!({
+                "control": "elevator", "state": "theta_deg", "gain": 0.25, "washout": 2.0,
+            }),
+            _ => Value::Null,
+        };
+        assert_eq!(v["damper"], damper, "{extra:?}");
         assert_eq!(v["file"], json!("test.avl"));
         assert_eq!(v["case"], json!(1));
         let mut lines = csv.lines();
         let names: Vec<&str> = lines.next().unwrap().split(',').collect();
         assert_eq!(v["columns"], json!(names), "{extra:?}");
+        // T3359: and its own column, the last.
+        assert_eq!(names.last() == Some(&"damper"), damper != Value::Null);
         let rows: Vec<Vec<f64>> = lines
             .map(|l| l.split(',').map(|x| x.parse().unwrap()).collect())
             .collect();
@@ -4415,6 +4436,7 @@ fn locus_outputs() {
         String::from_utf8(out.stdout).unwrap()
     };
     let s = schema("locus.schema.json");
+    let mut changed = 0;
     for (sweep, parameter) in [
         (&["--speed", "20:30:3"][..], "velocity"),
         (&["--mass", "1:2:2"][..], "mass"),
@@ -4492,6 +4514,26 @@ fn locus_outputs() {
                     *bad.pointer_mut(at).unwrap() = wrong;
                     assert!(check_against(&bad, &s).is_some(), "{at}");
                 }
+                assert!(v.get("level_changes").is_none());
+                // T3338: with the places at which they change them.
+                let both = ["--json", "--levels", "A,IIL", "--crossings"];
+                let v: Value = serde_json::from_str(&run(&[&args[..], &both].concat())).unwrap();
+                assert_eq!(check_against(&v, &s), None, "{args:?}");
+                changed += v["level_changes"].as_array().unwrap().len();
+                for (at, wrong) in [
+                    ("/value", json!("1")),
+                    ("/name", Value::Null),
+                    ("/from", json!("level 1")),
+                    ("/to", json!(2)),
+                ] {
+                    let mut bad = v.clone();
+                    bad["level_changes"] = json!([
+                        {"value": 1.0, "name": "phugoid", "from": "one", "to": "worse"}
+                    ]);
+                    assert_eq!(check_against(&bad, &s), None);
+                    *bad["level_changes"][0].pointer_mut(at).unwrap() = wrong;
+                    assert!(check_against(&bad, &s).is_some(), "{at}");
+                }
                 assert!(v.get("polars").is_none() && v.get("clamped").is_none());
             } else {
                 assert_eq!(v["polars"], json!("test.polars"));
@@ -4524,6 +4566,7 @@ fn locus_outputs() {
             }
         }
     }
+    assert!(changed > 0);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -4974,6 +5017,16 @@ fn bode_outputs() {
             assert!(check_against(&both, &s).is_some());
         }
     }
+    // T3345: with a washout filter in the loop.
+    let washed = ["bode", "b737.avl", "--control=rudder", "--loop=r=20", "-q"];
+    let v = run(&[&washed[..], &["--washout=4", "--json"]].concat());
+    let v: Value = serde_json::from_str(&v).unwrap();
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(
+        v["loop"],
+        json!({"state": "r", "gain": 20.0, "washout": 4.0})
+    );
+    assert_mutations_fail(&v, &s, "bode --washout");
     // T3169: a damper's margins, the CSV's numbers bit for bit.
     for (extra, unit, state) in [
         (&[][..], "factor", "r"),

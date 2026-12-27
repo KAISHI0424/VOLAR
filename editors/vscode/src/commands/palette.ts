@@ -328,6 +328,10 @@ export function registerCommands(
   sweepRan: (uri: vscode.Uri) => void = () => undefined,
   /** T3009: solves and draws a run case's stall curve. */
   stallCurve: (uri: vscode.Uri, n: number) => Promise<RunAnswer | null> = () => Promise.resolve(null),
+  /** T3350: works out and draws a run case's frequency response. */
+  frequencyResponse: (uri: vscode.Uri, n: number) => Promise<RunAnswer | null> = () => Promise.resolve(null),
+  /** T3354: and its time response. */
+  timeResponse: (uri: vscode.Uri, n: number) => Promise<RunAnswer | null> = () => Promise.resolve(null),
 ): vscode.Disposable[] {
   /** T1813: the status bar's progress (named apart from withProgress's `progress`). */
   const showProgress = progress;
@@ -938,6 +942,16 @@ export function registerCommands(
     vscode.commands.registerCommand(COMMANDS.showStallCurve, async (arg?: unknown, n?: number) => {
       const at = await chooseCase(arg, n);
       return at !== undefined && (await stallCurve(at.uri, at.n))?.ok === true;
+    }),
+    // T3350: how the case answers a sine of a control or a gust, in a panel of its own.
+    vscode.commands.registerCommand(COMMANDS.showFrequencyResponse, async (arg?: unknown, n?: number) => {
+      const at = await chooseCase(arg, n);
+      return at !== undefined && (await frequencyResponse(at.uri, at.n))?.ok === true;
+    }),
+    // T3354: and how it moves after a step or a doublet of a control, or in a gust.
+    vscode.commands.registerCommand(COMMANDS.showTimeResponse, async (arg?: unknown, n?: number) => {
+      const at = await chooseCase(arg, n);
+      return at !== undefined && (await timeResponse(at.uri, at.n))?.ok === true;
     }),
     // T2827: the case run with the estimate of its mesh error; the results
     // panel then shows that table. T3205: a trimmed run's, as above.

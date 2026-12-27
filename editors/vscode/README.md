@@ -426,7 +426,7 @@ the frequency in cycles at the right and the cases' parameters above it. A
 hover shows a mode's numbers and a click finds the mode in the results. Where
 roots crowd, only the case numbers with room are drawn; a zoom shows the rest.
 **Overlay file...** lays an eigenvalue file (AVL's `W`, `volar locus --eig`) over the plot, and
-**Run again** finds the roots after an edit. While the results panel compares
+**Run again** finds the roots after an edit (a changed setting of the runs does by itself). While the results panel compares
 the modes of two runs, a thin line joins each root to the same mode's in the
 other run, a small circle.
 
@@ -443,6 +443,15 @@ every run case's, as AVL's own file, to lay over another plot, and **Save CSV**
 the curves as a table, a row per value and mode with its damping ratio and
 natural frequency.
 
+**A washout filter:** in the sweep box of a damper, **washout** puts a filter of
+that time constant (in seconds) into its loop, which lets a lasting rate
+through. The filter's own mode has open circles.
+
+**Levels along the sweep:** with the `volar.levels` setting, the lines above the
+plot give each mode's MIL-F-8785C level and the values at which it changes, and a dot below Level 1 is marked: a
+square at level 2, a triangle at level 3, a cross where it is worse. **Save CSV**
+then has the level too.
+
 **Stall curve:** **VOLAR: Show Stall Curve** (also in a run case's menu) draws
 the case's lift curve past stall, as `volar stall` works it out from the
 airfoils' polars in the `NAME.polars` beside the model: CL against alpha, the
@@ -452,7 +461,7 @@ strip stalls. The program's words above the plot name that strip. The
 and back down; a hollow circle does not continue the angle before it. A model
 without polars gets a line on how to add them and a **New polars file** button.
 The force options of `volar.forceOptions` don't change this curve, and a line
-says so when any is on.
+says so when any is on. A change of `volar.sectionPolars` solves it again.
 
 **under it** adds a second plot over the same angles: the roll damping `Clp`
 of `volar stall --damping`, or the rolling moment `Cl_d` that a control gives
@@ -460,6 +469,34 @@ per degree. The angles where `Clp` is above zero, so that a roll drives itself,
 are shaded in both plots. A half airplane (`iYsym`) has neither. Every model has
 the third choice, the pitching moment `Cm` about the run case's reference point:
 where it rises with alpha past stall, the airplane pitches up.
+
+**Frequency response:** **VOLAR: Show Frequency Response** (also in a run case's
+menu) draws how the trimmed case answers a sine of a control or of a gust, as
+`volar bode` works it out: each state's gain, with decibels at the right, over
+its phase, both against the frequency. **of** picks the control or the gust,
+**frequencies** takes numbers and ranges `FROM:TO:COUNT`, and a button per state
+draws it or leaves it out; a state that the input does not move has a grey one.
+A hover shows a point's numbers, and **Save CSV** writes every state's.
+
+**A damper's margins:** with a **gain** in the frequency response's boxes, a
+damper moves the control by minus the gain times the state picked, with a
+**washout** filter if that box has a time constant. The lines above the plot
+say whether the airplane is stable with it and give the gain and phase margins,
+as `volar bode --loop` finds them over the plot's frequencies.
+
+**Time response:** **VOLAR: Show Time Response** (also in a run case's menu)
+draws how the trimmed case moves after a step of a control or in a gust, as
+`volar response` works it out: what moves on top, then each state against the
+time. **size** is the deflection in degrees or the gust's speed, a time in
+**doublet** turns the step back after it and ends it after as long again, and
+**time** is the last time. The states' buttons, the hover and the saved files
+are as in the frequency response.
+
+**With a damper:** a **gain** in the time response's boxes puts a damper to
+work, whose control moves by minus the gain times the state picked, with a
+**washout** filter if that box has a time constant. The plots then have the
+response with it, a thin line without it, and how far it turns its control, as
+`volar response --damper` has them.
 
 **Mode animation:** the **Animate** button beside a mode in the results' Modes
 table, or in the root locus plot after a click on a root, moves the model in
@@ -658,7 +695,7 @@ either way as the strip furthest past it, at least 0.05.
 | `volar.technologyFactor` | `0.87` | Korn's technology factor for the strips' critical Mach numbers, from the next run on (0.95 for supercritical sections) |
 | `volar.sectionPolars` | `false` | a model `NAME.avl` with a `NAME.polars` beside it runs with those section polars, from the next run on |
 | `volar.forceOptions` | `[]` | AVL's force options for runs, trims, derivatives and modes, from the next run on: any of `trailing-legs`, `no-profile-drag`, `body-velocity` |
-| `volar.levels` | `""` | a MIL-F-8785C category and class such as `A,IIL`: the Modes table adds each mode's level and the short period's CAP |
+| `volar.levels` | `""` | a MIL-F-8785C category and class such as `A,IIL`: the Modes table adds each mode's level and the short period's CAP, and the root locus plot marks the levels along a sweep |
 
 The results and 3D panels come back after a reload, with their tables,
 camera, selection and colours; the results panel then runs its case (or the
@@ -701,6 +738,8 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Show Trefftz Plane** | yes | yes |  | yes |
 | **VOLAR: Show Root Locus** | yes | yes |  | yes |
 | **VOLAR: Show Stall Curve** | yes | yes |  | yes |
+| **VOLAR: Show Frequency Response** | yes | yes |  | yes |
+| **VOLAR: Show Time Response** | yes | yes |  | yes |
 | **VOLAR: Show Shear and Bending** | yes |  |  | yes |
 | **VOLAR: Check Mesh Convergence** | yes |  |  | yes |
 | **VOLAR: Check Large Deflections** | yes |  |  | yes |

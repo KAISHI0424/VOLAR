@@ -10,8 +10,9 @@ use std::process::ExitCode;
 use volar_cli::cli::CaseArg;
 use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, X_CG, session_systems_model};
 use volar_cli::locus_rows::{
-    GainSweep, Swept, add_levels_json, cg_crossings, cg_locus_rows, crossings_json, eig_file,
-    levels_text, locus_rows, sweep_crossings, trimmed_locus_rows, trims_json,
+    GainSweep, Swept, add_levels_json, cg_crossings, cg_level_changes, cg_locus_rows,
+    crossings_json, eig_file, level_changes_json, level_changes_text, levels_text, locus_rows,
+    sweep_crossings, sweep_level_changes, trimmed_locus_rows, trims_json, washout_text,
 };
 use volar_cli::names::no_control;
 use volar_dyn::eigen::NRMAX;
@@ -29,12 +30,14 @@ pub enum Asked {
     /// (T3287).
     Cg(Vec<f64>),
     /// The gain of the loop from a state, by its row, to a control, by its
-    /// name in the `.avl` file (T3174).
+    /// name in the `.avl` file (T3174), with a washout filter of so many
+    /// seconds in it (T3344).
     Gain {
         control: String,
         state: usize,
         gains: Vec<f64>,
         degrees: bool,
+        washout: Option<f64>,
     },
 }
 
@@ -51,7 +54,8 @@ pub enum Asked {
 /// with the polars, at its own speed and density. A sweep of the center of
 /// gravity (T3287) trims each row again always. With `crossings` (T3292)
 /// the values at which a mode turns unstable or stable are under the table,
-/// and with `levels` (T3299) each mode's MIL-F-8785C level along the sweep.
+/// and with `levels` (T3299) each mode's MIL-F-8785C level along the sweep;
+/// with both (T3338) the values at which a mode changes it.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     (path, run): (&Path, Option<&Path>),
@@ -120,6 +124,7 @@ pub fn run(
             state,
             gains,
             degrees,
+            washout,
         } => {
             let controls = loaded.file.control_names();
             let Some(column) = controls.iter().position(|c| *c == control) else {
@@ -130,6 +135,7 @@ pub fn run(
                 state,
                 gains,
                 degrees,
+                washout,
             }))
         }
     };
@@ -248,6 +254,18 @@ pub fn run(
         Ok(c) => c,
         Err(msg) => return fail(msg),
     };
+    // T3338: with both, where a mode changes its level.
+    let changes = levels.filter(|_| crossings.is_some()).map(|l| match swept {
+        Some(swept) => sweep_level_changes(&cs, &loaded.run_name, swept, approximate, l),
+        None => {
+            let system = (approximate, rate_terms, lag);
+            cg_level_changes(&loaded, case, (&places, &trims), system, span, l)
+        }
+    });
+    let changes = match changes.transpose() {
+        Ok(c) => c,
+        Err(msg) => return fail(msg),
+    };
     if let Some((eig, _)) = eig {
         let swept_polars = polars.filter(|p| volar_cli::strip_polars::side_swept(p));
         let bytes = eig_file(path, &loaded.file.header.title, label, &rows, swept_polars);
@@ -273,6 +291,9 @@ pub fn run(
                 "control": loaded.file.control_names()[s.control],
                 "state": s.state_name(),
             });
+            if let Some(time) = s.washout {
+                v["loop"]["washout"] = crate::solve::number(time);
+            }
         }
         if !designs.is_empty() {
             v["designs"] = loaded.designs_json();
@@ -297,6 +318,9 @@ pub fn run(
         }
         if let Some(l) = levels {
             add_levels_json(&mut v, &rows, l);
+        }
+        if let Some(c) = &changes {
+            v["level_changes"] = level_changes_json(c);
         }
         if karman_tsien {
             v["karman_tsien"] = serde_json::Value::Bool(true);
@@ -324,7 +348,12 @@ pub fn run(
         };
         let under = crossings.map_or_else(String::new, |c| crossings_text(label, &c));
         let judged = levels.map_or_else(String::new, |l| levels_text(label, &rows, l));
-        header + &locus_table(label, &rows) + &under + &judged
+        let changed = changes.map_or_else(String::new, |c| level_changes_text(label, &c));
+        let filter = match swept {
+            Some(Swept::Gain(s)) if s.washout.is_some() => washout_text(&rows),
+            _ => String::new(),
+        };
+        header + &locus_table(label, &rows) + &filter + &under + &judged + &changed
     };
     // T1522: or into the --output file.
     match crate::solve::emit(&text, output) {

@@ -288,7 +288,8 @@ suite("Root locus panel", () => {
     curves = drawn("the damper's curves", (d) => d.curves > 0 && d.title.includes("gain of elevator on q_deg"));
     roots.setSweep("what", "loop");
     const damper = await curves;
-    assert.deepStrictEqual(Object.keys(damper.sweep), ["what", "case", "control", "state", "range"]);
+    assert.deepStrictEqual(Object.keys(damper.sweep), ["what", "case", "control", "state", "washout", "range"]);
+    assert.deepStrictEqual([damper.sweep.washout, damper.filter], ["", 0]);
     curves = drawn("the elevator's few rows", (d) => d.dots > 0 && d.title.includes("from -0.1 to 0 "));
     roots.setSweep("range", "-0.1:0:3");
     const few = await curves;
@@ -311,6 +312,18 @@ suite("Root locus panel", () => {
       own,
       ownFile(serverPath, ["locus", uri.fsPath, "--case=3", "--loop=q=-0.1:0:3", "--control=elevator", "--degrees"]),
     );
+    // T3347: a washout filter in the loop has a mode of its own, and none with the box emptied.
+    curves = drawn("the filter", (d) => d.filter > 0 && d.title.includes("(washout 0.5 s)"));
+    roots.setSweep("washout", " 0.5 ");
+    const washed = await curves;
+    assert.deepStrictEqual([washed.sweep.washout, washed.filter, washed.note], ["0.5", 3, ""]);
+    assert.ok(washed.title.includes("open circles: the washout filter's own mode"), washed.title);
+    const filterRefused = drawn("why a filter is refused", (d) => d.note !== "");
+    roots.setSweep("washout", "none");
+    assert.match((await filterRefused).note, /'none' for '--washout <T>': must be a finite number above zero/);
+    curves = drawn("the damper alone", (d) => d.dots === few.dots && d.title === few.title);
+    roots.setSweep("washout", "");
+    assert.strictEqual((await curves).filter, 0);
     let asked = 0;
     const sub = roots.onDidDraw(() => asked++);
     curves = drawn("the curves again", (d) => d.dots === few.dots && asked >= 3);
@@ -320,6 +333,74 @@ suite("Root locus panel", () => {
     const none = drawn("no curves", (d) => d.curves === 0);
     roots.setSweep("what", "");
     assert.deepStrictEqual((await none).sweep, { what: "" });
+  });
+
+  test("T3335: with the levels' setting, the curves of a sweep are marked where a mode is below Level 1", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { roots } = await ext.activate();
+    assert.ok(roots);
+    const config = () => vscode.workspace.getConfiguration("volar");
+    const drawn = (what: string, ok: (d: RootsDrawn) => boolean) => next(roots.onDidDraw, what, ok);
+    await config().update("levels", "B,I", vscode.ConfigurationTarget.Global);
+    try {
+      const first = drawn("the plot", (d) => d.roots > 0 && d.sweep.what === "");
+      assert.strictEqual(await vscode.commands.executeCommand("volar.showRootLocus", uri), true);
+      const plain = await first;
+      assert.deepStrictEqual([plain.levels, plain.below], ["", 0]);
+      const speed = drawn("the speed's curves", (d) => d.dots === 105);
+      roots.setSweep("what", "speed");
+      await speed;
+      const few = drawn("seven speeds", (d) => d.dots === 35);
+      roots.setSweep("range", "3:6:7");
+      const { levels, below, note } = await few;
+      const lines = levels.split("\n");
+      assert.deepStrictEqual([lines.length, below, note], [6, 3, ""]);
+      assert.match(lines[0], /^MIL-F-8785C levels over velocity, category B, class I \(marked: /);
+      assert.strictEqual(
+        lines[5],
+        "the phugoid: worse than Level 3 at 3, level 3 (controllable) at 3.5, level 2 (acceptable) at 4, level 1 (satisfactory) from 4.5 to 6; it changes at 3.4497, 3.6254, 4.2897",
+      );
+      // T3336: another setting finds the roots and the curves on show again: of another class, and without levels.
+      const other = drawn("another class", (d) => d.levels.includes(", category A, class II-L "));
+      await config().update("levels", "A,IIL", vscode.ConfigurationTarget.Global);
+      const second = await other;
+      assert.deepStrictEqual([second.dots, second.sweep.range, second.roots], [35, "3:6:7", plain.roots]);
+      const without = drawn("the curves without levels", (d) => d.levels === "" && d.dots === 35);
+      await config().update("levels", undefined, vscode.ConfigurationTarget.Global);
+      assert.strictEqual((await without).below, 0);
+      const forced = drawn("the curves with AVL's trailing legs", (d) => d.title.includes("trailing legs"));
+      await config().update("forceOptions", ["trailing-legs"], vscode.ConfigurationTarget.Global);
+      assert.strictEqual((await forced).sweep.range, "3:6:7");
+      // One of no concern to the runs, and a closed panel, ask for nothing.
+      let asked = 0;
+      const find = roots["find"];
+      roots["find"] = (...args) => {
+        asked++;
+        return find.apply(roots, args);
+      };
+      try {
+        await config().update("conditionNumbers", true, vscode.ConfigurationTarget.Global);
+        assert.strictEqual(asked, 0);
+        const again = drawn("the levels again", (d) => d.below === 3);
+        await config().update("levels", "B,I", vscode.ConfigurationTarget.Global);
+        await again;
+        assert.strictEqual(asked, 1);
+        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+        assert.strictEqual(roots.visible, false);
+        await config().update("levels", "C,I", vscode.ConfigurationTarget.Global);
+        assert.strictEqual(asked, 1);
+      } finally {
+        roots["find"] = find;
+      }
+    } finally {
+      for (const name of ["levels", "forceOptions", "conditionNumbers"]) {
+        await config().update(name, undefined, vscode.ConfigurationTarget.Global);
+      }
+    }
   });
 
   test("T3288: from the modes of a run case to their curves over its speed", async () => {

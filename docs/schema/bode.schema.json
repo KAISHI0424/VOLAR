@@ -172,6 +172,11 @@
         "gain": {
           "description": "The gain as given: the control's degrees per unit of the state",
           "type": "number"
+        },
+        "washout": {
+          "description": "Only with --washout (T3345): the time constant of the washout filter in the loop, in seconds",
+          "type": "number",
+          "exclusiveMinimum": 0
         }
       },
       "required": [

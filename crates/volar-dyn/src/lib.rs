@@ -73,6 +73,7 @@ pub mod hq;
 pub mod lagterms;
 pub mod listing;
 pub mod locus;
+pub mod locus_levels;
 pub mod modemenu;
 pub mod modetime;
 pub mod names;
@@ -80,6 +81,7 @@ pub mod parmod;
 pub mod response;
 pub mod runchk;
 pub mod sysmat;
+pub mod washout;
 
 pub use animation::{
     EFRAC, FRAMES_CSV_HEADER, FramesCsvError, ModeFrame, PathPoint, baseline_path, evnorm,

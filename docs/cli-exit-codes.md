@@ -179,6 +179,10 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar response plane.avl --control flap --step 1` | plane.avl has no control named flap | 1 |
 | `volar response design.avl --control elevator --step 1 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar response plane.avl --gust w` | --step is missing | 2 |
+| `volar response plane.avl --gust v --step 1 --damper rudder:r=-0.5 --washout 2` | Prints the time history after a side gust with a yaw damper at work | 0 |
+| `volar response plane.avl --gust v --step 1 --damper flap:r=-0.5` | plane.avl has no control named flap | 1 |
+| `volar response plane.avl --gust v --step 1 --damper rudder:q=-0.5` | The rudder does not move the pitch rate, so there is no loop | 1 |
+| `volar response plane.avl --gust v --step 1 --damper r=-0.5` | The control's name is missing | 2 |
 | `volar bode plane.avl --control elevator` | Prints the gain and phase of run case 1's states to a sine of the elevator, as CSV | 0 |
 | `volar bode plane.avl --control elevator --summary` | Prints each state's largest gain and bandwidth instead | 0 |
 | `volar bode plane.avl --control elevator --loop q=-0.5` | Prints the gain and phase margins of a pitch damper's loop instead | 0 |
@@ -192,6 +196,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar locus design.avl --speed 10:20:5 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar locus plane.avl --speed 10:30:5 --crossings` | Prints the eigenvalues, then where a mode turns unstable or stable | 0 |
 | `volar locus plane.avl --speed 10:30:5 --levels B,I` | Prints the eigenvalues, then each mode's MIL-F-8785C level along the sweep | 0 |
+| `volar locus plane.avl --speed 10:30:5 --levels B,I --crossings` | Prints the eigenvalues, then where a mode turns unstable or changes its level | 0 |
 | `volar locus plane.avl --speed 10:30:5 --levels D,I` | The category is none of A, B and C | 2 |
 | `volar locus plane.avl --cg 0:0.5:3` | Trims run case 1 with its center of gravity at three places, then prints the root locus | 0 |
 | `volar locus plane.avl --cg 0:1e6:2` | Run case 1 has no trim at the second place | 1 |

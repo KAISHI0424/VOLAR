@@ -148,13 +148,22 @@ fn a_speed_sweep_has_each_systems_levels() {
         "# the phugoid: worse than Level 3 at 3.000000e0, level 2 (acceptable) at 4.000000e0, \
          level 1 (satisfactory) from 5.000000e0 to 1.200000e1"
     );
-    // After the crossings, when both are asked for.
+    // After the crossings, when both are asked for, and before the changes of
+    // level (T3338).
     let both = text(
         &runs_dir(),
         &[&base[..], &["--levels", "B,I", "--crossings"]].concat(),
     );
-    assert!(both.starts_with(&table) && both.ends_with(under));
-    assert!(both.contains("# the phugoid turns stable at velocity "));
+    let rest = both.strip_prefix(&table).expect("the same table first");
+    let (crossings, changes) = rest.split_once(under).expect("the levels");
+    assert_eq!(crossings.lines().count(), 1);
+    assert!(crossings.starts_with("# the phugoid turns stable at velocity "));
+    assert_eq!(changes.lines().count(), 3);
+    assert!(
+        changes
+            .lines()
+            .all(|l| l.starts_with("# the phugoid goes from "))
+    );
 }
 
 /// The spans: a mode missing at a value ends one, the worst of two modes of a

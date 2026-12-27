@@ -58,12 +58,12 @@ suite("Stall curve panel", () => {
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
     const drawn = (what: string, ok: (d: StallDrawn) => boolean) => next(panel.onDidDraw, what, ok);
     /** The program's own points at `alphas`: alpha and CL. */
-    const volar = (alphas: string) => {
+    const volar = (alphas: string, ...more: string[]) => {
       const program = path.join(
         path.dirname(api.serverPath ?? ""),
         `volar${process.platform === "win32" ? ".exe" : ""}`,
       );
-      const args = ["stall", "test.avl", "--json", "--quiet", `--alpha=${alphas}`];
+      const args = ["stall", "test.avl", "--json", "--quiet", `--alpha=${alphas}`, ...more];
       const { points } = JSON.parse(
         execFileSync(program, args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
       ) as { points: { alpha: number; CL: number }[] };
@@ -81,16 +81,28 @@ suite("Stall curve panel", () => {
     assert.doesNotMatch(plot.note, /force options/);
 
     // T3207: the runs' force options leave the curve as it is, and a line says so.
+    // T3337: a changed setting is enough for it, and for the section polars, with which the case is trimmed.
     const config = vscode.workspace.getConfiguration("volar");
-    await config.update("forceOptions", ["trailing-legs"], vscode.ConfigurationTarget.Global);
+    const global = vscode.ConfigurationTarget.Global;
     try {
       const without = drawn("the line on the force options", (d) => d.note.includes("force options"));
-      await vscode.commands.executeCommand("volar.showStallCurve", uri);
+      await config.update("forceOptions", ["trailing-legs"], global);
       const same = await without;
       assert.match(same.note, /^Drawn without the runs' force options \(trailing-legs\): /m);
       assert.deepStrictEqual(same.states, plot.states);
+      const none = drawn("no such line", (d) => !d.note.includes("force options"));
+      await config.update("forceOptions", undefined, global);
+      await none;
+      const other = (d: StallDrawn) => d.states.length > 0 && d.states[0][1] !== plot.states[0][1];
+      const trimmed = drawn("the curve of the case trimmed with the polars", other);
+      await config.update("sectionPolars", true, global);
+      assert.deepStrictEqual((await trimmed).states, volar("0:20:21", "--trim-with-polars"));
+      const first = drawn("the first curve", (d) => d.states.length > 0 && !other(d));
+      await config.update("sectionPolars", undefined, global);
+      assert.deepStrictEqual((await first).states, plot.states);
     } finally {
-      await config.update("forceOptions", undefined, vscode.ConfigurationTarget.Global);
+      await config.update("forceOptions", undefined, global);
+      await config.update("sectionPolars", undefined, global);
     }
 
     // Other angles, solved again: up past stall and back down.
@@ -165,6 +177,30 @@ suite("Stall curve panel", () => {
     const start = drawn("the first angles", (d) => d.alphas === "0:20:21" && d.states.length > 0);
     panel.type("angles", "");
     assert.deepStrictEqual((await start).states, plot.states);
+
+    // T3337: a setting that it has no use for, and a closed panel, ask for nothing.
+    let asked = 0;
+    const solve = panel["solve"];
+    panel["solve"] = (...args) => {
+      asked++;
+      return solve.apply(panel, args);
+    };
+    try {
+      await config.update("levels", "B,I", global);
+      assert.strictEqual(asked, 0);
+      const again = drawn("the curve again", (d) => d.states.length > 0);
+      await config.update("sectionPolars", true, global);
+      await again;
+      assert.strictEqual(asked, 1);
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      assert.strictEqual(panel.visible, false);
+      await config.update("sectionPolars", undefined, global);
+      assert.strictEqual(asked, 1);
+    } finally {
+      panel["solve"] = solve;
+      await config.update("levels", undefined, global);
+      await config.update("sectionPolars", undefined, global);
+    }
   });
 
   // T3066: every refused line of the side file is marked at once, as volar

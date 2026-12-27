@@ -29,11 +29,14 @@ pub struct EigenError(pub String);
 /// off first, as `RG`'s balancing does. The order is `faer`'s, not
 /// EISPACK's; complex pairs come with both signs of the imaginary part.
 ///
+/// `a` can hold more states than the airplane's own, as
+/// [`crate::response::washed_loop`]'s has: those come after them.
+///
 /// # Errors
 /// When `faer`'s eigensolver does not converge.
 // Ported from AVL 3.52 amode.f: EIGSOL (eigenvalues; EISPACK RG replaced by faer)
-pub fn eigenvalues(
-    a: &[[f64; NSYS]; NSYS],
+pub fn eigenvalues<const N: usize>(
+    a: &[[f64; N]; N],
     vee: f64,
     bref: f64,
     unitl: f64,
@@ -94,20 +97,20 @@ struct Isolated {
 }
 
 impl Isolated {
-    fn of(a: &[[f64; NSYS]; NSYS]) -> Self {
+    fn of<const N: usize>(a: &[[f64; N]; N]) -> Self {
         // T3229: how an angle turns another one, in 1/s, is what a steady
         // turn gives, or round-off (1e-34) in straight flight. Without
         // gravity nothing else depends on the angles, and that round-off
         // alone would hold them in the active block, whose balancing then
         // takes it for their size: the block's vectors came out as noise.
         let angle = |i: usize| [je::TH, je::PH, je::PS].contains(&i);
-        let fastest = (0..NSYS).map(|i| a[i][i].abs()).fold(0.0, f64::max);
+        let fastest = (0..N).map(|i| a[i][i].abs()).fold(0.0, f64::max);
         let held = |i: usize, j: usize| {
             let x = a[i][j];
             x != 0.0 && !(angle(i) && angle(j) && x.abs() <= 1e-12 * fastest)
         };
         let (mut free, mut own) = (Vec::new(), Vec::new());
-        let mut active: Vec<usize> = (0..NSYS).collect();
+        let mut active: Vec<usize> = (0..N).collect();
         loop {
             let alone = |entry: &dyn Fn(usize, usize) -> bool| {
                 active
@@ -128,7 +131,7 @@ impl Isolated {
         self.free.iter().chain(&self.own).copied()
     }
 
-    fn active_block(&self, a: &[[f64; NSYS]; NSYS]) -> faer::Mat<f64> {
+    fn active_block<const N: usize>(&self, a: &[[f64; N]; N]) -> faer::Mat<f64> {
         let n = self.active.len();
         faer::Mat::from_fn(n, n, |i, j| a[self.active[i]][self.active[j]])
     }
@@ -136,13 +139,13 @@ impl Isolated {
     /// The whole system's eigenvector for the eigenvalue `value` of the
     /// active block from the block's vector: a state of `own` doesn't move,
     /// one of `free` follows from its equation, the last taken off first.
-    fn whole_vector(
+    fn whole_vector<const N: usize>(
         &self,
-        a: &[[f64; NSYS]; NSYS],
+        a: &[[f64; N]; N],
         value: Eigenvalue,
         block: impl Fn(usize) -> Complex,
-    ) -> [Complex; NSYS] {
-        let mut v = [Complex { re: 0.0, im: 0.0 }; NSYS];
+    ) -> [Complex; N] {
+        let mut v = [Complex { re: 0.0, im: 0.0 }; N];
         for (i, &state) in self.active.iter().enumerate() {
             v[state] = block(i);
         }
@@ -252,20 +255,55 @@ pub fn eigenmodes(
     bref: f64,
     unitl: f64,
 ) -> Result<Vec<Mode>, EigenError> {
-    modes_where(a, |e| above_tolerance(e, vee, bref, unitl))
+    let found = modes_where(a, |e| above_tolerance(e, vee, bref, unitl))?;
+    Ok(as_modes(found))
 }
 
 /// [`eigenmodes`] without AVL's tolerance: every mode but those exactly at
 /// zero, such as the position's and the heading's. For following a mode
 /// to neutral stability, where the tolerance would drop it (T3124).
 pub(crate) fn moving_modes(a: &[[f64; NSYS]; NSYS]) -> Result<Vec<Mode>, EigenError> {
-    modes_where(a, |e| e.re != 0.0 || e.im != 0.0)
+    Ok(as_modes(modes_where(a, |e| e.re != 0.0 || e.im != 0.0)?))
 }
 
-fn modes_where(
-    a: &[[f64; NSYS]; NSYS],
-    keep: impl Fn(&Eigenvalue) -> bool,
+/// The modes of the airplane's own states.
+fn as_modes(found: Vec<(Eigenvalue, [Complex; NSYS])>) -> Vec<Mode> {
+    let mode = |(value, vector)| Mode { value, vector };
+    found.into_iter().map(mode).collect()
+}
+
+/// [`eigenmodes`] of a system that has other states after the airplane's
+/// ([`crate::response::washed_loop`]), with `all` as [`moving_modes`]: each
+/// mode's vector is the airplane's part of its own, to unit norm. `other` says
+/// of an eigenvalue that its mode is one of those states' own, which may hold
+/// nothing of the airplane: it is left out.
+pub(crate) fn airplane_modes<const N: usize>(
+    a: &[[f64; N]; N],
+    (vee, bref, unitl): (f64, f64, f64),
+    all: bool,
+    other: impl Fn(&Eigenvalue) -> bool,
 ) -> Result<Vec<Mode>, EigenError> {
+    let keep = |e: &Eigenvalue| {
+        if all {
+            e.re != 0.0 || e.im != 0.0
+        } else {
+            above_tolerance(e, vee, bref, unitl)
+        }
+    };
+    modes_where(a, |e| keep(e) && !other(e))?
+        .into_iter()
+        .map(|(value, vector)| {
+            let vector = unit(std::array::from_fn(|i| vector[i]))?;
+            Ok(Mode { value, vector })
+        })
+        .collect()
+}
+
+/// The eigenvalues of `a` that `keep` keeps, each with its unit eigenvector.
+fn modes_where<const N: usize>(
+    a: &[[f64; N]; N],
+    keep: impl Fn(&Eigenvalue) -> bool,
+) -> Result<Vec<(Eigenvalue, [Complex; N])>, EigenError> {
     let parts = Isolated::of(a);
     let mut modes = Vec::new();
     if !parts.active.is_empty() {
@@ -304,7 +342,7 @@ fn modes_where(
                     });
                 }
             }
-            modes.push(Mode { value, vector });
+            modes.push((value, vector));
         }
     }
     for j in parts.isolated() {
@@ -314,14 +352,14 @@ fn modes_where(
         };
         if keep(&value) {
             let vector = inverse_iteration(a, value.re)?;
-            modes.push(Mode { value, vector });
+            modes.push((value, vector));
         }
     }
     Ok(modes)
 }
 
 /// The vector scaled to unit 2-norm.
-fn unit(mut vector: [Complex; NSYS]) -> Result<[Complex; NSYS], EigenError> {
+fn unit<const N: usize>(mut vector: [Complex; N]) -> Result<[Complex; N], EigenError> {
     let norm = vector
         .iter()
         .map(|c| c.re * c.re + c.im * c.im)
@@ -340,7 +378,7 @@ fn unit(mut vector: [Complex; NSYS]) -> Result<[Complex; NSYS], EigenError> {
 /// Turns the vector of a real eigenvalue so its largest component is real,
 /// then drops the round-off left in the imaginary parts: `EIGSOL` stores
 /// `RG`'s real vector.
-fn real_vector(vector: &mut [Complex; NSYS]) {
+fn real_vector<const N: usize>(vector: &mut [Complex; N]) {
     let big = vector
         .iter()
         .copied()
@@ -358,22 +396,23 @@ fn real_vector(vector: &mut [Complex; NSYS]) {
 
 /// The unit vector of an eigenvalue on the diagonal ([`Isolated`]), by
 /// inverse iteration.
-fn inverse_iteration(a: &[[f64; NSYS]; NSYS], value: f64) -> Result<[Complex; NSYS], EigenError> {
+fn inverse_iteration<const N: usize>(
+    a: &[[f64; N]; N],
+    value: f64,
+) -> Result<[Complex; N], EigenError> {
     let size = a.iter().flatten().fold(0.0_f64, |m, x| m.max(x.abs()));
     // A shift of round-off's size keeps the matrix from being singular to
     // the last bit.
     let shift = value + f64::EPSILON * size;
-    let lu = faer::Mat::<f64>::from_fn(NSYS, NSYS, |i, j| {
-        a[i][j] - if i == j { shift } else { 0.0 }
-    })
-    .partial_piv_lu();
-    let mut vector: [Complex; NSYS] = std::array::from_fn(|i| Complex {
-        re: 1.0 + i as f64 / NSYS as f64,
+    let lu = faer::Mat::<f64>::from_fn(N, N, |i, j| a[i][j] - if i == j { shift } else { 0.0 })
+        .partial_piv_lu();
+    let mut vector: [Complex; N] = std::array::from_fn(|i| Complex {
+        re: 1.0 + i as f64 / N as f64,
         im: 0.0,
     });
     // The other states' parts grow by 1e4 or so a step, the mode's by 1e14.
     for _ in 0..6 {
-        let x = faer::Mat::<f64>::from_fn(NSYS, 1, |i, _| vector[i].re);
+        let x = faer::Mat::<f64>::from_fn(N, 1, |i, _| vector[i].re);
         let x = faer::linalg::solvers::Solve::solve(&lu, &x);
         vector = unit(std::array::from_fn(|i| Complex {
             re: x[(i, 0)],
@@ -654,7 +693,28 @@ pub fn condition_numbers(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<
 /// When `faer`'s eigensolver does not converge on `A^T`, or a mode's left
 /// and right eigenvectors are orthogonal (a defective eigenvalue).
 pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMode>, EigenError> {
-    let (m, scale) = scaled(faer::Mat::from_fn(NSYS, NSYS, |i, j| a[j][i]));
+    let right: Vec<_> = modes.iter().map(|m| (m.value, m.vector)).collect();
+    let of = |(vector, (_, right)): ([Complex; NSYS], &(_, [Complex; NSYS]))| LeftMode {
+        participation: std::array::from_fn(|k| {
+            let (w, v) = (vector[k], right[k]);
+            Complex {
+                re: w.re * v.re + w.im * v.im,
+                im: w.re * v.im - w.im * v.re,
+            }
+        }),
+        vector,
+    };
+    let left = left_vectors(a, &right)?;
+    Ok(left.into_iter().zip(&right).map(of).collect())
+}
+
+/// The left eigenvectors of [`left_modes`] from the eigenvalues and the right
+/// ones, of a system of any size.
+fn left_vectors<const N: usize>(
+    a: &[[f64; N]; N],
+    modes: &[(Eigenvalue, [Complex; N])],
+) -> Result<Vec<[Complex; N]>, EigenError> {
+    let (m, scale) = scaled(faer::Mat::from_fn(N, N, |i, j| a[j][i]));
     let evd = m
         .eigen()
         .map_err(|e| EigenError(format!("left eigenvectors did not converge: {e:?}")))?;
@@ -665,9 +725,8 @@ pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMod
     };
     modes
         .iter()
-        .map(|mode| {
-            let l = mode.value;
-            let j = (0..NSYS)
+        .map(|(l, right)| {
+            let j = (0..N)
                 .min_by(|&p, &q| {
                     let d = |k: usize| (s[k].re - l.re).phypot(s[k].im - l.im);
                     d(p).total_cmp(&d(q))
@@ -675,7 +734,7 @@ pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMod
                 .unwrap_or(0);
             // w = conj(u), so w^H v = sum u_k v_k.
             let (mut dr, mut di) = (0.0, 0.0);
-            for (k, v) in mode.vector.iter().enumerate() {
+            for (k, v) in right.iter().enumerate() {
                 let c = u(k, j);
                 dr += c.re * v.re - c.im * v.im;
                 di += c.re * v.im + c.im * v.re;
@@ -688,22 +747,11 @@ pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMod
                 )));
             }
             // u / d, then w = conj(u / d).
-            let vector: [Complex; NSYS] = std::array::from_fn(|k| {
+            Ok(std::array::from_fn(|k| {
                 let c = u(k, j);
                 let (qr, qi) = ((c.re * dr + c.im * di) / d2, (c.im * dr - c.re * di) / d2);
                 Complex { re: qr, im: -qi }
-            });
-            let participation = std::array::from_fn(|k| {
-                let (w, v) = (vector[k], mode.vector[k]);
-                Complex {
-                    re: w.re * v.re + w.im * v.im,
-                    im: w.re * v.im - w.im * v.re,
-                }
-            });
-            Ok(LeftMode {
-                vector,
-                participation,
-            })
+            }))
         })
         .collect()
 }
@@ -734,16 +782,41 @@ pub fn entry_sensitivities(mode: &Mode, left: &LeftMode) -> [[Complex; NSYS]; NS
 /// such output).
 #[must_use]
 pub fn eigenvalue_change(mode: &Mode, left: &LeftMode, da: &[[f64; NSYS]; NSYS]) -> Eigenvalue {
+    change(&mode.vector, &left.vector, da)
+}
+
+/// The eigenvalues of `a` that AVL keeps, each with its change
+/// ([`eigenvalue_change`]) for the change `da` of `a`, of a system of any size.
+///
+/// # Errors
+/// As [`left_modes`].
+pub(crate) fn changes<const N: usize>(
+    a: &[[f64; N]; N],
+    da: &[[f64; N]; N],
+    (vee, bref, unitl): (f64, f64, f64),
+) -> Result<Vec<(Eigenvalue, Eigenvalue)>, EigenError> {
+    let modes = modes_where(a, |e| above_tolerance(e, vee, bref, unitl))?;
+    let left = left_vectors(a, &modes)?;
+    let of = |((value, right), left): (&(Eigenvalue, _), _)| (*value, change(right, left, da));
+    Ok(modes.iter().zip(&left).map(of).collect())
+}
+
+/// `w^H dA v`.
+fn change<const N: usize>(
+    right: &[Complex; N],
+    left: &[Complex; N],
+    da: &[[f64; N]; N],
+) -> Eigenvalue {
     let (mut re, mut im) = (0.0, 0.0);
     for (i, row) in da.iter().enumerate() {
         // (dA v)_i
         let (mut xr, mut xi) = (0.0, 0.0);
-        for (d, v) in row.iter().zip(&mode.vector) {
+        for (d, v) in row.iter().zip(right) {
             xr += d * v.re;
             xi += d * v.im;
         }
         // conj(w_i) * (dA v)_i
-        let w = left.vector[i];
+        let w = left[i];
         re += w.re * xr + w.im * xi;
         im += w.re * xi - w.im * xr;
     }

@@ -187,5 +187,6 @@ none of VOLAR's plots.
 ## Only in VOLAR
 
 VOLAR's extension also draws what AVL doesn't: the surfaces coloured by a
-strip's loading, a chart of a strip's pressure difference along the chord, and
-the plot of a sweep's results.
+strip's loading, a chart of a strip's pressure difference along the chord, the
+plot of a sweep's results, a run case's lift curve past stall, and its
+frequency and time responses to a control or a gust.

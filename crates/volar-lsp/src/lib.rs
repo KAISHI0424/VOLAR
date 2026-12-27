@@ -1285,13 +1285,7 @@ impl Server {
                 .map_or(Some(false), serde_json::Value::as_bool);
             // T1907: `levels`, a MIL-F-8785C category and class such as
             // "A,IIL", passes `--levels` to `volar modes`.
-            let levels = match r.params.get("levels") {
-                None => Some(None),
-                Some(v) => v
-                    .as_str()
-                    .filter(|s| run::levels_ok(s))
-                    .map(|s| Some(s.to_string())),
-            };
+            let levels = run::levels_param(&r.params);
             // T2827: `convergence`, optional, adds `volar solve --convergence`'s
             // estimate of the mesh error (`volar trim`'s with a trim, T3205).
             let convergence = r
@@ -1522,6 +1516,8 @@ impl Server {
             let polars = polars.map_or(Some(false), serde_json::Value::as_bool);
             let force_options = run::force_options(r.params.get("forceOptions"));
             let eig = eig_file(&r.params);
+            // T3335: `levels`, as `volar/run` takes it.
+            let levels = run::levels_param(&r.params);
             let (
                 Ok(p),
                 Some(case @ 1..),
@@ -1529,7 +1525,8 @@ impl Server {
                 Some(polars),
                 Some(force_options),
                 Some(eig),
-            ) = (doc_id, case, sweep, polars, force_options, eig)
+                Some(levels),
+            ) = (doc_id, case, sweep, polars, force_options, eig, levels)
             else {
                 return Response::new_err(
                     r.id,
@@ -1548,6 +1545,52 @@ impl Server {
                             cli.as_deref(),
                             &path,
                             (case as usize, &sweep, eig),
+                            doc.text(),
+                            self.open_text(&run_path, RUN_LANGUAGE),
+                            self.open_text(&mass_path, MASS_LANGUAGE),
+                            (polars, &force_options, levels.as_deref()),
+                        ),
+                    )
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        // T3348, T3352: `input` names what moves, as the command's options do.
+        if r.method == run::BODE_METHOD || r.method == run::RESPONSE_METHOD {
+            let in_time = r.method == run::RESPONSE_METHOD;
+            let doc_id = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let case = r.params.get("case").and_then(serde_json::Value::as_u64);
+            let input = r.params.get("input").and_then(if in_time {
+                run::response_args
+            } else {
+                run::bode_args
+            });
+            let polars = r.params.get("sectionPolars");
+            let polars = polars.map_or(Some(false), serde_json::Value::as_bool);
+            let force_options = run::force_options(r.params.get("forceOptions"));
+            let (Ok(p), Some(case @ 1..), Some(input), Some(polars), Some(force_options)) =
+                (doc_id, case, input, polars, force_options)
+            else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    format!("bad {} parameters", r.method),
+                );
+            };
+            return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    let run_path = volar_io::case::companion_path(&path, "run");
+                    let mass_path = volar_io::case::companion_path(&path, "mass");
+                    let answer = if in_time { run::response } else { run::bode };
+                    Response::new_ok(
+                        r.id,
+                        answer(
+                            cli.as_deref(),
+                            &path,
+                            (case as usize, &input),
                             doc.text(),
                             self.open_text(&run_path, RUN_LANGUAGE),
                             self.open_text(&mass_path, MASS_LANGUAGE),

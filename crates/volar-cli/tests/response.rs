@@ -10,7 +10,8 @@ use assert_cmd::Command;
 use volar_cli::dynamics::{Loaded, Outcome, session_systems};
 use volar_dyn::StateSpace;
 use volar_dyn::response::{
-    doublet_response, gust_response, response_csv, response_csv_degrees, step_response,
+    Damper, doublet_response, gust_inputs, gust_response, response_csv, response_csv_degrees,
+    step_response,
 };
 use volar_geom::mesh::Mesh;
 use volar_io::case::{RunFile, companion_path};
@@ -331,5 +332,188 @@ Usage: volar response",
         String::from_utf8(out.stderr)
             .unwrap()
             .starts_with("volar response: can't read no-such.avl: "),
+    );
+}
+
+/// T3355: `--damper` is `volar_dyn::response::Damper` with the gain per degree
+/// or per radian, `--washout` its filter, for a gust, a step and a doublet; a
+/// gain of zero is the command without it, bit for bit.
+#[test]
+fn a_damper_at_work_matches_the_library() {
+    for (file, control, state, name) in [
+        ("bd.avl", "rudder", 6, "r"),
+        ("supra.avl", "elevator", 2, "q"),
+    ] {
+        let path = sample(file);
+        let p = path.to_str().unwrap();
+        let sys = system(&path, 1);
+        let column = control_index(&path, control);
+        let mut own = vec![0.0; sys.b[0].len()];
+        own[column] = -2.0;
+        let gust = gust_inputs(&sys.a);
+        let t = times(4.0, 0.1);
+        let plant = (&sys.a, &sys.b[..]);
+        let base = ["response", p, "--time", "4", "-q", "--step", "-2"];
+        let arg = |gain: f64| format!("{control}:{name}={gain}");
+        for (input, columns, u, half) in [
+            (&["--gust", "v"][..], &gust, &[0.0, -2.0, 0.0][..], None),
+            (&["--gust", "w"][..], &gust, &[0.0, 0.0, -2.0][..], None),
+            (&["--control", control][..], &sys.b, &own[..], None),
+            (
+                &["--control", control, "--doublet", "0.5"][..],
+                &sys.b,
+                &own[..],
+                Some(0.5),
+            ),
+        ] {
+            let args = [&base[..], input].concat();
+            // T3359: with a last column for the damper's own movement.
+            let with = |csv: &str, moved: &[f64]| {
+                let last = std::iter::once("damper".to_string());
+                let last = last.chain(moved.iter().map(f64::to_string));
+                let lines = csv.lines().zip(last).map(|(l, m)| format!("{l},{m}\n"));
+                lines.collect::<String>()
+            };
+            let zero = stdout_of(&[&args[..], &["--damper", &arg(0.0)]].concat());
+            assert_eq!(
+                zero,
+                with(&stdout_of(&args), &[0.0; 41]),
+                "{file} {input:?}"
+            );
+            for (washout, degrees) in [(None, false), (Some(1.5), false), (Some(1.5), true)] {
+                let gain = -0.25;
+                let arg = arg(gain);
+                let mut args = [&args[..], &["--damper", &arg]].concat();
+                if washout.is_some() {
+                    args.extend(["--washout", "1.5"]);
+                }
+                if degrees {
+                    args.push("--degrees");
+                }
+                let d = Damper {
+                    state,
+                    control: column,
+                    gain: if degrees { gain.to_degrees() } else { gain },
+                    washout,
+                };
+                let x = d.response(plant, (columns, u), half, &t);
+                let want = match degrees {
+                    true => response_csv_degrees(&t, &x.states),
+                    false => response_csv(&t, &x.states),
+                };
+                let want = with(&want, &x.moved);
+                let got = stdout_of(&args);
+                assert_eq!(got, want, "{args:?}");
+                assert_ne!(got, zero, "{args:?}");
+            }
+        }
+    }
+}
+
+/// T3355: long after a gust what is left of it goes as the closed loop's least
+/// damped mode that `volar bode --loop` gives, with the filter and without.
+#[test]
+fn a_damped_tail_goes_as_the_closed_loop() {
+    let path = sample("bd.avl");
+    let p = path.to_str().unwrap();
+    for (gain, washout, after) in [
+        ("-20", None, 12.0),
+        ("-5", Some("1"), 50.0),
+        ("-5", None, 30.0),
+        ("20", None, 40.0),
+        ("-20", Some("1"), 60.0),
+    ] {
+        let filter = washout.map_or(Vec::new(), |t| vec!["--washout", t]);
+        let feedback = format!("r={gain}");
+        let bode = ["bode", p, "--control", "rudder", "-q", "--loop", &feedback];
+        let said = stdout_of(&[&bode[..], &filter].concat());
+        let last = said.lines().last().unwrap();
+        let mode: Vec<f64> = (last.strip_prefix("closed_loop,").unwrap().split(','))
+            .map(|x| x.parse().unwrap())
+            .collect();
+        let (im, re) = (mode[0], mode[1]);
+        let damper = format!("rudder:r={gain}");
+        let end = format!("{}", after + 1.0);
+        let base = ["response", p, "--gust", "v", "--step", "1", "-q", "--dt"];
+        let more = ["0.5", "--time", &end, "--damper", &damper];
+        let said = stdout_of(&[&base[..], &more, &filter].concat());
+        let rows: Vec<Vec<f64>> = (said.lines().skip(1))
+            .map(|l| l.split(',').map(|x| x.parse().unwrap()).collect())
+            .collect();
+        let [a, b, c] = &rows[rows.len() - 3..] else {
+            unreachable!()
+        };
+        assert_eq!((a[0], c[0]), (after, after + 1.0));
+        let grow = (re * 0.5).exp();
+        for state in ["p", "r"] {
+            let i = 1 + ["u", "w", "q", "theta", "v", "p", "r"]
+                .iter()
+                .position(|s| *s == state)
+                .unwrap();
+            // Of any e^(re t) cos(im t + phase), halves of a second apart.
+            let next = 2.0 * grow * (im * 0.5).cos() * b[i] - grow * grow * a[i];
+            let size = a[i].abs().max(b[i].abs()).max(c[i].abs());
+            let off = (c[i] - next).abs() / size;
+            println!("{gain} {washout:?} {state}: {re} {im} off {off:e}");
+            assert!(size > 0.0 && off <= 1e-6, "{gain} {washout:?}: {off:e}");
+        }
+    }
+}
+
+/// T3355: what `--damper` refuses.
+#[test]
+fn a_bad_damper_gets_exact_messages() {
+    let path = sample("bd.avl");
+    let p = path.to_str().unwrap();
+    let base = ["response", p, "--gust", "v", "--step", "1", "-q"];
+    let says = |args: &[&str], code: i32| -> String {
+        let out = volar(&[&base[..], args].concat());
+        assert_eq!(out.status.code(), Some(code), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    assert_eq!(
+        says(&["--damper", "flap:r=1"], 1),
+        format!(
+            "volar response: --damper: {p} has no control named \"flap\" (its controls: \
+             elevator, rudder)\n"
+        )
+    );
+    for (degrees, state) in [(&[][..], "q"), (&["--degrees"][..], "q_deg")] {
+        assert_eq!(
+            says(&[&["--damper", "rudder:q=-1"], degrees].concat(), 1),
+            format!(
+                "volar response: {p}: --damper: the control \"rudder\" does not move {state}, \
+                 so there is no loop\n"
+            )
+        );
+    }
+    let must = "must be CONTROL:STATE=GAIN";
+    let states = "u, w, q, theta, v, p, r, phi, x, y, z, psi";
+    for (given, why) in [
+        ("rudder", ", such as rudder:r=-20".to_string()),
+        ("r=2", ", such as rudder:r=-20".into()),
+        ("rudder:r", ", such as rudder:r=-20".into()),
+        (":r=2", ": the control's name is missing".into()),
+        ("rudder:r_deg=2", format!(": \"r_deg\" is none of {states}")),
+        ("rudder:=2", format!(": \"\" is none of {states}")),
+        ("rudder:r=", ": \"\" is not a finite number".into()),
+        ("rudder:r=inf", ": \"inf\" is not a finite number".into()),
+    ] {
+        let said = says(&["--damper", given], 2);
+        let want = format!(
+            "error: invalid value '{given}' for '--damper <CONTROL:STATE=GAIN>': {must}{why}\n"
+        );
+        assert!(said.starts_with(&want), "{said}");
+    }
+    let alone = says(&["--washout", "2"], 2);
+    assert!(
+        alone.contains("  --damper <CONTROL:STATE=GAIN>\n"),
+        "{alone}"
+    );
+    let zero = says(&["--damper", "rudder:r=1", "--washout", "0"], 2);
+    assert!(
+        zero.contains("invalid value '0' for '--washout <T>'"),
+        "{zero}"
     );
 }

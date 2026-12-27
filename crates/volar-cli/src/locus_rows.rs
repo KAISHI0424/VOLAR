@@ -7,16 +7,23 @@ use volar_dyn::lagterms::with_rate_terms;
 use volar_dyn::locus::{
     LocusCrossing, LocusError, LocusRow, gain_locus, inputs_locus, inputs_locus_with,
     level_speed_inputs, locus_crossings, mass_inputs, sweep_inputs, systems_locus,
+    washed_gain_locus,
 };
+use volar_dyn::locus_levels::{LevelChange, level_changes};
 use volar_dyn::names::{ModeInfo, ModeName};
 use volar_dyn::response::{
     ANGLE_STATES, CSV_HEADER, CSV_HEADER_DEG, bode_summary, closed_loop, log_frequencies,
 };
 use volar_dyn::sysmat::{Missing, StateSpace, SysInputs, appmat, ip, sysmat};
+use volar_dyn::washout::{RowSystem, WashedLoop};
 
 use crate::cli::Levels;
 use crate::dynamics::{CaseSystem, LagModel, Loaded, cg_row_systems, polar_row_systems};
 use crate::modes_json::{level_meaning, levels_json};
+
+/// The system and the inputs of the system at a value, as the searches between
+/// the rows take them.
+type SystemAt<'a> = dyn Fn(f64) -> Result<(RowSystem, SysInputs), LocusError> + 'a;
 
 /// What the locus sweeps, and its values.
 #[derive(Debug, Clone)]
@@ -43,6 +50,8 @@ pub struct GainSweep {
     pub gains: Vec<f64>,
     /// The state, if it is an angle or a rate, is in degrees, not radians.
     pub degrees: bool,
+    /// The time constant of a washout filter in the loop, in seconds (T3344).
+    pub washout: Option<f64>,
 }
 
 impl GainSweep {
@@ -59,11 +68,21 @@ impl GainSweep {
 
     /// The control's degrees per unit of the system's state, radians for an
     /// angle or a rate, at the gain `gain`.
-    fn per_unit(&self, gain: f64) -> f64 {
+    #[must_use]
+    pub fn per_unit(&self, gain: f64) -> f64 {
         if self.degrees && ANGLE_STATES.contains(&self.state) {
             gain.to_degrees()
         } else {
             gain
+        }
+    }
+
+    /// The system `open` with the loop closed at the gain `gain`.
+    fn close(&self, open: &StateSpace, gain: f64) -> RowSystem {
+        let (at, gain) = ((self.state, self.control), self.per_unit(gain));
+        match self.washout {
+            Some(time) => WashedLoop::new(open, at, gain, time).into(),
+            None => closed_loop(&open.a, &open.b, at, gain).into(),
         }
     }
 
@@ -185,16 +204,55 @@ pub fn cg_locus_rows(
 pub fn cg_crossings(
     l: &Loaded,
     case: usize,
-    (places, trimmed): (&[f64], &[CaseSystem]),
+    rows: (&[f64], &[CaseSystem]),
     system: (bool, bool, &LagModel),
     polars: Option<(
         &volar_aero::polar::SpanPolars,
         volar_aero::polar::UnitScales,
     )>,
 ) -> Result<Vec<LocusCrossing>, String> {
+    cg_search(l, case, rows, system, polars, |places, at| {
+        locus_crossings(places, at)
+    })
+}
+
+/// Where the modes change their level for `levels` along that sweep, as
+/// [`cg_crossings`] with the same arguments (T3338, [`level_changes`]).
+///
+/// # Errors
+/// As [`cg_crossings`].
+pub fn cg_level_changes(
+    l: &Loaded,
+    case: usize,
+    rows: (&[f64], &[CaseSystem]),
+    system: (bool, bool, &LagModel),
+    polars: Option<(
+        &volar_aero::polar::SpanPolars,
+        volar_aero::polar::UnitScales,
+    )>,
+    levels: Levels,
+) -> Result<Vec<LevelChange>, String> {
+    cg_search(l, case, rows, system, polars, |places, at| {
+        level_changes(places, levels, at)
+    })
+}
+
+/// What `search` finds between the rows of [`cg_locus_rows`], each of its
+/// systems the case trimmed again at its own place.
+fn cg_search<T>(
+    l: &Loaded,
+    case: usize,
+    (places, trimmed): (&[f64], &[CaseSystem]),
+    system: (bool, bool, &LagModel),
+    polars: Option<(
+        &volar_aero::polar::SpanPolars,
+        volar_aero::polar::UnitScales,
+    )>,
+    search: impl FnOnce(&[f64], &SystemAt) -> Result<T, LocusError>,
+) -> Result<T, String> {
     let refusal = std::cell::RefCell::new(None);
     let at = |x: f64| {
-        let of = |cs: &CaseSystem| (cs.system.a, cs.inputs.clone());
+        let of = |cs: &CaseSystem| (cs.system.a.into(), cs.inputs.clone());
         if let Some(k) = places.iter().position(|p| p.to_bits() == x.to_bits()) {
             return Ok(of(&trimmed[k]));
         }
@@ -204,8 +262,7 @@ pub fn cg_crossings(
             LocusError::Refused(x, Vec::new())
         })
     };
-    let crossings = locus_crossings(places, at);
-    crossings.map_err(|e| {
+    search(places, &at).map_err(|e| {
         let message = refusal.take();
         message.unwrap_or_else(|| format!("run case {case} of {}: {e}", l.run_name))
     })
@@ -247,17 +304,60 @@ fn gain_rows(
 ) -> Result<Vec<LocusRow>, LocusError> {
     let system = open_system(cs, s, approximate)?;
     let gains: Vec<f64> = s.gains.iter().map(|k| s.per_unit(*k)).collect();
-    let mut rows = gain_locus(&system, &cs.inputs, (s.state, s.control), &gains)?;
+    let at = (s.state, s.control);
+    let mut rows = match s.washout {
+        Some(time) => washed_gain_locus(&system, &cs.inputs, at, time, &gains)?,
+        None => gain_locus(&system, &cs.inputs, at, &gains)?,
+    };
     for (row, gain) in rows.iter_mut().zip(&s.gains) {
         row.value = *gain;
     }
     Ok(rows)
 }
 
+/// The line under the table of the `rows` of a damper with a washout filter
+/// (T3344) that says which columns hold the filter's own mode at which gains:
+/// two where it is an oscillation, none where AVL's size limit drops it.
+#[must_use]
+pub fn washout_text(rows: &[LocusRow]) -> String {
+    let columns = |r: &LocusRow| {
+        let its = r.names.iter().zip(1..);
+        let its = its.filter(|(n, _)| **n == Some(ModeName::Filter));
+        let its: Vec<String> = its.map(|(_, c)| format!("re{c} im{c}")).collect();
+        if its.is_empty() {
+            "none".to_string()
+        } else {
+            its.join(" and ")
+        }
+    };
+    // The spans of the same columns: the first and the last gain.
+    let mut spans: Vec<(String, f64, f64)> = Vec::new();
+    for r in rows {
+        let now = columns(r);
+        match spans.last_mut() {
+            Some(last) if last.0 == now => last.2 = r.value,
+            _ => spans.push((now, r.value, r.value)),
+        }
+    }
+    let spans: Vec<String> = (spans.iter())
+        .map(|(its, from, to)| format!("{its} {}", span_words(*from, *to)))
+        .collect();
+    format!("# the washout filter's own mode: {}\n", spans.join(", "))
+}
+
+/// A span of a sweep's values in words.
+fn span_words(from: f64, to: f64) -> String {
+    if from == to {
+        format!("at {from:.6e}")
+    } else {
+        format!("from {from:.6e} to {to:.6e}")
+    }
+}
+
 /// The MIL-F-8785C level of each mode at each value of a locus (T3299), as
 /// `volar modes --levels` judges it: `volar locus --json`'s `levels` (the
 /// category and class) and `mode_levels` (an array per followed mode, null
-/// where `names` is).
+/// where `names` is and for a washout filter's own mode).
 pub fn add_levels_json(v: &mut serde_json::Value, rows: &[LocusRow], levels: Levels) {
     let width = rows.first().map_or(0, |r| r.infos.len());
     let by_row = row_levels(rows, levels);
@@ -269,10 +369,14 @@ pub fn add_levels_json(v: &mut serde_json::Value, rows: &[LocusRow], levels: Lev
 }
 
 /// The level of each mode in each row: an array per row, as `volar.locus` in
-/// Python has it (T3334).
+/// Python has it (T3334); null for a washout filter's own mode, which no
+/// requirement is about.
 #[must_use]
 pub fn row_levels(rows: &[LocusRow], levels: Levels) -> serde_json::Value {
-    let level = |info: &Option<ModeInfo>| info.map(|i| mode_level(&i, levels.0, levels.1));
+    let level = |info: &Option<ModeInfo>| {
+        let its = info.filter(|i| i.name != ModeName::Filter)?;
+        Some(mode_level(&its, levels.0, levels.1))
+    };
     let row = |r: &LocusRow| serde_json::json!(r.infos.iter().map(level).collect::<Vec<_>>());
     rows.iter().map(row).collect()
 }
@@ -293,7 +397,7 @@ pub fn levels_text(parameter: &str, rows: &[LocusRow], levels: Levels) -> String
     );
     let mut names: Vec<ModeName> = Vec::new();
     for name in rows.iter().flat_map(|r| r.names.iter().flatten()) {
-        if !names.contains(name) {
+        if *name != ModeName::Filter && !names.contains(name) {
             names.push(*name);
         }
     }
@@ -316,24 +420,54 @@ pub fn levels_text(parameter: &str, rows: &[LocusRow], levels: Levels) -> String
         }
         let spans: Vec<String> = (spans.iter())
             .map(|(level, from, to)| {
-                let words = level_meaning(*level);
-                let level = match level {
-                    Level::One => format!("level 1 ({words})"),
-                    Level::Two => format!("level 2 ({words})"),
-                    Level::Three => format!("level 3 ({words})"),
-                    Level::Worse => words.to_string(),
-                };
-                let place = if from == to {
-                    format!("at {from:.6e}")
-                } else {
-                    format!("from {from:.6e} to {to:.6e}")
-                };
-                format!("{level} {place}")
+                let level = level_words(*level);
+                format!("{level} {}", span_words(*from, *to))
             })
             .collect();
         out.push_str(&format!("# the {}: {}\n", name.label(), spans.join(", ")));
     }
     out
+}
+
+/// A level in words: "level 2 (acceptable)", "worse than Level 3".
+fn level_words(level: Level) -> String {
+    let words = level_meaning(level);
+    match level {
+        Level::One => format!("level 1 ({words})"),
+        Level::Two => format!("level 2 ({words})"),
+        Level::Three => format!("level 3 ({words})"),
+        Level::Worse => words.to_string(),
+    }
+}
+
+/// The lines under [`levels_text`]'s that say where along the sweep of
+/// `parameter` a mode changes its level (T3338).
+#[must_use]
+pub fn level_changes_text(parameter: &str, changes: &[LevelChange]) -> String {
+    if changes.is_empty() {
+        return "# no mode changes its level\n".into();
+    }
+    let line = |c: &LevelChange| {
+        let [from, to] = [c.from, c.to].map(level_words);
+        let (name, value) = (c.name.label(), c.value);
+        format!("# the {name} goes from {from} to {to} at {parameter} {value:.6e}\n")
+    };
+    changes.iter().map(line).collect()
+}
+
+/// `volar locus --json`'s `level_changes`: an object per change with the
+/// `value`, the mode's `name` and the levels it goes `from` and `to`.
+#[must_use]
+pub fn level_changes_json(changes: &[LevelChange]) -> serde_json::Value {
+    let of = |c: &LevelChange| {
+        serde_json::json!({
+            "value": crate::modes_json::number(c.value),
+            "name": c.name,
+            "from": c.from,
+            "to": c.to,
+        })
+    };
+    changes.iter().map(of).collect()
 }
 
 /// How the rows of a sweep get their systems, and the rate terms' refusal
@@ -393,6 +527,36 @@ pub fn sweep_crossings(
     swept: &Swept,
     approximate: bool,
 ) -> Result<Vec<LocusCrossing>, String> {
+    sweep_search(cs, run_name, swept, approximate, |values, at| {
+        locus_crossings(values, at)
+    })
+}
+
+/// Where the modes change their level for `levels` along that sweep (T3338,
+/// [`level_changes`]).
+///
+/// # Errors
+/// As [`sweep_crossings`].
+pub fn sweep_level_changes(
+    cs: &CaseSystem,
+    run_name: &str,
+    swept: &Swept,
+    approximate: bool,
+    levels: Levels,
+) -> Result<Vec<LevelChange>, String> {
+    sweep_search(cs, run_name, swept, approximate, |values, at| {
+        level_changes(values, levels, at)
+    })
+}
+
+/// What `search` finds between the rows of [`locus_rows`].
+fn sweep_search<T>(
+    cs: &CaseSystem,
+    run_name: &str,
+    swept: &Swept,
+    approximate: bool,
+    search: impl FnOnce(&[f64], &SystemAt) -> Result<T, LocusError>,
+) -> Result<T, String> {
     let builder = Builder::new(cs, approximate);
     let open = match swept {
         Swept::Gain(s) => Some((s, open_system(cs, s, approximate))),
@@ -401,17 +565,15 @@ pub fn sweep_crossings(
     let at = |x: f64| match &open {
         Some((s, system)) => {
             let system = system.as_ref().map_err(Clone::clone)?;
-            let loops = (s.state, s.control);
-            let a = closed_loop(&system.a, &system.b, loops, s.per_unit(x));
-            Ok((a, cs.inputs.clone()))
+            Ok((s.close(system, x), cs.inputs.clone()))
         }
         None => {
             let (_, p) = row_inputs(cs, &swept.only(x))?.remove(0);
             let system = builder.build(&p).map_err(|m| LocusError::Refused(x, m))?;
-            Ok((system.a, p))
+            Ok((system.a.into(), p))
         }
     };
-    locus_crossings(swept.values(), at).map_err(|e| builder.refusal(run_name, swept, &e))
+    search(swept.values(), &at).map_err(|e| builder.refusal(run_name, swept, &e))
 }
 
 /// `--crossings`' part of `volar locus --json`: an object per crossing, `value`,

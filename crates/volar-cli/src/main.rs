@@ -414,6 +414,7 @@ fn run(cli: Cli) -> ExitCode {
             control,
             feedback,
             degrees,
+            washout,
             approximate,
             rate_terms,
             lag,
@@ -445,6 +446,7 @@ fn run(cli: Cli) -> ExitCode {
                     state,
                     gains: gains.values(),
                     degrees,
+                    washout,
                 },
                 (None, None, None, None) => {
                     unreachable!("clap requires --speed, --mass, --cg or --loop")
@@ -826,6 +828,8 @@ fn run(cli: Cli) -> ExitCode {
             gust,
             step,
             doublet,
+            damper,
+            washout,
             time,
             dt,
             degrees,
@@ -849,6 +853,12 @@ fn run(cli: Cli) -> ExitCode {
                 step,
                 doublet,
                 range: (time, dt),
+                damper: damper.map(|(control, state, gain)| response::DamperAsked {
+                    control,
+                    state,
+                    gain,
+                    washout,
+                }),
             };
             response::run(
                 (&file, run.as_deref()),
@@ -873,6 +883,7 @@ fn run(cli: Cli) -> ExitCode {
             db,
             summary,
             feedback,
+            washout,
             degrees,
             approximate,
             rate_terms,
@@ -894,7 +905,7 @@ fn run(cli: Cli) -> ExitCode {
                 list: frequency.0,
                 db,
                 what: match feedback {
-                    Some((state, gain)) => response::Frequencies::Loop(state, gain),
+                    Some((state, gain)) => response::Frequencies::Loop(state, gain, washout),
                     None if summary => response::Frequencies::Summary,
                     None => response::Frequencies::Table,
                 },

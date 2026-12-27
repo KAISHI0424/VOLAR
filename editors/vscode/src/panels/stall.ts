@@ -89,6 +89,18 @@ export class StallPanel extends PlotPanel {
 
   /** Solves the lift curve of run case `n` of `uri` and draws it. */
   async show(uri: vscode.Uri, n: number): Promise<RunAnswer | null> {
+    return this.solve(uri, n, () => this.open());
+  }
+
+  /** T3337: solves the curve on show again, where the panel is; nothing without one. */
+  async resolve(): Promise<void> {
+    if (this.visible && this.shown !== undefined) {
+      await this.solve(vscode.Uri.parse(this.shown.uri), this.shown.case);
+    }
+  }
+
+  /** What `show` does, with `open` before the page gets the curve. */
+  private async solve(uri: vscode.Uri, n: number, open?: () => Promise<void>): Promise<RunAnswer | null> {
     const name = fileName(uri.toString());
     const alphas = this.alphas;
     const [answer, apart] = await vscode.window.withProgress(
@@ -113,7 +125,7 @@ export class StallPanel extends PlotPanel {
     }
     this.shown = { uri: uri.toString(), case: n };
     const [polars, title] = [ranPolars(answer), apart.get(n) ?? ""];
-    await this.open();
+    await open?.();
     this.post(
       {
         type: "plot",

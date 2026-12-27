@@ -132,6 +132,8 @@ fn every_sweep_is_volar_locus_json() {
     let gain = json!({"parameter": "loop", "control": "elevator", "state": "q", "range": "-1:0:3"});
     let mut degrees = gain.clone();
     degrees["degrees"] = json!(true);
+    let mut washed = gain.clone();
+    washed["washout"] = json!(" 0.5 ");
     let mut seen: Vec<Value> = Vec::new();
     for (case, sweep, args, columns, rows) in [
         (1, &speed, vec!["--speed", "20:60:5"], "velocity", 5),
@@ -160,6 +162,13 @@ fn every_sweep_is_volar_locus_json() {
             "gain",
             3,
         ),
+        (
+            1,
+            &washed,
+            vec!["--loop=q=-1:0:3", "--control=elevator", "--washout=0.5"],
+            "gain",
+            3,
+        ),
     ] {
         let got = ask(&mut s, &uri, case, sweep.clone(), json!({})).unwrap();
         assert_eq!(said(&got), (true, false, None), "{args:?}");
@@ -182,6 +191,16 @@ fn every_sweep_is_volar_locus_json() {
     assert_eq!(got["result"], m.cli("bd.avl", 1, &args[..2]).0);
     with["crossings"] = json!("yes");
     assert!(ask(&mut s, &uri, 1, with, json!({})).is_err());
+    // T3335: each mode's level, for two classes.
+    let few = json!({"parameter": "speed", "range": "3:6:7"});
+    for (levels, class) in [("B,I", "I"), ("A,IIL", "IIL")] {
+        let got = ask(&mut s, &uri, 1, few.clone(), json!({"levels": levels})).unwrap();
+        let args = ["--speed", "3:6:7", "--levels", levels];
+        assert_eq!(said(&got), (true, false, None));
+        assert_eq!(got["result"], m.cli("bd.avl", 1, &args).0);
+        assert_eq!(got["result"]["levels"]["class"], class);
+        assert_eq!(got["result"]["mode_levels"].as_array().unwrap().len(), 8);
+    }
     // The force options (T3179), and one that is none.
     let forces = json!({"forceOptions": ["trailing-legs"]});
     let got = ask(&mut s, &uri, 1, speed.clone(), forces).unwrap();
@@ -293,6 +312,12 @@ fn what_is_refused() {
         ),
         (
             1,
+            json!({"parameter": "loop", "control": "elevator", "state": "q", "range": "0:1:2",
+                "washout": "0"}),
+            vec!["--loop=q=0:1:2", "--control=elevator", "--washout=0"],
+        ),
+        (
+            1,
             json!({"parameter": "mass", "range": "1:2:2", "level": true}),
             vec!["--mass=1:2:2", "--level"],
         ),
@@ -330,11 +355,20 @@ fn what_is_refused() {
         ),
         (
             "sweep",
+            json!({"parameter": "loop", "range": "0:1:2", "control": "elevator", "state": "q",
+                "washout": 4}),
+        ),
+        (
+            "sweep",
             json!({"parameter": "speed", "range": "20:60:5", "level": 1}),
         ),
         ("sectionPolars", json!("yes")),
         ("forceOptions", json!(["none-such"])),
         ("eig", json!(3)),
+        ("levels", json!("D,I")),
+        ("levels", json!("B, I")),
+        ("levels", json!("")),
+        ("levels", Value::Null),
     ] {
         let mut p = params.clone();
         p[key] = bad.clone();
@@ -355,7 +389,7 @@ fn what_is_refused() {
         &text,
         None,
         None,
-        (false, &[]),
+        (false, &[], None),
     );
     assert!(
         gone["error"]

@@ -8,13 +8,15 @@
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
+use serde_json::json;
 use volar_cli::cli::{Sweep, sweep_arg};
 use volar_cli::dynamics::{CaseSystem, Loaded, Outcome, session_systems};
 use volar_dyn::eigen::{eigenmodes, eigenvalues};
 use volar_dyn::locus::{
     gain_locus, level_speed_locus, locus_table, mass_locus, root_locus, sweep_inputs,
+    washed_gain_locus,
 };
-use volar_dyn::names::mode_infos;
+use volar_dyn::names::{ModeName, mode_infos};
 use volar_dyn::sysmat::{appmat, ip, sysmat};
 use volar_geom::mesh::Mesh;
 use volar_io::case::{RunFile, companion_path};
@@ -416,6 +418,119 @@ fn a_dampers_gain_matches_the_library() {
     }
 }
 
+/// T3344: `--washout` puts the filter into the loop: the table is the one of
+/// `washed_gain_locus`, the line under it says where the filter's own mode is,
+/// and the JSON names it, without a level.
+#[test]
+fn a_washed_dampers_gain_matches_the_library() {
+    let mut lines = Vec::new();
+    for (file, control, name, state, range, time, extra) in [
+        (
+            "b737.avl",
+            "rudder",
+            "r",
+            6,
+            "0:-1:6",
+            4.0,
+            &["--degrees"][..],
+        ),
+        ("plane.avl", "elevator", "q", 2, "-1:0.5:4", 0.3, &[]),
+        ("supra.avl", "rudder", "r", 6, "0:-2:9", 1.0, &["--degrees"]),
+        (
+            "plane.avl",
+            "rudder",
+            "r",
+            6,
+            "0:-1:3",
+            1e9,
+            &["--approximate"],
+        ),
+    ] {
+        let path = sample(file);
+        let l = loaded(&path);
+        let column = l.file.control_names().iter().position(|c| *c == control);
+        let at = (state, column.unwrap());
+        let cs = case_system(&path, 1);
+        let system = match extra.contains(&"--approximate") {
+            true => appmat(&cs.inputs, cs.system.r).unwrap(),
+            false => cs.system.clone(),
+        };
+        let gains = sweep_arg(range).unwrap().values();
+        let turned = extra.contains(&"--degrees");
+        let k: Vec<f64> = (gains.iter())
+            .map(|k| if turned { k.to_degrees() } else { *k })
+            .collect();
+        let mut rows = washed_gain_locus(&system, &cs.inputs, at, time, &k).unwrap();
+        for (row, gain) in rows.iter_mut().zip(&gains) {
+            row.value = *gain;
+        }
+        let (c, swept) = (format!("--control={control}"), format!("{name}={range}"));
+        let (p, t) = (path.to_str().unwrap(), time.to_string());
+        let base = ["locus", p, &c, "--loop", &swept, "--washout", &t, "-q"];
+        let got = stdout_of(&[&base[..], extra].concat());
+        let table = locus_table("gain", &rows);
+        let line = got.strip_prefix(&table).expect("the library's table");
+        lines.push(line.to_string());
+
+        let base = &base[..base.len() - 1];
+        let wanted = [base, extra, &["--levels=A,III"]].concat();
+        let v = json_of(&wanted);
+        assert_eq!(v["loop"]["washout"], json!(time));
+        let mut filters = 0;
+        for (c, names) in v["names"].as_array().unwrap().iter().enumerate() {
+            for (n, name) in names.as_array().unwrap().iter().enumerate() {
+                assert_eq!(*name, json!(rows[n].names[c]), "{file}");
+                let filter = name == "filter";
+                filters += usize::from(filter);
+                let level = &v["mode_levels"][c][n];
+                assert_eq!(level.is_null(), filter || name.is_null(), "{file} {name}");
+            }
+        }
+        assert_eq!(filters > 0, time < 1e6, "{file}");
+    }
+    let head = "# the washout filter's own mode: ";
+    assert_eq!(
+        lines,
+        [
+            "re6 im6 from 0.000000e0 to -8.000000e-1, re4 im4 and re5 im5 at -1.000000e0\n",
+            "re4 im4 from -1.000000e0 to 5.000000e-1\n",
+            "re6 im6 from 0.000000e0 to -1.500000e0, re1 im1 and re6 im6 from -1.750000e0 to -2.000000e0\n",
+            "none from 0.000000e0 to -1.000000e0\n",
+        ]
+        .map(|l| format!("{head}{l}"))
+    );
+}
+
+/// T3344: with the filter the searches between the rows close the same loop:
+/// the b737's Dutch roll gets to Level 1 at a gain of which the washed locus
+/// has its damping ratio at the limit, and the filter has no level.
+#[test]
+fn searches_with_a_washout_filter() {
+    let path = sample("b737.avl");
+    let p = path.to_str().unwrap();
+    let base = ["locus", p, "--control=rudder", "--degrees", "--washout=4"];
+    let levels = ["--levels=A,III", "--crossings", "--loop=r=0:-0.5:2"];
+    let asked = [&base[..], &levels].concat();
+    let v = json_of(&asked);
+    let changes = v["level_changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0]["name"], "dutch_roll");
+    let gain = changes[0]["value"].as_f64().unwrap();
+    let cs = case_system(&path, 1);
+    let l = loaded(&path);
+    let column = l.file.control_names().iter().position(|c| *c == "rudder");
+    let at = (6, column.unwrap());
+    let rows = washed_gain_locus(&cs.system, &cs.inputs, at, 4.0, &[gain.to_degrees()]).unwrap();
+    let roll = rows[0].infos.iter().flatten();
+    let roll = roll.filter(|i| i.name == ModeName::DutchRoll);
+    let zeta: Vec<f64> = roll.map(|i| i.damping_ratio).collect();
+    assert_eq!(zeta.len(), 2);
+    assert!((zeta[0] - 0.19).abs() < 1e-10, "{zeta:?}");
+    let text = stdout_of(&asked);
+    assert!(!text.contains("the filter:"), "{text}");
+    assert!(text.contains("# the spiral: level 1"), "{text}");
+}
+
 #[test]
 fn bad_input_gets_exact_messages() {
     let path = sample("plane.avl");
@@ -457,6 +572,34 @@ fn bad_input_gets_exact_messages() {
         (
             vec!["locus", p, "--speed", "1:2:2", "--control", "elevator"],
             "cannot be used with",
+        ),
+        (
+            vec!["locus", p, "--speed", "1:2:2", "--washout", "1"],
+            "cannot be used with",
+        ),
+        (
+            vec!["locus", p, "--washout", "1"],
+            "--loop <STATE=FROM:TO:COUNT>",
+        ),
+        (
+            vec![
+                "locus",
+                p,
+                "--loop=q=0:1:2",
+                "--control=elevator",
+                "--washout=0",
+            ],
+            "invalid value '0' for '--washout <T>': must be a finite number above zero",
+        ),
+        (
+            vec![
+                "locus",
+                p,
+                "--loop=q=0:1:2",
+                "--control=elevator",
+                "--washout=inf",
+            ],
+            "invalid value 'inf' for '--washout <T>': must be a finite number above zero",
         ),
         (
             vec!["locus", p, "--speed", "1:2:2", "--degrees"],

@@ -306,7 +306,15 @@ interface Curves {
   readonly from: number;
   readonly to: number;
   readonly lines: { re: number; im: number }[][];
-  readonly dots: { re: number; im: number; value: number; name: string | null; last: boolean }[];
+  readonly dots: {
+    re: number;
+    im: number;
+    value: number;
+    name: string | null;
+    level: number | null;
+    row: number;
+    last: boolean;
+  }[];
 }
 
 /** The curves of a sweep of bd's first run case (tests/data/plots/bd/locus-KIND.json), and its object. */
@@ -724,6 +732,152 @@ test("T3294: a ring where a mode turns unstable or stable, and the heading's wor
   const file = view.rootsFile(cases, size, axes, { curves, lower: "damping" }, "bd") as string;
   assert.strictEqual(file.match(/<circle class="crossing c0"/g)?.length, 2);
   assert.ok(file.includes(".crossing { fill: none;"));
+});
+
+test("T3335: the levels of a sweep's modes: the marks of what is below Level 1, and the lines on them", async () => {
+  const { view, cases } = await drawing("bd");
+  const { rootAxes, sweepCurves, levelSpans, LEVELS } = await media("roots.js");
+  const { LEVEL_WORDS } = await media("sweep-form.js");
+  assert.deepStrictEqual(
+    (LEVELS as string[][]).map(([, words]) => words),
+    Object.entries(LEVEL_WORDS as Record<string, string>).map(([n, w]) => (n === "4" ? w : `level ${n} (${w})`)),
+  );
+  type Levelled = Curves & { dots: { level: number | null }[]; levels: object | null };
+  const { result, curves } = (await curvesOf("levels")) as { result: Record<string, object>; curves: Levelled };
+  assert.deepStrictEqual(curves.levels, { category: "B", class: "I" });
+  // What `volar locus --speed 3:6:7 --levels B,I` prints, with the panel's numbers.
+  assert.deepStrictEqual(view.levelLines(curves), [
+    "MIL-F-8785C levels over velocity, category B, class I (marked: square level 2, triangle level 3, cross worse)",
+    ...["roll", "short period", "Dutch roll", "spiral"].map((n) => `the ${n}: level 1 (satisfactory) from 3 to 6`),
+    "the phugoid: worse than Level 3 at 3, level 3 (controllable) at 3.5, level 2 (acceptable) at 4, level 1 (satisfactory) from 4.5 to 6; it changes at 3.4497, 3.6254, 4.2897",
+  ]);
+  // T3339: a server of an older version gives no such values.
+  const older = view.levelLines(sweepCurves({ ...result, level_changes: undefined })) as string[];
+  assert.ok(older[5].endsWith(" from 4.5 to 6") && !older.some((l) => l.includes("changes")));
+
+  // A mark on the phugoid's dots at 3, 3.5 and 4, in both plots.
+  const size = { width: 900, height: 400 };
+  const axes = rootAxes([...cases, { roots: curves.dots }]);
+  const drawn = (of: unknown, lower = "damping") =>
+    view.rootsSvg(cases, size, axes, { curves: of, lower }) as Drawn & {
+      dots: { x: number; y: number; dot: number; low?: boolean }[];
+    };
+  const marks = (svg: string) =>
+    [...svg.matchAll(/<path class="level l(\d) c0" d="M ([\d.]+) ([\d.]+) m/g)].map((m) => m.slice(1).map(Number));
+  const { svg, dots } = drawn(curves);
+  const wanted = [false, true].flatMap((low) =>
+    [3, 3.5, 4].map((value, k) => {
+      const dot = curves.dots.findIndex((d) => d.name === "phugoid" && d.value === value);
+      const at = dots.find((d) => d.dot === dot && (d.low === true) === low);
+      return [4 - k, Number(at?.x.toFixed(2)), Number(at?.y.toFixed(2))];
+    }),
+  );
+  const sorted = (rows: number[][]) => rows.map((r) => r.join(" ")).sort();
+  assert.deepStrictEqual(sorted(marks(svg)), sorted(wanted));
+  assert.strictEqual(marks(drawn(curves, "").svg).length, 3);
+  assert.strictEqual(view.curveLines(curves, curves.dots[0]).at(-1), "level 1 (satisfactory)");
+  const phugoid = curves.dots.find((d) => d.name === "phugoid");
+  assert.strictEqual(view.curveLines(curves, phugoid).at(-1), "worse than Level 3");
+  // The saved picture has the lines above the plot and the marks' style, the table a column.
+  const file = view.rootsFile(cases, size, axes, { curves }, "bd") as string;
+  assert.strictEqual(marks(file).length, 3);
+  assert.ok(file.includes(".level { fill: none;"));
+  const y = (text: string) => Number(new RegExp(`y="(\\d+)">${text}`).exec(file)?.[1]);
+  assert.strictEqual(y("MIL-F-8785C levels over velocity"), 44 + 16 * (cases.length + 1));
+  assert.strictEqual(y("the phugoid: worse"), 44 + 16 * (cases.length + 6));
+  const rows = (view.curvesCsv(curves) as string).split("\r\n").map((r) => r.split(","));
+  assert.strictEqual(rows[0].at(-1), "level");
+  assert.deepStrictEqual(
+    rows.filter((r) => r[1] === "phugoid").map((r) => r.at(-1)),
+    ["worse", "3", "2", "1", "1", "1", "1"],
+  );
+  assert.ok(rows.slice(1, -1).every((r) => r.length === 7 && (r[1] === "phugoid" || r[6] === "1")));
+
+  // Without the levels nothing of them is there.
+  const plain = sweepCurves({ ...result, levels: undefined, mode_levels: undefined });
+  assert.deepStrictEqual([plain.levels, view.levelLines(plain), view.levelLines(null)], [null, [], []]);
+  assert.deepStrictEqual(marks(drawn(plain).svg), []);
+  assert.ok(!(view.curvesCsv(plain) as string).includes("level"));
+  assert.ok(!(view.curveLines(plain, plain.dots[0]) as string[]).some((l) => /level/i.test(l)));
+
+  // Two roots of one name count as the worse; a value without the mode, and one of another name, end a span.
+  const [one, two, three] = ["one", "two", "three"];
+  const series = {
+    x: [1, 2, 3, 4],
+    re1: [-1, -1, -1, -1],
+    im1: [0, 0, 0, 0],
+    re2: [-2, -2, null, -2],
+    im2: [0, 0, null, 0],
+  };
+  const made = sweepCurves({
+    ...{ case: 1, parameter: "mass", columns: Object.keys(series), series },
+    levels: { category: "A", class: "IIL" },
+    names: [
+      ["short_period", "short_period", "roll", "short_period"],
+      ["short_period", "short_period", null, "spiral"],
+    ],
+    mode_levels: [
+      [one, three, one, three],
+      [two, two, null, "worse"],
+    ],
+  });
+  assert.deepStrictEqual(levelSpans(made), [
+    [
+      "short_period",
+      [
+        { level: 1, from: 1, to: 1 },
+        { level: 2, from: 2, to: 2 },
+        { level: 2, from: 4, to: 4 },
+      ],
+    ],
+    ["roll", [{ level: 0, from: 3, to: 3 }]],
+    ["spiral", [{ level: 3, from: 4, to: 4 }]],
+  ]);
+  assert.match(view.levelLines(made)[0], /^MIL-F-8785C levels over mass, category A, class II-L \(/);
+  assert.match(view.levelLines({ ...made, levels: { category: "C", class: "III" } })[0], /, category C, class III \(/);
+});
+
+test("T3347: a washout filter's own mode has open circles, a name and no level", async () => {
+  const { view, cases } = await drawing("bd");
+  const { rootAxes } = await media("roots.js");
+  const { result, curves } = await curvesOf("washout");
+  assert.strictEqual(curves.name, "gain of rudder on r_deg (washout 2 s)");
+  const its = curves.dots.map((d, k) => ({ ...d, k })).filter((d) => d.name === "filter");
+  // One at each of the eleven gains, -1/2 1/s without a gain.
+  assert.deepStrictEqual(
+    its.map((d) => d.row),
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  );
+  assert.deepStrictEqual([its[0].re, its[0].im], [-0.5, 0]);
+  assert.ok(its.every((d) => d.level === null) && curves.dots.some((d) => d.level !== null));
+  assert.ok(result.names.flat().includes("spiral"));
+  const axes = rootAxes([...cases, { roots: curves.dots }]);
+  const drawn = view.rootsSvg(cases, { width: 900, height: 700 }, axes, { curves, lower: "sigma" }) as Drawn & {
+    dots: { x: number; y: number; dot: number; low?: boolean }[];
+  };
+  const open = [
+    ...drawn.svg.matchAll(/<circle class="curve filter (lower )?c0" cx="([^"]+)" cy="([^"]+)" r="([^"]+)"/g),
+  ];
+  const at = (low: boolean) =>
+    drawn.dots
+      .filter((d) => (d.low === true) === low && its.some((i) => i.k === d.dot))
+      .map((d) => `${d.x.toFixed(2)} ${d.y.toFixed(2)}`)
+      .sort();
+  const where = (low: boolean) =>
+    open
+      .filter((m) => (m[1] !== undefined) === low)
+      .map((m) => `${m[2]} ${m[3]}`)
+      .sort();
+  assert.strictEqual(open.length, 22);
+  assert.deepStrictEqual([where(false), where(true)], [at(false), at(true)]);
+  assert.ok(open.every((m) => ["2.5", "4.5"].includes(m[4])));
+  assert.match(view.curveText(curves), / from 0 to -1 \(large dots; open circles: the washout filter's own mode\)/);
+  assert.match(view.curveLines(curves, its[0])[0], /^Case 1, gain of rudder on r_deg \(washout 2 s\) 0: filter$/);
+  assert.ok(!view.levelLines(curves).some((l: string) => l.startsWith("the filter")));
+  // Without a filter there is none.
+  const { curves: plain } = await curvesOf("gain");
+  assert.doesNotMatch(view.curveText(plain), /open circles/);
+  assert.doesNotMatch(view.rootsSvg(cases, { width: 900, height: 700 }, axes, { curves: plain }).svg, /filter/);
 });
 
 test("T3285: the range that a sweep begins with", async () => {

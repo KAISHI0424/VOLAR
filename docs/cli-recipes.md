@@ -1230,6 +1230,77 @@ The answer is 67.00 feet: 10 % of 11 feet ahead of the neutral point.
 `volar modes --table --levels` with `--cg` ahead of it says how well the
 airplane flies there ([dynamics.md](dynamics.md)).
 
+## How strong must a yaw damper be?
+
+A Dutch roll that dies out too slowly is often helped by a damper: a gyro feels
+the yaw rate and turns the rudder against it. MIL-F-8785C says how much damping is
+enough. For a large airplane (class III) in rapid maneuvers (category A) the b737's
+Dutch roll has not enough, so it is of Level 2:
+
+```console
+$ volar modes b737.avl --table --levels A,III
+```
+
+`volar locus --loop` sweeps the damper's gain, and with `--levels` and `--crossings`
+it finds the gain at which a mode changes its level:
+
+```console
+$ volar locus b737.avl --control rudder --loop r=0:-1:2 --degrees --levels A,III --crossings
+```
+
+Under the table of the modes without a damper and with a gain of -1 it says
+
+```text
+# the Dutch roll goes from level 2 (acceptable) to level 1 (satisfactory) at gain -4.440669e-2
+```
+
+So 0.044 degrees of rudder for each degree per second of yaw rate are enough. The
+gain is below zero because the rudder has to turn with the yaw rate's sign here; the
+sweep the other way, `r=0:1:2`, makes the Dutch roll worse. At that gain its damping
+ratio is 0.190, up from 0.154, and 0.19 is what Level 1 asks for. The other lines
+say that no mode turns unstable on the way to -1, and that the other modes keep
+their levels.
+
+Two values are enough where a mode gets steadily better. A level that it only has
+somewhere in between shows with more of them, such as `r=0:-1:11`. This damper is
+an ideal one: it has no delay, so a real one needs some more gain.
+
+It also works against a steady turn, whose yaw rate it feels all the time. So yaw
+dampers have a washout filter, which lets a rate that lasts through and passes only
+its changes on. `--washout` puts one into the loop, here with a time constant of
+4 seconds, longer than the Dutch roll's period:
+
+```console
+$ volar locus b737.avl --control rudder --loop r=0:-0.5:2 --degrees --washout 4 --levels A,III --crossings
+```
+
+```text
+# the Dutch roll goes from level 2 (acceptable) to level 1 (satisfactory) at gain -4.380220e-2
+```
+
+The gain it takes is almost the same: a filter this slow hardly touches the Dutch
+roll. With one of 0.3 seconds, much faster than it, the Dutch roll stays of Level 2
+all the way to a gain of -1. The table has one mode more now, the filter's own, and
+a line under it says which one that is. `volar bode --loop` takes the same filter for
+the margins of the damper.
+
+What the damper does for the airplane shows in a side gust, here of 10 m/s, with it
+and without it:
+
+```console
+$ volar response b737.avl --gust v --step 10 --degrees --time 20
+$ volar response b737.avl --gust v --step 10 --degrees --time 20 --damper rudder:r=-0.5 --washout 4
+```
+
+From the sixth second on the airplane still yaws at up to 0.72 degrees per second
+without the damper (`r_deg`), and rolls at up to 1.65 (`p_deg`). With it that is 0.05 and
+0.33. The column `damper` shows what it takes: the damper turns the rudder by at most
+0.90 degrees.
+
+The same command answers for a pitch damper, `--control elevator --loop q=...`, and
+for the center of gravity, `--cg`. Over a speed, see first which limit to believe
+([dynamics.md](dynamics.md#which-speed-limit-to-believe)).
+
 ## The least sweep angle that clears drag rise
 
 Past its critical Mach number a wing section's drag starts to climb. Sweeping
