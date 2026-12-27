@@ -98,7 +98,7 @@ for (p, r) in points.iter().zip(&back) {
 A sweep file (TOML, described in docs/sweep.md) lists parameters by name.
 `bind_points` sets each point's values on a base run case
 (`volar_aero::exec::CaseValues`) by the names of `RUN_CASE_NAMES`
-(`alpha`, `beta` in degrees, `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`), then
+(`alpha`, `beta` in degrees, `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`, `X_cg`, `Y_cg`, `Z_cg`), then
 the file's control and design names; any other name gives a `BindError`
 with the parameter's line. `sweep_file_csv` solves the bound points
 (as `solve_grid` does, design changes sharing the setups: T1280, `sweep_design_count.rs`) and writes one row per

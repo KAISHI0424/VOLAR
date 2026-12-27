@@ -271,6 +271,16 @@ fn name_meaning(name: &str, controls: &[String], designs: &[String]) -> Option<&
         "rb2V" => "the nondimensional yaw rate r b/2V",
         // T2273.
         "CDo" => "the baseline drag coefficient added to CD, as the run case's CDo",
+        // T3241.
+        "X_cg" => {
+            "the center of gravity's place aft, which is also the moment reference point, in the model file's length unit"
+        }
+        "Y_cg" => {
+            "the center of gravity's place to the right, which is also the moment reference point, in the model file's length unit"
+        }
+        "Z_cg" => {
+            "the center of gravity's place up, which is also the moment reference point, in the model file's length unit"
+        }
         // T2274: the model's controls (T2275: then its design variables).
         n if controls.iter().any(|c| c == n) => "a control deflection of the model, in degrees",
         n if designs.iter().any(|d| d == n) => {
@@ -2226,7 +2236,6 @@ fn values_hover(
     // The parameter whose `values = [...]` (or `start = ...`) line, before
     // the next table, is the hovered one.
     let (p, what) = s.parameters.iter().find_map(|p| {
-        let known = ["Mach", "alpha", "beta", "pb2V", "qc2V", "rb2V", "CDo"];
         // T2277: a model path the model has.
         let in_model = || {
             volar_io::avl::is_model_path(&p.path)
@@ -2234,7 +2243,7 @@ fn values_hover(
                     .as_ref()
                     .is_some_and(|avl| volar_io::avl::model_value(avl, &p.path).is_ok())
         };
-        if !known.contains(&p.path.as_str())
+        if !RUN_CASE_NAMES.contains(&p.path.as_str())
             && !controls.contains(&p.path)
             && !designs.contains(&p.path)
             && !in_model()

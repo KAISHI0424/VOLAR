@@ -800,7 +800,7 @@ The line under each field while it has no note (T1981):
 | Seed | the random seed: the same seed gives the same points on every system |
 | Most points | refuse the sweep when it has more points than this |
 | Fast path | reuse one setup for every state: totals equal a fresh solve to round-off, much faster |
-| Parameter N | a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable, a trim target of the base run case (such as CL) or a model path |
+| Parameter N | a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo, X_cg, Y_cg, Z_cg), a control, a design variable, a trim target of the base run case (such as CL) or a model path |
 | Values | list (values): the values as listed; count (start, stop, count): evenly spaced, both ends included; step (start, stop, step): from start while not past stop; bounds (start, stop): a range for lhs sampling |
 | Derived N | a model path set at each point from the expression (its CSV column comes after the parameters') |
 | Expression | numbers, the sweep's parameter paths, + - * /, unary minus and parentheses |

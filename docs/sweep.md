@@ -363,11 +363,18 @@ Its first point is alpha = 0.3743954395421172, rudder = 0.15533992101751776
 `volar_aero::sweep::bind_points` sets each point's values on a base run
 case (`volar_aero::exec::CaseValues`, in the run file's units) and the
 design changes: the names `alpha`, `beta` (degrees), `pb2V`, `qc2V`,
-`rb2V`, `Mach` and `CDo` (`RUN_CASE_NAMES`), then the `.avl` file's
-control names, then its design names. Any other name is refused with its
+`rb2V`, `Mach`, `CDo` and the center of gravity `X_cg`, `Y_cg` and `Z_cg`
+(in the model file's length unit; the moments are taken about it)
+(`RUN_CASE_NAMES`), then the `.avl` file's control names, then its design
+names. Any other name is refused with its
 parameter's line and the name meant (`alpah`: did you mean `alpha`?).
 `CaseValues::point` gives the operating point, as
 `operating_point` does for a run case.
+
+`X_cg` is the way to see how the stability changes with the loading: a trimmed
+base case is trimmed again at each place, and the mode columns are about it (the
+mass file's inertia stays as it is). Each row is the one of a run file with that
+place in its `X_cg` line (`sweep_cg.rs`).
 
 A base run case that needs trim (`alpha -> CL`, `elevator -> Cm
 pitchmom`) is trimmed at every point instead (T1553), as `volar trim`

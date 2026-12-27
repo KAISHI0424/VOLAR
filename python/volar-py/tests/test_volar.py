@@ -1531,7 +1531,7 @@ def test_run_case_names(tmp_path):
     """T1894: `volar.RUN_CASE_NAMES` are the names a sweep parameter may set
     without the model's controls or design variables: a sweep of each alone
     dry-runs, and an unknown name in the same place is refused by the run."""
-    assert volar.RUN_CASE_NAMES == ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"]
+    assert volar.RUN_CASE_NAMES == ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo", "X_cg", "Y_cg", "Z_cg"]
     model = json.dumps(str(RUNS / "plane.avl"))
     for name in volar.RUN_CASE_NAMES + ["Alpha"]:
         path = tmp_path / f"{name}.toml"

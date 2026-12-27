@@ -87,7 +87,10 @@
     "qc2V",
     "rb2V",
     "Mach",
-    "CDo"
+    "CDo",
+    "X_cg",
+    "Y_cg",
+    "Z_cg"
   ],
   "points": 2,
   "schema": 1,

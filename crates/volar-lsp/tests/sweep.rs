@@ -152,7 +152,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         // T1746: the lhs sample count.
         "points": 5,
         // T1751: the model does not read: the run-case names only.
-        "paths": ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"],
+        "paths": ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo", "X_cg", "Y_cg", "Z_cg"],
         // T1753: the column names volar sweep knows.
         "columns": volar_lsp::sweep::column_names(),
         // T1758: no mass or run file reads, so no run cases.
@@ -2201,6 +2201,30 @@ fn rate_values_hover() {
             format!("**{path}**: {meaning}.\n\nThis list: -0.1 to 0.05 (3 values).")
         );
         assert!(volar_lsp::sweep::sweep_value_hover(&text, Position::new(4, 0)).is_none());
+    }
+}
+
+/// T3241: the center of gravity's three names, by hand on the values line.
+#[test]
+fn center_of_gravity_hover() {
+    let side = |name: &str| {
+        let text = format!(
+            "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"{name}\"\nvalues = [3.2, 3.6]\n"
+        );
+        let h = volar_lsp::sweep::sweep_value_hover(&text, lsp_types::Position::new(5, 0)).unwrap();
+        let lsp_types::HoverContents::Markup(m) = h.contents else {
+            panic!()
+        };
+        m.value
+    };
+    for (name, to) in [("X_cg", "aft"), ("Y_cg", "to the right"), ("Z_cg", "up")] {
+        assert_eq!(
+            side(name),
+            format!(
+                "**{name}**: the center of gravity's place {to}, which is also the moment reference \
+                 point, in the model file's length unit.\n\nThis list: 3.2 to 3.6 (2 values)."
+            )
+        );
     }
 }
 

@@ -125,7 +125,7 @@ model, as `volar sweep` refuses it first; T1929: more points than
 number of points the sweep runs, the count `volar sweep` checks against
 `max_points`; `null` when it is too large to count), `"paths"` (T1751:
 the names a parameter may set, in the order `volar sweep` binds them: the
-run-case names `alpha`, `beta`, `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`,
+run-case names `alpha`, `beta`, `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`, `X_cg`, `Y_cg`, `Z_cg`,
 then, when the model beside the sweep file reads, its control and design
 names, the trim targets `CL`, `CY`, `Cl`, `Cm`, `Cn` the base run case
 trims a variable to that the sweep does not set (T1560) and its model

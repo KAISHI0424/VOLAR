@@ -712,7 +712,7 @@ test("T2744: a sweep editor's table as Markdown is written as the results panel'
 
 test("T1751: the parameter path suggestions", async () => {
   const f = await form();
-  const names = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+  const names = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo", "X_cg", "Y_cg", "Z_cg"];
   assert.deepStrictEqual(f.pathOptions(answer("full")), names);
   assert.deepStrictEqual(f.pathOptions(answer("kinds")), names);
   const withModel = { ...answer("full"), paths: [...names, "flap", "Sref", "Wing.section2.chord"] };
@@ -1150,7 +1150,8 @@ test("T1975: the parameter path hint names what docs/sweep.md allows", async () 
   assert.strictEqual(f.PARAMETER_PATH_HINT, HINT_T1975);
   const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8").replace(/\s+/g, " ");
   // The run-case names, in the order docs/sweep.md (RUN_CASE_NAMES) lists them.
-  assert.ok(docs.includes("the names `alpha`, `beta` (degrees), `pb2V`, `qc2V`, `rb2V`, `Mach` and `CDo`"));
+  assert.ok(docs.includes("the names `alpha`, `beta` (degrees), `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo` and the"));
+  assert.ok(docs.includes("the center of gravity `X_cg`, `Y_cg` and `Z_cg`"));
   assert.ok(docs.includes("a parameter that is not a run-case, control or design name but a model path"));
 });
 
@@ -1410,7 +1411,7 @@ test("T1758: a run case the run file does not have gets a note", async () => {
 });
 
 const HINT_T1975 =
-  "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable, a trim target of the base run case (such as CL) or a model path";
+  "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo, X_cg, Y_cg, Z_cg), a control, a design variable, a trim target of the base run case (such as CL) or a model path";
 
 const HINT_T1976 =
   "list (values): the values as listed; count (start, stop, count): evenly spaced, both ends included; " +

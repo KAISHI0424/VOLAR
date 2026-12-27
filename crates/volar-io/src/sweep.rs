@@ -1908,10 +1908,14 @@ impl SplitMix64 {
 }
 
 /// The run-case names a sweep file's parameters may set, in the run file's
-/// units: `alpha`, `beta` (degrees), `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`.
+/// units: `alpha`, `beta` (degrees), `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`
+/// and (T3241) the center of gravity `X_cg`, `Y_cg`, `Z_cg`, in `Lunit`,
+/// which is also the moment reference point.
 /// Control and design names (`AvlFile`'s) come after them. (Moved here
 /// from `volar_aero::sweep` by T1892, which re-exports it.)
-pub const RUN_CASE_NAMES: [&str; 7] = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+pub const RUN_CASE_NAMES: [&str; 10] = [
+    "alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo", "X_cg", "Y_cg", "Z_cg",
+];
 
 /// Whether a sweep parameter's `path` sets the run-case variable that
 /// `volar runcases` calls `variable` (T2590): the rates are `pb/2V` there

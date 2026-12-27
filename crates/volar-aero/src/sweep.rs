@@ -763,7 +763,8 @@ fn bind_rows(
                     Slot::Run(3) => v.qc2v = x,
                     Slot::Run(4) => v.rb2v = x,
                     Slot::Run(5) => v.mach = x,
-                    Slot::Run(_) => v.cdo = x,
+                    Slot::Run(6) => v.cdo = x,
+                    Slot::Run(k) => v.xyz_ref[k - 7] = x,
                     Slot::Control(k) => v.controls[k] = x,
                     Slot::Design(k) => d[k] = x,
                 }
@@ -2146,6 +2147,7 @@ pub fn sweep_file_csv_trimmed(
             match *slot {
                 Slot::Run(5) => c.mach = x,
                 Slot::Run(6) => c.cdref = x,
+                Slot::Run(k @ 7..) => c.xyz_ref[k - 7] = x,
                 Slot::Design(k) => deldes[k] = x,
                 Slot::Target(k) => c.conval[k] = x,
                 _ => {}
@@ -2376,6 +2378,10 @@ pub fn sweep_file_csv_trimmed(
                     let mut parval = m.parval;
                     parval[P::Mach as usize] = c.mach;
                     parval[P::Cd0 as usize] = c.cdref;
+                    // T3241.
+                    for (p, x) in [P::XCg, P::YCg, P::ZCg].into_iter().zip(c.xyz_ref) {
+                        parval[p as usize] = x;
+                    }
                     // `volar modes` on a run file of this case
                     // alone: OPER's X (the trim above), then
                     // MODE's own EXEC from the state X left. T2992:

@@ -97,6 +97,8 @@ New options:
 - Sweep files take section polars: `polars`, `karman_tsien` and `wave_drag`
   in `[sweep]` trim every point with a side file's drag and moments and
   Lock's wave drag.
+- Sweep files take the center of gravity as parameters: `X_cg`, `Y_cg` and
+  `Z_cg` (also in `volar.RUN_CASE_NAMES`).
 - `progress=` in `volar.sweep`, `volar.sweep_csv` and `volar.rerun_failed`: a
   function told how far the run is, which can stop it.
 - A trim that stops because its control is only on surfaces without vortex

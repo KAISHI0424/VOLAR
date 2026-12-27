@@ -437,7 +437,7 @@ export function titleOf(name, answer) {
 }
 
 /** T1752: the run-case names (the start of every answer's `paths`). */
-export const RUN_CASE_NAMES = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+export const RUN_CASE_NAMES = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo", "X_cg", "Y_cg", "Z_cg"];
 
 /**
  * T1752: `{note}` for a parameter path the model does not have, when the
@@ -603,7 +603,7 @@ export const FIELD_HINTS = {
  * "Run-case parameters" and the model paths).
  */
 export const PARAMETER_PATH_HINT =
-  "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable, a trim target of the base run case (such as CL) or a model path";
+  "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo, X_cg, Y_cg, Z_cg), a control, a design variable, a trim target of the base run case (such as CL) or a model path";
 
 /** T2834: what the empty Derived values section says: how to add one (docs/sweep.md, `[[derived]]`). */
 export const DERIVED_HINT =
