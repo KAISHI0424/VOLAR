@@ -300,3 +300,175 @@ test("T2912: the case numbers lie on no other number and on no other root", asyn
   const within = (d: Drawing) => check(d) / d.points.length;
   assert.ok(within(near) > within(view.rootsSvg(cases, { width: 250, height: 600 })));
 });
+
+interface Curves {
+  readonly name: string;
+  readonly from: number;
+  readonly to: number;
+  readonly lines: { re: number; im: number }[][];
+  readonly dots: { re: number; im: number; value: number; last: boolean }[];
+}
+
+/** The curves of a sweep of bd's first run case (tests/data/plots/bd/locus-KIND.json), and its object. */
+async function curvesOf(kind: string) {
+  const { sweepCurves } = await media("roots.js");
+  const result = JSON.parse(fs.readFileSync(path.join(PLOTS, "bd", `locus-${kind}.json`), "utf8"));
+  return { result, curves: sweepCurves(result) as Curves };
+}
+
+test("T3285: the curves of a sweep are the series' roots, and pass through the case's own", async () => {
+  const { cases } = await drawing("bd");
+  const { result, curves } = await curvesOf("speed");
+  assert.deepStrictEqual([curves.name, curves.from, curves.to], ["velocity", 2.82403, 8.47209]);
+  // Eight modes: three pairs and two real roots, one line each.
+  assert.deepStrictEqual(
+    curves.lines.map((l) => l.length),
+    [21, 21, 21, 21, 21],
+  );
+  assert.strictEqual(curves.dots.length, 5 * 21);
+  const { velocity } = result.series as Record<string, number[]>;
+  for (const [k, value] of velocity.entries()) {
+    const row = curves.dots.filter((d) => d.value === value);
+    const want = [1, 2, 3, 4, 5, 6, 7, 8]
+      .map((m) => ({ re: result.series[`re${m}`][k], im: result.series[`im${m}`][k] }))
+      .filter((r) => r.im >= 0);
+    assert.deepStrictEqual(
+      row.map(({ re, im }) => ({ re, im })),
+      want,
+    );
+    assert.ok(row.every((d) => d.last === (k === 20)));
+  }
+  // The middle speed is the run case's own: a dot at each of its roots.
+  const middle = curves.dots.filter((d) => d.value === velocity[10]);
+  for (const r of cases[0].roots) {
+    assert.ok(
+      middle.some((d) => Math.hypot(d.re - r.re, d.im - r.im) < 1e-6),
+      `${r.re} ${r.im}`,
+    );
+  }
+});
+
+test("T3285: a pair that meets the axis, or a root that isn't there, breaks a curve", async () => {
+  const { sweepCurves } = await media("roots.js");
+  const series = {
+    gain: [0, 1, 2, 3, 4],
+    re1: [-1, -1, -0.5, -0.4, -0.3],
+    im1: [2, 1, 0, 0, 0],
+    re2: [-1, -1, -1.5, -1.6, -1.7],
+    im2: [-2, -1, 0, 0, 0],
+    re3: [-9, -8, null, -6, null],
+    im3: [0, 0, null, 0, null],
+    re4: [-3, -3, -3, -3, -3],
+    im4: [0, 0, 1, 1, 0],
+    re5: [-3.5, -3.5, -3, -3, -4],
+    im5: [0, 0, -1, -1, 0],
+  };
+  const result = {
+    case: 2,
+    parameter: "gain",
+    columns: Object.keys(series),
+    series,
+    loop: { control: "e", state: "q" },
+  };
+  const curves = sweepCurves(result) as Curves;
+  const text = curves.lines.map((l) => l.map((p) => `${p.re},${p.im}`).join(" "));
+  assert.deepStrictEqual(text, [
+    "-1,2 -1,1 -0.5,0 -0.4,0 -0.3,0",
+    // From where the pair was above the axis to the other real root.
+    "-1,1 -1.5,0 -1.6,0 -1.7,0",
+    "-9,0 -8,0",
+    "-3,0 -3,0 -3,1 -3,1 -3,0",
+    // Two real roots that become a pair, and one again.
+    "-3.5,0 -3.5,0 -3,1",
+    "-3,1 -4,0",
+  ]);
+  assert.strictEqual(curves.name, "gain of e on q");
+  // Above or on the axis only; the last row's are marked.
+  assert.strictEqual(curves.dots.length, 5 + 3 + 3 + 5 + 3);
+  assert.deepStrictEqual(
+    curves.dots.filter((d) => d.last).map((d) => d.re),
+    [-0.3, -1.7, -3, -4],
+  );
+  for (const none of [null, undefined, {}, { columns: ["gain"] }, { columns: [], series: {} }]) {
+    assert.strictEqual(sweepCurves(none), null);
+  }
+  // As the pitch damper's pair of bd does.
+  const { curves: damper } = await curvesOf("gain");
+  assert.strictEqual(damper.name, "gain of elevator on q_deg");
+  assert.ok(damper.lines.length > 5, `${damper.lines.length} lines`);
+});
+
+test("T3285: the curves are drawn where their roots are, cut at the edge, in the saved file too", async () => {
+  const { view, cases } = await drawing("bd");
+  const { rootAxes } = await media("roots.js");
+  const { curves } = await curvesOf("speed");
+  const size = { width: 900, height: 700 };
+  const plain = view.rootsSvg(cases, size) as Drawn;
+  assert.deepStrictEqual((plain as Drawn & { dots: unknown[] }).dots, []);
+  const axes = rootAxes([...cases, { roots: curves.dots }]);
+  const drawn = view.rootsSvg(cases, size, axes, { curves }) as Drawn & {
+    dots: { x: number; y: number; dot: number }[];
+  };
+  const lines = [...drawn.svg.matchAll(/<path class="curve c0" d="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepStrictEqual(
+    lines.map((d) => (d.match(/ L /g) ?? []).length),
+    [20, 20, 20, 20, 20],
+  );
+  assert.strictEqual(drawn.dots.length, curves.dots.length);
+  // The same scale as the case's own roots: the middle row's dots are on them.
+  for (const [k, r] of cases[0].roots.entries()) {
+    const p = drawn.points.find((q) => q.case === 0 && q.root === k);
+    assert.ok(p);
+    const on = drawn.dots.filter((d) => Math.hypot(d.x - p.x, d.y - p.y) < 1e-3);
+    assert.ok(on.length > 0, `${r.re}`);
+  }
+  // Every line starts at its first dot, and the last row has the large dots.
+  for (const [k, d] of lines.entries()) {
+    const at = drawn.dots[21 * k];
+    assert.ok(d.startsWith(`M ${at.x.toFixed(2)} ${at.y.toFixed(2)} L `), d.slice(0, 40));
+  }
+  const radii = [...drawn.svg.matchAll(/<circle class="curve c0" [^>]*r="(\d)"/g)].map((m) => m[1]);
+  assert.deepStrictEqual([radii.filter((r) => r === "3").length, radii.length], [5, 105]);
+  // Axes that hold a part of them.
+  const cut = view.rootsSvg(
+    cases,
+    size,
+    { x: { min: -3, max: 1, step: 0.5 }, y: { min: 0, max: 4, step: 0.5 } },
+    { curves },
+  );
+  assert.ok(cut.dots.length > 0 && cut.dots.length < 105);
+  const box = cut.area.box;
+  for (const [, d] of cut.svg.matchAll(/<path class="curve c0" d="([^"]+)"/g)) {
+    for (const [, x, y] of d.matchAll(/[ML] ([-\d.]+) ([-\d.]+)/g)) {
+      assert.ok(Number(x) >= box.left - 0.01 && Number(x) <= box.right + 0.01, x);
+      assert.ok(Number(y) >= box.top - 0.01 && Number(y) <= box.bottom + 0.05, y);
+    }
+  }
+  // The heading and a dot's words.
+  assert.strictEqual(view.curveText(null), "");
+  assert.strictEqual(view.curveText(curves), ". Curves: case 1, velocity from 2.824 to 8.4721 (large dots)");
+  const lineOf = (p: object) => view.curveLines({ case: 3, name: "mass" }, p);
+  assert.deepStrictEqual(lineOf({ re: -3, im: 4, value: 1.5 }), [
+    "Case 3, mass 1.5",
+    "sigma -3 1/s, omega 4 rad/s",
+    "natural frequency 5 rad/s",
+    "damping ratio 0.6",
+  ]);
+  assert.deepStrictEqual(lineOf({ re: -3, im: 0, value: 1.5 }), ["Case 3, mass 1.5", "sigma -3 1/s, omega 0 rad/s"]);
+  const file = view.rootsFile(cases, size, axes, { curves }, "bd") as string;
+  assert.ok(file.includes(".curve { fill: none; stroke-width: 1.5; }"));
+  assert.strictEqual(file.match(/<path class="curve c0"/g)?.length, 5);
+});
+
+test("T3285: the range that a sweep begins with", async () => {
+  const { cases } = await drawing("bd");
+  const { firstRange, SWEEPS } = await media("roots.js");
+  const keys = (SWEEPS as [string][]).map(([key]) => key);
+  assert.deepStrictEqual(keys, ["speed", "level", "mass", "loop"]);
+  assert.deepStrictEqual(
+    keys.map((key) => firstRange(key, cases[0])),
+    ["2.82:8.47:21", "2.82:8.47:21", "0.46:1.38:21", "-0.5:0.5:41"],
+  );
+  assert.strictEqual(firstRange("speed", undefined), "");
+  assert.strictEqual(firstRange("mass", { parameters: cases.map(() => null) }), "");
+});

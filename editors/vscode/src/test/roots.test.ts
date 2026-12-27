@@ -164,6 +164,69 @@ suite("Root locus panel", () => {
     assert.match(text, /<text class="note" [^>]*>Dutch roll<\/text><\/svg>\n<\/svg>\n$/);
   });
 
+  test("T3285: the curves of a sweep of a run case, over its speed and over a damper's gain", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { roots } = await ext.activate();
+    assert.ok(roots);
+    const drawn = (what: string, ok: (d: RootsDrawn) => boolean) => next(roots.onDidDraw, what, ok);
+    const first = drawn("the plot", (d) => d.roots > 0);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showRootLocus", uri), true);
+    const plain = await first;
+    assert.deepStrictEqual([plain.curves, plain.dots, plain.sweep], [0, 0, { what: "" }]);
+
+    // The first case over its speed, from half to one and a half times its own.
+    let curves = drawn("the speed's curves", (d) => d.curves > 0);
+    roots.setSweep("what", "speed");
+    const speed = await curves;
+    assert.deepStrictEqual(speed.sweep, { what: "speed", case: "1", range: "2.82:8.47:21" });
+    assert.deepStrictEqual([speed.curves, speed.dots, speed.note, speed.roots], [5, 105, "", plain.roots]);
+    assert.strictEqual(speed.title, "bd.avl, every run case. Curves: case 1, velocity from 2.82 to 8.47 (large dots)");
+    const box = next(roots.onDidHover, "the hover box");
+    roots.hover(0, 20);
+    const lines = await box;
+    assert.strictEqual(lines?.[0], "Case 1, velocity 8.47");
+
+    // Another case and range; a refused one says why and draws no curve.
+    curves = drawn("case 3's curves", (d) => d.dots > 0 && d.sweep.case === "3" && d.title.includes("case 3,"));
+    roots.setSweep("case", "3");
+    await curves;
+    const refused = drawn("the refusal", (d) => d.note !== "");
+    roots.setSweep("range", "5:6");
+    const why = await refused;
+    assert.match(why.note, /'5:6' for '--speed <FROM:TO:COUNT>'/);
+    assert.deepStrictEqual([why.curves, why.title, why.roots], [0, "bd.avl, every run case", plain.roots]);
+
+    // The gain of a pitch damper, in the saved plot; found again with the roots.
+    curves = drawn("the damper's curves", (d) => d.curves > 0 && d.title.includes("gain of elevator on q_deg"));
+    roots.setSweep("what", "loop");
+    const damper = await curves;
+    assert.deepStrictEqual(Object.keys(damper.sweep), ["what", "case", "control", "state", "range"]);
+    curves = drawn("the elevator's few rows", (d) => d.dots > 0 && d.title.includes("from -0.1 to 0 "));
+    roots.setSweep("range", "-0.1:0:3");
+    const few = await curves;
+    const target = vscode.Uri.file(path.join(folder.uri.fsPath, "bd-sweep.svg"));
+    const saved = next(roots.onDidSave, "the SVG file");
+    roots.savePlot(target);
+    await saved;
+    const text = Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf8");
+    await vscode.workspace.fs.delete(target);
+    assert.strictEqual(text.match(/<path class="curve /g)?.length, few.curves);
+    let asked = 0;
+    const sub = roots.onDidDraw(() => asked++);
+    curves = drawn("the curves again", (d) => d.dots === few.dots && asked >= 3);
+    roots.press("options/again");
+    await curves;
+    sub.dispose();
+    const none = drawn("no curves", (d) => d.curves === 0);
+    roots.setSweep("what", "");
+    assert.deepStrictEqual((await none).sweep, { what: "" });
+  });
+
   test("T2902: the compared case's roots are joined to the run's own", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);

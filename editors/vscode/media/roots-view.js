@@ -41,8 +41,16 @@ export function cutLine(a, b, { x, y }) {
  * past the axes. T2902: `moved` ({case, moves: [{now, from}]}) joins the
  * roots of a run of that case to where another run has the same modes, a
  * small circle; T2916: a line that leaves the axes is cut at their edge.
+ * T3285: `curves` (sweepCurves) are lines in their case's colour with a dot
+ * for each root, a larger one at the sweep's end; `dots` is where they are:
+ * `{x, y, dot}`, its index from 0.
  */
-export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], selected = null, moved = null } = {}) {
+export function rootsSvg(
+  cases,
+  size,
+  axes = rootAxes(cases),
+  { overlay = [], selected = null, moved = null, curves = null } = {},
+) {
   const { x, y } = axes;
   const [w, h] = [x.max - x.min, y.max - y.min];
   const wide = Math.max(40, size.width - MARGIN.left - MARGIN.right);
@@ -89,6 +97,23 @@ export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], se
         (shown({ re: from[0], im: from[1] }) ? `<circle class="moved ${colour}" cx="${cx}" cy="${cy}" r="2.5"/>` : ""),
     ];
   });
+  const curveColour = curves === null ? "" : `c${caseColour(curves.case)}`;
+  const inside = { x, y: { min: Math.min(y.min, 0) - 1e-4, max: y.max } };
+  const swept = (curves?.lines ?? []).flatMap((l) => {
+    const parts = l.slice(1).flatMap((p, k) => {
+      const cut = cutLine([l[k].re, l[k].im], [p.re, p.im], inside);
+      return cut === null ? [] : [line(...cut.map((q) => at(...q)))];
+    });
+    return parts.length === 0 ? [] : [`<path class="curve ${curveColour}" d="${parts.join(" ")}"/>`];
+  });
+  const dots = (curves?.dots ?? []).flatMap((p, dot) => {
+    const [px, py] = at(p.re, p.im);
+    return shown(p) ? [{ x: px, y: py, dot }] : [];
+  });
+  const beads = dots.map(
+    (d) =>
+      `<circle class="curve ${curveColour}" cx="${d.x.toFixed(2)}" cy="${d.y.toFixed(2)}" r="${curves.dots[d.dot].last ? 3 : 1}"/>`,
+  );
   const points = cases.flatMap((c, k) =>
     c.roots.flatMap((r, root) => {
       const [px, py] = at(r.re, r.im);
@@ -127,12 +152,15 @@ export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], se
     `<path class="axis zero" d="${zeros.join(" ")}"/>`,
     ...crosses,
     ...lines,
+    ...swept,
+    ...beads,
     ...marks,
   ];
   const height = Math.ceil(box.bottom + MARGIN.bottom);
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${height}" viewBox="0 0 ${size.width} ${height}" role="img" aria-label="Root locus plot">${markup.join("")}</svg>`,
     points,
+    dots,
     height,
     // T2910: the values at the plot's edges, for a box dragged over it.
     area: { box, x: { min: x.min, max: x.max }, y: { min: y.min, max: y.max } },
@@ -166,6 +194,25 @@ export function rootLines(n, r, apart = "") {
   ];
 }
 
+/** T3285: the hover text of dot `p` of `curves` (sweepCurves). */
+export function curveLines(curves, p) {
+  const frequency = Math.hypot(p.re, p.im);
+  return [
+    `Case ${curves.case}, ${curves.name} ${short(p.value)}`,
+    `sigma ${short(p.re)} 1/s, omega ${short(p.im)} rad/s`,
+    ...(p.im > 1e-4
+      ? [`natural frequency ${short(frequency)} rad/s`, `damping ratio ${short(-p.re / frequency)}`]
+      : []),
+  ];
+}
+
+/** T3285: what the plot's heading says of `curves`; "" without any. */
+export function curveText(curves) {
+  return curves === null
+    ? ""
+    : `. Curves: case ${curves.case}, ${curves.name} from ${short(curves.from)} to ${short(curves.to)} (large dots)`;
+}
+
 /** The colours of run cases 1 to 8, by plot-frame.js's names (AVL's IRCOLOR order). */
 export const CASE_COLOURS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"];
 
@@ -194,6 +241,7 @@ export function rootsFile(cases, size, axes, options, heading, colours = {}) {
       ".zero { stroke-dasharray: 1 3; }",
       ".root { fill: none; stroke-width: 2; }",
       ".moved { fill: none; stroke-width: 1; }",
+      ".curve { fill: none; stroke-width: 1.5; }",
       `.selected { stroke: ${colour.text}; }`,
       ...CASE_COLOURS.map((c, k) => `.c${k} { stroke: ${colour[c]}; }`),
     ],

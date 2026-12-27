@@ -99,3 +99,86 @@ export const caseColour = (n) => (n - 1) % 8;
 
 /** Whether AVL writes the case number beside each root: when the plot has more than one case. */
 export const numbered = (cases) => cases.length > 1;
+
+/**
+ * T3285: what the panel sweeps: `[key, label, the request's sweep]` of
+ * `volar/locus`; a "loop" gets the damper's control and state too.
+ */
+export const SWEEPS = [
+  ["speed", "speed", { parameter: "speed" }],
+  ["level", "speed in level flight", { parameter: "speed", level: true }],
+  ["mass", "mass", { parameter: "mass" }],
+  ["loop", "damper's gain", { parameter: "loop", degrees: true }],
+];
+
+/** The states a damper takes, in AVL's order, with its words for them. */
+export const STATES = [
+  ["u", "u"],
+  ["w", "w"],
+  ["q", "q (pitch rate)"],
+  ["theta", "theta (pitch)"],
+  ["v", "v"],
+  ["p", "p (roll rate)"],
+  ["r", "r (yaw rate)"],
+  ["phi", "phi (bank)"],
+];
+
+/**
+ * A range to begin with for sweep `key` of case `c` (rootCases): half to one
+ * and a half times its speed or mass, and gains to either side of 0; "" when
+ * it has no such number.
+ */
+export function firstRange(key, c) {
+  if (key === "loop") {
+    return "-0.5:0.5:41";
+  }
+  const v = c?.parameters[PARAMETERS.findIndex(([name]) => name === (key === "mass" ? "mass" : "V"))] ?? null;
+  const text = (f) => String(Number((f * v).toPrecision(3)));
+  return v === null || v <= 0 ? "" : `${text(0.5)}:${text(1.5)}:21`;
+}
+
+/**
+ * The curves of a sweep, `volar locus --json`'s object: `lines`, each mode's
+ * roots as `{re, im}` from row to row, and `dots`, the roots with their row's
+ * `value` (`last` in the last row); of a pair only the one above, as in
+ * rootCases. A row without the mode breaks its line, and where a pair meets
+ * the axis its two real roots each have a line from it. Null for no such object.
+ */
+export function sweepCurves(result) {
+  const { columns, series, parameter } = result ?? {};
+  const values = Array.isArray(columns) ? series?.[columns[0]] : undefined;
+  if (!Array.isArray(values)) {
+    return null;
+  }
+  const [lines, dots] = [[], []];
+  const above = (p) => p.im >= -1e-4;
+  for (let k = 1; Array.isArray(series[`re${k}`]) && Array.isArray(series[`im${k}`]); k++) {
+    let line = [];
+    let last = null;
+    const end = () => {
+      if (line.length > 1) {
+        lines.push(line);
+      }
+      line = [];
+    };
+    values.forEach((value, row) => {
+      const [re, im] = [series[`re${k}`][row], series[`im${k}`][row]];
+      const p = Number.isFinite(re) && Number.isFinite(im) ? { re, im } : null;
+      if (p === null) {
+        end();
+      } else if (above(p)) {
+        // From the lower root of a pair: the one above it.
+        line.push(...(last !== null && !above(last) ? [{ re: last.re, im: -last.im }] : []), p);
+        dots.push({ ...p, value, last: row === values.length - 1 });
+      } else if (line.length > 0) {
+        line.push({ re, im: -im });
+        end();
+      }
+      last = p;
+    });
+    end();
+  }
+  const loop = result.loop ?? null;
+  const name = loop === null ? parameter : `gain of ${loop.control} on ${loop.state}`;
+  return { case: result.case, name, from: values[0], to: values.at(-1), lines, dots };
+}

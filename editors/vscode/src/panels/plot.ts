@@ -46,7 +46,7 @@ const STYLE = `
   @media (max-width: 480px) {
     body { display: flex; flex-direction: column; }
     #toolbar { display: contents; }
-    #views, #curves { margin-bottom: 6px; }
+    #views, #curves, #sweep { margin-bottom: 6px; }
     #limits, #options { order: 1; margin-top: 6px; }
     #tables, #table { order: 2; margin: 8px 0 0; }
   }

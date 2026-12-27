@@ -18,6 +18,7 @@ import {
   WHOLE_ANGLES_TABLE,
   resultTables,
 } from "../panels/results-tables";
+import type { RootsDrawn } from "../panels/roots";
 import { solved } from "./bundled";
 
 suite("commands", () => {
@@ -584,6 +585,30 @@ suite("commands", () => {
       if (!windows) {
         fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
       }
+    }
+  });
+
+  test("T3285: the root locus has a sweep to pick with a volar program, and says why there is none without", async () => {
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.roots);
+    const uri = vscode.Uri.file(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "", "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { roots } = a;
+    const drawn = new Promise<RootsDrawn>((resolve) => {
+      const sub = roots.onDidDraw((d) => {
+        if (d.title === "bd.avl, every run case") {
+          sub.dispose();
+          resolve(d);
+        }
+      });
+    });
+    const found = await vscode.commands.executeCommand("volar.showRootLocus", uri);
+    const { roots: count, sweep, note } = await drawn;
+    if (found === true) {
+      assert.deepStrictEqual([count > 0, sweep, note], [true, { what: "" }, ""]);
+    } else {
+      assert.deepStrictEqual([count, sweep], [0, {}]);
+      assert.match(note, /^can't (find the volar program|run )/);
     }
   });
 });
