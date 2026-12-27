@@ -646,11 +646,11 @@ fn json_plot_recipe_numbers() {
     let l = json("volar locus test-polars.avl --speed 20:40:3 --json -q");
     assert_eq!(l["series"]["velocity"][1].as_f64(), Some(30.0));
     assert_eq!(
-        format!("{:.2}", l["series"]["re3"][1].as_f64().unwrap()),
+        format!("{:.2}", l["series"]["re5"][1].as_f64().unwrap()),
         "-86.36"
     );
     assert_eq!(
-        format!("{:.2}", l["series"]["im3"][1].as_f64().unwrap()),
+        format!("{:.2}", l["series"]["im5"][1].as_f64().unwrap()),
         "0.00"
     );
     std::fs::remove_dir_all(dir).unwrap();

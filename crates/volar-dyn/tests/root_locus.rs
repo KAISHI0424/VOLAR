@@ -39,6 +39,13 @@ fn own(inp: &SysInputs, index: usize, value: f64) -> Vec<Eigenvalue> {
     eigenvalues(&sysmat(&p).unwrap().a, p.parval[ip::VEE], p.bref, p.unitl).unwrap()
 }
 
+/// `v` in the order of a locus' first row (T3325): by real part, a pair's
+/// positive imaginary part first, whatever order the eigensolver has them in.
+fn listed(mut v: Vec<Eigenvalue>) -> Vec<Eigenvalue> {
+    v.sort_by(|a, b| (a.re, -a.im).partial_cmp(&(b.re, -b.im)).unwrap());
+    v
+}
+
 fn sorted(mut v: Vec<Eigenvalue>) -> Vec<(u64, u64)> {
     let mut k: Vec<(u64, u64)> = v
         .drain(..)
@@ -59,7 +66,7 @@ fn one_point_sweeps_equal_eigenvalues_bit_for_bit() {
                 let rows = root_locus(&inp, index, &[v]).unwrap();
                 assert_eq!(rows.len(), 1);
                 assert_eq!(rows[0].value.to_bits(), v.to_bits());
-                let want = own(&inp, index, v);
+                let want = listed(own(&inp, index, v));
                 let got: Vec<Eigenvalue> = rows[0].eigenvalues.iter().map(|e| e.unwrap()).collect();
                 assert_eq!(got, want, "{name} run {} index {index}", s.run);
             }
@@ -202,7 +209,7 @@ fn gain_locus_holds_the_closed_loop() {
                 }
                 let first: Vec<Eigenvalue> =
                     rows[0].eigenvalues.iter().flatten().copied().collect();
-                assert_eq!(first, found(&system.a), "{name} {at:?}");
+                assert_eq!(first, listed(found(&system.a)), "{name} {at:?}");
                 for (row, m) in rows[3..].iter().zip(&margins.gain) {
                     let near = row.eigenvalues.iter().flatten();
                     let near = near.map(|e| e.re.hypot(e.im - m.w));
