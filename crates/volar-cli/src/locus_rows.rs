@@ -5,14 +5,14 @@
 use volar_dyn::lagterms::with_rate_terms;
 use volar_dyn::locus::{
     LocusCrossing, LocusError, LocusRow, gain_locus, inputs_locus, inputs_locus_with,
-    level_speed_inputs, locus_crossings, mass_inputs, sweep_inputs,
+    level_speed_inputs, locus_crossings, mass_inputs, sweep_inputs, systems_locus,
 };
 use volar_dyn::response::{
     ANGLE_STATES, CSV_HEADER, CSV_HEADER_DEG, bode_summary, closed_loop, log_frequencies,
 };
 use volar_dyn::sysmat::{Missing, StateSpace, SysInputs, appmat, ip, sysmat};
 
-use crate::dynamics::{CaseSystem, Loaded, polar_row_systems};
+use crate::dynamics::{CaseSystem, LagModel, Loaded, cg_row_systems, polar_row_systems};
 
 /// What the locus sweeps, and its values.
 #[derive(Debug, Clone)]
@@ -145,8 +145,34 @@ pub fn trimmed_locus_rows(
     Ok((rows, trimmed.into_iter().map(|(_, t)| *t).collect()))
 }
 
-/// What each row's own trim of [`trimmed_locus_rows`] read of the polars:
-/// `volar locus --trim-each --json`'s `trims`, an object per row with
+/// The locus of run case `case` of `l` over the places `places` of the center of
+/// gravity, each row trimmed again there, and those rows' cases (T3287,
+/// [`cg_row_systems`] with the same arguments).
+///
+/// # Errors
+/// [`cg_row_systems`]' message, or when the eigensolver fails at a place.
+pub fn cg_locus_rows(
+    l: &Loaded,
+    case: usize,
+    places: &[f64],
+    system: (bool, bool, &LagModel),
+    polars: Option<(
+        &volar_aero::polar::SpanPolars,
+        volar_aero::polar::UnitScales,
+    )>,
+) -> Result<(Vec<LocusRow>, Vec<CaseSystem>), String> {
+    let trimmed = cg_row_systems(l, case, places, system, polars)?;
+    let systems: Vec<(f64, &StateSpace, &SysInputs)> = trimmed
+        .iter()
+        .map(|(x, cs)| (*x, &cs.system, &cs.inputs))
+        .collect();
+    let rows =
+        systems_locus(&systems).map_err(|e| format!("run case {case} of {}: {e}", l.run_name))?;
+    Ok((rows, trimmed.into_iter().map(|(_, cs)| *cs).collect()))
+}
+
+/// What each row's own trim of [`trimmed_locus_rows`] or [`cg_locus_rows`] read
+/// of the polars: `volar locus --json`'s `trims`, an object per row with
 /// `clamped` and `re_range`, and `cdw` with wave drag.
 #[must_use]
 pub fn trims_json(trims: &[CaseSystem]) -> serde_json::Value {

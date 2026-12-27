@@ -234,6 +234,20 @@ pub fn inputs_locus_with(
     }))
 }
 
+/// [`inputs_locus`] of rows whose systems the caller has built already, each
+/// row its value, its system and the inputs that is of (T3287): for a sweep
+/// that solves and trims each row, such as `volar locus --cg`, whose systems
+/// can hold rate terms or be APPMAT's.
+///
+/// # Errors
+/// When the eigensolver fails.
+pub fn systems_locus(rows: &[(f64, &StateSpace, &SysInputs)]) -> Result<Vec<LocusRow>, LocusError> {
+    followed(rows.iter().map(|&(value, system, p)| {
+        let found = named(&system.a, p, false).map_err(|e| LocusError::Eigen(value, e))?;
+        Ok((value, found))
+    }))
+}
+
 /// The root locus over the gain of a damper (T3174): the control `control`
 /// moves by minus each of `gains` times the state `state`, so that a row's
 /// system is [`closed_loop`]'s of `system`, whose inputs are `inp`. Rows and

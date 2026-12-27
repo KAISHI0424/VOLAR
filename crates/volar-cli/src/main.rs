@@ -410,6 +410,7 @@ fn run(cli: Cli) -> ExitCode {
             speed,
             level,
             mass,
+            cg,
             control,
             feedback,
             degrees,
@@ -433,17 +434,20 @@ fn run(cli: Cli) -> ExitCode {
         } => {
             use locus::Asked;
             use volar_cli::locus_rows::Swept;
-            let asked = match (speed, mass, feedback) {
+            let asked = match (speed, mass, cg, feedback) {
                 (Some(s), ..) if level => Asked::Of(Swept::LevelSpeed(s.values())),
                 (Some(s), ..) => Asked::Of(Swept::Speed(s.values())),
-                (None, Some(m), _) => Asked::Of(Swept::Mass(m.values())),
-                (None, None, Some((state, gains))) => Asked::Gain {
+                (_, Some(m), ..) => Asked::Of(Swept::Mass(m.values())),
+                (_, _, Some(x), _) => Asked::Cg(x.values()),
+                (.., Some((state, gains))) => Asked::Gain {
                     control: control.expect("clap requires it with --loop"),
                     state,
                     gains: gains.values(),
                     degrees,
                 },
-                (None, None, None) => unreachable!("clap requires --speed, --mass or --loop"),
+                (None, None, None, None) => {
+                    unreachable!("clap requires --speed, --mass, --cg or --loop")
+                }
             };
             locus::run(
                 (&file, run.as_deref()),

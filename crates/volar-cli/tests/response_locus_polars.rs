@@ -10,6 +10,8 @@
 //! - `--trim-each` (T1297): each row of a speed sweep, level or not, holds
 //!   the eigenvalues, clamped strips and Reynolds numbers of `volar modes
 //!   --polars` on a run file with the row's speed and density.
+//! - `--cg` (T3287): each row of a sweep of the center of gravity holds those of
+//!   a run file with the row's `X_cg`.
 //! - `--polars` with `--approximate` or `--rate-terms` is a usage error;
 //!   an unreadable side file is one error line, exit 1.
 
@@ -390,6 +392,41 @@ fn each_row_trimmed_again_is_the_polar_modes_at_its_speed() {
         with_speed(&d, 30.0, 1.225);
     }
     assert!((1e-3..0.2).contains(&furthest), "{furthest}");
+}
+
+/// T3287: with polars too, each place of the center of gravity is trimmed anew.
+#[test]
+fn each_place_of_the_cg_is_the_polar_modes_there() {
+    let d = scratch("cg");
+    let polars = ["--polars", "test.polars", "-q", "--json"];
+    let of = |cmd: &str, more: &[&str]| json(&d, &[&[cmd, "test.avl"][..], &polars, more].concat());
+    let plain = json(&d, &["locus", "test.avl", "-q", "--json", "--cg=0:0.5:3"]);
+    let locus = of("locus", &["--cg=0:0.5:3"]);
+    let run = std::fs::read_to_string(d.join("test.run")).unwrap();
+    let line = run.lines().find(|l| l.contains("X_cg")).unwrap();
+    assert_eq!(run.matches(line).count(), 1);
+    assert_eq!(locus["trims"].as_array().unwrap().len(), 3);
+    assert!(plain.get("trims").is_none());
+    for (k, x) in [0.0, 0.25, 0.5].into_iter().enumerate() {
+        std::fs::write(
+            d.join("test.run"),
+            run.replace(line, &format!(" X_cg      = {x} ")),
+        )
+        .unwrap();
+        let modes = of("modes", &[]);
+        let row = |v: &serde_json::Value| -> Vec<(f64, f64)> {
+            let n = (v["columns"].as_array().unwrap().len() - 1) / 2;
+            let at = |name: String| v["series"][name][k].as_f64();
+            let pairs =
+                (1..=n).filter_map(|c| Some((at(format!("re{c}"))?, at(format!("im{c}"))?)));
+            sorted(pairs.collect())
+        };
+        assert_eq!(row(&locus), eigen_json(&modes), "{x}");
+        assert_ne!(row(&locus), row(&plain), "{x}");
+        for key in ["clamped", "re_range", "re_range_at"] {
+            assert_eq!(locus["trims"][k][key], modes["cases"][0][key], "{x} {key}");
+        }
+    }
 }
 
 /// T1297: a row whose density has no height in the standard atmosphere has

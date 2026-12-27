@@ -1832,13 +1832,14 @@ pub enum Command {
     },
     /// Print the root locus of a run case (a VOLAR addition): the
     /// eigenvalues of its dynamics (as `volar modes` builds them) over a
-    /// sweep of the flight speed, the mass or a damper's gain, each mode
-    /// followed from row to row, one column pair (real, imaginary) per mode
+    /// sweep of the flight speed, the mass, the center of gravity or a damper's
+    /// gain, each mode followed from row to row, one column pair (real,
+    /// imaginary) per mode
     ///
     /// A row prints - for a mode with no eigenvalue in it (a complex pair
     /// split, or the value was dropped); --json writes null there
     #[command(group(clap::ArgGroup::new("locus_files").args(["output", "eig"]).multiple(true)))]
-    #[command(group(clap::ArgGroup::new("swept").args(["speed", "mass", "feedback"]).required(true)))]
+    #[command(group(clap::ArgGroup::new("swept").args(["speed", "mass", "cg", "feedback"]).required(true)))]
     Locus {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)
@@ -1865,15 +1866,21 @@ pub enum Command {
         speed: Option<Sweep>,
         /// Sweep the speed in level flight: each row's density makes lift
         /// equal weight at the run case's trimmed CL
-        #[arg(long, requires = "speed", conflicts_with_all = ["mass", "feedback"])]
+        #[arg(long, requires = "speed", conflicts_with_all = ["mass", "cg", "feedback"])]
         level: bool,
         /// Instead, sweep the mass (the .mass file's units), scaling the
         /// inertias with it (the radii of gyration kept)
         #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg)]
         mass: Option<Sweep>,
+        /// Instead, sweep the place of the center of gravity along x (the run
+        /// case's X_cg, in the .avl file's lengths): each row is the case
+        /// trimmed again there, as volar modes gives it for a .run file with
+        /// that X_cg; the mass and the inertia stay
+        #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg, allow_hyphen_values = true)]
+        cg: Option<Sweep>,
         /// With --loop: the control that the damper moves (its name in the
         /// .avl file)
-        #[arg(long, value_name = "NAME", requires = "feedback", conflicts_with_all = ["speed", "mass"])]
+        #[arg(long, value_name = "NAME", requires = "feedback", conflicts_with_all = ["speed", "mass", "cg"])]
         control: Option<String>,
         /// Instead, sweep the gain of a damper, the loop of volar bode
         /// --loop: --control moves by minus the gain times this state (u,
@@ -1889,7 +1896,7 @@ pub enum Command {
         feedback: Option<(usize, Sweep)>,
         /// With --loop: take the angles (theta, phi, psi) and rates (p, q,
         /// r) in degrees and degrees per second instead of radians
-        #[arg(long, requires = "feedback", conflicts_with_all = ["speed", "mass"])]
+        #[arg(long, requires = "feedback", conflicts_with_all = ["speed", "mass", "cg"])]
         degrees: bool,
         /// Use the dynamics by Etkin's approximate expressions (decoupled
         /// longitudinal and lateral equations, principal inertias, no
@@ -1925,13 +1932,13 @@ pub enum Command {
         /// With --polars and --speed: trim each row again with the polars at
         /// its own speed and density, whose Reynolds numbers they read,
         /// instead of keeping the run case's trimmed state (slower: a trim
-        /// a row)
-        #[arg(long = "trim-each", requires = "polars", conflicts_with_all = ["mass", "feedback"])]
+        /// a row; --cg always does)
+        #[arg(long = "trim-each", requires = "polars", conflicts_with_all = ["mass", "cg", "feedback"])]
         trim_each: bool,
         /// Under the table, the swept values at which a mode turns unstable,
         /// or stable again, found between the two rows by solving there, with
         /// the mode's name and frequency (crossings in the JSON)
-        #[arg(long, conflicts_with = "trim_each")]
+        #[arg(long, conflicts_with_all = ["trim_each", "cg"])]
         crossings: bool,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
