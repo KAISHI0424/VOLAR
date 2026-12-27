@@ -137,6 +137,15 @@ pub fn dropped_trims(sweep: &SweepFile, model: &Path, run: &Path) -> Vec<(String
         .collect()
 }
 
+/// The `left_out` of a sweep's JSON (T3324): what
+/// [`volar_geom::input::sweep_left_out`] finds, as
+/// `line` and `message`.
+#[must_use]
+pub fn left_out_json(sweep: &SweepFile, model: &Path, run: &Path) -> Option<serde_json::Value> {
+    let (line, message) = volar_geom::input::sweep_left_out(sweep, model, run)?;
+    Some(serde_json::json!({"line": line, "message": message}))
+}
+
 /// The refusals of [`every_refusal`] as lines of text (T3264): the names of
 /// every output column stand in the first message about an unknown one alone,
 /// since the others stand under it.

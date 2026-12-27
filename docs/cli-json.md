@@ -17,15 +17,15 @@ Schema: [`schema/check.schema.json`](schema/check.schema.json).
 For several files (`volar check --json plane.avl vanilla.avl sweep.toml`, T3097)
 the output is one array, each file's object as alone, in the order given, and
 the exit code is 1 when one of them would give 1.
-The JSON output covers the `.avl` file only. The text output also reads
-the run-case file beside it (`<name>.run`, as AVL's start-up does; T628)
-and ends with its warnings and a line such as `vanilla.run: 5 run cases,
-0 warnings`; `volar runcases --json` gives that file as JSON.
+The run-case file beside the `.avl` file (`<name>.run`, which AVL's start-up
+reads; T628) is under `run`, as the text output ends with its warnings and a
+line such as `vanilla.run: 5 run cases, 0 warnings`; `volar runcases --json`
+gives its cases.
 
 The file loads (exit code 0):
 
 ```json
-{"bodies":0,"file":"vanilla.avl","latin1":false,"status":"loaded","summary":{"bodies":0,"controls":4,"designs":0,"iysym":0,"izsym":0,"mach":0.0,"strips":41,"surfaces":5,"vortices":294,"ysym":0.0,"zsym":0.0},"surfaces":5,"wake_cores":[{"core":[0.0,0.22422607981566606,1.0],"downstream":"H-stab","height":0.0908484651908968,"radius":1.056041516,"strip_width":0.0454242325954484,"upstream":"Wing"}],"warnings":[]}
+{"bodies":0,"file":"vanilla.avl","latin1":false,"run":{"cases":5,"file":"vanilla.run","left_out":[],"warnings":[]},"status":"loaded","summary":{"bodies":0,"controls":4,"designs":0,"iysym":0,"izsym":0,"mach":0.0,"strips":41,"surfaces":5,"vortices":294,"ysym":0.0,"zsym":0.0},"surfaces":5,"wake_cores":[{"core":[0.0,0.22422607981566606,1.0],"downstream":"H-stab","height":0.0908484651908968,"radius":1.056041516,"strip_width":0.0454242325954484,"upstream":"Wing"}],"warnings":[]}
 ```
 
 | Key | Type | Meaning |
@@ -36,6 +36,7 @@ The file loads (exit code 0):
 | `warnings` | array | One `{"line": n, "message": text}` per warning, in the order AVL meets them (the text output's `file:n: warning: text` lines; with `--json` they are here and not on stderr, which stays empty, so `volar check` needs no `-q`) |
 | `surfaces` | number | Surfaces AVL builds, `YDUPLICATE` images included |
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
+| `run` | object | Only with a run-case file beside the `.avl` file (T3321): its `file`, how many `cases` it has, its `warnings` (as above), and `left_out`, the cases without a line for a parameter that the `.avl` file gives (T3319), where AVL takes 0: each one's `line`, `case`, `message` (the text output's note) and `parameters`, the `.avl` file's values by name (`{"X_cg": 0.5}`). An `error` (`line` and `message`), and 0 cases, when AVL reads no run case from it; when AVL stops on it with a Fortran error the exit code is 1 |
 | `summary` | object | AVL's own summary after `LOAD` (the text output's ` Mach =` ... lines; T271), below |
 | `empty_surfaces` | array | Only when a surface has no vortex elements (`Nchordwise` below 1, T3085): the names of all that have none, which carry no load (the text output's `note: surface ... has no vortex elements` lines) |
 | `idle_controls` | array | Only when a control is on surfaces without vortex elements alone while others have some (T3215): the names of all such controls, which move nothing (the text output's `note: control ... moves nothing` lines) |
@@ -216,6 +217,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `uses` | object | Only when a sweep passes (T3084): what the text's indented lines name: the `model`, `mass` and `run` files (null for a companion that does not exist), the base run `case`, the section `polars` (null, or `file` as the sweep names it, `path` as `model` is given (T3094), `karman_tsien` and `wave_drag`) and `mode_system` (`approximate`, `rate_terms`, `lag` and `lag_pairs`, as `volar modes` takes them) |
 | `levels` | object | Only when a sweep that passes has `hq_category` and `hq_class` (T2437): `{category, class}`, as `volar sweep --dry-run --json` gives them |
 | `no_wake_lag` | object | Only when a sweep that passes has `rate_terms = true` without `lag_pairs` and its model's surfaces all share one `COMPONENT` though one lies behind another (T2766), so the rate terms find no wake lag: `component`, how many `surfaces` share it, the `lag_pairs` (`[upstream, downstream]` names) to give instead, and the text's note as `message` |
+| `left_out` | object | Only when a sweep that passes has a base run case without a line for a value that the `.avl` file gives and the sweep does not set (T3324): the case's `line` in the run file and the text's note as `message` |
 
 ## `volar mass --json <file.mass>` (T296)
 
@@ -857,7 +859,10 @@ mode, the one of `re1` and `im1` first, with the mode's name at each value as
 change along the sweep, as the motion does. With `--crossings` (T3292),
 `crossings` has an object per place where a mode turns unstable or stable: the
 swept `value`, the mode's `name` and `frequency` there (rad/s, 0 for a real
-root) and what it `turns`. `designs`, `force_options`
+root) and what it `turns`. With `--levels` (T3299), `levels` has the `category` and
+`class` and `mode_levels` an array per mode, as `names` does, with the mode's
+MIL-F-8785C level at each value (`one`, `two`, `three` or `worse`, as `volar modes
+--json --levels` has it). `designs`, `force_options`
 and `no_apparent_mass` are as for `volar response --json` (T3030, T3177, T3138). With `--polars FILE`, `polars` names the side file, `clamped` the strips
 clamped at the trimmed state, `re_range` their Reynolds number range
 (T1485) and `re_range_at` whose tables its ends read (T2660); `karman_tsien` and `wave_drag` are there
@@ -1180,7 +1185,8 @@ directly at each point, so its trim is dropped (the text `--dry-run`
 notes it on stderr, and the VS Code editor marks the path's line); it is
 always there, empty when none is. `no_wake_lag` (T2766) is there only when
 `rate_terms = true` finds no wake lag in the model, as in `volar check
---json` above (the text `--dry-run` notes it on stderr). A
+--json` above (the text `--dry-run` notes it on stderr), and so is `left_out`
+(T3324), for a base run case without what the `.avl` file gives. A
 sweep the checks refuse (since T1921 also a level column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.
@@ -1218,7 +1224,7 @@ object instead of the text lines on standard error: `rerun`, the failed
 rows before and after the rerun, and `summary`, the merged table's summary
 as `--summary --json` prints it, and `dropped_trims` (T2370), the base
 run case's trims the sweep drops, as the dry run lists them, with the dry
-run's `no_wake_lag` (T2766) when there is one (schema
+run's `no_wake_lag` (T2766) and `left_out` (T3324) when there is one (schema
 `docs/schema/sweep-rerun.schema.json`). For the `tests/data/sweepfile`
 sweep with rows 2 and 5 failed:
 

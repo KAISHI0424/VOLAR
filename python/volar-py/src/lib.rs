@@ -2064,7 +2064,9 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// `crossings`, a dict per place along the sweep where a mode turns unstable or
 /// stable (not with `trim_each`): the `value` there, found by solving between
 /// the two rows, the mode's `name`, its `frequency` in rad/s (0 for a real root)
-/// and what it `turns`. `eig=PATH` also writes the
+/// and what it `turns`. `levels` ("A,IIL" and the like, as `volar.modes` takes
+/// it) adds `levels`, a list per row with each column's MIL-F-8785C level ("one",
+/// "two", "three" or "worse"), None where `names` is. `eig=PATH` also writes the
 /// rows as AVL's eigenvalue file, a run case per row, which AVL's MODE menu lays
 /// over its root plot (its `D`), as `volar locus --eig` does; a file there
 /// already is kept (FileExistsError) unless `force=True`. Raises ValueError with
@@ -2072,7 +2074,7 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// eigenvalues.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, cg = None, gain = None, control = None, state = None, degrees = false, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false, crossings = false, eig = None, force = false))]
+#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, cg = None, gain = None, control = None, state = None, degrees = false, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false, crossings = false, levels = None, eig = None, force = false))]
 fn locus<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2099,12 +2101,13 @@ fn locus<'py>(
     body_velocity: bool,
     trim_each: bool,
     crossings: bool,
+    levels: Option<&str>,
     eig: Option<std::path::PathBuf>,
     force: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::{Complex64, PyArray1, PyArray2};
     use volar_cli::locus_rows::{
-        GainSweep, Swept, crossings_json, locus_rows, sweep_crossings, trims_json,
+        GainSweep, Swept, crossings_json, locus_rows, row_levels, sweep_crossings, trims_json,
     };
     let refuse = |text: String| Err(PyValueError::new_err(text));
     let (name, values) = match (speed, mass, cg, gain) {
@@ -2124,6 +2127,10 @@ fn locus<'py>(
     if trim_each && crossings {
         return refuse("crossings can't go with trim_each".into());
     }
+    let levels = levels
+        .map(volar_cli::cli::levels)
+        .transpose()
+        .map_err(PyValueError::new_err)?;
     // Before any work, as `volar locus` does.
     if let Some(eig) = &eig
         && !force
@@ -2248,6 +2255,9 @@ fn locus<'py>(
     }
     if let Some(found) = found {
         d.set_item("crossings", json_loads(py, &crossings_json(&found))?)?;
+    }
+    if let Some(l) = levels {
+        d.set_item("levels", json_loads(py, &row_levels(&rows, l))?)?;
     }
     Ok(d)
 }
@@ -3152,6 +3162,23 @@ fn no_wake_lag_item(
     Ok(())
 }
 
+/// The sweep's `left_out` item (T3324), when its base run case leaves out what
+/// the model gives, as the program's JSON has it.
+fn left_out_item(
+    d: &Bound<'_, PyDict>,
+    sweep: &volar_io::sweep::SweepFile,
+    model: &std::path::Path,
+    run: &std::path::Path,
+) -> PyResult<()> {
+    if let Some((line, message)) = volar_geom::input::sweep_left_out(sweep, model, run) {
+        let n = PyDict::new(d.py());
+        n.set_item("line", line)?;
+        n.set_item("message", message)?;
+        d.set_item("left_out", n)?;
+    }
+    Ok(())
+}
+
 /// A model file's checks before solving, as `volar check --json FILE.avl`
 /// prints them: a dict with `file` (the path as given), `status` ("loaded",
 /// or "error" with `error`, a dict with `line`, `column` and `message`), and
@@ -3161,7 +3188,10 @@ fn no_wake_lag_item(
 /// (the names of the surfaces without vortex elements, whose loads are all
 /// 0), `idle_controls` (the names of the controls on such surfaces alone,
 /// which move nothing), `mass` (the
-/// .mass file beside it), `polars` (the side file `polars`, or the one of
+/// .mass file beside it), `run` (the .run file beside it: `file`, `cases`,
+/// `warnings`, `left_out`, the cases that leave out the center of gravity or
+/// the Mach number the model gives, where AVL takes 0, and `error` when AVL
+/// reads no case from it), `polars` (the side file `polars`, or the one of
 /// the model's name beside it), `no_wake_lag` (the surfaces share one
 /// COMPONENT) and `wake_cores` (a list of the tails that lie inside the
 /// vortex cores of a wing's wake, so that the downwash there depends on the
@@ -3227,7 +3257,9 @@ fn mass<'py>(
 /// `levels` (a dict with `category` and `class`) only when a sweep that
 /// passes has `hq_category` and `hq_class`, and `no_wake_lag` (a dict with
 /// `component`, `surfaces`, the `lag_pairs` to give and the `message`) only
-/// when its `rate_terms` find no wake lag in the model.
+/// when its `rate_terms` find no wake lag in the model, and `left_out` (a dict
+/// with the run file's `line` and the `message`) only when the base run case
+/// has no line for a value that the model gives and the sweep does not set.
 /// Never raises for a refused file; the dict says why.
 #[pyfunction]
 fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, PyDict>> {
@@ -3289,6 +3321,7 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
             uses_item(py, &d, &path, &s, (&model, &mass, &run))?;
             levels_item(py, &d, &s)?;
             no_wake_lag_item(py, &d, &s, &model)?;
+            left_out_item(&d, &s, &model, &run)?;
         }
         Err(message) => {
             d.set_item("status", "error")?;
@@ -3735,8 +3768,8 @@ fn sweep<'py>(
 /// with `category` and `class`) only when `[output]` has `hq_category`
 /// and `hq_class`, and `derived` (a dict with `paths` and `points`, a
 /// float64 array with one row per point and one column per path) only when
-/// the sweep has `[[derived]]` tables, and `no_wake_lag` as
-/// `volar.check_sweep` gives it.
+/// the sweep has `[[derived]]` tables, and `no_wake_lag` and `left_out` as
+/// `volar.check_sweep` gives them.
 /// Raises ValueError with
 /// `volar sweep`'s message for a sweep it would refuse before solving
 /// (a path, column or run case the model does not have, and also a `[[derived]]` expression that divides by zero at a point,
@@ -3817,6 +3850,7 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
     // dry run's JSON has them (T1921).
     levels_item(py, &d, &sweep)?;
     no_wake_lag_item(py, &d, &sweep, &model)?;
+    left_out_item(&d, &sweep, &model, &run)?;
     Ok(d)
 }
 

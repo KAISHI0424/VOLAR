@@ -595,6 +595,10 @@ _SweepLevels = TypedDict(
     {"category": Literal["A", "B", "C"], "class": Literal["I", "IIL", "IIC", "III", "IV"]},
 )
 
+class _SweepLeftOut(TypedDict):
+    line: int
+    message: str
+
 class _SweepPointsBase(TypedDict):
     parameters: list[str]
     points: _Floats
@@ -614,6 +618,8 @@ class _SweepPoints(_SweepPointsBase, total=False):
     derived: _SweepDerived
     # Only when rate_terms finds no wake lag in the model.
     no_wake_lag: _NoWakeLag
+    # Only when the base run case leaves out what the model gives.
+    left_out: _SweepLeftOut
 
 # models: each point's .avl file, by its name in the folder.
 class _SweepModels(TypedDict):
@@ -671,6 +677,23 @@ class _NoWakeLagPairs(TypedDict):
     surfaces: int
     lag_pairs: list[list[str]]
 
+# parameters: the .avl file's values of what the case leaves out, by name.
+class _LeftOut(TypedDict):
+    line: int
+    case: int
+    message: str
+    parameters: dict[str, Optional[float]]
+
+class _CheckRunBase(TypedDict):
+    file: str
+    cases: int
+    warnings: list[_FileWarning]
+    left_out: list[_LeftOut]
+
+class _CheckRun(_CheckRunBase, total=False):
+    # Only when AVL reads no run case from the file.
+    error: _FileWarning
+
 class _CheckBase(TypedDict):
     file: str
     status: Literal["loaded", "error"]
@@ -686,6 +709,7 @@ class _Check(_CheckBase, total=False):
     summary: dict[str, Optional[float]]
     # Only when they apply.
     mass: dict[str, object]
+    run: _CheckRun
     polars: dict[str, object]
     empty_surfaces: list[str]
     idle_controls: list[str]
@@ -794,6 +818,8 @@ class _CheckSweep(_CheckSweepBase, total=False):
     levels: _SweepLevels
     # Only when a passing sweep's rate_terms finds no wake lag in the model.
     no_wake_lag: _NoWakeLag
+    # Only when a passing sweep's base run case leaves out what the model gives.
+    left_out: _SweepLeftOut
 
 class _PathSensitivity(TypedDict):
     path: str
@@ -2255,7 +2281,7 @@ def loop_margins(
 ) -> _LoopMargins: ...
 # `velocity`, `mass`, `X_cg` or `gain` is float64, `eigenvalues` complex128, a row per value,
 # and `names` a list per value; with `trim_each`, or `cg` and polars, also `trims`, a dict per value, and
-# with `crossings` a list of `value`, `name`, `frequency` and `turns`.
+# with `crossings` a list of `value`, `name`, `frequency` and `turns`; with `levels` the levels, as `names`.
 def locus(
     path: _Path,
     case: int = 1,
@@ -2282,6 +2308,7 @@ def locus(
     body_velocity: bool = False,
     trim_each: bool = False,
     crossings: bool = False,
+    levels: Optional[str] = None,
     eig: Optional[_Path] = None,
     force: bool = False,
 ) -> dict[str, Any]: ...

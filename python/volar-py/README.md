@@ -235,6 +235,7 @@ none, and `names`, a list per row of what mode each column is there. `plot(e.rea
 Reynolds numbers change with it, and `trims` says what each trim read of them.
 `crossings=True` finds the critical speed, mass, center of gravity or gain: `crossings` has a dict per
 place where a mode turns unstable or stable, with its `value` and the mode's `name`.
+`levels="B,I"` gives each mode's MIL-F-8785C level at each value, as `names` its name.
 `eig="locus.eig"` also writes the rows as AVL's eigenvalue file, a run case per
 row, for the `D` of AVL's MODE menu (`force=True` replaces a file).
 `volar.derivatives("plane.avl", 1)` returns run case 1's stability
@@ -406,7 +407,8 @@ sp["damping_ratio"], sp["level"], sp["level_words"]  # (0.7233..., "one", "satis
 refused file. `wake_cores` is there when a tail lies inside the vortex cores of
 the wing's wake, where the downwash depends on the mesh. Each item names the two
 surfaces (`upstream`, `downstream`) and the numbers of the `CORE` line that
-keeps them apart (`core`).
+keeps them apart (`core`). `run` tells of the `.run` file beside the model,
+such as a run case without an `X_cg` line, which flies about x = 0 (`left_out`).
 
 The functions that solve don't repeat what it says of the file: a line AVL
 ignores, or a surface that has no vortex elements (`Nchordwise` below 1) and so
@@ -488,6 +490,9 @@ for d in points["dropped_trims"]:
     print(d["path"], "-", d["message"])
 # alpha - Run case 1 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped.
 ```
+
+Both have `left_out` (`line` and `message`) when the base run case has no line
+for a value that the `.avl` file gives, such as `X_cg`: AVL takes 0 there.
 
 `outputs`' moments are in geometry axes, as `volar grid` writes them (AVL's
 listings and `volar solve --json` print Cl and Cn with the opposite sign,

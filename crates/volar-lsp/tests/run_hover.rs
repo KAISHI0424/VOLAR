@@ -2675,3 +2675,97 @@ fn what_a_case_leaves_out_is_marked() {
         "run case 2 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 3.4"
     );
 }
+
+/// T3320: the quick fix on that mark writes the missing lines where and as
+/// AVL does, and the case then has the `.avl` file's values and no mark.
+#[test]
+fn what_a_case_leaves_out_is_filled_in() {
+    use volar_lsp::run::{run_cases, run_diagnostics, run_fill_left_out};
+    let dir = std::env::temp_dir().join(format!("volar-t3320-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let avl = |mach: &str, reference: &str, cdp: &str| {
+        let text = format!(
+            "t\n{mach}\n0 0 0\n1 1 1\n{reference}\n{cdp}\nSURFACE\nW\n1 1 4 1\n\
+             SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n"
+        );
+        std::fs::write(dir.join("m.avl"), text).unwrap();
+    };
+    let (path, uri) = (dir.join("m.run"), "file:///m.run".parse().unwrap());
+    // The text with the fix of `row`, and the fix's title.
+    let fixed = |t: &str, row: u32| -> (String, String) {
+        let a = run_fill_left_out(t, &uri, Some(&path), row).unwrap();
+        let edits = a.edit.unwrap().changes.unwrap().remove(&uri).unwrap();
+        assert_eq!(edits.len(), 1);
+        let (at, new) = (edits[0].range.start, &edits[0].new_text);
+        assert_eq!(edits[0].range.end, at);
+        // The byte place of that position.
+        let mut byte = 0;
+        for l in t.split_inclusive('\n').take(at.line as usize) {
+            byte += l.len();
+        }
+        byte += at.character as usize;
+        (format!("{}{new}{}", &t[..byte], &t[byte..]), a.title)
+    };
+    let one = " Run case  1:  a\n\n alpha        ->  alpha       =   1.00000\n\n \
+               velocity  =   30.0000\n\n Run case  2:  b\n X_cg      =   2.00000";
+    avl("0", "0.08333333333333333 0 0", "");
+    let (t, title) = fixed(one, 0);
+    assert_eq!(title, "Add X_cg = 0.08333333333333333 from the .avl file");
+    assert_eq!(
+        t,
+        one.replace(
+            "30.0000\n",
+            "30.0000\n X_cg      =0.08333333333333333 Lunit\n"
+        )
+    );
+    assert!(run_diagnostics(&t, Some(&path)).is_empty());
+    // Only the marked case's header has it.
+    for row in [1, 2, 4, 6, 7, 99] {
+        assert!(
+            run_fill_left_out(one, &uri, Some(&path), row).is_none(),
+            "{row}"
+        );
+    }
+    // Several, in AVL's columns: in a case with constraints alone, with a
+    // blank line between, at the end of a file without a line break; with
+    // CR LF line ends; in one with nothing but its header.
+    avl("0.3", "0.05 0 -1.5", "0.02");
+    let block = " CDo       =          0.02\n Mach      =           0.3\n \
+                 X_cg      =          0.05 Lunit\n Z_cg      =          -1.5 Lunit";
+    let alone = " Run case  1:  a\n\n alpha        ->  alpha       =   1.00000";
+    let (t, title) = fixed(alone, 0);
+    assert_eq!(title, "Add CDo, Mach, X_cg and Z_cg from the .avl file");
+    assert_eq!(t, format!("{alone}\n\n{block}"));
+    let crlf = format!("{alone}\n\n Run case  2:  b\n").replace('\n', "\r\n");
+    let (first, _) = fixed(&crlf, 0);
+    assert_eq!(
+        first,
+        format!("{alone}\n\n{block}\n\n Run case  2:  b\n").replace('\n', "\r\n")
+    );
+    let row = first.lines().position(|l| l.contains("case  2")).unwrap() as u32;
+    let (both, _) = fixed(&first, row);
+    assert_eq!(
+        both,
+        format!("{first}\n{block}\n")
+            .replace("\r\n", "\n")
+            .replace('\n', "\r\n")
+    );
+    assert!(run_diagnostics(&both, Some(&path)).is_empty());
+    let model = std::fs::read_to_string(dir.join("m.avl")).unwrap();
+    let cases = run_cases(&dir.join("m.avl"), &model, Some(&both));
+    for k in 0..2 {
+        assert_eq!(cases["cases"][k]["xCg"], serde_json::json!(0.05), "{cases}");
+    }
+    // The lengths' unit is Lunit with a .mass file too, as AVL writes it.
+    std::fs::write(
+        dir.join("m.mass"),
+        "Lunit = 0.3048 m\nMunit = 1 kg\nTunit = 1 s\n1 0 0 0 1 1 1\n",
+    )
+    .unwrap();
+    assert_eq!(fixed(alone, 0).0, t);
+    // No .avl file, no fix.
+    std::fs::remove_file(dir.join("m.avl")).unwrap();
+    assert!(run_fill_left_out(alone, &uri, Some(&path), 0).is_none());
+    assert!(run_fill_left_out(alone, &uri, None, 0).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

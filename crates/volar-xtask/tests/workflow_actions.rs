@@ -51,10 +51,11 @@ fn actions(text: &str) -> Vec<(usize, &str)> {
 /// The runner images that the workflows name. Look a new one up in the table
 /// at `https://github.com/actions/runner-images#available-images` (read on
 /// 2026-12-27 for these; `macos-26-intel` is there for after macOS 15).
-const IMAGES: [&str; 5] = [
+const IMAGES: [&str; 6] = [
     "macos-15-intel",
     "macos-latest",
     "ubuntu-24.04",
+    "ubuntu-26.04-arm",
     "ubuntu-latest",
     "windows-latest",
 ];

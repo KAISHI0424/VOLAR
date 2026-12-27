@@ -231,6 +231,11 @@ pub fn run(
                 {
                     v["no_wake_lag"] = n;
                 }
+                if let Some(n) = checked.and_then(|(sw, model, _, run)| {
+                    volar_cli::sweep_trims::left_out_json(sw, model, run)
+                }) {
+                    v["left_out"] = n;
+                }
                 println!("{v}");
                 ExitCode::SUCCESS
             }
@@ -255,7 +260,7 @@ pub fn run(
 /// stderr, named as the sweep file names them (relative to its folder),
 /// in the words `volar solve` uses (T1555).
 fn model_warnings(path: &Path) {
-    let Ok((_, model, _, run)) = volar_aero::sweep::checked_sweep_file(path) else {
+    let Ok((sweep, model, _, run)) = volar_aero::sweep::checked_sweep_file(path) else {
         return;
     };
     let Ok(bytes) = std::fs::read(&model) else {
@@ -271,6 +276,15 @@ fn model_warnings(path: &Path) {
         .lock()
         .write_all(&crate::check::solve_lines(&name, &file, latin1));
     let _ = crate::solve::run_file(&run, &file.control_name_bytes(), false);
+    print_left_out(&sweep, &model, &run);
+}
+
+/// T3323: what the base run case leaves out though the model gives it, on
+/// stderr as `volar solve` prints it.
+fn print_left_out(sweep: &volar_io::sweep::SweepFile, model: &Path, run: &Path) {
+    if let Some((line, note)) = volar_geom::input::sweep_left_out(sweep, model, run) {
+        eprintln!("{}:{line}: note: {note}", run.display());
+    }
 }
 
 /// `volar sweep FILE --rerun-failed CSV` (T1787): the CSV's text with its
@@ -339,7 +353,8 @@ fn mach_warnings(sweep: &volar_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec
 /// `uses` (T3084, [`volar_cli::sweep_trims::uses_json`]) for a sweep that
 /// passes, `levels` (T2437: `{category, class}`) when a sweep that passes has
 /// `hq_category` and `hq_class` and `no_wake_lag` (T2766) when its rate
-/// terms find no wake lag, and stderr nothing. Without `json` each dropped trim is a
+/// terms find no wake lag and `left_out` (T3324) when its base run case leaves
+/// out what the model gives, and stderr nothing. Without `json` each dropped trim is a
 /// `volar check: note: ...` line on stderr after the warnings.
 /// T2780: also refused is what the run refuses once the model is loaded
 /// ([`volar_aero::sweep::sweep_file_refusal`]); nothing is solved.
@@ -371,6 +386,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     );
     print!("{}", used_lines(&sweep, (&model, &mass, &run)));
     print_mach_warnings("volar check", &sweep, &points);
+    print_left_out(&sweep, &model, &run);
     // T2364: the base case's trims the sweep drops (T2354).
     for (_, note) in &volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {
         eprintln!("volar check: note: {note}");
@@ -432,6 +448,9 @@ pub fn check_json(path: &Path) -> (String, bool) {
     // T2766: what the text notes about the rate terms.
     if let Some(n) = volar_cli::sweep_trims::no_wake_lag_json(&sweep, &model) {
         v["no_wake_lag"] = n;
+    }
+    if let Some(n) = volar_cli::sweep_trims::left_out_json(&sweep, &model, &run) {
+        v["left_out"] = n;
     }
     (format!("{v}\n"), true)
 }
@@ -585,6 +604,9 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         if let Some(n) = volar_cli::sweep_trims::no_wake_lag_json(&sweep, &model) {
             v["no_wake_lag"] = n;
         }
+        if let Some(n) = volar_cli::sweep_trims::left_out_json(&sweep, &model, &run) {
+            v["left_out"] = n;
+        }
         println!("{v}");
         return ExitCode::SUCCESS;
     }
@@ -624,6 +646,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     // T2206: a Mach parameter value the solve will refuse, named per point
     // (the run lists such points as failed rows).
     print_mach_warnings("volar sweep", &sweep, &points);
+    print_left_out(&sweep, &model, &run);
     // T2354: the base case's trims the sweep drops.
     for (_, note) in volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {
         eprintln!("volar sweep: note: {note}");

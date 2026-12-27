@@ -169,6 +169,52 @@
         "additionalProperties": false
       }
     },
+    "levels": {
+      "type": "object",
+      "description": "Only with --levels (T3299): the MIL-F-8785C category and class of mode_levels, as volar modes --json has them",
+      "properties": {
+        "category": {
+          "description": "The flight phase category: A rapid maneuvering, B gradual maneuvering such as cruise, C take-off and landing",
+          "enum": [
+            "A",
+            "B",
+            "C"
+          ]
+        },
+        "class": {
+          "description": "The airplane class: I small and light, II medium (IIL land-based, IIC carrier-based), III large and heavy, IV highly maneuverable",
+          "enum": [
+            "I",
+            "IIL",
+            "IIC",
+            "III",
+            "IV"
+          ]
+        }
+      },
+      "required": [
+        "category",
+        "class"
+      ],
+      "additionalProperties": false
+    },
+    "mode_levels": {
+      "description": "Only with --levels (T3299): one array per followed mode, as in names: the mode's MIL-F-8785C level at each value as volar modes --levels judges it, null where names is",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "enum": [
+            "one",
+            "two",
+            "three",
+            "worse",
+            null
+          ]
+        },
+        "minItems": 1
+      }
+    },
     "polars": {
       "description": "Only with --polars: the side file as given",
       "type": "string"

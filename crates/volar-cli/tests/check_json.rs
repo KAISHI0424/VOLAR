@@ -139,6 +139,15 @@ fn compare(dir: &Path, name: &str) -> bool {
             "{note}"
         );
     }
+    // T3321: `run` when `<name>.run` is beside the file (its lines:
+    // check_run.rs).
+    let beside = format!("{}.run", name.strip_suffix(".avl").unwrap_or(name));
+    let there = dir.join(&beside).is_file() && v["status"] == "loaded";
+    assert_eq!(
+        v["run"]["file"].as_str(),
+        there.then_some(&*beside),
+        "{name}"
+    );
     let keys: Vec<&String> = v
         .as_object()
         .unwrap()
@@ -150,6 +159,7 @@ fn compare(dir: &Path, name: &str) -> bool {
                 "empty_surfaces",
                 "idle_controls",
                 "slopes_off",
+                "run",
             ];
             !some.contains(&k.as_str())
         })
@@ -412,8 +422,20 @@ fn exact_json_on_samples_and_scenarios() {
         } else {
             ""
         };
+        // T3321: the run-case file beside it.
+        let beside = match file {
+            "vanilla.avl" => Some(5),
+            "b737.avl" | "greff.avl" => Some(1),
+            _ => None,
+        };
+        let beside = beside.map_or(String::new(), |n| {
+            format!(
+                "\"run\":{{\"cases\":{n},\"file\":\"{}\",\"left_out\":[],\"warnings\":[]}},",
+                file.replace(".avl", ".run")
+            )
+        });
         format!(
-            "{{\"bodies\":0,\"file\":\"{file}\",\"latin1\":false,{mass}{lag}{off}\"status\":\"loaded\",\
+            "{{\"bodies\":0,\"file\":\"{file}\",\"latin1\":false,{mass}{lag}{beside}{off}\"status\":\"loaded\",\
              \"summary\":{{\"bodies\":0,{summary}}},\"surfaces\":{surfaces},{cores}\"warnings\":[]}}\n"
         )
     };

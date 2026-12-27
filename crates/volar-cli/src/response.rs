@@ -121,6 +121,14 @@ pub fn run(
     if let Err(msg) = wanted_cases(volar_cli::cli::CaseArg::One(case), n, &loaded.run_name) {
         return fail(msg);
     }
+    // T3322: what the case leaves out.
+    crate::solve::left_out_notes(
+        Path::new(&loaded.run_name),
+        &loaded.file,
+        &volar_cli::cli::CaseArg::One(case),
+        &[],
+        quiet,
+    );
     // T3030: the design variables' values.
     match crate::polars::design_values(&loaded.file, path, designs) {
         Ok(d) => loaded.designs = d,

@@ -157,7 +157,11 @@ these; empty without a run file), `"no_wake_lag"` (T2771:
 the model, as the text editor notes on `rate_terms`: the
 `UPSTREAM:DOWNSTREAM` names to give, or `null` when a name can't stand in
 the list, which the form's button under "Rate terms" fills in; `null`
-otherwise), and `S` is:
+otherwise), `"left_out"` (T3329: `{"line", "message"}` when the base run case
+has no line for a value, such as `X_cg`, that the model gives and the sweep
+doesn't set: the case's line in the run file and the words of `volar sweep`,
+which the form shows under "Run case" and the Sweeps view in its tooltip;
+`null` otherwise), and `S` is:
 
 | Key | Type | Meaning |
 |---|---|---|

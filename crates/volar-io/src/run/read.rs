@@ -319,20 +319,25 @@ pub struct LeftOut {
     pub parameters: Vec<(Parameter, f64)>,
 }
 
+/// `words` as a sentence lists them: `a`, `a and b`, `a, b and c`.
+pub fn listed(words: impl Iterator<Item = String>) -> String {
+    let words: Vec<String> = words.collect();
+    match words.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => words.concat(),
+    }
+}
+
 impl LeftOut {
     /// The note, without its line number: `run case 1 has no X_cg line; AVL
     /// 3.52 takes 0 there, not the .avl file's 0.05`.
     pub fn message(&self) -> String {
-        let and = |words: Vec<String>| match words.split_last() {
-            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-            _ => words.concat(),
-        };
-        let names = and(self
-            .parameters
-            .iter()
-            .map(|(p, _)| String::from_utf8_lossy(&p.name()).trim_end().to_string())
-            .collect());
-        let values = and(self.parameters.iter().map(|(_, x)| x.to_string()).collect());
+        let names = listed(
+            self.parameters
+                .iter()
+                .map(|(p, _)| String::from_utf8_lossy(&p.name()).trim_end().to_string()),
+        );
+        let values = listed(self.parameters.iter().map(|(_, x)| x.to_string()));
         format!(
             "run case {} has no {names} line{}; AVL 3.52 takes 0 there, not the .avl file's {values}",
             self.case,

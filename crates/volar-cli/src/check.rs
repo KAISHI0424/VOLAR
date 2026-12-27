@@ -173,10 +173,12 @@ pub enum Outcome<'a> {
         /// `<name>.mass` beside the file, if any (T298): `volar mass --json`'s
         /// object for it.
         mass: Option<serde_json::Value>,
+        /// `<name>.run` beside the file, if any (T3321): what the text report says of it.
+        run: Option<serde_json::Value>,
         /// With `--polars FILE` (T1161): [`polars_json`]'s object.
         polars: Option<serde_json::Value>,
         /// T2761, T2675.
-        wakes: WakeNotes,
+        wakes: Box<WakeNotes>,
     },
     /// AVL would refuse the file, or stop while building it.
     Refused(&'a volar_io::lexer::LexError),
@@ -399,6 +401,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             airfoils,
             limits,
             mass,
+            run,
             polars,
             wakes,
         } => {
@@ -429,6 +432,9 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             }
             if let Some(m) = mass {
                 v["mass"] = m.clone();
+            }
+            if let Some(r) = run {
+                v["run"] = r.clone();
             }
             let empty = EmptySurfaces::of(file).surfaces;
             if !empty.is_empty() {
@@ -525,9 +531,13 @@ pub fn file_json(path: &Path, lists: JsonLists, polars: Option<&Path>) -> (Strin
     // T1161: the side file's counts, or its stop (exit code 1).
     let side = polars.map(|side| polars_json(side, &file));
     let passed = side.as_ref().is_none_or(|(_, failed)| !failed);
+    // T3321: the run-case file, on which AVL may stop (exit code 1).
+    let run = RunFile::beside(path, &file);
+    let passed = passed && run.as_ref().is_none_or(|r| !r.crashes());
     let outcome = Outcome::Loaded {
         polars: side.map(|(v, _)| v),
-        wakes: wake_notes(&file, dir, latin1),
+        run: run.as_ref().map(json_run),
+        wakes: Box::new(wake_notes(&file, dir, latin1)),
         file: &file,
         latin1,
         controls: lists.controls,
@@ -741,13 +751,8 @@ pub fn run(
             }
             // The .run file AVL's start-up reads beside the .avl file
             // (task T628).
-            let run_crashed = if crate::input::is_stdin(path) {
-                false
-            } else {
-                let (text, crashed) = run_file_text(path, &file);
-                print!("{text}");
-                crashed
-            };
+            let (text, run_crashed) = run_file_text(path, &file);
+            print!("{text}");
             // T1102: the section-polar side file.
             let polars_failed = match polars {
                 Some(side) => match polars_text(side, &file) {
@@ -1194,57 +1199,134 @@ pub fn reference_lines(name: &str, bytes: &[u8], file: &AvlFile) -> (String, boo
     (text, error)
 }
 
+/// The run-case file AVL's start-up reads beside an `.avl` file
+/// (`<name>.run`, task T628), read with that file's controls.
+struct RunFile {
+    /// Its path as `volar check` names it.
+    name: String,
+    /// How many run cases it has: 0 with an `error`.
+    cases: usize,
+    report: volar_io::run::read::RunGetReport,
+    /// T3319: the cases that leave out what the `.avl` file gives.
+    left_out: Vec<volar_io::run::read::LeftOut>,
+}
+
+impl RunFile {
+    /// The one beside `path`, whose model is `file`; `None` when it can't
+    /// be read or `path` is the standard input.
+    fn beside(path: &Path, file: &AvlFile) -> Option<Self> {
+        if crate::input::is_stdin(path) {
+            return None;
+        }
+        let run = volar_io::case::companion_path(path, "run");
+        let bytes = std::fs::read(&run).ok()?;
+        let controls = file.control_name_bytes();
+        let mut tables = volar_io::run::read::RunTables::zeroed(controls.len());
+        let names = volar_io::run::names::RunNames::new(&controls);
+        let report = volar_io::run::read::read_run_bytes(&bytes, &names, &mut tables);
+        Some(Self {
+            name: run.display().to_string(),
+            cases: if report.error.is_none() {
+                tables.nrun
+            } else {
+                0
+            },
+            left_out: volar_io::run::read::left_out(&bytes, &names, &report, &file.header),
+            report,
+        })
+    }
+
+    /// Whether AVL stops with a Fortran error on it.
+    fn crashes(&self) -> bool {
+        use volar_io::run::read::RunGetError;
+        matches!(self.report.error, Some(RunGetError::AvlCrash { .. }))
+    }
+
+    /// The line and the words of the error that makes AVL use its default
+    /// run cases or stop.
+    fn error(&self) -> Option<(usize, String)> {
+        use volar_io::run::read::RunGetError;
+        match self.report.error.as_ref()? {
+            RunGetError::ReadError { line, text } => Some((
+                *line,
+                format!(
+                    "not a number: {text}; AVL 3.52 reads no run cases from the file and uses its \
+                     default ones"
+                ),
+            )),
+            RunGetError::AvlCrash { line } => Some((
+                *line,
+                "a blank value or run-case index; AVL 3.52 stops with \"Fortran runtime error: \
+                 End of file\""
+                    .to_string(),
+            )),
+        }
+    }
+}
+
 /// What `volar check` prints after the report about the run-case file AVL's
 /// start-up reads beside `path` (`<name>.run`, task T628), and whether AVL
 /// would stop on it: nothing when there is no such file; else its
 /// warnings (`<run>:<line>: warning: ...`) and one summary line, the run
 /// cases read (`<run>: 2 run cases, 1 warning`) with a note under it for
-/// each that leaves out what the `.avl` file gives (T3319), or the error that makes
-/// AVL use its default run cases or stop. Text output only.
+/// each that leaves out what the `.avl` file gives (T3319), or the error
+/// that makes AVL use its default run cases or stop.
 pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
-    let run = volar_io::case::companion_path(path, "run");
-    let Ok(bytes) = std::fs::read(&run) else {
+    let Some(run) = RunFile::beside(path, file) else {
         return (String::new(), false);
     };
-    let name = run.display().to_string();
-    let controls = file.control_name_bytes();
-    let mut tables = volar_io::run::read::RunTables::zeroed(controls.len());
-    let names = volar_io::run::names::RunNames::new(&controls);
-    let report = volar_io::run::read::read_run_bytes(&bytes, &names, &mut tables);
+    let name = &run.name;
     let mut text = String::new();
-    for w in &report.warnings {
+    for w in &run.report.warnings {
         text.push_str(&format!("{name}:{}: warning: {}\n", w.line, w.message()));
     }
     let plural =
         |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-    let warnings = plural(report.warnings.len(), "warning", "warnings");
-    match &report.error {
-        None => {
-            text.push_str(&format!(
-                "{name}: {}, {warnings}\n",
-                plural(tables.nrun, "run case", "run cases")
-            ));
-            // T3319: what a case leaves out is 0, not the .avl file's.
-            for c in volar_io::run::read::left_out(&bytes, &names, &report, &file.header) {
-                text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message()));
-            }
-            (text, false)
-        }
-        Some(volar_io::run::read::RunGetError::ReadError { line, text: l }) => {
-            text.push_str(&format!(
-                "{name}:{line}: error: not a number: {l}; AVL 3.52 reads no run cases from the \
-                 file and uses its default ones\n"
-            ));
-            (text, false)
-        }
-        Some(volar_io::run::read::RunGetError::AvlCrash { line }) => {
-            text.push_str(&format!(
-                "{name}:{line}: error: a blank value or run-case index; AVL 3.52 stops with \
-                 \"Fortran runtime error: End of file\"\n"
-            ));
-            (text, true)
+    if let Some((line, message)) = run.error() {
+        text.push_str(&format!("{name}:{line}: error: {message}\n"));
+    } else {
+        text.push_str(&format!(
+            "{name}: {}, {}\n",
+            plural(run.cases, "run case", "run cases"),
+            plural(run.report.warnings.len(), "warning", "warnings")
+        ));
+        for c in &run.left_out {
+            text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message()));
         }
     }
+    (text, run.crashes())
+}
+
+/// T3321: the same as `volar check --json`'s `run`: its `file`, `cases`,
+/// `warnings`, `left_out` (each case's `line`, `case`, `message` and
+/// `parameters`, the `.avl` file's values by name), and an `error` when AVL
+/// reads no run case from it.
+fn json_run(run: &RunFile) -> serde_json::Value {
+    use serde_json::json;
+    let line = |line: usize, message: String| json!({"line": line, "message": message});
+    let left_out = run.left_out.iter().map(|c| {
+        let values = c.parameters.iter().map(|(p, x)| {
+            let name = String::from_utf8_lossy(&p.name()).trim_end().to_string();
+            (name, json!(x))
+        });
+        json!({
+            "line": c.line,
+            "case": c.case,
+            "message": c.message(),
+            "parameters": values.collect::<serde_json::Map<_, _>>(),
+        })
+    });
+    let warnings = run.report.warnings.iter();
+    let mut v = json!({
+        "file": run.name,
+        "cases": run.cases,
+        "warnings": warnings.map(|w| line(w.line, w.message())).collect::<Vec<_>>(),
+        "left_out": left_out.collect::<Vec<_>>(),
+    });
+    if let Some((n, message)) = run.error() {
+        v["error"] = line(n, message);
+    }
+    v
 }
 
 /// What `volar check` (and `volar fmt`) print on stderr for a file AVL
@@ -1366,8 +1448,9 @@ mod tests {
                     airfoils: None,
                     limits: None,
                     mass: None,
+                    run: None,
                     polars: None,
-                    wakes: WakeNotes::default(),
+                    wakes: Box::default(),
                 }
             ),
             "{\"bodies\":0,\"file\":\"w.avl\",\"latin1\":false,\"status\":\"loaded\",\
@@ -1478,7 +1561,7 @@ mod tests {
                 dropped_bodies: Vec::new(),
                 warnings: ws.iter().map(|(l, m)| volar_io::Warning::new(*l, m.clone())).collect(),
             };
-            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, airfoils: None, limits: None, mass: None, polars: None, wakes: WakeNotes::default() });
+            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, airfoils: None, limits: None, mass: None, run: None, polars: None, wakes: Box::default() });
             proptest::prop_assert!(out.ends_with('\n'));
             proptest::prop_assert_eq!(out.matches('\n').count(), 1);
             let v: serde_json::Value = serde_json::from_str(&out).unwrap();

@@ -288,7 +288,10 @@ column without one as `null`, for the sweep editor.
 The same gaps measured with musl's libm (the CI job `test off glibc
 (musl libm)`, which rounds like Windows' and macOS'), for the headroom of
 T1330's off-glibc bounds (ten times each bound above, at least 1e-15);
-`fast_path_bound.rs` checks them under musl to the two digits printed.
+`fast_path_bound.rs` checks them under musl to the two digits printed. They
+are an x86-64 processor's; an ARM one rounds otherwise, so there (the CI job
+`test on ARM (musl libm)`) the test checks each measured gap against those
+bounds instead (T3331).
 
 | Sample | Gap | Gap deflected | Gap derivatives | Gap derivatives deflected | Gap surfaces | Gap strips | Gap hinges |
 |---|---|---|---|---|---|---|---|

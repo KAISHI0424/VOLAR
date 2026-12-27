@@ -10,8 +10,8 @@ use std::process::ExitCode;
 use volar_cli::cli::CaseArg;
 use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, X_CG, session_systems_model};
 use volar_cli::locus_rows::{
-    GainSweep, Swept, cg_crossings, cg_locus_rows, crossings_json, eig_file, locus_rows,
-    sweep_crossings, trimmed_locus_rows, trims_json,
+    GainSweep, Swept, add_levels_json, cg_crossings, cg_locus_rows, crossings_json, eig_file,
+    levels_text, locus_rows, sweep_crossings, trimmed_locus_rows, trims_json,
 };
 use volar_cli::names::no_control;
 use volar_dyn::eigen::NRMAX;
@@ -50,7 +50,8 @@ pub enum Asked {
 /// that row's inputs). With `trim_each` (T1297) each row is trimmed again
 /// with the polars, at its own speed and density. A sweep of the center of
 /// gravity (T3287) trims each row again always. With `crossings` (T3292)
-/// the values at which a mode turns unstable or stable are under the table.
+/// the values at which a mode turns unstable or stable are under the table,
+/// and with `levels` (T3299) each mode's MIL-F-8785C level along the sweep.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     (path, run): (&Path, Option<&Path>),
@@ -58,7 +59,7 @@ pub fn run(
     asked: Asked,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
-    (trim_each, crossings): (bool, bool),
+    (trim_each, crossings, levels): (bool, bool, Option<volar_cli::cli::Levels>),
     (designs, forces): (&[(String, f64)], volar_aero::ForceOptions),
     (quiet, json, output): (bool, bool, Option<(&Path, bool)>),
     eig: Option<(&Path, bool)>,
@@ -85,6 +86,18 @@ pub fn run(
     if let Err(msg) = wanted_cases(CaseArg::One(case), n, &loaded.run_name) {
         return fail(msg);
     }
+    // T3322: what the case leaves out, less a swept center of gravity.
+    let swept_cg = match asked {
+        Asked::Cg(_) => Some(volar_io::run::tables::Parameter::XCg),
+        _ => None,
+    };
+    crate::solve::left_out_notes(
+        Path::new(&loaded.run_name),
+        &loaded.file,
+        &CaseArg::One(case),
+        swept_cg.as_slice(),
+        quiet,
+    );
     // T3030: the design variables' values.
     match crate::polars::design_values(&loaded.file, path, designs) {
         Ok(d) => loaded.designs = d,
@@ -282,6 +295,9 @@ pub fn run(
         if let Some(c) = &crossings {
             v["crossings"] = crossings_json(c);
         }
+        if let Some(l) = levels {
+            add_levels_json(&mut v, &rows, l);
+        }
         if karman_tsien {
             v["karman_tsien"] = serde_json::Value::Bool(true);
         }
@@ -307,7 +323,8 @@ pub fn run(
             _ => String::new(),
         };
         let under = crossings.map_or_else(String::new, |c| crossings_text(label, &c));
-        header + &locus_table(label, &rows) + &under
+        let judged = levels.map_or_else(String::new, |l| levels_text(label, &rows, l));
+        header + &locus_table(label, &rows) + &under + &judged
     };
     // T1522: or into the --output file.
     match crate::solve::emit(&text, output) {

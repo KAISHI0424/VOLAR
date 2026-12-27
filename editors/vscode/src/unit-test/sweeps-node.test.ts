@@ -285,6 +285,25 @@ test("T2363: the tooltip lists the base case's trims the sweep drops", () => {
   assert.strictEqual(item.tooltip, `${f}\n${note("alpha")}`);
 });
 
+test("T3332: the tooltip says what the base case leaves out", () => {
+  const ok = { schema: 1, error: null, sweep: { sampling: { kind: "factorial" } }, points: 3 };
+  const plain = { text: "3 points, factorial", error: false };
+  const message = "run case 1 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 0.5";
+  const left_out = { line: 3, message };
+  const one = sweepDescription({ ...ok, left_out });
+  assert.deepStrictEqual(one, { ...plain, trims: message });
+  // After the dropped trims.
+  const dropped_trims = [{ path: "alpha", message: "trims alpha" }];
+  assert.strictEqual(sweepDescription({ ...ok, dropped_trims, left_out })?.trims, `trims alpha\n${message}`);
+  for (const none of [{}, { left_out: null }, { left_out: {} }]) {
+    assert.deepStrictEqual(sweepDescription({ ...ok, ...none }), plain);
+  }
+  const f = "/w/m.sweep.toml";
+  const item = sweepsNode([f], new Map([[f, one as NonNullable<typeof one>]])).children[0];
+  assert.strictEqual(item.icon, "list-tree");
+  assert.strictEqual(item.tooltip, `${f}\n${message}`);
+});
+
 test("T3096: the tooltip names what the sweep uses", () => {
   const file = "/w/planes/alpha.sweep.toml";
   const answer = { schema: 1, error: null, sweep: { sampling: { kind: "zip" } }, points: 3 };

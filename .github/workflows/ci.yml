@@ -62,6 +62,25 @@ jobs:
           cargo test --release --target x86_64-unknown-linux-musl
           -p volar-math -p volar-io -p volar-geom -p volar-aero -p volar-lsp --no-fail-fast
 
+  arm:
+    # T3326: Apple's chips are ARM processors, and a pull request's Mac job
+    # runs on an Intel Mac. With musl's libm, as VOLAR calculates on a Mac
+    # (docs/ci-mac-jobs.md).
+    name: test on ARM (musl libm)
+    runs-on: ubuntu-26.04-arm
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: rustup target add aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - name: Every program's and library's tests on an ARM processor
+        env:
+          CC_aarch64_unknown_linux_musl: gcc
+        run: >-
+          cargo test --release --target aarch64-unknown-linux-musl
+          -p volar-math -p volar-io -p volar-geom -p volar-aero -p volar-dyn
+          -p volar-cli -p volar-lsp --no-fail-fast
+
   docs:
     name: rustdoc (-D warnings)
     runs-on: ubuntu-latest

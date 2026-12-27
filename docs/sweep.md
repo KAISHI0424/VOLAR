@@ -462,6 +462,17 @@ the same words when hovering the parameter's path, in the Problems view
 (as information), under the path on the form and in the Sweeps view's
 tooltip.
 
+A base run case without a line for a value that the `.avl` file gives
+(`X_cg`, `Y_cg`, `Z_cg`, `Mach`, `CDo`) flies with 0 there, as in AVL. A run, a
+dry run and `volar check FILE.toml` say so on stderr (T3323), unless the
+sweep sets that value itself; their `--json` and the Python
+`volar.sweep_points` and `volar.check_sweep` have it as `left_out`, with the
+line and the message:
+
+```text
+bd.run:20: note: run case 3 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 3.4
+```
+
 ### Section polars and wave drag
 
 With `polars` in `[sweep]` (T2992) every point is trimmed with section

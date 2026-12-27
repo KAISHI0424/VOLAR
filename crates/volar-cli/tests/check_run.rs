@@ -150,12 +150,50 @@ fn bad_lines_read_errors_and_crashes() {
             got.ends_with(&format!("{VANILLA_LOADED}{tail}")),
             "{to}: {got}"
         );
-        // JSON output knows nothing of the .run file.
-        let json = volar(&dir, &["check", "--json", "vanilla.avl"], None);
-        assert_eq!(json.status.code(), Some(0), "{to}");
-        assert!(!text(&json.stdout).contains(".run"), "{to}");
+        // T3321: the JSON says the same.
+        let lines = got.split_inclusive('\n');
+        let lines: String = lines.filter(|l| l.starts_with("vanilla.run:")).collect();
+        assert_eq!(json_lines(&dir, "vanilla.avl", code), lines, "{to}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3321: `volar check --json`'s `run` for `name` in `dir`, written as the
+/// text report's lines about the `.run` file; the exit code is `code`.
+fn json_lines(dir: &Path, name: &str, code: i32) -> String {
+    let out = volar(dir, &["check", "--json", name], None);
+    assert_eq!(out.status.code(), Some(code), "{name}");
+    assert_eq!(text(&out.stderr), "", "{name}");
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let run = &v["run"];
+    let file = run["file"].as_str().unwrap();
+    let line = |v: &serde_json::Value, kind: &str| {
+        let message = v["message"].as_str().unwrap();
+        format!("{file}:{}: {kind}: {message}\n", v["line"])
+    };
+    let list = |key: &str| run[key].as_array().unwrap().clone();
+    let warnings = list("warnings");
+    let mut out: String = warnings.iter().map(|w| line(w, "warning")).collect();
+    match run.get("error") {
+        Some(e) => {
+            assert_eq!((&run["cases"], list("left_out").len()), (&0.into(), 0));
+            out += &line(e, "error");
+        }
+        None => {
+            let s = |n: usize| if n == 1 { "" } else { "s" };
+            let (n, w) = (run["cases"].as_u64().unwrap() as usize, warnings.len());
+            out += &format!("{file}: {n} run case{}, {w} warning{}\n", s(n), s(w));
+        }
+    }
+    for c in list("left_out") {
+        out += &line(&c, "note");
+        let message = c["message"].as_str().unwrap();
+        assert!(message.starts_with(&format!("run case {} has no ", c["case"])));
+        for (name, value) in c["parameters"].as_object().unwrap() {
+            assert!(message.contains(name) && message.contains(&value.to_string()));
+        }
+    }
+    out
 }
 
 fn avl_with_run(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -235,6 +273,7 @@ fn run_lines_equal_runcases_report() {
         };
         assert_eq!(got, want, "{}", avl.display());
         let crashed = want.contains("Fortran runtime error");
+        assert_eq!(json_lines(dir, name, i32::from(crashed)), got + &notes);
         assert_eq!(
             check.status.code(),
             Some(i32::from(crashed)),

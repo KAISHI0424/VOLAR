@@ -198,6 +198,80 @@
           "description": "The mass file NAME.mass beside the .avl file, if there is one (T298): what volar mass --json prints for it, with this .avl file's reference point.",
           "$ref": "#/$defs/mass_loaded"
         },
+        "run": {
+          "type": "object",
+          "description": "The run-case file NAME.run beside the .avl file, if there is one (T3321), read as AVL's start-up reads it; volar runcases --json gives the cases themselves.",
+          "properties": {
+            "file": {
+              "type": "string",
+              "description": "Its path"
+            },
+            "cases": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 25,
+              "description": "How many run cases it has; 0 with an error"
+            },
+            "warnings": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/warning"
+              },
+              "description": "The lines AVL ignores or cuts"
+            },
+            "left_out": {
+              "type": "array",
+              "description": "The run cases without a line for a parameter that the .avl file gives a value other than 0 (T3319): AVL takes 0 there",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "line": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The line of the case's header"
+                  },
+                  "case": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The run case"
+                  },
+                  "message": {
+                    "type": "string",
+                    "description": "The text report's note"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "description": "The .avl file's value of each: of CDo, Mach, X_cg, Y_cg and Z_cg",
+                    "additionalProperties": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "line",
+                  "case",
+                  "message",
+                  "parameters"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "error": {
+              "$ref": "#/$defs/warning",
+              "description": "Only when AVL reads no run case from it: the line and why. AVL then uses its default run case, or stops with a Fortran error (the exit code is then 1)"
+            }
+          },
+          "required": [
+            "file",
+            "cases",
+            "warnings",
+            "left_out"
+          ],
+          "additionalProperties": false
+        },
         "polars": {
           "description": "volar check --polars FILE --json (T1161): the side file as given and its sections with a polar, sections and polar tables, or where it stops (line null when it can't be read).",
           "oneOf": [

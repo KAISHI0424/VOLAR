@@ -774,6 +774,47 @@ suite(".run file hovers", () => {
     assert.ok(actions.some((a) => a.title === "Write the unit Lunit in place of m, as AVL 3.52 does"));
   });
 
+  // T3320: a run case without its X_cg line is marked (T3319), and the fix
+  // on the mark writes the .avl file's place; then the mark goes.
+  test("a left out X_cg is marked and filled in", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-left-out-"));
+    fs.copyFileSync(path.join(folder.uri.fsPath, "bd.avl"), path.join(dir, "bd.avl"));
+    const run = fs.readFileSync(path.join(folder.uri.fsPath, "bd.run"), "utf8");
+    fs.writeFileSync(path.join(dir, "bd.run"), run.replace(/^ X_cg .*\r?\n/m, ""));
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const marks = async (wanted: number): Promise<vscode.Diagnostic[]> => {
+      const end = Date.now() + 20000;
+      let found: vscode.Diagnostic[] = [];
+      do {
+        await new Promise((r) => setTimeout(r, 100));
+        found = vscode.languages.getDiagnostics(uri).filter((d) => d.message.includes("has no"));
+      } while (found.length !== wanted && Date.now() < end);
+      return found;
+    };
+    const [mark] = await marks(1);
+    assert.strictEqual(mark?.message, "run case 1 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 3.4");
+    const actions =
+      (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider",
+        uri,
+        mark.range,
+      )) ?? [];
+    const fix = actions.find((a) => a.title === "Add X_cg = 3.4 from the .avl file");
+    assert.ok(fix?.edit, actions.map((a) => a.title).join("\n"));
+    assert.ok(await vscode.workspace.applyEdit(fix.edit));
+    assert.ok(doc.getText().includes(" X_cg      =           3.4 Lunit"));
+    assert.deepStrictEqual(await marks(0), []);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
   // T2550: vanilla.run holds NUL bytes where AVL writes the unit (T2548).
   test("vanilla.run's unprintable units get a hint and a fix", async () => {
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");

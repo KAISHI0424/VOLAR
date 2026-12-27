@@ -19,7 +19,8 @@ New functions:
 - `volar.locus`: the root locus over the flight speed, the mass, the center of
   gravity (`cg=`, trimmed again at each place) or a damper's gain, a complex column per mode, and each one's name; `trim_each=True` trims
   every speed again with section polars, `crossings=True` finds where a mode
-  turns unstable or stable, such as the most aft center of gravity, and `eig=PATH` also writes AVL's eigenvalue file.
+  turns unstable or stable, such as the most aft center of gravity, `levels="B,I"` gives each mode's
+  MIL-F-8785C level along the sweep, and `eig=PATH` also writes AVL's eigenvalue file.
 - `volar.write_eig`: the eigenvalues of answers of `volar.modes`, such as a
   loop over CG places, as AVL's eigenvalue file.
 - `volar.sweep_models`: each geometry of a sweep's points as an `.avl` file
@@ -55,6 +56,8 @@ New options:
   mode before its terms (`without_rate_terms`).
 - `volar.sweep_best`: `between=True` also gives the point between the rows, on
   the parabola through the best one and the two beside it.
+- `volar.check_sweep` and `volar.sweep_points` have `left_out` when the base run
+  case has no line for a value that the `.avl` file gives, such as `X_cg`.
 - `volar.check_sweep` tells every line that a sweep refuses, not only the
   first, and which files, run case and modes it uses.
 - Sweep files take the center of gravity as parameters: `X_cg`, `Y_cg` and
@@ -92,7 +95,7 @@ New functions:
   strips, or several cases as one table. `solve(convergence=True)` compares
   them with a finer mesh.
 - `volar.check`: a model file's warnings, counts and notes before solving, such
-  as a tail whose downwash depends on the mesh.
+  as a tail whose downwash depends on the mesh, and its `.run` file's (`run`).
 - `volar.compare`: two results of `volar.solve`, such as two versions of an
   airplane's, beside each other with the change of each number.
 - `volar.derivatives`: the stability derivatives of a run case.

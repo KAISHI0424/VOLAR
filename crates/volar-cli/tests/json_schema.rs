@@ -3643,6 +3643,92 @@ fn sweep_no_wake_lag_output() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// T3324: so does their `left_out`, for a base run case without its `X_cg`
+/// line; none with that line's file, and none in a sweep of `X_cg`.
+#[test]
+fn sweep_left_out_output() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-sweep-left-out-{}",
+        volar_testdata::test_id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["vanilla.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let whole = std::fs::read_to_string(runs_dir().join("vanilla.run")).unwrap();
+    let cut: String = whole
+        .lines()
+        .filter(|l| !l.starts_with(" X_cg"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let sweep = |path: &str| {
+        format!(
+            "[sweep]\nmodel = \"vanilla.avl\"\n[[parameter]]\npath = \"{path}\"\nvalues = [0.1]\n\
+             [output]\ncolumns = [\"CL\"]\n"
+        )
+    };
+    let commands = [
+        ("check-sweep", &["check", "s.toml", "--json"][..]),
+        ("sweep-dry-run", &["sweep", "s.toml", "--dry-run", "--json"]),
+        (
+            "sweep-rerun",
+            &[
+                "sweep",
+                "s.toml",
+                "--rerun-failed",
+                "old.csv",
+                "--json",
+                "-q",
+                "--force",
+                "-o",
+                "new.csv",
+            ],
+        ),
+    ];
+    let mut noted = Vec::new();
+    for (run, path) in [(&cut, "beta"), (&whole, "beta"), (&cut, "X_cg")] {
+        std::fs::write(dir.join("vanilla.run"), run).unwrap();
+        std::fs::write(dir.join("s.toml"), sweep(path)).unwrap();
+        let csv = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["sweep", "s.toml", "-q"])
+            .output()
+            .unwrap();
+        std::fs::write(dir.join("old.csv"), csv.stdout).unwrap();
+        for (name, args) in commands {
+            let s = schema(&format!("{name}.schema.json"));
+            let v = volar(&dir, args);
+            assert_eq!(check_against(&v, &s), None, "{name}");
+            let Some(note) = v.get("left_out") else {
+                continue;
+            };
+            noted.push((name, note.clone()));
+            for (key, wrong) in [
+                ("line", json!(0)),
+                ("message", json!("")),
+                ("other", json!(true)),
+            ] {
+                let mut m = v.clone();
+                m["left_out"][key] = wrong;
+                assert!(check_against(&m, &s).is_some(), "{name} {key}");
+                if key != "other" {
+                    m["left_out"].as_object_mut().unwrap().remove(key);
+                    assert!(check_against(&m, &s).is_some(), "{name} without {key}");
+                }
+            }
+        }
+    }
+    // The three outputs of the first folder, with one note.
+    let start = 1 + cut
+        .lines()
+        .position(|l| l.starts_with(" Run case"))
+        .unwrap();
+    let want = json!({"line": start, "message": "run case 1 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 0.5"});
+    assert_eq!(noted, commands.map(|(name, _)| (name, want.clone())));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// T2582: `volar check --airfoils --json` validates, flat sections and
 /// cambered ones; wrong types, places and extra keys fail the schema.
 #[test]
@@ -4388,6 +4474,24 @@ fn locus_outputs() {
             }
             if extra.is_empty() {
                 assert_mutations_fail(&v, &s, "locus");
+                // T3299: with the modes' levels.
+                let v: Value =
+                    serde_json::from_str(&run(
+                        &[&args[..], &["--json", "--levels", "A,IIL"]].concat()
+                    ))
+                    .unwrap();
+                assert_eq!(check_against(&v, &s), None, "{args:?}");
+                assert_eq!(v["levels"], json!({"category": "A", "class": "IIL"}));
+                for (at, wrong) in [
+                    ("/levels/class", json!("II-L")),
+                    ("/levels/category", json!("D")),
+                    ("/mode_levels/0/0", json!(1)),
+                    ("/mode_levels/0", json!([])),
+                ] {
+                    let mut bad = v.clone();
+                    *bad.pointer_mut(at).unwrap() = wrong;
+                    assert!(check_against(&bad, &s).is_some(), "{at}");
+                }
                 assert!(v.get("polars").is_none() && v.get("clamped").is_none());
             } else {
                 assert_eq!(v["polars"], json!("test.polars"));

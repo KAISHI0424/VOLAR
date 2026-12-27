@@ -125,9 +125,12 @@ fn the_json_is_an_array_of_the_files_objects() {
         assert_eq!(*v, alone, "{f}");
         assert_eq!(v["file"], f);
     }
-    // stops.avl's run file is no part of the JSON, as for one file.
-    let (_, code) = json(&["plane.avl", "ok.toml", "stops.avl"]);
-    assert_eq!(code, Some(0));
+    // T3321: AVL stops on stops.avl's run file, as for one file.
+    let (v, code) = json(&["plane.avl", "ok.toml", "stops.avl"]);
+    assert_eq!(code, Some(1));
+    assert!(v[0]["run"]["error"].is_null() && v[2]["run"]["error"].is_object());
+    assert_eq!(json(&["stops.avl"]).1, Some(1));
+    assert_eq!(json(&["plane.avl", "ok.toml"]).1, Some(0));
     let (both, _) = json(&["plane.avl", "--limits", "vanilla.avl"]);
     for (k, f) in ["plane.avl", "vanilla.avl"].iter().enumerate() {
         assert_eq!(both[k], json(&["--limits", f]).0, "{f}");

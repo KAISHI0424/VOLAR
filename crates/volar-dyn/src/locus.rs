@@ -6,7 +6,7 @@
 use crate::eigen::{
     ETOL, EigenError, Eigenvalue, eigenmodes, eigenvalues, moving_modes, pair_with_data,
 };
-use crate::names::{ModeName, mode_infos};
+use crate::names::{ModeInfo, ModeName, mode_infos};
 use crate::response::closed_loop;
 use crate::sysmat::{Missing, NSYS, StateSpace, SysInputs, ip, sysmat};
 use volar_math::Portable;
@@ -26,6 +26,9 @@ pub struct LocusRow {
     /// no eigenvector to name it by. A column can change its name along the
     /// sweep, as its eigenvalue's motion does.
     pub names: Vec<Option<ModeName>>,
+    /// Each eigenvalue's mode with its frequency, damping and time scales, as
+    /// `names` has its name (T3299).
+    pub infos: Vec<Option<ModeInfo>>,
 }
 
 /// Why a root locus stopped.
@@ -57,7 +60,8 @@ impl std::error::Error for LocusError {}
 /// positive imaginary part of a pair first, as `volar modes` lists it (T3325:
 /// the eigensolver's own order depends on the processor);
 /// each later row puts each eigenvalue in the column of the nearest one of
-/// the row before (closest pairs first, as [`pair_with_data`]), and an
+/// the row before (closest pairs first, as [`pair_with_data`]), with the halves
+/// of an oscillation kept together and real roots by their names, and an
 /// eigenvalue left over starts a new column.
 ///
 /// # Errors
@@ -292,11 +296,16 @@ fn roots_of(
     Ok(found)
 }
 
-/// An eigenvalue and its mode's name, if it has an eigenvector.
-type Named = (Eigenvalue, Option<ModeName>);
+/// An eigenvalue and its named mode, if it has an eigenvector.
+type Named = (Eigenvalue, Option<ModeInfo>);
+
+/// The mode's name of a [`Named`].
+fn name_of(n: &Named) -> Option<ModeName> {
+    n.1.map(|info| info.name)
+}
 
 /// The eigenvalues of `a`, the system of the inputs `p` (with a loop closed
-/// or not), each with its mode's name; with `all`, those under AVL's size limit
+/// or not), each with its named mode; with `all`, those under AVL's size limit
 /// too. By real part, the positive imaginary part of a pair first.
 fn named(a: &[[f64; NSYS]; NSYS], p: &SysInputs, all: bool) -> Result<Vec<Named>, EigenError> {
     let vee = p.parval[ip::VEE];
@@ -314,7 +323,7 @@ fn named(a: &[[f64; NSYS]; NSYS], p: &SysInputs, all: bool) -> Result<Vec<Named>
     let theirs: Vec<Eigenvalue> = modes.iter().map(|m| m.value).collect();
     let mut names = vec![None; values.len()];
     for &(i, j, _) in &pair_with_data(&values, &theirs).pairs {
-        names[i] = Some(infos[j].name);
+        names[i] = Some(infos[j]);
     }
     Ok(values.into_iter().zip(names).collect())
 }
@@ -329,12 +338,15 @@ fn followed(
         let (value, found) = row?;
         let columns: Vec<Option<Named>> = match out.last() {
             None => found.into_iter().map(Some).collect(),
-            Some(prev) => follow(&prev.eigenvalues, &found),
+            Some(prev) => follow(prev, &found),
         };
         out.push(LocusRow {
             value,
             eigenvalues: columns.iter().map(|c| c.map(|(e, _)| e)).collect(),
-            names: columns.iter().map(|c| c.and_then(|(_, n)| n)).collect(),
+            names: (columns.iter())
+                .map(|c| c.as_ref().and_then(name_of))
+                .collect(),
+            infos: columns.iter().map(|c| c.and_then(|(_, n)| n)).collect(),
         });
     }
     // Earlier rows get empty cells for the columns started later.
@@ -342,25 +354,130 @@ fn followed(
     for r in &mut out {
         r.eigenvalues.resize(width, None);
         r.names.resize(width, None);
+        r.infos.resize(width, None);
     }
     Ok(out)
 }
 
 /// Puts `found` in the columns of `prev` by nearest value; leftovers go to
-/// new columns.
-fn follow(prev: &[Option<Eigenvalue>], found: &[Named]) -> Vec<Option<Named>> {
-    let cols: Vec<usize> = (0..prev.len()).filter(|&c| prev[c].is_some()).collect();
-    let known: Vec<Eigenvalue> = cols.iter().filter_map(|&c| prev[c]).collect();
+/// new columns. Two things keep the modes together over a wide step (T3327):
+/// where the halves of an oscillation would part, whole oscillations are
+/// placed first ([`whole_pairs_first`]), and real roots keep their names
+/// ([`reals_by_name`]).
+fn follow(prev: &LocusRow, found: &[Named]) -> Vec<Option<Named>> {
+    let width = prev.eigenvalues.len();
+    let named = |c: usize| Some((c, prev.eigenvalues[c]?, prev.infos[c]));
+    let before: Vec<(usize, Eigenvalue, Option<ModeInfo>)> = (0..width).filter_map(named).collect();
+    let known: Vec<Eigenvalue> = before.iter().map(|b| b.1).collect();
     let values: Vec<Eigenvalue> = found.iter().map(|(e, _)| *e).collect();
     let pairing = pair_with_data(&values, &known);
-    let mut row = vec![None; prev.len()];
-    for &(i, j, _) in &pairing.pairs {
-        row[cols[j]] = Some(found[i]);
+    let mut places: Vec<(usize, usize)> = pairing.pairs.iter().map(|p| (p.0, p.1)).collect();
+    if parted(&values, &known, &places) {
+        places = whole_pairs_first(&values, &known);
     }
-    for &i in &pairing.unpaired_computed {
-        row.push(Some(found[i]));
+    let theirs: Vec<Named> = before.iter().map(|b| (b.1, b.2)).collect();
+    reals_by_name(found, &theirs, &mut places);
+    let mut row = vec![None; width];
+    for &(i, j) in &places {
+        row[before[j].0] = Some(found[i]);
     }
+    let placed = |i: usize| places.iter().any(|p| p.0 == i);
+    row.extend(
+        (0..found.len())
+            .filter(|&i| !placed(i))
+            .map(|i| Some(found[i])),
+    );
     row
+}
+
+/// Each oscillation of `values`: its half with the positive imaginary part and
+/// the other one.
+fn oscillations(values: &[Eigenvalue]) -> Vec<(usize, usize)> {
+    let mirrored = |a: Eigenvalue, b: Eigenvalue| a.re == b.re && a.im == -b.im;
+    (0..values.len())
+        .filter(|&i| values[i].im > 0.0)
+        .filter_map(|i| {
+            let other = (0..values.len()).find(|&k| mirrored(values[k], values[i]))?;
+            Some((i, other))
+        })
+        .collect()
+}
+
+/// Whether `places` (an index into `values`, one into `known`) puts one half of
+/// an oscillation into a column that held a half of another and the other half
+/// somewhere else. Two columns of real roots may become an oscillation.
+fn parted(values: &[Eigenvalue], known: &[Eigenvalue], places: &[(usize, usize)]) -> bool {
+    let before = oscillations(known);
+    let mate = |j: usize| {
+        let of = before.iter().find(|p| p.0 == j || p.1 == j)?;
+        Some(if of.0 == j { of.1 } else { of.0 })
+    };
+    let at = |i: usize| places.iter().find(|p| p.0 == i).map(|p| p.1);
+    oscillations(values).iter().any(|&(a, b)| {
+        let (a, b) = (at(a), at(b));
+        let split =
+            |x: Option<usize>, y: Option<usize>| x.and_then(mate).is_some_and(|m| y != Some(m));
+        split(a, b) || split(b, a)
+    })
+}
+
+/// Among the real roots of `found` that `places` puts into columns of real
+/// roots (`known`), gives each name that as many of both have its own columns:
+/// the short period and the roll mode may pass each other. Of several with one
+/// name, and of those left, the least goes to the least.
+fn reals_by_name(found: &[Named], known: &[Named], places: &mut [(usize, usize)]) {
+    let ks: Vec<usize> = (0..places.len())
+        .filter(|&k| found[places[k].0].0.im == 0.0 && known[places[k].1].0.im == 0.0)
+        .collect();
+    let new: Vec<usize> = ks.iter().map(|&k| places[k].0).collect();
+    let old: Vec<usize> = ks.iter().map(|&k| places[k].1).collect();
+    let count = |of: &[Named], at: &[usize], name: Option<ModeName>| {
+        at.iter().filter(|&&k| name_of(&of[k]) == name).count()
+    };
+    // The names that stay come first, each on its own; the rest is one group.
+    let ordered = |of: &[Named], at: &[usize]| {
+        let group = |k: usize| {
+            let name = name_of(&of[k]);
+            let stays = count(found, &new, name) == count(known, &old, name);
+            name.filter(|_| stays).map_or(u8::MAX, |n| n as u8)
+        };
+        let mut at = at.to_vec();
+        at.sort_by(|&a, &b| {
+            let by_value = of[a].0.re.total_cmp(&of[b].0.re);
+            group(a).cmp(&group(b)).then(by_value)
+        });
+        at
+    };
+    let (is, js) = (ordered(found, &new), ordered(known, &old));
+    for (k, (i, j)) in ks.into_iter().zip(is.into_iter().zip(js)) {
+        places[k] = (i, j);
+    }
+}
+
+/// The places of [`follow`] with the oscillations of `values` in those of
+/// `known` first, nearest first, and then what is left by nearest value.
+fn whole_pairs_first(values: &[Eigenvalue], known: &[Eigenvalue]) -> Vec<(usize, usize)> {
+    let (new, old) = (oscillations(values), oscillations(known));
+    let upper = |of: &[Eigenvalue], pairs: &[(usize, usize)]| -> Vec<Eigenvalue> {
+        pairs.iter().map(|p| of[p.0]).collect()
+    };
+    let mut places = Vec::new();
+    for (i, j, _) in pair_with_data(&upper(values, &new), &upper(known, &old)).pairs {
+        places.push((new[i].0, old[j].0));
+        places.push((new[i].1, old[j].1));
+    }
+    let left = |n: usize, taken: &dyn Fn(&(usize, usize)) -> usize| -> Vec<usize> {
+        (0..n)
+            .filter(|k| places.iter().all(|p| taken(p) != *k))
+            .collect()
+    };
+    let (is, js) = (left(values.len(), &|p| p.0), left(known.len(), &|p| p.1));
+    let of = |all: &[Eigenvalue], ks: &[usize]| -> Vec<Eigenvalue> {
+        ks.iter().map(|&k| all[k]).collect()
+    };
+    let rest = pair_with_data(&of(values, &is), &of(known, &js)).pairs;
+    places.extend(rest.iter().map(|&(i, j, _)| (is[i], js[j])));
+    places
 }
 
 /// Where along a locus a mode turns unstable, or stable again
@@ -536,7 +653,7 @@ pub fn locus_crossings(
                 let same = theirs
                     .iter()
                     .min_by(|(a, _), (b, _)| far(a).total_cmp(&far(b)));
-                crossing.name = same.and_then(|(_, n)| *n);
+                crossing.name = same.and_then(name_of);
             }
             out.push(crossing);
             match hi {

@@ -365,6 +365,27 @@
         "additionalProperties": false
       }
     },
+    "left_out": {
+      "type": "object",
+      "description": "T3324: only when the base run case is one without a line for a value that the .avl file gives (X_cg, Y_cg, Z_cg, Mach or CDo) and that the sweep does not set: AVL takes 0 there.",
+      "properties": {
+        "line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The line of the run file where the case starts"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The note the text output gives."
+        }
+      },
+      "required": [
+        "line",
+        "message"
+      ],
+      "additionalProperties": false
+    },
     "no_wake_lag": {
       "type": "object",
       "description": "T2766: only when the sweep has rate_terms = true and no lag_pairs, and every surface of its model shares one COMPONENT though one lies behind another: the rate terms find no wake lag.",

@@ -75,7 +75,7 @@ export interface SweepDescription {
   readonly refused?: string;
   /** T2212: the first Mach value the solve refuses (and how many more). */
   readonly mach?: string;
-  /** T2363: the base case's trims the sweep drops, one note per line. */
+  /** T2363: the base case's trims the sweep drops, one note per line; T3332: then what that case leaves out. */
   readonly trims?: string;
   /** T3096: what the sweep uses, a line each as `volar check` prints them. */
   readonly uses?: string;
@@ -101,6 +101,7 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
     derived_error?: { line?: unknown; message?: unknown } | null;
     mach_warnings?: unknown;
     dropped_trims?: unknown;
+    left_out?: { message?: unknown } | null;
     used_lines?: unknown;
   };
   if (a.error !== null) {
@@ -133,7 +134,8 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
       : {};
   // T2363: the base case's trims the sweep drops (information only).
   const t = (Array.isArray(a.dropped_trims) ? a.dropped_trims : []) as { message?: unknown }[];
-  const notes = t.map((x) => x.message).filter((x): x is string => typeof x === "string");
+  // T3332: and what that case leaves out though the model gives it (T3329).
+  const notes = [...t, a.left_out].map((x) => x?.message).filter((x): x is string => typeof x === "string");
   const trims = notes.length > 0 ? { trims: notes.join("\n") } : {};
   // T3096: null for a sweep that `volar check` refuses.
   const uses =

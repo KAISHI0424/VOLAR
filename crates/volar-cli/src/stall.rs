@@ -97,6 +97,16 @@ fn table(
         _ => 0,
     };
     let k = wanted_cases(CaseArg::One(state.case), n, &loaded.run_name)?[0];
+    // T3323: what the case leaves out though the `.avl` file gives it.
+    crate::solve::left_out_notes(
+        Path::new(&loaded.run_name),
+        &loaded.file,
+        &CaseArg::One(state.case),
+        &(state.mach.map(|_| Parameter::Mach))
+            .into_iter()
+            .collect::<Vec<_>>(),
+        quiet,
+    );
     let names = loaded.file.control_names();
     let mut deflections = Vec::new();
     // T3049: the control with several deflections.

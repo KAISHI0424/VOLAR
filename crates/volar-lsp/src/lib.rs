@@ -723,6 +723,20 @@ impl Server {
                         p.range.end.line,
                     )
                     .into_iter()
+                    // T3330: and what the base run case leaves out.
+                    .chain(sweep::sweep_fill_left_out(
+                        doc.text(),
+                        path.as_deref(),
+                        |run| {
+                            let is = |uri: &Uri| {
+                                diagnostics::uri_to_path(uri).is_some_and(|p| same_path(&p, run))
+                            };
+                            (self.documents.iter())
+                                .find(|(uri, _)| is(uri))
+                                .map(|(uri, (doc, _))| (uri.clone(), doc.text().to_string()))
+                        },
+                        (p.range.start.line, p.range.end.line),
+                    ))
                     .map(lsp_types::CodeActionOrCommand::CodeAction)
                     .collect()
                 }
@@ -776,6 +790,13 @@ impl Server {
                     ))
                     // T2539: and a unit AVL writes differently.
                     .chain(run::run_fix_unit(
+                        doc.text(),
+                        uri,
+                        path.as_deref(),
+                        p.range.start.line,
+                    ))
+                    // T3320: and what a case leaves out of the .avl file's.
+                    .chain(run::run_fill_left_out(
                         doc.text(),
                         uri,
                         path.as_deref(),

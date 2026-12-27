@@ -56,6 +56,27 @@ fn the_page_names_the_workflows_mac_jobs() {
     assert_eq!(named, with_mac);
 }
 
+/// T3326: every pull request also runs the numbers' tests on an ARM processor,
+/// as Apple's chips are, with the math library that a Mac's build has.
+#[test]
+fn pull_requests_run_on_an_arm_processor() {
+    let page = read("docs/ci-mac-jobs.md");
+    let text = read(".github/workflows/ci.yml");
+    assert!(text.contains("\n  pull_request:\n"));
+    let name = "test on ARM (musl libm)";
+    assert!(page.contains(&format!("`{name}`")) && page.contains("`ubuntu-26.04-arm`"));
+    let (_, job) = text.split_once(&format!("    name: {name}\n")).unwrap();
+    let job = job.split("\n\n").next().unwrap();
+    assert!(job.starts_with("    runs-on: ubuntu-26.04-arm\n"), "{job}");
+    assert!(!job.contains("if:"), "{job}");
+    assert!(job.contains("--target aarch64-unknown-linux-musl"), "{job}");
+    let words: Vec<&str> = job.split_whitespace().collect();
+    for krate in ["math", "io", "geom", "aero", "dyn", "cli", "lsp"] {
+        let package = ["-p", &format!("volar-{krate}")];
+        assert!(words.windows(2).any(|w| w == package), "{krate}: {job}");
+    }
+}
+
 /// T2904: a pull request's Mac jobs ask for an Intel Mac and all others for
 /// an Apple chip one, as the page says; a job that builds for one processor
 /// runs what it built only on such a machine.
