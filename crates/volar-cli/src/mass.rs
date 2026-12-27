@@ -265,6 +265,70 @@ pub fn msho_default_bytes(xyz_ref: [f64; 3]) -> Vec<u8> {
     .into_bytes()
 }
 
+/// A mass file read with its configuration, as `volar mass` prints it.
+struct Summary {
+    /// The mass file's name as given.
+    name: String,
+    file: volar_io::mass::MassFile,
+    /// The `.avl` file that gave the reference point, if any.
+    avl: Option<PathBuf>,
+    xyz_ref: [f64; 3],
+    /// With `--apparent`.
+    apparent: Option<Apparent>,
+}
+
+impl Summary {
+    /// Read the mass file `path` and its `.avl` file ([`avl_for`]).
+    fn read(path: &Path, avl: Option<&Path>, apparent: bool) -> Result<Self, String> {
+        let name = path.display().to_string();
+        let bytes = crate::input::read(path).map_err(|e| format!("can't read {name}: {e}"))?;
+        let file = volar_io::mass::parse_mass_bytes(&bytes);
+        let avl = avl_for(path, avl);
+        if apparent && avl.is_none() {
+            return Err(if name == "-" {
+                "--apparent needs the configuration: give --avl FILE (the mass file comes from \
+                 standard input)"
+                    .to_string()
+            } else {
+                format!(
+                    "--apparent needs the configuration: no {} beside {name}; give --avl FILE",
+                    path.with_extension("avl").display()
+                )
+            });
+        }
+        let xyz_ref = avl.as_deref().map_or(Ok([0.0; 3]), reference_point)?;
+        let of = avl.as_deref().filter(|_| apparent);
+        let apparent = of.map(|a| apparent_of(a, &file)).transpose()?;
+        Ok(Summary {
+            name,
+            file,
+            avl,
+            xyz_ref,
+            apparent,
+        })
+    }
+
+    fn json(&self) -> String {
+        let avl = self.avl.as_ref().map(|a| a.display().to_string());
+        json_report(
+            &self.name,
+            &self.file,
+            avl.as_deref(),
+            self.xyz_ref,
+            self.apparent.as_ref(),
+        )
+    }
+}
+
+/// What `volar mass --json` prints for the mass file `path` ([`json_report`]),
+/// with `apparent` as with `--apparent` (T3236).
+///
+/// # Errors
+/// The message of [`json_error`].
+pub fn file_json(path: &Path, avl: Option<&Path>, apparent: bool) -> Result<String, String> {
+    Ok(Summary::read(path, avl, apparent)?.json())
+}
+
 /// Run `volar mass`: the summary on stdout, the reader's warnings on stderr
 /// (`<file>:<line>: warning: <message>`, as `volar check` prints them).
 /// AVL prints unit names byte for byte, so the summary of a file read as
@@ -292,55 +356,23 @@ pub fn run(
         }
         ExitCode::FAILURE
     };
-    let file = match crate::input::read(path) {
-        Ok(b) => volar_io::mass::parse_mass_bytes(&b),
-        Err(e) => return fail(format!("can't read {name}: {e}")),
-    };
-    let avl_path = avl_for(path, avl);
-    if apparent && avl_path.is_none() {
-        return fail(if name == "-" {
-            "--apparent needs the configuration: give --avl FILE (the mass file comes from \
-             standard input)"
-                .to_string()
-        } else {
-            format!(
-                "--apparent needs the configuration: no {} beside {name}; give --avl FILE",
-                path.with_extension("avl").display()
-            )
-        });
-    }
-    let xyz_ref = match &avl_path {
-        Some(a) => match reference_point(a) {
-            Ok(r) => r,
-            Err(msg) => return fail(msg),
-        },
-        None => {
-            if !json {
-                eprintln!("{name}: note: no .avl file, so the reference point is 0 0 0");
-            }
-            [0.0; 3]
-        }
-    };
-    let apparent = match avl_path.as_ref().filter(|_| apparent) {
-        Some(a) => match apparent_of(a, &file) {
-            Ok(a) => Some(a),
-            Err(msg) => return fail(msg),
-        },
-        None => None,
+    let summary = match Summary::read(path, avl, apparent) {
+        Ok(s) => s,
+        Err(msg) => return fail(msg),
     };
     if json {
-        let avl_name = avl_path.map(|a| a.display().to_string());
-        print!(
-            "{}",
-            json_report(
-                &name,
-                &file,
-                avl_name.as_deref(),
-                xyz_ref,
-                apparent.as_ref()
-            )
-        );
+        print!("{}", summary.json());
         return ExitCode::SUCCESS;
+    }
+    let Summary {
+        file,
+        avl,
+        xyz_ref,
+        apparent,
+        ..
+    } = &summary;
+    if avl.is_none() {
+        eprintln!("{name}: note: no .avl file, so the reference point is 0 0 0");
     }
     for w in &file.warnings {
         eprintln!("{name}:{}: warning: {}", w.line, w.message);
@@ -348,14 +380,14 @@ pub fn run(
     if file.latin1 {
         eprintln!("{name}: note: {}", crate::check::LATIN1_NOTE);
     }
-    let mut report = file.report(xyz_ref);
+    let mut report = file.report(*xyz_ref);
     // T842: with --apparent, AVL's start-up block after the summary
     // (avl.f LOAD: the dashed line, then APPSHO with APPGET's sums).
-    if let Some(a) = &apparent {
+    if let Some(a) = apparent {
         report += APPARENT_RULE;
         report += &file.apparent_report(&a.all.mass, &a.all.inertia);
         if by_surface {
-            report += &a.table(&file);
+            report += &a.table(file);
         }
     }
     // A Latin-1 file's text has no character past U+00FF.

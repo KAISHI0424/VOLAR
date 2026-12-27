@@ -9,6 +9,8 @@ New functions:
   them with a finer mesh.
 - `volar.check`: a model file's warnings, counts and notes before solving, such
   as a tail whose downwash depends on the mesh.
+- `volar.mass`: a mass file's total mass, center of gravity and inertia, and
+  with `apparent=True` the mass of the air that moves with the wings.
 - `volar.compare`: two results of `volar.solve`, such as two versions of an
   airplane's, beside each other with the change of each number.
 - `volar.compare_tables`: the same for two tables of `volar.grid` or

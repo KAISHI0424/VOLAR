@@ -396,6 +396,19 @@ if "empty_surfaces" in check:
     print("no loads on", ", ".join(check["empty_surfaces"]))
 ```
 
+`volar.mass("supra.mass")` returns `volar mass --json`'s object: the total
+`mass`, the center of gravity `cg` and the `inertia` about it, in the units the
+file names (`units`, `derived_units`). `apparent=True` adds the mass and inertia
+of the air that moves with the wings (`apparent`, with each surface's share),
+which VOLAR and AVL add to the airplane's own for the modes:
+
+```python
+m = volar.mass("supra.mass", apparent=True)
+unit = m["units"]["mass"]["name"]
+print(m["mass"], unit, m["cg"], m["inertia"]["iyy"])
+print("air moving up and down with the wings:", m["apparent"]["mass"]["mzz"], unit)
+```
+
 `volar.check_sweep("sweep.toml")` returns `volar check --json`'s object for
 a sweep file (`status`, `points`, `error`, `mach_warnings`, `dropped_trims`,
 and `levels` when the sweep has `hq_category` and `hq_class`) without raising

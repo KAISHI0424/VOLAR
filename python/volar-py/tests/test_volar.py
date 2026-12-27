@@ -1834,7 +1834,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 52  # loop_margins, compare_tables, track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 53  # mass, loop_margins, compare_tables, track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -1931,7 +1931,7 @@ def readme_example(word):
     test here that runs it."""
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
     examples = [b.split("```")[0] for b in readme.replace("\r\n", "\n").split("```python\n")[1:]]
-    assert len(examples) == 7
+    assert len(examples) == 8
     [code] = [e for e in examples if word in e]
     return code
 
@@ -2398,7 +2398,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
     others = {n for n in dir(volar) if not n.startswith("_") and callable(getattr(volar, n))}
     others |= {f"Prepared.{m}" for m in dir(volar.Prepared) if not m.startswith("_") and callable(getattr(volar.Prepared, m))}
     assert others - {n for row in rows for n in row} == {
-        "Model", "Prepared", "load", "check", "check_sweep", "compare", "compare_tables", "sweep_points", "sweep_models", "track_modes", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
+        "Model", "Prepared", "load", "check", "check_sweep", "mass", "compare", "compare_tables", "sweep_points", "sweep_models", "track_modes", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
     }
 
 
@@ -2533,6 +2533,89 @@ def test_check_stub_follows_the_schema():
     ]:
         req, opt = dicts[stub][:2]
         assert req == set(item["required"]) == set(item["properties"]) and not opt, stub
+
+
+def test_mass_equals_the_cli(tmp_path, monkeypatch):
+    """`volar.mass` is `volar mass --json`'s object for every sample mass file,
+    with and without the air's; its refusals are the program's, with Python's
+    names for the options."""
+    monkeypatch.chdir(RUNS)
+
+    def cli(*args):
+        return json.loads(subprocess.run([VOLAR, "mass", "--json", *args], capture_output=True).stdout)
+
+    seen = []
+    for f in sorted(RUNS.glob("*.mass")):
+        got = volar.mass(f.name)
+        assert got == cli(f.name) and got["status"] == "loaded" and "apparent" not in got, f.name
+        if got["avl"] is None:
+            continue
+        air = volar.mass(f, apparent=True)
+        assert air == cli(str(f), "--apparent"), f.name
+        assert air["mass"] == got["mass"] and air["apparent"]["mass"]["mzz"] > 0, f.name
+        assert math.isclose(sum(s["mass"]["mzz"] for s in air["apparent"]["surfaces"]), air["apparent"]["mass"]["mzz"], rel_tol=1e-12)
+        seen.append(f.stem)
+    assert {"supra", "b737", "plane"} <= set(seen), seen
+
+    # Another model's reference point and air.
+    other = volar.mass("plane.mass", avl=pathlib.Path("supra.avl"), apparent=True)
+    assert other == cli("plane.mass", "--avl", "supra.avl", "--apparent") != volar.mass("plane.mass", apparent=True)
+
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(RUNS / "plane.mass", "alone.mass")
+    alone = volar.mass("alone.mass")
+    assert alone["avl"] is None and alone["reference_point"] == [0, 0, 0] and alone == cli("alone.mass")
+    pathlib.Path("zero.mass").write_text("1 0 0 0 1 1 1\n-1 0 0 0 1 1 1\nx y\n")
+    zero = volar.mass("zero.mass")
+    assert zero == cli("zero.mass") and zero["cg"] == [None] * 3 and zero["warnings"][0]["line"] == 3
+    pathlib.Path("bad.avl").write_text("bad\n0\nx\n")
+    for args, kwargs in [
+        (["gone.mass"], {}),
+        (["alone.mass", "--avl", "gone.avl"], {"avl": "gone.avl"}),
+        (["alone.mass", "--avl", "bad.avl"], {"avl": "bad.avl"}),
+        (["alone.mass", "--apparent"], {"apparent": True}),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.mass(args[0], **kwargs)
+        want = cli(*args)["error"]["message"]
+        assert str(e.value) == want.replace("--apparent", "apparent=True").replace("--avl FILE", "avl=FILE")
+    assert str(e.value) == "apparent=True needs the configuration: no alone.avl beside alone.mass; give avl=FILE"
+
+
+def test_readme_mass_example_runs(monkeypatch, capsys):
+    """The README's mass example runs and prints supra's numbers."""
+    monkeypatch.chdir(RUNS)
+    exec(readme_example("volar.mass("), {"volar": volar})
+    first, second = capsys.readouterr().out.splitlines()
+    m = json.loads(subprocess.run([VOLAR, "mass", "--json", "--apparent", "supra.mass"], capture_output=True).stdout)
+    unit = m["units"]["mass"]["name"]
+    assert first == f"{m['mass']} {unit} {m['cg']} {m['inertia']['iyy']}"
+    assert second == f"air moving up and down with the wings: {m['apparent']['mass']['mzz']} {unit}"
+
+
+def test_mass_stubs_follow_the_schema():
+    """`volar.mass`'s TypedDicts name docs/schema/mass.schema.json's keys."""
+    dicts = _stub_dicts()
+    schema = json.loads((ROOT / "docs" / "schema" / "mass.schema.json").read_text(encoding="utf-8"))["$defs"]
+
+    def follows(item, stub):
+        while "$ref" in item:
+            item = schema[item["$ref"].rsplit("/", 1)[1]]
+        req, opt = dicts[stub][:2]
+        assert req == set(item["required"]) and req | opt == set(item["properties"]), stub
+        return item["properties"]
+
+    loaded = follows(schema["loaded"], "_Mass")
+    follows(loaded["warnings"]["items"], "_FileWarning")
+    follows(loaded["inertia"], "_MassInertia")
+    for key, stub in [("units", "_MassUnits"), ("derived_units", "_MassDerivedUnits")]:
+        for q in follows(loaded[key], stub).values():
+            follows(q, "_MassQuantity")
+    air = follows(loaded["apparent"], "_Apparent")
+    share = follows(air["surfaces"]["items"], "_ApparentSurface")
+    for of in (air, share):
+        follows(of["mass"], "_ApparentMasses")
+        follows(of["inertia"], "_MassInertia")
 
 
 def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):

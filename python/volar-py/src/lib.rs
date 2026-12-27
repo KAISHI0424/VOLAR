@@ -3105,6 +3105,35 @@ fn check<'py>(
     py.import("json")?.getattr("loads")?.call1((text,))
 }
 
+/// A mass file's summary, as `volar mass --json` prints it: a dict with
+/// `file` (the path as given), `status` ("loaded"), `avl` (the model file
+/// that gave the reference point: `avl`, or the one of the mass file's name
+/// beside it; None without one), `mass`, `cg` and `inertia` (a dict with
+/// `ixx`, `iyy`, `izz`, `ixy`, `ixz` and `iyz`, about the center of gravity)
+/// in the file's named units, `reference_point`, `units` and `derived_units`
+/// (a dict with `name`, `name_bytes` and `value` for each quantity), `latin1`
+/// and `warnings` (a dict with `line` and `message` for each line AVL skips).
+/// With `apparent=True` also `apparent`, the apparent mass and inertia of the
+/// air around the model about the model file's origin: `mass`, `inertia` and
+/// `surfaces`, each surface's share. Raises ValueError for a file that can't
+/// be read.
+#[pyfunction]
+#[pyo3(signature = (path, *, avl=None, apparent=false))]
+fn mass<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    avl: Option<std::path::PathBuf>,
+    apparent: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let text = volar_cli::mass::file_json(&path, avl.as_deref(), apparent).map_err(|e| {
+        PyValueError::new_err(
+            e.replacen("--apparent needs", "apparent=True needs", 1)
+                .replace("give --avl FILE", "give avl=FILE"),
+        )
+    })?;
+    py.import("json")?.getattr("loads")?.call1((text,))
+}
+
 /// A sweep file's checks before solving, as `volar check --json FILE.toml`
 /// prints them: a dict with `file` (the path as given), `status` ("ok" or
 /// "error"), `points` (the point count; None when refused), `error`
@@ -5852,6 +5881,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(track_modes, m)?)?;
     m.add_function(wrap_pyfunction!(check, m)?)?;
     m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
+    m.add_function(wrap_pyfunction!(mass, m)?)?;
     m.add_function(wrap_pyfunction!(modes, m)?)?;
     m.add_function(wrap_pyfunction!(response, m)?)?;
     m.add_function(wrap_pyfunction!(frequency_response, m)?)?;

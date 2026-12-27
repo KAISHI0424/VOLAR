@@ -421,7 +421,10 @@ suite("mass hover and hints", () => {
       await new Promise((r) => setTimeout(r, 250));
     }
     assert.ok(/\. In SI units: [0-9.]+ kg, CG x /.test(tip), tip);
-    assert.ok(tip.endsWith("kg-m^2."), tip);
+    // T3216: and then the air's part.
+    const air =
+      " kg-m^2. The air around plane.avl adds (for the modes) an apparent mass, in slug, of mxx 0, myy 0.000320934, mzz 0.0213148, and about ";
+    assert.ok(tip.includes(air), tip);
   });
 
   // T2533: the g and rho SI hints on plane.mass (T2531).
