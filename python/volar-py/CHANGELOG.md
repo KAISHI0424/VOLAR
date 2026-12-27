@@ -98,7 +98,9 @@ New options:
   in `[sweep]` trim every point with a side file's drag and moments and
   Lock's wave drag.
 - Sweep files take the center of gravity as parameters: `X_cg`, `Y_cg` and
-  `Z_cg` (also in `volar.RUN_CASE_NAMES`).
+  `Z_cg` (also in `volar.RUN_CASE_NAMES`). A sweep over `Xref` or `CDp`, which
+  gave the same row at every point, moves them now when there is no run file,
+  and raises a `ValueError` with the name to sweep when there is one.
 - `progress=` in `volar.sweep`, `volar.sweep_csv` and `volar.rerun_failed`: a
   function told how far the run is, which can stop it.
 - A trim that stops because its control is only on surfaces without vortex

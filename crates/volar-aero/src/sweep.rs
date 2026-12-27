@@ -939,6 +939,44 @@ pub fn sweep_file_csv_models_with(
     fast: bool,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<String, SweepFileError> {
+    models_csv(
+        (sweep, false),
+        file,
+        mesh,
+        model_dir,
+        latin1,
+        base,
+        base_deldes,
+        axes,
+        fast,
+        progress,
+    )
+}
+
+/// The reference point and the drag of a base run case that AVL sets up from
+/// the `.avl` file's header (there is no run file, T3242) after `edited`'s
+/// header: a sweep of `Xref` or `CDp` then moves them, as editing the file
+/// does.
+fn from_header(edited: &volar_io::avl::AvlFile, xyz_ref: &mut [f64; 3], cdref: &mut f64) {
+    *xyz_ref = edited.header.xyz_ref;
+    *cdref = edited.header.cdp_used();
+}
+
+/// [`sweep_file_csv_models_with`]; `follows` for a base from the header
+/// ([`from_header`]).
+#[allow(clippy::too_many_arguments)]
+fn models_csv(
+    (sweep, follows): (&volar_io::sweep::SweepFile, bool),
+    file: &volar_io::avl::AvlFile,
+    mesh: &volar_geom::mesh::Mesh,
+    model_dir: &std::path::Path,
+    latin1: bool,
+    base: &crate::exec::CaseValues,
+    base_deldes: &[f64],
+    axes: AxisOptions,
+    fast: bool,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<String, SweepFileError> {
     use rayon::prelude::*;
     let controls = file.control_names();
     let designs = file.design_names();
@@ -983,6 +1021,13 @@ pub fn sweep_file_csv_models_with(
         &designs,
     )
     .map_err(SweepFileError::Bind)?;
+    let base_of = |edited: &volar_io::avl::AvlFile| {
+        let mut b = base.clone();
+        if follows {
+            from_header(edited, &mut b.xyz_ref, &mut b.cdo);
+        }
+        b
+    };
     let groups = geometry_groups(&model, &rows, &derived);
     let total = rows.len();
     type Solved = (
@@ -999,8 +1044,15 @@ pub fn sweep_file_csv_models_with(
             .iter()
             .map(|&i| run.iter().map(|&k| rows[i][k]).collect())
             .collect();
-        let bound = bind_rows(&run_params, values, base, base_deldes, &controls, &designs)
-            .expect("checked above");
+        let bound = bind_rows(
+            &run_params,
+            values,
+            &base_of(&edited),
+            base_deldes,
+            &controls,
+            &designs,
+        )
+        .expect("checked above");
         let refs = crate::exec::references(&edited.header);
         let (points, results) = match volar_geom::mesh::Mesh::from_avl(&edited, model_dir, latin1) {
             Ok(m) => {
@@ -1110,8 +1162,15 @@ pub fn sweep_file_csv_models_with(
                 .iter()
                 .map(|&i| run.iter().map(|&k| rows[i][k]).collect())
                 .collect();
-            let bound = bind_rows(&run_params, values, base, base_deldes, &controls, &designs)
-                .expect("checked above");
+            let bound = bind_rows(
+                &run_params,
+                values,
+                &base_of(&edited),
+                base_deldes,
+                &controls,
+                &designs,
+            )
+            .expect("checked above");
             let points: Vec<OperatingPoint> = bound
                 .iter()
                 .map(|(v, _)| v.point(&edited.header, axes))
@@ -1285,6 +1344,33 @@ fn check_lag_pairs(
     let pairs = sweep.mode_system.lag_pairs.iter();
     for (pair, &line) in pairs.zip(&sweep.lag_pair_lines) {
         if let Some(message) = volar_io::sweep::lag_pair_error(file, pair) {
+            return Err(SweepFileError::Bind(BindError { line, message }));
+        }
+    }
+    Ok(())
+}
+
+/// T3242: the paths that change nothing beside the base run case's own
+/// values ([`volar_io::sweep::held_refusal`]).
+fn check_held(
+    sweep: &volar_io::sweep::SweepFile,
+    case: &volar_io::case::Case,
+) -> Result<(), SweepFileError> {
+    let named = [case.avl.control_names(), case.avl.design_names()].concat();
+    let parameters = sweep.parameters.iter().map(|p| (&p.path, p.line));
+    let derived = sweep.derived.iter().map(|d| (&d.path, d.line));
+    let ir = sweep.case.unwrap_or(1);
+    let volar_io::case::RunFile::Read { tables, .. } = &case.run else {
+        return Ok(());
+    };
+    // A run case that is not there has its own error.
+    if ir > tables.nrun {
+        return Ok(());
+    }
+    for (path, line) in parameters.chain(derived) {
+        if !named.contains(&path.as_str())
+            && let Some(message) = volar_io::sweep::held_refusal(path, ir, &case.run_path)
+        {
             return Err(SweepFileError::Bind(BindError { line, message }));
         }
     }
@@ -1975,6 +2061,37 @@ pub fn sweep_file_csv_trimmed(
     polars: Option<&PolarBase>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<String, SweepFileError> {
+    trimmed_csv(
+        (sweep, false),
+        file,
+        mesh,
+        model_dir,
+        latin1,
+        base,
+        base_deldes,
+        axes,
+        modes,
+        polars,
+        progress,
+    )
+}
+
+/// [`sweep_file_csv_trimmed`]; `follows` for a base from the header
+/// ([`from_header`]).
+#[allow(clippy::too_many_arguments)]
+fn trimmed_csv(
+    (sweep, follows): (&volar_io::sweep::SweepFile, bool),
+    file: &volar_io::avl::AvlFile,
+    mesh: &volar_geom::mesh::Mesh,
+    model_dir: &std::path::Path,
+    latin1: bool,
+    base: &crate::exec::RunConstraints,
+    base_deldes: &[f64],
+    axes: AxisOptions,
+    modes: Option<&ModeBase>,
+    polars: Option<&PolarBase>,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<String, SweepFileError> {
     use crate::exec::{Session, TRIM_ITERATIONS, exec_with_setup};
     use rayon::prelude::*;
     use volar_io::run::tables::IVTOT;
@@ -2135,9 +2252,18 @@ pub fn sweep_file_csv_trimmed(
         Vec<String>,
     );
     let empty = vec![String::new(); n_sens + extra.len()];
+    // T3242: whether the points move what the base takes from the header.
+    let paths = (model.iter().map(|&k| &sweep.parameters[k].path))
+        .chain(sweep.derived.iter().map(|d| &d.path));
+    let held = volar_io::sweep::HELD_NAMES;
+    let follows = follows && { paths }.any(|p| held.iter().any(|(n, _)| n == p));
     // The run case and the design changes of a row.
     let row_case = |i: usize| {
         let mut c = base.clone();
+        if follows {
+            let edited = edited_model(sweep, file, &model, &rows[i], &derived[i]);
+            from_header(&edited, &mut c.xyz_ref, &mut c.cdref);
+        }
         let mut deldes = base_deldes.to_vec();
         for (slot, &x) in slots.iter().zip(&rows[i]) {
             if let Some(v) = direct(slot) {
@@ -3735,6 +3861,7 @@ pub fn sweep_models(path: &std::path::Path) -> Result<SweepModels, RunSweepError
             })));
         }
     }
+    check_held(&sweep, &case).map_err(RunSweepError::Sweep)?;
     let rows = sweep.points();
     let derived =
         derived_rows(&sweep, file, &controls, &designs, &rows).map_err(RunSweepError::Sweep)?;
@@ -4187,6 +4314,8 @@ fn run_parsed(
     }
     let (case, latin1) = load_model(&model, &mass, &run)?;
     check_lag_pairs(&sweep, &case.avl).map_err(RunSweepError::Sweep)?;
+    let follows = !matches!(case.run, volar_io::case::RunFile::Read { .. });
+    check_held(&sweep, &case).map_err(RunSweepError::Sweep)?;
     let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
     let mesh = volar_geom::mesh::Mesh::from_avl(&case.avl, model_dir, latin1).map_err(|e| {
         RunSweepError::Mesh {
@@ -4237,8 +4366,8 @@ fn run_parsed(
             }),
             _ => None,
         };
-        sweep_file_csv_trimmed(
-            &sweep,
+        trimmed_csv(
+            (&sweep, follows),
             &case.avl,
             &mesh,
             model_dir,
@@ -4266,8 +4395,17 @@ fn run_parsed(
         Err(e) => return Err(base_err(&e)),
     };
     let fast = fast.or(sweep.fast).unwrap_or(false);
-    let text = sweep_file_csv_models_with(
-        &sweep, &case.avl, &mesh, model_dir, latin1, &base, &deldes, axes, fast, progress,
+    let text = models_csv(
+        (&sweep, follows),
+        &case.avl,
+        &mesh,
+        model_dir,
+        latin1,
+        &base,
+        &deldes,
+        axes,
+        fast,
+        progress,
     )
     .map_err(RunSweepError::Sweep)?;
     Ok((sweep, text))

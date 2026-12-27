@@ -610,6 +610,63 @@ fn an_unknown_parameter_gets_volar_sweeps_message() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T3242: a header value that the base run case holds its own of is marked
+/// with `volar sweep`'s message, and one quick fix writes the run case's name;
+/// neither without a run file, nor for a case the file lacks.
+#[test]
+fn a_header_value_the_run_case_holds_is_marked() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-held-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.run"] {
+        std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let here = dir.join("s.toml");
+    let text = |path: &str, case: u32| {
+        format!(
+            "[sweep]\nmodel = \"plane.avl\"\ncase = {case}\n\n[[parameter]]\npath = \"{path}\"\n\
+             values = [0, 0.1]\n"
+        )
+    };
+    let uri = volar_lsp::diagnostics::path_to_uri(&here).unwrap();
+    let fixes = |t: &str| volar_lsp::sweep::sweep_fixes(t, &uri, Some(&here), 0, 9);
+    for (header, own) in [("Xref", "X_cg"), ("Yref", "Y_cg"), ("Zref", "Z_cg")] {
+        let t = text(header, 1);
+        let marks = sweep_diagnostics_at(&t, Some(&here));
+        assert_eq!(marks.len(), 1, "{marks:?}");
+        assert_eq!(marks[0].range.start.line, 4);
+        assert_eq!(marks[0].severity, Some(DiagnosticSeverity::ERROR));
+        assert_eq!(
+            marks[0].message,
+            volar_io::sweep::held_refusal(header, 1, std::path::Path::new("plane.run")).unwrap()
+        );
+        let [fix] = &fixes(&t)[..] else {
+            panic!("{:?}", fixes(&t));
+        };
+        assert_eq!(fix.is_preferred, Some(true));
+        assert_eq!(fix.diagnostics.as_deref(), Some(&marks[..]));
+        #[allow(clippy::mutable_key_type)]
+        let changes = fix.edit.clone().unwrap().changes.unwrap();
+        let [e] = &changes[&uri][..] else { panic!() };
+        assert_eq!((e.range.start.line, e.new_text.as_str()), (5, own));
+        assert_eq!((e.range.start.character, e.range.end.character), (8, 12));
+        assert!(sweep_diagnostics_at(&text(own, 1), Some(&here)).is_empty());
+    }
+    // A derived value too, and a case the file lacks has its own mark.
+    let derived = text("Sref", 1) + "\n[[derived]]\npath = \"Xref\"\nexpr = \"Sref / 10\"\n";
+    let marks = sweep_diagnostics_at(&derived, Some(&here));
+    assert_eq!(marks.len(), 1, "{marks:?}");
+    assert_eq!(marks[0].range.start.line, 8);
+    let missing = sweep_diagnostics_at(&text("Xref", 99), Some(&here));
+    assert!(!missing.is_empty() && missing.iter().all(|m| !m.message.contains("nothing")));
+    // Without the run file the sweep moves the header's value.
+    std::fs::remove_file(dir.join("plane.run")).unwrap();
+    for t in [text("Xref", 1), derived] {
+        assert!(sweep_diagnostics_at(&t, Some(&here)).is_empty());
+        assert!(fixes(&t).is_empty());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1926: a sensitivity path that names no value of the model gets
 /// `volar_io::avl::model_value`'s message on its line (T1944: each one, and
 /// beside a parameter's error, not instead of it).

@@ -193,9 +193,16 @@ fn parameter_fixes(
     in_range: &dyn Fn(usize) -> bool,
 ) -> Vec<lsp_types::CodeAction> {
     let paths = parameter_paths(s, path);
+    let holds = holding_run(s, path).is_some();
+    let named = model.map(|m| [m.control_names(), m.design_names()].concat());
+    let named = named.unwrap_or_default();
     let mut out = Vec::new();
     for p in &s.parameters {
-        if paths.contains(&p.path) {
+        // T3242: the run case's name for a header value it holds.
+        let mut held = volar_io::sweep::HELD_NAMES.iter();
+        let held = held.find(|(n, _)| holds && *n == p.path && !named.contains(n));
+        let own = held.map(|(_, own)| (*own).to_string());
+        if own.is_none() && paths.contains(&p.path) {
             continue;
         }
         // T2922: the name its refusal offers.
@@ -213,13 +220,14 @@ fn parameter_fixes(
             let l = lines[r].trim_start();
             l.starts_with("path") && l.contains(&quoted)
         });
+        let known = own.as_ref().map_or(&*paths, std::slice::from_ref);
         // T2612: from the header too, which the diagnostic marks.
         if let Some(row) = row.filter(|&r| in_range(r) || in_range(p.line - 1)) {
             out.extend(fixes_at(
                 lines,
                 (row, p.line - 1),
                 &p.path,
-                (&paths, meant),
+                (known, own.clone().or(meant)),
                 uri,
                 published,
             ));
@@ -3209,6 +3217,19 @@ fn target_error(name: &str, s: &SweepFile, path: Option<&std::path::Path>) -> Op
     ))
 }
 
+/// The run file of the sweep at `path` when its base run case is one of the
+/// file's, which holds its own `X_cg`, `Y_cg`, `Z_cg` and `CDo` (T3242).
+fn holding_run(s: &SweepFile, path: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+    let model = path?.with_file_name("").join(&s.model);
+    let [_, run] = used_files(s, path);
+    let run = run?;
+    let case = volar_io::case::load_with(&model, std::path::Path::new(""), &run).ok()?;
+    let volar_io::case::RunFile::Read { tables, .. } = case.run else {
+        return None;
+    };
+    (s.case.unwrap_or(1) <= tables.nrun).then_some(run)
+}
+
 /// T1925: the parameters and derived paths `volar sweep` refuses to bind,
 /// when the model beside the sweep file reads: each one's line and
 /// `volar sweep`'s message (T1945: every one, not only the first), in the
@@ -3268,7 +3289,15 @@ fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, 
         let message = volar_io::sweep::lag_pair_error(&avl, pair)?;
         Some((line, message))
     });
-    model.chain(derived).chain(plain).chain(lagged).collect()
+    // T3242: header values that the base run case holds its own of.
+    let run = holding_run(s, path);
+    let paths = (s.parameters.iter().map(|p| (&p.path, p.line)))
+        .chain(s.derived.iter().map(|d| (&d.path, d.line)));
+    let held = paths.filter(|(p, _)| !named(p)).filter_map(|(p, line)| {
+        let message = volar_io::sweep::held_refusal(p, s.case.unwrap_or(1), run.as_deref()?)?;
+        Some((line, message))
+    });
+    (model.chain(derived).chain(plain).chain(lagged).chain(held)).collect()
 }
 
 /// The mass and run files `volar sweep` reads for the sweep at `path`

@@ -1977,6 +1977,27 @@ pub fn target_refusal(name: &str, dropped: Option<&str>) -> String {
     }
 }
 
+/// The header values of the `.avl` file that a run case holds its own of,
+/// with the run-case name of each (T3242).
+pub const HELD_NAMES: [(&str, &str); 4] = [
+    ("Xref", "X_cg"),
+    ("Yref", "Y_cg"),
+    ("Zref", "Z_cg"),
+    ("CDp", "CDo"),
+];
+
+/// Why a sweep refuses the header value `path` (T3242): the base run case
+/// `case` (from 1) of the run file `run` has its own, which AVL takes, so
+/// that every point would be the same. `None` for any other path.
+#[must_use]
+pub fn held_refusal(path: &str, case: usize, run: &std::path::Path) -> Option<String> {
+    let (_, own) = HELD_NAMES.iter().find(|(p, _)| *p == path)?;
+    let run = run.file_name().unwrap_or_default().to_string_lossy();
+    Some(format!(
+        "`{path}` changes nothing here: run case {case} of {run} has its own, `{own}`; sweep `{own}` instead"
+    ))
+}
+
 /// Why a sweep file's parameter `name` is refused when it names nothing in
 /// a model with these `controls` and `designs` (T2921), with the name meant
 /// ([`parameter_meant`]).

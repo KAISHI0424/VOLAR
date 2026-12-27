@@ -715,8 +715,10 @@ path edits the `.avl` file. The points are grouped by their model values;
 each group's edited file is meshed once and its states solved as before,
 the groups in parallel. Each row equals the run-case sweep of that
 group's edited file bit for bit. `Mach` stays the run case's Mach number
-(run-case names come first), and a run case's own values (its `X_cg`)
-still win over the header's, as in AVL. A geometry that can't be built
+(run-case names come first). Beside a run file `Xref`, `Yref`, `Zref` and
+`CDp` would change nothing, since AVL takes the run case's own `X_cg`, `Y_cg`,
+`Z_cg` and `CDo`: such a sweep is refused with the name to sweep instead.
+Without a run file each point takes the edited header's (`sweep_header.rs`). A geometry that can't be built
 gives its rows the error `geometry: <message>` on one line. Tests:
 `crates/volar-aero/tests/sweep_geometry.rs`.
 
