@@ -16,7 +16,10 @@ with their `labels` are counted by machine too.
 `main` is the look after each merge that CLAUDE.md asks for: the state of each
 Mac job of `main`'s last three commits, from GitHub or from a saved file. It
 ends with exit code 1 when a job's newest run failed or was dropped: a later
-commit holds the ones before it, so its run stands for theirs too.
+commit holds the ones before it, so its run stands for theirs too. From GitHub
+it also lists the warnings that any job of the newest commit left though it
+passed, the Mac ones or not, such as a coverage report that lacks some test
+programs; those don't change the exit code.
 
 VOLAR_CI_REPO names another repository than KAISHI0424/VOLAR.
 """
@@ -94,6 +97,26 @@ def fetch_main(commits=3, repo=REPO):
         if sha in last:
             found += [{**j, "commit": sha} for j in mac_jobs(repo, workflow, run)]
     return found
+
+
+def warnings(sha, repo=REPO):
+    """The warnings of the jobs of commit `sha` that passed: `(words, jobs' names)`, those with the same first sentence once."""
+    found = {}
+    for run in pages(f"{repo}/commits/{sha}/check-runs?filter=latest", "check_runs"):
+        if run["conclusion"] != "success" or not run["output"]["annotations_count"]:
+            continue
+        for a in api(f"{repo}/check-runs/{run['id']}/annotations"):
+            if a.get("annotation_level") != "notice":
+                words = " ".join(a["message"].split()).split(". ")[0].rstrip(".")
+                names = found.setdefault(words, [])
+                if run["name"] not in names:
+                    names.append(run["name"])
+    return [(words, sorted(names)) for words, names in sorted(found.items())]
+
+
+def report_warnings(sha, found):
+    lines = [f"Warnings of jobs that passed on {sha[:7]}: {len(found) or 'none'}."]
+    return "\n".join(lines + [f"  {words}: {', '.join(names)}" for words, names in found])
 
 
 def state(job):
@@ -235,6 +258,9 @@ def main(args):
             jobs = fetch_main()
         text, look = report_main(jobs)
         print(text)
+        if len(args) == 1 and jobs:
+            newest = jobs[-1]["commit"]
+            print(report_warnings(newest, warnings(newest)))
         sys.exit(1 if look else 0)
     else:
         sys.exit(__doc__)

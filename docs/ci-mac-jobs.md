@@ -22,7 +22,8 @@ machine build the packages for both kinds of Mac, and each machine tests the
 one it can run.
 
 After a merge, look at `main`'s Mac jobs (`tools/mac_jobs.py main` lists
-them): retry a dropped one, and fix a real
+them, and the warnings that any job of the newest merge left though it
+passed): retry a dropped one, and fix a real
 failure before the next merge. A new merge cancels the run of the one before;
 its own run then covers both.
 
