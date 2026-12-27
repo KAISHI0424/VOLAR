@@ -294,6 +294,36 @@
       ],
       "additionalProperties": false
     },
+    "refusals": {
+      "type": "array",
+      "minItems": 1,
+      "description": "T3251: only with refusal: it, and then from the top every other refused table, path, sensitivity and lag pair, as the errors of volar check --json.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "line",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
     "dropped_trims": {
       "type": "array",
       "description": "T2354: each swept path whose trim in the base run case the sweep drops (it sets the variable directly at each point), with the note the VS Code editor gives it; always there, empty when none is.",

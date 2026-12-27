@@ -675,7 +675,9 @@ pub fn wrong_parameter(text: &str, dir: &std::path::Path) -> Option<WrongParamet
 /// refused, each at its line (T3078): what [`parse_sweep_beside`] (with the
 /// file's folder `dir`; without it [`parse_sweep`]) refuses the file with
 /// first, then the others from the top. With `dir` those whose names the model
-/// beside the file does not know are among them. An expression with the name
+/// beside the file does not know are among them, those that would change
+/// nothing beside its run case ([`SweepFile::held_refusals`]) and, of both
+/// kinds, the `[output]` sensitivities and `lag_pairs` (T3251). An expression with the name
 /// of a parameter that is itself refused is not told for that. Empty for a
 /// file without any; a file that can't be read as a sweep at all has that one
 /// refusal.
@@ -698,6 +700,7 @@ pub fn sweep_refusals(text: &str, dir: Option<&std::path::Path>) -> Vec<SweepErr
     if let Some(b) = &beside {
         all.extend(b.unknown_names(&file));
     }
+    all.extend(dir.map_or(Vec::new(), |d| held_beside(&file, d)));
     // The first stays the first: it is what the commands stop with.
     let first = usize::from(!faults.list.is_empty());
     all[first..].sort_by_key(|e| e.line);
@@ -757,8 +760,54 @@ struct Fault {
     expression: Option<String>,
 }
 
+impl SweepFile {
+    /// The paths of this sweep, over the base run case of `case`, that would
+    /// change nothing beside the run case's own values (T3242, T3244), each at
+    /// its line and in the order the commands refuse them: the sensitivities
+    /// ([`held_sensitivity`]), the parameters and the `[[derived]]` paths
+    /// ([`held_refusal`]). None without a run file, or when it lacks the run
+    /// case, which has an error of its own.
+    #[must_use]
+    pub fn held_refusals(&self, case: &crate::case::Case) -> Vec<SweepError> {
+        let ir = self.case.unwrap_or(1);
+        let crate::case::RunFile::Read { tables, .. } = &case.run else {
+            return Vec::new();
+        };
+        if ir > tables.nrun {
+            return Vec::new();
+        }
+        let run = &case.run_path;
+        let named = [case.avl.control_names(), case.avl.design_names()].concat();
+        let slopes = (self.sensitivities.iter())
+            .zip(&self.sensitivity_lines)
+            .filter_map(|(path, &line)| Some((line, held_sensitivity(path, ir, run)?)));
+        let parameters = self.parameters.iter().map(|p| (&p.path, p.line));
+        let derived = self.derived.iter().map(|d| (&d.path, d.line));
+        let swept = parameters
+            .chain(derived)
+            .filter(|(path, _)| !named.contains(&path.as_str()))
+            .filter_map(|(path, line)| Some((line, held_refusal(path, ir, run)?)));
+        slopes
+            .chain(swept)
+            .map(|(line, message)| SweepError { line, message })
+            .collect()
+    }
+}
+
 /// The model beside a sweep file.
 struct Beside(crate::avl::AvlFile);
+
+/// [`SweepFile::held_refusals`] of the sweep file `file` in the folder `dir`,
+/// over the run file it names or the model's own.
+fn held_beside(file: &SweepFile, dir: &std::path::Path) -> Vec<SweepError> {
+    let model = dir.join(&file.model);
+    let run = match &file.run {
+        Some(name) => dir.join(name),
+        None => crate::case::companion_path(&model, "run"),
+    };
+    crate::case::load_with(&model, std::path::Path::new(""), &run)
+        .map_or(Vec::new(), |case| file.held_refusals(&case))
+}
 
 /// The model that the sweep file `file` in the folder `dir` names, when it
 /// reads.
@@ -789,7 +838,8 @@ impl Beside {
     }
 
     /// The parameters and derived paths of `file` that name nothing that can
-    /// be set, as `volar sweep` refuses them.
+    /// be set, its sensitivities to nothing and its `lag_pairs` with a surface
+    /// that is not there (T3251), as `volar sweep` refuses them.
     fn unknown_names(&self, file: &SweepFile) -> Vec<SweepError> {
         let parameters = file.parameters.iter().filter_map(|p| {
             let message = self.unknown(&p.path)?;
@@ -809,7 +859,22 @@ impl Beside {
                 message,
             })
         });
-        parameters.chain(derived).collect()
+        let sensitivities = (file.sensitivities.iter())
+            .zip(&file.sensitivity_lines)
+            .filter_map(|(path, &line)| {
+                let message = crate::avl::model_value(&self.0, path).err()?;
+                Some(SweepError { line, message })
+            });
+        let pairs = (file.mode_system.lag_pairs.iter())
+            .zip(&file.lag_pair_lines)
+            .filter_map(|(pair, &line)| {
+                let message = lag_pair_error(&self.0, pair)?;
+                Some(SweepError { line, message })
+            });
+        (parameters.chain(derived))
+            .chain(sensitivities)
+            .chain(pairs)
+            .collect()
     }
 
     /// [`wrong_parameter`] of the refused `expression`, with the paths `names`

@@ -1350,38 +1350,22 @@ fn check_lag_pairs(
     Ok(())
 }
 
-/// T3242: the paths that change nothing beside the base run case's own
-/// values ([`volar_io::sweep::held_refusal`]).
+/// T3242: the first path that changes nothing beside the base run case's own
+/// values ([`volar_io::sweep::SweepFile::held_refusals`]).
 fn check_held(
     sweep: &volar_io::sweep::SweepFile,
     case: &volar_io::case::Case,
 ) -> Result<(), SweepFileError> {
-    let named = [case.avl.control_names(), case.avl.design_names()].concat();
-    let parameters = sweep.parameters.iter().map(|p| (&p.path, p.line));
-    let derived = sweep.derived.iter().map(|d| (&d.path, d.line));
-    let ir = sweep.case.unwrap_or(1);
-    let volar_io::case::RunFile::Read { tables, .. } = &case.run else {
-        return Ok(());
-    };
-    // A run case that is not there has its own error.
-    if ir > tables.nrun {
-        return Ok(());
-    }
-    // T3244: and the sensitivities to them, which would all be 0.
-    let slopes = sweep.sensitivities.iter().zip(&sweep.sensitivity_lines);
-    for (path, &line) in slopes {
-        if let Some(message) = volar_io::sweep::held_sensitivity(path, ir, &case.run_path) {
-            return Err(SweepFileError::Bind(BindError { line, message }));
-        }
-    }
-    for (path, line) in parameters.chain(derived) {
-        if !named.contains(&path.as_str())
-            && let Some(message) = volar_io::sweep::held_refusal(path, ir, &case.run_path)
-        {
-            return Err(SweepFileError::Bind(BindError { line, message }));
-        }
-    }
-    Ok(())
+    sweep
+        .held_refusals(case)
+        .into_iter()
+        .next()
+        .map_or(Ok(()), |e| {
+            Err(SweepFileError::Bind(BindError {
+                line: e.line,
+                message: e.message,
+            }))
+        })
 }
 
 /// The `[output]` sensitivity paths with the default step, after checking

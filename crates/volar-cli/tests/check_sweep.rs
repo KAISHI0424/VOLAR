@@ -272,9 +272,24 @@ fn every_refused_table_has_a_line() {
     let lines: String = want.iter().map(line).collect();
     assert_eq!(
         volar(&dir, &["check", "s.toml"]),
-        (Some(1), String::new(), lines)
+        (Some(1), String::new(), lines.clone())
     );
-    assert_eq!(dry_run_refusal(&dir), format!("line 13: {}\n", want[0].1));
+    // T3251: the dry run tells the same, the run itself the first alone.
+    let told = lines.replace("volar check: ", "volar sweep: ");
+    for (args, told) in [
+        (&["sweep", "s.toml", "--dry-run"][..], told.as_str()),
+        (&["sweep", "s.toml", "--dry-run", "--json"], &told),
+        (
+            &["sweep", "s.toml"],
+            told.split_inclusive('\n').next().unwrap(),
+        ),
+    ] {
+        assert_eq!(
+            volar(&dir, args),
+            (Some(1), String::new(), told.to_string()),
+            "{args:?}"
+        );
+    }
     let (code, out, err) = volar(&dir, &["check", "s.toml", "--json"]);
     assert_eq!((code, err), (Some(1), String::new()));
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
@@ -291,6 +306,113 @@ fn every_refused_table_has_a_line() {
         .map(|l| l.split(": ").nth(1).unwrap())
         .collect();
     assert_eq!(numbers, ["line 11", "line 6"], "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3251: header values that the run case holds its own of, sensitivities
+/// and lag pairs to nothing are all told too, by the check and the dry run,
+/// after what the run stops with; a file with one of them has that one line.
+#[test]
+fn every_held_or_unknown_path_has_a_line() {
+    let dir = folder("held");
+    let held = |path: &str, own: &str| {
+        format!("`{path}` changes nothing here: run case 1 of sub.run has its own, `{own}`")
+    };
+    let values = "path = \"alpha\"\nvalues = [-2, 0, 4]\n";
+    let more = format!(
+        "{values}\n[[parameter]]\npath = \"Xref\"\nvalues = [0, 1]\n\n\
+         [[parameter]]\npath = \"rate\"\nvalues = [1]\n\n\
+         [[derived]]\npath = \"CDp\"\nexpr = \"alpha / 100\"\n"
+    );
+    let output = "columns = [\"CL\"]\nsensitivities = [\"Sref\", \"Mach\", \"Srf\"]\n";
+    let text = (BASE.replace(values, &more)).replace("columns = [\"CL\"]\n", output);
+    std::fs::write(dir.join("s.toml"), &text).unwrap();
+    let line_of = |s: &str| 1 + text.lines().position(|l| l.contains(s)).unwrap();
+    let want = [
+        // What the run stops with: the sensitivities come before the paths.
+        (
+            line_of("sensitivities"),
+            format!("{}; leave it out", held("Mach", "Mach")),
+        ),
+        (
+            line_of("\"Xref\"") - 1,
+            format!("{}; sweep `X_cg` instead", held("Xref", "X_cg")),
+        ),
+        (
+            line_of("\"rate\"") - 1,
+            "`rate` is not a run-case variable, control or design variable".to_string(),
+        ),
+        (
+            line_of("\"CDp\"") - 1,
+            format!("{}; sweep `CDo` instead", held("CDp", "CDo")),
+        ),
+        (
+            line_of("sensitivities"),
+            volar_io::avl::model_value(
+                &volar_io::avl::parse_avl(&std::fs::read_to_string(dir.join("sub.avl")).unwrap())
+                    .unwrap(),
+                "Srf",
+            )
+            .unwrap_err(),
+        ),
+    ];
+    let lines = |who: &str| -> String {
+        let line = |(n, m): &(usize, String)| format!("volar {who}: line {n}: {m}\n");
+        want.iter().map(line).collect()
+    };
+    let failed = |err: String| (Some(1), String::new(), err);
+    assert_eq!(volar(&dir, &["check", "s.toml"]), failed(lines("check")));
+    let dry = ["sweep", "s.toml", "--dry-run"];
+    assert_eq!(volar(&dir, &dry), failed(lines("sweep")));
+    let first = lines("sweep")
+        .split_inclusive('\n')
+        .next()
+        .map(String::from);
+    assert_eq!(volar(&dir, &["sweep", "s.toml"]), failed(first.unwrap()));
+    // The JSON of both: the points of the dry run are there all the same.
+    let errors = want.map(|(n, m)| serde_json::json!({"line": n, "message": m}));
+    let json = |args: &[&str]| -> (Option<i32>, serde_json::Value) {
+        let (code, out, err) = volar(&dir, &[args, &["--json"]].concat());
+        assert_eq!(err, "", "{args:?}");
+        (code, serde_json::from_str(&out).unwrap())
+    };
+    let (code, v) = json(&["check", "s.toml"]);
+    assert_eq!((code, &v["error"]), (Some(1), &errors[0]));
+    assert_eq!(v["errors"], serde_json::json!(errors));
+    let (code, v) = json(&dry);
+    assert_eq!((code, &v["refusal"]), (Some(0), &errors[0]));
+    assert_eq!(v["refusals"], serde_json::json!(errors));
+    assert_eq!(v["points"].as_array().unwrap().len(), 6);
+    // Without the run file the header's own values are swept: two are left.
+    let alone = text.replace("run = \"sub.run\"\ncase = 1\n", "");
+    std::fs::write(dir.join("s.toml"), &alone).unwrap();
+    std::fs::rename(dir.join("sub.run"), dir.join("other.run")).unwrap();
+    let (_, v) = json(&["check", "s.toml"]);
+    let told: Vec<&serde_json::Value> = (v["errors"].as_array().unwrap().iter())
+        .map(|e| &e["message"])
+        .collect();
+    assert_eq!(told, [&errors[4]["message"], &errors[2]["message"]]);
+    // One such path: one line, which the run says too.
+    std::fs::rename(dir.join("other.run"), dir.join("sub.run")).unwrap();
+    let one = BASE.replace("\"alpha\"", "\"Yref\"");
+    std::fs::write(dir.join("s.toml"), &one).unwrap();
+    let line = format!("line 6: {}; sweep `Y_cg` instead\n", held("Yref", "Y_cg"));
+    assert_eq!(dry_run_refusal(&dir), line);
+    let (code, _, err) = volar(&dir, &["sweep", "s.toml"]);
+    assert_eq!((code, err), (Some(1), format!("volar sweep: {line}")));
+    let (_, _, err) = volar(&dir, &["check", "s.toml"]);
+    assert_eq!(err, format!("volar check: {line}"));
+    // A lag pair with a surface that is not there, beside another refusal.
+    let pair = BASE.replace("\"alpha\"", "\"alhpa\"").replace(
+        "columns = [\"CL\"]",
+        "rate_terms = true\nlag_pairs = [\"Wng:Tail\"]\ncolumns = [\"CL\"]",
+    );
+    std::fs::write(dir.join("s.toml"), &pair).unwrap();
+    let (_, _, err) = volar(&dir, &["check", "s.toml"]);
+    let numbers: Vec<&str> = (err.lines())
+        .map(|l| l.split(": ").nth(1).unwrap())
+        .collect();
+    assert_eq!(numbers, ["line 12", "line 6"], "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

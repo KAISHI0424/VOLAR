@@ -210,7 +210,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `status` | string | `ok` (exit code 0) or `error` (exit code 1) |
 | `points` | number or null | The point count; null when refused |
 | `error` | object or null | The first refusal: `line` (from the message's `line N: `, or null) and `message` (the rest); null when it passes |
-| `errors` | array | `error`, and then from the top every other refused `[[parameter]]` and `[[derived]]` table (T3078), in the same form; empty when it passes |
+| `errors` | array | `error`, and then from the top every other refused `[[parameter]]` and `[[derived]]` table (T3078), sensitivity and lag pair (T3251), in the same form; empty when it passes |
 | `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
 | `dropped_trims` | array | `{path, message}` for each swept path whose trim in the base run case the sweep drops (T2364), as `volar sweep --dry-run --json` lists them; a note, not a refusal |
 | `uses` | object | Only when a sweep passes (T3084): what the text's indented lines name: the `model`, `mass` and `run` files (null for a companion that does not exist), the base run `case`, the section `polars` (null, or `file` as the sweep names it, `path` as `model` is given (T3094), `karman_tsien` and `wave_drag`) and `mode_system` (`approximate`, `rate_terms`, `lag` and `lag_pairs`, as `volar modes` takes them) |
@@ -1139,7 +1139,9 @@ before its first point, such as for a path, column or run case the model
 does not have or a model that does not parse: `{"line", "message"}`, the
 line `null` when the message names none, as `volar check --json`'s `error`;
 the points are given all the same (the text `--dry-run` refuses such a file
-with that message, exit code 1).
+with that message, exit code 1). With it `refusals` (T3251) lists it and
+then every other refusal, as `volar check --json`'s `errors` (the text has a
+line for each).
 `mach_warnings` (T2207) holds one `{"point", "message"}` per point (from
 1) whose `Mach` parameter value is outside 0 <= Mach < 1, the failure the
 run will give it (the text `--dry-run` warns of them on stderr, T2206);

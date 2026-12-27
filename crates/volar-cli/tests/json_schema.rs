@@ -5390,6 +5390,16 @@ fn sweep_dry_run_output() {
         let v = volar(&dir, &["sweep", "sweep.toml", "--dry-run", "--json"]);
         assert_eq!(check_against(&v, &s), None, "{v}");
         assert_eq!(v["refusal"]["line"], line, "{v}");
+        // T3251: `refusals` has it first.
+        assert_eq!(v["refusals"], serde_json::json!([v["refusal"]]), "{v}");
+        for wrong in [serde_json::json!([]), v["refusal"].clone(), Value::Null] {
+            let mut bad = v.clone();
+            bad["refusals"] = wrong;
+            assert!(check_against(&bad, &s).is_some(), "refusals");
+        }
+        let mut bad = v.clone();
+        bad["refusals"][0].as_object_mut().unwrap().remove("line");
+        assert!(check_against(&bad, &s).is_some(), "refusals without a line");
         for (key, wrong) in [("line", serde_json::json!(0)), ("message", Value::Null)] {
             let mut bad = v.clone();
             bad["refusal"][key] = wrong;

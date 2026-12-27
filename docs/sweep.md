@@ -181,8 +181,9 @@ have, and a name that is no run-case, control or design variable. The
 VS Code editor marks the same problems on their lines while you type
 (`docs/vscode-model.md`).
 
-`volar sweep` stops with the first refusal. `volar check` tells it and then,
-from the top, every other `[[parameter]]` and `[[derived]]` table that is
+`volar sweep` stops with the first refusal. `volar check` and `volar sweep
+--dry-run` (T3251) tell it and then, from the top, every other
+`[[parameter]]` and `[[derived]]` table, sensitivity and lag pair that is
 refused, unequal counts and the first fault of `[output]` (T3078,
 `volar_io::sweep::sweep_refusals`), one line each, and the editor marks them
 all, each with its own quick fix (T3082). An expression is not told for the name of a parameter that is itself

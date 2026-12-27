@@ -4102,7 +4102,7 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     """`volar.check_sweep`'s and `volar.sweep_points`' TypedDicts, nested
     ones too, have the keys and enum values of check-sweep.schema.json and
     sweep-dry-run.schema.json (`sweep_points` leaves out only the dry
-    run's optional `derived_error` and `refusal`), and the dicts returned
+    run's optional `derived_error`, `refusal` and `refusals`), and the dicts returned
     fit them."""
     folder = ROOT / "docs" / "schema"
     dicts = _stub_dicts()
@@ -4127,7 +4127,7 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     req, opt, _ = dicts["_SweepPoints"]
     assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag"}
     # Both are a ValueError in Python (T1934, T2781), never a key.
-    assert set(dry["properties"]) - req - opt == {"derived_error", "refusal"}
+    assert set(dry["properties"]) - req - opt == {"derived_error", "refusal", "refusals"}
     for schema, key, stub in [
         (check, "error", "_CheckError"),
         (check, "errors", "_CheckError"),
