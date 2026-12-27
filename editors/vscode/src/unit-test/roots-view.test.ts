@@ -598,6 +598,52 @@ test("T3290: a sweep's damping, frequency and sigma against its value", async ()
     ["4:-1"],
     ["2:-1", "1:-1", "0:0"],
   ]);
+  // T3374: a mode of two real roots goes on as one motion, in the column that
+  // holds its oscillation: 5, then sqrt(4 * 9) = 6 and sqrt(2 * 18) = 6, and no
+  // more where one root grows. A phugoid's line ends, as a mode without a name's.
+  const split = {
+    gain: [1, 2, 3, 4],
+    re1: [-3, -4, -2, 1],
+    im1: [-4, 0, 0, 0],
+    re2: [-3, -9, -18, -30],
+    im2: [4, 0, 0, 0],
+    re3: [-5, -5, -5, -5],
+    im3: [0, 0, 0, 0],
+  };
+  const linesOf = (key: string, name: string | null, columns: Record<string, number[]> = split) => {
+    const names = [name, name, "roll"].map((n) => [1, 2, 3, 4].map(() => n));
+    const all = sweepCurves({ case: 1, parameter: "gain", columns: Object.keys(columns), series: columns, names });
+    return (lowerCurves(all, key) as Lower).lines.map((l) => l.map((p) => [p.value, p.y, all.dots[p.dot].mode]));
+  };
+  for (const name of ["dutch_roll", "short_period"]) {
+    assert.deepStrictEqual(linesOf("frequency", name), [
+      [
+        [1, 5, 2],
+        [2, 6, 2],
+        [3, 6, 2],
+      ],
+    ]);
+    assert.deepStrictEqual(linesOf("damping", name), [
+      [
+        [1, 0.6, 2],
+        [2, 13 / 12, 2],
+        [3, 20 / 12, 2],
+      ],
+    ]);
+    // Never an oscillation: one line, of the first of the two.
+    const real = { ...split, re1: [-1, -4, -2, 1], im1: [0, 0, 0, 0], re2: [-4, -9, -18, -30], im2: [0, 0, 0, 0] };
+    assert.deepStrictEqual(linesOf("frequency", name, real), [
+      [
+        [1, 2, 1],
+        [2, 6, 1],
+        [3, 6, 1],
+      ],
+    ]);
+  }
+  for (const name of ["phugoid", null]) {
+    assert.deepStrictEqual(linesOf("frequency", name), [[[1, 5, 2]]]);
+  }
+  assert.strictEqual(linesOf("sigma", "dutch_roll").length, 3);
   // One value only, and no oscillation at all: axes with room.
   const one = { gain: [2], re1: [0], im1: [0] };
   const { lines, x, y } = lowerCurves(

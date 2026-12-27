@@ -439,7 +439,8 @@ other run, a small circle.
 of gravity (the case trimmed again at each place), or the gain of a damper from a state to a control, as `volar locus` works them out; a
 hover on a dot shows its value and the name of the mode there. **Plot under it**
 draws each mode's damping ratio, natural frequency or sigma against the swept
-value. Where a mode turns unstable or stable there is a ring, and the heading
+value (of a short period or Dutch roll that is two real roots, the two as one
+motion's). Where a mode turns unstable or stable there is a ring, and the heading
 says the value. With section polars (`volar.sectionPolars`), **trim each speed**
 trims the case again at every speed (`volar locus --trim-each`), without the
 rings. **Save eigenvalue file** writes the curves' roots, or without a sweep

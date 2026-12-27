@@ -261,6 +261,26 @@ export function levelSpans(curves) {
   });
 }
 
+/**
+ * T3372: where dot `p` of `dots` (sweepCurves') is one of the two real roots
+ * of a short period or Dutch roll at its value: the two as one motion,
+ * `{frequency, damping}`, and `other`, the other root's dot. Null for any
+ * other dot, and when one of the two grows or is zero.
+ */
+export function pairOf(dots, p) {
+  const real = (d) => Math.abs(d.im) <= 1e-4;
+  if (!["short_period", "dutch_roll"].includes(p.name) || !real(p)) {
+    return null;
+  }
+  const others = dots.filter((d) => d !== p && d.name === p.name && d.value === p.value && real(d));
+  const product = others.length === 1 ? p.re * others[0].re : 0;
+  if (!(product > 0)) {
+    return null;
+  }
+  const frequency = Math.sqrt(product);
+  return { frequency, damping: -(p.re + others[0].re) / (2 * frequency), other: others[0] };
+}
+
 /** T3290: what the plot under a sweep's curves can draw against the swept value: its key, its name and each root's number (null for none: a real root doesn't oscillate). */
 export const LOWER = [
   ["damping", "damping ratio", (p) => (p.im > 1e-4 ? -p.re / Math.hypot(p.re, p.im) : null)],
@@ -274,14 +294,26 @@ export const LOWER = [
  * one mode over values that follow each other (`dot` the index of its root in
  * `curves.dots`), broken where the mode has no number, the `x` and `y`
  * axes, with 0 on the latter, and `marks` (T3294), `{value, y}` where a mode
- * turns unstable or stable.
+ * turns unstable or stable. T3374: a line of the damping ratio or frequency
+ * goes on where its mode is two real roots, with the numbers of the two as
+ * one motion, once for the two.
  */
 export function lowerCurves(curves, key) {
   const [, name, number] = LOWER.find(([k]) => k === key);
   const lines = [];
   let last = null;
+  const oscillates = (mode, name) => curves.dots.some((d) => d.mode === mode && d.name === name && d.im > 1e-4);
+  /** The pair's number at the root in the column of its oscillation, else in the first; null at the other. */
+  const paired = (p) => {
+    const pair = key === "sigma" ? null : pairOf(curves.dots, p);
+    if (pair === null) {
+      return null;
+    }
+    const [own, others] = [p, pair.other].map((d) => oscillates(d.mode, p.name));
+    return (own === others ? p.mode < pair.other.mode : own) ? pair[key] : null;
+  };
   curves.dots.forEach((p, dot) => {
-    const y = number(p);
+    const y = number(p) ?? paired(p);
     if (y === null) {
       return;
     }

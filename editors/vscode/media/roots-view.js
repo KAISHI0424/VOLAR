@@ -12,6 +12,7 @@ import {
   hertzAxis,
   levelSpans,
   lowerCurves,
+  pairOf,
   numbered,
   rootAxes,
 } from "./roots.js";
@@ -321,19 +322,13 @@ export function rootLines(n, r, apart = "") {
 /** T3285: the hover text of dot `p` of `curves` (sweepCurves), with its mode's name (T3289). */
 export function curveLines(curves, p) {
   const frequency = Math.hypot(p.re, p.im);
-  // T3372: the other real root of its mode at this value.
-  const real = (d) => Math.abs(d.im) <= 1e-4;
-  const others =
-    ["short_period", "dutch_roll"].includes(p.name) && real(p)
-      ? (curves.dots ?? []).filter((d) => d !== p && d.name === p.name && d.value === p.value && real(d))
-      : [];
-  const w = others.length === 1 ? Math.sqrt(p.re * others[0].re) : Number.NaN;
+  const pair = pairOf(curves.dots ?? [], p);
   return [
     `Case ${curves.case}, ${curves.name} ${short(p.value)}${typeof p.name === "string" ? `: ${modeName(p)}` : ""}`,
     `sigma ${short(p.re)} 1/s, omega ${short(p.im)} rad/s`,
     ...(p.im > 1e-4
       ? [`natural frequency ${short(frequency)} rad/s`, `damping ratio ${short(-p.re / frequency)}`]
-      : oneMotion(w, -(p.re + others[0]?.re) / (2 * w))),
+      : oneMotion(pair?.frequency, pair?.damping)),
     ...(p.level === null || p.level === undefined ? [] : [LEVELS[p.level][1]]),
   ];
 }
