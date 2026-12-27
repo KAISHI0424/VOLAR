@@ -42,7 +42,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar check refused.avl` | AVL refuses the file | 1 |
 | `volar check --json refused.avl` | AVL refuses the file (the JSON says so) | 1 |
 | `volar check stops.avl` | Loads, but AVL stops on the blank value in `stops.run` | 1 |
-| `volar check --json stops.avl` | Loads; the JSON output doesn't read the `.run` file | 0 |
+| `volar check --json stops.avl` | Loads; AVL would stop on its `.run` file (the JSON's `run.error`) | 1 |
 | `volar check vanilla.avl testdes.avl` | Two files that load | 0 |
 | `volar check vanilla.avl refused.avl` | The worst of the files' codes | 1 |
 | `volar check vanilla.avl testdes.avl --avl-text` | AVL's text is one file's | 2 |

@@ -671,6 +671,23 @@ class _NoWakeLagPairs(TypedDict):
     surfaces: int
     lag_pairs: list[list[str]]
 
+# parameters: the .avl file's values of what the case leaves out, by name.
+class _LeftOut(TypedDict):
+    line: int
+    case: int
+    message: str
+    parameters: dict[str, Optional[float]]
+
+class _CheckRunBase(TypedDict):
+    file: str
+    cases: int
+    warnings: list[_FileWarning]
+    left_out: list[_LeftOut]
+
+class _CheckRun(_CheckRunBase, total=False):
+    # Only when AVL reads no run case from the file.
+    error: _FileWarning
+
 class _CheckBase(TypedDict):
     file: str
     status: Literal["loaded", "error"]
@@ -686,6 +703,7 @@ class _Check(_CheckBase, total=False):
     summary: dict[str, Optional[float]]
     # Only when they apply.
     mass: dict[str, object]
+    run: _CheckRun
     polars: dict[str, object]
     empty_surfaces: list[str]
     idle_controls: list[str]

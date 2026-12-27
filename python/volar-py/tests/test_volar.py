@@ -2535,6 +2535,34 @@ def test_only_check_tells_of_the_files_own_warnings(tmp_path, monkeypatch, capfd
     assert "empty_surfaces" not in volar.check(RUNS / "vanilla.avl")
 
 
+def test_check_reads_the_run_file(tmp_path, monkeypatch):
+    """T3321: `volar.check`'s `run`: the .run file beside the model, what its
+    cases leave out, and an error AVL makes on it."""
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(RUNS / "bd.avl", "bd.avl")
+    assert "run" not in volar.check("bd.avl")
+    text = (RUNS / "bd.run").read_text()
+    path = pathlib.Path("bd.run")
+    path.write_text(text)
+    want = {"file": "bd.run", "cases": 7, "warnings": [], "left_out": []}
+    assert volar.check("bd.avl")["run"] == want
+    lines = text.splitlines()
+    place = next(k for k, line in enumerate(lines) if line.startswith(" X_cg"))
+    path.write_text("\n".join(lines[:place] + lines[place + 1 :]) + "\n")
+    header = next(k for k, line in enumerate(lines, 1) if line.startswith(" Run case"))
+    [left] = volar.check("bd.avl")["run"]["left_out"]
+    assert left == {
+        "line": header,
+        "case": 1,
+        "message": "run case 1 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 3.4",
+        "parameters": {"X_cg": 3.4},
+    }
+    path.write_text(" Run case  1:  a\n Mach = x\n")
+    run = volar.check("bd.avl")["run"]
+    assert (run["cases"], run["left_out"], run["error"]["line"]) == (0, [], 2)
+    assert run["error"]["message"].startswith("not a number: Mach = x; AVL 3.52 reads no run cases")
+
+
 def test_check_stub_follows_the_schema():
     """`volar.check`'s TypedDicts name docs/schema/check.schema.json's keys."""
     dicts = _stub_dicts()
@@ -2550,9 +2578,14 @@ def test_check_stub_follows_the_schema():
         (error["properties"]["error"], "_FileError"),
         (loaded["properties"]["wake_cores"]["items"], "_WakeCore"),
         (loaded["properties"]["no_wake_lag"], "_NoWakeLagPairs"),
+        (loaded["properties"]["run"]["properties"]["left_out"]["items"], "_LeftOut"),
     ]:
         req, opt = dicts[stub][:2]
         assert req == set(item["required"]) == set(item["properties"]) and not opt, stub
+    # T3321: the .run file, with an error only when AVL reads no case from it.
+    run = loaded["properties"]["run"]
+    assert dicts["_CheckRun"][:2] == (set(run["required"]), {"error"})
+    assert set(run["properties"]) == set(run["required"]) | {"error"}
 
 
 def test_mass_equals_the_cli(tmp_path, monkeypatch):

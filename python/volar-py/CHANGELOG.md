@@ -92,7 +92,7 @@ New functions:
   strips, or several cases as one table. `solve(convergence=True)` compares
   them with a finer mesh.
 - `volar.check`: a model file's warnings, counts and notes before solving, such
-  as a tail whose downwash depends on the mesh.
+  as a tail whose downwash depends on the mesh, and its `.run` file's (`run`).
 - `volar.compare`: two results of `volar.solve`, such as two versions of an
   airplane's, beside each other with the change of each number.
 - `volar.derivatives`: the stability derivatives of a run case.

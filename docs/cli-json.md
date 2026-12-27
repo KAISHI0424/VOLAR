@@ -17,15 +17,15 @@ Schema: [`schema/check.schema.json`](schema/check.schema.json).
 For several files (`volar check --json plane.avl vanilla.avl sweep.toml`, T3097)
 the output is one array, each file's object as alone, in the order given, and
 the exit code is 1 when one of them would give 1.
-The JSON output covers the `.avl` file only. The text output also reads
-the run-case file beside it (`<name>.run`, as AVL's start-up does; T628)
-and ends with its warnings and a line such as `vanilla.run: 5 run cases,
-0 warnings`; `volar runcases --json` gives that file as JSON.
+The run-case file beside the `.avl` file (`<name>.run`, which AVL's start-up
+reads; T628) is under `run`, as the text output ends with its warnings and a
+line such as `vanilla.run: 5 run cases, 0 warnings`; `volar runcases --json`
+gives its cases.
 
 The file loads (exit code 0):
 
 ```json
-{"bodies":0,"file":"vanilla.avl","latin1":false,"status":"loaded","summary":{"bodies":0,"controls":4,"designs":0,"iysym":0,"izsym":0,"mach":0.0,"strips":41,"surfaces":5,"vortices":294,"ysym":0.0,"zsym":0.0},"surfaces":5,"wake_cores":[{"core":[0.0,0.22422607981566606,1.0],"downstream":"H-stab","height":0.0908484651908968,"radius":1.056041516,"strip_width":0.0454242325954484,"upstream":"Wing"}],"warnings":[]}
+{"bodies":0,"file":"vanilla.avl","latin1":false,"run":{"cases":5,"file":"vanilla.run","left_out":[],"warnings":[]},"status":"loaded","summary":{"bodies":0,"controls":4,"designs":0,"iysym":0,"izsym":0,"mach":0.0,"strips":41,"surfaces":5,"vortices":294,"ysym":0.0,"zsym":0.0},"surfaces":5,"wake_cores":[{"core":[0.0,0.22422607981566606,1.0],"downstream":"H-stab","height":0.0908484651908968,"radius":1.056041516,"strip_width":0.0454242325954484,"upstream":"Wing"}],"warnings":[]}
 ```
 
 | Key | Type | Meaning |
@@ -36,6 +36,7 @@ The file loads (exit code 0):
 | `warnings` | array | One `{"line": n, "message": text}` per warning, in the order AVL meets them (the text output's `file:n: warning: text` lines; with `--json` they are here and not on stderr, which stays empty, so `volar check` needs no `-q`) |
 | `surfaces` | number | Surfaces AVL builds, `YDUPLICATE` images included |
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
+| `run` | object | Only with a run-case file beside the `.avl` file (T3321): its `file`, how many `cases` it has, its `warnings` (as above), and `left_out`, the cases without a line for a parameter that the `.avl` file gives (T3319), where AVL takes 0: each one's `line`, `case`, `message` (the text output's note) and `parameters`, the `.avl` file's values by name (`{"X_cg": 0.5}`). An `error` (`line` and `message`), and 0 cases, when AVL reads no run case from it; when AVL stops on it with a Fortran error the exit code is 1 |
 | `summary` | object | AVL's own summary after `LOAD` (the text output's ` Mach =` ... lines; T271), below |
 | `empty_surfaces` | array | Only when a surface has no vortex elements (`Nchordwise` below 1, T3085): the names of all that have none, which carry no load (the text output's `note: surface ... has no vortex elements` lines) |
 | `idle_controls` | array | Only when a control is on surfaces without vortex elements alone while others have some (T3215): the names of all such controls, which move nothing (the text output's `note: control ... moves nothing` lines) |
