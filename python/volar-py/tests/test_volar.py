@@ -3594,7 +3594,8 @@ def same_locus(got, path, *args):
     want = json.loads(out)
     label, roots = list(got)[:2]
     assert label == want["parameter"]
-    assert list(got)[2:] == ["names"] + ["trims"] * ("trims" in want) and got.get("trims") == want.get("trims")
+    assert list(got)[2:] == ["names"] + [k for k in ("trims", "crossings") if k in want]
+    assert got.get("trims") == want.get("trims") and got.get("crossings") == want.get("crossings")
     assert got[label].tolist() == want["series"][label]
     e = got[roots]
     assert roots == "eigenvalues" and e.dtype == complex
@@ -3673,6 +3674,36 @@ def test_locus_over_a_dampers_gain_equals_the_cli(sample, control, state, gains,
     zero = got["eigenvalues"][gains.index(0.0)]
     order = lambda values: sorted(values, key=lambda x: (x.real, x.imag))
     assert np.allclose(order(zero), order(own), rtol=0, atol=1e-9)
+
+
+@pytest.mark.parametrize(
+    "sample, kwargs, args, found",
+    [
+        ("bd", {"speed": [2.0, 4.0, 6.0, 8.0]}, ["--speed=2:8:4"], [("phugoid", "stable")]),
+        ("bd", {"speed": [8.0, 5.0, 2.0], "approximate": True, "case": 2}, ["--speed=8:2:3", "--approximate", "--case=2"], [("phugoid", "unstable")]),
+        ("bd", {"speed": [4.0, 6.0]}, ["--speed=4:6:2"], []),
+        ("supra", {"mass": [0.5, 5.0]}, ["--mass=0.5:5:2"], [("phugoid", "unstable")]),
+        ("plane", {"gain": [-1.0, 1.0], "control": "elevator", "state": "w", "degrees": True}, ["--control=elevator", "--loop=w=-1:1:2", "--degrees"], [("phugoid", "stable")]),
+    ],
+)
+def test_locus_crossings_equal_the_cli(sample, kwargs, args, found):
+    """Where a mode turns unstable or stable, at which one of its roots is on
+    the axis; without the option nothing is said of it."""
+    import numpy as np
+
+    path = RUNS / f"{sample}.avl"
+    got = volar.locus(path, crossings=True, **kwargs)
+    same_locus(got, path, "--crossings", *args)
+    assert [(c["name"], c["turns"]) for c in got["crossings"]] == found
+    plain = volar.locus(path, **kwargs)
+    assert "crossings" not in plain and plain["names"] == got["names"]
+    swept = next(k for k in ("speed", "mass", "gain") if k in kwargs)
+    for c in got["crossings"]:
+        there = volar.locus(path, **{**kwargs, swept: [c["value"]]})["eigenvalues"][0]
+        if c["frequency"] > 0:
+            assert np.abs(there - 1j * c["frequency"]).min() < 1e-9
+        else:  # AVL's size limit drops a root at zero.
+            assert len(there) == len(plain["eigenvalues"][0]) - 1
 
 
 def test_locus_with_polars_and_designs_equals_the_cli(tmp_path):
@@ -3863,6 +3894,7 @@ def test_locus_refusals():
         ({"mass": [1], "degrees": True}, "control, state and degrees need gain"),
         ({"mass": [1], "level": True}, "level needs speed"),
         ({"speed": [1], "trim_each": True}, "trim_each needs polars"),
+        ({"speed": [1], "trim_each": True, "polars": "a.polars", "crossings": True}, "crossings can't go with trim_each"),
         ({"mass": [1], "trim_each": True, "polars": "a.polars"}, "trim_each needs speed"),
         ({"speed": []}, "speed is empty"),
         ({"mass": [1, math.nan]}, "mass must be finite"),

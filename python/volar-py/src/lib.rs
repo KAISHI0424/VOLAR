@@ -2052,7 +2052,11 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// keywords are those of `volar.response`. With polars, every row keeps the
 /// case's trim; `trim_each=True` trims each speed again with them, as their
 /// Reynolds numbers change, and adds `trims`, a dict per row with the
-/// `clamped` strips and the `re_range` of that trim. `eig=PATH` also writes the
+/// `clamped` strips and the `re_range` of that trim. `crossings=True` adds
+/// `crossings`, a dict per place along the sweep where a mode turns unstable or
+/// stable (not with `trim_each`): the `value` there, found by solving between
+/// the two rows, the mode's `name`, its `frequency` in rad/s (0 for a real root)
+/// and what it `turns`. `eig=PATH` also writes the
 /// rows as AVL's eigenvalue file, a run case per row, which AVL's MODE menu lays
 /// over its root plot (its `D`), as `volar locus --eig` does; a file there
 /// already is kept (FileExistsError) unless `force=True`. Raises ValueError with
@@ -2060,7 +2064,7 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// eigenvalues.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, gain = None, control = None, state = None, degrees = false, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false, eig = None, force = false))]
+#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, gain = None, control = None, state = None, degrees = false, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false, crossings = false, eig = None, force = false))]
 fn locus<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2085,11 +2089,14 @@ fn locus<'py>(
     profile_drag: bool,
     body_velocity: bool,
     trim_each: bool,
+    crossings: bool,
     eig: Option<std::path::PathBuf>,
     force: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::{Complex64, PyArray1, PyArray2};
-    use volar_cli::locus_rows::{GainSweep, Swept, locus_rows, trims_json};
+    use volar_cli::locus_rows::{
+        GainSweep, Swept, crossings_json, locus_rows, sweep_crossings, trims_json,
+    };
     let refuse = |text: String| Err(PyValueError::new_err(text));
     let (name, values) = match (speed, mass, gain) {
         (None, None, None) => return refuse("give speed, mass or gain".into()),
@@ -2103,6 +2110,9 @@ fn locus<'py>(
     }
     if trim_each && name != "speed" {
         return refuse("trim_each needs speed".into());
+    }
+    if trim_each && crossings {
+        return refuse("crossings can't go with trim_each".into());
     }
     // Before any work, as `volar locus` does.
     if let Some(eig) = &eig
@@ -2150,13 +2160,13 @@ fn locus<'py>(
         forces: (trailing_legs, profile_drag, body_velocity),
     };
     let side_file = args.side.file.clone();
-    let (title, rows, trims) = if trim_each {
+    let (title, rows, trims, found) = if trim_each {
         let setup = args.setup()?;
         let (built, rows, trims) = py
             .detach(|| volar_cli::modes_json::file_trimmed_locus(&path, case, &setup, &swept))
             .map_err(PyValueError::new_err)?;
         warn_notes(py, &path, case, &built)?;
-        (built.title, rows, Some(trims_json(&trims)))
+        (built.title, rows, Some(trims_json(&trims)), None)
     } else {
         let built = args.of_case(py, &path, case)?;
         if let (Swept::Gain(s), Some((control, state, _))) = (&mut swept, damper) {
@@ -2168,7 +2178,14 @@ fn locus<'py>(
         let rows = py
             .detach(|| locus_rows(&built.case, &built.run_name, &swept, approximate))
             .map_err(PyValueError::new_err)?;
-        (built.title, rows, None)
+        let find = || sweep_crossings(&built.case, &built.run_name, &swept, approximate);
+        let found = crossings.then(|| py.detach(find)).transpose();
+        (
+            built.title,
+            rows,
+            None,
+            found.map_err(PyValueError::new_err)?,
+        )
     };
     if let Some(eig) = &eig {
         let swept_polars = side_file.filter(|p| volar_cli::strip_polars::side_swept(p));
@@ -2211,6 +2228,9 @@ fn locus<'py>(
     d.set_item("names", json_loads(py, &names)?)?;
     if let Some(trims) = trims {
         d.set_item("trims", json_loads(py, &trims)?)?;
+    }
+    if let Some(found) = found {
+        d.set_item("crossings", json_loads(py, &crossings_json(&found))?)?;
     }
     Ok(d)
 }

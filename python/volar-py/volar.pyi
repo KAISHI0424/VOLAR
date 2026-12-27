@@ -2211,8 +2211,9 @@ def loop_margins(
     profile_drag: bool = True,
     body_velocity: bool = False,
 ) -> _LoopMargins: ...
-# `velocity`, `mass` or `gain` is float64, `eigenvalues` complex128, a row per value;
-# with `trim_each` also `trims`, a dict per value.
+# `velocity`, `mass` or `gain` is float64, `eigenvalues` complex128, a row per value,
+# and `names` a list per value; with `trim_each` also `trims`, a dict per value, and
+# with `crossings` a list of `value`, `name`, `frequency` and `turns`.
 def locus(
     path: _Path,
     case: int = 1,
@@ -2237,6 +2238,7 @@ def locus(
     profile_drag: bool = True,
     body_velocity: bool = False,
     trim_each: bool = False,
+    crossings: bool = False,
     eig: Optional[_Path] = None,
     force: bool = False,
 ) -> dict[str, Any]: ...
