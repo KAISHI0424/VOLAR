@@ -355,19 +355,26 @@ fn a_trim_that_fails_says_so() {
     assert_eq!(with.stderr, without.stderr);
     assert_eq!(with.stdout, without.stdout);
 
-    // With the center of gravity 3 chords ahead AVL's elevator goes to 50
-    // degrees and more, and no turned one holds the nose up.
+    // The elevator can hardly hold the roll of a sideslip: AVL's goes to
+    // hundreds of degrees, and a turned one stands upright before that.
     let dir = folder("trim-fails");
     run_file(&dir, "plane", 0.0);
     let path = dir.join("plane.run");
     let level = std::fs::read_to_string(&path).unwrap();
-    assert!(level.contains(" X_cg      = 0\n"));
-    let ahead = level
-        .replace("case  1", "case  2")
-        .replace(" X_cg      = 0\n", " X_cg      = -3\n");
-    std::fs::write(&path, level + &ahead).unwrap();
-    let args = ["plane.avl", "--case", "all", "--cl", "1"];
-    let args = [&args[..], &["--cm-zero", "elevator", "--json"]].concat();
+    let mut slipping = level.replace("case  1", "case  2");
+    for (from, to) in [
+        ("alpha        = 0\n", "alpha        = 4\n"),
+        ("beta         = 0\n", "beta         = 5\n"),
+        (
+            "elevator     ->  elevator     = 0\n",
+            "elevator     ->  Cl roll mom  = 0\n",
+        ),
+    ] {
+        assert_eq!(slipping.matches(from).count(), 1, "{from}");
+        slipping = slipping.replace(from, to);
+    }
+    std::fs::write(&path, level + &slipping).unwrap();
+    let args = ["plane.avl", "--case", "all", "--json"];
     let cases = |out: &Output| -> Value { serde_json::from_slice(&out.stdout).unwrap() };
     let avl = run(&dir, "trim", &args);
     assert_eq!(avl.status.code(), Some(0));
@@ -376,11 +383,15 @@ fn a_trim_that_fails_says_so() {
     assert_eq!(whole.status.code(), Some(1));
     let whole = cases(&whole);
     assert_eq!(whole["cases"].as_array().unwrap().len(), 1);
-    let why = "run case 2 of plane.run: --whole-angles: Trim convergence failed";
-    assert_eq!(
-        whole["skipped"],
-        serde_json::json!([{"case": 2, "message": why}])
-    );
+    // From 45 degrees each step takes half of what is left to a right
+    // angle, up to 89.
+    let skipped = whole["skipped"].as_array().unwrap();
+    assert_eq!((skipped.len(), &skipped[0]["case"]), (1, &Value::from(2)));
+    let why = "run case 2 of plane.run: --whole-angles: Cannot trim.  Control 2 too large.  d =   ";
+    let message = skipped[0]["message"].as_str().unwrap();
+    let degrees = message.strip_prefix(why).expect(message);
+    let degrees: f64 = degrees.trim().parse().unwrap();
+    assert!((degrees - 89.296875).abs() < 1e-9, "{message}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 

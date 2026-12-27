@@ -7,9 +7,10 @@
 
 use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
+use volar_io::run::tables::{ICTOT, IVTOT};
 
 use crate::exec::{
-    AxisOptions, OperatingPoint, Solution, SolveError, TrimError, Trimmed, exec_start,
+    AxisOptions, OperatingPoint, Solution, SolveError, TrimError, Trimmed, WholeAngles, exec_start,
     newton_loop_with,
 };
 
@@ -17,6 +18,10 @@ use crate::exec::{
 pub const WHOLE_ANGLE_TRIM_TOL: f64 = 1e-10;
 /// The Newton iterations it may take, each a setup and a solve.
 pub const WHOLE_ANGLE_TRIM_ITERATIONS: usize = 40;
+
+/// How far a trim's start may turn a surface, degrees, by a control that
+/// trims.
+const START_TURN: f64 = 45.0;
 
 /// `mesh` solved at `point` and the design changes `deldes` (degrees), with
 /// the normals turned by the deflections instead of AVL's linear slopes. It
@@ -53,14 +58,18 @@ pub fn solve_whole_angles(
 /// the whole deflections (T3235): [`crate::exec::exec`]'s Newton loop with
 /// [`solve_whole_angles`] at every state, until no constraint is off by
 /// [`WHOLE_ANGLE_TRIM_TOL`]. `icon`, `conval`, `start` and the limits are
-/// `exec`'s; a start at AVL's own trimmed state saves a few iterations. The
+/// `exec`'s; a start at AVL's own trimmed state saves a few iterations. A
+/// control on a constraint of its own is there from the start, and no step
+/// turns a surface by more than 30 degrees. The
 /// Newton system's control columns leave out the vortices' own velocity along
-/// the turned normals, as AVL's do, so each iteration gains one to two
-/// digits. The solution is [`solve_whole_angles`]'s at the state found.
+/// the turned normals, as AVL's do, so each step corrects them by what it
+/// saw (Broyden's update, T3247). The solution is [`solve_whole_angles`]'s at the state found.
 ///
 /// # Errors
 /// As [`crate::exec::exec`]; [`TrimError::NotConverged`] after
-/// [`WHOLE_ANGLE_TRIM_ITERATIONS`].
+/// [`WHOLE_ANGLE_TRIM_ITERATIONS`]; [`TrimError::TooLarge`] too where a
+/// control that trims would turn a surface to a right angle
+/// ([`crate::exec::TrimLimit::Control`]).
 #[allow(clippy::too_many_arguments)]
 pub fn trim_whole_angles(
     file: &AvlFile,
@@ -73,15 +82,35 @@ pub fn trim_whole_angles(
     forces: crate::ForceOptions,
 ) -> Result<Trimmed, TrimError> {
     let niter = WHOLE_ANGLE_TRIM_ITERATIONS;
+    let mut start = exec_start(file, icon, conval, start, niter)?;
+    let gain = |n: usize| {
+        let gains = mesh.vortices.iter().map(|v| v.control_gain[n].abs());
+        gains.fold(0.0, f64::max)
+    };
+    let gains: Vec<f64> = (0..start.delcon.len().min(mesh.n_controls))
+        .map(gain)
+        .collect();
+    for (n, (d, gain)) in start.delcon.iter_mut().zip(&gains).enumerate() {
+        if icon[IVTOT + n] == ICTOT + 1 + n {
+            *d = conval[ICTOT + n];
+        } else if (*d * gain).abs() > START_TURN {
+            // AVL's own trim may be anywhere.
+            *d = START_TURN.copysign(*d) / gain;
+        }
+    }
+    let whole = WholeAngles {
+        tol: WHOLE_ANGLE_TRIM_TOL,
+        gains,
+    };
     newton_loop_with(
         &crate::exec::references(&file.header),
         icon,
         conval,
-        exec_start(file, icon, conval, start, niter)?,
+        start,
         niter,
         axes,
         true,
-        Some(WHOLE_ANGLE_TRIM_TOL),
+        Some(&whole),
         &|p| solve_whole_angles(file, mesh, p, deldes, forces),
     )
 }
