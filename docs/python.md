@@ -187,6 +187,26 @@ spiral       doubles in 40.72 s
 Four of the five motions die out. The spiral, a slow roll into a turn, grows,
 but takes 41 seconds to double, which leaves a pilot plenty of time.
 
+The motions also change with the place of the center of gravity. `volar.locus`
+trims the airplane again at each place, and finds where between them a
+motion starts to grow:
+
+```python
+places = np.linspace(0, 0.6, 4)
+for change in volar.locus("plane.avl", cg=places, crossings=True)["crossings"]:
+    print(f"{change['name']} turns {change['turns']} at {change['value']:.3f}")
+print("neutral point:", round(answer["neutral_point"], 3))
+```
+
+```text
+phugoid turns unstable at 0.469
+neutral point: 0.468
+```
+
+With the center of gravity any further aft the airplane is unstable in pitch.
+That is almost the neutral point from before, which belongs to the airplane as
+trimmed with its center of gravity at 0.025.
+
 To see a motion, move a control: this is the pitch angle, in degrees, after
 the elevator goes up by one degree and stays there.
 

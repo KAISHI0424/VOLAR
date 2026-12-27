@@ -1979,7 +1979,7 @@ def test_step_by_step_page_prints_what_it_shows(tmp_path, monkeypatch, capsys):
     box under it."""
     page = (ROOT / "docs" / "python.md").read_text(encoding="utf-8").replace("\r\n", "\n")
     blocks = re.findall(r"```python\n(.*?)```\n\n```text\n(.*?)```", page, re.DOTALL)
-    assert len(blocks) == page.count("```python\n") == page.count("```text\n") == 8
+    assert len(blocks) == page.count("```python\n") == page.count("```text\n") == 9
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
     monkeypatch.chdir(tmp_path)
@@ -1989,7 +1989,7 @@ def test_step_by_step_page_prints_what_it_shows(tmp_path, monkeypatch, capsys):
         assert capsys.readouterr().out == shown, f"block {k}"
     # The functions the page names are there.
     named = set(re.findall(r"volar\.([a-z_]+)\b(?!\.)", page))
-    assert len(named) == 8 and all(hasattr(volar, n) for n in named), named
+    assert len(named) == 9 and all(hasattr(volar, n) for n in named), named
 
 
 def test_sweep_mode_condition_columns(tmp_path):
