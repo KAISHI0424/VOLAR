@@ -375,6 +375,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       client,
       () => settings().sectionPolars,
       () => settings().forceOptions,
+      () => settings().levels,
     );
     roots = locus;
     context.subscriptions.push(

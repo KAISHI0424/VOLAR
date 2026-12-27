@@ -202,7 +202,8 @@ fn the_root_plots_inputs_are_what_volar_gives() {
 
 /// T3285: the curves of the root locus plot: `volar/locus`' results for bd's
 /// first run case, over the speed from half to one and a half times its own
-/// (the middle row is the case itself) and over a pitch damper's gain.
+/// (the middle row is the case itself) and over a pitch damper's gain; T3335:
+/// and over a few speeds with each mode's level.
 #[test]
 fn the_locus_curves_inputs_are_what_volar_gives() {
     let avl = runs_dir().join("bd.avl");
@@ -212,16 +213,20 @@ fn the_locus_curves_inputs_are_what_volar_gives() {
     let cli = std::path::Path::new(env!("CARGO_BIN_EXE_volar"));
     let damper = json!({"parameter": "loop", "control": "elevator", "state": "q",
         "degrees": true, "range": "-1:1:21", "crossings": true});
-    for (kind, sweep) in [
+    let few = json!({"parameter": "speed", "range": "3:6:7"});
+    for (kind, sweep, levels) in [
         (
             "speed",
             json!({"parameter": "speed", "range": "2.82403:8.47209:21", "crossings": true}),
+            None,
         ),
-        ("gain", damper),
+        ("gain", damper, None),
+        ("levels", few, Some("B,I")),
     ] {
         let args = volar_lsp::run::locus_args(&sweep).unwrap();
         let of = (1, &args[..], None);
-        let answer = volar_lsp::run::locus(Some(cli), &avl, of, &text, None, None, (false, &[]));
+        let how = (false, &[][..], levels);
+        let answer = volar_lsp::run::locus(Some(cli), &avl, of, &text, None, None, how);
         assert_eq!(answer["ok"], true, "{answer}");
         let mut result = answer["result"].clone();
         result["file"] = json!("bd.avl");

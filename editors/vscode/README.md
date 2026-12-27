@@ -443,6 +443,11 @@ every run case's, as AVL's own file, to lay over another plot, and **Save CSV**
 the curves as a table, a row per value and mode with its damping ratio and
 natural frequency.
 
+**Levels along the sweep:** with the `volar.levels` setting, the lines above the
+plot give each mode's MIL-F-8785C level, and a dot below Level 1 is marked: a
+square at level 2, a triangle at level 3, a cross where it is worse. **Save CSV**
+then has the level too.
+
 **Stall curve:** **VOLAR: Show Stall Curve** (also in a run case's menu) draws
 the case's lift curve past stall, as `volar stall` works it out from the
 airfoils' polars in the `NAME.polars` beside the model: CL against alpha, the
@@ -658,7 +663,7 @@ either way as the strip furthest past it, at least 0.05.
 | `volar.technologyFactor` | `0.87` | Korn's technology factor for the strips' critical Mach numbers, from the next run on (0.95 for supercritical sections) |
 | `volar.sectionPolars` | `false` | a model `NAME.avl` with a `NAME.polars` beside it runs with those section polars, from the next run on |
 | `volar.forceOptions` | `[]` | AVL's force options for runs, trims, derivatives and modes, from the next run on: any of `trailing-legs`, `no-profile-drag`, `body-velocity` |
-| `volar.levels` | `""` | a MIL-F-8785C category and class such as `A,IIL`: the Modes table adds each mode's level and the short period's CAP |
+| `volar.levels` | `""` | a MIL-F-8785C category and class such as `A,IIL`: the Modes table adds each mode's level and the short period's CAP, and the root locus plot marks the levels along a sweep |
 
 The results and 3D panels come back after a reload, with their tables,
 camera, selection and colours; the results panel then runs its case (or the

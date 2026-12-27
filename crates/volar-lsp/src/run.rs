@@ -191,6 +191,15 @@ pub fn levels_ok(s: &str) -> bool {
     )
 }
 
+/// The `levels` of a request's `params`: `Some(None)` without them, `None` for
+/// what [`levels_ok`] refuses.
+pub fn levels_param(params: &Value) -> Option<Option<String>> {
+    match params.get("levels") {
+        None => Some(None),
+        Some(v) => (v.as_str().filter(|s| levels_ok(s))).map(|s| Some(s.to_string())),
+    }
+}
+
 /// The controls a trim drives to zero pitching, rolling and yawing moment
 /// (T1648), by name.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -777,7 +786,9 @@ pub fn locus_args(sweep: &Value) -> Option<Vec<String>> {
 /// T3284: `volar locus FILE --case N --json --quiet` with the options of
 /// [`locus_args`], as `volar/run`'s answer: `ok` when it has rows, `error`
 /// the command's message. `eig` is a file for `--eig` (replaced: the editor
-/// has asked). The other parameters are as in [`roots`].
+/// has asked). `levels` (T3335), a category and class such as `A,IIL`, adds
+/// each mode's level at each value (`--levels`). The other parameters are as in
+/// [`roots`].
 pub fn locus(
     cli: Option<&Path>,
     avl: &Path,
@@ -785,7 +796,7 @@ pub fn locus(
     text: &str,
     run_text: Option<&str>,
     mass_text: Option<&str>,
-    (section_polars, force_options): (bool, &[String]),
+    (section_polars, force_options, levels): (bool, &[String], Option<&str>),
 ) -> Value {
     let mut stale = std::fs::read(avl)
         .map(|disk| volar_io::text::decode(&disk).text != text)
@@ -799,6 +810,7 @@ pub fn locus(
     };
     stale |= !unsaved.is_empty();
     let mut extra = sweep.to_vec();
+    extra.extend(levels.map(|l| format!("--levels={l}")));
     // The command's `--mass` is the sweep of the mass.
     extra.extend(unsaved.iter().map(|u| {
         let option = if u.ext == "mass" { "mass-file" } else { u.ext };

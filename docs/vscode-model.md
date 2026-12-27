@@ -468,7 +468,8 @@ file.
 
 The curves of a root locus. Parameters: `{"textDocument": {"uri": ...},
 "case": N, "sweep": {"parameter": ..., "range": "FROM:TO:COUNT"}}`, and
-optionally `"sectionPolars"` and `"forceOptions"`, as `volar/run` takes them.
+optionally `"sectionPolars"`, `"forceOptions"` and (T3335) `"levels"`, as
+`volar/run` takes them; `"levels": "A,IIL"` adds each mode's level at each value.
 
 | `parameter` | `volar locus` | Also in `sweep` |
 |---|---|---|

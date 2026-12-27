@@ -28,7 +28,16 @@ import {
   rootCases,
   sweepCurves,
 } from "./roots.js";
-import { curveLines, curveText, curvesCsv, parameterText, rootLines, rootsFile, rootsSvg } from "./roots-view.js";
+import {
+  curveLines,
+  curveText,
+  curvesCsv,
+  levelLines,
+  parameterText,
+  rootLines,
+  rootsFile,
+  rootsSvg,
+} from "./roots-view.js";
 import { typedAxis } from "./trefftz.js";
 
 const vscode = acquireVsCodeApi();
@@ -310,6 +319,9 @@ function draw() {
   showSweep();
   heading.textContent = message === null ? "VOLAR: Show Root Locus draws a file's roots here." : headingText();
   drawParameters();
+  // T3335: each mode's level along the sweep.
+  element("levels").textContent = levelLines(curves).join("\n");
+  element("levels").hidden = (curves?.levels ?? null) === null;
   element("toolbar").hidden = message === null;
   if (overlay === null) {
     buttons.get("options/overlay").removeAttribute("aria-pressed");
@@ -371,6 +383,8 @@ function draw() {
     curves: plot.querySelectorAll("path.curve:not(.lower)").length,
     dots: dots.filter((d) => d.low !== true).length,
     rings: plot.querySelectorAll(".crossing").length,
+    levels: element("levels").textContent,
+    below: plot.querySelectorAll(".level").length,
     lower: {
       of: under.parentElement.hidden ? "" : lower,
       lines: plot.querySelectorAll("path.lower").length,

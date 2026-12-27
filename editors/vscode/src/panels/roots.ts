@@ -20,13 +20,15 @@ const PAGE = {
   title: "VOLAR Root Locus",
   script: "roots-panel.js",
   body: `<div id="table"><table id="parameters"></table></div>
+<div id="levels" hidden></div>
 <div id="note" role="status" hidden></div>
 <div id="toolbar" role="toolbar" aria-label="Root locus plot"><div id="limits" role="group" aria-label="Limits"><label>sigma limits <input id="x"></label><label>omega limits <input id="y"></label></div><div id="sweep" role="group" aria-label="Sweep"><label title="Draws each mode's curve over a sweep of a run case, as volar locus gives it">sweep <select id="sweep-what"></select></label><label>of case <select id="sweep-case"></select></label><label title="The control that the damper moves, by minus the gain times the state">with <select id="sweep-control"></select></label><label title="In degrees and degrees per second">on <select id="sweep-state"></select></label><label title="FROM:TO:COUNT; an emptied box takes a range about the run case's own">range <input id="sweep-range"></label><label title="Draws this number of each mode against the swept value in a plot under the roots">plot under it <select id="sweep-lower"></select></label><label title="Trims the run case again at each speed, whose Reynolds numbers the section polars read, instead of keeping its trimmed state (slower)"><input type="checkbox" id="sweep-each">trim each speed</label></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
   #table { overflow-x: auto; margin-bottom: 8px; }
   #parameters th { text-align: right; }
   #parameters th, #parameters td { padding: 0 16px 0 0; white-space: nowrap; }
-  #note { white-space: pre-line; }
+  #note, #levels { white-space: pre-line; }
+  #levels { margin-bottom: 8px; }
   .key { vertical-align: middle; }
   .half { stroke-opacity: 0.07; }
   .zero { stroke-dasharray: 1 3; }
@@ -35,6 +37,7 @@ const PAGE = {
   #sweep-each { width: auto; margin: 0 4px 0 0; vertical-align: middle; }
   .curve { fill: none; stroke-width: 1.5; }
   .crossing { fill: none; stroke-width: 1; }
+  .level { fill: none; stroke-width: 1; }
   select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; font-size: 12px; }
   .selected { stroke: var(--vscode-foreground); }
   .c0 { stroke: var(--vscode-charts-red); }
@@ -75,6 +78,9 @@ export interface RootsDrawn {
   readonly sweep: Readonly<Record<string, string>>;
   /** T3294: the rings where a mode turns unstable or stable, in both plots. */
   readonly rings: number;
+  /** T3335: each mode's level along the sweep, and the marks of the dots below Level 1, in both plots. */
+  readonly levels: string;
+  readonly below: number;
   /** T3290: the plot under the roots: what it draws ("" none), its lines and dots. */
   readonly lower: { readonly of: string; readonly lines: number; readonly dots: number };
   /** T3293: whether the page has a table to save. */
@@ -117,6 +123,8 @@ export class RootsPanel extends PlotPanel {
     private readonly sectionPolars: () => boolean = () => false,
     /** T3179: AVL's force options of the runs (`volar.forceOptions`), read at each plot. */
     private readonly forceOptions: () => readonly string[] = () => [],
+    /** T3335: the category and class of the modes' levels (`volar.levels`; "" none), read at each sweep. */
+    private readonly levels: () => string = () => "",
   ) {
     super(extensionUri, PAGE);
   }
@@ -180,7 +188,9 @@ export class RootsPanel extends PlotPanel {
 
   /** T3285: finds the modes of the file shown over the page's sweep, which it names by `wanted`. */
   private async sweep(uri: string, m: Record<string, unknown>): Promise<void> {
-    const { result = null, error = null, stale = false } = (await this.locus(uri, m)) ?? {};
+    const levels = this.levels();
+    const more = levels === "" ? {} : { levels };
+    const { result = null, error = null, stale = false } = (await this.locus(uri, m, more)) ?? {};
     this.post({ type: "locus", uri, wanted: m.wanted, result, error, stale });
   }
 
@@ -347,6 +357,8 @@ export class RootsPanel extends PlotPanel {
         dots: Number(m.dots),
         sweep: (m.sweep as Record<string, string> | undefined) ?? {},
         rings: Number(m.rings),
+        levels: String(m.levels ?? ""),
+        below: Number(m.below),
         lower: m.lower as RootsDrawn["lower"],
         csv: m.csv === true,
         notes: Number(m.notes),

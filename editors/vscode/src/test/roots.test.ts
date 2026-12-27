@@ -322,6 +322,48 @@ suite("Root locus panel", () => {
     assert.deepStrictEqual((await none).sweep, { what: "" });
   });
 
+  test("T3335: with the levels' setting, the curves of a sweep are marked where a mode is below Level 1", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { roots } = await ext.activate();
+    assert.ok(roots);
+    const config = () => vscode.workspace.getConfiguration("volar");
+    const drawn = (what: string, ok: (d: RootsDrawn) => boolean) => next(roots.onDidDraw, what, ok);
+    await config().update("levels", "B,I", vscode.ConfigurationTarget.Global);
+    try {
+      const first = drawn("the plot", (d) => d.roots > 0 && d.sweep.what === "");
+      assert.strictEqual(await vscode.commands.executeCommand("volar.showRootLocus", uri), true);
+      const plain = await first;
+      assert.deepStrictEqual([plain.levels, plain.below], ["", 0]);
+      const speed = drawn("the speed's curves", (d) => d.dots === 105);
+      roots.setSweep("what", "speed");
+      await speed;
+      const few = drawn("seven speeds", (d) => d.dots === 35);
+      roots.setSweep("range", "3:6:7");
+      const { levels, below, note } = await few;
+      const lines = levels.split("\n");
+      assert.deepStrictEqual([lines.length, below, note], [6, 3, ""]);
+      assert.match(lines[0], /^MIL-F-8785C levels over velocity, category B, class I \(marked: /);
+      assert.strictEqual(
+        lines[5],
+        "the phugoid: worse than Level 3 at 3, level 3 (controllable) at 3.5, level 2 (acceptable) at 4, level 1 (satisfactory) from 4.5 to 6",
+      );
+    } finally {
+      await config().update("levels", undefined, vscode.ConfigurationTarget.Global);
+    }
+    // Without the setting the next curves have none.
+    const without = drawn("the curves without levels", (d) => d.dots === 25);
+    roots.setSweep("range", "3:6:5");
+    const { levels, below } = await without;
+    assert.deepStrictEqual([levels, below], ["", 0]);
+    const none = drawn("no curves", (d) => d.curves === 0);
+    roots.setSweep("what", "");
+    await none;
+  });
+
   test("T3288: from the modes of a run case to their curves over its speed", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);

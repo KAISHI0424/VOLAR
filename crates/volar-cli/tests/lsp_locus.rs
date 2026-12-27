@@ -182,6 +182,16 @@ fn every_sweep_is_volar_locus_json() {
     assert_eq!(got["result"], m.cli("bd.avl", 1, &args[..2]).0);
     with["crossings"] = json!("yes");
     assert!(ask(&mut s, &uri, 1, with, json!({})).is_err());
+    // T3335: each mode's level, for two classes.
+    let few = json!({"parameter": "speed", "range": "3:6:7"});
+    for (levels, class) in [("B,I", "I"), ("A,IIL", "IIL")] {
+        let got = ask(&mut s, &uri, 1, few.clone(), json!({"levels": levels})).unwrap();
+        let args = ["--speed", "3:6:7", "--levels", levels];
+        assert_eq!(said(&got), (true, false, None));
+        assert_eq!(got["result"], m.cli("bd.avl", 1, &args).0);
+        assert_eq!(got["result"]["levels"]["class"], class);
+        assert_eq!(got["result"]["mode_levels"].as_array().unwrap().len(), 8);
+    }
     // The force options (T3179), and one that is none.
     let forces = json!({"forceOptions": ["trailing-legs"]});
     let got = ask(&mut s, &uri, 1, speed.clone(), forces).unwrap();
@@ -335,6 +345,10 @@ fn what_is_refused() {
         ("sectionPolars", json!("yes")),
         ("forceOptions", json!(["none-such"])),
         ("eig", json!(3)),
+        ("levels", json!("D,I")),
+        ("levels", json!("B, I")),
+        ("levels", json!("")),
+        ("levels", Value::Null),
     ] {
         let mut p = params.clone();
         p[key] = bad.clone();
@@ -355,7 +369,7 @@ fn what_is_refused() {
         &text,
         None,
         None,
-        (false, &[]),
+        (false, &[], None),
     );
     assert!(
         gone["error"]

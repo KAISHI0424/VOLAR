@@ -1285,13 +1285,7 @@ impl Server {
                 .map_or(Some(false), serde_json::Value::as_bool);
             // T1907: `levels`, a MIL-F-8785C category and class such as
             // "A,IIL", passes `--levels` to `volar modes`.
-            let levels = match r.params.get("levels") {
-                None => Some(None),
-                Some(v) => v
-                    .as_str()
-                    .filter(|s| run::levels_ok(s))
-                    .map(|s| Some(s.to_string())),
-            };
+            let levels = run::levels_param(&r.params);
             // T2827: `convergence`, optional, adds `volar solve --convergence`'s
             // estimate of the mesh error (`volar trim`'s with a trim, T3205).
             let convergence = r
@@ -1522,6 +1516,8 @@ impl Server {
             let polars = polars.map_or(Some(false), serde_json::Value::as_bool);
             let force_options = run::force_options(r.params.get("forceOptions"));
             let eig = eig_file(&r.params);
+            // T3335: `levels`, as `volar/run` takes it.
+            let levels = run::levels_param(&r.params);
             let (
                 Ok(p),
                 Some(case @ 1..),
@@ -1529,7 +1525,8 @@ impl Server {
                 Some(polars),
                 Some(force_options),
                 Some(eig),
-            ) = (doc_id, case, sweep, polars, force_options, eig)
+                Some(levels),
+            ) = (doc_id, case, sweep, polars, force_options, eig, levels)
             else {
                 return Response::new_err(
                     r.id,
@@ -1551,7 +1548,7 @@ impl Server {
                             doc.text(),
                             self.open_text(&run_path, RUN_LANGUAGE),
                             self.open_text(&mass_path, MASS_LANGUAGE),
-                            (polars, &force_options),
+                            (polars, &force_options, levels.as_deref()),
                         ),
                     )
                 }
