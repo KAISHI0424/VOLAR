@@ -1,0 +1,13 @@
+# How the height of the fin changes the directional stability of the b737:
+# Cnb of the whole airplane, and what the fin adds to it.
+[sweep]
+model = "b737.avl"
+
+[[parameter]]
+path = "Fin.scale_z"
+start = 0.4
+stop = 1.4
+step = 0.1
+
+[output]
+columns = ["Cnb", "Cnb(Fin)"]

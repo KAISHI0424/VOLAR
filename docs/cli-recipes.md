@@ -1089,6 +1089,68 @@ One percent of span does what the slope says to within 2 percent. Ten percent
 gives 87 percent of it, because each further inch helps less. The two rows
 beside 1 give the slope back: half their difference is 223.9 too.
 
+## How tall must the fin be?
+
+An airplane turns its nose into the wind when `Cnb`, the yawing moment by
+sideslip, is positive. [Which surface makes the airplane
+stable?](#which-surface-makes-the-airplane-stable) says that on b737.avl only
+the fin works for it. So how much of the fin is needed? This sweep stretches
+the fin's height, 25 feet in the file, and keeps its chords:
+
+```toml
+# How the height of the fin changes the directional stability of the b737:
+# Cnb of the whole airplane, and what the fin adds to it.
+[sweep]
+model = "b737.avl"
+
+[[parameter]]
+path = "Fin.scale_z"
+start = 0.4
+stop = 1.4
+step = 0.1
+
+[output]
+columns = ["Cnb", "Cnb(Fin)"]
+```
+
+```console
+$ volar sweep fin-height.toml -o fin-height.csv
+```
+
+`Cnb(Fin)` is the fin's part, and the difference is what everything else
+takes away:
+
+| Scale | Height (feet) | Cnb | From the fin | From the rest |
+|-------|---------------|-----|--------------|---------------|
+| 0.4 | 10 | -0.0418 | 0.0767 | -0.1185 |
+| 0.6 | 15 | 0.0363 | 0.1609 | -0.1245 |
+| 0.8 | 20 | 0.1332 | 0.2629 | -0.1297 |
+| 1.0 | 25 | 0.2430 | 0.3768 | -0.1338 |
+| 1.2 | 30 | 0.3620 | 0.4991 | -0.1372 |
+| 1.4 | 35 | 0.4879 | 0.6277 | -0.1399 |
+
+The rest hardly changes, but the fin gains more than its area: 1.4 times the
+height, and so the area, gives 1.67 times the moment, because a more
+slender fin has more lift for each square foot.
+
+`--first` with `--between` finds the height for a wanted value on a straight
+line between two rows. Here is where the airplane is no longer stable, and
+where `Cnb` is 0.2:
+
+```console
+$ volar sweep --summary fin-height.csv --first Cnb=0 --between
+$ volar sweep --summary fin-height.csv --first Cnb=0.2 --between
+```
+
+The first gives a scale of 0.513, a fin of 12.8 feet, and the second 0.924, one
+of 23.1 feet. The curve bends a little between the rows: the model with the
+second scale typed in has a `Cnb` of 0.1998. A smaller `step` comes closer.
+
+The fin's drag, its weight and the rudder's power, which grows with it, are
+not in these numbers; `Cnr`, the damping of the yaw, can be a column too. The
+wanted `Cnb` depends on the airplane: `volar modes --table --levels` says
+whether its Dutch roll is good enough ([dynamics.md](dynamics.md)).
+
 ## The least sweep angle that clears drag rise
 
 Past its critical Mach number a wing section's drag starts to climb. Sweeping
