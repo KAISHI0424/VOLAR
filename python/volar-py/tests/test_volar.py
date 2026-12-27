@@ -2265,13 +2265,19 @@ def test_failed_point_error_is_the_csv_message(tmp_path):
 
 def test_the_release_tests_with_the_same_packages():
     """T2876: the release runs these tests with every package CI installs
-    for them, so a test that needs a new one can't stop a release."""
+    for them, so a test that needs a new one can't stop a release. So do the
+    jobs on the oldest and the newest Python (T1584), but for the two packages
+    that only the build and the stubs need."""
     packages = {}
+    named = lambda step: {re.match(r"[a-z]+", word).group() for word in shlex.split(step)}
     for name in ["python.yml", "release-py.yml"]:
         workflow = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
         steps = [line.split("pip install", 1)[1] for line in workflow.splitlines() if "pip install" in line and "pytest" in line]
-        assert len(steps) == 1, (name, steps)
-        packages[name] = {re.match(r"[a-z]+", word).group() for word in shlex.split(steps[0])}
+        others = [s.replace(" --python other ", " ") for s in steps if " --python other " in s]
+        steps = [s for s in steps if " --python other " not in s]
+        assert (len(steps), len(others)) == (1, name == "python.yml"), (name, steps, others)
+        packages[name] = named(steps[0])
+        assert all(named(s) == packages[name] - {"maturin", "mypy"} for s in others), others
     assert packages["python.yml"] >= {"maturin", "pytest", "numpy", "pandas", "pyarrow", "mypy"}
     assert packages["release-py.yml"] == packages["python.yml"]
 
