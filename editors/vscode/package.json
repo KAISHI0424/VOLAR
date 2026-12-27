@@ -16,7 +16,7 @@
     "Programming Languages",
     "Visualization"
   ],
-  "main": "./out/extension.js",
+  "main": "./dist/extension.js",
   "activationEvents": [
     "onLanguage:avl",
     "onLanguage:avl-mass",
@@ -939,8 +939,10 @@
     }
   },
   "scripts": {
-    "compile": "tsc -p ./ && node scripts/copy-vendor.mjs",
-    "watch": "tsc -watch -p ./",
+    "compile": "tsc -p ./ && node scripts/copy-vendor.mjs && npm run bundle",
+    "bundle": "node scripts/bundle.mjs",
+    "vscode:prepublish": "npm run compile",
+    "watch": "npm run compile && node scripts/bundle.mjs --watch",
     "lint": "eslint src media",
     "pretest": "npm run compile",
     "test": "vscode-test",
@@ -956,6 +958,7 @@
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
     "eslint": "^10.0.0",
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.74.0",

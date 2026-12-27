@@ -9,7 +9,7 @@
         "--extensionDevelopmentPath=${workspaceFolder}/editors/vscode",
         "${workspaceFolder}/reference/avl-3.52/runs"
       ],
-      "outFiles": ["${workspaceFolder}/editors/vscode/out/**/*.js"],
+      "outFiles": ["${workspaceFolder}/editors/vscode/dist/**/*.js"],
       "preLaunchTask": "volar: compile extension"
     }
   ]
