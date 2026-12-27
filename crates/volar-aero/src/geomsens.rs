@@ -41,7 +41,9 @@ pub struct Sensitivity {
 /// Moves a state's Mach number, reference point and baseline drag with the
 /// header of `edited`, as `file` was before one of its values changed
 /// (T3244). A state set up from the header has the edited file's own; any
-/// other moves by as much.
+/// other moves by as much. A step from Mach 0 to below it goes above it
+/// instead (T3262): the loads depend on the square of the Mach number, so
+/// both sides are the same and the derivative there is 0.
 fn follow(
     file: &volar_io::avl::AvlFile,
     edited: &volar_io::avl::AvlFile,
@@ -53,7 +55,11 @@ fn follow(
     let to = |x: &mut f64, from: f64, to: f64| {
         *x = if *x == from { to } else { *x + (to - from) };
     };
+    let below = *mach < 0.0;
     to(mach, a.mach, b.mach);
+    if !below {
+        *mach = mach.abs();
+    }
     for (x, (a, b)) in xyz_ref.iter_mut().zip(a.xyz_ref.iter().zip(&b.xyz_ref)) {
         to(x, *a, *b);
     }

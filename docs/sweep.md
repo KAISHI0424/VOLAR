@@ -801,7 +801,9 @@ same state, divided by the exact difference of the two values. The step
 is the caller's, or `default_step(x) = 1e-4 max(|x|, 1)`; the paths run in
 parallel and equal a serial run bit for bit. A path that names no value,
 or a step that is not positive, is refused; a side whose geometry or
-solve fails gives that path its message. `geomsens::outputs` is the
+solve fails gives that path its message. A step of `Mach` below 0 counts as
+the one above (T3262: the loads depend on its square), so the derivative at
+Mach 0 is 0. `geomsens::outputs` is the
 single evaluation behind it. Tests: `crates/volar-aero/tests/geomsens.rs`
 (the 1/Sref scaling analytically, and a Richardson-extrapolated fine
 reference on plane to 1e-6).

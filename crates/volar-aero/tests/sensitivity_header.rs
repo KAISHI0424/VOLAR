@@ -132,6 +132,73 @@ fn a_state_of_its_own_moves_from_where_it_is() {
     }
 }
 
+/// T3262: the loads depend on the square of the Mach number, so at Mach 0,
+/// where most files are, the derivative is 0, and near it the steps below 0
+/// count as those above. Outside 0 to 1 the solve's own words stay.
+#[test]
+fn at_mach_zero_the_derivative_is_zero() {
+    let (dir, axes) = (runs_dir(), AxisOptions::default());
+    let mut file = vanilla();
+    let none = vec![0.0; file.design_names().len()];
+    let mach = |h: Option<f64>| [("Mach".to_string(), h)];
+    file.header.mach = 0.0;
+    let base = state(&file);
+    for h in [None, Some(0.1)] {
+        let got = sensitivities(&file, &dir, false, &base, &none, &mach(h), axes, false).unwrap();
+        assert_eq!(got[0].derivatives, Ok([0.0; COLUMNS]), "{h:?}");
+    }
+    let tight = |file: &AvlFile| {
+        let base = state(file);
+        let mut got = estimated_sensitivities(
+            file,
+            &dir,
+            false,
+            &base,
+            &none,
+            &mach(None),
+            1e-6,
+            axes,
+            false,
+        )
+        .unwrap();
+        got.remove(0).sensitivity.derivatives
+    };
+    assert_eq!(tight(&file), Ok([0.0; COLUMNS]));
+
+    // At 0.05 with a step of 0.1: the sides are Mach 0.15 and, for -0.05,
+    // 0.05 (d(CL)/dM grows as M, so this is far from a fine step's).
+    file.header.mach = 0.05;
+    let hand = |m: f64| {
+        let f = at(&file, "Mach", m);
+        outputs(&f, &dir, false, &state(&f), &none, axes, false).unwrap()
+    };
+    let (p, m) = (hand(0.05 + 0.1), hand(0.1 - 0.05));
+    let want: Vec<f64> = p.iter().zip(&m).map(|(p, m)| (p - m) / 0.2).collect();
+    let base = state(&file);
+    let got = sensitivities(
+        &file,
+        &dir,
+        false,
+        &base,
+        &none,
+        &mach(Some(0.1)),
+        axes,
+        false,
+    );
+    let got = got.unwrap()[0].derivatives.clone().unwrap();
+    close(&got, &want, 1e-11, "Mach 0.05");
+    assert!(want[0] > 0.01, "{want:?}");
+
+    for m in [-0.2, 0.99999] {
+        let mut f = file.clone();
+        f.header.mach = m;
+        let base = state(&f);
+        let got = sensitivities(&f, &dir, false, &base, &none, &mach(None), axes, false).unwrap();
+        let why = got[0].derivatives.clone().unwrap_err();
+        assert!(why.contains("is outside the subsonic range"), "{m}: {why}");
+    }
+}
+
 /// A trimmed state is trimmed again about the moved reference point.
 #[test]
 fn a_trim_follows_too() {
