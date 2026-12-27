@@ -1091,8 +1091,18 @@ pub struct Damper {
     pub washout: Option<f64>,
 }
 
+/// What [`Damper::response`] gives, a row per time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DampedResponse {
+    /// The airplane's states.
+    pub states: Vec<[f64; NSYS]>,
+    /// How far the damper has moved its control, in the control's units; the
+    /// input comes on top of it when it is the same control (T3359).
+    pub moved: Vec<f64>,
+}
+
 impl Damper {
-    /// The airplane's states at each of `times` with this damper at work, from
+    /// The airplane's answer at each of `times` with this damper at work, from
     /// rest: the [`step_response`] to `u` or, with `half`, the
     /// [`doublet_response`]. `inputs` has the columns that `u` belongs to: the
     /// system's own `b`, or its [`gust_inputs`], which must be those of the
@@ -1111,20 +1121,32 @@ impl Damper {
         (inputs, u): (&[Vec<f64>], &[f64]),
         half: Option<f64>,
         times: &[f64],
-    ) -> Vec<[f64; NSYS]> {
+    ) -> DampedResponse {
         let at = (self.state, self.control);
+        // From zero, so that no movement is not minus zero.
+        let by = |felt: f64| 0.0 - self.gain * felt;
+        let plain = |states: Vec<[f64; NSYS]>| DampedResponse {
+            moved: states.iter().map(|x| by(x[self.state])).collect(),
+            states,
+        };
         match self.washout {
-            _ if self.gain == 0.0 => moved(a, inputs, u, half, times),
-            None => moved(&closed_loop(a, b, at, self.gain), inputs, u, half, times),
+            _ if self.gain == 0.0 => plain(answer(a, inputs, u, half, times)),
+            None => {
+                let closed = closed_loop(a, b, at, self.gain);
+                plain(answer(&closed, inputs, u, half, times))
+            }
             Some(t) => {
                 let washed = washed_loop(a, b, at, self.gain, t);
                 // The input does not reach the filter's own state.
                 let mut inputs = inputs.to_vec();
                 inputs.push(vec![0.0; u.len()]);
-                moved(&washed, &inputs, u, half, times)
-                    .iter()
-                    .map(|x| std::array::from_fn(|i| x[i]))
-                    .collect()
+                let all = answer(&washed, &inputs, u, half, times);
+                DampedResponse {
+                    states: (all.iter())
+                        .map(|x| std::array::from_fn(|i| x[i]))
+                        .collect(),
+                    moved: (all.iter()).map(|x| by(x[self.state] - x[NSYS])).collect(),
+                }
             }
         }
     }
@@ -1132,7 +1154,7 @@ impl Damper {
 
 /// The [`doublet_response`] where there is a `half`, else the
 /// [`step_response`].
-fn moved<const N: usize>(
+fn answer<const N: usize>(
     a: &[[f64; N]; N],
     b: &[Vec<f64>],
     u: &[f64],

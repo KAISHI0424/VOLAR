@@ -367,8 +367,19 @@ fn a_damper_at_work_matches_the_library() {
             ),
         ] {
             let args = [&base[..], input].concat();
+            // T3359: with a last column for the damper's own movement.
+            let with = |csv: &str, moved: &[f64]| {
+                let last = std::iter::once("damper".to_string());
+                let last = last.chain(moved.iter().map(f64::to_string));
+                let lines = csv.lines().zip(last).map(|(l, m)| format!("{l},{m}\n"));
+                lines.collect::<String>()
+            };
             let zero = stdout_of(&[&args[..], &["--damper", &arg(0.0)]].concat());
-            assert_eq!(zero, stdout_of(&args), "{file} {input:?}");
+            assert_eq!(
+                zero,
+                with(&stdout_of(&args), &[0.0; 41]),
+                "{file} {input:?}"
+            );
             for (washout, degrees) in [(None, false), (Some(1.5), false), (Some(1.5), true)] {
                 let gain = -0.25;
                 let arg = arg(gain);
@@ -387,9 +398,10 @@ fn a_damper_at_work_matches_the_library() {
                 };
                 let x = d.response(plant, (columns, u), half, &t);
                 let want = match degrees {
-                    true => response_csv_degrees(&t, &x),
-                    false => response_csv(&t, &x),
+                    true => response_csv_degrees(&t, &x.states),
+                    false => response_csv(&t, &x.states),
                 };
+                let want = with(&want, &x.moved);
                 let got = stdout_of(&args);
                 assert_eq!(got, want, "{args:?}");
                 assert_ne!(got, zero, "{args:?}");

@@ -112,6 +112,42 @@
             "z",
             "psi_deg"
           ]
+        },
+        {
+          "const": [
+            "t",
+            "u",
+            "w",
+            "q",
+            "theta",
+            "v",
+            "p",
+            "r",
+            "phi",
+            "x",
+            "y",
+            "z",
+            "psi",
+            "damper"
+          ]
+        },
+        {
+          "const": [
+            "t",
+            "u",
+            "w",
+            "q_deg",
+            "theta_deg",
+            "v",
+            "p_deg",
+            "r_deg",
+            "phi_deg",
+            "x",
+            "y",
+            "z",
+            "psi_deg",
+            "damper"
+          ]
         }
       ]
     },

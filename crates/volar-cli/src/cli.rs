@@ -1633,7 +1633,9 @@ pub enum Command {
         /// times this state (u, w, q, theta, v, p, r, phi, x, y, z or psi; an
         /// angle or rate in degrees with --degrees, else in radians), such as
         /// rudder:r=-20. A gain of zero is the airplane alone. The damper
-        /// feels how the airplane moves, not how the air of --gust does
+        /// feels how the airplane moves, not how the air of --gust does. A
+        /// last column, damper, is how far it has turned its control, in the
+        /// control's units; the step of --control comes on top
         #[arg(
             long,
             value_name = "CONTROL:STATE=GAIN",

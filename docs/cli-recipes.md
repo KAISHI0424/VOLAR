@@ -1294,7 +1294,8 @@ $ volar response b737.avl --gust v --step 10 --degrees --time 20 --damper rudder
 
 From the sixth second on the airplane still yaws at up to 0.72 degrees per second
 without the damper (`r_deg`), and rolls at up to 1.65 (`p_deg`). With it that is 0.05 and
-0.33.
+0.33. The column `damper` shows what it takes: the damper turns the rudder by at most
+0.90 degrees.
 
 The same command answers for a pitch damper, `--control elevator --loop q=...`, and
 for the center of gravity, `--cg`. Over a speed, see first which limit to believe

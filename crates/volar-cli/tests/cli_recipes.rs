@@ -1055,20 +1055,27 @@ fn yaw_damper(page: &str, dir: &Path) {
             cells.iter().map(|x| x.as_f64().unwrap()).collect()
         };
         let t = column("t");
-        ["r_deg", "p_deg"].map(|c| {
+        let most = v["series"].get("damper").map_or(0.0, |_| {
+            let turned = column("damper").into_iter();
+            turned.fold(0.0, |m: f64, x| m.max(x.abs()))
+        });
+        let rates = ["r_deg", "p_deg"].map(|c| {
             let late = column(c).into_iter().zip(&t).filter(|(_, t)| **t >= 5.95);
             late.fold(0.0, |m: f64, (x, _)| m.max(x.abs()))
-        })
+        });
+        (rates, most)
     };
-    let (alone, damped) = (left(""), left(" --damper rudder:r=-0.5 --washout 4"));
+    let ((alone, none), (damped, most)) = (left(""), left(" --damper rudder:r=-0.5 --washout 4"));
     let page_line = page.replace('\n', " ");
     for want in [
         format!("up to {:.2} degrees per second without", alone[0]),
         format!("rolls at up to {:.2} (`p_deg`)", alone[1]),
         format!("With it that is {:.2} and {:.2}.", damped[0], damped[1]),
+        format!("the rudder by at most {most:.2} degrees."),
     ] {
         assert!(page_line.contains(&want), "{want}");
     }
+    assert_eq!(none, 0.0);
 
     // The Dutch roll's damping ratio and level at the gains of a sweep.
     let rolls = |sweep: &str| -> Vec<(f64, String)> {

@@ -773,7 +773,8 @@ With `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T3177),
 `force_options` is that of `volar solve --json`.
 With `--damper` (T3355), `damper` holds its `control`, its `state` (a name of
 `columns`), its `gain` and, with `--washout`, the filter's time constant
-`washout` in seconds.
+`washout` in seconds, and the last of the columns is `damper`, how far it has turned
+its control, in the control's units (T3359).
 `no_apparent_mass` is `true`, and there, only when no mass file was read (not
 with `--approximate`): the system leaves out the air's apparent mass, as
 AVL's does (T3138).

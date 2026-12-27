@@ -4366,6 +4366,8 @@ fn response_outputs() {
         let mut lines = csv.lines();
         let names: Vec<&str> = lines.next().unwrap().split(',').collect();
         assert_eq!(v["columns"], json!(names), "{extra:?}");
+        // T3359: and its own column, the last.
+        assert_eq!(names.last() == Some(&"damper"), damper != Value::Null);
         let rows: Vec<Vec<f64>> = lines
             .map(|l| l.split(',').map(|x| x.parse().unwrap()).collect())
             .collect();

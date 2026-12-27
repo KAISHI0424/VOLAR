@@ -96,9 +96,22 @@ fn it_is_the_plain_airplane_with_its_control_moved() {
                         #[allow(clippy::cast_precision_loss)]
                         let times: Vec<f64> = (0..=n).map(|k| k as f64 * dt).collect();
                         let plant = (&system.a, &system.b[..]);
-                        let damped = d.response(plant, (inputs, &u), None, &times);
-                        let by: Vec<Vec<f64>> = moves(&d, &damped, dt)
-                            .iter()
+                        let answer = d.response(plant, (inputs, &u), None, &times);
+                        let damped = answer.states;
+                        // T3359: what it says it does to the control is what
+                        // its state asks for.
+                        let own_moves = moves(&d, &damped, dt);
+                        let most = answer.moved.iter().fold(0.0, |m: f64, x| m.max(x.abs()));
+                        for (said, own) in answer.moved.iter().zip(&own_moves) {
+                            let off = (said - own).abs() / most;
+                            let bound = if washout.is_some() {
+                                dt * dt * 100.0
+                            } else {
+                                0.0
+                            };
+                            assert!(off <= bound, "{name} {d:?}: {said} {own} {off:e}");
+                        }
+                        let by: Vec<Vec<f64>> = (answer.moved.iter())
                             .map(|m| own.iter().map(|c| c * m).collect())
                             .collect();
                         let alone = step_response(&system.a, inputs, &u, &times);
@@ -137,7 +150,8 @@ fn it_is_the_closed_system() {
             let at = (d.state, d.control);
             let closed = closed_loop(&system.a, &system.b, at, d.gain);
             let want = step_response(&closed, &gust, &g, &times);
-            assert_eq!(d.response(plant, (&gust, &g), None, &times), want);
+            let got = d.response(plant, (&gust, &g), None, &times);
+            assert_eq!(got.states, want);
             seen += 1;
         }
         for d in dampers(&system, Some(3.0)) {
@@ -149,8 +163,10 @@ fn it_is_the_closed_system() {
             u[d.control] = -1.5;
             let want = doublet_response(&washed, &inputs, &u, 0.4, &times);
             let got = d.response(plant, (&system.b, &u), Some(0.4), &times);
-            for (got, want) in got.iter().zip(&want) {
-                assert_eq!(got[..], want[..NSYS]);
+            for (k, want) in want.iter().enumerate() {
+                assert_eq!(got.states[k][..], want[..NSYS]);
+                let felt = want[d.state] - want[NSYS];
+                assert_eq!(got.moved[k], -d.gain * felt);
             }
             seen += 1;
         }
@@ -173,13 +189,16 @@ fn a_gain_of_zero_is_the_airplane_alone() {
                 washout,
             };
             let step = d.response(plant, (&system.b, &u), None, &times);
-            assert_eq!(step, step_response(&system.a, &system.b, &u, &times));
+            assert_eq!(step.states, step_response(&system.a, &system.b, &u, &times));
+            for d in &step.moved {
+                assert_eq!(d.to_bits(), 0.0_f64.to_bits());
+            }
             let doublet = d.response(plant, (&system.b, &u), Some(0.5), &times);
             let want = doublet_response(&system.a, &system.b, &u, 0.5, &times);
-            assert_eq!(doublet, want);
+            assert_eq!(doublet.states, want);
             let (gust, g) = (gust_inputs(&system.a), [0.0, 1.0, 0.0]);
             let blown = d.response(plant, (&gust, &g), None, &times);
-            assert_eq!(blown, gust_response(&system.a, g, &times));
+            assert_eq!(blown.states, gust_response(&system.a, g, &times));
         }
     }
 }
@@ -202,10 +221,9 @@ fn one_state_by_hand() {
     };
     let times: Vec<f64> = (0..40).map(|k| 0.25 * f64::from(k)).collect();
     let rate = a0 + b0 * k;
-    for (t, x) in times
-        .iter()
-        .zip(d.response((&a, &b), (&b, &[u]), None, &times))
-    {
+    let answer = d.response((&a, &b), (&b, &[u]), None, &times);
+    for ((t, x), by) in times.iter().zip(&answer.states).zip(&answer.moved) {
+        assert_eq!(*by, -k * x[je::R]);
         let want = b0 * u / rate * (1.0 - (-rate * t).exp());
         assert!((x[je::R] - want).abs() <= 1e-14, "{t}: {} {want}", x[je::R]);
     }
@@ -217,8 +235,11 @@ fn one_state_by_hand() {
         .fold(f64::NEG_INFINITY, |m, e| m.max(e.re));
     assert!(slowest < 0.0, "{slowest}");
     let long = [40.0 / -slowest];
-    let x = d.response((&a, &b), (&b, &[u]), None, &long)[0][je::R];
+    let answer = d.response((&a, &b), (&b, &[u]), None, &long);
+    let x = answer.states[0][je::R];
     assert!((x - b0 * u / a0).abs() <= 1e-13, "{x}");
+    // And then the damper leaves its control alone.
+    assert!(answer.moved[0].abs() <= 1e-13, "{answer:?}");
 }
 
 #[test]

@@ -650,7 +650,7 @@ Usage: `volar response [OPTIONS] --step <SIZE> <--control <NAME>|--gust <AXIS>> 
 | `--gust` | `u, v, w` |  | Instead, a step gust along this body axis |
 | `--step` | `<SIZE>` |  | The control's deflection (its units, degrees for AVL's controls) or the gust's air velocity (the run case's speed units) |
 | `--doublet` | `<HALF>` |  | Make the control input a doublet: the step for HALF seconds, its negative for HALF seconds, then zero |
-| `--damper` | `<CONTROL:STATE=GAIN>` |  | Put a damper to work, the loop of volar bode --loop: besides the input, CONTROL (its name in the .avl file) moves by minus GAIN times this state (u, w, q, theta, v, p, r, phi, x, y, z or psi; an angle or rate in degrees with --degrees, else in radians), such as rudder:r=-20. A gain of zero is the airplane alone. The damper feels how the airplane moves, not how the air of --gust does |
+| `--damper` | `<CONTROL:STATE=GAIN>` |  | Put a damper to work, the loop of volar bode --loop: besides the input, CONTROL (its name in the .avl file) moves by minus GAIN times this state (u, w, q, theta, v, p, r, phi, x, y, z or psi; an angle or rate in degrees with --degrees, else in radians), such as rudder:r=-20. A gain of zero is the airplane alone. The damper feels how the airplane moves, not how the air of --gust does. A last column, damper, is how far it has turned its control, in the control's units; the step of --control comes on top |
 | `--washout` | `<T>` |  | With --damper: a washout filter in its loop, T s / (T s + 1) with this time constant T in seconds, as for volar locus: the damper lets a lasting state through |
 | `--time` | `<END>` | `10` | The last time, seconds |
 | `--dt` | `<DT>` | `0.1` | The time step, seconds |

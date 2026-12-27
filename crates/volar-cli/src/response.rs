@@ -284,6 +284,8 @@ pub fn run(
             };
             let mut u = vec![0.0; inputs[0].len()];
             u[column] = *step;
+            // What the damper does to its control (T3359).
+            let mut turned = None;
             let states = match (&damper, doublet) {
                 (Some(d), _) => {
                     if !d.is_loop(&system) {
@@ -310,15 +312,22 @@ pub fn run(
                         own["washout"] = serde_json::json!(t);
                     }
                     damped = Some(own);
-                    at_work.response((&system.a, &system.b), (&inputs, &u), *doublet, &t)
+                    let plant = (&system.a, &system.b[..]);
+                    let answer = at_work.response(plant, (&inputs, &u), *doublet, &t);
+                    turned = Some(answer.moved);
+                    answer.states
                 }
                 (None, Some(half)) => doublet_response(&system.a, &inputs, &u, *half, &t),
                 (None, None) => step_response(&system.a, &inputs, &u, &t),
             };
-            if degrees {
+            let csv = if degrees {
                 response_csv_degrees(&t, &states)
             } else {
                 response_csv(&t, &states)
+            };
+            match turned {
+                Some(turned) => with_damper(&csv, &turned),
+                None => csv,
             }
         }
         Asked::Frequency { list, db, what } => {
@@ -541,6 +550,17 @@ fn margins_table(margins: &LoopMargins, db: bool) -> (String, serde_json::Value)
     }
     let own = serde_json::json!({ "gain_margins": gains, "phase_margins": phases });
     (out, own)
+}
+
+/// The CSV `csv` of a time history with a last column `damper`, a number of
+/// `turned` for each row (T3359).
+fn with_damper(csv: &str, turned: &[f64]) -> String {
+    let mut lines = csv.lines();
+    let mut out = format!("{},damper\n", lines.next().unwrap_or(""));
+    for (line, turned) in lines.zip(turned) {
+        let _ = writeln!(out, "{line},{turned}");
+    }
+    out
 }
 
 /// `volar response --json` (T1296): the CSV `csv` (as `response_csv` or
