@@ -1163,6 +1163,44 @@ the yaw, and `Cnd(rudder)`, the rudder's power, can be columns too. The
 wanted `Cnb` depends on the airplane: `volar modes --table --levels` says
 whether its Dutch roll is good enough ([dynamics.md](dynamics.md)).
 
+## How far aft can the center of gravity go?
+
+Behind the neutral point an airplane no longer turns its nose back after a
+gust. `volar derivs` prints that place, and `volar locus --cg --crossings`
+finds the center of gravity at which one of the airplane's motions starts to
+grow:
+
+```console
+$ volar derivs b737.avl
+$ volar locus b737.avl --cg 64:72:5 --crossings
+```
+
+The first says
+
+```text
+ Neutral point  Xnp =  68.108782
+```
+
+and the second, under its table of the modes at 64, 66, 68, 70 and 72 feet,
+
+```text
+# the phugoid turns unstable at X_cg 6.809370e1, omega 0.000000e0
+```
+
+An `omega` of zero is a motion without a swing: the nose leaves its place, and
+nothing brings it back. The center of gravity of the .run file is at 65.27
+feet, so it can go aft by 2.83 feet, a quarter of the 11 feet of `Cref`.
+
+The two places are 0.015 feet apart because they belong to two airplanes.
+`volar derivs` takes the one trimmed at 65.27 feet. `volar locus` trims it
+again at each place: with the weight further aft the tail pushes down less,
+so the angle of attack and the elevator are others. With `X_cg = 68.0937` in the
+.run file, `volar derivs` says 68.0937 as well.
+
+This is the last place where the airplane is stable at all, not one to fly at.
+`volar modes --table --levels` on a .run file with a place ahead of it says how
+well the airplane flies there ([dynamics.md](dynamics.md)).
+
 ## The least sweep angle that clears drag rise
 
 Past its critical Mach number a wing section's drag starts to climb. Sweeping
