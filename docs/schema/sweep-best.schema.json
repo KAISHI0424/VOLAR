@@ -48,6 +48,56 @@
                 "null"
               ]
             }
+          },
+          "between": {
+            "type": "object",
+            "description": "With --between (T3283): the least or greatest point of the parabola through the row and the two beside it.",
+            "properties": {
+              "parameter": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The one parameter that varies."
+              },
+              "at": {
+                "type": "number",
+                "description": "Its value there; the row's own without a parabola."
+              },
+              "value": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "The output there; the row's own without a parabola, null when that is infinite."
+              },
+              "beside": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "The rows with the next lower and the next higher value of the parameter, or null when the row stands alone."
+              },
+              "why": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why the row stands alone, or null."
+              }
+            },
+            "required": [
+              "parameter",
+              "at",
+              "value",
+              "beside",
+              "why"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

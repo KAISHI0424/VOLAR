@@ -178,7 +178,7 @@ fn the_root_plots_inputs_are_what_volar_gives() {
         let bytes = std::fs::read(&avl).unwrap();
         let text = volar_io::text::decode(&bytes).text.into_owned();
         let cli = std::path::Path::new(env!("CARGO_BIN_EXE_volar"));
-        let answer = volar_lsp::run::roots(Some(cli), &avl, &text, None, None, (false, &[]));
+        let answer = volar_lsp::run::roots(Some(cli), &avl, &text, None, None, (false, &[]), None);
         assert_eq!(answer["ok"], true, "{answer}");
         let mut result = answer["result"].clone();
         result["file"] = json!(format!("{name}.avl"));
@@ -197,6 +197,43 @@ fn the_root_plots_inputs_are_what_volar_gives() {
         let want: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         same(name, &got, &want);
         assert_eq!(got["cases"].as_array().unwrap().len(), cases);
+    }
+}
+
+/// T3285: the curves of the root locus plot: `volar/locus`' results for bd's
+/// first run case, over the speed from half to one and a half times its own
+/// (the middle row is the case itself) and over a pitch damper's gain.
+#[test]
+fn the_locus_curves_inputs_are_what_volar_gives() {
+    let avl = runs_dir().join("bd.avl");
+    let text = volar_io::text::decode(&std::fs::read(&avl).unwrap())
+        .text
+        .into_owned();
+    let cli = std::path::Path::new(env!("CARGO_BIN_EXE_volar"));
+    let damper = json!({"parameter": "loop", "control": "elevator", "state": "q",
+        "degrees": true, "range": "-1:1:21", "crossings": true});
+    for (kind, sweep) in [
+        (
+            "speed",
+            json!({"parameter": "speed", "range": "2.82403:8.47209:21", "crossings": true}),
+        ),
+        ("gain", damper),
+    ] {
+        let args = volar_lsp::run::locus_args(&sweep).unwrap();
+        let of = (1, &args[..], None);
+        let answer = volar_lsp::run::locus(Some(cli), &avl, of, &text, None, None, (false, &[]));
+        assert_eq!(answer["ok"], true, "{answer}");
+        let mut result = answer["result"].clone();
+        result["file"] = json!("bd.avl");
+        result["run"] = json!("bd.run");
+        let got = rounded(result);
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../tests/data/plots/bd/locus-{kind}.json"));
+        if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
+            std::fs::write(&file, format!("{got}\n")).unwrap();
+        }
+        let want: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        same(kind, &got, &want);
     }
 }
 
@@ -235,7 +272,7 @@ fn the_animated_modes_inputs_are_what_volar_gives() {
             .text
             .into_owned();
         let cli = std::path::Path::new(env!("CARGO_BIN_EXE_volar"));
-        let answer = volar_lsp::run::roots(Some(cli), &avl, &text, None, None, (false, &[]));
+        let answer = volar_lsp::run::roots(Some(cli), &avl, &text, None, None, (false, &[]), None);
         assert_eq!(answer["ok"], true, "{answer}");
         let mut run = answer["result"]["cases"][case - 1].clone();
         let modes = run["modes"].as_array().unwrap();

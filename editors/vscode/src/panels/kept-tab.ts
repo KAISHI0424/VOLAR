@@ -44,3 +44,10 @@ async function take(tab: vscode.Tab, back: () => boolean, wait: number): Promise
   }
   return true;
 }
+
+/** T3309: says that VS Code did not hand a panel its script, however often it was asked. */
+export function scriptMissing(): void {
+  void vscode.window.showErrorMessage(
+    "VOLAR: VS Code couldn't load the panel's script, so the panel stays blank. Close it and open it again.",
+  );
+}

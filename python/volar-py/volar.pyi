@@ -813,11 +813,22 @@ class _BestRow(TypedDict):
     parameters: dict[str, float]
     outputs: dict[str, Optional[float]]
 
+class _Top(TypedDict):
+    parameter: str
+    at: float
+    value: Optional[float]
+    beside: Optional[list[int]]
+    why: Optional[str]
+
+# `between` with `between=True` only.
+class _BestRowBetween(_BestRow, total=False):
+    between: _Top
+
 class _SweepBest(TypedDict):
     column: str
     greatest: bool
     per: Optional[str]
-    rows: list[_BestRow]
+    rows: list[_BestRowBetween]
 
 class _Unreached(TypedDict):
     at: Optional[float]
@@ -2211,8 +2222,9 @@ def loop_margins(
     profile_drag: bool = True,
     body_velocity: bool = False,
 ) -> _LoopMargins: ...
-# `velocity`, `mass` or `gain` is float64, `eigenvalues` complex128, a row per value;
-# with `trim_each` also `trims`, a dict per value.
+# `velocity`, `mass` or `gain` is float64, `eigenvalues` complex128, a row per value,
+# and `names` a list per value; with `trim_each` also `trims`, a dict per value, and
+# with `crossings` a list of `value`, `name`, `frequency` and `turns`.
 def locus(
     path: _Path,
     case: int = 1,
@@ -2237,6 +2249,7 @@ def locus(
     profile_drag: bool = True,
     body_velocity: bool = False,
     trim_each: bool = False,
+    crossings: bool = False,
     eig: Optional[_Path] = None,
     force: bool = False,
 ) -> dict[str, Any]: ...
@@ -2259,11 +2272,21 @@ def sweep_summary(path: Union[_Path, _Columns]) -> _SweepSummary: ...
 def sweep_summary(*, text: str) -> _SweepSummary: ...
 @overload
 def sweep_best(
-    path: Union[_Path, _Columns], column: str, *, greatest: bool = False, per: Optional[str] = None
+    path: Union[_Path, _Columns],
+    column: str,
+    *,
+    greatest: bool = False,
+    per: Optional[str] = None,
+    between: bool = False,
 ) -> _SweepBest: ...
 @overload
 def sweep_best(
-    *, column: str, text: str, greatest: bool = False, per: Optional[str] = None
+    *,
+    column: str,
+    text: str,
+    greatest: bool = False,
+    per: Optional[str] = None,
+    between: bool = False,
 ) -> _SweepBest: ...
 @overload
 def sweep_first(

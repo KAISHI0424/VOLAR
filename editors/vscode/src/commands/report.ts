@@ -79,6 +79,8 @@ export const MOMENTS = [
 export interface RunOptions {
   /** T1629: the case's modes (`volar modes --json`). */
   readonly modes?: boolean;
+  /** T3271: with `modes`, a file for them as AVL's eigenvalue file (`volar modes --eig`), in the place of one that is there. */
+  readonly eig?: string;
   /** T2827: how far CL and CDind are from an endlessly fine mesh (`volar solve --convergence`), T3205: of the trimmed state with a trim (`volar trim --convergence`). */
   readonly convergence?: boolean;
   /** T3245: the case trimmed again with its controls turned by their whole angles (`volar trim --whole-angles`). */
@@ -209,6 +211,7 @@ export function runParams(
     ...(settings.sectionPolars === true ? { sectionPolars: true } : {}),
     ...((settings.forceOptions ?? []).length > 0 ? { forceOptions: settings.forceOptions } : {}),
     ...(opts.modes === true ? { modes: true } : {}),
+    ...(opts.modes === true && opts.eig !== undefined ? { eig: opts.eig } : {}),
     ...(opts.convergence === true ? { convergence: true } : {}),
     ...(opts.wholeAngles === true ? { wholeAngles: true } : {}),
     ...(opts.downwash === true ? { downwash: true } : {}),

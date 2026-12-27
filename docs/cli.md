@@ -719,7 +719,7 @@ Usage: `volar locus [OPTIONS] <--speed <FROM:TO:COUNT>|--mass <FROM:TO:COUNT>|--
 | `--case` | `<N>` | `1` | The run case, from 1; every case before it is still trimmed in order, as the session does |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--mass-file` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file (--mass is the sweep of the mass here) |
-| `--speed` | `<FROM:TO:COUNT>` |  | Sweep the flight speed (the run case's velocity units) at the case's density, or in level flight with --level |
+| `--speed` | `<FROM:TO:COUNT>` |  | Sweep the flight speed (the run case's velocity units) at the case's density, or in level flight with --level; the trimmed state stays, so that without --level the lift is the weight at the case's own speed only (docs/dynamics.md says which limit to believe) |
 | `--level` |  |  | Sweep the speed in level flight: each row's density makes lift equal weight at the run case's trimmed CL |
 | `--mass` | `<FROM:TO:COUNT>` |  | Instead, sweep the mass (the .mass file's units), scaling the inertias with it (the radii of gyration kept) |
 | `--control` | `<NAME>` |  | With --loop: the control that the damper moves (its name in the .avl file) |
@@ -731,6 +731,7 @@ Usage: `volar locus [OPTIONS] <--speed <FROM:TO:COUNT>|--mass <FROM:TO:COUNT>|--
 | `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for volar derivs), whatever their COMPONENTs (lags in x; VOLAR's own) |
 | `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as volar trim --polars reads them and trims, from a fresh session) before its system is built, as volar modes --polars does |
 | `--trim-each` |  |  | With --polars and --speed: trim each row again with the polars at its own speed and density, whose Reynolds numbers they read, instead of keeping the run case's trimmed state (slower: a trim a row) |
+| `--crossings` |  |  | Under the table, the swept values at which a mode turns unstable, or stable again, found between the two rows by solving there, with the mode's name and frequency (crossings in the JSON) |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
@@ -830,7 +831,7 @@ Usage: `volar sweep [OPTIONS] [FILE]`
 | `--best` | `<COLUMN>` |  | With --summary: print only the row with this output's least value (the CSV's header line and that line, as in the file) instead of the summary; the first of equal rows |
 | `--greatest` |  |  | With --best: the greatest value instead of the least |
 | `--first` | `<COLUMN=VALUE>` |  | With --summary: print only the first row where this output reaches the value (equals it, or lies on the other side of it than the first solved row), such as past_mcr=0 |
-| `--between` |  |  | With --first: print the parameter's value where a straight line from the row before meets the output's value, instead of the row (as CSV; --json gives both); one parameter must vary |
+| `--between` |  |  | With --first: print the parameter's value where a straight line from the row before meets the output's value, instead of the row (as CSV; --json gives both); with --best: where the parabola through the row and the two beside it is least or greatest, and the output there; one parameter must vary |
 | `--per` | `<PARAMETER>` |  | With --best or --first: one row for each value of this parameter column |
 | `--fast` |  |  | Solve each geometry's states in batches with a shared setup (equal to round-off) instead of each alone; overrides the file's fast key |
 | `--exact` |  |  | Solve each state alone (bit for bit volar solve's); overrides the file's fast key |

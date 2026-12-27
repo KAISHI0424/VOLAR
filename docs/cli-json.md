@@ -838,7 +838,7 @@ The root-locus table `volar locus` prints, as one object at full
 precision:
 
 ```text
-{"case":1,"columns":["velocity","re1","im1",...,"im8"],"file":"test.avl","parameter":"velocity","run":"test.run","series":{"im1":[46.02880711018166,86.41704377492684],...,"velocity":[20.0,30.0]}}
+{"case":1,"columns":["velocity","re1","im1",...,"im8"],"file":"test.avl","names":[["short_period","spiral"],...],"parameter":"velocity","run":"test.run","series":{"im1":[46.02880711018166,86.41704377492684],...,"velocity":[20.0,30.0]}}
 ```
 
 `file`, `run` and `case` are as for `volar response --json`. `parameter` is
@@ -848,7 +848,13 @@ with `--degrees`, in `loop`; T3174), `columns` the table header's names in order
 `re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
 mode with no eigenvalue in a row (a complex pair split, or the value was
 dropped) is null there, where the table prints `-` (test.avl's run case
-swept with `--speed 1:200:5` shows some, T1394). `designs`, `force_options`
+swept with `--speed 1:200:5` shows some, T1394). `names` has an array per
+mode, the one of `re1` and `im1` first, with the mode's name at each value as
+`volar modes --json` has it (T3289); it is null where the series are, and it can
+change along the sweep, as the motion does. With `--crossings` (T3292),
+`crossings` has an object per place where a mode turns unstable or stable: the
+swept `value`, the mode's `name` and `frequency` there (rad/s, 0 for a real
+root) and what it `turns`. `designs`, `force_options`
 and `no_apparent_mass` are as for `volar response --json` (T3030, T3177, T3138). With `--polars FILE`, `polars` names the side file, `clamped` the strips
 clamped at the trimmed state, `re_range` their Reynolds number range
 (T1485) and `re_range_at` whose tables its ends read (T2660); `karman_tsien` and `wave_drag` are there
@@ -1238,6 +1244,21 @@ as one JSON object (schema `docs/schema/sweep-best.schema.json`). For the
 
 Rows that failed and values that are NaN take no part, so a parameter value
 with no others has no row. The first of equal rows is taken.
+
+`--between` (T3283) adds to each row the least or greatest point of the
+parabola through it and the two rows beside it, for a coarse sweep:
+
+| Key of `between` | Type | Meaning |
+|-----|------|---------|
+| `parameter` | string | The one parameter that varies (with `--per`, besides that one); with two the command is refused |
+| `at` | number | Its value there, at most half way to either row beside it; the row's own without a parabola |
+| `value` | number or null | The output there; the row's own without a parabola, null when that is infinite |
+| `beside` | array or null | The rows with the next lower and the next higher value of the parameter, wherever they stand in the file; null without a parabola |
+| `why` | string or null | Why there is none: the row is at an end of the parameter, a row beside it has no value, or both have the same |
+
+Without `--json`, `--between` prints these as a CSV of their own (the `--per`
+parameter, the varying parameter, the output) in place of the rows, and the
+reasons are notes on standard error.
 
 ## `volar sweep --json --summary <file.csv> --first COLUMN=VALUE` (T2689)
 

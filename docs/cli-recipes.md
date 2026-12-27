@@ -964,6 +964,18 @@ The flap goes down as the lift goes up:
 | 0.8 | 3 | 0.026699 | 0.026724 |
 | 1 | 6 | 0.033307 | 0.033372 |
 
+The settings are 3 degrees apart. `--between` puts a parabola through the best
+row and the two beside it and says where that is least:
+
+```console
+$ volar sweep --summary flap-polars.csv --best CD --per CL --between
+```
+
+It gives -1.17, 1.14 and 3.74 degrees at the three lift coefficients in the
+middle, and a sweep in steps of 0.05 degrees finds the least drag at -1.15, 1.15
+and 3.75. At CL 0.2 and 1 the best setting is an end of the sweep, and a note
+says so.
+
 These differences are induced drag only: supra.run's `CDo` is the same at
 every point, so the sections' own drag, which a flap also changes, is not
 in them. The next section shows how to add it to a solve.
@@ -1088,6 +1100,68 @@ $ volar sweep wing-span.toml -o wing-span.csv
 One percent of span does what the slope says to within 2 percent. Ten percent
 gives 87 percent of it, because each further inch helps less. The two rows
 beside 1 give the slope back: half their difference is 223.9 too.
+
+## How tall must the fin be?
+
+An airplane turns its nose into the wind when `Cnb`, the yawing moment by
+sideslip, is positive. [Which surface makes the airplane
+stable?](#which-surface-makes-the-airplane-stable) says that on b737.avl only
+the fin works for it. So how much of the fin is needed? This sweep stretches
+the fin's height, 25 feet in the file, and keeps its chords:
+
+```toml
+# How the height of the fin changes the directional stability of the b737:
+# Cnb of the whole airplane, and what the fin adds to it.
+[sweep]
+model = "b737.avl"
+
+[[parameter]]
+path = "Fin.scale_z"
+start = 0.4
+stop = 1.4
+step = 0.1
+
+[output]
+columns = ["Cnb", "Cnb(Fin)"]
+```
+
+```console
+$ volar sweep fin-height.toml -o fin-height.csv
+```
+
+`Cnb(Fin)` is the fin's part, and the difference is what everything else
+takes away:
+
+| Scale | Height (feet) | Cnb | From the fin | From the rest |
+|-------|---------------|-----|--------------|---------------|
+| 0.4 | 10 | -0.0418 | 0.0767 | -0.1185 |
+| 0.6 | 15 | 0.0363 | 0.1609 | -0.1245 |
+| 0.8 | 20 | 0.1332 | 0.2629 | -0.1297 |
+| 1.0 | 25 | 0.2430 | 0.3768 | -0.1338 |
+| 1.2 | 30 | 0.3620 | 0.4991 | -0.1372 |
+| 1.4 | 35 | 0.4879 | 0.6277 | -0.1399 |
+
+The rest hardly changes, but the fin gains more than its area: 1.4 times the
+height, and so the area, gives 1.67 times the moment, because a more
+slender fin has more lift for each square foot.
+
+`--first` with `--between` finds the height for a wanted value on a straight
+line between two rows. Here is where the airplane is no longer stable, and
+where `Cnb` is 0.2:
+
+```console
+$ volar sweep --summary fin-height.csv --first Cnb=0 --between
+$ volar sweep --summary fin-height.csv --first Cnb=0.2 --between
+```
+
+The first gives a scale of 0.513, a fin of 12.8 feet, and the second 0.924, one
+of 23.1 feet. The curve bends a little between the rows: the model with the
+second scale typed in has a `Cnb` of 0.1998. A smaller `step` comes closer.
+
+The fin's drag and its weight are not in these numbers. `Cnr`, the damping of
+the yaw, and `Cnd(rudder)`, the rudder's power, can be columns too. The
+wanted `Cnb` depends on the airplane: `volar modes --table --levels` says
+whether its Dutch roll is good enough ([dynamics.md](dynamics.md)).
 
 ## The least sweep angle that clears drag rise
 
@@ -1489,6 +1563,16 @@ spiral stays where it is:
 
 ```console
 $ volar locus plane.avl --control elevator --loop q=0:-1:11 --degrees -q
+```
+
+With the other sign, the elevator turning with the pitch rate, the airplane does
+not stay stable for long. `--crossings` says under the table how much gain it
+takes: the phugoid turns unstable at 0.0301 degrees of elevator per degree per
+second. Two rows are enough, one on either side; the same option gives a
+speed or a mass limit.
+
+```console
+$ volar locus plane.avl --control elevator --loop q=0:0.1:2 --degrees --crossings -q
 ```
 
 `volar locus --eig` writes the locus as AVL's own eigenvalue file, each speed,

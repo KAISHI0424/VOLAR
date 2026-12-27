@@ -2041,7 +2041,8 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// `velocity`, `mass` or `gain`, the values given, and `eigenvalues`, a complex128 array of a row per value
 /// and a column per mode, each mode followed from row to row; NaN where a
 /// mode has no eigenvalue in a row (a complex pair that split, or a value
-/// dropped). Give one of `speed`, the speeds at the case's density (with
+/// dropped); `names` has a list per row with each column's mode as
+/// `volar.modes` names it, None where there is none. Give one of `speed`, the speeds at the case's density (with
 /// `level=True` in level flight: each row's density makes the lift equal the
 /// weight at the case's trimmed CL), `mass`, the masses, the inertias
 /// scaled with them (numbers in the units of the .mass file), and `gain`, the
@@ -2051,7 +2052,11 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// keywords are those of `volar.response`. With polars, every row keeps the
 /// case's trim; `trim_each=True` trims each speed again with them, as their
 /// Reynolds numbers change, and adds `trims`, a dict per row with the
-/// `clamped` strips and the `re_range` of that trim. `eig=PATH` also writes the
+/// `clamped` strips and the `re_range` of that trim. `crossings=True` adds
+/// `crossings`, a dict per place along the sweep where a mode turns unstable or
+/// stable (not with `trim_each`): the `value` there, found by solving between
+/// the two rows, the mode's `name`, its `frequency` in rad/s (0 for a real root)
+/// and what it `turns`. `eig=PATH` also writes the
 /// rows as AVL's eigenvalue file, a run case per row, which AVL's MODE menu lays
 /// over its root plot (its `D`), as `volar locus --eig` does; a file there
 /// already is kept (FileExistsError) unless `force=True`. Raises ValueError with
@@ -2059,7 +2064,7 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// eigenvalues.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, gain = None, control = None, state = None, degrees = false, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false, eig = None, force = false))]
+#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, gain = None, control = None, state = None, degrees = false, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false, crossings = false, eig = None, force = false))]
 fn locus<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2084,11 +2089,14 @@ fn locus<'py>(
     profile_drag: bool,
     body_velocity: bool,
     trim_each: bool,
+    crossings: bool,
     eig: Option<std::path::PathBuf>,
     force: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::{Complex64, PyArray1, PyArray2};
-    use volar_cli::locus_rows::{GainSweep, Swept, locus_rows, trims_json};
+    use volar_cli::locus_rows::{
+        GainSweep, Swept, crossings_json, locus_rows, sweep_crossings, trims_json,
+    };
     let refuse = |text: String| Err(PyValueError::new_err(text));
     let (name, values) = match (speed, mass, gain) {
         (None, None, None) => return refuse("give speed, mass or gain".into()),
@@ -2102,6 +2110,9 @@ fn locus<'py>(
     }
     if trim_each && name != "speed" {
         return refuse("trim_each needs speed".into());
+    }
+    if trim_each && crossings {
+        return refuse("crossings can't go with trim_each".into());
     }
     // Before any work, as `volar locus` does.
     if let Some(eig) = &eig
@@ -2149,13 +2160,13 @@ fn locus<'py>(
         forces: (trailing_legs, profile_drag, body_velocity),
     };
     let side_file = args.side.file.clone();
-    let (title, rows, trims) = if trim_each {
+    let (title, rows, trims, found) = if trim_each {
         let setup = args.setup()?;
         let (built, rows, trims) = py
             .detach(|| volar_cli::modes_json::file_trimmed_locus(&path, case, &setup, &swept))
             .map_err(PyValueError::new_err)?;
         warn_notes(py, &path, case, &built)?;
-        (built.title, rows, Some(trims_json(&trims)))
+        (built.title, rows, Some(trims_json(&trims)), None)
     } else {
         let built = args.of_case(py, &path, case)?;
         if let (Swept::Gain(s), Some((control, state, _))) = (&mut swept, damper) {
@@ -2167,7 +2178,14 @@ fn locus<'py>(
         let rows = py
             .detach(|| locus_rows(&built.case, &built.run_name, &swept, approximate))
             .map_err(PyValueError::new_err)?;
-        (built.title, rows, None)
+        let find = || sweep_crossings(&built.case, &built.run_name, &swept, approximate);
+        let found = crossings.then(|| py.detach(find)).transpose();
+        (
+            built.title,
+            rows,
+            None,
+            found.map_err(PyValueError::new_err)?,
+        )
     };
     if let Some(eig) = &eig {
         let swept_polars = side_file.filter(|p| volar_cli::strip_polars::side_swept(p));
@@ -2206,8 +2224,13 @@ fn locus<'py>(
         "eigenvalues",
         PyArray2::from_vec2(py, &table).map_err(|e| PyValueError::new_err(e.to_string()))?,
     )?;
+    let names: serde_json::Value = rows.iter().map(|r| serde_json::json!(r.names)).collect();
+    d.set_item("names", json_loads(py, &names)?)?;
     if let Some(trims) = trims {
         d.set_item("trims", json_loads(py, &trims)?)?;
+    }
+    if let Some(found) = found {
+        d.set_item("crossings", json_loads(py, &crossings_json(&found))?)?;
     }
     Ok(d)
 }
@@ -3814,13 +3837,20 @@ fn sweep_summary<'py>(
 /// `greatest`, `per` and `rows`, each a dict with `row` (from 1),
 /// `parameters` and `outputs` (values by column name, None for NaN). `per`
 /// names a parameter: one row for each of its values. Failed rows and NaN
-/// take no part; the first of equal rows is taken. `text=` reads the CSV
+/// take no part; the first of equal rows is taken. With `between=True`
+/// (`--between`) each row also has `between`, the least or greatest point of
+/// the parabola through it and the two rows beside it: a dict with
+/// `parameter`, the one that varies, `at`, its value there, `value`, the
+/// output's, and `beside`, those two rows, or None where there is no
+/// parabola, `at` and `value` are the row's own and `why` says the reason.
+/// `text=` reads the CSV
 /// text itself instead of a file, and in place of the path it takes the
 /// columns `volar.sweep` or `volar.grid` returned. Raises OSError when the
 /// file can't be read, and ValueError with `volar sweep`'s message for a file that is
-/// not a sweep CSV or a name that is no column of it.
+/// not a sweep CSV, a name that is no column of it, or `between` with more
+/// than one varying parameter.
 #[pyfunction]
-#[pyo3(signature = (path=None, column=None, *, text=None, greatest=false, per=None))]
+#[pyo3(signature = (path=None, column=None, *, text=None, greatest=false, per=None, between=false))]
 fn sweep_best<'py>(
     py: Python<'py>,
     path: Option<TableSource<'py>>,
@@ -3828,6 +3858,7 @@ fn sweep_best<'py>(
     text: Option<String>,
     greatest: bool,
     per: Option<&str>,
+    between: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let (table, name) = csv_table(path, text)?;
     let Some(column) = column else {
@@ -3835,10 +3866,16 @@ fn sweep_best<'py>(
             "give the output column to compare",
         ));
     };
-    let found = volar_aero::sweep::best_rows(&table, column, greatest, per)
-        .map_err(|e| PyValueError::new_err(format!("{name}{e}")))?;
-    let json = volar_cli::sweep_best::best_json(&table, column, greatest, &found).to_string();
-    py.import("json")?.getattr("loads")?.call1((json,))
+    let refused = |e: String| PyValueError::new_err(format!("{name}{e}"));
+    let found = volar_aero::sweep::best_rows(&table, column, greatest, per).map_err(refused)?;
+    let mut json = volar_cli::sweep_best::best_json(&table, column, greatest, &found);
+    if between {
+        let top = volar_aero::sweep::best_between(&table, column, &found).map_err(refused)?;
+        volar_cli::sweep_best::add_vertex_json(&mut json, column, greatest, &top);
+    }
+    py.import("json")?
+        .getattr("loads")?
+        .call1((json.to_string(),))
 }
 
 /// The first row of a CSV `volar sweep` wrote where the output `column`

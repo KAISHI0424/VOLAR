@@ -10,11 +10,12 @@ use std::process::ExitCode;
 use volar_cli::cli::CaseArg;
 use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, session_systems_model};
 use volar_cli::locus_rows::{
-    GainSweep, Swept, eig_file, locus_rows, trimmed_locus_rows, trims_json,
+    GainSweep, Swept, crossings_json, eig_file, locus_rows, sweep_crossings, trimmed_locus_rows,
+    trims_json,
 };
 use volar_cli::names::no_control;
 use volar_dyn::eigen::NRMAX;
-use volar_dyn::locus::locus_table;
+use volar_dyn::locus::{crossings_text, locus_table};
 use volar_dyn::response::CSV_HEADER;
 use volar_io::case::RunFile;
 
@@ -44,7 +45,8 @@ pub enum Asked {
 /// T1109) each row's system also has the alpha-dot and beta-dot terms of
 /// the case's trimmed state (`volar_dyn::lagterms::with_rate_terms` with
 /// that row's inputs). With `trim_each` (T1297) each row is trimmed again
-/// with the polars, at its own speed and density.
+/// with the polars, at its own speed and density. With `crossings` (T3292)
+/// the values at which a mode turns unstable or stable are under the table.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     (path, run): (&Path, Option<&Path>),
@@ -52,7 +54,7 @@ pub fn run(
     asked: Asked,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
-    trim_each: bool,
+    (trim_each, crossings): (bool, bool),
     (designs, forces): (&[(String, f64)], volar_aero::ForceOptions),
     (quiet, json, output): (bool, bool, Option<(&Path, bool)>),
     eig: Option<(&Path, bool)>,
@@ -208,6 +210,14 @@ pub fn run(
         Ok(rows) => rows,
         Err(msg) => return fail(msg),
     };
+    let crossings = if crossings {
+        match sweep_crossings(&cs, &loaded.run_name, swept, approximate) {
+            Ok(c) => Some(c),
+            Err(msg) => return fail(msg),
+        }
+    } else {
+        None
+    };
     if let Some((eig, _)) = eig {
         let swept_polars = polars.filter(|p| volar_cli::strip_polars::side_swept(p));
         let bytes = eig_file(path, &loaded.file.header.title, label, &rows, swept_polars);
@@ -252,6 +262,9 @@ pub fn run(
         if trim_each {
             v["trims"] = trims_json(&trims);
         }
+        if let Some(c) = &crossings {
+            v["crossings"] = crossings_json(c);
+        }
         if karman_tsien {
             v["karman_tsien"] = serde_json::Value::Bool(true);
         }
@@ -276,7 +289,8 @@ pub fn run(
             }
             _ => String::new(),
         };
-        header + &locus_table(label, &rows)
+        let under = crossings.map_or_else(String::new, |c| crossings_text(label, &c));
+        header + &locus_table(label, &rows) + &under
     };
     // T1522: or into the --output file.
     match crate::solve::emit(&text, output) {
@@ -291,7 +305,8 @@ pub fn run(
 /// then `re1`, `im1`, ... as the table's header names them) and
 /// `series`, each column's values by name (null where the table prints
 /// `-`, a mode with no eigenvalue in that row: a complex pair split or
-/// the value was dropped).
+/// the value was dropped), and `names`, for each column pair the mode's name
+/// at each value as `volar modes` has it (T3289; null with no eigenvalue).
 #[must_use]
 pub fn locus_json(parameter: &str, rows: &[volar_dyn::locus::LocusRow]) -> serde_json::Value {
     use serde_json::Value;
@@ -313,8 +328,12 @@ pub fn locus_json(parameter: &str, rows: &[volar_dyn::locus::LocusRow]) -> serde
             series[2 + 2 * c].push(im);
         }
     }
+    let names: Vec<Vec<_>> = (0..width)
+        .map(|c| rows.iter().map(|r| r.names[c]).collect())
+        .collect();
     serde_json::json!({
         "parameter": parameter,
+        "names": names,
         "columns": columns,
         "series": columns
             .iter()

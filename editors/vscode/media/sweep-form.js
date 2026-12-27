@@ -162,7 +162,10 @@ export function previewOf(points) {
 /**
  * T1753: the suggestions for a comma-separated names field holding
  * `text`: each of `names` that starts with the name being typed (after
- * the last comma) and is not listed yet, as the whole field's text.
+ * the last comma) and is not listed yet, as the whole field's text. T3281:
+ * a model of seven surfaces has over 200 columns about one of them, so
+ * `Cma(Stab)` is offered only once `Cma` is typed; a kind that the whole
+ * airplane has no column of (`downwash`) is offered by its start, `downwash(`.
  */
 export function listCompletions(text, names) {
   const cut = text.lastIndexOf(",");
@@ -175,7 +178,14 @@ export function listCompletions(text, names) {
       .map((n) => n.trim())
       .filter((n) => n !== ""),
   );
-  return names.filter((n) => n.startsWith(typed) && !listed.has(n)).map((n) => head + n);
+  const offered = names.flatMap((n) => {
+    const kind = OF_PART.exec(n)?.[1];
+    if (kind === undefined || typed.startsWith(kind)) {
+      return [n];
+    }
+    return names.includes(kind) ? [] : [`${kind}(`];
+  });
+  return [...new Set(offered)].filter((n) => n.startsWith(typed) && !listed.has(n)).map((n) => head + n);
 }
 
 /**
@@ -281,10 +291,11 @@ export function namesFor(answer, id) {
 export const LEVEL_COLUMNS = ["sp_level", "dutch_roll_level", "phugoid_level", "roll_level", "spiral_level", "roll_spiral_level"];
 
 /**
- * T3259, T3277: a column about one surface or body (volar_io::sweep::part_column):
- * the flow it gets from the others, or its part of a derivative.
+ * T3259, T3277, T3300: a column about one surface, body or control
+ * (volar_io::sweep::part_column): the flow it gets from the others, its part of
+ * a derivative, or the derivative by its deflection.
  */
-const OF_PART = /^(downwash|C[LYDlmn][abpqr])\(.+\)$/;
+const OF_PART = /^(downwash|C[LYDlmn][abdpqr])\(.+\)$/;
 
 /** T2597: whether `volar sweep` builds the modes' system for column `name` (T1554, T1283, T1905). */
 export function isModeColumn(name) {

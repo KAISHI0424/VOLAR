@@ -1857,7 +1857,10 @@ pub enum Command {
         #[arg(long, value_name = "FILE")]
         mass_file: Option<PathBuf>,
         /// Sweep the flight speed (the run case's velocity units) at the
-        /// case's density, or in level flight with --level
+        /// case's density, or in level flight with --level; the trimmed
+        /// state stays, so that without --level the lift is the weight at the
+        /// case's own speed only (docs/dynamics.md says which limit to
+        /// believe)
         #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg)]
         speed: Option<Sweep>,
         /// Sweep the speed in level flight: each row's density makes lift
@@ -1925,6 +1928,11 @@ pub enum Command {
         /// a row)
         #[arg(long = "trim-each", requires = "polars", conflicts_with_all = ["mass", "feedback"])]
         trim_each: bool,
+        /// Under the table, the swept values at which a mode turns unstable,
+        /// or stable again, found between the two rows by solving there, with
+        /// the mode's name and frequency (crossings in the JSON)
+        #[arg(long, conflicts_with = "trim_each")]
+        crossings: bool,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
@@ -2229,8 +2237,10 @@ pub enum Command {
         first: Option<(String, f64)>,
         /// With --first: print the parameter's value where a straight line
         /// from the row before meets the output's value, instead of the row
-        /// (as CSV; --json gives both); one parameter must vary
-        #[arg(long, requires = "first", conflicts_with = "best")]
+        /// (as CSV; --json gives both); with --best: where the parabola
+        /// through the row and the two beside it is least or greatest, and
+        /// the output there; one parameter must vary
+        #[arg(long, requires = "picked")]
         between: bool,
         /// With --best or --first: one row for each value of this parameter
         /// column

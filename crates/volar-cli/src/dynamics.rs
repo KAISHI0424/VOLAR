@@ -630,9 +630,7 @@ fn one_session(
     let app = ApparentMass::at_start_up(mesh, l.unitl);
     let deldes = l.deldes();
     let axes = AxisOptions::default();
-    let mut session = Session::new();
-    session.set_force_options(l.forces);
-    let mut exec = |ir: usize, niter: usize| {
+    let trim = |session: &mut Session, ir: usize, niter: usize| {
         let c = case_constraints(run, &file.header, mesh.n_controls, ir)
             .map_err(|e| format!("{run_name}: {e}"))?;
         session
@@ -646,6 +644,41 @@ fn one_session(
                 )
             })
     };
+    let start = || {
+        let mut session = Session::new();
+        session.set_force_options(l.forces);
+        session
+    };
+    // T3297: a case that this session does not trim but one of its own does
+    // says so, with the cases that have no trim at all: the state they leave
+    // is the one that the next cases start from.
+    let alone = |ir: usize| trim(&mut start(), ir, TRIM_ITERATIONS).is_ok();
+    let untrimmed = std::cell::OnceCell::new();
+    let spoiled = |ir: usize| {
+        if only.is_some() || !alone(ir) {
+            return None;
+        }
+        let others: &Vec<String> = untrimmed.get_or_init(|| {
+            let none = (0..n).filter(|&k| !alone(k));
+            none.map(|k| (k + 1).to_string()).collect()
+        });
+        let left = match others.as_slice() {
+            [] => "the cases before it in the session leave".to_owned(),
+            [k] => format!("run case {k}, which has no trim, leaves"),
+            [rest @ .., last] => {
+                format!(
+                    "run cases {} and {last}, which have no trim, leave",
+                    rest.join(", ")
+                )
+            }
+        };
+        Some(format!(
+            " (it trims by itself, but not from the state that {left}, as in one session of \
+             AVL: volar modes --fresh takes every case by itself)"
+        ))
+    };
+    let mut session = start();
+    let mut exec = |ir: usize, niter: usize| trim(&mut session, ir, niter);
     // OPER's X for every case, then MODE's N. A case whose X fails
     // leaves the session where EXEC stopped, as in AVL; only MODE's own
     // EXEC decides whether the case gets a system.
@@ -675,7 +708,8 @@ fn one_session(
             Ok(t) => t,
             Err(e) => {
                 if asked {
-                    out.push((k, Outcome::Skipped(vec![e])));
+                    let why = format!("{e}{}", spoiled(ir).unwrap_or_default());
+                    out.push((k, Outcome::Skipped(vec![why])));
                 }
                 continue;
             }

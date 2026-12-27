@@ -138,6 +138,8 @@ function draw(r) {
   // T1818: a single run's JSON answer.
   document.getElementById("save-json").hidden = r.json !== true;
   document.getElementById("open-json").hidden = r.json !== true;
+  // T3271: the modes as an eigenvalue file.
+  document.getElementById("save-modes").hidden = r.modes !== true;
   // T1646: the toolbar's separator, between the export and comparison buttons.
   document.getElementById("sep").hidden = r.tables.length === 0 || r.allCasesOf !== undefined;
   // T2842: one run's plot, not the All cases table's.
@@ -201,6 +203,12 @@ function draw(r) {
       opts.title = "Add condition numbers or flying-quality levels to this table";
       opts.addEventListener("click", () => vscode.postMessage({ type: "modes-options" }));
       h.append(opts);
+      // T3288: from these modes to their curves over the speed.
+      const speed = el("button", "Over speed");
+      speed.className = "over-speed";
+      speed.title = "Show this run case's modes over its speed, from half to one and a half times its own, in the root locus plot";
+      speed.addEventListener("click", () => vscode.postMessage({ type: "over-speed" }));
+      h.append(speed);
     }
     // T1809: the All cases table runs its failed cases again.
     // T1811: the button says how many failed and its tooltip which.
@@ -1152,6 +1160,7 @@ document.getElementById("export").addEventListener("click", () => vscode.postMes
 document.getElementById("back").addEventListener("click", () => vscode.postMessage({ type: "back" }));
 document.getElementById("report").addEventListener("click", () => vscode.postMessage({ type: "report" }));
 document.getElementById("save-report").addEventListener("click", () => vscode.postMessage({ type: "save-report" }));
+document.getElementById("save-modes").addEventListener("click", () => vscode.postMessage({ type: "save-modes" }));
 document.getElementById("save-json").addEventListener("click", () => vscode.postMessage({ type: "save-json" }));
 document.getElementById("open-json").addEventListener("click", () => vscode.postMessage({ type: "open-json" }));
 document.getElementById("clear").addEventListener("click", () => vscode.postMessage({ type: "clear" }));
@@ -1190,6 +1199,7 @@ window.addEventListener("message", (e) => {
       "save-report",
       "save-json",
       "open-json",
+      "save-modes",
       "clear",
       "trefftz",
       "pin",

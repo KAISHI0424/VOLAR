@@ -99,3 +99,139 @@ export const caseColour = (n) => (n - 1) % 8;
 
 /** Whether AVL writes the case number beside each root: when the plot has more than one case. */
 export const numbered = (cases) => cases.length > 1;
+
+/**
+ * T3285: what the panel sweeps: `[key, label, the request's sweep]` of
+ * `volar/locus`; a "loop" gets the damper's control and state too.
+ */
+export const SWEEPS = [
+  ["speed", "speed", { parameter: "speed" }],
+  ["level", "speed in level flight", { parameter: "speed", level: true }],
+  ["mass", "mass", { parameter: "mass" }],
+  ["loop", "damper's gain", { parameter: "loop", degrees: true }],
+];
+
+/** The states a damper takes, in AVL's order, with its words for them. */
+export const STATES = [
+  ["u", "u"],
+  ["w", "w"],
+  ["q", "q (pitch rate)"],
+  ["theta", "theta (pitch)"],
+  ["v", "v"],
+  ["p", "p (roll rate)"],
+  ["r", "r (yaw rate)"],
+  ["phi", "phi (bank)"],
+];
+
+/**
+ * A range to begin with for sweep `key` of case `c` (rootCases): half to one
+ * and a half times its speed or mass, and gains to either side of 0; "" when
+ * it has no such number.
+ */
+export function firstRange(key, c) {
+  if (key === "loop") {
+    return "-0.5:0.5:41";
+  }
+  const v = c?.parameters[PARAMETERS.findIndex(([name]) => name === (key === "mass" ? "mass" : "V"))] ?? null;
+  const text = (f) => String(Number((f * v).toPrecision(3)));
+  return v === null || v <= 0 ? "" : `${text(0.5)}:${text(1.5)}:21`;
+}
+
+/**
+ * The curves of a sweep, `volar locus --json`'s object: `lines`, each mode's
+ * roots as `{re, im}` from row to row, and `dots`, the roots with their row's
+ * `value` (`last` in the last row); of a pair only the one above, as in
+ * rootCases. A row without the mode breaks its line, and where a pair meets
+ * the axis its two real roots each have a line from it. T3166: `trims` is
+ * whether each speed was trimmed again, null without section polars. Null for
+ * no such object.
+ */
+export function sweepCurves(result) {
+  const { columns, series, parameter } = result ?? {};
+  const values = Array.isArray(columns) ? series?.[columns[0]] : undefined;
+  if (!Array.isArray(values)) {
+    return null;
+  }
+  const [lines, dots] = [[], []];
+  const above = (p) => p.im >= -1e-4;
+  for (let k = 1; Array.isArray(series[`re${k}`]) && Array.isArray(series[`im${k}`]); k++) {
+    let line = [];
+    let last = null;
+    const end = () => {
+      if (line.length > 1) {
+        lines.push(line);
+      }
+      line = [];
+    };
+    values.forEach((value, row) => {
+      const [re, im] = [series[`re${k}`][row], series[`im${k}`][row]];
+      const p = Number.isFinite(re) && Number.isFinite(im) ? { re, im } : null;
+      if (p === null) {
+        end();
+      } else if (above(p)) {
+        // From the lower root of a pair: the one above it.
+        line.push(...(last !== null && !above(last) ? [{ re: last.re, im: -last.im }] : []), p);
+        // T3289: the mode's name there; a server of an older version gives none.
+        const name = result.names?.[k - 1]?.[row] ?? null;
+        dots.push({ ...p, value, name, mode: k, row, last: row === values.length - 1 });
+      } else if (line.length > 0) {
+        line.push({ re, im: -im });
+        end();
+      }
+      last = p;
+    });
+    end();
+  }
+  const loop = result.loop ?? null;
+  const name = loop === null ? parameter : `gain of ${loop.control} on ${loop.state}`;
+  // T3166: with section polars, whether each speed is trimmed again or takes the run case's trimmed state.
+  const trims = parameter !== "velocity" || typeof result.polars !== "string" ? null : Array.isArray(result.trims);
+  // T3294: where a mode turns unstable or stable; not asked for with a trim at each speed.
+  const crossings = result.crossings ?? [];
+  return { case: result.case, name, trims, from: values[0], to: values.at(-1), lines, dots, crossings };
+}
+
+/** T3290: what the plot under a sweep's curves can draw against the swept value: its key, its name and each root's number (null for none: a real root doesn't oscillate). */
+export const LOWER = [
+  ["damping", "damping ratio", (p) => (p.im > 1e-4 ? -p.re / Math.hypot(p.re, p.im) : null)],
+  ["frequency", "natural frequency (rad/s)", (p) => (p.im > 1e-4 ? Math.hypot(p.re, p.im) : null)],
+  ["sigma", "sigma (1/s)", (p) => p.re],
+];
+
+/**
+ * T3290: the lines of `key` (of {@link LOWER}) of `curves` (sweepCurves)
+ * against the swept value: `lines`, each the points `{value, y, dot, name}` of
+ * one mode over values that follow each other (`dot` the index of its root in
+ * `curves.dots`), broken where the mode has no number, the `x` and `y`
+ * axes, with 0 on the latter, and `marks` (T3294), `{value, y}` where a mode
+ * turns unstable or stable.
+ */
+export function lowerCurves(curves, key) {
+  const [, name, number] = LOWER.find(([k]) => k === key);
+  const lines = [];
+  let last = null;
+  curves.dots.forEach((p, dot) => {
+    const y = number(p);
+    if (y === null) {
+      return;
+    }
+    if (last === null || last.mode !== p.mode || last.row + 1 !== p.row) {
+      lines.push([]);
+    }
+    lines.at(-1).push({ value: p.value, y, dot, name: p.name });
+    last = p;
+  });
+  const axis = (from, to) => (to - from > 1e-9 ? axisAdjust(from, to) : axisAdjust(from - 1, to + 1));
+  const ys = lines.flat().map((p) => p.y);
+  const marks = curves.crossings.flatMap(({ value, frequency }) => {
+    const y = number({ re: 0, im: frequency });
+    return y === null ? [] : [{ value, y: y + 0 }];
+  });
+  return {
+    name,
+    lines,
+    marks,
+    x: axis(Math.min(curves.from, curves.to), Math.max(curves.from, curves.to)),
+    y: axis(Math.min(0, ...ys), Math.max(0, ...ys)),
+  };
+}

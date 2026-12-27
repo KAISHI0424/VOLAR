@@ -382,7 +382,9 @@ its "Levels judged by" list show it, T1994-T1996, and since T2747 the number a
 roll, spiral or phugoid mode was judged by) and the short period its
 `cap`.
 T1890: `"conditions": true` (default `false`) adds `--conditions` to `volar
-modes`, so each mode has its eigenvalue's `condition` number. T3245:
+modes`, so each mode has its eigenvalue's `condition` number. T3271:
+`"eig": PATH` (only with `modes`) also writes them as AVL's eigenvalue file,
+in the place of one that is there: ask before. T3245:
 `"wholeAngles": true` (default `false`) also runs `volar trim
 --whole-angles`, with a trim's targets. T3250: `"downwash": true` (default
 `false`; only with `elements`) adds `--elements=normalwash`, so each strip
@@ -444,8 +446,8 @@ that is not an open `.avl` file. Clicking a case in the tree sends
 # `volar/roots`: every case's eigenvalues (T2845)
 
 The root locus plot's numbers. Parameters: `{"textDocument": {"uri": ...}}`,
-and T3005, T3179: optionally `"sectionPolars"` and `"forceOptions"`, as
-`volar/run` takes them.
+and T3005, T3179: optionally `"sectionPolars"` and `"forceOptions"`, and
+T3271 `"eig"`, for every case's roots, as `volar/run` takes them.
 The server runs `volar modes FILE --json --quiet` for the open `.avl`
 document (every run case trimmed in order, as AVL's `MODE` does with its
 `N`), with an unsaved `.run` or `.mass` editor's text as `volar/run` takes
@@ -454,6 +456,30 @@ it. The answer has `volar/run`'s keys: `result` is that command's JSON (its
 case has eigenvalues, and `error` holds the command's message and why the
 `skipped` cases have none. `null` for a document that is not an open `.avl`
 file.
+
+# `volar/locus`: a run case's modes over a swept parameter (T3284)
+
+The curves of a root locus. Parameters: `{"textDocument": {"uri": ...},
+"case": N, "sweep": {"parameter": ..., "range": "FROM:TO:COUNT"}}`, and
+optionally `"sectionPolars"` and `"forceOptions"`, as `volar/run` takes them.
+
+| `parameter` | `volar locus` | Also in `sweep` |
+|---|---|---|
+| `speed` | `--speed` | `"level": true` for `--level`, `"trimEach": true` for `--trim-each` (with `sectionPolars`) |
+| `mass` | `--mass` | |
+| `loop` | `--loop` | `"control"` and `"state"`, the damper's; `"degrees": true` for `--degrees` |
+
+`"crossings": true` in `sweep` is `--crossings` for any of them but with
+`"trimEach"`, which the command refuses beside it.
+
+The server runs `volar locus FILE --case N --json --quiet` with these, and
+with an unsaved `.run` or `.mass` editor's text as `volar/run` takes it
+(`--mass-file` here, since `--mass` is the sweep). `"eig": PATH`, optional,
+writes AVL's eigenvalue file too, in the place of one that is there (`--eig
+PATH --force`): ask before. The answer has `volar/run`'s keys: `result` is
+that command's JSON ([cli-json.md](cli-json.md)), whose `series` has a column
+pair per mode, `ok` says that there is one, and `error` holds the command's
+message. `null` for a document that is not an open `.avl` file.
 
 # `volar/stall`: a run case's lift curve past stall (T3009)
 

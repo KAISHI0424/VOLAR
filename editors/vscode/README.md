@@ -195,7 +195,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   a count, a step or bounds; the path field suggests the run-case names and
   the model's controls and paths, and notes a name the model does not have),
   derived values and outputs (the columns and sensitivities fields suggest
-  names as you type, and the run case field the run file's cases).
+  names as you type, those about one surface once `Cma` or `downwash(` is
+  typed, and the run case field the run file's cases).
 - A form that is on show opens again under the new name when its file or
   folder is renamed in VS Code.
 - Each change is written to the file as the edit you would make by hand, so
@@ -421,6 +422,19 @@ roots crowd, only the case numbers with room are drawn; a zoom shows the rest.
 **Run again** finds the roots after an edit. While the results panel compares
 the modes of two runs, a thin line joins each root to the same mode's in the
 other run, a small circle.
+
+**Its sweep box** draws the curves of one run case's modes over a range
+(`FROM:TO:COUNT`) of its speed, its speed in level flight, its mass, or the
+gain of a damper from a state to a control, as `volar locus` works them out; a
+hover on a dot shows its value and the name of the mode there. **Plot under it**
+draws each mode's damping ratio, natural frequency or sigma against the swept
+value. Where a mode turns unstable or stable there is a ring, and the heading
+says the value. With section polars (`volar.sectionPolars`), **trim each speed**
+trims the case again at every speed (`volar locus --trim-each`), without the
+rings. **Save eigenvalue file** writes the curves' roots, or without a sweep
+every run case's, as AVL's own file, to lay over another plot, and **Save CSV**
+the curves as a table, a row per value and mode with its damping ratio and
+natural frequency.
 
 **Stall curve:** **VOLAR: Show Stall Curve** (also in a run case's menu) draws
 the case's lift curve past stall, as `volar stall` works it out from the
@@ -710,6 +724,9 @@ applies):
   `NAME-all-cases.volar-solve.json`, checked against the JSON schemas.
 - **Open JSON**: the same answer in an editor (the saved file, or an unsaved
   one of that name); hover a field for what it is, its unit and its sign.
+- **Save eigenvalue file**: after **VOLAR: Show Modes**, the case's modes as
+  AVL's own file (`volar modes --eig`), which the root locus plot's **Overlay
+  file...** reads.
 - **Export CSV**: every table in one CSV file.
 - **Trefftz plane**: AVL's Trefftz plane plot of the run.
 - **Pin** (then **Unpin**): compare later runs of the case with this run
@@ -831,6 +848,8 @@ The line under each field while it has no note (T1981):
   same name.
   **VOLAR: Trim** and **VOLAR: Trim to This CL...** trim the case first;
   **VOLAR: Show Modes** adds its eigenvalues and mode shapes.
+- **Over speed** above the Modes table draws the run case's modes over its
+  speed in the root locus plot.
 - **VOLAR: Modes Options...** (the gear on a run's Modes item, or
   **Options...** above the Modes table) adds each eigenvalue's condition
   number or the flying-quality levels, asks for the levels' flight phase and

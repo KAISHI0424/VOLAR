@@ -183,7 +183,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 146);
+    assert_eq!(list.len(), 151);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -288,6 +288,8 @@ fn every_recipe_runs() {
         ("swept-wing.avl", "text"),
         ("swept-wing.run", "text"),
         ("sweep-angle.toml", "toml"),
+        // T3282: the height of the fin.
+        ("fin-height.toml", "toml"),
     ] {
         let text = std::fs::read_to_string(workspace_root().join("tests/data/recipes").join(f))
             .unwrap()
@@ -350,7 +352,7 @@ fn every_recipe_runs() {
         }
     }
     assert_eq!(shown, 6);
-    assert_eq!(quiet, 9);
+    assert_eq!(quiet, 10);
     assert_eq!(checked, 1);
     // T2591: every point of the trimmed polar flies at its CL, with the
     // elevator that balances it there.
@@ -387,6 +389,7 @@ fn every_recipe_runs() {
     drag_dimensions(&page, &dir);
     strongest_dimension(&page, &dir);
     least_sweep_angle(&page, &dir);
+    fin_height(&page, &dir);
     beam_loads(&dir);
     build_job(&page, &dir);
     // T1215: the twist changes the strips' polars of the same sweep.
@@ -766,6 +769,42 @@ fn flap_polars(page: &str, dir: &Path) {
             assert_eq!(x.to_bits(), want.to_bits(), "row {k} {name}: {x} {want}");
         }
     }
+    // T3283: between the settings, and a sweep in steps of 0.05 about each.
+    let line = "volar sweep --summary flap-polars.csv --best CD --per CL --between";
+    let out = run(dir, line);
+    let text = String::from_utf8(out.stdout).unwrap();
+    let flaps: Vec<f64> = (text.lines().skip(1))
+        .map(|l| l.split(',').nth(1).unwrap().parse().unwrap())
+        .collect();
+    assert_eq!((flaps.len(), flaps[0], flaps[4]), (5, -3.0, 6.0));
+    let notes = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(notes.matches("at an end of `flap`").count(), 2, "{notes}");
+    let sweep = std::fs::read_to_string(dir.join("flap-polars.toml")).unwrap();
+    let mut fine = Vec::new();
+    for (flap, cl) in flaps[1..4].iter().zip([0.4, 0.6, 0.8]) {
+        let near = 20.0 * flap;
+        let steps: Vec<String> = (-3..=3)
+            .map(|k| ((near.round() + f64::from(k)) / 20.0).to_string())
+            .collect();
+        let text = sweep
+            .replace("[-3, 0, 3, 6]", &format!("[{}]", steps.join(", ")))
+            .replace("[0.2, 0.4, 0.6, 0.8, 1]", &format!("[{cl}]"));
+        std::fs::write(dir.join("flap-fine.toml"), text).unwrap();
+        let made = run(dir, "volar sweep flap-fine.toml -o flap-fine.csv --force");
+        assert!(made.status.success(), "{made:?}");
+        let out = run(dir, "volar sweep --summary flap-fine.csv --best CD");
+        let best = String::from_utf8(out.stdout).unwrap();
+        let best = best.lines().nth(1).unwrap().split(',').next().unwrap();
+        let least: f64 = best.parse().unwrap();
+        assert!((flap - least).abs() < 0.03, "{flap} {least}");
+        fine.push(least);
+    }
+    let said = format!(
+        "It gives {:.2}, {:.2} and {:.2} degrees at the three lift coefficients in the\n\
+         middle, and a sweep in steps of 0.05 degrees finds the least drag at {}, {}\nand {}.",
+        flaps[1], flaps[2], flaps[3], fine[0], fine[1], fine[2]
+    );
+    assert!(page.contains(&said), "{said}");
 }
 
 /// T2603: the page's table of drag sensitivities is the CSV's, so are the
@@ -900,6 +939,100 @@ fn swept_wing(dir: &Path, name: &str, xle: f64) {
     )
     .unwrap();
     std::fs::copy(dir.join("swept-wing.run"), dir.join(format!("{name}.run"))).unwrap();
+}
+
+/// T3282: the table of the fin's height, the parts' sum, and the two heights
+/// that `--first --between` gives, tried on the model itself.
+fn fin_height(page: &str, dir: &Path) {
+    let read = |file: &str| {
+        let csv = std::fs::read_to_string(dir.join(file)).unwrap();
+        volar_aero::sweep::read_sweep_file_csv(&csv).unwrap()
+    };
+    let t = read("fin-height.csv");
+    let column = |t: &volar_aero::sweep::SweepFileTable, name: &str| -> Vec<f64> {
+        let k = t.outputs.iter().position(|o| o == name).unwrap();
+        (t.rows.iter())
+            .map(|r| r.result.as_ref().unwrap()[k])
+            .collect()
+    };
+    let (cnb, fin) = (column(&t, "Cnb"), column(&t, "Cnb(Fin)"));
+    assert_eq!(cnb.len(), 11);
+    let mut table = String::new();
+    for k in (0..11).step_by(2) {
+        let scale = t.rows[k].values[0];
+        table += &format!(
+            "| {scale:.1} | {:.0} | {:.4} | {:.4} | {:.4} |\n",
+            25.0 * scale,
+            cnb[k],
+            fin[k],
+            cnb[k] - fin[k]
+        );
+    }
+    assert!(page.contains(&format!("-|\n{table}\n")), "{table}");
+    let gain = format!("{:.2} times the moment", fin[10] / fin[6]);
+    assert!(page.contains(&gain), "{gain}");
+
+    // The fin and every other part are the whole.
+    let parts = [
+        "Wing",
+        "Stab",
+        "Fin",
+        "Fuselage H",
+        "Fuselage V Bottom",
+        "Fuselage V Top",
+        "Nacelle",
+    ]
+    .map(|p| format!("Cnb({p})"));
+    let sweep = std::fs::read_to_string(dir.join("fin-height.toml")).unwrap();
+    let all = format!("[\"Cnb\", \"{}\"]", parts.join("\", \""));
+    let sweep = sweep.replace("[\"Cnb\", \"Cnb(Fin)\"]", &all);
+    std::fs::write(dir.join("fin-parts.toml"), sweep).unwrap();
+    let out = run(dir, "volar sweep fin-parts.toml -o fin-parts.csv");
+    assert!(out.status.success(), "{out:?}");
+    let whole = read("fin-parts.csv");
+    assert_eq!(column(&whole, "Cnb"), cnb);
+    for (k, cnb) in cnb.iter().enumerate() {
+        let sum: f64 = parts.iter().map(|p| column(&whole, p)[k]).sum();
+        assert!((sum - cnb).abs() < 1e-12, "{sum} {cnb}");
+    }
+
+    // The heights, and the model with each typed in.
+    let model = std::fs::read_to_string(dir.join("b737.avl")).unwrap();
+    let model = model.replace("\r\n", "\n");
+    let at = model.find("SURFACE\nFin\n").unwrap();
+    let old = "SCALE\n1.0   1.0  1.0\n";
+    let at = at + model[at..].find(old).unwrap();
+    std::fs::copy(dir.join("b737.run"), dir.join("b737-fin.run")).unwrap();
+    std::fs::copy(dir.join("b737.mass"), dir.join("b737-fin.mass")).unwrap();
+    for (wanted, scale, feet, cnb) in [
+        ("0", "0.513", "12.8", None),
+        ("0.2", "0.924", "23.1", Some("0.1998")),
+    ] {
+        let line = format!("volar sweep --summary fin-height.csv --first Cnb={wanted} --between");
+        let text = String::from_utf8(run(dir, &line).stdout).unwrap();
+        let (head, row) = text.trim_end().split_once('\n').unwrap();
+        assert_eq!(head, "Fin.scale_z,Cnb");
+        let (found, value) = row.split_once(',').unwrap();
+        assert_eq!(value, wanted);
+        let number: f64 = found.parse().unwrap();
+        assert_eq!(format!("{number:.3}"), scale);
+        assert_eq!(format!("{:.1}", 25.0 * number), feet);
+        assert!(page.contains(scale) && page.contains(&format!("{feet} feet")));
+        let edited = format!(
+            "{}SCALE\n1.0   1.0  {found}\n{}",
+            &model[..at],
+            &model[at + old.len()..]
+        );
+        std::fs::write(dir.join("b737-fin.avl"), edited).unwrap();
+        let out = run(dir, "volar derivs b737-fin.avl --json");
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let own = v["cases"][0]["derivatives"]["Cnb"].as_f64().unwrap();
+        assert!((own - wanted.parse::<f64>().unwrap()).abs() < 1e-3, "{own}");
+        if let Some(cnb) = cnb {
+            assert_eq!(format!("{own:.4}"), cnb);
+            assert!(page.contains(&format!("a `Cnb` of {cnb}")));
+        }
+    }
 }
 
 /// T2688: the least sweep angle the page names is the first row of the sweep

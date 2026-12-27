@@ -3,6 +3,7 @@
 // T1630: Trim trims it to a CL target.
 
 import * as assert from "assert";
+import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -18,6 +19,7 @@ import {
   WHOLE_ANGLES_TABLE,
   resultTables,
 } from "../panels/results-tables";
+import type { RootsDrawn } from "../panels/roots";
 import { solved } from "./bundled";
 
 suite("commands", () => {
@@ -53,6 +55,33 @@ suite("commands", () => {
       const table = resultTables(modes, 1).tables.find((t) => t.title === MODES_TABLE);
       assert.match(table?.caption ?? "", /^(.*\n)?CG margin: /);
     }
+    // T3271: the modes as AVL's eigenvalue file, over one that is there: the program's own, of a trim too.
+    const dirEig = fs.mkdtempSync(path.join(os.tmpdir(), "volar-eig-"));
+    const [mine, own] = ["mine.eig", "own.eig"].map((f) => path.join(dirEig, f));
+    fs.writeFileSync(mine, "old");
+    const saveModes = () => a.results?.saveModes(vscode.Uri.file(mine));
+    if (solved(modes)) {
+      const program = path.join(path.dirname(a.serverPath ?? ""), `volar${process.platform === "win32" ? ".exe" : ""}`);
+      const volar = (args: string[]) => {
+        execFileSync(program, ["modes", vanilla.fsPath, "--case=1", "--quiet", "--force", "--eig", own, ...args]);
+        return fs.readFileSync(own, "utf8");
+      };
+      assert.strictEqual((await saveModes())?.said, "VOLAR: wrote mine.eig, with the modes of one run case.");
+      const plain = fs.readFileSync(mine, "utf8");
+      assert.strictEqual(plain, volar([]));
+      await a.runner?.run(vanilla, 1, { modes: true, trimCl: 0.5 });
+      assert.ok(await saveModes());
+      const trimmed = fs.readFileSync(mine, "utf8");
+      assert.strictEqual(trimmed, volar(["--cl=0.5"]));
+      assert.notStrictEqual(trimmed, plain);
+      await a.runner?.run(vanilla, 1);
+      assert.strictEqual(await saveModes(), undefined, "a run without modes");
+      assert.strictEqual(fs.readFileSync(mine, "utf8"), trimmed);
+    } else {
+      assert.strictEqual(await saveModes(), undefined);
+      assert.strictEqual(fs.readFileSync(mine, "utf8"), "old");
+    }
+    fs.rmSync(dirEig, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     // T1912: Modes Options writes both settings and shows the modes again,
     // with their columns; the panel's Options... button asks for it.
     const optioned = (await vscode.commands.executeCommand(COMMANDS.modesOptions, vanilla, 1, {
@@ -584,6 +613,30 @@ suite("commands", () => {
       if (!windows) {
         fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
       }
+    }
+  });
+
+  test("T3285: the root locus has a sweep to pick with a volar program, and says why there is none without", async () => {
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.roots);
+    const uri = vscode.Uri.file(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "", "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { roots } = a;
+    const drawn = new Promise<RootsDrawn>((resolve) => {
+      const sub = roots.onDidDraw((d) => {
+        if (d.title === "bd.avl, every run case") {
+          sub.dispose();
+          resolve(d);
+        }
+      });
+    });
+    const found = await vscode.commands.executeCommand("volar.showRootLocus", uri);
+    const { roots: count, sweep, note } = await drawn;
+    if (found === true) {
+      assert.deepStrictEqual([count > 0, sweep, note], [true, { what: "" }, ""]);
+    } else {
+      assert.deepStrictEqual([count, sweep], [0, {}]);
+      assert.match(note, /^can't (find the volar program|run )/);
     }
   });
 });

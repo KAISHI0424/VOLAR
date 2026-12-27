@@ -17,8 +17,18 @@ import {
   toolbar,
 } from "./plot-page.js";
 import { Zoom } from "./plot-zoom.js";
-import { PARAMETERS, caseColour, rootAxes, rootCases } from "./roots.js";
-import { parameterText, rootLines, rootsFile, rootsSvg } from "./roots-view.js";
+import {
+  LOWER,
+  PARAMETERS,
+  STATES,
+  SWEEPS,
+  caseColour,
+  firstRange,
+  rootAxes,
+  rootCases,
+  sweepCurves,
+} from "./roots.js";
+import { curveLines, curveText, curvesCsv, parameterText, rootLines, rootsFile, rootsSvg } from "./roots-view.js";
 import { typedAxis } from "./trefftz.js";
 
 const vscode = acquireVsCodeApi();
@@ -32,12 +42,20 @@ let limits = { x: "auto", y: "auto", ...saved.limits };
 /** The eigenvalue file laid over the plot: `{name, roots}`, or null. */
 let overlay = saved.overlay ?? null;
 let overlayError = "";
+/** T3285: the sweep asked for, `{what, case, control, state, range}` (what: SWEEPS' key; T3166: and `each`, to trim every speed again), or null, and the server's answer. */
+let wanted = saved.wanted ?? null;
+let locus = saved.locus ?? null;
+/** T3290: what the plot under the curves draws (a key of LOWER, "" none). */
+let lower = saved.lower ?? "";
+/** What the answer draws (sweepCurves), or null. */
+let curves = null;
 /** The root clicked: `{case, root}` from 0. */
 let selected = null;
 let cases = [];
 let axes = null;
 let size = null;
 let points = [];
+let dots = [];
 /** T2910: where the plot's axes are and what they span (null: no plot). */
 let area = null;
 
@@ -75,14 +93,14 @@ add("options", "again", "Run again", "Find every run case's roots again, after a
 );
 /** The heading, with (T2902) the runs that the thin lines join. */
 const headingText = () =>
-  `${message.heading}${message.moved ? `. Thin lines: case ${message.moved.case} from ${message.moved.label} (small circles)` : ""}`;
+  `${message.heading}${message.moved ? `. Thin lines: case ${message.moved.case} from ${message.moved.label} (small circles)` : ""}${curveText(curves)}`;
 /** The plot with its parameters as an SVG file. */
 const svgNow = () =>
   rootsFile(
     cases,
     size,
     axes,
-    { overlay: overlay?.roots, selected, notes: notes.visible, moved: message.moved },
+    { overlay: overlay?.roots, selected, notes: notes.visible, moved: message.moved, curves, lower },
     headingText(),
     themeColours(),
   );
@@ -93,6 +111,33 @@ add("options", "svg", "Save plot", "Save the plot with its parameters as an SVG 
 const copyButton = add("options", "copy", "Copy picture", COPY_TITLE, async () => {
   vscode.postMessage(await copyPicture(await pngOf(svgNow()), copyButton));
 });
+/** T3286: the sweep of the curves on show, as the server takes it. */
+const sweepOf = (w) => ({
+  case: w.case,
+  sweep: {
+    ...SWEEPS.find(([key]) => key === w.what)[2],
+    range: w.range,
+    ...(w.what === "loop" ? { control: w.control, state: w.state } : {}),
+    // T3294: the command finds no crossings where each speed has its own trim.
+    ...(w.each === true && canTrimEach(w) ? { trimEach: true } : { crossings: true }),
+  },
+});
+/** T3166: whether each value of sweep `w` can be trimmed again: a speed, with the section polars that the runs take. */
+const canTrimEach = (w) => message?.polars === true && ["speed", "level"].includes(w?.what);
+add(
+  "options",
+  "eig",
+  "Save eigenvalue file",
+  "Save the roots as AVL's eigenvalue file (the curves' roots with a sweep, each value a run case of its own): Overlay file... lays it over another plot, and so does the D of AVL's MODE menu",
+  () => vscode.postMessage({ type: "eig", ...(curves === null ? {} : sweepOf(locus.wanted)) }),
+);
+add(
+  "options",
+  "csv",
+  "Save CSV",
+  "Save the sweep's curves as a table for a spreadsheet: each mode's sigma, omega, natural frequency and damping ratio at each value",
+  () => vscode.postMessage({ type: "csv", case: curves.case, text: curvesCsv(curves) }),
+);
 /** T2887: the notes on each file's plot. */
 const notes = new Notes(
   plot,
@@ -104,12 +149,107 @@ const notes = new Notes(
   },
   () => area,
 );
-const keep = () => vscode.setState({ message, limits, overlay, notes: notes.all });
+const keep = () => vscode.setState({ message, limits, overlay, notes: notes.all, wanted, locus, lower });
 const boxes = { x: element("x"), y: element("y") };
 for (const [name, box] of Object.entries(boxes)) {
   box.addEventListener("change", () => {
     limits = { ...limits, [name]: box.value.trim() || "auto" };
     draw();
+  });
+}
+
+/** T3285: the sweep's boxes. */
+const sweepBoxes = Object.fromEntries(
+  ["what", "case", "control", "state", "range"].map((name) => [name, element(`sweep-${name}`)]),
+);
+/** T3166: the box to trim every speed again. */
+const each = element("sweep-each");
+/** T3290: what the plot under the curves draws. */
+const under = element("sweep-lower");
+const fill = (select, options, value) => {
+  select.replaceChildren(
+    ...options.map(([key, label]) => {
+      const o = document.createElement("option");
+      [o.value, o.textContent] = [key, label];
+      return o;
+    }),
+  );
+  select.value = value;
+};
+/** Shows the sweep wanted in its boxes, with those that it has no use for hidden. */
+function showSweep() {
+  const controls = message?.controls ?? [];
+  const kinds = SWEEPS.filter(([key]) => key !== "loop" || controls.length > 0);
+  const solved = cases.filter((c) => c.roots.length > 0);
+  element("sweep").hidden = solved.length === 0;
+  fill(sweepBoxes.what, [["", "nothing"], ...kinds], wanted?.what ?? "");
+  fill(
+    sweepBoxes.case,
+    solved.map((c) => [String(c.case), String(c.case)]),
+    String(wanted?.case ?? ""),
+  );
+  fill(
+    sweepBoxes.control,
+    controls.map((c) => [c, c]),
+    wanted?.control ?? "",
+  );
+  fill(sweepBoxes.state, STATES, wanted?.state ?? "");
+  if (document.activeElement !== sweepBoxes.range || wanted === null) {
+    sweepBoxes.range.value = wanted?.range ?? "";
+  }
+  fill(under, [["", "nothing"], ...LOWER], lower);
+  under.parentElement.hidden = wanted === null;
+  each.checked = wanted?.each === true;
+  each.parentElement.hidden = !canTrimEach(wanted);
+  for (const [name, box] of Object.entries(sweepBoxes)) {
+    box.parentElement.hidden =
+      name !== "what" && (wanted === null || (wanted.what !== "loop" && ["control", "state"].includes(name)));
+  }
+}
+/** Asks for the curves of the sweep wanted; what is drawn stays until they come. */
+function askSweep() {
+  if (wanted === null) {
+    locus = null;
+  } else {
+    vscode.postMessage({ type: "sweep", wanted, ...sweepOf(wanted) });
+  }
+  draw();
+}
+/** Sweep `what` of case `n` with what it begins with. */
+const sweepFrom = (what, n) => ({
+  what,
+  case: n,
+  control: message.controls.find((c) => /^elev/i.test(c)) ?? message.controls[0] ?? "",
+  state: "q",
+  range: firstRange(
+    what,
+    cases.find((c) => c.case === n),
+  ),
+});
+under.addEventListener("change", () => {
+  lower = under.value;
+  draw();
+});
+each.addEventListener("change", () => {
+  wanted = { ...wanted, each: each.checked };
+  askSweep();
+});
+for (const [name, box] of Object.entries(sweepBoxes)) {
+  box.addEventListener("change", () => {
+    if (name === "what") {
+      const n = wanted?.case ?? cases.find((c) => c.roots.length > 0).case;
+      wanted = box.value === "" ? null : sweepFrom(box.value, n);
+    } else {
+      wanted = { ...wanted, [name]: name === "case" ? Number(box.value) : box.value.trim() };
+    }
+    // The first range is about the case's own speed or mass; an emptied box takes it again.
+    if (wanted !== null && (wanted.range === "" || (name === "case" && wanted.what !== "loop"))) {
+      wanted.range = firstRange(
+        wanted.what,
+        cases.find((c) => c.case === wanted.case),
+      );
+    }
+    askSweep();
   });
 }
 
@@ -143,7 +283,7 @@ function drawParameters() {
 function limited() {
   // T2902: with room for the compared run's roots.
   const from = (message.moved?.moves ?? []).map((m) => ({ re: m.from[0], im: m.from[1] }));
-  const own = rootAxes([...cases, { roots: from }]);
+  const own = rootAxes([...cases, { roots: from }, { roots: curves?.dots ?? [] }]);
   const errors = [];
   const typed = Object.fromEntries(
     Object.entries(boxes).map(([name, box]) => {
@@ -164,6 +304,8 @@ function draw() {
   showTip(plot, null, null);
   cases = message === null ? [] : rootCases(message.result, message.apart);
   const ready = cases.some((c) => c.roots.length > 0);
+  curves = ready && locus !== null ? sweepCurves(locus.result) : null;
+  showSweep();
   heading.textContent = message === null ? "VOLAR: Show Root Locus draws a file's roots here." : headingText();
   drawParameters();
   element("toolbar").hidden = message === null;
@@ -173,9 +315,12 @@ function draw() {
     buttons.get("options/overlay").setAttribute("aria-pressed", "true");
   }
   buttons.get("options/svg").hidden = !ready;
+  buttons.get("options/eig").hidden = !ready;
+  buttons.get("options/csv").hidden = curves === null;
   buttons.get("options/animate").hidden = !ready || selected === null;
   element("limits").hidden = !ready;
   points = [];
+  dots = [];
   area = null;
   let errors = [];
   let outside = 0;
@@ -183,9 +328,15 @@ function draw() {
     const l = limited();
     [axes, errors] = [l.typed, l.errors];
     size = roomFor(plot);
-    const drawn = rootsSvg(cases, size, axes, { overlay: overlay?.roots, selected, moved: message.moved });
+    const drawn = rootsSvg(cases, size, axes, {
+      overlay: overlay?.roots,
+      selected,
+      moved: message.moved,
+      curves,
+      lower,
+    });
     plot.innerHTML = drawn.svg;
-    ({ points, outside, area } = drawn);
+    ({ points, dots, outside, area } = drawn);
   } else {
     plot.replaceChildren();
   }
@@ -197,6 +348,10 @@ function draw() {
       ? ""
       : `Over the plot (+): ${overlay.name}${outside === 0 ? "" : `, ${outside} of its roots outside the axes`}`,
     overlayError,
+    locus?.error ?? "",
+    locus?.stale === true && message?.stale !== true
+      ? "The file has unsaved changes: the curves are the saved file's."
+      : "",
   ]
     .filter((s) => s !== "")
     .join("\n");
@@ -211,7 +366,22 @@ function draw() {
     crosses: plot.querySelectorAll(".over").length,
     selected: plot.querySelectorAll(".selected").length,
     moved: plot.querySelectorAll("path.moved").length,
+    curves: plot.querySelectorAll("path.curve:not(.lower)").length,
+    dots: dots.filter((d) => d.low !== true).length,
+    rings: plot.querySelectorAll(".crossing").length,
+    lower: {
+      of: under.parentElement.hidden ? "" : lower,
+      lines: plot.querySelectorAll("path.lower").length,
+      dots: dots.filter((d) => d.low === true).length,
+    },
+    sweep: Object.fromEntries(
+      Object.entries(sweepBoxes)
+        .filter(([, box]) => !box.parentElement.hidden && !element("sweep").hidden)
+        .map(([name, box]) => [name, box.value])
+        .concat(each.parentElement.hidden ? [] : [["each", String(each.checked)]]),
+    ),
     title: heading.textContent,
+    csv: !buttons.get("options/csv").hidden,
     parameters: [...element("parameters").rows].map((r) => [...r.cells].map((c) => c.textContent.trim())),
     note: note.textContent,
     limits,
@@ -221,8 +391,14 @@ function draw() {
   });
 }
 
-/** Shows the mode at point `k` beside it, or hides the box (k < 0). */
+/** Shows the mode at point `k` beside it (T3285: past the points, a dot of the curves), or hides the box (k < 0). */
 function show(k) {
+  const d = dots[k - points.length];
+  if (d !== undefined) {
+    // T3290: the same root in the other plot is marked too.
+    const same = dots.filter((o) => o.dot === d.dot);
+    return showTip(plot, d, curveLines(curves, curves.dots[d.dot]), same);
+  }
   const p = points[k];
   const c = cases[p?.case];
   return showTip(plot, p, p === undefined ? null : rootLines(c.case, c.roots[p.root], c.apart), p && [p]);
@@ -237,7 +413,12 @@ const pick = (k) => {
     vscode.postMessage({ type: "pick", case: c.case, mode: c.roots[p.root].mode });
   }
 };
-follow(plot, (x, y) => nearest(points, x, y), show, pick);
+// A root by the mouse before the dots of the curves through it.
+const byMouse = (x, y) => {
+  const k = nearest(points, x, y, 6);
+  return k >= 0 ? k : nearest([...points, ...dots], x, y);
+};
+follow(plot, byMouse, show, pick);
 const zoom = new Zoom(
   plot,
   () => area,
@@ -253,14 +434,41 @@ window.addEventListener("message", ({ data: m }) => {
     if (message !== null && message.uri !== m.uri) {
       limits = { x: "auto", y: "auto" };
       overlay = null;
+      [wanted, locus] = [null, null];
     }
     [message, selected, overlayError] = [m, null, ""];
     draw();
+    // T3285: found again, so are the curves, unless their case has no roots now.
+    // T3288: or those of the case asked for over its speed come first.
+    if (typeof m.over === "number") {
+      wanted = sweepFrom("speed", m.over);
+    }
+    if (wanted !== null) {
+      wanted = cases.some((c) => c.case === wanted.case && c.roots.length > 0) ? wanted : null;
+      askSweep();
+    }
   } else if (m.type === "compare") {
     // T2902: another comparison, or none.
     if (message !== null && message.uri === m.uri) {
       message = { ...message, moved: m.moved };
       draw();
+    }
+  } else if (m.type === "locus") {
+    // T3285: the answer to an earlier sweep than the one wanted is late.
+    if (message?.uri === m.uri && JSON.stringify(m.wanted) === JSON.stringify(wanted)) {
+      locus = m;
+      draw();
+    }
+  } else if (m.type === "sweep") {
+    // For tests: a sweep's box typed or picked.
+    if (m.box === "each") {
+      each.click();
+    } else if (m.box === "lower") {
+      under.value = m.text;
+      under.dispatchEvent(new Event("change"));
+    } else {
+      sweepBoxes[m.box].value = m.text;
+      sweepBoxes[m.box].dispatchEvent(new Event("change"));
     }
   } else if (m.type === "overlay") {
     overlay = m.error === null ? { name: m.name, roots: m.roots } : null;
@@ -281,7 +489,10 @@ window.addEventListener("message", ({ data: m }) => {
     boxes[m.box].dispatchEvent(new Event("change"));
   } else if (m.type === "hover") {
     // For tests: the mouse on a run case's root (from 0), with a click when asked.
-    const k = points.findIndex((p) => cases[p.case].case === m.case && p.root === m.root);
+    const k =
+      m.case === 0
+        ? points.length + m.root
+        : points.findIndex((p) => cases[p.case].case === m.case && p.root === m.root);
     vscode.postMessage({ type: "hovered", lines: show(k) });
     if (m.click === true) {
       pick(k);

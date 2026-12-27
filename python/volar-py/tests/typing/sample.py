@@ -72,6 +72,8 @@ def main(folder: pathlib.Path) -> None:
     points = volar.sweep_points(sweep_file)
     best = volar.sweep_best(folder / "out.csv", "CD", per="CL")
     top = volar.sweep_best(text=text, column="e", greatest=True)
+    turn = volar.sweep_best(folder / "out.csv", "CD", between=True)["rows"][0]["between"]
+    print(turn["at"], turn["beside"] or turn["why"])
     print(best["rows"][0]["outputs"]["CD"], top["rows"][0]["parameters"]["CL"], top["per"])
     reached = volar.sweep_first(folder / "out.csv", "past_mcr", 0, per="CL")
     crossed = volar.sweep_first(text=text, column="CL", value=0.5)
@@ -226,7 +228,7 @@ def main(folder: pathlib.Path) -> None:
     print(peaks["q"]["peak_gain"] + 1, volar.frequency_summary("bd.avl", gust="w")["w"]["bandwidth"] is None)
     damper = volar.loop_margins(folder / "bd.avl", "elevator", "q", -0.5, frequencies=np.geomspace(0.1, 10, 5))
     print(damper["closed_loop"]["stable"], [m["factor"] + 1 for m in damper["gain_margins"]], damper["loop"]["state"].upper())
-    print(volar.locus("bd.avl", gain=np.linspace(-1, 0, 5), control="elevator", state="q", degrees=True)["gain"].min())
+    print(volar.locus("bd.avl", gain=np.linspace(-1, 0, 5), control="elevator", state="q", degrees=True, crossings=True)["gain"].min())
     print(volar.locus(folder / "bd.avl", speed=np.linspace(20, 40, 5), level=True)["eigenvalues"].real.max(), volar.locus("bd.avl", 1, mass=[1.0, 2.0])["mass"])
     every = volar.modes(folder / "bd.avl", None)
     listed = volar.modes(folder / "bd.avl", [1, 2])

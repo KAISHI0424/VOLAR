@@ -2520,7 +2520,7 @@ fn roots_are_volar_modes_json() {
         .unwrap_err();
     assert_eq!(err.message, "bad volar/roots parameters");
     // Without the volar program, and with a file that has no run cases.
-    let gone = volar_lsp::run::roots(None, &path, &avl, None, None, (false, &[]));
+    let gone = volar_lsp::run::roots(None, &path, &avl, None, None, (false, &[]), None);
     assert_eq!(
         (&gone["ok"], &gone["result"]),
         (&json!(false), &Value::Null)
@@ -2533,6 +2533,7 @@ fn roots_are_volar_modes_json() {
         None,
         None,
         (false, &[]),
+        None,
     );
     assert_eq!(none["ok"], json!(false));
     assert!(none["error"].as_str().unwrap().contains("bd.run"), "{none}");
@@ -2767,4 +2768,87 @@ fn cases_of_another_file() {
         assert!(!left);
     }
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T3271: `eig` writes AVL's eigenvalue file of the modes, over one that is
+/// there, as `volar modes --eig` does: `volar/run`'s of its case, trimmed or
+/// not, and `volar/roots`' of every case; the answer is the same as without.
+#[test]
+fn the_modes_eigenvalue_file_is_volar_modes_eig() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-eig-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (mut s, uri) = server_with("bd");
+    let mut ask = |method: &str, mut params: Value| -> Result<Value, String> {
+        params["textDocument"] = json!({"uri": uri});
+        s.handle_request(Request::new(RequestId::from(1), method.to_string(), params))
+            .response_result
+            .map_err(|e| e.message)
+    };
+    let own = |args: &[&str]| -> Vec<u8> {
+        let file = dir.join("own.eig");
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .current_dir(runs_dir())
+            .args(["modes", "bd.avl", "--quiet", "--force", "--eig"])
+            .arg(&file)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        std::fs::read(file).unwrap()
+    };
+    let file = dir.join("the panel's.eig");
+    std::fs::write(&file, "old").unwrap();
+    let eig = file.to_str().unwrap();
+    let (run, roots) = (volar_lsp::run::METHOD, volar_lsp::run::ROOTS_METHOD);
+    let mut files: Vec<Vec<u8>> = Vec::new();
+    for (method, params, args) in [
+        (run, json!({"case": 1, "modes": true}), vec!["--case=1"]),
+        (run, json!({"case": 3, "modes": true}), vec!["--case=3"]),
+        (
+            run,
+            json!({"case": 3, "modes": true, "trimCl": 0.5, "conditions": true, "levels": "A,I"}),
+            vec!["--case=3", "--cl=0.5"],
+        ),
+        (roots, json!({}), vec!["--case=all"]),
+        (
+            roots,
+            json!({"forceOptions": ["trailing-legs"]}),
+            vec!["--case=all", "--trailing-legs"],
+        ),
+    ] {
+        let plain = ask(method, params.clone()).unwrap();
+        let mut with = params.clone();
+        with["eig"] = json!(eig);
+        assert_eq!(ask(method, with).unwrap(), plain, "{params}");
+        assert_eq!(plain["ok"], true);
+        let bytes = std::fs::read(&file).unwrap();
+        assert_eq!(bytes, own(&args), "{args:?}");
+        assert!(!files.contains(&bytes), "{args:?}");
+        files.push(bytes);
+    }
+    // A folder that isn't there: the command's message.
+    let nowhere = dir.join("none").join("a.eig");
+    let params = json!({"case": 1, "modes": true, "eig": nowhere.to_str().unwrap()});
+    let got = ask(run, params).unwrap();
+    let error = got["error"].as_str().unwrap();
+    assert!(
+        error.starts_with("volar modes: volar modes: can't write "),
+        "{error}"
+    );
+    // Without modes there is nothing to write; and a name is a text.
+    let _ = std::fs::remove_file(&file);
+    for (method, params) in [
+        (run, json!({"case": 1, "eig": eig})),
+        (run, json!({"case": 1, "modes": true, "eig": 1})),
+        (roots, json!({"eig": null})),
+    ] {
+        assert!(
+            ask(method, params)
+                .unwrap_err()
+                .starts_with(&format!("bad {method} parameters"))
+        );
+    }
+    assert!(!file.exists());
+    let _ = std::fs::remove_dir_all(&dir);
 }

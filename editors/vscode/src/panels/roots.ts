@@ -5,7 +5,8 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { openForServer } from "../commands/run";
-import { ranWith, type ComparedRun, type RunAnswer } from "../commands/report";
+import { ranPolars, ranWith, type ComparedRun, type RunAnswer } from "../commands/report";
+import { saveEigenvalues, type SavedEigenvalues } from "./eigenvalue-file";
 import type { AnimationWanted, ModesCase } from "./geometry";
 import { PlotPanel, fileName, type PlotPlace } from "./plot";
 import { casesApart } from "./ran-files";
@@ -20,7 +21,7 @@ const PAGE = {
   script: "roots-panel.js",
   body: `<div id="table"><table id="parameters"></table></div>
 <div id="note" role="status" hidden></div>
-<div id="toolbar" role="toolbar" aria-label="Root locus plot"><div id="limits" role="group" aria-label="Limits"><label>sigma limits <input id="x"></label><label>omega limits <input id="y"></label></div><div id="options" role="group" aria-label="Options"></div></div>`,
+<div id="toolbar" role="toolbar" aria-label="Root locus plot"><div id="limits" role="group" aria-label="Limits"><label>sigma limits <input id="x"></label><label>omega limits <input id="y"></label></div><div id="sweep" role="group" aria-label="Sweep"><label title="Draws each mode's curve over a sweep of a run case, as volar locus gives it">sweep <select id="sweep-what"></select></label><label>of case <select id="sweep-case"></select></label><label title="The control that the damper moves, by minus the gain times the state">with <select id="sweep-control"></select></label><label title="In degrees and degrees per second">on <select id="sweep-state"></select></label><label title="FROM:TO:COUNT; an emptied box takes a range about the run case's own">range <input id="sweep-range"></label><label title="Draws this number of each mode against the swept value in a plot under the roots">plot under it <select id="sweep-lower"></select></label><label title="Trims the run case again at each speed, whose Reynolds numbers the section polars read, instead of keeping its trimmed state (slower)"><input type="checkbox" id="sweep-each">trim each speed</label></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
   #table { overflow-x: auto; margin-bottom: 8px; }
   #parameters th { text-align: right; }
@@ -31,6 +32,10 @@ const PAGE = {
   .zero { stroke-dasharray: 1 3; }
   .root { fill: none; stroke-width: 2; }
   .moved { fill: none; stroke-width: 1; }
+  #sweep-each { width: auto; margin: 0 4px 0 0; vertical-align: middle; }
+  .curve { fill: none; stroke-width: 1.5; }
+  .crossing { fill: none; stroke-width: 1; }
+  select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; font-size: 12px; }
   .selected { stroke: var(--vscode-foreground); }
   .c0 { stroke: var(--vscode-charts-red); }
   .c1 { stroke: var(--vscode-charts-orange); }
@@ -41,6 +46,10 @@ const PAGE = {
   .c6 { stroke: var(--vscode-charts-purple); }
   .c7 { stroke: var(--vscode-terminal-ansiMagenta); }`,
 };
+
+/** The file beside `uri` with its name, for whose extension `end` stands. */
+const beside = (uri: string, end: string) =>
+  vscode.Uri.joinPath(vscode.Uri.parse(uri), "..", `${fileName(uri).replace(/\.[^.]*$/, "")}${end}`);
 
 /** The page's report after drawing. */
 export interface RootsDrawn {
@@ -60,6 +69,16 @@ export interface RootsDrawn {
   /** T2902: the lines from the compared run's roots, and the heading, which names it. */
   readonly moved: number;
   readonly title: string;
+  /** T3285: a sweep's lines and the dots on them, and its boxes on show. */
+  readonly curves: number;
+  readonly dots: number;
+  readonly sweep: Readonly<Record<string, string>>;
+  /** T3294: the rings where a mode turns unstable or stable, in both plots. */
+  readonly rings: number;
+  /** T3290: the plot under the roots: what it draws ("" none), its lines and dots. */
+  readonly lower: { readonly of: string; readonly lines: number; readonly dots: number };
+  /** T3293: whether the page has a table to save. */
+  readonly csv: boolean;
   /** T2887: the notes drawn on the plot. */
   readonly notes: number;
   /** T2899: where the plot is in the page. */
@@ -76,6 +95,16 @@ export class RootsPanel extends PlotPanel {
   private readonly asked = new vscode.EventEmitter<AnimationWanted>();
   /** T1640: fires when the Animate button is pressed for the selected root. */
   readonly onDidAskAnimation = this.asked.event;
+  private readonly wrote = new vscode.EventEmitter<SavedEigenvalues>();
+  /** T3286: fires after an eigenvalue file is written, with what the message about it says. */
+  readonly onDidSaveEigenvalues = this.wrote.event;
+  private readonly tabled = new vscode.EventEmitter<vscode.Uri>();
+  /** T3293: fires with the CSV file that Save CSV wrote. */
+  readonly onDidSaveCsv = this.tabled.event;
+  /** For tests: the file the next eigenvalue file goes to, without asking. */
+  private eigTarget: vscode.Uri | undefined;
+  /** For tests: the same for Save CSV. */
+  private csvTarget: vscode.Uri | undefined;
   /** T2902: the runs that the results panel compares (undefined: none). */
   private compared: ComparedRun | undefined;
   /** The file shown. */
@@ -92,21 +121,18 @@ export class RootsPanel extends PlotPanel {
     super(extensionUri, PAGE);
   }
 
-  /** Finds every run case's roots of `uri` and draws them. */
-  async show(uri: vscode.Uri): Promise<RunAnswer | null> {
+  /** Finds every run case's roots of `uri` and draws them; T3288: with the curves of case `over` over its speed. */
+  async show(uri: vscode.Uri, over?: number): Promise<RunAnswer | null> {
     const name = fileName(uri.toString());
-    const [answer, apart] = await vscode.window.withProgress(
+    const [answer, apart, model] = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Window, title: `VOLAR: finding the roots of ${name}` },
       async () => {
         await openForServer(uri);
-        const document = {
-          textDocument: { uri: uri.toString() },
-          ...(this.sectionPolars() ? { sectionPolars: true } : {}),
-          ...(this.forceOptions().length > 0 ? { forceOptions: this.forceOptions() } : {}),
-        };
+        const textDocument = { uri: uri.toString() };
         return Promise.all([
-          this.client.sendRequest<RunAnswer | null>("volar/roots", document),
+          this.roots(uri.toString()),
           casesApart(this.client, uri.toString()),
+          this.client.sendRequest<{ controls?: readonly { name: string }[] } | null>("volar/model", { textDocument }),
         ]);
       },
     );
@@ -127,10 +153,117 @@ export class RootsPanel extends PlotPanel {
         // T2867: what tells the cases of one title apart, by number.
         apart: Object.fromEntries([...apart].filter(([, text]) => text !== "")),
         moved: this.moved(),
+        // T3166: the runs take section polars, so a sweep of the speed can trim each one.
+        polars: ranPolars(answer) !== undefined,
+        // T3285: what a damper can move.
+        controls: (model?.controls ?? []).map((c) => c.name),
+        over,
       },
       name,
     );
     return answer;
+  }
+
+  /** The settings that every run takes. */
+  private runOptions(): Record<string, unknown> {
+    const forceOptions = this.forceOptions();
+    return {
+      ...(this.sectionPolars() ? { sectionPolars: true } : {}),
+      ...(forceOptions.length > 0 ? { forceOptions } : {}),
+    };
+  }
+
+  /** T3285: finds the modes of the file shown over the page's sweep, which it names by `wanted`. */
+  private async sweep(uri: string, m: Record<string, unknown>): Promise<void> {
+    const { result = null, error = null, stale = false } = (await this.locus(uri, m)) ?? {};
+    this.post({ type: "locus", uri, wanted: m.wanted, result, error, stale });
+  }
+
+  /** The server's answer about the page's sweep `m`, with `more` parameters of `volar/locus`. */
+  private async locus(uri: string, m: Record<string, unknown>, more: object = {}): Promise<RunAnswer | null> {
+    return vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Window, title: `VOLAR: a root locus of ${fileName(uri)}` },
+      async () => {
+        await openForServer(vscode.Uri.parse(uri));
+        return this.client.sendRequest<RunAnswer | null>("volar/locus", {
+          textDocument: { uri },
+          case: m.case,
+          sweep: m.sweep,
+          ...this.runOptions(),
+          ...more,
+        });
+      },
+    );
+  }
+
+  /**
+   * T3286: saves the curves' roots as AVL's eigenvalue file, each value of the sweep a run case of its own, as
+   * `volar locus --eig` does; T3271: without a sweep every run case's roots, as `volar modes --eig` does.
+   */
+  private async saveEigenvalues(uri: string, m: Record<string, unknown>): Promise<void> {
+    const target = this.eigTarget;
+    this.eigTarget = undefined;
+    const swept = m.sweep !== undefined;
+    const offered = beside(uri, `${swept ? `-case-${m.case}.locus` : ""}.eig`);
+    const written = await saveEigenvalues(
+      offered,
+      target,
+      (eig) => (swept ? this.locus(uri, m, { eig }) : this.roots(uri, { eig })),
+      ({ result }) => {
+        const { cases, columns, series } = (result ?? {}) as {
+          cases?: readonly unknown[];
+          columns?: readonly string[];
+          series?: Readonly<Record<string, readonly unknown[]>>;
+        };
+        return cases?.length ?? series?.[columns?.[0] ?? ""]?.length ?? 0;
+      },
+    );
+    if (written !== undefined) {
+      this.wrote.fire(written);
+    }
+  }
+
+  /** T3293: saves the curves' table `text`, of run case `n`, where the user says. */
+  private async saveCsv(uri: string, n: number, text: string): Promise<void> {
+    const target =
+      this.csvTarget ??
+      (await vscode.window.showSaveDialog({
+        defaultUri: beside(uri, `-case-${n}.locus.csv`),
+        filters: { CSV: ["csv"] },
+        title: "Save the curves of the root locus as CSV",
+      }));
+    this.csvTarget = undefined;
+    if (target !== undefined) {
+      await vscode.workspace.fs.writeFile(target, Buffer.from(text, "utf8"));
+      this.tabled.fire(target);
+    }
+  }
+
+  /** For tests: press Save CSV, with `target` for the file. */
+  saveCurves(target: vscode.Uri): void {
+    this.csvTarget = target;
+    this.press("options/csv");
+  }
+
+  /** The server's answer about every run case's roots, with `more` parameters of `volar/roots`. */
+  private async roots(uri: string, more: object = {}): Promise<RunAnswer | null> {
+    await openForServer(vscode.Uri.parse(uri));
+    return this.client.sendRequest<RunAnswer | null>("volar/roots", {
+      textDocument: { uri },
+      ...this.runOptions(),
+      ...more,
+    });
+  }
+
+  /** For tests: press Save eigenvalue file, with `target` for the file. */
+  saveEigenvalueFile(target: vscode.Uri): void {
+    this.eigTarget = target;
+    this.press("options/eig");
+  }
+
+  /** For tests: type `text` in a sweep's box, or pick it; T3166: a click on "each"; T3290: "lower" for the plot under the roots. */
+  setSweep(box: "what" | "case" | "control" | "state" | "range" | "each" | "lower", text = ""): void {
+    this.post({ type: "sweep", box, text });
   }
 
   /** T2902: join the roots of the run on show to those of run `c`, which it is compared with; undefined: none. */
@@ -165,7 +298,7 @@ export class RootsPanel extends PlotPanel {
     this.post({ type: "limits", box, text });
   }
 
-  /** For tests: the mouse on root `root` (from 0) of run case `n`, with a click when `click`. */
+  /** For tests: the mouse on root `root` (from 0) of run case `n` (T3285: 0 for the curves' dots), with a click when `click`. */
   hover(n: number, root: number, click = false): void {
     this.post({ type: "hover", case: n, root, click });
   }
@@ -175,14 +308,15 @@ export class RootsPanel extends PlotPanel {
     this.drawn.dispose();
     this.picked.dispose();
     this.asked.dispose();
+    this.wrote.dispose();
+    this.tabled.dispose();
   }
 
   protected svgFile(): vscode.Uri | undefined {
     if (this.shownUri === undefined) {
       return undefined;
     }
-    const name = fileName(this.shownUri).replace(/\.[^.]*$/, "");
-    return vscode.Uri.joinPath(vscode.Uri.parse(this.shownUri), "..", `${name}.roots.svg`);
+    return beside(this.shownUri, ".roots.svg");
   }
 
   protected receive(m: { type?: string } & Record<string, unknown>): void {
@@ -204,11 +338,23 @@ export class RootsPanel extends PlotPanel {
         errors: Array.isArray(m.errors) ? m.errors.map(String) : [],
         moved: Number(m.moved),
         title: String(m.title ?? ""),
+        curves: Number(m.curves),
+        dots: Number(m.dots),
+        sweep: (m.sweep as Record<string, string> | undefined) ?? {},
+        rings: Number(m.rings),
+        lower: m.lower as RootsDrawn["lower"],
+        csv: m.csv === true,
         notes: Number(m.notes),
         place: m.place as PlotPlace,
       });
     } else if (m.type === "again" && this.shownUri !== undefined) {
       void this.show(vscode.Uri.parse(this.shownUri));
+    } else if (m.type === "sweep" && this.shownUri !== undefined) {
+      void this.sweep(this.shownUri, m);
+    } else if (m.type === "eig" && this.shownUri !== undefined) {
+      void this.saveEigenvalues(this.shownUri, m);
+    } else if (m.type === "csv" && this.shownUri !== undefined) {
+      void this.saveCsv(this.shownUri, Number(m.case), String(m.text));
     } else if (m.type === "overlay") {
       void this.askOverlay();
     } else if (m.type === "pick" && this.shownUri !== undefined) {

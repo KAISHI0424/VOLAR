@@ -172,6 +172,12 @@ test("volar/run parameters for each kind of run", () => {
   // T2961: the file whose run cases one without a .run file flies.
   const casesOf = "file:///b.avl";
   assert.deepStrictEqual(runParams(u, 2, {}, {}, casesOf), { ...runParams(u, 2), casesOf });
+  // T3271: a file for the modes, without which there is nothing to write.
+  assert.deepStrictEqual(runParams(u, 2, { modes: true, eig: "/a/b.eig" }), {
+    ...runParams(u, 2, { modes: true }),
+    eig: "/a/b.eig",
+  });
+  assert.deepStrictEqual(runParams(u, 2, { eig: "/a/b.eig" }), runParams(u, 2));
   // T1890: so does the condition-number setting.
   assert.deepStrictEqual(runParams(u, 2, { modes: true }, { levels: "C,IV", conditionNumbers: true }), {
     textDocument: { uri: u },

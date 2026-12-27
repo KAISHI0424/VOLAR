@@ -106,6 +106,68 @@
         "minItems": 1
       }
     },
+    "names": {
+      "description": "One array per followed mode, in the order of the columns (re1 and im1 first): the mode's name at each value as volar modes names it (T3289), null where the table prints - or the eigenvector is missing. A name can change along the sweep.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "enum": [
+            "short_period",
+            "phugoid",
+            "dutch_roll",
+            "roll",
+            "spiral",
+            "roll_spiral",
+            null
+          ]
+        },
+        "minItems": 1
+      }
+    },
+    "crossings": {
+      "description": "Only with --crossings (T3292): where along the sweep a mode turns unstable or stable, in the sweep's order",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "description": "The swept parameter's value at which the mode's real part is zero",
+            "type": "number"
+          },
+          "name": {
+            "description": "The mode's name there, as in names; null without an eigenvector",
+            "enum": [
+              "short_period",
+              "phugoid",
+              "dutch_roll",
+              "roll",
+              "spiral",
+              "roll_spiral",
+              null
+            ]
+          },
+          "frequency": {
+            "description": "The mode's frequency there, rad/s; 0 for a real root",
+            "type": "number"
+          },
+          "turns": {
+            "description": "What the mode turns, from the first swept value on to the last",
+            "enum": [
+              "unstable",
+              "stable"
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "name",
+          "frequency",
+          "turns"
+        ],
+        "additionalProperties": false
+      }
+    },
     "polars": {
       "description": "Only with --polars: the side file as given",
       "type": "string"
@@ -185,7 +247,8 @@
     "case",
     "parameter",
     "columns",
-    "series"
+    "series",
+    "names"
   ],
   "oneOf": [
     {

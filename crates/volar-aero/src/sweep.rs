@@ -91,10 +91,11 @@ pub use volar_io::sweep::MESH_ERRORS;
 /// The column of [`SweepRow::past_mcr`], the last before `error`.
 pub use volar_io::sweep::PAST_MCR;
 /// The columns about one surface or body: the flow that it gets from the
-/// others (T3259) and its part of a derivative (T3277); and the derivatives of
-/// the whole airplane that are not among [`DERIVATIVES`] (T3280).
+/// others (T3259) and its part of a derivative (T3277); the derivatives by a
+/// control (T3300); and those of the whole airplane that are not among
+/// [`DERIVATIVES`] (T3280).
 pub use volar_io::sweep::{
-    MORE_DERIVATIVES, PART_COLUMNS, PART_DERIVATIVES, PartValue, part_column,
+    CONTROL_DERIVATIVES, MORE_DERIVATIVES, PART_COLUMNS, PART_DERIVATIVES, PartValue, part_column,
 };
 
 /// The header of a table with `n_controls` controls: `alpha,beta,wx,wy,wz`,
@@ -1349,8 +1350,8 @@ fn models_csv(
     ))
 }
 
-/// T3259, T3277: the cells of the `wanted` columns about one surface or body
-/// ([`part_column`]), or without a name about the whole airplane (T3280), at
+/// T3259, T3277, T3300: the cells of the `wanted` columns about one surface,
+/// body or control ([`part_column`]), or without a name about the whole airplane (T3280), at
 /// the solved `state` (its point, design changes and solution).
 fn part_cells<'a>(
     wanted: impl Iterator<Item = (PartValue, Option<&'a str>)> + Clone,
@@ -1359,15 +1360,17 @@ fn part_cells<'a>(
     (point, deldes, solution): (&OperatingPoint, &[f64], &Solution),
     axes: AxisOptions,
 ) -> Result<Vec<String>, SolveError> {
-    use crate::dermats::{force_derivatives, moment_derivatives, stability_rates};
-    let any = |downwash: bool| {
-        (wanted.clone())
-            .any(|(value, name)| name.is_some() && (value == PartValue::Downwash) == downwash)
+    use crate::dermats::{
+        force_derivatives, moment_derivatives, stability_rates, variable_derivatives,
     };
-    let flow = (any(true))
+    let any = |of: fn(PartValue) -> bool| {
+        (wanted.clone()).any(|(value, name)| name.is_some() && of(value))
+    };
+    let flow = (any(|v| v == PartValue::Downwash))
         .then(|| prepared.normalwash_parts(mesh, point, deldes))
         .transpose()?;
-    let shares = any(false).then(|| solution.shares(&file.header, mesh));
+    let shares =
+        any(|v| matches!(v, PartValue::Derivative(_))).then(|| solution.shares(&file.header, mesh));
     let refs = crate::exec::references(&file.header);
     let dir = axes.dir();
     let fs = crate::vinfab(point.alpha, point.beta);
@@ -1382,6 +1385,8 @@ fn part_cells<'a>(
         let by = [f.cl, f.cy, f.cd, m.cl, m.cm, m.cn][d / 5];
         [by.alpha, by.beta, by.p, by.q, by.r][d % 5]
     };
+    let controls = any(|v| matches!(v, PartValue::Control(_)))
+        .then(|| variable_derivatives(&solution.totals, point.alpha, dir).0);
     // The names are the model's (`check_surfaces`): NaN stands for one whose
     // share the totals leave out.
     let part = |value: PartValue, name: &str| match value {
@@ -1395,18 +1400,24 @@ fn part_cells<'a>(
             // Without the sign of a part that adds nothing.
             share.map_or(f64::NAN, |(_, t)| derivative(t, d) + 0.0)
         }
+        // T3300.
+        PartValue::Control(d) => {
+            let at = file.control_names().iter().position(|n| *n == name);
+            let by = at.zip(controls.as_ref()).and_then(|(k, by)| by.get(k));
+            by.map_or(f64::NAN, |v| [v.cl, v.cy, v.cd, v.roll, v.pitch, v.yaw][d])
+        }
     };
     let value = |(value, name): (PartValue, Option<&str>)| match (value, name) {
         (PartValue::Derivative(d), None) => derivative(&solution.totals, d),
-        (PartValue::Downwash, None) => f64::NAN,
+        (PartValue::Downwash | PartValue::Control(_), None) => f64::NAN,
         (value, Some(name)) => part(value, name),
     };
     Ok(wanted.map(|w| value(w).to_string()).collect())
 }
 
 /// T2764: refuses a `lag_pairs` name the model `file` has no surface for,
-/// with the pair's line; T3259, T3277: and such a column about one
-/// surface.
+/// with the pair's line; T3259, T3277, T3300: and such a column about one
+/// surface, body or control.
 fn check_surfaces(
     sweep: &volar_io::sweep::SweepFile,
     file: &volar_io::avl::AvlFile,
@@ -2096,7 +2107,8 @@ pub(crate) fn run_file_value(
 /// After them stand the [`PART_COLUMNS`] in the file's order:
 /// [`crate::lag::NormalwashParts::from_others`] of a surface (T3259) and what a
 /// surface with its image or a body adds to a derivative of the `ST` listing
-/// (T3277, [`Solution::shares`]).
+/// (T3277, [`Solution::shares`]), and the derivatives by a control's deflection
+/// (T3300, [`crate::dermats::variable_derivatives`]).
 ///
 /// With `polars` (T2992, the `[sweep]` keys `polars`, `karman_tsien` and
 /// `wave_drag`) every point is trimmed with the section polars' drag and
@@ -2184,7 +2196,7 @@ fn trimmed_csv(
         .unwrap_or(crate::compress::KAPPA_CONVENTIONAL);
     // T2828: the mesh errors asked for, by index in `MESH_ERRORS`.
     let mut mesh_errors = Vec::new();
-    // T3259, T3277: the columns about one surface or body, and (T3280) the
+    // T3259, T3277, T3300: the columns about one surface, body or control, and (T3280) the
     // whole airplane's derivatives beside `DERIVATIVES`.
     let mut parts = Vec::new();
     for (c, &line) in sweep.columns.iter().zip(&sweep.column_lines) {
@@ -3403,25 +3415,9 @@ pub struct Between {
     pub before: Option<usize>,
 }
 
-/// For each row of `found` ([`first_rows`]' answer for `table`, `column`
-/// and `value`), the value of the varying parameter where a straight line
-/// from the row before it meets `value` (T2692), so that a coarse sweep
-/// gives a finer answer. The row before is the last solved one of the same
-/// `per` value whose output is not NaN.
-///
-/// # Errors
-/// The message when `column` is no output, or not exactly one parameter
-/// column besides `per` varies between rows with the same `per` value.
-///
-/// # Panics
-/// If `found` is not [`first_rows`]' answer for these arguments.
-pub fn between_rows(
-    table: &SweepFileTable,
-    column: &str,
-    value: f64,
-    found: &FirstRows,
-) -> Result<BetweenRows, String> {
-    let (k, per) = picked_columns(table, column, found.per.as_deref())?;
+/// The one parameter column (its index) that varies between rows with the same
+/// value of the parameter `per`, for [`between_rows`] and [`best_between`].
+fn varying_parameter(table: &SweepFileTable, per: Option<usize>) -> Result<usize, String> {
     let same = |a: &SweepFileRow, b: &SweepFileRow| per.is_none_or(|p| a.values[p] == b.values[p]);
     // Each group's first row, against which the others are compared.
     let mut firsts: Vec<&SweepFileRow> = Vec::new();
@@ -3456,6 +3452,30 @@ pub fn between_rows(
             )
         });
     };
+    Ok(x)
+}
+
+/// For each row of `found` ([`first_rows`]' answer for `table`, `column`
+/// and `value`), the value of the varying parameter where a straight line
+/// from the row before it meets `value` (T2692), so that a coarse sweep
+/// gives a finer answer. The row before is the last solved one of the same
+/// `per` value whose output is not NaN.
+///
+/// # Errors
+/// The message when `column` is no output, or not exactly one parameter
+/// column besides `per` varies between rows with the same `per` value.
+///
+/// # Panics
+/// If `found` is not [`first_rows`]' answer for these arguments.
+pub fn between_rows(
+    table: &SweepFileTable,
+    column: &str,
+    value: f64,
+    found: &FirstRows,
+) -> Result<BetweenRows, String> {
+    let (k, per) = picked_columns(table, column, found.per.as_deref())?;
+    let same = |a: &SweepFileRow, b: &SweepFileRow| per.is_none_or(|p| a.values[p] == b.values[p]);
+    let x = varying_parameter(table, per)?;
     let output = |row: &SweepFileRow| row.result.as_ref().map_or(f64::NAN, |v| v[k]);
     let points = found.rows.iter().map(|&at| {
         let row = &table.rows[at];
@@ -3484,6 +3504,105 @@ pub fn between_rows(
         }
     });
     Ok(BetweenRows {
+        points: points.collect(),
+        parameter: table.parameters[x].clone(),
+    })
+}
+
+/// What [`best_between`] gives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BestBetween {
+    /// The name of the one parameter column that varies.
+    pub parameter: String,
+    /// One for each of [`BestRows::rows`], in their order.
+    pub points: Vec<Vertex>,
+}
+
+/// The top of the parabola through a best row and the two beside it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Vertex {
+    /// The parameter's value there, and the output's: the row's own where
+    /// there is no parabola.
+    pub at: f64,
+    /// The output's value there.
+    pub value: f64,
+    /// The rows (from 0) with the next lower and the next higher value of the
+    /// parameter, or why the row stands alone.
+    pub beside: Result<(usize, usize), Alone>,
+}
+
+/// Why a best row has no parabola through it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Alone {
+    /// No row has a lower (or none a higher) value of the parameter.
+    End,
+    /// A row beside it has no finite value of the output, or it has none itself.
+    NoValue,
+    /// Both rows beside it have its value.
+    Flat,
+}
+
+/// For each row of `found` ([`best_rows`]' answer for `table` and `column`),
+/// the least or greatest point of the parabola through it and the two rows
+/// beside it in the order of the varying parameter (T3283), so that a coarse
+/// sweep gives a finer answer. The point lies no further from the row than
+/// half way to either neighbour. The rows beside it are those of the same
+/// `per` value, wherever they stand in the file.
+///
+/// # Errors
+/// The message when `column` is no output, or not exactly one parameter
+/// column besides `per` varies between rows with the same `per` value.
+///
+/// # Panics
+/// If `found` is not [`best_rows`]' answer for these arguments.
+pub fn best_between(
+    table: &SweepFileTable,
+    column: &str,
+    found: &BestRows,
+) -> Result<BestBetween, String> {
+    let (k, per) = picked_columns(table, column, found.per.as_deref())?;
+    let x = varying_parameter(table, per)?;
+    let output = |row: usize| (table.rows[row].result.as_ref()).map_or(f64::NAN, |v| v[k]);
+    let points = found.rows.iter().map(|&best| {
+        let own = &table.rows[best].values;
+        let (at, value) = (own[x], output(best));
+        let of = |r: usize| table.rows[r].values[x];
+        let group = (0..table.rows.len())
+            .filter(|&r| per.is_none_or(|p| table.rows[r].values[p] == own[p]));
+        let lower =
+            (group.clone().filter(|&r| of(r) < at)).max_by(|&a, &b| of(a).total_cmp(&of(b)));
+        let higher = (group.filter(|&r| of(r) > at)).min_by(|&a, &b| of(a).total_cmp(&of(b)));
+        let alone = |why| Vertex {
+            at,
+            value,
+            beside: Err(why),
+        };
+        let (Some(lower), Some(higher)) = (lower, higher) else {
+            return alone(Alone::End);
+        };
+        // The parabola's rises over the row's own value, p at a < 0 and q at
+        // b > 0, are of one sign or 0, so it turns between a / 2 and b / 2.
+        let (a, b) = (of(lower) - at, of(higher) - at);
+        let (p, q) = (output(lower) - value, output(higher) - value);
+        if !p.is_finite() || !q.is_finite() {
+            return alone(Alone::NoValue);
+        }
+        if p == 0.0 && q == 0.0 {
+            return alone(Alone::Flat);
+        }
+        // With the greater rise as 1 and the wider step as 1 nothing overflows.
+        let (rise, step) = (p.abs().max(q.abs()), b.max(-a));
+        let (p, q, u, v) = (p / rise, q / rise, a / step, b / step);
+        let turn = 0.5 * (v * v * p - u * u * q) / (v * p - u * q);
+        let turn = turn.clamp(0.5 * u, 0.5 * v);
+        let slope = (u * u * q - v * v * p) / (u * v * (u - v));
+        Vertex {
+            at: at + step * turn,
+            value: value + rise * 0.5 * slope * turn,
+            beside: Ok((lower, higher)),
+        }
+    });
+    Ok(BestBetween {
         points: points.collect(),
         parameter: table.parameters[x].clone(),
     })

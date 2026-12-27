@@ -146,7 +146,8 @@ column's `least` and `greatest` as `(value, row)` tuples, rows from 1);
 `volar.sweep_summary(text=csv_text)` summarises `sweep_csv`'s text
 without a file, `volar.sweep_best("out.csv", "CD", per="CL")`
 gives the row with the least CD for each CL, as `volar sweep --summary CSV
---best` does (these three also take the columns `volar.sweep` or
+--best` does, and with `between=True` where the parabola through that row and
+the two beside it is least, as `--between` (these three also take the columns `volar.sweep` or
 `volar.grid` returned, in place of the path), `volar.sweep_first("out.csv", "past_mcr", 0)` the first
 row where an output reaches a value, as `--first past_mcr=0` does (with
 `between=True` also the parameter's value on the straight line from
@@ -227,9 +228,11 @@ eigenvalues over the flight speed as `volar locus` does (`level=True` in level
 flight), or with `mass=` over the mass, or with `gain=`, `control=` and `state=`
 over the gain of `loop_margins`' damper: `velocity`, `mass` or `gain`, and `eigenvalues`,
 a complex array of a row per value and a column per mode, NaN where a mode has
-none. `plot(e.real, e.imag)` draws the root locus, a line per mode. With
+none, and `names`, a list per row of what mode each column is there. `plot(e.real, e.imag)` draws the root locus, a line per mode. With
 `polars=FILE` and `trim_each=True` each speed is trimmed again, as the polars'
 Reynolds numbers change with it, and `trims` says what each trim read of them.
+`crossings=True` finds the critical speed, mass or gain: `crossings` has a dict per
+place where a mode turns unstable or stable, with its `value` and the mode's `name`.
 `eig="locus.eig"` also writes the rows as AVL's eigenvalue file, a run case per
 row, for the `D` of AVL's MODE menu (`force=True` replaces a file).
 `volar.derivatives("plane.avl", 1)` returns run case 1's stability

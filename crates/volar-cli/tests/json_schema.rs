@@ -6107,6 +6107,31 @@ fn sweep_best_output() {
         assert_eq!(numbers, rows, "{file} {args:?}");
         assert_csv_rows(got, &table, &s, file);
     }
+    // T3283: `--between` adds the top of the parabola, or why there is none.
+    std::fs::write(
+        dir.join("turn.csv"),
+        "a,x,CL,error\n1,0,2,\n1,4,2,\n1,1,-1,\n2,0,5,\n2,1,3,\n",
+    )
+    .unwrap();
+    let args = ["--summary", "turn.csv", "--best=CL", "--per=a", "--json"];
+    let plain: Value = serde_json::from_slice(&volar(&args)).unwrap();
+    let mut v: Value =
+        serde_json::from_slice(&volar(&[&args[..], &["--between"]].concat())).unwrap();
+    assert_eq!(check_against(&v, &s), None);
+    assert_mutations_fail(&v, &s, "turn.csv");
+    let taken: Vec<Value> = (v["rows"].as_array_mut().unwrap().iter_mut())
+        .map(|r| r.as_object_mut().unwrap().remove("between").unwrap())
+        .collect();
+    assert_eq!(v, plain);
+    // CL = 2 - 4 x + x^2 there: -2 at x = 2.
+    assert_eq!(
+        taken,
+        [
+            json!({"parameter": "x", "at": 2.0, "value": -2.0, "beside": [1, 2], "why": null}),
+            json!({"parameter": "x", "at": 1.0, "value": 3.0, "beside": null,
+                "why": "`CL` is least in row 5, at an end of `x`: a wider range may have a lower value"}),
+        ]
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 

@@ -9,6 +9,9 @@
 //! - Each table, eigenvalue file, `--rate-terms` and `--approximate` system
 //!   is that case's own too; the option goes with every output but not with
 //!   `--polars` or `--animate`, which always trim so.
+//! - T3297: a case that the shared session does not trim but one of its own
+//!   does says so and names the cases that have no trim; nothing is said of a
+//!   case that has none by itself.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -192,4 +195,79 @@ fn refused_where_every_case_is_trimmed_so_anyway() {
         assert!(first.contains("cannot be used with"), "{first}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The hint of T3297 with `who` for the cases that have no trim.
+fn hint(who: &str) -> String {
+    format!(
+        " (it trims by itself, but not from the state that {who}, as in one session of AVL: volar \
+         modes --fresh takes every case by itself)"
+    )
+}
+
+/// At 5 m/s the banked cases 5 to 7 of bd have no trim, and from the state
+/// they leave, MODE's EXEC trims none of the seven: the first four say so.
+#[test]
+fn a_case_that_another_one_spoils_says_so() {
+    let dir = scratch("spoiled");
+    let slow = ["bd.avl", "--velocity", "5"];
+    let with = |more: &[&str]| modes(&dir, &[&slow[..], more].concat());
+    let who = "run cases 5, 6 and 7, which have no trim, leave";
+    let (code, _, err) = with(&[]);
+    assert_eq!(code, Some(1));
+    let lines: Vec<&str> = err.lines().collect();
+    assert_eq!(lines.len(), 7, "{err}");
+    for (k, line) in (1..).zip(&lines) {
+        let start = format!("volar modes: run case {k} of bd.run: Cannot trim.  Beta too large.");
+        assert!(line.starts_with(&start), "{line}");
+        assert_eq!(line.ends_with(&hint(who)), k <= 4, "{line}");
+        assert_eq!(line.contains("--fresh"), k <= 4, "{line}");
+    }
+
+    // The same words in the JSON.
+    let (code, out, err) = with(&["--json"]);
+    assert_eq!((code, err.as_str()), (Some(1), ""));
+    let doc: Value = serde_json::from_str(&out).unwrap();
+    assert!(doc["cases"].as_array().unwrap().is_empty());
+    for (skipped, line) in doc["skipped"].as_array().unwrap().iter().zip(&lines) {
+        let why = skipped["message"].as_str().unwrap();
+        assert_eq!(format!("volar modes: {why}"), *line);
+    }
+
+    // What the hint says is true: by itself, each of the four has its modes.
+    let (code, out, err) = with(&["--json", "--fresh"]);
+    assert_eq!((code, err.as_str()), (Some(1), ""));
+    let doc: Value = serde_json::from_str(&out).unwrap();
+    let numbers = |key: &str| -> Vec<u64> {
+        let list = doc[key].as_array().unwrap();
+        list.iter().map(|c| c["case"].as_u64().unwrap()).collect()
+    };
+    assert_eq!(numbers("cases"), [1, 2, 3, 4]);
+    assert_eq!(numbers("skipped"), [5, 6, 7]);
+    assert!(!out.contains("by itself"), "{out}");
+}
+
+/// One case without a trim is named alone, and does not blame itself: bd's
+/// first five cases, of which only the fifth has none at 5 m/s.
+#[test]
+fn one_case_without_a_trim() {
+    let dir = scratch("one");
+    let run = std::fs::read_to_string(dir.join("bd.run")).unwrap();
+    let run = run.replace("\r\n", "\n");
+    let sixth = run.find(" Run case  6").unwrap();
+    std::fs::write(dir.join("bd.run"), &run[..sixth]).unwrap();
+    let (code, _, err) = modes(&dir, &["bd.avl", "--velocity", "5"]);
+    assert_eq!(code, Some(1));
+    let lines: Vec<&str> = err.lines().collect();
+    assert_eq!(lines.len(), 5, "{err}");
+    let who = hint("run case 5, which has no trim, leaves");
+    for (k, line) in (1..).zip(&lines) {
+        assert_eq!(line.ends_with(&who), k <= 4, "{line}");
+        assert_eq!(line.contains("by itself"), k <= 4, "{line}");
+    }
+
+    // At 5 m/s for case 5 only, the others trim before it.
+    let (code, _, err) = modes(&dir, &["bd.avl", "--velocity", "5", "--case", "5"]);
+    assert_eq!((code, err.lines().count()), (Some(1), 1), "{err}");
+    assert!(!err.contains("by itself"), "{err}");
 }

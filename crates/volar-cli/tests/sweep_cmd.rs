@@ -488,7 +488,7 @@ fn an_unknown_column_is_refused_with_every_known_name() {
         format!(
             "volar sweep: line {line}: [output] column `Lift` is none of CL, CD, CY, Cl, Cm, Cn, \
              CLff, CDff, CYff, e, CLa, CYb, Clp, Cmq, Cnr, Cma, Cl_std, Cl_stab, Cn_std, \
-             Cn_stab, past_mcr, CL_mesh_error, CDind_mesh_error, CLb, CLp, CLq, CLr, CYa, CYp, CYq, CYr, CDa, CDb, CDp, CDq, CDr, Cla, Clb, Clq, Clr, Cmb, Cmp, Cmr, Cna, Cnb, Cnp, Cnq, downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE) and the mode columns \
+             Cn_stab, past_mcr, CL_mesh_error, CDind_mesh_error, CLb, CLp, CLq, CLr, CYa, CYp, CYq, CYr, CDa, CDb, CDp, CDq, CDr, Cla, Clb, Clq, Clr, Cmb, Cmp, Cmr, Cna, Cnb, Cnp, Cnq, downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE), CLd(CONTROL) to Cnd(CONTROL) and the mode columns \
              short_period.re, short_period.im, short_period.zeta, short_period.wn, \
              short_period.cond, phugoid.re, phugoid.im, phugoid.zeta, phugoid.wn, \
              phugoid.cond, dutch_roll.re, dutch_roll.im, dutch_roll.zeta, dutch_roll.wn, \
@@ -1113,7 +1113,6 @@ fn first_between_prints_the_parameter_there() {
             "",
             "volar sweep: one.csv: `CL` never reaches 2 (it goes from 0.25 to 1.5)\n",
         ),
-        (&["one.csv", "--best=CL"], 2, "", "error: "),
         (&["one.csv"], 2, "", "error: "),
     ] {
         let out = volar(&dir, &[&["--between", "--summary"], args].concat());
@@ -1131,6 +1130,119 @@ fn first_between_prints_the_parameter_there() {
     let out = volar(&dir, &args);
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(String::from_utf8_lossy(&out.stderr), both);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3283: `--best COLUMN --between` prints the top of the parabola through the
+/// best row and the two beside it, one line for each `--per` value; a row
+/// without one is printed itself with a note.
+#[test]
+fn best_between_prints_the_top_of_the_parabola() {
+    let dir = folder(&sweep_text());
+    // CD = 1 + (CL - 0.5)^2 at flap 0 (from uneven steps, out of order), an end
+    // at flap 5, a failed row beside the best at 7 and a flat top at 9.
+    let csv = "flap,target(CL),CD,error\r\n\
+               0,1,1.25,\r\n0,0,1.25,\r\n0,0.25,1.0625,\r\n0,2,3.25,\r\n\
+               5,1,4,\r\n5,2,3,\r\n5,3,2,\r\n\
+               7,1,4,\r\n7,2,1,\r\n7,3,,no trim\r\n7,4,5,\r\n\
+               9,1,2,\r\n9,2,2,\r\n9,3,2,\r\n9,0,2.5,\r\n";
+    std::fs::write(dir.join("b.csv"), csv).unwrap();
+    std::fs::write(
+        dir.join("one.csv"),
+        "alpha,CL,error\n-2,0.25,\n0,0.5,\n4,1.5,\n",
+    )
+    .unwrap();
+    let end = "volar sweep: note: `CD` is least in row 7, at an end of `target(CL)`: a wider range \
+               may have a lower value\n";
+    let greatest = "volar sweep: note: `CL` is greatest in row 3, at an end of `alpha`: a wider range \
+                    may have a greater value\n";
+    let gap = "volar sweep: note: row 9 or a row beside it has no finite `CD`\n";
+    let last = "volar sweep: note: `CD` is least in row 12, at an end of `target(CL)`: a wider range \
+                may have a lower value\n";
+    let flat = "volar sweep: note: the rows on both sides of row 2 have the same `CD`\n";
+    let two = "volar sweep: b.csv: flap, target(CL) vary together: a value between two rows needs \
+               one varying parameter (--per takes one)\n";
+    std::fs::write(
+        dir.join("level.csv"),
+        "x,CL,error\n4,2,\n2,2,\n1,2,\n3,2,\n0,2,\n",
+    )
+    .unwrap();
+    let table = csv.replace("9,1,2,\r\n9,2,2,", "9,2,2,\r\n9,1,2,");
+    std::fs::write(dir.join("c.csv"), table).unwrap();
+    let per = "flap,target(CL),CD\n0,0.5,1\n5,3,2\n7,2,1\n9,";
+    for (args, code, want, err) in [
+        (
+            &["b.csv", "--best=CD", "--per=flap"][..],
+            0,
+            // Row 12 (CL 1) has CL 0 with 2.5 and CL 2 with 2 beside it: half way to the latter.
+            format!("{per}1.5,1.9375\n"),
+            format!("{end}{gap}"),
+        ),
+        (
+            &["c.csv", "--best=CD", "--per=flap"],
+            0,
+            // Row 12 is CL 2 now, between two of the same value.
+            format!("{per}2,2\n"),
+            format!("{end}{gap}{}", flat.replace("row 2", "row 12")),
+        ),
+        (
+            &["level.csv", "--best=CL"],
+            0,
+            "x,CL\n4,2\n".into(),
+            last.replace("`CD`", "`CL`")
+                .replace("row 12", "row 1")
+                .replace("target(CL)", "x"),
+        ),
+        (
+            &["one.csv", "--best=CL", "--greatest"],
+            0,
+            "alpha,CL\n4,1.5\n".into(),
+            greatest.into(),
+        ),
+        (&["b.csv", "--best=CD"], 1, String::new(), two.into()),
+    ] {
+        let out = volar(&dir, &[&["--between", "--summary"], args].concat());
+        assert_eq!(out.status.code(), Some(code), "{args:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{args:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stderr), err, "{args:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3283: what docs/sweep.md says of `--best e --greatest --between` on b737:
+/// the coarser the sweep, the further from the angle that a fine one gives.
+#[test]
+fn a_parabola_is_as_good_as_the_step() {
+    let dir = folder(&sweep_text());
+    let runs = volar_testdata::runs_dir();
+    for e in std::fs::read_dir(&runs).unwrap() {
+        let name = e.unwrap().file_name().into_string().unwrap();
+        if name.starts_with("b737") || name.ends_with(".dat") {
+            std::fs::copy(runs.join(&name), dir.join(&name)).unwrap();
+        }
+    }
+    let page = volar_testdata::doc_text("docs/sweep.md").replace('\n', " ");
+    let at = |start: f64, stop: f64, step: f64| -> f64 {
+        let text = format!(
+            "[sweep]\nmodel = \"b737.avl\"\n\n[[parameter]]\npath = \"alpha\"\nstart = {start}\n\
+             stop = {stop}\nstep = {step}\n\n[output]\ncolumns = [\"e\"]\n"
+        );
+        std::fs::write(dir.join("e.toml"), text).unwrap();
+        let out = volar(&dir, &["e.toml", "-o", "e.csv", "--force", "--no-summary"]);
+        assert!(out.status.success(), "{out:?}");
+        let args = ["--summary", "e.csv", "--best=e", "--greatest", "--between"];
+        let out = volar(&dir, &args);
+        let text = String::from_utf8(out.stdout).unwrap();
+        let row = text.lines().nth(1).unwrap();
+        row.split_once(',').unwrap().0.parse().unwrap()
+    };
+    let (coarse, half, fine) = (at(-2.0, 10.0, 2.0), at(0.0, 4.0, 0.5), at(1.5, 2.5, 0.1));
+    let said = format!(
+        "gives {coarse:.2} degrees with steps of 2, {half:.2} with steps of 0.5 and {fine:.2} with steps of 0.1"
+    );
+    assert!(page.contains(&said), "{said}");
+    let truth = at(1.98, 1.995, 0.002);
+    assert!((fine - truth).abs() < 0.005, "{fine} {truth}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

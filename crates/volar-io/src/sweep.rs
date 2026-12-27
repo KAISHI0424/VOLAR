@@ -133,9 +133,14 @@ pub const PAST_MCR: &str = "past_mcr";
 /// `volar solve --convergence` estimates it.
 pub const MESH_ERRORS: [&str; 2] = ["CL_mesh_error", "CDind_mesh_error"];
 
-/// T3259, T3277: how the messages write the `[output]` columns that are about
-/// one surface or body ([`part_column`]).
-pub const PART_COLUMNS: &str = "downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE)";
+/// T3259, T3277, T3300: how the messages write the `[output]` columns that are
+/// about one surface, body or control ([`part_column`]).
+pub const PART_COLUMNS: &str =
+    "downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE), CLd(CONTROL) to Cnd(CONTROL)";
+
+/// T3300: the derivatives by a control's deflection that `DERIVATIVE(CONTROL)`
+/// asks for, as AVL's listing names them (`Cnd01`) but without the number.
+pub const CONTROL_DERIVATIVES: [&str; 6] = ["CLd", "CYd", "CDd", "Cld", "Cmd", "Cnd"];
 
 /// T3277: the derivatives that `DERIVATIVE(SURFACE)` takes a part of, under
 /// AVL's names: each coefficient by alpha, beta and the three rates.
@@ -161,24 +166,29 @@ pub enum PartValue {
     /// What the surface or body adds to this one of [`PART_DERIVATIVES`]
     /// (T3277), by its index.
     Derivative(usize),
+    /// The airplane's derivative by the control's deflection (T3300): one of
+    /// [`CONTROL_DERIVATIVES`], by its index.
+    Control(usize),
 }
 
-/// T3259, T3277: what the `[output]` column `column` holds and of which
-/// surface or body, when it is one of [`PART_COLUMNS`]'s kind: the downwash
+/// T3259, T3277, T3300: what the `[output]` column `column` holds and of which
+/// surface, body or control, when it is one of [`PART_COLUMNS`]'s kind: the downwash
 /// and `Stab` for `downwash(Stab)`.
 #[must_use]
 pub fn part_column(column: &str) -> Option<(PartValue, &str)> {
     let (what, name) = column.strip_suffix(')')?.split_once('(')?;
-    let derivative = || PART_DERIVATIVES.iter().position(|d| *d == what);
+    let at = |names: &[&str]| names.iter().position(|d| *d == what);
     let value = match what {
         "downwash" => PartValue::Downwash,
-        _ => PartValue::Derivative(derivative()?),
+        _ => (at(&PART_DERIVATIVES).map(PartValue::Derivative))
+            .or_else(|| at(&CONTROL_DERIVATIVES).map(PartValue::Control))?,
     };
     (!name.is_empty()).then_some((value, name))
 }
 
 /// T3259, T3277: the [`PART_COLUMNS`] of the model `file`: each surface's
-/// downwash, then each surface's and body's part of every derivative.
+/// downwash, then each surface's and body's part of every derivative, then
+/// (T3300) the derivatives by each control.
 #[must_use]
 pub fn part_columns(file: &crate::avl::AvlFile) -> Vec<String> {
     let surfaces = file.surfaces.iter().map(|s| s.name.trim());
@@ -186,8 +196,12 @@ pub fn part_columns(file: &crate::avl::AvlFile) -> Vec<String> {
     let downwash = surfaces.clone().map(|n| format!("downwash({n})"));
     let derivatives = (surfaces.chain(bodies))
         .flat_map(|n| PART_DERIVATIVES.iter().map(move |d| format!("{d}({n})")));
+    let controls = file.control_names();
+    let by_control = (controls.iter())
+        .flat_map(|n| CONTROL_DERIVATIVES.iter().map(move |d| format!("{d}({n})")));
     downwash
         .chain(derivatives)
+        .chain(by_control)
         .filter(|c| part_column_error(file, c).is_none())
         .collect()
 }
@@ -206,17 +220,22 @@ pub fn part_column_error(file: &crate::avl::AvlFile, column: &str) -> Option<Str
             "surface or body",
             "surfaces or bodies",
         ),
+        PartValue::Control(_) => (file.control_names(), "control", "controls"),
     };
     let why = match names.iter().filter(|n| **n == name).count() {
         0 => format!(
             "no {kind} is named `{name}` (the model has {}){}",
-            names.join(", "),
+            if names.is_empty() {
+                "none".to_owned()
+            } else {
+                names.join(", ")
+            },
             name_hint(name, &names)
         ),
         1 if name.contains(',') => {
             "a name with a comma can't stand in the table's header".to_string()
         }
-        1 if value != PartValue::Downwash
+        1 if matches!(value, PartValue::Derivative(_))
             && (file.surfaces.iter()).any(|s| s.name.trim() == name && !s.load) =>
         {
             "`NOLOAD` leaves that surface out of the totals".to_string()
@@ -772,7 +791,7 @@ pub fn wrong_parameter(text: &str, dir: &std::path::Path) -> Option<WrongParamet
 /// beside the file does not know are among them, those that would change
 /// nothing beside its run case ([`SweepFile::held_refusals`]) and, of both
 /// kinds, the `[output]` sensitivities, `lag_pairs` (T3251) and `downwash(...)`
-/// and `Cma(...)` columns (T3259, T3277). An expression with the name
+/// `Cma(...)` and `Cnd(...)` columns (T3259, T3277, T3300). An expression with the name
 /// of a parameter that is itself refused is not told for that. Empty for a
 /// file without any; a file that can't be read as a sweep at all has that one
 /// refusal.

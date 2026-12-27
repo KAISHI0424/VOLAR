@@ -190,6 +190,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar bode plane.avl --gust w --frequency 0,1` | A frequency must be above zero | 2 |
 | `volar locus plane.avl --speed 10:30:5` | Prints run case 1's eigenvalues at five speeds | 0 |
 | `volar locus design.avl --speed 10:20:5 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `volar locus plane.avl --speed 10:30:5 --crossings` | Prints the eigenvalues, then where a mode turns unstable or stable | 0 |
 | `volar locus plane.avl --mass 0:1:2` | SYSMAT refuses a zero mass | 1 |
 | `volar locus plane.avl --control elevator --loop q=-1:0:11` | Prints the eigenvalues with a pitch damper at eleven gains | 0 |
 | `volar locus plane.avl --control elevator --loop r=-1:0:11` | plane.avl's elevator does not move its yaw rate | 1 |
@@ -261,6 +262,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar bode polar.avl --polars polar.polars --control elevator --approximate` | `--polars` builds the full system only | 2 |
 | `volar locus polar.avl --polars polar.polars --speed 10:20:5` | Trims the run case with the polars, then prints the root locus | 0 |
 | `volar locus polar.avl --polars polar.polars --speed 10:20:5 --trim-each` | Trims each speed's state with the polars, then prints the root locus | 0 |
+| `volar locus polar.avl --polars polar.polars --speed 10:20:5 --trim-each --crossings` | A crossing is found at the run case's own trim | 2 |
 | `volar locus polar.avl --speed 10:20:5 --trim-each` | `--trim-each` needs `--polars` | 2 |
 | `volar locus polar.avl --polars missing.polars --speed 10:20:5` | The side file can't be read | 1 |
 | `volar locus untrim.avl --polars untrim.polars --speed 10:20:5` | Run case 1's trim with the polars fails | 1 |

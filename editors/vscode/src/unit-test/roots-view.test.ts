@@ -189,7 +189,7 @@ test("T2845: the parameters' and the hover box's text", async () => {
       time_to_double: null,
     }),
     [
-      "Case 2, dutch roll",
+      "Case 2, Dutch roll",
       "sigma -1.5091 1/s, omega 3.1971 rad/s",
       "natural frequency 3.5354 rad/s",
       "damping ratio 0.42686",
@@ -299,4 +299,442 @@ test("T2912: the case numbers lie on no other number and on no other root", asyn
   const near: Drawing = view.rootsSvg(cases, { width: 600, height: 600 }, axes);
   const within = (d: Drawing) => check(d) / d.points.length;
   assert.ok(within(near) > within(view.rootsSvg(cases, { width: 250, height: 600 })));
+});
+
+interface Curves {
+  readonly name: string;
+  readonly from: number;
+  readonly to: number;
+  readonly lines: { re: number; im: number }[][];
+  readonly dots: { re: number; im: number; value: number; name: string | null; last: boolean }[];
+}
+
+/** The curves of a sweep of bd's first run case (tests/data/plots/bd/locus-KIND.json), and its object. */
+async function curvesOf(kind: string) {
+  const { sweepCurves } = await media("roots.js");
+  const result = JSON.parse(fs.readFileSync(path.join(PLOTS, "bd", `locus-${kind}.json`), "utf8"));
+  return { result, curves: sweepCurves(result) as Curves };
+}
+
+test("T3285: the curves of a sweep are the series' roots, and pass through the case's own", async () => {
+  const { cases } = await drawing("bd");
+  const { result, curves } = await curvesOf("speed");
+  assert.deepStrictEqual([curves.name, curves.from, curves.to], ["velocity", 2.82403, 8.47209]);
+  // Eight modes: three pairs and two real roots, one line each.
+  assert.deepStrictEqual(
+    curves.lines.map((l) => l.length),
+    [21, 21, 21, 21, 21],
+  );
+  assert.strictEqual(curves.dots.length, 5 * 21);
+  const { velocity } = result.series as Record<string, number[]>;
+  for (const [k, value] of velocity.entries()) {
+    const row = curves.dots.filter((d) => d.value === value);
+    const want = [1, 2, 3, 4, 5, 6, 7, 8]
+      .map((m) => ({ re: result.series[`re${m}`][k], im: result.series[`im${m}`][k] }))
+      .filter((r) => r.im >= 0);
+    assert.deepStrictEqual(
+      row.map(({ re, im }) => ({ re, im })),
+      want,
+    );
+    assert.ok(row.every((d) => d.last === (k === 20)));
+  }
+  // The middle speed is the run case's own: a dot at each of its roots.
+  const middle = curves.dots.filter((d) => d.value === velocity[10]);
+  for (const r of cases[0].roots) {
+    const dot = middle.find((d) => Math.hypot(d.re - r.re, d.im - r.im) < 1e-6);
+    assert.ok(dot, `${r.re} ${r.im}`);
+    // T3289: by its mode's name too.
+    assert.strictEqual(dot.name, r.name);
+  }
+  assert.deepStrictEqual([...new Set(middle.map((d) => d.name))].sort(), [
+    "dutch_roll",
+    "phugoid",
+    "roll",
+    "short_period",
+    "spiral",
+  ]);
+});
+
+test("T3285: a pair that meets the axis, or a root that isn't there, breaks a curve", async () => {
+  const { sweepCurves } = await media("roots.js");
+  const series = {
+    gain: [0, 1, 2, 3, 4],
+    re1: [-1, -1, -0.5, -0.4, -0.3],
+    im1: [2, 1, 0, 0, 0],
+    re2: [-1, -1, -1.5, -1.6, -1.7],
+    im2: [-2, -1, 0, 0, 0],
+    re3: [-9, -8, null, -6, null],
+    im3: [0, 0, null, 0, null],
+    re4: [-3, -3, -3, -3, -3],
+    im4: [0, 0, 1, 1, 0],
+    re5: [-3.5, -3.5, -3, -3, -4],
+    im5: [0, 0, -1, -1, 0],
+  };
+  const result = {
+    case: 2,
+    parameter: "gain",
+    columns: Object.keys(series),
+    series,
+    loop: { control: "e", state: "q" },
+  };
+  const curves = sweepCurves(result) as Curves;
+  const text = curves.lines.map((l) => l.map((p) => `${p.re},${p.im}`).join(" "));
+  assert.deepStrictEqual(text, [
+    "-1,2 -1,1 -0.5,0 -0.4,0 -0.3,0",
+    // From where the pair was above the axis to the other real root.
+    "-1,1 -1.5,0 -1.6,0 -1.7,0",
+    "-9,0 -8,0",
+    "-3,0 -3,0 -3,1 -3,1 -3,0",
+    // Two real roots that become a pair, and one again.
+    "-3.5,0 -3.5,0 -3,1",
+    "-3,1 -4,0",
+  ]);
+  assert.strictEqual(curves.name, "gain of e on q");
+  // Above or on the axis only; the last row's are marked.
+  assert.strictEqual(curves.dots.length, 5 + 3 + 3 + 5 + 3);
+  assert.deepStrictEqual(
+    curves.dots.filter((d) => d.last).map((d) => d.re),
+    [-0.3, -1.7, -3, -4],
+  );
+  for (const none of [null, undefined, {}, { columns: ["gain"] }, { columns: [], series: {} }]) {
+    assert.strictEqual(sweepCurves(none), null);
+  }
+  // As the pitch damper's pair of bd does.
+  const { curves: damper } = await curvesOf("gain");
+  assert.strictEqual(damper.name, "gain of elevator on q_deg");
+  assert.ok(damper.lines.length > 5, `${damper.lines.length} lines`);
+});
+
+test("T3285: the curves are drawn where their roots are, cut at the edge, in the saved file too", async () => {
+  const { view, cases } = await drawing("bd");
+  const { rootAxes } = await media("roots.js");
+  const { result, curves } = await curvesOf("speed");
+  const size = { width: 900, height: 700 };
+  const plain = view.rootsSvg(cases, size) as Drawn;
+  assert.deepStrictEqual((plain as Drawn & { dots: unknown[] }).dots, []);
+  const axes = rootAxes([...cases, { roots: curves.dots }]);
+  const drawn = view.rootsSvg(cases, size, axes, { curves }) as Drawn & {
+    dots: { x: number; y: number; dot: number }[];
+  };
+  const lines = [...drawn.svg.matchAll(/<path class="curve c0" d="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepStrictEqual(
+    lines.map((d) => (d.match(/ L /g) ?? []).length),
+    [20, 20, 20, 20, 20],
+  );
+  assert.strictEqual(drawn.dots.length, curves.dots.length);
+  // The same scale as the case's own roots: the middle row's dots are on them.
+  for (const [k, r] of cases[0].roots.entries()) {
+    const p = drawn.points.find((q) => q.case === 0 && q.root === k);
+    assert.ok(p);
+    const on = drawn.dots.filter((d) => Math.hypot(d.x - p.x, d.y - p.y) < 1e-3);
+    assert.ok(on.length > 0, `${r.re}`);
+  }
+  // Every line starts at its first dot, and the last row has the large dots.
+  for (const [k, d] of lines.entries()) {
+    const at = drawn.dots[21 * k];
+    assert.ok(d.startsWith(`M ${at.x.toFixed(2)} ${at.y.toFixed(2)} L `), d.slice(0, 40));
+  }
+  const radii = [...drawn.svg.matchAll(/<circle class="curve c0" [^>]*r="(\d)"/g)].map((m) => m[1]);
+  assert.deepStrictEqual([radii.filter((r) => r === "3").length, radii.length], [5, 105]);
+  // Axes that hold a part of them.
+  const cut = view.rootsSvg(
+    cases,
+    size,
+    { x: { min: -3, max: 1, step: 0.5 }, y: { min: 0, max: 4, step: 0.5 } },
+    { curves },
+  );
+  assert.ok(cut.dots.length > 0 && cut.dots.length < 105);
+  const box = cut.area.box;
+  for (const [, d] of cut.svg.matchAll(/<path class="curve c0" d="([^"]+)"/g)) {
+    for (const [, x, y] of d.matchAll(/[ML] ([-\d.]+) ([-\d.]+)/g)) {
+      assert.ok(Number(x) >= box.left - 0.01 && Number(x) <= box.right + 0.01, x);
+      assert.ok(Number(y) >= box.top - 0.01 && Number(y) <= box.bottom + 0.05, y);
+    }
+  }
+  // The heading and a dot's words.
+  assert.strictEqual(view.curveText(null), "");
+  assert.strictEqual(
+    view.curveText(curves),
+    ". Curves: case 1, velocity from 2.824 to 8.4721 (large dots). The phugoid turns stable at 3.6254",
+  );
+  // T3166: with section polars, what state the speeds are at.
+  const { sweepCurves } = await media("roots.js");
+  const said = (more: object) =>
+    (view.curveText(sweepCurves({ ...result, crossings: undefined, ...more })) as string).replace(/^.*dots\)/, "");
+  assert.deepStrictEqual(
+    [{}, { polars: "a.polars" }, { polars: "a.polars", trims: [{}] }, { polars: "a.polars", parameter: "mass" }].map(
+      said,
+    ),
+    ["", ", at the run case's trim", ", trimmed at each speed", ""],
+  );
+  const lineOf = (p: object) => view.curveLines({ case: 3, name: "mass" }, p);
+  assert.deepStrictEqual(lineOf({ re: -3, im: 4, value: 1.5 }), [
+    "Case 3, mass 1.5",
+    "sigma -3 1/s, omega 4 rad/s",
+    "natural frequency 5 rad/s",
+    "damping ratio 0.6",
+  ]);
+  // T3289: with the mode's name, when the server gives it.
+  assert.deepStrictEqual(
+    ["dutch_roll", "spiral", null].map((name) => lineOf({ re: -3, im: 0, value: 1.5, name })[0]),
+    ["Case 3, mass 1.5: Dutch roll", "Case 3, mass 1.5: spiral", "Case 3, mass 1.5"],
+  );
+  assert.deepStrictEqual(lineOf({ re: -3, im: 0, value: 1.5 }), ["Case 3, mass 1.5", "sigma -3 1/s, omega 0 rad/s"]);
+  const file = view.rootsFile(cases, size, axes, { curves }, "bd") as string;
+  assert.ok(file.includes(".curve { fill: none; stroke-width: 1.5; }"));
+  assert.strictEqual(file.match(/<path class="curve c0"/g)?.length, 5);
+});
+
+interface Lower {
+  readonly name: string;
+  readonly lines: { value: number; y: number; dot: number; name: string | null }[][];
+  readonly x: Axis;
+  readonly y: Axis;
+}
+interface Axis {
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+}
+
+test("T3290: a sweep's damping, frequency and sigma against its value", async () => {
+  const { LOWER, lowerCurves, sweepCurves } = await media("roots.js");
+  assert.deepStrictEqual(
+    (LOWER as [string][]).map(([key]) => key),
+    ["damping", "frequency", "sigma"],
+  );
+  const { curves } = await curvesOf("speed");
+  // Each number of every dot is its root's own, against its own speed.
+  const numbers: Record<string, (p: { re: number; im: number }) => number> = {
+    damping: (p) => -p.re / Math.sqrt(p.re ** 2 + p.im ** 2),
+    frequency: (p) => Math.sqrt(p.re ** 2 + p.im ** 2),
+    sigma: (p) => p.re,
+  };
+  for (const [key, modes] of [
+    ["damping", ["dutch_roll", "phugoid", "short_period"]],
+    ["frequency", ["dutch_roll", "phugoid", "short_period"]],
+    ["sigma", ["dutch_roll", "phugoid", "roll", "short_period", "spiral"]],
+  ] as const) {
+    const lower = lowerCurves(curves, key) as Lower;
+    assert.deepStrictEqual(lower.lines.map((l) => l[0].name).sort(), modes, key);
+    for (const line of lower.lines) {
+      assert.strictEqual(line.length, 21);
+      for (const p of line) {
+        const root = curves.dots[p.dot];
+        assert.strictEqual(p.value, root.value);
+        assert.strictEqual(p.name, root.name);
+        assert.ok(Math.abs(p.y - numbers[key](root)) <= 1e-14 * Math.abs(p.y), `${key} ${p.y}`);
+        assert.ok(p.y >= lower.y.min && p.y <= lower.y.max && p.value >= lower.x.min && p.value <= lower.x.max);
+      }
+    }
+    assert.ok(lower.y.min <= 0 && lower.y.max >= 0, key);
+  }
+  // A real root has no damping ratio or frequency: it breaks the line, as a missing row does.
+  const series = {
+    gain: [4, 3, 2, 1, 0],
+    re1: [-3, -3, -2, 3, 3],
+    im1: [4, 4, 0, 4, 4],
+    re2: [-3, -3, -5, 3, 3],
+    im2: [-4, -4, 0, -4, -4],
+    re3: [-1, null, -1, -1, 0],
+    im3: [0, null, 0, 0, 0],
+  };
+  const made = sweepCurves({ case: 1, parameter: "gain", columns: Object.keys(series), series }) as Curves;
+  const text = (key: string) => (lowerCurves(made, key) as Lower).lines.map((l) => l.map((p) => `${p.value}:${p.y}`));
+  assert.deepStrictEqual(text("damping"), [
+    ["4:0.6", "3:0.6"],
+    ["1:-0.6", "0:-0.6"],
+  ]);
+  assert.deepStrictEqual(text("frequency"), [
+    ["4:5", "3:5"],
+    ["1:5", "0:5"],
+  ]);
+  assert.deepStrictEqual(text("sigma"), [
+    ["4:-3", "3:-3", "2:-2", "1:3", "0:3"],
+    ["2:-5"],
+    ["4:-1"],
+    ["2:-1", "1:-1", "0:0"],
+  ]);
+  // One value only, and no oscillation at all: axes with room.
+  const one = { gain: [2], re1: [0], im1: [0] };
+  const { lines, x, y } = lowerCurves(
+    sweepCurves({ case: 1, parameter: "gain", columns: Object.keys(one), series: one }),
+    "damping",
+  ) as Lower;
+  assert.deepStrictEqual([lines, x.min < 2 && x.max > 2, y.min < 0 && y.max > 0], [[], true, true]);
+});
+
+test("T3293: a sweep's curves as a table, which reads back to the roots", async () => {
+  const { sweepCurves } = await media("roots.js");
+  const { curvesCsv } = await media("roots-view.js");
+  for (const kind of ["speed", "gain"]) {
+    const { result, curves } = await curvesOf(kind);
+    const lines = (curvesCsv(curves) as string).split("\r\n");
+    assert.strictEqual(lines.pop(), "");
+    const [head, ...rows] = lines.map((l) => l.split(","));
+    assert.deepStrictEqual(head, [
+      curves.name,
+      "mode",
+      "sigma (1/s)",
+      "omega (rad/s)",
+      "natural frequency (rad/s)",
+      "damping ratio",
+    ]);
+    // Every root of the program's own table on or above the axis is a row, in the values' order.
+    const { columns, series } = result as { columns: string[]; series: Record<string, number[]> };
+    const wanted = series[columns[0]].flatMap((value, row) =>
+      Array.from({ length: 8 }, (_, k) => [value, series[`re${k + 1}`][row], series[`im${k + 1}`][row]]).filter(
+        ([, , im]) => im >= -1e-4,
+      ),
+    );
+    assert.strictEqual(rows.length, curves.dots.length);
+    assert.deepStrictEqual(
+      rows.map((r) => [r[0], r[2], r[3]].map(Number)),
+      wanted.map(([value, re, im]) => [value, re, Math.max(im, 0)]),
+    );
+    assert.ok(rows.every((r) => /^(short period|Dutch roll|phugoid|roll|spiral|mode)$/.test(r[1])));
+    for (const [, , re, im, frequency, damping] of rows) {
+      if (Number(im) <= 1e-4) {
+        assert.deepStrictEqual([frequency, damping], ["", ""]);
+      } else {
+        assert.ok(
+          Math.abs(Number(frequency) ** 2 - Number(re) ** 2 - Number(im) ** 2) < 1e-12 * Number(frequency) ** 2,
+        );
+        assert.ok(Math.abs(Number(damping) * Number(frequency) + Number(re)) < 1e-12 * Number(frequency));
+      }
+    }
+  }
+  // A name with a comma and quotes, one without a name, round-off below the axis, and a missing row.
+  const series = { x: [1, 2], re1: [-3, null], im1: [4, null], re2: [-1, 0.5], im2: [-1e-9, 0] };
+  const loop = { control: 'flap,"in"', state: "q" };
+  const made = sweepCurves({ case: 1, parameter: "gain", loop, columns: Object.keys(series), series });
+  assert.deepStrictEqual((curvesCsv(made) as string).split("\r\n").slice(0, -1), [
+    '"gain of flap,""in"" on q",mode,sigma (1/s),omega (rad/s),natural frequency (rad/s),damping ratio',
+    "1,mode,-3,4,5,0.6",
+    "1,mode,-1,0,,",
+    "2,mode,0.5,0,,",
+  ]);
+});
+
+test("T3290: the plot under the roots, where its curves cross zero, in the saved file too", async () => {
+  const { view, cases } = await drawing("bd");
+  const { rootAxes, lowerCurves } = await media("roots.js");
+  const { curves } = await curvesOf("speed");
+  const size = { width: 900, height: 400 };
+  const axes = rootAxes([...cases, { roots: curves.dots }]);
+  type Both = Drawn & { dots: { x: number; y: number; dot: number; low?: boolean }[]; height: number; area: object };
+  const plain = view.rootsSvg(cases, size, axes, { curves }) as Both;
+  const drawn = view.rootsSvg(cases, size, axes, { curves, lower: "damping" }) as Both;
+  // The roots stay where they are, and the page grows by the new plot.
+  assert.deepStrictEqual(drawn.points, plain.points);
+  assert.deepStrictEqual(drawn.area, plain.area);
+  assert.ok(drawn.height > plain.height + 180);
+  assert.deepStrictEqual(
+    drawn.dots.filter((d) => d.low !== true),
+    plain.dots,
+  );
+  const low = drawn.dots.filter((d) => d.low);
+  assert.strictEqual(low.length, 3 * 21);
+  assert.ok(low.every((d) => d.y > plain.height && d.y < drawn.height && d.x >= 60 && d.x <= 836));
+  // The phugoid of bd grows at low speed: its line meets zero where the two speeds about it say.
+  const { lines, x } = lowerCurves(curves, "damping") as Lower;
+  const phugoid = lines.findIndex((l) => l[0].name === "phugoid");
+  const k = lines[phugoid].findIndex((p) => p.y > 0);
+  assert.ok(k > 0);
+  const [a, b] = [lines[phugoid][k - 1], lines[phugoid][k]];
+  const speed = a.value + (a.y / (a.y - b.y)) * (b.value - a.value);
+  const zero = Number(/<path class="axis zero" d="M 60 ([\d.]+) H 836"/.exec(drawn.svg)?.[1]);
+  const paths = [...drawn.svg.matchAll(/<path class="curve lower c0" d="M ([^"]+)"/g)].map((m) =>
+    m[1].split(" L ").map((q) => q.split(" ").map(Number)),
+  );
+  assert.strictEqual(paths.length, 3);
+  const [p, q] = [paths[phugoid][k - 1], paths[phugoid][k]];
+  assert.ok(p[1] > zero && q[1] < zero);
+  const across = p[0] + ((p[1] - zero) / (p[1] - q[1])) * (q[0] - p[0]);
+  assert.ok(Math.abs(across - (60 + ((speed - x.min) / (x.max - x.min)) * 776)) < 0.2, `${across}`);
+  // Each line's mode by name, over the plot's own names.
+  for (const name of ["short period", "Dutch roll", "phugoid", "damping ratio", "velocity"]) {
+    assert.strictEqual(drawn.svg.match(new RegExp(`<text class="name"[^>]*>${name}</text>`, "g"))?.length, 1, name);
+  }
+  const file = view.rootsFile(cases, size, axes, { curves, lower: "damping" }, "bd") as string;
+  assert.strictEqual(file.match(/<path class="curve c0"/g)?.length, 5);
+  assert.strictEqual(file.match(/<path class="curve lower c0"/g)?.length, 3);
+  assert.ok(Number(/ height="(\d+)"/.exec(file)?.[1]) > drawn.height);
+  // Without a sweep there is nothing to draw under the roots.
+  assert.strictEqual(
+    (view.rootsSvg(cases, size, axes, { lower: "sigma" }) as Both).svg,
+    view.rootsSvg(cases, size, axes).svg,
+  );
+});
+
+test("T3294: a ring where a mode turns unstable or stable, and the heading's words", async () => {
+  const { view, cases } = await drawing("bd");
+  const { rootAxes, lowerCurves, sweepCurves } = await media("roots.js");
+  const { result, curves } = await curvesOf("speed");
+  const [found] = result.crossings;
+  assert.deepStrictEqual([result.crossings.length, found.name, found.turns], [1, "phugoid", "stable"]);
+  const size = { width: 900, height: 400 };
+  const axes = rootAxes([...cases, { roots: curves.dots }]);
+  const rings = (lower: string, of = curves) => {
+    const { svg } = view.rootsSvg(cases, size, axes, { curves: of, lower }) as Drawn;
+    const all = svg.matchAll(/<circle class="crossing c0" cx="([\d.]+)" cy="([\d.]+)" r="6"/g);
+    return [...all].map((m) => [Number(m[1]), Number(m[2])]);
+  };
+  // On the roots: at sigma 0 and its frequency, between the two dots of its curve about it.
+  const { area } = view.rootsSvg(cases, size, axes, { curves }) as { area: { box: Record<string, number> } };
+  const { box } = area;
+  const place = (axis: Axis, from: number, to: number, v: number) =>
+    from + ((v - axis.min) / (axis.max - axis.min)) * (to - from);
+  const [[x, y], ...others] = rings("");
+  assert.deepStrictEqual(others, []);
+  assert.ok(Math.abs(x - place(axes.x, box.left, box.right, 0)) < 0.01);
+  assert.ok(Math.abs(y - place(axes.y, box.bottom, box.top, found.frequency)) < 0.01);
+  // Under them: at its speed, on zero, or on its frequency.
+  for (const [key, want] of [
+    ["damping", 0],
+    ["frequency", found.frequency],
+    ["sigma", 0],
+  ] as const) {
+    const lower = lowerCurves(curves, key) as Lower & { marks: { value: number; y: number }[] };
+    assert.deepStrictEqual(lower.marks, [{ value: found.value, y: want }], key);
+    const [first, second, ...more] = rings(key);
+    assert.deepStrictEqual([first, more], [[x, y], []], key);
+    assert.ok(Math.abs(second[0] - place(lower.x, 60, 836, found.value)) < 0.01, key);
+    const line = lower.lines.find((l) => l[0].name === "phugoid") ?? [];
+    const k = line.findIndex((p) => p.value > found.value);
+    const [a, b] = [line[k - 1].y, line[k].y];
+    assert.ok(Math.min(a, b) <= want && want <= Math.max(a, b), `${key}: ${want} between ${a} and ${b}`);
+  }
+  // A real root's crossing has no damping ratio or frequency, but a sigma.
+  const crossings = [
+    { value: 3, name: "spiral", frequency: 0, turns: "unstable" },
+    { value: 5, name: "dutch_roll", frequency: 2, turns: "stable" },
+    { value: 6, name: null, frequency: 0, turns: "stable" },
+  ];
+  const made = sweepCurves({ ...result, crossings });
+  assert.deepStrictEqual(
+    ["damping", "frequency", "sigma"].map((key) => rings(key, made).length),
+    [3 + 1, 3 + 1, 3 + 3],
+  );
+  assert.match(
+    view.curveText(made),
+    /\(large dots\)\. The spiral turns unstable at 3, the Dutch roll turns stable at 5, the mode turns stable at 6$/,
+  );
+  assert.deepStrictEqual(rings("sigma", sweepCurves({ ...result, crossings: [] })), []);
+  const file = view.rootsFile(cases, size, axes, { curves, lower: "damping" }, "bd") as string;
+  assert.strictEqual(file.match(/<circle class="crossing c0"/g)?.length, 2);
+  assert.ok(file.includes(".crossing { fill: none;"));
+});
+
+test("T3285: the range that a sweep begins with", async () => {
+  const { cases } = await drawing("bd");
+  const { firstRange, SWEEPS } = await media("roots.js");
+  const keys = (SWEEPS as [string][]).map(([key]) => key);
+  assert.deepStrictEqual(keys, ["speed", "level", "mass", "loop"]);
+  assert.deepStrictEqual(
+    keys.map((key) => firstRange(key, cases[0])),
+    ["2.82:8.47:21", "2.82:8.47:21", "0.46:1.38:21", "-0.5:0.5:41"],
+  );
+  assert.strictEqual(firstRange("speed", undefined), "");
+  assert.strictEqual(firstRange("mass", { parameters: cases.map(() => null) }), "");
 });

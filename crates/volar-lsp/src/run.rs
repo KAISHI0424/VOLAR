@@ -132,6 +132,9 @@ pub struct RunOptions {
     /// T1890: `--conditions` to `volar modes`, so each mode has its
     /// eigenvalue's `condition` number.
     pub conditions: bool,
+    /// T3271: with `modes`, a file for AVL's eigenvalue file of them (`volar
+    /// modes --eig FILE --force`: the editor has asked).
+    pub eig: Option<String>,
     /// T2827: also `volar solve --convergence`, a second solve with twice
     /// the vortex counts: its estimate of CL's and CDind's mesh error; with
     /// a trim, `volar trim --convergence`, at the trimmed state (T3205).
@@ -335,6 +338,7 @@ pub fn run_case_opts(
     if opts.conditions {
         modes_args.push("--conditions".to_string());
     }
+    modes_args.extend(eig_args(opts.eig.as_deref()));
     // T3274: the editor's table of what each surface and body adds.
     let derivs_args = [&at_state[..], &["--by-surface".to_string()]].concat();
     for (asked, command, key, extra) in [
@@ -653,6 +657,13 @@ fn companions(
     Ok(unsaved)
 }
 
+/// `--eig FILE`, in the place of one that is there (T3271).
+fn eig_args(eig: Option<&str>) -> Vec<String> {
+    eig.map_or(Vec::new(), |f| {
+        vec![format!("--eig={f}"), "--force".to_string()]
+    })
+}
+
 /// The request for every run case's eigenvalues (T2845).
 pub const ROOTS_METHOD: &str = "volar/roots";
 
@@ -661,8 +672,8 @@ pub const ROOTS_METHOD: &str = "volar/roots";
 /// `volar/run`'s answer: `ok` when a case has eigenvalues, `error` the
 /// command's message or, for the cases that have none, why (`skipped` in the
 /// result). `run_text` and `mass_text` are the companion files' open editors,
-/// as in [`RunOptions`], and so are `section_polars` (T3005) and
-/// `force_options` (T3179).
+/// as in [`RunOptions`], and so are `section_polars` (T3005), `force_options`
+/// (T3179) and `eig` (T3271), of every case.
 pub fn roots(
     cli: Option<&Path>,
     avl: &Path,
@@ -670,6 +681,7 @@ pub fn roots(
     run_text: Option<&str>,
     mass_text: Option<&str>,
     (section_polars, force_options): (bool, &[String]),
+    eig: Option<&str>,
 ) -> Value {
     let mut stale = std::fs::read(avl)
         .map(|disk| volar_io::text::decode(&disk).text != text)
@@ -687,6 +699,7 @@ pub fn roots(
         extra.extend(polars_args(avl));
     }
     extra.extend(force_args(force_options));
+    extra.extend(eig_args(eig));
     let (_, result, stderr) = match volar_json_of(cli, "modes", avl, "all", &extra) {
         Ok(r) => r,
         Err(e) => return failure(e, stale),
@@ -708,6 +721,90 @@ pub fn roots(
         "ok": solved,
         "result": result,
         "error": if error.is_empty() { Value::Null } else { Value::String(error) },
+        "stale": stale,
+    })
+}
+
+/// The request for the modes of a run case over a swept speed, mass or
+/// damper gain (T3284).
+pub const LOCUS_METHOD: &str = "volar/locus";
+
+/// T3284: `volar locus`'s options from a `volar/locus` request's `sweep`:
+/// `{"parameter": "speed" | "mass" | "loop", "range": "FROM:TO:COUNT"}`,
+/// optionally with `level` and `trimEach` (a speed) and with `control`,
+/// `state` and `degrees` (a loop), and with `crossings` (T3294). Spaces in the range are left out; what the
+/// command refuses (a range that isn't one, `level` with a mass) is left to
+/// it. `None` for anything else.
+pub fn locus_args(sweep: &Value) -> Option<Vec<String>> {
+    let text = |key: &str| sweep.get(key).and_then(Value::as_str);
+    let flag = |key: &str| sweep.get(key).map_or(Some(false), Value::as_bool);
+    let range: String = text("range")?.split_whitespace().collect();
+    let mut args = match text("parameter")? {
+        "speed" => vec![format!("--speed={range}")],
+        "mass" => vec![format!("--mass={range}")],
+        "loop" => vec![
+            format!("--loop={}={range}", text("state")?),
+            format!("--control={}", text("control")?),
+        ],
+        _ => return None,
+    };
+    for (key, option) in [
+        ("level", "--level"),
+        ("trimEach", "--trim-each"),
+        ("degrees", "--degrees"),
+        ("crossings", "--crossings"),
+    ] {
+        if flag(key)? {
+            args.push(option.to_string());
+        }
+    }
+    Some(args)
+}
+
+/// T3284: `volar locus FILE --case N --json --quiet` with the options of
+/// [`locus_args`], as `volar/run`'s answer: `ok` when it has rows, `error`
+/// the command's message. `eig` is a file for `--eig` (replaced: the editor
+/// has asked). The other parameters are as in [`roots`].
+pub fn locus(
+    cli: Option<&Path>,
+    avl: &Path,
+    (case, sweep, eig): (usize, &[String], Option<&str>),
+    text: &str,
+    run_text: Option<&str>,
+    mass_text: Option<&str>,
+    (section_polars, force_options): (bool, &[String]),
+) -> Value {
+    let mut stale = std::fs::read(avl)
+        .map(|disk| volar_io::text::decode(&disk).text != text)
+        .unwrap_or(true);
+    let Some(cli) = cli else {
+        return failure(NO_CLI.to_string(), stale);
+    };
+    let unsaved = match companions(avl, run_text, mass_text) {
+        Ok(u) => u,
+        Err(e) => return failure(e, stale),
+    };
+    stale |= !unsaved.is_empty();
+    let mut extra = sweep.to_vec();
+    // The command's `--mass` is the sweep of the mass.
+    extra.extend(unsaved.iter().map(|u| {
+        let option = if u.ext == "mass" { "mass-file" } else { u.ext };
+        format!("--{option}={}", u.path.display())
+    }));
+    if section_polars {
+        extra.extend(polars_args(avl));
+    }
+    extra.extend(force_args(force_options));
+    extra.extend(eig_args(eig));
+    let (_, result, stderr) = match volar_json(cli, "locus", avl, case, &extra) {
+        Ok(r) => r,
+        Err(e) => return failure(e, stale),
+    };
+    json!({
+        "schema": 1,
+        "ok": result.is_object(),
+        "result": result,
+        "error": if stderr.is_empty() { Value::Null } else { Value::String(stderr) },
         "stale": stale,
     })
 }

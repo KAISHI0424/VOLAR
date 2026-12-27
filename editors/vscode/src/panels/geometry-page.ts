@@ -2,6 +2,7 @@
 // scripts/geometry-page.mjs builds the page for a plain browser from it too.
 
 import { NOTE_STYLE } from "./note-style";
+import { pageScript } from "./page-load";
 
 /** Where a page's scripts are, as its host names them. */
 export interface PageFrom {
@@ -93,7 +94,7 @@ ${NOTE_STYLE}
 <div id="legend" hidden></div>
 <div id="tip" hidden role="tooltip"></div>
 <svg id="triad" width="90" height="90" viewBox="-45 -45 90 90" font-size="12"></svg>
-<script type="module" nonce="${from.nonce}" src="${from.main}"></script>
+${pageScript(from.nonce, from.main)}
 </body>
 </html>`;
 }

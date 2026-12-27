@@ -2,12 +2,74 @@
 // colours, for the size of the panel, with the places of its roots for the
 // mouse. Free of the DOM, for the unit tests.
 
-import { axesSvg, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
-import { PARAMETERS, caseColour, hertzAxis, numbered, rootAxes } from "./roots.js";
+import { axesSvg, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
+import { LOWER, PARAMETERS, caseColour, hertzAxis, lowerCurves, numbered, rootAxes } from "./roots.js";
 import { ticksOf } from "./trefftz.js";
 
 const TPI = 6.2831853071795864769;
 const MARGIN = { left: 60, right: 64, top: 12, bottom: 44 };
+/** T3290: the height of the plot under the roots. */
+const LOWER_HEIGHT = 180;
+
+/** A mode's name in words: `dutch_roll` as "Dutch roll". */
+const modeName = (r) => (typeof r.name === "string" ? r.name.replace(/_/g, " ").replace(/^dutch/, "Dutch") : "mode");
+
+/**
+ * T3293: the curves of a sweep as a table for a spreadsheet (RFC 4180): a row
+ * per swept value and mode, of a pair only the one above as in the plot, whose
+ * damping ratio and natural frequency a real root has none of.
+ */
+export function curvesCsv(curves) {
+  const cell = (v) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const [damping, frequency] = ["damping", "frequency"].map((key) => LOWER.find(([k]) => k === key)[2]);
+  const rows = [...curves.dots]
+    .sort((a, b) => a.row - b.row || a.mode - b.mode)
+    .map((p) => [p.value, modeName(p), p.re, Math.max(p.im, 0), frequency(p) ?? "", damping(p) ?? ""]);
+  const names = [curves.name, "mode", "sigma (1/s)", "omega (rad/s)", "natural frequency (rad/s)", "damping ratio"];
+  return [names, ...rows].map((r) => `${r.map((v) => cell(String(v))).join(",")}\r\n`).join("");
+}
+
+/** T3294: the ring where a mode turns unstable or stable. */
+const ring = (x, y, colour) => `<circle class="crossing ${colour}" cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="6"/>`;
+
+/**
+ * T3290: the plot of `lower` (lowerCurves) in `box`, in `colour`: its markup
+ * and `dots`, where its points are: `{x, y, dot, low: true}`. Each line has its
+ * mode's name beside one of its points, the last one if there is room.
+ */
+function lowerSvg(lower, box, colour, xName) {
+  const { x, y } = lower;
+  const across = (v) => box.left + ((v - x.min) / (x.max - x.min)) * (box.right - box.left);
+  const up = (v) => box.bottom - ((v - y.min) / (y.max - y.min)) * (box.bottom - box.top);
+  const at = lower.lines.map((l) => l.map((p) => ({ ...p, x: across(p.value), y: up(p.y) })));
+  const dots = at.flat().map((p) => ({ x: p.x, y: p.y, dot: p.dot, low: true }));
+  const labels = at.flatMap((l) => {
+    const end = l.at(-1);
+    const named = l.filter((p) => p.name === end.name).reverse();
+    return typeof end.name === "string" ? [{ text: modeName(end), at: named.map((p) => [p.x, p.y]) }] : [];
+  });
+  const places = placeTexts(labels, { area: box, gap: 6, circles: dots });
+  const markup = [
+    ...axesSvg(box, {
+      xs: ticksOf(x).map((v) => ({ at: across(v), label: tickLabel(v, x.step) })),
+      ys: ticksOf(y).map((v) => ({ at: up(v), label: tickLabel(v, y.step) })),
+      xName,
+      yName: lower.name,
+    }),
+    `<path class="axis zero" d="M ${box.left} ${up(0).toFixed(2)} H ${box.right}"/>`,
+    ...at
+      .filter((l) => l.length > 1)
+      .map((l) => `<path class="curve lower ${colour}" d="${pathOf(l.map((p) => [p.x, p.y]))}"/>`),
+    ...dots.map((d) => `<circle class="curve lower ${colour}" cx="${d.x.toFixed(2)}" cy="${d.y.toFixed(2)}" r="1"/>`),
+    ...lower.marks.map((m) => ring(across(m.value), up(m.y), colour)),
+    ...labels.flatMap(({ text }, k) =>
+      places[k] === null
+        ? []
+        : [`<text class="name" x="${places[k][0].toFixed(2)}" y="${places[k][1].toFixed(2)}">${text}</text>`],
+    ),
+  ];
+  return { markup, dots };
+}
 
 /** T2916: the part of the line from `a` to `b` ([x, y]) inside the axes `x` and `y` ({min, max}): its ends, or null for none. */
 export function cutLine(a, b, { x, y }) {
@@ -41,8 +103,19 @@ export function cutLine(a, b, { x, y }) {
  * past the axes. T2902: `moved` ({case, moves: [{now, from}]}) joins the
  * roots of a run of that case to where another run has the same modes, a
  * small circle; T2916: a line that leaves the axes is cut at their edge.
+ * T3285: `curves` (sweepCurves) are lines in their case's colour with a dot
+ * for each root, a larger one at the sweep's end; `dots` is where they are:
+ * `{x, y, dot}`, its index from 0. T3290: `lower`, a key of LOWER, is drawn
+ * against the swept value in a plot under it, its points in `dots` with
+ * `low` true. T3294: a ring where a mode of the curves turns unstable or
+ * stable, in both.
  */
-export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], selected = null, moved = null } = {}) {
+export function rootsSvg(
+  cases,
+  size,
+  axes = rootAxes(cases),
+  { overlay = [], selected = null, moved = null, curves = null, lower = "" } = {},
+) {
   const { x, y } = axes;
   const [w, h] = [x.max - x.min, y.max - y.min];
   const wide = Math.max(40, size.width - MARGIN.left - MARGIN.right);
@@ -89,6 +162,27 @@ export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], se
         (shown({ re: from[0], im: from[1] }) ? `<circle class="moved ${colour}" cx="${cx}" cy="${cy}" r="2.5"/>` : ""),
     ];
   });
+  const curveColour = curves === null ? "" : `c${caseColour(curves.case)}`;
+  const inside = { x, y: { min: Math.min(y.min, 0) - 1e-4, max: y.max } };
+  const swept = (curves?.lines ?? []).flatMap((l) => {
+    const parts = l.slice(1).flatMap((p, k) => {
+      const cut = cutLine([l[k].re, l[k].im], [p.re, p.im], inside);
+      return cut === null ? [] : [line(...cut.map((q) => at(...q)))];
+    });
+    return parts.length === 0 ? [] : [`<path class="curve ${curveColour}" d="${parts.join(" ")}"/>`];
+  });
+  const dots = (curves?.dots ?? []).flatMap((p, dot) => {
+    const [px, py] = at(p.re, p.im);
+    return shown(p) ? [{ x: px, y: py, dot }] : [];
+  });
+  const beads = dots.map(
+    (d) =>
+      `<circle class="curve ${curveColour}" cx="${d.x.toFixed(2)}" cy="${d.y.toFixed(2)}" r="${curves.dots[d.dot].last ? 3 : 1}"/>`,
+  );
+  const rings = (curves?.crossings ?? [])
+    .map((c) => ({ re: 0, im: c.frequency }))
+    .filter(shown)
+    .map((p) => ring(...at(p.re, p.im), curveColour));
   const points = cases.flatMap((c, k) =>
     c.roots.flatMap((r, root) => {
       const [px, py] = at(r.re, r.im);
@@ -114,6 +208,16 @@ export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], se
         : []),
     ];
   });
+  const high1 = Math.ceil(box.bottom + MARGIN.bottom);
+  const under =
+    curves === null || lower === ""
+      ? null
+      : lowerSvg(
+          lowerCurves(curves, lower),
+          { ...box, right: MARGIN.left + wide, top: high1 + 16, bottom: high1 + 16 + LOWER_HEIGHT },
+          curveColour,
+          curves.name,
+        );
   const markup = [
     `<path class="grid half" d="${halves.join(" ")}"/>`,
     ...axesSvg(box, {
@@ -127,12 +231,17 @@ export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], se
     `<path class="axis zero" d="${zeros.join(" ")}"/>`,
     ...crosses,
     ...lines,
+    ...swept,
+    ...beads,
+    ...rings,
     ...marks,
+    ...(under?.markup ?? []),
   ];
-  const height = Math.ceil(box.bottom + MARGIN.bottom);
+  const height = high1 + (under === null ? 0 : 16 + LOWER_HEIGHT + MARGIN.bottom);
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${height}" viewBox="0 0 ${size.width} ${height}" role="img" aria-label="Root locus plot">${markup.join("")}</svg>`,
     points,
+    dots: [...dots, ...(under?.dots ?? [])],
     height,
     // T2910: the values at the plot's edges, for a box dragged over it.
     area: { box, x: { min: x.min, max: x.max }, y: { min: y.min, max: y.max } },
@@ -149,7 +258,7 @@ const short = (v) => String(Number(v.toPrecision(5)) + 0);
 
 /** The hover text of root `r` of run case `n`: its mode's name, sigma and omega, and the mode's numbers. */
 export function rootLines(n, r, apart = "") {
-  const name = typeof r.name === "string" ? r.name.replace(/_/g, " ") : "mode";
+  const name = modeName(r);
   const numbers = [
     ["natural frequency", r.natural_frequency, "rad/s"],
     ["damping ratio", r.damping_ratio, ""],
@@ -164,6 +273,34 @@ export function rootLines(n, r, apart = "") {
       .filter(([, v]) => typeof v === "number")
       .map(([label, v, unit]) => `${label} ${short(v)}${unit === "" ? "" : ` ${unit}`}`),
   ];
+}
+
+/** T3285: the hover text of dot `p` of `curves` (sweepCurves), with its mode's name (T3289). */
+export function curveLines(curves, p) {
+  const frequency = Math.hypot(p.re, p.im);
+  return [
+    `Case ${curves.case}, ${curves.name} ${short(p.value)}${typeof p.name === "string" ? `: ${modeName(p)}` : ""}`,
+    `sigma ${short(p.re)} 1/s, omega ${short(p.im)} rad/s`,
+    ...(p.im > 1e-4
+      ? [`natural frequency ${short(frequency)} rad/s`, `damping ratio ${short(-p.re / frequency)}`]
+      : []),
+  ];
+}
+
+/** T3285: what the plot's heading says of `curves`; "" without any. */
+export function curveText(curves) {
+  if (curves === null) {
+    return "";
+  }
+  // T3166: what state the speeds of a run with section polars are at.
+  const state =
+    typeof curves.trims !== "boolean" ? "" : curves.trims ? ", trimmed at each speed" : ", at the run case's trim";
+  // T3294: where along it a mode turns unstable or stable again.
+  const turns = curves.crossings.map(
+    (c, k) => `${k === 0 ? "The" : "the"} ${modeName(c)} turns ${c.turns} at ${short(c.value)}`,
+  );
+  const crossed = turns.length === 0 ? "" : `. ${turns.join(", ")}`;
+  return `. Curves: case ${curves.case}, ${curves.name} from ${short(curves.from)} to ${short(curves.to)} (large dots)${state}${crossed}`;
 }
 
 /** The colours of run cases 1 to 8, by plot-frame.js's names (AVL's IRCOLOR order). */
@@ -194,6 +331,8 @@ export function rootsFile(cases, size, axes, options, heading, colours = {}) {
       ".zero { stroke-dasharray: 1 3; }",
       ".root { fill: none; stroke-width: 2; }",
       ".moved { fill: none; stroke-width: 1; }",
+      ".curve { fill: none; stroke-width: 1.5; }",
+      ".crossing { fill: none; stroke-width: 1; }",
       `.selected { stroke: ${colour.text}; }`,
       ...CASE_COLOURS.map((c, k) => `.c${k} { stroke: ${colour[c]}; }`),
     ],

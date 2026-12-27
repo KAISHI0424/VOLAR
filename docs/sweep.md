@@ -77,6 +77,11 @@ on standard output; with `--json` as one object
 in the file, and `--summary CSV --best CD` (T2601) the header and the row
 where CD is least (`--greatest`: greatest; `--per PARAMETER`: one row for
 each value of that parameter; `CL` also names the column `target(CL)`).
+With `--between` (T3283) it prints instead where the parabola through that row
+and the two beside it is least or greatest, and the output there. That is as
+good as the sweep is fine: on b737.avl `--best e --greatest --between` over
+`alpha` gives 2.72 degrees with steps of 2, 2.04 with steps of 0.5 and 1.99 with
+steps of 0.1, so halve the step until the answer stays.
 `--summary CSV --first past_mcr=0` (T2689) prints the header and the first
 row where the output reaches the value or crosses it, with `--per` too;
 `--between` (T2692) prints instead the parameter's value where a straight
@@ -555,6 +560,17 @@ the whole airplane's (without the header's `CDp`). A name that no surface or
 body has, or that two have, and a `NOLOAD` surface are refused on their line.
 The columns stand with the `downwash(...)` ones, in the file's order. Tests:
 `crates/volar-cli/tests/sweep_part_columns.rs`.
+
+### The power of a control
+
+The `[output]` column `DERIVATIVE(CONTROL)` (T3300), such as `Cnd(rudder)` or
+`Cmd(elevator)`, holds the derivative by the control's deflection at each
+point: `CLd`, `CYd`, `CDd`, `Cld`, `Cmd` or `Cnd` of a `CONTROL` name of the
+model, per degree at a gain of 1. The `ST` listing has them by number (`Cnd05`),
+`volar derivs --json` by name. A sweep over a tail's size then shows its
+elevator's power beside `Cma`. A name that no control has is refused on its
+line. The columns stand with those of one surface, in the file's order. Tests:
+`crates/volar-cli/tests/sweep_control_columns.rs`.
 
 ### Mode columns
 

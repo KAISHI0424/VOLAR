@@ -3,11 +3,15 @@
 // a click finds the mode in the results panel, and the plot saves as SVG.
 
 import * as assert from "assert";
+import { execFileSync } from "child_process";
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { layout } from "./layout";
 import { assertCopied, assertPictureOf } from "./png";
+import { MODES_TABLE } from "../panels/results-tables";
 import type { RootsDrawn, RootsPanel } from "../panels/roots";
 
 function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
@@ -24,6 +28,19 @@ function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = (
       }
     });
   });
+}
+
+/** The eigenvalue file that the program beside the server writes itself with `args`. */
+function ownFile(serverPath: string | undefined, args: string[]): Buffer {
+  const volar = path.join(path.dirname(serverPath ?? ""), `volar${process.platform === "win32" ? ".exe" : ""}`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-eig-"));
+  try {
+    const file = path.join(dir, "own.eig");
+    execFileSync(volar, [...args, "--quiet", "--eig", file]);
+    return fs.readFileSync(file);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
 }
 
 suite("Root locus panel", () => {
@@ -162,6 +179,239 @@ suite("Root locus panel", () => {
     await vscode.workspace.fs.delete(picture);
     assert.strictEqual((text.match(/<circle class="root /g) ?? []).length, plot.roots);
     assert.match(text, /<text class="note" [^>]*>Dutch roll<\/text><\/svg>\n<\/svg>\n$/);
+  });
+
+  test("T3285: the curves of a sweep of a run case, over its speed and over a damper's gain", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { roots, serverPath } = await ext.activate();
+    assert.ok(roots);
+    const drawn = (what: string, ok: (d: RootsDrawn) => boolean) => next(roots.onDidDraw, what, ok);
+    const first = drawn("the plot", (d) => d.roots > 0);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showRootLocus", uri), true);
+    const plain = await first;
+    assert.deepStrictEqual([plain.curves, plain.dots, plain.sweep], [0, 0, { what: "" }]);
+
+    // T3271: every run case's roots, without a sweep.
+    const cases = vscode.Uri.file(path.join(folder.uri.fsPath, "bd-cases.eig"));
+    const every = next(roots.onDidSaveEigenvalues, "the file of every case");
+    roots.saveEigenvalueFile(cases);
+    assert.strictEqual((await every).said, "VOLAR: wrote bd-cases.eig, with the modes of 7 run cases.");
+    const seven = Buffer.from(await vscode.workspace.fs.readFile(cases));
+    await vscode.workspace.fs.delete(cases);
+    assert.deepStrictEqual(seven, ownFile(serverPath, ["modes", uri.fsPath, "--case=all"]));
+
+    // The first case over its speed, from half to one and a half times its own.
+    let curves = drawn("the speed's curves", (d) => d.curves > 0);
+    roots.setSweep("what", "speed");
+    const speed = await curves;
+    assert.deepStrictEqual(speed.sweep, { what: "speed", case: "1", range: "2.82:8.47:21" });
+    assert.deepStrictEqual([speed.curves, speed.dots, speed.note, speed.roots], [5, 105, "", plain.roots]);
+    // T3294: the heading ends with what `volar locus --crossings` finds.
+    assert.strictEqual(
+      speed.title,
+      "bd.avl, every run case. Curves: case 1, velocity from 2.82 to 8.47 (large dots). The phugoid turns stable at 3.6254",
+    );
+    assert.deepStrictEqual([plain.rings, speed.rings], [0, 1]);
+    const box = next(roots.onDidHover, "the hover box");
+    roots.hover(0, 20);
+    const lines = await box;
+    assert.strictEqual(lines?.[0], "Case 1, velocity 8.47: short period");
+
+    // T3290: the damping ratios under it, whose dots say the same as the roots'.
+    assert.deepStrictEqual(speed.lower, { of: "", lines: 0, dots: 0 });
+    curves = drawn("the damping under the roots", (d) => d.lower.of === "damping");
+    roots.setSweep("lower", "damping");
+    const damped = await curves;
+    assert.deepStrictEqual([damped.lower, damped.dots, damped.rings], [{ of: "damping", lines: 3, dots: 63 }, 105, 2]);
+    const under = next(roots.onDidHover, "the hover box of the lower plot");
+    roots.hover(0, 105);
+    assert.match(String((await under)?.[0]), /^Case 1, velocity 2\.82: (short period|phugoid|Dutch roll)$/);
+    const picture = vscode.Uri.file(path.join(folder.uri.fsPath, "bd-damping.svg"));
+    const kept = next(roots.onDidSave, "the SVG file with the damping");
+    roots.savePlot(picture);
+    await kept;
+    const both = Buffer.from(await vscode.workspace.fs.readFile(picture)).toString("utf8");
+    await vscode.workspace.fs.delete(picture);
+    assert.deepStrictEqual(
+      ["curve c0", "curve lower c0"].map((c) => both.match(new RegExp(`<path class="${c}"`, "g"))?.length),
+      [5, 3],
+    );
+    curves = drawn("the roots alone again", (d) => d.lower.of === "" && d.dots === 105);
+    roots.setSweep("lower", "");
+    await curves;
+
+    // T3293: the curves as a table, a row per dot of the roots' plot.
+    assert.deepStrictEqual([plain.csv, damped.csv], [false, true]);
+    const table = vscode.Uri.file(path.join(folder.uri.fsPath, "bd-case-1.locus.csv"));
+    const tabled = next(roots.onDidSaveCsv, "the CSV file");
+    roots.saveCurves(table);
+    assert.strictEqual((await tabled).fsPath, table.fsPath);
+    const rows = Buffer.from(await vscode.workspace.fs.readFile(table))
+      .toString("utf8")
+      .split("\r\n");
+    await vscode.workspace.fs.delete(table);
+    assert.strictEqual(rows[0], "velocity,mode,sigma (1/s),omega (rad/s),natural frequency (rad/s),damping ratio");
+    assert.deepStrictEqual([rows.length, rows.at(-1)], [1 + 105 + 1, ""]);
+    assert.strictEqual(rows.filter((r) => /^2\.82,/.test(r)).length, 5);
+
+    // T3286: AVL reads 25 run cases of such a file; more are written.
+    curves = drawn("26 speeds", (d) => d.dots === 5 * 26);
+    roots.setSweep("range", "3:8:26");
+    await curves;
+    const many = vscode.Uri.file(path.join(folder.uri.fsPath, "bd-speeds.eig"));
+    const all = next(roots.onDidSaveEigenvalues, "the file of 26 speeds");
+    roots.saveEigenvalueFile(many);
+    assert.strictEqual(
+      (await all).said,
+      "VOLAR: wrote bd-speeds.eig, with the modes of 26 run cases. AVL and the root locus plot read the first 25.",
+    );
+    const speeds = Buffer.from(await vscode.workspace.fs.readFile(many));
+    await vscode.workspace.fs.delete(many);
+    assert.deepStrictEqual(speeds, ownFile(serverPath, ["locus", uri.fsPath, "--speed=3:8:26"]));
+
+    // Another case and range; a refused one says why and draws no curve.
+    curves = drawn("case 3's curves", (d) => d.dots > 0 && d.sweep.case === "3" && d.title.includes("case 3,"));
+    roots.setSweep("case", "3");
+    await curves;
+    const refused = drawn("the refusal", (d) => d.note !== "");
+    roots.setSweep("range", "5:6");
+    const why = await refused;
+    assert.match(why.note, /'5:6' for '--speed <FROM:TO:COUNT>'/);
+    assert.deepStrictEqual([why.curves, why.title, why.roots], [0, "bd.avl, every run case", plain.roots]);
+
+    // The gain of a pitch damper, in the saved plot; found again with the roots.
+    curves = drawn("the damper's curves", (d) => d.curves > 0 && d.title.includes("gain of elevator on q_deg"));
+    roots.setSweep("what", "loop");
+    const damper = await curves;
+    assert.deepStrictEqual(Object.keys(damper.sweep), ["what", "case", "control", "state", "range"]);
+    curves = drawn("the elevator's few rows", (d) => d.dots > 0 && d.title.includes("from -0.1 to 0 "));
+    roots.setSweep("range", "-0.1:0:3");
+    const few = await curves;
+    const target = vscode.Uri.file(path.join(folder.uri.fsPath, "bd-sweep.svg"));
+    const saved = next(roots.onDidSave, "the SVG file");
+    roots.savePlot(target);
+    await saved;
+    const text = Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf8");
+    await vscode.workspace.fs.delete(target);
+    assert.strictEqual(text.match(/<path class="curve /g)?.length, few.curves);
+    // T3286: as AVL's eigenvalue file, over one that is there, which laid over the plot has its roots.
+    const eig = vscode.Uri.file(path.join(folder.uri.fsPath, "bd-sweep.eig"));
+    await vscode.workspace.fs.writeFile(eig, Buffer.from("old"));
+    const written = next(roots.onDidSaveEigenvalues, "the eigenvalue file");
+    roots.saveEigenvalueFile(eig);
+    assert.strictEqual((await written).said, "VOLAR: wrote bd-sweep.eig, with the modes of 3 run cases.");
+    const own = Buffer.from(await vscode.workspace.fs.readFile(eig));
+    await vscode.workspace.fs.delete(eig);
+    assert.deepStrictEqual(
+      own,
+      ownFile(serverPath, ["locus", uri.fsPath, "--case=3", "--loop=q=-0.1:0:3", "--control=elevator", "--degrees"]),
+    );
+    let asked = 0;
+    const sub = roots.onDidDraw(() => asked++);
+    curves = drawn("the curves again", (d) => d.dots === few.dots && asked >= 3);
+    roots.press("options/again");
+    await curves;
+    sub.dispose();
+    const none = drawn("no curves", (d) => d.curves === 0);
+    roots.setSweep("what", "");
+    assert.deepStrictEqual((await none).sweep, { what: "" });
+  });
+
+  test("T3288: from the modes of a run case to their curves over its speed", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { roots, results } = await ext.activate();
+    assert.ok(roots && results);
+    // Case 7 flies faster than the first: 7.988 against 5.648; and again, with a sweep on show.
+    for (const [n, range, title] of [
+      [7, "3.99:12:21", "case 7, velocity from 3.99 to 12"],
+      [1, "2.82:8.47:21", "case 1, velocity from 2.82 to 8.47"],
+    ] as const) {
+      // A page that is still being opened hears no button.
+      const tables = next(results.onDidReport, "the tables", (r) => r.type === "drawn" && r.tables > 0);
+      await vscode.commands.executeCommand("volar.showModes", uri, n);
+      await tables;
+      const curves: Promise<RootsDrawn> = next(roots.onDidDraw, `the curves of case ${n}`, (d) =>
+        d.title.includes(title),
+      );
+      assert.strictEqual(results.press("over-speed", MODES_TABLE), true);
+      assert.deepStrictEqual((await curves).sweep, { what: "speed", case: String(n), range });
+    }
+  });
+
+  test("T3166: with section polars, a sweep of the speed trims each one again when asked", async () => {
+    const root = path.resolve(__dirname, "..", "..", "..", "..");
+    const [data, samples] = [path.join(root, "tests", "data", "polars"), path.join(root, "reference/avl-3.52/runs")];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-each-"));
+    for (const f of ["test.polars", "test.run", "root.csv", "tip.csv"]) {
+      fs.copyFileSync(path.join(data, f), path.join(dir, f));
+    }
+    for (const f of ["test.avl", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(samples, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "test.avl"));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { roots, serverPath } = await ext.activate();
+    assert.ok(roots);
+    const drawn = (what: string, ok: (d: RootsDrawn) => boolean) => next(roots.onDidDraw, what, ok);
+    /** The curves' eigenvalue file, and the program's own with `args`. */
+    const files = async (args: string[]) => {
+      const file = path.join(dir, "curves.eig");
+      const written = next(roots.onDidSaveEigenvalues, "the eigenvalue file");
+      roots.saveEigenvalueFile(vscode.Uri.file(file));
+      await written;
+      return [fs.readFileSync(file), ownFile(serverPath, ["locus", uri.fsPath, "--speed=20:40:3", ...args])];
+    };
+    const config = vscode.workspace.getConfiguration("volar");
+    try {
+      await vscode.window.showTextDocument(uri);
+      // Without the polars there is no such box.
+      let plot = drawn("the plot", (d) => d.title === "test.avl, every run case" && d.roots > 0);
+      await roots.show(uri);
+      await plot;
+      plot = drawn("the speeds", (d) => d.curves > 0);
+      roots.setSweep("what", "speed");
+      await plot;
+      plot = drawn("three speeds", (d) => d.title.endsWith("from 20 to 40 (large dots)"));
+      roots.setSweep("range", "20:40:3");
+      assert.deepStrictEqual((await plot).sweep, { what: "speed", case: "1", range: "20:40:3" });
+
+      await config.update("sectionPolars", true, vscode.ConfigurationTarget.Global);
+      const heading = "test.avl, every run case, with test.polars. Curves: case 1, velocity from 20 to 40 (large dots)";
+      plot = drawn("the speeds with polars", (d) => d.title === `${heading}, at the run case's trim`);
+      await roots.show(uri);
+      assert.deepStrictEqual((await plot).sweep, { what: "speed", case: "1", range: "20:40:3", each: "false" });
+      const polars = `--polars=${path.join(dir, "test.polars")}`;
+      const [once, own] = await files([polars]);
+      assert.deepStrictEqual(once, own);
+      plot = drawn("each speed trimmed", (d) => d.title === `${heading}, trimmed at each speed`);
+      roots.setSweep("each");
+      assert.strictEqual((await plot).sweep.each, "true");
+      const [each, ownEach] = await files([polars, "--trim-each"]);
+      assert.deepStrictEqual(each, ownEach);
+      assert.notDeepStrictEqual(each, once);
+
+      // Not over the mass.
+      plot = drawn("the masses", (d) => d.curves > 0 && d.title.includes(", mass from "));
+      roots.setSweep("what", "mass");
+      const mass = await plot;
+      assert.deepStrictEqual(Object.keys(mass.sweep), ["what", "case", "range"]);
+      assert.ok(mass.title.endsWith("(large dots)"), mass.title);
+    } finally {
+      await config.update("sectionPolars", undefined, vscode.ConfigurationTarget.Global);
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
   });
 
   test("T2902: the compared case's roots are joined to the run's own", async () => {

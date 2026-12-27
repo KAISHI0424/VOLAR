@@ -17,8 +17,9 @@ New functions:
 - `volar.loop_margins`: the gain and phase margins of a pitch or yaw damper,
   and whether the airplane is stable with it.
 - `volar.locus`: the root locus over the flight speed, the mass or a damper's
-  gain, a complex column per mode; `trim_each=True` trims every speed again
-  with section polars, and `eig=PATH` also writes AVL's eigenvalue file.
+  gain, a complex column per mode, and each one's name; `trim_each=True` trims
+  every speed again with section polars, `crossings=True` finds where a mode
+  turns unstable or stable, and `eig=PATH` also writes AVL's eigenvalue file.
 - `volar.write_eig`: the eigenvalues of answers of `volar.modes`, such as a
   loop over CG places, as AVL's eigenvalue file.
 - `volar.sweep_models`: each geometry of a sweep's points as an `.avl` file
@@ -50,10 +51,15 @@ New options:
   (`margins=`), the size and phase of every state in each mode (`shapes=`),
   each case from a session of its own (`fresh=`), and with `rate_terms=` each
   mode before its terms (`without_rate_terms`).
+- `volar.sweep_best`: `between=True` also gives the point between the rows, on
+  the parabola through the best one and the two beside it.
 - `volar.check_sweep` tells every line that a sweep refuses, not only the
   first, and which files, run case and modes it uses.
 - Sweep files take the center of gravity as parameters: `X_cg`, `Y_cg` and
   `Z_cg` (also in `volar.RUN_CASE_NAMES`).
+- Sweep files take every stability derivative as a column (`Cnb`), what a
+  surface or body adds to it (`Cnb(Fin)`), a control's power (`Cnd(rudder)`)
+  and a tail's downwash (`downwash(Stab)`).
 
 - `volar.__version__`: the version of the package.
 
