@@ -35,7 +35,11 @@ B). This page shows the library path and `volar grid`, its command line
 - `volar_aero::sweep::grid` builds a full-factorial set of states from a
   base state and `SweepAxis` lists (a `SweepVariable`: alpha, beta, a
   rate component or a control by name; the first axis changes slowest;
-  `GridError` for an unknown control).
+  `GridError` for an unknown control). `volar_aero::sweep::grid_designs`
+  does it with design variables among the axes (`SweepVariable::Design`,
+  T3379), and gives each state its own design changes with it; a table's rows
+  carry them in columns `gK`, `K` the variable's number in the `.avl` file
+  (`SweepRow::designs`).
 - `volar_aero::sweep::solve_grid` solves any set of states, building one
   `Prepared` per (Mach number, reference point) pair, so `Mach` and
   `Xref` axes work too; on the fast path (with or without bodies) it factors once
@@ -207,7 +211,8 @@ no `csv` is named; nothing is written when the sweep fails.
 there are threads (T1583, T2805;
 the last call is `(total, total)`; none for a refused sweep).
 `solve_grid_with` is `solve_grid` with such a callback, `progress(done)`, and
-OPER's force options (`ForceOptions`, T3178) for every state.
+OPER's force options (`ForceOptions`, T3178) for every state, and
+`solve_states` is that with design changes of each state's own (T3379).
 The `volar sweep` command only wires it up. `read_sweep_file_csv` reads the
 text back into a `SweepFileTable` (parameter paths, output columns, a
 `SweepFileRow` per row with its values and outputs bit for bit or its error text), for scripts and
@@ -366,8 +371,9 @@ with glibc's libm, the second's with musl's.
 `solve_grid` about a run case's state (trimmed first when the case needs
 it, as `volar solve` trims) and prints `table_csv`. The variables are
 `alpha` and `beta` (degrees), the rotation rate `wx`, `wy`, `wz` (geometry
-axes, per unit speed and length), `mach`, `xref` and the controls by name
-(degrees); `--fast` takes the fast path, `--derivatives` adds the
+axes, per unit speed and length), `mach`, `xref`, the controls by name
+(degrees) and the design variables by name (a name that is both is the
+control's, with a warning); `--fast` takes the fast path, `--derivatives` adds the
 derivative columns, `--states TABLE.csv` solves the states a table lists
 again (`read_table_csv`), and a state that fails keeps its error in the
 table (exit code 1). `volar sweep --summary CSV`, with its `--best`,

@@ -902,6 +902,7 @@ schema is `docs/schema/grid.schema.json`. For `test.avl` with
 | `run` | string or null | The `.run` file read, or null without one (AVL's default case) |
 | `case` | integer | The run case whose state the grid varies, from 1 |
 | `controls` | array | The control names, in the order of each row's `delcon` |
+| `designs` | array | Only when `--vary` names a design variable, or the table of `--states` has its column (T3379): those design variables, in the order of each row's `deldes` |
 | `derivatives` | boolean | Whether the solved rows carry `derivatives` (`--derivatives`) |
 | `rows` | array | One object per state, in the CSV's order (the first `--vary` slowest) |
 | `polars` | string | Only with `--polars FILE` (T1113): the side file as given; the outputs then hold the section polars' drag and moments |
@@ -919,7 +920,9 @@ geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),
 else null) and `error` (the state's error text, else null). With `--vary
 mach` (or `--states` with a table that has the column) each row also holds
 `mach`, the state's Mach number, as the CSV's `mach` column after `wz`
-(T1368). With `--printed-moments` (T2596) each row also holds
+(T1368); with `designs`, `deldes`, the state's value of each of them, as the
+CSV's `gK` columns after the controls' (`K` the variable's number in the
+`.avl` file, T3379). With `--printed-moments` (T2596) each row also holds
 `printed_moments`: the roll and yaw moments with the signs AVL prints,
 `Cl_std` and `Cn_std` in body axes (`volar solve --json`'s `Cl` and `Cn`)
 and `Cl_stab` and `Cn_stab` in stability axes (its `Cl'` and `Cn'`); null

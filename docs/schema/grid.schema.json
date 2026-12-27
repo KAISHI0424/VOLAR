@@ -24,6 +24,14 @@
         "type": "string"
       }
     },
+    "designs": {
+      "description": "Only with --vary NAME of a design variable, or --states with a table that has its column (T3379): those design variables, in the order of the rows' deldes",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
     "derivatives": {
       "type": "boolean"
     },
@@ -165,6 +173,14 @@
           "items": {
             "$ref": "#/$defs/float"
           }
+        },
+        "deldes": {
+          "description": "Only with designs (T3379): the state's value of each of them, the CSV's columns gK",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/float"
+          },
+          "minItems": 1
         },
         "mach": {
           "description": "Only with --vary mach, or --states with a table that has the column (T1368): the state's Mach number",

@@ -2675,20 +2675,31 @@ impl Model<'_> {
     /// table in radians, as the library writes them). A state that fails
     /// to solve has its error in the table.
     fn grid_csv(&self, case: usize, point: &OperatingPoint, g: &Grid) -> Result<String, Stop> {
-        use volar_aero::sweep::{solve_grid_with, table_csv};
+        use volar_aero::sweep::{solve_states, table_csv};
         use volar_cli::grid_table::{
             Columns, critical_lists, polar_grid, rows, table_states, vary_states,
         };
         let file = self.file;
         let model = (file, self.name);
-        let (points, table_mach) = match &g.states {
-            Some(table) => table_states(model, point, table).map_err(Stop::Error)?,
-            None => (
-                vary_states(model, point, &g.axes)
-                    .map_err(|e| Stop::Error(format!("--vary: {e}")))?,
-                false,
-            ),
+        let base = (point, self.deldes.as_slice());
+        let states = match &g.states {
+            Some(table) => table_states(model, base, table).map_err(Stop::Error)?,
+            None => vary_states(model, base, &g.axes)
+                .map_err(|e| Stop::Error(format!("--vary: {e}")))?,
         };
+        let points = &states.points;
+        // T3379: a name that is a control's and a design variable's.
+        let (controls, designs) = (file.control_names(), file.design_names());
+        for (name, _) in &g.axes {
+            let name = name.as_str();
+            if controls.contains(&name) && designs.contains(&name) && !self.listings.quiet {
+                eprintln!(
+                    "volar grid: warning: {name} is a control and a design variable of {}; \
+                     --vary turns the control",
+                    self.name
+                );
+            }
+        }
         // T2806: `--quiet` leaves the lines out.
         let total = points.len();
         let mut lines = volar_cli::progress::Lines::default();
@@ -2713,8 +2724,7 @@ impl Model<'_> {
                         polar_grid(
                             file,
                             self.mesh,
-                            &points,
-                            &self.deldes,
+                            (points, &states.deldes),
                             &polars.span,
                             &reynolds,
                             (cdw, forces),
@@ -2725,13 +2735,14 @@ impl Model<'_> {
                         Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
                     })?;
                 self.warn_clamps(case, &clamps);
-                self.warn_grid_critical_mach(case, &points, &results)?;
+                self.warn_grid_critical_mach(case, points, &results)?;
                 (results, setups, Some((each, shares)))
             }
             None => {
                 let (results, setups) = self.timed(GRID_STAGE, || {
                     let how = (g.fast, forces);
-                    solve_grid_with(file, self.mesh, &points, &self.deldes, how, &mut report)
+                    let deldes = |k: usize| states.deldes[k].as_slice();
+                    solve_states(file, self.mesh, points, &deldes, how, &mut report)
                 });
                 (results, setups, None)
             }
@@ -2741,7 +2752,7 @@ impl Model<'_> {
         let critical = if self.karman_tsien() || self.listings.critical_mach {
             let t = volar_cli::critical::thickness_ratios(file, self.path)
                 .map_err(|e| Stop::Error(format!("run case {case} of {}: {e}", self.name)))?;
-            critical_lists((self.mesh, &t), &points, &results, self.critical_kappa())
+            critical_lists((self.mesh, &t), points, &results, self.critical_kappa())
         } else {
             vec![CriticalLists::default(); points.len()]
         };
@@ -2757,12 +2768,11 @@ impl Model<'_> {
         let failed = results.iter().filter(|r| r.is_err()).count();
         self.grid_failed.set((failed, results.len()));
         let columns = Columns {
-            mach: g.axes.iter().any(|(name, _)| name == "mach") || table_mach,
             derivatives: g.derivatives,
             printed_moments: g.printed_moments,
             past_mcr: self.listings.critical_mach,
         };
-        let rows = rows(file, &points, &results, &critical, columns);
+        let rows = rows(file, &states, &results, &critical, columns);
         let csv = table_csv(&rows)
             .map_err(|e| Stop::Error(format!("can't write the table of run case {case}: {e}")))?;
         // T1580: the CSV's columns and numbers, as `volar sweep --parquet`.
@@ -2799,6 +2809,14 @@ impl Model<'_> {
                 .collect::<serde_json::Map<_, _>>()
                 .into()
         };
+        // T3379: the design variables with a value in each row.
+        let names = self.file.design_names();
+        let designs: Vec<&str> = rows.first().map_or_else(Vec::new, |r| {
+            r.designs
+                .iter()
+                .map(|&(number, _)| names[number - 1])
+                .collect()
+        });
         let rows: Vec<Value> = rows
             .iter()
             .enumerate()
@@ -2812,6 +2830,10 @@ impl Model<'_> {
                     "derivatives": r.derivatives.as_ref().map_or(Value::Null, |v| named(&DERIVATIVES, v)),
                     "error": r.result.as_ref().err().map_or(Value::Null, |e| json!(e)),
                 });
+                // T3379: the design variables' values, with the CSV's columns.
+                if !r.designs.is_empty() {
+                    row["deldes"] = r.designs.iter().map(|(_, v)| number(*v)).collect();
+                }
                 // T1368: the state's Mach number, with the CSV's column.
                 if let Some(m) = r.mach {
                     row["mach"] = number(m);
@@ -2861,6 +2883,9 @@ impl Model<'_> {
             "derivatives": g.derivatives,
             "rows": rows,
         });
+        if !designs.is_empty() {
+            v["designs"] = json!(designs);
+        }
         // T1113: the side file `--polars` read, as given.
         if let Some(p) = &self.listings.polars {
             add_side_json(&mut v, p);

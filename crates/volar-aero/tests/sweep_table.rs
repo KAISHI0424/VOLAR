@@ -118,6 +118,7 @@ fn malformed_tables() {
         beta: 0.0,
         wrot: [0.0; 3],
         delcon: vec![0.0; n],
+        designs: Vec::new(),
         mach: None,
         result: Err("x".into()),
         derivatives: None,
@@ -128,6 +129,31 @@ fn malformed_tables() {
         table_csv(&[r(1), r(2)]),
         Err(TableError::Controls { row: 1 })
     );
+    // T3379: the same design variables in every row.
+    let g = |k: usize| SweepRow {
+        designs: vec![(k, 1.0)],
+        ..r(1)
+    };
+    let mixed = table_csv(&[g(2), g(2), g(1)]);
+    assert_eq!(mixed, Err(TableError::Designs { row: 2 }));
+    assert_eq!(
+        mixed.unwrap_err().to_string(),
+        "state 2 has other design variables than state 0"
+    );
+    assert_eq!(
+        table_csv(&[g(2), r(1)]),
+        Err(TableError::Designs { row: 1 })
+    );
+    let text = table_csv(&[g(2)]).unwrap();
+    assert!(text.starts_with("alpha,beta,wx,wy,wz,d1,g2,CL,"), "{text}");
+    for bad in ["g0", "g02", "g-2", "h2"] {
+        let text = text.replacen(",g2,", &format!(",{bad},"), 1);
+        assert_eq!(read_table_csv(&text), Err(TableError::Header), "{bad}");
+    }
+    for (old, new) in [("d1,g2", "g2,g2"), ("d1,g2", "g2,d1")] {
+        let text = text.replacen(old, new, 1);
+        assert_eq!(read_table_csv(&text), Err(TableError::Header), "{new}");
+    }
     assert_eq!(table_csv(&[]).unwrap(), format!("{}\n", header(0)));
     assert_eq!(
         TableError::Controls { row: 1 }.to_string(),
@@ -155,6 +181,7 @@ proptest! {
     #[test]
     fn random_rows_round_trip(
         nc in 0usize..4,
+        ng in 0usize..3,
         with_mach in any::<bool>(),
         rows in proptest::collection::vec(
             (
@@ -172,6 +199,8 @@ proptest! {
                 beta: i[1],
                 wrot: [i[2], i[3], i[4]],
                 delcon: i[5..5 + nc].to_vec(),
+                // T3379: in the order given, whatever the numbers are.
+                designs: [7, 1][..ng].iter().copied().zip(o[3..].iter().copied()).collect(),
                 mach: with_mach.then(|| i[9]),
                 result: match e {
                     Some(e) => Err(e),
@@ -190,6 +219,11 @@ proptest! {
         );
         let back = read_table_csv(&text).unwrap();
         prop_assert_eq!(bits(&back), bits(&rows));
+        let designs = |rows: &[SweepRow]| -> Vec<(usize, u64)> {
+            rows.iter().flat_map(|r| &r.designs).map(|&(k, v)| (k, v.to_bits())).collect()
+        };
+        prop_assert_eq!(designs(&back), designs(&rows));
+        prop_assert_eq!(text.lines().next().unwrap().contains(",g7"), ng > 0 && !rows.is_empty());
         prop_assert!(back.iter().all(|r| r.mach.is_some() == with_mach));
     }
 }

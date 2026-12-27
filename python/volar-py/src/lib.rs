@@ -5405,17 +5405,16 @@ fn grid<'py>(
     let (m, point) = (&model.inner, &base.solved.point);
     let name = path.display().to_string();
     let named = (&m.case.avl, name.as_str());
-    let (points, table_mach) = match &states {
+    let deldes = base.setup.deldes();
+    let about = (point, deldes.as_ref());
+    let states = match &states {
         Some(table) => {
             side_opens(table)?;
-            table_states(named, point, table).map_err(refuse)?
+            table_states(named, about, table).map_err(refuse)?
         }
-        None => (
-            vary_states(named, point, &axes).map_err(|e| refuse(format!("vary: {e}")))?,
-            false,
-        ),
+        None => vary_states(named, about, &axes).map_err(|e| refuse(format!("vary: {e}")))?,
     };
-    let deldes = base.setup.deldes();
+    let points = &states.points;
     let (file, mesh) = (&m.case.avl, &m.mesh);
     let total = points.len();
     let results = if let Some(side) = &base.side {
@@ -5425,8 +5424,7 @@ fn grid<'py>(
             polar_grid(
                 file,
                 mesh,
-                &points,
-                &deldes,
+                (points, &states.deldes),
                 span,
                 reynolds,
                 (false, forces),
@@ -5440,24 +5438,24 @@ fn grid<'py>(
         with_progress(py, progress, |report| {
             let mut report = |done| report(done, total);
             let how = (fast, forces);
-            volar_aero::sweep::solve_grid_with(file, mesh, &points, &deldes, how, &mut report)
+            let deldes = |k: usize| states.deldes[k].as_slice();
+            volar_aero::sweep::solve_states(file, mesh, points, &deldes, how, &mut report)
         })?
         .0
     };
     let critical = if critical_mach {
         let t = volar_cli::critical::thickness_ratios(&m.case.avl, &path)
             .map_err(|e| refuse(format!("run case {case} of {name}: {e}")))?;
-        critical_lists((&m.mesh, &t), &points, &results, kappa)
+        critical_lists((&m.mesh, &t), points, &results, kappa)
     } else {
         Vec::new()
     };
     let columns = Columns {
-        mach: table_mach || axes.iter().any(|(name, _)| name == "mach"),
         derivatives,
         printed_moments,
         past_mcr: critical_mach,
     };
-    let rows = rows(&m.case.avl, &points, &results, &critical, columns);
+    let rows = rows(&m.case.avl, &states, &results, &critical, columns);
     let table = volar_aero::sweep::table_csv(&rows)
         .map_err(|e| e.to_string())
         .and_then(|csv| volar_aero::sweep::read_sweep_file_csv(&csv).map_err(|e| e.to_string()))

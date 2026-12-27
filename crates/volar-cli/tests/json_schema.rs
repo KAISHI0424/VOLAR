@@ -1852,7 +1852,7 @@ fn grid_outputs() {
             _ => v.as_f64().unwrap().to_bits(),
         }
     };
-    let cases: [&[&str]; 4] = [
+    let cases: [&[&str]; 5] = [
         &[
             "plane.avl",
             "--vary",
@@ -1861,6 +1861,8 @@ fn grid_outputs() {
             "elevator=-2:2:2",
             "--derivatives",
         ],
+        // T3379.
+        &["testdes.avl", "--vary", "Des2=-1:1:3"],
         // T2596.
         &["plane.avl", "--vary", "mach=0.5:1.2:2", "--printed-moments"],
         &["test.avl", "--vary", "beta=0:4:3", "-q"],
@@ -1882,7 +1884,21 @@ fn grid_outputs() {
         if let Some(e) = check_against(&v, &s) {
             panic!("{args:?}: {e}");
         }
-        assert_mutations_fail(&v, &s, &format!("{args:?}"));
+        // T3379: `designs` is there with a design variable only.
+        let mut always = v.clone();
+        let designs = always.as_object_mut().unwrap().remove("designs");
+        assert_eq!(designs.is_some(), args[0] == "testdes.avl");
+        assert_mutations_fail(&always, &s, &format!("{args:?}"));
+        if designs.is_some() {
+            for bad in [json!([]), json!("Des2"), json!([2])] {
+                let mut v = v.clone();
+                v["designs"] = bad;
+                assert!(check_against(&v, &s).is_some());
+            }
+            let mut v = v.clone();
+            v["rows"][0]["deldes"] = json!([]);
+            assert!(check_against(&v, &s).is_some());
+        }
         if args.contains(&"--trailing-legs") {
             let mut v = v.clone();
             v["force_options"]["trailing_legs"] = json!(1);
@@ -1898,6 +1914,12 @@ fn grid_outputs() {
             assert_eq!(bits(&o["beta"]), r.beta.to_bits());
             // T1368: the Mach number with --vary mach, else no key.
             assert_eq!(o.get("mach").map(bits), r.mach.map(f64::to_bits));
+            // T3379: the design variables' values with one that varies.
+            let deldes = o
+                .get("deldes")
+                .map(|v| v.as_array().unwrap().iter().map(bits).collect());
+            let want: Vec<u64> = r.designs.iter().map(|(_, v)| v.to_bits()).collect();
+            assert_eq!(deldes, (!want.is_empty()).then_some(want));
             assert_eq!(r.mach.is_some(), args.contains(&"mach=0.5:1.2:2"));
             for k in 0..3 {
                 assert_eq!(bits(&o["wrot"][k]), r.wrot[k].to_bits());

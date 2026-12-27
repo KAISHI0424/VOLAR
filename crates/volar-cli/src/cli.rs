@@ -1511,8 +1511,10 @@ pub enum Command {
         targets: TrimArgs,
         /// A variable and its values: alpha or beta (degrees), wx, wy or wz
         /// (the rotation rate in geometry axes, per unit speed and length),
-        /// mach, xref, or a control's name (degrees); give one --vary per
-        /// variable, the first changing slowest
+        /// mach, xref, a control's name (degrees) or a design variable's
+        /// (its own unit; the run case is trimmed once, with --design's
+        /// values, and the table has a column gK for the file's K-th); give
+        /// one --vary per variable, the first changing slowest
         #[arg(
             long,
             value_name = "VAR=FROM:TO:COUNT",
@@ -1522,8 +1524,9 @@ pub enum Command {
         vary: Vec<(String, Sweep)>,
         /// Instead of --vary, solve the states a table written by volar
         /// grid lists (their alpha, beta, rotation rate and deflections,
-        /// and their Mach numbers if the table has a mach column; else the
-        /// Mach number is the run case's, as is the reference point)
+        /// their Mach numbers if the table has a mach column and their
+        /// design variables if it has a gK column; else the Mach number is
+        /// the run case's, as is the reference point)
         #[arg(long, value_name = "TABLE.csv", conflicts_with = "vary")]
         states: Option<PathBuf>,
         /// Solve the states in batches with a shared setup (equal to

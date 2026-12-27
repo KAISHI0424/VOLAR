@@ -8,7 +8,7 @@ mod common;
 
 use common::load_case;
 use proptest::prelude::*;
-use volar_aero::sweep::{GridError, SweepAxis, SweepVariable, grid};
+use volar_aero::sweep::{GridError, SweepAxis, SweepVariable, grid, grid_designs};
 use volar_aero::{OperatingPoint, Prepared};
 use volar_geom::Vec3;
 
@@ -77,6 +77,46 @@ fn unknown_control() {
     let e = grid(&base(), &axes, &NAMES).unwrap_err();
     assert_eq!(e, GridError::UnknownControl("flap".into()));
     assert_eq!(e.to_string(), "no control is named \"flap\"");
+}
+
+/// T3379: design variables among the axes set each state's own changes, and
+/// nothing of its operating point.
+#[test]
+fn design_variables() {
+    let axis = |variable, values: &[f64]| SweepAxis {
+        variable,
+        values: values.to_vec(),
+    };
+    let twist = SweepVariable::Design("twist".into());
+    let axes = [
+        axis(twist.clone(), &[-1.0, 4.0]),
+        axis(SweepVariable::Control("rudder".into()), &[7.0, 8.0, 9.0]),
+    ];
+    let designs = ["camber", "twist"];
+    let deldes = [0.5, 0.25];
+    let base = base();
+    let got = grid_designs((&base, &deldes), &axes, &NAMES, &designs).unwrap();
+    assert_eq!(got.len(), 6);
+    for (k, (p, g)) in got.iter().enumerate() {
+        let mut want = base.clone();
+        want.delcon[2] = [7.0, 8.0, 9.0][k % 3];
+        assert_eq!(*p, want);
+        assert_eq!(*g, [0.5, [-1.0, 4.0][k / 3]]);
+    }
+    // Without such an axis the changes are the base's, and the states `grid`'s.
+    let plain = grid_designs((&base, &deldes), &axes[1..], &NAMES, &designs).unwrap();
+    assert!(plain.iter().all(|(_, g)| *g == deldes));
+    let points: Vec<_> = plain.into_iter().map(|(p, _)| p).collect();
+    assert_eq!(points, grid(&base, &axes[1..], &NAMES).unwrap());
+    // A name that is not there, one without a value, and `grid` itself.
+    let unknown = Err(GridError::UnknownDesign("twist".into()));
+    let refused = |deldes: &[f64], designs: &[&str]| {
+        grid_designs((&base, deldes), &axes, &NAMES, designs).map(|_| ())
+    };
+    assert_eq!(refused(&deldes, &["camber", "Twist"]), unknown);
+    assert_eq!(refused(&deldes[..1], &designs), unknown);
+    let e = grid(&base, &axes, &NAMES).unwrap_err();
+    assert_eq!(e.to_string(), "no design variable is named \"twist\"");
 }
 
 #[test]

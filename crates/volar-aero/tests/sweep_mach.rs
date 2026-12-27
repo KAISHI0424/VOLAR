@@ -112,6 +112,7 @@ fn mixed_rows_and_long_lines_are_refused() {
         beta: 0.0,
         wrot: [0.0; 3],
         delcon: vec![0.0],
+        designs: Vec::new(),
         mach,
         result: Err("x".into()),
         derivatives: None,

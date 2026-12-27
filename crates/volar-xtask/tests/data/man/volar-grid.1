@@ -40,10 +40,10 @@ Trim this control to zero yawing moment (Cn), as a .run line `NAME \-> Cn yaw mo
 Put the center of gravity at this x (in the .avl file\*(Aqs lengths), as the run case\*(Aqs X_cg does, and trim there; the mass and the inertia stay
 .TP
 \fB\-\-vary\fR \fI<VAR=FROM:TO:COUNT>\fR
-A variable and its values: alpha or beta (degrees), wx, wy or wz (the rotation rate in geometry axes, per unit speed and length), mach, xref, or a control\*(Aqs name (degrees); give one \-\-vary per variable, the first changing slowest
+A variable and its values: alpha or beta (degrees), wx, wy or wz (the rotation rate in geometry axes, per unit speed and length), mach, xref, a control\*(Aqs name (degrees) or a design variable\*(Aqs (its own unit; the run case is trimmed once, with \-\-design\*(Aqs values, and the table has a column gK for the file\*(Aqs K\-th); give one \-\-vary per variable, the first changing slowest
 .TP
 \fB\-\-states\fR \fI<TABLE.csv>\fR
-Instead of \-\-vary, solve the states a table written by volar grid lists (their alpha, beta, rotation rate and deflections, and their Mach numbers if the table has a mach column; else the Mach number is the run case\*(Aqs, as is the reference point)
+Instead of \-\-vary, solve the states a table written by volar grid lists (their alpha, beta, rotation rate and deflections, their Mach numbers if the table has a mach column and their design variables if it has a gK column; else the Mach number is the run case\*(Aqs, as is the reference point)
 .TP
 \fB\-\-fast\fR
 Solve the states in batches with a shared setup (equal to round\-off) instead of each alone; not with \-\-polars, whose states each get their own exact solve
