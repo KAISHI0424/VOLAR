@@ -145,6 +145,14 @@ pub const PART_DERIVATIVES: [&str; 30] = [
     "Cnb", "Cnp", "Cnq", "Cnr",
 ];
 
+/// T3280: those of [`PART_DERIVATIVES`] that are `[output]` columns for the
+/// whole airplane without being among `volar_aero::sweep::DERIVATIVES`: they
+/// stand with the columns about one surface and have no sensitivities.
+pub const MORE_DERIVATIVES: [&str; 24] = [
+    "CLb", "CLp", "CLq", "CLr", "CYa", "CYp", "CYq", "CYr", "CDa", "CDb", "CDp", "CDq", "CDr",
+    "Cla", "Clb", "Clq", "Clr", "Cmb", "Cmp", "Cmr", "Cna", "Cnb", "Cnp", "Cnq",
+];
+
 /// What a column of [`PART_COLUMNS`]'s kind holds of its surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PartValue {

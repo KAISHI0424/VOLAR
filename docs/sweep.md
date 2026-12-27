@@ -533,6 +533,16 @@ counts with it. The columns stand after the mesh errors, the table also has
 the `iterations` column, and they have no sensitivity columns. Tests:
 `crates/volar-cli/tests/sweep_downwash.rs`.
 
+### The other stability derivatives
+
+Beside `CLa`, `CYb`, `Clp`, `Cmq`, `Cnr` and `Cma`, the `[output]` columns may
+ask for any other stability derivative (T3280), such as `Cnb` and `Clb`: `CL`,
+`CY`, `CD`, `Cl`, `Cm` or `Cn` by `a`, `b`, `p`, `q` or `r`, as the `ST`
+listing and `volar derivs --json` give them. Unlike the six they have no
+sensitivity columns, stand with the columns of one surface (below), and the
+table also has the `iterations` column. Tests:
+`crates/volar-cli/tests/sweep_part_columns.rs`.
+
 ### One surface's part of a derivative
 
 The `[output]` column `DERIVATIVE(SURFACE)` (T3277), such as `Cma(Stab)` or

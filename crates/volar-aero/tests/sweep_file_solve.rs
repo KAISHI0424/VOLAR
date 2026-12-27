@@ -147,7 +147,7 @@ fn unknown_column_and_name() {
     assert_eq!(
         e.to_string(),
         "line 7: [output] column `Lift` is none of CL, CD, CY, Cl, Cm, Cn, CLff, CDff, CYff, e, \
-         CLa, CYb, Clp, Cmq, Cnr, Cma, Cl_std, Cl_stab, Cn_std, Cn_stab, past_mcr, CL_mesh_error, CDind_mesh_error, downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE) and the mode columns short_period.re, short_period.im, \
+         CLa, CYb, Clp, Cmq, Cnr, Cma, Cl_std, Cl_stab, Cn_std, Cn_stab, past_mcr, CL_mesh_error, CDind_mesh_error, CLb, CLp, CLq, CLr, CYa, CYp, CYq, CYr, CDa, CDb, CDp, CDq, CDr, Cla, Clb, Clq, Clr, Cmb, Cmp, Cmr, Cna, Cnb, Cnp, Cnq, downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE) and the mode columns short_period.re, short_period.im, \
          short_period.zeta, short_period.wn, short_period.cond, phugoid.re, phugoid.im, \
          phugoid.zeta, phugoid.wn, phugoid.cond, dutch_roll.re, dutch_roll.im, dutch_roll.zeta, \
          dutch_roll.wn, dutch_roll.cond, roll.re, roll.im, roll.zeta, roll.wn, roll.cond, \

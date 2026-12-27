@@ -1580,7 +1580,8 @@ fn the_paths_hold_the_base_cases_targets() {
 #[test]
 fn the_column_names_are_the_clis() {
     use volar_aero::sweep::{
-        DERIVATIVES, MESH_ERRORS, MODE_COLUMNS, OUTPUTS, PAST_MCR, PRINTED_MOMENTS,
+        DERIVATIVES, MESH_ERRORS, MODE_COLUMNS, MORE_DERIVATIVES, OUTPUTS, PAST_MCR,
+        PRINTED_MOMENTS,
     };
     let want: Vec<&str> = OUTPUTS
         .iter()
@@ -1588,11 +1589,36 @@ fn the_column_names_are_the_clis() {
         .chain(&PRINTED_MOMENTS)
         .chain(&[PAST_MCR])
         .chain(&MESH_ERRORS)
+        .chain(&MORE_DERIVATIVES)
         .chain(&MODE_COLUMNS)
         .copied()
         .collect();
     assert_eq!(volar_lsp::sweep::column_names(), want);
     assert_eq!(sweep_form(FULL)["columns"], json!(want));
+}
+
+/// T3280: a column that is no mode column needs no mass file: `Cl_std`,
+/// `past_mcr` and the mesh errors were marked as if they did.
+#[test]
+fn only_the_mode_columns_need_a_mass_file() {
+    use volar_aero::sweep::MODE_COLUMNS;
+    // sub has no mass file.
+    let beside = volar_testdata::runs_dir().join("bare.sweep.toml");
+    assert!(!beside.with_file_name("sub.mass").exists());
+    let marked: Vec<String> = (volar_lsp::sweep::column_names().into_iter())
+        .filter(|c| {
+            let text = format!(
+                "[sweep]\nmodel = \"sub.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                 [output]\nhq_category = \"A\"\nhq_class = \"I\"\ncolumns = [\"{c}\"]\n"
+            );
+            let marks = sweep_diagnostics_at(&text, Some(&beside));
+            let why =
+                format!("mode column `{c}` needs a mass file (the system's mass and inertia)");
+            assert!(marks.iter().all(|d| d.message == why), "{marks:?}");
+            !marks.is_empty()
+        })
+        .collect();
+    assert_eq!(marked, MODE_COLUMNS);
 }
 
 /// T1758: the mass and run files volar sweep reads (named, or the model's

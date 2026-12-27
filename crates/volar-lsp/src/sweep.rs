@@ -2832,7 +2832,7 @@ fn mass_fixes(
     let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
         return Vec::new();
     };
-    let modes = &column_names()[16..];
+    let modes = &column_names()[OTHER_COLUMNS..];
     let wanted = s
         .columns
         .iter()
@@ -3513,16 +3513,17 @@ fn columns_of(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
 }
 
 /// How many of [`column_names`] come before the mode columns.
-const OTHER_COLUMNS: usize = 23;
+const OTHER_COLUMNS: usize = 47;
 
 /// The `[output]` column names `volar sweep` knows (T1753): its outputs and
 /// derivatives (`volar_aero::sweep::OUTPUTS`, `DERIVATIVES`), the moments as
-/// AVL prints them (T2595, `PRINTED_MOMENTS`), `past_mcr` (T2680), the mesh errors (T2828, `MESH_ERRORS`), then the mode
+/// AVL prints them (T2595, `PRINTED_MOMENTS`), `past_mcr` (T2680), the mesh errors (T2828, `MESH_ERRORS`), the other
+/// derivatives (T3280, `MORE_DERIVATIVES`), then the mode
 /// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap`, `sp_level`, `dutch_roll.phi_beta`, `dutch_roll.omega2_phi_beta`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level` and `roll_spiral_level`); a test
 /// checks they are the CLI's. The columns about one surface of the model
 /// (`volar_io::sweep::part_columns`, T3259, T3277) are not among them.
 pub fn column_names() -> Vec<String> {
-    const OUTPUTS: [&str; OTHER_COLUMNS] = [
+    const OUTPUTS: [&str; 23] = [
         "CL",
         "CD",
         "CY",
@@ -3556,7 +3557,10 @@ pub fn column_names() -> Vec<String> {
         "roll_spiral",
     ];
     const QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
-    let mut out: Vec<String> = OUTPUTS.iter().map(|c| (*c).to_string()).collect();
+    let more = &volar_io::sweep::MORE_DERIVATIVES;
+    let mut out: Vec<String> = (OUTPUTS.iter().chain(more))
+        .map(|c| (*c).to_string())
+        .collect();
     for m in MODES {
         out.extend(QUANTITIES.iter().map(|q| format!("{m}.{q}")));
     }
@@ -3579,27 +3583,37 @@ pub fn column_names() -> Vec<String> {
     out
 }
 
+/// T3277: `dCm/dalpha, per radian`: one of `volar_io::sweep::PART_DERIVATIVES`
+/// by its index.
+fn derivative_meaning(k: usize) -> String {
+    let coefficient = &volar_io::sweep::PART_DERIVATIVES[k][..2];
+    let by = [
+        "dalpha, per radian",
+        "dbeta, per radian",
+        "d(pb/2V)",
+        "d(qc/2V)",
+        "d(rb/2V)",
+    ][k % 5];
+    format!("d{coefficient}/{by}")
+}
+
 /// What an `[output]` column of [`column_names`] holds (T2284), in one
 /// line, as the completion's detail.
 #[must_use]
 pub fn column_meaning(column: &str) -> String {
     // T3259, T3277.
     if let Some((value, name)) = volar_io::sweep::part_column(column) {
-        use volar_io::sweep::{PART_DERIVATIVES, PartValue};
-        let PartValue::Derivative(k) = value else {
+        let volar_io::sweep::PartValue::Derivative(k) = value else {
             return format!(
                 "the flow that `{name}` gets from the other surfaces and the bodies, degrees along its own normal (negative for a downwash)"
             );
         };
-        let coefficient = &PART_DERIVATIVES[k][..2];
-        let by = [
-            "dalpha, per radian",
-            "dbeta, per radian",
-            "d(pb/2V)",
-            "d(qc/2V)",
-            "d(rb/2V)",
-        ][k % 5];
-        return format!("what `{name}` adds to d{coefficient}/{by}");
+        let what = derivative_meaning(k);
+        return format!("what `{name}` adds to {what}");
+    }
+    let derivatives = volar_io::sweep::PART_DERIVATIVES;
+    if let Some(k) = derivatives.iter().position(|d| *d == column) {
+        return derivative_meaning(k);
     }
     let fixed = match column {
         "CL" => "the lift coefficient",
@@ -3612,12 +3626,6 @@ pub fn column_meaning(column: &str) -> String {
         "CDff" => "the Trefftz-plane induced drag coefficient",
         "CYff" => "the Trefftz-plane side-force coefficient",
         "e" => "the span efficiency",
-        "CLa" => "dCL/dalpha, per radian",
-        "CYb" => "dCY/dbeta, per radian",
-        "Clp" => "dCl/d(pb/2V)",
-        "Cmq" => "dCm/d(qc/2V)",
-        "Cnr" => "dCn/d(rb/2V)",
-        "Cma" => "dCm/dalpha, per radian",
         // T2595.
         "Cl_std" => "the rolling-moment coefficient in body axes, x forward (AVL's Cltot)",
         "Cl_stab" => {
@@ -4225,7 +4233,7 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
             }
             // T1923: a mode column when no mass file reads (with a path),
             // as `volar sweep` refuses it; T1943: every one, each on its line.
-            let modes = &column_names()[16..];
+            let modes = &column_names()[OTHER_COLUMNS..];
             let no_mass = path.is_some() && !mass;
             for k in (0..s.columns.len()).filter(|&k| no_mass && modes.contains(&s.columns[k])) {
                 d.push(diagnostics::line_diagnostic(

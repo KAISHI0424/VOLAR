@@ -6,6 +6,9 @@
 //!   --by-surface --json`'s at that point, bit for bit (bd to 1e-12: its
 //!   trimmed sideslip, some 1e-15 degrees, goes through the command line),
 //!   and a derivative's parts add up to its own column;
+//! - so is every derivative of the whole airplane (T3280), of which six have
+//!   a column of their own since before, with sensitivities, and the others
+//!   none;
 //! - the columns stand in the file's order with the downwash's, after
 //!   `past_mcr`;
 //! - a name that is not there, a surface and a body of one name and a
@@ -15,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 use serde_json::Value;
-use volar_io::sweep::PART_DERIVATIVES;
+use volar_io::sweep::{MORE_DERIVATIVES, PART_DERIVATIVES};
 use volar_testdata::runs_dir;
 
 fn volar(dir: &Path, args: &[&str], code: i32) -> (String, String) {
@@ -57,7 +60,7 @@ fn rows(csv: &str) -> Vec<std::collections::HashMap<String, String>> {
         .collect()
 }
 
-/// `volar derivs --by-surface --json` of `model` at the row's state.
+/// The case of `volar derivs --by-surface --json` of `model` at the row's state.
 fn by_surface(dir: &Path, model: &str, row: &std::collections::HashMap<String, String>) -> Value {
     let mut args = vec![format!("--alpha={}", row["alpha"])];
     for (name, x) in row {
@@ -70,7 +73,7 @@ fn by_surface(dir: &Path, model: &str, row: &std::collections::HashMap<String, S
     let mut all = vec!["derivs", model, "--by-surface", "--json", "-q"];
     all.extend(args.iter().map(String::as_str));
     let v: Value = serde_json::from_str(&volar(dir, &all, 0).0).unwrap();
-    v["cases"][0]["by_surface"].clone()
+    v["cases"][0].clone()
 }
 
 /// Checks a table with every derivative of every part, whose rows' models
@@ -82,8 +85,8 @@ fn check(dir: &Path, csv: &str, names: &[&str], models: &[&str], tol: f64) -> us
     let mut some = 0;
     for (row, model) in rows.iter().zip(models) {
         assert_eq!(row["error"], "");
-        let parts = by_surface(dir, model, row);
-        let parts = parts.as_array().unwrap();
+        let case = by_surface(dir, model, row);
+        let parts = case["by_surface"].as_array().unwrap();
         let found: Vec<&str> = parts.iter().map(|p| p["name"].as_str().unwrap()).collect();
         assert_eq!(found, names);
         for d in PART_DERIVATIVES {
@@ -99,14 +102,17 @@ fn check(dir: &Path, csv: &str, names: &[&str], models: &[&str], tol: f64) -> us
                 some += usize::from(cell != 0.0);
                 sum += cell;
             }
-            // The six derivatives with a column of their own.
-            if let Some(whole) = row.get(d) {
-                let whole: f64 = whole.parse().unwrap();
-                assert!(
-                    (sum - whole).abs() <= 1e-12 * whole.abs().max(1.0),
-                    "{d}: {sum} {whole}"
-                );
-            }
+            // T3280: the whole airplane's.
+            let want = case["derivatives"][d].as_f64().unwrap();
+            let whole: f64 = row[d].parse().unwrap();
+            assert!(
+                (whole - want).abs() <= tol * want.abs().max(1e-3),
+                "{model} {d}"
+            );
+            assert!(
+                (sum - whole).abs() <= 1e-12 * whole.abs().max(1.0),
+                "{d}: {sum} {whole}"
+            );
         }
     }
     some
@@ -114,8 +120,9 @@ fn check(dir: &Path, csv: &str, names: &[&str], models: &[&str], tol: f64) -> us
 
 /// The `columns` value with every derivative of `names`.
 fn columns(names: &[&str]) -> String {
+    let whole = PART_DERIVATIVES.map(|d| format!("\"{d}\""));
     let all = (names.iter()).flat_map(|n| PART_DERIVATIVES.map(|d| format!("\"{d}({n})\"")));
-    all.collect::<Vec<_>>().join(", ")
+    all.chain(whole).collect::<Vec<_>>().join(", ")
 }
 
 #[test]
@@ -135,7 +142,7 @@ fn every_part_is_the_listings_on_b737s_fins() {
         format!(
             "[sweep]\nmodel = \"b737.avl\"\n\n[[parameter]]\npath = \"Fin.angle\"\nvalues = [0, 2]\n\n\
              [[parameter]]\npath = \"alpha\"\nvalues = [-1, 3]\n\n\
-             [output]\ncolumns = [\"past_mcr\", {}, \"downwash(Stab)\", \"Clp\", \"Cmq\", \"Cnr\", \"Cma\", \"CYb\"]\n",
+             [output]\ncolumns = [\"past_mcr\", {}, \"downwash(Stab)\"]\n",
             columns(&names)
         ),
     )
@@ -146,10 +153,9 @@ fn every_part_is_the_listings_on_b737s_fins() {
     let at = head.iter().position(|c| *c == "past_mcr").unwrap();
     assert_eq!(head[at + 1], "CLa(Wing)");
     assert_eq!(head[at + 30 * names.len()], "Cnr(Nacelle)");
-    assert_eq!(
-        head[at + 30 * names.len() + 1..],
-        ["downwash(Stab)", "error"]
-    );
+    let rest = &head[at + 30 * names.len() + 1..];
+    assert_eq!(rest[..24], MORE_DERIVATIVES);
+    assert_eq!(rest[24..], ["downwash(Stab)", "error"]);
 
     // The fin turned by its own ANGLE, which b737's file does not give.
     let text = std::fs::read_to_string(d.join("b737.avl")).unwrap();
@@ -183,7 +189,7 @@ fn a_body_has_parts_too() {
         d.join("s.toml"),
         format!(
             "[sweep]\nmodel = \"bd.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 4]\n\n\
-             [output]\ncolumns = [\"Cma\", {}]\n",
+             [output]\ncolumns = [{}]\n",
             columns(&names)
         ),
     )
