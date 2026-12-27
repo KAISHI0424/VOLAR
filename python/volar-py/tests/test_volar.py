@@ -3683,6 +3683,9 @@ def test_locus_over_a_dampers_gain_equals_the_cli(sample, control, state, gains,
         ("bd", {"speed": [8.0, 5.0, 2.0], "approximate": True, "case": 2}, ["--speed=8:2:3", "--approximate", "--case=2"], [("phugoid", "unstable")]),
         ("bd", {"speed": [4.0, 6.0]}, ["--speed=4:6:2"], []),
         ("supra", {"mass": [0.5, 5.0]}, ["--mass=0.5:5:2"], [("phugoid", "unstable")]),
+        ("plane", {"cg": [0.0, 1.0]}, ["--cg=0:1:2"], [("phugoid", "unstable")]),
+        ("plane", {"cg": [1.0, 0.0], "rate_terms": True}, ["--cg=1:0:2", "--rate-terms"], [("phugoid", "stable")]),
+        ("plane", {"cg": [0.0, 0.25]}, ["--cg=0:0.25:2"], []),
         ("plane", {"gain": [-1.0, 1.0], "control": "elevator", "state": "w", "degrees": True}, ["--control=elevator", "--loop=w=-1:1:2", "--degrees"], [("phugoid", "stable")]),
     ],
 )
@@ -3697,13 +3700,39 @@ def test_locus_crossings_equal_the_cli(sample, kwargs, args, found):
     assert [(c["name"], c["turns"]) for c in got["crossings"]] == found
     plain = volar.locus(path, **kwargs)
     assert "crossings" not in plain and plain["names"] == got["names"]
-    swept = next(k for k in ("speed", "mass", "gain") if k in kwargs)
+    swept = next(k for k in ("speed", "mass", "cg", "gain") if k in kwargs)
     for c in got["crossings"]:
         there = volar.locus(path, **{**kwargs, swept: [c["value"]]})["eigenvalues"][0]
         if c["frequency"] > 0:
             assert np.abs(there - 1j * c["frequency"]).min() < 1e-9
         else:  # AVL's size limit drops a root at zero.
             assert len(there) == len(plain["eigenvalues"][0]) - 1
+
+
+def test_locus_over_the_center_of_gravity_equals_the_cli(tmp_path):
+    """Each row is the case trimmed again there: `volar.modes`' eigenvalues for a
+    run file with that X_cg."""
+    import numpy as np
+
+    path = tmp_path / "bd.avl"
+    for f in [*RUNS.glob("*.dat"), *RUNS.glob("bd.*")]:
+        shutil.copy(f, tmp_path)
+    run = (tmp_path / "bd.run").read_text()
+    own = " X_cg      =   3.40000 "
+    assert run.count(own) == 7
+    places = np.linspace(3, 4, 3)
+    for case, kwargs, args in [(1, {}, []), (2, {}, ["--case=2"]), (1, {"approximate": True}, ["--approximate"])]:
+        got = volar.locus(path, case, cg=places, **kwargs)
+        assert list(got) == ["X_cg", "eigenvalues", "names"]
+        same_locus(got, path, "--cg=3:4:3", *args)
+        parts = run.split(own)
+        for x, row in zip(places, got["eigenvalues"]):
+            joins = [f" X_cg = {x} " if k == case else own for k in range(1, 8)] + [""]
+            (tmp_path / "bd.run").write_text("".join(p + j for p, j in strict_zip(parts, joins)))
+            there = volar.modes(path, case, **kwargs)["eigenvalues"]
+            there = {complex(e["re"], e["im"]) for e in there}
+            assert set(row[~np.isnan(row)].tolist()) == there, (case, x)
+        (tmp_path / "bd.run").write_text(run)
 
 
 def test_locus_with_polars_and_designs_equals_the_cli(tmp_path):
@@ -3720,6 +3749,11 @@ def test_locus_with_polars_and_designs_equals_the_cli(tmp_path):
             warnings.simplefilter("ignore")
             got = volar.locus(path, speed=[10, 15, 20], **kwargs)
         same_locus(got, path, "--speed=10:20:3", *args)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            places = volar.locus(path, cg=[0, 0.25, 0.5], **kwargs)
+        same_locus(places, path, "--cg=0:0.5:3", *args)
+        assert len(places["trims"]) == 3
         # Each speed trimmed again: other roots. Level flight changes the
         # density too: at these speeds it is one of the ISA's.
         for speeds, more, said in [
@@ -3877,9 +3911,9 @@ def test_locus_refusals():
     path = RUNS / "plane.avl"
     damper = {"gain": [1.0], "control": "elevator", "state": "q"}
     for kwargs, said in [
-        ({}, "give speed, mass or gain"),
-        ({"speed": [1], "mass": [1]}, "give only one of speed, mass and gain"),
-        ({"speed": [1], **damper}, "give only one of speed, mass and gain"),
+        ({}, "give speed, mass, cg or gain"),
+        ({"speed": [1], "mass": [1]}, "give only one of speed, mass, cg and gain"),
+        ({"speed": [1], **damper}, "give only one of speed, mass, cg and gain"),
         ({**damper, "level": True}, "level needs speed"),
         ({**damper, "trim_each": True, "polars": "a.polars"}, "trim_each needs speed"),
         ({**damper, "gain": []}, "gain is empty"),
@@ -3897,6 +3931,14 @@ def test_locus_refusals():
         ({"speed": [1], "trim_each": True, "polars": "a.polars", "crossings": True}, "crossings can't go with trim_each"),
         ({"mass": [1], "trim_each": True, "polars": "a.polars"}, "trim_each needs speed"),
         ({"speed": []}, "speed is empty"),
+        ({"cg": [1], "gain": [1]}, "give only one of speed, mass, cg and gain"),
+        ({"cg": []}, "cg is empty"),
+        ({"cg": [math.nan]}, "cg must be finite"),
+        ({"cg": [1], "level": True}, "level needs speed"),
+        ({"cg": [1], "trim_each": True, "polars": "a.polars"}, "trim_each needs speed"),
+        ({"cg": [1], "control": "elevator"}, "control, state and degrees need gain"),
+        ({"cg": [1], "approximate": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
+        ({"cg": [1], "rate_terms": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
         ({"mass": [1, math.nan]}, "mass must be finite"),
         ({"speed": [10], "lag": "x"}, "lag needs rate_terms=True"),
         ({"speed": [10], "approximate": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
@@ -3910,6 +3952,7 @@ def test_locus_refusals():
         ({"speed": [0.0, 10.0]}, ["--speed=0:10:2"]),
         ({"mass": [1.0, 0.0]}, ["--mass=1:0:2"]),
         ({"speed": [10.0, 20.0], "case": 7}, ["--speed=10:20:2", "--case=7"]),
+        ({"cg": [0.0, 1e6, 2e6]}, ["--cg=0:2e6:3"]),
     ]:
         out = subprocess.run([VOLAR, "locus", str(path), "-q", *args], capture_output=True, text=True)
         assert out.returncode == 1

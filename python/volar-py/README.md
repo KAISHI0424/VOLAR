@@ -225,13 +225,14 @@ the elevator moves by 0.5 times the pitch rate (minus the gain), and in `closed_
 whether the airplane is `stable` with it, as `volar bode --loop q=-0.5` does.
 `volar.locus("plane.avl", speed=numpy.linspace(10, 30, 21))` follows the modes'
 eigenvalues over the flight speed as `volar locus` does (`level=True` in level
-flight), or with `mass=` over the mass, or with `gain=`, `control=` and `state=`
-over the gain of `loop_margins`' damper: `velocity`, `mass` or `gain`, and `eigenvalues`,
+flight), or with `mass=` over the mass, with `cg=` over the place of the center of
+gravity (the run case's `X_cg`, trimmed again at each), or with `gain=`, `control=` and `state=`
+over the gain of `loop_margins`' damper: `velocity`, `mass`, `X_cg` or `gain`, and `eigenvalues`,
 a complex array of a row per value and a column per mode, NaN where a mode has
 none, and `names`, a list per row of what mode each column is there. `plot(e.real, e.imag)` draws the root locus, a line per mode. With
 `polars=FILE` and `trim_each=True` each speed is trimmed again, as the polars'
 Reynolds numbers change with it, and `trims` says what each trim read of them.
-`crossings=True` finds the critical speed, mass or gain: `crossings` has a dict per
+`crossings=True` finds the critical speed, mass, center of gravity or gain: `crossings` has a dict per
 place where a mode turns unstable or stable, with its `value` and the mode's `name`.
 `eig="locus.eig"` also writes the rows as AVL's eigenvalue file, a run case per
 row, for the `D` of AVL's MODE menu (`force=True` replaces a file).

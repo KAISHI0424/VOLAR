@@ -2222,8 +2222,8 @@ def loop_margins(
     profile_drag: bool = True,
     body_velocity: bool = False,
 ) -> _LoopMargins: ...
-# `velocity`, `mass` or `gain` is float64, `eigenvalues` complex128, a row per value,
-# and `names` a list per value; with `trim_each` also `trims`, a dict per value, and
+# `velocity`, `mass`, `X_cg` or `gain` is float64, `eigenvalues` complex128, a row per value,
+# and `names` a list per value; with `trim_each`, or `cg` and polars, also `trims`, a dict per value, and
 # with `crossings` a list of `value`, `name`, `frequency` and `turns`.
 def locus(
     path: _Path,
@@ -2231,6 +2231,7 @@ def locus(
     *,
     speed: Union[Sequence[float], _Floats, None] = None,
     mass: Union[Sequence[float], _Floats, None] = None,
+    cg: Union[Sequence[float], _Floats, None] = None,
     gain: Union[Sequence[float], _Floats, None] = None,
     control: Optional[str] = None,
     state: Optional[Literal["u", "w", "q", "theta", "v", "p", "r", "phi", "x", "y", "z", "psi"]] = None,
