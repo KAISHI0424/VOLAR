@@ -2033,14 +2033,24 @@ fn state_row(state: &str) -> PyResult<usize> {
     })
 }
 
-/// Refuses a washout filter's time constant that is none.
-fn washout_time(washout: Option<f64>) -> PyResult<()> {
-    match washout {
-        Some(t) if !(t.is_finite() && t > 0.0) => Err(PyValueError::new_err(
-            "washout must be a finite number above zero",
-        )),
-        _ => Ok(()),
+/// Refuses the time constant of a washout filter or a servo that is none, and
+/// one without a damper, which `needs` gives.
+fn lag_times(
+    washout: Option<f64>,
+    servo: Option<f64>,
+    (damped, needs): (bool, &str),
+) -> PyResult<()> {
+    for (name, time) in [("washout", washout), ("servo", servo)] {
+        let Some(t) = time else { continue };
+        if !damped {
+            return Err(PyValueError::new_err(format!("{name} needs {needs}")));
+        }
+        if !(t.is_finite() && t > 0.0) {
+            let said = format!("{name} must be a finite number above zero");
+            return Err(PyValueError::new_err(said));
+        }
     }
+    Ok(())
 }
 
 /// That `control` does not move `state` in the system of the file at `path`.
@@ -2067,7 +2077,9 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// gains of the loop in which `control` moves by minus the gain times `state`,
 /// as `volar.loop_margins` has it (an angle or a rate in radians, or with
 /// `degrees=True` in degrees), with `washout=T` through a washout filter
-/// `T s / (T s + 1)` of T seconds, whose own mode is named `filter`. The other
+/// `T s / (T s + 1)` of T seconds, whose own mode is named `filter`, and with
+/// `servo=S` the control follows it with a lag, `1 / (S s + 1)` of S seconds,
+/// whose own mode is named `servo`. The other
 /// keywords are those of `volar.response`. With polars, every row keeps the
 /// case's trim; `trim_each=True` trims each speed again with them, as their
 /// Reynolds numbers change, and adds `trims`, a dict per row with the
@@ -2087,7 +2099,7 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// eigenvalues.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, cg = None, gain = None, control = None, state = None, degrees = false, washout = None, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false, crossings = false, levels = None, eig = None, force = false))]
+#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, cg = None, gain = None, control = None, state = None, degrees = false, washout = None, servo = None, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false, crossings = false, levels = None, eig = None, force = false))]
 fn locus<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2100,6 +2112,7 @@ fn locus<'py>(
     state: Option<&str>,
     degrees: bool,
     washout: Option<f64>,
+    servo: Option<f64>,
     level: bool,
     designs: Option<Designs>,
     approximate: bool,
@@ -2160,10 +2173,7 @@ fn locus<'py>(
         (_, None, None) if !degrees => None,
         _ => return refuse("control, state and degrees need gain".into()),
     };
-    if washout.is_some() && name != "gain" {
-        return refuse("washout needs gain".into());
-    }
-    washout_time(washout)?;
+    lag_times(washout, servo, (name == "gain", "gain"))?;
     if values.is_empty() {
         return refuse(format!("{name} is empty"));
     }
@@ -2178,7 +2188,7 @@ fn locus<'py>(
             gains: values.clone(),
             degrees,
             washout,
-            servo: None,
+            servo,
         })),
         (_, true) => Some(Swept::LevelSpeed(values.clone())),
         (_, false) => Some(Swept::Speed(values.clone())),
@@ -2434,12 +2444,13 @@ fn frequency_summary<'py>(
 /// rates are in radians, or in degrees with `degrees=True` (`loop` then has
 /// `q_deg` for `q`). `washout=T` puts a washout filter `T s / (T s + 1)` of T
 /// seconds into the loop, as `volar bode --washout` does; `loop` then has
-/// `washout` too, and the filter's own mode is one that the loop moves. The other keywords are those of `volar.response`.
+/// `washout` too, and the filter's own mode is one that the loop moves.
+/// `servo=S` does the same with the lag of the control, `1 / (S s + 1)`. The other keywords are those of `volar.response`.
 /// Raises ValueError with the program's message when the file, the case or
 /// the control is refused, or the control does not move the state.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, control, state, gain, case = 1, *, frequencies = None, degrees = false, washout = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
+#[pyo3(signature = (path, control, state, gain, case = 1, *, frequencies = None, degrees = false, washout = None, servo = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
 fn loop_margins<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2450,6 +2461,7 @@ fn loop_margins<'py>(
     frequencies: Option<Frequencies>,
     degrees: bool,
     washout: Option<f64>,
+    servo: Option<f64>,
     designs: Option<Designs>,
     approximate: bool,
     rate_terms: bool,
@@ -2464,8 +2476,9 @@ fn loop_margins<'py>(
     body_velocity: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use volar_dyn::response::{
-        ANGLE_STATES, CSV_HEADER, CSV_HEADER_DEG, bode_summary, closed_loop_mode, log_frequencies,
-        loop_margins, washed_loop_margins, washed_loop_mode,
+        ANGLE_STATES, CSV_HEADER, CSV_HEADER_DEG, bode_summary, closed_loop_mode,
+        lagged_loop_margins, lagged_loop_mode, log_frequencies, loop_margins, washed_loop_margins,
+        washed_loop_mode,
     };
     let refuse = |text: String| Err(PyValueError::new_err(text));
     let at = state_row(state)?;
@@ -2473,7 +2486,7 @@ fn loop_margins<'py>(
     if gain == 0.0 {
         return refuse("a gain of zero makes no loop".into());
     }
-    washout_time(washout)?;
+    lag_times(washout, servo, (true, ""))?;
     let frequencies = match frequencies {
         Some(list) => list.checked()?,
         // The program's own.
@@ -2499,12 +2512,19 @@ fn loop_margins<'py>(
     let (still, margins, mode) = py.detach(|| {
         let still = bode_summary(a, &b, column, &frequencies)[at].peak_frequency;
         let (at, units) = ((at, column), (vee, inputs.bref, inputs.unitl));
-        let (margins, mode) = match washout {
-            Some(t) => (
+        let (margins, mode) = match (washout, servo) {
+            (t, Some(servo)) => {
+                let lags = (t.unwrap_or(f64::INFINITY), servo);
+                (
+                    lagged_loop_margins(a, &b, at, (k, lags), &frequencies),
+                    lagged_loop_mode(a, &b, at, (k, lags), units),
+                )
+            }
+            (Some(t), None) => (
                 washed_loop_margins(a, &b, at, (k, t), &frequencies),
                 washed_loop_mode(a, &b, at, (k, t), units),
             ),
-            None => (
+            (None, None) => (
                 loop_margins(a, &b, at, k, &frequencies),
                 closed_loop_mode(a, &b, at, k, units),
             ),
@@ -2534,6 +2554,9 @@ fn loop_margins<'py>(
     asked.set_item("gain", gain)?;
     if let Some(t) = washout {
         asked.set_item("washout", t)?;
+    }
+    if let Some(s) = servo {
+        asked.set_item("servo", s)?;
     }
     d.set_item("loop", asked)?;
     let gains = margins.gain.iter();
@@ -2630,14 +2653,15 @@ fn frequency_response<'py>(
 /// moves by minus the gain times the state (one of the twelve names above; an
 /// angle or rate in degrees with `degrees=True`), and a last column, `damper`,
 /// is how far, in degrees. `washout=T` puts a washout filter of that time
-/// constant (seconds) into its loop. `approximate`, `rate_terms`, `lag`,
+/// constant (seconds) into its loop, and with `servo=S` the control follows the
+/// damper with a lag of that one. `approximate`, `rate_terms`, `lag`,
 /// `lag_pairs`, `polars`, `karman_tsien`, `kappa`, `wave_drag`, `designs`,
 /// `trailing_legs`, `profile_drag` and `body_velocity` are those of
 /// `volar.modes`. Raises ValueError with the program's message when the file,
 /// the case or the control is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = 1, *, step, control = None, gust = None, doublet = None, time = 10.0, dt = 0.1, degrees = false, damper = None, washout = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
+#[pyo3(signature = (path, case = 1, *, step, control = None, gust = None, doublet = None, time = 10.0, dt = 0.1, degrees = false, damper = None, washout = None, servo = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
 fn response<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2651,6 +2675,7 @@ fn response<'py>(
     degrees: bool,
     damper: Option<(String, String, f64)>,
     washout: Option<f64>,
+    servo: Option<f64>,
     designs: Option<Designs>,
     approximate: bool,
     rate_terms: bool,
@@ -2682,10 +2707,7 @@ fn response<'py>(
             return refuse(format!("{name} must be a finite number above zero"));
         }
     }
-    if washout.is_some() && damper.is_none() {
-        return refuse("washout needs damper".into());
-    }
-    washout_time(washout)?;
+    lag_times(washout, servo, (damper.is_some(), "damper"))?;
     let mut damper = match damper {
         Some((control, state, gain)) => {
             all_finite([("gain", gain)].into_iter())?;
@@ -2696,7 +2718,7 @@ fn response<'py>(
                 gains: vec![gain],
                 degrees,
                 washout,
-                servo: None,
+                servo,
             };
             Some((control, sweep))
         }
@@ -2735,7 +2757,7 @@ fn response<'py>(
                     control: sweep.control,
                     gain: sweep.per_unit(sweep.gains[0]),
                     washout,
-                    servo: None,
+                    servo,
                 };
                 let plant = (&system.a, &system.b[..]);
                 let answer = at_work.response(plant, (&inputs, &u), doublet, &times);

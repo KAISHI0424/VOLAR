@@ -211,7 +211,7 @@ for half a second and its negative for another half; `gust="w"` in place of
 `control` moves the air along a body axis at `step` instead.
 `damper=("rudder", "r", -20)` puts a yaw damper to work besides, the loop of
 `volar.loop_margins` below, and adds how far it turns the rudder as `damper`; `washout=1`
-gives it a washout filter. `time=10` and
+gives it a washout filter and `servo=0.1` a rudder that lags behind it. `time=10` and
 `dt=0.1` set the times, and the options that build the system (`designs`,
 `approximate`, `rate_terms`, `lag`, `lag_pairs`, `polars` and those that go with
 it) are those of `volar.modes`.
@@ -227,12 +227,13 @@ drawing it, as `volar bode --summary` does. `volar.loop_margins("plane.avl",
 "elevator", "q", -0.5)` gives the gain and phase margins of the damper in which
 the elevator moves by 0.5 times the pitch rate (minus the gain), and in `closed_loop`
 whether the airplane is `stable` with it, as `volar bode --loop q=-0.5` does; `washout=4`
-puts a washout filter of 4 seconds into the loop, which lets a rate that lasts through.
+puts a washout filter of 4 seconds into the loop, which lets a rate that lasts through,
+and `servo=0.1` the lag of a control that takes 0.1 seconds to follow.
 `volar.locus("plane.avl", speed=numpy.linspace(10, 30, 21))` follows the modes'
 eigenvalues over the flight speed as `volar locus` does (`level=True` in level
 flight), or with `mass=` over the mass, with `cg=` over the place of the center of
 gravity (the run case's `X_cg`, trimmed again at each), or with `gain=`, `control=` and `state=`
-over the gain of `loop_margins`' damper (with `washout=` one mode more, the `filter`): `velocity`, `mass`, `X_cg` or `gain`, and `eigenvalues`,
+over the gain of `loop_margins`' damper (with `washout=` and `servo=` one mode more each, the `filter` and the `servo`): `velocity`, `mass`, `X_cg` or `gain`, and `eigenvalues`,
 a complex array of a row per value and a column per mode, NaN where a mode has
 none, and `names`, a list per row of what mode each column is there. `plot(e.real, e.imag)` draws the root locus, a line per mode. With
 `polars=FILE` and `trim_each=True` each speed is trimmed again, as the polars'
