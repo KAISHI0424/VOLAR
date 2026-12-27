@@ -172,7 +172,8 @@ trims the case for level flight at that speed first (in the .mass file's
 units), or `cl=0.6` to that lift coefficient, as `volar modes --velocity`
 and `--cl` do, so a loop over speeds needs no run files
 (`volar.track_modes(answers)` then says which mode of each answer goes on
-from which, for a root-locus plot);
+from which, for a root-locus plot, and `volar.write_eig(answers, "cg.eig")`
+writes them as AVL's eigenvalue file, for the `D` of AVL's MODE menu);
 `cg_margin=True` adds how far aft the CG can move before another mode
 turns unstable, as `volar modes --cg-margin` finds it, and
 `margins=(1, 0)` how far each derivative can shrink before one does, as
@@ -229,10 +230,13 @@ a complex array of a row per value and a column per mode, NaN where a mode has
 none. `plot(e.real, e.imag)` draws the root locus, a line per mode. With
 `polars=FILE` and `trim_each=True` each speed is trimmed again, as the polars'
 Reynolds numbers change with it, and `trims` says what each trim read of them.
+`eig="locus.eig"` also writes the rows as AVL's eigenvalue file, a run case per
+row, for the `D` of AVL's MODE menu (`force=True` replaces a file).
 `volar.derivatives("plane.avl", 1)` returns run case 1's stability
 and control derivatives as `volar derivs --json` gives them:
 `["derivatives"]["CLa"]`, `["neutral_point"]`, `["spiral"]` and a dict per
-control. `axes="body"` gives AVL's body axis listing (SB) and
+control. `by_surface=True` adds what each surface and body gives of them, as
+`volar derivs --by-surface` does. `axes="body"` gives AVL's body axis listing (SB) and
 `axes="mixed"` stability axis forces with body axis moments (SM).
 `setup.derivatives(alpha=0.05, beta=0.0, ...)` returns the same dict
 at a state of your own (`evaluate`'s keywords, or `**setup.trim()["state"]`),
@@ -250,8 +254,10 @@ one dict of arrays, such as `{"alpha": alphas, "delcon": rows}` with a row of
 surfaces with their strips. `elements=True` adds each vortex's Delta Cp, and
 `elements="gamma,force"` its circulation and force too.
 `elements="normalwash"` splits the flow through each control point by its
-source: how much of a tail's downwash the wing makes, and how much the
-fuselage.
+source, and `["downwash"]` is how much of a tail's downwash the wing makes,
+how much the fuselage and so on, in degrees:
+`pandas.DataFrame(volar.solve("bd.avl", elements="normalwash")["downwash"])`
+is the table that `volar solve --elements=normalwash` prints.
 `alpha=5`, `beta=2` (degrees), `mach=0.3` and `controls={"elevator": -2}`
 set those directly instead of the run case's values, in
 `derivatives`, `hinge_moments`, `shear`, `loads` and `solve_table` too, and

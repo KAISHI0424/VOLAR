@@ -143,7 +143,19 @@ class _PolarOutputs(_PolarState):
 # `volar.derivatives`'s dicts (T2624): `volar derivs --json`'s case objects,
 # as docs/schema/derivs.schema.json describes them. A control's or design
 # variable's dict holds its `name` and its derivatives by AVL's names.
-class _StabilityDerivatives(_PolarKeys):
+class _DerivativePart(TypedDict):
+    name: str
+    neutral_point_without: Optional[float]
+    kind: Literal["surface", "body"]
+    derivatives: dict[str, float]
+    controls: list[dict[str, Union[str, float]]]
+    designs: list[dict[str, Union[str, float]]]
+
+# Only with `by_surface=True` (T3273).
+class _BySurface(TypedDict, total=False):
+    by_surface: list[_DerivativePart]
+
+class _StabilityDerivatives(_PolarKeys, _BySurface):
     case: int
     listing: Literal["ST", "SM"]
     derivatives: dict[str, float]
@@ -268,6 +280,15 @@ class _WholeAngleTrim(TypedDict):
 class _WholeAngleTrimKey(TypedDict, total=False):
     whole_angle_trim: _WholeAngleTrim
 
+_DownwashSource = TypedDict(
+    "_DownwashSource",
+    {"surface": str, "from": str, "average": float, "lowest": float, "highest": float},
+)
+
+# Only with `elements="normalwash"` (T3258).
+class _DownwashKey(TypedDict, total=False):
+    downwash: Optional[list[_DownwashSource]]
+
 class _BodyLoading(TypedDict):
     name: str
     dcp: list[list[float]]
@@ -316,7 +337,22 @@ class _ComparedSurface(_ComparedStrips):
     CL_surface: _Pair
     strip_counts: _StripCounts
 
-class _Compared(TypedDict):
+_DownwashPair = TypedDict(
+    "_DownwashPair",
+    {
+        "surface": str,
+        "from": str,
+        "first": Optional[float],
+        "second": Optional[float],
+        "change": Optional[float],
+    },
+)
+
+# Only with both solved with `elements="normalwash"` (T3269).
+class _ComparedDownwash(TypedDict, total=False):
+    downwash: list[_DownwashPair]
+
+class _Compared(_ComparedDownwash):
     first: _ComparedCase
     second: _ComparedCase
     state: dict[str, _Pair]
@@ -355,7 +391,7 @@ class _ComparedTables(TypedDict):
     only_first: list[str]
     only_second: list[str]
 
-class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _WholeAnglesKey, _WholeAngleTrimKey, _BodiesKey):
+class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _WholeAnglesKey, _WholeAngleTrimKey, _BodiesKey, _DownwashKey):
     case: int
     title: str
     configuration: str
@@ -1254,6 +1290,7 @@ def derivatives(
     case: int = 1,
     *,
     axes: Literal["stability", "mixed"] = "stability",
+    by_surface: bool = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -1278,6 +1315,7 @@ def derivatives(
     case: int = 1,
     *,
     axes: Literal["body"],
+    by_surface: Literal[False] = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -1302,6 +1340,7 @@ def derivatives(
     case: Optional[Sequence[int]],
     *,
     axes: Literal["stability", "mixed"] = "stability",
+    by_surface: bool = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -1327,6 +1366,7 @@ def derivatives(
     case: Optional[Sequence[int]],
     *,
     axes: Literal["body"],
+    by_surface: Literal[False] = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -2197,7 +2237,16 @@ def locus(
     profile_drag: bool = True,
     body_velocity: bool = False,
     trim_each: bool = False,
+    eig: Optional[_Path] = None,
+    force: bool = False,
 ) -> dict[str, Any]: ...
+def write_eig(
+    answers: Union[_ModesCase, _PolarModesCase, Sequence[_ModesCase], Sequence[_PolarModesCase]],
+    path: _Path,
+    *,
+    title: str = "",
+    force: bool = False,
+) -> None: ...
 def write_csv(columns: _Columns, path: _Path, *, force: bool = False) -> None: ...
 def compare_tables(first: Union[_Path, _Columns], second: Union[_Path, _Columns]) -> _ComparedTables: ...
 @overload

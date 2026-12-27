@@ -370,7 +370,7 @@ fn derivatives_are_volar_derivs_json_and_the_panel_fixtures() {
         );
         let out = Command::new(env!("CARGO_BIN_EXE_volar"))
             .current_dir(runs_dir())
-            .arg("derivs")
+            .args(["derivs", "--by-surface"])
             .arg(served_path(name))
             .args(["--case", &case.to_string(), "--json", "--quiet"])
             .output()
@@ -645,10 +645,11 @@ fn a_cl_target_is_volar_trim_cl_and_derivs_at_its_state() {
             "{name}"
         );
         let mut derivs = common("derivs");
+        derivs.push("--by-surface".to_string());
         derivs.extend(volar_lsp::run::trimmed_state(&got["result"]));
         assert_eq!(got["derivatives"], volar(&derivs), "{name}");
         // At another state than the run case's own: other derivatives.
-        let own = volar(&common("derivs"));
+        let own = volar(&[common("derivs"), vec!["--by-surface".to_string()]].concat());
         assert_ne!(got["derivatives"], own, "{name}");
     }
 }
@@ -712,6 +713,7 @@ fn velocity_and_zero_moment_targets_are_volar_trim() {
         trim.extend(extra.iter().map(|a| a.to_string()));
         assert_eq!(got["result"], volar(&trim), "{params}");
         let mut derivs = common("derivs");
+        derivs.push("--by-surface".to_string());
         derivs.extend(volar_lsp::run::trimmed_state(&got["result"]));
         assert_eq!(got["derivatives"], volar(&derivs), "{params}");
     }
@@ -740,14 +742,30 @@ fn velocity_and_zero_moment_targets_are_volar_trim() {
         assert!(at.iter().any(|a| a == flag), "{flag} in {at:?}");
     }
     let bd_file = served_path("bd").display().to_string();
-    let mut derivs: Vec<String> = ["derivs", &bd_file, "--case", "2", "--json", "--quiet"]
-        .map(String::from)
-        .to_vec();
+    let mut derivs: Vec<String> = [
+        "derivs",
+        "--by-surface",
+        &bd_file,
+        "--case",
+        "2",
+        "--json",
+        "--quiet",
+    ]
+    .map(String::from)
+    .to_vec();
     derivs.extend(at);
     assert_eq!(got["derivatives"], volar(&derivs));
-    let mut own: Vec<String> = ["derivs", &bd_file, "--case", "2", "--json", "--quiet"]
-        .map(String::from)
-        .to_vec();
+    let mut own: Vec<String> = [
+        "derivs",
+        "--by-surface",
+        &bd_file,
+        "--case",
+        "2",
+        "--json",
+        "--quiet",
+    ]
+    .map(String::from)
+    .to_vec();
     own.extend([
         "--alpha".to_string(),
         format!("{}", got["result"]["cases"][0]["state"]["alpha"]),
@@ -1020,6 +1038,7 @@ fn an_unsaved_run_editor_runs() {
             .args(["--case", &case.to_string(), "--json", "--quiet", "--run"])
             .arg(&saved_copy)
             .args((command == "modes").then_some("--cg-margin"))
+            .args((command == "derivs").then_some("--by-surface"))
             .args((command == "shear").then_some("--torsion"))
             .output()
             .unwrap();
@@ -1142,6 +1161,7 @@ fn an_unsaved_mass_editor_runs() {
             .arg(&path)
             .args(["--case", "1", "--json", "--quiet"])
             .args((command == "modes").then_some("--cg-margin"))
+            .args((command == "derivs").then_some("--by-surface"))
             .args(extra);
         if let Some(m) = mass {
             c.arg("--mass").arg(m);
@@ -1624,7 +1644,8 @@ fn conditions_go_to_volar_modes() {
 /// T3250: `"downwash": true` adds `--elements=normalwash` to the solve or the
 /// trim, beside `forces` too, and nothing without it. The panel's fixture
 /// crates/volar-lsp/tests/run/b737-downwash.json is b737's case 1 with two
-/// vortices along the chord: what the Downwash by source table reads.
+/// vortices along the chord: what the Downwash by source table reads, and the
+/// strips' lists that its numbers are the averages of.
 #[test]
 fn downwash_is_the_normalwash_of_the_strips() {
     let dir = std::env::temp_dir().join(format!("volar-lsp-wash-{}", volar_testdata::test_id()));
@@ -1702,7 +1723,8 @@ fn downwash_is_the_normalwash_of_the_strips() {
                    "name": f["name"], "strips": strips})
         })
         .collect();
-    let fixture_now = json!({"cases": [{"surfaces": surfaces}]});
+    let downwash = &fixture_now["cases"][0]["downwash"];
+    let fixture_now = json!({"cases": [{"downwash": downwash, "surfaces": surfaces}]});
     let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../volar-lsp/tests/run/b737-downwash.json");
     if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
@@ -2074,7 +2096,7 @@ fn section_polars_go_to_every_command() {
     let (got, plain) = (ask(with.clone()), ask(all.clone()));
     assert_eq!(got["result"], cli(&["solve", side]));
     assert_eq!(got["result"]["polars"], json!("test.polars"));
-    assert_eq!(got["derivatives"], cli(&["derivs", side]));
+    assert_eq!(got["derivatives"], cli(&["derivs", "--by-surface", side]));
     assert_eq!(got["modes"], cli(&["modes", side, "--cg-margin"]));
     assert_eq!(got["shear"], cli(&["shear", side, "--torsion"]));
     assert!(!plain["convergence"].is_null(), "{plain}");
@@ -2107,7 +2129,13 @@ fn section_polars_go_to_every_command() {
     std::fs::write(&state, want.to_string()).unwrap();
     assert_eq!(
         got["derivatives"],
-        cli(&["derivs", side, "--state-from", state.to_str().unwrap()])
+        cli(&[
+            "derivs",
+            "--by-surface",
+            side,
+            "--state-from",
+            state.to_str().unwrap()
+        ])
     );
     // T3201: the shear and bending curves of a trim, with each kind of target.
     for (more, targets) in [
@@ -2237,7 +2265,10 @@ fn force_options_go_to_the_commands_that_take_them() {
         got["result"]["force_options"],
         json!({"trailing_legs": true, "profile_drag": false, "body_velocity": true})
     );
-    assert_eq!(got["derivatives"], cli(&["derivs", "--case=1"], &every));
+    assert_eq!(
+        got["derivatives"],
+        cli(&["derivs", "--by-surface", "--case=1"], &every)
+    );
     assert_ne!(got["derivatives"], without["derivatives"]);
     assert_eq!(
         got["modes"],
@@ -2265,7 +2296,7 @@ fn force_options_go_to_the_commands_that_take_them() {
     let from = format!("--state-from={}", state.display());
     assert_eq!(
         got["derivatives"],
-        cli(&["derivs", "--case=1", &from], &every)
+        cli(&["derivs", "--by-surface", "--case=1", &from], &every)
     );
     let got = ask(roots, json!({ "forceOptions": every }));
     assert_eq!(got["result"], cli(&["modes"], &every));

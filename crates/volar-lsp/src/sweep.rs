@@ -89,7 +89,8 @@ pub fn sweep_fixes(
     let names = column_names();
     let all: Vec<&str> = names.iter().map(String::as_str).collect();
     for (name, &line) in s.columns.iter().zip(&s.column_lines) {
-        if !names.contains(name) && in_range(line - 1) {
+        let known = names.contains(name) || volar_io::sweep::part_column(name).is_some();
+        if !known && in_range(line - 1) {
             out.extend(fixes_at(
                 &lines,
                 (line - 1, line - 1),
@@ -101,6 +102,23 @@ pub fn sweep_fixes(
         }
     }
     let model = read_model(&s, path);
+    // T3259: a column about a surface that the model does not have.
+    let of_model = (model.as_ref()).map_or(Vec::new(), volar_io::sweep::part_columns);
+    let near: Vec<&str> = of_model.iter().map(String::as_str).collect();
+    for (name, &line) in s.columns.iter().zip(&s.column_lines) {
+        let error = (model.as_ref()).and_then(|m| volar_io::sweep::part_column_error(m, name));
+        if error.is_some() && in_range(line - 1) {
+            let meant = volar_io::sweep::column_meant(name, &near);
+            out.extend(fixes_at(
+                &lines,
+                (line - 1, line - 1),
+                name,
+                (&of_model, meant),
+                uri,
+                &published,
+            ));
+        }
+    }
     let place = (&*lines, uri, &*published);
     out.extend(parameter_fixes(&s, path, model.as_ref(), place, &in_range));
     // T2341: a run case the run file lacks: change it to the last one.
@@ -944,8 +962,8 @@ pub fn sweep_path_completion(
         return Vec::new();
     }
     if columns {
-        return column_names()
-            .into_iter()
+        let of_model = (model.as_ref()).map_or(Vec::new(), volar_io::sweep::part_columns);
+        return (column_names().into_iter().chain(of_model))
             .map(|c| lsp_types::CompletionItem {
                 detail: Some(column_meaning(&c)),
                 label: c,
@@ -2814,7 +2832,7 @@ fn mass_fixes(
     let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
         return Vec::new();
     };
-    let modes = &column_names()[16..];
+    let modes = &column_names()[OTHER_COLUMNS..];
     let wanted = s
         .columns
         .iter()
@@ -3388,6 +3406,12 @@ fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, 
         let message = volar_io::sweep::lag_pair_error(&avl, pair)?;
         Some((line, message))
     });
+    // T3259, T3277: the names in the columns about one surface.
+    let columns = s.columns.iter().zip(&s.column_lines);
+    let columns = columns.filter_map(|(c, &line)| {
+        let message = volar_io::sweep::part_column_error(&avl, c)?;
+        Some((line, message))
+    });
     // T3242: header values that the base run case holds its own of.
     let run = holding_run(s, path);
     let paths = (s.parameters.iter().map(|p| (&p.path, p.line)))
@@ -3396,7 +3420,8 @@ fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, 
         let message = volar_io::sweep::held_refusal(p, s.case.unwrap_or(1), run.as_deref()?)?;
         Some((line, message))
     });
-    (model.chain(derived).chain(plain).chain(lagged).chain(held)).collect()
+    let named = model.chain(derived).chain(plain).chain(lagged);
+    named.chain(columns).chain(held).collect()
 }
 
 /// The mass and run files `volar sweep` reads for the sweep at `path`
@@ -3477,16 +3502,28 @@ fn all_cases(
     answer["cases"].as_array().cloned().unwrap_or_default()
 }
 
+/// T3259: [`column_names`] and the columns about one surface of the model that
+/// the sweep `s` at `path` names, when it reads.
+fn columns_of(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
+    let model = read_model(s, path);
+    let of_model = model.as_ref().map(volar_io::sweep::part_columns);
+    let mut names = column_names();
+    names.extend(of_model.unwrap_or_default());
+    names
+}
+
 /// How many of [`column_names`] come before the mode columns.
-const OTHER_COLUMNS: usize = 23;
+const OTHER_COLUMNS: usize = 47;
 
 /// The `[output]` column names `volar sweep` knows (T1753): its outputs and
 /// derivatives (`volar_aero::sweep::OUTPUTS`, `DERIVATIVES`), the moments as
-/// AVL prints them (T2595, `PRINTED_MOMENTS`), `past_mcr` (T2680), the mesh errors (T2828, `MESH_ERRORS`), then the mode
+/// AVL prints them (T2595, `PRINTED_MOMENTS`), `past_mcr` (T2680), the mesh errors (T2828, `MESH_ERRORS`), the other
+/// derivatives (T3280, `MORE_DERIVATIVES`), then the mode
 /// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap`, `sp_level`, `dutch_roll.phi_beta`, `dutch_roll.omega2_phi_beta`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level` and `roll_spiral_level`); a test
-/// checks they are the CLI's.
+/// checks they are the CLI's. The columns about one surface of the model
+/// (`volar_io::sweep::part_columns`, T3259, T3277) are not among them.
 pub fn column_names() -> Vec<String> {
-    const OUTPUTS: [&str; OTHER_COLUMNS] = [
+    const OUTPUTS: [&str; 23] = [
         "CL",
         "CD",
         "CY",
@@ -3520,7 +3557,10 @@ pub fn column_names() -> Vec<String> {
         "roll_spiral",
     ];
     const QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
-    let mut out: Vec<String> = OUTPUTS.iter().map(|c| (*c).to_string()).collect();
+    let more = &volar_io::sweep::MORE_DERIVATIVES;
+    let mut out: Vec<String> = (OUTPUTS.iter().chain(more))
+        .map(|c| (*c).to_string())
+        .collect();
     for m in MODES {
         out.extend(QUANTITIES.iter().map(|q| format!("{m}.{q}")));
     }
@@ -3543,10 +3583,38 @@ pub fn column_names() -> Vec<String> {
     out
 }
 
+/// T3277: `dCm/dalpha, per radian`: one of `volar_io::sweep::PART_DERIVATIVES`
+/// by its index.
+fn derivative_meaning(k: usize) -> String {
+    let coefficient = &volar_io::sweep::PART_DERIVATIVES[k][..2];
+    let by = [
+        "dalpha, per radian",
+        "dbeta, per radian",
+        "d(pb/2V)",
+        "d(qc/2V)",
+        "d(rb/2V)",
+    ][k % 5];
+    format!("d{coefficient}/{by}")
+}
+
 /// What an `[output]` column of [`column_names`] holds (T2284), in one
 /// line, as the completion's detail.
 #[must_use]
 pub fn column_meaning(column: &str) -> String {
+    // T3259, T3277.
+    if let Some((value, name)) = volar_io::sweep::part_column(column) {
+        let volar_io::sweep::PartValue::Derivative(k) = value else {
+            return format!(
+                "the flow that `{name}` gets from the other surfaces and the bodies, degrees along its own normal (negative for a downwash)"
+            );
+        };
+        let what = derivative_meaning(k);
+        return format!("what `{name}` adds to {what}");
+    }
+    let derivatives = volar_io::sweep::PART_DERIVATIVES;
+    if let Some(k) = derivatives.iter().position(|d| *d == column) {
+        return derivative_meaning(k);
+    }
     let fixed = match column {
         "CL" => "the lift coefficient",
         "CD" => "the drag coefficient",
@@ -3558,12 +3626,6 @@ pub fn column_meaning(column: &str) -> String {
         "CDff" => "the Trefftz-plane induced drag coefficient",
         "CYff" => "the Trefftz-plane side-force coefficient",
         "e" => "the span efficiency",
-        "CLa" => "dCL/dalpha, per radian",
-        "CYb" => "dCY/dbeta, per radian",
-        "Clp" => "dCl/d(pb/2V)",
-        "Cmq" => "dCm/d(qc/2V)",
-        "Cnr" => "dCn/d(rb/2V)",
-        "Cma" => "dCm/dalpha, per radian",
         // T2595.
         "Cl_std" => "the rolling-moment coefficient in body axes, x forward (AVL's Cltot)",
         "Cl_stab" => {
@@ -4101,15 +4163,18 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
             let names = column_names();
             let all: Vec<&str> = names.iter().map(String::as_str).collect();
             // T1943: every such column, each on its line.
-            for k in (0..s.columns.len()).filter(|&k| !names.contains(&s.columns[k])) {
+            let unknown =
+                |c: &String| !names.contains(c) && volar_io::sweep::part_column(c).is_none();
+            for k in (0..s.columns.len()).filter(|&k| unknown(&s.columns[k])) {
                 d.push(diagnostics::line_diagnostic(
                     text,
                     s.column_lines[k],
                     DiagnosticSeverity::ERROR,
                     &format!(
-                        "[output] column `{}` is none of {} and the mode columns {}{}",
+                        "[output] column `{}` is none of {}, {} and the mode columns {}{}",
                         s.columns[k],
                         names[..OTHER_COLUMNS].join(", "),
+                        volar_io::sweep::PART_COLUMNS,
                         names[OTHER_COLUMNS..].join(", "),
                         volar_io::sweep::column_hint(&s.columns[k], &all)
                     ),
@@ -4168,7 +4233,7 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
             }
             // T1923: a mode column when no mass file reads (with a path),
             // as `volar sweep` refuses it; T1943: every one, each on its line.
-            let modes = &column_names()[16..];
+            let modes = &column_names()[OTHER_COLUMNS..];
             let no_mass = path.is_some() && !mass;
             for k in (0..s.columns.len()).filter(|&k| no_mass && modes.contains(&s.columns[k])) {
                 d.push(diagnostics::line_diagnostic(
@@ -4341,7 +4406,7 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                     .into_iter()
                     .map(|h| json!({"path": h.path, "swept": h.swept, "sensitivity": h.sensitivity}))
                     .collect::<Vec<_>>(),
-                "columns": column_names(),
+                "columns": columns_of(&s, path),
                 // Without a path nothing is known about the files.
                 "uses": path.map(|_| json!({"mass": uses[0].as_ref().map(|p| p.display().to_string()),
                          "run": uses[1].as_ref().map(|p| p.display().to_string())})),

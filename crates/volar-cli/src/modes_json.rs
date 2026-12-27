@@ -954,6 +954,8 @@ pub struct FileCase {
     pub controls: Vec<String>,
     /// The `.run` file's name for the messages.
     pub run_name: String,
+    /// The configuration's title.
+    pub title: String,
     /// The texts beside the JSON of [`file_cases_json_with`].
     pub notes: Vec<String>,
 }
@@ -1010,6 +1012,7 @@ fn file_case(
                 case: cs,
                 controls: names.iter().map(ToString::to_string).collect(),
                 run_name: files.loaded.run_name.clone(),
+                title: files.loaded.file.header.title.clone(),
             };
             Ok((files, built))
         }

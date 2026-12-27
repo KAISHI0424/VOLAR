@@ -69,6 +69,7 @@ function zipList(files: Readonly<Record<string, number>>): Buffer {
   const entries = Object.entries(files).map(([name, size]) => {
     const entry = Buffer.alloc(46 + Buffer.byteLength(name));
     entry.write("PK\x01\x02", "latin1");
+    entry.writeUInt32LE(size, 20);
     entry.writeUInt32LE(size, 24);
     entry.writeUInt16LE(Buffer.byteLength(name), 28);
     entry.write(name, 46);
@@ -102,7 +103,25 @@ test("check-vsix.mjs refuses a package that lacks a file or has one too many", (
     const r = spawnSync(process.execPath, [script, file, ...programs], { encoding: "utf8" });
     return [r.status, r.stdout, r.stderr].map((x) => (typeof x === "string" ? x.replaceAll(file, "a.vsix") : x));
   };
-  assert.deepStrictEqual(check(good, "volar"), [0, "a.vsix: 11 files\na.vsix: extension/server/volar, 7 bytes\n", ""]);
+  assert.deepStrictEqual(check({ ...good, "extension/README.md": 30 }, "volar"), [
+    0,
+    "a.vsix: 12 files, 120 bytes without the programs, the largest README.md 30, extension.vsixmanifest 9, " +
+      "[Content_Types].xml 9, package.json 9, dist/extension.js 9\na.vsix: extension/server/volar, 7 bytes\n",
+    "",
+  ]);
+  // T3149: the programs may grow; the rest by a tenth.
+  const most = Math.floor(1.1 * 929_040) - 90;
+  const grown = (n: number) => ({ ...good, "extension/server/volar": 9e7, "extension/media/a.png": n });
+  assert.strictEqual(check(grown(most), "volar")[0], 0);
+  for (const n of [most + 1, 1.9e6]) {
+    assert.deepStrictEqual(check(grown(n), "volar"), [
+      1,
+      "",
+      `a.vsix: ${n + 90} bytes without the programs, the largest media/a.png ${n}, extension.vsixmanifest 9, ` +
+        "[Content_Types].xml 9, package.json 9, dist/extension.js 9; that is over a tenth more than the 929040 " +
+        "in check-vsix.mjs\n",
+    ]);
+  }
   assert.deepStrictEqual(check(good, "volar", "volar-lsp"), [1, "", "a.vsix: no volar-lsp in extension/server/\n"]);
   assert.deepStrictEqual(check({ ...good, "extension/out/vendor/three/LICENSE": 0 }, "volar"), [
     1,

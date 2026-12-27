@@ -177,6 +177,13 @@
             }
           ]
         },
+        "by_surface": {
+          "description": "Only with --by-surface (T3272): what each surface with its mirror image, and then each body, adds to the case's derivatives; the parts add up to them. A surface with NOLOAD has no part",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/st_part"
+          }
+        },
         "alpha_dot": {
           "description": "volar derivs --alpha-dot --json (T1115): VOLAR's alpha-dot (per alpha-dot Cref/2V) and beta-dot (per beta-dot Bref/2V) derivatives in ST's axes, as the text's block prints them.",
           "type": "object",
@@ -884,6 +891,103 @@
         "Cn",
         "CDff",
         "e"
+      ],
+      "additionalProperties": false
+    },
+    "st_part": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The surface's or the body's name in the .avl file",
+          "type": "string"
+        },
+        "kind": {
+          "description": "Whether the part is a surface's or a body's",
+          "enum": [
+            "surface",
+            "body"
+          ]
+        },
+        "derivatives": {
+          "description": "The part's share of the derivatives with respect to the angles and rates",
+          "$ref": "#/$defs/st_derivatives"
+        },
+        "controls": {
+          "description": "The part's share of the derivatives with respect to each control, in the .avl file's order",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/st_part_variable"
+          }
+        },
+        "designs": {
+          "description": "The part's share of the derivatives with respect to each design variable, in the .avl file's order",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/st_part_variable"
+          }
+        },
+        "neutral_point_without": {
+          "description": "The x of the neutral point that is left without this part's CLa and Cma, the other parts as they are (T3275), the geometry's length unit: the case's neutral_point minus this is how far aft the part moves it; null when no lift slope is left",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/float"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "derivatives",
+        "controls",
+        "designs",
+        "neutral_point_without"
+      ],
+      "additionalProperties": false
+    },
+    "st_part_variable": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The control's or design variable's name",
+          "type": "string"
+        },
+        "CL": {
+          "description": "The lift coefficient per degree of a control, or per unit of a design variable",
+          "$ref": "#/$defs/float"
+        },
+        "CY": {
+          "description": "The side force coefficient, positive right, per degree of a control, or per unit of a design variable",
+          "$ref": "#/$defs/float"
+        },
+        "CD": {
+          "description": "The drag coefficient per degree of a control, or per unit of a design variable",
+          "$ref": "#/$defs/float"
+        },
+        "Cl": {
+          "description": "The rolling moment coefficient, positive right wing down, per degree of a control, or per unit of a design variable (ST: about the stability x axis; SM: the body x axis)",
+          "$ref": "#/$defs/float"
+        },
+        "Cm": {
+          "description": "The pitching moment coefficient, positive nose up, per degree of a control, or per unit of a design variable",
+          "$ref": "#/$defs/float"
+        },
+        "Cn": {
+          "description": "The yawing moment coefficient, positive nose right, per degree of a control, or per unit of a design variable (ST: about the stability z axis; SM: the body z axis)",
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "name",
+        "CL",
+        "CY",
+        "CD",
+        "Cl",
+        "Cm",
+        "Cn"
       ],
       "additionalProperties": false
     },

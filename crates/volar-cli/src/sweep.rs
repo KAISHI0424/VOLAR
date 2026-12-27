@@ -355,7 +355,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     let (sweep, model, mass, run) = match checked(path) {
         Ok(c) => c,
         Err(all) => {
-            for message in &all {
+            for message in volar_cli::sweep_trims::refusal_lines(all) {
                 eprintln!("volar check: {message}");
             }
             return ExitCode::FAILURE;
@@ -512,7 +512,8 @@ fn print_mach_warnings(who: &str, sweep: &volar_io::sweep::SweepFile, points: &[
 /// `refusals`, the first one `refusal`.
 pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     let refused = |first: String| {
-        for message in volar_cli::sweep_trims::every_refusal(path, first) {
+        let all = volar_cli::sweep_trims::every_refusal(path, first);
+        for message in volar_cli::sweep_trims::refusal_lines(all) {
             eprintln!("volar sweep: {message}");
         }
         ExitCode::FAILURE

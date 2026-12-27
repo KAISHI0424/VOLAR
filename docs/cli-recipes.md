@@ -123,6 +123,50 @@ $ volar solve vanilla.avl --case 2-4 --json --output cases.json
 $ volar derivs vanilla.avl --body --case 1,3
 ```
 
+## Which surface makes the airplane stable?
+
+`volar derivs --by-surface` splits every derivative into what each surface
+(with its mirror image) and each body adds, a table per coefficient under the
+listing. The last one, `Cn'`, says on AVL's b737.avl that the fin alone turns
+the airplane into the wind:
+
+```console
+$ volar derivs b737.avl --by-surface
+```
+
+```text
+  Cn'                    alpha       beta      pb/2V      qc/2V      rb/2V       slat       flap    aileron   elevator     rudder
+  Wing                0.000000  -0.004617  -0.039983   0.000000  -0.002428   0.000000   0.000000  -0.000106   0.000000   0.000000
+  Stab                0.000000  -0.001463   0.004130   0.000000  -0.000740   0.000000   0.000000  -0.000013   0.000000  -0.000328
+  Fin                 0.000000   0.376792   0.018918   0.000000  -0.375064   0.000000   0.000000   0.000151   0.000000   0.004550
+  Fuselage H          0.000000   0.000002   0.000738   0.000000   0.000132   0.000000   0.000000   0.000000   0.000000   0.000000
+  Fuselage V Bottom   0.000000  -0.082798  -0.005581   0.000000  -0.013250   0.000000   0.000000   0.000008   0.000000  -0.000007
+  Fuselage V Top      0.000000  -0.007217  -0.008891   0.000000  -0.088868   0.000000   0.000000   0.000014   0.000000   0.000148
+  Nacelle             0.000000  -0.037738   0.003848   0.000000  -0.008285   0.000000   0.000000   0.000001   0.000000  -0.000001
+  all of them         0.000000   0.242960  -0.026822   0.000000  -0.488504   0.000000   0.000000   0.000054   0.000000   0.004362
+```
+
+By `beta`, the fuselage and the nacelles take a third of what the fin gives.
+The `Cm` table shows the same for the pitch, and the end of the listing how
+far each part moves the neutral point:
+
+```text
+  Neutral point 68.108782: where it is without each part's CLa and Cma, and how far aft the part moves it
+                    Xnp without   moves aft   % of Cref
+  Wing                74.841488   -6.732706      -61.21
+  Stab                61.114053    6.994729       63.59
+  Fin                 68.108782    0.000000        0.00
+  Fuselage H          71.503869   -3.395087      -30.86
+  Fuselage V Bottom   68.108782    0.000000        0.00
+  Fuselage V Top      68.108782    0.000000        0.00
+  Nacelle             69.289660   -1.180878      -10.74
+```
+
+The tail moves it aft by 64 % of the chord, the fuselage and the nacelles
+move it forward by 31 and 11 %. With `--json` each
+case has the parts as `by_surface`
+([cli-json.md](cli-json.md#volar-derivs---json-fileavl-t735)).
+
 ## Write AVL's machine-readable files and compare them
 
 `--mrf` writes the files AVL's MRF menu writes. `volar diff-mrf` compares
@@ -334,7 +378,30 @@ the turned rudder 2.2 of the fin's 5. Each surface's averages add up to
 0, since no flow goes through it, and a mirrored half has rows of its own only
 where it sees another flow. VS Code has the same as **VOLAR: Show Downwash by
 Source**; with `--json` there is a number per vortex
-([cli-json.md](cli-json.md#what-a-tails-downwash-comes-from-t3237)).
+([cli-json.md](cli-json.md#what-a-tails-downwash-comes-from-t3237)), and
+`volar compare` puts two such files' averages side by side, to see what moving
+the wing or the tail changed.
+
+Two solves a degree apart, with the elevator held, give the downwash slope,
+the d(epsilon)/d(alpha) of a tail volume estimate:
+
+```console
+$ volar solve bd.avl --alpha 2 --control elevator=0 --elements=normalwash --json --output alpha-2.json
+$ volar solve bd.avl --alpha 3 --control elevator=0 --elements=normalwash --json --output alpha-3.json
+$ volar compare alpha-3.json alpha-2.json
+```
+
+```text
+Downwash by source (deg)                      first      second      change
+  Horizontal tail from the flight speed     2.99863     1.99959    +0.99904
+  Horizontal tail from WING                -2.19758    -1.92311    -0.27447
+  Horizontal tail from itself              -0.80082    -0.07611    -0.72471
+```
+
+The wing's downwash grows by 0.27 degrees per degree, so the tail keeps 0.73
+of the change of its angle, and of its lift slope: its `CL_surface` grows by
+0.0538 in this comparison, and by 0.0740 in one of the same tail without the
+wing.
 
 ## Quiet runs in scripts
 

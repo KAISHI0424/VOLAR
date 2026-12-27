@@ -90,6 +90,12 @@ pub struct SweepRow {
 pub use volar_io::sweep::MESH_ERRORS;
 /// The column of [`SweepRow::past_mcr`], the last before `error`.
 pub use volar_io::sweep::PAST_MCR;
+/// The columns about one surface or body: the flow that it gets from the
+/// others (T3259) and its part of a derivative (T3277); and the derivatives of
+/// the whole airplane that are not among [`DERIVATIVES`] (T3280).
+pub use volar_io::sweep::{
+    MORE_DERIVATIVES, PART_COLUMNS, PART_DERIVATIVES, PartValue, part_column,
+};
 
 /// The header of a table with `n_controls` controls: `alpha,beta,wx,wy,wz`,
 /// `d1` to `dN`, [`OUTPUTS`], [`DERIVATIVES`] when `derivatives`,
@@ -780,8 +786,8 @@ pub enum SweepFileError {
     /// A parameter name ([`bind_points`]).
     Bind(BindError),
     /// An `[output]` column that is none of [`OUTPUTS`], [`DERIVATIVES`],
-    /// [`PRINTED_MOMENTS`], [`PAST_MCR`], [`MESH_ERRORS`] and
-    /// [`MODE_COLUMNS`], and its line.
+    /// [`PRINTED_MOMENTS`], [`PAST_MCR`], [`MESH_ERRORS`], [`MORE_DERIVATIVES`],
+    /// [`PART_COLUMNS`]'s kind and [`MODE_COLUMNS`], and its line.
     Column {
         /// The column's name.
         name: String,
@@ -796,12 +802,20 @@ impl std::fmt::Display for SweepFileError {
             Self::Bind(e) => e.fmt(f),
             Self::Column { name, line } => {
                 let (past, errors) = ([PAST_MCR], MESH_ERRORS);
-                let others =
-                    [&OUTPUTS[..], &DERIVATIVES, &PRINTED_MOMENTS, &past, &errors].concat();
+                let others = [
+                    &OUTPUTS[..],
+                    &DERIVATIVES,
+                    &PRINTED_MOMENTS,
+                    &past,
+                    &errors,
+                    &MORE_DERIVATIVES,
+                ]
+                .concat();
                 let all = [&others[..], &MODE_COLUMNS].concat();
                 write!(
                     f,
-                    "line {line}: [output] column `{name}` is none of {} and the mode columns {}{}",
+                    "line {line}: [output] column `{name}` is none of {}, {PART_COLUMNS} and the \
+                     mode columns {}{}",
                     others.join(", "),
                     MODE_COLUMNS.join(", "),
                     volar_io::sweep::column_hint(name, &all)
@@ -1335,15 +1349,76 @@ fn models_csv(
     ))
 }
 
+/// T3259, T3277: the cells of the `wanted` columns about one surface or body
+/// ([`part_column`]), or without a name about the whole airplane (T3280), at
+/// the solved `state` (its point, design changes and solution).
+fn part_cells<'a>(
+    wanted: impl Iterator<Item = (PartValue, Option<&'a str>)> + Clone,
+    (file, mesh): (&volar_io::avl::AvlFile, &volar_geom::mesh::Mesh),
+    prepared: &crate::Prepared,
+    (point, deldes, solution): (&OperatingPoint, &[f64], &Solution),
+    axes: AxisOptions,
+) -> Result<Vec<String>, SolveError> {
+    use crate::dermats::{force_derivatives, moment_derivatives, stability_rates};
+    let any = |downwash: bool| {
+        (wanted.clone())
+            .any(|(value, name)| name.is_some() && (value == PartValue::Downwash) == downwash)
+    };
+    let flow = (any(true))
+        .then(|| prepared.normalwash_parts(mesh, point, deldes))
+        .transpose()?;
+    let shares = any(false).then(|| solution.shares(&file.header, mesh));
+    let refs = crate::exec::references(&file.header);
+    let dir = axes.dir();
+    let fs = crate::vinfab(point.alpha, point.beta);
+    let rates = stability_rates(point.wrot, point.alpha, dir);
+    let own = |s: &crate::Share| match *s {
+        crate::Share::Surface(k) => mesh.surfaces[k].name.trim(),
+        crate::Share::Body(k) => mesh.bodies[k].name.trim(),
+    };
+    let derivative = |t: &crate::Totals, d: usize| {
+        let f = force_derivatives(t, &fs, &rates, refs);
+        let m = moment_derivatives(t, &fs, &rates, point.alpha, dir, refs);
+        let by = [f.cl, f.cy, f.cd, m.cl, m.cm, m.cn][d / 5];
+        [by.alpha, by.beta, by.p, by.q, by.r][d % 5]
+    };
+    // The names are the model's (`check_surfaces`): NaN stands for one whose
+    // share the totals leave out.
+    let part = |value: PartValue, name: &str| match value {
+        PartValue::Downwash => {
+            let at = (0..mesh.surfaces.len())
+                .find(|&k| mesh.image_of(k).is_none() && mesh.surfaces[k].name.trim() == name);
+            (at.zip(flow.as_ref())).map_or(f64::NAN, |(k, f)| f.from_others(mesh, k))
+        }
+        PartValue::Derivative(d) => {
+            let share = shares.iter().flatten().find(|(s, _)| own(s) == name);
+            // Without the sign of a part that adds nothing.
+            share.map_or(f64::NAN, |(_, t)| derivative(t, d) + 0.0)
+        }
+    };
+    let value = |(value, name): (PartValue, Option<&str>)| match (value, name) {
+        (PartValue::Derivative(d), None) => derivative(&solution.totals, d),
+        (PartValue::Downwash, None) => f64::NAN,
+        (value, Some(name)) => part(value, name),
+    };
+    Ok(wanted.map(|w| value(w).to_string()).collect())
+}
+
 /// T2764: refuses a `lag_pairs` name the model `file` has no surface for,
-/// with the pair's line.
-fn check_lag_pairs(
+/// with the pair's line; T3259, T3277: and such a column about one
+/// surface.
+fn check_surfaces(
     sweep: &volar_io::sweep::SweepFile,
     file: &volar_io::avl::AvlFile,
 ) -> Result<(), SweepFileError> {
     let pairs = sweep.mode_system.lag_pairs.iter();
     for (pair, &line) in pairs.zip(&sweep.lag_pair_lines) {
         if let Some(message) = volar_io::sweep::lag_pair_error(file, pair) {
+            return Err(SweepFileError::Bind(BindError { line, message }));
+        }
+    }
+    for (column, &line) in sweep.columns.iter().zip(&sweep.column_lines) {
+        if let Some(message) = volar_io::sweep::part_column_error(file, column) {
             return Err(SweepFileError::Bind(BindError { line, message }));
         }
     }
@@ -2018,6 +2093,10 @@ pub(crate) fn run_file_value(
 /// state solved again at twice the vortex counts
 /// ([`crate::convergence::Doubled`], set up once for the points that share a
 /// setup, T2829), so such a sweep takes several times as long; a point whose mesh can't have them fails.
+/// After them stand the [`PART_COLUMNS`] in the file's order:
+/// [`crate::lag::NormalwashParts::from_others`] of a surface (T3259) and what a
+/// surface with its image or a body adds to a derivative of the `ST` listing
+/// (T3277, [`Solution::shares`]).
 ///
 /// With `polars` (T2992, the `[sweep]` keys `polars`, `karman_tsien` and
 /// `wave_drag`) every point is trimmed with the section polars' drag and
@@ -2090,7 +2169,7 @@ fn trimmed_csv(
         polars_need_trim(sweep)?;
     }
     let sens_paths = sensitivity_paths(sweep, file)?;
-    check_lag_pairs(sweep, file)?;
+    check_surfaces(sweep, file)?;
     // T1905: the category and class of the level columns.
     let hq = sweep.hq.as_ref().map(|(a, b)| hq_names(a, b));
     // T1554: the mode columns, apart from the other outputs.
@@ -2105,9 +2184,23 @@ fn trimmed_csv(
         .unwrap_or(crate::compress::KAPPA_CONVENTIONAL);
     // T2828: the mesh errors asked for, by index in `MESH_ERRORS`.
     let mut mesh_errors = Vec::new();
+    // T3259, T3277: the columns about one surface or body, and (T3280) the
+    // whole airplane's derivatives beside `DERIVATIVES`.
+    let mut parts = Vec::new();
     for (c, &line) in sweep.columns.iter().zip(&sweep.column_lines) {
         if let Some(k) = MESH_ERRORS.iter().position(|m| m == c) {
             mesh_errors.push(k);
+            continue;
+        }
+        if let Some((value, name)) = part_column(c) {
+            parts.push((c, (value, Some(name))));
+            continue;
+        }
+        // T3280.
+        if MORE_DERIVATIVES.contains(&c.as_str())
+            && let Some(d) = PART_DERIVATIVES.iter().position(|d| d == c)
+        {
+            parts.push((c, (PartValue::Derivative(d), None)));
             continue;
         }
         match MODE_COLUMNS.iter().position(|m| m == c) {
@@ -2216,6 +2309,7 @@ fn trimmed_csv(
     for &k in &mesh_errors {
         extra.push(MESH_ERRORS[k].to_string());
     }
+    extra.extend(parts.iter().map(|(c, _)| (*c).clone()));
     extra.extend(wanted_modes.iter().map(|&k| MODE_COLUMNS[k].to_string()));
     // T2602: the trimmed variables' own sensitivities, path by path.
     for (path, _) in &sens_paths {
@@ -2490,6 +2584,14 @@ fn trimmed_csv(
                         Err(e) => return (t.point, Err(e), refs, empty.clone()),
                     }
                 }
+                if !parts.is_empty() {
+                    let wanted = parts.iter().map(|(_, p)| *p);
+                    let state = (&t.point, &deldes[..], &t.solution);
+                    match part_cells(wanted, (edited, mesh), prepared, state, axes) {
+                        Ok(more) => cells.extend(more),
+                        Err(e) => return (t.point, Err(e.to_string()), refs, empty.clone()),
+                    }
+                }
                 if let Some(m) = modes.filter(|_| !wanted_modes.is_empty()) {
                     use volar_io::run::tables::Parameter as P;
                     let mut parval = m.parval;
@@ -2730,6 +2832,31 @@ impl Pick {
     }
 }
 
+/// The refusal ([`SweepFileError::Column`]) of every `[output]` column of
+/// `sweep` that is none of those a sweep knows, in the file's order (T3256).
+/// A run stops at the first.
+#[must_use]
+pub fn column_refusals(sweep: &volar_io::sweep::SweepFile) -> Vec<SweepFileError> {
+    let (past, errors) = ([PAST_MCR], MESH_ERRORS);
+    let known = [
+        &OUTPUTS[..],
+        &DERIVATIVES,
+        &PRINTED_MOMENTS,
+        &past,
+        &errors,
+        &MORE_DERIVATIVES,
+        &MODE_COLUMNS,
+    ]
+    .concat();
+    (sweep.columns.iter().zip(&sweep.column_lines))
+        .filter(|(name, _)| !known.contains(&name.as_str()) && part_column(name).is_none())
+        .map(|(name, &line)| SweepFileError::Column {
+            name: name.clone(),
+            line,
+        })
+        .collect()
+}
+
 /// The `[output]` columns ([`OUTPUTS`] when none are given) and where each
 /// comes from.
 fn output_columns(
@@ -2925,7 +3052,7 @@ impl std::error::Error for SweepCsvError {}
 /// the output columns and each row's numbers (bit for bit, as Rust's
 /// shortest round-trip form writes them) or its error text. The output
 /// columns are the longest run of [`OUTPUTS`], [`DERIVATIVES`],
-/// [`PRINTED_MOMENTS`], [`PAST_MCR`], [`MESH_ERRORS`] and later column names
+/// [`PRINTED_MOMENTS`], [`PAST_MCR`], [`MESH_ERRORS`], `downwash(...)`, `Cma(...)` and later column names
 /// before `error` that leaves at least one parameter column. An error
 /// text keeps any commas it holds (it is the row's last field). A
 /// sensitivity's empty cell in a solved row (T2606: a side of its path
@@ -2974,6 +3101,8 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
             || **c == WAVE_DRAG_COLUMN
             || **c == crate::polar::CLAMPED_COLUMN
             || MESH_ERRORS.contains(*c)
+            || part_column(c).is_some()
+            || MORE_DERIVATIVES.contains(*c)
             || MODE_COLUMNS.contains(*c)
             || trim(c)
             || sensitivity(c)
@@ -4316,7 +4445,7 @@ fn run_parsed(
         })));
     }
     let (case, latin1) = load_model(&model, &mass, &run)?;
-    check_lag_pairs(&sweep, &case.avl).map_err(RunSweepError::Sweep)?;
+    check_surfaces(&sweep, &case.avl).map_err(RunSweepError::Sweep)?;
     let follows = !matches!(case.run, volar_io::case::RunFile::Read { .. });
     check_held(&sweep, &case).map_err(RunSweepError::Sweep)?;
     let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
@@ -4352,13 +4481,16 @@ fn run_parsed(
         }
         None => None,
     };
-    // T2680, T2828: and so do the critical Mach count and the mesh errors.
+    // T2680, T2828, T3259, T3277, T3280: and so do the critical Mach count, the
+    // mesh errors, the columns about one surface and the other derivatives.
     let with_exec = with_modes
         || polars.is_some()
-        || sweep
-            .columns
-            .iter()
-            .any(|c| c == PAST_MCR || MESH_ERRORS.contains(&c.as_str()));
+        || sweep.columns.iter().any(|c| {
+            c == PAST_MCR
+                || MESH_ERRORS.contains(&c.as_str())
+                || MORE_DERIVATIVES.contains(&c.as_str())
+                || part_column(c).is_some()
+        });
     let trimmed = |progress: &mut dyn FnMut(usize, usize)| -> Result<String, RunSweepError> {
         let c = crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
             .map_err(|e| base_err(&e))?;

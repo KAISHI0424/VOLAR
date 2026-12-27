@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use volar_aero::exec::{AxisOptions, OperatingPoint, Solution};
 use volar_aero::tpforc::FarFieldValues;
 use volar_aero::{
-    BodyAxisDeriv, BodyMomentDerivatives, VariableDerivative, body_axis_derivatives,
+    BodyAxisDeriv, BodyMomentDerivatives, Totals, VariableDerivative, body_axis_derivatives,
     body_moment_derivatives, force_derivatives, moment_derivatives, references, stability_rates,
     stability_summary, variable_derivatives, vinfab,
 };
@@ -27,16 +27,16 @@ pub enum Derivs {
     Mixed,
 }
 
-/// The ST (or, for `Derivs::Mixed`, SM) derivatives of a solved case.
+/// The ST (or, for `Derivs::Mixed`, SM) derivatives of a case solved at
+/// `point`, from its totals `t` or a share of them (T3272).
 pub fn stability_parts(
     header: &Header,
     kind: Derivs,
     point: &OperatingPoint,
-    solution: &Solution,
+    t: &Totals,
 ) -> BodyMomentDerivatives {
     let refs = references(header);
     let dir = AxisOptions::default().dir();
-    let t = &solution.totals;
     let fs = vinfab(point.alpha, point.beta);
     let rates = stability_rates(point.wrot, point.alpha, dir);
     let xref = point.xyz_ref[0];
@@ -51,6 +51,42 @@ pub fn stability_parts(
         designs,
         summary: stability_summary(t, &fs, &rates, point.alpha, xref, refs),
     }
+}
+
+/// The six coefficients by one control or design variable, under AVL's names.
+pub(crate) fn six(c: &VariableDerivative) -> [(&'static str, f64); 6] {
+    [
+        ("CL", c.cl),
+        ("CY", c.cy),
+        ("CD", c.cd),
+        ("Cl", c.roll),
+        ("Cm", c.pitch),
+        ("Cn", c.yaw),
+    ]
+}
+
+/// `CLa` ... `Cnr`: each coefficient by the two angles and the three rates.
+pub(crate) fn by_angles_and_rates(p: &BodyMomentDerivatives) -> serde_json::Map<String, Value> {
+    let mut d = serde_json::Map::new();
+    for (q, x) in [
+        ("CL", &p.forces.cl),
+        ("CY", &p.forces.cy),
+        ("CD", &p.forces.cd),
+        ("Cl", &p.moments.cl),
+        ("Cm", &p.moments.cm),
+        ("Cn", &p.moments.cn),
+    ] {
+        for (var, v) in [
+            ("a", x.alpha),
+            ("b", x.beta),
+            ("p", x.p),
+            ("q", x.q),
+            ("r", x.r),
+        ] {
+            d.insert(format!("{q}{var}"), number(v));
+        }
+    }
+    d
 }
 
 /// `volar derivs --json` (T735): one case's ST, SM or SB derivatives at
@@ -104,39 +140,13 @@ pub fn derivs_json(
             "designs": named(&designs, m.designs.iter().map(six).collect()),
         });
     }
-    let p = stability_parts(&file.header, kind, point, solution);
-    let mut d = serde_json::Map::new();
-    for (q, x) in [
-        ("CL", &p.forces.cl),
-        ("CY", &p.forces.cy),
-        ("CD", &p.forces.cd),
-        ("Cl", &p.moments.cl),
-        ("Cm", &p.moments.cm),
-        ("Cn", &p.moments.cn),
-    ] {
-        for (var, v) in [
-            ("a", x.alpha),
-            ("b", x.beta),
-            ("p", x.p),
-            ("q", x.q),
-            ("r", x.r),
-        ] {
-            d.insert(format!("{q}{var}"), number(v));
-        }
-    }
+    let p = stability_parts(&file.header, kind, point, &solution.totals);
+    let d = by_angles_and_rates(&p);
     let eight = |c: &VariableDerivative, f: &FarFieldValues| {
-        [
-            ("CL", c.cl),
-            ("CY", c.cy),
-            ("CD", c.cd),
-            ("Cl", c.roll),
-            ("Cm", c.pitch),
-            ("Cn", c.yaw),
-            ("CDff", f.cd),
-            ("e", f.spanef),
-        ]
-        .map(|(k, v)| (k.to_string(), v))
-        .to_vec()
+        let far = [("CDff", f.cd), ("e", f.spanef)];
+        (six(c).into_iter().chain(far))
+            .map(|(k, v)| (k.to_string(), v))
+            .collect::<Vec<_>>()
     };
     let ff = &solution.far_field;
     let opt = |v: Option<f64>| v.map_or(Value::Null, number);

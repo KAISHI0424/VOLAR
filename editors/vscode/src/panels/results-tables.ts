@@ -649,94 +649,62 @@ function wholeAnglesTable(w: unknown, c: Json, num: (v: unknown, d: number) => s
 /** T3250: the title of the table of the flow at the surfaces behind another one, by its source. */
 export const DOWNWASH_TABLE = "Downwash by source";
 
-/** A strip's number averaged over its surface by strip area, and its lowest and highest strip. */
-interface Spread {
-  readonly mean: number;
-  readonly low: number;
-  readonly high: number;
-}
-
 /**
- * T3250: the `normalwash` of `volar solve --elements=normalwash` at each
- * surface that lies behind another one (its leading edge aft of the other's
- * trailing edge, both averaged by strip area): a row per source, the angle
- * its flow makes with the surface, in degrees. A mirrored surface counts with
- * its original as one source, and shares its rows when they read the same.
- * undefined when the run has no `normalwash`.
+ * T3250: the `downwash` of `volar solve --elements=normalwash` (T3258): a row
+ * per source of the flow at each surface that lies behind another one, the
+ * angle it makes with the surface in degrees. `null` is a model without such
+ * a surface; undefined, a run that didn't ask.
  */
-function downwashTable(surfaces: readonly Json[], num: (v: unknown, d: number) => string): Table | undefined {
-  const stripsOf = (f: Json) => (Array.isArray(f.strips) ? (f.strips as Json[]) : []);
-  if (!surfaces.some((f) => stripsOf(f).some((t) => typeof t.normalwash === "object" && t.normalwash !== null))) {
+function downwashTable(downwash: unknown, num: (v: unknown, d: number) => string): Table | undefined {
+  if (downwash === undefined) {
     return undefined;
   }
-  const spread = (f: Json, of: (t: Json) => number): Spread => {
-    const strips = stripsOf(f).map((t) => ({ area: Number(t.area), value: of(t) }));
-    const area = strips.reduce((sum, t) => sum + t.area, 0);
-    const values = strips.map((t) => t.value);
-    return {
-      mean: strips.reduce((sum, t) => sum + t.area * t.value, 0) / area,
-      low: Math.min(...values),
-      high: Math.max(...values),
-    };
-  };
-  // The surface of the file that each one is, or mirrors.
-  const original = surfaces.map((f, i) => (typeof f.image_of === "number" ? f.image_of : i));
-  const chordwise = surfaces.map((f) => stripsOf(f).length > 0 && f.chordwise !== 0);
-  const front = surfaces.map((f) => spread(f, (t) => Number(t.Xle)).mean);
-  const back = surfaces.map((f) => spread(f, (t) => Number(t.Xle) + Number(t.chord)).mean);
-  const behind = (i: number) =>
-    chordwise[i] && surfaces.some((_, k) => chordwise[k] && original[k] !== original[i] && back[k] < front[i]);
-  const average = (list: unknown) => {
-    const values = (Array.isArray(list) ? list : []).map(Number);
-    return ((values.reduce((sum, v) => sum + v, 0) / values.length) * 180) / Math.PI;
-  };
-  const rowsAt = (i: number): string[][] => {
-    const part = (key: string) => spread(surfaces[i], (t) => average(obj(t.normalwash)[key]));
-    const from = (source: number) =>
-      spread(surfaces[i], (t) =>
-        surfaces.reduce(
-          (sum, _, k) => (original[k] === source ? sum + average((obj(t.normalwash).surfaces as unknown[])[k]) : sum),
-          0,
-        ),
-      );
-    const others = surfaces.flatMap((f, k): [string, Spread][] =>
-      original[k] === k && k !== original[i] ? [[String(f.name), from(k)]] : [],
-    );
-    const sources: [string, Spread][] = [
-      ["the flight speed", part("onset")],
-      ["the controls", part("controls")],
-      ...others,
-      ["the bodies", part("bodies")],
-      ["itself", from(original[i])],
-    ];
-    return (
-      sources
-        .map(([name, s]) => [name, ...[s.mean, s.low, s.high].map((v) => num(Math.abs(v) < 5e-4 ? 0 : v, 3))])
-        // A source that reads 0 at every strip says nothing.
-        .filter((r) => r.slice(1).some((cell) => Number(cell) !== 0))
-    );
-  };
-  const rows: string[][] = [];
-  for (const i of surfaces.keys()) {
-    if (!behind(i)) {
-      continue;
-    }
-    const own = rowsAt(i);
-    if (original[i] === i || JSON.stringify(own) !== JSON.stringify(rowsAt(original[i]))) {
-      rows.push(...own.map(([name, ...cells]) => [`${String(surfaces[i].name)} from ${name}`, ...cells]));
-    }
-  }
+  const sources = Array.isArray(downwash) ? (downwash as Json[]) : [];
+  const cell = (v: unknown) => num(Math.abs(Number(v)) < 5e-4 ? 0 : v, 3);
   return {
     title: DOWNWASH_TABLE,
     columns: ["", "average deg", "lowest", "highest"],
-    rows,
+    rows: sources.map((s) => [
+      `${String(s.surface)} from ${String(s.from)}`,
+      ...[s.average, s.lowest, s.highest].map(cell),
+    ]),
     caption:
-      rows.length === 0
-        ? surfaces.some((_, i) => behind(i))
-          ? "Every source reads 0 at the surfaces that lie behind another one"
-          : "Nothing upstream: no surface of this model lies behind another one"
-        : "The flow at each surface that lies behind another one, by where it comes from: the angle it adds along the surface's own normal (a wing's downwash on a tail is negative), averaged over the surface and at its lowest and highest strip. " +
-          "The averages add up to 0, since no flow goes through a surface; sources that read 0 are left out (volar solve --elements=normalwash)",
+      sources.length > 0
+        ? "The flow at each surface that lies behind another one, by where it comes from: the angle it adds along the surface's own normal (a wing's downwash on a tail is negative), averaged over the surface and at its lowest and highest strip. " +
+          "The averages add up to 0, since no flow goes through a surface; sources that read 0 are left out (volar solve --elements=normalwash)"
+        : downwash === null
+          ? "Nothing upstream: no surface of this model lies behind another one"
+          : "Every source reads 0 at the surfaces that lie behind another one",
+  };
+}
+
+/** T3274: the title of the table of what each surface and body adds to the derivatives. */
+export const BY_SURFACE_TABLE = "Derivatives by surface";
+
+/** T3274: the derivatives of that table: what makes an airplane stable and damps it, about each axis. */
+const BY_SURFACE = ["CLa", "Cma", "Cmq", "CYb", "Clb", "Cnb", "Clp", "Cnr"] as const;
+
+/**
+ * T3274: the `by_surface` of `volar derivs --by-surface` (T3272), `d` being
+ * its answer's case: a row per surface and body, and their sum, the listing's
+ * own. T3276: and how far aft each part moves the neutral point.
+ */
+function bySurfaceTable(d: Json, cref: number, num: (v: unknown, d: number) => string): Table {
+  const cell = (v: unknown, digits: number) => num(Math.abs(Number(v)) < 0.5 * 10 ** -digits ? 0 : v, digits);
+  const row = (name: string, of: Json, moves: string) => [name, ...BY_SURFACE.map((k) => cell(of[k], 6)), moves];
+  const parts = (d.by_surface as Json[]).map((p) => {
+    const [whole, without] = [d.neutral_point, p.neutral_point_without];
+    const known = typeof whole === "number" && typeof without === "number";
+    return row(String(p.name), obj(p.derivatives), known ? cell((100 * (whole - without)) / cref, 2) : "-");
+  });
+  return {
+    title: BY_SURFACE_TABLE,
+    columns: ["", ...BY_SURFACE, "Xnp % Cref"],
+    rows: [...parts, row("all of them", obj(d.derivatives), "")],
+    caption:
+      "What each surface (with its mirror image) and each body adds: a negative Cma and a positive Cnb turn the airplane back into the wind, and Cmq, Clp and Cnr are the damping. " +
+      "The last column is how far aft the part's CLa and Cma move the neutral point, in percent of the chord " +
+      "(volar derivs --by-surface has every derivative)",
   };
 }
 
@@ -1161,7 +1129,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     if (whole !== undefined) {
       tables.push(whole);
     }
-    const downwash = downwashTable(Array.isArray(c.surfaces) ? (c.surfaces as Json[]) : [], num);
+    const downwash = downwashTable(c.downwash, num);
     if (downwash !== undefined) {
       tables.push(downwash);
     }
@@ -1189,6 +1157,9 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         ["Clb Cnr / Clr Cnb", d.spiral === null ? "none" : num(d.spiral, 6)],
       ],
     });
+    if (Array.isArray(d.by_surface)) {
+      tables.push(bySurfaceTable(d, Number(obj(c.reference).Cref), num));
+    }
   }
   const m = obj((obj((a as unknown as Json).modes).cases as unknown[] | undefined)?.[0]);
   if (Array.isArray(m.modes)) {

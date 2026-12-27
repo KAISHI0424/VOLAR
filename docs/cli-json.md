@@ -210,7 +210,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `status` | string | `ok` (exit code 0) or `error` (exit code 1) |
 | `points` | number or null | The point count; null when refused |
 | `error` | object or null | The first refusal: `line` (from the message's `line N: `, or null) and `message` (the rest); null when it passes |
-| `errors` | array | `error`, and then from the top every other refused `[[parameter]]` and `[[derived]]` table (T3078), sensitivity and lag pair (T3251), in the same form; empty when it passes |
+| `errors` | array | `error`, and then from the top every other refused `[[parameter]]` and `[[derived]]` table (T3078), sensitivity and lag pair (T3251) and unknown output column (T3256), in the same form; empty when it passes |
 | `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
 | `dropped_trims` | array | `{path, message}` for each swept path whose trim in the base run case the sweep drops (T2364), as `volar sweep --dry-run --json` lists them; a note, not a refusal |
 | `uses` | object | Only when a sweep passes (T3084): what the text's indented lines name: the `model`, `mass` and `run` files (null for a companion that does not exist), the base run `case`, the section `polars` (null, or `file` as the sweep names it, `path` as `model` is given (T3094), `karman_tsien` and `wave_drag`) and `mode_system` (`approximate`, `rate_terms`, `lag` and `lag_pairs`, as `volar modes` takes them) |
@@ -427,6 +427,8 @@ Each case holds:
 - `whole_angle_trim` (T3246), only with `volar trim --whole-angles`: `state`,
   `controls` and `totals` of the case trimmed again that way, each as the case
   has it for AVL's trim;
+- `downwash` (T3258), only with `--elements=normalwash`:
+  [what each tail's flow comes from](#what-a-tails-downwash-comes-from-t3237);
 - `convergence` (T1601), only with `--convergence` (`volar solve`, and T3205
   `volar trim`, at the trimmed state): for `CL` and `CDind`
   each `mesh` (the file's own vortex counts, the case's `totals`), `twice`
@@ -487,8 +489,13 @@ the right half of the tail (averages along the chord, in degrees):
 The wing takes away more than the angle of attack gives, and the fuselage
 gives back a third of that.
 
-Without `--json` the same option prints a table of such averages over each
-surface that lies behind another one (T3255,
+The case also gets `downwash` (T3258): such averages over each surface that
+lies behind another one, a list of objects with `surface`, `from` (`the flight
+speed`, `the controls`, a surface's name with its mirror image, `the bodies` or
+`itself`), and in degrees `average` (by strip area), `lowest` and `highest`
+(the strips'); a source that reads 0.000 at every strip is left out, and the
+list is `null` when no surface lies behind another one. Without `--json` the
+same option prints it as a table (T3255,
 [cli-recipes.md](cli-recipes.md#what-does-a-tails-downwash-come-from)).
 
 `volar compare FIRST.json SECOND.json` (T2960) puts two such files side by
@@ -545,6 +552,14 @@ names:
   file's order, its `name` and `CL`, `CY`, `CD`, `Cl`, `Cm`, `Cn`, `CDff`
   and `e` (the `CLd01` ... `ed01` lines); `neutral_point` (Xnp) and
   `spiral` (Clb Cnr / Clr Cnb) are `null` where AVL prints neither;
+- with `--by-surface` (T3272), `"ST"` and `"SM"` cases also hold
+  `by_surface`: a list with what each surface (with its mirror image) and then
+  each body adds, its `name`, its `kind` (`surface` or `body`) and its share
+  of `derivatives`, `controls` and `designs` (without `CDff` and `e`, which
+  belong to the whole wake). The shares add up to the case's own numbers; a
+  surface with `NOLOAD` has none. `neutral_point_without` (T3275) is the
+  neutral point that is left without the part's `CLa` and `Cma`, `null` when
+  no lift slope is left;
 - with `--alpha-dot` (T1115), `"ST"` cases also hold `alpha_dot`: the
   numbers of VOLAR's alpha-dot block, `CLad`, `CYad`, `CDad`, `Clad`,
   `Cmad`, `Cnad` (per alpha-dot Cref/2V) and `CLbd` ... `Cnbd` (per
@@ -1297,6 +1312,7 @@ Each comparison:
 | `controls`, `designs` | array | Each control's and design variable's `name` and deflection |
 | `surfaces` | array | The surfaces of both files, matched by name: `name`, `area`, `CL`, `CD`, `CY`, `Cl`, `Cm`, `Cn`, `CL_surface`, `strip_counts` (`first` and `second`), and with `--strips`, where the two counts are equal, `strips`: each strip's `Yle` in the first file, `cl`, `c_cl`, `cd` and `cm_c4` |
 | `only_first`, `only_second` | array | The names of the surfaces that only one of the files has |
+| `downwash` | array | Only when both were solved with `--elements=normalwash` (T3269): [what each tail's flow comes from](#what-a-tails-downwash-comes-from-t3237), the average in degrees with its `surface` and `from`; a source that reads 0.000 in one file is null there |
 
 Each number is an object: `first` and `second` (null in a file that doesn't
 have it) and `change`, the first minus the second (null unless both are finite

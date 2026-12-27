@@ -299,7 +299,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   `volar-lsp`, or on `PATH`): the VOLAR Results panel opens beside the editor
   with the reference values, flight state, deflections and totals as AVL's
   FT listing prints them and the stability and control derivatives as its ST
-  listing does.
+  listing does. Derivatives by surface says what each surface and body adds to
+  the main ones: how much of the fin's work the fuselage takes, for example.
 - Saving the `.avl`, `.run` or `.mass` file, or an airfoil or body file it
   reads, re-runs the case shown (setting `volar.autoRun`, on by default); with
   section polars, saving `NAME.polars` or a polar file it names does too.
@@ -775,7 +776,8 @@ its buttons:
 - **Find**, on the line after that, tells which row has an output's least or
   greatest value, as `volar sweep --best`: "at Mach = 0.3, CDff is least at
   alpha = 1, in row 4: 0.0052", again **for each** value of a parameter if you
-  like, and with **Open row**.
+  like, and with **Open row**. The plot has a larger ring at each point found
+  when it shows that output.
 - **Strongest dimensions** lists the ten dimensions of the model (chords,
   positions, twists and the like) that an output changes most with, and by how
   much for one percent more of each. **Sweep this** adds one as a parameter,

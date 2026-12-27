@@ -1176,6 +1176,25 @@ fn solve_outputs() {
         *bad.pointer_mut(&at).unwrap() = wrong.clone();
         assert!(check_against(&bad, &s).is_some(), "{at} {wrong}");
     }
+    // T3258: and the sources' averages at the surfaces behind another one.
+    for (at, wrong) in [
+        ("", json!({})),
+        ("/0", json!([])),
+        ("/0/surface", json!(1)),
+        ("/0/from", json!(null)),
+        ("/0/average", json!("1")),
+        ("/0/lowest", json!(null)),
+        ("/0/highest", json!([1.0])),
+    ] {
+        let mut bad = v.clone();
+        let at = format!("/cases/0/downwash{at}");
+        *bad.pointer_mut(&at).unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{at} {wrong}");
+    }
+    let mut none = v.clone();
+    none["cases"][0]["downwash"] = json!(null);
+    assert_eq!(check_against(&none, &s), None);
+    assert!(v["cases"][0]["downwash"].as_array().unwrap().len() > 3);
     // T2655: --elements=gamma,force adds the circulations and forces.
     let v = volar(
         &dir,
@@ -1444,9 +1463,37 @@ fn compare_outputs() {
     case["designs"] = json!([{ "name": "twist", "deflection": 1.5 }]);
     std::fs::write(dir.join("a.json"), first.to_string()).unwrap();
     std::fs::write(dir.join("b.json"), second.to_string()).unwrap();
+    // T3269: the sources of a tail's flow, one of them in one file only.
+    let args = ["solve", "bd.avl", "--json", "-q", "--elements=normalwash"];
+    let mut tail = volar(&runs_dir(), &args);
+    std::fs::write(dir.join("c.json"), tail.to_string()).unwrap();
+    let sources = tail["cases"][0]["downwash"].as_array_mut().unwrap();
+    sources.pop();
+    let last = sources.len();
+    std::fs::write(dir.join("d.json"), tail.to_string()).unwrap();
+    let v = volar(&dir, &["compare", "c.json", "d.json", "--json"]);
+    assert_eq!(v["cases"][0]["downwash"][last]["second"], Value::Null);
+    let row = "/cases/0/downwash/0";
+    for (ptr, wrong) in [
+        ("/cases/0/downwash", json!(null)),
+        ("/cases/0/downwash/0/surface", json!(1)),
+        ("/cases/0/downwash/0/from", json!(null)),
+        ("/cases/0/downwash/0/change", json!("NaN")),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    for k in ["surface", "from", "first", "second", "change"] {
+        let mut bad = v.clone();
+        let row = bad.pointer_mut(row).unwrap().as_object_mut().unwrap();
+        row.remove(k).unwrap();
+        assert!(check_against(&bad, &s).is_some(), "without {k}");
+    }
     for args in [
         &["compare", "a.json", "b.json", "--json"][..],
         &["compare", "b.json", "a.json", "--json", "--strips"],
+        &["compare", "c.json", "d.json", "--json"],
     ] {
         let v = volar(&dir, args);
         assert_eq!(check_against(&v, &s), None, "{args:?}");
@@ -2137,6 +2184,51 @@ fn derivs_alpha_dot_output() {
         .unwrap()
         .remove("Cnbd");
     assert!(check_against(&m, &s).is_some());
+}
+
+/// T3272: `volar derivs --json --by-surface` holds a list of parts.
+#[test]
+fn derivs_by_surface_output() {
+    let s = schema("derivs.schema.json");
+    for flag in [&[][..], &["--mixed"]] {
+        let base = ["derivs", "--json", "--by-surface", "bd.avl"];
+        let v = volar(&runs_dir(), &[&base[..], flag].concat());
+        assert_eq!(check_against(&v, &s), None);
+        let parts = v["cases"][0]["by_surface"].as_array().unwrap();
+        assert_eq!(parts.len(), 4);
+        let keys: Vec<&String> = parts[0].as_object().unwrap().keys().collect();
+        assert_eq!(keys.len(), 6);
+        for k in keys {
+            let mut m = v.clone();
+            let part = m["cases"][0]["by_surface"][0].as_object_mut().unwrap();
+            part.remove(k);
+            assert!(check_against(&m, &s).is_some(), "without {k}");
+        }
+        for (at, wrong) in [
+            ("", json!({})),
+            ("/3/kind", json!("fuselage")),
+            ("/1/neutral_point_without", json!("none")),
+            ("/0/name", json!(1)),
+            ("/0/derivatives/CLa", json!("1")),
+            ("/0/controls/0/CD", json!(null)),
+            ("/0/controls/0", json!({ "name": "elevator" })),
+            ("/0/controls/0/CDff", json!(1.0)),
+        ] {
+            let mut m = v.clone();
+            let (parent, key) = at.rsplit_once('/').unwrap_or(("", ""));
+            let list = &mut m["cases"][0]["by_surface"];
+            if at.is_empty() {
+                *list = wrong;
+            } else {
+                let o = list.pointer_mut(parent).unwrap();
+                match key.parse::<usize>() {
+                    Ok(k) => o[k] = wrong,
+                    Err(_) => o[key] = wrong,
+                }
+            }
+            assert!(check_against(&m, &s).is_some(), "{at}");
+        }
+    }
 }
 
 /// T1161: `volar check --json --polars` against check.schema.json.

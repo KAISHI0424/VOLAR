@@ -11,8 +11,11 @@ use volar_geom::mesh::Mesh;
 /// surface's own normal (negative for the downwash of a wing on a tail).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Source {
-    /// `Stab from the flight speed`, `Stab from Wing`, ...
-    pub name: String,
+    /// The surface with the flow: `Stab`.
+    pub surface: String,
+    /// Where it comes from: `the flight speed`, `the controls`, a surface's
+    /// name, `the bodies` or `itself`.
+    pub from: String,
     /// The average over the chord and by strip area.
     pub average: f64,
     /// The lowest strip's.
@@ -22,6 +25,11 @@ pub struct Source {
 }
 
 impl Source {
+    /// `Stab from Wing`, the row's name in the block.
+    fn name(&self) -> String {
+        format!("{} from {}", self.surface, self.from)
+    }
+
     /// The three angles as the block prints them, 3 decimals and no `-0.000`.
     fn cells(&self) -> [String; 3] {
         [self.average, self.lowest, self.highest].map(|v| {
@@ -85,7 +93,8 @@ pub fn sources(
         let of = |name: &str, value: &dyn Fn(usize) -> f64| {
             let [average, lowest, highest] = spread(&block.strips, value);
             Source {
-                name: name.to_string(),
+                surface: blocks[i].surface.name.to_string(),
+                from: name.to_string(),
                 average,
                 lowest,
                 highest,
@@ -113,20 +122,35 @@ pub fn sources(
         list
     };
     let read = |list: &[Source]| -> Vec<(String, [String; 3])> {
-        list.iter().map(|s| (s.name.clone(), s.cells())).collect()
+        list.iter().map(|s| (s.from.clone(), s.cells())).collect()
     };
     let mut out = Vec::new();
     for i in behind {
         let own = at(i);
         if original(i) == i || read(&own) != read(&at(original(i))) {
-            let name = blocks[i].surface.name;
-            out.extend(own.into_iter().map(|s| Source {
-                name: format!("{name} from {}", s.name),
-                ..s
-            }));
+            out.extend(own);
         }
     }
     Some(out)
+}
+
+/// [`sources`] as the JSON's `downwash` (T3258): an object per source with
+/// every digit of the three angles, `null` where no surface lies behind
+/// another one.
+#[must_use]
+pub fn json(sources: Option<&[Source]>) -> serde_json::Value {
+    let row = |s: &Source| {
+        serde_json::json!({
+            "surface": s.surface,
+            "from": s.from,
+            "average": s.average,
+            "lowest": s.lowest,
+            "highest": s.highest,
+        })
+    };
+    sources.map_or(serde_json::Value::Null, |list| {
+        list.iter().map(row).collect()
+    })
 }
 
 /// [`sources`]' block of run case `case`, a line of dashes above it.
@@ -142,7 +166,7 @@ pub fn text(case: usize, sources: Option<&[Source]>) -> String {
             out += "  Every source reads 0 at the surfaces that lie behind another one\n";
         }
         Some(list) => {
-            let width = list.iter().map(|s| s.name.chars().count()).max();
+            let width = list.iter().map(|s| s.name().chars().count()).max();
             let width = width.unwrap_or(0);
             let mut line = |name: &str, [a, b, c]: [&str; 3]| {
                 out += &format!("  {name:<width$} {a:>10} {b:>10} {c:>10}\n");
@@ -150,7 +174,7 @@ pub fn text(case: usize, sources: Option<&[Source]>) -> String {
             line("", ["average", "lowest", "highest"]);
             for s in list {
                 let [a, b, c] = s.cells();
-                line(&s.name, [&a, &b, &c]);
+                line(&s.name(), [&a, &b, &c]);
             }
         }
     }

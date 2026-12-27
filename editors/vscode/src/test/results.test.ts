@@ -82,7 +82,7 @@ suite("results panel", () => {
     assert.ok(shown);
     if (solved(results.last?.answer)) {
       assert.strictEqual(r.heading, "Plane Vanilla, run case 1: beta 0");
-      // 7, the Strips table (T1632), then each surface's strips (T1626) and
+      // 8, the Strips table (T1632), then each surface's strips (T1626) and
       // Delta Cp (T1694), folded.
       const surfaces = ["Wing", "Wing (YDUP)", "H-stab", "H-stab (YDUP)", "V-stab"];
       assert.deepStrictEqual(
@@ -95,12 +95,13 @@ suite("results panel", () => {
           "Stability derivatives (ST)",
           "Control derivatives (ST, per degree)",
           "Stability",
+          "Derivatives by surface",
           "Strips",
           ...surfaces.map((s) => `Strips: ${s}`),
           ...surfaces.map((s) => `Delta Cp: ${s}`),
         ],
       );
-      assert.strictEqual(r.tables, 18);
+      assert.strictEqual(r.tables, 19);
       assert.strictEqual(r.folded, 10);
       assert.strictEqual(shown.error, null);
     } else {
@@ -230,7 +231,7 @@ suite("results panel", () => {
     const drawn = next("drawn");
     results.show({ uri, case: 1, answer });
     const d = await drawn;
-    assert.strictEqual(d.tables, 7);
+    assert.strictEqual(d.tables, 8);
     // T1646: the toolbar (no Clear differences without a comparison).
     assert.deepStrictEqual(d.buttons, [
       "report",
@@ -355,13 +356,14 @@ suite("results panel", () => {
     assert.strictEqual((await again).rows, clRows);
     filtered = next("filtered");
     assert.strictEqual(results.filter("  "), true);
-    assert.deepStrictEqual(await filtered, { type: "filtered", filter: "  ", rows: all, tables: 7, marked: 0 });
+    assert.deepStrictEqual(await filtered, { type: "filtered", filter: "  ", rows: all, tables: 8, marked: 0 });
     // T1655: a value condition keeps the rows with a number past it (bd
     // case 1: Sref, Cref, Bref, Xref, Alpha, CLtot, CLff, e, CL, Xnp and
-    // the spiral parameter; Zref 0.50000 only with >=), alone or with a name.
+    // the spiral parameter, and by surface the wing, the tail and the sum;
+    // Zref 0.50000 only with >=), alone or with a name.
     for (const [text, rows, tables, marked] of [
-      [">0.5", 11, 5, 0],
-      [">=0.5", 12, 5, 0],
+      [">0.5", 14, 6, 0],
+      [">=0.5", 15, 6, 0],
       ["cl >0.5", 4, 3, 4],
     ] as const) {
       filtered = next("filtered");
@@ -373,12 +375,12 @@ suite("results panel", () => {
     // has keeps nothing and says so.
     // T1666: several conditions, each met: alpha between 0 and 1 is the
     // ST table's CD row; a number above 0.5 and one below 1 holds for
-    // CLtot and CLff (FT) and CL (ST).
+    // CLtot and CLff (FT), CL (ST) and the same three by surface.
     for (const [text, rows, tables] of [
       ["alpha>1", 1, 1],
       ["Cm<-0.01", 1, 1],
       ["alpha>0 alpha<1", 1, 1],
-      [">0.5 <1", 3, 2],
+      [">0.5 <1", 6, 3],
     ] as const) {
       filtered = next("filtered");
       assert.strictEqual(results.filter(text), true);
@@ -412,7 +414,7 @@ suite("results panel", () => {
     await filtered;
     filtered = next("filtered");
     assert.strictEqual(results.filter("\u001b"), true);
-    assert.deepStrictEqual(await filtered, { type: "filtered", filter: "", rows: all, tables: 7, marked: 0 });
+    assert.deepStrictEqual(await filtered, { type: "filtered", filter: "", rows: all, tables: 8, marked: 0 });
     // T1668: Up in the filter box recalls the filters used, newest first
     // ("Cl", then the conditions before it), and Down goes back.
     const focusedBox = next("focused");

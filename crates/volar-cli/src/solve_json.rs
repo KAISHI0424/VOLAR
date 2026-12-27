@@ -362,7 +362,8 @@ pub(crate) fn for_each_strip<T>(case: &mut Value, rows: &[T], mut f: impl FnMut(
 /// forces `[x, y, z]` per unit dynamic pressure, geometry axes) and
 /// `normalwash` (the flow through its control points by source, T3237) to
 /// [`solve_json`]'s object, as `wanted` names them, from `prep`, a setup
-/// that serves `point`.
+/// that serves `point`, whose `solution` is. With `normalwash` the case also
+/// gets `downwash`, the sources' averages ([`crate::downwash::json`]).
 ///
 /// # Errors
 /// [`volar_aero::exec::SolveError`] as [`volar_aero::Prepared::vortex_forces`].
@@ -371,7 +372,7 @@ pub fn add_elements_json(
     wanted: Elements,
     mesh: &Mesh,
     prep: &volar_aero::Prepared,
-    point: &OperatingPoint,
+    (point, solution): (&OperatingPoint, &Solution),
     deldes: &[f64],
 ) -> Result<(), volar_aero::exec::SolveError> {
     let gamma = wanted
@@ -386,6 +387,12 @@ pub fn add_elements_json(
         .normalwash
         .then(|| prep.normalwash_parts(mesh, point, deldes))
         .transpose()?;
+    if let Some(w) = &wash {
+        let dir = volar_aero::AxisOptions::default().dir();
+        let blocks = volar_aero::outsurf::strip_force_blocks(mesh, solution, point.xyz_ref, dir);
+        let sources = crate::downwash::sources(mesh, &blocks, w);
+        value["downwash"] = crate::downwash::json(sources.as_deref());
+    }
     let surfaces = value["surfaces"].as_array_mut().into_iter().flatten();
     for strip in surfaces.flat_map(|s| s["strips"].as_array_mut().into_iter().flatten()) {
         let number_of = strip["number"]

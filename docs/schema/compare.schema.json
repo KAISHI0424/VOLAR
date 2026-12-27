@@ -295,6 +295,22 @@
           "items": {
             "type": "string"
           }
+        },
+        "downwash": {
+          "type": "array",
+          "description": "Only when both cases were solved with --elements=normalwash (T3269): the average angle in degrees that each source adds to the flow at each surface behind another one, matched by surface and source; null in a file where it is left out as 0",
+          "items": {
+            "type": "object",
+            "properties": {
+              "surface": { "type": "string" },
+              "from": { "type": "string" },
+              "first": { "type": ["number", "null"] },
+              "second": { "type": ["number", "null"] },
+              "change": { "type": ["number", "null"] }
+            },
+            "required": ["surface", "from", "first", "second", "change"],
+            "additionalProperties": false
+          }
         }
       },
       "required": [

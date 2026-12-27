@@ -27,7 +27,7 @@ interface Line {
   joined: boolean;
 }
 interface Marks {
-  value: number;
+  value: number | null;
   dots: { x: number; y: number; line: number; row: number; text: string }[];
 }
 interface Results {
@@ -43,6 +43,8 @@ interface Results {
   plotLines(table: Table, columns: Columns, x: number, y: number): Line[];
   ticks(from: number, to: number): number[];
   reachMarks(reply: unknown, lines: Line[], x: string, y: string): Marks | null;
+  bestMarks(reply: unknown, lines: Line[], x: string, y: string): Marks["dots"];
+  allMarks(reached: Marks | null, best: Marks["dots"]): Marks | null;
   plotSvg(lines: Line[], x: string, y: string, size?: object, marks?: Marks | null): string;
   plotFile(
     lines: Line[],
@@ -441,6 +443,55 @@ test("T2832: the name offered for a saved plot", () => {
   assert.strictEqual(plotFileName("a.b.CSV", "FT.CLtot"), "a.b-FT.CLtot.svg");
   assert.strictEqual(plotFileName("out", "target(CL)/x"), "out-target-CL-x.svg");
   assert.strictEqual(plotFileName("out.csv", "()"), "out-plot.svg");
+});
+
+test("T3163: the least or greatest value found, on the plot", async () => {
+  const r = await results();
+  const lines = r.plotLines(r.readResults(text("grid")), { parameters: 2, inputs: 3 }, 0, 3);
+  const best = (rows: number[], more: object = {}) => ({
+    csv: "/w/grid.csv",
+    best: { column: "CL", greatest: false, per: "Mach", rows: rows.map((row) => ({ row })), ...more },
+    error: null,
+  });
+  const at = (line: number, row: number) => lines[line].points.find((p) => p[2] === row) as number[];
+  // One row of each Mach number's line.
+  const dots = r.bestMarks(best([1, 6]), lines, "alpha", "CL");
+  assert.deepStrictEqual(
+    dots.map((d) => [d.x, d.y, d.line, d.row]),
+    [
+      [at(0, 1)[0], at(0, 1)[1], 0, 1],
+      [at(1, 6)[0], at(1, 6)[1], 1, 6],
+    ],
+  );
+  assert.match(dots[0].text, /^Mach 0: CL is least, 0\.\d+ at alpha = 0$/);
+  assert.match(dots[1].text, /^Mach 0\.3: CL is least, 0\.\d+ at alpha = 4$/);
+  assert.match(r.bestMarks(best([5], { greatest: true }), lines, "alpha", "CL")[0].text, /: CL is greatest, /);
+  // Rings with the row's place, and no line across.
+  const plain = r.plotSvg(lines, "alpha", "CL");
+  const svg = r.plotSvg(lines, "alpha", "CL", undefined, r.allMarks(null, dots));
+  assert.strictEqual(svg.match(/<circle class="reached best" [^>]*r="7" data-row="(1|6)">/g)?.length, 2);
+  assert.ok(!svg.includes('class="reach"'));
+  assert.strictEqual(svg.replace(/<g class="line-\d"><circle class="reached best" .*?<\/g>/g, ""), plain);
+  // With the other question's marks: both.
+  const reached = { value: 0.6, dots: [{ x: 1.5, y: 0.6, line: 0, row: 3, text: "t" }] };
+  const both = r.allMarks(reached, dots);
+  assert.deepStrictEqual(both, { value: 0.6, dots: [...reached.dots, ...dots] });
+  const file = r.plotFile(lines, "alpha", "CL", "h", {}, [], both);
+  checkXml(file);
+  assert.strictEqual(file.match(/class="reached"/g)?.length, 1);
+  assert.strictEqual(file.match(/class="reached best"/g)?.length, 2);
+  assert.ok(file.includes('class="reach"') && file.includes("g circle.best { fill: none; }"));
+  // Another output, a row not drawn, no row, a refusal, nothing asked: nothing.
+  for (const none of [
+    r.bestMarks(best([1]), lines, "alpha", "CD"),
+    r.bestMarks(best([99]), lines, "alpha", "CL"),
+    r.bestMarks(best([]), lines, "alpha", "CL"),
+    r.bestMarks({ csv: "x", best: null, error: "no" }, lines, "alpha", "CL"),
+    r.bestMarks(null, lines, "alpha", "CL"),
+  ]) {
+    assert.deepStrictEqual(none, []);
+  }
+  assert.strictEqual(r.allMarks(null, []), null);
 });
 
 test("T2987: each column's range over the rows with a number, and the rows of its ends", async () => {

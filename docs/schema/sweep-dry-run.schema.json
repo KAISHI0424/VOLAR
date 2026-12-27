@@ -297,7 +297,7 @@
     "refusals": {
       "type": "array",
       "minItems": 1,
-      "description": "T3251: only with refusal: it, and then from the top every other refused table, path, sensitivity and lag pair, as the errors of volar check --json.",
+      "description": "T3251: only with refusal: it, and then from the top every other refused table, path, sensitivity, lag pair and output column, as the errors of volar check --json.",
       "items": {
         "type": "object",
         "properties": {

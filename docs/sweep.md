@@ -185,7 +185,9 @@ VS Code editor marks the same problems on their lines while you type
 --dry-run` (T3251) tell it and then, from the top, every other
 `[[parameter]]` and `[[derived]]` table, sensitivity and lag pair that is
 refused, unequal counts and the first fault of `[output]` (T3078,
-`volar_io::sweep::sweep_refusals`), one line each, and the editor marks them
+`volar_io::sweep::sweep_refusals`), and every column that no sweep has (T3256,
+`volar_aero::sweep::column_refusals`; only the first lists the known ones,
+T3264), one line each, and the editor marks them
 all, each with its own quick fix (T3082). An expression is not told for the name of a parameter that is itself
 refused. Tests: `crates/volar-io/tests/sweep_refusals.rs` and
 `crates/volar-cli/tests/check_sweep.rs`.
@@ -516,6 +518,43 @@ reference point share that mesh's setup (T2829). A
 point whose counts AVL can't double fails with `mesh error: ...` naming the
 surface. They stand after `past_mcr` in the file's order, the table also has
 the `iterations` column, and they have no sensitivity columns.
+
+### A tail's downwash
+
+The `[output]` column `downwash(SURFACE)` (T3259), such as `downwash(Stab)`,
+holds the flow that the surface gets from the other surfaces and the bodies at
+each point: the average angle over its chord and by strip area, in degrees
+along its own normal, so a wing's downwash on a tail is negative. It is the
+sum of what `volar solve --elements=normalwash` lists for the surface, without
+its rows of the flight speed, the controls and the surface itself. Two points
+of an `alpha` sweep give the downwash slope. A name that no surface has, or
+that two have, is refused on its line, and a surface's `YDUPLICATE` image
+counts with it. The columns stand after the mesh errors, the table also has
+the `iterations` column, and they have no sensitivity columns. Tests:
+`crates/volar-cli/tests/sweep_downwash.rs`.
+
+### The other stability derivatives
+
+Beside `CLa`, `CYb`, `Clp`, `Cmq`, `Cnr` and `Cma`, the `[output]` columns may
+ask for any other stability derivative (T3280), such as `Cnb` and `Clb`: `CL`,
+`CY`, `CD`, `Cl`, `Cm` or `Cn` by `a`, `b`, `p`, `q` or `r`, as the `ST`
+listing and `volar derivs --json` give them. Unlike the six they have no
+sensitivity columns, stand with the columns of one surface (below), and the
+table also has the `iterations` column. Tests:
+`crates/volar-cli/tests/sweep_part_columns.rs`.
+
+### One surface's part of a derivative
+
+The `[output]` column `DERIVATIVE(SURFACE)` (T3277), such as `Cma(Stab)` or
+`Cnb(Fin)`, holds what the surface (with its `YDUPLICATE` image) or body adds
+to the derivative at each point, as `volar derivs --by-surface` lists it: any
+of `CL`, `CY`, `CD`, `Cl`, `Cm` and `Cn` by `a`, `b`, `p`, `q` or `r`, in the
+`ST` listing's axes and signs. A sweep over a fin's height then shows what the
+fin gives and what the fuselage takes. The parts of one derivative add up to
+the whole airplane's (without the header's `CDp`). A name that no surface or
+body has, or that two have, and a `NOLOAD` surface are refused on their line.
+The columns stand with the `downwash(...)` ones, in the file's order. Tests:
+`crates/volar-cli/tests/sweep_part_columns.rs`.
 
 ### Mode columns
 

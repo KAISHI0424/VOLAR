@@ -1848,7 +1848,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 53  # mass, loop_margins, compare_tables, track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 54  # write_eig, mass, loop_margins, compare_tables, track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2418,7 +2418,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
     others = {n for n in dir(volar) if not n.startswith("_") and callable(getattr(volar, n))}
     others |= {f"Prepared.{m}" for m in dir(volar.Prepared) if not m.startswith("_") and callable(getattr(volar.Prepared, m))}
     assert others - {n for row in rows for n in row} == {
-        "Model", "Prepared", "load", "check", "check_sweep", "mass", "compare", "compare_tables", "sweep_points", "sweep_models", "track_modes", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
+        "Model", "Prepared", "load", "check", "check_sweep", "mass", "compare", "compare_tables", "sweep_points", "sweep_models", "track_modes", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "write_eig", "read_csv", "failed_parameters",
     }
 
 
@@ -3711,6 +3711,130 @@ def test_locus_with_polars_and_designs_equals_the_cli(tmp_path):
     assert got["eigenvalues"].tolist() != volar.locus(path, speed=[10, 15, 20])["eigenvalues"].tolist()
 
 
+def test_locus_writes_the_program_s_eigenvalue_file(tmp_path, monkeypatch):
+    """T3154: `eig=` writes `volar locus --eig`'s bytes: a title that is not
+    UTF-8, swept polars, more rows than AVL reads."""
+    folder = ROOT / "tests" / "data" / "polars"
+    for f in [*RUNS.glob("*.dat"), *folder.glob("*.csv"), folder / "test.run", *RUNS.glob("bd.*")]:
+        shutil.copy(f, tmp_path)
+    text = (RUNS / "test.avl").read_bytes().split(b"\n", 1)[1]
+    (tmp_path / "test.avl").write_bytes(b"Fl\xe4che\n" + text)
+    side = (folder / "test.polars").read_bytes()
+    (tmp_path / "test.polars").write_bytes(b"swept\n" + side)
+    monkeypatch.chdir(tmp_path)
+    ours, theirs = tmp_path / "ours.eig", tmp_path / "theirs.eig"
+    polars = {"polars": "test.polars"}
+    for path, kwargs, args in [
+        ("bd.avl", {"speed": [10, 20, 30]}, ["--speed=10:30:3"]),
+        ("bd.avl", {"mass": [1.0, 1.5, 2.0], "case": 2}, ["--mass=1:2:3", "--case=2"]),
+        ("test.avl", {"speed": [10, 15, 20], **polars}, ["--speed=10:20:3", "--polars=test.polars"]),
+        ("test.avl", {"speed": [10, 15, 20], "trim_each": True, **polars}, ["--speed=10:20:3", "--polars=test.polars", "--trim-each"]),
+    ]:
+        subprocess.run([VOLAR, "locus", path, "-q", *args, "--eig=theirs.eig", "--force"], check=True, capture_output=True)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            volar.locus(path, eig=ours, force=True, **kwargs)
+        assert ours.read_bytes() == theirs.read_bytes(), (path, args)
+        assert (b"Fl\xe4che" in ours.read_bytes()) == (path == "test.avl")
+        assert (b"Section polars: test.polars (simple sweep theory)" in ours.read_bytes()) == (path == "test.avl")
+    # 26 rows: the program's note as a warning; the file is there all the same.
+    speeds = [10.0 + k for k in range(26)]
+    said = "26 rows, and AVL reads the first 25 run cases of an eigenvalue file"
+    with pytest.warns(UserWarning, match=said):
+        volar.locus("bd.avl", speed=speeds, eig="many.eig")
+    out = subprocess.run([VOLAR, "locus", "bd.avl", "--speed=10:35:26", "--eig=theirs.eig", "--force"], check=True, capture_output=True, text=True)
+    assert f"theirs.eig: {said}" in out.stderr
+    assert (tmp_path / "many.eig").read_bytes() == theirs.read_bytes()
+    # A file that is there stays, told before the model is read.
+    before = ours.read_bytes()
+    with pytest.raises(FileExistsError) as e:
+        volar.locus("missing.avl", speed=[1], eig=ours)
+    assert str(e.value) == f"{ours} exists; give force=True to replace it"
+    assert ours.read_bytes() == before
+    with pytest.raises(OSError, match="can't write .*nowhere"):
+        volar.locus("bd.avl", speed=[10], eig=tmp_path / "nowhere" / "a.eig")
+
+
+def eig_rows(path):
+    """An eigenvalue file's header lines and its (run case, re, im) rows."""
+    lines = path.read_text().splitlines()
+    return lines[:3], [(int(k), float(re), float(im)) for k, re, im in map(str.split, lines[3:])]
+
+
+def test_write_eig_is_the_program_s_file(tmp_path, monkeypatch):
+    """T3266: answers of `volar.modes` as `volar modes --eig` writes them; a
+    loop's answers as run cases 1, 2, 3; what is refused."""
+    monkeypatch.chdir(RUNS)
+    ours, theirs = tmp_path / "ours.eig", tmp_path / "theirs.eig"
+    title = (RUNS / "bd.avl").read_text().splitlines()[0]
+    every = volar.modes("bd.avl", None)
+    for answers, case in [(volar.modes("bd.avl", 2), "2"), (volar.modes("bd.avl", [3]), "3"), (every, "all")]:
+        subprocess.run([VOLAR, "modes", "bd.avl", "-q", f"--case={case}", f"--eig={theirs}", "--force"], check=True, capture_output=True)
+        assert volar.write_eig(answers, ours, title=title, force=True) is None
+        assert ours.read_bytes() == theirs.read_bytes(), case
+    # A loop: every answer is run case 1, so they are numbered.
+    loop = [volar.modes("bd.avl", 1, velocity=v) for v in (15, 20, 25)]
+    volar.write_eig(loop, ours, force=True)
+    head, rows = eig_rows(ours)
+    assert head == ["# " + " " * 80, "# ", "#   Run case     Eigenvalue"]
+    want = [(k + 1, v["re"], v["im"]) for k, a in enumerate(loop) for v in a["eigenvalues"]]
+    assert [r[0] for r in rows] == [w[0] for w in want] and len(want) >= 20
+    assert [r[1:] for r in rows] == [pytest.approx(w[1:], rel=1e-7, abs=1e-12) for w in want]
+    # One number twice numbers them all; swept polars are named.
+    volar.write_eig((every[4], every[2], {**every[4], "swept": True}), ours, title="T", force=True)
+    head, rows = eig_rows(ours)
+    assert sorted({r[0] for r in rows}) == [1, 2, 3]
+    assert head[:2] == ["# T" + " " * 79, "# Section polars (simple sweep theory)"]
+    # Past AVL's 25 run cases: a warning, and the file is whole.
+    with pytest.warns(UserWarning, match="many.eig: run cases up to 26, and AVL reads the first 25 of an eigenvalue file$"):
+        volar.write_eig([every[0]] * 26, tmp_path / "many.eig")
+    assert eig_rows(tmp_path / "many.eig")[1][-1][0] == 26
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        volar.write_eig([every[0]] * 25, tmp_path / "most.eig")
+
+    before = ours.read_bytes()
+    with pytest.raises(FileExistsError) as e:
+        volar.write_eig(every, ours)
+    assert str(e.value) == f"{ours} exists; give force=True to replace it"
+    one = every[0]
+    for wrong, why in [
+        ([], "no answers"),
+        ({}, 'no "eigenvalues" in an answer'),
+        ({"eigenvalues": []}, 'no "case" in an answer'),
+        ([one, {**one, "eigenvalues": [{"re": 1.0}]}], 'no "im" in an answer'),
+        ({**one, "eigenvalues": [{"re": math.nan, "im": 0.0}]}, "an eigenvalue is not finite"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.write_eig(wrong, ours, force=True)
+        assert str(e.value) == why
+    with pytest.raises(ValueError, match="^the title is more than one line$"):
+        volar.write_eig(one, ours, title="a\nb", force=True)
+    with pytest.raises(TypeError):
+        volar.write_eig(1, ours, force=True)
+    with pytest.raises(OSError, match="can't write .*nowhere"):
+        volar.write_eig(one, tmp_path / "nowhere" / "x.eig")
+    assert ours.read_bytes() == before
+
+
+def test_derivatives_by_surface():
+    """T3273: `by_surface=True` is `volar derivs --by-surface --json`, the
+    parts adding up to the case's own derivatives."""
+    for name, axes, args in [("bd.avl", "stability", []), ("b737.avl", "mixed", ["--mixed"])]:
+        out = subprocess.run([VOLAR, "derivs", name, "-q", "--by-surface", "--json", "--case=all", *args], check=True, capture_output=True, text=True, cwd=RUNS).stdout
+        want = json.loads(out)["cases"]
+        got = volar.derivatives(RUNS / name, None, axes=axes, by_surface=True)
+        assert got == want
+        for case in got:
+            for key, value in case["derivatives"].items():
+                parts = [p["derivatives"][key] for p in case["by_surface"]]
+                assert sum(parts) == pytest.approx(value, abs=1e-12 * (1 + sum(map(abs, parts))))
+    assert [p["name"] for p in got[0]["by_surface"]][2] == "Fin"
+    assert "by_surface" not in volar.derivatives(RUNS / "bd.avl")
+    with pytest.raises(ValueError, match="^by_surface can't go with axes=\"body\"$"):
+        volar.derivatives(RUNS / "bd.avl", axes="body", by_surface=True)
+
+
 def test_locus_refusals():
     path = RUNS / "plane.avl"
     damper = {"gain": [1.0], "control": "elevator", "state": "q"}
@@ -4716,6 +4840,27 @@ def test_solve_elements_equal_the_cli(sample):
     arrays = prepared.evaluate_arrays(**state)
     assert [g for t in strips for g in t["gamma"]] == arrays["gamma"].tolist()
     assert [f for t in strips for f in t["force"]] == arrays["vortex_force"].tolist()
+
+
+def test_downwash_is_the_printed_table():
+    """T3258: `downwash` as a DataFrame has the rows of the program's block."""
+    pandas = pytest.importorskip("pandas")
+    for sample, kwargs, args in [("b737", {}, []), ("bd", {"beta": 5}, ["--beta=5"])]:
+        avl = RUNS / f"{sample}.avl"
+        case = volar.solve(avl, elements="normalwash", **kwargs)
+        table = pandas.DataFrame(case["downwash"])
+        assert sorted(table.columns) == ["average", "from", "highest", "lowest", "surface"]
+        out = subprocess.run([VOLAR, "solve", str(avl), "-q", "--elements=normalwash", *args], check=True, capture_output=True, text=True).stdout
+        block = out.split("Downwash by source", 1)[1].split("highest\n", 1)[1].splitlines()
+        printed = [re.fullmatch(r"  (.+?) +(\S+) +(\S+) +(\S+)", line).groups() for line in block if line.strip()]
+        assert len(printed) == len(table) > 5
+        for (name, *cells), (_, row) in strict_zip(printed, list(table.iterrows())):
+            assert name == f"{row['surface']} from {row['from']}"
+            for cell, value in strict_zip(cells, [row["average"], row["lowest"], row["highest"]]):
+                assert abs(float(cell) - value) <= 5.001e-4, (name, cell, value)
+    # A model of one wing has nothing upstream; without the option no key.
+    assert volar.solve(RUNS / "hershey.avl", elements="normalwash", alpha=2)["downwash"] is None
+    assert "downwash" not in volar.solve(RUNS / "bd.avl", elements=True)
 
 
 def test_solve_elements_refusals():
@@ -7208,6 +7353,22 @@ def test_compare_equals_the_cli(tmp_path):
     mixed = volar.compare(results[0][0], results[1][1])
     assert (mixed["first"]["case"], mixed["second"]["case"]) == (1, 2)
     assert volar.compare(results[0][1], results[1]) == volar.compare(files[0], files[1], 2)
+
+
+def test_compare_downwash():
+    """T3269: two solves with `elements="normalwash"` compare what the tail's
+    flow comes from; without it there is no `downwash`."""
+    new, old = (volar.solve(RUNS / "bd.avl", elements="normalwash", alpha=a) for a in (6, 2))
+    rows = volar.compare(new, old)["downwash"]
+    assert [(r["surface"], r["from"]) for r in rows] == [(s["surface"], s["from"]) for s in new["downwash"]]
+    assert len(rows) >= 3
+    for row, a, b in strict_zip(rows, new["downwash"], old["downwash"]):
+        assert (row["first"], row["second"]) == (a["average"], b["average"])
+        assert row["change"] == a["average"] - b["average"]
+    flight = next(r for r in rows if r["from"] == "the flight speed")
+    assert flight["change"] == pytest.approx(math.degrees(math.sin(math.radians(6)) - math.sin(math.radians(2))), rel=0.02)
+    plain = volar.solve(RUNS / "bd.avl", alpha=2)
+    assert "downwash" not in volar.compare(new, plain)
 
 
 def test_compare_errors(tmp_path):

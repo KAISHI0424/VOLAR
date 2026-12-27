@@ -18,6 +18,7 @@
 //! the states and rows of `volar grid`'s table ([`grid_table`]), and
 //! `volar check`'s report ([`check`]) with the `.mass` file's ([`mass`]).
 
+pub mod by_surface;
 pub mod check;
 pub mod cli;
 pub mod compare;

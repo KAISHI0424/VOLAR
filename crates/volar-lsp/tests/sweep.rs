@@ -1580,7 +1580,8 @@ fn the_paths_hold_the_base_cases_targets() {
 #[test]
 fn the_column_names_are_the_clis() {
     use volar_aero::sweep::{
-        DERIVATIVES, MESH_ERRORS, MODE_COLUMNS, OUTPUTS, PAST_MCR, PRINTED_MOMENTS,
+        DERIVATIVES, MESH_ERRORS, MODE_COLUMNS, MORE_DERIVATIVES, OUTPUTS, PAST_MCR,
+        PRINTED_MOMENTS,
     };
     let want: Vec<&str> = OUTPUTS
         .iter()
@@ -1588,11 +1589,36 @@ fn the_column_names_are_the_clis() {
         .chain(&PRINTED_MOMENTS)
         .chain(&[PAST_MCR])
         .chain(&MESH_ERRORS)
+        .chain(&MORE_DERIVATIVES)
         .chain(&MODE_COLUMNS)
         .copied()
         .collect();
     assert_eq!(volar_lsp::sweep::column_names(), want);
     assert_eq!(sweep_form(FULL)["columns"], json!(want));
+}
+
+/// T3280: a column that is no mode column needs no mass file: `Cl_std`,
+/// `past_mcr` and the mesh errors were marked as if they did.
+#[test]
+fn only_the_mode_columns_need_a_mass_file() {
+    use volar_aero::sweep::MODE_COLUMNS;
+    // sub has no mass file.
+    let beside = volar_testdata::runs_dir().join("bare.sweep.toml");
+    assert!(!beside.with_file_name("sub.mass").exists());
+    let marked: Vec<String> = (volar_lsp::sweep::column_names().into_iter())
+        .filter(|c| {
+            let text = format!(
+                "[sweep]\nmodel = \"sub.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                 [output]\nhq_category = \"A\"\nhq_class = \"I\"\ncolumns = [\"{c}\"]\n"
+            );
+            let marks = sweep_diagnostics_at(&text, Some(&beside));
+            let why =
+                format!("mode column `{c}` needs a mass file (the system's mass and inertia)");
+            assert!(marks.iter().all(|d| d.message == why), "{marks:?}");
+            !marks.is_empty()
+        })
+        .collect();
+    assert_eq!(marked, MODE_COLUMNS);
 }
 
 /// T1758: the mass and run files volar sweep reads (named, or the model's
@@ -4800,6 +4826,112 @@ fn lag_pair_names_are_checked_against_the_model() {
             10,
             "a lag pair is \"UPSTREAM:DOWNSTREAM\" surface names, not `Wing`".to_string()
         )]
+    );
+}
+
+/// T3259, T3277: the columns about one surface or body of the model: offered
+/// as you type and in the form, explained on hover, a wrong name marked in
+/// `volar sweep`'s words with a quick fix to the one meant.
+#[test]
+fn part_columns_follow_the_models_surfaces() {
+    use lsp_types::Position;
+    let beside = volar_testdata::runs_dir().join("wash.sweep.toml");
+    let text = |columns: &str| {
+        format!(
+            "[sweep]\nmodel = \"bd.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0.5]\n\n\
+             [output]\ncolumns = [{columns}]\n"
+        )
+    };
+    let of_bd = [
+        "downwash(WING)",
+        "downwash(Horizontal tail)",
+        "downwash(Vertical tail)",
+    ];
+    let mut every = volar_lsp::sweep::column_names();
+    every.extend(of_bd.map(String::from));
+    for name in ["WING", "Horizontal tail", "Vertical tail", "Fuse pod"] {
+        every.extend(volar_io::sweep::PART_DERIVATIVES.map(|d| format!("{d}({name})")));
+    }
+    let good = text("\"downwash(Horizontal tail)\", \"CL\"");
+    let errors = |t: &str, at: Option<&std::path::Path>| -> Vec<(u32, String)> {
+        (sweep_diagnostics_at(t, at).into_iter())
+            .filter(|d| d.severity == Some(DiagnosticSeverity::ERROR))
+            .map(|d| (d.range.start.line, d.message))
+            .collect()
+    };
+    assert_eq!(errors(&good, Some(&beside)), []);
+    let form = |at: Option<&std::path::Path>| volar_lsp::sweep::sweep_form_at(&good, at);
+    assert_eq!(form(Some(&beside))["columns"], json!(every));
+    // Without the model no surface is known, and none is refused.
+    let none = form(None);
+    assert_eq!(none["columns"], json!(volar_lsp::sweep::column_names()));
+    let wrong = text("\"downwash(Vertical tial)\",\n  \"downwash(Nacelle)\"");
+    assert_eq!(errors(&wrong, None), []);
+    let has = "(the model has WING, Horizontal tail, Vertical tail)";
+    let marks = [
+        (
+            8,
+            format!(
+                "column `downwash(Vertical tial)`: no surface is named `Vertical tial` {has}; \
+                 did you mean `Vertical tail`?"
+            ),
+        ),
+        (
+            9,
+            format!("column `downwash(Nacelle)`: no surface is named `Nacelle` {has}"),
+        ),
+    ];
+    assert_eq!(errors(&wrong, Some(&beside)), marks);
+
+    // As you type, each with its meaning.
+    let line = "columns = [\"CL\", \"downwash(Ho";
+    let typed = text("").replace("columns = []", line);
+    let at = Position::new(8, line.len() as u32);
+    let items = volar_lsp::sweep::sweep_path_completion(&typed, Some(&beside), at);
+    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(labels, every);
+    let meaning = "the flow that `Horizontal tail` gets from the other surfaces and the bodies, \
+                   degrees along its own normal (negative for a downwash)";
+    let tail = items.iter().find(|i| i.label == of_bd[1]).unwrap();
+    assert_eq!(tail.detail.as_deref(), Some(meaning));
+    for (column, meaning) in [
+        (
+            "Cma(Fuse pod)",
+            "what `Fuse pod` adds to dCm/dalpha, per radian",
+        ),
+        ("CYb(WING)", "what `WING` adds to dCY/dbeta, per radian"),
+        ("Clp(WING)", "what `WING` adds to dCl/d(pb/2V)"),
+        ("CDq(WING)", "what `WING` adds to dCD/d(qc/2V)"),
+        (
+            "Cnr(Vertical tail)",
+            "what `Vertical tail` adds to dCn/d(rb/2V)",
+        ),
+    ] {
+        assert_eq!(volar_lsp::sweep::column_meaning(column), meaning);
+    }
+    let hover = volar_lsp::sweep::sweep_hover_at(&good, Some(&beside), Position::new(8, 20));
+    let Some(lsp_types::HoverContents::Markup(m)) = hover.map(|h| h.contents) else {
+        panic!("no hover");
+    };
+    assert_eq!(m.value, format!("**{}**: {meaning}.", of_bd[1]));
+
+    // A part of a derivative: the bodies are named too.
+    let part = text("\"Cma(Fuse pd)\"");
+    let mark = format!(
+        "column `Cma(Fuse pd)`: no surface or body is named `Fuse pd` {}; did you mean `Fuse pod`?",
+        has.replace(')', ", Fuse pod)")
+    );
+    assert_eq!(errors(&part, Some(&beside)), [(8, mark)]);
+    assert_eq!(errors(&part, None), []);
+
+    // The fix writes the name meant.
+    let uri = volar_lsp::diagnostics::path_to_uri(&beside).unwrap();
+    let fixes = volar_lsp::sweep::sweep_fixes(&wrong, &uri, Some(&beside), 8, 9);
+    let named: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(named, ["Change to `downwash(Vertical tail)`"]);
+    assert_eq!(
+        fixes[0].diagnostics.as_ref().unwrap()[0].message,
+        marks[0].1
     );
 }
 

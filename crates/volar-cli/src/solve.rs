@@ -34,6 +34,7 @@ use volar_io::run::read::{RunGetError, RunTables, read_run_bytes};
 use volar_io::run::tables::Constraint;
 
 use serde_json::{Value, json};
+use volar_cli::by_surface;
 use volar_cli::cli::CaseArg;
 use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
 use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
@@ -401,7 +402,7 @@ impl Model<'_> {
             && p.swept
             && avl_text
         {
-            model.emit(&swept_header(side));
+            model.emit(&volar_cli::strip_polars::swept_header(side));
         }
         // `volar shear --mrf FILE` (T734): the MRF text of every case solved,
         // written once they are all done.
@@ -707,6 +708,9 @@ pub struct Listings {
     /// `volar trim --whole-angles` (T3246): the case trimmed again with the
     /// controls turned by their whole angles, after the listings.
     pub whole_angle_trim: bool,
+    /// `volar derivs --by-surface` (T3272): what each surface and body adds
+    /// to every derivative, after the ST or SM listing.
+    pub by_surface: bool,
     /// `volar derivs --alpha-dot` (T1106): VOLAR's alpha-dot block
     /// (`volar_aero::operx::alpha_dot_text`) after the ST listing.
     pub alpha_dot: bool,
@@ -721,12 +725,6 @@ pub struct Listings {
     /// `--trailing-legs`, `--no-profile-drag` and `--body-velocity`
     /// (T2782): OPER's force options `T`, `V` and `N`.
     pub forces: ForceOptions,
-}
-
-/// T1461: the line before a text listing solved with swept polars read
-/// from `side`.
-pub(crate) fn swept_header(side: &Path) -> String {
-    format!("Section polars: {} (simple sweep theory)\n", side.display())
 }
 
 /// T1509: `command`'s stderr lines for the section polars `span` (read
@@ -1928,6 +1926,12 @@ impl Model<'_> {
                     ))
                 } else if let Some(kind) = self.listings.derivs {
                     let mut v = derivs_json(self.file, kind, s.case, &s.point, &s.solution);
+                    // T3272: the parts of the derivatives.
+                    if self.listings.by_surface {
+                        let parts =
+                            by_surface::parts(self.file, self.mesh, kind, &s.point, &s.solution);
+                        v["by_surface"] = by_surface::json(self.file, &parts);
+                    }
                     // T1115: the alpha-dot block's numbers.
                     if self.listings.alpha_dot {
                         v["alpha_dot"] = self.alpha_dot_json(s)?;
@@ -2027,8 +2031,15 @@ impl Model<'_> {
             let prep = self
                 .prepared(p.mach, p.xyz_ref)
                 .map_err(|e| fail(e.to_string()))?;
-            add_elements_json(&mut case, e, self.mesh, &prep, p, &self.deldes)
-                .map_err(|e| fail(e.to_string()))?;
+            add_elements_json(
+                &mut case,
+                e,
+                self.mesh,
+                &prep,
+                (p, &s.solution),
+                &self.deldes,
+            )
+            .map_err(|e| fail(e.to_string()))?;
         }
         // T1171: with `--polars`, the strips whose lookups went past a
         // table's edge, by what was outside (the warning's strips).
@@ -3237,7 +3248,7 @@ impl Model<'_> {
                 );
             }
             Some(kind) => {
-                let d = stability_parts(&self.file.header, kind, &point, &solution);
+                let d = stability_parts(&self.file.header, kind, &point, &solution.totals);
                 let design_names = file.design_names();
                 let text = if kind == Derivs::Mixed {
                     body_moment_derivatives_text
@@ -3251,6 +3262,10 @@ impl Model<'_> {
                     &columns(&design_names, &d.designs, &solution.far_field.g),
                     &d.summary,
                 );
+                if l.by_surface {
+                    let parts = by_surface::parts(file, mesh, kind, &point, &solution);
+                    out += &by_surface::text(case, file, kind, &parts, &d);
+                }
                 if l.alpha_dot {
                     out += &self.alpha_dot_block(case, &point, dir)?;
                 }

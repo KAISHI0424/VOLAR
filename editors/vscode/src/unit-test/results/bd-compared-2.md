@@ -78,3 +78,15 @@ Differences from run case 2.
 | --- | ---: | ---: |
 | Neutral point Xnp | 4.992967 | -0.006526 |
 | Clb Cnr / Clr Cnb | 1.528462 | -0.002931 |
+
+### Derivatives by surface
+
+|  | CLa | CLa change | Cma | Cma change | Cmq | Cmq change | CYb | CYb change | Clb | Clb change | Cnb | Cnb change | Clp | Clp change | Cnr | Cnr change | Xnp % Cref | Xnp % Cref change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| WING | 5.358964 | +0.028277 | 0.232502 | +0.002543 | -0.369193 | -0.000752 | -0.165548 | -0.000797 | -0.230994 | -0.001085 | -0.021830 | -0.000090 | -0.633895 | -0.001770 | -0.004386 | -0.000001 | -344.22 | -0.13 |
+| Horizontal tail | 0.314616 | +0.000891 | -1.148456 | -0.003532 | -11.800235 | -0.019006 | -0.000001 | +0.000001 | 0.000075 | -0.000001 | -0.000002 |  | -0.001143 | -0.000001 | 0.000003 |  | 20.49 | -0.04 |
+| Vertical tail | 0.000000 | +0.000025 | 0.000000 | -0.000015 | 0.000000 | -0.000002 | -0.216428 | -0.001578 | -0.001581 | -0.000009 | 0.078366 | +0.000575 | 0.000214 |  | -0.061347 | -0.000164 | 0.00 |  |
+| Fuse pod | 0.000928 | +0.000002 | 0.012024 | +0.000037 | -0.023047 | -0.000021 | -0.000932 | -0.000016 | -0.000035 |  | -0.001034 | -0.000008 | 0.000002 |  | -0.000174 |  | -0.21 |  |
+| all of them | 5.674508 | +0.029195 | -0.903930 | -0.000966 | -12.192474 | -0.019780 | -0.382909 | -0.002390 | -0.232534 | -0.001094 | 0.055500 | +0.000476 | -0.634821 | -0.001771 | -0.065903 | -0.000164 |  |  |
+
+What each surface (with its mirror image) and each body adds: a negative Cma and a positive Cnb turn the airplane back into the wind, and Cmq, Clp and Cnr are the damping. The last column is how far aft the part's CLa and Cma move the neutral point, in percent of the chord (volar derivs --by-surface has every derivative)

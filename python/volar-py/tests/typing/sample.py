@@ -118,6 +118,8 @@ def main(folder: pathlib.Path) -> None:
             print(sens["ixx"]["re"], mode["vector"][0]["state"])
     derivs = volar.derivatives(folder / "plane.avl", 1)
     slope_a: float = derivs["derivatives"]["CLa"]
+    split = volar.derivatives(folder / "plane.avl", axes="mixed", by_surface=True)
+    print({p["name"]: p["derivatives"]["Cma"] for p in split["by_surface"] if p["kind"] == "surface"})
     neutral: Optional[float] = derivs["neutral_point"]
     body = volar.derivatives(folder / "plane.avl", axes="body")
     print(slope_a, neutral, body["derivatives"]["CXu"], body["controls"][0]["name"])
@@ -203,6 +205,8 @@ def main(folder: pathlib.Path) -> None:
     kept = volar.solve(folder / "plane.avl", None, skip=True)
     print(kept[0]["case"], volar.loads(folder / "plane.avl", [1, 2], skip=True)[0]["case"])
     volar.write_csv(grid_columns, folder / "grid.csv", force=True)
+    volar.write_eig(volar.modes("bd.avl"), folder / "one.eig", title="Bubble Dancer")
+    volar.write_eig(volar.modes("bd.avl", None), folder / "all.eig", force=True)
     read_back: dict[str, object] = volar.read_csv(folder / "grid.csv")
     print(list(read_back))
     print(volar.read_csv(text="alpha,CL,error\n0,0.1,\n")["CL"])

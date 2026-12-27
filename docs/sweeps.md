@@ -104,7 +104,7 @@ with the parameter's line. `sweep_file_csv` solves the bound points
 (as `solve_grid` does, design changes sharing the setups: T1280, `sweep_design_count.rs`) and writes one row per
 point: the parameters' values, the `[output]` columns (any of `OUTPUTS`
 and `DERIVATIVES`, `OUTPUTS` when none are given) and `error`; an unknown
-column gives a `SweepFileError`. `PRINTED_MOMENTS` (T2595: `Cl_std`,
+column gives a `SweepFileError`, and `column_refusals` (T3256) lists every one. `PRINTED_MOMENTS` (T2595: `Cl_std`,
 `Cl_stab`, `Cn_std`, `Cn_stab`) are the roll and yaw moments as AVL's `FT`
 listing prints them, since `OUTPUTS`' `Cl` and `Cn` are about the
 geometry's axes; `printed_moments` gives them for a solved state
@@ -185,7 +185,11 @@ without their category and class, and `LEVEL_WORDS` says what each number 1 to 4
 means, as `volar sweep --summary` and Python's `volar.LEVELS` give it
 (T1987). `PAST_MCR` and the `MESH_ERRORS` columns (`CL_mesh_error`,
 `CDind_mesh_error`; T2828, `convergence::Doubled`, set up once for the points that share a setup, T2829) go this
-way too (docs/sweep.md), and so does a sweep with section polars (T2992): its
+way too (docs/sweep.md), as do the `PART_COLUMNS` about one surface or body: `part_column` gives the name
+in one and its `PartValue`, the flow the surface gets from the others (T3259,
+`lag::NormalwashParts::from_others`) or its part of one of the
+`PART_DERIVATIVES` (T3277, `Solution::shares`), and the `MORE_DERIVATIVES` of the
+whole airplane that `DERIVATIVES` leaves out (T3280), and so does a sweep with section polars (T2992): its
 `PolarBase` holds the side file's tables and what the strips' Reynolds
 numbers need, and the table gets `WAVE_DRAG_COLUMN` (`cdw`) and
 `volar_aero::polar::CLAMPED_COLUMN`. A `RunSweepError`

@@ -28,6 +28,7 @@ import {
   LEVEL_MEANINGS,
   MODE_REQUIREMENTS,
   CONVERGENCE_TABLE,
+  BY_SURFACE_TABLE,
   DOWNWASH_TABLE,
   WHOLE_ANGLES_TABLE,
   MODES_TABLE,
@@ -230,7 +231,7 @@ test("a caption goes with the copies and the report", () => {
   assert.strictEqual(csvCell(note), `"${note.replace(/"/g, '""')}"`);
   // The modes table is the last: the export is the plain one plus that line.
   assert.strictEqual(r.tables[r.tables.length - 1], t);
-  const bare = resultsCsv({ ...r, tables: r.tables.map((x) => ({ ...x, caption: undefined })) });
+  const bare = resultsCsv({ ...r, tables: r.tables.map((x) => (x === t ? { ...x, caption: undefined } : x)) });
   assert.strictEqual(csv, `${bare}${csvCell(note)}\r\n`);
   assert.ok(!resultsCsv(full).includes("no mode named"));
 });
@@ -347,19 +348,83 @@ test("T3245: the whole angles table is volar trim --whole-angles' block", () => 
   }
 });
 
-test("T3250: the downwash table averages the program's numbers at each surface behind another one", () => {
+test("T3274: what each surface and body adds to the derivatives, and the listing's own as their sum", () => {
+  type Slopes = Record<string, number>;
+  type Case = { derivatives: Slopes; by_surface?: { name: string; derivatives: Slopes }[] };
+  const columns = ["CLa", "Cma", "Cmq", "CYb", "Clb", "Cnb", "Clp", "Cnr"];
+  for (const [name, parts, moves] of [
+    ["bd", ["WING", "Horizontal tail", "Vertical tail", "Fuse pod"], ["-344.22", "20.49", "0.00", "-0.21"]],
+    [
+      "b737",
+      ["Wing", "Stab", "Fin", "Fuselage H", "Fuselage V Bottom", "Fuselage V Top", "Nacelle"],
+      ["-61.21", "63.59", "0.00", "-30.86", "0.00", "0.00", "-10.74"],
+    ],
+  ] as [string, string[], string[]][]) {
+    const answer = load(name);
+    const one = (answer as unknown as { derivatives: { cases: Case[] } }).derivatives.cases[0];
+    const { tables } = resultTables(answer, 1);
+    const at = tables.findIndex((t) => t.title === BY_SURFACE_TABLE);
+    assert.strictEqual(tables[at - 1].title, "Stability");
+    const t = tables[at];
+    assert.deepStrictEqual(t.columns, ["", ...columns, "Xnp % Cref"]);
+    // T3276: the percentages of the program's text.
+    assert.deepStrictEqual(
+      t.rows.map((r) => r[9]),
+      [...moves, ""],
+    );
+    assert.deepStrictEqual(
+      t.rows.map((r) => r[0]),
+      [...parts, "all of them"],
+    );
+    const st = tables.find((x) => x.title === "Stability derivatives (ST)");
+    columns.forEach((key, c) => {
+      const cells = t.rows.map((r) => r[c + 1]);
+      for (const cell of cells) {
+        assert.match(cell, /^-?\d+\.\d{6}$/);
+        assert.notStrictEqual(cell, "-0.000000");
+      }
+      // Each part is the program's number, and they add up to the last row.
+      one.by_surface?.forEach((p, k) => {
+        assert.ok(Math.abs(Number(cells[k]) - p.derivatives[key]) < 5.1e-7, `${name} ${key} ${p.name}`);
+      });
+      const sum = cells.slice(0, -1).reduce((a, x) => a + Number(x), 0);
+      assert.ok(Math.abs(sum - Number(cells.at(-1))) < 5.1e-7 * cells.length, `${name} ${key}: ${sum}`);
+      // The last row reads as the listing's table does.
+      const row = st?.rows.find((r) => r[0] === key.slice(0, 2));
+      assert.ok(row?.includes(cells.at(-1) ?? ""), `${name} ${key}: ${cells.at(-1)}`);
+    });
+    // Without a neutral point, or none without the part (an airplane with one surface): "-".
+    const other = structuredClone(answer) as unknown as { derivatives: { cases: Record<string, unknown>[] } };
+    const odd = other.derivatives.cases[0];
+    const of = () => resultTables(other as unknown as RunAnswer, 1).tables[at].rows.map((r) => r[9]);
+    const [first, ...rest] = odd.by_surface as object[];
+    odd.by_surface = [{ ...first, neutral_point_without: null }, ...rest];
+    assert.deepStrictEqual(of(), ["-", ...moves.slice(1), ""]);
+    odd.neutral_point = null;
+    assert.deepStrictEqual(of(), [...moves.map(() => "-"), ""]);
+    // An answer without the parts (an older program's) has no such table.
+    delete one.by_surface;
+    const without = resultTables(answer, 1).tables.map((x) => x.title);
+    assert.deepStrictEqual(
+      without,
+      tables.map((x) => x.title).filter((x) => x !== BY_SURFACE_TABLE),
+    );
+  }
+});
+
+test("T3250: the downwash table has the averages of the program's numbers at each surface behind another one", () => {
   type Wash = { surfaces: number[][]; bodies: number[]; onset: number[]; controls: number[] };
   type Strip = { Xle: number; area: number; chord: number; normalwash: Wash };
   type Surface = { name: string; image_of: number | null; chordwise: number; strips: Strip[] };
   const text = fs.readFileSync(path.join(FIXTURES, "b737-downwash.json"), "utf8");
-  const fresh = () => (JSON.parse(text) as { cases: { surfaces: Surface[] }[] }).cases[0].surfaces;
-  const table = (surfaces: Surface[]) => {
-    const answer = { schema: 1, ok: true, result: { cases: [{ surfaces }] }, error: null, stale: false };
+  const run = (JSON.parse(text) as { cases: { surfaces: Surface[]; downwash: Record<string, unknown>[] }[] }).cases[0];
+  const table = (run: unknown) => {
+    const answer = { schema: 1, ok: true, result: { cases: [run] }, error: null, stale: false };
     return resultTables(answer as unknown as RunAnswer, 1).tables.find((t) => t.title === DOWNWASH_TABLE);
   };
-  const b737 = fresh();
+  const b737 = run.surfaces;
   const names = b737.map((f) => f.name);
-  const t = table(b737);
+  const t = table(run);
   assert.deepStrictEqual(t?.columns, ["", "average deg", "lowest", "highest"]);
   // The wing lies behind the nacelles, the tail and the fin behind both. Both halves of a surface read the
   // same, and nothing flows through the fin without a sideslip.
@@ -417,35 +482,18 @@ test("T3250: the downwash table averages the program's numbers at each surface b
     dumpResults({ heading: "b737", tables: [t], error: null, stale: false }) + "\n",
     want("b737-downwash"),
   );
-  // A half of the tail that sees another flow has rows of its own.
-  const slipping = fresh();
-  slipping[names.indexOf("Stab (YDUP)")].strips[0].normalwash.onset[0] += 0.5;
+  // Round-off reads 0, and a number that the JSON can't hold as it does.
+  const odd = { surface: "Stab", from: "Wing", average: -4.9e-4, lowest: "NaN", highest: 12.3456 };
+  assert.deepStrictEqual(table({ ...run, downwash: [odd] })?.rows, [["Stab from Wing", "0.000", "NaN", "12.346"]]);
+  // Nothing to tell, for either reason.
+  const none = [null, []].map((downwash) => table({ ...run, downwash }));
   assert.deepStrictEqual(
-    [...new Set(table(slipping)?.rows.map((r) => r[0].split(" from ")[0]))],
-    ["Wing", "Stab", "Stab (YDUP)"],
+    none.map((x) => [x?.rows, x?.caption]),
+    [
+      [[], "Nothing upstream: no surface of this model lies behind another one"],
+      [[], "Every source reads 0 at the surfaces that lie behind another one"],
+    ],
   );
-  // A surface without vortices is upstream of nothing, and nothing of it.
-  const only = (kept: string) =>
-    table(fresh().map((f) => (f.name.startsWith(kept) ? f : { ...f, chordwise: 0, strips: [] })));
-  const nothing = "Nothing upstream: no surface of this model lies behind another one";
-  for (const name of ["Stab", "Wing", "Fuselage"]) {
-    assert.deepStrictEqual([only(name)?.rows, only(name)?.caption], [[], nothing]);
-  }
-  // The fin alone behind the wing.
-  const kept = [0, 1, names.indexOf("Fin")];
-  const pruned = kept.map((k) => fresh()[k]);
-  for (const s of pruned.flatMap((f) => f.strips)) {
-    s.normalwash.surfaces = kept.map((k) => s.normalwash.surfaces[k]);
-  }
-  const fin = table(pruned);
-  assert.deepStrictEqual(
-    [fin?.rows, fin?.caption],
-    [[], "Every source reads 0 at the surfaces that lie behind another one"],
-  );
-  // One surface: nothing upstream.
-  const alone = table(b737.slice(0, 1));
-  assert.deepStrictEqual(alone?.rows, []);
-  assert.strictEqual(alone.caption, nothing);
   // A run that didn't ask has no table.
   assert.ok(!resultTables(load("vanilla-strip-table"), 1).tables.some((x) => x.title === DOWNWASH_TABLE));
 });
@@ -761,10 +809,15 @@ test("b737 CSV: the heading, then one block per table with its headings", () => 
     ["Stability derivatives (ST)", ",alpha,beta,roll rate p,pitch rate q,yaw rate r"],
     ['"Control derivatives (ST, per degree)"', ",CL,CD,CY,Cl,Cm,Cn,CDff,e"],
     ["Stability", ",value"],
+    [BY_SURFACE_TABLE, ",CLa,Cma,Cmq,CYb,Clb,Cnb,Clp,Cnr,Xnp % Cref"],
   ]);
   // Every row, cell for cell (no row cell of b737 needs quotes).
   blocks.forEach((b, i) => {
     const lines = b.replace(/\r\n$/, "").split("\r\n");
+    const { caption } = r.tables[i];
+    if (caption !== undefined) {
+      assert.strictEqual(lines.pop(), csvCell(caption));
+    }
     assert.deepStrictEqual(
       lines.slice(2).map((l) => l.split(",")),
       r.tables[i].rows.map((row) => [...row]),
@@ -894,6 +947,7 @@ test("differences between two bd runs, exact", () => {
     "Forces and moments (FT) / CLtot / value: 0.75000 +0.05000",
     "Forces and moments (FT) / CDtot / value: 0.02000 -0.00831",
     "Stability derivatives (ST) / CL / alpha: 5.700000 +0.025492",
+    "Derivatives by surface / all of them / CLa: 5.700000 +0.025492",
   ]);
   // The same run twice: no differences.
   const same = withDifferences(resultTables(before, 1), resultTables(before, 1));

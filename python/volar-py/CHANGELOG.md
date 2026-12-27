@@ -18,7 +18,9 @@ New functions:
   and whether the airplane is stable with it.
 - `volar.locus`: the root locus over the flight speed, the mass or a damper's
   gain, a complex column per mode; `trim_each=True` trims every speed again
-  with section polars.
+  with section polars, and `eig=PATH` also writes AVL's eigenvalue file.
+- `volar.write_eig`: the eigenvalues of answers of `volar.modes`, such as a
+  loop over CG places, as AVL's eigenvalue file.
 - `volar.sweep_models`: each geometry of a sweep's points as an `.avl` file
   that AVL opens, with the files it needs.
 - `volar.track_modes`: which mode of each answer of `volar.modes` goes on from
@@ -36,7 +38,11 @@ New options:
   `volar.frequency_summary`, `volar.loop_margins` and `volar.locus`.
 - `volar.solve`: `whole_angles=True` compares with controls turned by their
   whole angles, `whole_angle_trim=True` trims with them, and
-  `elements="normalwash"` shows what a tail's downwash comes from.
+  `elements="normalwash"` shows what a tail's downwash comes from, strip by
+  strip and as the rows of a table in `downwash`; `volar.compare` puts two
+  runs' tables side by side.
+- `volar.derivatives`: `by_surface=True` splits every derivative into what each
+  surface and body adds.
 - `volar.stall_polar`: the pitching moment past stall, and the largest lift at
   each of several deflections of a control
   (`controls={"flap": [0, 10, 20]}`).

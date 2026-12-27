@@ -1,6 +1,7 @@
 //! T3252: every action that the workflows use is a version whose program runs
 //! on a Node.js that GitHub still has. GitHub takes an old Node.js off its
-//! machines and first warns in every run (T3045 lists those warnings).
+//! machines and first warns in every run (T3045 lists those warnings). T3257:
+//! and every machine they run on is an image that GitHub keeps.
 
 use volar_testdata::workspace_root;
 
@@ -43,6 +44,51 @@ fn actions(text: &str) -> Vec<(usize, &str)> {
             let line = line.strip_prefix("- ").unwrap_or(line);
             let used = line.trim_start().strip_prefix("uses:")?;
             Some((k + 1, used.split('#').next()?.trim()))
+        })
+        .collect()
+}
+
+/// The runner images that the workflows name. Look a new one up in the table
+/// at `https://github.com/actions/runner-images#available-images` (read on
+/// 2026-12-27 for these; `macos-26-intel` is there for after macOS 15).
+const IMAGES: [&str; 5] = [
+    "macos-15-intel",
+    "macos-latest",
+    "ubuntu-24.04",
+    "ubuntu-latest",
+    "windows-latest",
+];
+
+/// Images that GitHub has taken away or says it will, each with where it
+/// says so.
+const LEAVING: [(&str, &str); 1] = [(
+    "ubuntu-22.04",
+    "https://github.com/actions/runner-images/issues/14254",
+)];
+
+/// What is wrong with a job on `image`, if anything.
+fn image_fault(image: &str) -> Option<String> {
+    let base = image.strip_suffix("-arm").unwrap_or(image);
+    if let Some((_, page)) = LEAVING.iter().find(|(n, _)| *n == base) {
+        return Some(format!("GitHub takes `{image}` away: {page}"));
+    }
+    (!IMAGES.contains(&image)).then(|| format!("`{image}` is not in IMAGES: look it up"))
+}
+
+/// The runner images a workflow's text names outside its comments, each with
+/// its line.
+fn images(text: &str) -> Vec<(usize, &str)> {
+    let part = |c: char| c.is_ascii_alphanumeric() || ".-_".contains(c);
+    (text.lines().enumerate())
+        .filter(|(_, line)| !line.trim_start().starts_with('#'))
+        .flat_map(|(k, line)| {
+            line.split(move |c| !part(c))
+                .filter(|w| {
+                    ["ubuntu-", "windows-", "macos-"]
+                        .iter()
+                        .any(|s| w.starts_with(s))
+                })
+                .map(move |w| (k + 1, w))
         })
         .collect()
 }
@@ -105,4 +151,64 @@ fn older_and_unknown_actions_are_faults() {
     }
     let text = "steps:\n  - uses: a/b@v1 # why\n  - name: x\n    uses: c/d@v2\n";
     assert_eq!(actions(text), [(2, "a/b@v1"), (4, "c/d@v2")]);
+}
+
+#[test]
+fn every_job_runs_on_an_image_that_stays() {
+    let dir = workspace_root().join(".github/workflows");
+    let mut seen = std::collections::BTreeSet::new();
+    let mut wrong = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for (line, image) in images(&text) {
+            seen.insert(image.to_string());
+            if let Some(f) = image_fault(image) {
+                let file = path.file_name().unwrap().to_string_lossy();
+                wrong.push(format!("{file}:{line}: {f}"));
+            }
+        }
+        // No job names its machine in a way that the reading passes over.
+        for (k, line) in text.lines().enumerate() {
+            if let Some(on) = line.trim_start().strip_prefix("runs-on:") {
+                let named = on.contains("matrix.os") || !images(line).is_empty();
+                assert!(named, "{}:{}: {on}", path.display(), k + 1);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(
+        seen.iter().map(String::as_str).eq(IMAGES),
+        "IMAGES has only what is used: {seen:?}"
+    );
+}
+
+#[test]
+fn leaving_and_unknown_images_are_faults() {
+    assert_eq!(image_fault("ubuntu-latest"), None);
+    for (image, why) in [
+        (
+            "ubuntu-22.04-arm",
+            "GitHub takes `ubuntu-22.04-arm` away: \
+             https://github.com/actions/runner-images/issues/14254",
+        ),
+        ("macos-13", "`macos-13` is not in IMAGES: look it up"),
+        (
+            "windows-latest-x",
+            "`windows-latest-x` is not in IMAGES: look it up",
+        ),
+    ] {
+        assert_eq!(image_fault(image).as_deref(), Some(why));
+    }
+    let text = "on:\n  # ubuntu-20.04 went\n    runs-on: ${{ m && 'macos-15-intel' || matrix.os }}\n    \
+                os: [ubuntu-latest, windows-2022]\n  - { os: macos-14, exe: x }\n";
+    assert_eq!(
+        images(text),
+        [
+            (3, "macos-15-intel"),
+            (4, "ubuntu-latest"),
+            (4, "windows-2022"),
+            (5, "macos-14")
+        ]
+    );
 }
