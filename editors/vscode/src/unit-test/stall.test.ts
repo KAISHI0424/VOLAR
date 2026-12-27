@@ -66,7 +66,11 @@ test("T3009: the lines and circles are at the program's numbers, by the axes' la
   const s = await media("stall.js");
   const r = result();
   for (const size of [SIZE, { width: 300, height: 200 }]) {
-    const { svg, points, area } = s.stallSvg(s.stallCurve(r), size);
+    const {
+      svg,
+      points,
+      areas: [area],
+    } = s.stallSvg(s.stallCurve(r), size);
     const at = scales(svg);
     const [tx, ty] = [0.02, 0.02].map((v, k) => v * (k === 0 ? 800 / size.width : 500 / size.height));
     assert.strictEqual(points.length, 5);
@@ -139,8 +143,8 @@ test("T3009: the labels, and the numbers beside the mouse", async () => {
   const label = /<text class="peak-text" x="([^"]+)"[^>]* text-anchor="middle">([^<]*)</.exec(thin.svg);
   assert.ok(label && label[2] === "largest CL 1.282 at 10 deg");
   const half = 3.1 * label[2].length;
-  assert.ok(Number(label[1]) - half >= thin.area.box.left - 0.01, label[1]);
-  assert.ok(Number(label[1]) + half <= thin.area.box.right + 0.01, label[1]);
+  assert.ok(Number(label[1]) - half >= thin.areas[0].box.left - 0.01, label[1]);
+  assert.ok(Number(label[1]) + half <= thin.areas[0].box.right + 0.01, label[1]);
   assert.match(thin.svg, />stall starts at 9\.746 deg</);
   // The label of a stall in the plot's right half is left of its line.
   const late = s.stallSvg({ ...curve, onset: { alpha: 19, at: "" } }, SIZE).svg as string;
@@ -242,7 +246,11 @@ test("T3020: the lower plot is at `--damping`'s numbers, over the same angles", 
     ["Cl_d(aileron)", (p: Point) => p.Cl_d?.aileron ?? null],
     ["Cm", (p: Point) => p.Cm],
   ] as const) {
-    const { svg, points, area } = s.stallSvg(curve, SIZE, s.stallAxes(curve), name);
+    const {
+      svg,
+      points,
+      areas: [area],
+    } = s.stallSvg(curve, SIZE, s.stallAxes(curve), name);
     const own = s.rollAxis(curve, name);
     const lower = (points as { x: number; y: number; state: number; roll?: boolean }[]).filter((p) => p.roll);
     const upper = (points as { x: number; y: number; state: number; roll?: boolean }[]).filter((p) => !p.roll);
@@ -263,6 +271,23 @@ test("T3020: the lower plot is at `--damping`'s numbers, over the same angles", 
       near(lower[k].x, upper[k].x, 1e-9, "the angle");
     });
     assert.ok(Math.max(...upper.map((p) => p.y)) < Math.min(...lower.map((p) => p.y)));
+    // T3367: each plot's own area: a state's place in it is at its values.
+    const { areas } = s.stallSvg(curve, SIZE, s.stallAxes(curve), name);
+    assert.deepStrictEqual(
+      areas.map((a: { part: string }) => a.part),
+      ["CL", name],
+    );
+    for (const [a, states, v] of [
+      [areas[0], upper, (p: Point) => p.CL],
+      [areas[1], lower, of],
+    ] as const) {
+      states.forEach((p) => {
+        const u = (p.x - a.box.left) / (a.box.right - a.box.left);
+        const w = (a.box.bottom - p.y) / (a.box.bottom - a.box.top);
+        near(a.x.min + u * (a.x.max - a.x.min), r.points[p.state].alpha, 1e-9, "its angle");
+        near(a.y.min + w * (a.y.max - a.y.min), v(r.points[p.state]) ?? Number.NaN, 1e-9, "its value");
+      });
+    }
     assert.ok(svg.includes(`>${name}</text>`));
     assert.strictEqual(svg.split(">alpha (deg)<").length, 2, "one name under both plots");
   }
@@ -270,6 +295,10 @@ test("T3020: the lower plot is at `--damping`'s numbers, over the same angles", 
   const alone = s.stallSvg(curve, SIZE);
   assert.ok(!/class="(state )?(roll|drives)"/.test(alone.svg));
   assert.strictEqual(alone.points.length, 5);
+  assert.deepStrictEqual(
+    alone.areas.map((a: { part: string }) => a.part),
+    ["CL"],
+  );
 });
 
 test("T3020: a roll drives itself between the zeros of the damping", async () => {
@@ -302,7 +331,10 @@ test("T3020: a roll drives itself between the zeros of the damping", async () =>
   assert.ok(low.Clp !== null && high.Clp !== null && low.Clp < 0 && high.Clp > 0 && more.length === 0);
   near(from, 10 + (5 * low.Clp) / (low.Clp - high.Clp), 1e-12, "the zero");
   assert.strictEqual(to, 20);
-  const { svg, area } = s.stallSvg(real, SIZE, s.stallAxes(real), "Clp");
+  const {
+    svg,
+    areas: [area],
+  } = s.stallSvg(real, SIZE, s.stallAxes(real), "Clp");
   const shades = [...svg.matchAll(/<rect class="drives" x="([^"]+)" y="[^"]+" width="([^"]+)"/g)].map((m) => [
     Number(m[1]),
     Number(m[1]) + Number(m[2]),

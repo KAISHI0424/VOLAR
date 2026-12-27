@@ -164,6 +164,15 @@ suite("Stall curve panel", () => {
     const lower = drawn("the lower limits", (d) => d.rolls.length < 7);
     panel.type("roll", "0.007 0.02 0.001");
     assert.ok((await lower).rolls.every(([, v]) => v >= 0.007));
+    // T3367: a box over the lower plot sets its own limits and the angles of both, not the lift's.
+    const over = drawn("the box over the lower plot", (d) => d.limits.x !== "auto");
+    panel.zoom([0.1, 0.9], [0.6, 0.1], false, "Cl_d(aileron)");
+    // From 0.1 and 0.9 of 0.007 to 0.02, and 0.1 and 0.6 of 0 to 12 degrees, on round numbers.
+    const { limits: zoomed, errors: none } = await over;
+    assert.deepStrictEqual([zoomed, none], [{ x: "1 8 1", y: "auto", roll: "0.008 0.02 0.002" }, []]);
+    const unzoomed = drawn("both plots whole", (d) => d.limits.x === "auto" && d.limits.roll === "auto");
+    panel.zoom(undefined, undefined, false, "Cl_d(aileron)");
+    assert.strictEqual((await unzoomed).rolls.length, 7);
     const alone = drawn("the lift alone", (d) => d.roll === "");
     panel.type("lower", "");
     assert.deepStrictEqual((await alone).rolls, []);

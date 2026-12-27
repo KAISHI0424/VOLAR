@@ -129,7 +129,8 @@ export const onsetText = (onset) =>
 /**
  * The plot of `curve` (stallCurve), `size` pixels large: its SVG, `points`,
  * where each solved state is (`{x, y, state}`, `state` its index), and
- * `area`, the plot's box with the values at its edges. A state that doesn't
+ * `areas`, the plots' boxes with the values at their edges, T3367: each with
+ * its `part`, "CL" or `roll`. A state that doesn't
  * continue the one before it is a hollow circle, and one without a solution
  * leaves a gap in the line. T3020: `roll`, a name of {@link rolls}, is drawn
  * under it over the same angles (`axes.roll` its axis, `rollAxis` unless
@@ -277,7 +278,11 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}" role="img" aria-label="Stall curve plot">${markup.join("")}</svg>`,
     points: [...points, ...below.points],
-    area: { box, x: { min: x.min, max: x.max }, y: { min: y.min, max: y.max } },
+    areas: [{ part: "CL", box, y }, ...(lower === null ? [] : [{ part: roll, box: lower, y: z }])].map((a) => ({
+      ...a,
+      x: { min: x.min, max: x.max },
+      y: { min: a.y.min, max: a.y.max },
+    })),
   };
 }
 
