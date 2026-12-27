@@ -13,8 +13,16 @@ came on top of it (see "Which Mac a job runs on").
 
 | Started by | Machine | What it can miss |
 |------------|---------|------------------|
-| a pull request | `macos-15-intel`, an Intel Mac | a fault that only an Apple chip shows |
+| a pull request | `macos-15-intel`, an Intel Mac | a fault that only an Apple chip shows, less those of any ARM processor (below) |
 | a merge into `main`, a release tag, a manual run | `macos-latest`, an Apple chip | nothing, but `main` already has the change |
+
+Apple's chips are ARM processors, and GitHub has other machines with one that
+it does not drop jobs for. So since T3326 the job `test on ARM (musl libm)`
+of `ci.yml` runs the tests of the solver, the command line and the language
+server on `ubuntu-26.04-arm` in every pull request, with the sines and cosines
+that VOLAR has on a Mac. The fault it is there for: the solver's matrix
+library orders eigenvalues differently on ARM processors, so the curves of a
+root locus changed places (T3325), which only `main`'s Apple Mac jobs showed.
 
 The jobs keep their names on both, `clippy + test (macos-latest)` too: the
 rules of `main` ask for a check of that name before a merge. Both kinds of
