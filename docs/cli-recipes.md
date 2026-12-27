@@ -334,7 +334,9 @@ the turned rudder 2.2 of the fin's 5. Each surface's averages add up to
 0, since no flow goes through it, and a mirrored half has rows of its own only
 where it sees another flow. VS Code has the same as **VOLAR: Show Downwash by
 Source**; with `--json` there is a number per vortex
-([cli-json.md](cli-json.md#what-a-tails-downwash-comes-from-t3237)).
+([cli-json.md](cli-json.md#what-a-tails-downwash-comes-from-t3237)), and
+`volar compare` puts two such files' averages side by side, to see what moving
+the wing or the tail changed.
 
 ## Quiet runs in scripts
 

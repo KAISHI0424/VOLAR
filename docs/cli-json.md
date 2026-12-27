@@ -1304,6 +1304,7 @@ Each comparison:
 | `controls`, `designs` | array | Each control's and design variable's `name` and deflection |
 | `surfaces` | array | The surfaces of both files, matched by name: `name`, `area`, `CL`, `CD`, `CY`, `Cl`, `Cm`, `Cn`, `CL_surface`, `strip_counts` (`first` and `second`), and with `--strips`, where the two counts are equal, `strips`: each strip's `Yle` in the first file, `cl`, `c_cl`, `cd` and `cm_c4` |
 | `only_first`, `only_second` | array | The names of the surfaces that only one of the files has |
+| `downwash` | array | Only when both were solved with `--elements=normalwash` (T3269): [what each tail's flow comes from](#what-a-tails-downwash-comes-from-t3237), the average in degrees with its `surface` and `from`; a source that reads 0.000 in one file is null there |
 
 Each number is an object: `first` and `second` (null in a file that doesn't
 have it) and `change`, the first minus the second (null unless both are finite

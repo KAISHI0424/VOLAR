@@ -1463,9 +1463,37 @@ fn compare_outputs() {
     case["designs"] = json!([{ "name": "twist", "deflection": 1.5 }]);
     std::fs::write(dir.join("a.json"), first.to_string()).unwrap();
     std::fs::write(dir.join("b.json"), second.to_string()).unwrap();
+    // T3269: the sources of a tail's flow, one of them in one file only.
+    let args = ["solve", "bd.avl", "--json", "-q", "--elements=normalwash"];
+    let mut tail = volar(&runs_dir(), &args);
+    std::fs::write(dir.join("c.json"), tail.to_string()).unwrap();
+    let sources = tail["cases"][0]["downwash"].as_array_mut().unwrap();
+    sources.pop();
+    let last = sources.len();
+    std::fs::write(dir.join("d.json"), tail.to_string()).unwrap();
+    let v = volar(&dir, &["compare", "c.json", "d.json", "--json"]);
+    assert_eq!(v["cases"][0]["downwash"][last]["second"], Value::Null);
+    let row = "/cases/0/downwash/0";
+    for (ptr, wrong) in [
+        ("/cases/0/downwash", json!(null)),
+        ("/cases/0/downwash/0/surface", json!(1)),
+        ("/cases/0/downwash/0/from", json!(null)),
+        ("/cases/0/downwash/0/change", json!("NaN")),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    for k in ["surface", "from", "first", "second", "change"] {
+        let mut bad = v.clone();
+        let row = bad.pointer_mut(row).unwrap().as_object_mut().unwrap();
+        row.remove(k).unwrap();
+        assert!(check_against(&bad, &s).is_some(), "without {k}");
+    }
     for args in [
         &["compare", "a.json", "b.json", "--json"][..],
         &["compare", "b.json", "a.json", "--json", "--strips"],
+        &["compare", "c.json", "d.json", "--json"],
     ] {
         let v = volar(&dir, args);
         assert_eq!(check_against(&v, &s), None, "{args:?}");

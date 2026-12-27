@@ -7275,6 +7275,22 @@ def test_compare_equals_the_cli(tmp_path):
     assert volar.compare(results[0][1], results[1]) == volar.compare(files[0], files[1], 2)
 
 
+def test_compare_downwash():
+    """T3269: two solves with `elements="normalwash"` compare what the tail's
+    flow comes from; without it there is no `downwash`."""
+    new, old = (volar.solve(RUNS / "bd.avl", elements="normalwash", alpha=a) for a in (6, 2))
+    rows = volar.compare(new, old)["downwash"]
+    assert [(r["surface"], r["from"]) for r in rows] == [(s["surface"], s["from"]) for s in new["downwash"]]
+    assert len(rows) >= 3
+    for row, a, b in strict_zip(rows, new["downwash"], old["downwash"]):
+        assert (row["first"], row["second"]) == (a["average"], b["average"])
+        assert row["change"] == a["average"] - b["average"]
+    flight = next(r for r in rows if r["from"] == "the flight speed")
+    assert flight["change"] == pytest.approx(math.degrees(math.sin(math.radians(6)) - math.sin(math.radians(2))), rel=0.02)
+    plain = volar.solve(RUNS / "bd.avl", alpha=2)
+    assert "downwash" not in volar.compare(new, plain)
+
+
 def test_compare_errors(tmp_path):
     """T2965: what can't be compared raises, with the reason."""
     new, old = two_versions(tmp_path)

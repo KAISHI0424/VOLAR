@@ -18,6 +18,9 @@
 //!   have the same digits, and without the tables that this leaves empty;
 //! - T2964: `--json` holds each number of the two files bit for bit, their
 //!   subtraction, and nothing the files don't have;
+//! - T3269: two cases solved with `--elements=normalwash`: each source of a
+//!   tail's flow in both, matched by surface and source, and no table when
+//!   either file lacks it;
 //! - T3032: two tables of `volar grid` or `volar sweep`: each output's
 //!   largest change is the two columns' largest difference, in its row;
 //!   failed rows, outputs of one table only and rows without a number; the
@@ -947,4 +950,154 @@ fn tables_at_other_inputs_are_refused() {
         refused(&dir, &[&["a.csv", "a.csv"], args].concat(), &message);
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Checks the `downwash` of a comparison against the two cases' own: every
+/// surface and source of either once, the first's before the second's others,
+/// each average bit for bit. Returns the rows and those of one file only.
+fn check_downwash(c: &Value, a: &Value, b: &Value) -> (usize, usize) {
+    let none = Vec::new();
+    let of = |case: &Value| -> Vec<(String, f64)> {
+        (case["downwash"].as_array().unwrap_or(&none).iter())
+            .map(|s| {
+                let name = format!("{}/{}", s["surface"], s["from"]);
+                (name, s["average"].as_f64().unwrap())
+            })
+            .collect()
+    };
+    let (a, b) = (of(a), of(b));
+    let mut names: Vec<&String> = a.iter().map(|(n, _)| n).collect();
+    names.extend(
+        b.iter()
+            .map(|(n, _)| n)
+            .filter(|n| a.iter().all(|(m, _)| m != *n)),
+    );
+    let rows = c["downwash"].as_array().unwrap();
+    assert_eq!(rows.len(), names.len());
+    let mut alone = 0;
+    for (row, name) in rows.iter().zip(names) {
+        assert_eq!(&format!("{}/{}", row["surface"], row["from"]), name);
+        let value = |of: &[(String, f64)]| of.iter().find(|(n, _)| n == name).map(|(_, v)| *v);
+        let (x, y) = (value(&a), value(&b));
+        assert_eq!(row["first"], json!(x), "{name}");
+        assert_eq!(row["second"], json!(y), "{name}");
+        assert_eq!(row["change"], json!(x.zip(y).map(|(x, y)| x - y)), "{name}");
+        alone += usize::from(x.is_none() || y.is_none());
+    }
+    (rows.len(), alone)
+}
+
+/// T3269: bd with its wing 1.5 higher, both trimmed: each source's average in
+/// the two files and its change, as JSON and as text.
+#[test]
+fn a_tails_downwash_is_compared_source_by_source() {
+    let dir = folder("downwash");
+    for entry in std::fs::read_dir(runs_dir()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "dat") {
+            std::fs::copy(&path, dir.join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    let bd = std::fs::read_to_string(runs_dir().join("bd.avl")).unwrap();
+    let bd = bd.replace("\r\n", "\n");
+    assert_eq!(bd.matches("\n3.41  0.0  0.0\n").count(), 1);
+    let up = bd.replace("\n3.41  0.0  0.0\n", "\n3.41  0.0  1.5\n");
+    let mut files = Vec::new();
+    for (name, model) in [("bd", &bd), ("up", &up)] {
+        std::fs::write(dir.join(format!("{name}.avl")), model).unwrap();
+        std::fs::copy(runs_dir().join("bd.run"), dir.join(format!("{name}.run"))).unwrap();
+        for (suffix, elements) in [("", &["--elements=normalwash"][..]), ("-plain", &[])] {
+            let model = format!("{name}.avl");
+            let args = [&["solve", &*model, "--json", "-q"], elements].concat();
+            let out = volar(&dir, &args);
+            assert!(out.status.success(), "{args:?}");
+            std::fs::write(dir.join(format!("{name}{suffix}.json")), &out.stdout).unwrap();
+            if suffix.is_empty() {
+                files.push(serde_json::from_slice::<Value>(&out.stdout).unwrap());
+            }
+        }
+    }
+    let case = |args: &[&str]| -> Value {
+        let text = compared(&dir, &[args, &["--json"]].concat());
+        serde_json::from_str::<Value>(&text).unwrap()["cases"][0].take()
+    };
+    let (old, new) = (&files[0]["cases"][0], &files[1]["cases"][0]);
+    let c = case(&["up.json", "bd.json"]);
+    assert_eq!(check_downwash(&c, new, old), (4, 0));
+    // The change is there to be read.
+    let rows = c["downwash"].as_array().unwrap();
+    assert!(
+        rows.iter()
+            .all(|r| r["change"].as_f64().unwrap().abs() > 0.01)
+    );
+
+    // The text: a line per source, wide enough for its name.
+    let text = compared(&dir, &["up.json", "bd.json"]);
+    let table = text.split("\n\n").last().unwrap();
+    let mut lines = table.lines();
+    let head = lines.next().unwrap();
+    let width = head.len();
+    assert_eq!(
+        head.split_whitespace().collect::<Vec<_>>(),
+        [
+            "Downwash", "by", "source", "(deg)", "first", "second", "change"
+        ]
+    );
+    for (line, row) in lines.by_ref().zip(rows) {
+        assert_eq!(line.len(), width, "{line}");
+        let (name, numbers) = line.split_at(width - 36);
+        let (surface, from) = (
+            row["surface"].as_str().unwrap(),
+            row["from"].as_str().unwrap(),
+        );
+        assert_eq!(name.trim(), format!("{surface} from {from}"));
+        let numbers: Vec<&str> = numbers.split_whitespace().collect();
+        let [first, second, change] =
+            ["first", "second", "change"].map(|k| row[k].as_f64().unwrap());
+        let want = [
+            format!("{first:.5}"),
+            format!("{second:.5}"),
+            format!("{change:+.5}"),
+        ];
+        assert_eq!(numbers, want);
+    }
+    assert_eq!(lines.next(), None);
+
+    // The same file twice: every source, no change, and nothing to print.
+    let same = case(&["bd.json", "bd.json"]);
+    assert_eq!(check_downwash(&same, old, old), (4, 0));
+    assert!(!compared(&dir, &["bd.json", "bd.json", "--changed"]).contains("Downwash"));
+
+    // Without it in either file there is no key and no table, and the rest is
+    // as before.
+    let plain = case(&["up-plain.json", "bd-plain.json"]);
+    assert_eq!(plain.get("downwash"), None);
+    for pair in [["up.json", "bd-plain.json"], ["up-plain.json", "bd.json"]] {
+        assert_eq!(case(&pair), plain, "{pair:?}");
+        assert!(!compared(&dir, &pair).contains("Downwash"), "{pair:?}");
+    }
+    let mut rest = c.clone();
+    rest.as_object_mut().unwrap().remove("downwash");
+    assert_eq!(rest, plain);
+
+    // Sources of one file only, another order, and a case without a tail.
+    let mut fewer = files[0].clone();
+    let list = fewer["cases"][0]["downwash"].as_array_mut().unwrap();
+    list.reverse();
+    list.remove(1);
+    list[0]["from"] = json!("Fuselage");
+    let mut none = files[0].clone();
+    none["cases"][0]["downwash"] = Value::Null;
+    std::fs::write(dir.join("fewer.json"), fewer.to_string()).unwrap();
+    std::fs::write(dir.join("none.json"), none.to_string()).unwrap();
+    let c = case(&["up.json", "fewer.json"]);
+    assert_eq!(check_downwash(&c, new, &fewer["cases"][0]), (5, 3));
+    let c = case(&["fewer.json", "up.json"]);
+    assert_eq!(check_downwash(&c, &fewer["cases"][0], new), (5, 3));
+    let c = case(&["none.json", "up.json"]);
+    assert_eq!(check_downwash(&c, &none["cases"][0], new), (4, 4));
+    let c = case(&["none.json", "none.json"]);
+    assert_eq!(c["downwash"], json!([]));
+    assert!(!compared(&dir, &["none.json", "none.json"]).contains("Downwash"));
+    std::fs::remove_dir_all(&dir).unwrap();
 }

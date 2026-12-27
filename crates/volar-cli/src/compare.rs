@@ -136,6 +136,31 @@ fn deflections(a: &Value, b: &Value) -> Value {
     of_first.chain(of_second).collect()
 }
 
+/// The averages of the `downwash` (T3258) of two cases, a [`pair`] per surface
+/// and source in degrees, in the first file's order and then the second's
+/// others; nothing unless both were solved with it.
+fn downwash(a: &Value, b: &Value) -> Option<Value> {
+    let (a, b) = (list(a.get("downwash")?), list(b.get("downwash")?));
+    let find = |among: &[Value], s: &Value| {
+        let of = among.iter();
+        of.clone()
+            .position(|t| t["surface"] == s["surface"] && t["from"] == s["from"])
+    };
+    let row = |s: &Value, x: &Value, y: &Value| {
+        let mut row = pair(x, y);
+        row["surface"] = s["surface"].clone();
+        row["from"] = s["from"].clone();
+        row
+    };
+    let of_first = a.iter().map(|s| {
+        let other = find(b, s).map_or(&Value::Null, |k| &b[k]["average"]);
+        row(s, &s["average"], other)
+    });
+    let of_second =
+        (b.iter().filter(|s| find(a, s).is_none())).map(|s| row(s, &Value::Null, &s["average"]));
+    Some(of_first.chain(of_second).collect())
+}
+
 /// The comparison of run case `a` with run case `b`; `strips` adds each
 /// strip's numbers, where a surface has as many strips in both.
 pub fn compared(a: &Value, b: &Value, strips: bool) -> Value {
@@ -165,7 +190,7 @@ pub fn compared(a: &Value, b: &Value, strips: bool) -> Value {
         surfaces.push(Value::Object(one));
     }
     let rest: Vec<&Value> = left.iter().map(|&k| &y[k]["name"]).collect();
-    json!({
+    let mut c = json!({
         "first": from(a),
         "second": from(b),
         "state": all_numbers(&a["state"], &b["state"]),
@@ -175,7 +200,11 @@ pub fn compared(a: &Value, b: &Value, strips: bool) -> Value {
         "surfaces": surfaces,
         "only_first": alone,
         "only_second": rest,
-    })
+    });
+    if let Some(d) = downwash(a, b) {
+        c["downwash"] = d;
+    }
+    c
 }
 
 /// `x` with 5 decimals, never as `-0.00000`.
@@ -227,10 +256,18 @@ struct Table<'a> {
     after: String,
 }
 
+/// The width of a table's names.
+const NAMES: usize = 16;
+
 /// Adds a table with a line `name first second change` for each of its
 /// pairs; with `changed` (T2967) without those that are the [`same`], and
 /// without the table when nothing is left of it.
-fn add(out: &mut String, mut t: Table, changed: bool) {
+fn add(out: &mut String, t: Table, changed: bool) {
+    add_wide(out, t, NAMES, changed);
+}
+
+/// [`add`] with names of up to `width` characters.
+fn add_wide(out: &mut String, mut t: Table, width: usize, changed: bool) {
     if changed {
         t.pairs.retain(|(_, pair)| !same(pair));
         if t.pairs.is_empty() && t.after.is_empty() {
@@ -239,12 +276,16 @@ fn add(out: &mut String, mut t: Table, changed: bool) {
     }
     let _ = writeln!(
         out,
-        "\n{:<18}{:>12}{:>12}{:>12}",
-        t.title, "first", "second", "change"
+        "\n{:<w$}{:>12}{:>12}{:>12}",
+        t.title,
+        "first",
+        "second",
+        "change",
+        w = width + 2
     );
     for (name, pair) in t.pairs {
         let (a, b) = (number(&pair["first"]), number(&pair["second"]));
-        let line = format!("  {name:<16}{a:>12}{b:>12}{:>12}", change(pair));
+        let line = format!("  {name:<width$}{a:>12}{b:>12}{:>12}", change(pair));
         let _ = writeln!(out, "{}", line.trim_end());
     }
     out.push_str(&t.after);
@@ -321,6 +362,21 @@ pub fn text(c: &Value, changed: bool) -> String {
             },
             changed,
         );
+    }
+    let sources: Vec<(String, &Value)> = (list(&c["downwash"]).iter())
+        .map(|s| {
+            let name = format!("{} from {}", text_of(&s["surface"]), text_of(&s["from"]));
+            (name, s)
+        })
+        .collect();
+    if !sources.is_empty() {
+        let width = sources.iter().map(|(name, _)| name.chars().count()).max();
+        let table = Table {
+            title: "Downwash by source (deg)",
+            pairs: sources.iter().map(|(name, s)| (&**name, *s)).collect(),
+            after: String::new(),
+        };
+        add_wide(&mut out, table, NAMES.max(width.unwrap_or(0)), changed);
     }
     for (key, file) in [("only_first", "first"), ("only_second", "second")] {
         let names: Vec<&str> = list(&c[key]).iter().map(text_of).collect();

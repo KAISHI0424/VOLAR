@@ -325,7 +325,22 @@ class _ComparedSurface(_ComparedStrips):
     CL_surface: _Pair
     strip_counts: _StripCounts
 
-class _Compared(TypedDict):
+_DownwashPair = TypedDict(
+    "_DownwashPair",
+    {
+        "surface": str,
+        "from": str,
+        "first": Optional[float],
+        "second": Optional[float],
+        "change": Optional[float],
+    },
+)
+
+# Only with both solved with `elements="normalwash"` (T3269).
+class _ComparedDownwash(TypedDict, total=False):
+    downwash: list[_DownwashPair]
+
+class _Compared(_ComparedDownwash):
     first: _ComparedCase
     second: _ComparedCase
     state: dict[str, _Pair]
