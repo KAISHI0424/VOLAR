@@ -347,19 +347,19 @@ test("T3245: the whole angles table is volar trim --whole-angles' block", () => 
   }
 });
 
-test("T3250: the downwash table averages the program's numbers at each surface behind another one", () => {
+test("T3250: the downwash table has the averages of the program's numbers at each surface behind another one", () => {
   type Wash = { surfaces: number[][]; bodies: number[]; onset: number[]; controls: number[] };
   type Strip = { Xle: number; area: number; chord: number; normalwash: Wash };
   type Surface = { name: string; image_of: number | null; chordwise: number; strips: Strip[] };
   const text = fs.readFileSync(path.join(FIXTURES, "b737-downwash.json"), "utf8");
-  const fresh = () => (JSON.parse(text) as { cases: { surfaces: Surface[] }[] }).cases[0].surfaces;
-  const table = (surfaces: Surface[]) => {
-    const answer = { schema: 1, ok: true, result: { cases: [{ surfaces }] }, error: null, stale: false };
+  const run = (JSON.parse(text) as { cases: { surfaces: Surface[]; downwash: Record<string, unknown>[] }[] }).cases[0];
+  const table = (run: unknown) => {
+    const answer = { schema: 1, ok: true, result: { cases: [run] }, error: null, stale: false };
     return resultTables(answer as unknown as RunAnswer, 1).tables.find((t) => t.title === DOWNWASH_TABLE);
   };
-  const b737 = fresh();
+  const b737 = run.surfaces;
   const names = b737.map((f) => f.name);
-  const t = table(b737);
+  const t = table(run);
   assert.deepStrictEqual(t?.columns, ["", "average deg", "lowest", "highest"]);
   // The wing lies behind the nacelles, the tail and the fin behind both. Both halves of a surface read the
   // same, and nothing flows through the fin without a sideslip.
@@ -417,35 +417,18 @@ test("T3250: the downwash table averages the program's numbers at each surface b
     dumpResults({ heading: "b737", tables: [t], error: null, stale: false }) + "\n",
     want("b737-downwash"),
   );
-  // A half of the tail that sees another flow has rows of its own.
-  const slipping = fresh();
-  slipping[names.indexOf("Stab (YDUP)")].strips[0].normalwash.onset[0] += 0.5;
+  // Round-off reads 0, and a number that the JSON can't hold as it does.
+  const odd = { surface: "Stab", from: "Wing", average: -4.9e-4, lowest: "NaN", highest: 12.3456 };
+  assert.deepStrictEqual(table({ ...run, downwash: [odd] })?.rows, [["Stab from Wing", "0.000", "NaN", "12.346"]]);
+  // Nothing to tell, for either reason.
+  const none = [null, []].map((downwash) => table({ ...run, downwash }));
   assert.deepStrictEqual(
-    [...new Set(table(slipping)?.rows.map((r) => r[0].split(" from ")[0]))],
-    ["Wing", "Stab", "Stab (YDUP)"],
+    none.map((x) => [x?.rows, x?.caption]),
+    [
+      [[], "Nothing upstream: no surface of this model lies behind another one"],
+      [[], "Every source reads 0 at the surfaces that lie behind another one"],
+    ],
   );
-  // A surface without vortices is upstream of nothing, and nothing of it.
-  const only = (kept: string) =>
-    table(fresh().map((f) => (f.name.startsWith(kept) ? f : { ...f, chordwise: 0, strips: [] })));
-  const nothing = "Nothing upstream: no surface of this model lies behind another one";
-  for (const name of ["Stab", "Wing", "Fuselage"]) {
-    assert.deepStrictEqual([only(name)?.rows, only(name)?.caption], [[], nothing]);
-  }
-  // The fin alone behind the wing.
-  const kept = [0, 1, names.indexOf("Fin")];
-  const pruned = kept.map((k) => fresh()[k]);
-  for (const s of pruned.flatMap((f) => f.strips)) {
-    s.normalwash.surfaces = kept.map((k) => s.normalwash.surfaces[k]);
-  }
-  const fin = table(pruned);
-  assert.deepStrictEqual(
-    [fin?.rows, fin?.caption],
-    [[], "Every source reads 0 at the surfaces that lie behind another one"],
-  );
-  // One surface: nothing upstream.
-  const alone = table(b737.slice(0, 1));
-  assert.deepStrictEqual(alone?.rows, []);
-  assert.strictEqual(alone.caption, nothing);
   // A run that didn't ask has no table.
   assert.ok(!resultTables(load("vanilla-strip-table"), 1).tables.some((x) => x.title === DOWNWASH_TABLE));
 });

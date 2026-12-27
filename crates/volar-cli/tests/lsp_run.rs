@@ -1624,7 +1624,8 @@ fn conditions_go_to_volar_modes() {
 /// T3250: `"downwash": true` adds `--elements=normalwash` to the solve or the
 /// trim, beside `forces` too, and nothing without it. The panel's fixture
 /// crates/volar-lsp/tests/run/b737-downwash.json is b737's case 1 with two
-/// vortices along the chord: what the Downwash by source table reads.
+/// vortices along the chord: what the Downwash by source table reads, and the
+/// strips' lists that its numbers are the averages of.
 #[test]
 fn downwash_is_the_normalwash_of_the_strips() {
     let dir = std::env::temp_dir().join(format!("volar-lsp-wash-{}", volar_testdata::test_id()));
@@ -1702,7 +1703,8 @@ fn downwash_is_the_normalwash_of_the_strips() {
                    "name": f["name"], "strips": strips})
         })
         .collect();
-    let fixture_now = json!({"cases": [{"surfaces": surfaces}]});
+    let downwash = &fixture_now["cases"][0]["downwash"];
+    let fixture_now = json!({"cases": [{"downwash": downwash, "surfaces": surfaces}]});
     let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../volar-lsp/tests/run/b737-downwash.json");
     if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
