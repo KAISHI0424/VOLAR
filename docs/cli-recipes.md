@@ -964,6 +964,18 @@ The flap goes down as the lift goes up:
 | 0.8 | 3 | 0.026699 | 0.026724 |
 | 1 | 6 | 0.033307 | 0.033372 |
 
+The settings are 3 degrees apart. `--between` puts a parabola through the best
+row and the two beside it and says where that is least:
+
+```console
+$ volar sweep --summary flap-polars.csv --best CD --per CL --between
+```
+
+It gives -1.17, 1.14 and 3.74 degrees at the three lift coefficients in the
+middle, and a sweep in steps of 0.05 degrees finds the least drag at -1.15, 1.15
+and 3.75. At CL 0.2 and 1 the best setting is an end of the sweep, and a note
+says so.
+
 These differences are induced drag only: supra.run's `CDo` is the same at
 every point, so the sections' own drag, which a flap also changes, is not
 in them. The next section shows how to add it to a solve.

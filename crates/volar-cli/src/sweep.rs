@@ -8,12 +8,13 @@ use std::process::ExitCode;
 
 use volar_aero::exec::AxisOptions;
 use volar_aero::sweep::{
-    SweepFileTable, SweepSummary, best_rows, between_rows, read_sweep_file_csv,
+    SweepFileTable, SweepSummary, best_between, best_rows, between_rows, read_sweep_file_csv,
     run_sweep_file_with, sweep_summary,
 };
 use volar_cli::sensitivities::{Options, Refused, table, table_json};
 use volar_cli::sweep_best::{
-    add_between_json, best_json, between_csv, first_found, first_json, unreached_lines,
+    add_between_json, add_vertex_json, best_json, between_csv, first_found, first_json,
+    unreached_lines, vertex_csv,
 };
 
 /// `volar sweep FILE --sensitivities PATH,...` (T1558): the base case's
@@ -716,18 +717,37 @@ pub fn failed_rows(csv: &Path) -> ExitCode {
 /// `volar sweep --summary CSV --best COLUMN` (T2601): the CSV's header line
 /// and the rows [`best_rows`] picks, each as in the file, or with `json`
 /// one object with each row's number, parameters and outputs. Exit code 1
-/// as for [`summary`] and for a name that is no column.
+/// as for [`summary`] and for a name that is no column. With `between` (T3283)
+/// the top of the parabola through each row and the two beside it instead
+/// ([`best_between`]), in the JSON beside each row; a row without one is
+/// printed itself and noted on stderr.
 pub fn best(
     csv: &Path,
     (column, greatest, per): (&str, bool, Option<&str>),
+    between: bool,
     json: bool,
 ) -> ExitCode {
     picked(csv, |table| {
         let found = best_rows(table, column, greatest, per)?;
-        Ok(if json {
-            Picked::Json(best_json(table, column, greatest, &found))
-        } else {
-            Picked::Rows(found.rows)
+        let top = between
+            .then(|| best_between(table, column, &found))
+            .transpose()?;
+        if json {
+            let mut v = best_json(table, column, greatest, &found);
+            if let Some(b) = &top {
+                add_vertex_json(&mut v, column, greatest, b);
+            }
+            return Ok(Picked::Json(v));
+        }
+        Ok(match top {
+            Some(b) => {
+                let (text, alone) = vertex_csv(table, (column, greatest), &found, &b);
+                for l in alone {
+                    eprintln!("volar sweep: note: {l}");
+                }
+                Picked::Text(text)
+            }
+            None => Picked::Rows(found.rows),
         })
     })
 }

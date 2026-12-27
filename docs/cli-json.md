@@ -1245,6 +1245,21 @@ as one JSON object (schema `docs/schema/sweep-best.schema.json`). For the
 Rows that failed and values that are NaN take no part, so a parameter value
 with no others has no row. The first of equal rows is taken.
 
+`--between` (T3283) adds to each row the least or greatest point of the
+parabola through it and the two rows beside it, for a coarse sweep:
+
+| Key of `between` | Type | Meaning |
+|-----|------|---------|
+| `parameter` | string | The one parameter that varies (with `--per`, besides that one); with two the command is refused |
+| `at` | number | Its value there, at most half way to either row beside it; the row's own without a parabola |
+| `value` | number or null | The output there; the row's own without a parabola, null when that is infinite |
+| `beside` | array or null | The rows with the next lower and the next higher value of the parameter, wherever they stand in the file; null without a parabola |
+| `why` | string or null | Why there is none: the row is at an end of the parameter, a row beside it has no value, or both have the same |
+
+Without `--json`, `--between` prints these as a CSV of their own (the `--per`
+parameter, the varying parameter, the output) in place of the rows, and the
+reasons are notes on standard error.
+
 ## `volar sweep --json --summary <file.csv> --first COLUMN=VALUE` (T2689)
 
 With `--first COLUMN=VALUE`, `volar sweep --summary` prints the first row of

@@ -3415,25 +3415,9 @@ pub struct Between {
     pub before: Option<usize>,
 }
 
-/// For each row of `found` ([`first_rows`]' answer for `table`, `column`
-/// and `value`), the value of the varying parameter where a straight line
-/// from the row before it meets `value` (T2692), so that a coarse sweep
-/// gives a finer answer. The row before is the last solved one of the same
-/// `per` value whose output is not NaN.
-///
-/// # Errors
-/// The message when `column` is no output, or not exactly one parameter
-/// column besides `per` varies between rows with the same `per` value.
-///
-/// # Panics
-/// If `found` is not [`first_rows`]' answer for these arguments.
-pub fn between_rows(
-    table: &SweepFileTable,
-    column: &str,
-    value: f64,
-    found: &FirstRows,
-) -> Result<BetweenRows, String> {
-    let (k, per) = picked_columns(table, column, found.per.as_deref())?;
+/// The one parameter column (its index) that varies between rows with the same
+/// value of the parameter `per`, for [`between_rows`] and [`best_between`].
+fn varying_parameter(table: &SweepFileTable, per: Option<usize>) -> Result<usize, String> {
     let same = |a: &SweepFileRow, b: &SweepFileRow| per.is_none_or(|p| a.values[p] == b.values[p]);
     // Each group's first row, against which the others are compared.
     let mut firsts: Vec<&SweepFileRow> = Vec::new();
@@ -3468,6 +3452,30 @@ pub fn between_rows(
             )
         });
     };
+    Ok(x)
+}
+
+/// For each row of `found` ([`first_rows`]' answer for `table`, `column`
+/// and `value`), the value of the varying parameter where a straight line
+/// from the row before it meets `value` (T2692), so that a coarse sweep
+/// gives a finer answer. The row before is the last solved one of the same
+/// `per` value whose output is not NaN.
+///
+/// # Errors
+/// The message when `column` is no output, or not exactly one parameter
+/// column besides `per` varies between rows with the same `per` value.
+///
+/// # Panics
+/// If `found` is not [`first_rows`]' answer for these arguments.
+pub fn between_rows(
+    table: &SweepFileTable,
+    column: &str,
+    value: f64,
+    found: &FirstRows,
+) -> Result<BetweenRows, String> {
+    let (k, per) = picked_columns(table, column, found.per.as_deref())?;
+    let same = |a: &SweepFileRow, b: &SweepFileRow| per.is_none_or(|p| a.values[p] == b.values[p]);
+    let x = varying_parameter(table, per)?;
     let output = |row: &SweepFileRow| row.result.as_ref().map_or(f64::NAN, |v| v[k]);
     let points = found.rows.iter().map(|&at| {
         let row = &table.rows[at];
@@ -3496,6 +3504,105 @@ pub fn between_rows(
         }
     });
     Ok(BetweenRows {
+        points: points.collect(),
+        parameter: table.parameters[x].clone(),
+    })
+}
+
+/// What [`best_between`] gives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BestBetween {
+    /// The name of the one parameter column that varies.
+    pub parameter: String,
+    /// One for each of [`BestRows::rows`], in their order.
+    pub points: Vec<Vertex>,
+}
+
+/// The top of the parabola through a best row and the two beside it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Vertex {
+    /// The parameter's value there, and the output's: the row's own where
+    /// there is no parabola.
+    pub at: f64,
+    /// The output's value there.
+    pub value: f64,
+    /// The rows (from 0) with the next lower and the next higher value of the
+    /// parameter, or why the row stands alone.
+    pub beside: Result<(usize, usize), Alone>,
+}
+
+/// Why a best row has no parabola through it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Alone {
+    /// No row has a lower (or none a higher) value of the parameter.
+    End,
+    /// A row beside it has no finite value of the output, or it has none itself.
+    NoValue,
+    /// Both rows beside it have its value.
+    Flat,
+}
+
+/// For each row of `found` ([`best_rows`]' answer for `table` and `column`),
+/// the least or greatest point of the parabola through it and the two rows
+/// beside it in the order of the varying parameter (T3283), so that a coarse
+/// sweep gives a finer answer. The point lies no further from the row than
+/// half way to either neighbour. The rows beside it are those of the same
+/// `per` value, wherever they stand in the file.
+///
+/// # Errors
+/// The message when `column` is no output, or not exactly one parameter
+/// column besides `per` varies between rows with the same `per` value.
+///
+/// # Panics
+/// If `found` is not [`best_rows`]' answer for these arguments.
+pub fn best_between(
+    table: &SweepFileTable,
+    column: &str,
+    found: &BestRows,
+) -> Result<BestBetween, String> {
+    let (k, per) = picked_columns(table, column, found.per.as_deref())?;
+    let x = varying_parameter(table, per)?;
+    let output = |row: usize| (table.rows[row].result.as_ref()).map_or(f64::NAN, |v| v[k]);
+    let points = found.rows.iter().map(|&best| {
+        let own = &table.rows[best].values;
+        let (at, value) = (own[x], output(best));
+        let of = |r: usize| table.rows[r].values[x];
+        let group = (0..table.rows.len())
+            .filter(|&r| per.is_none_or(|p| table.rows[r].values[p] == own[p]));
+        let lower =
+            (group.clone().filter(|&r| of(r) < at)).max_by(|&a, &b| of(a).total_cmp(&of(b)));
+        let higher = (group.filter(|&r| of(r) > at)).min_by(|&a, &b| of(a).total_cmp(&of(b)));
+        let alone = |why| Vertex {
+            at,
+            value,
+            beside: Err(why),
+        };
+        let (Some(lower), Some(higher)) = (lower, higher) else {
+            return alone(Alone::End);
+        };
+        // The parabola's rises over the row's own value, p at a < 0 and q at
+        // b > 0, are of one sign or 0, so it turns between a / 2 and b / 2.
+        let (a, b) = (of(lower) - at, of(higher) - at);
+        let (p, q) = (output(lower) - value, output(higher) - value);
+        if !p.is_finite() || !q.is_finite() {
+            return alone(Alone::NoValue);
+        }
+        if p == 0.0 && q == 0.0 {
+            return alone(Alone::Flat);
+        }
+        // With the greater rise as 1 and the wider step as 1 nothing overflows.
+        let (rise, step) = (p.abs().max(q.abs()), b.max(-a));
+        let (p, q, u, v) = (p / rise, q / rise, a / step, b / step);
+        let turn = 0.5 * (v * v * p - u * u * q) / (v * p - u * q);
+        let turn = turn.clamp(0.5 * u, 0.5 * v);
+        let slope = (u * u * q - v * v * p) / (u * v * (u - v));
+        Vertex {
+            at: at + step * turn,
+            value: value + rise * 0.5 * slope * turn,
+            beside: Ok((lower, higher)),
+        }
+    });
+    Ok(BestBetween {
         points: points.collect(),
         parameter: table.parameters[x].clone(),
     })

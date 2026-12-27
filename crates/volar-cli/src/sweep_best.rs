@@ -1,9 +1,9 @@
 //! The JSON of `volar sweep --summary CSV --best COLUMN` (T2601), shared by
 //! the program and the Python module's `volar.sweep_best` (T2620), and of
-//! `--first COLUMN=VALUE` (T2689).
+//! `--first COLUMN=VALUE` (T2689); and the texts of both with `--between`.
 
 use serde_json::{Map, Value, json};
-use volar_aero::sweep::{BestRows, BetweenRows, FirstRows, SweepFileTable};
+use volar_aero::sweep::{Alone, BestBetween, BestRows, BetweenRows, FirstRows, SweepFileTable};
 
 /// The rows `found` in `table` by the output `column` as one JSON object
 /// (docs/schema/sweep-best.schema.json). A NaN is null.
@@ -15,6 +15,106 @@ use volar_aero::sweep::{BestRows, BetweenRows, FirstRows, SweepFileTable};
 pub fn best_json(table: &SweepFileTable, column: &str, greatest: bool, found: &BestRows) -> Value {
     let rows = rows_json(table, &found.rows);
     json!({"column": column, "greatest": greatest, "per": found.per, "rows": rows})
+}
+
+/// Adds `between` to each row of `best` ([`best_json`]' object) (T3283): the
+/// varying parameter, its value and the output's at the top of the parabola
+/// through the row and the two beside it, and those rows (from 1), null where
+/// the row stands alone; `why` then says it, as [`alone_line`] does.
+pub fn add_vertex_json(best: &mut Value, column: &str, greatest: bool, between: &BestBetween) {
+    let rows = best["rows"].as_array_mut().into_iter().flatten();
+    for (row, p) in rows.zip(&between.points) {
+        let why = |a| alone_line(column, greatest, &between.parameter, &row["row"], a);
+        row["between"] = json!({
+            "parameter": between.parameter,
+            "at": p.at,
+            "value": p.value,
+            "beside": p.beside.ok().map(|(a, b)| [a + 1, b + 1]),
+            "why": p.beside.err().map(why),
+        });
+    }
+}
+
+/// Why the row `row` (from 1) of the output `column`'s least or `greatest`
+/// value stands without a parabola.
+#[must_use]
+pub fn alone_line(
+    column: &str,
+    greatest: bool,
+    parameter: &str,
+    row: &impl std::fmt::Display,
+    why: Alone,
+) -> String {
+    let (most, more) = if greatest {
+        ("greatest", "greater")
+    } else {
+        ("least", "lower")
+    };
+    match why {
+        Alone::End => format!(
+            "`{column}` is {most} in row {row}, at an end of `{parameter}`: a wider range may \
+             have a {more} value"
+        ),
+        Alone::NoValue => format!("row {row} or a row beside it has no finite `{column}`"),
+        Alone::Flat => format!("the rows on both sides of row {row} have the same `{column}`"),
+    }
+}
+
+/// The text of `--best COLUMN --between` (T3283): a CSV with the `--per`
+/// parameter when there is one, the varying parameter and the output at the
+/// top of the parabola; and a line for each row that stands alone.
+///
+/// # Panics
+/// If `found` and `between` are not [`volar_aero::sweep`]'s answers for
+/// `table`.
+#[must_use]
+pub fn vertex_csv(
+    table: &SweepFileTable,
+    (column, greatest): (&str, bool),
+    found: &BestRows,
+    between: &BestBetween,
+) -> (String, Vec<String>) {
+    let points = between.points.iter().map(|p| (p.at, p.value));
+    let text = points_csv(
+        table,
+        (column, &between.parameter),
+        (found.per.as_deref(), &found.rows),
+        points,
+    );
+    let alone = (found.rows.iter().zip(&between.points)).filter_map(|(row, p)| {
+        let why = p.beside.err()?;
+        Some(alone_line(
+            column,
+            greatest,
+            &between.parameter,
+            &(row + 1),
+            why,
+        ))
+    });
+    (text, alone.collect())
+}
+
+/// A CSV with the `per` parameter's value in each of `rows` when there is one,
+/// and each of `points`: the `parameter`'s value and the output `column`'s.
+fn points_csv(
+    table: &SweepFileTable,
+    (column, parameter): (&str, &str),
+    (per, rows): (Option<&str>, &[usize]),
+    points: impl Iterator<Item = (f64, f64)>,
+) -> String {
+    let per = per.map(|name| {
+        let known = table.parameters.iter().position(|p| p == name);
+        (name, known.expect("a parameter column"))
+    });
+    let mut out = per.map_or(String::new(), |(name, _)| format!("{name},"));
+    out += &format!("{parameter},{column}\n");
+    for (&row, (at, value)) in rows.iter().zip(points) {
+        if let Some((_, k)) = per {
+            out += &format!("{},", table.rows[row].values[k]);
+        }
+        out += &format!("{at},{value}\n");
+    }
+    out
 }
 
 /// The rows `picked` (from 0) of `table`, each with its number from 1, its
@@ -133,19 +233,12 @@ pub fn between_csv(
     found: &FirstRows,
     between: &BetweenRows,
 ) -> String {
-    let per = found.per.as_ref().map(|name| {
-        let known = table.parameters.iter().position(|p| p == name);
-        (name, known.expect("a parameter column"))
-    });
-    let mut out = per.map_or(String::new(), |(name, _)| format!("{name},"));
-    out += &format!("{},{column}\n", between.parameter);
-    for (&row, p) in found.rows.iter().zip(&between.points) {
-        if let Some((_, k)) = per {
-            out += &format!("{},", table.rows[row].values[k]);
-        }
-        out += &format!("{},{value}\n", p.at);
-    }
-    out
+    points_csv(
+        table,
+        (column, &between.parameter),
+        (found.per.as_deref(), &found.rows),
+        between.points.iter().map(|p| (p.at, value)),
+    )
 }
 
 /// One line for each group of rows that never reaches the value.

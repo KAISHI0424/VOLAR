@@ -1110,10 +1110,11 @@ fn run(cli: Cli) -> ExitCode {
             summary: Some(csv),
             best: Some(column),
             greatest,
+            between,
             per,
             json,
             ..
-        } => sweep::best(&csv, (&column, greatest, per.as_deref()), json),
+        } => sweep::best(&csv, (&column, greatest, per.as_deref()), between, json),
         Command::Sweep {
             summary: Some(csv),
             first: Some((column, value)),

@@ -2237,8 +2237,10 @@ pub enum Command {
         first: Option<(String, f64)>,
         /// With --first: print the parameter's value where a straight line
         /// from the row before meets the output's value, instead of the row
-        /// (as CSV; --json gives both); one parameter must vary
-        #[arg(long, requires = "first", conflicts_with = "best")]
+        /// (as CSV; --json gives both); with --best: where the parabola
+        /// through the row and the two beside it is least or greatest, and
+        /// the output there; one parameter must vary
+        #[arg(long, requires = "picked")]
         between: bool,
         /// With --best or --first: one row for each value of this parameter
         /// column

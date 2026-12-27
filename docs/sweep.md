@@ -77,6 +77,11 @@ on standard output; with `--json` as one object
 in the file, and `--summary CSV --best CD` (T2601) the header and the row
 where CD is least (`--greatest`: greatest; `--per PARAMETER`: one row for
 each value of that parameter; `CL` also names the column `target(CL)`).
+With `--between` (T3283) it prints instead where the parabola through that row
+and the two beside it is least or greatest, and the output there. That is as
+good as the sweep is fine: on b737.avl `--best e --greatest --between` over
+`alpha` gives 2.72 degrees with steps of 2, 2.04 with steps of 0.5 and 1.99 with
+steps of 0.1, so halve the step until the answer stays.
 `--summary CSV --first past_mcr=0` (T2689) prints the header and the first
 row where the output reaches the value or crosses it, with `--per` too;
 `--between` (T2692) prints instead the parameter's value where a straight

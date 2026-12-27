@@ -183,7 +183,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 150);
+    assert_eq!(list.len(), 151);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -769,6 +769,42 @@ fn flap_polars(page: &str, dir: &Path) {
             assert_eq!(x.to_bits(), want.to_bits(), "row {k} {name}: {x} {want}");
         }
     }
+    // T3283: between the settings, and a sweep in steps of 0.05 about each.
+    let line = "volar sweep --summary flap-polars.csv --best CD --per CL --between";
+    let out = run(dir, line);
+    let text = String::from_utf8(out.stdout).unwrap();
+    let flaps: Vec<f64> = (text.lines().skip(1))
+        .map(|l| l.split(',').nth(1).unwrap().parse().unwrap())
+        .collect();
+    assert_eq!((flaps.len(), flaps[0], flaps[4]), (5, -3.0, 6.0));
+    let notes = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(notes.matches("at an end of `flap`").count(), 2, "{notes}");
+    let sweep = std::fs::read_to_string(dir.join("flap-polars.toml")).unwrap();
+    let mut fine = Vec::new();
+    for (flap, cl) in flaps[1..4].iter().zip([0.4, 0.6, 0.8]) {
+        let near = 20.0 * flap;
+        let steps: Vec<String> = (-3..=3)
+            .map(|k| ((near.round() + f64::from(k)) / 20.0).to_string())
+            .collect();
+        let text = sweep
+            .replace("[-3, 0, 3, 6]", &format!("[{}]", steps.join(", ")))
+            .replace("[0.2, 0.4, 0.6, 0.8, 1]", &format!("[{cl}]"));
+        std::fs::write(dir.join("flap-fine.toml"), text).unwrap();
+        let made = run(dir, "volar sweep flap-fine.toml -o flap-fine.csv --force");
+        assert!(made.status.success(), "{made:?}");
+        let out = run(dir, "volar sweep --summary flap-fine.csv --best CD");
+        let best = String::from_utf8(out.stdout).unwrap();
+        let best = best.lines().nth(1).unwrap().split(',').next().unwrap();
+        let least: f64 = best.parse().unwrap();
+        assert!((flap - least).abs() < 0.03, "{flap} {least}");
+        fine.push(least);
+    }
+    let said = format!(
+        "It gives {:.2}, {:.2} and {:.2} degrees at the three lift coefficients in the\n\
+         middle, and a sweep in steps of 0.05 degrees finds the least drag at {}, {}\nand {}.",
+        flaps[1], flaps[2], flaps[3], fine[0], fine[1], fine[2]
+    );
+    assert!(page.contains(&said), "{said}");
 }
 
 /// T2603: the page's table of drag sensitivities is the CSV's, so are the
