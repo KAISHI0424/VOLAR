@@ -238,7 +238,8 @@ place where a mode turns unstable or stable, with its `value` and the mode's `na
 row, for the `D` of AVL's MODE menu (`force=True` replaces a file).
 `volar.derivatives("plane.avl", 1)` returns run case 1's stability
 and control derivatives as `volar derivs --json` gives them:
-`["derivatives"]["CLa"]`, `["neutral_point"]`, `["spiral"]` and a dict per
+`["derivatives"]["CLa"]`, `["neutral_point"]`, `["static_margin"]` (the way
+from the center of gravity to it, over Cref), `["spiral"]` and a dict per
 control. `by_surface=True` adds what each surface and body gives of them, as
 `volar derivs --by-surface` does. `axes="body"` gives AVL's body axis listing (SB) and
 `axes="mixed"` stability axis forces with body axis moments (SM).

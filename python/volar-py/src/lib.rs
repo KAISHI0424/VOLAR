@@ -990,7 +990,7 @@ impl Prepared {
     /// `derivatives`', the warnings naming the state's index.
     /// `columns=["CLa", "Cma"]` returns instead a dict of those derivatives,
     /// each a numpy array with a number per state (NaN where the dict has
-    /// None); `neutral_point` and `spiral` are columns too, and `CL_d(NAME)`
+    /// None); `neutral_point`, `static_margin` and `spiral` are columns too, and `CL_d(NAME)`
     /// and `CL_g(NAME)` a control's and a design variable's.
     #[pyo3(signature = (states, *, axes = "stability", fast = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, columns = None))]
     #[allow(clippy::too_many_arguments)]
@@ -5827,6 +5827,8 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// names, `CLa` to `Cnr`), one dict per control in `controls` and per
 /// design variable in `designs` (each with its `name`), `neutral_point`
 /// (Xnp) and `spiral` (Clb Cnr / Clr Cnb), None where AVL prints neither.
+/// `static_margin` is how far the center of gravity is ahead of the neutral
+/// point, over Cref: negative where the airplane is unstable in pitch.
 /// `axes` picks AVL's listing: "stability" (ST), "mixed" (SM: stability
 /// axis forces, body axis moments) or "body" (SB: `CXu` to `Cnr`, no
 /// neutral point or spiral ratio). A case that is not there or can't be

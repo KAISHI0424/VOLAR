@@ -43,7 +43,7 @@ New options:
   strip and as the rows of a table in `downwash`; `volar.compare` puts two
   runs' tables side by side.
 - `volar.derivatives`: `by_surface=True` splits every derivative into what each
-  surface and body adds.
+  surface and body adds, and every answer has the `static_margin`.
 - `volar.stall_polar`: the pitching moment past stall, and the largest lift at
   each of several deflections of a control
   (`controls={"flap": [0, 10, 20]}`).

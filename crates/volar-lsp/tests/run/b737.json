@@ -692,7 +692,8 @@
         "designs": [],
         "listing": "ST",
         "neutral_point": 68.10878237511722,
-        "spiral": 2.2324356384729214
+        "spiral": 2.2324356384729214,
+        "static_margin": 0.2581983977379281
       }
     ],
     "file": "b737.avl",

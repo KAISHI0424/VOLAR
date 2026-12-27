@@ -150,6 +150,8 @@ pub fn derivs_json(
     };
     let ff = &solution.far_field;
     let opt = |v: Option<f64>| v.map_or(Value::Null, number);
+    // T3310: how far the reference point is ahead of the neutral point.
+    let margin = (p.summary.neutral_point).map(|xnp| (xnp - point.xyz_ref[0]) / refs.cref);
     json!({
         "case": case,
         "listing": if kind == Derivs::Mixed { "SM" } else { "ST" },
@@ -157,6 +159,7 @@ pub fn derivs_json(
         "controls": named(&controls, p.controls.iter().zip(&ff.d).map(|(c, f)| eight(c, f)).collect()),
         "designs": named(&designs, p.designs.iter().zip(&ff.g).map(|(c, f)| eight(c, f)).collect()),
         "neutral_point": opt(p.summary.neutral_point),
+        "static_margin": opt(margin),
         "spiral": opt(p.summary.spiral),
     })
 }

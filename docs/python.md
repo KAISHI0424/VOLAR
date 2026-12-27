@@ -146,10 +146,7 @@ answer = volar.derivatives("plane.avl")
 d = answer["derivatives"]
 print("CLa:", round(d["CLa"], 3))
 print("Cma:", round(d["Cma"], 3))
-cg = volar.solve("plane.avl")["reference"]["xyz"][0]
-chord = volar.solve("plane.avl")["reference"]["Cref"]
-margin = (answer["neutral_point"] - cg) / chord
-print(f"static margin: {100 * margin:.1f} % of the chord")
+print(f"static margin: {100 * answer['static_margin']:.1f} % of the chord")
 ```
 
 ```text

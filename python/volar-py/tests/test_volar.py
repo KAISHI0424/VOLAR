@@ -806,7 +806,7 @@ def test_batch_columns_are_the_dicts_numbers(tmp_path):
         controls = [(f"{c}_d({x['name']})", "controls", k, c) for k, x in enumerate(dicts[0]["controls"]) for c in x if c != "name"]
         designs = [(f"{c}_g(twist)", "designs", 0, c) for c in dicts[0]["designs"][0] if c != "name"]
         assert len(controls) == 4 * len(designs) and ("CL_d(flap)" in dict.fromkeys(c[0] for c in controls)) == (axes != "body")
-        more = [] if axes == "body" else ["neutral_point", "spiral"]
+        more = [] if axes == "body" else ["neutral_point", "static_margin", "spiral"]
         table = setup.derivatives_batch(states, axes=axes, columns=names + more + [c[0] for c in controls + designs])
         assert len(table) == len(names) + len(more) + len(controls) + len(designs)
         for name in names:
@@ -839,7 +839,7 @@ def test_batch_columns_are_the_dicts_numbers(tmp_path):
     # A name that is no column, before the other states are solved.
     with pytest.raises(ValueError) as e:
         setup.derivatives_batch(states, columns=["CLa", "Cla", "neutral_pont"])
-    assert str(e.value).startswith('columns: "neutral_pont" is none of neutral_point, spiral, CDa, CDb, ')
+    assert str(e.value).startswith('columns: "neutral_pont" is none of neutral_point, spiral, static_margin, CDa, CDb, ')
     assert str(e.value).endswith("; did you mean `neutral_point`?")
     with pytest.raises(ValueError, match='^columns: "case" is none of CL, CD, CY, Cl, Cm, Cn, CLff, CDff, CYff, e$'):
         setup.evaluate_batch(states, columns=["case"])
@@ -5097,7 +5097,7 @@ def test_prepared_derivatives_at_another_state():
         for g, w in zip(got["controls"], want["controls"]):
             assert g.pop("name") == w.pop("name")
             assert g == pytest.approx(w, rel=1e-12, abs=1e-14 * size)
-        for key in {"neutral_point", "spiral"} & set(want):
+        for key in {"neutral_point", "static_margin", "spiral"} & set(want):
             assert got[key] == pytest.approx(want[key], rel=1e-10)
         # `fast` is equal to round-off.
         near = setup.derivatives(**state, axes=axes, fast=True)

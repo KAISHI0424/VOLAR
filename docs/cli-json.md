@@ -534,7 +534,7 @@ numbers at full precision with the geometry JSON's rules. The schema is
 `docs/schema/derivs.schema.json`. For `test.avl`, shortened (`...`):
 
 ```text
-{"cases":[{"case":1,"controls":[{"CD":0.0017414141978190436,"CDff":0.0020613091003492587,"CL":0.04868550012404644,...,"name":"flap"},...],"derivatives":{"CDa":0.1978418443212564,...},"designs":[],"listing":"ST","neutral_point":0.5991350812171977,"spiral":1.6542724032275364}],"file":"test.avl","run":"test.run","skipped":[]}
+{"cases":[{"case":1,"controls":[{"CD":0.0017414141978190436,"CDff":0.0020613091003492587,"CL":0.04868550012404644,...,"name":"flap"},...],"derivatives":{"CDa":0.1978418443212564,...},"designs":[],"listing":"ST","neutral_point":0.5991350812171977,"spiral":1.6542724032275364,"static_margin":0.09913508121719772}],"file":"test.avl","run":"test.run","skipped":[]}
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
@@ -551,7 +551,10 @@ names:
   prints them); `controls` and `designs` hold per variable, in the `.avl`
   file's order, its `name` and `CL`, `CY`, `CD`, `Cl`, `Cm`, `Cn`, `CDff`
   and `e` (the `CLd01` ... `ed01` lines); `neutral_point` (Xnp) and
-  `spiral` (Clb Cnr / Clr Cnb) are `null` where AVL prints neither;
+  `spiral` (Clb Cnr / Clr Cnb) are `null` where AVL prints neither, and
+  `static_margin` (T3310) is how far the case's center of gravity (Xref) is
+  ahead of the neutral point, over `Cref`: negative where the airplane is
+  unstable in pitch, `null` without a neutral point;
 - with `--by-surface` (T3272), `"ST"` and `"SM"` cases also hold
   `by_surface`: a list with what each surface (with its mirror image) and then
   each body adds, its `name`, its `kind` (`surface` or `body`) and its share

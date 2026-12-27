@@ -162,6 +162,7 @@ class _StabilityDerivatives(_PolarKeys, _BySurface):
     controls: list[dict[str, Union[str, float]]]
     designs: list[dict[str, Union[str, float]]]
     neutral_point: Optional[float]
+    static_margin: Optional[float]
     spiral: Optional[float]
 
 class _BodyDerivatives(_PolarKeys):

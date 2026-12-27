@@ -297,7 +297,7 @@ fn direct_cases_bit_for_bit() {
                 }
                 continue;
             }
-            assert_eq!(c.as_object().unwrap().len(), 7);
+            assert_eq!(c.as_object().unwrap().len(), 8);
             let (force, moment, controls, designs, summary) = if kind == "SM" {
                 let m = body_moment_derivatives(t, &fs, &rates, dir_, xref, refs);
                 (m.forces, m.moments, m.controls, m.designs, m.summary)
@@ -350,8 +350,17 @@ fn direct_cases_bit_for_bit() {
                     }
                 }
             }
+            // T3310: the distance of the two places, over Cref, which is also
+            // the ratio of the two slopes.
+            let margin = (summary.neutral_point).map(|xnp| (xnp - xref) / refs.cref);
+            if let Some(margin) = margin.filter(|_| kind == "ST") {
+                let slopes = -moment.cm.alpha / force.cl.alpha;
+                let far = (margin - slopes).abs();
+                assert!(far <= 1e-13 * (1.0 + slopes.abs()), "{margin} {slopes}");
+            }
             for (k, x) in [
                 ("neutral_point", summary.neutral_point),
+                ("static_margin", margin),
                 ("spiral", summary.spiral),
             ] {
                 match x {
@@ -362,7 +371,7 @@ fn direct_cases_bit_for_bit() {
         }
     }
     eprintln!("{numbers} numbers bit for bit");
-    assert_eq!(numbers, 780);
+    assert_eq!(numbers, 790);
 }
 
 #[test]
