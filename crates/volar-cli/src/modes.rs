@@ -746,7 +746,7 @@ fn print_skipped(skipped: &[(usize, Vec<String>)], system: Option<&Path>) {
             eprintln!("volar modes: {l}");
         }
         if let Some(file) = system
-            && lines[0].ends_with("Trim convergence failed")
+            && lines[0].contains("Trim convergence failed")
         {
             eprintln!(
                 "volar modes: {} has no matrices of run case {k} (AVL's S command writes those of the state the failed trim left)",

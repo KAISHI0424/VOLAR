@@ -287,6 +287,13 @@ seven with a recorded MODE session (T2773). `--fresh` (T3099) gives each case
 that system of its own, as if it were the only one of its `.run` file
 (`crates/volar-cli/tests/modes_fresh.rs`).
 
+A run case that has no trim can take the others with it: the next cases start
+from the state where its iterations stopped, as in AVL, and from a sideslip of
+100 degrees none of them comes back. So `volar modes bd.avl --velocity 5`, a
+speed at which the turns of cases 5 to 7 have no trim, gives no modes at all.
+The message of a case that does trim by itself says so and names the cases that
+do not (T3297), and `--fresh` gives the modes of cases 1 to 4.
+
 ## Example
 
 A pitch oscillator (states `w` and `q` only, every other state at rest): its two modes, their names and time scales, and the response to a one-second elevator doublet.
