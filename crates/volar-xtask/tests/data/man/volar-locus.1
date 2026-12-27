@@ -4,7 +4,7 @@
 .SH NAME
 volar\-locus \- Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed, the mass or a damper\*(Aqs gain, each mode followed from row to row, one column pair (real, imaginary) per mode
 .SH SYNOPSIS
-\fBvolar locus\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\-file\fR] [\fB\-\-level\fR] [\fB\-\-control\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-trim\-each\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-eig\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-speed\fR|\fB\-\-mass\fR|\fB\-\-loop\fR> <\fIFILE\fR> 
+\fBvolar locus\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\-file\fR] [\fB\-\-level\fR] [\fB\-\-control\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-trim\-each\fR] [\fB\-\-crossings\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-eig\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-speed\fR|\fB\-\-mass\fR|\fB\-\-loop\fR> <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed, the mass or a damper\*(Aqs gain, each mode followed from row to row, one column pair (real, imaginary) per mode
 .PP
@@ -65,6 +65,9 @@ Trim the run case with section polar tables (as volar trim \-\-polars reads them
 .TP
 \fB\-\-trim\-each\fR
 With \-\-polars and \-\-speed: trim each row again with the polars at its own speed and density, whose Reynolds numbers they read, instead of keeping the run case\*(Aqs trimmed state (slower: a trim a row)
+.TP
+\fB\-\-crossings\fR
+Under the table, the swept values at which a mode turns unstable, or stable again, found between the two rows by solving there, with the mode\*(Aqs name and frequency (crossings in the JSON)
 .TP
 \fB\-\-karman\-tsien\fR
 With \-\-polars: the polar tables were measured at Mach 0; read them with the Karman\-Tsien rule at the case\*(Aqs Mach number (each strip\*(Aqs cl taken back to Mach 0, cm corrected; VOLAR\*(Aqs own)

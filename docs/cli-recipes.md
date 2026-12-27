@@ -1491,6 +1491,16 @@ spiral stays where it is:
 $ volar locus plane.avl --control elevator --loop q=0:-1:11 --degrees -q
 ```
 
+With the other sign, the elevator turning with the pitch rate, the airplane does
+not stay stable for long. `--crossings` says under the table how much gain it
+takes: the phugoid turns unstable at 0.0301 degrees of elevator per degree per
+second. Two rows are enough, one on either side; the same option gives a
+speed or a mass limit.
+
+```console
+$ volar locus plane.avl --control elevator --loop q=0:0.1:2 --degrees --crossings -q
+```
+
 `volar locus --eig` writes the locus as AVL's own eigenvalue file, each speed,
 mass or gain as a run case. AVL's MODE menu draws it over its root-locus plot with
 `D` (its first 25 run cases), and so does **Overlay file...** in the VS Code

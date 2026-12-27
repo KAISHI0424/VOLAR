@@ -125,6 +125,49 @@
         "minItems": 1
       }
     },
+    "crossings": {
+      "description": "Only with --crossings (T3292): where along the sweep a mode turns unstable or stable, in the sweep's order",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "description": "The swept parameter's value at which the mode's real part is zero",
+            "type": "number"
+          },
+          "name": {
+            "description": "The mode's name there, as in names; null without an eigenvector",
+            "enum": [
+              "short_period",
+              "phugoid",
+              "dutch_roll",
+              "roll",
+              "spiral",
+              "roll_spiral",
+              null
+            ]
+          },
+          "frequency": {
+            "description": "The mode's frequency there, rad/s; 0 for a real root",
+            "type": "number"
+          },
+          "turns": {
+            "description": "What the mode turns, from the first swept value on to the last",
+            "enum": [
+              "unstable",
+              "stable"
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "name",
+          "frequency",
+          "turns"
+        ],
+        "additionalProperties": false
+      }
+    },
     "polars": {
       "description": "Only with --polars: the side file as given",
       "type": "string"

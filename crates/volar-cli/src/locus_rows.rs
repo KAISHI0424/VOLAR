@@ -4,13 +4,13 @@
 
 use volar_dyn::lagterms::with_rate_terms;
 use volar_dyn::locus::{
-    LocusError, LocusRow, gain_locus, inputs_locus, inputs_locus_with, level_speed_inputs,
-    mass_inputs, sweep_inputs,
+    LocusCrossing, LocusError, LocusRow, gain_locus, inputs_locus, inputs_locus_with,
+    level_speed_inputs, locus_crossings, mass_inputs, sweep_inputs,
 };
 use volar_dyn::response::{
-    ANGLE_STATES, CSV_HEADER, CSV_HEADER_DEG, bode_summary, log_frequencies,
+    ANGLE_STATES, CSV_HEADER, CSV_HEADER_DEG, bode_summary, closed_loop, log_frequencies,
 };
-use volar_dyn::sysmat::{StateSpace, SysInputs, appmat, ip, sysmat};
+use volar_dyn::sysmat::{Missing, StateSpace, SysInputs, appmat, ip, sysmat};
 
 use crate::dynamics::{CaseSystem, Loaded, polar_row_systems};
 
@@ -53,6 +53,16 @@ impl GainSweep {
         names[1 + self.state]
     }
 
+    /// The control's degrees per unit of the system's state, radians for an
+    /// angle or a rate, at the gain `gain`.
+    fn per_unit(&self, gain: f64) -> f64 {
+        if self.degrees && ANGLE_STATES.contains(&self.state) {
+            gain.to_degrees()
+        } else {
+            gain
+        }
+    }
+
     /// Whether the control moves the state in `system`, more than by rounding
     /// (as `volar bode --loop` looks at it over 0.01 to 100 rad/s).
     #[must_use]
@@ -72,6 +82,28 @@ impl Swept {
             Self::Speed(_) | Self::LevelSpeed(_) => "velocity",
             Self::Mass(_) => "mass",
             Self::Gain(_) => "gain",
+        }
+    }
+
+    /// The swept values.
+    #[must_use]
+    pub fn values(&self) -> &[f64] {
+        match self {
+            Self::Speed(v) | Self::LevelSpeed(v) | Self::Mass(v) => v,
+            Self::Gain(s) => &s.gains,
+        }
+    }
+
+    /// The same sweep at the one value `x`.
+    fn only(&self, x: f64) -> Self {
+        match self {
+            Self::Speed(_) => Self::Speed(vec![x]),
+            Self::LevelSpeed(_) => Self::LevelSpeed(vec![x]),
+            Self::Mass(_) => Self::Mass(vec![x]),
+            Self::Gain(s) => Self::Gain(GainSweep {
+                gains: vec![x],
+                ..s.clone()
+            }),
         }
     }
 }
@@ -131,6 +163,15 @@ pub fn trims_json(trims: &[CaseSystem]) -> serde_json::Value {
     trims.iter().map(of).collect()
 }
 
+/// The system whose loop `s` closes: the case's own, or Etkin's of it.
+fn open_system(cs: &CaseSystem, s: &GainSweep, etkin: bool) -> Result<StateSpace, LocusError> {
+    if etkin {
+        appmat(&cs.inputs, cs.system.r).map_err(|m| LocusError::Refused(s.gains[0], m))
+    } else {
+        Ok(cs.system.clone())
+    }
+}
+
 /// The locus of the case `cs` over a damper's gain: the eigenvalues of its own
 /// system with the loop closed at each gain.
 fn gain_rows(
@@ -138,22 +179,106 @@ fn gain_rows(
     s: &GainSweep,
     approximate: bool,
 ) -> Result<Vec<LocusRow>, LocusError> {
-    let etkin;
-    let system = if approximate {
-        etkin = appmat(&cs.inputs, cs.system.r).map_err(|m| LocusError::Refused(s.gains[0], m))?;
-        &etkin
-    } else {
-        &cs.system
-    };
-    // The control's degrees per degree of the state.
-    let turned = s.degrees && ANGLE_STATES.contains(&s.state);
-    let k = |gain: &f64| if turned { gain.to_degrees() } else { *gain };
-    let gains: Vec<f64> = s.gains.iter().map(k).collect();
-    let mut rows = gain_locus(system, &cs.inputs, (s.state, s.control), &gains)?;
+    let system = open_system(cs, s, approximate)?;
+    let gains: Vec<f64> = s.gains.iter().map(|k| s.per_unit(*k)).collect();
+    let mut rows = gain_locus(&system, &cs.inputs, (s.state, s.control), &gains)?;
     for (row, gain) in rows.iter_mut().zip(&s.gains) {
         row.value = *gain;
     }
     Ok(rows)
+}
+
+/// How the rows of a sweep get their systems, and the rate terms' refusal
+/// ([`locus_rows`]).
+struct Builder<'a> {
+    cs: &'a CaseSystem,
+    approximate: bool,
+    singular: std::cell::Cell<Option<volar_dyn::lagterms::SingularRateTerms>>,
+}
+
+impl<'a> Builder<'a> {
+    fn new(cs: &'a CaseSystem, approximate: bool) -> Self {
+        let singular = std::cell::Cell::new(None);
+        Self {
+            cs,
+            approximate,
+            singular,
+        }
+    }
+
+    /// The system of the inputs `p`.
+    fn build(&self, p: &SysInputs) -> Result<StateSpace, Vec<Missing>> {
+        let system = if self.approximate {
+            appmat(p, self.cs.system.r)
+        } else {
+            sysmat(p)
+        }?;
+        match &self.cs.rate_terms {
+            Some(t) => with_rate_terms(&system, p, t).map_err(|e| {
+                self.singular.set(Some(e));
+                Vec::new()
+            }),
+            None => Ok(system),
+        }
+    }
+
+    /// Why the case has no locus over `swept`, as one line.
+    fn refusal(&self, run_name: &str, swept: &Swept, e: &LocusError) -> String {
+        let head = format!("run case {} of {run_name}", self.cs.case);
+        match (e, self.singular.get()) {
+            (LocusError::Refused(value, _), Some(e)) => {
+                format!("{head}: {} {value}: no rate terms: {e}", swept.label())
+            }
+            (e, _) => format!("{head}: {e}"),
+        }
+    }
+}
+
+/// Where the modes of the case `cs` turn unstable or stable along the sweep of
+/// [`locus_rows`] with the same arguments (T3292, [`locus_crossings`]).
+///
+/// # Errors
+/// As [`locus_rows`], also of a value between two rows.
+pub fn sweep_crossings(
+    cs: &CaseSystem,
+    run_name: &str,
+    swept: &Swept,
+    approximate: bool,
+) -> Result<Vec<LocusCrossing>, String> {
+    let builder = Builder::new(cs, approximate);
+    let open = match swept {
+        Swept::Gain(s) => Some((s, open_system(cs, s, approximate))),
+        _ => None,
+    };
+    let at = |x: f64| match &open {
+        Some((s, system)) => {
+            let system = system.as_ref().map_err(Clone::clone)?;
+            let loops = (s.state, s.control);
+            let a = closed_loop(&system.a, &system.b, loops, s.per_unit(x));
+            Ok((a, cs.inputs.clone()))
+        }
+        None => {
+            let (_, p) = row_inputs(cs, &swept.only(x))?.remove(0);
+            let system = builder.build(&p).map_err(|m| LocusError::Refused(x, m))?;
+            Ok((system.a, p))
+        }
+    };
+    locus_crossings(swept.values(), at).map_err(|e| builder.refusal(run_name, swept, &e))
+}
+
+/// `--crossings`' part of `volar locus --json`: an object per crossing, `value`,
+/// `name`, `frequency` (rad/s, 0 for a real root) and what it `turns`.
+#[must_use]
+pub fn crossings_json(crossings: &[LocusCrossing]) -> serde_json::Value {
+    let of = |c: &LocusCrossing| {
+        serde_json::json!({
+            "value": crate::modes_json::number(c.value),
+            "name": c.name,
+            "frequency": crate::modes_json::number(c.frequency),
+            "turns": if c.destabilizing { "unstable" } else { "stable" },
+        })
+    };
+    crossings.iter().map(of).collect()
 }
 
 /// The locus of the case `cs` (built by SYSMAT, with its rate terms if it has
@@ -170,35 +295,14 @@ pub fn locus_rows(
     swept: &Swept,
     approximate: bool,
 ) -> Result<Vec<LocusRow>, String> {
-    let r = cs.system.r;
     if let Swept::Gain(s) = swept {
         return gain_rows(cs, s, approximate)
             .map_err(|e| format!("run case {} of {run_name}: {e}", cs.case));
     }
     let rows = row_inputs(cs, swept);
-    let singular = std::cell::Cell::new(None);
-    let rows = rows.and_then(|rows| {
-        let build = |p: &SysInputs| {
-            let system = if approximate { appmat(p, r) } else { sysmat(p) }?;
-            match &cs.rate_terms {
-                Some(t) => with_rate_terms(&system, p, t).map_err(|e| {
-                    singular.set(Some(e));
-                    Vec::new()
-                }),
-                None => Ok(system),
-            }
-        };
-        inputs_locus_with(&rows, build)
-    });
-    rows.map_err(|e| {
-        let head = format!("run case {} of {run_name}", cs.case);
-        match (e, singular.get()) {
-            (LocusError::Refused(value, _), Some(e)) => {
-                format!("{head}: {} {value}: no rate terms: {e}", swept.label())
-            }
-            (e, _) => format!("{head}: {e}"),
-        }
-    })
+    let builder = Builder::new(cs, approximate);
+    let rows = rows.and_then(|rows| inputs_locus_with(&rows, |p| builder.build(p)));
+    rows.map_err(|e| builder.refusal(run_name, swept, &e))
 }
 
 /// The bytes of `volar locus --eig`'s file (T3141) for the `rows` over `label`

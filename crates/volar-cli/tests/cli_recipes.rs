@@ -183,7 +183,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 146);
+    assert_eq!(list.len(), 147);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -350,7 +350,7 @@ fn every_recipe_runs() {
         }
     }
     assert_eq!(shown, 6);
-    assert_eq!(quiet, 9);
+    assert_eq!(quiet, 10);
     assert_eq!(checked, 1);
     // T2591: every point of the trimmed polar flies at its CL, with the
     // elevator that balances it there.

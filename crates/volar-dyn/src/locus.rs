@@ -3,10 +3,11 @@
 //! a sweep of one run-case parameter, with each mode followed from one
 //! row to the next.
 
-use crate::eigen::{EigenError, Eigenvalue, eigenmodes, eigenvalues, pair_with_data};
+use crate::eigen::{EigenError, Eigenvalue, eigenmodes, eigenvalues, moving_modes, pair_with_data};
 use crate::names::{ModeName, mode_infos};
 use crate::response::closed_loop;
 use crate::sysmat::{Missing, NSYS, StateSpace, SysInputs, ip, sysmat};
+use volar_math::Portable;
 
 /// One row of a root-locus table: the swept value and the eigenvalues,
 /// one column per mode (`None` where a mode has no eigenvalue in this
@@ -228,7 +229,7 @@ pub fn inputs_locus_with(
 ) -> Result<Vec<LocusRow>, LocusError> {
     followed(rows.iter().map(|&(value, ref p)| {
         let system = build(p).map_err(|m| LocusError::Refused(value, m))?;
-        let found = named(&system.a, p).map_err(|e| LocusError::Eigen(value, e))?;
+        let found = named(&system.a, p, false).map_err(|e| LocusError::Eigen(value, e))?;
         Ok((value, found))
     }))
 }
@@ -252,22 +253,44 @@ pub fn gain_locus(
 ) -> Result<Vec<LocusRow>, LocusError> {
     followed(gains.iter().map(|&k| {
         let closed = closed_loop(&system.a, &system.b, (state, control), k);
-        let found = named(&closed, inp);
+        let found = named(&closed, inp, false);
         Ok((k, found.map_err(|e| LocusError::Eigen(k, e))?))
     }))
+}
+
+/// The eigenvalues of `a`, the system of the inputs `p`, that AVL keeps, or
+/// with `all` every one that is not exactly zero, as those of the position
+/// and the heading are.
+fn roots_of(
+    a: &[[f64; NSYS]; NSYS],
+    p: &SysInputs,
+    all: bool,
+) -> Result<Vec<Eigenvalue>, EigenError> {
+    let vee = if all { 0.0 } else { p.parval[ip::VEE] };
+    let mut found = eigenvalues(a, vee, p.bref, p.unitl)?;
+    if all {
+        found.retain(|e| e.re != 0.0 || e.im != 0.0);
+    }
+    Ok(found)
 }
 
 /// An eigenvalue and its mode's name, if it has an eigenvector.
 type Named = (Eigenvalue, Option<ModeName>);
 
 /// The eigenvalues of `a`, the system of the inputs `p` (with a loop closed
-/// or not), each with its mode's name.
-fn named(a: &[[f64; NSYS]; NSYS], p: &SysInputs) -> Result<Vec<Named>, EigenError> {
+/// or not), each with its mode's name; with `all`, those under AVL's size limit
+/// too.
+fn named(a: &[[f64; NSYS]; NSYS], p: &SysInputs, all: bool) -> Result<Vec<Named>, EigenError> {
     let vee = p.parval[ip::VEE];
-    let values = eigenvalues(a, vee, p.bref, p.unitl)?;
+    let values = roots_of(a, p, all)?;
     // The eigenvectors are for the names only: a row without them keeps its
     // eigenvalues.
-    let modes = eigenmodes(a, vee, p.bref, p.unitl).unwrap_or_default();
+    let modes = if all {
+        moving_modes(a)
+    } else {
+        eigenmodes(a, vee, p.bref, p.unitl)
+    };
+    let modes = modes.unwrap_or_default();
     let infos = mode_infos(&modes, vee);
     let theirs: Vec<Eigenvalue> = modes.iter().map(|m| m.value).collect();
     let mut names = vec![None; values.len()];
@@ -319,6 +342,132 @@ fn follow(prev: &[Option<Eigenvalue>], found: &[Named]) -> Vec<Option<Named>> {
         row.push(Some(found[i]));
     }
     row
+}
+
+/// Where along a locus a mode turns unstable, or stable again
+/// ([`locus_crossings`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct LocusCrossing {
+    /// The swept value at which its real part is zero.
+    pub value: f64,
+    /// Its frequency there, rad/s: 0 for a real root.
+    pub frequency: f64,
+    /// Its name there ([`mode_infos`]); `None` without an eigenvector.
+    pub name: Option<ModeName>,
+    /// Whether it turns unstable along the sweep, not stable.
+    pub destabilizing: bool,
+}
+
+/// How often one interval between two values is searched again past a
+/// crossing found in it: more than there are modes.
+const MOST_CROSSINGS: usize = 16;
+
+/// Where the number of unstable modes changes along the sweep of `values`, in
+/// that order, each place found by halving the interval of two neighbouring
+/// values until it is `1e-12` of it (T3292). `system_at` gives the system at a
+/// value, its matrix and its inputs. Between two values of which as many modes
+/// are unstable nothing is looked for: two crossings there that undo each other
+/// stay unseen, and need a finer sweep.
+///
+/// AVL's size limit of an eigenvalue, which drops a slow mode before it gets to
+/// zero, is left out wherever it drops nothing at both values.
+///
+/// # Errors
+/// What `system_at` refuses, or when the eigensolver fails.
+pub fn locus_crossings(
+    values: &[f64],
+    system_at: impl Fn(f64) -> Result<([[f64; NSYS]; NSYS], SysInputs), LocusError>,
+) -> Result<Vec<LocusCrossing>, LocusError> {
+    let roots = |x: f64, all: bool| -> Result<Vec<Eigenvalue>, LocusError> {
+        let (a, p) = system_at(x)?;
+        roots_of(&a, &p, all).map_err(|e| LocusError::Eigen(x, e))
+    };
+    let unstable = |found: &[Eigenvalue]| found.iter().filter(|e| e.re > 0.0).count();
+    let mut out = Vec::new();
+    for w in values.windows(2) {
+        let mut all = true;
+        for x in [w[0], w[1]] {
+            all &= roots(x, true)?.len() == roots(x, false)?.len();
+        }
+        let count = |x: f64| roots(x, all).map(|found| unstable(&found));
+        let (mut from, end) = (w[0], count(w[1])?);
+        let mut start = count(from)?;
+        for _ in 0..MOST_CROSSINGS {
+            if start == end {
+                break;
+            }
+            let (mut lo, mut hi, mut past) = (from, w[1], end);
+            while (hi - lo).abs() > 1e-12 * (w[1] - w[0]).abs() {
+                let mid = 0.5 * (lo + hi);
+                if mid == lo || mid == hi {
+                    break;
+                }
+                let n = count(mid)?;
+                if n == start {
+                    lo = mid;
+                } else {
+                    (hi, past) = (mid, n);
+                }
+            }
+            // The mode that crosses is the one next to the axis on either
+            // side: at the value itself it can be zero, as those of the
+            // position and the heading are.
+            let near = |a: &Eigenvalue, b: &Eigenvalue| a.re.abs().total_cmp(&b.re.abs());
+            let nearest = |x: f64| -> Result<Option<Eigenvalue>, LocusError> {
+                Ok(roots(x, all)?.into_iter().min_by(near))
+            };
+            let sides = [nearest(hi)?, nearest(lo)?];
+            let root = sides.into_iter().flatten().min_by(near);
+            let mut crossing = LocusCrossing {
+                value: hi,
+                frequency: f64::NAN,
+                name: None,
+                destabilizing: past > start,
+            };
+            if let Some(root) = root {
+                crossing.frequency = root.im.abs();
+                // Its name is read a little beside the crossing: the rates of
+                // a motion that stands still are the round-off of zero.
+                let beside = 1e-6 * (w[1] - w[0]);
+                let within = (w[1] - hi).abs() > beside.abs();
+                let x = if within { hi + beside } else { lo - beside };
+                let (a, p) = system_at(x)?;
+                let theirs = named(&a, &p, all).map_err(|e| LocusError::Eigen(x, e))?;
+                let far = |e: &Eigenvalue| e.re.phypot(e.im - crossing.frequency);
+                let same = theirs
+                    .iter()
+                    .min_by(|(a, _), (b, _)| far(a).total_cmp(&far(b)));
+                crossing.name = same.and_then(|(_, n)| *n);
+            }
+            out.push(crossing);
+            (from, start) = (hi, past);
+        }
+    }
+    Ok(out)
+}
+
+/// The lines under a root-locus table that say where its modes turn unstable
+/// or stable ([`locus_crossings`]), each a comment as the table's header is.
+#[must_use]
+pub fn crossings_text(parameter: &str, crossings: &[LocusCrossing]) -> String {
+    if crossings.is_empty() {
+        return "# no mode turns unstable or stable\n".into();
+    }
+    let line = |c: &LocusCrossing| {
+        let name = c.name.map_or("mode", ModeName::label);
+        let turns = if c.destabilizing {
+            "unstable"
+        } else {
+            "stable"
+        };
+        let w = c.frequency;
+        format!(
+            "# the {name} turns {turns} at {parameter} {:.6e}, omega {w:.6e}\n",
+            c.value
+        )
+    };
+    crossings.iter().map(line).collect()
 }
 
 /// The text of a root-locus table: a `#` header naming the parameter and

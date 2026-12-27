@@ -1925,6 +1925,11 @@ pub enum Command {
         /// a row)
         #[arg(long = "trim-each", requires = "polars", conflicts_with_all = ["mass", "feedback"])]
         trim_each: bool,
+        /// Under the table, the swept values at which a mode turns unstable,
+        /// or stable again, found between the two rows by solving there, with
+        /// the mode's name and frequency (crossings in the JSON)
+        #[arg(long, conflicts_with = "trim_each")]
+        crossings: bool,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]

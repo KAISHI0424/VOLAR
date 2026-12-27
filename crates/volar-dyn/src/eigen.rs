@@ -258,7 +258,7 @@ pub fn eigenmodes(
 /// [`eigenmodes`] without AVL's tolerance: every mode but those exactly at
 /// zero, such as the position's and the heading's. For following a mode
 /// to neutral stability, where the tolerance would drop it (T3124).
-fn moving_modes(a: &[[f64; NSYS]; NSYS]) -> Result<Vec<Mode>, EigenError> {
+pub(crate) fn moving_modes(a: &[[f64; NSYS]; NSYS]) -> Result<Vec<Mode>, EigenError> {
     modes_where(a, |e| e.re != 0.0 || e.im != 0.0)
 }
 
