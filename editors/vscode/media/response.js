@@ -2,8 +2,8 @@
 // each picked state, small plots over one time axis. Free of the DOM, for the
 // unit tests.
 
-import { BODE_STATES } from "./bode.js";
-import { axesSvg, pathOf, tickLabel } from "./plot-frame.js";
+import { BODE_STATES, COLOURS } from "./bode.js";
+import { axesSvg, pathOf, pictureFile, tickLabel } from "./plot-frame.js";
 import { axisAdjust, ticksOf } from "./trefftz.js";
 
 /** The margins about the plots, in pixels: numbers and a name at the left, numbers and the name of the time under the last one. */
@@ -192,4 +192,23 @@ export function responseLines(data, { state, k }) {
   const unit = unitOf(s);
   const still = s.still ? ["the input does not move it"] : [];
   return [`${s.name} ${short(s.values[k])}${unit === "" ? "" : ` ${unit}`}`, `at ${short(data.time[k])} s`, ...still];
+}
+
+/** T3354: the plots as an SVG file under their heading (see pictureFile). */
+export function responseFile(data, picked, size, input, { heading, notes }, colours = {}) {
+  const { svg, height } = responseSvg(data, picked, size, input);
+  return pictureFile({
+    svg,
+    size: { width: size.width, height },
+    heading,
+    texts: [],
+    styles: (colour) => [
+      ".response { fill: none; stroke-width: 1.75; stroke-linejoin: round; }",
+      `.input { stroke: ${colour.text}; }`,
+      ".zero { stroke-dasharray: 1 3; }",
+      ...COLOURS.map((c, k) => `.c${k} { stroke: ${colour[c]}; }`),
+    ],
+    colours,
+    notes,
+  });
 }

@@ -28,7 +28,8 @@
     "onWebviewPanel:volar.trefftz",
     "onWebviewPanel:volar.roots",
     "onWebviewPanel:volar.stall",
-    "onWebviewPanel:volar.bode"
+    "onWebviewPanel:volar.bode",
+    "onWebviewPanel:volar.response"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -290,6 +291,11 @@
         "command": "volar.showFrequencyResponse",
         "title": "VOLAR: Show Frequency Response",
         "icon": "$(graph-line)"
+      },
+      {
+        "command": "volar.showTimeResponse",
+        "title": "VOLAR: Show Time Response",
+        "icon": "$(pulse)"
       },
       {
         "command": "volar.showShear",
@@ -664,6 +670,11 @@
           "group": "1_volar"
         },
         {
+          "command": "volar.showTimeResponse",
+          "when": "resourceLangId == avl || resourceLangId == avl-run",
+          "group": "1_volar"
+        },
+        {
           "command": "volar.newSweepFile",
           "when": "resourceLangId == avl",
           "group": "1_volar"
@@ -748,6 +759,10 @@
         },
         {
           "command": "volar.showFrequencyResponse",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
+        },
+        {
+          "command": "volar.showTimeResponse",
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
         {
@@ -880,6 +895,11 @@
           "command": "volar.showFrequencyResponse",
           "when": "view == volar.model && viewItem == runCase",
           "group": "1_run@11"
+        },
+        {
+          "command": "volar.showTimeResponse",
+          "when": "view == volar.model && viewItem == runCase",
+          "group": "1_run@12"
         },
         {
           "command": "volar.runAllCases",

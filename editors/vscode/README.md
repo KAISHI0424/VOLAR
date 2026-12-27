@@ -484,6 +484,14 @@ damper moves the control by minus the gain times the state picked, with a
 say whether the airplane is stable with it and give the gain and phase margins,
 as `volar bode --loop` finds them over the plot's frequencies.
 
+**Time response:** **VOLAR: Show Time Response** (also in a run case's menu)
+draws how the trimmed case moves after a step of a control or in a gust, as
+`volar response` works it out: what moves on top, then each state against the
+time. **size** is the deflection in degrees or the gust's speed, a time in
+**doublet** turns the step back after it and ends it after as long again, and
+**time** is the last time. The states' buttons, the hover and the saved files
+are as in the frequency response.
+
 **Mode animation:** the **Animate** button beside a mode in the results' Modes
 table, or in the root locus plot after a click on a root, moves the model in
 the 3D view as that mode does, as the `X` of AVL's MODE menu does. The dashed
@@ -725,6 +733,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Show Root Locus** | yes | yes |  | yes |
 | **VOLAR: Show Stall Curve** | yes | yes |  | yes |
 | **VOLAR: Show Frequency Response** | yes | yes |  | yes |
+| **VOLAR: Show Time Response** | yes | yes |  | yes |
 | **VOLAR: Show Shear and Bending** | yes |  |  | yes |
 | **VOLAR: Check Mesh Convergence** | yes |  |  | yes |
 | **VOLAR: Check Large Deflections** | yes |  |  | yes |

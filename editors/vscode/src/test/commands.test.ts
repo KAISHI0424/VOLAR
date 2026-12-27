@@ -20,6 +20,7 @@ import {
   resultTables,
 } from "../panels/results-tables";
 import type { BodeDrawn } from "../panels/bode";
+import type { ResponseDrawn } from "../panels/response";
 import type { RootsDrawn } from "../panels/roots";
 import { solved } from "./bundled";
 
@@ -680,6 +681,31 @@ suite("commands", () => {
       });
     });
     const found = await vscode.commands.executeCommand("volar.showFrequencyResponse", uri, 1);
+    const { states, note, input } = await drawn;
+    assert.strictEqual(input, "control:elevator");
+    if (found === true) {
+      assert.deepStrictEqual([states, note], [["u", "w", "q", "theta"], ""]);
+    } else {
+      assert.deepStrictEqual(states, []);
+      assert.match(note, /^can't (find the volar program|run )/);
+    }
+  });
+
+  test("T3354: the time response has states with a volar program, and says why there are none without", async () => {
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.response);
+    const { response } = a;
+    const uri = vscode.Uri.file(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "", "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const drawn = new Promise<ResponseDrawn>((resolve) => {
+      const sub = response.onDidDraw((d) => {
+        if (d.title.startsWith("bd.avl, case 1")) {
+          sub.dispose();
+          resolve(d);
+        }
+      });
+    });
+    const found = await vscode.commands.executeCommand("volar.showTimeResponse", uri, 1);
     const { states, note, input } = await drawn;
     assert.strictEqual(input, "control:elevator");
     if (found === true) {

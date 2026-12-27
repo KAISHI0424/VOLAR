@@ -10,6 +10,7 @@ export const COMMANDS = {
   showShear: "volar.showShear",
   showStallCurve: "volar.showStallCurve",
   showFrequencyResponse: "volar.showFrequencyResponse",
+  showTimeResponse: "volar.showTimeResponse",
   checkConvergence: "volar.checkConvergence",
   checkDeflections: "volar.checkDeflections",
   showDownwash: "volar.showDownwash",

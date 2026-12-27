@@ -232,15 +232,13 @@ test("T3349: the axes hold a lone frequency, a flat gain and a phase that does n
   assert.deepStrictEqual(bodeAxes(half, ["q"]).phase, { min: -210, max: -90, step: 30 } as unknown);
 });
 
-test("T3350: the states to begin with, the table and the saved picture", async () => {
-  const { bodeData, bodeCsv, bodeFile, firstStates } = await bode();
+test("T3350: the table and the saved picture", async () => {
+  const { bodeData, responseCsv, bodeFile } = await bode();
   const given = result("elevator") as Result & { columns: string[] };
   const data = bodeData(given) as Data;
-  assert.deepStrictEqual(firstStates(data), ["u", "w", "q", "theta"]);
-  assert.deepStrictEqual(firstStates(bodeData(result("gust"))), NAMES.slice(0, 8));
 
   // Every number of the program's, a row per frequency, and an empty cell for a phase that is none.
-  const rows = (bodeCsv(given) as string).split("\r\n");
+  const rows = (responseCsv(given) as string).split("\r\n");
   assert.strictEqual(rows.pop(), "");
   assert.strictEqual(rows[0], given.columns.join(","));
   assert.strictEqual(rows.length, 1 + data.frequency.length);

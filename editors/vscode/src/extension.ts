@@ -21,6 +21,7 @@ import {
 import { SHOW_TREFFTZ_COMMAND, TREFFTZ_VIEW_TYPE, TrefftzPanel } from "./panels/trefftz";
 import { ROOTS_VIEW_TYPE, RootsPanel, SHOW_ROOTS_COMMAND } from "./panels/roots";
 import { BODE_VIEW_TYPE, BodePanel } from "./panels/bode";
+import { RESPONSE_VIEW_TYPE, ResponsePanel } from "./panels/response";
 import { STALL_VIEW_TYPE, StallPanel } from "./panels/stall";
 import { followRenames } from "./panels/renamed-forms";
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
@@ -91,6 +92,8 @@ export interface VolarApi {
   readonly stall: StallPanel | undefined;
   /** The frequency response panel (T3350), if the server is running. */
   readonly bode: BodePanel | undefined;
+  /** The time response panel (T3354), if the server is running. */
+  readonly response: ResponsePanel | undefined;
   /** The sweep editor (T1616), if the server is running. */
   readonly sweepEditor: SweepEditorProvider | undefined;
   /** Runs run cases from the tree (T119), if the server is running. */
@@ -144,6 +147,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
   let roots: RootsPanel | undefined;
   let stall: StallPanel | undefined;
   let bode: BodePanel | undefined;
+  let response: ResponsePanel | undefined;
   let sweepEditor: SweepEditorProvider | undefined;
   let runner: CaseRunner | undefined;
   let results: ResultsPanel | undefined;
@@ -238,6 +242,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         (uri) => sweepEditor?.sweepRan(uri),
         (uri, n) => stall?.show(uri, n) ?? Promise.resolve(null),
         (uri, n) => bode?.show(uri, n) ?? Promise.resolve(null),
+        (uri, n) => response?.show(uri, n) ?? Promise.resolve(null),
       ),
     );
     // T136: runs add their results nodes to the tree; those nodes show their table.
@@ -431,24 +436,31 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         deserializeWebviewPanel: async (p) => curve.restore(p),
       }),
     );
-    // T3350: a run case's frequency response.
-    const response = new BodePanel(
-      context.extensionUri,
-      client,
+    // T3350, T3354: a run case's frequency response and its time response.
+    const taken = [
       () => settings().sectionPolars,
       () => settings().forceOptions,
-    );
-    bode = response;
+    ] as const;
+    const [inFrequency, inTime] = [
+      new BodePanel(context.extensionUri, client, ...taken),
+      new ResponsePanel(context.extensionUri, client, ...taken),
+    ];
+    [bode, response] = [inFrequency, inTime];
     context.subscriptions.push(
-      response,
-      // With another of the settings that its runs take, it is worked out again.
+      inFrequency,
+      inTime,
+      // With another of the settings that their runs take, they are worked out again.
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (["sectionPolars", "forceOptions"].some((name) => e.affectsConfiguration(`volar.${name}`))) {
-          void response.resolve();
+          void inFrequency.resolve();
+          void inTime.resolve();
         }
       }),
       vscode.window.registerWebviewPanelSerializer(BODE_VIEW_TYPE, {
-        deserializeWebviewPanel: async (p) => response.restore(p),
+        deserializeWebviewPanel: async (p) => inFrequency.restore(p),
+      }),
+      vscode.window.registerWebviewPanelSerializer(RESPONSE_VIEW_TYPE, {
+        deserializeWebviewPanel: async (p) => inTime.restore(p),
       }),
     );
     await tree.refresh();
@@ -632,7 +644,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       return got;
     }),
   );
-  return { version, client, tree, serverPath: started?.serverPath, status, geometry, trefftz, roots, stall, bode, sweepEditor, runner, results, nuls, latin1 };
+  return { version, client, tree, serverPath: started?.serverPath, status, geometry, trefftz, roots, stall, bode, response, sweepEditor, runner, results, nuls, latin1 };
 }
 
 /** T2840: hides the NUL bytes of the visible AVL files, now and as they change. */

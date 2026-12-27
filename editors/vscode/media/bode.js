@@ -60,13 +60,6 @@ export function bodeData(result) {
 export const moves = (s) => s.gain.some((g) => g !== null);
 
 /**
- * T3350: the states that a new plot of `data` begins with: of the eight that a
- * damper takes (not x, y, z and psi, which drift away at low frequencies)
- * those that move.
- */
-export const firstStates = (data) => data.states.filter((s) => s.colour < 8 && moves(s)).map((s) => s.name);
-
-/**
  * T3351: the state that a damper on the input of `data` begins with: of the
  * rates q, r and p the one that it moves most, else the first state it moves.
  */
@@ -273,14 +266,18 @@ export function marginLines({ loop, closed_loop: closed, gain_margins, phase_mar
   ];
 }
 
-/** T3350: the table of `result` (`volar bode --json`), a row per frequency, as `volar bode` writes it; an empty cell for a missing phase. */
-export function bodeCsv({ columns, series }) {
-  const rows = series.frequency.map((_, k) => columns.map((c) => series[c][k] ?? ""));
+/**
+ * T3350, T3354: the table of `result` (`volar bode --json` or `volar response
+ * --json`), a row per frequency or time, as the command writes it; an empty
+ * cell for a missing number.
+ */
+export function responseCsv({ columns, series }) {
+  const rows = series[columns[0]].map((_, k) => columns.map((c) => series[c][k] ?? ""));
   return [columns, ...rows].map((r) => `${r.join(",")}\r\n`).join("");
 }
 
 /** T3350: the states' colours in a saved picture, as the panel's own style has them. */
-const COLOURS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"];
+export const COLOURS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"];
 
 /** T3350: the plot as an SVG file under its heading (see pictureFile). */
 export function bodeFile(data, picked, size, { heading, notes }, colours = {}) {

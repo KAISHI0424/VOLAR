@@ -233,3 +233,21 @@ test("T3353: a number that is none breaks the line, and what is no response", as
   }
   assert.strictEqual(responseData({ series: { t: [0, 1] } }), null);
 });
+
+test("T3354: the saved picture and the table", async () => {
+  const { responseData, responseFile } = await response();
+  const { responseCsv } = await import(pathToFileURL(path.join(ROOT, "media", "bode.js")).href);
+  const given = result("doublet") as Result & { columns: string[] };
+  const texts = { heading: "bd.avl <1>", notes: [] };
+  const colours = { yellow: "#123456" };
+  const svg = responseFile(responseData(given), ["q"], SIZE, ELEVATOR, texts, colours) as string;
+  assert.ok(svg.startsWith("<?xml") && svg.includes(">bd.avl &lt;1&gt;</text>"));
+  assert.ok(svg.includes(".c2 { stroke: #123456; }") && svg.includes(".zero { stroke-dasharray: 1 3; }"));
+  assert.strictEqual([...svg.matchAll(/<path class="response (c2|input)"/g)].length, 2);
+  const rows = (responseCsv(given) as string).split("\r\n");
+  assert.deepStrictEqual([rows.length, rows[0]], [given.series.t.length + 2, given.columns.join(",")]);
+  assert.deepStrictEqual(
+    rows[7].split(",").map(Number),
+    given.columns.map((c) => given.series[c][6]),
+  );
+});
