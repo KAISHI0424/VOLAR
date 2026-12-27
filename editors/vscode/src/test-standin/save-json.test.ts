@@ -483,10 +483,14 @@ suite("stand-in volar", () => {
     }
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-done-"));
     const program = path.join(dir, "volar");
+    // By its path: a server that starts after the setting below has this
+    // program itself as its VOLAR_CLI.
+    const standIn = process.env.VOLAR_CLI;
+    assert.ok(standIn !== undefined && standIn !== program);
     const write = (body: string) =>
       fs.writeFileSync(
         program,
-        `#!/bin/sh\n[ "$2" = --summary ] && exec "$VOLAR_CLI" "$@"\necho "$@" > args.txt\n${body}\n`,
+        `#!/bin/sh\n[ "$2" = --summary ] && exec "${standIn}" "$@"\necho "$@" > args.txt\n${body}\n`,
         {
           mode: 0o755,
         },
