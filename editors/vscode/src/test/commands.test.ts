@@ -12,6 +12,7 @@ import type { RunAnswer, RunEvent } from "../commands/report";
 import type { VolarApi } from "../extension";
 import {
   CONVERGENCE_TABLE,
+  DOWNWASH_TABLE,
   MODES_TABLE,
   SHEAR_TABLE,
   WHOLE_ANGLES_TABLE,
@@ -135,6 +136,24 @@ suite("commands", () => {
       const table = resultTables(whole, 1).tables.find((t) => t.title === WHOLE_ANGLES_TABLE);
       assert.strictEqual(table?.rows[0][0], "alpha");
       assert.strictEqual(table.rows.at(-1)?.[0], "Cntot");
+    }
+    // T3250: Show Downwash by Source, the same way.
+    const washed: RunEvent[] = [];
+    const washedSub = a.runner?.onDidRun((e) => washed.push(e));
+    const wash = (await vscode.commands.executeCommand(COMMANDS.showDownwash, vanilla, 1)) as RunAnswer | null;
+    washedSub?.dispose();
+    assert.ok(wash !== null && wash !== undefined && wash.schema === 1, JSON.stringify(wash));
+    assert.deepStrictEqual(washed, [
+      { uri: vanilla.toString(), case: 1, apart: "beta 0", answer: wash, downwash: true },
+    ]);
+    if (solved(wash)) {
+      const table = resultTables(wash, 1).tables.find((t) => t.title === DOWNWASH_TABLE);
+      assert.deepStrictEqual(table?.rows.map((r) => r[0]).slice(0, 3), [
+        "H-stab from the flight speed",
+        "H-stab from the controls",
+        "H-stab from Wing",
+      ]);
+      assert.ok(!resultTables(whole, 1).tables.some((t) => t.title === DOWNWASH_TABLE));
     }
     // T2671: Show Shear and Bending, the same way.
     const sheared: RunEvent[] = [];

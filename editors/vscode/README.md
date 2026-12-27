@@ -681,6 +681,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Show Shear and Bending** | yes |  |  | yes |
 | **VOLAR: Check Mesh Convergence** | yes |  |  | yes |
 | **VOLAR: Check Large Deflections** | yes |  |  | yes |
+| **VOLAR: Show Downwash by Source** | yes |  |  | yes |
 | **VOLAR: Run All Cases** | yes |  |  | yes |
 | **VOLAR: Run Failed Cases** | yes |  |  | yes |
 | **VOLAR: Stop Running Cases** | yes |  |  |  |
@@ -853,6 +854,12 @@ The line under each field while it has no note (T1981):
   deflections and the totals beside AVL's, as `volar trim --whole-angles`
   prints them. A re-run on save leaves it out, a trimmed run is checked as the
   mesh is, and it can't go with section polars.
+- **VOLAR: Show Downwash by Source** adds a Downwash by source table: for each
+  surface behind another one, such as a tail, how many degrees of the flow it
+  sees come from the flight speed, the controls, each other surface, the
+  bodies and itself, on average and at the lowest and highest strip (`volar
+  solve --elements=normalwash`). From the Command Palette with a trimmed run
+  shown, it is that run's.
 - **VOLAR: Run All Cases** runs every case in turn and fills the All cases
   table as they run. While it runs, the status bar shows "case k of n";
   only one Run All Cases (or Run Failed Cases) runs at a time.

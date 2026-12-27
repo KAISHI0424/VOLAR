@@ -74,6 +74,8 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "volar.checkConvergence", title: "VOLAR: Check Mesh Convergence", icon: "$(symbol-numeric)" },
     // T3245: volar trim --whole-angles.
     { command: "volar.checkDeflections", title: "VOLAR: Check Large Deflections", icon: "$(symbol-ruler)" },
+    // T3250: volar solve --elements=normalwash.
+    { command: "volar.showDownwash", title: "VOLAR: Show Downwash by Source", icon: "$(arrow-down)" },
     { command: "volar.runAllCases", title: "VOLAR: Run All Cases", icon: "$(run-all)" },
     { command: "volar.runFailedCases", title: "VOLAR: Run Failed Cases", icon: "$(debug-rerun)" },
     // T1814: stops a running Run All Cases (the status bar item while cases run).
@@ -103,6 +105,7 @@ test("the commands, their titles and codicons, exact", () => {
     "volar.showStallCurve",
     "volar.checkConvergence",
     "volar.checkDeflections",
+    "volar.showDownwash",
     "volar.runAllCases",
     "volar.runFailedCases",
     "volar.cancelRuns",
@@ -157,7 +160,8 @@ test("menus and when clauses, exact", () => {
     { command: "volar.showShear", when: runCase, group: "1_run@6" },
     { command: "volar.checkConvergence", when: runCase, group: "1_run@7" },
     { command: "volar.checkDeflections", when: runCase, group: "1_run@8" },
-    { command: "volar.showStallCurve", when: runCase, group: "1_run@9" },
+    { command: "volar.showDownwash", when: runCase, group: "1_run@9" },
+    { command: "volar.showStallCurve", when: runCase, group: "1_run@10" },
     // T1721: the Run cases node runs them all.
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "inline" },
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "1_run@1" },
@@ -211,6 +215,7 @@ test("menus and when clauses, exact", () => {
     { command: "volar.showShear", when: run },
     { command: "volar.checkConvergence", when: run },
     { command: "volar.checkDeflections", when: run },
+    { command: "volar.showDownwash", when: run },
     { command: "volar.runAllCases", when: run },
     { command: "volar.runFailedCases", when: run },
     { command: "volar.cancelRuns", when: "volar.runningCases" },

@@ -219,6 +219,9 @@ test("volar/run parameters for each kind of run", () => {
   // T3245: the whole angles, only when asked for.
   assert.deepStrictEqual(runParams(u, 2, { wholeAngles: true }), { ...runParams(u, 2), wholeAngles: true });
   assert.deepStrictEqual(runParams(u, 2, { wholeAngles: false }), runParams(u, 2));
+  // T3250: the downwash, the same way.
+  assert.deepStrictEqual(runParams(u, 2, { downwash: true }), { ...runParams(u, 2), downwash: true });
+  assert.deepStrictEqual(runParams(u, 2, { downwash: false }), runParams(u, 2));
   // T2671: the shear curves, only when asked for.
   assert.deepStrictEqual(runParams(u, 2, { shear: true }), { ...runParams(u, 2), shear: true });
   assert.deepStrictEqual(runParams(u, 2, { shear: false }), runParams(u, 2));
@@ -470,6 +473,12 @@ test("T3201, T3205: the shear curves and the mesh error of a run are its trimmed
     trimCl: 0.5,
     wholeAngles: true,
   });
+  assert.deepStrictEqual(trimmedRun({ trimCl: 0.5, shear: true }, { downwash: true }), {
+    trimCl: 0.5,
+    downwash: true,
+  });
+  // A run compared with one that has the downwash has it too.
+  assert.deepStrictEqual(compareOptions({ downwash: true, wholeAngles: true }), { downwash: true });
   const zeroMoments = { cm: ["elevator"] };
   assert.deepStrictEqual(trimmedRun({ trimVelocity: 30, zeroMoments }, shear), {
     trimVelocity: 30,
@@ -485,6 +494,7 @@ test("T2919: a run as the results page keeps it, without its answer", () => {
     modes: true,
     convergence: true,
     wholeAngles: true,
+    downwash: true,
     shear: true,
     trimCl: 0.5,
     zeroMoments: { cm: ["elevator"] },

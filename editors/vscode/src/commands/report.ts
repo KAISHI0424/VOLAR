@@ -38,6 +38,8 @@ export interface RunEvent {
   readonly convergence?: boolean;
   /** T3245: the run also trimmed with the controls turned by their whole angles (the re-run on save doesn't). */
   readonly wholeAngles?: boolean;
+  /** T3250: the run also asked for the flow's sources at each vortex (a re-run asks again). */
+  readonly downwash?: boolean;
   /** T2671: the run also asked for the shear, bending and torsion curves (a re-run asks again). */
   readonly shear?: boolean;
   /** T1630: the run trimmed alpha to this CL (a re-run trims again). */
@@ -81,6 +83,8 @@ export interface RunOptions {
   readonly convergence?: boolean;
   /** T3245: the case trimmed again with its controls turned by their whole angles (`volar trim --whole-angles`). */
   readonly wholeAngles?: boolean;
+  /** T3250: where the flow at the surfaces behind another one comes from (`--elements=normalwash`). */
+  readonly downwash?: boolean;
   /** T2671: the shear, bending and torsion along each surface (`volar shear --torsion`), T3201: of the trimmed state with a trim. */
   readonly shear?: boolean;
   /** T1630: trim alpha to this CL (`volar trim --cl`), not with `modes`. */
@@ -207,6 +211,7 @@ export function runParams(
     ...(opts.modes === true ? { modes: true } : {}),
     ...(opts.convergence === true ? { convergence: true } : {}),
     ...(opts.wholeAngles === true ? { wholeAngles: true } : {}),
+    ...(opts.downwash === true ? { downwash: true } : {}),
     ...(opts.shear === true ? { shear: true } : {}),
     ...(opts.modes === true && levels !== "" ? { levels } : {}),
     ...(opts.modes === true && settings.conditionNumbers === true ? { conditions: true } : {}),
@@ -307,6 +312,7 @@ export function optionsOf(e: RunOptions): RunOptions {
     ...trimOptions(e),
     ...(e.convergence === true ? { convergence: true } : {}),
     ...(e.wholeAngles === true ? { wholeAngles: true } : {}),
+    ...(e.downwash === true ? { downwash: true } : {}),
     ...(e.shear === true ? { shear: true } : {}),
   };
 }
@@ -342,8 +348,8 @@ export function runShown(
 }
 
 /**
- * T3201: the options of a run that asks `more` (the shear curves, or T3205
- * the mesh convergence, or T3245 the whole angles) of the trimmed state of the run shown. Without a
+ * T3201: the options of a run that asks `more` (the shear curves, T3205
+ * the mesh convergence, T3245 the whole angles or T3250 the downwash) of the trimmed state of the run shown. Without a
  * run, or with one that did not trim, undefined.
  */
 export function trimmedRun(shown: RunOptions | undefined, more: RunOptions): RunOptions | undefined {
@@ -353,10 +359,14 @@ export function trimmedRun(shown: RunOptions | undefined, more: RunOptions): Run
 
 /**
  * T2906: the options of a run to compare with run `shown`: its trim and, as
- * that run has them, the modes and the shear curves.
+ * that run has them, the modes, the downwash and the shear curves.
  */
 export function compareOptions(shown: RunOptions): RunOptions {
-  return { ...trimOptions(shown), ...(shown.shear === true ? { shear: true } : {}) };
+  return {
+    ...trimOptions(shown),
+    ...(shown.downwash === true ? { downwash: true } : {}),
+    ...(shown.shear === true ? { shear: true } : {}),
+  };
 }
 
 /** T1648: Trim's velocity as typed: a positive finite number, else the message to show. */

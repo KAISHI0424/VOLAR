@@ -28,6 +28,7 @@ import {
   LEVEL_MEANINGS,
   MODE_REQUIREMENTS,
   CONVERGENCE_TABLE,
+  DOWNWASH_TABLE,
   WHOLE_ANGLES_TABLE,
   MODES_TABLE,
   NO_APPARENT_MASS,
@@ -344,6 +345,109 @@ test("T3245: the whole angles table is volar trim --whole-angles' block", () => 
   for (const none of [undefined, null, {}]) {
     assert.deepStrictEqual(with_(none), resultTables(plain as unknown as RunAnswer, 1).tables);
   }
+});
+
+test("T3250: the downwash table averages the program's numbers at each surface behind another one", () => {
+  type Wash = { surfaces: number[][]; bodies: number[]; onset: number[]; controls: number[] };
+  type Strip = { Xle: number; area: number; chord: number; normalwash: Wash };
+  type Surface = { name: string; image_of: number | null; chordwise: number; strips: Strip[] };
+  const text = fs.readFileSync(path.join(FIXTURES, "b737-downwash.json"), "utf8");
+  const fresh = () => (JSON.parse(text) as { cases: { surfaces: Surface[] }[] }).cases[0].surfaces;
+  const table = (surfaces: Surface[]) => {
+    const answer = { schema: 1, ok: true, result: { cases: [{ surfaces }] }, error: null, stale: false };
+    return resultTables(answer as unknown as RunAnswer, 1).tables.find((t) => t.title === DOWNWASH_TABLE);
+  };
+  const b737 = fresh();
+  const names = b737.map((f) => f.name);
+  const t = table(b737);
+  assert.deepStrictEqual(t?.columns, ["", "average deg", "lowest", "highest"]);
+  // The wing lies behind the nacelles, the tail and the fin behind both. Both halves of a surface read the
+  // same, and nothing flows through the fin without a sideslip.
+  assert.deepStrictEqual([...new Set(t.rows.map((r) => r[0].split(" from ")[0]))], ["Wing", "Stab"]);
+  // Each row against the plain sums over the surface's vortices.
+  const seen: string[] = [];
+  for (const at of ["Wing", "Stab", "Fin"]) {
+    const strips = b737[names.indexOf(at)].strips;
+    const pair = (name: string) => names.flatMap((n, k) => (n === name || n === `${name} (YDUP)` ? [k] : []));
+    const sources: [string, (w: Wash) => number[][]][] = [
+      ["the flight speed", (w) => [w.onset]],
+      ["the controls", (w) => [w.controls]],
+      ...names
+        .filter((n) => !n.endsWith("(YDUP)") && n !== at)
+        .map((n): [string, (w: Wash) => number[][]] => [n, (w) => pair(n).map((k) => w.surfaces[k])]),
+      ["the bodies", (w) => [w.bodies]],
+      ["itself", (w) => pair(at).map((k) => w.surfaces[k])],
+    ];
+    let total = 0;
+    for (const [name, lists] of sources) {
+      const degrees = strips.map(
+        (s) =>
+          (lists(s.normalwash)
+            .flat()
+            .reduce((a, b) => a + b, 0) /
+            s.normalwash.onset.length) *
+          (180 / Math.PI),
+      );
+      const area = strips.reduce((a, s) => a + s.area, 0);
+      const mean = strips.reduce((a, s, k) => a + s.area * degrees[k], 0) / area;
+      total += mean;
+      const want = [mean, Math.min(...degrees), Math.max(...degrees)];
+      const row = t.rows.find((r) => r[0] === `${at} from ${name}`);
+      if (row === undefined) {
+        assert.ok(
+          want.every((v) => Math.abs(v) < 5.1e-4),
+          `${at} from ${name}: ${want.join()}`,
+        );
+        continue;
+      }
+      seen.push(row[0]);
+      row.slice(1).forEach((cell, k) => {
+        assert.match(cell, /^-?\d+\.\d{3}$/);
+        assert.ok(Math.abs(Number(cell) - want[k]) < 5.1e-4, `${row.join(" ")}: ${want.join()}`);
+      });
+    }
+    // No flow goes through the surface.
+    assert.ok(Math.abs(total) < 1e-9, String(total));
+  }
+  assert.deepStrictEqual(
+    t.rows.map((r) => r[0]),
+    seen,
+  );
+  assert.strictEqual(
+    dumpResults({ heading: "b737", tables: [t], error: null, stale: false }) + "\n",
+    want("b737-downwash"),
+  );
+  // A half of the tail that sees another flow has rows of its own.
+  const slipping = fresh();
+  slipping[names.indexOf("Stab (YDUP)")].strips[0].normalwash.onset[0] += 0.5;
+  assert.deepStrictEqual(
+    [...new Set(table(slipping)?.rows.map((r) => r[0].split(" from ")[0]))],
+    ["Wing", "Stab", "Stab (YDUP)"],
+  );
+  // A surface without vortices is upstream of nothing, and nothing of it.
+  const only = (kept: string) =>
+    table(fresh().map((f) => (f.name.startsWith(kept) ? f : { ...f, chordwise: 0, strips: [] })));
+  const nothing = "Nothing upstream: no surface of this model lies behind another one";
+  for (const name of ["Stab", "Wing", "Fuselage"]) {
+    assert.deepStrictEqual([only(name)?.rows, only(name)?.caption], [[], nothing]);
+  }
+  // The fin alone behind the wing.
+  const kept = [0, 1, names.indexOf("Fin")];
+  const pruned = kept.map((k) => fresh()[k]);
+  for (const s of pruned.flatMap((f) => f.strips)) {
+    s.normalwash.surfaces = kept.map((k) => s.normalwash.surfaces[k]);
+  }
+  const fin = table(pruned);
+  assert.deepStrictEqual(
+    [fin?.rows, fin?.caption],
+    [[], "Every source reads 0 at the surfaces that lie behind another one"],
+  );
+  // One surface: nothing upstream.
+  const alone = table(b737.slice(0, 1));
+  assert.deepStrictEqual(alone?.rows, []);
+  assert.strictEqual(alone.caption, nothing);
+  // A run that didn't ask has no table.
+  assert.ok(!resultTables(load("vanilla-strip-table"), 1).tables.some((x) => x.title === DOWNWASH_TABLE));
 });
 
 test("modes table notes a missing spiral or phugoid", () => {

@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces and downwash are true or false, neither true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
 
 pub mod airfoil;
 pub mod completion;
@@ -1230,6 +1230,11 @@ impl Server {
                 .params
                 .get("forces")
                 .map_or(Some(false), serde_json::Value::as_bool);
+            // T3250: `downwash`, optional, the flow by its source.
+            let downwash = r
+                .params
+                .get("downwash")
+                .map_or(Some(false), serde_json::Value::as_bool);
             // T1630: `trimCl`, a finite number, trims alpha to that CL.
             let trim_cl = match r.params.get("trimCl") {
                 None => Some(None),
@@ -1314,6 +1319,7 @@ impl Server {
                 Some(modes),
                 Some(elements),
                 Some(forces),
+                Some(downwash),
                 Some(trim_cl),
                 Some(trim_velocity),
                 Some(zero_moments),
@@ -1334,6 +1340,7 @@ impl Server {
                 modes,
                 elements,
                 forces,
+                downwash,
                 trim_cl,
                 trim_velocity,
                 zero_moments,
@@ -1371,13 +1378,14 @@ impl Server {
                 technology_factor,
                 section_polars,
                 force_options,
+                downwash,
                 run_text: None,
                 mass_text: None,
                 run_file: None,
                 mass_file: None,
             };
             if trim_cl.is_some() && trim_velocity.is_some()
-                || forces && !elements
+                || (forces || downwash) && !elements
                 || technology_factor.is_some() && !critical_mach
             {
                 return Response::new_err(

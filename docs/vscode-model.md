@@ -381,9 +381,11 @@ its "Levels judged by" list show it, T1994-T1996, and since T2747 the number a
 roll, spiral or phugoid mode was judged by) and the short period its
 `cap`.
 T1890: `"conditions": true` (default `false`) adds `--conditions` to `volar
-modes`, so each mode has its eigenvalue's `condition` number. T2827:
-`"wholeAngles": true` (default `false`, T3245) also runs `volar trim --whole-angles`, with a
-trim's targets.
+modes`, so each mode has its eigenvalue's `condition` number. T3245:
+`"wholeAngles": true` (default `false`) also runs `volar trim
+--whole-angles`, with a trim's targets. T3250: `"downwash": true` (default
+`false`; only with `elements`) adds `--elements=normalwash`, so each strip
+of `result` has the flow through its control points by source. T2827:
 `"convergence": true` (default `false`) also runs `volar solve
 --convergence`, a second solve with twice the vortex counts; T3205: with a
 trim, `volar trim --convergence` with its targets, which holds the trimmed

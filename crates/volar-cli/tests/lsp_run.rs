@@ -1621,6 +1621,105 @@ fn conditions_go_to_volar_modes() {
     }
 }
 
+/// T3250: `"downwash": true` adds `--elements=normalwash` to the solve or the
+/// trim, beside `forces` too, and nothing without it. The panel's fixture
+/// crates/volar-lsp/tests/run/b737-downwash.json is b737's case 1 with two
+/// vortices along the chord: what the Downwash by source table reads.
+#[test]
+fn downwash_is_the_normalwash_of_the_strips() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-wash-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["b737.run", "b737.mass", "a1.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let avl = std::fs::read_to_string(runs_dir().join("b737.avl")).unwrap();
+    let coarse = volar_testdata::with_chordwise(&avl, 2);
+    std::fs::write(dir.join("b737.avl"), coarse).unwrap();
+    let (mut s, uri) = server_at(&dir.join("b737.avl"));
+    let file = volar_lsp::diagnostics::uri_to_path(&uri.parse().unwrap()).unwrap();
+    let mut fixture_now = Value::Null;
+    for (more, args) in [
+        (json!({}), &["solve", "--elements"][..]),
+        (
+            json!({"downwash": false, "forces": true}),
+            &["solve", "--elements=force"],
+        ),
+        (
+            json!({"downwash": true, "forces": true}),
+            &["solve", "--elements=force,normalwash"],
+        ),
+        (
+            json!({"downwash": true, "trimCl": 0.5}),
+            &["trim", "--cl=0.5", "--elements=normalwash"],
+        ),
+        (
+            json!({"downwash": true}),
+            &["solve", "--elements=normalwash"],
+        ),
+    ] {
+        let mut p = json!({"textDocument": {"uri": uri}, "case": 1, "elements": true});
+        for (k, v) in more.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let method = volar_lsp::run::METHOD.to_string();
+        let got = s
+            .handle_request(Request::new(RequestId::from(7), method, p))
+            .response_result
+            .unwrap();
+        assert_eq!(got["error"], Value::Null, "{more}");
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .current_dir(&dir)
+            .arg(args[0])
+            .arg(&file)
+            .args(["--json", "--quiet"])
+            .args(&args[1..])
+            .output()
+            .unwrap();
+        let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(got["result"], want, "{more}");
+        let strip = &want["cases"][0]["surfaces"][2]["strips"][0];
+        let asked = more["downwash"] == json!(true);
+        assert_eq!(strip.get("normalwash").is_some(), asked, "{more}");
+        fixture_now = want;
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    // What the table reads.
+    let surfaces: Vec<Value> = fixture_now["cases"][0]["surfaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let strips: Vec<Value> = f["strips"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| {
+                    json!({"Xle": t["Xle"], "area": t["area"], "chord": t["chord"],
+                           "normalwash": t["normalwash"]})
+                })
+                .collect();
+            json!({"chordwise": f["chordwise"], "image_of": f["image_of"],
+                   "name": f["name"], "strips": strips})
+        })
+        .collect();
+    let fixture_now = json!({"cases": [{"surfaces": surfaces}]});
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../volar-lsp/tests/run/b737-downwash.json");
+    if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string(&fixture_now).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match volar_testdata::exact_match_tol() {
+        None => assert_eq!(fixture_now, fixture),
+        Some(rel) => assert_close(
+            &fixture_now,
+            &fixture,
+            rel * peak(&fixture),
+            "b737 downwash",
+        ),
+    }
+}
+
 /// T1691: `volar/run` with `"elements": true` adds `--elements` to the
 /// solve (vanilla case 1) or the trim (bd case 2 to CL 0.5), so the result
 /// is that command's JSON with each strip's `dcp`; without it no strip has

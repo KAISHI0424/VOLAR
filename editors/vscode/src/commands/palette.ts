@@ -48,6 +48,7 @@ import {
   allCasesTables,
   caseOf,
   CONVERGENCE_TABLE,
+  DOWNWASH_TABLE,
   failedCases,
   fileNameOf,
   mergedRuns,
@@ -430,7 +431,7 @@ export function registerCommands(
       slot?.done();
     }
   }
-  /** A run with options; with the modes (T1673), the mesh convergence (T2827), the whole angles (T3245) or the shear curves (T2671), the results panel then shows their table. */
+  /** A run with options; with the modes (T1673), the mesh convergence (T2827), the whole angles (T3245), the downwash (T3250) or the shear curves (T2671), the results panel then shows their table. */
   async function trimRun(target: { uri: vscode.Uri; n: number }, opts: RunOptions): Promise<RunAnswer | null> {
     const answer = await runner.run(target.uri, target.n, opts);
     if (opts.modes === true) {
@@ -439,6 +440,8 @@ export function registerCommands(
       void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, CONVERGENCE_TABLE);
     } else if (opts.wholeAngles === true && (answer?.wholeAngles ?? null) !== null) {
       void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, WHOLE_ANGLES_TABLE);
+    } else if (opts.downwash === true && answer?.ok === true) {
+      void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, DOWNWASH_TABLE);
     } else if (opts.shear === true && (answer?.shear ?? null) !== null) {
       void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, SHEAR_TABLE);
     }
@@ -926,6 +929,10 @@ export function registerCommands(
     // T3245: and with its controls turned by their whole angles.
     vscode.commands.registerCommand(COMMANDS.checkDeflections, (arg?: unknown, n?: number) =>
       runMore(arg, n, { wholeAngles: true }),
+    ),
+    // T3250: and with where the flow at its tail comes from.
+    vscode.commands.registerCommand(COMMANDS.showDownwash, (arg?: unknown, n?: number) =>
+      runMore(arg, n, { downwash: true }),
     ),
     // T1642: the results panel's case compared with another case of the
     // same file, picked (or given as the first argument), run in the

@@ -11,6 +11,7 @@ export const COMMANDS = {
   showStallCurve: "volar.showStallCurve",
   checkConvergence: "volar.checkConvergence",
   checkDeflections: "volar.checkDeflections",
+  showDownwash: "volar.showDownwash",
   runAllCases: "volar.runAllCases",
   runFailedCases: "volar.runFailedCases",
   // T1814: stop a running Run All Cases (or Run Failed Cases).

@@ -107,6 +107,11 @@ pub struct RunOptions {
     /// under each strip's `"force"`; it solves for them again, so only when
     /// the 3D view shows them.
     pub forces: bool,
+    /// T3250: with `elements`, also where the flow through each vortex's
+    /// control point comes from (`--elements=normalwash`), under each
+    /// strip's `"normalwash"`; only when asked for, since it is a number per
+    /// surface for each vortex.
+    pub downwash: bool,
     /// T1630: trim alpha to this CL instead of the run case's alpha
     /// constraint: `volar trim FILE --case N --json --quiet --cl X` takes the
     /// solve's place (the same JSON, with the Newton steps under `trim`), and
@@ -281,7 +286,12 @@ pub fn run_case_opts(
     mesh_args.push("--convergence".to_string());
     let mut solve_args = run_args.clone();
     if opts.elements {
-        let values = if opts.forces { "=force" } else { "" };
+        let values = match (opts.forces, opts.downwash) {
+            (false, false) => "",
+            (true, false) => "=force",
+            (false, true) => "=normalwash",
+            (true, true) => "=force,normalwash",
+        };
         solve_args.push(format!("--elements{values}"));
     }
     if opts.critical_mach {

@@ -301,6 +301,11 @@
         "icon": "$(symbol-ruler)"
       },
       {
+        "command": "volar.showDownwash",
+        "title": "VOLAR: Show Downwash by Source",
+        "icon": "$(arrow-down)"
+      },
+      {
         "command": "volar.runAllCases",
         "title": "VOLAR: Run All Cases",
         "icon": "$(run-all)"
@@ -742,6 +747,10 @@
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
         {
+          "command": "volar.showDownwash",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
+        },
+        {
           "command": "volar.runAllCases",
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
@@ -842,9 +851,14 @@
           "group": "1_run@8"
         },
         {
-          "command": "volar.showStallCurve",
+          "command": "volar.showDownwash",
           "when": "view == volar.model && viewItem == runCase",
           "group": "1_run@9"
+        },
+        {
+          "command": "volar.showStallCurve",
+          "when": "view == volar.model && viewItem == runCase",
+          "group": "1_run@10"
         },
         {
           "command": "volar.runAllCases",

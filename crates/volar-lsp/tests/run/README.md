@@ -11,6 +11,7 @@ largest number elsewhere. `tools/update_snapshots.py` rewrites them.
 |---|---|---|
 | `b737.json` | b737 case 1 with its derivatives | `derivatives_are_volar_derivs_json_and_the_panel_fixtures` |
 | `b737-critical.json` | b737 case 1 with each strip's critical Mach number | `critical_mach_gives_each_strip_its_critical_mach_number` |
+| `b737-downwash.json` | b737 case 1 with two vortices along the chord: where the flow at each one comes from | `downwash_is_the_normalwash_of_the_strips` |
 | `bd.json` | bd case 1 with its derivatives | `derivatives_are_volar_derivs_json_and_the_panel_fixtures` |
 | `bd-2.json` | bd case 2, for the comparison of two cases | `derivatives_are_volar_derivs_json_and_the_panel_fixtures` |
 | `bd-mode-shapes.json` | bd case 1's modes with their eigenvectors | `modes_are_volar_modes_json_and_the_panel_fixture` |
