@@ -183,7 +183,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 153);
+    assert_eq!(list.len(), 155);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -290,6 +290,8 @@ fn every_recipe_runs() {
         ("sweep-angle.toml", "toml"),
         // T3282: the height of the fin.
         ("fin-height.toml", "toml"),
+        // T3312: the static margin.
+        ("static-margin.toml", "toml"),
     ] {
         let text = std::fs::read_to_string(workspace_root().join("tests/data/recipes").join(f))
             .unwrap()
@@ -998,6 +1000,16 @@ fn aft_center_of_gravity(page: &str, dir: &Path) {
     assert!((xnp - last).abs() < 2e-5, "{xnp} {last}");
     // At the file's own place it is the one that the page shows first.
     assert_eq!(there(x_cg), own);
+
+    // T3312: the place for a margin of 10 %.
+    let table = said("volar sweep --summary static-margin.csv --first static_margin=0.1 --between");
+    let at = table.lines().nth(1).unwrap().split(',').next().unwrap();
+    let at: f64 = at.parse().unwrap();
+    assert!(
+        page.contains(&format!("The answer is {at:.2} feet: 10 %")),
+        "{at}"
+    );
+    assert!((there(at) - at - 1.1).abs() < 1e-3, "{at}");
 }
 
 /// T3282: the table of the fin's height, the parts' sum, and the two heights

@@ -3513,12 +3513,12 @@ fn columns_of(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
 }
 
 /// How many of [`column_names`] come before the mode columns.
-const OTHER_COLUMNS: usize = 47;
+const OTHER_COLUMNS: usize = 49;
 
 /// The `[output]` column names `volar sweep` knows (T1753): its outputs and
 /// derivatives (`volar_aero::sweep::OUTPUTS`, `DERIVATIVES`), the moments as
 /// AVL prints them (T2595, `PRINTED_MOMENTS`), `past_mcr` (T2680), the mesh errors (T2828, `MESH_ERRORS`), the other
-/// derivatives (T3280, `MORE_DERIVATIVES`), then the mode
+/// derivatives (T3280, `MORE_DERIVATIVES`), the neutral point and the static margin (T3312, `BALANCE_COLUMNS`), then the mode
 /// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap`, `sp_level`, `dutch_roll.phi_beta`, `dutch_roll.omega2_phi_beta`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level` and `roll_spiral_level`); a test
 /// checks they are the CLI's. The columns about one surface of the model
 /// (`volar_io::sweep::part_columns`, T3259, T3277, T3300) are not among them.
@@ -3558,9 +3558,12 @@ pub fn column_names() -> Vec<String> {
     ];
     const QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
     let more = &volar_io::sweep::MORE_DERIVATIVES;
-    let mut out: Vec<String> = (OUTPUTS.iter().chain(more))
-        .map(|c| (*c).to_string())
-        .collect();
+    let mut out: Vec<String> = (OUTPUTS
+        .iter()
+        .chain(more)
+        .chain(&volar_io::sweep::BALANCE_COLUMNS))
+    .map(|c| (*c).to_string())
+    .collect();
     for m in MODES {
         out.extend(QUANTITIES.iter().map(|q| format!("{m}.{q}")));
     }
@@ -3606,6 +3609,8 @@ pub fn column_meaning(column: &str) -> String {
         use volar_io::sweep::PartValue;
         let k = match value {
             PartValue::Derivative(k) => k,
+            // Of the whole airplane only.
+            PartValue::NeutralPoint | PartValue::StaticMargin => return String::new(),
             PartValue::Downwash => {
                 return format!(
                     "the flow that `{name}` gets from the other surfaces and the bodies, degrees along its own normal (negative for a downwash)"
@@ -3655,6 +3660,11 @@ pub fn column_meaning(column: &str) -> String {
         }
         "CDind_mesh_error" => {
             "how far the induced drag is from an endlessly fine mesh's (volar solve --convergence; slow: a second solve at twice the vortex counts)"
+        }
+        // T3312.
+        "neutral_point" => "the x of the neutral point (AVL's Xnp), Lunit",
+        "static_margin" => {
+            "how far the center of gravity is ahead of the neutral point, over Cref (0.1 is 10 %; negative is unstable in pitch)"
         }
         "n_alpha" => "the short period's load factor per angle of attack, g per radian",
         "cap" => "the short period's control anticipation parameter, (rad/s)^2 per g",

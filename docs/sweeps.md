@@ -190,7 +190,8 @@ in one and its `PartValue`, the flow the surface gets from the others (T3259,
 `lag::NormalwashParts::from_others`) or its part of one of the
 `PART_DERIVATIVES` (T3277, `Solution::shares`), the `CONTROL_DERIVATIVES` by one
 control's deflection (T3300), and the `MORE_DERIVATIVES` of the
-whole airplane that `DERIVATIVES` leaves out (T3280), and so does a sweep with section polars (T2992): its
+whole airplane that `DERIVATIVES` leaves out (T3280) and the `BALANCE_COLUMNS`
+`neutral_point` and `static_margin` (T3312), which `whole_column` tells apart, and so does a sweep with section polars (T2992): its
 `PolarBase` holds the side file's tables and what the strips' Reynolds
 numbers need, and the table gets `WAVE_DRAG_COLUMN` (`cdw`) and
 `volar_aero::polar::CLAMPED_COLUMN`. A `RunSweepError`

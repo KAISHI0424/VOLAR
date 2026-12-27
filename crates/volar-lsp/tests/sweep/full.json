@@ -48,6 +48,8 @@
     "Cnb",
     "Cnp",
     "Cnq",
+    "neutral_point",
+    "static_margin",
     "short_period.re",
     "short_period.im",
     "short_period.zeta",

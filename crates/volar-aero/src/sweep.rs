@@ -95,7 +95,8 @@ pub use volar_io::sweep::PAST_MCR;
 /// control (T3300); and those of the whole airplane that are not among
 /// [`DERIVATIVES`] (T3280).
 pub use volar_io::sweep::{
-    CONTROL_DERIVATIVES, MORE_DERIVATIVES, PART_COLUMNS, PART_DERIVATIVES, PartValue, part_column,
+    BALANCE_COLUMNS, CONTROL_DERIVATIVES, MORE_DERIVATIVES, PART_COLUMNS, PART_DERIVATIVES,
+    PartValue, part_column, whole_column,
 };
 
 /// The header of a table with `n_controls` controls: `alpha,beta,wx,wy,wz`,
@@ -787,7 +788,7 @@ pub enum SweepFileError {
     /// A parameter name ([`bind_points`]).
     Bind(BindError),
     /// An `[output]` column that is none of [`OUTPUTS`], [`DERIVATIVES`],
-    /// [`PRINTED_MOMENTS`], [`PAST_MCR`], [`MESH_ERRORS`], [`MORE_DERIVATIVES`],
+    /// [`PRINTED_MOMENTS`], [`PAST_MCR`], [`MESH_ERRORS`], [`MORE_DERIVATIVES`], [`BALANCE_COLUMNS`],
     /// [`PART_COLUMNS`]'s kind and [`MODE_COLUMNS`], and its line.
     Column {
         /// The column's name.
@@ -810,6 +811,7 @@ impl std::fmt::Display for SweepFileError {
                     &past,
                     &errors,
                     &MORE_DERIVATIVES,
+                    &BALANCE_COLUMNS,
                 ]
                 .concat();
                 let all = [&others[..], &MODE_COLUMNS].concat();
@@ -1361,7 +1363,8 @@ fn part_cells<'a>(
     axes: AxisOptions,
 ) -> Result<Vec<String>, SolveError> {
     use crate::dermats::{
-        force_derivatives, moment_derivatives, stability_rates, variable_derivatives,
+        force_derivatives, moment_derivatives, stability_rates, stability_summary,
+        variable_derivatives,
     };
     let any = |of: fn(PartValue) -> bool| {
         (wanted.clone()).any(|(value, name)| name.is_some() && of(value))
@@ -1406,9 +1409,19 @@ fn part_cells<'a>(
             let by = at.zip(controls.as_ref()).and_then(|(k, by)| by.get(k));
             by.map_or(f64::NAN, |v| [v.cl, v.cy, v.cd, v.roll, v.pitch, v.yaw][d])
         }
+        PartValue::NeutralPoint | PartValue::StaticMargin => f64::NAN,
     };
     let value = |(value, name): (PartValue, Option<&str>)| match (value, name) {
         (PartValue::Derivative(d), None) => derivative(&solution.totals, d),
+        // T3312: NaN without a lift slope.
+        (PartValue::NeutralPoint | PartValue::StaticMargin, None) => {
+            let xref = point.xyz_ref[0];
+            let own = stability_summary(&solution.totals, &fs, &rates, point.alpha, xref, refs);
+            own.neutral_point.map_or(f64::NAN, |xnp| match value {
+                PartValue::StaticMargin => (xnp - xref) / refs.cref,
+                _ => xnp,
+            })
+        }
         (PartValue::Downwash | PartValue::Control(_), None) => f64::NAN,
         (value, Some(name)) => part(value, name),
     };
@@ -2108,7 +2121,8 @@ pub(crate) fn run_file_value(
 /// [`crate::lag::NormalwashParts::from_others`] of a surface (T3259) and what a
 /// surface with its image or a body adds to a derivative of the `ST` listing
 /// (T3277, [`Solution::shares`]), and the derivatives by a control's deflection
-/// (T3300, [`crate::dermats::variable_derivatives`]).
+/// (T3300, [`crate::dermats::variable_derivatives`]); with them stand the
+/// [`MORE_DERIVATIVES`] and the [`BALANCE_COLUMNS`] (T3312) of the airplane.
 ///
 /// With `polars` (T2992, the `[sweep]` keys `polars`, `karman_tsien` and
 /// `wave_drag`) every point is trimmed with the section polars' drag and
@@ -2208,11 +2222,9 @@ fn trimmed_csv(
             parts.push((c, (value, Some(name))));
             continue;
         }
-        // T3280.
-        if MORE_DERIVATIVES.contains(&c.as_str())
-            && let Some(d) = PART_DERIVATIVES.iter().position(|d| d == c)
-        {
-            parts.push((c, (PartValue::Derivative(d), None)));
+        // T3280, T3312.
+        if let Some(value) = whole_column(c) {
+            parts.push((c, (value, None)));
             continue;
         }
         match MODE_COLUMNS.iter().position(|m| m == c) {
@@ -2857,6 +2869,7 @@ pub fn column_refusals(sweep: &volar_io::sweep::SweepFile) -> Vec<SweepFileError
         &past,
         &errors,
         &MORE_DERIVATIVES,
+        &BALANCE_COLUMNS,
         &MODE_COLUMNS,
     ]
     .concat();
@@ -3114,7 +3127,7 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
             || **c == crate::polar::CLAMPED_COLUMN
             || MESH_ERRORS.contains(*c)
             || part_column(c).is_some()
-            || MORE_DERIVATIVES.contains(*c)
+            || whole_column(c).is_some()
             || MODE_COLUMNS.contains(*c)
             || trim(c)
             || sensitivity(c)
@@ -4607,7 +4620,7 @@ fn run_parsed(
         || sweep.columns.iter().any(|c| {
             c == PAST_MCR
                 || MESH_ERRORS.contains(&c.as_str())
-                || MORE_DERIVATIVES.contains(&c.as_str())
+                || whole_column(c).is_some()
                 || part_column(c).is_some()
         });
     let trimmed = |progress: &mut dyn FnMut(usize, usize)| -> Result<String, RunSweepError> {

@@ -548,6 +548,18 @@ sensitivity columns, stand with the columns of one surface (below), and the
 table also has the `iterations` column. Tests:
 `crates/volar-cli/tests/sweep_part_columns.rs`.
 
+### The neutral point and the static margin
+
+`neutral_point` and `static_margin` (T3312) are `[output]` columns too, under
+the names of `volar derivs --json`: the x of the neutral point (`Xnp`), and
+how far the point's center of gravity (`X_cg`, or `Xref` without a run file)
+is ahead of it, over `Cref`; the margin is negative where the airplane is
+unstable in pitch. Both are NaN where there is no lift slope. They stand with
+the derivatives above and have no sensitivity columns either. With the summary
+of a table ([cli.md](cli.md)), `--first static_margin=0.1 --between` finds
+where the center of gravity must be for a margin of 10 % of the chord. Tests:
+`crates/volar-cli/tests/sweep_balance_columns.rs`.
+
 ### One surface's part of a derivative
 
 The `[output]` column `DERIVATIVE(SURFACE)` (T3277), such as `Cma(Stab)` or

@@ -58,8 +58,9 @@ New options:
 - Sweep files take the center of gravity as parameters: `X_cg`, `Y_cg` and
   `Z_cg` (also in `volar.RUN_CASE_NAMES`).
 - Sweep files take every stability derivative as a column (`Cnb`), what a
-  surface or body adds to it (`Cnb(Fin)`), a control's power (`Cnd(rudder)`)
-  and a tail's downwash (`downwash(Stab)`).
+  surface or body adds to it (`Cnb(Fin)`), a control's power (`Cnd(rudder)`),
+  a tail's downwash (`downwash(Stab)`), the `neutral_point` and the
+  `static_margin`.
 
 - `volar.__version__`: the version of the package.
 

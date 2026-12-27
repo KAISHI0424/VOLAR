@@ -1580,8 +1580,8 @@ fn the_paths_hold_the_base_cases_targets() {
 #[test]
 fn the_column_names_are_the_clis() {
     use volar_aero::sweep::{
-        DERIVATIVES, MESH_ERRORS, MODE_COLUMNS, MORE_DERIVATIVES, OUTPUTS, PAST_MCR,
-        PRINTED_MOMENTS,
+        BALANCE_COLUMNS, DERIVATIVES, MESH_ERRORS, MODE_COLUMNS, MORE_DERIVATIVES, OUTPUTS,
+        PAST_MCR, PRINTED_MOMENTS,
     };
     let want: Vec<&str> = OUTPUTS
         .iter()
@@ -1590,6 +1590,7 @@ fn the_column_names_are_the_clis() {
         .chain(&[PAST_MCR])
         .chain(&MESH_ERRORS)
         .chain(&MORE_DERIVATIVES)
+        .chain(&BALANCE_COLUMNS)
         .chain(&MODE_COLUMNS)
         .copied()
         .collect();
