@@ -335,8 +335,10 @@ pub fn run_case_opts(
     if opts.conditions {
         modes_args.push("--conditions".to_string());
     }
+    // T3274: the editor's table of what each surface and body adds.
+    let derivs_args = [&at_state[..], &["--by-surface".to_string()]].concat();
     for (asked, command, key, extra) in [
-        (opts.derivatives, "derivs", "derivatives", &at_state[..]),
+        (opts.derivatives, "derivs", "derivatives", &derivs_args[..]),
         (opts.modes, "modes", "modes", &modes_args[..]),
         (opts.shear, "shear", "shear", &shear_args[..]),
     ] {

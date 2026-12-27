@@ -28,6 +28,7 @@ import {
   LEVEL_MEANINGS,
   MODE_REQUIREMENTS,
   CONVERGENCE_TABLE,
+  BY_SURFACE_TABLE,
   DOWNWASH_TABLE,
   WHOLE_ANGLES_TABLE,
   MODES_TABLE,
@@ -230,7 +231,7 @@ test("a caption goes with the copies and the report", () => {
   assert.strictEqual(csvCell(note), `"${note.replace(/"/g, '""')}"`);
   // The modes table is the last: the export is the plain one plus that line.
   assert.strictEqual(r.tables[r.tables.length - 1], t);
-  const bare = resultsCsv({ ...r, tables: r.tables.map((x) => ({ ...x, caption: undefined })) });
+  const bare = resultsCsv({ ...r, tables: r.tables.map((x) => (x === t ? { ...x, caption: undefined } : x)) });
   assert.strictEqual(csv, `${bare}${csvCell(note)}\r\n`);
   assert.ok(!resultsCsv(full).includes("no mode named"));
 });
@@ -344,6 +345,52 @@ test("T3245: the whole angles table is volar trim --whole-angles' block", () => 
   // Not asked for, or refused: the other tables alone.
   for (const none of [undefined, null, {}]) {
     assert.deepStrictEqual(with_(none), resultTables(plain as unknown as RunAnswer, 1).tables);
+  }
+});
+
+test("T3274: what each surface and body adds to the derivatives, and the listing's own as their sum", () => {
+  type Slopes = Record<string, number>;
+  type Case = { derivatives: Slopes; by_surface?: { name: string; derivatives: Slopes }[] };
+  const columns = ["CLa", "Cma", "Cmq", "CYb", "Clb", "Cnb", "Clp", "Cnr"];
+  for (const [name, parts] of [
+    ["bd", ["WING", "Horizontal tail", "Vertical tail", "Fuse pod"]],
+    ["b737", ["Wing", "Stab", "Fin", "Fuselage H", "Fuselage V Bottom", "Fuselage V Top", "Nacelle"]],
+  ] as [string, string[]][]) {
+    const answer = load(name);
+    const one = (answer as unknown as { derivatives: { cases: Case[] } }).derivatives.cases[0];
+    const { tables } = resultTables(answer, 1);
+    const at = tables.findIndex((t) => t.title === BY_SURFACE_TABLE);
+    assert.strictEqual(tables[at - 1].title, "Stability");
+    const t = tables[at];
+    assert.deepStrictEqual(t.columns, ["", ...columns]);
+    assert.deepStrictEqual(
+      t.rows.map((r) => r[0]),
+      [...parts, "all of them"],
+    );
+    const st = tables.find((x) => x.title === "Stability derivatives (ST)");
+    columns.forEach((key, c) => {
+      const cells = t.rows.map((r) => r[c + 1]);
+      for (const cell of cells) {
+        assert.match(cell, /^-?\d+\.\d{6}$/);
+        assert.notStrictEqual(cell, "-0.000000");
+      }
+      // Each part is the program's number, and they add up to the last row.
+      one.by_surface?.forEach((p, k) => {
+        assert.ok(Math.abs(Number(cells[k]) - p.derivatives[key]) < 5.1e-7, `${name} ${key} ${p.name}`);
+      });
+      const sum = cells.slice(0, -1).reduce((a, x) => a + Number(x), 0);
+      assert.ok(Math.abs(sum - Number(cells.at(-1))) < 5.1e-7 * cells.length, `${name} ${key}: ${sum}`);
+      // The last row reads as the listing's table does.
+      const row = st?.rows.find((r) => r[0] === key.slice(0, 2));
+      assert.ok(row?.includes(cells.at(-1) ?? ""), `${name} ${key}: ${cells.at(-1)}`);
+    });
+    // An answer without the parts (an older program's) has no such table.
+    delete one.by_surface;
+    const without = resultTables(answer, 1).tables.map((x) => x.title);
+    assert.deepStrictEqual(
+      without,
+      tables.map((x) => x.title).filter((x) => x !== BY_SURFACE_TABLE),
+    );
   }
 });
 
@@ -744,10 +791,15 @@ test("b737 CSV: the heading, then one block per table with its headings", () => 
     ["Stability derivatives (ST)", ",alpha,beta,roll rate p,pitch rate q,yaw rate r"],
     ['"Control derivatives (ST, per degree)"', ",CL,CD,CY,Cl,Cm,Cn,CDff,e"],
     ["Stability", ",value"],
+    [BY_SURFACE_TABLE, ",CLa,Cma,Cmq,CYb,Clb,Cnb,Clp,Cnr"],
   ]);
   // Every row, cell for cell (no row cell of b737 needs quotes).
   blocks.forEach((b, i) => {
     const lines = b.replace(/\r\n$/, "").split("\r\n");
+    const { caption } = r.tables[i];
+    if (caption !== undefined) {
+      assert.strictEqual(lines.pop(), csvCell(caption));
+    }
     assert.deepStrictEqual(
       lines.slice(2).map((l) => l.split(",")),
       r.tables[i].rows.map((row) => [...row]),
@@ -877,6 +929,7 @@ test("differences between two bd runs, exact", () => {
     "Forces and moments (FT) / CLtot / value: 0.75000 +0.05000",
     "Forces and moments (FT) / CDtot / value: 0.02000 -0.00831",
     "Stability derivatives (ST) / CL / alpha: 5.700000 +0.025492",
+    "Derivatives by surface / all of them / CLa: 5.700000 +0.025492",
   ]);
   // The same run twice: no differences.
   const same = withDifferences(resultTables(before, 1), resultTables(before, 1));

@@ -74,7 +74,20 @@ pub fn json(file: &AvlFile, parts: &[Part]) -> Value {
             "designs": named(&file.design_names(), &p.derivs.designs),
         })
     };
-    parts.iter().map(part).collect()
+    let mut all = parts.iter().map(part).collect();
+    drop_zero_signs(&mut all);
+    all
+}
+
+/// Writes `0.0` for each `-0.0`: a part that adds nothing, turned to AVL's
+/// axis sign.
+fn drop_zero_signs(v: &mut Value) {
+    match v {
+        Value::Array(list) => list.iter_mut().for_each(drop_zero_signs),
+        Value::Object(o) => o.values_mut().for_each(drop_zero_signs),
+        Value::Number(n) if n.as_f64() == Some(0.0) => *v = json!(0.0),
+        _ => {}
+    }
 }
 
 /// [`parts`] as text, under the listing of run case `case` whose derivatives

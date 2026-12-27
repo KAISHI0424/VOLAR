@@ -678,6 +678,28 @@ function downwashTable(downwash: unknown, num: (v: unknown, d: number) => string
   };
 }
 
+/** T3274: the title of the table of what each surface and body adds to the derivatives. */
+export const BY_SURFACE_TABLE = "Derivatives by surface";
+
+/** T3274: the derivatives of that table: what makes an airplane stable and damps it, about each axis. */
+const BY_SURFACE = ["CLa", "Cma", "Cmq", "CYb", "Clb", "Cnb", "Clp", "Cnr"] as const;
+
+/** T3274: the `by_surface` of `volar derivs --by-surface` (T3272): a row per surface and body, and their sum, the listing's own. */
+function bySurfaceTable(parts: Json[], total: Json, num: (v: unknown, d: number) => string): Table {
+  const row = (name: string, of: Json) => [
+    name,
+    ...BY_SURFACE.map((k) => num(Math.abs(Number(of[k])) < 5e-7 ? 0 : of[k], 6)),
+  ];
+  return {
+    title: BY_SURFACE_TABLE,
+    columns: ["", ...BY_SURFACE],
+    rows: [...parts.map((p) => row(String(p.name), obj(p.derivatives))), row("all of them", total)],
+    caption:
+      "What each surface (with its mirror image) and each body adds: a negative Cma and a positive Cnb turn the airplane back into the wind, and Cmq, Clp and Cnr are the damping " +
+      "(volar derivs --by-surface has every derivative)",
+  };
+}
+
 /** T2671: the title of the table of AVL's VM curves (`volar shear --torsion`). */
 export const SHEAR_TABLE = "Shear and bending";
 
@@ -1127,6 +1149,9 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         ["Clb Cnr / Clr Cnb", d.spiral === null ? "none" : num(d.spiral, 6)],
       ],
     });
+    if (Array.isArray(d.by_surface)) {
+      tables.push(bySurfaceTable(d.by_surface as Json[], der, num));
+    }
   }
   const m = obj((obj((a as unknown as Json).modes).cases as unknown[] | undefined)?.[0]);
   if (Array.isArray(m.modes)) {
