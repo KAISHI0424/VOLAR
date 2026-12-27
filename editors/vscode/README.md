@@ -436,17 +436,19 @@ other run, a small circle.
 
 **Its sweep box** draws the curves of one run case's modes over a range
 (`FROM:TO:COUNT`) of its speed, its speed in level flight, its mass, its center
-of gravity (the case trimmed again at each place), or the gain of a damper from a state to a control, as `volar locus` works them out; a
-hover on a dot shows its value and the name of the mode there. **Plot under it**
-draws each mode's damping ratio, natural frequency or sigma against the swept
-value (of a short period or Dutch roll that is two real roots, the two as one
-motion's). Where a mode turns unstable or stable there is a ring, and the heading
-says the value. With section polars (`volar.sectionPolars`), **trim each speed**
-trims the case again at every speed (`volar locus --trim-each`), without the
-rings. **Save eigenvalue file** writes the curves' roots, or without a sweep
-every run case's, as AVL's own file, to lay over another plot, and **Save CSV**
-the curves as a table, a row per value and mode with its damping ratio and
-natural frequency.
+of gravity (the case trimmed again at each place), or the gain of a damper from
+a state to a control, as `volar locus` works them out; a hover on a dot shows
+its value and the name of the mode there.
+
+**Plot under it** draws each mode's damping ratio, natural frequency or sigma
+against the swept value (of a short period or Dutch roll that is two real
+roots, the two as one motion's). Where a mode turns unstable or stable there is
+a ring, and the heading says the value. With section polars
+(`volar.sectionPolars`), **trim each speed** trims the case again at every
+speed (`volar locus --trim-each`), without the rings. **Save eigenvalue file**
+writes the curves' roots, or without a sweep every run case's, as AVL's own
+file, to lay over another plot, and **Save CSV** the curves as a table, a row
+per value and mode with its damping ratio and natural frequency.
 
 **A washout filter:** in the sweep box of a damper, **washout** puts a filter of
 that time constant (in seconds) into its loop, which lets a lasting rate
