@@ -8,15 +8,20 @@ use volar_dyn::locus::{
     LocusCrossing, LocusError, LocusRow, gain_locus, inputs_locus, inputs_locus_with,
     level_speed_inputs, locus_crossings, mass_inputs, sweep_inputs, systems_locus,
 };
+use volar_dyn::locus_levels::{LevelChange, level_changes};
 use volar_dyn::names::{ModeInfo, ModeName};
 use volar_dyn::response::{
     ANGLE_STATES, CSV_HEADER, CSV_HEADER_DEG, bode_summary, closed_loop, log_frequencies,
 };
-use volar_dyn::sysmat::{Missing, StateSpace, SysInputs, appmat, ip, sysmat};
+use volar_dyn::sysmat::{Missing, NSYS, StateSpace, SysInputs, appmat, ip, sysmat};
 
 use crate::cli::Levels;
 use crate::dynamics::{CaseSystem, LagModel, Loaded, cg_row_systems, polar_row_systems};
 use crate::modes_json::{level_meaning, levels_json};
+
+/// The matrix and the inputs of the system at a value, as the searches between
+/// the rows take them.
+type SystemAt<'a> = dyn Fn(f64) -> Result<([[f64; NSYS]; NSYS], SysInputs), LocusError> + 'a;
 
 /// What the locus sweeps, and its values.
 #[derive(Debug, Clone)]
@@ -185,13 +190,52 @@ pub fn cg_locus_rows(
 pub fn cg_crossings(
     l: &Loaded,
     case: usize,
-    (places, trimmed): (&[f64], &[CaseSystem]),
+    rows: (&[f64], &[CaseSystem]),
     system: (bool, bool, &LagModel),
     polars: Option<(
         &volar_aero::polar::SpanPolars,
         volar_aero::polar::UnitScales,
     )>,
 ) -> Result<Vec<LocusCrossing>, String> {
+    cg_search(l, case, rows, system, polars, |places, at| {
+        locus_crossings(places, at)
+    })
+}
+
+/// Where the modes change their level for `levels` along that sweep, as
+/// [`cg_crossings`] with the same arguments (T3338, [`level_changes`]).
+///
+/// # Errors
+/// As [`cg_crossings`].
+pub fn cg_level_changes(
+    l: &Loaded,
+    case: usize,
+    rows: (&[f64], &[CaseSystem]),
+    system: (bool, bool, &LagModel),
+    polars: Option<(
+        &volar_aero::polar::SpanPolars,
+        volar_aero::polar::UnitScales,
+    )>,
+    levels: Levels,
+) -> Result<Vec<LevelChange>, String> {
+    cg_search(l, case, rows, system, polars, |places, at| {
+        level_changes(places, levels, at)
+    })
+}
+
+/// What `search` finds between the rows of [`cg_locus_rows`], each of its
+/// systems the case trimmed again at its own place.
+fn cg_search<T>(
+    l: &Loaded,
+    case: usize,
+    (places, trimmed): (&[f64], &[CaseSystem]),
+    system: (bool, bool, &LagModel),
+    polars: Option<(
+        &volar_aero::polar::SpanPolars,
+        volar_aero::polar::UnitScales,
+    )>,
+    search: impl FnOnce(&[f64], &SystemAt) -> Result<T, LocusError>,
+) -> Result<T, String> {
     let refusal = std::cell::RefCell::new(None);
     let at = |x: f64| {
         let of = |cs: &CaseSystem| (cs.system.a, cs.inputs.clone());
@@ -204,8 +248,7 @@ pub fn cg_crossings(
             LocusError::Refused(x, Vec::new())
         })
     };
-    let crossings = locus_crossings(places, at);
-    crossings.map_err(|e| {
+    search(places, &at).map_err(|e| {
         let message = refusal.take();
         message.unwrap_or_else(|| format!("run case {case} of {}: {e}", l.run_name))
     })
@@ -316,13 +359,7 @@ pub fn levels_text(parameter: &str, rows: &[LocusRow], levels: Levels) -> String
         }
         let spans: Vec<String> = (spans.iter())
             .map(|(level, from, to)| {
-                let words = level_meaning(*level);
-                let level = match level {
-                    Level::One => format!("level 1 ({words})"),
-                    Level::Two => format!("level 2 ({words})"),
-                    Level::Three => format!("level 3 ({words})"),
-                    Level::Worse => words.to_string(),
-                };
+                let level = level_words(*level);
                 let place = if from == to {
                     format!("at {from:.6e}")
                 } else {
@@ -334,6 +371,47 @@ pub fn levels_text(parameter: &str, rows: &[LocusRow], levels: Levels) -> String
         out.push_str(&format!("# the {}: {}\n", name.label(), spans.join(", ")));
     }
     out
+}
+
+/// A level in words: "level 2 (acceptable)", "worse than Level 3".
+fn level_words(level: Level) -> String {
+    let words = level_meaning(level);
+    match level {
+        Level::One => format!("level 1 ({words})"),
+        Level::Two => format!("level 2 ({words})"),
+        Level::Three => format!("level 3 ({words})"),
+        Level::Worse => words.to_string(),
+    }
+}
+
+/// The lines under [`levels_text`]'s that say where along the sweep of
+/// `parameter` a mode changes its level (T3338).
+#[must_use]
+pub fn level_changes_text(parameter: &str, changes: &[LevelChange]) -> String {
+    if changes.is_empty() {
+        return "# no mode changes its level\n".into();
+    }
+    let line = |c: &LevelChange| {
+        let [from, to] = [c.from, c.to].map(level_words);
+        let (name, value) = (c.name.label(), c.value);
+        format!("# the {name} goes from {from} to {to} at {parameter} {value:.6e}\n")
+    };
+    changes.iter().map(line).collect()
+}
+
+/// `volar locus --json`'s `level_changes`: an object per change with the
+/// `value`, the mode's `name` and the levels it goes `from` and `to`.
+#[must_use]
+pub fn level_changes_json(changes: &[LevelChange]) -> serde_json::Value {
+    let of = |c: &LevelChange| {
+        serde_json::json!({
+            "value": crate::modes_json::number(c.value),
+            "name": c.name,
+            "from": c.from,
+            "to": c.to,
+        })
+    };
+    changes.iter().map(of).collect()
 }
 
 /// How the rows of a sweep get their systems, and the rate terms' refusal
@@ -393,6 +471,36 @@ pub fn sweep_crossings(
     swept: &Swept,
     approximate: bool,
 ) -> Result<Vec<LocusCrossing>, String> {
+    sweep_search(cs, run_name, swept, approximate, |values, at| {
+        locus_crossings(values, at)
+    })
+}
+
+/// Where the modes change their level for `levels` along that sweep (T3338,
+/// [`level_changes`]).
+///
+/// # Errors
+/// As [`sweep_crossings`].
+pub fn sweep_level_changes(
+    cs: &CaseSystem,
+    run_name: &str,
+    swept: &Swept,
+    approximate: bool,
+    levels: Levels,
+) -> Result<Vec<LevelChange>, String> {
+    sweep_search(cs, run_name, swept, approximate, |values, at| {
+        level_changes(values, levels, at)
+    })
+}
+
+/// What `search` finds between the rows of [`locus_rows`].
+fn sweep_search<T>(
+    cs: &CaseSystem,
+    run_name: &str,
+    swept: &Swept,
+    approximate: bool,
+    search: impl FnOnce(&[f64], &SystemAt) -> Result<T, LocusError>,
+) -> Result<T, String> {
     let builder = Builder::new(cs, approximate);
     let open = match swept {
         Swept::Gain(s) => Some((s, open_system(cs, s, approximate))),
@@ -411,7 +519,7 @@ pub fn sweep_crossings(
             Ok((system.a, p))
         }
     };
-    locus_crossings(swept.values(), at).map_err(|e| builder.refusal(run_name, swept, &e))
+    search(swept.values(), &at).map_err(|e| builder.refusal(run_name, swept, &e))
 }
 
 /// `--crossings`' part of `volar locus --json`: an object per crossing, `value`,

@@ -192,6 +192,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar locus design.avl --speed 10:20:5 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar locus plane.avl --speed 10:30:5 --crossings` | Prints the eigenvalues, then where a mode turns unstable or stable | 0 |
 | `volar locus plane.avl --speed 10:30:5 --levels B,I` | Prints the eigenvalues, then each mode's MIL-F-8785C level along the sweep | 0 |
+| `volar locus plane.avl --speed 10:30:5 --levels B,I --crossings` | Prints the eigenvalues, then where a mode turns unstable or changes its level | 0 |
 | `volar locus plane.avl --speed 10:30:5 --levels D,I` | The category is none of A, B and C | 2 |
 | `volar locus plane.avl --cg 0:0.5:3` | Trims run case 1 with its center of gravity at three places, then prints the root locus | 0 |
 | `volar locus plane.avl --cg 0:1e6:2` | Run case 1 has no trim at the second place | 1 |

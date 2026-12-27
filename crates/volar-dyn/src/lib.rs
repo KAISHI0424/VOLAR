@@ -73,6 +73,7 @@ pub mod hq;
 pub mod lagterms;
 pub mod listing;
 pub mod locus;
+pub mod locus_levels;
 pub mod modemenu;
 pub mod modetime;
 pub mod names;

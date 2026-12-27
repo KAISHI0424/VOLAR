@@ -297,7 +297,7 @@ fn roots_of(
 }
 
 /// An eigenvalue and its named mode, if it has an eigenvector.
-type Named = (Eigenvalue, Option<ModeInfo>);
+pub(crate) type Named = (Eigenvalue, Option<ModeInfo>);
 
 /// The mode's name of a [`Named`].
 fn name_of(n: &Named) -> Option<ModeName> {
@@ -307,7 +307,11 @@ fn name_of(n: &Named) -> Option<ModeName> {
 /// The eigenvalues of `a`, the system of the inputs `p` (with a loop closed
 /// or not), each with its named mode; with `all`, those under AVL's size limit
 /// too. By real part, the positive imaginary part of a pair first.
-fn named(a: &[[f64; NSYS]; NSYS], p: &SysInputs, all: bool) -> Result<Vec<Named>, EigenError> {
+pub(crate) fn named(
+    a: &[[f64; NSYS]; NSYS],
+    p: &SysInputs,
+    all: bool,
+) -> Result<Vec<Named>, EigenError> {
     let vee = p.parval[ip::VEE];
     let mut values = roots_of(a, p, all)?;
     values.sort_by(|a, b| a.re.total_cmp(&b.re).then(b.im.total_cmp(&a.im)));
@@ -497,7 +501,7 @@ pub struct LocusCrossing {
 
 /// How often one interval between two values is searched again past a
 /// crossing found in it: more than there are modes.
-const MOST_CROSSINGS: usize = 16;
+pub(crate) const MOST_CROSSINGS: usize = 16;
 
 /// What one system of the search for crossings has: its value and its
 /// eigenvalues, all of them ([`roots_of`]) and those that AVL keeps.
@@ -515,6 +519,13 @@ struct Probe {
 /// taken for the round-off of a zero: those come out some 1e-13 of the limit
 /// and smaller.
 const ROUND_OFF: f64 = 1e-6;
+
+/// Whether each of the eigenvalues `all` ([`roots_of`]) of the system of the
+/// inputs `p` is a mode, slow as it may be, and none the round-off of a zero.
+pub(crate) fn only_modes(all: &[Eigenvalue], p: &SysInputs) -> bool {
+    let limit = ROUND_OFF * ETOL * p.parval[ip::VEE] / (p.bref * p.unitl);
+    all.iter().all(|e| e.re.phypot(e.im) >= limit)
+}
 
 impl Probe {
     fn roots(&self, all: bool) -> &[Eigenvalue] {
@@ -534,22 +545,16 @@ impl Probe {
 }
 
 /// The share of the way from `lo` to `hi` at which the search for a crossing
-/// looks next, its `step`th look: in turn where the line through the two real
-/// parts nearest to the axis meets it, twice as far from the closer one, so
-/// that the crossing is soon between two near values, and the middle, which is
-/// also where the two are of one sign: that of another mode then. Never
-/// closer than `least` to either.
-fn next_look(lo: f64, hi: f64, step: usize, least: f64) -> f64 {
-    let share = if lo * hi < 0.0 {
-        let meets = lo / (lo - hi);
-        match step % 3 {
-            0 => meets,
-            1 if meets < 0.5 => 2.0 * meets,
-            1 => 2.0 * meets - 1.0,
-            _ => 0.5,
-        }
-    } else {
-        0.5
+/// looks next, its `step`th look: in turn where it is `expected`, twice as far
+/// from the closer one, so that it is soon between two near values, and the
+/// middle, which is also where none is expected. Never closer than `least` to
+/// either.
+pub(crate) fn next_look(expected: Option<f64>, step: usize, least: f64) -> f64 {
+    let share = match (expected, step % 3) {
+        (Some(at), 0) => at,
+        (Some(at), 1) if at < 0.5 => 2.0 * at,
+        (Some(at), 1) => 2.0 * at - 1.0,
+        _ => 0.5,
     };
     if share.is_nan() {
         return 0.5;
@@ -580,8 +585,7 @@ pub fn locus_crossings(
         let (a, p) = system_at(x)?;
         let of = |all: bool| roots_of(&a, &p, all).map_err(|e| LocusError::Eigen(x, e));
         let (all, kept) = (of(true)?, of(false)?);
-        let limit = ROUND_OFF * ETOL * p.parval[ip::VEE] / (p.bref * p.unitl);
-        let modes = all.iter().all(|e| e.re.phypot(e.im) >= limit);
+        let modes = only_modes(&all, &p);
         Ok(Probe {
             x,
             all,
@@ -612,7 +616,11 @@ pub fn locus_crossings(
                 }
                 let re = |p: &Probe| p.nearest(all).map_or(f64::NAN, |e| e.re);
                 let least = 0.5e-12 * (whole / width).abs();
-                let x = lo.x + next_look(re(&lo), re(end), step, least) * width;
+                // Where the line through the two real parts nearest to the
+                // axis meets it; two of one sign are those of two modes.
+                let (a, b) = (re(&lo), re(end));
+                let meets = (a * b < 0.0).then(|| a / (a - b));
+                let x = lo.x + next_look(meets, step, least) * width;
                 if x == lo.x || x == end.x {
                     break;
                 }

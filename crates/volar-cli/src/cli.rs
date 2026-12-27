@@ -1946,7 +1946,9 @@ pub enum Command {
         trim_each: bool,
         /// Under the table, the swept values at which a mode turns unstable,
         /// or stable again, found between the two rows by solving there, with
-        /// the mode's name and frequency (crossings in the JSON)
+        /// the mode's name and frequency (crossings in the JSON); with
+        /// --levels also those at which a mode changes its level
+        /// (level_changes)
         #[arg(long, conflicts_with = "trim_each")]
         crossings: bool,
         /// Under the table, each mode's MIL-F-8785C level along the sweep for

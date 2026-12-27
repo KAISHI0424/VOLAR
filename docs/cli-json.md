@@ -862,7 +862,9 @@ swept `value`, the mode's `name` and `frequency` there (rad/s, 0 for a real
 root) and what it `turns`. With `--levels` (T3299), `levels` has the `category` and
 `class` and `mode_levels` an array per mode, as `names` does, with the mode's
 MIL-F-8785C level at each value (`one`, `two`, `three` or `worse`, as `volar modes
---json --levels` has it). `designs`, `force_options`
+--json --levels` has it). With both (T3338), `level_changes` has an object per
+place where a mode changes its level: the swept `value`, the mode's `name` and the
+levels it goes `from` and `to`. `designs`, `force_options`
 and `no_apparent_mass` are as for `volar response --json` (T3030, T3177, T3138). With `--polars FILE`, `polars` names the side file, `clamped` the strips
 clamped at the trimmed state, `re_range` their Reynolds number range
 (T1485) and `re_range_at` whose tables its ends read (T2660); `karman_tsien` and `wave_drag` are there

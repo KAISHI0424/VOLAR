@@ -70,7 +70,7 @@ Trim the run case with section polar tables (as volar trim \-\-polars reads them
 With \-\-polars and \-\-speed: trim each row again with the polars at its own speed and density, whose Reynolds numbers they read, instead of keeping the run case\*(Aqs trimmed state (slower: a trim a row; \-\-cg always does)
 .TP
 \fB\-\-crossings\fR
-Under the table, the swept values at which a mode turns unstable, or stable again, found between the two rows by solving there, with the mode\*(Aqs name and frequency (crossings in the JSON)
+Under the table, the swept values at which a mode turns unstable, or stable again, found between the two rows by solving there, with the mode\*(Aqs name and frequency (crossings in the JSON); with \-\-levels also those at which a mode changes its level (level_changes)
 .TP
 \fB\-\-levels\fR \fI<CAT,CLASS>\fR
 Under the table, each mode\*(Aqs MIL\-F\-8785C level along the sweep for a flight\-phase category and aircraft class (CAT,CLASS as for volar modes \-\-levels, such as A,IIL), so that it shows between which values a mode changes it (levels and mode_levels in the JSON)

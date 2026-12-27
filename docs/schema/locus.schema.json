@@ -215,6 +215,55 @@
         "minItems": 1
       }
     },
+    "level_changes": {
+      "description": "Only with --levels and --crossings (T3338): where along the sweep a mode changes its level, in the sweep's order; none is looked for between two values at which a mode has one level",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "description": "The swept parameter's value from which the mode has its new level",
+            "type": "number"
+          },
+          "name": {
+            "description": "The mode's name, as in names; of several modes of one name the worst level counts",
+            "enum": [
+              "short_period",
+              "phugoid",
+              "dutch_roll",
+              "roll",
+              "spiral",
+              "roll_spiral"
+            ]
+          },
+          "from": {
+            "description": "The mode's level before the value, in the sweep's direction",
+            "enum": [
+              "one",
+              "two",
+              "three",
+              "worse"
+            ]
+          },
+          "to": {
+            "description": "The mode's level from the value on",
+            "enum": [
+              "one",
+              "two",
+              "three",
+              "worse"
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "name",
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      }
+    },
     "polars": {
       "description": "Only with --polars: the side file as given",
       "type": "string"

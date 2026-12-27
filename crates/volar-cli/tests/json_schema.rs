@@ -4415,6 +4415,7 @@ fn locus_outputs() {
         String::from_utf8(out.stdout).unwrap()
     };
     let s = schema("locus.schema.json");
+    let mut changed = 0;
     for (sweep, parameter) in [
         (&["--speed", "20:30:3"][..], "velocity"),
         (&["--mass", "1:2:2"][..], "mass"),
@@ -4492,6 +4493,26 @@ fn locus_outputs() {
                     *bad.pointer_mut(at).unwrap() = wrong;
                     assert!(check_against(&bad, &s).is_some(), "{at}");
                 }
+                assert!(v.get("level_changes").is_none());
+                // T3338: with the places at which they change them.
+                let both = ["--json", "--levels", "A,IIL", "--crossings"];
+                let v: Value = serde_json::from_str(&run(&[&args[..], &both].concat())).unwrap();
+                assert_eq!(check_against(&v, &s), None, "{args:?}");
+                changed += v["level_changes"].as_array().unwrap().len();
+                for (at, wrong) in [
+                    ("/value", json!("1")),
+                    ("/name", Value::Null),
+                    ("/from", json!("level 1")),
+                    ("/to", json!(2)),
+                ] {
+                    let mut bad = v.clone();
+                    bad["level_changes"] = json!([
+                        {"value": 1.0, "name": "phugoid", "from": "one", "to": "worse"}
+                    ]);
+                    assert_eq!(check_against(&bad, &s), None);
+                    *bad["level_changes"][0].pointer_mut(at).unwrap() = wrong;
+                    assert!(check_against(&bad, &s).is_some(), "{at}");
+                }
                 assert!(v.get("polars").is_none() && v.get("clamped").is_none());
             } else {
                 assert_eq!(v["polars"], json!("test.polars"));
@@ -4524,6 +4545,7 @@ fn locus_outputs() {
             }
         }
     }
+    assert!(changed > 0);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
