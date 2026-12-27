@@ -638,6 +638,16 @@ suite("sweep editor", () => {
       }),
     );
 
+    // T3163: marked on the plot of CL, beside what the other question found.
+    const bestPlot = next(editor.onDidReport, (r) => r.type === "plot-saved", 30_000, "the rings");
+    editor.savePlot(doc, vscode.Uri.file(path.join(dir, "best.svg")));
+    const bestSvg = await bestPlot;
+    assert.ok(bestSvg.type === "plot-saved");
+    assert.deepStrictEqual(found(bestSvg.svg), [1, 2]);
+    const rings = [...bestSvg.svg.matchAll(/ class="reached best" [^>]*data-row="(\d+)"/g)].map((m) => Number(m[1]));
+    const wanted = ["0", "0.3"].map((mach) => (byCl.filter((i) => lines[i][1] === mach).pop() as number) + 1);
+    assert.deepStrictEqual(rings, wanted);
+
     // T2888: a note on CL's plot, which CD's doesn't have, in the saved file.
     const notesAfter = async (what: string, act: () => void) => {
       const changed = next(editor.onDidReport, (r) => r.type === "notes" && r.uri === uri, 30_000, what);

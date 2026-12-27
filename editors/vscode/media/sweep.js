@@ -3,7 +3,7 @@
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
 import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, shortNumber, strongestOutputs, strongestRows, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
-import { MAX_LINES, MAX_ROWS, PLOT, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows } from "./sweep-results.js";
+import { MAX_LINES, MAX_ROWS, PLOT, allMarks, bestMarks, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
 
@@ -432,6 +432,7 @@ function showReach(reply) {
 
 function showBest(reply) {
   best.reply = reply;
+  replot();
   showLines("best-rows", bestLines(reply, answer), summaryCsv(reply));
 }
 
@@ -596,7 +597,7 @@ function markRange(range, column) {
   }
 }
 
-/** T3027: draws the plot on show again, with what "Reaches" found on it. */
+/** T3027, T3163: draws the plot on show again, with what the questions under the summary found on it. */
 let replot = () => {};
 
 // T1617: the CSV the sweep wrote as a plot and a table.
@@ -633,7 +634,10 @@ function showResults(reply) {
     const pick = (key) => offered[key].find((k) => table.header[k] === plotted[key]) ?? offered[key][0];
     const [x, y] = [pick("across"), pick("up")];
     lines = plotLines(table, columns, x, y);
-    const marks = () => reachMarks(reach.reply, lines, table.header[x], table.header[y]);
+    const marks = () => {
+      const plot = [lines, table.header[x], table.header[y]];
+      return allMarks(reachMarks(reach.reply, ...plot), bestMarks(best.reply, ...plot));
+    };
     const svgNow = () => {
       const name = String(reply.csv).split(/[\\/]/).pop();
       const heading = `${name}: ${table.header[y]} against ${table.header[x]}`;

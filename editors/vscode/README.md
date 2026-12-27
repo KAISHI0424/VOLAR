@@ -776,7 +776,8 @@ its buttons:
 - **Find**, on the line after that, tells which row has an output's least or
   greatest value, as `volar sweep --best`: "at Mach = 0.3, CDff is least at
   alpha = 1, in row 4: 0.0052", again **for each** value of a parameter if you
-  like, and with **Open row**.
+  like, and with **Open row**. The plot has a larger ring at each point found
+  when it shows that output.
 - **Strongest dimensions** lists the ten dimensions of the model (chords,
   positions, twists and the like) that an output changes most with, and by how
   much for one percent more of each. **Sweep this** adds one as a parameter,

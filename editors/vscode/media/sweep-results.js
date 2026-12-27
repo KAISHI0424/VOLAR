@@ -240,9 +240,39 @@ export function reachMarks(reply, lines, xName, yName) {
 }
 
 /**
+ * T3163: what a `volar/sweepBest` answer marks on the same plot: the points
+ * of its rows as `dots` like reachMarks', with `best`; none for an answer
+ * about another output, or none, and for a row that is not drawn.
+ */
+export function bestMarks(reply, lines, xName, yName) {
+  const found = reply?.best ?? null;
+  if (found === null || found.column !== yName) {
+    return [];
+  }
+  return found.rows.flatMap(({ row }) => {
+    const line = lines.slice(0, MAX_LINES).findIndex((l) => l.points.some((p) => p[2] === row));
+    if (line < 0) {
+      return [];
+    }
+    const [x, y] = lines[line].points.find((p) => p[2] === row);
+    const name = lines[line].label === "" ? "" : `${lines[line].label}: `;
+    const end = `${yName} is ${found.greatest ? "greatest" : "least"}`;
+    const place = `${cellText(String(y))} at ${xName} = ${cellText(String(x))}`;
+    return [{ x, y, line, row, text: `${name}${end}, ${place}`, best: true }];
+  });
+}
+
+/** T3163: the marks of both questions (reachMarks, bestMarks) for plotSvg; null for none. */
+export function allMarks(reached, best) {
+  return reached === null && best.length === 0
+    ? null
+    : { value: reached?.value ?? null, dots: [...(reached?.dots ?? []), ...best] };
+}
+
+/**
  * The plot of `lines` (the first MAX_LINES of them) as SVG markup: a frame,
  * round values on both axes, a path and a dot for each point with its values
- * and row on hover, and T3027 `marks` (reachMarks); "" when there is no point.
+ * and row on hover, and T3027, T3163 `marks` (allMarks); "" when there is no point.
  */
 export function plotSvg(lines, xName, yName, size = PLOT, marks = null) {
   const drawn = lines.slice(0, MAX_LINES);
@@ -285,12 +315,12 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null) {
     })
     .join("");
   const reached = [
-    ...(marks !== null && marks.value >= y0 && marks.value <= y1
+    ...(marks !== null && marks.value !== null && marks.value >= y0 && marks.value <= y1
       ? [`<line class="reach" x1="${size.left}" y1="${py(marks.value)}" x2="${right}" y2="${py(marks.value)}"/>`]
       : []),
     ...(marks?.dots ?? []).map(
       (d) =>
-        `<g class="line-${d.line}"><circle class="reached" cx="${px(d.x)}" cy="${py(d.y)}" r="5" data-row="${d.row}">` +
+        `<g class="line-${d.line}"><circle class="reached${d.best ? " best" : ""}" cx="${px(d.x)}" cy="${py(d.y)}" r="${d.best ? 7 : 5}" data-row="${d.row}">` +
         `<title>${escape(d.text)} (row ${d.row})</title></circle></g>`,
     ),
   ].join("");
@@ -349,6 +379,7 @@ export function plotFile(lines, xName, yName, heading, colours = {}, notes = [],
     styles: (colour) => [
       `.frame { fill: none; stroke: ${colour.text}; stroke-opacity: 0.6; }`,
       `.reach { stroke: ${colour.text}; stroke-dasharray: 5 4; } .reached { stroke: ${colour.text}; stroke-width: 1.5; }`,
+      "g circle.best { fill: none; }",
       ...FILE_LINES.map(
         (c, k) =>
           `.line-${k} path { fill: none; stroke: ${colour[c]}; stroke-width: 1.5; } .line-${k} circle { fill: ${colour[c]}; }`,
