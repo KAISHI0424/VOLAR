@@ -26,6 +26,9 @@ pub enum ModeName {
     /// The washout filter's own in a damper's loop, none of the airplane's
     /// (T3343, [`crate::washout::WashedLoop::filter_root`]).
     Filter,
+    /// The servo's own in the loop of a damper whose control follows with a
+    /// lag (T3362, [`crate::washout::LaggedLoop::own_roots`]).
+    Servo,
 }
 
 impl ModeName {
@@ -39,7 +42,15 @@ impl ModeName {
             Self::Spiral => "spiral",
             Self::RollSpiral => "roll-spiral",
             Self::Filter => "filter",
+            Self::Servo => "servo",
         }
+    }
+
+    /// Whether the mode is the airplane's, not that of something in a damper's
+    /// loop.
+    #[must_use]
+    pub fn is_airplanes(self) -> bool {
+        !matches!(self, Self::Filter | Self::Servo)
     }
 }
 
@@ -373,7 +384,7 @@ pub fn mode_shape(mode: &Mode, name: ModeName, vee: f64) -> Option<ModeShape> {
     let reference = match name {
         ModeName::ShortPeriod | ModeName::Phugoid => je::TH,
         ModeName::DutchRoll | ModeName::Roll | ModeName::Spiral | ModeName::RollSpiral => je::PH,
-        ModeName::Filter => return None,
+        ModeName::Filter | ModeName::Servo => return None,
     };
     let size = mode.value.re.phypot(mode.value.im);
     let scaled = |j: usize| {

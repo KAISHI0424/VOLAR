@@ -208,6 +208,8 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar locus plane.avl --control elevator --loop q=-1:0:11` | Prints the eigenvalues with a pitch damper at eleven gains | 0 |
 | `volar locus plane.avl --control elevator --loop r=-1:0:11` | plane.avl's elevator does not move its yaw rate | 1 |
 | `volar locus plane.avl --loop q=-1:0:11` | A damper needs its control | 2 |
+| `volar locus plane.avl --control elevator --loop q=-1:0:11 --servo 0.05` | The same with a servo that lags behind the damper | 0 |
+| `volar locus plane.avl --speed 10:30 --servo 0.05` | A servo needs a damper's loop, --loop | 2 |
 | `volar locus plane.avl --speed 10:30` | The sweep needs a count | 2 |
 | `volar polars polar.avl --alpha 0,2` | Writes every strip's polar at alpha 0 and 2 as CSV | 0 |
 | `volar polars vanilla.avl --alpha 1` | vanilla.avl has no `vanilla.polars` beside it | 1 |

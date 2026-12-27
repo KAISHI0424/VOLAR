@@ -1263,7 +1263,8 @@ their levels.
 
 Two values are enough where a mode gets steadily better. A level that it only has
 somewhere in between shows with more of them, such as `r=0:-1:11`. This damper is
-an ideal one: it has no delay, so a real one needs some more gain.
+an ideal one: its rudder follows at once. A real one lags behind, which `--servo`
+is for, below.
 
 It also works against a steady turn, whose yaw rate it feels all the time. So yaw
 dampers have a washout filter, which lets a rate that lasts through and passes only
@@ -1305,7 +1306,15 @@ $ volar bode b737.avl --control rudder --loop r=-0.5 --degrees --washout 4 --ser
 ```
 
 The damper bears that easily: its phase margin at 2.7 rad/s is 100 degrees, and 114
-without the lag. `volar response` takes the same option.
+without the lag. `volar response` takes the same option, and so does the first
+command here, which then says what the lag costs in gain:
+
+```console
+$ volar locus b737.avl --control rudder --loop r=0:-0.5:2 --degrees --servo 0.1 --levels A,III --crossings
+```
+
+Level 1 takes a gain of -0.0448 instead of -0.0444. With a slow servo of 0.5 seconds it is
+-0.0934, twice as much.
 
 The same command answers for a pitch damper, `--control elevator --loop q=...`, and
 for the center of gravity, `--cg`. Over a speed, see first which limit to believe

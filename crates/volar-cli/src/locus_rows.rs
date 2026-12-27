@@ -6,8 +6,8 @@ use volar_dyn::hq::{Level, mode_level};
 use volar_dyn::lagterms::with_rate_terms;
 use volar_dyn::locus::{
     LocusCrossing, LocusError, LocusRow, gain_locus, inputs_locus, inputs_locus_with,
-    level_speed_inputs, locus_crossings, mass_inputs, sweep_inputs, systems_locus,
-    washed_gain_locus,
+    lagged_gain_locus, level_speed_inputs, locus_crossings, mass_inputs, sweep_inputs,
+    systems_locus, washed_gain_locus,
 };
 use volar_dyn::locus_levels::{LevelChange, level_changes};
 use volar_dyn::names::{ModeInfo, ModeName};
@@ -15,7 +15,7 @@ use volar_dyn::response::{
     ANGLE_STATES, CSV_HEADER, CSV_HEADER_DEG, bode_summary, closed_loop, log_frequencies,
 };
 use volar_dyn::sysmat::{Missing, StateSpace, SysInputs, appmat, ip, sysmat};
-use volar_dyn::washout::{RowSystem, WashedLoop};
+use volar_dyn::washout::{LaggedLoop, RowSystem, WashedLoop};
 
 use crate::cli::Levels;
 use crate::dynamics::{CaseSystem, LagModel, Loaded, cg_row_systems, polar_row_systems};
@@ -52,6 +52,9 @@ pub struct GainSweep {
     pub degrees: bool,
     /// The time constant of a washout filter in the loop, in seconds (T3344).
     pub washout: Option<f64>,
+    /// The time constant of the control's lag behind the damper, in seconds
+    /// (T3362).
+    pub servo: Option<f64>,
 }
 
 impl GainSweep {
@@ -77,12 +80,19 @@ impl GainSweep {
         }
     }
 
+    /// The time constants of the washout filter, endless for none, and of the
+    /// servo, where there is one.
+    fn lags(&self) -> Option<(f64, f64)> {
+        Some((self.washout.unwrap_or(f64::INFINITY), self.servo?))
+    }
+
     /// The system `open` with the loop closed at the gain `gain`.
     fn close(&self, open: &StateSpace, gain: f64) -> RowSystem {
         let (at, gain) = ((self.state, self.control), self.per_unit(gain));
-        match self.washout {
-            Some(time) => WashedLoop::new(open, at, gain, time).into(),
-            None => closed_loop(&open.a, &open.b, at, gain).into(),
+        match (self.washout, self.lags()) {
+            (_, Some(lags)) => LaggedLoop::new(open, at, gain, lags).into(),
+            (Some(time), None) => WashedLoop::new(open, at, gain, time).into(),
+            (None, None) => closed_loop(&open.a, &open.b, at, gain).into(),
         }
     }
 
@@ -305,9 +315,10 @@ fn gain_rows(
     let system = open_system(cs, s, approximate)?;
     let gains: Vec<f64> = s.gains.iter().map(|k| s.per_unit(*k)).collect();
     let at = (s.state, s.control);
-    let mut rows = match s.washout {
-        Some(time) => washed_gain_locus(&system, &cs.inputs, at, time, &gains)?,
-        None => gain_locus(&system, &cs.inputs, at, &gains)?,
+    let mut rows = match (s.washout, s.lags()) {
+        (_, Some(lags)) => lagged_gain_locus(&system, &cs.inputs, at, lags, &gains)?,
+        (Some(time), None) => washed_gain_locus(&system, &cs.inputs, at, time, &gains)?,
+        (None, None) => gain_locus(&system, &cs.inputs, at, &gains)?,
     };
     for (row, gain) in rows.iter_mut().zip(&s.gains) {
         row.value = *gain;
@@ -315,20 +326,24 @@ fn gain_rows(
     Ok(rows)
 }
 
-/// The line under the table of the `rows` of a damper with a washout filter
-/// (T3344) that says which columns hold the filter's own mode at which gains:
-/// two where it is an oscillation, none where AVL's size limit drops it.
+/// The lines under the table of the `rows` of the damper `s` that say which
+/// columns hold the own mode of its washout filter (T3344) and of its servo
+/// (T3362) at which gains: none where AVL's size limit drops it. Nothing for a damper without either.
 #[must_use]
-pub fn washout_text(rows: &[LocusRow]) -> String {
+pub fn own_modes_text(s: &GainSweep, rows: &[LocusRow]) -> String {
+    let filter = s.washout.map(|_| (ModeName::Filter, "washout filter"));
+    let servo = s.servo.map(|_| (ModeName::Servo, "servo"));
+    let line = |(name, words)| own_mode_text(name, words, rows);
+    filter.into_iter().chain(servo).map(line).collect()
+}
+
+/// The line of [`own_modes_text`] of the mode `name`, that of `whose`.
+fn own_mode_text(name: ModeName, whose: &str, rows: &[LocusRow]) -> String {
     let columns = |r: &LocusRow| {
         let its = r.names.iter().zip(1..);
-        let its = its.filter(|(n, _)| **n == Some(ModeName::Filter));
-        let its: Vec<String> = its.map(|(_, c)| format!("re{c} im{c}")).collect();
-        if its.is_empty() {
-            "none".to_string()
-        } else {
-            its.join(" and ")
-        }
+        let its = its.filter(|(n, _)| **n == Some(name));
+        let mut its = its.map(|(_, c)| format!("re{c} im{c}"));
+        its.next().unwrap_or_else(|| "none".to_string())
     };
     // The spans of the same columns: the first and the last gain.
     let mut spans: Vec<(String, f64, f64)> = Vec::new();
@@ -342,7 +357,7 @@ pub fn washout_text(rows: &[LocusRow]) -> String {
     let spans: Vec<String> = (spans.iter())
         .map(|(its, from, to)| format!("{its} {}", span_words(*from, *to)))
         .collect();
-    format!("# the washout filter's own mode: {}\n", spans.join(", "))
+    format!("# the {whose}'s own mode: {}\n", spans.join(", "))
 }
 
 /// A span of a sweep's values in words.
@@ -357,7 +372,7 @@ fn span_words(from: f64, to: f64) -> String {
 /// The MIL-F-8785C level of each mode at each value of a locus (T3299), as
 /// `volar modes --levels` judges it: `volar locus --json`'s `levels` (the
 /// category and class) and `mode_levels` (an array per followed mode, null
-/// where `names` is and for a washout filter's own mode).
+/// where `names` is and for the own mode of a washout filter or a servo).
 pub fn add_levels_json(v: &mut serde_json::Value, rows: &[LocusRow], levels: Levels) {
     let width = rows.first().map_or(0, |r| r.infos.len());
     let by_row = row_levels(rows, levels);
@@ -369,12 +384,12 @@ pub fn add_levels_json(v: &mut serde_json::Value, rows: &[LocusRow], levels: Lev
 }
 
 /// The level of each mode in each row: an array per row, as `volar.locus` in
-/// Python has it (T3334); null for a washout filter's own mode, which no
-/// requirement is about.
+/// Python has it (T3334); null for the own mode of a washout filter or a
+/// servo, which no requirement is about.
 #[must_use]
 pub fn row_levels(rows: &[LocusRow], levels: Levels) -> serde_json::Value {
     let level = |info: &Option<ModeInfo>| {
-        let its = info.filter(|i| i.name != ModeName::Filter)?;
+        let its = info.filter(|i| i.name.is_airplanes())?;
         Some(mode_level(&its, levels.0, levels.1))
     };
     let row = |r: &LocusRow| serde_json::json!(r.infos.iter().map(level).collect::<Vec<_>>());
@@ -397,7 +412,7 @@ pub fn levels_text(parameter: &str, rows: &[LocusRow], levels: Levels) -> String
     );
     let mut names: Vec<ModeName> = Vec::new();
     for name in rows.iter().flat_map(|r| r.names.iter().flatten()) {
-        if *name != ModeName::Filter && !names.contains(name) {
+        if name.is_airplanes() && !names.contains(name) {
             names.push(*name);
         }
     }

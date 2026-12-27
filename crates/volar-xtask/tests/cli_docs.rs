@@ -20,7 +20,7 @@ use clap::Arg;
 use std::process::Command;
 
 /// The options of every subcommand together.
-const OPTIONS: usize = 515;
+const OPTIONS: usize = 516;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")

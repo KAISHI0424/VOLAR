@@ -1,9 +1,9 @@
-//! A damper's loop with a washout filter as a system of its own to look for
-//! modes in (T3343, a VOLAR addition): which of its modes is the filter's, and
-//! what the others are called.
+//! A damper's loop with a washout filter (T3343) or a servo's lag (T3362) as a
+//! system of its own to look for modes in (a VOLAR addition): which of its
+//! modes are the filter's and the servo's, and what the others are called.
 
 use crate::eigen::{EigenError, Eigenvalue, eigenvalues};
-use crate::response::{NWASHED, washed_loop};
+use crate::response::{NLAGGED, NWASHED, lagged_loop, washed_loop};
 use crate::sysmat::{NSYS, StateSpace};
 use volar_math::Portable;
 
@@ -69,71 +69,182 @@ impl WashedLoop {
     /// tell it: with a slow filter and a strong yaw damper the spiral does.
     ///
     /// Where the filter's mode meets a real mode of the airplane the two are
-    /// one oscillation, both halves of which are the filter's (this gives the
-    /// one with the positive frequency); where that ends in two real roots, the
+    /// one oscillation, of which this is the half with the positive frequency;
+    /// where that ends in two real roots, the
     /// faster is the filter's, so that the slower keeps its airplane's name.
     /// `None` for an endless time constant, whose filter stands still.
     ///
     /// # Errors
     /// When the eigensolver fails.
     pub fn filter_root(&self) -> Result<Option<Eigenvalue>, EigenError> {
-        let roots = |part: f64| -> Result<Vec<Eigenvalue>, EigenError> {
-            let mut found = eigenvalues(&self.at(part), 0.0, 1.0, 1.0)?;
-            found.retain(|e| e.re != 0.0 || e.im != 0.0);
-            Ok(found)
-        };
-        let own = Eigenvalue {
-            re: -1.0 / self.time,
-            im: 0.0,
-        };
-        if own.re == 0.0 {
+        let own = -1.0 / self.time;
+        if own == 0.0 {
             return Ok(None);
         }
-        let far = |a: &Eigenvalue, b: &Eigenvalue| (a.re - b.re).phypot(a.im - b.im);
-        let nearest = |to: &Eigenvalue, of: &[Eigenvalue]| {
-            let far = of.iter().map(|e| far(to, e));
-            far.fold(f64::INFINITY, f64::min)
+        Ok(own_roots(|part| self.at(part), [own])?.map(|[root]| root))
+    }
+}
+
+/// The loop of [`lagged_loop`] (T3362): that of [`WashedLoop`], or one
+/// without a filter, whose control follows the damper with a servo's lag.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LaggedLoop {
+    /// The loop without the servo; an endless time for no filter.
+    washed: WashedLoop,
+    servo: f64,
+}
+
+/// The modes of a [`LaggedLoop`] that are not the airplane's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OwnRoots {
+    /// The washout filter's, `None` without one.
+    pub filter: Option<Eigenvalue>,
+    /// The servo's.
+    pub servo: Option<Eigenvalue>,
+}
+
+impl LaggedLoop {
+    /// The loop from `state` to `control` of the airplane `system` with this
+    /// `gain`, the time constant `time` of a washout filter (endless for none)
+    /// and `servo`, that of the control's lag, both in seconds.
+    ///
+    /// # Panics
+    /// As [`lagged_loop`].
+    #[must_use]
+    pub fn new(
+        system: &StateSpace,
+        at: (usize, usize),
+        gain: f64,
+        (time, servo): (f64, f64),
+    ) -> Self {
+        assert!(
+            servo > 0.0 && servo.is_finite(),
+            "a servo's time constant of {servo} s"
+        );
+        Self {
+            washed: WashedLoop::new(system, at, gain, time),
+            servo,
+        }
+    }
+
+    /// Its system ([`lagged_loop`]): the airplane's states, the filter's and
+    /// the servo's.
+    #[must_use]
+    pub fn system(&self) -> [[f64; NLAGGED]; NLAGGED] {
+        self.at(1.0)
+    }
+
+    /// The system with this part of the gain.
+    fn at(&self, part: f64) -> [[f64; NLAGGED]; NLAGGED] {
+        let w = &self.washed;
+        let lags = (w.time, self.servo);
+        lagged_loop(&w.a, &w.b, (w.state, 0), part * w.gain, lags)
+    }
+
+    /// The eigenvalues of [`LaggedLoop::system`] that are the filter's and the
+    /// servo's own: what `-1/T` and `-1/S` turn into as the gain grows from
+    /// zero, each by the rules of [`WashedLoop::filter_root`]. Where the two
+    /// meet each other they are one oscillation, which is given for both, and
+    /// where that ends in two real roots the faster is the servo's.
+    ///
+    /// # Errors
+    /// When the eigensolver fails.
+    pub fn own_roots(&self) -> Result<OwnRoots, EigenError> {
+        let (filter, servo) = (-1.0 / self.washed.time, -1.0 / self.servo);
+        let found = if filter == 0.0 {
+            own_roots(|part| self.at(part), [servo])?.map(|[servo]| (None, Some(servo)))
+        } else {
+            own_roots(|part| self.at(part), [servo, filter])?
+                .map(|[servo, filter]| (Some(filter), Some(servo)))
         };
-        let mut before = roots(0.0)?;
-        // The filter's own number, not one a rounding away from it.
-        let near = |a: &&Eigenvalue, b: &&Eigenvalue| far(a, &own).total_cmp(&far(b, &own));
-        let Some(mut root) = before.iter().min_by(near).copied() else {
+        let (filter, servo) = found.unwrap_or_default();
+        Ok(OwnRoots { filter, servo })
+    }
+}
+
+/// What the real eigenvalues `own` of `at(0.0)`, a loop without its gain, have
+/// turned into in `at(1.0)`, with the whole of it. Of two that become one
+/// oscillation both have the half with the positive frequency; of the two real
+/// roots after it the first has the faster one.
+fn own_roots<const N: usize, const M: usize>(
+    at: impl Fn(f64) -> [[f64; N]; N],
+    own: [f64; M],
+) -> Result<Option<[Eigenvalue; M]>, EigenError> {
+    let roots = |part: f64| -> Result<Vec<Eigenvalue>, EigenError> {
+        let mut found = eigenvalues(&at(part), 0.0, 1.0, 1.0)?;
+        found.retain(|e| e.re != 0.0 || e.im != 0.0);
+        Ok(found)
+    };
+    let far = |a: &Eigenvalue, b: &Eigenvalue| (a.re - b.re).phypot(a.im - b.im);
+    let nearest = |to: &Eigenvalue, of: &[Eigenvalue]| {
+        let far = of.iter().map(|e| far(to, e));
+        far.fold(f64::INFINITY, f64::min)
+    };
+    let without = |all: &[Eigenvalue], root: &Eigenvalue| {
+        let mut rest = all.to_vec();
+        if let Some(i) = rest.iter().position(|e| e == root) {
+            rest.remove(i);
+        }
+        rest
+    };
+    let mut before = roots(0.0)?;
+    let mut now = own.map(|re| Eigenvalue { re, im: 0.0 });
+    // The part's own number, not one a rounding away from it.
+    let mut left = before.clone();
+    for root in &mut now {
+        let near = |a: &&Eigenvalue, b: &&Eigenvalue| far(a, root).total_cmp(&far(b, root));
+        let Some(first) = left.iter().min_by(near).copied() else {
             return Ok(None);
         };
-        let (mut part, mut step) = (0.0, WIDEST);
-        while part < 1.0 {
-            // The last step ends at the whole gain itself.
-            let to = if part + step >= 1.0 { 1.0 } else { part + step };
-            let after = roots(to)?;
-            let mut beside = before.clone();
-            if let Some(i) = beside.iter().position(|e| *e == root) {
-                beside.remove(i);
-            }
-            let room = nearest(&root, &beside) / 3.0;
-            let moved = nearest(&root, &after);
-            let within = |by: f64| after.iter().filter(move |e| far(&root, e) <= by);
+        *root = first;
+        left = without(&left, &first);
+    }
+    let (mut part, mut step, mut least) = (0.0, WIDEST, NARROWEST);
+    while part < 1.0 {
+        // The last step ends at the whole gain itself.
+        let to = if part + step >= 1.0 { 1.0 } else { part + step };
+        let after = roots(to)?;
+        let sure = now.map(|root| {
+            let room = nearest(&root, &without(&before, &root)) / 3.0;
             // Followed: one root, and no other, is where only it can be.
-            let sure = moved <= room && within(room).count() == 1;
-            if !sure && step > NARROWEST {
+            let within = after.iter().filter(|e| far(&root, e) <= room);
+            within.count() == 1
+        });
+        if sure.contains(&false) {
+            if step > least {
                 step /= 2.0;
                 continue;
             }
+            // Two that never part, as at no gain, would take steps for ever.
+            least *= 1.25;
+        } else {
+            least = NARROWEST;
+        }
+        // The real roots that are not another's yet; the halves of an
+        // oscillation can be two's.
+        let mut left = after.clone();
+        for (root, sure) in now.iter_mut().zip(sure) {
+            let moved = nearest(root, &left);
+            let by = if sure { moved } else { 1.5 * moved };
             let of = |e: &&Eigenvalue| (e.re.phypot(e.im), e.im);
-            let pick = within(if sure { moved } else { 1.5 * moved });
-            let Some(next) = pick.max_by(|a, b| {
-                of(a)
-                    .partial_cmp(&of(b))
+            let pick = left.iter().filter(|e| far(root, e) <= by);
+            let Some(next) = pick.copied().max_by(|a, b| {
+                of(&a)
+                    .partial_cmp(&of(&b))
                     .unwrap_or(std::cmp::Ordering::Equal)
             }) else {
                 return Ok(None);
             };
-            root = *next;
-            before = after;
-            part = to;
-            step = (2.0 * step).min(WIDEST);
+            *root = next;
+            if next.im == 0.0 {
+                left = without(&left, &next);
+            }
         }
-        Ok(Some(root))
+        before = after;
+        part = to;
+        step = (2.0 * step).min(WIDEST);
     }
+    Ok(Some(now))
 }
 
 /// The system of one row of a root locus.
@@ -143,6 +254,8 @@ pub enum RowSystem {
     Plain([[f64; NSYS]; NSYS]),
     /// A damper's loop with a washout filter in it.
     Washed(WashedLoop),
+    /// A damper's loop whose control has a servo's lag (T3362).
+    Lagged(LaggedLoop),
 }
 
 impl From<[[f64; NSYS]; NSYS]> for RowSystem {
@@ -154,5 +267,11 @@ impl From<[[f64; NSYS]; NSYS]> for RowSystem {
 impl From<WashedLoop> for RowSystem {
     fn from(washed: WashedLoop) -> Self {
         Self::Washed(washed)
+    }
+}
+
+impl From<LaggedLoop> for RowSystem {
+    fn from(lagged: LaggedLoop) -> Self {
+        Self::Lagged(lagged)
     }
 }

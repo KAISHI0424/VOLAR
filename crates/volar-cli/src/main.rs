@@ -415,6 +415,7 @@ fn run(cli: Cli) -> ExitCode {
             feedback,
             degrees,
             washout,
+            servo,
             approximate,
             rate_terms,
             lag,
@@ -447,6 +448,7 @@ fn run(cli: Cli) -> ExitCode {
                     gains: gains.values(),
                     degrees,
                     washout,
+                    servo,
                 },
                 (None, None, None, None) => {
                     unreachable!("clap requires --speed, --mass, --cg or --loop")

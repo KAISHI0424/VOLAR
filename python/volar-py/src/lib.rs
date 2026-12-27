@@ -2178,6 +2178,7 @@ fn locus<'py>(
             gains: values.clone(),
             degrees,
             washout,
+            servo: None,
         })),
         (_, true) => Some(Swept::LevelSpeed(values.clone())),
         (_, false) => Some(Swept::Speed(values.clone())),
@@ -2695,6 +2696,7 @@ fn response<'py>(
                 gains: vec![gain],
                 degrees,
                 washout,
+                servo: None,
             };
             Some((control, sweep))
         }

@@ -10,7 +10,7 @@ use crate::eigen::{
 use crate::names::{ModeInfo, ModeName, mode_infos, time_scales};
 use crate::response::closed_loop;
 use crate::sysmat::{Missing, StateSpace, SysInputs, ip, sysmat};
-use crate::washout::{RowSystem, WashedLoop};
+use crate::washout::{LaggedLoop, OwnRoots, RowSystem, WashedLoop};
 use volar_math::Portable;
 
 /// One row of a root-locus table: the swept value and the eigenvalues,
@@ -286,7 +286,9 @@ pub fn gain_locus(
 /// `time`, in seconds ([`crate::response::washed_loop`], T3343). A row has one
 /// eigenvalue more, the filter's own ([`WashedLoop::filter_root`]), which is
 /// named [`ModeName::Filter`]; the others have the names of the airplane's
-/// modes, by what the airplane does in them. A filter so slow that its
+/// modes, by what the airplane does in them. Where the filter's and a real mode
+/// of the airplane are one oscillation, the half with the positive frequency
+/// has the filter's name and the other keeps the airplane's (T3362). A filter so slow that its
 /// eigenvalue is under AVL's size limit has none.
 ///
 /// # Errors
@@ -308,6 +310,34 @@ pub fn washed_gain_locus(
     }))
 }
 
+/// [`gain_locus`] of a damper whose control follows with the lag of a servo
+/// ([`crate::response::lagged_loop`], T3362): `lags` are the washout filter's
+/// time constant, endless for none, and the servo's, in seconds. A row has the
+/// servo's own eigenvalue too ([`LaggedLoop::own_roots`]), which is named
+/// [`ModeName::Servo`]. Where the filter's and the servo's are one
+/// oscillation, the half with the positive frequency has the filter's name;
+/// where one of them and a real mode of the airplane are, the other half has
+/// the airplane's, as in [`washed_gain_locus`].
+///
+/// # Errors
+/// When the eigensolver fails.
+///
+/// # Panics
+/// As [`crate::response::lagged_loop`].
+pub fn lagged_gain_locus(
+    system: &StateSpace,
+    inp: &SysInputs,
+    at: (usize, usize),
+    lags: (f64, f64),
+    gains: &[f64],
+) -> Result<Vec<LocusRow>, LocusError> {
+    followed(gains.iter().map(|&k| {
+        let lagged = LaggedLoop::new(system, at, k, lags);
+        let found = named(&lagged.into(), inp, false);
+        Ok((k, found.map_err(|e| LocusError::Eigen(k, e))?))
+    }))
+}
+
 /// The eigenvalues of `system`, that of the inputs `p`, that AVL keeps, or
 /// with `all` every one that is not exactly zero, as those of the position
 /// and the heading are.
@@ -316,6 +346,7 @@ fn roots_of(system: &RowSystem, p: &SysInputs, all: bool) -> Result<Vec<Eigenval
     let mut found = match system {
         RowSystem::Plain(a) => eigenvalues(a, vee, p.bref, p.unitl),
         RowSystem::Washed(washed) => eigenvalues(&washed.system(), vee, p.bref, p.unitl),
+        RowSystem::Lagged(lagged) => eigenvalues(&lagged.system(), vee, p.bref, p.unitl),
     }?;
     if all {
         found.retain(|e| e.re != 0.0 || e.im != 0.0);
@@ -344,34 +375,86 @@ pub(crate) fn named(
     values.sort_by(|a, b| a.re.total_cmp(&b.re).then(b.im.total_cmp(&a.im)));
     // The eigenvectors are for the names only: a row without them keeps its
     // eigenvalues.
-    let mut filter = None;
+    let units = (vee, p.bref, p.unitl);
+    let mut own = OwnRoots {
+        filter: None,
+        servo: None,
+    };
     let modes = match system {
         RowSystem::Plain(a) if all => moving_modes(a),
         RowSystem::Plain(a) => eigenmodes(a, vee, p.bref, p.unitl),
         RowSystem::Washed(washed) => {
-            filter = washed.filter_root()?;
-            airplane_modes(&washed.system(), (vee, p.bref, p.unitl), all, |e| {
-                filter.is_some_and(|f| same_mode(e, &f, &values))
+            own.filter = washed.filter_root()?;
+            airplane_modes(&washed.system(), units, all, |e| {
+                own_name(&own, e, &values).is_some()
+            })
+        }
+        RowSystem::Lagged(lagged) => {
+            own = lagged.own_roots()?;
+            airplane_modes(&lagged.system(), units, all, |e| {
+                own_name(&own, e, &values).is_some()
             })
         }
     };
-    let modes = modes.unwrap_or_default();
-    let infos = mode_infos(&modes, vee);
+    let mut modes = modes.unwrap_or_default();
     let theirs: Vec<Eigenvalue> = modes.iter().map(|m| m.value).collect();
+    // The airplane's half of an oscillation with the filter or the servo is
+    // its real mode that met them, and goes by the name of that.
+    for mode in &mut modes {
+        let e = mode.value;
+        if [own.filter, own.servo]
+            .into_iter()
+            .flatten()
+            .any(|r| same_mode(&e, &r, &values))
+        {
+            mode.value = Eigenvalue {
+                re: e.re.phypot(e.im).copysign(e.re),
+                im: 0.0,
+            };
+        }
+    }
+    let infos = mode_infos(&modes, vee);
     let mut names = vec![None; values.len()];
     let mut rest: Vec<usize> = Vec::new();
     for (i, value) in values.iter().enumerate() {
-        if filter.is_some_and(|f| same_mode(value, &f, &values)) {
-            names[i] = Some(time_scales(*value, ModeName::Filter));
+        if let Some(mut name) = own_name(&own, value, &values) {
+            // Of two equal real ones the second is the servo's.
+            let first = names[..i]
+                .iter()
+                .flatten()
+                .any(|n: &ModeInfo| n.name == name);
+            if first && value.im == 0.0 && own.servo == own.filter {
+                name = ModeName::Servo;
+            }
+            names[i] = Some(time_scales(*value, name));
         } else {
             rest.push(i);
         }
     }
     let left: Vec<Eigenvalue> = rest.iter().map(|&i| values[i]).collect();
     for &(i, j, _) in &pair_with_data(&left, &theirs).pairs {
-        names[rest[i]] = Some(infos[j]);
+        names[rest[i]] = Some(match theirs[j] == modes[j].value {
+            true => infos[j],
+            false => time_scales(left[i], infos[j].name),
+        });
     }
     Ok(values.into_iter().zip(names).collect())
+}
+
+/// Whose the mode of the eigenvalue `e` of a loop is, one of `values`: the
+/// washout filter's, the servo's or, `None`, the airplane's. Of an oscillation
+/// that two of them share, the half with the positive frequency is the filter's
+/// or else the servo's.
+fn own_name(own: &OwnRoots, e: &Eigenvalue, values: &[Eigenvalue]) -> Option<ModeName> {
+    let is = |root: Option<Eigenvalue>| root.is_some_and(|r| same_mode(e, &r, values));
+    match (is(own.filter), is(own.servo)) {
+        (true, true) if e.im < 0.0 => Some(ModeName::Servo),
+        // The other half is the airplane's real mode that they met.
+        _ if e.im < 0.0 => None,
+        (true, _) => Some(ModeName::Filter),
+        (false, true) => Some(ModeName::Servo),
+        (false, false) => None,
+    }
 }
 
 /// Whether the eigenvalue `e`, from the eigenvectors' solver or the other one,

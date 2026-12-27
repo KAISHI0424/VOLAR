@@ -1949,6 +1949,11 @@ pub enum Command {
         /// changes only. The filter has a mode of its own in the table
         #[arg(long, value_name = "T", value_parser = positive, requires = "feedback", conflicts_with_all = ["speed", "mass", "cg"])]
         washout: Option<f64>,
+        /// With --loop: the control follows the damper with the lag of a
+        /// servo, 1 / (S s + 1) with this time constant S in seconds. The servo
+        /// has a mode of its own in the table
+        #[arg(long, value_name = "S", value_parser = positive, requires = "feedback", conflicts_with_all = ["speed", "mass", "cg"])]
+        servo: Option<f64>,
         /// Use the dynamics by Etkin's approximate expressions (decoupled
         /// longitudinal and lateral equations, principal inertias, no
         /// apparent mass), as the MODE menu's C command builds them

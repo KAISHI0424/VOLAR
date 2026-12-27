@@ -91,7 +91,9 @@ fn every_level_run_case_has_the_five_classical_modes() {
                     DutchRoll => assert_ne!(m.2.im, 0.0, "{what}"),
                     Roll | Spiral => assert_eq!(m.2.im, 0.0, "{what}"),
                     ShortPeriod | Phugoid | RollSpiral => {}
-                    volar_dyn::ModeName::Filter => panic!("no filter in {name}"),
+                    volar_dyn::ModeName::Filter | volar_dyn::ModeName::Servo => {
+                        panic!("no damper in {name}")
+                    }
                 }
             }
             let sizes = |n: ModeName| {

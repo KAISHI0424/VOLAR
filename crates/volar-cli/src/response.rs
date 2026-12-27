@@ -179,6 +179,7 @@ pub fn run(
                 gains: vec![d.gain],
                 degrees,
                 washout: d.washout,
+                servo: d.servo,
             }),
             None => {
                 let msg = no_control(&name, &d.control, &controls);

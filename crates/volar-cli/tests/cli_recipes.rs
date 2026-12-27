@@ -183,7 +183,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 162);
+    assert_eq!(list.len(), 163);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -1094,6 +1094,23 @@ fn yaw_damper(page: &str, dir: &Path) {
         servo.0, servo.1, without.1
     );
     assert!(page_line.contains(&want), "{want}");
+
+    // T3362: the gain that Level 1 takes with a servo.
+    let needs = |servo: &str| -> f64 {
+        let text = said(&format!("{locus} --loop r=0:-0.5:2 --servo {servo}"));
+        let changes = goes(&text);
+        let line = changes
+            .iter()
+            .find(|l| l.contains("the Dutch roll"))
+            .unwrap();
+        line.rsplit(' ').next().unwrap().parse().unwrap()
+    };
+    let (fast, slow) = (needs("0.1"), needs("0.5"));
+    let want = format!(
+        "Level 1 takes a gain of {fast:.4} instead of {gain:.4}. With a slow servo of 0.5 seconds it is {slow:.4}, twice"
+    );
+    assert!(page_line.contains(&want), "{want}");
+    assert!((slow / fast - 2.0).abs() < 0.2);
 
     // The Dutch roll's damping ratio and level at the gains of a sweep.
     let rolls = |sweep: &str| -> Vec<(f64, String)> {
