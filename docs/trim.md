@@ -109,6 +109,40 @@ The table is for small angles. `Mesh::set_deflections` turns the normals themsel
 
 Most of the gap at 1 degree is the missing velocity; it grows by about 1 to 3 points up to 10 degrees. The panels stay where they are in both, and there is no stall in either, so a real flap at large angles usually gives less than both. On a rectangular tail that turns as a whole, the turned solve is the solve with the same angle in the tail's `Ainc`, to round-off (`crates/volar-aero/tests/control_slopes.rs::an_all_moving_tail_is_its_incidence`). `volar` itself solves AVL's way; `volar solve --whole-angles` (`volar.solve(..., whole_angles=True)` in Python) prints the totals with the normals turned beside AVL's. It holds the state, so for a trimmed case it shows the moment that is left. The library has `volar_aero::whole_angles::solve_whole_angles`.
 
+`volar_aero::whole_angles::trim_whole_angles` finds the state that meets a run case's constraints with the normals turned: AVL's Newton loop with the turned solve at every state, until no constraint is off by 1e-10 (4 to 7 setups on these samples from AVL's own trimmed state). Alpha and the deflections in degrees:
+
+| Sample | Trimmed to | Variable | AVL | Normals turned | Apart by |
+| --- | --- | --- | --- | --- | --- |
+| plane | `CL` 1 | alpha | 6.012 | 6.012 | 0.000 |
+| plane | `CL` 1 | elevator | -4.673 | -4.660 | 0.013 |
+| plane | `CL` 0.6, beta 5 | alpha | 2.011 | 2.011 | 0.000 |
+| plane | `CL` 0.6, beta 5 | aileron | -0.340 | -0.337 | 0.003 |
+| plane | `CL` 0.6, beta 5 | elevator | -1.063 | -1.062 | 0.001 |
+| plane | `CL` 0.6, beta 5 | rudder | -3.740 | -3.730 | 0.010 |
+| plane | `CL` 0.6, `pb/2V` 0.05 | alpha | 1.960 | 1.959 | 0.001 |
+| plane | `CL` 0.6, `pb/2V` 0.05 | aileron | -1.784 | -1.770 | 0.014 |
+| plane | `CL` 0.6, `pb/2V` 0.05 | elevator | -1.018 | -1.016 | 0.002 |
+| supra | `CL` 1 | alpha | 6.687 | 6.687 | 0.000 |
+| supra | `CL` 1 | elevator | -1.633 | -1.631 | 0.002 |
+| supra | `CL` 0.6, `pb/2V` 0.05 | alpha | 2.698 | 2.694 | 0.004 |
+| supra | `CL` 0.6, `pb/2V` 0.05 | aileron | 3.088 | 3.049 | 0.039 |
+| supra | `CL` 0.6, `pb/2V` 0.05 | elevator | -0.465 | -0.463 | 0.002 |
+| b737 | `CL` 1 | alpha | 6.004 | 6.004 | 0.000 |
+| b737 | `CL` 1 | elevator | -7.531 | -7.414 | 0.117 |
+| b737 | `CL` 1, flap 10 | alpha | 2.504 | 2.327 | 0.176 |
+| b737 | `CL` 1, flap 10 | elevator | -2.520 | -2.279 | 0.241 |
+| b737 | `CL` 0.6, beta 5 | alpha | 2.565 | 2.560 | 0.004 |
+| b737 | `CL` 0.6, beta 5 | aileron | 6.109 | 6.007 | 0.102 |
+| b737 | `CL` 0.6, beta 5 | elevator | -3.366 | -3.352 | 0.014 |
+| b737 | `CL` 0.6, beta 5 | rudder | -5.584 | -5.597 | 0.012 |
+| b737 | `CL` 0.6, `pb/2V` 0.05 | alpha | 2.508 | 2.500 | 0.008 |
+| b737 | `CL` 0.6, `pb/2V` 0.05 | aileron | 10.205 | 9.970 | 0.235 |
+| b737 | `CL` 0.6, `pb/2V` 0.05 | elevator | -3.196 | -3.189 | 0.007 |
+
+In AVL's trim the controls turn up to 2.4 % further, but for b737's rudder in the sideslip (0.2 % less). The gap is largest where another control is held: with b737's flap at 10 degrees AVL gives the flap too little lift, so alpha makes up for it with 0.18 degrees and the elevator follows with 0.24. On a tail that turns as a whole the deflection found is the incidence that trims the model (`crates/volar-aero/tests/trim_whole_angles.rs::an_all_moving_tail_trims_at_its_incidence`).
+
+The tests: `crates/volar-aero/tests/trim_whole_angles.rs::the_page_has_the_table_of_whole_angle_trims` makes the table and checks every constraint; `crates/volar-aero/tests/trim_whole_angles.rs::any_start_and_either_side`, `crates/volar-aero/tests/trim_whole_angles.rs::a_held_state_is_only_solved` and `crates/volar-aero/tests/trim_whole_angles.rs::what_cannot_be_trimmed_says_so` check the start, a case with nothing to trim and the failures.
+
 ## Where the reference data comes from
 
 - `tools/run_avl_ref.sh` runs one AVL session per sample over all its run cases; the logs in `reference/outputs/<case>/avl.log` hold the printed steps and the FT and ST files hold the converged states.

@@ -971,7 +971,7 @@ pub fn exec_with_polars(
 /// `EXEC`'s start: the constraint tables checked against the number of
 /// controls, then (with `niter` > 0) the flight variables the run case
 /// gives directly set from `start`.
-fn exec_start(
+pub(crate) fn exec_start(
     file: &AvlFile,
     icon: &[usize],
     conval: &[f64],
@@ -1027,21 +1027,46 @@ fn newton_loop(
     opts: TrimOptions,
     polar: Option<(&StripPolarFn<'_>, Option<&StripPolarFn<'_>>)>,
 ) -> Result<Trimmed, TrimError> {
-    let refs = references(&file.header);
-    let dtr = std::f64::consts::PI / 180.0;
-    let mut p = start;
     let solve_at =
         |p: &OperatingPoint| prepared.solve_with(file, mesh, p, deldes, opts.fast_solve, polar);
+    newton_loop_with(
+        &references(&file.header),
+        icon,
+        conval,
+        start,
+        niter,
+        axes,
+        opts.exact_jacobian,
+        None,
+        &solve_at,
+    )
+}
+
+/// [`newton_loop`] with the solve at a state from `solve_at`. `until` is the
+/// largest constraint residual to stop at; `None` is AVL's test, every step
+/// below [`TRIM_EPS`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn newton_loop_with(
+    refs: &References,
+    icon: &[usize],
+    conval: &[f64],
+    start: OperatingPoint,
+    niter: usize,
+    axes: AxisOptions,
+    exact_jacobian: bool,
+    until: Option<f64>,
+    solve_at: &dyn Fn(&OperatingPoint) -> Result<Solution, SolveError>,
+) -> Result<Trimmed, TrimError> {
+    let dtr = std::f64::consts::PI / 180.0;
+    let mut p = start;
     let mut solution = solve_at(&p).map_err(TrimError::Solve)?;
     let mut steps: Vec<TrimStep> = Vec::new();
     let dmaxa = TRIM_DMAX;
     let dmaxr = 5.0 * TRIM_DMAX / refs.bref;
     for _ in 0..niter {
-        let bodies_cd = opts
-            .exact_jacobian
-            .then(|| solution.bodies.iter().map(|b| b.cd).sum::<f64>());
+        let bodies_cd = exact_jacobian.then(|| solution.bodies.iter().map(|b| b.cd).sum::<f64>());
         let (vres, vsys) =
-            newton_system_with(icon, conval, &p, &solution.totals, &refs, axes, bodies_cd)
+            newton_system_with(icon, conval, &p, &solution.totals, refs, axes, bodies_cd)
                 .map_err(TrimError::Constraint)?;
         let nv = vres.len();
         let residuals = vres.clone();
@@ -1121,8 +1146,16 @@ fn newton_loop(
             dwz * refs.bref / 2.0,
         ];
         parts.extend(&ddc);
-        let delmax = largest_magnitude(&parts);
-        if delmax < TRIM_EPS {
+        let done = match until {
+            None => largest_magnitude(&parts) < TRIM_EPS,
+            Some(tol) => {
+                let loads = &solution.totals.loads;
+                let left = constraint_residuals(icon, conval, &p, loads, refs, axes)
+                    .map_err(TrimError::Constraint)?;
+                largest_magnitude(&left) < tol
+            }
+        };
+        if done {
             return Ok(Trimmed {
                 point: p,
                 solution,
