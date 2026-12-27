@@ -416,6 +416,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     stall = curve;
     context.subscriptions.push(
       curve,
+      // T3337: with another of the settings that change it or its note, it is solved again.
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (["sectionPolars", "forceOptions"].some((name) => e.affectsConfiguration(`volar.${name}`))) {
+          void curve.resolve();
+        }
+      }),
       vscode.window.registerWebviewPanelSerializer(STALL_VIEW_TYPE, {
         deserializeWebviewPanel: async (p) => curve.restore(p),
       }),

@@ -457,7 +457,7 @@ strip stalls. The program's words above the plot name that strip. The
 and back down; a hollow circle does not continue the angle before it. A model
 without polars gets a line on how to add them and a **New polars file** button.
 The force options of `volar.forceOptions` don't change this curve, and a line
-says so when any is on.
+says so when any is on. A change of `volar.sectionPolars` solves it again.
 
 **under it** adds a second plot over the same angles: the roll damping `Clp`
 of `volar stall --damping`, or the rolling moment `Cl_d` that a control gives
