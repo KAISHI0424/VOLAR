@@ -99,6 +99,18 @@ add("options", "svg", "Save plot", "Save the plot with its parameters as an SVG 
 const copyButton = add("options", "copy", "Copy picture", COPY_TITLE, async () => {
   vscode.postMessage(await copyPicture(await pngOf(svgNow()), copyButton));
 });
+/** T3286: the sweep of the curves on show, as the server takes it. */
+const sweepOf = ({ what, case: n, control, state, range }) => ({
+  case: n,
+  sweep: { ...SWEEPS.find(([key]) => key === what)[2], range, ...(what === "loop" ? { control, state } : {}) },
+});
+add(
+  "options",
+  "eig",
+  "Save eigenvalue file",
+  "Save the curves' roots as AVL's eigenvalue file, each value of the sweep a run case of its own: Overlay file... lays it over another plot, and so does the D of AVL's MODE menu",
+  () => vscode.postMessage({ type: "eig", ...sweepOf(locus.wanted) }),
+);
 /** T2887: the notes on each file's plot. */
 const notes = new Notes(
   plot,
@@ -164,9 +176,7 @@ function askSweep() {
   if (wanted === null) {
     locus = null;
   } else {
-    const { what, case: n, control, state, range } = wanted;
-    const sweep = { ...SWEEPS.find(([key]) => key === what)[2], range, ...(what === "loop" ? { control, state } : {}) };
-    vscode.postMessage({ type: "sweep", wanted, case: n, sweep });
+    vscode.postMessage({ type: "sweep", wanted, ...sweepOf(wanted) });
   }
   draw();
 }
@@ -260,6 +270,7 @@ function draw() {
     buttons.get("options/overlay").setAttribute("aria-pressed", "true");
   }
   buttons.get("options/svg").hidden = !ready;
+  buttons.get("options/eig").hidden = curves === null;
   buttons.get("options/animate").hidden = !ready || selected === null;
   element("limits").hidden = !ready;
   points = [];

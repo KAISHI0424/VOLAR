@@ -14,6 +14,9 @@ import { movedRoots, type Move } from "./results-tables";
 export const SHOW_ROOTS_COMMAND = "volar.showRootLocus";
 export const ROOTS_VIEW_TYPE = "volar.roots";
 
+/** AVL's NRMAX: the run cases of an eigenvalue file that it reads. */
+const AVL_CASES = 25;
+
 const PAGE = {
   viewType: ROOTS_VIEW_TYPE,
   title: "VOLAR Root Locus",
@@ -82,6 +85,11 @@ export class RootsPanel extends PlotPanel {
   private readonly asked = new vscode.EventEmitter<AnimationWanted>();
   /** T1640: fires when the Animate button is pressed for the selected root. */
   readonly onDidAskAnimation = this.asked.event;
+  private readonly wrote = new vscode.EventEmitter<{ uri: vscode.Uri; said: string }>();
+  /** T3286: fires after an eigenvalue file is written, with what the message about it says. */
+  readonly onDidSaveEigenvalues = this.wrote.event;
+  /** For tests: the file the next eigenvalue file goes to, without asking. */
+  private eigTarget: vscode.Uri | undefined;
   /** T2902: the runs that the results panel compares (undefined: none). */
   private compared: ComparedRun | undefined;
   /** The file shown. */
@@ -149,7 +157,13 @@ export class RootsPanel extends PlotPanel {
 
   /** T3285: finds the modes of the file shown over the page's sweep, which it names by `wanted`. */
   private async sweep(uri: string, m: Record<string, unknown>): Promise<void> {
-    const answer = await vscode.window.withProgress(
+    const { result = null, error = null, stale = false } = (await this.locus(uri, m)) ?? {};
+    this.post({ type: "locus", uri, wanted: m.wanted, result, error, stale });
+  }
+
+  /** The server's answer about the page's sweep `m`, with `more` parameters of `volar/locus`. */
+  private async locus(uri: string, m: Record<string, unknown>, more: object = {}): Promise<RunAnswer | null> {
+    return vscode.window.withProgress(
       { location: vscode.ProgressLocation.Window, title: `VOLAR: a root locus of ${fileName(uri)}` },
       async () => {
         await openForServer(vscode.Uri.parse(uri));
@@ -158,11 +172,47 @@ export class RootsPanel extends PlotPanel {
           case: m.case,
           sweep: m.sweep,
           ...this.runOptions(),
+          ...more,
         });
       },
     );
-    const { result = null, error = null, stale = false } = answer ?? {};
-    this.post({ type: "locus", uri, wanted: m.wanted, result, error, stale });
+  }
+
+  /** T3286: saves the curves' roots as AVL's eigenvalue file, which `volar locus --eig` writes, where the user says. */
+  private async saveEigenvalues(uri: string, m: Record<string, unknown>): Promise<void> {
+    const target = this.eigTarget;
+    this.eigTarget = undefined;
+    const name = fileName(uri).replace(/\.[^.]*$/, "");
+    const file =
+      target ??
+      (await vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.joinPath(vscode.Uri.parse(uri), "..", `${name}-case-${m.case}.locus.eig`),
+        filters: { "Eigenvalue files": ["eig"] },
+        title: "Save the curves' roots as AVL's eigenvalue file",
+      }));
+    if (file === undefined) {
+      return;
+    }
+    const answer = await this.locus(uri, m, { eig: file.fsPath });
+    const to = fileName(file.toString());
+    if (answer?.ok !== true) {
+      void vscode.window.showErrorMessage(`VOLAR: ${to} isn't written: ${answer?.error ?? "the model can't be read"}`);
+      return;
+    }
+    const { columns = [], series = {} } = (answer.result ?? {}) as {
+      columns?: readonly string[];
+      series?: Readonly<Record<string, readonly unknown[]>>;
+    };
+    const rows = series[columns[0]]?.length ?? 0;
+    const said = `VOLAR: wrote ${to}, a run case for each of the ${rows} values.${rows > AVL_CASES ? ` AVL and this plot read the first ${AVL_CASES}.` : ""}`;
+    void vscode.window.showInformationMessage(said);
+    this.wrote.fire({ uri: file, said });
+  }
+
+  /** For tests: press Save eigenvalue file, with `target` for the file. */
+  saveEigenvalueFile(target: vscode.Uri): void {
+    this.eigTarget = target;
+    this.press("options/eig");
   }
 
   /** For tests: type `text` in a sweep's box, or pick it. */
@@ -212,6 +262,7 @@ export class RootsPanel extends PlotPanel {
     this.drawn.dispose();
     this.picked.dispose();
     this.asked.dispose();
+    this.wrote.dispose();
   }
 
   protected svgFile(): vscode.Uri | undefined {
@@ -251,6 +302,8 @@ export class RootsPanel extends PlotPanel {
       void this.show(vscode.Uri.parse(this.shownUri));
     } else if (m.type === "sweep" && this.shownUri !== undefined) {
       void this.sweep(this.shownUri, m);
+    } else if (m.type === "eig" && this.shownUri !== undefined) {
+      void this.saveEigenvalues(this.shownUri, m);
     } else if (m.type === "overlay") {
       void this.askOverlay();
     } else if (m.type === "pick" && this.shownUri !== undefined) {

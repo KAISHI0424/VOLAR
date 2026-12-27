@@ -3,6 +3,9 @@
 // a click finds the mode in the results panel, and the plot saves as SVG.
 
 import * as assert from "assert";
+import { execFileSync } from "child_process";
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
@@ -24,6 +27,19 @@ function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = (
       }
     });
   });
+}
+
+/** The eigenvalue file that the program beside the server writes itself with `args`. */
+function ownFile(serverPath: string | undefined, args: string[]): Buffer {
+  const volar = path.join(path.dirname(serverPath ?? ""), `volar${process.platform === "win32" ? ".exe" : ""}`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-eig-"));
+  try {
+    const file = path.join(dir, "own.eig");
+    execFileSync(volar, [...args, "--quiet", "--eig", file]);
+    return fs.readFileSync(file);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
 }
 
 suite("Root locus panel", () => {
@@ -171,7 +187,7 @@ suite("Root locus panel", () => {
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
-    const { roots } = await ext.activate();
+    const { roots, serverPath } = await ext.activate();
     assert.ok(roots);
     const drawn = (what: string, ok: (d: RootsDrawn) => boolean) => next(roots.onDidDraw, what, ok);
     const first = drawn("the plot", (d) => d.roots > 0);
@@ -190,6 +206,21 @@ suite("Root locus panel", () => {
     roots.hover(0, 20);
     const lines = await box;
     assert.strictEqual(lines?.[0], "Case 1, velocity 8.47");
+
+    // T3286: AVL reads 25 run cases of such a file; more are written.
+    curves = drawn("26 speeds", (d) => d.dots === 5 * 26);
+    roots.setSweep("range", "3:8:26");
+    await curves;
+    const many = vscode.Uri.file(path.join(folder.uri.fsPath, "bd-speeds.eig"));
+    const all = next(roots.onDidSaveEigenvalues, "the file of 26 speeds");
+    roots.saveEigenvalueFile(many);
+    assert.strictEqual(
+      (await all).said,
+      "VOLAR: wrote bd-speeds.eig, a run case for each of the 26 values. AVL and this plot read the first 25.",
+    );
+    const speeds = Buffer.from(await vscode.workspace.fs.readFile(many));
+    await vscode.workspace.fs.delete(many);
+    assert.deepStrictEqual(speeds, ownFile(serverPath, ["locus", uri.fsPath, "--speed=3:8:26"]));
 
     // Another case and range; a refused one says why and draws no curve.
     curves = drawn("case 3's curves", (d) => d.dots > 0 && d.sweep.case === "3" && d.title.includes("case 3,"));
@@ -216,6 +247,18 @@ suite("Root locus panel", () => {
     const text = Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf8");
     await vscode.workspace.fs.delete(target);
     assert.strictEqual(text.match(/<path class="curve /g)?.length, few.curves);
+    // T3286: as AVL's eigenvalue file, over one that is there, which laid over the plot has its roots.
+    const eig = vscode.Uri.file(path.join(folder.uri.fsPath, "bd-sweep.eig"));
+    await vscode.workspace.fs.writeFile(eig, Buffer.from("old"));
+    const written = next(roots.onDidSaveEigenvalues, "the eigenvalue file");
+    roots.saveEigenvalueFile(eig);
+    assert.strictEqual((await written).said, "VOLAR: wrote bd-sweep.eig, a run case for each of the 3 values.");
+    const own = Buffer.from(await vscode.workspace.fs.readFile(eig));
+    await vscode.workspace.fs.delete(eig);
+    assert.deepStrictEqual(
+      own,
+      ownFile(serverPath, ["locus", uri.fsPath, "--case=3", "--loop=q=-0.1:0:3", "--control=elevator", "--degrees"]),
+    );
     let asked = 0;
     const sub = roots.onDidDraw(() => asked++);
     curves = drawn("the curves again", (d) => d.dots === few.dots && asked >= 3);

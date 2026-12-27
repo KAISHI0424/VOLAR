@@ -421,10 +421,13 @@ roots crowd, only the case numbers with room are drawn; a zoom shows the rest.
 **Overlay file...** lays an eigenvalue file (AVL's `W`, `volar locus --eig`) over the plot, and
 **Run again** finds the roots after an edit. While the results panel compares
 the modes of two runs, a thin line joins each root to the same mode's in the
-other run, a small circle. **sweep** draws the curves of one run case's modes
-over a range (`FROM:TO:COUNT`) of its speed, its speed in level flight, its
-mass, or the gain of a damper from a state to a control, as `volar locus` works
-them out; a hover on a dot shows its value and the mode there.
+other run, a small circle.
+
+**Its sweep box** draws the curves of one run case's modes over a range
+(`FROM:TO:COUNT`) of its speed, its speed in level flight, its mass, or the
+gain of a damper from a state to a control, as `volar locus` works them out; a
+hover on a dot shows its value and the mode there. **Save eigenvalue file**
+writes the curves' roots as AVL's own file, to lay over another plot.
 
 **Stall curve:** **VOLAR: Show Stall Curve** (also in a run case's menu) draws
 the case's lift curve past stall, as `volar stall` works it out from the
