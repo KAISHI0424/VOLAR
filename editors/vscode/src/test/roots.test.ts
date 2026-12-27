@@ -414,6 +414,48 @@ suite("Root locus panel", () => {
     }
   });
 
+  test("T3306: the curves over the center of gravity, and where the airplane turns unstable", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "plane.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { roots } = await ext.activate();
+    assert.ok(roots);
+    const drawn = (what: string, title: RegExp) => next(roots.onDidDraw, what, (d) => title.test(d.title));
+    try {
+      let plot = drawn("the plot", /^plane\.avl, every run case$/);
+      await roots.show(uri);
+      await plot;
+      // A quarter of the chord to either side of the run case's own X_cg.
+      plot = drawn("the places", /X_cg from/);
+      roots.setSweep("what", "cg");
+      const first = await plot;
+      const heading = "plane.avl, every run case. Curves: case 1, X_cg from";
+      assert.deepStrictEqual(first.sweep, { what: "cg", case: "1", range: "-0.23:0.27:11" });
+      assert.strictEqual(first.title, `${heading} -0.23 to 0.27 (large dots)`);
+      assert.deepStrictEqual([first.rings, first.note], [0, ""]);
+      plot = drawn("places behind the neutral point", /X_cg from 0 to 1 /);
+      roots.setSweep("range", "0:1:3");
+      const wide = await plot;
+      assert.strictEqual(wide.title, `${heading} 0 to 1 (large dots). The phugoid turns unstable at 0.46866`);
+      assert.strictEqual(wide.rings, 1);
+      // An emptied box takes the first range again.
+      plot = drawn("the first places again", /X_cg from -0\.23 /);
+      roots.setSweep("range", "");
+      assert.strictEqual((await plot).sweep.range, "-0.23:0.27:11");
+      // The program's own words where the case has no trim.
+      plot = next(roots.onDidDraw, "the refusal", (d) => d.note !== "");
+      roots.setSweep("range", "0:1e6:2");
+      assert.match((await plot).note, /at X_cg 1000000: run case 1 of .*plane\.run: /);
+    } finally {
+      const none = next(roots.onDidDraw, "no curves", (d) => d.curves === 0);
+      roots.setSweep("what", "");
+      await none;
+    }
+  });
+
   test("T2902: the compared case's roots are joined to the run's own", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);

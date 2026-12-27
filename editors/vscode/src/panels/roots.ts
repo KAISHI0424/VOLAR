@@ -132,7 +132,10 @@ export class RootsPanel extends PlotPanel {
         return Promise.all([
           this.roots(uri.toString()),
           casesApart(this.client, uri.toString()),
-          this.client.sendRequest<{ controls?: readonly { name: string }[] } | null>("volar/model", { textDocument }),
+          this.client.sendRequest<{
+            controls?: readonly { name: string }[];
+            header?: { cref?: number } | null;
+          } | null>("volar/model", { textDocument }),
         ]);
       },
     );
@@ -157,6 +160,8 @@ export class RootsPanel extends PlotPanel {
         polars: ranPolars(answer) !== undefined,
         // T3285: what a damper can move.
         controls: (model?.controls ?? []).map((c) => c.name),
+        // T3306: the chord, for a first range about the center of gravity.
+        cref: model?.header?.cref,
         over,
       },
       name,

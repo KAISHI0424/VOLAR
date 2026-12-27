@@ -108,6 +108,8 @@ export const SWEEPS = [
   ["speed", "speed", { parameter: "speed" }],
   ["level", "speed in level flight", { parameter: "speed", level: true }],
   ["mass", "mass", { parameter: "mass" }],
+  // T3306: the case trimmed again at each place.
+  ["cg", "center of gravity (X_cg)", { parameter: "cg" }],
   ["loop", "damper's gain", { parameter: "loop", degrees: true }],
 ];
 
@@ -125,14 +127,22 @@ export const STATES = [
 
 /**
  * A range to begin with for sweep `key` of case `c` (rootCases): half to one
- * and a half times its speed or mass, and gains to either side of 0; "" when
- * it has no such number.
+ * and a half times its speed or mass, a quarter of the chord `cref` to either
+ * side of its center of gravity (T3306), and gains to either side of 0; ""
+ * when it has no such number.
  */
-export function firstRange(key, c) {
+export function firstRange(key, c, cref) {
   if (key === "loop") {
     return "-0.5:0.5:41";
   }
-  const v = c?.parameters[PARAMETERS.findIndex(([name]) => name === (key === "mass" ? "mass" : "V"))] ?? null;
+  const from = { mass: "mass", cg: "X cg" }[key] ?? "V";
+  const v = c?.parameters[PARAMETERS.findIndex(([name]) => name === from)] ?? null;
+  if (key === "cg") {
+    // As many decimals as the chord has with three digits.
+    const decimals = Math.min(Math.max(2 - Math.floor(Math.log10(cref)), 0), 12);
+    const place = (x) => String(Number(x.toFixed(decimals)));
+    return v === null || !(cref > 0) ? "" : `${place(v - cref / 4)}:${place(v + cref / 4)}:11`;
+  }
   const text = (f) => String(Number((f * v).toPrecision(3)));
   return v === null || v <= 0 ? "" : `${text(0.5)}:${text(1.5)}:21`;
 }

@@ -1,5 +1,5 @@
 //! T3284: `volar/locus` of the language server is `volar locus --json` of the
-//! run case over the speed, the mass or a damper's gain it is asked for, with
+//! run case over the speed, the mass, the center of gravity or a damper's gain it is asked for, with
 //! the unsaved `.run` and `.mass` editors in the files' places.
 
 use std::path::{Path, PathBuf};
@@ -128,6 +128,7 @@ fn every_sweep_is_volar_locus_json() {
     let speed = json!({"parameter": "speed", "range": "20:60:5"});
     let level = json!({"parameter": "speed", "range": " 20 : 60 : 5 ", "level": true});
     let mass = json!({"parameter": "mass", "range": "1:3:3"});
+    let cg = json!({"parameter": "cg", "range": "3 : 4 : 3"});
     let gain = json!({"parameter": "loop", "control": "elevator", "state": "q", "range": "-1:0:3"});
     let mut degrees = gain.clone();
     degrees["degrees"] = json!(true);
@@ -143,6 +144,8 @@ fn every_sweep_is_volar_locus_json() {
             5,
         ),
         (1, &mass, vec!["--mass", "1:3:3"], "mass", 3),
+        (1, &cg, vec!["--cg", "3:4:3"], "X_cg", 3),
+        (2, &cg, vec!["--cg", "3:4:3"], "X_cg", 3),
         (
             1,
             &gain,

@@ -424,8 +424,8 @@ the modes of two runs, a thin line joins each root to the same mode's in the
 other run, a small circle.
 
 **Its sweep box** draws the curves of one run case's modes over a range
-(`FROM:TO:COUNT`) of its speed, its speed in level flight, its mass, or the
-gain of a damper from a state to a control, as `volar locus` works them out; a
+(`FROM:TO:COUNT`) of its speed, its speed in level flight, its mass, its center
+of gravity (the case trimmed again at each place), or the gain of a damper from a state to a control, as `volar locus` works them out; a
 hover on a dot shows its value and the name of the mode there. **Plot under it**
 draws each mode's damping ratio, natural frequency or sigma against the swept
 value. Where a mode turns unstable or stable there is a ring, and the heading

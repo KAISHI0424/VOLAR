@@ -725,12 +725,12 @@ pub fn roots(
     })
 }
 
-/// The request for the modes of a run case over a swept speed, mass or
-/// damper gain (T3284).
+/// The request for the modes of a run case over a swept speed, mass, center of
+/// gravity (T3306) or damper gain (T3284).
 pub const LOCUS_METHOD: &str = "volar/locus";
 
 /// T3284: `volar locus`'s options from a `volar/locus` request's `sweep`:
-/// `{"parameter": "speed" | "mass" | "loop", "range": "FROM:TO:COUNT"}`,
+/// `{"parameter": "speed" | "mass" | "cg" | "loop", "range": "FROM:TO:COUNT"}`,
 /// optionally with `level` and `trimEach` (a speed) and with `control`,
 /// `state` and `degrees` (a loop), and with `crossings` (T3294). Spaces in the range are left out; what the
 /// command refuses (a range that isn't one, `level` with a mass) is left to
@@ -742,6 +742,7 @@ pub fn locus_args(sweep: &Value) -> Option<Vec<String>> {
     let mut args = match text("parameter")? {
         "speed" => vec![format!("--speed={range}")],
         "mass" => vec![format!("--mass={range}")],
+        "cg" => vec![format!("--cg={range}")],
         "loop" => vec![
             format!("--loop={}={range}", text("state")?),
             format!("--control={}", text("control")?),
