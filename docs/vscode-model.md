@@ -490,6 +490,26 @@ that command's JSON ([cli-json.md](cli-json.md)), whose `series` has a column
 pair per mode, `ok` says that there is one, and `error` holds the command's
 message. `null` for a document that is not an open `.avl` file.
 
+# `volar/bode`: a run case's frequency response (T3348)
+
+How the case's dynamics answer a sine of a control or of the air's velocity.
+Parameters: `{"textDocument": {"uri": ...}, "case": N, "input": {...}}`, and
+optionally `"sectionPolars"` and `"forceOptions"`, as `volar/run` takes them.
+
+| In `input` | `volar bode` |
+|---|---|
+| `"control": NAME` or `"gust": "u"` (`"v"`, `"w"`): one of them | `--control`, `--gust` |
+| `"frequency": TEXT`, optional | `--frequency`, with spaces allowed |
+| `"degrees": true`, `"db": true`, optional | `--degrees`, `--db` |
+| `"loop": {"state": ..., "gain": TEXT}`, optional, with `"washout": TEXT` optional in it | `--loop STATE=GAIN`, `--washout`: the margins of that damper's loop instead |
+
+The server runs `volar bode FILE --case N --json --quiet` with these, and with
+an unsaved `.run` or `.mass` editor's text as `volar/run` takes it. The answer
+has `volar/run`'s keys: `result` is that command's JSON
+([cli-json.md](cli-json.md)), whose `series` has each state's gain and phase by
+frequency, `ok` says that there is one, and `error` holds the command's
+message. `null` for a document that is not an open `.avl` file.
+
 # `volar/stall`: a run case's lift curve past stall (T3009)
 
 The stall curve plot's numbers. Parameters: `{"textDocument": {"uri": ...},

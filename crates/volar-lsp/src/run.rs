@@ -802,6 +802,32 @@ pub fn locus(
     mass_text: Option<&str>,
     (section_polars, force_options, levels): (bool, &[String], Option<&str>),
 ) -> Value {
+    let mut args = sweep.to_vec();
+    args.extend(levels.map(|l| format!("--levels={l}")));
+    args.extend(eig_args(eig));
+    // The command's `--mass` is the sweep of the mass.
+    case_json(
+        (cli, "locus", "mass-file"),
+        avl,
+        (case, args),
+        text,
+        (run_text, mass_text),
+        (section_polars, force_options),
+    )
+}
+
+/// `volar COMMAND FILE --case N --json --quiet ARGS`, as `volar/run`'s answer:
+/// `ok` when it printed an object, `error` its message. `mass_option` is the
+/// command's option for another `.mass` file (`mass` or `mass-file`). The other
+/// parameters are as in [`roots`].
+fn case_json(
+    (cli, command, mass_option): (Option<&Path>, &str, &str),
+    avl: &Path,
+    (case, mut args): (usize, Vec<String>),
+    text: &str,
+    (run_text, mass_text): (Option<&str>, Option<&str>),
+    (section_polars, force_options): (bool, &[String]),
+) -> Value {
     let mut stale = std::fs::read(avl)
         .map(|disk| volar_io::text::decode(&disk).text != text)
         .unwrap_or(true);
@@ -813,19 +839,15 @@ pub fn locus(
         Err(e) => return failure(e, stale),
     };
     stale |= !unsaved.is_empty();
-    let mut extra = sweep.to_vec();
-    extra.extend(levels.map(|l| format!("--levels={l}")));
-    // The command's `--mass` is the sweep of the mass.
-    extra.extend(unsaved.iter().map(|u| {
-        let option = if u.ext == "mass" { "mass-file" } else { u.ext };
+    args.extend(unsaved.iter().map(|u| {
+        let option = if u.ext == "mass" { mass_option } else { u.ext };
         format!("--{option}={}", u.path.display())
     }));
     if section_polars {
-        extra.extend(polars_args(avl));
+        args.extend(polars_args(avl));
     }
-    extra.extend(force_args(force_options));
-    extra.extend(eig_args(eig));
-    let (_, result, stderr) = match volar_json(cli, "locus", avl, case, &extra) {
+    args.extend(force_args(force_options));
+    let (_, result, stderr) = match volar_json(cli, command, avl, case, &args) {
         Ok(r) => r,
         Err(e) => return failure(e, stale),
     };
@@ -836,6 +858,63 @@ pub fn locus(
         "error": if stderr.is_empty() { Value::Null } else { Value::String(stderr) },
         "stale": stale,
     })
+}
+
+/// The request for a run case's frequency response (T3348).
+pub const BODE_METHOD: &str = "volar/bode";
+
+/// T3348: `volar bode`'s options from a `volar/bode` request's `input`:
+/// `{"control": NAME}` or `{"gust": "u" | "v" | "w"}`, optionally with
+/// `frequency` (the option's text; spaces are left out), `degrees` and `db`,
+/// and for the margins of a damper's loop instead `loop`, `{"state": ...,
+/// "gain": TEXT}` with an optional `washout`. What the command refuses is left
+/// to it. `None` for anything else.
+pub fn bode_args(input: &Value) -> Option<Vec<String>> {
+    let text = |of: &Value, key: &str| of.get(key)?.as_str().map(str::to_string);
+    let mut args = match (input.get("control"), input.get("gust")) {
+        (Some(_), None) => vec![format!("--control={}", text(input, "control")?)],
+        (None, Some(_)) => vec![format!("--gust={}", text(input, "gust")?)],
+        _ => return None,
+    };
+    if input.get("frequency").is_some() {
+        let list: String = text(input, "frequency")?.split_whitespace().collect();
+        args.push(format!("--frequency={list}"));
+    }
+    if let Some(damper) = input.get("loop") {
+        let (state, gain) = (text(damper, "state")?, text(damper, "gain")?);
+        args.push(format!("--loop={state}={}", gain.trim()));
+        if damper.get("washout").is_some() {
+            args.push(format!("--washout={}", text(damper, "washout")?.trim()));
+        }
+    }
+    for key in ["degrees", "db"] {
+        if input.get(key).map_or(Some(false), Value::as_bool)? {
+            args.push(format!("--{key}"));
+        }
+    }
+    Some(args)
+}
+
+/// T3348: `volar bode FILE --case N --json --quiet` with the options of
+/// [`bode_args`], as `volar/run`'s answer. The other parameters are as in
+/// [`roots`].
+pub fn bode(
+    cli: Option<&Path>,
+    avl: &Path,
+    (case, input): (usize, &[String]),
+    text: &str,
+    run_text: Option<&str>,
+    mass_text: Option<&str>,
+    forces: (bool, &[String]),
+) -> Value {
+    case_json(
+        (cli, "bode", "mass"),
+        avl,
+        (case, input.to_vec()),
+        text,
+        (run_text, mass_text),
+        forces,
+    )
 }
 
 /// The request for a run case's lift curve past stall (T3009).
