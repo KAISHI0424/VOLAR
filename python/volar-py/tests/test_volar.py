@@ -3604,6 +3604,8 @@ def test_frequency_summary_is_the_programs(sample, kwargs, args):
         ("plane", ("elevator", "w", 1.0), {"degrees": True, "approximate": True}, ["--degrees", "--approximate"]),
         ("b737", ("rudder", "r", 20), {}, []),
         ("b737", ("rudder", "r", -1.5), {"frequencies": [9, 0.5, 2]}, ["--frequency=9,0.5,2"]),
+        ("b737", ("rudder", "r", -1.5), {"washout": 4.0, "degrees": True}, ["--washout=4", "--degrees"]),
+        ("plane", ("elevator", "q", 0.5), {"washout": 0.25}, ["--washout=0.25"]),
         ("supra", ("rudder", "p", 3.0), {"designs": {"twist": 1.0}, "rate_terms": True}, ["--design=twist=1", "--rate-terms"]),
     ],
 )
@@ -3618,7 +3620,10 @@ def test_loop_margins_are_the_programs(sample, loop, kwargs, args):
     assert list(got) == keys
     assert got == {k: want[k] for k in keys}
     turned = kwargs.get("degrees", False) and state != "w"
-    assert got["loop"] == {"state": f"{state}_deg" if turned else state, "gain": gain}
+    washed = {"washout": kwargs["washout"]} if "washout" in kwargs else {}
+    assert got["loop"] == {"state": f"{state}_deg" if turned else state, "gain": gain, **washed}
+    if washed:
+        assert got["closed_loop"] != volar.loop_margins(path, control, state, gain, degrees=turned)["closed_loop"]
     assert got["closed_loop"]["stable"] is (got["closed_loop"]["re"] < 0)
 
 
@@ -3632,7 +3637,9 @@ def test_loop_margins_stubs_follow_the_schema():
         "_ClosedLoop": schema["closed_loop"],
     }
     for stub, d in rows.items():
-        assert dicts[stub][0] == set(d["required"]) == set(d["properties"]), stub
+        assert dicts[stub][0] == set(d["required"]), stub
+        assert dicts[stub][0] | dicts[stub][1] == set(d["properties"]), stub
+    assert {stub: dicts[stub][1] for stub in rows if dicts[stub][1]} == {"_Loop": {"washout"}}
     got = volar.loop_margins(RUNS / "b737.avl", "rudder", "r", 20)
     assert dicts["_LoopMargins"][0] == set(got)
     for key, stub in [("gain_margins", "_GainMargin"), ("phase_margins", "_PhaseMargin")]:
@@ -3649,6 +3656,8 @@ def test_loop_margins_refusals():
         (("elevator", "q", -0.0), {}, "a gain of zero makes no loop"),
         (("elevator", "q", math.inf), {}, "gain must be finite"),
         (("elevator", "q", 1), {"frequencies": []}, "the list of frequencies is empty"),
+        (("elevator", "q", 1), {"washout": 0}, "washout must be a finite number above zero"),
+        (("elevator", "q", 1), {"washout": math.inf}, "washout must be a finite number above zero"),
         (("elevator", "q", 1), {"lag": "x"}, "lag needs rate_terms=True"),
         (("elevator", "r", 1), {}, f'{path}: the control "elevator" does not move r, so there is no loop'),
         (("Elevator", "q", 1), {}, f'{path} has no control named "Elevator" (its controls: aileron, elevator, rudder); did you mean `elevator`?'),
@@ -3758,6 +3767,8 @@ def test_locus_equals_the_cli(sample):
         ("plane", "elevator", "q", [0.0, 0.25, 0.5], {"degrees": True, "approximate": True}, ["--degrees", "--approximate"]),
         ("plane", "elevator", "w", [0.0, 1.0, 2.0], {"degrees": True, "case": 1}, ["--degrees", "--case=1"]),
         ("b737", "rudder", "r", [0.0, 10.0, 20.0], {"rate_terms": True}, ["--rate-terms"]),
+        ("b737", "rudder", "r", [0.0, -0.5, -1.0], {"degrees": True, "washout": 4.0}, ["--degrees", "--washout=4"]),
+        ("plane", "elevator", "q", [0.0, 0.5, 1.0], {"washout": 0.5}, ["--washout=0.5"]),
     ],
 )
 def test_locus_over_a_dampers_gain_equals_the_cli(sample, control, state, gains, kwargs, args):
@@ -3772,6 +3783,13 @@ def test_locus_over_a_dampers_gain_equals_the_cli(sample, control, state, gains,
     built = {k: v for k, v in kwargs.items() if k in ("approximate", "rate_terms")}
     own = [complex(e["re"], e["im"]) for e in volar.modes(path, 1, **built)["eigenvalues"]]
     zero = got["eigenvalues"][gains.index(0.0)]
+    # A washout filter without a gain stands beside the airplane.
+    if "washout" in kwargs:
+        own.append(-1 / kwargs["washout"])
+        at = got["names"][gains.index(0.0)].index("filter")
+        assert zero[at] == own[-1] and all("filter" in row for row in got["names"])
+    else:
+        assert not any("filter" in row for row in got["names"])
     order = lambda values: sorted(values, key=lambda x: (x.real, x.imag))
     assert np.allclose(order(zero), order(own), rtol=0, atol=1e-9)
 
@@ -4015,12 +4033,14 @@ def test_locus_levels_equal_the_cli():
         ("plane.avl", {"cg": [0.0, 0.25, 0.5], "crossings": True}, ["--cg=0:0.5:3", "--crossings"], {"one", "two", "worse"}),
         ("bd.avl", {"speed": [3.0, 6.0], "crossings": True}, ["--speed=3:6:2", "--crossings"], {"one", "worse"}),
         ("supra.avl", {"mass": [0.5, 1.0, 1.5]}, ["--mass=0.5:1.5:3"], {"one"}),
+        ("b737.avl", {"gain": [0.0, -0.5], "control": "rudder", "state": "r", "degrees": True, "washout": 4.0}, ["--control=rudder", "--loop=r=0:-0.5:2", "--degrees", "--washout=4"], {"one"}),
     ]:
         path = RUNS / sample
         for levels in ["B,I", "A,IIC"]:
             got = volar.locus(path, levels=levels, **kwargs)
             same_locus(got, path, "--levels", levels, *args)
-            assert [[n is None for n in row] for row in got["names"]] == [[x is None for x in row] for row in got["levels"]]
+            # A filter's own mode has no level.
+            assert [[n in (None, "filter") for n in row] for row in got["names"]] == [[x is None for x in row] for row in got["levels"]]
             plain = volar.locus(path, **kwargs)
             assert "levels" not in plain and plain["names"] == got["names"]
             assert ("level_changes" in got) == ("crossings" in kwargs)
@@ -4044,6 +4064,9 @@ def test_locus_refusals():
         ({**damper, "level": True}, "level needs speed"),
         ({**damper, "trim_each": True, "polars": "a.polars"}, "trim_each needs speed"),
         ({**damper, "gain": []}, "gain is empty"),
+        ({**damper, "washout": 0.0}, "washout must be a finite number above zero"),
+        ({**damper, "washout": math.nan}, "washout must be a finite number above zero"),
+        ({"speed": [1], "washout": 1.0}, "washout needs gain"),
         ({**damper, "gain": [math.inf]}, "gain must be finite"),
         ({**damper, "control": None}, "gain needs control and state"),
         ({**damper, "state": None}, "gain needs control and state"),

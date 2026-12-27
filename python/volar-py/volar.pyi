@@ -33,7 +33,11 @@ class _FrequencySummary(TypedDict):
     peak_frequency: Optional[float]
     bandwidth: Optional[float]
 
-class _Loop(TypedDict):
+# Only with `washout=T`.
+class _Washout(TypedDict, total=False):
+    washout: float
+
+class _Loop(_Washout):
     state: str
     gain: float
 
@@ -2266,6 +2270,7 @@ def loop_margins(
     *,
     frequencies: Union[float, Sequence[float], _Floats, None] = None,
     degrees: bool = False,
+    washout: Optional[float] = None,
     designs: Optional[Mapping[str, float]] = None,
     approximate: bool = False,
     rate_terms: bool = False,
@@ -2294,6 +2299,7 @@ def locus(
     control: Optional[str] = None,
     state: Optional[Literal["u", "w", "q", "theta", "v", "p", "r", "phi", "x", "y", "z", "psi"]] = None,
     degrees: bool = False,
+    washout: Optional[float] = None,
     level: bool = False,
     designs: Optional[Mapping[str, float]] = None,
     approximate: bool = False,
