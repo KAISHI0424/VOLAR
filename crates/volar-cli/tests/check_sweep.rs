@@ -310,11 +310,12 @@ fn every_refused_table_has_a_line() {
 }
 
 /// T3256: each output column that no sweep has gets its line, in the words
-/// the run stops with at the first, among the other refusals.
+/// the run stops with at the first, among the other refusals. T3264: the text
+/// names the columns there are once, the JSON in each message.
 #[test]
 fn every_unknown_column_has_a_line() {
     let dir = folder("columns");
-    let more = "columns = [\n  \"CL\",\n  \"foo\",\n  \"CLa\",\n  \"Cmm\",\n]\nsensitivities = [\"Srf\"]\n";
+    let more = "columns = [\n  \"CL\",\n  \"foo\",\n  \"CLa\",\n  \"cdff\",\n]\nsensitivities = [\"Srf\"]\n";
     let text = BASE.replace("columns = [\"CL\"]\n", more);
     std::fs::write(dir.join("s.toml"), &text).unwrap();
     let line_of = |s: &str| 1 + text.lines().position(|l| l.contains(s)).unwrap();
@@ -323,10 +324,14 @@ fn every_unknown_column_has_a_line() {
         let name = name.to_string();
         volar_aero::sweep::SweepFileError::Column { name, line }.to_string()
     };
-    let (foo, cmm) = (column("foo"), column("Cmm"));
+    let (foo, cmm) = (column("foo"), column("cdff"));
     assert!(
         foo.starts_with(&format!("line {}: ", line_of("foo"))),
         "{foo}"
+    );
+    let again = format!(
+        "line {}: [output] column `cdff` is none of these either; did you mean `CDff`?",
+        line_of("cdff")
     );
     let lines = |who: &str, dry: &[&str]| -> Vec<String> {
         let (code, out, err) = volar(&dir, &[&[who, "s.toml"], dry].concat());
@@ -339,11 +344,26 @@ fn every_unknown_column_has_a_line() {
     let srf = format!("line {}: ", line_of("Srf"));
     for (who, dry) in [("check", &[][..]), ("sweep", &["--dry-run"])] {
         let all = lines(who, dry);
-        assert_eq!(all[..2], [&*foo, &cmm], "{who}");
+        assert_eq!(all[..2], [&*foo, &again], "{who}");
         assert!(all[2].starts_with(&srf) && all[2].contains("`Srf`"));
         assert_eq!(all.len(), 3, "{all:?}");
     }
     assert_eq!(lines("sweep", &[]), [&*foo]);
+    let (code, out, _) = volar(&dir, &["check", "s.toml", "--json"]);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(code, Some(1));
+    let whole = |k: usize| {
+        let e = &v["errors"][k];
+        format!("line {}: {}", e["line"], e["message"].as_str().unwrap())
+    };
+    assert_eq!([whole(0), whole(1)], [foo.clone(), cmm]);
+
+    // Three of them, the last with no name near it.
+    let three = text.replace("CLa", "zzzzzzzz").replace("Srf", "Sref");
+    std::fs::write(dir.join("s.toml"), three).unwrap();
+    let line = line_of("CLa");
+    let far = format!("line {line}: [output] column `zzzzzzzz` is none of these either");
+    assert_eq!(lines("check", &[]), [foo, far, again]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -137,6 +137,31 @@ pub fn dropped_trims(sweep: &SweepFile, model: &Path, run: &Path) -> Vec<(String
         .collect()
 }
 
+/// The refusals of [`every_refusal`] as lines of text (T3264): the names of
+/// every output column stand in the first message about an unknown one alone,
+/// since the others stand under it.
+#[must_use]
+pub fn refusal_lines(all: Vec<String>) -> Vec<String> {
+    let (name, line) = (String::new(), 0);
+    let unknown = volar_aero::sweep::SweepFileError::Column { name, line }.to_string();
+    let Some((_, names)) = unknown.split_once(" is none of ") else {
+        return all;
+    };
+    let names = format!(" is none of {names}");
+    let mut told = false;
+    (all.into_iter())
+        .map(|m| {
+            let again = told && m.contains(&names);
+            told |= m.contains(&names);
+            if again {
+                m.replace(&names, " is none of these either")
+            } else {
+                m
+            }
+        })
+        .collect()
+}
+
 /// Every refusal of the sweep file at `path` (T3078), each as `line N: ...`:
 /// `first`, which `volar sweep` stops with, then every other refused
 /// parameter, `[[derived]]` table, sensitivity and lag pair
