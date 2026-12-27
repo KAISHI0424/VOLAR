@@ -9,6 +9,7 @@
 
 use proptest::strategy::Strategy;
 use volar_dyn::eigen::{Complex, Eigenvalue, Mode, eigenmodes};
+use volar_dyn::locus::{LocusRow, gain_locus};
 use volar_dyn::names::{ModeName, mode_info, mode_infos};
 use volar_dyn::sysmat::{NSYS, SysInputs, ip, je, sysmat};
 use volar_testdata::{SYS_CASES, SysState, sys_dump};
@@ -522,4 +523,89 @@ fn the_slower_of_two_lateral_pairs_is_the_roll_spiral() {
         ]),
         [D; 4]
     );
+}
+
+proptest::proptest! {
+    /// T3364: four real lateral modes are a roll mode, a spiral and the halves
+    /// of a Dutch roll that no longer oscillates, which stand side by side, in
+    /// any order of the modes: the halves are left of the spiral where they
+    /// are stable, else right of it.
+    #[test]
+    fn the_halves_of_a_split_dutch_roll_keep_its_name(
+        x in proptest::array::uniform4(-20.0_f64..20.0),
+        shapes in proptest::array::uniform4((0.1_f64..1.0, 0.1_f64..1.0, 0.1_f64..1.0)),
+        order in proptest::sample::subsequence(vec![0_usize, 1, 2, 3], 4).prop_shuffle(),
+    ) {
+        let mut sorted = x;
+        sorted.sort_by(f64::total_cmp);
+        proptest::prop_assume!(sorted.windows(2).all(|w| w[0] < w[1]) && sorted[2] != 0.0);
+        let all: Vec<Mode> = (order.iter().zip(shapes))
+            .map(|(&k, (v, ph, ps))| {
+                turning(Eigenvalue { re: x[k], im: 0.0 }, [0.0, 0.0, 0.0, v, ph, ps])
+            })
+            .collect();
+        use ModeName::{DutchRoll as D, Roll as R, Spiral as S};
+        let want = if sorted[2] < 0.0 { [R, D, D, S] } else { [R, S, D, D] };
+        for (mode, info) in all.iter().zip(mode_infos(&all, 50.0)) {
+            let at = sorted.iter().position(|&re| re == mode.value.re).unwrap();
+            proptest::prop_assert_eq!(info.name, want[at]);
+            // Its limits are the Dutch roll's too.
+            proptest::prop_assert_eq!(info.roll_sideslip.is_some(), info.name == D);
+        }
+    }
+}
+
+/// T3364: along the gain of a damper on each rate of every sample, up to ten
+/// times what adds 1 1/s of damping and as much of the wrong sign, a mode
+/// changes its name only at a gain where two real modes became an oscillation
+/// or one parted (or where it is so slow that AVL's list leaves it out), never
+/// alone. And a Dutch roll that parts stays the Dutch roll.
+#[test]
+fn a_name_changes_only_where_two_modes_met() {
+    const STEPS: usize = 1500;
+    let (mut met, mut split) = (0, 0);
+    for name in SYS_CASES {
+        let inp = inputs_of(&sys_dump(name).unwrap()[0].state);
+        let system = sysmat(&inp).unwrap();
+        for state in [je::Q, je::P, je::R] {
+            let row = &system.b[state];
+            let most = |a: &usize, b: &usize| row[*a].abs().total_cmp(&row[*b].abs());
+            let Some(control) = (0..row.len()).max_by(most).filter(|&c| row[c] != 0.0) else {
+                continue;
+            };
+            for sign in [1.0, -1.0] {
+                let unit = sign / row[control];
+                let gains: Vec<f64> = (0..=STEPS)
+                    .map(|k| 10.0 * unit * k as f64 / STEPS as f64)
+                    .collect();
+                let rows = gain_locus(&system, &inp, (state, control), &gains).unwrap();
+                for w in rows.windows(2) {
+                    let pairs = |r: &LocusRow| {
+                        let up = |e: &&Eigenvalue| e.im > 0.0;
+                        r.eigenvalues.iter().flatten().filter(up).count()
+                    };
+                    let what = format!("{name} {state} gain {}", w[1].value);
+                    let mut changed = 0;
+                    for c in 0..w[0].names.len() {
+                        let (Some(a), Some(b)) = (w[0].names[c], w[1].names[c]) else {
+                            continue;
+                        };
+                        changed += usize::from(a != b);
+                        // The halves on their own columns, one of them real now.
+                        let im = |r: &LocusRow| r.eigenvalues[c].unwrap().im;
+                        if a == ModeName::DutchRoll && im(&w[0]) != 0.0 && im(&w[1]) == 0.0 {
+                            assert_eq!(b, ModeName::DutchRoll, "{what}");
+                            split += 1;
+                        }
+                    }
+                    if changed > 0 {
+                        assert_ne!(pairs(&w[0]), pairs(&w[1]), "{what}: {:?}", w[1].names);
+                        met += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!("{met} meetings change a name, {split} halves of a Dutch roll");
+    assert!(met >= 10 && split >= 16 && split % 2 == 0, "{met} {split}");
 }

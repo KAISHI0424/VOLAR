@@ -117,7 +117,13 @@ pub fn mode_info(mode: &Mode, vee: f64) -> ModeInfo {
 /// are lateral, the faster is the roll mode and the slower the spiral;
 /// when the lateral modes are two oscillations and no real one (T3048), the
 /// slower is the roll mode and the spiral joined and the faster the Dutch
-/// roll. Otherwise each mode is named alone, as [`mode_info`] does.
+/// roll; when they are four real ones and no oscillation (T3364: a Dutch
+/// roll damped, or driven, until it no longer oscillates), the most damped is
+/// the roll mode, the two beside each other that were the halves of the Dutch
+/// roll keep its name, and the fourth is the spiral: the largest of them if
+/// the halves are stable, for a stable oscillation parts to the left of the
+/// spiral, else the second. Otherwise each mode is named alone, as
+/// [`mode_info`] does.
 pub fn mode_infos(modes: &[Mode], vee: f64) -> Vec<ModeInfo> {
     let mut out: Vec<ModeInfo> = modes.iter().map(|m| mode_info(m, vee)).collect();
     let size = |k: usize| modes[k].value.re.phypot(modes[k].value.im);
@@ -148,6 +154,22 @@ pub fn mode_infos(modes: &[Mode], vee: f64) -> Vec<ModeInfo> {
             .filter(|&k| modes[k].value.im == 0.0 && !Shares::of(&modes[k], vee).longitudinal())
             .collect(),
     );
+    let oscillates =
+        |k: &usize| modes[*k].value.im != 0.0 && !Shares::of(&modes[*k], vee).longitudinal();
+    if lat_real.len() == 4 && !(0..modes.len()).any(|k| oscillates(&k)) {
+        let mut order = lat_real.clone();
+        order.sort_by(|&a, &b| modes[a].value.re.total_cmp(&modes[b].value.re));
+        // A damped Dutch roll parts left of the spiral, a growing one right of it.
+        let spiral = if modes[order[2]].value.re < 0.0 { 3 } else { 1 };
+        for (n, &k) in order.iter().enumerate() {
+            let name = match n {
+                0 => ModeName::Roll,
+                n if n == spiral => ModeName::Spiral,
+                _ => ModeName::DutchRoll,
+            };
+            out[k] = info(&modes[k], name, vee);
+        }
+    }
     if lat_real.len() == 2 {
         out[lat_real[0]] = info(&modes[lat_real[0]], ModeName::Spiral, vee);
         out[lat_real[1]] = info(&modes[lat_real[1]], ModeName::Roll, vee);

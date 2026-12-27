@@ -629,7 +629,10 @@ the same way, with the limits the second raises where it is over 20
 the roll mode's time constant) and `spiral_level` (by its time to double)
 are the other named modes' levels (T2750), each the worst of the modes
 with that name (a phugoid split into two real roots has two, one of them
-often growing) and `NaN` in a row where no mode has it. Where the roll mode
+often growing) and `NaN` in a row where no mode has it. A Dutch roll that no
+longer oscillates is two real roots too (T3364): `dutch_roll_level` is the
+worse of theirs, and the other `dutch_roll.*` columns are the more negative
+root's. Where the roll mode
 and the spiral have joined into one slow oscillation (T3048, `volar modes`
 names it "roll-spiral"), the `roll.*` and `spiral.*` columns and both levels
 are `NaN` and the pair is in the `roll_spiral.*` columns and

@@ -1926,6 +1926,16 @@ fn mode_cells(
         volar_dyn::hq::Level::Three => 3.0,
         volar_dyn::hq::Level::Worse => 4.0,
     };
+    // The worst of the modes with the name: two real roots can share it, one
+    // of them growing.
+    let worst_level = |name| {
+        let (cat, class) = hq.expect("a level column needs hq_category and hq_class");
+        (infos.iter().filter(|i| i.name == name))
+            .map(|i| volar_dyn::hq::mode_level(i, cat, class))
+            .max()
+            .map_or(f64::NAN, level)
+            .to_string()
+    };
     Ok(wanted
         .iter()
         .map(|&c| {
@@ -1962,33 +1972,12 @@ fn mode_cells(
                 return dutch_roll.map_or(f64::NAN, of).to_string();
             }
             if c == HQ_FIRST + 5 {
-                let (cat, class) = hq.expect("dutch_roll_level needs hq_category and hq_class");
-                return dutch_roll
-                    .map_or(f64::NAN, |i| {
-                        level(volar_dyn::hq::dutch_roll_ratio_level(
-                            i.damping_ratio,
-                            i.natural_frequency,
-                            ratio(i),
-                            cat,
-                            class,
-                        ))
-                    })
-                    .to_string();
+                return worst_level(volar_dyn::ModeName::DutchRoll);
             }
             // T2750: the other modes' levels.
             if let Some(k) = c.checked_sub(HQ_FIRST + 6) {
                 use volar_dyn::ModeName as N;
-                let (cat, class) = hq.expect("a level column needs hq_category and hq_class");
-                // The worst of the modes with the name: two real roots can
-                // share it, one of them growing.
-                let name = [N::Phugoid, N::Roll, N::Spiral, N::RollSpiral][k];
-                return infos
-                    .iter()
-                    .filter(|i| i.name == name)
-                    .map(|i| volar_dyn::hq::mode_level(i, cat, class))
-                    .max()
-                    .map_or(f64::NAN, level)
-                    .to_string();
+                return worst_level([N::Phugoid, N::Roll, N::Spiral, N::RollSpiral][k]);
             }
             let (name, _) = MODE_PREFIXES[c / MODE_QUANTITIES.len()];
             modes
