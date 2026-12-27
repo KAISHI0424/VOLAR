@@ -77,6 +77,7 @@ Differences from run case 2.
 |  | value | value change |
 | --- | ---: | ---: |
 | Neutral point Xnp | 4.992967 | -0.006526 |
+| Static margin % of Cref (negative: unstable in pitch) | 15.930 | -0.065 |
 | Clb Cnr / Clr Cnb | 1.528462 | -0.002931 |
 
 ### Derivatives by surface

@@ -384,6 +384,7 @@ export const QUANTITY_NOTES: Readonly<Record<string, string>> = {
   Cn: "yawing moment",
   e: "span efficiency",
   Xnp: "neutral point x",
+  "margin %": "static margin, % of Cref",
   spiral: "spiral stability, Clb Cnr / Clr Cnb",
   "past Mcr": "strips past their critical Mach number (blank at Mach 0)",
 };

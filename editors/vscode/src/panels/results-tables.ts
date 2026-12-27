@@ -858,12 +858,20 @@ export const ALL_CASES_TABLE = "All cases";
 /** T1732: the quantity columns by default (the `volar.allCasesColumns` setting). */
 const ALL_CASES_QUANTITIES = ["alpha", "CL", "CD", "Cm", "e"];
 
+/** T3311: the row of the static margin in the Stability table. */
+const STATIC_MARGIN = "Static margin % of Cref (negative: unstable in pitch)";
+
 /** T2943: the count of a case's strips past their critical Mach number, in the All cases table. */
 const PAST_MCR = "past Mcr";
 
+/** T3311: the static margin of the derivatives `d` in percent of Cref; null where there is none. */
+function marginPercent(d: Json): number | null {
+  return typeof d.static_margin === "number" ? 100 * d.static_margin : null;
+}
+
 /**
  * T1732: quantity `name` of a run: from its flight state, its totals, or
- * its derivatives (Xnp: the neutral point; spiral); T2943: or from its
+ * its derivatives (Xnp: the neutral point; T3311: margin %; spiral); T2943: or from its
  * strips (none at Mach 0).
  */
 function quantityOf(c: Json, d: Json, name: string): unknown {
@@ -877,6 +885,9 @@ function quantityOf(c: Json, d: Json, name: string): unknown {
   }
   if (name === PAST_MCR) {
     return criticalStrips(c)?.past.size;
+  }
+  if (name === "margin %") {
+    return marginPercent(d);
   }
   return name === "Xnp" ? d.neutral_point : name === "spiral" ? d.spiral : undefined;
 }
@@ -1156,6 +1167,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       columns: ["", "value"],
       rows: [
         ["Neutral point Xnp", d.neutral_point === null ? "none" : num(d.neutral_point, 6)],
+        [STATIC_MARGIN, marginPercent(d) === null ? "none" : num(marginPercent(d), 3)],
         ["Clb Cnr / Clr Cnb", d.spiral === null ? "none" : num(d.spiral, 6)],
       ],
     });

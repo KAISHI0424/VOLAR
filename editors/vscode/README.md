@@ -617,7 +617,7 @@ either way as the strip furthest past it, at least 0.05.
 - The results panel shows an "All cases" table, filled in as the cases run,
   with each case's alpha, CL, CD, Cm and e (the `volar.allCasesColumns`
   setting picks others: beta, Mach, rates, CDind, CDvis, Cl, Cn, Xnp,
-  spiral, the strips past their critical Mach number, ...; the table's **Columns...** button picks them in a list and
+  static margin, spiral, the strips past their critical Mach number, ...; the table's **Columns...** button picks them in a list and
   redraws the table), or its failure. A last row, "range", gives the lowest
   and highest of each number over the solved cases; a hover on one names the
   cases they come from, and a click marks their rows (▼ at the lowest
