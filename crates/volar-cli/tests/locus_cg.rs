@@ -4,6 +4,10 @@
 //! rate terms and Etkin's approximate expressions too). b737's short period is
 //! a pair ahead of the neutral point and two real roots, one unstable, behind
 //! it. A place without a trim is named, the first one in the sweep's order.
+//!
+//! T3304: with `--crossings`, the place at which a mode turns unstable: on
+//! either side of it `volar modes` has another number of unstable modes, it is
+//! next to the neutral point, and it does not depend on the rows.
 
 use std::path::{Path, PathBuf};
 
@@ -198,6 +202,79 @@ fn the_short_period_splits_as_the_place_passes_the_neutral_point() {
     assert!(last > 1.0, "{last}");
 }
 
+/// The crossings of `avl` in `dir` over `range`: each place with what turns there.
+fn crossings(dir: &Path, avl: &str, range: &str, more: &[&str]) -> Vec<(f64, Value)> {
+    let sweep = format!("--cg={range}");
+    let base = ["locus", avl, &sweep, "--crossings"];
+    let v = json(dir, &[&base[..], more].concat());
+    let list = v["crossings"].as_array().unwrap();
+    let of = |c: &Value| (c["value"].as_f64().unwrap(), c["turns"].clone());
+    list.iter().map(of).collect()
+}
+
+#[test]
+fn a_mode_turns_unstable_next_to_the_neutral_point() {
+    for (name, range, neutral, beside) in [
+        ("b737", "60:76:2", 68.108_782, 0.05),
+        ("plane", "-0.5:2:2", 0.467_933, 0.001),
+    ] {
+        let d = scratch(&format!("crossing-{name}"), name);
+        let avl = format!("{name}.avl");
+        let found = crossings(&d, &avl, range, &[]);
+        assert_eq!(found.len(), 1, "{name}: {found:?}");
+        let (x, turns) = &found[0];
+        assert_eq!(turns, "unstable");
+        assert!((x - neutral).abs() < beside, "{name}: {x}");
+        // One more unstable mode of a run file with the place just behind it
+        // than just ahead of it: a slow one, faster the farther.
+        let growth = |x: f64| -> Vec<f64> {
+            with_cg(&d, name, 1, x);
+            let found = modes(&json(&d, &["modes", &avl]));
+            let up = found.iter().filter(|e| e.0 > 0.0).map(|e| e.0);
+            up.collect()
+        };
+        let (ahead, behind) = (growth(x - beside), growth(x + beside));
+        assert_eq!(ahead.len() + 1, behind.len(), "{name}");
+        let farther = growth(x + 2.0 * beside);
+        let slowest = |v: &[f64]| v.iter().copied().fold(f64::INFINITY, f64::min);
+        let (near, far) = (slowest(&behind), slowest(&farther));
+        assert!(near < 0.1 && far > near, "{name}: {near} {far}");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}
+
+#[test]
+fn the_place_of_a_crossing_does_not_depend_on_the_rows() {
+    let dir = runs_dir();
+    for kind in [&[][..], &["--approximate"], &["--rate-terms"]] {
+        let of = |range: &str| {
+            let found = crossings(&dir, "plane.avl", range, kind);
+            assert_eq!(found.len(), 1, "{kind:?} {range}");
+            found[0].clone()
+        };
+        let (x, _) = of("-0.5:2:2");
+        for (range, turns) in [
+            ("-0.5:2:12", "unstable"),
+            ("2:-0.5:3", "stable"),
+            ("0.46:0.47:2", "unstable"),
+        ] {
+            let (there, said) = of(range);
+            assert!((there - x).abs() < 1e-9, "{kind:?} {range}: {there} {x}");
+            assert_eq!(said, turns, "{kind:?} {range}");
+        }
+    }
+    // Ahead of it nothing turns.
+    assert_eq!(crossings(&dir, "plane.avl", "-0.5:0.4:3", &[]), []);
+    // The text has the same place under the table.
+    let out = volar(
+        &dir,
+        &["locus", "plane.avl", "-q", "--cg=0:1:2", "--crossings"],
+    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    let want = "# the phugoid turns unstable at X_cg 4.686614e-1, omega 0.000000e0\n";
+    assert!(text.ends_with(want), "{text}");
+}
+
 #[test]
 fn a_place_without_a_trim_and_wrong_options_are_refused() {
     let dir = runs_dir();
@@ -227,10 +304,6 @@ fn a_place_without_a_trim_and_wrong_options_are_refused() {
         (
             &["--cg", "3:4:2", "--degrees"],
             "cannot be used with '--degrees'",
-        ),
-        (
-            &["--cg", "3:4:2", "--crossings"],
-            "'--cg <FROM:TO:COUNT>' cannot be used with '--crossings'",
         ),
         (
             &["--cg", "3:4:2", "--polars", "a.polars", "--trim-each"],

@@ -429,6 +429,31 @@ fn each_place_of_the_cg_is_the_polar_modes_there() {
     }
 }
 
+/// T3304: the steps of the search for a crossing are trimmed with the polars too.
+#[test]
+fn a_place_at_which_a_mode_turns_unstable_is_found_with_the_polars() {
+    let d = scratch("cg-crossing");
+    let polars = ["--polars", "test.polars"];
+    let of = |more: &[&str]| {
+        let base = ["locus", "test.avl", "-q", "--json", "--crossings"];
+        let v = json(&d, &[&base[..], more].concat());
+        let found = v["crossings"].as_array().unwrap().clone();
+        assert_eq!(found.len(), 1, "{more:?}");
+        assert_eq!(found[0]["turns"], "unstable");
+        found[0]["value"].as_f64().unwrap()
+    };
+    let plain = of(&["--cg=0:3:2"]);
+    let with = of(&[&["--cg=0:3:2"][..], &polars].concat());
+    assert!((plain - 0.645_538_4).abs() < 1e-6, "{plain}");
+    assert!((with - 0.646_578_0).abs() < 1e-6, "{with}");
+    // Close to it AVL's size limit drops the slow mode at a row, which is no
+    // reason to find it elsewhere.
+    for range in ["--cg=0.6:0.7:3", "--cg=0.64:0.66:41", "--cg=0.646:0.647:4"] {
+        let finer = of(&[&[range][..], &polars].concat());
+        assert!((finer - with).abs() < 1e-9, "{range}: {finer} {with}");
+    }
+}
+
 /// T1297: a row whose density has no height in the standard atmosphere has
 /// no Reynolds numbers: the first such row is named.
 #[test]

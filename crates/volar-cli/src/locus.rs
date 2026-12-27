@@ -10,8 +10,8 @@ use std::process::ExitCode;
 use volar_cli::cli::CaseArg;
 use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, X_CG, session_systems_model};
 use volar_cli::locus_rows::{
-    GainSweep, Swept, cg_locus_rows, crossings_json, eig_file, locus_rows, sweep_crossings,
-    trimmed_locus_rows, trims_json,
+    GainSweep, Swept, cg_crossings, cg_locus_rows, crossings_json, eig_file, locus_rows,
+    sweep_crossings, trimmed_locus_rows, trims_json,
 };
 use volar_cli::names::no_control;
 use volar_dyn::eigen::NRMAX;
@@ -224,13 +224,16 @@ pub fn run(
         Ok(rows) => rows,
         Err(msg) => return fail(msg),
     };
-    let crossings = if let Some(swept) = swept.filter(|_| crossings) {
-        match sweep_crossings(&cs, &loaded.run_name, swept, approximate) {
-            Ok(c) => Some(c),
-            Err(msg) => return fail(msg),
+    let crossings = crossings.then(|| match swept {
+        Some(swept) => sweep_crossings(&cs, &loaded.run_name, swept, approximate),
+        None => {
+            let system = (approximate, rate_terms, lag);
+            cg_crossings(&loaded, case, (&places, &trims), system, span)
         }
-    } else {
-        None
+    });
+    let crossings = match crossings.transpose() {
+        Ok(c) => c,
+        Err(msg) => return fail(msg),
     };
     if let Some((eig, _)) = eig {
         let swept_polars = polars.filter(|p| volar_cli::strip_polars::side_swept(p));

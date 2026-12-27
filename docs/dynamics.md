@@ -214,7 +214,8 @@ does not move the trim, so its limit is one of the airplane. A sweep of the cent
 of gravity (`volar locus --cg`, T3287) trims the case again at every place, so its
 limit is one too: each row is `volar modes` for a run file with that `X_cg`.
 b737's short period, the pair -0.68 +/- 1.43i with the center of gravity at 66, is two
-real roots at 70, one of them unstable: the neutral point is at 68.1.
+real roots at 70, one of them unstable: the neutral point is at 68.11. With
+`--crossings` it says where the airplane turns unstable, at 68.09 (T3304).
 
 ### Flying-qualities levels
 

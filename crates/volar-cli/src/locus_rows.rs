@@ -171,6 +171,42 @@ pub fn cg_locus_rows(
     Ok((rows, trimmed.into_iter().map(|(_, cs)| *cs).collect()))
 }
 
+/// Where the modes of run case `case` of `l` turn unstable or stable along the
+/// sweep of [`cg_locus_rows`] with the same arguments, whose rows' cases are
+/// `trimmed` (T3304, [`locus_crossings`]): each step of the search is trimmed
+/// again at its own place.
+///
+/// # Errors
+/// As [`cg_locus_rows`], also of a place between two rows.
+pub fn cg_crossings(
+    l: &Loaded,
+    case: usize,
+    (places, trimmed): (&[f64], &[CaseSystem]),
+    system: (bool, bool, &LagModel),
+    polars: Option<(
+        &volar_aero::polar::SpanPolars,
+        volar_aero::polar::UnitScales,
+    )>,
+) -> Result<Vec<LocusCrossing>, String> {
+    let refusal = std::cell::RefCell::new(None);
+    let at = |x: f64| {
+        let of = |cs: &CaseSystem| (cs.system.a, cs.inputs.clone());
+        if let Some(k) = places.iter().position(|p| p.to_bits() == x.to_bits()) {
+            return Ok(of(&trimmed[k]));
+        }
+        let found = cg_row_systems(l, case, &[x], system, polars);
+        found.map(|rows| of(&rows[0].1)).map_err(|message| {
+            *refusal.borrow_mut() = Some(message);
+            LocusError::Refused(x, Vec::new())
+        })
+    };
+    let crossings = locus_crossings(places, at);
+    crossings.map_err(|e| {
+        let message = refusal.take();
+        message.unwrap_or_else(|| format!("run case {case} of {}: {e}", l.run_name))
+    })
+}
+
 /// What each row's own trim of [`trimmed_locus_rows`] or [`cg_locus_rows`] read
 /// of the polars: `volar locus --json`'s `trims`, an object per row with
 /// `clamped` and `re_range`, and `cdw` with wave drag.
