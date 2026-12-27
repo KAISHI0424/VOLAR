@@ -304,6 +304,105 @@ fn the_filter_and_the_servo_are_where_small_steps_lead() {
     assert!(seen > 200 && met > 5, "{seen} {met}");
 }
 
+/// The states of the longitudinal and of the lateral motion.
+const LONGITUDINAL: [usize; 4] = [je::U, je::W, je::Q, je::TH];
+const LATERAL: [usize; 4] = [je::V, je::P, je::R, je::PH];
+
+/// T3368: in level flight a pitch damper moves none of the lateral modes and a
+/// roll or yaw damper none of the longitudinal ones. The filter's and the
+/// servo's modes are then those of the damper's own half of the airplane alone,
+/// also past the value of a mode of the other half, whose modes keep their
+/// names at every gain.
+#[test]
+fn a_mode_that_the_loop_does_not_move_keeps_its_name() {
+    const STEPS: usize = 16;
+    let (mut passed, mut loops) = (0, 0);
+    for (name, system, inp) in samples() {
+        // Coupled no more than by rounding.
+        let level = (LONGITUDINAL.iter())
+            .flat_map(|&i| LATERAL.map(|j| [system.a[i][j], system.a[j][i]]))
+            .flatten()
+            .all(|v| v.abs() < 1e-9);
+        for (at, unit) in dampers(&system).into_iter().filter(|_| level) {
+            let own_half = if at.0 == je::Q { LONGITUDINAL } else { LATERAL };
+            let other = if at.0 == je::Q { LATERAL } else { LONGITUDINAL };
+            // The airplane whose other half stands still.
+            let mut half = system.clone();
+            for i in 0..NSYS {
+                for (j, v) in half.a[i].iter_mut().enumerate() {
+                    if !own_half.contains(&i) || !own_half.contains(&j) {
+                        *v = 0.0;
+                    }
+                }
+                if !own_half.contains(&i) {
+                    half.b[i].fill(0.0);
+                }
+            }
+            let mut theirs = Vec::new();
+            let there = eigenvalues(&system.a, 0.0, 1.0, 1.0).unwrap();
+            let own = eigenvalues(&half.a, 0.0, 1.0, 1.0).unwrap();
+            let near = |e: &Eigenvalue, of: &[Eigenvalue]| of.iter().any(|o| far(*e, *o) < 1e-9);
+            theirs.extend(there.into_iter().filter(|e| !near(e, &own)));
+            assert!(theirs.len() >= other.len() - 1, "{name} {theirs:?}");
+            for lags in LAGS {
+                for sign in [1.0, -1.0] {
+                    loops += 1;
+                    let gains: Vec<f64> = (0..=STEPS)
+                        .map(|k| sign * 6.0 * unit * k as f64 / STEPS as f64)
+                        .collect();
+                    let rows = lagged_gain_locus(&system, &inp, at, lags, &gains).unwrap();
+                    let mut names: Vec<Option<ModeName>> = vec![None; theirs.len()];
+                    for (row, &k) in rows.iter().zip(&gains) {
+                        let what = format!("{name} {at:?} {lags:?} gain {k}");
+                        let all = LaggedLoop::new(&system, at, k, lags).own_roots().unwrap();
+                        let alone = LaggedLoop::new(&half, at, k, lags).own_roots().unwrap();
+                        for (a, b) in [(all.filter, alone.filter), (all.servo, alone.servo)] {
+                            assert_eq!(a.is_some(), b.is_some(), "{what}");
+                            if let (Some(a), Some(b)) = (a, b) {
+                                assert!(
+                                    far(a, b) <= 1e-7 * a.re.hypot(a.im),
+                                    "{what}: {a:?} {b:?}"
+                                );
+                                // On the far side of a mode that stands still.
+                                let from = if Some(a) == all.servo {
+                                    -1.0 / lags.1
+                                } else {
+                                    -1.0 / lags.0
+                                };
+                                let past = |e: &&Eigenvalue| (e.re - from) * (e.re - a.re) < 0.0;
+                                passed +=
+                                    theirs.iter().filter(|e| e.im == 0.0).filter(past).count();
+                            }
+                        }
+                        // Away from the own modes each still mode has one name.
+                        for (mode, called) in theirs.iter().zip(&mut names) {
+                            let mut at: Vec<_> = (row.eigenvalues.iter().zip(&row.names))
+                                .filter_map(|(e, n)| Some((far((*e)?, *mode), (*n)?)))
+                                .collect();
+                            at.sort_by(|a, b| a.0.total_cmp(&b.0));
+                            let apart = at.len() > 1 && at[1].0 > 1e-6 && at[0].0 < 1e-9;
+                            if apart {
+                                assert_eq!(
+                                    *called.get_or_insert(at[0].1),
+                                    at[0].1,
+                                    "{what} {mode:?}"
+                                );
+                            }
+                        }
+                    }
+                    assert!(names.iter().filter(|n| n.is_some()).count() + 1 >= names.len());
+                    assert!(
+                        names.iter().flatten().all(|n| n.is_airplanes()),
+                        "{names:?}"
+                    );
+                }
+            }
+        }
+    }
+    println!("{loops} loops, {passed} gains past a mode");
+    assert!(loops >= 100 && passed >= 40, "{loops} {passed}");
+}
+
 /// b737's yaw damper with a servo of 0.2 s, whose mode meets the airplane's
 /// roll: up to 1.8 times the gain that adds 1 1/s of yaw damping that is still
 /// the roll, as fast as it was, and the spiral, now the only lateral real mode,

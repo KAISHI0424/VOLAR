@@ -165,12 +165,14 @@ impl LaggedLoop {
 /// What the real eigenvalues `own` of `at(0.0)`, a loop without its gain, have
 /// turned into in `at(1.0)`, with the whole of it. Of two that become one
 /// oscillation both have the half with the positive frequency; of the two real
-/// roots after it the first has the faster one.
+/// roots after it the first has the faster one. The modes that the loop does not
+/// move are left out (T3368): in level flight a pitch damper's servo passes the
+/// roll mode without the two having met.
 fn own_roots<const N: usize, const M: usize>(
     at: impl Fn(f64) -> [[f64; N]; N],
     own: [f64; M],
 ) -> Result<Option<[Eigenvalue; M]>, EigenError> {
-    let roots = |part: f64| -> Result<Vec<Eigenvalue>, EigenError> {
+    let every = |part: f64| -> Result<Vec<Eigenvalue>, EigenError> {
         let mut found = eigenvalues(&at(part), 0.0, 1.0, 1.0)?;
         found.retain(|e| e.re != 0.0 || e.im != 0.0);
         Ok(found)
@@ -187,7 +189,7 @@ fn own_roots<const N: usize, const M: usize>(
         }
         rest
     };
-    let mut before = roots(0.0)?;
+    let mut before = every(0.0)?;
     let mut now = own.map(|re| Eigenvalue { re, im: 0.0 });
     // The part's own number, not one a rounding away from it.
     let mut left = before.clone();
@@ -199,11 +201,30 @@ fn own_roots<const N: usize, const M: usize>(
         *root = first;
         left = without(&left, &first);
     }
+    // Those of the airplane's modes left that are the same with half the gain
+    // and all of it, but for rounding: no loop that moves one gives it back.
+    let gained = [every(0.5)?, every(1.0)?];
+    let largest = before.iter().map(|e| e.re.phypot(e.im)).fold(0.0, f64::max);
+    left.retain(|e| {
+        let rounding = 1e-9 * e.re.phypot(e.im) + 1e-13 * largest;
+        gained.iter().all(|g| nearest(e, g) <= rounding)
+    });
+    let still = left;
+    let moving = |mut all: Vec<Eigenvalue>| {
+        for root in &still {
+            let near = |a: &&Eigenvalue, b: &&Eigenvalue| far(a, root).total_cmp(&far(b, root));
+            if let Some(it) = all.iter().min_by(near).copied() {
+                all = without(&all, &it);
+            }
+        }
+        all
+    };
+    before = moving(before);
     let (mut part, mut step, mut least) = (0.0, WIDEST, NARROWEST);
     while part < 1.0 {
         // The last step ends at the whole gain itself.
         let to = if part + step >= 1.0 { 1.0 } else { part + step };
-        let after = roots(to)?;
+        let after = moving(every(to)?);
         let sure = now.map(|root| {
             let room = nearest(&root, &without(&before, &root)) / 3.0;
             // Followed: one root, and no other, is where only it can be.
