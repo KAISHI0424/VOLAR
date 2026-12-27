@@ -265,7 +265,9 @@ test-swept.polars: note: no section polar covers strips 37-41 (profile drag: 36 
   (per unit dynamic pressure, geometry axes), and the loads' moment plus
   the couples is the solve's. `PolarSession::loads_with_couples` returns
   both in one list (the couples as `couple` loads at each strip's quarter
-  chord), so one loads CSV holds everything that adds to CFTOT and CMTOT.
+  chord), so one loads CSV holds everything that adds to CFTOT and CMTOT,
+  and `PolarSession::loads_with_couples_batch` does it for many states in
+  parallel.
 - Sweep theory saved with a case: a side-file line holding only
   `SWEPT_KEYWORD` (`swept`) switches it on for the case.
   `side_file_swept` finds the line, `case_polars_swept` reads it from a
