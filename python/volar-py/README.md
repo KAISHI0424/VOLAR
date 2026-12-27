@@ -252,8 +252,10 @@ one dict of arrays, such as `{"alpha": alphas, "delcon": rows}` with a row of
 surfaces with their strips. `elements=True` adds each vortex's Delta Cp, and
 `elements="gamma,force"` its circulation and force too.
 `elements="normalwash"` splits the flow through each control point by its
-source: how much of a tail's downwash the wing makes, and how much the
-fuselage.
+source, and `["downwash"]` is how much of a tail's downwash the wing makes,
+how much the fuselage and so on, in degrees:
+`pandas.DataFrame(volar.solve("bd.avl", elements="normalwash")["downwash"])`
+is the table that `volar solve --elements=normalwash` prints.
 `alpha=5`, `beta=2` (degrees), `mach=0.3` and `controls={"elevator": -2}`
 set those directly instead of the run case's values, in
 `derivatives`, `hinge_moments`, `shear`, `loads` and `solve_table` too, and

@@ -36,7 +36,8 @@ New options:
   `volar.frequency_summary`, `volar.loop_margins` and `volar.locus`.
 - `volar.solve`: `whole_angles=True` compares with controls turned by their
   whole angles, `whole_angle_trim=True` trims with them, and
-  `elements="normalwash"` shows what a tail's downwash comes from.
+  `elements="normalwash"` shows what a tail's downwash comes from, strip by
+  strip and as the rows of a table in `downwash`.
 - `volar.stall_polar`: the pitching moment past stall, and the largest lift at
   each of several deflections of a control
   (`controls={"flap": [0, 10, 20]}`).

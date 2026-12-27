@@ -2021,8 +2021,15 @@ impl Model<'_> {
             let prep = self
                 .prepared(p.mach, p.xyz_ref)
                 .map_err(|e| fail(e.to_string()))?;
-            add_elements_json(&mut case, e, self.mesh, &prep, p, &self.deldes)
-                .map_err(|e| fail(e.to_string()))?;
+            add_elements_json(
+                &mut case,
+                e,
+                self.mesh,
+                &prep,
+                (p, &s.solution),
+                &self.deldes,
+            )
+            .map_err(|e| fail(e.to_string()))?;
         }
         // T1171: with `--polars`, the strips whose lookups went past a
         // table's edge, by what was outside (the warning's strips).

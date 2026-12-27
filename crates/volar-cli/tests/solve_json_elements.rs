@@ -7,7 +7,8 @@
 //! - `volar loads --json`'s surface loads (q 1) are the same forces.
 //! - With the two keys taken out the JSON is `--elements`' own, either
 //!   name alone gives its key only, and `--elements=dcp` is `--elements`.
-//! - `normalwash` (T3237) sums to zero over its sources.
+//! - `normalwash` (T3237) sums to zero over its sources, and comes with
+//!   the case's `downwash` (T3258).
 //! - Other names, and the two without `--json`, are refused.
 
 use std::path::Path;
@@ -194,6 +195,11 @@ fn the_normalwash_by_its_source() {
                 points += rows.len();
                 turned += rows.iter().filter(|r| r[surfaces + 2] != 0.0).count();
                 of_bodies += rows.iter().filter(|r| r[surfaces] != 0.0).count();
+            }
+            // T3258: the case's own `downwash` comes with it (downwash_text.rs).
+            let mut v = v;
+            for c in v["cases"].as_array_mut().unwrap() {
+                assert!(c.as_object_mut().unwrap().remove("downwash").is_some());
             }
             assert_eq!(without(v, &["normalwash"]), run("--elements"), "{name}");
         }

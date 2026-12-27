@@ -4762,6 +4762,27 @@ def test_solve_elements_equal_the_cli(sample):
     assert [f for t in strips for f in t["force"]] == arrays["vortex_force"].tolist()
 
 
+def test_downwash_is_the_printed_table():
+    """T3258: `downwash` as a DataFrame has the rows of the program's block."""
+    pandas = pytest.importorskip("pandas")
+    for sample, kwargs, args in [("b737", {}, []), ("bd", {"beta": 5}, ["--beta=5"])]:
+        avl = RUNS / f"{sample}.avl"
+        case = volar.solve(avl, elements="normalwash", **kwargs)
+        table = pandas.DataFrame(case["downwash"])
+        assert sorted(table.columns) == ["average", "from", "highest", "lowest", "surface"]
+        out = subprocess.run([VOLAR, "solve", str(avl), "-q", "--elements=normalwash", *args], check=True, capture_output=True, text=True).stdout
+        block = out.split("Downwash by source", 1)[1].split("highest\n", 1)[1].splitlines()
+        printed = [re.fullmatch(r"  (.+?) +(\S+) +(\S+) +(\S+)", line).groups() for line in block if line.strip()]
+        assert len(printed) == len(table) > 5
+        for (name, *cells), (_, row) in strict_zip(printed, list(table.iterrows())):
+            assert name == f"{row['surface']} from {row['from']}"
+            for cell, value in strict_zip(cells, [row["average"], row["lowest"], row["highest"]]):
+                assert abs(float(cell) - value) <= 5.001e-4, (name, cell, value)
+    # A model of one wing has nothing upstream; without the option no key.
+    assert volar.solve(RUNS / "hershey.avl", elements="normalwash", alpha=2)["downwash"] is None
+    assert "downwash" not in volar.solve(RUNS / "bd.avl", elements=True)
+
+
 def test_solve_elements_refusals():
     avl = RUNS / "plane.avl"
     with pytest.raises(ValueError) as e:

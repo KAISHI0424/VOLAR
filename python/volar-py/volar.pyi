@@ -268,6 +268,15 @@ class _WholeAngleTrim(TypedDict):
 class _WholeAngleTrimKey(TypedDict, total=False):
     whole_angle_trim: _WholeAngleTrim
 
+_DownwashSource = TypedDict(
+    "_DownwashSource",
+    {"surface": str, "from": str, "average": float, "lowest": float, "highest": float},
+)
+
+# Only with `elements="normalwash"` (T3258).
+class _DownwashKey(TypedDict, total=False):
+    downwash: Optional[list[_DownwashSource]]
+
 class _BodyLoading(TypedDict):
     name: str
     dcp: list[list[float]]
@@ -355,7 +364,7 @@ class _ComparedTables(TypedDict):
     only_first: list[str]
     only_second: list[str]
 
-class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _WholeAnglesKey, _WholeAngleTrimKey, _BodiesKey):
+class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _WholeAnglesKey, _WholeAngleTrimKey, _BodiesKey, _DownwashKey):
     case: int
     title: str
     configuration: str

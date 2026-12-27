@@ -427,6 +427,8 @@ Each case holds:
 - `whole_angle_trim` (T3246), only with `volar trim --whole-angles`: `state`,
   `controls` and `totals` of the case trimmed again that way, each as the case
   has it for AVL's trim;
+- `downwash` (T3258), only with `--elements=normalwash`:
+  [what each tail's flow comes from](#what-a-tails-downwash-comes-from-t3237);
 - `convergence` (T1601), only with `--convergence` (`volar solve`, and T3205
   `volar trim`, at the trimmed state): for `CL` and `CDind`
   each `mesh` (the file's own vortex counts, the case's `totals`), `twice`
@@ -487,8 +489,13 @@ the right half of the tail (averages along the chord, in degrees):
 The wing takes away more than the angle of attack gives, and the fuselage
 gives back a third of that.
 
-Without `--json` the same option prints a table of such averages over each
-surface that lies behind another one (T3255,
+The case also gets `downwash` (T3258): such averages over each surface that
+lies behind another one, a list of objects with `surface`, `from` (`the flight
+speed`, `the controls`, a surface's name with its mirror image, `the bodies` or
+`itself`), and in degrees `average` (by strip area), `lowest` and `highest`
+(the strips'); a source that reads 0.000 at every strip is left out, and the
+list is `null` when no surface lies behind another one. Without `--json` the
+same option prints it as a table (T3255,
 [cli-recipes.md](cli-recipes.md#what-does-a-tails-downwash-come-from)).
 
 `volar compare FIRST.json SECOND.json` (T2960) puts two such files side by

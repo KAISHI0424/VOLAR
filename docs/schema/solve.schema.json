@@ -800,6 +800,43 @@
           ],
           "additionalProperties": false
         },
+        "downwash": {
+          "description": "Only with --elements=normalwash (T3258): the flow at each surface that lies behind another one by its source, as the text's block has it, in degrees along the surface's normal (a wing's downwash is negative); null when no surface lies behind another one",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "description": "The surface with the flow",
+                "type": "string"
+              },
+              "from": {
+                "description": "The source: `the flight speed`, `the controls`, a surface's name (with its mirror image), `the bodies` or `itself`",
+                "type": "string"
+              },
+              "average": {
+                "description": "Over the chord, then over the strips by area",
+                "type": "number"
+              },
+              "lowest": {
+                "description": "The lowest strip's average over its chord",
+                "type": "number"
+              },
+              "highest": {
+                "description": "The highest strip's",
+                "type": "number"
+              }
+            },
+            "required": [
+              "surface",
+              "from",
+              "average",
+              "lowest",
+              "highest"
+            ],
+            "additionalProperties": false
+          }
+        },
         "convergence": {
           "description": "Only with --convergence (T1601): CL and CDind on the file's mesh, solved again with twice the vortices along the chord and the span, Richardson's first-order estimate for an endlessly fine mesh (twice + (twice - mesh)) and the file's mesh's error (mesh - extrapolated)",
           "type": "object",

@@ -159,6 +159,19 @@ fn a_sideslip_is_the_jsons_averages() {
             }
             assert!(total.abs() < 1e-9, "{own}: {total}");
         }
+        // T3258: the JSON's own `downwash` is the block with every digit.
+        let told = v["cases"][0]["downwash"].as_array().unwrap();
+        let told: Vec<(String, [String; 3])> = (told.iter())
+            .map(|s| {
+                let word = |k: &str| s[k].as_str().unwrap().to_string();
+                let cells = ["average", "lowest", "highest"].map(|k| {
+                    let v = number(&s[k]);
+                    format!("{:.3}", if v.abs() < 5e-4 { 0.0 } else { v })
+                });
+                (format!("{} from {}", word("surface"), word("from")), cells)
+            })
+            .collect();
+        assert_eq!(told, got, "{command}");
         // Every row was one of those, and the wing has none.
         assert_eq!(seen, got.len(), "{command}");
         assert!(got.len() >= 14, "{got:?}");

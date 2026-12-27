@@ -4675,8 +4675,11 @@ impl ElementsArg {
 /// geometry axes, `force`; `elements="normalwash"` adds `normalwash`, the
 /// flow through each control point by its source: a list per surface
 /// (`surfaces`), `bodies`, `onset` (the flight speed) and `controls`, over
-/// the flight speed and along the normal. A case that is not there or can't be solved raises ValueError with the message `volar solve`
-/// prints.
+/// the flight speed and along the normal, and `downwash`, the averages of the
+/// same over each surface that lies behind another one: a dict per source with
+/// `surface`, `from` and in degrees `average`, `lowest` and `highest` (None when
+/// no surface does). A case that is not there or can't be solved raises
+/// ValueError with the message `volar solve` prints.
 /// `case=None` gives every run case's dict, in a list, and a list of cases
 /// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
 /// order; cases of one Mach number and reference point share one setup.
@@ -4815,9 +4818,9 @@ fn solve<'py>(
         };
         let mut value = solve_json(&m.case.avl, &m.mesh, &solved);
         if let Some(e) = elements.filter(|e| e.adds()) {
-            let (prep, point) = (&r.setup.prepared, &r.solved.point);
+            let (prep, at) = (&r.setup.prepared, (&r.solved.point, &r.solved.solution));
             let deldes = r.setup.deldes();
-            volar_cli::solve_json::add_elements_json(&mut value, e, &m.mesh, prep, point, &deldes)
+            volar_cli::solve_json::add_elements_json(&mut value, e, &m.mesh, prep, at, &deldes)
                 .map_err(|e| solve_err(&e))?;
         }
         r.add_side(m, kappa, &mut value)?;

@@ -1176,6 +1176,25 @@ fn solve_outputs() {
         *bad.pointer_mut(&at).unwrap() = wrong.clone();
         assert!(check_against(&bad, &s).is_some(), "{at} {wrong}");
     }
+    // T3258: and the sources' averages at the surfaces behind another one.
+    for (at, wrong) in [
+        ("", json!({})),
+        ("/0", json!([])),
+        ("/0/surface", json!(1)),
+        ("/0/from", json!(null)),
+        ("/0/average", json!("1")),
+        ("/0/lowest", json!(null)),
+        ("/0/highest", json!([1.0])),
+    ] {
+        let mut bad = v.clone();
+        let at = format!("/cases/0/downwash{at}");
+        *bad.pointer_mut(&at).unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{at} {wrong}");
+    }
+    let mut none = v.clone();
+    none["cases"][0]["downwash"] = json!(null);
+    assert_eq!(check_against(&none, &s), None);
+    assert!(v["cases"][0]["downwash"].as_array().unwrap().len() > 3);
     // T2655: --elements=gamma,force adds the circulations and forces.
     let v = volar(
         &dir,
