@@ -47,7 +47,8 @@ import {
 
 import { saveEigenvalues, type SavedEigenvalues } from "./eigenvalue-file";
 import { numberedPath } from "./file-names";
-import { keptTab, takeBack } from "./kept-tab";
+import { keptTab, scriptMissing, takeBack } from "./kept-tab";
+import { loadPage, pageScript } from "./page-load";
 import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
 import { RunHistory, comparedCases, withPinned } from "./history";
 
@@ -487,7 +488,7 @@ export class ResultsPanel implements vscode.Disposable {
     const media = vscode.Uri.joinPath(this.extensionUri, "media");
     this.panel = panel;
     this.ready = false;
-    panel.webview.html = this.html(panel.webview, media);
+    loadPage(panel, () => this.html(panel.webview, media), scriptMissing);
     panel.webview.onDidReceiveMessage(
       (m: {
         type?: string;
@@ -1545,7 +1546,7 @@ export class ResultsPanel implements vscode.Disposable {
 <div id="compared" hidden></div>
 <div id="banner" hidden></div>
 <div id="tables"></div>
-<script type="module" nonce="${nonce}" src="${main.toString()}"></script>
+${pageScript(nonce, main.toString())}
 </body>
 </html>`;
   }

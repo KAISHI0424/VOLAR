@@ -15,7 +15,9 @@ import { FOLDER_FILES, namedFolders } from "../watched";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
 import { plotFileName } from "./file-names";
+import { scriptMissing } from "./kept-tab";
 import { NOTE_STYLE } from "./note-style";
+import { loadPage, pageScript } from "./page-load";
 import { type NoteAct, type PlotNote } from "./plot";
 import { pictureCopied, plotOf, writePlot, type CopiedPicture } from "./save-plot";
 import {
@@ -214,7 +216,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   async resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel): Promise<void> {
     const media = vscode.Uri.joinPath(this.extensionUri, "media");
     panel.webview.options = { enableScripts: true, localResourceRoots: [media] };
-    panel.webview.html = this.html(panel.webview, media);
+    loadPage(panel, () => this.html(panel.webview, media), scriptMissing);
     // T2956: apart from the text's own tab.
     panel.title = `VOLAR Sweep: ${document.uri.path.split("/").pop() ?? ""}`;
     let ready = false;
@@ -943,7 +945,7 @@ ${LINE_COLOURS.map((c, k) => `  .plot .line-${k} path { stroke: ${c}; } .plot .l
 <body>
 <div id="banner" hidden></div>
 <div id="form">Loading…</div>
-<script type="module" nonce="${nonce}" src="${main.toString()}"></script>
+${pageScript(nonce, main.toString())}
 </body>
 </html>`;
   }
