@@ -7,7 +7,7 @@
 //! it again).
 
 use volar_dyn::eigen::{Eigenvalue, eigenvalues};
-use volar_dyn::locus::{LocusError, gain_locus, locus_table, root_locus};
+use volar_dyn::locus::{LocusError, LocusRow, gain_locus, locus_table, root_locus};
 use volar_dyn::response::{closed_loop, log_frequencies, loop_margins};
 use volar_dyn::sysmat::{Missing, NSYS, SysInputs, ip, sysmat};
 use volar_testdata::{GLIBC_MATH, SYS_CASES, SysState, sys_dump, workspace_root};
@@ -222,4 +222,50 @@ fn gain_locus_holds_the_closed_loop() {
         }
     }
     assert!(crossings > 20, "{crossings}");
+}
+
+/// T3327: over few, wide steps the modes stay in the columns that a fine
+/// sweep follows them to, bit for bit at the same speeds, from half to one
+/// and a half times each system's own. Three rows are too few where the modes
+/// move further than they are apart: b737's short period and Dutch roll, and
+/// the third oscillation of bd2 and bdc that ends in two real roots.
+#[test]
+fn wide_steps_keep_the_modes_of_a_fine_sweep() {
+    let mut swapped = Vec::new();
+    let mut rows_seen = 0;
+    for name in SYS_CASES {
+        for s in sys_dump(name).unwrap() {
+            let inp = inputs_of(&s.state);
+            let v0 = inp.parval[ip::VEE];
+            let values: Vec<f64> = (0..=64).map(|k| v0 * (0.5 + f64::from(k) / 64.0)).collect();
+            let fine = root_locus(&inp, ip::VEE, &values).unwrap();
+            for step in [32, 16, 8] {
+                let few: Vec<f64> = values.iter().step_by(step).copied().collect();
+                let rows = root_locus(&inp, ip::VEE, &few).unwrap();
+                let same = |(a, b): (&LocusRow, &LocusRow)| {
+                    a.eigenvalues == b.eigenvalues && a.names == b.names
+                };
+                if !rows.iter().zip(fine.iter().step_by(step)).all(same) {
+                    swapped.push((name, s.run, few.len()));
+                }
+                rows_seen += rows.len();
+            }
+        }
+    }
+    assert_eq!(rows_seen, 39 * (3 + 5 + 9));
+    assert_eq!(swapped, [("b737", 1, 3), ("bd2", 6, 3), ("bdc", 6, 3)]);
+    // An oscillation stays whole over the widest step, as `volar locus` with
+    // three rows did not show it on bd (T3327).
+    let inp = inputs_of(&sys_dump("bd").unwrap()[0].state);
+    let v0 = inp.parval[ip::VEE];
+    let rows = root_locus(&inp, ip::VEE, &[0.5 * v0, v0, 1.5 * v0]).unwrap();
+    for r in &rows {
+        let im: Vec<f64> = r.eigenvalues.iter().map(|e| e.unwrap().im).collect();
+        assert_eq!([im[0], im[5]], [0.0, 0.0]);
+        assert!(
+            [1, 3, 6]
+                .iter()
+                .all(|&k| im[k] > 0.0 && im[k] == -im[k + 1])
+        );
+    }
 }
