@@ -53,7 +53,9 @@ impl std::error::Error for LocusError {}
 
 /// The eigenvalues of SYSMAT's system with run-case parameter `index`
 /// (`PARVAL`, see [`ip`]) set to each of `values` in turn, every other
-/// input kept. The first row holds [`eigenvalues`]' result in its order;
+/// input kept. The first row holds [`eigenvalues`]' result by real part, the
+/// positive imaginary part of a pair first, as `volar modes` lists it (T3325:
+/// the eigensolver's own order depends on the processor);
 /// each later row puts each eigenvalue in the column of the nearest one of
 /// the row before (closest pairs first, as [`pair_with_data`]), and an
 /// eigenvalue left over starts a new column.
@@ -295,10 +297,11 @@ type Named = (Eigenvalue, Option<ModeName>);
 
 /// The eigenvalues of `a`, the system of the inputs `p` (with a loop closed
 /// or not), each with its mode's name; with `all`, those under AVL's size limit
-/// too.
+/// too. By real part, the positive imaginary part of a pair first.
 fn named(a: &[[f64; NSYS]; NSYS], p: &SysInputs, all: bool) -> Result<Vec<Named>, EigenError> {
     let vee = p.parval[ip::VEE];
-    let values = roots_of(a, p, all)?;
+    let mut values = roots_of(a, p, all)?;
+    values.sort_by(|a, b| a.re.total_cmp(&b.re).then(b.im.total_cmp(&a.im)));
     // The eigenvectors are for the names only: a row without them keeps its
     // eigenvalues.
     let modes = if all {

@@ -220,7 +220,7 @@ suite("Root locus panel", () => {
     const box = next(roots.onDidHover, "the hover box");
     roots.hover(0, 20);
     const lines = await box;
-    assert.strictEqual(lines?.[0], "Case 1, velocity 8.47: short period");
+    assert.strictEqual(lines?.[0], "Case 1, velocity 8.47: roll");
 
     // T3290: the damping ratios under it, whose dots say the same as the roots'.
     assert.deepStrictEqual(speed.lower, { of: "", lines: 0, dots: 0 });

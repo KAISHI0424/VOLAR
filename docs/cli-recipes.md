@@ -1597,7 +1597,7 @@ $ volar bode test-polars.avl --control elevator --loop q=-0.5 --degrees -q
 
 In Python, `v = json.load(...)` then `plot(v["series"]["t"],
 v["series"]["theta"])` draws the pitch angle, which is -0.0865 rad after
-1 s; the locus's third mode `v["series"]["re3"]`, `v["series"]["im3"]` is
+1 s; the locus's fifth mode `v["series"]["re5"]`, `v["series"]["im5"]` is
 -86.36, real, at 30 (the run case's speed units).
 
 `tools/plot/plot_json.py` (matplotlib, not part of VOLAR's build) plots
