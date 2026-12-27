@@ -123,7 +123,7 @@ def main(folder: pathlib.Path) -> None:
     split = volar.derivatives(folder / "plane.avl", axes="mixed", by_surface=True)
     print({p["name"]: p["derivatives"]["Cma"] for p in split["by_surface"] if p["kind"] == "surface"})
     neutral: Optional[float] = derivs["neutral_point"]
-    margin: Optional[float] = derivs["static_margin"]
+    margin: Optional[float] = volar.derivatives(folder / "plane.avl", cg=0.2)["static_margin"]
     body = volar.derivatives(folder / "plane.avl", axes="body")
     print(slope_a, neutral, margin, body["derivatives"]["CXu"], body["controls"][0]["name"])
     setup = volar.load(folder / "plane.avl").prepare()

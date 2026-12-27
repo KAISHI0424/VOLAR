@@ -188,7 +188,8 @@ session for the whole run file, as `volar modes --fresh` does, and
 as `volar modes --shapes` does;
 `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a name or a
 list) trims that control to zero moment too, and `designs={"twist": 1.5}`
-sets design variables, as AVL's MODE keeps those OPER sets. `rate_terms=True` adds
+sets design variables, as AVL's MODE keeps those OPER sets.
+`cg=0.2` puts the center of gravity at that x, as `volar modes --cg` does. `rate_terms=True` adds
 the alpha-dot and beta-dot terms of the lagged wake (`lag="along"` or
 `lag_pairs=[("WING", "STAB")]` choose the lags) and `approximate=True` takes
 Etkin's approximate equations, as `volar modes`' options do. With `rate_terms`
@@ -273,6 +274,8 @@ in `survey`, `pressures` and `grid` as well.
 file's units) and `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a
 name or a list) finds the deflection with no pitching moment, as `volar
 trim`'s options do: `volar.solve("plane.avl", cl=0.6, cm_zero="elevator")`.
+`cg=0.2` puts the center of gravity at that x (in the `.avl` file's lengths)
+and trims there, with those targets or the run case's own.
 They go with `solve`, `solve_table`, `derivatives`, `hinge_moments`, `shear`,
 `loads`, `survey`, `pressures` and `grid`, whose states start from the trimmed
 case.

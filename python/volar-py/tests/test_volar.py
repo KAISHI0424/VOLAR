@@ -3104,6 +3104,42 @@ def test_trim_targets_equal_the_programs(sample, speeds, tmp_path):
     assert [s["message"] for s in said] == [str(e.value)]
 
 
+@pytest.mark.parametrize("sample, places", [("plane", [-0.1, 0.3]), ("b737", [62, 68.5])])
+def test_a_place_of_the_weight_equals_the_programs(sample, places, tmp_path):
+    """T3315: `cg` gives `--cg`'s answers bit for bit, alone and with a lift,
+    and the static margin follows it."""
+    avl = RUNS / f"{sample}.avl"
+    chord = volar.solve(avl)["reference"]["Cref"]
+    line, points = "0,0.2,0.1:1,0.2,0.1:3", [[0, 0.2, 0.1], [0.5, 0.2, 0.1], [1, 0.2, 0.1]]
+    for x in places:
+        for kwargs, options in [(dict(cg=x), [f"--cg={x}"]), (dict(cg=x, cl=0.4), [f"--cg={x}", "--cl=0.4"])]:
+
+            def program(command, *more):
+                return derivs_json(avl, "--case=1", *options, *more, command=command)
+
+            solved = volar.solve(avl, **kwargs)
+            assert json.dumps(solved) == json.dumps(program("trim")["cases"][0]), kwargs
+            assert solved["reference"]["xyz"][0] == x
+            derivs = volar.derivatives(avl, **kwargs)
+            assert json.dumps(derivs) == json.dumps(program("derivs")["cases"][0]), kwargs
+            assert derivs["static_margin"] == (derivs["neutral_point"] - x) / chord
+            assert json.dumps(volar.hinge_moments(avl, **kwargs)) == json.dumps(program("hinge")["cases"][0])
+            assert json.dumps(volar.modes(avl, **kwargs)) == json.dumps(program("modes")["cases"][0])
+            forces = [f["force"] for f in program("loads")["loads"]]
+            assert volar.loads(avl, **kwargs)["force"].tolist() == forces, kwargs
+            state = solved["state"]
+            assert volar.shear(avl, **kwargs)["CL"] == solved["totals"]["CL"] == volar.solve_table(avl, 1, **kwargs)["CL"][0]
+            flow = program("survey", f"--line={line}")["points"]
+            speeds = volar.survey(avl, points, **kwargs)
+            assert speeds["velocity"].tolist() == [f["velocity"] for f in flow], kwargs
+            table = volar.grid(avl, {"beta": [0.0]}, **kwargs)
+            assert math.isclose(math.degrees(table["alpha"][0]), state["alpha"], rel_tol=4e-16), kwargs
+            assert volar.pressures(avl, **kwargs)["state"]["alpha"] == speeds["state"]["alpha"] != volar.solve(avl)["state"]["alpha"]
+    for function in ["solve", "derivatives", "hinge_moments", "shear", "loads", "solve_table", "pressures", "modes"]:
+        with pytest.raises(ValueError, match="^cg must be finite"):
+            getattr(volar, function)(avl, 1, cg=math.nan)
+
+
 @pytest.mark.parametrize("sample", ["plane", "b737"])
 def test_trim_targets_of_the_flow_and_grid(sample, tmp_path):
     """T3197: `survey`, `pressures` and `grid` at the trim targets are those of
