@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces and downwash are true or false, neither true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces and downwash are true or false, neither true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
 
 pub mod airfoil;
 pub mod completion;
@@ -1301,6 +1301,8 @@ impl Server {
                 .map_or(Some(false), serde_json::Value::as_bool);
             // T3179: `forceOptions`, optional: AVL's force options.
             let force_options = run::force_options(r.params.get("forceOptions"));
+            // T3271: `eig`, optional, the file for the modes' eigenvalues.
+            let eig = eig_file(&r.params);
             // T2961: `casesOf`, optional, another `.avl` file, whose run
             // cases this one flies when it has no `.run` file of its own.
             let cases_of = match r.params.get("casesOf") {
@@ -1332,6 +1334,7 @@ impl Server {
                 Some(technology_factor),
                 Some(section_polars),
                 Some(force_options),
+                Some(eig),
             ) = (
                 doc_id,
                 case,
@@ -1353,6 +1356,7 @@ impl Server {
                 technology_factor,
                 section_polars,
                 force_options,
+                eig,
             )
             else {
                 return Response::new_err(
@@ -1371,6 +1375,7 @@ impl Server {
                 zero_moments,
                 levels,
                 conditions,
+                eig: eig.map(str::to_string),
                 convergence,
                 whole_angles,
                 shear,
@@ -1386,6 +1391,7 @@ impl Server {
             };
             if trim_cl.is_some() && trim_velocity.is_some()
                 || (forces || downwash) && !elements
+                || opts.eig.is_some() && !modes
                 || technology_factor.is_some() && !critical_mach
             {
                 return Response::new_err(
@@ -1445,8 +1451,8 @@ impl Server {
                 .map_or(Some(false), serde_json::Value::as_bool);
             // T3179: and `forceOptions`.
             let force_options = run::force_options(r.params.get("forceOptions"));
-            let (Ok(p), Some(section_polars), Some(force_options)) =
-                (doc_id, section_polars, force_options)
+            let (Ok(p), Some(section_polars), Some(force_options), Some(eig)) =
+                (doc_id, section_polars, force_options, eig_file(&r.params))
             else {
                 return Response::new_err(
                     r.id,
@@ -1468,6 +1474,7 @@ impl Server {
                             self.open_text(&run_path, RUN_LANGUAGE),
                             self.open_text(&mass_path, MASS_LANGUAGE),
                             (section_polars, &force_options),
+                            eig,
                         ),
                     )
                 }
@@ -1484,10 +1491,7 @@ impl Server {
             let polars = r.params.get("sectionPolars");
             let polars = polars.map_or(Some(false), serde_json::Value::as_bool);
             let force_options = run::force_options(r.params.get("forceOptions"));
-            let eig = r
-                .params
-                .get("eig")
-                .map_or(Some(None), |e| e.as_str().map(Some));
+            let eig = eig_file(&r.params);
             let (
                 Ok(p),
                 Some(case @ 1..),
@@ -1926,6 +1930,14 @@ pub fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
     } else {
         a.components().eq(b.components())
     }
+}
+
+/// The optional `eig` of a request, a file's name (T3284, T3271): `None` for
+/// anything else that is there.
+fn eig_file(params: &serde_json::Value) -> Option<Option<&str>> {
+    params
+        .get("eig")
+        .map_or(Some(None), |e| e.as_str().map(Some))
 }
 
 /// `volar/run`'s `zeroMoments` (T1648): an object whose optional `cm`,

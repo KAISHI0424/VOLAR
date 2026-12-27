@@ -6,6 +6,7 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { openForServer } from "../commands/run";
 import { ranWith, type ComparedRun, type RunAnswer } from "../commands/report";
+import { saveEigenvalues, type SavedEigenvalues } from "./eigenvalue-file";
 import type { AnimationWanted, ModesCase } from "./geometry";
 import { PlotPanel, fileName, type PlotPlace } from "./plot";
 import { casesApart } from "./ran-files";
@@ -13,9 +14,6 @@ import { movedRoots, type Move } from "./results-tables";
 
 export const SHOW_ROOTS_COMMAND = "volar.showRootLocus";
 export const ROOTS_VIEW_TYPE = "volar.roots";
-
-/** AVL's NRMAX: the run cases of an eigenvalue file that it reads. */
-const AVL_CASES = 25;
 
 const PAGE = {
   viewType: ROOTS_VIEW_TYPE,
@@ -85,7 +83,7 @@ export class RootsPanel extends PlotPanel {
   private readonly asked = new vscode.EventEmitter<AnimationWanted>();
   /** T1640: fires when the Animate button is pressed for the selected root. */
   readonly onDidAskAnimation = this.asked.event;
-  private readonly wrote = new vscode.EventEmitter<{ uri: vscode.Uri; said: string }>();
+  private readonly wrote = new vscode.EventEmitter<SavedEigenvalues>();
   /** T3286: fires after an eigenvalue file is written, with what the message about it says. */
   readonly onDidSaveEigenvalues = this.wrote.event;
   /** For tests: the file the next eigenvalue file goes to, without asking. */
@@ -115,7 +113,7 @@ export class RootsPanel extends PlotPanel {
         await openForServer(uri);
         const textDocument = { uri: uri.toString() };
         return Promise.all([
-          this.client.sendRequest<RunAnswer | null>("volar/roots", { textDocument, ...this.runOptions() }),
+          this.roots(uri.toString()),
           casesApart(this.client, uri.toString()),
           this.client.sendRequest<{ controls?: readonly { name: string }[] } | null>("volar/model", { textDocument }),
         ]);
@@ -178,35 +176,46 @@ export class RootsPanel extends PlotPanel {
     );
   }
 
-  /** T3286: saves the curves' roots as AVL's eigenvalue file, which `volar locus --eig` writes, where the user says. */
+  /**
+   * T3286: saves the curves' roots as AVL's eigenvalue file, each value of the sweep a run case of its own, as
+   * `volar locus --eig` does; T3271: without a sweep every run case's roots, as `volar modes --eig` does.
+   */
   private async saveEigenvalues(uri: string, m: Record<string, unknown>): Promise<void> {
     const target = this.eigTarget;
     this.eigTarget = undefined;
-    const name = fileName(uri).replace(/\.[^.]*$/, "");
-    const file =
-      target ??
-      (await vscode.window.showSaveDialog({
-        defaultUri: vscode.Uri.joinPath(vscode.Uri.parse(uri), "..", `${name}-case-${m.case}.locus.eig`),
-        filters: { "Eigenvalue files": ["eig"] },
-        title: "Save the curves' roots as AVL's eigenvalue file",
-      }));
-    if (file === undefined) {
-      return;
+    const base = fileName(uri).replace(/\.[^.]*$/, "");
+    const swept = m.sweep !== undefined;
+    const offered = vscode.Uri.joinPath(
+      vscode.Uri.parse(uri),
+      "..",
+      `${base}${swept ? `-case-${m.case}.locus` : ""}.eig`,
+    );
+    const written = await saveEigenvalues(
+      offered,
+      target,
+      (eig) => (swept ? this.locus(uri, m, { eig }) : this.roots(uri, { eig })),
+      ({ result }) => {
+        const { cases, columns, series } = (result ?? {}) as {
+          cases?: readonly unknown[];
+          columns?: readonly string[];
+          series?: Readonly<Record<string, readonly unknown[]>>;
+        };
+        return cases?.length ?? series?.[columns?.[0] ?? ""]?.length ?? 0;
+      },
+    );
+    if (written !== undefined) {
+      this.wrote.fire(written);
     }
-    const answer = await this.locus(uri, m, { eig: file.fsPath });
-    const to = fileName(file.toString());
-    if (answer?.ok !== true) {
-      void vscode.window.showErrorMessage(`VOLAR: ${to} isn't written: ${answer?.error ?? "the model can't be read"}`);
-      return;
-    }
-    const { columns = [], series = {} } = (answer.result ?? {}) as {
-      columns?: readonly string[];
-      series?: Readonly<Record<string, readonly unknown[]>>;
-    };
-    const rows = series[columns[0]]?.length ?? 0;
-    const said = `VOLAR: wrote ${to}, a run case for each of the ${rows} values.${rows > AVL_CASES ? ` AVL and this plot read the first ${AVL_CASES}.` : ""}`;
-    void vscode.window.showInformationMessage(said);
-    this.wrote.fire({ uri: file, said });
+  }
+
+  /** The server's answer about every run case's roots, with `more` parameters of `volar/roots`. */
+  private async roots(uri: string, more: object = {}): Promise<RunAnswer | null> {
+    await openForServer(vscode.Uri.parse(uri));
+    return this.client.sendRequest<RunAnswer | null>("volar/roots", {
+      textDocument: { uri },
+      ...this.runOptions(),
+      ...more,
+    });
   }
 
   /** For tests: press Save eigenvalue file, with `target` for the file. */

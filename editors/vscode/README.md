@@ -427,7 +427,8 @@ other run, a small circle.
 (`FROM:TO:COUNT`) of its speed, its speed in level flight, its mass, or the
 gain of a damper from a state to a control, as `volar locus` works them out; a
 hover on a dot shows its value and the mode there. **Save eigenvalue file**
-writes the curves' roots as AVL's own file, to lay over another plot.
+writes the curves' roots, or without a sweep every run case's, as AVL's own
+file, to lay over another plot.
 
 **Stall curve:** **VOLAR: Show Stall Curve** (also in a run case's menu) draws
 the case's lift curve past stall, as `volar stall` works it out from the
@@ -717,6 +718,9 @@ applies):
   `NAME-all-cases.volar-solve.json`, checked against the JSON schemas.
 - **Open JSON**: the same answer in an editor (the saved file, or an unsaved
   one of that name); hover a field for what it is, its unit and its sign.
+- **Save eigenvalue file**: after **VOLAR: Show Modes**, the case's modes as
+  AVL's own file (`volar modes --eig`), which the root locus plot's **Overlay
+  file...** reads.
 - **Export CSV**: every table in one CSV file.
 - **Trefftz plane**: AVL's Trefftz plane plot of the run.
 - **Pin** (then **Unpin**): compare later runs of the case with this run

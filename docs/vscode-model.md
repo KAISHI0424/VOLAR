@@ -382,7 +382,9 @@ its "Levels judged by" list show it, T1994-T1996, and since T2747 the number a
 roll, spiral or phugoid mode was judged by) and the short period its
 `cap`.
 T1890: `"conditions": true` (default `false`) adds `--conditions` to `volar
-modes`, so each mode has its eigenvalue's `condition` number. T3245:
+modes`, so each mode has its eigenvalue's `condition` number. T3271:
+`"eig": PATH` (only with `modes`) also writes them as AVL's eigenvalue file,
+in the place of one that is there: ask before. T3245:
 `"wholeAngles": true` (default `false`) also runs `volar trim
 --whole-angles`, with a trim's targets. T3250: `"downwash": true` (default
 `false`; only with `elements`) adds `--elements=normalwash`, so each strip
@@ -444,8 +446,8 @@ that is not an open `.avl` file. Clicking a case in the tree sends
 # `volar/roots`: every case's eigenvalues (T2845)
 
 The root locus plot's numbers. Parameters: `{"textDocument": {"uri": ...}}`,
-and T3005, T3179: optionally `"sectionPolars"` and `"forceOptions"`, as
-`volar/run` takes them.
+and T3005, T3179: optionally `"sectionPolars"` and `"forceOptions"`, and
+T3271 `"eig"`, for every case's roots, as `volar/run` takes them.
 The server runs `volar modes FILE --json --quiet` for the open `.avl`
 document (every run case trimmed in order, as AVL's `MODE` does with its
 `N`), with an unsaved `.run` or `.mass` editor's text as `volar/run` takes

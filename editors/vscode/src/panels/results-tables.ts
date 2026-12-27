@@ -137,6 +137,8 @@ export interface Results {
   readonly allCasesOf?: string;
   /** T1818: the run's JSON answer can be saved (Save JSON). */
   readonly json?: boolean;
+  /** T3271: the run has modes, which can be saved as AVL's eigenvalue file. */
+  readonly modes?: boolean;
 }
 
 type Json = Record<string, unknown>;

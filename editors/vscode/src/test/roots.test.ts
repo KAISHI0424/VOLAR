@@ -195,6 +195,15 @@ suite("Root locus panel", () => {
     const plain = await first;
     assert.deepStrictEqual([plain.curves, plain.dots, plain.sweep], [0, 0, { what: "" }]);
 
+    // T3271: every run case's roots, without a sweep.
+    const cases = vscode.Uri.file(path.join(folder.uri.fsPath, "bd-cases.eig"));
+    const every = next(roots.onDidSaveEigenvalues, "the file of every case");
+    roots.saveEigenvalueFile(cases);
+    assert.strictEqual((await every).said, "VOLAR: wrote bd-cases.eig, with the modes of 7 run cases.");
+    const seven = Buffer.from(await vscode.workspace.fs.readFile(cases));
+    await vscode.workspace.fs.delete(cases);
+    assert.deepStrictEqual(seven, ownFile(serverPath, ["modes", uri.fsPath, "--case=all"]));
+
     // The first case over its speed, from half to one and a half times its own.
     let curves = drawn("the speed's curves", (d) => d.curves > 0);
     roots.setSweep("what", "speed");
@@ -216,7 +225,7 @@ suite("Root locus panel", () => {
     roots.saveEigenvalueFile(many);
     assert.strictEqual(
       (await all).said,
-      "VOLAR: wrote bd-speeds.eig, a run case for each of the 26 values. AVL and this plot read the first 25.",
+      "VOLAR: wrote bd-speeds.eig, with the modes of 26 run cases. AVL and the root locus plot read the first 25.",
     );
     const speeds = Buffer.from(await vscode.workspace.fs.readFile(many));
     await vscode.workspace.fs.delete(many);
@@ -252,7 +261,7 @@ suite("Root locus panel", () => {
     await vscode.workspace.fs.writeFile(eig, Buffer.from("old"));
     const written = next(roots.onDidSaveEigenvalues, "the eigenvalue file");
     roots.saveEigenvalueFile(eig);
-    assert.strictEqual((await written).said, "VOLAR: wrote bd-sweep.eig, a run case for each of the 3 values.");
+    assert.strictEqual((await written).said, "VOLAR: wrote bd-sweep.eig, with the modes of 3 run cases.");
     const own = Buffer.from(await vscode.workspace.fs.readFile(eig));
     await vscode.workspace.fs.delete(eig);
     assert.deepStrictEqual(

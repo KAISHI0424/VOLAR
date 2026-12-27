@@ -138,6 +138,8 @@ function draw(r) {
   // T1818: a single run's JSON answer.
   document.getElementById("save-json").hidden = r.json !== true;
   document.getElementById("open-json").hidden = r.json !== true;
+  // T3271: the modes as an eigenvalue file.
+  document.getElementById("save-modes").hidden = r.modes !== true;
   // T1646: the toolbar's separator, between the export and comparison buttons.
   document.getElementById("sep").hidden = r.tables.length === 0 || r.allCasesOf !== undefined;
   // T2842: one run's plot, not the All cases table's.
@@ -1152,6 +1154,7 @@ document.getElementById("export").addEventListener("click", () => vscode.postMes
 document.getElementById("back").addEventListener("click", () => vscode.postMessage({ type: "back" }));
 document.getElementById("report").addEventListener("click", () => vscode.postMessage({ type: "report" }));
 document.getElementById("save-report").addEventListener("click", () => vscode.postMessage({ type: "save-report" }));
+document.getElementById("save-modes").addEventListener("click", () => vscode.postMessage({ type: "save-modes" }));
 document.getElementById("save-json").addEventListener("click", () => vscode.postMessage({ type: "save-json" }));
 document.getElementById("open-json").addEventListener("click", () => vscode.postMessage({ type: "open-json" }));
 document.getElementById("clear").addEventListener("click", () => vscode.postMessage({ type: "clear" }));
@@ -1190,6 +1193,7 @@ window.addEventListener("message", (e) => {
       "save-report",
       "save-json",
       "open-json",
+      "save-modes",
       "clear",
       "trefftz",
       "pin",

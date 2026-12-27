@@ -45,6 +45,7 @@ import {
   type Results,
 } from "./results-tables";
 
+import { saveEigenvalues, type SavedEigenvalues } from "./eigenvalue-file";
 import { numberedPath } from "./file-names";
 import { keptTab, takeBack } from "./kept-tab";
 import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
@@ -231,6 +232,9 @@ export type ResultsReport =
       readonly onlyChanged?: true;
     };
 
+/** T3271: whether `answer` has the modes of its run case. */
+const hasModes = (answer: RunEvent["answer"]): boolean => answer?.modes !== undefined && answer.modes !== null;
+
 export class ResultsPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
@@ -377,6 +381,10 @@ export class ResultsPanel implements vscode.Disposable {
     // T1818: a run that gave JSON can be saved as it is.
     if (solveJsonText(e.answer) !== undefined) {
       fresh = { ...fresh, json: true };
+    }
+    // T3271: and its modes as an eigenvalue file.
+    if (hasModes(e.answer)) {
+      fresh = { ...fresh, modes: true };
     }
     this.answers.set(fresh, e.answer);
     // T1621: a new run of the case shown is compared with its last tables
@@ -734,6 +742,8 @@ export class ResultsPanel implements vscode.Disposable {
           void this.saveJson().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         } else if (m.type === "open-json") {
           void this.openJson().then((e) => this.reports.fire({ type: "opened", path: e?.document.uri.fsPath }));
+        } else if (m.type === "save-modes") {
+          void this.saveModes().then((f) => this.reports.fire({ type: "exported", path: f?.uri.fsPath }));
         } else if (m.type === "save-report") {
           void this.saveReport().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         } else if (m.type === "export") {
@@ -1151,6 +1161,27 @@ export class ResultsPanel implements vscode.Disposable {
     return uri;
   }
 
+  /** T3271: runs the shown case's modes once more, for the eigenvalue file `path`; the extension sets it. */
+  modesFile: ((run: RunEvent, path: string) => Promise<RunEvent["answer"]>) | undefined;
+
+  /**
+   * T3271: write the modes of the run shown as AVL's eigenvalue file, as `volar modes --eig` does, to `target` or to a
+   * file the user picks; the file written, if any, with what is said of it.
+   */
+  async saveModes(target?: vscode.Uri): Promise<SavedEigenvalues | undefined> {
+    const [last, write] = [this.last, this.modesFile];
+    if (last === undefined || write === undefined || !hasModes(last.answer)) {
+      return undefined;
+    }
+    const avl = vscode.Uri.parse(last.uri);
+    return saveEigenvalues(
+      vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last.case, "eig")),
+      target,
+      (path) => write(last, path),
+      (answer) => (hasModes(answer) ? 1 : 0),
+    );
+  }
+
   /** What Save JSON writes for the results shown, and the file it offers, if there is any. */
   private shownJson(): { text: string; offered: vscode.Uri; single: boolean } | undefined {
     const last = this.last;
@@ -1286,6 +1317,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "save-report"
       | "save-json"
       | "open-json"
+      | "save-modes"
       | "clear"
       | "trefftz"
       | "pin"
@@ -1486,6 +1518,7 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="save-report" hidden title="Save all tables as one Markdown file">Save report</button>
 <button id="save-json" hidden title="Save the answer as JSON (NAME-case-N.volar-solve.json, or NAME-all-cases.volar-solve.json for the All cases table; checked against the solve schema)">Save JSON</button>
 <button id="open-json" hidden title="Show the answer's JSON in an editor (the saved file, or an unsaved one); hover a field there for what it is, its unit and its sign">Open JSON</button>
+<button id="save-modes" hidden title="Save this run case's modes as AVL's eigenvalue file, for the Overlay file... of a root locus plot or the D of AVL's MODE menu">Save eigenvalue file</button>
 <button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
 <span id="sep" class="sep" hidden aria-hidden="true"></span>
 <button id="trefftz" hidden title="Show AVL's Trefftz plane plot of this run">Trefftz plane</button>

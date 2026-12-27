@@ -132,6 +132,9 @@ pub struct RunOptions {
     /// T1890: `--conditions` to `volar modes`, so each mode has its
     /// eigenvalue's `condition` number.
     pub conditions: bool,
+    /// T3271: with `modes`, a file for AVL's eigenvalue file of them (`volar
+    /// modes --eig FILE --force`: the editor has asked).
+    pub eig: Option<String>,
     /// T2827: also `volar solve --convergence`, a second solve with twice
     /// the vortex counts: its estimate of CL's and CDind's mesh error; with
     /// a trim, `volar trim --convergence`, at the trimmed state (T3205).
@@ -335,6 +338,7 @@ pub fn run_case_opts(
     if opts.conditions {
         modes_args.push("--conditions".to_string());
     }
+    modes_args.extend(eig_args(opts.eig.as_deref()));
     // T3274: the editor's table of what each surface and body adds.
     let derivs_args = [&at_state[..], &["--by-surface".to_string()]].concat();
     for (asked, command, key, extra) in [
@@ -653,6 +657,13 @@ fn companions(
     Ok(unsaved)
 }
 
+/// `--eig FILE`, in the place of one that is there (T3271).
+fn eig_args(eig: Option<&str>) -> Vec<String> {
+    eig.map_or(Vec::new(), |f| {
+        vec![format!("--eig={f}"), "--force".to_string()]
+    })
+}
+
 /// The request for every run case's eigenvalues (T2845).
 pub const ROOTS_METHOD: &str = "volar/roots";
 
@@ -661,8 +672,8 @@ pub const ROOTS_METHOD: &str = "volar/roots";
 /// `volar/run`'s answer: `ok` when a case has eigenvalues, `error` the
 /// command's message or, for the cases that have none, why (`skipped` in the
 /// result). `run_text` and `mass_text` are the companion files' open editors,
-/// as in [`RunOptions`], and so are `section_polars` (T3005) and
-/// `force_options` (T3179).
+/// as in [`RunOptions`], and so are `section_polars` (T3005), `force_options`
+/// (T3179) and `eig` (T3271), of every case.
 pub fn roots(
     cli: Option<&Path>,
     avl: &Path,
@@ -670,6 +681,7 @@ pub fn roots(
     run_text: Option<&str>,
     mass_text: Option<&str>,
     (section_polars, force_options): (bool, &[String]),
+    eig: Option<&str>,
 ) -> Value {
     let mut stale = std::fs::read(avl)
         .map(|disk| volar_io::text::decode(&disk).text != text)
@@ -687,6 +699,7 @@ pub fn roots(
         extra.extend(polars_args(avl));
     }
     extra.extend(force_args(force_options));
+    extra.extend(eig_args(eig));
     let (_, result, stderr) = match volar_json_of(cli, "modes", avl, "all", &extra) {
         Ok(r) => r,
         Err(e) => return failure(e, stale),
@@ -781,9 +794,7 @@ pub fn locus(
         extra.extend(polars_args(avl));
     }
     extra.extend(force_args(force_options));
-    if let Some(eig) = eig {
-        extra.extend([format!("--eig={eig}"), "--force".to_string()]);
-    }
+    extra.extend(eig_args(eig));
     let (_, result, stderr) = match volar_json(cli, "locus", avl, case, &extra) {
         Ok(r) => r,
         Err(e) => return failure(e, stale),

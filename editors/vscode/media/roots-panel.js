@@ -108,8 +108,8 @@ add(
   "options",
   "eig",
   "Save eigenvalue file",
-  "Save the curves' roots as AVL's eigenvalue file, each value of the sweep a run case of its own: Overlay file... lays it over another plot, and so does the D of AVL's MODE menu",
-  () => vscode.postMessage({ type: "eig", ...sweepOf(locus.wanted) }),
+  "Save the roots as AVL's eigenvalue file (the curves' roots with a sweep, each value a run case of its own): Overlay file... lays it over another plot, and so does the D of AVL's MODE menu",
+  () => vscode.postMessage({ type: "eig", ...(curves === null ? {} : sweepOf(locus.wanted)) }),
 );
 /** T2887: the notes on each file's plot. */
 const notes = new Notes(
@@ -270,7 +270,7 @@ function draw() {
     buttons.get("options/overlay").setAttribute("aria-pressed", "true");
   }
   buttons.get("options/svg").hidden = !ready;
-  buttons.get("options/eig").hidden = curves === null;
+  buttons.get("options/eig").hidden = !ready;
   buttons.get("options/animate").hidden = !ready || selected === null;
   element("limits").hidden = !ready;
   points = [];
