@@ -17,7 +17,7 @@ New functions:
 - `volar.loop_margins`: the gain and phase margins of a pitch or yaw damper,
   and whether the airplane is stable with it.
 - `volar.locus`: the root locus over the flight speed, the mass or a damper's
-  gain, a complex column per mode; `trim_each=True` trims every speed again
+  gain, a complex column per mode, and each one's name; `trim_each=True` trims every speed again
   with section polars, and `eig=PATH` also writes AVL's eigenvalue file.
 - `volar.write_eig`: the eigenvalues of answers of `volar.modes`, such as a
   loop over CG places, as AVL's eigenvalue file.

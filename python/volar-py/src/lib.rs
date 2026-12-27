@@ -2041,7 +2041,8 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// `velocity`, `mass` or `gain`, the values given, and `eigenvalues`, a complex128 array of a row per value
 /// and a column per mode, each mode followed from row to row; NaN where a
 /// mode has no eigenvalue in a row (a complex pair that split, or a value
-/// dropped). Give one of `speed`, the speeds at the case's density (with
+/// dropped); `names` has a list per row with each column's mode as
+/// `volar.modes` names it, None where there is none. Give one of `speed`, the speeds at the case's density (with
 /// `level=True` in level flight: each row's density makes the lift equal the
 /// weight at the case's trimmed CL), `mass`, the masses, the inertias
 /// scaled with them (numbers in the units of the .mass file), and `gain`, the
@@ -2206,6 +2207,8 @@ fn locus<'py>(
         "eigenvalues",
         PyArray2::from_vec2(py, &table).map_err(|e| PyValueError::new_err(e.to_string()))?,
     )?;
+    let names: serde_json::Value = rows.iter().map(|r| serde_json::json!(r.names)).collect();
+    d.set_item("names", json_loads(py, &names)?)?;
     if let Some(trims) = trims {
         d.set_item("trims", json_loads(py, &trims)?)?;
     }

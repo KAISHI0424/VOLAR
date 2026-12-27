@@ -3594,7 +3594,7 @@ def same_locus(got, path, *args):
     want = json.loads(out)
     label, roots = list(got)[:2]
     assert label == want["parameter"]
-    assert list(got)[2:] == ["trims"] * ("trims" in want) and got.get("trims") == want.get("trims")
+    assert list(got)[2:] == ["names"] + ["trims"] * ("trims" in want) and got.get("trims") == want.get("trims")
     assert got[label].tolist() == want["series"][label]
     e = got[roots]
     assert roots == "eigenvalues" and e.dtype == complex
@@ -3603,6 +3603,9 @@ def same_locus(got, path, *args):
         for part, values in [("re", e[:, k].real), ("im", e[:, k].imag)]:
             told = [None if np.isnan(x) else x for x in values.tolist()]
             assert told == want["series"][f"{part}{k + 1}"], (args, part, k)
+    # The program has a list per column, volar.locus one per row.
+    assert [list(column) for column in strict_zip(*got["names"])] == want["names"], args
+    assert [[n is None for n in row] for row in got["names"]] == np.isnan(e.real).tolist()
     return int(np.isnan(e.real).sum())
 
 
@@ -3631,8 +3634,12 @@ def test_locus_equals_the_cli(sample):
     ]:
         assert same_locus(volar.locus(path, **kwargs), path, *args) == 0
     # The row at the case's own speed has its modes' eigenvalues.
-    one = volar.locus(path, speed=[at["velocity"]])["eigenvalues"]
+    own = volar.locus(path, speed=[at["velocity"]])
+    one = own["eigenvalues"]
     assert one.shape[0] == 1
+    modes = [(complex(m["re"], m["im"]), m["name"]) for m in volar.modes(path, 1)["modes"]]
+    nearest = [min(modes, key=lambda m: abs(m[0] - x))[1] for x in one[0].tolist()]
+    assert own["names"] == [nearest] and "spiral" in nearest
     want = np.array([complex(e["re"], e["im"]) for e in volar.modes(path, 1)["eigenvalues"]])
     kept = want[np.abs(want) > 1e-6 * np.abs(want).max()]
     assert all(np.abs(one - x).min() <= 1e-9 * np.abs(want).max() for x in kept)

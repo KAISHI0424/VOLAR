@@ -227,7 +227,7 @@ eigenvalues over the flight speed as `volar locus` does (`level=True` in level
 flight), or with `mass=` over the mass, or with `gain=`, `control=` and `state=`
 over the gain of `loop_margins`' damper: `velocity`, `mass` or `gain`, and `eigenvalues`,
 a complex array of a row per value and a column per mode, NaN where a mode has
-none. `plot(e.real, e.imag)` draws the root locus, a line per mode. With
+none, and `names`, a list per row of what mode each column is there. `plot(e.real, e.imag)` draws the root locus, a line per mode. With
 `polars=FILE` and `trim_each=True` each speed is trimmed again, as the polars'
 Reynolds numbers change with it, and `trims` says what each trim read of them.
 `eig="locus.eig"` also writes the rows as AVL's eigenvalue file, a run case per
