@@ -183,7 +183,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 159);
+    assert_eq!(list.len(), 161);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -1044,6 +1044,31 @@ fn yaw_damper(page: &str, dir: &Path) {
     let fast = said(&format!("{locus} --loop r=0:-1:11 --washout 0.3"));
     assert_eq!(goes(&fast), [] as [String; 0]);
     assert!(fast.contains("# the Dutch roll: level 2 (acceptable) from 0.000000e0 to -1.000000e0"));
+
+    // T3355: what is left of a gust's yaw and roll rates.
+    let gust = "volar response b737.avl --gust v --step 10 --degrees --time 20";
+    let left = |more: &str| {
+        let v = said(&format!("{gust}{more} --json"));
+        let v: serde_json::Value = serde_json::from_str(&v).unwrap();
+        let column = |c: &str| -> Vec<f64> {
+            let cells = v["series"][c].as_array().unwrap();
+            cells.iter().map(|x| x.as_f64().unwrap()).collect()
+        };
+        let t = column("t");
+        ["r_deg", "p_deg"].map(|c| {
+            let late = column(c).into_iter().zip(&t).filter(|(_, t)| **t >= 5.95);
+            late.fold(0.0, |m: f64, (x, _)| m.max(x.abs()))
+        })
+    };
+    let (alone, damped) = (left(""), left(" --damper rudder:r=-0.5 --washout 4"));
+    let page_line = page.replace('\n', " ");
+    for want in [
+        format!("up to {:.2} degrees per second without", alone[0]),
+        format!("rolls at up to {:.2} (`p_deg`)", alone[1]),
+        format!("With it that is {:.2} and {:.2}.", damped[0], damped[1]),
+    ] {
+        assert!(page_line.contains(&want), "{want}");
+    }
 
     // The Dutch roll's damping ratio and level at the gains of a sweep.
     let rolls = |sweep: &str| -> Vec<(f64, String)> {

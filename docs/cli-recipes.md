@@ -1284,6 +1284,18 @@ all the way to a gain of -1. The table has one mode more now, the filter's own, 
 a line under it says which one that is. `volar bode --loop` takes the same filter for
 the margins of the damper.
 
+What the damper does for the airplane shows in a side gust, here of 10 m/s, with it
+and without it:
+
+```console
+$ volar response b737.avl --gust v --step 10 --degrees --time 20
+$ volar response b737.avl --gust v --step 10 --degrees --time 20 --damper rudder:r=-0.5 --washout 4
+```
+
+From the sixth second on the airplane still yaws at up to 0.72 degrees per second
+without the damper (`r_deg`), and rolls at up to 1.65 (`p_deg`). With it that is 0.05 and
+0.33.
+
 The same command answers for a pitch damper, `--control elevator --loop q=...`, and
 for the center of gravity, `--cg`. Over a speed, see first which limit to believe
 ([dynamics.md](dynamics.md#which-speed-limit-to-believe)).

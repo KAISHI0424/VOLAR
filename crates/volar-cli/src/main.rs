@@ -828,6 +828,8 @@ fn run(cli: Cli) -> ExitCode {
             gust,
             step,
             doublet,
+            damper,
+            washout,
             time,
             dt,
             degrees,
@@ -851,6 +853,12 @@ fn run(cli: Cli) -> ExitCode {
                 step,
                 doublet,
                 range: (time, dt),
+                damper: damper.map(|(control, state, gain)| response::DamperAsked {
+                    control,
+                    state,
+                    gain,
+                    washout,
+                }),
             };
             response::run(
                 (&file, run.as_deref()),

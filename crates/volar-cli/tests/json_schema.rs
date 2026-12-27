@@ -4337,11 +4337,30 @@ fn response_outputs() {
         &[][..],
         &["--degrees"][..],
         &["--polars", "test.polars"][..],
+        &["--damper", "elevator:q=-0.5"][..],
+        &[
+            "--damper",
+            "elevator:theta=0.25",
+            "--washout",
+            "2",
+            "--degrees",
+        ][..],
     ] {
         let args = [&base[..], extra].concat();
         let csv = run(&args);
         let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
         assert_eq!(check_against(&v, &s), None, "{extra:?}");
+        // T3355: the damper as given.
+        let damper = match extra {
+            ["--damper", "elevator:q=-0.5"] => {
+                json!({ "control": "elevator", "state": "q", "gain": -0.5 })
+            }
+            ["--damper", ..] => json!({
+                "control": "elevator", "state": "theta_deg", "gain": 0.25, "washout": 2.0,
+            }),
+            _ => Value::Null,
+        };
+        assert_eq!(v["damper"], damper, "{extra:?}");
         assert_eq!(v["file"], json!("test.avl"));
         assert_eq!(v["case"], json!(1));
         let mut lines = csv.lines();

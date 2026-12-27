@@ -771,6 +771,9 @@ values by name, the CSV's numbers bit for bit. With `--design NAME=VAL`
 (T3030), `designs` holds every design variable of the model with its value.
 With `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T3177),
 `force_options` is that of `volar solve --json`.
+With `--damper` (T3355), `damper` holds its `control`, its `state` (a name of
+`columns`), its `gain` and, with `--washout`, the filter's time constant
+`washout` in seconds.
 `no_apparent_mass` is `true`, and there, only when no mass file was read (not
 with `--approximate`): the system leaves out the air's apparent mass, as
 AVL's does (T3138).

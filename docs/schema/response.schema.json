@@ -48,6 +48,35 @@
       "type": "object",
       "additionalProperties": {"type": "number"}
     },
+    "damper": {
+      "description": "Only with --damper (T3355): the damper at work, whose control moves by minus gain times the state",
+      "type": "object",
+      "properties": {
+        "control": {
+          "description": "The control that it moves, by its name in the .avl file",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state that it feels, as columns names it",
+          "enum": ["u", "w", "q", "theta", "v", "p", "r", "phi", "x", "y", "z", "psi", "q_deg", "theta_deg", "p_deg", "r_deg", "phi_deg", "psi_deg"]
+        },
+        "gain": {
+          "description": "The gain as given: the control's degrees per unit of the state",
+          "type": "number"
+        },
+        "washout": {
+          "description": "Only with --washout: the time constant of the washout filter in the loop, in seconds",
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "control",
+        "state",
+        "gain"
+      ],
+      "additionalProperties": false
+    },
     "columns": {
       "oneOf": [
         {

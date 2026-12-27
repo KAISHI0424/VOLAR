@@ -179,6 +179,10 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar response plane.avl --control flap --step 1` | plane.avl has no control named flap | 1 |
 | `volar response design.avl --control elevator --step 1 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar response plane.avl --gust w` | --step is missing | 2 |
+| `volar response plane.avl --gust v --step 1 --damper rudder:r=-0.5 --washout 2` | Prints the time history after a side gust with a yaw damper at work | 0 |
+| `volar response plane.avl --gust v --step 1 --damper flap:r=-0.5` | plane.avl has no control named flap | 1 |
+| `volar response plane.avl --gust v --step 1 --damper rudder:q=-0.5` | The rudder does not move the pitch rate, so there is no loop | 1 |
+| `volar response plane.avl --gust v --step 1 --damper r=-0.5` | The control's name is missing | 2 |
 | `volar bode plane.avl --control elevator` | Prints the gain and phase of run case 1's states to a sine of the elevator, as CSV | 0 |
 | `volar bode plane.avl --control elevator --summary` | Prints each state's largest gain and bandwidth instead | 0 |
 | `volar bode plane.avl --control elevator --loop q=-0.5` | Prints the gain and phase margins of a pitch damper's loop instead | 0 |

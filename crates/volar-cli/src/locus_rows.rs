@@ -68,7 +68,8 @@ impl GainSweep {
 
     /// The control's degrees per unit of the system's state, radians for an
     /// angle or a rate, at the gain `gain`.
-    fn per_unit(&self, gain: f64) -> f64 {
+    #[must_use]
+    pub fn per_unit(&self, gain: f64) -> f64 {
         if self.degrees && ANGLE_STATES.contains(&self.state) {
             gain.to_degrees()
         } else {

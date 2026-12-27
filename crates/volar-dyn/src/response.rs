@@ -83,36 +83,37 @@ pub fn expm(m: &Mat<f64>) -> Mat<f64> {
 /// The state response `x(t)` at each of `times` to a step of the controls
 /// `u` (one value per control, the columns of `b`) applied at `t = 0` from
 /// `x = 0`: `x(t) = integral_0^t exp(A s) ds B u`, taken from the
-/// exponential of the bordered matrix `[[A, B u], [0, 0]] t`.
+/// exponential of the bordered matrix `[[A, B u], [0, 0]] t`. The system is
+/// the airplane's or one with more states ([`washed_loop`]).
 ///
 /// # Panics
-/// When `b` does not have `NSYS` rows or a row's length differs from `u`'s.
+/// When `b` does not have a row per state or a row's length differs from `u`'s.
 #[must_use]
-pub fn step_response(
-    a: &[[f64; NSYS]; NSYS],
+pub fn step_response<const N: usize>(
+    a: &[[f64; N]; N],
     b: &[Vec<f64>],
     u: &[f64],
     times: &[f64],
-) -> Vec<[f64; NSYS]> {
-    assert_eq!(b.len(), NSYS, "b needs one row per state");
-    let bu: [f64; NSYS] = std::array::from_fn(|i| {
+) -> Vec<[f64; N]> {
+    assert_eq!(b.len(), N, "b needs one row per state");
+    let bu: [f64; N] = std::array::from_fn(|i| {
         assert_eq!(b[i].len(), u.len(), "b row {i} and u differ in length");
         b[i].iter().zip(u).map(|(x, y)| x * y).sum()
     });
     times
         .iter()
         .map(|&t| {
-            let m = Mat::<f64>::from_fn(NSYS + 1, NSYS + 1, |i, j| {
-                if i == NSYS {
+            let m = Mat::<f64>::from_fn(N + 1, N + 1, |i, j| {
+                if i == N {
                     0.0
-                } else if j == NSYS {
+                } else if j == N {
                     bu[i] * t
                 } else {
                     a[i][j] * t
                 }
             });
             let e = expm(&m);
-            std::array::from_fn(|i| e[(i, NSYS)])
+            std::array::from_fn(|i| e[(i, N)])
         })
         .collect()
 }
@@ -125,16 +126,16 @@ pub fn step_response(
 /// # Panics
 /// As [`step_response`].
 #[must_use]
-pub fn doublet_response(
-    a: &[[f64; NSYS]; NSYS],
+pub fn doublet_response<const N: usize>(
+    a: &[[f64; N]; N],
     b: &[Vec<f64>],
     u: &[f64],
     half: f64,
     times: &[f64],
-) -> Vec<[f64; NSYS]> {
-    let step = |t: f64| -> [f64; NSYS] {
+) -> Vec<[f64; N]> {
+    let step = |t: f64| -> [f64; N] {
         if t <= 0.0 {
-            [0.0; NSYS]
+            [0.0; N]
         } else {
             step_response(a, b, u, &[t])[0]
         }
@@ -1073,6 +1074,75 @@ pub fn washed_loop(
     washed[NSYS][state] = 1.0 / t;
     washed[NSYS][NSYS] = -1.0 / t;
     washed
+}
+
+/// A damper at work in a time response (T3355): a control that moves by minus
+/// `gain` times a state, the loop of [`closed_loop`], or of [`washed_loop`]
+/// with a washout filter in it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Damper {
+    /// The state that it feels, SYSMAT's index.
+    pub state: usize,
+    /// The control that it moves, a column of the system's `B`.
+    pub control: usize,
+    /// The control's units per unit of the state (radians for an angle).
+    pub gain: f64,
+    /// The time constant of the washout filter, in seconds.
+    pub washout: Option<f64>,
+}
+
+impl Damper {
+    /// The airplane's states at each of `times` with this damper at work, from
+    /// rest: the [`step_response`] to `u` or, with `half`, the
+    /// [`doublet_response`]. `inputs` has the columns that `u` belongs to: the
+    /// system's own `b`, or its [`gust_inputs`], which must be those of the
+    /// airplane without the damper, as a damper feels how the airplane moves
+    /// and not how the air does. `u` comes on top of what the damper does to
+    /// its control.
+    ///
+    /// A `gain` of zero is the airplane alone, bit for bit.
+    ///
+    /// # Panics
+    /// As [`step_response`] and [`washed_loop`].
+    #[must_use]
+    pub fn response(
+        &self,
+        (a, b): (&[[f64; NSYS]; NSYS], &[Vec<f64>]),
+        (inputs, u): (&[Vec<f64>], &[f64]),
+        half: Option<f64>,
+        times: &[f64],
+    ) -> Vec<[f64; NSYS]> {
+        let at = (self.state, self.control);
+        match self.washout {
+            _ if self.gain == 0.0 => moved(a, inputs, u, half, times),
+            None => moved(&closed_loop(a, b, at, self.gain), inputs, u, half, times),
+            Some(t) => {
+                let washed = washed_loop(a, b, at, self.gain, t);
+                // The input does not reach the filter's own state.
+                let mut inputs = inputs.to_vec();
+                inputs.push(vec![0.0; u.len()]);
+                moved(&washed, &inputs, u, half, times)
+                    .iter()
+                    .map(|x| std::array::from_fn(|i| x[i]))
+                    .collect()
+            }
+        }
+    }
+}
+
+/// The [`doublet_response`] where there is a `half`, else the
+/// [`step_response`].
+fn moved<const N: usize>(
+    a: &[[f64; N]; N],
+    b: &[Vec<f64>],
+    u: &[f64],
+    half: Option<f64>,
+    times: &[f64],
+) -> Vec<[f64; N]> {
+    match half {
+        Some(half) => doublet_response(a, b, u, half, times),
+        None => step_response(a, b, u, times),
+    }
 }
 
 /// A mode is outside a loop when the loop's gain moves its eigenvalue by less

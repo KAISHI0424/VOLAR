@@ -1628,6 +1628,24 @@ pub enum Command {
         /// its negative for HALF seconds, then zero
         #[arg(long, value_name = "HALF", value_parser = positive, conflicts_with = "gust")]
         doublet: Option<f64>,
+        /// Put a damper to work, the loop of volar bode --loop: besides the
+        /// input, CONTROL (its name in the .avl file) moves by minus GAIN
+        /// times this state (u, w, q, theta, v, p, r, phi, x, y, z or psi; an
+        /// angle or rate in degrees with --degrees, else in radians), such as
+        /// rudder:r=-20. A gain of zero is the airplane alone. The damper
+        /// feels how the airplane moves, not how the air of --gust does
+        #[arg(
+            long,
+            value_name = "CONTROL:STATE=GAIN",
+            value_parser = damper_arg,
+            allow_hyphen_values = true
+        )]
+        damper: Option<(String, usize, f64)>,
+        /// With --damper: a washout filter in its loop, T s / (T s + 1) with
+        /// this time constant T in seconds, as for volar locus: the damper
+        /// lets a lasting state through
+        #[arg(long, value_name = "T", value_parser = positive, requires = "damper")]
+        washout: Option<f64>,
         /// The last time, seconds
         #[arg(long, value_name = "END", default_value_t = 10.0, value_parser = positive)]
         time: f64,
@@ -2659,6 +2677,32 @@ fn loop_arg(s: &str) -> Result<(usize, f64), String> {
         Ok(_) => Err("must be STATE=GAIN: a gain of zero makes no loop".into()),
         Err(_) => Err(format!(
             "must be STATE=GAIN: {gain:?} is not a finite number"
+        )),
+    }
+}
+
+/// `CONTROL:STATE=GAIN`, for `volar response --damper` (T3355): the control's
+/// name, the state's index and the gain, which may be zero.
+fn damper_arg(s: &str) -> Result<(String, usize, f64), String> {
+    let parts = s
+        .rsplit_once('=')
+        .and_then(|(at, gain)| at.rsplit_once(':').map(|(name, state)| (name, state, gain)));
+    let Some((control, name, gain)) = parts else {
+        return Err("must be CONTROL:STATE=GAIN, such as rudder:r=-20".into());
+    };
+    if control.is_empty() {
+        return Err("must be CONTROL:STATE=GAIN: the control's name is missing".into());
+    }
+    let Some(state) = state_index(name) else {
+        return Err(format!(
+            "must be CONTROL:STATE=GAIN: {name:?} is none of {}",
+            volar_dyn::response::CSV_HEADER[1..].join(", ")
+        ));
+    };
+    match finite(gain) {
+        Ok(k) => Ok((control.to_string(), state, k)),
+        Err(_) => Err(format!(
+            "must be CONTROL:STATE=GAIN: {gain:?} is not a finite number"
         )),
     }
 }

@@ -10,12 +10,12 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, session_systems_model, times};
+use volar_cli::locus_rows::GainSweep;
 use volar_cli::names::no_control;
 use volar_dyn::response::{
-    ANGLE_STATES, BodePoint, BodeSummary, CSV_HEADER, CSV_HEADER_DEG, LoopMargins, bode,
-    bode_summary, closed_loop_mode, decibels, doublet_response, gust_inputs, gust_response,
-    loop_margins, response_csv, response_csv_degrees, step_response, washed_loop_margins,
-    washed_loop_mode,
+    ANGLE_STATES, BodePoint, BodeSummary, CSV_HEADER, CSV_HEADER_DEG, Damper, LoopMargins, bode,
+    bode_summary, closed_loop_mode, decibels, doublet_response, gust_inputs, loop_margins,
+    response_csv, response_csv_degrees, step_response, washed_loop_margins, washed_loop_mode,
 };
 use volar_dyn::sysmat::{NSYS, ip};
 use volar_io::case::RunFile;
@@ -45,6 +45,8 @@ pub enum Asked {
         doublet: Option<f64>,
         /// The last time and the time step, seconds.
         range: (f64, f64),
+        /// A damper at work (T3355).
+        damper: Option<DamperAsked>,
     },
     /// `volar bode` (T3054): the gain and phase of a sine of each frequency
     /// (rad/s), the gain in decibels with `db`.
@@ -56,6 +58,19 @@ pub enum Asked {
         /// What is written of them.
         what: Frequencies,
     },
+}
+
+/// `volar response --damper` (T3355).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DamperAsked {
+    /// The name of the control that it moves.
+    pub control: String,
+    /// The state that it feels.
+    pub state: usize,
+    /// Its gain, the state in the table's units.
+    pub gain: f64,
+    /// The time constant of the washout filter in its loop, in seconds.
+    pub washout: Option<f64>,
 }
 
 /// What `volar bode` writes.
@@ -151,6 +166,24 @@ pub fn run(
         },
         Input::Gust(_) => None,
     };
+    let damper = match asked {
+        Asked::Time {
+            damper: Some(d), ..
+        } => match controls.iter().position(|c| *c == d.control) {
+            Some(column) => Some(GainSweep {
+                control: column,
+                state: d.state,
+                gains: vec![d.gain],
+                degrees,
+                washout: d.washout,
+            }),
+            None => {
+                let msg = no_control(&name, &d.control, &controls);
+                return fail(format!("--damper: {msg}"));
+            }
+        },
+        _ => None,
+    };
     if let LagModel::Named(names) = lag
         && let Err(e) = volar_cli::names::lag_pairs(&name, &loaded.mesh, names)
     {
@@ -232,27 +265,55 @@ pub fn run(
     }
     // The part of the JSON that is `volar bode --summary`'s or `--loop`'s own.
     let mut summed = None;
+    // `volar response --damper`'s own part (T3355).
+    let mut damped = None;
     let csv = match asked {
         Asked::Time {
             step,
             doublet,
             range: (end, dt),
+            damper: _,
         } => {
             let t = times(*end, *dt);
-            let states = match (input, control) {
-                (Input::Gust(axis), _) => {
-                    let mut g = [0.0; 3];
-                    g[*axis] = *step;
-                    gust_response(&system.a, g, &t)
-                }
-                (_, control) => {
-                    let mut u = vec![0.0; system.b[0].len()];
-                    u[control.expect("the control was found above")] = *step;
-                    match doublet {
-                        Some(half) => doublet_response(&system.a, &system.b, &u, *half, &t),
-                        None => step_response(&system.a, &system.b, &u, &t),
+            let (inputs, column) = match (input, control) {
+                (Input::Gust(axis), _) => (gust_inputs(&system.a), *axis),
+                (_, control) => (
+                    system.b.clone(),
+                    control.expect("the control was found above"),
+                ),
+            };
+            let mut u = vec![0.0; inputs[0].len()];
+            u[column] = *step;
+            let states = match (&damper, doublet) {
+                (Some(d), _) => {
+                    if !d.is_loop(&system) {
+                        return fail(format!(
+                            "{name}: --damper: the control {:?} does not move {}, so there is \
+                             no loop",
+                            controls[d.control],
+                            d.state_name()
+                        ));
                     }
+                    let gain = d.gains[0];
+                    let at_work = Damper {
+                        state: d.state,
+                        control: d.control,
+                        gain: d.per_unit(gain),
+                        washout: d.washout,
+                    };
+                    let mut own = serde_json::json!({
+                        "control": controls[d.control],
+                        "state": d.state_name(),
+                        "gain": gain,
+                    });
+                    if let Some(t) = d.washout {
+                        own["washout"] = serde_json::json!(t);
+                    }
+                    damped = Some(own);
+                    at_work.response((&system.a, &system.b), (&inputs, &u), *doublet, &t)
                 }
+                (None, Some(half)) => doublet_response(&system.a, &inputs, &u, *half, &t),
+                (None, None) => step_response(&system.a, &inputs, &u, &t),
             };
             if degrees {
                 response_csv_degrees(&t, &states)
@@ -333,6 +394,9 @@ pub fn run(
         v["file"] = serde_json::Value::String(name);
         v["run"] = serde_json::Value::String(loaded.run_name.clone());
         v["case"] = serde_json::json!(case);
+        if let Some(own) = damped {
+            v["damper"] = own;
+        }
         if !designs.is_empty() {
             v["designs"] = loaded.designs_json();
         }
