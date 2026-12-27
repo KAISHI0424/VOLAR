@@ -684,18 +684,26 @@ export const BY_SURFACE_TABLE = "Derivatives by surface";
 /** T3274: the derivatives of that table: what makes an airplane stable and damps it, about each axis. */
 const BY_SURFACE = ["CLa", "Cma", "Cmq", "CYb", "Clb", "Cnb", "Clp", "Cnr"] as const;
 
-/** T3274: the `by_surface` of `volar derivs --by-surface` (T3272): a row per surface and body, and their sum, the listing's own. */
-function bySurfaceTable(parts: Json[], total: Json, num: (v: unknown, d: number) => string): Table {
-  const row = (name: string, of: Json) => [
-    name,
-    ...BY_SURFACE.map((k) => num(Math.abs(Number(of[k])) < 5e-7 ? 0 : of[k], 6)),
-  ];
+/**
+ * T3274: the `by_surface` of `volar derivs --by-surface` (T3272), `d` being
+ * its answer's case: a row per surface and body, and their sum, the listing's
+ * own. T3276: and how far aft each part moves the neutral point.
+ */
+function bySurfaceTable(d: Json, cref: number, num: (v: unknown, d: number) => string): Table {
+  const cell = (v: unknown, digits: number) => num(Math.abs(Number(v)) < 0.5 * 10 ** -digits ? 0 : v, digits);
+  const row = (name: string, of: Json, moves: string) => [name, ...BY_SURFACE.map((k) => cell(of[k], 6)), moves];
+  const parts = (d.by_surface as Json[]).map((p) => {
+    const [whole, without] = [d.neutral_point, p.neutral_point_without];
+    const known = typeof whole === "number" && typeof without === "number";
+    return row(String(p.name), obj(p.derivatives), known ? cell((100 * (whole - without)) / cref, 2) : "-");
+  });
   return {
     title: BY_SURFACE_TABLE,
-    columns: ["", ...BY_SURFACE],
-    rows: [...parts.map((p) => row(String(p.name), obj(p.derivatives))), row("all of them", total)],
+    columns: ["", ...BY_SURFACE, "Xnp % Cref"],
+    rows: [...parts, row("all of them", obj(d.derivatives), "")],
     caption:
-      "What each surface (with its mirror image) and each body adds: a negative Cma and a positive Cnb turn the airplane back into the wind, and Cmq, Clp and Cnr are the damping " +
+      "What each surface (with its mirror image) and each body adds: a negative Cma and a positive Cnb turn the airplane back into the wind, and Cmq, Clp and Cnr are the damping. " +
+      "The last column is how far aft the part's CLa and Cma move the neutral point, in percent of the chord " +
       "(volar derivs --by-surface has every derivative)",
   };
 }
@@ -1150,7 +1158,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       ],
     });
     if (Array.isArray(d.by_surface)) {
-      tables.push(bySurfaceTable(d.by_surface as Json[], der, num));
+      tables.push(bySurfaceTable(d, Number(obj(c.reference).Cref), num));
     }
   }
   const m = obj((obj((a as unknown as Json).modes).cases as unknown[] | undefined)?.[0]);

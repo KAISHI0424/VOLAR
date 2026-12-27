@@ -352,17 +352,26 @@ test("T3274: what each surface and body adds to the derivatives, and the listing
   type Slopes = Record<string, number>;
   type Case = { derivatives: Slopes; by_surface?: { name: string; derivatives: Slopes }[] };
   const columns = ["CLa", "Cma", "Cmq", "CYb", "Clb", "Cnb", "Clp", "Cnr"];
-  for (const [name, parts] of [
-    ["bd", ["WING", "Horizontal tail", "Vertical tail", "Fuse pod"]],
-    ["b737", ["Wing", "Stab", "Fin", "Fuselage H", "Fuselage V Bottom", "Fuselage V Top", "Nacelle"]],
-  ] as [string, string[]][]) {
+  for (const [name, parts, moves] of [
+    ["bd", ["WING", "Horizontal tail", "Vertical tail", "Fuse pod"], ["-344.22", "20.49", "0.00", "-0.21"]],
+    [
+      "b737",
+      ["Wing", "Stab", "Fin", "Fuselage H", "Fuselage V Bottom", "Fuselage V Top", "Nacelle"],
+      ["-61.21", "63.59", "0.00", "-30.86", "0.00", "0.00", "-10.74"],
+    ],
+  ] as [string, string[], string[]][]) {
     const answer = load(name);
     const one = (answer as unknown as { derivatives: { cases: Case[] } }).derivatives.cases[0];
     const { tables } = resultTables(answer, 1);
     const at = tables.findIndex((t) => t.title === BY_SURFACE_TABLE);
     assert.strictEqual(tables[at - 1].title, "Stability");
     const t = tables[at];
-    assert.deepStrictEqual(t.columns, ["", ...columns]);
+    assert.deepStrictEqual(t.columns, ["", ...columns, "Xnp % Cref"]);
+    // T3276: the percentages of the program's text.
+    assert.deepStrictEqual(
+      t.rows.map((r) => r[9]),
+      [...moves, ""],
+    );
     assert.deepStrictEqual(
       t.rows.map((r) => r[0]),
       [...parts, "all of them"],
@@ -384,6 +393,15 @@ test("T3274: what each surface and body adds to the derivatives, and the listing
       const row = st?.rows.find((r) => r[0] === key.slice(0, 2));
       assert.ok(row?.includes(cells.at(-1) ?? ""), `${name} ${key}: ${cells.at(-1)}`);
     });
+    // Without a neutral point, or none without the part (an airplane with one surface): "-".
+    const other = structuredClone(answer) as unknown as { derivatives: { cases: Record<string, unknown>[] } };
+    const odd = other.derivatives.cases[0];
+    const of = () => resultTables(other as unknown as RunAnswer, 1).tables[at].rows.map((r) => r[9]);
+    const [first, ...rest] = odd.by_surface as object[];
+    odd.by_surface = [{ ...first, neutral_point_without: null }, ...rest];
+    assert.deepStrictEqual(of(), ["-", ...moves.slice(1), ""]);
+    odd.neutral_point = null;
+    assert.deepStrictEqual(of(), [...moves.map(() => "-"), ""]);
     // An answer without the parts (an older program's) has no such table.
     delete one.by_surface;
     const without = resultTables(answer, 1).tables.map((x) => x.title);
@@ -791,7 +809,7 @@ test("b737 CSV: the heading, then one block per table with its headings", () => 
     ["Stability derivatives (ST)", ",alpha,beta,roll rate p,pitch rate q,yaw rate r"],
     ['"Control derivatives (ST, per degree)"', ",CL,CD,CY,Cl,Cm,Cn,CDff,e"],
     ["Stability", ",value"],
-    [BY_SURFACE_TABLE, ",CLa,Cma,Cmq,CYb,Clb,Cnb,Clp,Cnr"],
+    [BY_SURFACE_TABLE, ",CLa,Cma,Cmq,CYb,Clb,Cnb,Clp,Cnr,Xnp % Cref"],
   ]);
   // Every row, cell for cell (no row cell of b737 needs quotes).
   blocks.forEach((b, i) => {
