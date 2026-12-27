@@ -2730,6 +2730,30 @@ impl Pick {
     }
 }
 
+/// The refusal ([`SweepFileError::Column`]) of every `[output]` column of
+/// `sweep` that is none of those a sweep knows, in the file's order (T3256).
+/// A run stops at the first.
+#[must_use]
+pub fn column_refusals(sweep: &volar_io::sweep::SweepFile) -> Vec<SweepFileError> {
+    let (past, errors) = ([PAST_MCR], MESH_ERRORS);
+    let known = [
+        &OUTPUTS[..],
+        &DERIVATIVES,
+        &PRINTED_MOMENTS,
+        &past,
+        &errors,
+        &MODE_COLUMNS,
+    ]
+    .concat();
+    (sweep.columns.iter().zip(&sweep.column_lines))
+        .filter(|(name, _)| !known.contains(&name.as_str()))
+        .map(|(name, &line)| SweepFileError::Column {
+            name: name.clone(),
+            line,
+        })
+        .collect()
+}
+
 /// The `[output]` columns ([`OUTPUTS`] when none are given) and where each
 /// comes from.
 fn output_columns(

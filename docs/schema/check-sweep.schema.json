@@ -42,7 +42,7 @@
     },
     "errors": {
       "type": "array",
-      "description": "T3078: error, and then every other refused [[parameter]] and [[derived]] table; empty when every check passes.",
+      "description": "T3078: error, and then every other refused [[parameter]] and [[derived]] table, sensitivity, lag pair and output column; empty when every check passes.",
       "items": {
         "$ref": "#/$defs/refusal"
       }

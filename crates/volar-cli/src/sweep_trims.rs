@@ -140,16 +140,26 @@ pub fn dropped_trims(sweep: &SweepFile, model: &Path, run: &Path) -> Vec<(String
 /// Every refusal of the sweep file at `path` (T3078), each as `line N: ...`:
 /// `first`, which `volar sweep` stops with, then every other refused
 /// parameter, `[[derived]]` table, sensitivity and lag pair
-/// ([`volar_io::sweep::sweep_refusals`]).
+/// ([`volar_io::sweep::sweep_refusals`]) and unknown output column (T3256,
+/// [`volar_aero::sweep::column_refusals`]), by line.
 #[must_use]
 pub fn every_refusal(path: &Path, first: String) -> Vec<String> {
     let dir = path.parent().unwrap_or(Path::new(""));
-    let others = std::fs::read(path).map_or(Vec::new(), |bytes| {
-        volar_io::sweep::sweep_refusals(&String::from_utf8_lossy(&bytes), Some(dir))
-    });
+    let text = std::fs::read(path).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
+    let refused = volar_io::sweep::sweep_refusals(&text, Some(dir));
+    let mut others: Vec<(usize, String)> =
+        refused.iter().map(|e| (e.line, e.to_string())).collect();
+    if let Some(sweep) = volar_io::sweep::readable_tables(&text) {
+        for e in volar_aero::sweep::column_refusals(&sweep) {
+            if let volar_aero::sweep::SweepFileError::Column { line, .. } = &e {
+                others.push((*line, e.to_string()));
+            }
+        }
+    }
+    others.sort_by_key(|(line, _)| *line);
     let mut all = vec![first];
-    for e in others {
-        let e = e.to_string();
+    for (_, e) in others {
         if !all.contains(&e) {
             all.push(e);
         }

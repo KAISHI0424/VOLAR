@@ -104,7 +104,7 @@ with the parameter's line. `sweep_file_csv` solves the bound points
 (as `solve_grid` does, design changes sharing the setups: T1280, `sweep_design_count.rs`) and writes one row per
 point: the parameters' values, the `[output]` columns (any of `OUTPUTS`
 and `DERIVATIVES`, `OUTPUTS` when none are given) and `error`; an unknown
-column gives a `SweepFileError`. `PRINTED_MOMENTS` (T2595: `Cl_std`,
+column gives a `SweepFileError`, and `column_refusals` (T3256) lists every one. `PRINTED_MOMENTS` (T2595: `Cl_std`,
 `Cl_stab`, `Cn_std`, `Cn_stab`) are the roll and yaw moments as AVL's `FT`
 listing prints them, since `OUTPUTS`' `Cl` and `Cn` are about the
 geometry's axes; `printed_moments` gives them for a solved state

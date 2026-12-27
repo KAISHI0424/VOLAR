@@ -309,6 +309,44 @@ fn every_refused_table_has_a_line() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T3256: each output column that no sweep has gets its line, in the words
+/// the run stops with at the first, among the other refusals.
+#[test]
+fn every_unknown_column_has_a_line() {
+    let dir = folder("columns");
+    let more = "columns = [\n  \"CL\",\n  \"foo\",\n  \"CLa\",\n  \"Cmm\",\n]\nsensitivities = [\"Srf\"]\n";
+    let text = BASE.replace("columns = [\"CL\"]\n", more);
+    std::fs::write(dir.join("s.toml"), &text).unwrap();
+    let line_of = |s: &str| 1 + text.lines().position(|l| l.contains(s)).unwrap();
+    let column = |name: &str| {
+        let line = line_of(&format!("\"{name}\""));
+        let name = name.to_string();
+        volar_aero::sweep::SweepFileError::Column { name, line }.to_string()
+    };
+    let (foo, cmm) = (column("foo"), column("Cmm"));
+    assert!(
+        foo.starts_with(&format!("line {}: ", line_of("foo"))),
+        "{foo}"
+    );
+    let lines = |who: &str, dry: &[&str]| -> Vec<String> {
+        let (code, out, err) = volar(&dir, &[&[who, "s.toml"], dry].concat());
+        assert_eq!((code, out.as_str()), (Some(1), ""), "{err}");
+        let start = format!("volar {who}: ");
+        (err.lines())
+            .map(|l| l.strip_prefix(&start).unwrap().to_string())
+            .collect()
+    };
+    let srf = format!("line {}: ", line_of("Srf"));
+    for (who, dry) in [("check", &[][..]), ("sweep", &["--dry-run"])] {
+        let all = lines(who, dry);
+        assert_eq!(all[..2], [&*foo, &cmm], "{who}");
+        assert!(all[2].starts_with(&srf) && all[2].contains("`Srf`"));
+        assert_eq!(all.len(), 3, "{all:?}");
+    }
+    assert_eq!(lines("sweep", &[]), [&*foo]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T3251: header values that the run case holds its own of, sensitivities
 /// and lag pairs to nothing are all told too, by the check and the dry run,
 /// after what the run stops with; a file with one of them has that one line.
