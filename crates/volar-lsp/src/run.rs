@@ -613,13 +613,13 @@ fn volar_json_of(
     case: &str,
     extra: &[String],
 ) -> Result<(bool, Value, String), String> {
-    let out = Command::new(cli)
-        .arg(command)
+    let mut run = Command::new(cli);
+    run.arg(command)
         .arg(avl)
         .args(["--case", case, "--json", "--quiet"])
         .args(extra)
-        .current_dir(avl.parent().unwrap_or(Path::new(".")))
-        .output()
+        .current_dir(avl.parent().unwrap_or(Path::new(".")));
+    let out = crate::program::output(&mut run)
         .map_err(|e| format!("can't run {}: {e}", cli.display()))?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr).trim_end().to_string();

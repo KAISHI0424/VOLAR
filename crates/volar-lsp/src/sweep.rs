@@ -3890,15 +3890,15 @@ fn summary_answer(
     let Some(cli) = cli else {
         return answer(Some(&csv), Value::Null, Some(crate::run::NO_CLI.into()));
     };
-    let out = match std::process::Command::new(cli)
+    let mut command = std::process::Command::new(cli);
+    command
         .arg("sweep")
         .arg("--summary")
         .arg(&csv)
         .arg("--json")
         .args(more)
-        .current_dir(dir)
-        .output()
-    {
+        .current_dir(dir);
+    let out = match crate::program::output(&mut command) {
         Ok(o) => o,
         Err(e) => {
             let msg = format!("can't run {}: {e}", cli.display());
@@ -4016,6 +4016,7 @@ pub fn sweep_rerun(cli: Option<&std::path::Path>, text: &str, path: &std::path::
         if json {
             c.arg("--json");
         }
+        // Not `program::output`: ended while it writes, it would leave half a CSV.
         c.output()
     };
     let mut out = run(true);

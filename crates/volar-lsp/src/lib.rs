@@ -29,6 +29,7 @@ pub mod links;
 pub mod mass;
 pub mod model;
 pub mod outline;
+pub mod program;
 pub mod run;
 pub mod sensitivities;
 pub mod side_file;
@@ -119,7 +120,7 @@ pub const CHECK_METHOD: &str = "volar/checkFiles";
 
 /// The server's state: the open documents and the messages waiting to go
 /// to the client.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Server {
     documents: HashMap<Uri, (Document, String)>,
     /// Notifications for the client (diagnostics, log messages); drained by
@@ -486,37 +487,6 @@ impl Server {
                 }
             }
             _ => {}
-        }
-    }
-
-    /// T3377: what a `volar/sweepSensitivities` request asks for, or its
-    /// answer when there is nothing to run: an error for wrong parameters,
-    /// `null` for a document that is not an open sweep file.
-    fn sensitivities_asked(&self, r: &Request) -> Result<sensitivities::Asked, Response> {
-        let bad = || {
-            Response::new_err(
-                r.id.clone(),
-                ErrorCode::InvalidParams as i32,
-                "bad volar/sweepSensitivities parameters".to_string(),
-            )
-        };
-        let doc = r.params.get("textDocument").cloned().unwrap_or_default();
-        let doc = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(doc);
-        let uri = doc.map_err(|_| bad())?.uri;
-        let paths = match r.params.get("paths") {
-            None => Vec::new(),
-            Some(p) => serde_json::from_value(p.clone()).map_err(|_| bad())?,
-        };
-        match (self.documents.get(&uri), diagnostics::uri_to_path(&uri)) {
-            (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
-                Ok(sensitivities::Asked {
-                    cli: self.cli.clone().unwrap_or_else(run::cli_path),
-                    path,
-                    text: doc.text().to_string(),
-                    paths,
-                })
-            }
-            _ => Err(Response::new_ok(r.id.clone(), serde_json::Value::Null)),
         }
     }
 
@@ -1769,15 +1739,30 @@ impl Server {
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
         }
-        // T3377: here it takes as long as the program; [`run()`] gives it a
-        // thread, where it can be cancelled.
         if r.method == sensitivities::METHOD {
-            return match self.sensitivities_asked(&r) {
-                Ok(asked) => match sensitivities::answer(&asked, &sensitivities::Stop::default()) {
-                    Some(v) => Response::new_ok(r.id, v),
-                    None => sensitivities::canceled(r.id),
-                },
-                Err(refused) => refused,
+            let doc = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let paths = r.params.get("paths").map_or(Ok(Vec::new()), |p| {
+                serde_json::from_value::<Vec<String>>(p.clone())
+            });
+            let (Ok(p), Ok(paths)) = (doc, paths) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/sweepSensitivities parameters".to_string(),
+                );
+            };
+            return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    let (cli, text) = (cli.as_deref(), doc.text());
+                    Response::new_ok(
+                        r.id,
+                        sensitivities::sweep_sensitivities(cli, text, &path, &paths),
+                    )
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
         }
         if r.method == sweep::RERUN_METHOD {
@@ -2015,8 +2000,8 @@ pub fn run_with(
     if let Ok(p) = serde_json::from_value::<lsp_types::InitializeParams>(client) {
         server.set_client_capabilities(&p.capabilities);
     }
-    // T3377: the runs that answer later.
-    let mut jobs = sensitivities::Jobs::default();
+    // T3377, T3383: the answers that wait for the program.
+    let mut jobs = program::Jobs::default();
     for msg in &connection.receiver {
         let mut response = None;
         match msg {
@@ -2028,14 +2013,23 @@ pub fn run_with(
                 if connection.handle_shutdown(&r)? {
                     return Ok(());
                 }
-                if r.method == sensitivities::METHOD {
-                    match server.sensitivities_asked(&r) {
-                        Ok(asked) => {
-                            let sender = connection.sender.clone();
-                            // An error is a client that is gone.
-                            jobs.start(r.id, asked, move |m| drop(sender.send(m)));
-                        }
-                        Err(refused) => response = Some(refused),
+                let (minutes, waits) = (
+                    r.method == sensitivities::METHOD,
+                    program::runs_it(&r.method),
+                );
+                if minutes || waits {
+                    // The documents as they are now: what comes later does
+                    // not change the answer.
+                    let mut then = server.clone();
+                    let id = r.id.clone();
+                    let answer = move || then.handle_request(r);
+                    let sender = connection.sender.clone();
+                    // An error is a client that is gone.
+                    let send = move |m| drop(sender.send(m));
+                    if minutes {
+                        jobs.start(id, answer, send);
+                    } else {
+                        jobs.queue(id, answer, send);
                     }
                 } else {
                     response = Some(server.handle_request(r));

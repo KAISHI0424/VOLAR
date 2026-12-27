@@ -236,7 +236,7 @@ fn a_cancel_ends_the_program() {
         assert_eq!(r.id, RequestId::from(id));
         let e = r.response_result.unwrap_err();
         assert_eq!(e.code, ErrorCode::RequestCanceled as i32);
-        assert_eq!(e.message, "the sensitivities were cancelled");
+        assert_eq!(e.message, "the request was cancelled");
     };
     let wait = || {
         while !running() {

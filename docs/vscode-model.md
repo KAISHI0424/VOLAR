@@ -247,9 +247,15 @@ list of model paths (`all` and `shape` as on the command line; every path
 without one), and answers `{"sensitivities", "error"}`: what `volar sweep FILE
 --sensitivities PATH,... --json` prints for the file as it stands in the editor,
 saved or not, in which a path that failed is a row with its message; or `null`
-and why there is none. The program can take minutes, so the server goes on
-answering other requests meanwhile, and `$/cancelRequest` ends the program: the
-request's answer is then the error `RequestCanceled` (-32800).
+and why there is none.
+
+While the program works for one of these requests the server answers the others
+(T3383): a hover comes at once. `volar/sweepSensitivities` can take minutes and
+has the program to itself; the rest wait for each other, one program at a time,
+in the order asked, each with the documents as they were when it was asked.
+`$/cancelRequest` ends the program, or takes a request out that waits, and its
+answer is the error `RequestCanceled` (-32800); `volar/sweepRerun` finishes what
+it has begun, since it writes a CSV. The server's end ends the program too.
 
 The editor's "Show results" (T1617) needs no request of its own: the
 extension reads the CSV that `volar/sweep`'s `csv` key names (up to 20 MB)
