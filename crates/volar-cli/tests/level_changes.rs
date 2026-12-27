@@ -215,6 +215,66 @@ fn the_rows_do_not_matter() {
     }
 }
 
+/// T3392: the roll of the b737 is one oscillation with the spiral from a gain
+/// of 0.24 to 0.32 and comes back worse. Its changes are the same whether rows
+/// fall in between, and lead from level to level past such a row.
+#[test]
+fn a_mode_may_be_gone_in_a_row() {
+    let names = ["roll", "spiral", "dutch_roll", "roll_spiral"];
+    let (mut few, mut gone) = (Vec::new(), 0);
+    for count in 2..=21 {
+        let sweep = format!("--loop=p=0:1:{count}");
+        let control = "--control=aileron";
+        let args = ["locus", "b737.avl", &sweep, control, "--degrees"];
+        let more = ["--levels=C,III", "--crossings", "--json", "-q"];
+        let v: Value = serde_json::from_str(&text(&[&args[..], &more].concat())).unwrap();
+        let changes = v["level_changes"].as_array().unwrap();
+        for name in names {
+            let name = json!(name);
+            let mut its = changes.iter().filter(|c| c["name"] == name).peekable();
+            let mut level: Option<String> = None;
+            for row in 0..count {
+                let gain = row as f64 / (count - 1) as f64;
+                while let Some(c) = its.next_if(|c| c["value"].as_f64().unwrap() <= gain) {
+                    if let Some(level) = &level {
+                        assert_eq!(c["from"], json!(level), "{count} rows: {c}");
+                    }
+                    level = Some(c["to"].as_str().unwrap().to_string());
+                }
+                let here = level_of(&v, &name, row);
+                gone += usize::from(here.is_none() && name == "roll");
+                if here.is_some() {
+                    assert!(
+                        level.is_none() || level == here,
+                        "{count} rows, {row}: {name}"
+                    );
+                    level = here;
+                }
+            }
+            assert!(its.next().is_none());
+        }
+        let roll = changes.iter().filter(|c| c["name"] == "roll");
+        let roll: Vec<(&Value, &Value, f64)> = roll
+            .map(|c| (&c["from"], &c["to"], c["value"].as_f64().unwrap()))
+            .collect();
+        let levels: Vec<[&str; 2]> = roll
+            .iter()
+            .map(|c| [c.0, c.1].map(|l| l.as_str().unwrap()))
+            .collect();
+        let want = [["one", "two"], ["two", "three"], ["three", "worse"]];
+        assert_eq!(levels, want, "{count} rows");
+        let places: Vec<f64> = roll.iter().map(|c| c.2).collect();
+        if few.is_empty() {
+            few.clone_from(&places);
+        }
+        for (a, b) in few.iter().zip(&places) {
+            assert!((a - b).abs() <= 1e-9, "{count} rows: {a} {b}");
+        }
+    }
+    // Most of the sweeps have such a row, or the test shows nothing.
+    assert!(gone >= 15, "{gone}");
+}
+
 /// The lines under the levels are the JSON's changes.
 #[test]
 fn the_text_says_the_same() {

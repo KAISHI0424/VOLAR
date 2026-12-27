@@ -89,9 +89,10 @@ fn expected(a: &ModeInfo, b: &ModeInfo, level: impl Fn(&ModeInfo) -> Level) -> O
 /// inputs. A mode is judged by its name, as in `volar locus --levels`; of
 /// several of one name the worst level counts. Between two values at which a
 /// mode has one level nothing is looked for: two changes there that undo each
-/// other stay unseen, and need a finer sweep. A mode that is gone for a while (a
-/// Dutch roll of two real roots) and comes back with another level changes it
-/// where it comes back.
+/// other stay unseen, and need a finer sweep, and so does a mode that neither of
+/// them has. A mode that is gone for a while (a roll that is one oscillation
+/// with the spiral) and comes back with another level changes it where it comes
+/// back, whether or not one of `values` falls where it is gone (T3392).
 ///
 /// AVL's size limit of an eigenvalue, under which it drops a slow mode, is left
 /// out as [`crate::locus::locus_crossings`] does: a phugoid's real root that
@@ -123,6 +124,8 @@ pub fn level_changes<S: Into<RowSystem>>(
         Ok((sound.then_some(all), probe(x, &a, &p, false)?.0))
     });
     let rows: Vec<(Option<Probe>, Probe)> = rows.collect::<Result<_, LocusError>>()?;
+    // The level that each mode had last.
+    let mut last_had: Vec<(ModeName, Level)> = Vec::new();
     for ends in rows.windows(2) {
         let every = ends[0].0.as_ref().zip(ends[1].0.as_ref());
         let (first, last) = every.unwrap_or((&ends[0].1, &ends[1].1));
@@ -132,24 +135,22 @@ pub fn level_changes<S: Into<RowSystem>>(
         };
         let whole = last.x - first.x;
         let mut names: Vec<ModeName> = Vec::new();
-        for (info, _) in &first.modes {
+        for (info, _) in first.modes.iter().chain(&last.modes) {
             if !names.contains(&info.name) {
                 names.push(info.name);
             }
         }
         let mut here = Vec::new();
         for name in names {
-            let Some(end) = last.level(name) else {
-                continue;
-            };
+            let end = last.level(name);
             // Past the place of a change the search goes on from `past`.
             let mut past: Option<Probe> = None;
-            // The level it had last.
-            let mut had = first.level(name);
+            let at = last_had.iter().position(|(n, _)| *n == name);
+            let mut had = first.level(name).or(at.map(|k| last_had[k].1));
             for _ in 0..MOST_CROSSINGS {
                 let mut lo = past.take();
                 let start = lo.as_ref().unwrap_or(first).level(name);
-                if start == Some(end) {
+                if start == end {
                     break;
                 }
                 let mut hi: Option<Probe> = None;
@@ -174,8 +175,8 @@ pub fn level_changes<S: Into<RowSystem>>(
                     }
                 }
                 let next = hi.as_ref().unwrap_or(last);
-                if let Some((from, to)) = had.zip(next.level(name)) {
-                    if from != to {
+                if let Some(to) = next.level(name) {
+                    if let Some(from) = had.filter(|from| *from != to) {
                         here.push(LevelChange {
                             value: next.x,
                             name,
@@ -188,6 +189,12 @@ pub fn level_changes<S: Into<RowSystem>>(
                 match hi {
                     Some(probe) => past = Some(probe),
                     None => break,
+                }
+            }
+            if let Some(level) = end.or(had) {
+                match at {
+                    Some(k) => last_had[k].1 = level,
+                    None => last_had.push((name, level)),
                 }
             }
         }
