@@ -14,6 +14,9 @@ const LOWER_HEIGHT = 180;
 /** A mode's name in words: `dutch_roll` as "Dutch roll". */
 const modeName = (r) => (typeof r.name === "string" ? r.name.replace(/_/g, " ").replace(/^dutch/, "Dutch") : "mode");
 
+/** T3294: the ring where a mode turns unstable or stable. */
+const ring = (x, y, colour) => `<circle class="crossing ${colour}" cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="6"/>`;
+
 /**
  * T3290: the plot of `lower` (lowerCurves) in `box`, in `colour`: its markup
  * and `dots`, where its points are: `{x, y, dot, low: true}`. Each line has its
@@ -43,6 +46,7 @@ function lowerSvg(lower, box, colour, xName) {
       .filter((l) => l.length > 1)
       .map((l) => `<path class="curve lower ${colour}" d="${pathOf(l.map((p) => [p.x, p.y]))}"/>`),
     ...dots.map((d) => `<circle class="curve lower ${colour}" cx="${d.x.toFixed(2)}" cy="${d.y.toFixed(2)}" r="1"/>`),
+    ...lower.marks.map((m) => ring(across(m.value), up(m.y), colour)),
     ...labels.flatMap(({ text }, k) =>
       places[k] === null
         ? []
@@ -88,7 +92,8 @@ export function cutLine(a, b, { x, y }) {
  * for each root, a larger one at the sweep's end; `dots` is where they are:
  * `{x, y, dot}`, its index from 0. T3290: `lower`, a key of LOWER, is drawn
  * against the swept value in a plot under it, its points in `dots` with
- * `low` true.
+ * `low` true. T3294: a ring where a mode of the curves turns unstable or
+ * stable, in both.
  */
 export function rootsSvg(
   cases,
@@ -159,6 +164,10 @@ export function rootsSvg(
     (d) =>
       `<circle class="curve ${curveColour}" cx="${d.x.toFixed(2)}" cy="${d.y.toFixed(2)}" r="${curves.dots[d.dot].last ? 3 : 1}"/>`,
   );
+  const rings = (curves?.crossings ?? [])
+    .map((c) => ({ re: 0, im: c.frequency }))
+    .filter(shown)
+    .map((p) => ring(...at(p.re, p.im), curveColour));
   const points = cases.flatMap((c, k) =>
     c.roots.flatMap((r, root) => {
       const [px, py] = at(r.re, r.im);
@@ -209,6 +218,7 @@ export function rootsSvg(
     ...lines,
     ...swept,
     ...beads,
+    ...rings,
     ...marks,
     ...(under?.markup ?? []),
   ];
@@ -270,7 +280,12 @@ export function curveText(curves) {
   // T3166: what state the speeds of a run with section polars are at.
   const state =
     typeof curves.trims !== "boolean" ? "" : curves.trims ? ", trimmed at each speed" : ", at the run case's trim";
-  return `. Curves: case ${curves.case}, ${curves.name} from ${short(curves.from)} to ${short(curves.to)} (large dots)${state}`;
+  // T3294: where along it a mode turns unstable or stable again.
+  const turns = curves.crossings.map(
+    (c, k) => `${k === 0 ? "The" : "the"} ${modeName(c)} turns ${c.turns} at ${short(c.value)}`,
+  );
+  const crossed = turns.length === 0 ? "" : `. ${turns.join(", ")}`;
+  return `. Curves: case ${curves.case}, ${curves.name} from ${short(curves.from)} to ${short(curves.to)} (large dots)${state}${crossed}`;
 }
 
 /** The colours of run cases 1 to 8, by plot-frame.js's names (AVL's IRCOLOR order). */
@@ -302,6 +317,7 @@ export function rootsFile(cases, size, axes, options, heading, colours = {}) {
       ".root { fill: none; stroke-width: 2; }",
       ".moved { fill: none; stroke-width: 1; }",
       ".curve { fill: none; stroke-width: 1.5; }",
+      ".crossing { fill: none; stroke-width: 1; }",
       `.selected { stroke: ${colour.text}; }`,
       ...CASE_COLOURS.map((c, k) => `.c${k} { stroke: ${colour[c]}; }`),
     ],

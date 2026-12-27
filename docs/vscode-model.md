@@ -469,6 +469,9 @@ optionally `"sectionPolars"` and `"forceOptions"`, as `volar/run` takes them.
 | `mass` | `--mass` | |
 | `loop` | `--loop` | `"control"` and `"state"`, the damper's; `"degrees": true` for `--degrees` |
 
+`"crossings": true` in `sweep` is `--crossings` for any of them but with
+`"trimEach"`, which the command refuses beside it.
+
 The server runs `volar locus FILE --case N --json --quiet` with these, and
 with an unsaved `.run` or `.mass` editor's text as `volar/run` takes it
 (`--mass-file` here, since `--mass` is the sweep). `"eig": PATH`, optional,

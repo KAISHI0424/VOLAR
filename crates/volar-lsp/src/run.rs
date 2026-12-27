@@ -732,7 +732,7 @@ pub const LOCUS_METHOD: &str = "volar/locus";
 /// T3284: `volar locus`'s options from a `volar/locus` request's `sweep`:
 /// `{"parameter": "speed" | "mass" | "loop", "range": "FROM:TO:COUNT"}`,
 /// optionally with `level` and `trimEach` (a speed) and with `control`,
-/// `state` and `degrees` (a loop). Spaces in the range are left out; what the
+/// `state` and `degrees` (a loop), and with `crossings` (T3294). Spaces in the range are left out; what the
 /// command refuses (a range that isn't one, `level` with a mass) is left to
 /// it. `None` for anything else.
 pub fn locus_args(sweep: &Value) -> Option<Vec<String>> {
@@ -752,6 +752,7 @@ pub fn locus_args(sweep: &Value) -> Option<Vec<String>> {
         ("level", "--level"),
         ("trimEach", "--trim-each"),
         ("degrees", "--degrees"),
+        ("crossings", "--crossings"),
     ] {
         if flag(key)? {
             args.push(option.to_string());

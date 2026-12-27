@@ -34,6 +34,7 @@ const PAGE = {
   .moved { fill: none; stroke-width: 1; }
   #sweep-each { width: auto; margin: 0 4px 0 0; vertical-align: middle; }
   .curve { fill: none; stroke-width: 1.5; }
+  .crossing { fill: none; stroke-width: 1; }
   select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; font-size: 12px; }
   .selected { stroke: var(--vscode-foreground); }
   .c0 { stroke: var(--vscode-charts-red); }
@@ -68,6 +69,8 @@ export interface RootsDrawn {
   readonly curves: number;
   readonly dots: number;
   readonly sweep: Readonly<Record<string, string>>;
+  /** T3294: the rings where a mode turns unstable or stable, in both plots. */
+  readonly rings: number;
   /** T3290: the plot under the roots: what it draws ("" none), its lines and dots. */
   readonly lower: { readonly of: string; readonly lines: number; readonly dots: number };
   /** T2887: the notes drawn on the plot. */
@@ -310,6 +313,7 @@ export class RootsPanel extends PlotPanel {
         curves: Number(m.curves),
         dots: Number(m.dots),
         sweep: (m.sweep as Record<string, string> | undefined) ?? {},
+        rings: Number(m.rings),
         lower: m.lower as RootsDrawn["lower"],
         notes: Number(m.notes),
         place: m.place as PlotPlace,

@@ -168,6 +168,17 @@ fn every_sweep_is_volar_locus_json() {
         assert!(!seen.contains(&want["series"]), "{args:?}");
         seen.push(want["series"].clone());
     }
+    // T3294: where a mode turns unstable or stable.
+    let mut with = json!({"parameter": "speed", "range": "2.8:8.4:3", "crossings": true});
+    let got = ask(&mut s, &uri, 1, with.clone(), json!({})).unwrap();
+    let args = ["--speed", "2.8:8.4:3", "--crossings"];
+    assert_eq!(got["result"], m.cli("bd.avl", 1, &args).0);
+    assert_eq!(got["result"]["crossings"].as_array().unwrap().len(), 1);
+    with["crossings"] = json!(false);
+    let got = ask(&mut s, &uri, 1, with.clone(), json!({})).unwrap();
+    assert_eq!(got["result"], m.cli("bd.avl", 1, &args[..2]).0);
+    with["crossings"] = json!("yes");
+    assert!(ask(&mut s, &uri, 1, with, json!({})).is_err());
     // The force options (T3179), and one that is none.
     let forces = json!({"forceOptions": ["trailing-legs"]});
     let got = ask(&mut s, &uri, 1, speed.clone(), forces).unwrap();

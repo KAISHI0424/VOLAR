@@ -211,7 +211,12 @@ suite("Root locus panel", () => {
     const speed = await curves;
     assert.deepStrictEqual(speed.sweep, { what: "speed", case: "1", range: "2.82:8.47:21" });
     assert.deepStrictEqual([speed.curves, speed.dots, speed.note, speed.roots], [5, 105, "", plain.roots]);
-    assert.strictEqual(speed.title, "bd.avl, every run case. Curves: case 1, velocity from 2.82 to 8.47 (large dots)");
+    // T3294: the heading ends with what `volar locus --crossings` finds.
+    assert.strictEqual(
+      speed.title,
+      "bd.avl, every run case. Curves: case 1, velocity from 2.82 to 8.47 (large dots). The phugoid turns stable at 3.6254",
+    );
+    assert.deepStrictEqual([plain.rings, speed.rings], [0, 1]);
     const box = next(roots.onDidHover, "the hover box");
     roots.hover(0, 20);
     const lines = await box;
@@ -222,7 +227,7 @@ suite("Root locus panel", () => {
     curves = drawn("the damping under the roots", (d) => d.lower.of === "damping");
     roots.setSweep("lower", "damping");
     const damped = await curves;
-    assert.deepStrictEqual([damped.lower, damped.dots], [{ of: "damping", lines: 3, dots: 63 }, 105]);
+    assert.deepStrictEqual([damped.lower, damped.dots, damped.rings], [{ of: "damping", lines: 3, dots: 63 }, 105, 2]);
     const under = next(roots.onDidHover, "the hover box of the lower plot");
     roots.hover(0, 105);
     assert.match(String((await under)?.[0]), /^Case 1, velocity 2\.82: (short period|phugoid|Dutch roll)$/);

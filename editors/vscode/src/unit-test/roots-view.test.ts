@@ -453,11 +453,14 @@ test("T3285: the curves are drawn where their roots are, cut at the edge, in the
   }
   // The heading and a dot's words.
   assert.strictEqual(view.curveText(null), "");
-  assert.strictEqual(view.curveText(curves), ". Curves: case 1, velocity from 2.824 to 8.4721 (large dots)");
+  assert.strictEqual(
+    view.curveText(curves),
+    ". Curves: case 1, velocity from 2.824 to 8.4721 (large dots). The phugoid turns stable at 3.6254",
+  );
   // T3166: with section polars, what state the speeds are at.
   const { sweepCurves } = await media("roots.js");
   const said = (more: object) =>
-    (view.curveText(sweepCurves({ ...result, ...more })) as string).replace(/^.*dots\)/, "");
+    (view.curveText(sweepCurves({ ...result, crossings: undefined, ...more })) as string).replace(/^.*dots\)/, "");
   assert.deepStrictEqual(
     [{}, { polars: "a.polars" }, { polars: "a.polars", trims: [{}] }, { polars: "a.polars", parameter: "mass" }].map(
       said,
@@ -610,6 +613,65 @@ test("T3290: the plot under the roots, where its curves cross zero, in the saved
     (view.rootsSvg(cases, size, axes, { lower: "sigma" }) as Both).svg,
     view.rootsSvg(cases, size, axes).svg,
   );
+});
+
+test("T3294: a ring where a mode turns unstable or stable, and the heading's words", async () => {
+  const { view, cases } = await drawing("bd");
+  const { rootAxes, lowerCurves, sweepCurves } = await media("roots.js");
+  const { result, curves } = await curvesOf("speed");
+  const [found] = result.crossings;
+  assert.deepStrictEqual([result.crossings.length, found.name, found.turns], [1, "phugoid", "stable"]);
+  const size = { width: 900, height: 400 };
+  const axes = rootAxes([...cases, { roots: curves.dots }]);
+  const rings = (lower: string, of = curves) => {
+    const { svg } = view.rootsSvg(cases, size, axes, { curves: of, lower }) as Drawn;
+    const all = svg.matchAll(/<circle class="crossing c0" cx="([\d.]+)" cy="([\d.]+)" r="6"/g);
+    return [...all].map((m) => [Number(m[1]), Number(m[2])]);
+  };
+  // On the roots: at sigma 0 and its frequency, between the two dots of its curve about it.
+  const { area } = view.rootsSvg(cases, size, axes, { curves }) as { area: { box: Record<string, number> } };
+  const { box } = area;
+  const place = (axis: Axis, from: number, to: number, v: number) =>
+    from + ((v - axis.min) / (axis.max - axis.min)) * (to - from);
+  const [[x, y], ...others] = rings("");
+  assert.deepStrictEqual(others, []);
+  assert.ok(Math.abs(x - place(axes.x, box.left, box.right, 0)) < 0.01);
+  assert.ok(Math.abs(y - place(axes.y, box.bottom, box.top, found.frequency)) < 0.01);
+  // Under them: at its speed, on zero, or on its frequency.
+  for (const [key, want] of [
+    ["damping", 0],
+    ["frequency", found.frequency],
+    ["sigma", 0],
+  ] as const) {
+    const lower = lowerCurves(curves, key) as Lower & { marks: { value: number; y: number }[] };
+    assert.deepStrictEqual(lower.marks, [{ value: found.value, y: want }], key);
+    const [first, second, ...more] = rings(key);
+    assert.deepStrictEqual([first, more], [[x, y], []], key);
+    assert.ok(Math.abs(second[0] - place(lower.x, 60, 836, found.value)) < 0.01, key);
+    const line = lower.lines.find((l) => l[0].name === "phugoid") ?? [];
+    const k = line.findIndex((p) => p.value > found.value);
+    const [a, b] = [line[k - 1].y, line[k].y];
+    assert.ok(Math.min(a, b) <= want && want <= Math.max(a, b), `${key}: ${want} between ${a} and ${b}`);
+  }
+  // A real root's crossing has no damping ratio or frequency, but a sigma.
+  const crossings = [
+    { value: 3, name: "spiral", frequency: 0, turns: "unstable" },
+    { value: 5, name: "dutch_roll", frequency: 2, turns: "stable" },
+    { value: 6, name: null, frequency: 0, turns: "stable" },
+  ];
+  const made = sweepCurves({ ...result, crossings });
+  assert.deepStrictEqual(
+    ["damping", "frequency", "sigma"].map((key) => rings(key, made).length),
+    [3 + 1, 3 + 1, 3 + 3],
+  );
+  assert.match(
+    view.curveText(made),
+    /\(large dots\)\. The spiral turns unstable at 3, the Dutch roll turns stable at 5, the mode turns stable at 6$/,
+  );
+  assert.deepStrictEqual(rings("sigma", sweepCurves({ ...result, crossings: [] })), []);
+  const file = view.rootsFile(cases, size, axes, { curves, lower: "damping" }, "bd") as string;
+  assert.strictEqual(file.match(/<circle class="crossing c0"/g)?.length, 2);
+  assert.ok(file.includes(".crossing { fill: none;"));
 });
 
 test("T3285: the range that a sweep begins with", async () => {

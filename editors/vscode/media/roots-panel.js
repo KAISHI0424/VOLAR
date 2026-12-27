@@ -118,7 +118,8 @@ const sweepOf = (w) => ({
     ...SWEEPS.find(([key]) => key === w.what)[2],
     range: w.range,
     ...(w.what === "loop" ? { control: w.control, state: w.state } : {}),
-    ...(w.each === true && canTrimEach(w) ? { trimEach: true } : {}),
+    // T3294: the command finds no crossings where each speed has its own trim.
+    ...(w.each === true && canTrimEach(w) ? { trimEach: true } : { crossings: true }),
   },
 });
 /** T3166: whether each value of sweep `w` can be trimmed again: a speed, with the section polars that the runs take. */
@@ -359,6 +360,7 @@ function draw() {
     moved: plot.querySelectorAll("path.moved").length,
     curves: plot.querySelectorAll("path.curve:not(.lower)").length,
     dots: dots.filter((d) => d.low !== true).length,
+    rings: plot.querySelectorAll(".crossing").length,
     lower: {
       of: under.parentElement.hidden ? "" : lower,
       lines: plot.querySelectorAll("path.lower").length,
