@@ -338,6 +338,27 @@ Source**; with `--json` there is a number per vortex
 `volar compare` puts two such files' averages side by side, to see what moving
 the wing or the tail changed.
 
+Two solves a degree apart, with the elevator held, give the downwash slope,
+the d(epsilon)/d(alpha) of a tail volume estimate:
+
+```console
+$ volar solve bd.avl --alpha 2 --control elevator=0 --elements=normalwash --json --output alpha-2.json
+$ volar solve bd.avl --alpha 3 --control elevator=0 --elements=normalwash --json --output alpha-3.json
+$ volar compare alpha-3.json alpha-2.json
+```
+
+```text
+Downwash by source (deg)                      first      second      change
+  Horizontal tail from the flight speed     2.99863     1.99959    +0.99904
+  Horizontal tail from WING                -2.19758    -1.92311    -0.27447
+  Horizontal tail from itself              -0.80082    -0.07611    -0.72471
+```
+
+The wing's downwash grows by 0.27 degrees per degree, so the tail keeps 0.73
+of the change of its angle, and of its lift slope: its `CL_surface` grows by
+0.0538 in this comparison, and by 0.0740 in one of the same tail without the
+wing.
+
 ## Quiet runs in scripts
 
 `-q` leaves the files' warnings off stderr (suprabad.avl's missing body

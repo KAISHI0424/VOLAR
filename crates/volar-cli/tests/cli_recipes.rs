@@ -183,7 +183,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 142);
+    assert_eq!(list.len(), 145);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -1280,5 +1280,93 @@ fn drag_divergence_recipe() {
         .map(|s| s["mcr"].as_f64().unwrap())
         .fold(f64::INFINITY, f64::min);
     assert!(least < divergence && divergence < number(machs[machs.len() - 1]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3270: the downwash slope recipe: the table the page shows is the end of
+/// `volar compare`'s text, its slope is the one of two solves closer together,
+/// and what is left of the tail's own part is what is left of its lift slope
+/// beside the same tail without the wing.
+#[test]
+fn downwash_slope_recipe() {
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
+    let dir = sample_copy();
+    let run = |args: &[&str]| {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let bd = std::fs::read_to_string(dir.join("bd.avl")).unwrap();
+    let bd = bd.replace("\r\n", "\n");
+    let wing = bd.find("SURFACE\nWING\n").unwrap();
+    let next = wing + 8 + bd[wing + 8..].find("SURFACE\n").unwrap();
+    std::fs::write(dir.join("tail.avl"), [&bd[..wing], &bd[next..]].concat()).unwrap();
+    std::fs::copy(dir.join("bd.run"), dir.join("tail.run")).unwrap();
+    let solve = |model: &str, alpha: &str| {
+        let file = format!("{model}{alpha}.json");
+        let (avl, elevator) = (format!("{model}.avl"), "--control=elevator=0");
+        let args = ["solve", &avl, "--alpha", alpha, elevator, "-q", "--json"];
+        run(&[&args[..], &["--elements=normalwash", "--output", &file]].concat());
+        file
+    };
+    // A comparison: its text, the change of each source's average, and of
+    // the tail's `CL_surface`.
+    let slopes = |model: &str, high: &str, low: &str| {
+        let (high, low) = (solve(model, high), solve(model, low));
+        let v: serde_json::Value =
+            serde_json::from_str(&run(&["compare", &high, &low, "--json"])).unwrap();
+        let c = &v["cases"][0];
+        let by_source: Vec<(String, f64)> = (c["downwash"].as_array().unwrap().iter())
+            .map(|r| {
+                let of = format!("{} from {}", r["surface"], r["from"]).replace('"', "");
+                (of, r["change"].as_f64().unwrap())
+            })
+            .collect();
+        let tail = c["surfaces"].as_array().unwrap().iter();
+        let tail = tail.clone().find(|s| s["name"] == "Horizontal tail");
+        let lift = tail.unwrap()["CL_surface"]["change"].as_f64().unwrap();
+        (run(&["compare", &high, &low]), by_source, lift)
+    };
+    let of = |rows: &[(String, f64)], from: &str| {
+        let name = format!("Horizontal tail from {from}");
+        rows.iter().find(|(n, _)| *n == name).unwrap().1
+    };
+    let (text, rows, lift) = slopes("bd", "3", "2");
+    let table = &text[text.find("Downwash by source").unwrap()..];
+    assert!(page.contains(&format!("```text\n{table}```\n")), "{table}");
+    assert_eq!(rows.len(), 3);
+
+    let wing = of(&rows, "WING");
+    let (_, close, _) = slopes("bd", "2.75", "2.25");
+    let center = 2.0 * of(&close, "WING");
+    assert!(
+        (wing - center).abs() < 2e-4 * center.abs(),
+        "{wing} {center}"
+    );
+    // The flow through the tail is 0: its own part takes the rest.
+    assert!(rows.iter().map(|r| r.1).sum::<f64>().abs() < 1e-3);
+    let kept = -of(&rows, "itself") / of(&rows, "the flight speed");
+    assert!((kept - (1.0 + wing / of(&rows, "the flight speed"))).abs() < 1e-3);
+
+    let (_, alone, lift_alone) = slopes("tail", "3", "2");
+    assert!(alone.is_empty());
+    assert!(
+        (lift / lift_alone - kept).abs() < 0.005,
+        "{lift} {lift_alone}"
+    );
+    let page = page.split_whitespace().collect::<Vec<_>>().join(" ");
+    let says = [
+        format!("grows by {:.2} degrees per degree", -wing),
+        format!("the tail keeps {kept:.2} of the change"),
+        format!("`CL_surface` grows by {lift:.4} in this comparison, and by {lift_alone:.4}"),
+    ];
+    for say in says {
+        assert!(page.contains(&say), "{say}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
