@@ -282,7 +282,7 @@ fn model_warnings(path: &Path) {
 /// T3323: what the base run case leaves out though the model gives it, on
 /// stderr as `volar solve` prints it.
 fn print_left_out(sweep: &volar_io::sweep::SweepFile, model: &Path, run: &Path) {
-    if let Some((line, note)) = volar_cli::sweep_trims::left_out(sweep, model, run) {
+    if let Some((line, note)) = volar_geom::input::sweep_left_out(sweep, model, run) {
         eprintln!("{}:{line}: note: {note}", run.display());
     }
 }

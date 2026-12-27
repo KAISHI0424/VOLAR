@@ -2630,6 +2630,13 @@ fn beside(path: &std::path::Path, name: &str) -> std::path::PathBuf {
     path.parent().unwrap_or(std::path::Path::new("")).join(name)
 }
 
+/// T3329: [`volar_geom::input::sweep_left_out`] of the sweep file at `path`
+/// and the run file it reads.
+fn left_out(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usize, String)> {
+    let run = used_files(s, path)[1].take()?;
+    volar_geom::input::sweep_left_out(s, &beside(path?, &s.model), &run)
+}
+
 /// The first line (0-based) of `text` that sets the TOML key `key`.
 fn key_row(text: &str, key: &str) -> Option<usize> {
     text.lines().position(|l| {
@@ -4168,6 +4175,20 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                     &note,
                 ));
             }
+            // T3329: what the base run case leaves out though the model
+            // gives it, on the `case` line, else the run file's or the model's.
+            if let Some((_, note)) = left_out(&s, path)
+                && let Some(row) = ["case", "run", "model"]
+                    .iter()
+                    .find_map(|key| key_row(text, key))
+            {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    row + 1,
+                    DiagnosticSeverity::INFORMATION,
+                    &note,
+                ));
+            }
             // T2340: a run case the run file the sweep reads does not have.
             if let Some((line, message)) = case_error(&s, text, path) {
                 d.push(diagnostics::line_diagnostic(
@@ -4398,7 +4419,9 @@ pub fn sweep_form(text: &str) -> Value {
 /// model's own while that one exists (T2320), else `null`; `no_wake_lag`
 /// (T2771) is `{message, lag_pairs}` when the rate terms find no wake lag in
 /// the model (T2765), its pairs as `UPSTREAM:DOWNSTREAM` or `null` when a
-/// name can't stand in the list, else `null`.
+/// name can't stand in the list, else `null`; `left_out` (T3329) is `{line,
+/// message}` when the base run case has no line for a value that the model
+/// gives and the sweep doesn't set, else `null`.
 pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_at(text, path) {
         Ok(s) => {
@@ -4452,6 +4475,8 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                         "message": n.sweep_note(s.mode_system.lag.is_some()),
                         "lag_pairs": n.options(),
                     })),
+                "left_out": left_out(&s, path)
+                    .map(|(line, message)| json!({"line": line, "message": message})),
             })
         }
         Err(e) => json!({

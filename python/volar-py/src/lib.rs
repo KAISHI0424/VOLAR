@@ -3160,7 +3160,7 @@ fn left_out_item(
     model: &std::path::Path,
     run: &std::path::Path,
 ) -> PyResult<()> {
-    if let Some((line, message)) = volar_cli::sweep_trims::left_out(sweep, model, run) {
+    if let Some((line, message)) = volar_geom::input::sweep_left_out(sweep, model, run) {
         let n = PyDict::new(d.py());
         n.set_item("line", line)?;
         n.set_item("message", message)?;

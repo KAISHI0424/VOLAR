@@ -170,6 +170,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "companion_notes": {"mass": null, "run": null},
         // T2771: the model does not read.
         "no_wake_lag": null,
+        "left_out": null,
     });
     assert_eq!(request(&mut s), want);
 }
@@ -4998,6 +4999,96 @@ fn rate_terms_without_a_wake_lag_are_noted() {
             "{model} {options}: {d:?}"
         );
     }
+}
+
+/// T3329: a base run case without its `X_cg` line, though the model gives
+/// `Xref`, is marked on the `case` line, else on `run`'s, else on `model`'s,
+/// and the form's answer has the same words; nothing with that line, with
+/// `X_cg` swept or for a case the run file does not have.
+#[test]
+fn what_the_base_case_leaves_out_is_noted() {
+    let dir = std::env::temp_dir().join(format!("volar-form-out-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let runs = volar_testdata::runs_dir();
+    for name in ["vanilla.avl", "sd7037.dat"] {
+        std::fs::copy(runs.join(name), dir.join(name)).unwrap();
+    }
+    // The third case alone has no `X_cg` line; in own.run every case has one.
+    let whole = std::fs::read_to_string(runs.join("vanilla.run")).unwrap();
+    std::fs::write(dir.join("own.run"), &whole).unwrap();
+    let (mut case, mut start, mut cut) = (0, 0, String::new());
+    for (k, line) in whole.lines().enumerate() {
+        if line.starts_with(" Run case") {
+            case += 1;
+            if case == 3 {
+                start = k + 1;
+            }
+        }
+        if case != 3 || !line.starts_with(" X_cg") {
+            cut += line;
+            cut.push('\n');
+        }
+    }
+    for name in ["vanilla.run", "cut.run"] {
+        std::fs::write(dir.join(name), &cut).unwrap();
+    }
+    // The same with the first case cut, for a sweep file without a `case`.
+    let first: String = whole.replacen(" X_cg ", " none ", 1);
+    std::fs::write(dir.join("first.run"), &first).unwrap();
+    std::fs::copy(runs.join("vanilla.avl"), dir.join("first.avl")).unwrap();
+    let here = dir.join("s.sweep.toml");
+    let of = |keys: &str, path: &str| {
+        let text = format!("[sweep]\n{keys}\n[[parameter]]\npath = \"{path}\"\nvalues = [0.1]\n");
+        let form = volar_lsp::sweep::sweep_form_at(&text, Some(&here));
+        assert_eq!(form["error"], Value::Null, "{form}");
+        let marks: Vec<(u32, String)> = volar_lsp::sweep::sweep_diagnostics_at(&text, Some(&here))
+            .into_iter()
+            .filter(|d| d.message.contains(" line; AVL 3.52 takes 0 there"))
+            .map(|d| {
+                assert_eq!(d.severity, Some(lsp_types::DiagnosticSeverity::INFORMATION));
+                (d.range.start.line, d.message)
+            })
+            .collect();
+        (marks, form["left_out"].clone())
+    };
+    let words = |case: usize| {
+        format!("run case {case} has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 0.5")
+    };
+    let top = 1 + whole
+        .lines()
+        .position(|l| l.starts_with(" Run case"))
+        .unwrap();
+    for (keys, row, case, line) in [
+        ("model = \"vanilla.avl\"\ncase = 3", 2, 3, start),
+        (
+            "case = 3\nmodel = \"vanilla.avl\"\nrun = \"cut.run\"",
+            1,
+            3,
+            start,
+        ),
+        ("model = \"vanilla.avl\"\nrun = \"first.run\"", 2, 1, top),
+        ("model = \"first.avl\"", 1, 1, top),
+    ] {
+        let want = json!({"line": line, "message": words(case)});
+        assert_eq!(of(keys, "beta"), (vec![(row, words(case))], want), "{keys}");
+        assert_eq!(of(keys, "X_cg"), (Vec::new(), Value::Null), "{keys}");
+    }
+    for keys in [
+        "model = \"vanilla.avl\"",
+        "model = \"vanilla.avl\"\nrun = \"own.run\"\ncase = 3",
+        "model = \"vanilla.avl\"\ncase = 9",
+        "model = \"gone.avl\"\nrun = \"cut.run\"\ncase = 3",
+        "model = \"vanilla.avl\"\nrun = \"gone.run\"\ncase = 3",
+    ] {
+        assert_eq!(of(keys, "beta"), (Vec::new(), Value::Null), "{keys}");
+    }
+    // Without a path nothing is known about the files.
+    let text = "[sweep]\nmodel = \"vanilla.avl\"\ncase = 3\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n";
+    assert_eq!(
+        volar_lsp::sweep::sweep_form_at(text, None)["left_out"],
+        Value::Null
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// `text` with the one edit of `action`.

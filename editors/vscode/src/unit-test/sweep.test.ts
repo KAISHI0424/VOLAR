@@ -2322,6 +2322,26 @@ test("T2771: rate terms without a wake lag say so, with a button that names the 
   }
 });
 
+test("T3329: the run case says what it leaves out though the model gives it", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const message = "run case 3 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 0.5";
+  const infos = (left_out: unknown) =>
+    f
+      .fieldsOf({ ...full, left_out })
+      .fields.filter((x) => x.info !== undefined)
+      .map((x) => [x.id, x.info]);
+  const none = infos(null);
+  assert.ok(none.every(([id]) => id !== "sweep.case"));
+  assert.deepStrictEqual(
+    infos({ line: 91, message }).filter(([id]) => id === "sweep.case"),
+    [["sweep.case", message]],
+  );
+  assert.strictEqual(infos({ line: 91, message }).length, none.length + 1);
+  // An older server.
+  assert.deepStrictEqual(infos(undefined), none);
+});
+
 test("T2994: the section polars' file with its options, written together", async () => {
   const f = await form();
   const full = answer("full") as Answer & { sweep: Record<string, unknown>; files: Record<string, string | null> };

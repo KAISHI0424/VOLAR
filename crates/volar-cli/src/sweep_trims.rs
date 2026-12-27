@@ -137,33 +137,12 @@ pub fn dropped_trims(sweep: &SweepFile, model: &Path, run: &Path) -> Vec<(String
         .collect()
 }
 
-/// What the base run case of a sweep (its `case`, default 1, of the run file
-/// `run` read with the model `model`) leaves out though the model gives it
-/// (T3323, [`volar_io::run::read::left_out`]): the header's line and the note
-/// `volar check` has for it, less the parameters that the sweep sets itself.
-#[must_use]
-pub fn left_out(sweep: &SweepFile, model: &Path, run: &Path) -> Option<(usize, String)> {
-    let (avl, bytes) = (std::fs::read(model).ok()?, std::fs::read(run).ok()?);
-    let dir = model.parent().unwrap_or(Path::new(""));
-    let file = volar_geom::input::load_avl_bytes(&avl, dir).ok()?;
-    let controls = file.control_name_bytes();
-    let names = RunNames::new(&controls);
-    let report = read_run_bytes(&bytes, &names, &mut RunTables::zeroed(controls.len()));
-    let mut c = volar_io::run::read::left_out(&bytes, &names, &report, &file.header)
-        .into_iter()
-        .find(|c| c.case == sweep.case.unwrap_or(1))?;
-    c.parameters.retain(|(p, _)| {
-        let name = p.name();
-        (sweep.parameters.iter()).all(|s| s.path.as_bytes() != name.trim_ascii_end())
-    });
-    (!c.parameters.is_empty()).then(|| (c.line, c.message()))
-}
-
-/// The `left_out` of a sweep's JSON (T3324): what [`left_out`] finds, as
+/// The `left_out` of a sweep's JSON (T3324): what
+/// [`volar_geom::input::sweep_left_out`] finds, as
 /// `line` and `message`.
 #[must_use]
 pub fn left_out_json(sweep: &SweepFile, model: &Path, run: &Path) -> Option<serde_json::Value> {
-    let (line, message) = left_out(sweep, model, run)?;
+    let (line, message) = volar_geom::input::sweep_left_out(sweep, model, run)?;
     Some(serde_json::json!({"line": line, "message": message}))
 }
 
