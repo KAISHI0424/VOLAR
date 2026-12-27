@@ -860,6 +860,7 @@ its buttons:
   and the like) that an output changes most with, and by how much it and the
   other outputs change for one percent more of each. Picking another output
   sorts them again at once; name some model paths, or `all`, to ask for those.
+  **Copy** and **MD** copy every row, with the derivatives themselves.
   **Sweep this** adds one as a parameter, one percent either way. It solves the
   run case again for every path (`volar sweep --sensitivities`), as the form
   stands, saved or not: seconds for a small model, many minutes for one with

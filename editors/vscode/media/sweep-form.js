@@ -580,6 +580,28 @@ export function previewMarkdown(title, preview) {
 }
 
 /**
+ * T3384: `strongestRows`' whole table for a copy (`{header, rows}`): each
+ * output's change for one percent and its derivative beside it, in all their
+ * digits, an undefined one empty; the paths that failed come last, their
+ * reasons in a column that is only there with one.
+ */
+export function strongestTable({ columns, rows, failed }) {
+  const error = failed.length > 0 ? ["Error"] : [];
+  return {
+    header: ["Dimension", "Value", ...columns.flatMap((c) => [`${c} for +1%`, `d(${c})`]), ...error],
+    rows: [
+      ...rows.map((r) => [
+        r.path,
+        r.value,
+        ...r.changes.flatMap((c, k) => [c ?? "", r.slopes[k] ?? ""]),
+        ...error.map(() => ""),
+      ]),
+      ...failed.map((f) => [f.path, "", ...columns.flatMap(() => ["", ""]), f.error]),
+    ],
+  };
+}
+
+/**
  * T1749: the key of the sweep an answer describes (its parsed `sweep`),
  * so a preview is kept across a redraw only while the sweep is the same;
  * null for an answer without a sweep.
@@ -1371,7 +1393,8 @@ export function sensitivityPaths(text) {
  * rows, sorted by the output `column` as `--sort COLUMN` does: each path, its
  * value, how much each output of `columns` (`column` first) changes for one
  * percent more of it (null: undefined; 0 for a derivative within its own
- * error bound, the round-off of a symmetric airplane's CY), and whether it can be swept (its
+ * error bound, the round-off of a symmetric airplane's CY), the derivatives
+ * themselves (`slopes`), and whether it can be swept (its
  * value is not zero and the sweep doesn't have it yet); then the paths that
  * failed, each with why.
  */
@@ -1386,22 +1409,27 @@ export function strongestRows(reply, answer, column) {
   }
   const others = strongestOutputs(answer).filter((c) => c !== column && json.columns.includes(c));
   const columns = [column, ...others];
-  const change = (p, c) => {
+  const slope = (p, c) => {
     const d = p.derivatives[c];
     if (typeof d !== "number") {
       return null;
     }
-    return Math.abs(d) <= (p.bounds?.[c] ?? 0) ? 0 : 0.01 * p.value * d;
+    return Math.abs(d) <= (p.bounds?.[c] ?? 0) ? 0 : d;
   };
   const swept = new Set((answer?.sweep?.parameters ?? []).map((p) => p.path));
   const rows = json.paths
     .filter((p) => p.error === null)
-    .map((p) => ({
-      path: p.path,
-      value: p.value,
-      changes: columns.map((c) => change(p, c)),
-      sweep: p.value !== 0 && !swept.has(p.path),
-    }));
+    .map((p) => {
+      const slopes = columns.map((c) => slope(p, c));
+      return {
+        path: p.path,
+        value: p.value,
+        slopes,
+        // Never -0.
+        changes: slopes.map((d) => (d === null ? null : 0.01 * p.value * d || 0)),
+        sweep: p.value !== 0 && !swept.has(p.path),
+      };
+    });
   const size = (r) => (r.changes[0] === null ? -1 : Math.abs(r.changes[0]));
   rows.sort((a, b) => size(b) - size(a));
   if (rows.length === 0 || size(rows[0]) <= 0) {

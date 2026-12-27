@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, PLOT, allMarks, bestMarks, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
@@ -356,8 +356,16 @@ function showStrongest() {
     return;
   }
   const { caption, columns, rows, failed } = strongestRows(strongest.reply, answer, strongest.column);
-  box.append(el("p", { class: "strongest-caption", role: "status" }, caption));
+  const line = el("p", { class: "strongest-caption", role: "status" }, caption);
+  box.append(line);
   if (rows.length > 0) {
+    // T3384: every row, listed or not, with the derivatives themselves.
+    const whole = strongestTable({ columns, rows, failed });
+    line.append(" ", el("button", {
+      class: "copy-strongest",
+      title: "Copy every row as tab-separated text, with the derivatives themselves",
+      onclick: () => vscode.postMessage({ type: "copy-text", text: previewText(whole) }),
+    }, "Copy"), " ", markdownButton("strongest", "every row", () => previewMarkdown(caption.replace(/:$/, ""), whole)));
     const table = el("table", { class: "preview strongest" });
     table.append(el("tr", {}, ...["Dimension", "", "Value", ...columns.map((c) => `${c} for +1%`)].map((h) => el("th", {}, h))));
     for (const r of strongest.all ? rows : rows.slice(0, STRONGEST_ROWS)) {

@@ -732,6 +732,24 @@ suite("sweep editor", () => {
     assert.ok(dimensions.length > 10, String(dimensions.length));
     assert.strictEqual(byLift.listed, 10);
     assert.strictEqual((await press({ press: "all-strongest" })).listed, dimensions.length);
+    // T3384: every row, listed or not, on the clipboard.
+    const copied = async (button: "copy-strongest" | "markdown-strongest") => {
+      const done = next(editor.onDidReport, (r) => r.type === "copied" && r.uri === uri, 10_000, button);
+      editor.pressStrongest(doc, { press: button });
+      await done;
+      return (await vscode.env.clipboard.readText()).trimEnd().split(/\r?\n/);
+    };
+    const lines = await copied("copy-strongest");
+    assert.ok(lines[0].startsWith("Dimension\tValue\tCL for +1%\td(CL)\t"), lines[0]);
+    assert.deepStrictEqual(
+      lines.slice(1).map((l) => l.split("\t")[0]),
+      dimensions.map((d) => d.path),
+    );
+    const [, value0, change0, slope0] = lines[1].split("\t").map(Number);
+    assert.ok(Math.abs(change0 - 0.01 * value0 * slope0) <= 1e-12 * Math.abs(change0), lines[1]);
+    const marked = await copied("markdown-strongest");
+    assert.strictEqual(marked[0], "### CL in run case 1 changes most with these");
+    assert.strictEqual(marked.length, dimensions.length + 4);
     // Another output sorts the same answer, without a run.
     const byMoment = await press({ column: "Cm" });
     sorted(byMoment, "Cm");
