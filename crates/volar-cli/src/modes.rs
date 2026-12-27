@@ -128,6 +128,7 @@ fn edit_for_targets(
     let t = volar_cli::trim_edit::TrimTargets {
         cl: targets.cl,
         velocity: targets.velocity,
+        x_cg: targets.x_cg,
         moment_zero,
         ..Default::default()
     };
@@ -208,6 +209,8 @@ pub struct Targets {
     /// `--cm-zero`, `--roll-zero` and `--yaw-zero` (constraint, control,
     /// option).
     pub zero_moments: Vec<(volar_io::run::tables::Constraint, String, &'static str)>,
+    /// The x of the center of gravity (T3314).
+    pub x_cg: Option<f64>,
     /// `--design` (T2986): design variables' values by name.
     pub designs: Vec<(String, f64)>,
     /// OPER's force options (T3177).

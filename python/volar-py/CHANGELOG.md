@@ -16,10 +16,10 @@ New functions:
   bandwidth.
 - `volar.loop_margins`: the gain and phase margins of a pitch or yaw damper,
   and whether the airplane is stable with it.
-- `volar.locus`: the root locus over the flight speed, the mass or a damper's
-  gain, a complex column per mode, and each one's name; `trim_each=True` trims
+- `volar.locus`: the root locus over the flight speed, the mass, the center of
+  gravity (`cg=`, trimmed again at each place) or a damper's gain, a complex column per mode, and each one's name; `trim_each=True` trims
   every speed again with section polars, `crossings=True` finds where a mode
-  turns unstable or stable, and `eig=PATH` also writes AVL's eigenvalue file.
+  turns unstable or stable, such as the most aft center of gravity, and `eig=PATH` also writes AVL's eigenvalue file.
 - `volar.write_eig`: the eigenvalues of answers of `volar.modes`, such as a
   loop over CG places, as AVL's eigenvalue file.
 - `volar.sweep_models`: each geometry of a sweep's points as an `.avl` file
@@ -33,6 +33,8 @@ New options:
   trim`'s targets, in `volar.solve`, `volar.solve_table`, `volar.derivatives`,
   `volar.hinge_moments`, `volar.shear`, `volar.loads`, `volar.survey`,
   `volar.pressures` and `volar.grid`.
+- `cg=` in the functions of the line above and in `volar.modes`: the center of
+  gravity somewhere else, trimmed again there, without editing the `.run` file.
 - `trailing_legs=`, `profile_drag=` and `body_velocity=`: the force options of
   AVL's OPER menu, in `Model.prepare`, in the functions of the line above and
   in `volar.modes`, `volar.response`, `volar.frequency_response`,
@@ -43,7 +45,7 @@ New options:
   strip and as the rows of a table in `downwash`; `volar.compare` puts two
   runs' tables side by side.
 - `volar.derivatives`: `by_surface=True` splits every derivative into what each
-  surface and body adds.
+  surface and body adds, and every answer has the `static_margin`.
 - `volar.stall_polar`: the pitching moment past stall, and the largest lift at
   each of several deflections of a control
   (`controls={"flap": [0, 10, 20]}`).
@@ -58,8 +60,9 @@ New options:
 - Sweep files take the center of gravity as parameters: `X_cg`, `Y_cg` and
   `Z_cg` (also in `volar.RUN_CASE_NAMES`).
 - Sweep files take every stability derivative as a column (`Cnb`), what a
-  surface or body adds to it (`Cnb(Fin)`), a control's power (`Cnd(rudder)`)
-  and a tail's downwash (`downwash(Stab)`).
+  surface or body adds to it (`Cnb(Fin)`), a control's power (`Cnd(rudder)`),
+  a tail's downwash (`downwash(Stab)`), the `neutral_point` and the
+  `static_margin`.
 
 - `volar.__version__`: the version of the package.
 

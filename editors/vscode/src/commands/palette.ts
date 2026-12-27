@@ -68,6 +68,7 @@ import {
   highAlphaWarning,
   velocityWarning,
   velocityTarget,
+  placeTarget,
   TRIM_MODES_ITEMS,
   clTarget,
   constraintSummary,
@@ -726,6 +727,23 @@ export function registerCommands(
       }
       const r = velocityTarget(typed);
       lift = "velocity" in r ? { trimVelocity: r.velocity } : {};
+    } else if (kind.target === "cg") {
+      // T3316: the box starts with the run case's own place.
+      const own = (await runCasesOf(uri))?.cases.find((c) => c.number === n)?.xCg;
+      const typed = await vscode.window.showInputBox({
+        title: `VOLAR: Trim case ${n}`,
+        prompt: "Put the center of gravity at this x (in the .avl file's lengths); the mass and the inertia stay",
+        value: own === undefined ? undefined : String(own),
+        validateInput: (t) => {
+          const r = placeTarget(t);
+          return "error" in r ? r.error : undefined;
+        },
+      });
+      if (typed === undefined) {
+        return undefined;
+      }
+      const r = placeTarget(typed);
+      lift = "cg" in r ? { trimCg: r.cg } : {};
     }
     const model = await client.sendRequest<Model | null>("volar/model", { textDocument: { uri: uri.toString() } });
     const controls = (model?.controls ?? []).map((c) => c.name);

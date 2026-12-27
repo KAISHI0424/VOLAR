@@ -255,15 +255,68 @@ pub fn polar_row_systems(
                     tables.parval[case - 1][k] = row.parval[k];
                 }
             }
-            match polar_systems_of(l, &run, &[case], polars)?.pop() {
-                Some((_, Outcome::System(cs))) => Ok((*value, cs)),
-                Some((_, Outcome::Skipped(lines))) => {
-                    Err(format!("at velocity {value}: {}", lines.join("; ")))
-                }
-                None => Err(format!("run case {case} got no system")),
-            }
+            let outcomes = polar_systems_of(l, &run, &[case], polars)?;
+            row_system(case, ("velocity", *value), outcomes)
         })
         .collect()
+}
+
+/// The system of the one case `case` in the `outcomes` of the row of a sweep at
+/// a parameter's value.
+fn row_system(
+    case: usize,
+    (parameter, value): (&str, f64),
+    mut outcomes: Vec<(usize, Outcome)>,
+) -> Result<(f64, Box<CaseSystem>), String> {
+    match outcomes.pop() {
+        Some((_, Outcome::System(cs))) => Ok((value, cs)),
+        Some((_, Outcome::Skipped(lines))) => {
+            Err(format!("at {parameter} {value}: {}", lines.join("; ")))
+        }
+        None => Err(format!("run case {case} got no system")),
+    }
+}
+
+/// The name of `volar locus --cg`'s parameter: the run file's.
+pub const X_CG: &str = "X_cg";
+
+/// `volar locus --cg` (T3287): run case `case` (from 1) with its `X_cg` at each
+/// of `places` in turn, the other cases as they are: what `volar modes` gives
+/// for a run file with that `X_cg`, trimmed again there, of the kind `system`
+/// ([`session_systems_model`]'s last three arguments), or with `polars`
+/// ([`polar_systems`]). The mass, the inertia about the center of gravity and
+/// the constraints stay the run case's.
+///
+/// # Errors
+/// The first place that gets no system, by its value and why, and
+/// [`session_systems_model`]'s and [`polar_systems`]' own.
+pub fn cg_row_systems(
+    l: &Loaded,
+    case: usize,
+    places: &[f64],
+    system: (bool, bool, &LagModel),
+    polars: Option<(
+        &volar_aero::polar::SpanPolars,
+        volar_aero::polar::UnitScales,
+    )>,
+) -> Result<Vec<(f64, Box<CaseSystem>)>, String> {
+    use rayon::prelude::*;
+    let rows: Vec<Result<_, String>> = places
+        .par_iter()
+        .map(|&x| {
+            let mut run = l.run.clone();
+            if let RunFile::Read { tables, .. } = &mut run {
+                tables.parval[case - 1][ip::XCG] = x;
+            }
+            let outcomes = match polars {
+                Some(p) => polar_systems_of(l, &run, &[case], p)?,
+                None => one_session(l, &run, None, &[case], system)?,
+            };
+            row_system(case, (X_CG, x), outcomes)
+        })
+        .collect();
+    // The first refusal in the sweep's order, whichever row was done first.
+    rows.into_iter().collect()
 }
 
 /// `volar modes --polars` (T1116): the systems of the run cases in
@@ -584,7 +637,7 @@ pub fn session_systems_model(
     rate_terms: bool,
     lag: &LagModel,
 ) -> Result<Vec<(usize, Outcome)>, String> {
-    one_session(l, None, wanted, (approximate, rate_terms, lag))
+    one_session(l, &l.run, None, wanted, (approximate, rate_terms, lag))
 }
 
 /// [`session_systems_model`] with each case of `wanted` from a session of
@@ -604,15 +657,17 @@ pub fn fresh_systems_model(
     let mut out = Vec::new();
     for k in wanted {
         let system = (approximate, rate_terms, lag);
-        out.extend(one_session(l, Some(*k), &[*k], system)?);
+        out.extend(one_session(l, &l.run, Some(*k), &[*k], system)?);
     }
     Ok(out)
 }
 
 /// The systems of the cases `wanted` from one session that runs the case
-/// `only` (from 1), or every case of the file in order.
+/// `only` (from 1), or every case in order, of the run cases `run`, `l`'s own
+/// or a sweep's.
 fn one_session(
     l: &Loaded,
+    run: &RunFile,
     only: Option<usize>,
     wanted: &[usize],
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
@@ -620,7 +675,7 @@ fn one_session(
     if let (true, LagModel::Named(names)) = (rate_terms, lag) {
         named_pairs(&l.mesh, names).map_err(|e| format!("--lag-pairs: {e}"))?;
     }
-    let (file, mesh, run, run_name) = (&l.file, &l.mesh, &l.run, &l.run_name);
+    let (file, mesh, run_name) = (&l.file, &l.mesh, &l.run_name);
     let RunFile::Read { tables, .. } = run else {
         return Err(format!("{run_name}: can't be read"));
     };

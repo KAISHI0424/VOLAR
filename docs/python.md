@@ -1,10 +1,11 @@
 # VOLAR from Python, step by step
 
 This page is for someone who has never used VOLAR. It goes from installing the
-package to a first solve, a drag polar, a trimmed airplane, its stability and a
-sweep of a design. Each block of code goes on from the one before it, so paste
-them in order into one Python session or notebook. The box under a block shows
-what it prints; a test runs the whole page and compares them.
+package to a first solve, a drag polar, a trimmed airplane, its stability, a
+sweep of a design and a first airplane of your own. Each block of code goes on
+from the one before it, so paste them in order into one Python session or
+notebook. The box under a block shows what it prints; a test runs the whole
+page and compares them.
 
 The package's [own page](../python/volar-py/README.md) lists every function
 with all its options.
@@ -146,10 +147,7 @@ answer = volar.derivatives("plane.avl")
 d = answer["derivatives"]
 print("CLa:", round(d["CLa"], 3))
 print("Cma:", round(d["Cma"], 3))
-cg = volar.solve("plane.avl")["reference"]["xyz"][0]
-chord = volar.solve("plane.avl")["reference"]["Cref"]
-margin = (answer["neutral_point"] - cg) / chord
-print(f"static margin: {100 * margin:.1f} % of the chord")
+print(f"static margin: {100 * answer['static_margin']:.1f} % of the chord")
 ```
 
 ```text
@@ -186,6 +184,26 @@ spiral       doubles in 40.72 s
 
 Four of the five motions die out. The spiral, a slow roll into a turn, grows,
 but takes 41 seconds to double, which leaves a pilot plenty of time.
+
+The motions also change with the place of the center of gravity. `volar.locus`
+trims the airplane again at each place, and finds where between them a
+motion starts to grow:
+
+```python
+places = np.linspace(0, 0.6, 4)
+for change in volar.locus("plane.avl", cg=places, crossings=True)["crossings"]:
+    print(f"{change['name']} turns {change['turns']} at {change['value']:.3f}")
+print("neutral point:", round(answer["neutral_point"], 3))
+```
+
+```text
+phugoid turns unstable at 0.469
+neutral point: 0.468
+```
+
+With the center of gravity any further aft the airplane is unstable in pitch.
+That is almost the neutral point from before, which belongs to the airplane as
+trimmed with its center of gravity at 0.025.
 
 To see a motion, move a control: this is the pitch angle, in degrees, after
 the elevator goes up by one degree and stays there.
@@ -246,10 +264,109 @@ meets. The model file itself is not changed.
 
 [Sweep files](sweep.md) describes everything a sweep can change and list.
 
+## 7. Write an airplane of your own
+
+An `.avl` file is plain text: some numbers about the whole airplane, then each
+surface by its sections, from the middle to the tip. This is a model glider in
+meters, a wing of 1.6 m span and a tail with an elevator above and behind it:
+
+```python
+text = """glider
+0.0                     ! Mach number
+0  0  0.0               ! no symmetry planes
+0.32  0.2  1.6          ! area, chord and span the coefficients are about
+0.05  0.0  0.0          ! x y z the moments are about
+
+SURFACE
+Wing
+8  1.0  12  -2.0        ! vortices along the chord and the span, and spacing
+YDUPLICATE
+0.0
+#  x    y    z     chord  incidence
+SECTION
+0.0  0.0  0.0   0.2  2.0
+NACA
+2412
+SECTION
+0.0  0.8  0.05  0.2  2.0
+NACA
+2412
+
+SURFACE
+Tail
+6  1.0  8  -2.0
+YDUPLICATE
+0.0
+SECTION
+0.7  0.0   0.25  0.1  0.0
+CONTROL
+elevator  1.0  0.6  0 0 0  1.0
+SECTION
+0.7  0.25  0.25  0.1  0.0
+CONTROL
+elevator  1.0  0.6  0 0 0  1.0
+"""
+with open("glider.avl", "w") as f:
+    f.write(text)
+
+report = volar.check("glider.avl")
+print(report["status"], report["surfaces"], "surfaces,", report["warnings"])
+```
+
+```text
+loaded 4 surfaces, []
+```
+
+x points aft and y to the right. Each section gives the place of its leading
+edge, its chord and its angle; `YDUPLICATE` adds the mirror image, so two
+surfaces become four. `CONTROL` makes the last 40 % of the chord (from 0.6) an
+elevator. `volar.check` reads the file as a solve would, without solving it,
+and says what is wrong with it: here nothing.
+
+The run file says what should drive what. Here the angle of attack finds the
+lift coefficient and the elevator takes the pitching moment away:
+
+```python
+run = """
+ Run case  1:  glide
+
+ alpha     ->  CL          =  0.5
+ beta      ->  beta        =  0.0
+ pb/2V     ->  pb/2V       =  0.0
+ qc/2V     ->  qc/2V       =  0.0
+ rb/2V     ->  rb/2V       =  0.0
+ elevator  ->  Cm pitchmom =  0.0
+
+ X_cg      =   0.05
+"""
+with open("glider.run", "w") as f:
+    f.write(run)
+
+for place in [0.05, 0.08, 0.11]:
+    case = volar.solve("glider.avl", cg=place)
+    margin = volar.derivatives("glider.avl", cg=place)["static_margin"]
+    elevator = case["controls"][0]["deflection"]
+    print(f"center of gravity {place:.2f} m  elevator {elevator:5.2f} deg  margin {100 * margin:4.1f} %")
+```
+
+```text
+center of gravity 0.05 m  elevator -2.67 deg  margin 31.0 %
+center of gravity 0.08 m  elevator  0.42 deg  margin 16.0 %
+center of gravity 0.11 m  elevator  3.54 deg  margin  1.0 %
+```
+
+At 0.08 m the glider balances with its elevator near zero, and keeps a margin
+of 16 % there. Three centimeters further aft it has almost none left.
+
+Every variable of the airplane needs its line. Do not leave `X_cg` out of a run
+file: AVL, and VOLAR with it, then takes 0, not the place in the `.avl` file.
+(`volar check glider.avl` on the command line says so.)
+
+[AVL's limits](avl-limits.md) lists what AVL does with a file that is too long
+or not quite right.
+
 ## What next
 
-- `volar.check("plane.avl")` reads your own model and lists its mistakes and
-  warnings before you trust its numbers.
 - `help(volar.solve)` prints everything a function takes and returns.
 - The package's [own page](../python/volar-py/README.md) has the loads for a
   structure, the pressures, section polars, stall and gain and phase of

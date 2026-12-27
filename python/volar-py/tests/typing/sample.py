@@ -123,8 +123,9 @@ def main(folder: pathlib.Path) -> None:
     split = volar.derivatives(folder / "plane.avl", axes="mixed", by_surface=True)
     print({p["name"]: p["derivatives"]["Cma"] for p in split["by_surface"] if p["kind"] == "surface"})
     neutral: Optional[float] = derivs["neutral_point"]
+    margin: Optional[float] = volar.derivatives(folder / "plane.avl", cg=0.2)["static_margin"]
     body = volar.derivatives(folder / "plane.avl", axes="body")
-    print(slope_a, neutral, body["derivatives"]["CXu"], body["controls"][0]["name"])
+    print(slope_a, neutral, margin, body["derivatives"]["CXu"], body["controls"][0]["name"])
     setup = volar.load(folder / "plane.avl").prepare()
     lift_slope: float = setup.derivatives(alpha=0.05, fast=True)["derivatives"]["CLa"]
     polar_derivs = setup.derivatives(0.05, polars="test.polars", karman_tsien=True, kappa=0.95)
@@ -229,7 +230,7 @@ def main(folder: pathlib.Path) -> None:
     damper = volar.loop_margins(folder / "bd.avl", "elevator", "q", -0.5, frequencies=np.geomspace(0.1, 10, 5))
     print(damper["closed_loop"]["stable"], [m["factor"] + 1 for m in damper["gain_margins"]], damper["loop"]["state"].upper())
     print(volar.locus("bd.avl", gain=np.linspace(-1, 0, 5), control="elevator", state="q", degrees=True, crossings=True)["gain"].min())
-    print(volar.locus(folder / "bd.avl", speed=np.linspace(20, 40, 5), level=True)["eigenvalues"].real.max(), volar.locus("bd.avl", 1, mass=[1.0, 2.0])["mass"])
+    print(volar.locus(folder / "bd.avl", speed=np.linspace(20, 40, 5), level=True)["eigenvalues"].real.max(), volar.locus("bd.avl", 1, mass=[1.0, 2.0])["mass"], volar.locus("bd.avl", cg=np.linspace(3, 4, 3))["X_cg"])
     every = volar.modes(folder / "bd.avl", None)
     listed = volar.modes(folder / "bd.avl", [1, 2])
     print(alpha, len(every), listed[0]["case"], every[0]["eigenvalues"][0]["im"])

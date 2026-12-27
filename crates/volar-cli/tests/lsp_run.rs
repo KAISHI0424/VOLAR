@@ -221,6 +221,7 @@ fn run_cases_are_volar_runcases_json() {
                     "level": {"CL": parameter("CL", "value"), "velocity": parameter("velocity", "value"),
                               "velocityUnit": velocity,
                               "lengthUnit": parameter("turn_rad.", "unit"), "timeUnit": time},
+                    "xCg": parameter("X_cg", "value"),
                 })
             })
             .collect();
@@ -694,6 +695,12 @@ fn velocity_and_zero_moment_targets_are_volar_trim() {
             json!({"zeroMoments": {"roll": ["aileron"]}}),
             vec!["--roll-zero", "aileron"],
         ),
+        // T3316: the center of gravity, by itself and with a target.
+        (json!({"trimCg": 67}), vec!["--cg=67"]),
+        (
+            json!({"trimCg": 60.5, "trimCl": 0.5}),
+            vec!["--cl", "0.5", "--cg=60.5"],
+        ),
     ] {
         let mut p = json!({"textDocument": {"uri": uri}, "case": 1, "derivatives": true});
         for (k, v) in params.as_object().unwrap() {
@@ -715,6 +722,15 @@ fn velocity_and_zero_moment_targets_are_volar_trim() {
         let mut derivs = common("derivs");
         derivs.push("--by-surface".to_string());
         derivs.extend(volar_lsp::run::trimmed_state(&got["result"]));
+        // T3316: about the place asked for, with the static margin there.
+        if let Some(x) = params["trimCg"].as_f64() {
+            derivs.push(format!("--cg={x}"));
+            assert_eq!(got["result"]["cases"][0]["reference"]["xyz"][0], json!(x));
+            let d = &got["derivatives"]["cases"][0];
+            let (np, margin) = (&d["neutral_point"], &d["static_margin"]);
+            let (np, margin) = (np.as_f64().unwrap(), margin.as_f64().unwrap());
+            assert!((margin - (np - x) / 11.0).abs() < 1e-12, "{margin} {np}");
+        }
         assert_eq!(got["derivatives"], volar(&derivs), "{params}");
     }
     // T1649: bd case 2, a banked turn: the velocity turns its rates, and

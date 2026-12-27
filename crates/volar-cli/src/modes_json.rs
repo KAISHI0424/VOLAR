@@ -997,6 +997,52 @@ pub fn file_trimmed_locus(
     Ok((built, rows, trims))
 }
 
+/// The locus of a sweep that trims each of its rows again: the case the
+/// configuration's files have, the rows and each row's own case.
+#[derive(Debug, Clone)]
+pub struct TrimmedLocus {
+    /// The run case as [`file_case_system`] gives it.
+    pub case: FileCase,
+    /// The rows ([`crate::locus_rows::cg_locus_rows`]).
+    pub rows: Vec<volar_dyn::locus::LocusRow>,
+    /// Each row's case.
+    pub trimmed: Vec<CaseSystem>,
+    /// Where the modes turn unstable or stable, if asked for
+    /// ([`crate::locus_rows::cg_crossings`]).
+    pub crossings: Option<Vec<volar_dyn::locus::LocusCrossing>>,
+}
+
+/// The locus of [`file_case_system`]'s case over the places `places` of the
+/// center of gravity (`volar locus --cg`, T3305), each row trimmed again there,
+/// with `approximate` by Etkin's expressions, and with `crossings` where its
+/// modes turn unstable or stable.
+///
+/// # Errors
+/// As [`file_case_system`] and [`crate::locus_rows::cg_locus_rows`].
+pub fn file_cg_locus(
+    path: &std::path::Path,
+    case: usize,
+    setup: &CaseSetup,
+    places: &[f64],
+    (approximate, crossings): (bool, bool),
+) -> Result<TrimmedLocus, String> {
+    let (files, built) = file_case(path, case, setup)?;
+    let l = &files.loaded;
+    let polars = files.polars.as_ref().map(|p| (&p.span, p.scales));
+    let lag = setup.rate_terms.as_ref();
+    let along_x = crate::dynamics::LagModel::X;
+    let system = (approximate, lag.is_some(), lag.unwrap_or(&along_x));
+    let (rows, trimmed) = crate::locus_rows::cg_locus_rows(l, case, places, system, polars)?;
+    let found = crossings
+        .then(|| crate::locus_rows::cg_crossings(l, case, (places, &trimmed), system, polars));
+    Ok(TrimmedLocus {
+        crossings: found.transpose()?,
+        case: built,
+        rows,
+        trimmed,
+    })
+}
+
 /// [`file_case_system`]'s case with the configuration it is of.
 fn file_case(
     path: &std::path::Path,

@@ -4334,6 +4334,8 @@ fn locus_outputs() {
         (&["--mass", "1:2:2"][..], "mass"),
         // T1400: the level-flight speed sweep.
         (&["--speed", "20:30:3", "--level"][..], "velocity"),
+        // T3287: the center of gravity.
+        (&["--cg=0:0.5:3"][..], "X_cg"),
         // T3174: a pitch damper's gain.
         (
             &["--loop=q=-1:0:3", "--control=elevator", "--degrees"][..],

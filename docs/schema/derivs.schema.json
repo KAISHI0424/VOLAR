@@ -166,6 +166,17 @@
             }
           ]
         },
+        "static_margin": {
+          "description": "How far the case's center of gravity (Xref) is ahead of the neutral point, over Cref: (Xnp - Xref) / Cref, negative where the airplane is unstable in pitch (T3310; VOLAR's own); null where there is no neutral point",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/float"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "spiral": {
           "description": "Clb Cnr / (Clr Cnb): above 1 the airplane is spirally stable; null where AVL prints none",
           "oneOf": [
@@ -356,6 +367,7 @@
         "controls",
         "designs",
         "neutral_point",
+        "static_margin",
         "spiral"
       ],
       "additionalProperties": false

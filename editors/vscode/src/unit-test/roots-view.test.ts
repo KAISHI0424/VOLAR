@@ -730,11 +730,20 @@ test("T3285: the range that a sweep begins with", async () => {
   const { cases } = await drawing("bd");
   const { firstRange, SWEEPS } = await media("roots.js");
   const keys = (SWEEPS as [string][]).map(([key]) => key);
-  assert.deepStrictEqual(keys, ["speed", "level", "mass", "loop"]);
+  assert.deepStrictEqual(keys, ["speed", "level", "mass", "cg", "loop"]);
   assert.deepStrictEqual(
-    keys.map((key) => firstRange(key, cases[0])),
-    ["2.82:8.47:21", "2.82:8.47:21", "0.46:1.38:21", "-0.5:0.5:41"],
+    keys.map((key) => firstRange(key, cases[0], 0.7)),
+    ["2.82:8.47:21", "2.82:8.47:21", "0.46:1.38:21", "3.225:3.575:11", "-0.5:0.5:41"],
   );
   assert.strictEqual(firstRange("speed", undefined), "");
   assert.strictEqual(firstRange("mass", { parameters: cases.map(() => null) }), "");
+  // T3306: a quarter of the chord about the place, which can be 0 or below.
+  const at = (x: number | null) => ({ parameters: Array.from({ length: 11 }, (_, k) => (k === 8 ? x : null)) });
+  assert.strictEqual(firstRange("cg", at(65.2686), 12.9689), "62:68.5:11");
+  assert.strictEqual(firstRange("cg", at(0), 1000), "-250:250:11");
+  assert.strictEqual(firstRange("cg", at(-2), 0.0123), "-2.0031:-1.9969:11");
+  assert.strictEqual(firstRange("cg", at(null), 1), "");
+  for (const cref of [undefined, null, 0, NaN]) {
+    assert.strictEqual(firstRange("cg", at(1), cref), "");
+  }
 });

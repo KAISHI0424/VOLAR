@@ -1876,6 +1876,30 @@ test("T1732: the All cases table's quantity columns from the setting, exact", ()
   ]);
 });
 
+test("T3311: the static margin in the Stability table and the All cases table", () => {
+  const cases = (margin: number | null) => {
+    const bd = load("bd");
+    const d = (bd as unknown as { derivatives: { cases: { static_margin: number | null }[] } }).derivatives.cases[0];
+    const own = d.static_margin;
+    d.static_margin = margin ?? own;
+    if (margin !== null && Number.isNaN(margin)) {
+      d.static_margin = null;
+    }
+    const stability = resultTables(bd, 1).tables.find((t) => t.title === "Stability");
+    const all = allCasesTables([{ n: 1, answer: bd }], "avl", undefined, [], ["margin %"]).tables[0];
+    return [stability?.rows[1], all.rows[0][2]];
+  };
+  const label = "Static margin % of Cref (negative: unstable in pitch)";
+  // bd's own, the way from the center of gravity (Xref) to the neutral point over Cref.
+  const c = (load("bd") as unknown as { result: { cases: { reference: { xyz: number[]; Cref: number } }[] } }).result
+    .cases[0].reference;
+  const own = (100 * (4.992967 - c.xyz[0])) / c.Cref;
+  assert.strictEqual(own.toFixed(3), "15.930");
+  assert.deepStrictEqual(cases(null), [[label, "15.930"], "15.92967"]);
+  assert.deepStrictEqual(cases(-0.0523), [[label, "-5.230"], "-5.23000"]);
+  assert.deepStrictEqual(cases(NaN), [[label, "none"], ""]);
+});
+
 test("T1798: the failed cases' errors as text", () => {
   const bd = load("bd");
   const failed = (error: string): RunAnswer => ({ schema: 1, ok: false, result: null, error, stale: false });

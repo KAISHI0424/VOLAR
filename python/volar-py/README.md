@@ -188,7 +188,8 @@ session for the whole run file, as `volar modes --fresh` does, and
 as `volar modes --shapes` does;
 `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a name or a
 list) trims that control to zero moment too, and `designs={"twist": 1.5}`
-sets design variables, as AVL's MODE keeps those OPER sets. `rate_terms=True` adds
+sets design variables, as AVL's MODE keeps those OPER sets.
+`cg=0.2` puts the center of gravity at that x, as `volar modes --cg` does. `rate_terms=True` adds
 the alpha-dot and beta-dot terms of the lagged wake (`lag="along"` or
 `lag_pairs=[("WING", "STAB")]` choose the lags) and `approximate=True` takes
 Etkin's approximate equations, as `volar modes`' options do. With `rate_terms`
@@ -225,19 +226,21 @@ the elevator moves by 0.5 times the pitch rate (minus the gain), and in `closed_
 whether the airplane is `stable` with it, as `volar bode --loop q=-0.5` does.
 `volar.locus("plane.avl", speed=numpy.linspace(10, 30, 21))` follows the modes'
 eigenvalues over the flight speed as `volar locus` does (`level=True` in level
-flight), or with `mass=` over the mass, or with `gain=`, `control=` and `state=`
-over the gain of `loop_margins`' damper: `velocity`, `mass` or `gain`, and `eigenvalues`,
+flight), or with `mass=` over the mass, with `cg=` over the place of the center of
+gravity (the run case's `X_cg`, trimmed again at each), or with `gain=`, `control=` and `state=`
+over the gain of `loop_margins`' damper: `velocity`, `mass`, `X_cg` or `gain`, and `eigenvalues`,
 a complex array of a row per value and a column per mode, NaN where a mode has
 none, and `names`, a list per row of what mode each column is there. `plot(e.real, e.imag)` draws the root locus, a line per mode. With
 `polars=FILE` and `trim_each=True` each speed is trimmed again, as the polars'
 Reynolds numbers change with it, and `trims` says what each trim read of them.
-`crossings=True` finds the critical speed, mass or gain: `crossings` has a dict per
+`crossings=True` finds the critical speed, mass, center of gravity or gain: `crossings` has a dict per
 place where a mode turns unstable or stable, with its `value` and the mode's `name`.
 `eig="locus.eig"` also writes the rows as AVL's eigenvalue file, a run case per
 row, for the `D` of AVL's MODE menu (`force=True` replaces a file).
 `volar.derivatives("plane.avl", 1)` returns run case 1's stability
 and control derivatives as `volar derivs --json` gives them:
-`["derivatives"]["CLa"]`, `["neutral_point"]`, `["spiral"]` and a dict per
+`["derivatives"]["CLa"]`, `["neutral_point"]`, `["static_margin"]` (the way
+from the center of gravity to it, over Cref), `["spiral"]` and a dict per
 control. `by_surface=True` adds what each surface and body gives of them, as
 `volar derivs --by-surface` does. `axes="body"` gives AVL's body axis listing (SB) and
 `axes="mixed"` stability axis forces with body axis moments (SM).
@@ -271,6 +274,8 @@ in `survey`, `pressures` and `grid` as well.
 file's units) and `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a
 name or a list) finds the deflection with no pitching moment, as `volar
 trim`'s options do: `volar.solve("plane.avl", cl=0.6, cm_zero="elevator")`.
+`cg=0.2` puts the center of gravity at that x (in the `.avl` file's lengths)
+and trims there, with those targets or the run case's own.
 They go with `solve`, `solve_table`, `derivatives`, `hinge_moments`, `shear`,
 `loads`, `survey`, `pressures` and `grid`, whose states start from the trimmed
 case.

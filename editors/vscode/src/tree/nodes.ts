@@ -267,7 +267,8 @@ export function caseDescription(c: RunCases["cases"][number]): string {
 /**
  * T1677: a run case node's tooltip: "Run case N", then each trimmed
  * variable's constraint and target on its own line ("alpha → CL 0.7"), or
- * "untrimmed"; T1718: then the case's level-flight pair, "level flight:
+ * "untrimmed"; T3317: then its center of gravity, "center of gravity: x
+ * 3.4", when the server gives it; T1718: then the case's level-flight pair, "level flight:
  * CL 0.7 at velocity 5.64806 m/s", when it has a velocity; T1719: then,
  * once it has run (`run`), "last run: CL 0.700 at alpha 2.78 deg"
  * (T1720: or "last run failed: MESSAGE").
@@ -283,6 +284,8 @@ export function caseTooltip(c: RunCases["cases"][number], run?: RunSummary): str
     l !== undefined && l.velocity > 0
       ? [`level flight: CL ${l.CL} at velocity ${l.velocity}${l.velocityUnit ? ` ${l.velocityUnit}` : ""}`]
       : [];
+  // T3317: in the .avl file's lengths, which the .mass file's length unit doesn't name.
+  const place = c.xCg === undefined ? [] : [`center of gravity: x ${c.xCg}`];
   // T1719: the last solve's CL and alpha, once the case has run.
   const last =
     run?.CL !== undefined && run.alpha !== undefined
@@ -290,7 +293,7 @@ export function caseTooltip(c: RunCases["cases"][number], run?: RunSummary): str
       : [];
   // T1720: or the failure of the last run.
   const failed = run?.failed !== undefined ? [`last run failed: ${run.failed}`] : [];
-  return [`Run case ${c.number}`, ...lines, ...level, ...last, ...failed].join("\n");
+  return [`Run case ${c.number}`, ...lines, ...place, ...level, ...last, ...failed].join("\n");
 }
 
 /**

@@ -296,7 +296,8 @@
         "designs": [],
         "listing": "ST",
         "neutral_point": 4.999492743676899,
-        "spiral": 1.5313933349743156
+        "spiral": 1.5313933349743156,
+        "static_margin": 0.15994927436768988
       }
     ],
     "file": "bd.avl",

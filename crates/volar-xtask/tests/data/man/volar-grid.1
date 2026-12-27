@@ -4,7 +4,7 @@
 .SH NAME
 volar\-grid \- Solve a full\-factorial grid of states about a run case\*(Aqs state (a VOLAR addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH SYNOPSIS
-\fBvolar grid\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-design\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-vary\fR] [\fB\-\-states\fR] [\fB\-\-fast\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-critical\-mach\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-derivatives\fR] [\fB\-\-printed\-moments\fR] [\fB\-\-json\fR] [\fB\-\-progress\fR] [\fB\-\-timing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-parquet\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar grid\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-design\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-cg\fR] [\fB\-\-vary\fR] [\fB\-\-states\fR] [\fB\-\-fast\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-critical\-mach\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-derivatives\fR] [\fB\-\-printed\-moments\fR] [\fB\-\-json\fR] [\fB\-\-progress\fR] [\fB\-\-timing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-parquet\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Solve a full\-factorial grid of states about a run case\*(Aqs state (a VOLAR addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH OPTIONS
@@ -35,6 +35,9 @@ Trim this control to zero rolling moment (Cl), as a .run line `NAME \-> Cl roll 
 .TP
 \fB\-\-yaw\-zero\fR \fI<CONTROL>\fR
 Trim this control to zero yawing moment (Cn), as a .run line `NAME \-> Cn yaw mom = 0` does; may be given once per control
+.TP
+\fB\-\-cg\fR \fI<X>\fR
+Put the center of gravity at this x (in the .avl file\*(Aqs lengths), as the run case\*(Aqs X_cg does, and trim there; the mass and the inertia stay
 .TP
 \fB\-\-vary\fR \fI<VAR=FROM:TO:COUNT>\fR
 A variable and its values: alpha or beta (degrees), wx, wy or wz (the rotation rate in geometry axes, per unit speed and length), mach, xref, or a control\*(Aqs name (degrees); give one \-\-vary per variable, the first changing slowest

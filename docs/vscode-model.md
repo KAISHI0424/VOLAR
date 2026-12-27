@@ -345,7 +345,10 @@ velocity (`--velocity V`), and `"zeroMoments"`, an object whose optional
 `cm`, `roll` and `yaw` are lists of control names (no other key), trims
 those controls to zero Cm, Cl or Cn (`--cm-zero`, `--roll-zero`,
 `--yaw-zero`, in that order); either one makes the run a `volar trim` as
-`trimCl` does. With a trim, `modes` runs `volar modes` with the same targets
+`trimCl` does. T3316: `"trimCg"`, a finite number, with or without the
+other targets, puts the center of gravity at that x in the `.avl` file's
+lengths (`--cg=X`), for the trim, the derivatives (`volar derivs --cg=X`)
+and all else the run is asked for. With a trim, `modes` runs `volar modes` with the same targets
 (T1663). Empty lists ask for nothing. T1691: `"elements": true` (default
 `false`) adds `--elements` to the solve or trim, so each strip of `result`
 also has `dcp`, its vortices' Delta Cp front to back (docs/cli-json.md);
@@ -440,7 +443,7 @@ that is not an open `.avl` file. Clicking a case in the tree sends
 |---|---|---|
 | `schema` | number | 1 |
 | `run` | string or `null` | The `.run` file read, or `null` when it can't be opened |
-| `cases` | array | One `{"number", "title", "trim", "constraints", "apart", "level"}` per case: number from 1, title (`-unnamed-` when the file gives none), the variables a constraint other than their own value drives (the case needs trim), and (T1676) for each of them `{"variable", "constraint", "value"}`: the constraint's name as the `.run` file writes it (`CL`, `Cm pitchmom`, a control's name) and its target; (T2835) `"apart"`, the same three keys for each variable, trimmed or not, whose constraint or value is not the same in every case of the same title and trimmed variables (empty when the title or the trims tell the case apart, or nothing does; absent for AVL's default case); and (T1717) `"level": {"CL", "velocity", "velocityUnit", "lengthUnit", "timeUnit"}`, the case's `CL =` and `velocity =` values (AVL's level-flight pair; absent for AVL's default case) and (T1718) the velocity's unit as `volar runcases` names it from the `.mass` file (`Lunit/Tunit` without one), with (T2858) that file's length and time units |
+| `cases` | array | One `{"number", "title", "trim", "constraints", "apart", "level", "xCg"}` per case: number from 1, title (`-unnamed-` when the file gives none), the variables a constraint other than their own value drives (the case needs trim), and (T1676) for each of them `{"variable", "constraint", "value"}`: the constraint's name as the `.run` file writes it (`CL`, `Cm pitchmom`, a control's name) and its target; (T2835) `"apart"`, the same three keys for each variable, trimmed or not, whose constraint or value is not the same in every case of the same title and trimmed variables (empty when the title or the trims tell the case apart, or nothing does; absent for AVL's default case); and (T1717) `"level": {"CL", "velocity", "velocityUnit", "lengthUnit", "timeUnit"}`, the case's `CL =` and `velocity =` values (AVL's level-flight pair; absent for AVL's default case) and (T1718) the velocity's unit as `volar runcases` names it from the `.mass` file (`Lunit/Tunit` without one), with (T2858) that file's length and time units; and (T3316) `"xCg"`, the x of its center of gravity (`X_cg =`) in the `.avl` file's lengths (absent for AVL's default case) |
 | `error` | string or `null` | Why there are no cases: `the .avl file doesn't load: ...`, or `RUN:LINE: a blank value or run-case index; AVL 3.52 stops with ...` |
 
 # `volar/roots`: every case's eigenvalues (T2845)
@@ -467,6 +470,7 @@ optionally `"sectionPolars"` and `"forceOptions"`, as `volar/run` takes them.
 |---|---|---|
 | `speed` | `--speed` | `"level": true` for `--level`, `"trimEach": true` for `--trim-each` (with `sectionPolars`) |
 | `mass` | `--mass` | |
+| `cg` | `--cg` | |
 | `loop` | `--loop` | `"control"` and `"state"`, the damper's; `"degrees": true` for `--degrees` |
 
 `"crossings": true` in `sweep` is `--crossings` for any of them but with

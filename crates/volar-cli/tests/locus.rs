@@ -23,9 +23,9 @@ use volar_io::run::read::{RunTables, read_run_bytes};
 use volar_io::run::tables::Parameter;
 use volar_testdata::runs_dir;
 
-/// T3176: what the program says without a sweep: all three.
+/// T3176: what the program says without a sweep: all four.
 const NO_SWEEP: &str = "error: the following required arguments were not provided:
-  <--speed <FROM:TO:COUNT>|--mass <FROM:TO:COUNT>|--loop <STATE=FROM:TO:COUNT>>
+  <--speed <FROM:TO:COUNT>|--mass <FROM:TO:COUNT>|--cg <FROM:TO:COUNT>|--loop <STATE=FROM:TO:COUNT>>
 
 Usage: volar locus";
 
@@ -210,7 +210,8 @@ fn tables_match_the_library() {
     }
     // A sweep starting at the case's own speed (mass) starts with the
     // eigenvalues `volar modes` prints, in their order, bit for bit.
-    let own = eigenvalues(&cs.system.a, v0, inp.bref, inp.unitl).unwrap();
+    let mut own = eigenvalues(&cs.system.a, v0, inp.bref, inp.unitl).unwrap();
+    own.sort_by(volar_cli::modes_json::order);
     for (flag, x0) in [("--speed", v0), ("--mass", m0)] {
         let arg = format!("{x0:e}:{}:2", 2.0 * x0);
         let got = stdout_of(&["locus", p, flag, &arg]);

@@ -1,5 +1,5 @@
 //! T1663: `volar modes` takes `volar trim`'s targets (`--cl`, `--velocity`,
-//! `--cm-zero`, `--roll-zero`, `--yaw-zero`).
+//! `--cm-zero`, `--roll-zero`, `--yaw-zero`; T3314: `--cg`).
 //!
 //! - `--cl X` and `--cm-zero`, `--yaw-zero CONTROL` equal `volar modes` on
 //!   a copy of the `.run` file whose lines set those targets, byte for
@@ -114,6 +114,32 @@ fn cl_equals_the_run_file_line() {
     assert!(ours.1 == file.1, "bd --cl 0.5 json");
     let sample = both(&dir, &["modes", "bd.avl", "-q", "--case", "2"], "bd");
     assert!(ours.0 != sample.0, "--cl 0.5 changes the modes");
+}
+
+/// T3314: `--cg` for cases 1 and 3 of bd's session, with and without its
+/// first case, whose place the bodies' part of the rate derivatives keeps.
+#[test]
+fn a_place_of_the_weight_equals_the_run_file_line() {
+    const PLACE: &str = " X_cg      =   3.40000 ";
+    const MOVED: &str = " X_cg      =   4.75000 ";
+    let dir = runs_dir();
+    for (cases, list) in [(&[1, 3][..], "1,3"), (&[3], "3")] {
+        let copy = edited_copy("bd", cases, &[(PLACE, MOVED, cases.len())], list);
+        for more in [&[][..], &["--rate-terms"], &["--fresh"]] {
+            let args = [&["modes", "bd.avl", "-q", "--case", list], more].concat();
+            let file = both(&copy, &args, "copy");
+            let sample = both(&dir, &args, "bd");
+            let ours = both(&dir, &[&args[..], &["--cg", "4.75"]].concat(), "--cg");
+            assert!(ours.0 == file.0, "bd {list} {more:?} text");
+            assert!(ours.1 == file.1, "bd {list} {more:?} json");
+            assert!(ours.0 != sample.0, "bd {list} {more:?}: no change");
+        }
+        std::fs::remove_dir_all(copy).unwrap();
+    }
+    // Not with a viewer's frames, whose session is one of its own.
+    let out = volar(&dir, &["modes", "bd.avl", "--cg", "4", "--animate", "x"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(text(&out.stderr).contains("cannot be used with"));
 }
 
 #[test]

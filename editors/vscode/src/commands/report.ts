@@ -46,6 +46,8 @@ export interface RunEvent {
   readonly trimCl?: number;
   /** T1648: the run trimmed for level flight at this velocity. */
   readonly trimVelocity?: number;
+  /** T3316: the center of gravity's x the run had instead of the run case's. */
+  readonly trimCg?: number;
   /** T1648: the controls the run trimmed to zero moment. */
   readonly zeroMoments?: ZeroMoments;
 }
@@ -93,6 +95,8 @@ export interface RunOptions {
   readonly trimCl?: number;
   /** T1648: trim for level flight at this velocity (`volar trim --velocity`), not with `trimCl` or `modes`. */
   readonly trimVelocity?: number;
+  /** T3316: the center of gravity's x, in the .avl file's lengths (`volar trim --cg`), with or without the other targets. */
+  readonly trimCg?: number;
   /** T1648: controls to trim to zero moment (`--cm-zero`, `--roll-zero`, `--yaw-zero`), not with `modes`. */
   readonly zeroMoments?: ZeroMoments;
 }
@@ -156,9 +160,9 @@ export function ranWith(a: RunAnswer | null): string {
 
 /** T2694: the `volar/run` parameters for the vortex forces of the run `e`: its case and trim, nothing else. */
 export function forcesParams(e: RunEvent): Record<string, unknown> {
-  const { trimCl, trimVelocity, zeroMoments } = e;
+  const { trimCl, trimVelocity, trimCg, zeroMoments } = e;
   return {
-    ...runParams(e.uri, e.case, { trimCl, trimVelocity, zeroMoments }),
+    ...runParams(e.uri, e.case, { trimCl, trimVelocity, trimCg, zeroMoments }),
     derivatives: false,
     criticalMach: false,
     forces: true,
@@ -220,6 +224,7 @@ export function runParams(
     ...(opts.modes === true && settings.conditionNumbers === true ? { conditions: true } : {}),
     ...(opts.trimCl !== undefined ? { trimCl: opts.trimCl } : {}),
     ...(opts.trimVelocity !== undefined ? { trimVelocity: opts.trimVelocity } : {}),
+    ...(opts.trimCg !== undefined ? { trimCg: opts.trimCg } : {}),
     ...(zeroMomentsParam(opts.zeroMoments) !== undefined ? { zeroMoments: zeroMomentsParam(opts.zeroMoments) } : {}),
     ...(casesOf === undefined ? {} : { casesOf }),
   };
@@ -236,6 +241,9 @@ export function runDescription(opts: RunOptions): string {
   }
   if (opts.trimVelocity !== undefined) {
     targets.push(`to level flight at V ${opts.trimVelocity}`);
+  }
+  if (opts.trimCg !== undefined) {
+    targets.push(`with the center of gravity at x ${opts.trimCg}`);
   }
   const z = zeroMomentsParam(opts.zeroMoments);
   for (const m of MOMENTS) {
@@ -261,6 +269,11 @@ export const TRIM_KINDS = [
     target: "velocity",
   },
   { label: "The run case's own constraints", description: "", target: "own" },
+  {
+    label: "Center of gravity",
+    description: "the run case's own constraints with the weight at another x",
+    target: "cg",
+  },
 ] as const;
 
 /** T1673: Trim's last question: whether to add the trimmed case's modes. */
@@ -304,6 +317,7 @@ export function trimOptions(t: number | null | RunOptions): RunOptions {
   return {
     ...(t.trimCl !== undefined ? { trimCl: t.trimCl } : {}),
     ...(t.trimVelocity !== undefined ? { trimVelocity: t.trimVelocity } : {}),
+    ...(t.trimCg !== undefined ? { trimCg: t.trimCg } : {}),
     ...(zeroMoments !== undefined ? { zeroMoments } : {}),
     ...(t.modes === true ? { modes: true } : {}),
   };
@@ -379,6 +393,15 @@ export function velocityTarget(text: string): { velocity: number } | { error: st
   return /^[+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(t) && Number.isFinite(v) && v > 0
     ? { velocity: v }
     : { error: "a positive number, the velocity in the .mass file's units, such as 230" };
+}
+
+/** T3316: Trim's center of gravity as typed: a finite number, else the message to show. */
+export function placeTarget(text: string): { cg: number } | { error: string } {
+  const t = text.trim();
+  const x = Number(t);
+  return /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(t) && Number.isFinite(x)
+    ? { cg: x }
+    : { error: "a number, the center of gravity's x in the .avl file's lengths, such as 0.5" };
 }
 
 /**

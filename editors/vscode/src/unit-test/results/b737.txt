@@ -60,6 +60,7 @@ rudder | 0.000000 | 0.000000 | -0.009313 | -0.000843 | 0.000000 | 0.004362 | 0.0
 ## Stability
  | value
 Neutral point Xnp | 68.108782
+Static margin % of Cref (negative: unstable in pitch) | 25.820
 Clb Cnr / Clr Cnb | 2.232436
 ## Derivatives by surface
  | CLa | Cma | Cmq | CYb | Clb | Cnb | Clp | Cnr | Xnp % Cref

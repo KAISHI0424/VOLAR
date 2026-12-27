@@ -44,7 +44,8 @@
         "aileron",
         "elevator",
         "rudder"
-      ]
+      ],
+      "xCg": 0.65
     },
     {
       "apart": [
@@ -90,7 +91,8 @@
         "aileron",
         "elevator",
         "rudder"
-      ]
+      ],
+      "xCg": 0.65
     },
     {
       "apart": [
@@ -136,7 +138,8 @@
         "aileron",
         "elevator",
         "rudder"
-      ]
+      ],
+      "xCg": 0.65
     },
     {
       "apart": [
@@ -182,7 +185,8 @@
         "aileron",
         "elevator",
         "rudder"
-      ]
+      ],
+      "xCg": 0.65
     },
     {
       "apart": [
@@ -228,7 +232,8 @@
         "aileron",
         "elevator",
         "rudder"
-      ]
+      ],
+      "xCg": 0.65
     }
   ],
   "error": null,

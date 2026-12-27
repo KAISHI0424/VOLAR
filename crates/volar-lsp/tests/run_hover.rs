@@ -2641,3 +2641,37 @@ fn start_value_hints_say_where_the_value_is_from() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(run_start_value_hints(t, &path, all).len(), 2);
 }
+
+/// T3319: a run case that leaves out what the `.avl` file gives has an
+/// information mark on its header line, in `volar check`'s words.
+#[test]
+fn what_a_case_leaves_out_is_marked() {
+    let path = runs().join("bd.run");
+    let t: String = read(&path)
+        .split_inclusive('\n')
+        .scan(0, |case, l| {
+            *case += usize::from(l.contains("Run case"));
+            Some((*case, l))
+        })
+        .filter(|(case, l)| !(*case == 2 && l.trim_start().starts_with("X_cg")))
+        .map(|(_, l)| l)
+        .collect();
+    let d = volar_lsp::run::run_diagnostics(&t, Some(&path));
+    assert_eq!(d.len(), 1, "{d:?}");
+    let row = t
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.contains("Run case"))
+        .nth(1)
+        .unwrap()
+        .0;
+    assert_eq!(d[0].range.start.line, row as u32);
+    assert_eq!(
+        d[0].severity,
+        Some(lsp_types::DiagnosticSeverity::INFORMATION)
+    );
+    assert_eq!(
+        d[0].message,
+        "run case 2 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 3.4"
+    );
+}

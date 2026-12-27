@@ -28,6 +28,8 @@ pub struct TrimTargets {
     pub velocity: Option<f64>,
     /// The Mach number.
     pub mach: Option<f64>,
+    /// The x of the center of gravity (`X_cg`), in the `.avl` file's lengths (T3313).
+    pub x_cg: Option<f64>,
 }
 
 impl TrimTargets {
@@ -42,6 +44,7 @@ impl TrimTargets {
             && self.moment_zero.is_empty()
             && self.velocity.is_none()
             && self.mach.is_none()
+            && self.x_cg.is_none()
     }
 }
 
@@ -108,6 +111,9 @@ pub fn edit_case(
     if let Some(m) = t.mach {
         tables.parval[ir][Parameter::Mach as usize] = m;
     }
+    if let Some(x) = t.x_cg {
+        tables.parval[ir][Parameter::XCg as usize] = x;
+    }
 }
 
 /// Edits the `wanted` run cases (from 1) of the configuration `loaded` from
@@ -139,7 +145,7 @@ pub fn edit_loaded(
 
 /// AVL's default case (no run file read) solved directly at `t`'s values
 /// instead: its rates are zero, so the angles, the Mach number and the
-/// controls set directly are all that changes.
+/// controls set directly and the center of gravity are all that changes.
 pub fn edit_default_point(p: &mut OperatingPoint, t: &TrimTargets) {
     let dtr = std::f64::consts::PI / 180.0;
     if let Some(a) = t.alpha {
@@ -150,6 +156,9 @@ pub fn edit_default_point(p: &mut OperatingPoint, t: &TrimTargets) {
     }
     if let Some(m) = t.mach {
         p.mach = m;
+    }
+    if let Some(x) = t.x_cg {
+        p.xyz_ref[0] = x;
     }
     for &(i, deg) in &t.controls {
         p.delcon[i] = deg;
@@ -171,6 +180,9 @@ pub fn edit_default_constraints(c: &mut RunConstraints, t: &TrimTargets) {
     }
     if let Some(m) = t.mach {
         c.mach = m;
+    }
+    if let Some(x) = t.x_cg {
+        c.xyz_ref[0] = x;
     }
     for &(i, deg) in &t.controls {
         c.conval[ICTOT + i] = deg;

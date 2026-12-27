@@ -224,6 +224,7 @@ const sweepFrom = (what, n) => ({
   range: firstRange(
     what,
     cases.find((c) => c.case === n),
+    message.cref,
   ),
 });
 under.addEventListener("change", () => {
@@ -242,11 +243,12 @@ for (const [name, box] of Object.entries(sweepBoxes)) {
     } else {
       wanted = { ...wanted, [name]: name === "case" ? Number(box.value) : box.value.trim() };
     }
-    // The first range is about the case's own speed or mass; an emptied box takes it again.
+    // The first range is about the case's own speed, mass or center of gravity; an emptied box takes it again.
     if (wanted !== null && (wanted.range === "" || (name === "case" && wanted.what !== "loop"))) {
       wanted.range = firstRange(
         wanted.what,
         cases.find((c) => c.case === wanted.case),
+        message.cref,
       );
     }
     askSweep();

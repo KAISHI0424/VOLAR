@@ -186,10 +186,32 @@ fn run_lines_equal_runcases_report() {
             // The .avl itself is refused: nothing about the .run.
             continue;
         }
-        let got: String = text(&check.stdout)
-            .split_inclusive('\n')
-            .filter(|l| l.starts_with(&format!("{run}:")))
+        let mine = |l: &&str| l.starts_with(&format!("{run}:"));
+        // T3319: `volar check`'s own notes, of the three files that have any.
+        let note = |l: &str| l.contains(": note: ");
+        let stdout = text(&check.stdout);
+        let lines = || stdout.split_inclusive('\n').filter(mine);
+        let notes: String = lines().filter(|l| note(l)).collect();
+        let (cases, what, values): (&[_], _, _) =
+            match avl.strip_prefix(workspace_root().join("tests/data")) {
+                Ok(p) if p == Path::new("marks/note.avl") => (&[2], "X_cg line", "0.25"),
+                Ok(p) if p == Path::new("marks/title.avl") => (&[1], "X_cg line", "0.25"),
+                Ok(p) if p == Path::new("startup/files/odd.avl") => {
+                    (&[3, 17], "Mach and X_cg lines", "0.1 and 0.25")
+                }
+                _ => (&[], "", ""),
+            };
+        let left_out: String = (1..)
+            .zip(cases)
+            .map(|(case, line)| {
+                format!(
+                    "{run}:{line}: note: run case {case} has no {what}; AVL 3.52 takes 0 there, \
+                     not the .avl file's {values}\n"
+                )
+            })
             .collect();
+        assert_eq!(notes, left_out, "{}", avl.display());
+        let got: String = lines().filter(|l| !note(l)).collect();
         let rc = volar(dir, &["runcases", &run, "--avl", name], None);
         let rc_err = text(&rc.stderr);
         let want = match rc.status.code() {
@@ -222,4 +244,41 @@ fn run_lines_equal_runcases_report() {
         checked += 1;
     }
     assert!(checked >= 30, "{checked}");
+}
+
+/// T3319: under the summary line, a note for each run case that leaves out
+/// what the `.avl` file gives.
+#[test]
+fn a_case_without_its_center_of_gravity_has_a_note() {
+    let dir = vanilla_scratch("leftout");
+    let before = text(&volar(&dir, &["check", "vanilla.avl"], None).stdout);
+    let run = std::fs::read(runs_dir().join("vanilla.run")).unwrap();
+    let kept: Vec<&[u8]> = run
+        .split_inclusive(|&b| b == b'\n')
+        .filter(|l| !l.starts_with(b" X_cg"))
+        .collect();
+    std::fs::write(dir.join("vanilla.run"), kept.concat()).unwrap();
+    let out = volar(&dir, &["check", "vanilla.avl"], None);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(text(&out.stderr), "");
+    let headers: Vec<usize> = (1..)
+        .zip(&kept)
+        .filter(|(_, l)| l.starts_with(b" Run case"))
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(headers.len(), 5);
+    let notes: String = (1..)
+        .zip(headers)
+        .map(|(case, line)| {
+            format!(
+                "vanilla.run:{line}: note: run case {case} has no X_cg line; AVL 3.52 takes 0 \
+                 there, not the .avl file's 0.5\n"
+            )
+        })
+        .collect();
+    assert_eq!(
+        text(&out.stdout),
+        format!("{before}vanilla.run: 5 run cases, 0 warnings\n{notes}")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }

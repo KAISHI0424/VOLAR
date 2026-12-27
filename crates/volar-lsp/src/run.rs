@@ -125,6 +125,10 @@ pub struct RunOptions {
     /// T1648: controls to trim to zero moment (`--cm-zero`, `--roll-zero`,
     /// `--yaw-zero`), with or without a CL or velocity target.
     pub zero_moments: ZeroMoments,
+    /// T3316: the center of gravity's x, in the `.avl` file's lengths,
+    /// instead of the run case's (`volar trim --cg X`), with or without the
+    /// targets above; the derivatives, modes and shear curves are there too.
+    pub trim_cg: Option<f64>,
     /// T1907: a MIL-F-8785C category and class such as `A,IIL` (see
     /// [`levels_ok`]), passed to `volar modes` as `--levels`, so each mode
     /// has its `level` and the short period its `cap`.
@@ -200,6 +204,11 @@ pub struct ZeroMoments {
 }
 
 impl RunOptions {
+    /// T3316: `--cg=X`, when the center of gravity is asked for.
+    fn cg_arg(&self) -> Option<String> {
+        self.trim_cg.map(|x| format!("--cg={x}"))
+    }
+
     /// The `volar trim` arguments these options ask for, or `None` when the
     /// run is a plain solve.
     pub fn trim_args(&self) -> Option<Vec<String>> {
@@ -220,6 +229,7 @@ impl RunOptions {
                 args.extend([flag.to_string(), n.clone()]);
             }
         }
+        args.extend(self.cg_arg());
         (!args.is_empty()).then_some(args)
     }
 }
@@ -327,6 +337,8 @@ pub fn run_case_opts(
     };
     let mut at_state = run_args.clone();
     at_state.extend(state.as_ref().map(StateFile::args).unwrap_or_default());
+    // T3316: the state file holds no center of gravity.
+    at_state.extend(opts.cg_arg());
     // T1663: `volar modes` takes the trim's targets itself.
     let mut modes_args = run_args.clone();
     modes_args.extend(trim.clone().unwrap_or_default());
@@ -725,12 +737,12 @@ pub fn roots(
     })
 }
 
-/// The request for the modes of a run case over a swept speed, mass or
-/// damper gain (T3284).
+/// The request for the modes of a run case over a swept speed, mass, center of
+/// gravity (T3306) or damper gain (T3284).
 pub const LOCUS_METHOD: &str = "volar/locus";
 
 /// T3284: `volar locus`'s options from a `volar/locus` request's `sweep`:
-/// `{"parameter": "speed" | "mass" | "loop", "range": "FROM:TO:COUNT"}`,
+/// `{"parameter": "speed" | "mass" | "cg" | "loop", "range": "FROM:TO:COUNT"}`,
 /// optionally with `level` and `trimEach` (a speed) and with `control`,
 /// `state` and `degrees` (a loop), and with `crossings` (T3294). Spaces in the range are left out; what the
 /// command refuses (a range that isn't one, `level` with a mass) is left to
@@ -742,6 +754,7 @@ pub fn locus_args(sweep: &Value) -> Option<Vec<String>> {
     let mut args = match text("parameter")? {
         "speed" => vec![format!("--speed={range}")],
         "mass" => vec![format!("--mass={range}")],
+        "cg" => vec![format!("--cg={range}")],
         "loop" => vec![
             format!("--loop={}={range}", text("state")?),
             format!("--control={}", text("control")?),
@@ -2716,7 +2729,7 @@ pub fn run_constraint_completion(
 pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagnostic> {
     use lsp_types::DiagnosticSeverity as S;
     use volar_io::run::names::RunNames;
-    use volar_io::run::read::{RunGetError, RunTables, read_run_bytes};
+    use volar_io::run::read::{RunGetError, RunTables, left_out, read_run_bytes};
     let Some(path) = path else {
         return Vec::new();
     };
@@ -2731,16 +2744,17 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
     let controls = file.control_name_bytes();
     let mut tables = RunTables::zeroed(controls.len());
     let bytes = crate::diagnostics::load_bytes(text, Some(path));
-    let report = read_run_bytes(&bytes, &RunNames::new(&controls), &mut tables);
+    let names = RunNames::new(&controls);
+    let report = read_run_bytes(&bytes, &names, &mut tables);
     let mut out: Vec<lsp_types::Diagnostic> = report
         .warnings
         .iter()
         .map(|w| crate::diagnostics::line_diagnostic(text, w.line, S::WARNING, &w.message()))
         .collect();
-    match report.error {
+    match &report.error {
         Some(RunGetError::ReadError { line, text: l }) => out.push(crate::diagnostics::line_diagnostic(
             text,
-            line,
+            *line,
             S::ERROR,
             &format!(
                 "not a number: {l}; AVL 3.52 reads no run cases from the file and uses its default ones"
@@ -2748,12 +2762,20 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
         )),
         Some(RunGetError::AvlCrash { line }) => out.push(crate::diagnostics::line_diagnostic(
             text,
-            line,
+            *line,
             S::ERROR,
             "a blank value or run-case index; AVL 3.52 stops with \"Fortran runtime error: End of file\"",
         )),
         None => {}
     }
+    // T3319: what a case leaves out is 0, not the .avl file's, as information.
+    out.extend(
+        left_out(&bytes, &names, &report, &file.header)
+            .iter()
+            .map(|c| {
+                crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message())
+            }),
+    );
     // T2544: a unit AVL writes differently, as information.
     out.extend(differing_unit_diagnostics(text, path));
     out
@@ -3211,7 +3233,9 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
                                "velocityUnit": Parameter::Velocity.unit(&units),
                                "lengthUnit": units.length, "timeUnit": time});
             json!({"number": ir + 1, "title": title(ir), "trim": trim, "constraints": constraints,
-                   "apart": apart, "level": level})
+                   "apart": apart, "level": level,
+                   // T3316: the center of gravity's x, for Trim's question.
+                   "xCg": p[Parameter::XCg as usize]})
         })
         .collect();
     answer(run_name.into(), cases, None)

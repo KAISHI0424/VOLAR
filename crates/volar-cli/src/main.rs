@@ -410,6 +410,7 @@ fn run(cli: Cli) -> ExitCode {
             speed,
             level,
             mass,
+            cg,
             control,
             feedback,
             degrees,
@@ -433,17 +434,20 @@ fn run(cli: Cli) -> ExitCode {
         } => {
             use locus::Asked;
             use volar_cli::locus_rows::Swept;
-            let asked = match (speed, mass, feedback) {
+            let asked = match (speed, mass, cg, feedback) {
                 (Some(s), ..) if level => Asked::Of(Swept::LevelSpeed(s.values())),
                 (Some(s), ..) => Asked::Of(Swept::Speed(s.values())),
-                (None, Some(m), _) => Asked::Of(Swept::Mass(m.values())),
-                (None, None, Some((state, gains))) => Asked::Gain {
+                (_, Some(m), ..) => Asked::Of(Swept::Mass(m.values())),
+                (_, _, Some(x), _) => Asked::Cg(x.values()),
+                (.., Some((state, gains))) => Asked::Gain {
                     control: control.expect("clap requires it with --loop"),
                     state,
                     gains: gains.values(),
                     degrees,
                 },
-                (None, None, None) => unreachable!("clap requires --speed, --mass or --loop"),
+                (None, None, None, None) => {
+                    unreachable!("clap requires --speed, --mass, --cg or --loop")
+                }
             };
             locus::run(
                 (&file, run.as_deref()),
@@ -938,6 +942,7 @@ fn run(cli: Cli) -> ExitCode {
             cm_zero,
             roll_zero,
             yaw_zero,
+            x_cg,
             designs,
             forces,
             fresh,
@@ -982,6 +987,7 @@ fn run(cli: Cli) -> ExitCode {
                     cl,
                     velocity,
                     zero_moments: zero_moments(&cm_zero, &roll_zero, &yaw_zero),
+                    x_cg,
                     designs,
                     forces: forces.options(),
                 },
@@ -1314,6 +1320,7 @@ fn trim_targets(t: volar_cli::cli::TrimArgs) -> solve::Overrides {
         cl: t.cl,
         velocity: t.velocity,
         zero_moments: zero_moments(&t.cm_zero, &t.roll_zero, &t.yaw_zero),
+        x_cg: t.x_cg,
         ..Default::default()
     }
 }

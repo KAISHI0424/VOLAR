@@ -29,7 +29,7 @@ Usage: `volar <COMMAND>`
 | [`volar grid`](#volar-grid) | Solve a full-factorial grid of states about a run case's state (a VOLAR addition): every combination of the --vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz-plane values |
 | [`volar response`](#volar-response) | Print the time history of a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states |
 | [`volar bode`](#volar-bode) | Print how a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) answer a sine of a control or of the air, as CSV: the frequency (rad/s), then the gain and the phase (degrees) of each of the twelve states (a VOLAR addition) |
-| [`volar locus`](#volar-locus) | Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed, the mass or a damper's gain, each mode followed from row to row, one column pair (real, imaginary) per mode |
+| [`volar locus`](#volar-locus) | Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed, the mass, the center of gravity or a damper's gain, each mode followed from row to row, one column pair (real, imaginary) per mode |
 | [`volar polars`](#volar-polars) | Write each strip's polar over an alpha sweep (a VOLAR addition): the run case's state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip's Reynolds and Mach number, alpha, cl, cd and cm with its table's cd and cm at that cl, as CSV |
 | [`volar stall`](#volar-stall) | The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL, the profile drag, the pitching moment and the count of stalled strips |
 | [`volar sweep`](#volar-sweep) | Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column |
@@ -243,6 +243,7 @@ Usage: `volar derivs [OPTIONS] <FILE>`
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
+| `--cg` | `<X>` |  | Put the center of gravity at this x (in the .avl file's lengths), as the run case's X_cg does, and trim there; the mass and the inertia stay |
 | `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
 | `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
 | `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
@@ -287,6 +288,7 @@ Usage: `volar hinge [OPTIONS] <FILE>`
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
+| `--cg` | `<X>` |  | Put the center of gravity at this x (in the .avl file's lengths), as the run case's X_cg does, and trim there; the mass and the inertia stay |
 | `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
 | `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
 | `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
@@ -342,6 +344,7 @@ Usage: `volar modes [OPTIONS] <FILE>`
 | `--cm-zero` | `<CONTROL>` |  | Trim this control of each case to zero pitching moment (Cm), as volar trim --cm-zero does; may be repeated |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control of each case to zero rolling moment, as volar trim --roll-zero does; may be repeated |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control of each case to zero yawing moment, as volar trim --yaw-zero does; may be repeated |
+| `--cg` | `<X>` |  | Put each case's center of gravity at this x, as volar trim --cg does (the run case's X_cg); the mass and the inertia stay |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale), as OPER's DE command does before MODE; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
 | `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
@@ -388,6 +391,7 @@ Usage: `volar trim [OPTIONS] <FILE>`
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
+| `--cg` | `<X>` |  | Put the center of gravity at this x (in the .avl file's lengths), as the run case's X_cg does, and trim there; the mass and the inertia stay |
 | `--convergence` |  |  | Also print how far each trimmed case's CL and CDind are from their values on an endlessly fine mesh, as `volar solve --convergence` does (VOLAR's own): the mesh with twice the vortices is solved at the trimmed state (the same angles, rates and deflections), not trimmed again; with --json, each case's `convergence` |
 | `--whole-angles` |  |  | Also trim each case again with its controls (and design variables) turned by their whole angles, where AVL takes each deflection as a straight-line change (VOLAR's own; see docs/trim.md), and print the angles, deflections and totals beside AVL's; with --json, each case's `whole_angle_trim` |
 | `--elements` | `<VALUES>` |  | Also print the vortex strengths and loads of each element (AVL's FE listing) after each trimmed case; with --json, each strip gains its vortices' Delta Cp as "dcp" and their places along the chord as "x_c", and with --elements=gamma,force also their circulations over the flight speed as "gamma" and their forces [x, y, z] per unit dynamic pressure in geometry axes as "force". --elements=normalwash prints instead what the flow at each surface behind another one comes from (each other surface, the bodies, the flight speed, the controls), as angles: a tail's downwash; with --json, that flow through each control point |
@@ -421,6 +425,7 @@ Usage: `volar shear [OPTIONS] <FILE>`
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
+| `--cg` | `<X>` |  | Put the center of gravity at this x (in the .avl file's lengths), as the run case's X_cg does, and trim there; the mass and the inertia stay |
 | `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
 | `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
 | `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
@@ -487,6 +492,7 @@ Usage: `volar loads [OPTIONS] <FILE>`
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
+| `--cg` | `<X>` |  | Put the center of gravity at this x (in the .avl file's lengths), as the run case's X_cg does, and trim there; the mass and the inertia stay |
 | `--q` | `<PA>` | `1` | The dynamic pressure that multiplies each force: 1 gives the forces per unit dynamic pressure; in pascals with the geometry in metres the forces are in newtons |
 | `--polars` | `<FILE>` |  | Solve (and trim) with section polar tables (as volar solve --polars reads them): the viscous loads then hold each strip's polar drag |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
@@ -533,6 +539,7 @@ Usage: `volar survey [OPTIONS] <--points <FILE>|--line <X,Y,Z:X,Y,Z:COUNT>|--gri
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
+| `--cg` | `<X>` |  | Put the center of gravity at this x (in the .avl file's lengths), as the run case's X_cg does, and trim there; the mass and the inertia stay |
 | `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
 | `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
 | `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
@@ -568,6 +575,7 @@ Usage: `volar pressures [OPTIONS] <FILE>`
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
+| `--cg` | `<X>` |  | Put the center of gravity at this x (in the .avl file's lengths), as the run case's X_cg does, and trim there; the mass and the inertia stay |
 | `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
 | `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
 | `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
@@ -599,6 +607,7 @@ Usage: `volar grid [OPTIONS] <FILE>`
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
+| `--cg` | `<X>` |  | Put the center of gravity at this x (in the .avl file's lengths), as the run case's X_cg does, and trim there; the mass and the inertia stay |
 | `--vary` | `<VAR=FROM:TO:COUNT>` |  | A variable and its values: alpha or beta (degrees), wx, wy or wz (the rotation rate in geometry axes, per unit speed and length), mach, xref, or a control's name (degrees); give one --vary per variable, the first changing slowest |
 | `--states` | `<TABLE.csv>` |  | Instead of --vary, solve the states a table written by volar grid lists (their alpha, beta, rotation rate and deflections, and their Mach numbers if the table has a mach column; else the Mach number is the run case's, as is the reference point) |
 | `--fast` |  |  | Solve the states in batches with a shared setup (equal to round-off) instead of each alone; not with --polars, whose states each get their own exact solve |
@@ -704,11 +713,11 @@ Usage: `volar bode [OPTIONS] <--control <NAME>|--gust <AXIS>> <FILE>`
 
 ## `volar locus`
 
-Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed, the mass or a damper's gain, each mode followed from row to row, one column pair (real, imaginary) per mode
+Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed, the mass, the center of gravity or a damper's gain, each mode followed from row to row, one column pair (real, imaginary) per mode
 
 A row prints - for a mode with no eigenvalue in it (a complex pair split, or the value was dropped); --json writes null there
 
-Usage: `volar locus [OPTIONS] <--speed <FROM:TO:COUNT>|--mass <FROM:TO:COUNT>|--loop <STATE=FROM:TO:COUNT>> <FILE>`
+Usage: `volar locus [OPTIONS] <--speed <FROM:TO:COUNT>|--mass <FROM:TO:COUNT>|--cg <FROM:TO:COUNT>|--loop <STATE=FROM:TO:COUNT>> <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -722,6 +731,7 @@ Usage: `volar locus [OPTIONS] <--speed <FROM:TO:COUNT>|--mass <FROM:TO:COUNT>|--
 | `--speed` | `<FROM:TO:COUNT>` |  | Sweep the flight speed (the run case's velocity units) at the case's density, or in level flight with --level; the trimmed state stays, so that without --level the lift is the weight at the case's own speed only (docs/dynamics.md says which limit to believe) |
 | `--level` |  |  | Sweep the speed in level flight: each row's density makes lift equal weight at the run case's trimmed CL |
 | `--mass` | `<FROM:TO:COUNT>` |  | Instead, sweep the mass (the .mass file's units), scaling the inertias with it (the radii of gyration kept) |
+| `--cg` | `<FROM:TO:COUNT>` |  | Instead, sweep the place of the center of gravity along x (the run case's X_cg, in the .avl file's lengths): each row is the case trimmed again there, as volar modes gives it for a .run file with that X_cg; the mass and the inertia stay |
 | `--control` | `<NAME>` |  | With --loop: the control that the damper moves (its name in the .avl file) |
 | `--loop` | `<STATE=FROM:TO:COUNT>` |  | Instead, sweep the gain of a damper, the loop of volar bode --loop: --control moves by minus the gain times this state (u, w, q, theta, v, p, r, phi, x, y, z or psi; an angle or rate in degrees with --degrees, else in radians), such as q=-1:0:11 |
 | `--degrees` |  |  | With --loop: take the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians |
@@ -730,7 +740,7 @@ Usage: `volar locus [OPTIONS] <--speed <FROM:TO:COUNT>|--mass <FROM:TO:COUNT>|--
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
 | `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for volar derivs), whatever their COMPONENTs (lags in x; VOLAR's own) |
 | `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as volar trim --polars reads them and trims, from a fresh session) before its system is built, as volar modes --polars does |
-| `--trim-each` |  |  | With --polars and --speed: trim each row again with the polars at its own speed and density, whose Reynolds numbers they read, instead of keeping the run case's trimmed state (slower: a trim a row) |
+| `--trim-each` |  |  | With --polars and --speed: trim each row again with the polars at its own speed and density, whose Reynolds numbers they read, instead of keeping the run case's trimmed state (slower: a trim a row; --cg always does) |
 | `--crossings` |  |  | Under the table, the swept values at which a mode turns unstable, or stable again, found between the two rows by solving there, with the mode's name and frequency (crossings in the JSON) |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |

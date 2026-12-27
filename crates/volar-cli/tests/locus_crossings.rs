@@ -419,7 +419,7 @@ fn known_crossings_are_found() {
     let got = search(&[0.0, 10.0, 20.0], &reals, &pairs);
     let up = [(0.3, 0.0, true), (0.55, 0.0, true), (0.7, 2.0, true)];
     near(&got, &[&up[..], &[(12.5, 0.0, false)]].concat());
-    assert!(solves.get() < 400, "{} systems", solves.get());
+    assert!(solves.get() < 120, "{} systems", solves.get());
     let got = search(&[20.0, 10.0, 0.0], &reals, &pairs);
     let down: Vec<_> = up.iter().rev().map(|c| (c.0, c.1, false)).collect();
     near(&got, &[&[(12.5, 0.0, true)][..], &down].concat());

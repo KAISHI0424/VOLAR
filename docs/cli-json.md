@@ -534,7 +534,7 @@ numbers at full precision with the geometry JSON's rules. The schema is
 `docs/schema/derivs.schema.json`. For `test.avl`, shortened (`...`):
 
 ```text
-{"cases":[{"case":1,"controls":[{"CD":0.0017414141978190436,"CDff":0.0020613091003492587,"CL":0.04868550012404644,...,"name":"flap"},...],"derivatives":{"CDa":0.1978418443212564,...},"designs":[],"listing":"ST","neutral_point":0.5991350812171977,"spiral":1.6542724032275364}],"file":"test.avl","run":"test.run","skipped":[]}
+{"cases":[{"case":1,"controls":[{"CD":0.0017414141978190436,"CDff":0.0020613091003492587,"CL":0.04868550012404644,...,"name":"flap"},...],"derivatives":{"CDa":0.1978418443212564,...},"designs":[],"listing":"ST","neutral_point":0.5991350812171977,"spiral":1.6542724032275364,"static_margin":0.09913508121719772}],"file":"test.avl","run":"test.run","skipped":[]}
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
@@ -551,7 +551,10 @@ names:
   prints them); `controls` and `designs` hold per variable, in the `.avl`
   file's order, its `name` and `CL`, `CY`, `CD`, `Cl`, `Cm`, `Cn`, `CDff`
   and `e` (the `CLd01` ... `ed01` lines); `neutral_point` (Xnp) and
-  `spiral` (Clb Cnr / Clr Cnb) are `null` where AVL prints neither;
+  `spiral` (Clb Cnr / Clr Cnb) are `null` where AVL prints neither, and
+  `static_margin` (T3310) is how far the case's center of gravity (Xref) is
+  ahead of the neutral point, over `Cref`: negative where the airplane is
+  unstable in pitch, `null` without a neutral point;
 - with `--by-surface` (T3272), `"ST"` and `"SM"` cases also hold
   `by_surface`: a list with what each surface (with its mirror image) and then
   each body adds, its `name`, its `kind` (`surface` or `body`) and its share
@@ -842,8 +845,8 @@ precision:
 ```
 
 `file`, `run` and `case` are as for `volar response --json`. `parameter` is
-the swept quantity (`velocity` for `--speed`, also with `--level`, `mass`, or
-`gain` for `--loop`, with the damper's `control` and `state`, `q_deg` for `q`
+the swept quantity (`velocity` for `--speed`, also with `--level`, `mass`,
+`X_cg` for `--cg` (T3287), or `gain` for `--loop`, with the damper's `control` and `state`, `q_deg` for `q`
 with `--degrees`, in `loop`; T3174), `columns` the table header's names in order (the parameter, then
 `re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
 mode with no eigenvalue in a row (a complex pair split, or the value was
@@ -862,7 +865,7 @@ only with those options; with `--karman-tsien`, `critical_mach_strips` and
 `near_critical_strips` name the trimmed state's strips as `volar solve
 --json` does (T1393); with `--wave-drag`, `cdw` is the wave drag's share of
 CD at the trimmed state, as `volar modes --json` gives it (T1419). With
-`--trim-each` (T1297) those keys are still the run case's own, and `trims`
+`--trim-each` (T1297), or with `--cg`, those keys are still the run case's own, and `trims`
 has one object per row with that row's `clamped`, `re_range`, `re_range_at`
 and, with `--wave-drag`, `cdw`.
 

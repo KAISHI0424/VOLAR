@@ -101,6 +101,8 @@ export interface RunCase {
     readonly lengthUnit?: string;
     readonly timeUnit?: string;
   };
+  /** T3316: the x of its center of gravity (`X_cg =`), in the .avl file's lengths. */
+  readonly xCg?: number;
 }
 
 /** The `volar/runCases` answer (T119, docs/vscode-model.md). */

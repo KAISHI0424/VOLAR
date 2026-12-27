@@ -4,6 +4,8 @@
 //!
 //! - With the lift and the zero moments, each prints what it prints for a
 //!   `.run` file whose constraint lines say the same, byte for byte.
+//! - So does `--cg` (T3313), for a `.run` file with that `X_cg`; without a
+//!   `.run` file, for an `.avl` file with that `Xref`.
 //! - `--velocity` reaches the angle of attack `volar trim` reaches.
 //! - The lift works on AVL's default case, without a `.run` file; the
 //!   others are refused there, as `volar trim` refuses them.
@@ -100,6 +102,15 @@ fn model(sample: &str, tag: &str, lines: &[(&str, &str, &str)]) -> PathBuf {
     d
 }
 
+/// Run case 1 of `d`'s run file with its center of gravity at `x`.
+fn put_weight(d: &Path, x: &str) {
+    let run = std::fs::read_to_string(d.join("model.run")).unwrap();
+    let (before, rest) = run.split_once(" X_cg ").unwrap();
+    let after = rest.split_once('\n').unwrap().1;
+    let moved = format!("{before} X_cg      =   {x}     Lunit\n{after}");
+    std::fs::write(d.join("model.run"), moved).unwrap();
+}
+
 /// The elevator held still, so that `--cm-zero` has something to change.
 const HELD: [(&str, &str, &str); 1] = [("elevator", "elevator", "1.5")];
 
@@ -139,6 +150,91 @@ fn targets_are_the_run_files_lines_on_plane() {
 #[test]
 fn targets_are_the_run_files_lines_on_b737() {
     targets_are_the_run_files_lines("b737");
+}
+
+/// `--cg` of the commands `of`, for a place ahead of the sample's own and one
+/// behind its neutral point or close to it.
+fn a_place_is_the_run_files(sample: &str, of: &[&str], places: [&str; 2]) {
+    let plain = model(sample, "cg", &HELD);
+    let edited = model(sample, "cg-edited", &HELD);
+    let trim = ["--cm-zero=elevator"];
+    for x in places {
+        put_weight(&edited, x);
+        let cg = [format!("--cg={x}")];
+        let cg = [cg[0].as_str()];
+        for (command, listing, json) in
+            COMMANDS
+                .into_iter()
+                .chain([("trim", &[][..], &["--json"][..])])
+        {
+            if !of.contains(&command) {
+                continue;
+            }
+            for options in [listing, json] {
+                let want = printed(&edited, command, &[options, &trim]);
+                let got = printed(&plain, command, &[options, &trim, &cg]);
+                assert_eq!(got, want, "{command} {x}");
+                let own = printed(&plain, command, &[options, &trim]);
+                assert_ne!(own, want, "{command} {x}");
+            }
+        }
+    }
+    for d in [plain, edited] {
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}
+
+#[test]
+fn a_place_of_the_weight_is_the_run_files_on_plane() {
+    let mut all = COMMANDS.map(|(c, ..)| c).to_vec();
+    all.push("trim");
+    a_place_is_the_run_files("plane", &all, ["-0.2", "0.35"]);
+}
+
+#[test]
+fn a_place_of_the_weight_is_the_run_files_on_b737() {
+    a_place_is_the_run_files("b737", &["derivs", "trim"], ["62.5", "69"]);
+}
+
+#[test]
+fn without_a_run_file_the_place_is_the_xref() {
+    let (own, moved) = (model("b737", "xref", &[]), model("b737", "xref-moved", &[]));
+    for d in [&own, &moved] {
+        std::fs::remove_file(d.join("model.run")).unwrap();
+    }
+    let avl = std::fs::read_to_string(moved.join("model.avl")).unwrap();
+    let line = avl.lines().find(|l| l.starts_with("60.0 ")).unwrap();
+    let there = line.replacen("60.0", "63.0", 1);
+    std::fs::write(moved.join("model.avl"), avl.replacen(line, &there, 1)).unwrap();
+    for lift in [&["--alpha=2"][..], &["--cl=0.4"]] {
+        for (command, _, json) in COMMANDS {
+            if !["derivs", "loads"].contains(&command) {
+                continue;
+            }
+            let want = printed(&moved, command, &[json, lift]);
+            let got = printed(&own, command, &[json, lift, &["--cg=63"]]);
+            assert_eq!(got, want, "{command}");
+            // The loads don't change with it, unless something is trimmed.
+            let changed = printed(&own, command, &[json, lift]) != want;
+            assert_eq!(changed, command == "derivs");
+        }
+    }
+    for d in [own, moved] {
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}
+
+#[test]
+fn a_place_that_is_no_number_is_refused() {
+    let d = model("plane", "cg-refused", &[]);
+    for (command, _, json) in COMMANDS {
+        for x in ["--cg=NaN", "--cg=inf", "--cg=aft"] {
+            let said = volar(&d, command, &[json, &[x]]);
+            assert_eq!(said.status.code(), Some(2), "{command} {x}");
+            assert!(text(&said.stderr).contains("--cg <X>"), "{command} {x}");
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
 }
 
 /// `alpha` in degrees of `volar COMMAND --json` at `options`.

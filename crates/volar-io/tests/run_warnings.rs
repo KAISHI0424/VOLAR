@@ -15,7 +15,9 @@
 
 use proptest::prelude::*;
 use volar_io::run::names::RunNames;
-use volar_io::run::read::{RunGetReport, RunTables, RunWarningKind, read_run, read_run_bytes};
+use volar_io::run::read::{
+    RunGetReport, RunTables, RunWarningKind, left_out, read_run, read_run_bytes,
+};
 use volar_testdata::{AVL_VERSION, workspace_root};
 
 fn read(path: &str) -> String {
@@ -327,4 +329,113 @@ fn a_byte_order_mark_is_named() {
             Some(volar_io::run::read::RunGetError::ReadError { line: 2, .. })
         ));
     }
+}
+
+/// The [`left_out`] notes of run-file `text` for an `.avl` header line
+/// `reference` (Xref Yref Zref), Mach number and `CDp`: line and message.
+fn notes(text: &str, mach: &str, reference: &str, cdp: &str) -> Vec<(usize, String)> {
+    let avl = format!(
+        "t\n{mach}\n0 0 0\n1 1 1\n{reference}\n{cdp}\nSURFACE\nW\n1 1 1 1\n\
+         SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n"
+    );
+    let file = volar_io::avl::parse_avl(&avl).unwrap();
+    let names = RunNames::new(&[]);
+    let report = read_run_bytes(text.as_bytes(), &names, &mut RunTables::zeroed(0));
+    left_out(text.as_bytes(), &names, &report, &file.header)
+        .into_iter()
+        .map(|c| (c.line, c.message()))
+        .collect()
+}
+
+/// T3319: a run case without a line for what the `.avl` file gives takes 0
+/// (the real AVL's too: a glider with Xref 0.05, Mach 0.3 and CDp 0.02 flew
+/// about 0 at Mach 0 without drag): the header's line and the words.
+#[test]
+fn what_a_case_leaves_out_is_named() {
+    let whole = "\n Run case  1:  a\n\n alpha -> alpha = 1\n CDo = 0.1\n Mach = 0.2\n X_cg = 1\n Y_cg = 0\n Z_cg = 2\n";
+    let given = |t: &str| notes(t, "0.3", "0.05 -1 0.01", "0.02");
+    assert_eq!(given(whole), []);
+    let without = |names: &[&str]| -> String {
+        whole
+            .lines()
+            .filter(|l| !names.iter().any(|n| l.trim().starts_with(n)))
+            .map(|l| format!("{l}\n"))
+            .collect()
+    };
+    let one = |m: &str| vec![(2, format!("run case 1 has no {m}"))];
+    assert_eq!(
+        given(&without(&["X_cg"])),
+        one("X_cg line; AVL 3.52 takes 0 there, not the .avl file's 0.05")
+    );
+    assert_eq!(
+        given(&without(&["Mach", "Y_cg"])),
+        one("Mach and Y_cg lines; AVL 3.52 takes 0 there, not the .avl file's 0.3 and -1")
+    );
+    let all = without(&["CDo", "Mach", "X_cg", "Y_cg", "Z_cg"]);
+    assert_eq!(
+        given(&all),
+        one(
+            "CDo, Mach, X_cg, Y_cg and Z_cg lines; AVL 3.52 takes 0 there, not the .avl file's \
+             0.02, 0.3, 0.05, -1 and 0.01"
+        )
+    );
+    // What the .avl file gives as 0, or not at all, is no loss.
+    assert_eq!(notes(&all, "0", "0 0 0", ""), []);
+    assert_eq!(
+        notes(&all, "0", "0 0 -0.5", ""),
+        one("Z_cg line; AVL 3.52 takes 0 there, not the .avl file's -0.5")
+    );
+    // A line of 0 is a line; one AVL matches by a part of its name too, and
+    // one it does not know is none.
+    let x = |line: &str| notes(&format!("{}{line}\n", without(&["X_cg"])), "0", "4 0 0", "").len();
+    assert_eq!(
+        [x(" X_cg = 0"), x(" X_c = 1"), x(" Xcg = 1"), x(" X_cg 1")],
+        [0, 0, 1, 1]
+    );
+    // Each case for itself, a case in two parts as one, and no lines of a
+    // case out of range or before the first.
+    let two = " X_cg = 1\n Run case  1: a\n Mach = 1\n Run case  3: c\n X_cg = 2\n Run case  2: b\n\
+               Run case  1: a\n Y_cg = 1\n Run case 99: d\n X_cg = 3\n";
+    assert_eq!(
+        notes(two, "0", "4 5 0", ""),
+        [
+            (2, "run case 1 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 4"),
+            (4, "run case 3 has no Y_cg line; AVL 3.52 takes 0 there, not the .avl file's 5"),
+            (6, "run case 2 has no X_cg and Y_cg lines; AVL 3.52 takes 0 there, not the .avl file's 4 and 5"),
+        ]
+        .map(|(l, m)| (l, m.to_string()))
+    );
+    // AVL's default case, which has the .avl file's values, or a stop: none.
+    for bad in [" Mach = abc", " Mach ="] {
+        assert_eq!(given(&format!("{all}{bad}\n")), [], "{bad}");
+    }
+}
+
+/// T3319: none of AVL's samples leaves one out.
+#[test]
+fn the_samples_leave_nothing_out() {
+    let runs = workspace_root().join(format!("reference/avl-{AVL_VERSION}/runs"));
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&runs).unwrap() {
+        let run = entry.unwrap().path();
+        let avl = run.with_extension("avl");
+        if run.extension().is_none_or(|e| e != "run") || !avl.exists() {
+            continue;
+        }
+        let file =
+            volar_io::avl::parse_avl(&String::from_utf8_lossy(&std::fs::read(&avl).unwrap()))
+                .unwrap();
+        let bytes = std::fs::read(&run).unwrap();
+        let controls = file.control_name_bytes();
+        let names = RunNames::new(&controls);
+        let report = read_run_bytes(&bytes, &names, &mut RunTables::zeroed(controls.len()));
+        assert_eq!(
+            left_out(&bytes, &names, &report, &file.header),
+            [],
+            "{}",
+            run.display()
+        );
+        seen += 1;
+    }
+    assert!(seen >= 14, "{seen} samples");
 }

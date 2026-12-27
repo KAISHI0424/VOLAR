@@ -2,16 +2,16 @@
 //! VOLAR addition): the eigenvalues of SYSMAT's system about the case
 //! trimmed as AVL's session does (as `volar modes` builds it) over a sweep
 //! of the flight speed (at the case's density or in level flight), of
-//! the mass or of a damper's gain, as `volar_dyn::locus::locus_table` writes them.
+//! the mass, of a damper's gain or of the place of the center of gravity, as `volar_dyn::locus::locus_table` writes them.
 
 use std::path::Path;
 use std::process::ExitCode;
 
 use volar_cli::cli::CaseArg;
-use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, session_systems_model};
+use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, X_CG, session_systems_model};
 use volar_cli::locus_rows::{
-    GainSweep, Swept, crossings_json, eig_file, locus_rows, sweep_crossings, trimmed_locus_rows,
-    trims_json,
+    GainSweep, Swept, cg_crossings, cg_locus_rows, crossings_json, eig_file, locus_rows,
+    sweep_crossings, trimmed_locus_rows, trims_json,
 };
 use volar_cli::names::no_control;
 use volar_dyn::eigen::NRMAX;
@@ -25,6 +25,9 @@ use crate::modes::{load_with_run, wanted_cases};
 pub enum Asked {
     /// The speed or the mass.
     Of(Swept),
+    /// The place of the center of gravity, the case trimmed again at each
+    /// (T3287).
+    Cg(Vec<f64>),
     /// The gain of the loop from a state, by its row, to a control, by its
     /// name in the `.avl` file (T3174).
     Gain {
@@ -45,7 +48,8 @@ pub enum Asked {
 /// T1109) each row's system also has the alpha-dot and beta-dot terms of
 /// the case's trimmed state (`volar_dyn::lagterms::with_rate_terms` with
 /// that row's inputs). With `trim_each` (T1297) each row is trimmed again
-/// with the polars, at its own speed and density. With `crossings` (T3292)
+/// with the polars, at its own speed and density. A sweep of the center of
+/// gravity (T3287) trims each row again always. With `crossings` (T3292)
 /// the values at which a mode turns unstable or stable are under the table.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
@@ -91,8 +95,13 @@ pub fn run(
     if !quiet {
         volar_cli::force_options::note("volar locus", forces);
     }
+    let places = match &asked {
+        Asked::Cg(places) => places.clone(),
+        _ => Vec::new(),
+    };
     let swept = match asked {
-        Asked::Of(swept) => swept,
+        Asked::Of(swept) => Some(swept),
+        Asked::Cg(_) => None,
         Asked::Gain {
             control,
             state,
@@ -103,15 +112,15 @@ pub fn run(
             let Some(column) = controls.iter().position(|c| *c == control) else {
                 return fail(no_control(&path.display().to_string(), &control, &controls));
             };
-            Swept::Gain(GainSweep {
+            Some(Swept::Gain(GainSweep {
                 control: column,
                 state,
                 gains,
                 degrees,
-            })
+            }))
         }
     };
-    let swept = &swept;
+    let swept = swept.as_ref();
     if let LagModel::Named(names) = lag
         && let Err(e) =
             volar_cli::names::lag_pairs(&path.display().to_string(), &loaded.mesh, names)
@@ -145,7 +154,7 @@ pub fn run(
                 {
                     return fail(msg);
                 }
-                row_polars = trim_each.then_some(p);
+                row_polars = (trim_each || swept.is_none()).then_some(p);
                 o
             }
             Err(msg) => return fail(msg),
@@ -189,7 +198,7 @@ pub fn run(
     if no_apparent_mass && !quiet {
         eprintln!("volar locus: {}: {NO_APPARENT_MASS}", path.display());
     }
-    if let Swept::Gain(s) = swept
+    if let Some(Swept::Gain(s)) = swept
         && !s.is_loop(&cs.system)
     {
         return fail(format!(
@@ -199,10 +208,15 @@ pub fn run(
             CSV_HEADER[1 + s.state]
         ));
     }
-    let label = swept.label();
-    let rows = match &row_polars {
-        Some(p) => trimmed_locus_rows(&loaded, &cs, swept, (&p.span, p.scales)),
-        None => {
+    let label = swept.map_or(X_CG, Swept::label);
+    let span = row_polars.as_ref().map(|p| (&p.span, p.scales));
+    let rows = match (swept, span) {
+        (None, span) => {
+            let system = (approximate, rate_terms, lag);
+            cg_locus_rows(&loaded, case, &places, system, span)
+        }
+        (Some(swept), Some(span)) => trimmed_locus_rows(&loaded, &cs, swept, span),
+        (Some(swept), None) => {
             locus_rows(&cs, &loaded.run_name, swept, approximate).map(|rows| (rows, Vec::new()))
         }
     };
@@ -210,13 +224,16 @@ pub fn run(
         Ok(rows) => rows,
         Err(msg) => return fail(msg),
     };
-    let crossings = if crossings {
-        match sweep_crossings(&cs, &loaded.run_name, swept, approximate) {
-            Ok(c) => Some(c),
-            Err(msg) => return fail(msg),
+    let crossings = crossings.then(|| match swept {
+        Some(swept) => sweep_crossings(&cs, &loaded.run_name, swept, approximate),
+        None => {
+            let system = (approximate, rate_terms, lag);
+            cg_crossings(&loaded, case, (&places, &trims), system, span)
         }
-    } else {
-        None
+    });
+    let crossings = match crossings.transpose() {
+        Ok(c) => c,
+        Err(msg) => return fail(msg),
     };
     if let Some((eig, _)) = eig {
         let swept_polars = polars.filter(|p| volar_cli::strip_polars::side_swept(p));
@@ -238,7 +255,7 @@ pub fn run(
         v["file"] = serde_json::Value::String(path.display().to_string());
         v["run"] = serde_json::Value::String(loaded.run_name.clone());
         v["case"] = serde_json::json!(case);
-        if let Swept::Gain(s) = swept {
+        if let Some(Swept::Gain(s)) = swept {
             v["loop"] = serde_json::json!({
                 "control": loaded.file.control_names()[s.control],
                 "state": s.state_name(),
@@ -259,7 +276,7 @@ pub fn run(
             }
         }
         // T1297: what each row's own trim read.
-        if trim_each {
+        if row_polars.is_some() {
             v["trims"] = trims_json(&trims);
         }
         if let Some(c) = &crossings {
@@ -301,7 +318,7 @@ pub fn run(
 }
 
 /// `volar locus --json` (T1392): the rows `locus_table` prints, at full
-/// precision: `parameter` (velocity, mass or gain), `columns` (the parameter,
+/// precision: `parameter` (velocity, mass, gain or X_cg), `columns` (the parameter,
 /// then `re1`, `im1`, ... as the table's header names them) and
 /// `series`, each column's values by name (null where the table prints
 /// `-`, a mode with no eigenvalue in that row: a complex pair split or

@@ -1,0 +1,12 @@
+# The static margin of the b737 over the place of its center of gravity.
+[sweep]
+model = "b737.avl"
+
+[[parameter]]
+path = "X_cg"
+start = 64
+stop = 69
+step = 1
+
+[output]
+columns = ["static_margin", "Cma"]

@@ -149,6 +149,9 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   the source action "Write AVL 3.52's units everywhere" fixes both kinds
   at once. With a `.mass` file beside it, the Problems view lists each
   differing unit as information.
+- A run case without a line for its center of gravity, Mach number or `CDo`
+  that the `.avl` file gives gets an information mark on its header: AVL
+  takes 0 there, not the `.avl` file's value.
 - NUL bytes that AVL left after a value (`vanilla.run` has some) are not
   drawn; the file keeps them.
 - Between a constraint line's `->` and `=`, completion offers AVL's
@@ -424,8 +427,8 @@ the modes of two runs, a thin line joins each root to the same mode's in the
 other run, a small circle.
 
 **Its sweep box** draws the curves of one run case's modes over a range
-(`FROM:TO:COUNT`) of its speed, its speed in level flight, its mass, or the
-gain of a damper from a state to a control, as `volar locus` works them out; a
+(`FROM:TO:COUNT`) of its speed, its speed in level flight, its mass, its center
+of gravity (the case trimmed again at each place), or the gain of a damper from a state to a control, as `volar locus` works them out; a
 hover on a dot shows its value and the name of the mode there. **Plot under it**
 draws each mode's damping ratio, natural frequency or sigma against the swept
 value. Where a mode turns unstable or stable there is a ring, and the heading
@@ -584,7 +587,8 @@ either way as the strip furthest past it, at least 0.05.
   the editor's Rerun failed does, whether to complete the CSV or write a
   sweep file of the failed points.
 - Trim asks what sets the lift (a lift coefficient to trim alpha to, a
-  velocity for level flight, or the run case's own constraints), then which
+  velocity for level flight, or the run case's own constraints, which it can
+  fly with the center of gravity at another place), then which
   controls to trim to zero Cm, Cl or Cn, and whether to add the trimmed
   modes, and shows the trimmed answer, its derivatives and (when asked) its
   modes table in the results panel, whose heading names the targets ("...
@@ -617,7 +621,7 @@ either way as the strip furthest past it, at least 0.05.
 - The results panel shows an "All cases" table, filled in as the cases run,
   with each case's alpha, CL, CD, Cm and e (the `volar.allCasesColumns`
   setting picks others: beta, Mach, rates, CDind, CDvis, Cl, Cn, Xnp,
-  spiral, the strips past their critical Mach number, ...; the table's **Columns...** button picks them in a list and
+  static margin, spiral, the strips past their critical Mach number, ...; the table's **Columns...** button picks them in a list and
   redraws the table), or its failure. A last row, "range", gives the lowest
   and highest of each number over the solved cases; a hover on one names the
   cases they come from, and a click marks their rows (▼ at the lowest

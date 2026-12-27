@@ -191,6 +191,9 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar locus plane.avl --speed 10:30:5` | Prints run case 1's eigenvalues at five speeds | 0 |
 | `volar locus design.avl --speed 10:20:5 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar locus plane.avl --speed 10:30:5 --crossings` | Prints the eigenvalues, then where a mode turns unstable or stable | 0 |
+| `volar locus plane.avl --cg 0:0.5:3` | Trims run case 1 with its center of gravity at three places, then prints the root locus | 0 |
+| `volar locus plane.avl --cg 0:1e6:2` | Run case 1 has no trim at the second place | 1 |
+| `volar locus plane.avl --cg 0:0.5:3 --crossings` | Prints the eigenvalues, then the center of gravity at which a mode turns unstable | 0 |
 | `volar locus plane.avl --mass 0:1:2` | SYSMAT refuses a zero mass | 1 |
 | `volar locus plane.avl --control elevator --loop q=-1:0:11` | Prints the eigenvalues with a pitch damper at eleven gains | 0 |
 | `volar locus plane.avl --control elevator --loop r=-1:0:11` | plane.avl's elevator does not move its yaw rate | 1 |

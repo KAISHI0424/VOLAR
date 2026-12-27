@@ -746,7 +746,7 @@ test("T1753: the names fields complete the name after the last comma", async () 
   const f = await form();
   const full = answer("full");
   const columns = f.namesFor(full, "output.columns");
-  assert.strictEqual(columns.length, 87); // 16 outputs, 4 moments as AVL prints them (T2595), past_mcr (T2680), 2 mesh errors (T2828), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905), the Dutch roll's three (T2733, T2741), three more levels (T2750), the joined roll and spiral's six (T3162), 24 more derivatives (T3280)
+  assert.strictEqual(columns.length, 89); // 16 outputs, 4 moments as AVL prints them (T2595), past_mcr (T2680), 2 mesh errors (T2828), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905), the Dutch roll's three (T2733, T2741), three more levels (T2750), the joined roll and spiral's six (T3162), 24 more derivatives (T3280), the neutral point and static margin (T3312)
   assert.deepStrictEqual(columns.slice(0, 3), ["CL", "CD", "CY"]);
   assert.deepStrictEqual(f.listCompletions("CL, C", columns), [
     "CL, CD",
@@ -2226,9 +2226,9 @@ test("T2597: the mode columns' options go with a mode column", async () => {
   assert.deepStrictEqual(fields(["CL"], null), []);
   assert.deepStrictEqual(fields(["CL"], undefined), [], "an older server");
   // Every column the server knows: the 40 mode columns, its last, and no other.
-  assert.strictEqual(full.columns.length, 87);
+  assert.strictEqual(full.columns.length, 89);
   for (const [k, name] of full.columns.entries()) {
-    assert.deepStrictEqual(fields(["CL", name], null), k < 47 ? [] : none, name);
+    assert.deepStrictEqual(fields(["CL", name], null), k < 49 ? [] : none, name);
   }
   // The lag shows only with the rate terms, whose own default is x.
   const rates = { approximate: null, rate_terms: true, lag: null };
@@ -2573,7 +2573,17 @@ test("T2643: the strongest dimensions and the parameter each becomes", async () 
   assert.strictEqual(f.strongestOutputs(named(["phugoid.zeta"]))[0], "CL");
   assert.strictEqual(f.strongestOutputs(null).length, 14);
   // Nor one that has no sensitivities.
-  const without = ["past_mcr", "CL_mesh_error", "CDind_mesh_error", "downwash(Outer Wing)", "Cma(Stab)", "Cnb", "CLb"];
+  const without = [
+    "past_mcr",
+    "neutral_point",
+    "static_margin",
+    "CL_mesh_error",
+    "CDind_mesh_error",
+    "downwash(Outer Wing)",
+    "Cma(Stab)",
+    "Cnb",
+    "CLb",
+  ];
   assert.deepStrictEqual(f.strongestOutputs(named([...without, "Cl_std"])), ["Cl_std"]);
   assert.strictEqual(f.strongestOutputs(named(without))[0], "CL");
 

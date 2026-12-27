@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces and downwash are true or false, neither true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces and downwash are true or false, neither true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimCg is a finite number; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
 
 pub mod airfoil;
 pub mod completion;
@@ -1247,6 +1247,12 @@ impl Server {
                 None => Some(None),
                 Some(v) => v.as_f64().filter(|x| x.is_finite() && *x > 0.0).map(Some),
             };
+            // T3316: `trimCg`, a finite number, puts the center of gravity
+            // at that x.
+            let trim_cg = match r.params.get("trimCg") {
+                None => Some(None),
+                Some(v) => v.as_f64().filter(|x| x.is_finite()).map(Some),
+            };
             let zero_moments = match r.params.get("zeroMoments") {
                 None => Some(run::ZeroMoments::default()),
                 Some(v) => zero_moments(v),
@@ -1324,6 +1330,7 @@ impl Server {
                 Some(downwash),
                 Some(trim_cl),
                 Some(trim_velocity),
+                Some(trim_cg),
                 Some(zero_moments),
                 Some(levels),
                 Some(conditions),
@@ -1346,6 +1353,7 @@ impl Server {
                 downwash,
                 trim_cl,
                 trim_velocity,
+                trim_cg,
                 zero_moments,
                 levels,
                 conditions,
@@ -1372,6 +1380,7 @@ impl Server {
                 forces,
                 trim_cl,
                 trim_velocity,
+                trim_cg,
                 zero_moments,
                 levels,
                 conditions,

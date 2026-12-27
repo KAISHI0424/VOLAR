@@ -3,7 +3,9 @@
 //! a sweep of one run-case parameter, with each mode followed from one
 //! row to the next.
 
-use crate::eigen::{EigenError, Eigenvalue, eigenmodes, eigenvalues, moving_modes, pair_with_data};
+use crate::eigen::{
+    ETOL, EigenError, Eigenvalue, eigenmodes, eigenvalues, moving_modes, pair_with_data,
+};
 use crate::names::{ModeName, mode_infos};
 use crate::response::closed_loop;
 use crate::sysmat::{Missing, NSYS, StateSpace, SysInputs, ip, sysmat};
@@ -51,7 +53,9 @@ impl std::error::Error for LocusError {}
 
 /// The eigenvalues of SYSMAT's system with run-case parameter `index`
 /// (`PARVAL`, see [`ip`]) set to each of `values` in turn, every other
-/// input kept. The first row holds [`eigenvalues`]' result in its order;
+/// input kept. The first row holds [`eigenvalues`]' result by real part, the
+/// positive imaginary part of a pair first, as `volar modes` lists it (T3325:
+/// the eigensolver's own order depends on the processor);
 /// each later row puts each eigenvalue in the column of the nearest one of
 /// the row before (closest pairs first, as [`pair_with_data`]), and an
 /// eigenvalue left over starts a new column.
@@ -234,6 +238,20 @@ pub fn inputs_locus_with(
     }))
 }
 
+/// [`inputs_locus`] of rows whose systems the caller has built already, each
+/// row its value, its system and the inputs that is of (T3287): for a sweep
+/// that solves and trims each row, such as `volar locus --cg`, whose systems
+/// can hold rate terms or be APPMAT's.
+///
+/// # Errors
+/// When the eigensolver fails.
+pub fn systems_locus(rows: &[(f64, &StateSpace, &SysInputs)]) -> Result<Vec<LocusRow>, LocusError> {
+    followed(rows.iter().map(|&(value, system, p)| {
+        let found = named(&system.a, p, false).map_err(|e| LocusError::Eigen(value, e))?;
+        Ok((value, found))
+    }))
+}
+
 /// The root locus over the gain of a damper (T3174): the control `control`
 /// moves by minus each of `gains` times the state `state`, so that a row's
 /// system is [`closed_loop`]'s of `system`, whose inputs are `inp`. Rows and
@@ -279,10 +297,11 @@ type Named = (Eigenvalue, Option<ModeName>);
 
 /// The eigenvalues of `a`, the system of the inputs `p` (with a loop closed
 /// or not), each with its mode's name; with `all`, those under AVL's size limit
-/// too.
+/// too. By real part, the positive imaginary part of a pair first.
 fn named(a: &[[f64; NSYS]; NSYS], p: &SysInputs, all: bool) -> Result<Vec<Named>, EigenError> {
     let vee = p.parval[ip::VEE];
-    let values = roots_of(a, p, all)?;
+    let mut values = roots_of(a, p, all)?;
+    values.sort_by(|a, b| a.re.total_cmp(&b.re).then(b.im.total_cmp(&a.im)));
     // The eigenvectors are for the names only: a row without them keeps its
     // eigenvalues.
     let modes = if all {
@@ -363,15 +382,76 @@ pub struct LocusCrossing {
 /// crossing found in it: more than there are modes.
 const MOST_CROSSINGS: usize = 16;
 
+/// What one system of the search for crossings has: its value and its
+/// eigenvalues, all of them ([`roots_of`]) and those that AVL keeps.
+struct Probe {
+    x: f64,
+    all: Vec<Eigenvalue>,
+    kept: Vec<Eigenvalue>,
+    /// Whether each of `all` is a mode, slow as it may be, and none the
+    /// round-off of a zero: the sizes of the two are far apart
+    /// ([`ROUND_OFF`]).
+    modes: bool,
+}
+
+/// The share of AVL's size limit of an eigenvalue ([`ETOL`]) below which one is
+/// taken for the round-off of a zero: those come out some 1e-13 of the limit
+/// and smaller.
+const ROUND_OFF: f64 = 1e-6;
+
+impl Probe {
+    fn roots(&self, all: bool) -> &[Eigenvalue] {
+        if all { &self.all } else { &self.kept }
+    }
+
+    /// How many modes are unstable.
+    fn unstable(&self, all: bool) -> usize {
+        self.roots(all).iter().filter(|e| e.re > 0.0).count()
+    }
+
+    /// The eigenvalue next to the imaginary axis.
+    fn nearest(&self, all: bool) -> Option<Eigenvalue> {
+        let near = |a: &&Eigenvalue, b: &&Eigenvalue| a.re.abs().total_cmp(&b.re.abs());
+        self.roots(all).iter().min_by(near).copied()
+    }
+}
+
+/// The share of the way from `lo` to `hi` at which the search for a crossing
+/// looks next, its `step`th look: in turn where the line through the two real
+/// parts nearest to the axis meets it, twice as far from the closer one, so
+/// that the crossing is soon between two near values, and the middle, which is
+/// also where the two are of one sign: that of another mode then. Never
+/// closer than `least` to either.
+fn next_look(lo: f64, hi: f64, step: usize, least: f64) -> f64 {
+    let share = if lo * hi < 0.0 {
+        let meets = lo / (lo - hi);
+        match step % 3 {
+            0 => meets,
+            1 if meets < 0.5 => 2.0 * meets,
+            1 => 2.0 * meets - 1.0,
+            _ => 0.5,
+        }
+    } else {
+        0.5
+    };
+    if share.is_nan() {
+        return 0.5;
+    }
+    share.max(least).min(1.0 - least)
+}
+
 /// Where the number of unstable modes changes along the sweep of `values`, in
-/// that order, each place found by halving the interval of two neighbouring
-/// values until it is `1e-12` of it (T3292). `system_at` gives the system at a
-/// value, its matrix and its inputs. Between two values of which as many modes
-/// are unstable nothing is looked for: two crossings there that undo each other
-/// stay unseen, and need a finer sweep.
+/// that order, each place found by narrowing the interval of two neighbouring
+/// values until it is `1e-12` of it (T3292), in about a dozen systems where the
+/// mode that crosses is the one nearest to the axis (T3304). `system_at` gives
+/// the system at a value, its matrix and its inputs. Between two values of which
+/// as many modes are unstable nothing is looked for: two crossings there that
+/// undo each other stay unseen, and need a finer sweep.
 ///
 /// AVL's size limit of an eigenvalue, which drops a slow mode before it gets to
-/// zero, is left out wherever it drops nothing at both values.
+/// zero, is left out wherever all it drops at the two values is such a mode and
+/// not the round-off of a zero, so that the place does not depend on how close
+/// the values are.
 ///
 /// # Errors
 /// What `system_at` refuses, or when the eigensolver fails.
@@ -379,59 +459,77 @@ pub fn locus_crossings(
     values: &[f64],
     system_at: impl Fn(f64) -> Result<([[f64; NSYS]; NSYS], SysInputs), LocusError>,
 ) -> Result<Vec<LocusCrossing>, LocusError> {
-    let roots = |x: f64, all: bool| -> Result<Vec<Eigenvalue>, LocusError> {
+    let look = |x: f64| -> Result<Probe, LocusError> {
         let (a, p) = system_at(x)?;
-        roots_of(&a, &p, all).map_err(|e| LocusError::Eigen(x, e))
+        let of = |all: bool| roots_of(&a, &p, all).map_err(|e| LocusError::Eigen(x, e));
+        let (all, kept) = (of(true)?, of(false)?);
+        let limit = ROUND_OFF * ETOL * p.parval[ip::VEE] / (p.bref * p.unitl);
+        let modes = all.iter().all(|e| e.re.phypot(e.im) >= limit);
+        Ok(Probe {
+            x,
+            all,
+            kept,
+            modes,
+        })
     };
-    let unstable = |found: &[Eigenvalue]| found.iter().filter(|e| e.re > 0.0).count();
     let mut out = Vec::new();
-    for w in values.windows(2) {
-        let mut all = true;
-        for x in [w[0], w[1]] {
-            all &= roots(x, true)?.len() == roots(x, false)?.len();
-        }
-        let count = |x: f64| roots(x, all).map(|found| unstable(&found));
-        let (mut from, end) = (w[0], count(w[1])?);
-        let mut start = count(from)?;
+    let Some((first, rest)) = values.split_first().filter(|(_, rest)| !rest.is_empty()) else {
+        return Ok(out);
+    };
+    let mut next = look(*first)?;
+    for &to in rest {
+        let mut from = std::mem::replace(&mut next, look(to)?);
+        let whole = to - from.x;
+        let all = from.modes && next.modes;
         for _ in 0..MOST_CROSSINGS {
-            if start == end {
+            let start = from.unstable(all);
+            if start == next.unstable(all) {
                 break;
             }
-            let (mut lo, mut hi, mut past) = (from, w[1], end);
-            while (hi - lo).abs() > 1e-12 * (w[1] - w[0]).abs() {
-                let mid = 0.5 * (lo + hi);
-                if mid == lo || mid == hi {
+            let (mut lo, mut hi) = (from, None);
+            for step in 0.. {
+                let end: &Probe = hi.as_ref().unwrap_or(&next);
+                let width = end.x - lo.x;
+                if width.abs() <= 1e-12 * whole.abs() {
                     break;
                 }
-                let n = count(mid)?;
-                if n == start {
-                    lo = mid;
+                let re = |p: &Probe| p.nearest(all).map_or(f64::NAN, |e| e.re);
+                let least = 0.5e-12 * (whole / width).abs();
+                let x = lo.x + next_look(re(&lo), re(end), step, least) * width;
+                if x == lo.x || x == end.x {
+                    break;
+                }
+                let probe = look(x)?;
+                if probe.unstable(all) == start {
+                    lo = probe;
                 } else {
-                    (hi, past) = (mid, n);
+                    hi = Some(probe);
                 }
             }
+            let end = hi.as_ref().unwrap_or(&next);
             // The mode that crosses is the one next to the axis on either
             // side: at the value itself it can be zero, as those of the
             // position and the heading are.
+            let sides = [end.nearest(all), lo.nearest(all)];
             let near = |a: &Eigenvalue, b: &Eigenvalue| a.re.abs().total_cmp(&b.re.abs());
-            let nearest = |x: f64| -> Result<Option<Eigenvalue>, LocusError> {
-                Ok(roots(x, all)?.into_iter().min_by(near))
-            };
-            let sides = [nearest(hi)?, nearest(lo)?];
             let root = sides.into_iter().flatten().min_by(near);
             let mut crossing = LocusCrossing {
-                value: hi,
+                value: end.x,
                 frequency: f64::NAN,
                 name: None,
-                destabilizing: past > start,
+                destabilizing: end.unstable(all) > start,
             };
             if let Some(root) = root {
                 crossing.frequency = root.im.abs();
                 // Its name is read a little beside the crossing: the rates of
                 // a motion that stands still are the round-off of zero.
-                let beside = 1e-6 * (w[1] - w[0]);
-                let within = (w[1] - hi).abs() > beside.abs();
-                let x = if within { hi + beside } else { lo - beside };
+                let beside = 1e-6 * whole;
+                let within = (to - end.x).abs() > beside.abs();
+                let x = if within {
+                    end.x + beside
+                } else {
+                    lo.x - beside
+                };
                 let (a, p) = system_at(x)?;
                 let theirs = named(&a, &p, all).map_err(|e| LocusError::Eigen(x, e))?;
                 let far = |e: &Eigenvalue| e.re.phypot(e.im - crossing.frequency);
@@ -441,7 +539,10 @@ pub fn locus_crossings(
                 crossing.name = same.and_then(|(_, n)| *n);
             }
             out.push(crossing);
-            (from, start) = (hi, past);
+            match hi {
+                Some(past) => from = past,
+                None => break,
+            }
         }
     }
     Ok(out)

@@ -183,7 +183,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 151);
+    assert_eq!(list.len(), 156);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -290,6 +290,8 @@ fn every_recipe_runs() {
         ("sweep-angle.toml", "toml"),
         // T3282: the height of the fin.
         ("fin-height.toml", "toml"),
+        // T3312: the static margin.
+        ("static-margin.toml", "toml"),
     ] {
         let text = std::fs::read_to_string(workspace_root().join("tests/data/recipes").join(f))
             .unwrap()
@@ -390,6 +392,7 @@ fn every_recipe_runs() {
     strongest_dimension(&page, &dir);
     least_sweep_angle(&page, &dir);
     fin_height(&page, &dir);
+    aft_center_of_gravity(&page, &dir);
     beam_loads(&dir);
     build_job(&page, &dir);
     // T1215: the twist changes the strips' polars of the same sweep.
@@ -643,11 +646,11 @@ fn json_plot_recipe_numbers() {
     let l = json("volar locus test-polars.avl --speed 20:40:3 --json -q");
     assert_eq!(l["series"]["velocity"][1].as_f64(), Some(30.0));
     assert_eq!(
-        format!("{:.2}", l["series"]["re3"][1].as_f64().unwrap()),
+        format!("{:.2}", l["series"]["re5"][1].as_f64().unwrap()),
         "-86.36"
     );
     assert_eq!(
-        format!("{:.2}", l["series"]["im3"][1].as_f64().unwrap()),
+        format!("{:.2}", l["series"]["im5"][1].as_f64().unwrap()),
         "0.00"
     );
     std::fs::remove_dir_all(dir).unwrap();
@@ -939,6 +942,66 @@ fn swept_wing(dir: &Path, name: &str, xle: f64) {
     )
     .unwrap();
     std::fs::copy(dir.join("swept-wing.run"), dir.join(format!("{name}.run"))).unwrap();
+}
+
+/// T3307: the most aft center of gravity of the b737 by its modes is the
+/// neutral point of the airplane trimmed there, and the page's numbers are
+/// those that the two commands print.
+fn aft_center_of_gravity(page: &str, dir: &Path) {
+    let said = |line: &str| {
+        let out = run(dir, line);
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    // The number after `key` in the one line of `text` that has it, and that line.
+    let number = |text: &str, key: &str| -> (f64, String) {
+        let lines: Vec<&str> = text.lines().filter(|l| l.contains(key)).collect();
+        let [line] = lines[..] else {
+            panic!("{key}: {lines:?}")
+        };
+        let after = line.split_once(key).unwrap().1.trim_start();
+        let word = after.split([' ', ',']).next().unwrap();
+        (word.parse().unwrap(), format!("```text\n{line}\n```\n"))
+    };
+    let (own, line) = number(&said("volar derivs b737.avl"), "Xnp =");
+    assert!(page.contains(&line), "{line}");
+    let locus = said("volar locus b737.avl --cg 64:72:5 --crossings");
+    let (last, line) = number(&locus, "turns unstable at X_cg");
+    assert!(page.contains(&line), "{line}");
+    let rows = (locus.lines().filter(|l| !l.starts_with('#')))
+        .map(|l| l.split_whitespace().next().unwrap().parse::<f64>().unwrap());
+    assert_eq!(rows.collect::<Vec<_>>(), [64., 66., 68., 70., 72.]);
+
+    // The room behind the .run file's place, also in parts of Cref.
+    let case = std::fs::read_to_string(dir.join("b737.run")).unwrap();
+    let (x_cg, _) = number(&case, "X_cg      =");
+    let room = last - x_cg;
+    for words in [
+        format!("at {x_cg:.2}\nfeet, so it can go aft by {room:.2} feet, a quarter of the 11 feet"),
+        format!("are {:.3} feet apart", own - last),
+        format!("place found, `volar derivs` says {last:.4} as well"),
+        format!("$ volar derivs b737.avl --cg {last:.4}\n"),
+    ] {
+        assert!(page.contains(&words), "{words}");
+    }
+    assert!((room / 11.0 - 0.25).abs() < 0.01, "{room}");
+
+    // Trimmed at the place found, the neutral point is that place: Cma is zero.
+    let there = |x: f64| number(&said(&format!("volar derivs b737.avl --cg {x}")), "Xnp =").0;
+    let xnp = there(last);
+    assert!((xnp - last).abs() < 2e-5, "{xnp} {last}");
+    // At the file's own place it is the one that the page shows first.
+    assert_eq!(there(x_cg), own);
+
+    // T3312: the place for a margin of 10 %.
+    let table = said("volar sweep --summary static-margin.csv --first static_margin=0.1 --between");
+    let at = table.lines().nth(1).unwrap().split(',').next().unwrap();
+    let at: f64 = at.parse().unwrap();
+    assert!(
+        page.contains(&format!("The answer is {at:.2} feet: 10 %")),
+        "{at}"
+    );
+    assert!((there(at) - at - 1.1).abs() < 1e-3, "{at}");
 }
 
 /// T3282: the table of the fin's height, the parts' sum, and the two heights

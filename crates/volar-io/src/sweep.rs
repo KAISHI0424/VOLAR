@@ -158,7 +158,27 @@ pub const MORE_DERIVATIVES: [&str; 24] = [
     "Cla", "Clb", "Clq", "Clr", "Cmb", "Cmp", "Cmr", "Cna", "Cnb", "Cnp", "Cnq",
 ];
 
-/// What a column of [`PART_COLUMNS`]'s kind holds of its surface.
+/// T3312: the `[output]` columns of the balance in pitch, under the names of
+/// `volar derivs --json`; they stand with [`MORE_DERIVATIVES`].
+pub const BALANCE_COLUMNS: [&str; 2] = ["neutral_point", "static_margin"];
+
+/// T3280, T3312: what one of [`MORE_DERIVATIVES`] or [`BALANCE_COLUMNS`]
+/// holds of the whole airplane; `None` for every other column.
+#[must_use]
+pub fn whole_column(column: &str) -> Option<PartValue> {
+    match column {
+        "neutral_point" => Some(PartValue::NeutralPoint),
+        "static_margin" => Some(PartValue::StaticMargin),
+        _ if MORE_DERIVATIVES.contains(&column) => {
+            let at = PART_DERIVATIVES.iter().position(|d| *d == column);
+            at.map(PartValue::Derivative)
+        }
+        _ => None,
+    }
+}
+
+/// What a column of [`PART_COLUMNS`]'s kind holds of its surface, or a
+/// [`whole_column`] of the airplane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PartValue {
     /// The flow that the surface gets from the others and the bodies (T3259).
@@ -169,6 +189,10 @@ pub enum PartValue {
     /// The airplane's derivative by the control's deflection (T3300): one of
     /// [`CONTROL_DERIVATIVES`], by its index.
     Control(usize),
+    /// The x of the airplane's neutral point (T3312).
+    NeutralPoint,
+    /// How far the center of gravity is ahead of it, over `Cref` (T3312).
+    StaticMargin,
 }
 
 /// T3259, T3277, T3300: what the `[output]` column `column` holds and of which
@@ -221,6 +245,8 @@ pub fn part_column_error(file: &crate::avl::AvlFile, column: &str) -> Option<Str
             "surfaces or bodies",
         ),
         PartValue::Control(_) => (file.control_names(), "control", "controls"),
+        // `part_column` gives neither.
+        PartValue::NeutralPoint | PartValue::StaticMargin => return None,
     };
     let why = match names.iter().filter(|n| **n == name).count() {
         0 => format!(
