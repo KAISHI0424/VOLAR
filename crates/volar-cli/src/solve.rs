@@ -32,6 +32,7 @@ use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::names::RunNames;
 use volar_io::run::read::{RunGetError, RunTables, read_run_bytes};
 use volar_io::run::tables::Constraint;
+use volar_io::run::tables::Parameter;
 
 use serde_json::{Value, json};
 use volar_cli::by_surface;
@@ -84,6 +85,39 @@ pub(crate) fn run_file(run: &Path, controls: &[&[u8]], quiet: bool) -> Result<Ru
             "{name}:{line}: error: a blank value or run-case index; AVL 3.52 stops with \
              \"Fortran runtime error: End of file\""
         )),
+    }
+}
+
+/// T3322: on stderr, `volar check`'s note (`<run>:<line>: note: ...`) for
+/// each run case of `case` in the file `run` that leaves out what the `.avl`
+/// file gives (T3319), less the parameters `given` by options; none when
+/// `quiet`.
+pub(crate) fn left_out_notes(
+    run: &Path,
+    file: &AvlFile,
+    case: &CaseArg,
+    given: &[Parameter],
+    quiet: bool,
+) {
+    let Ok(bytes) = std::fs::read(run) else {
+        return;
+    };
+    if quiet {
+        return;
+    }
+    let controls = file.control_name_bytes();
+    let names = RunNames::new(&controls);
+    let report = read_run_bytes(&bytes, &names, &mut RunTables::zeroed(controls.len()));
+    for mut c in volar_io::run::read::left_out(&bytes, &names, &report, &file.header) {
+        let asked = match case {
+            CaseArg::One(k) => c.case == *k,
+            CaseArg::All => true,
+            CaseArg::List(ks) => ks.contains(&c.case),
+        };
+        c.parameters.retain(|(p, _)| !given.contains(p));
+        if asked && !c.parameters.is_empty() {
+            eprintln!("{}:{}: note: {}", run.display(), c.line, c.message());
+        }
     }
 }
 
@@ -194,6 +228,15 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             return ExitCode::FAILURE;
         }
     };
+    // T3322: `volar check --solve` has them on stdout.
+    if !listings.check_solve {
+        let given = [
+            overrides.x_cg.map(|_| Parameter::XCg),
+            overrides.mach.map(|_| Parameter::Mach),
+        ];
+        let given: Vec<Parameter> = given.into_iter().flatten().collect();
+        left_out_notes(&run_path, &file, &case, &given, listings.quiet);
+    }
     let mesh = match Mesh::from_avl(&file, dir, latin1) {
         Ok(m) => m,
         Err(e) => return fail(format!("can't build the vortex lattice of {name}: {e}")),

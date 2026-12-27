@@ -710,7 +710,10 @@ pub fn cli_markdown_of(mut cmd: clap::Command) -> String {
          fmt` and `volar stl`) the side file's warnings about polars that \
          would roll and yaw a symmetric airplane: {}. Those that solve also \
          note each surface without vortex elements (`Nchordwise` below 1), \
-         whose loads are all 0 (T3114). Their `-q, --quiet` \
+         whose loads are all 0 (T3114), and those that fly a run case (not \
+         `volar polars`, `volar stall` and `volar sweep`) the lines it leaves \
+         out though the `.avl` file gives the value, such as `X_cg` (T3322). \
+         Their `-q, --quiet` \
          leaves out only those lines. Errors, the solve's own warnings \
          (such as polar lookups past a table's edges) and other notes still print, \
          and standard output, text or `--json`, is the same byte for byte \

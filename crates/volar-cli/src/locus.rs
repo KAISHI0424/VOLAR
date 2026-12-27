@@ -85,6 +85,18 @@ pub fn run(
     if let Err(msg) = wanted_cases(CaseArg::One(case), n, &loaded.run_name) {
         return fail(msg);
     }
+    // T3322: what the case leaves out, less a swept center of gravity.
+    let swept_cg = match asked {
+        Asked::Cg(_) => Some(volar_io::run::tables::Parameter::XCg),
+        _ => None,
+    };
+    crate::solve::left_out_notes(
+        Path::new(&loaded.run_name),
+        &loaded.file,
+        &CaseArg::One(case),
+        swept_cg.as_slice(),
+        quiet,
+    );
     // T3030: the design variables' values.
     match crate::polars::design_values(&loaded.file, path, designs) {
         Ok(d) => loaded.designs = d,

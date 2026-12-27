@@ -39,11 +39,14 @@ fn as_stdin(s: &str, name: &str) -> String {
         .split_inclusive('\n')
         .filter(|l| !l.starts_with(&run) && !l.starts_with(&mass))
         .map(|l| match serde_json::from_str::<serde_json::Value>(l) {
-            // `volar check`'s `mass` object (`volar mass` has a `mass` number).
+            // `volar check`'s `mass` and `run` (T3321) objects, of the files
+            // beside the model (`volar mass` has a `mass` number).
             Ok(serde_json::Value::Object(mut o))
-                if o.get("mass").is_some_and(serde_json::Value::is_object) =>
+                if ["mass", "run"]
+                    .iter()
+                    .any(|k| o.get(*k).is_some_and(serde_json::Value::is_object)) =>
             {
-                o.remove("mass");
+                o.retain(|k, v| !(v.is_object() && matches!(k.as_str(), "mass" | "run")));
                 format!("{}\n", serde_json::Value::Object(o))
             }
             _ => l.to_string(),

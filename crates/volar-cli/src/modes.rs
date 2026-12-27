@@ -29,7 +29,7 @@ use volar_geom::mesh::Mesh;
 use volar_io::case::{RunFile, companion_path};
 
 use crate::check::{error_text, solve_lines, warning_lines};
-use crate::solve::{number, run_file};
+use crate::solve::{left_out_notes, number, run_file};
 use volar_cli::modes_json::{Hq, order, rg_ordered};
 use volar_cli::strip_polars::{ReRange, add_side_json, add_state_json, side_swept};
 
@@ -261,6 +261,15 @@ pub fn run(
         Ok(l) => l,
         Err(code) => return code,
     };
+    // T3322: what the cases leave out.
+    let cg = targets.x_cg.map(|_| volar_io::run::tables::Parameter::XCg);
+    left_out_notes(
+        Path::new(&loaded.run_name),
+        &loaded.file,
+        &case,
+        cg.as_slice(),
+        quiet,
+    );
     let run_name = loaded.run_name.clone();
     let n = match &loaded.run {
         RunFile::Read { tables, .. } => tables.nrun,
@@ -1010,6 +1019,7 @@ pub fn animate(
         Ok(l) => l,
         Err(code) => return code,
     };
+    left_out_notes(Path::new(&loaded.run_name), &loaded.file, &case, &[], quiet);
     let run_name = loaded.run_name.clone();
     let n = match &loaded.run {
         RunFile::Read { tables, .. } => tables.nrun,
