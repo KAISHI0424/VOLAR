@@ -51,7 +51,9 @@ Each surface is lofted through its sections in file order:
 a NACA 4-digit section, FRACTION of the chord at its thickest (0.12 makes a
 flat section a NACA 0012). A camber line is kept, with half the thickness on
 each side. The thickness is measured off the surface, so a fin gets thick in
-y and a V-tail across its own plane. Sections that have a thickness, and
+y and a V-tail across its own plane. Between such a section and one with an
+airfoil the solid is the linear blend of the two, as between any others
+(`blended_loft.rs` checks it at each strip, T1573). Sections that have a thickness, and
 the surfaces written without the option, stay exactly as they were.
 
 The flat surfaces of a model are not always tails: `b737.avl` also draws its
