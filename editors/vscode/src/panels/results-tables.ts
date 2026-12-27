@@ -498,7 +498,7 @@ export function cgMarginNote(margin: unknown, text: (x: unknown) => string): str
  * oscillation.
  */
 export function overdampedNote(modes: Json[], text: (x: number) => string): string {
-  const pair = oneMotion(modes, text);
+  const pair = oneMotion(modes, "short_period", text);
   if (pair === null) {
     return "";
   }
@@ -510,23 +510,31 @@ export function overdampedNote(modes: Json[], text: (x: number) => string): stri
     : `; its two real roots are judged as one motion: ${pair}`;
 }
 
-/** T3026: the line without the levels, as `volar modes --table` prints it; null for an oscillation. */
-export function overdampedLine(modes: Json[], text: (x: number) => string): string | null {
-  const pair = oneMotion(modes, text);
+/**
+ * T3026: the short period's line without the levels, and T3370: the Dutch
+ * roll's with and without them, as `volar modes --table` prints them; null
+ * for an oscillation.
+ */
+export function overdampedLine(
+  modes: Json[],
+  text: (x: number) => string,
+  name: "short_period" | "dutch_roll" = "short_period",
+): string | null {
+  const pair = oneMotion(modes, name, text);
   if (pair === null) {
     return null;
   }
+  const head = `${name === "short_period" ? "short period" : "Dutch roll"}: two real roots`;
   if (pair === "zero") {
-    return "short period: two real roots, one of which is zero: no frequency";
+    return `${head}, one of which is zero: no frequency`;
   }
-  return pair === "grows"
-    ? "short period: two real roots, one of which grows (past the maneuver point): no frequency"
-    : `short period: two real roots, as one motion: ${pair}`;
+  const why = name === "short_period" ? " (past the maneuver point)" : "";
+  return pair === "grows" ? `${head}, one of which grows${why}: no frequency` : `${head}, as one motion: ${pair}`;
 }
 
-/** The two real roots of a short period as one motion, "grows" where one does, "zero" where one is; null for an oscillation. */
-function oneMotion(modes: Json[], text: (x: number) => string): string | null {
-  const real = modes.filter((k) => k.name === "short_period" && k.im === 0).map((k) => k.re);
+/** The two real roots of the mode `name` as one motion, "grows" where one does, "zero" where one is; null for an oscillation. */
+function oneMotion(modes: Json[], name: string, text: (x: number) => string): string | null {
+  const real = modes.filter((k) => k.name === name && k.im === 0).map((k) => k.re);
   const [a, b] = real;
   if (real.length !== 2 || typeof a !== "number" || typeof b !== "number") {
     return null;
@@ -1204,6 +1212,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       sp === undefined
         ? overdampedLine(m.modes as Json[], (x) => said(x, 4))
         : `short period: n/alpha ${said(sp.n_alpha, 4)} g/rad, pair level ${levelLabel(sp.pair_level)} (the worse of its damping level and its CAP frequency level)${overdampedNote(m.modes as Json[], (x) => said(x, 4))}`,
+      // T3370: a Dutch roll of two real roots.
+      overdampedLine(m.modes as Json[], (x) => said(x, 4), "dutch_roll"),
       // T2732: the Dutch roll's |phi/beta|, and the limits it raised.
       dr === undefined
         ? null

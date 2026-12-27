@@ -701,11 +701,11 @@
           "$ref": "#/$defs/optional_float"
         },
         "pair_frequency": {
-          "description": "Only on a short period of two real roots (T3026): the natural frequency of the two as one motion, rad/s; NaN when one of them grows",
+          "description": "Only on a short period (T3026) or a Dutch roll (T3370) of two real roots: the natural frequency of the two as one motion, rad/s; NaN when one of them grows",
           "$ref": "#/$defs/float"
         },
         "pair_damping_ratio": {
-          "description": "Only on a short period of two real roots (T3026): the damping ratio of the two as one motion, over 1; NaN when one of them grows",
+          "description": "Only on a short period (T3026) or a Dutch roll (T3370) of two real roots: the damping ratio of the two as one motion, over 1; NaN when one of them grows",
           "$ref": "#/$defs/float"
         },
         "without_rate_terms": {

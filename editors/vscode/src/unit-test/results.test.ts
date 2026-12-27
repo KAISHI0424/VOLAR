@@ -604,6 +604,35 @@ test("modes table with levels", () => {
     assert.equal(line(a, b), "short period: two real roots, one of which is zero: no frequency");
   }
   assert.equal(overdampedLine([{ name: "short_period", re: -1, im: 2 }], String), null);
+  // T3370: a Dutch roll's, under the table of the run too, beside the short period's.
+  const withDutch = (a: number, b: number): Record<string, unknown>[] => [
+    ...roots(-8, -2),
+    { name: "dutch_roll", re: a, im: 0 },
+    { name: "dutch_roll", re: b, im: 0 },
+  ];
+  for (const [a, b, want] of [
+    [-3, -12, "Dutch roll: two real roots, as one motion: frequency 6.0000 rad/s, damping ratio 1.2500"],
+    [-3, 12, "Dutch roll: two real roots, one of which grows: no frequency"],
+    [-3, 0, "Dutch roll: two real roots, one of which is zero: no frequency"],
+  ] as const) {
+    assert.equal(
+      overdampedLine(withDutch(a, b), (x) => x.toFixed(4), "dutch_roll"),
+      want,
+    );
+    assert.equal(
+      overdampedLine(withDutch(a, b), (x) => x.toFixed(4)),
+      line(-8, -2),
+    );
+    const run = { modes: { cases: [{ case: 1, modes: withDutch(a, b) }] } } as unknown as Parameters<
+      typeof resultTables
+    >[0];
+    const lines =
+      resultTables(run, 1)
+        .tables.find((x) => x.title === MODES_TABLE)
+        ?.caption?.split("\n") ?? [];
+    assert.deepEqual(lines.slice(-2), [line(-8, -2), want]);
+  }
+  assert.equal(overdampedLine(roots(-8, -2), String, "dutch_roll"), null);
   assert.strictEqual(note(roots(-2, -8).slice(0, 2)), "");
   assert.strictEqual(
     note([

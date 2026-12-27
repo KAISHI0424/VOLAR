@@ -677,8 +677,8 @@ oscillation beside the Dutch roll), `natural_frequency` (rad/s), `damping_ratio`
 `period`, `time_to_half` and `time_to_double` (s; `null` where the mode
 has none), as `volar modes --table` prints them (T3098: a mode at exactly
 zero, such as a neutral spiral, has the frequency 0 and the `damping_ratio`
-`"NaN"`, which is 0/0; the table and the panel say `-`); T3026: a short period of
-two real roots `a` and `b` has `pair_frequency` and `pair_damping_ratio` on
+`"NaN"`, which is 0/0; the table and the panel say `-`); T3026: a short period and,
+T3370, a Dutch roll of two real roots `a` and `b` has `pair_frequency` and `pair_damping_ratio` on
 both, those of the two as one motion, `sqrt(a b)` and
 `-(a + b) / (2 sqrt(a b))`, `"NaN"` when one of them grows (T3088: with a
 root at zero the frequency is 0 and the damping ratio `"Infinity"`, or

@@ -495,6 +495,86 @@ fn two_real_roots_are_named_in_the_table() {
     assert!(!plain(&["--table"]).contains("real roots"));
 }
 
+/// T3370: supra in air 20 times as dense, which damps its yawing as a
+/// strong rudder damper would: its Dutch roll is two real roots, and the
+/// table, with and without the levels, and the JSON tell the frequency and
+/// damping ratio of the two as one motion, `sqrt(a b)` and `-(a + b) / (2
+/// sqrt(a b))`. In its own air the Dutch roll oscillates and nothing is said.
+#[test]
+fn a_dutch_roll_of_two_real_roots_is_named_in_the_table() {
+    let dir = std::env::temp_dir().join(format!("volar-thick-air-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let from = sample("supra.avl");
+    for file in std::fs::read_dir(from.parent().unwrap()).unwrap() {
+        let file = file.unwrap().path();
+        let end = file.extension().and_then(|e| e.to_str());
+        if end == Some("dat") || file.file_stem() == from.file_stem() {
+            std::fs::copy(&file, dir.join(file.file_name().unwrap())).unwrap();
+        }
+    }
+    let model = dir.join("supra.avl");
+    let run = |extra: &[&str]| {
+        let args = [
+            &["modes", model.to_str().unwrap(), "--case", "1", "-q"],
+            extra,
+        ]
+        .concat();
+        let out = volar(&args);
+        assert_eq!(out.status.code(), Some(0), "{extra:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let json = |extra: &[&str]| -> Vec<serde_json::Value> {
+        let v: serde_json::Value =
+            serde_json::from_str(&run(&[&["--json"], extra].concat())).unwrap();
+        v["cases"][0]["modes"].as_array().unwrap().clone()
+    };
+    let levels = ["--levels", "A,I"];
+    for extra in [&[][..], &levels] {
+        assert!(
+            json(extra)
+                .iter()
+                .all(|m| m.get("pair_frequency").is_none())
+        );
+        assert!(!run(&[&["--table"], extra].concat()).contains("two real roots"));
+    }
+
+    let own = std::fs::read_to_string(dir.join("supra.run")).unwrap();
+    let thick = own.replace("density   =   1.22500 ", "density   =   24.5000 ");
+    assert_ne!(own, thick);
+    std::fs::write(dir.join("supra.run"), thick).unwrap();
+    let f = |m: &serde_json::Value, key: &str| m[key].as_f64().unwrap();
+    for extra in [&[][..], &levels] {
+        let modes = json(extra);
+        let halves: Vec<_> = (modes.iter())
+            .filter(|m| m["name"] == "dutch_roll")
+            .collect();
+        assert_eq!(halves.len(), 2);
+        let [a, b] = [f(halves[0], "re"), f(halves[1], "re")];
+        assert!(a < 0.0 && b < 0.0 && a != b, "{a} {b}");
+        let (w, zeta) = ((a * b).sqrt(), -(a + b) / (2.0 * (a * b).sqrt()));
+        for m in &modes {
+            let half = m["name"] == "dutch_roll";
+            // The dense air makes two real roots of the short period too.
+            let pair = half || m["name"] == "short_period";
+            assert_eq!(m.get("pair_frequency").is_some(), pair);
+            assert_eq!(m.get("pair_damping_ratio").is_some(), pair);
+            assert!(!pair || f(m, "im") == 0.0);
+            if half {
+                assert!((f(m, "pair_frequency") / w - 1.0).abs() < 4e-15);
+                assert!((f(m, "pair_damping_ratio") / zeta - 1.0).abs() < 4e-15);
+            }
+        }
+        let text = run(&[&["--table"], extra].concat());
+        let told = format!(
+            "\n   Dutch roll: two real roots, as one motion: frequency {w:.4e} rad/s, damping \
+             ratio {zeta:.4e}\n"
+        );
+        assert_eq!(text.matches(&told).count(), 1, "{text}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T2755: plane with its reference point 0.60 to 1.00 ft aft (it is
 /// unstable there): in every case two modes are the short period and two the
 /// phugoid, both halves of an oscillation have one name, and from 0.70 on,

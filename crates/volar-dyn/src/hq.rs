@@ -153,10 +153,18 @@ pub fn short_period_pair_level(
 
 /// The natural frequency (rad/s) and damping ratio of a run case's short
 /// period (T2754), from its named modes ([`crate::names::mode_infos`]):
-/// what [`control_anticipation`] and [`short_period_pair_level`] take.
-/// `None` without a short period.
+/// what [`control_anticipation`] and [`short_period_pair_level`] take
+/// ([`mode_pair`]). `None` without a short period.
+#[must_use]
+pub fn short_period_pair(infos: &[ModeInfo]) -> Option<(f64, f64)> {
+    mode_pair(infos, ModeName::ShortPeriod)
+}
+
+/// The natural frequency (rad/s) and damping ratio of the mode `name` of a
+/// run case's named modes, a short period or (T3370) a Dutch roll. `None`
+/// without one.
 ///
-/// An oscillating pair's are the mode's own. An overdamped short period is
+/// An oscillating pair's are the mode's own. An overdamped one is
 /// two real roots `a` and `b`, which are one second-order motion
 /// `(s - a)(s - b) = s^2 + 2 zeta omega s + omega^2`: `omega = sqrt(a b)`
 /// and `zeta = -(a + b) / (2 omega)`, over 1. (Either root's own `|a|`
@@ -165,8 +173,8 @@ pub fn short_period_pair_level(
 /// `NaN`, which is below Level 3. A root at zero makes the frequency 0 and
 /// the damping ratio infinite, or `NaN` for two of them (T3086).
 #[must_use]
-pub fn short_period_pair(infos: &[ModeInfo]) -> Option<(f64, f64)> {
-    let named = || infos.iter().filter(|i| i.name == ModeName::ShortPeriod);
+pub fn mode_pair(infos: &[ModeInfo], name: ModeName) -> Option<(f64, f64)> {
+    let named = || infos.iter().filter(|i| i.name == name);
     let own = |i: &ModeInfo| (i.natural_frequency, i.damping_ratio);
     if let Some(i) = named().find(|i| i.period.is_some()) {
         return Some(own(i));

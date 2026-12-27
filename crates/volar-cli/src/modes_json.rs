@@ -71,12 +71,13 @@ pub const STATE_NAMES: [(&str, usize); 12] = [
 /// unit-norm eigenvector (`volar_dyn::eigen::eigenmodes`), in the order of
 /// the eigenvalues, with its name and time scales (T742:
 /// `volar_dyn::names::mode_infos` at the speed `vee`; `null` where a mode
-/// has none). T3026: a short period of two real roots has `pair_frequency`
-/// and `pair_damping_ratio` too, those of the two as one motion
+/// has none). T3026: a short period, and T3370: a Dutch roll, of two
+/// real roots has `pair_frequency` and `pair_damping_ratio` too, those of
+/// the two as one motion
 /// ([`overdamped_pair`]).
 pub fn modes_json(modes: &[Mode], vee: f64) -> serde_json::Value {
     let infos = mode_infos(modes, vee);
-    let pair = overdamped_pair(&infos);
+    let pairs = OVERDAMPED.map(|name| (name, overdamped_pair(&infos, name)));
     let opt = |v: Option<f64>| v.map_or(serde_json::Value::Null, number);
     modes
         .iter()
@@ -100,7 +101,8 @@ pub fn modes_json(modes: &[Mode], vee: f64) -> serde_json::Value {
                 "time_to_half": opt(info.time_to_half),
                 "time_to_double": opt(info.time_to_double),
             });
-            if let (Some((w, zeta)), volar_dyn::ModeName::ShortPeriod) = (pair, info.name) {
+            let pair = pairs.iter().find(|(name, _)| *name == info.name);
+            if let Some((_, Some((w, zeta)))) = pair.copied() {
                 mode["pair_frequency"] = number(w);
                 mode["pair_damping_ratio"] = number(zeta);
             }
@@ -109,16 +111,24 @@ pub fn modes_json(modes: &[Mode], vee: f64) -> serde_json::Value {
         .collect()
 }
 
-/// The natural frequency (rad/s) and damping ratio of a short period that is
-/// two real roots, as one motion ([`volar_dyn::hq::short_period_pair`]; both
-/// `NaN` when one of them grows). `None` for an oscillation.
+/// The modes that can be two real roots which are one motion (T3370).
+pub const OVERDAMPED: [volar_dyn::ModeName; 2] = [
+    volar_dyn::ModeName::ShortPeriod,
+    volar_dyn::ModeName::DutchRoll,
+];
+
+/// The natural frequency (rad/s) and damping ratio of a mode `name` (one of
+/// [`OVERDAMPED`]) that is two real roots, as one motion
+/// ([`volar_dyn::hq::mode_pair`]; both `NaN` when one of them grows). `None`
+/// for an oscillation.
 #[must_use]
-pub fn overdamped_pair(infos: &[volar_dyn::names::ModeInfo]) -> Option<(f64, f64)> {
-    let real = |i: &&volar_dyn::names::ModeInfo| {
-        i.name == volar_dyn::ModeName::ShortPeriod && i.period.is_none()
-    };
+pub fn overdamped_pair(
+    infos: &[volar_dyn::names::ModeInfo],
+    name: volar_dyn::ModeName,
+) -> Option<(f64, f64)> {
+    let real = |i: &&volar_dyn::names::ModeInfo| i.name == name && i.period.is_none();
     (infos.iter().filter(real).count() == 2)
-        .then(|| volar_dyn::hq::short_period_pair(infos))
+        .then(|| volar_dyn::hq::mode_pair(infos, name))
         .flatten()
 }
 
