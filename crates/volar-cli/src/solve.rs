@@ -2677,7 +2677,8 @@ impl Model<'_> {
     fn grid_csv(&self, case: usize, point: &OperatingPoint, g: &Grid) -> Result<String, Stop> {
         use volar_aero::sweep::{solve_states, table_csv};
         use volar_cli::grid_table::{
-            Columns, critical_lists, polar_grid, rows, shared_names, table_states, vary_states,
+            Columns, critical_lists, one_trim_note, polar_grid, rows, shared_names, table_states,
+            vary_states,
         };
         let file = self.file;
         let model = (file, self.name);
@@ -2692,6 +2693,11 @@ impl Model<'_> {
         if !self.listings.quiet {
             for text in shared_names(model, "--vary", &g.axes) {
                 eprintln!("volar grid: warning: {text}");
+            }
+            // T3416: a grid of the one trimmed alpha.
+            let icon = self.constraints(case)?.icon;
+            if let Some(note) = one_trim_note(file, case, &icon, &g.axes) {
+                eprintln!("volar grid: note: {note}");
             }
         }
         // T2806: `--quiet` leaves the lines out.

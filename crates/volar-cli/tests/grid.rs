@@ -23,6 +23,8 @@
 //!   bit for bit, that of the same state solved with `--design NAME=VALUE`;
 //!   one setup; the table's `gK` columns read back by `--states`; a name that
 //!   a control has too is the control's, with a warning; exact refusals.
+//! - T3416: a note where a control or design variable varies and the case's
+//!   one trimmed alpha stays (supra): its words, and where there is none.
 //! - T953: `--timing` names the states and the setups `solve_grid` counts
 //!   (2 on the fast path for plane's 2 Mach x 2 xref values, 4 without),
 //!   then the stages; stdout is unchanged byte for byte.
@@ -739,6 +741,87 @@ fn design_variables_vary() {
         }
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3416: with a design variable or a control on an axis, a case that trims
+/// alpha says once on stderr that its one trim is kept and `CL` changes, which
+/// it does; the table is the same bytes.
+#[test]
+fn a_kept_trim_is_noted() {
+    let sweep = "a sweep file trims each state (volar sweep)";
+    let kept = |case: usize, held: &str, turned: &str| {
+        format!(
+            "volar grid: note: run case {case} is trimmed once, so every state keeps its {held}, \
+             and CL changes with {turned}; {sweep}\n"
+        )
+    };
+    let all = "alpha, aileron, elevator and rudder";
+    let cases: [(&[&str], String); 11] = [
+        (&["2", "--vary", "twist=-2:2:2"], kept(2, all, "twist")),
+        (&["2", "--vary", "flap=0:3:2"], kept(2, all, "flap")),
+        (
+            &["2", "--vary", "elevator=-1:1:2"],
+            kept(2, "alpha, aileron and rudder", "elevator"),
+        ),
+        (
+            &["3", "--vary", "flap=0:3:2", "--vary", "twist=0:1:2"],
+            kept(3, all, "flap and twist"),
+        ),
+        // Alpha is on an axis, or no axis moves a surface.
+        (&["2", "--vary", "alpha=0:4:2"], String::new()),
+        (&["2", "--vary", "mach=0:0.1:2"], String::new()),
+        (
+            &["2", "--vary", "twist=0:1:2", "--vary", "alpha=0:4:2"],
+            String::new(),
+        ),
+        // Case 1 trims its moments at a given alpha, unless --cl trims it.
+        (&["1", "--vary", "twist=0:1:2"], String::new()),
+        (
+            &["1", "--vary", "twist=0:1:2", "--cl", "0.4"],
+            kept(1, all, "twist"),
+        ),
+        (&["2", "-q", "--vary", "twist=0:1:2"], String::new()),
+        (
+            &["2", "--json", "--vary", "twist=0:1:2"],
+            kept(2, all, "twist"),
+        ),
+    ];
+    for (args, want) in cases {
+        let out = volar(&runs_dir(), &[&["supra.avl", "--case"], args].concat());
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(out.status.success(), "{args:?}: {err}");
+        let notes: String = (err.split_inclusive('\n'))
+            .filter(|l| l.starts_with("volar grid: note: "))
+            .collect();
+        assert_eq!(notes, want, "{args:?}");
+        if want.is_empty() || args.contains(&"--json") {
+            continue;
+        }
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(
+            table(&[&["supra.avl", "-q", "--case"], args].concat()),
+            text
+        );
+        let rows: Vec<Vec<&str>> = text.lines().map(|l| l.split(',').collect()).collect();
+        let column = |name: &str| -> Vec<f64> {
+            let k = rows[0].iter().position(|c| *c == name).unwrap();
+            rows[1..].iter().map(|r| r[k].parse().unwrap()).collect()
+        };
+        let (alpha, cl) = (column("alpha"), column("CL"));
+        assert!(alpha.iter().all(|a| *a == alpha[0]), "{args:?}");
+        assert!((cl[1] - cl[0]).abs() > 1e-3, "{args:?}: {cl:?}");
+    }
+    // The first case of test.run trims nothing, and nor does a sample without
+    // a run file.
+    for args in [
+        ["test.avl", "--vary", "elevator=0:1:2"],
+        ["testdes.avl", "--vary", "Des2=0:1:2"],
+    ] {
+        let out = volar(&runs_dir(), &args);
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(out.status.success(), "{args:?}: {err}");
+        assert!(!err.contains("trimmed once"), "{args:?}: {err}");
+    }
 }
 
 /// T3379: the columns come in the file's order whatever that of the axes is,

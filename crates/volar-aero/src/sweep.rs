@@ -2146,6 +2146,24 @@ pub(crate) fn trimmed_variables(icon: &[usize]) -> Vec<usize> {
         .collect()
 }
 
+/// The names of the variables that `icon` (the constraint of each variable,
+/// then of each control of `controls`, as in [`crate::RunConstraints`]) trims,
+/// as a run file has them: `alpha`, `beta`, `pb/2V`, `qc/2V`, `rb/2V` and the controls.
+#[must_use]
+pub fn trimmed_names<'a>(icon: &[usize], controls: &[&'a str]) -> Vec<&'a str> {
+    let ivtot = volar_io::run::tables::IVTOT;
+    let own = ["alpha", "beta", "pb/2V", "qc/2V", "rb/2V"];
+    (trimmed_variables(icon).into_iter())
+        .map(|v| {
+            if v < ivtot {
+                own[v]
+            } else {
+                controls[v - ivtot]
+            }
+        })
+        .collect()
+}
+
 /// Variable `v`'s name (from 0) as a sweep file has it.
 pub(crate) fn variable_name<'a>(v: usize, controls: &[&'a str]) -> &'a str {
     let ivtot = volar_io::run::tables::IVTOT;

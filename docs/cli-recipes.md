@@ -1168,11 +1168,11 @@ controls of a run case:
 $ volar grid supra.avl --case 3 --vary twist=-3:3:7 -o tip-twist-grid.csv
 ```
 
-Look at `e` there, not at `CDff`. Alpha stays the same, so each degree of twist
-also adds lift: `CL` goes from 0.279 to 0.421. The least `CDff` is at -3
-degrees, and only because the wing lifts least there. To compare twists at the
-same lift, let the run case trim at each of them. A sweep file does that, for
-several lift coefficients:
+Look at `e` there, not at `CDff`. As the command notes, alpha stays the same,
+so each degree of twist also adds lift: `CL` goes from 0.279 to 0.421. The
+least `CDff` is at -3 degrees, and only because the wing lifts least there. To
+compare twists at the same lift, let the run case trim at each of them. A sweep
+file does that, for several lift coefficients:
 
 ```toml
 # The Supra's induced drag against the twist of its outer wing, by the

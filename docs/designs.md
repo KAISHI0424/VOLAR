@@ -36,7 +36,11 @@ and angles are those of the changed geometry. `volar grid` holds them at
 the values given in every state of the grid, unless a `--vary` names one
 (T3379): `--vary Des2=-3:3:7` gives each state its own value. The run case is
 still trimmed once, with `--design`'s values, so that the states differ in
-nothing else; every state is solved from the one setup.
+nothing else; every state is solved from the one setup. Where the case trims
+alpha, `CL` then changes along the grid with the variable, and a note says so
+on stderr (T3416; also for a `--vary` of a control). To compare designs at one
+`CL`, let a sweep file trim each point (docs/cli-recipes.md, "How much twist
+should the wing tips have?").
 
 ## Examples
 
