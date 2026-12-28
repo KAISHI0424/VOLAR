@@ -188,12 +188,7 @@ test("T3467: the Trefftz plane, frequency response and sweep pictures show what 
   const data = (name: string) => fs.readFileSync(path.resolve(ROOT, "../../tests/data/plots", name), "utf8");
 
   texts("trefftz-plane", "vanilla.avl, case 1", "alpha = 8.2536", "CL = 1.1665", "cl, c cl / Cref", "ai (rad)");
-  says("green is c cl / Cref, orange and red are the two cl, and the dotted blue line");
-  const { CURVES } = (await import(pathToFileURL(path.join(ROOT, "media", "trefftz.js")).href)) as {
-    CURVES: { key: string; colour: string }[];
-  };
-  const colours = Object.fromEntries(CURVES.map((c) => [c.key, c.colour]));
-  assert.deepStrictEqual(colours, { cl: "orange", cl_norm: "red", cnc: "green", ai: "blue" });
+  texts("trefftz-plane", "cl", "cl normal", "c cl / Cref", "ai");
   // The right half of the wing: cl near 1.3 to three fifths of the half span, less outside.
   type Surface = { strips: { Yle: number; cl: number }[] };
   const { case: run } = JSON.parse(data("vanilla/case-1.json")) as { case: { surfaces: Surface[] } };

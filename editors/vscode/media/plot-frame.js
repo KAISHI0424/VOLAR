@@ -173,7 +173,8 @@ const FILE_COLOURS = {
  * `texts` ({text, x, line, colour} by columns and lines) above the plot
  * `svg`, `size` its pixels. `styles` gives the plot's own rules from the
  * colours, which are `colours` where those are plain CSS colours, else
- * FILE_COLOURS. T2887: `notes` are drawn over the plot (see notesSvg).
+ * FILE_COLOURS. T3476: a text with a `key` ({name, dash}) has a line of class
+ * `curve NAME` before it. T2887: `notes` are drawn over the plot (see notesSvg).
  */
 export function pictureFile({ svg, size, heading, texts, styles, colours = {}, notes = [] }) {
   const colour = Object.fromEntries(
@@ -199,6 +200,9 @@ export function pictureFile({ svg, size, heading, texts, styles, colours = {}, n
     `<text x="12" y="22" font-size="14" font-weight="bold">${escape(heading)}</text>`,
     ...texts.map(
       (t) =>
+        (t.key === undefined
+          ? ""
+          : `<path class="curve ${t.key.name}" stroke-dasharray="${t.key.dash}" d="M ${t.x - 32} ${40 + 16 * t.line} h 26"/>`) +
         `<text x="${t.x}" y="${44 + 16 * t.line}"${t.colour === undefined ? "" : ` style="fill: ${colour[t.colour]}"`}>${escape(t.text)}</text>`,
     ),
     svg.replace("<svg ", `<svg y="${top}" `).replace(/<\/svg>$/, () => `${notesSvg(notes, size)}</svg>`),

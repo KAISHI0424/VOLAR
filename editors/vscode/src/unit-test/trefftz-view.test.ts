@@ -267,9 +267,9 @@ test("T2844: the saved SVG stands alone, with the heading and the theme's colour
   assert.ok(svg.includes(".red { stroke: #c72e2e; }"), "a colour that isn't one takes the page's");
   assert.ok(svg.includes('fill="#101010"/>'));
   assert.ok(!svg.includes("var("));
-  // The plot below the heading, six lines of 16 pixels and the title.
+  // The plot below the heading, six lines of 16 pixels, the curves' key and the title.
   const height = Number(/height="(\d+)"/.exec(svg)?.[1]);
-  assert.strictEqual(height, SIZE.height + 34 + 16 * 6);
+  assert.strictEqual(height, SIZE.height + 34 + 16 * 7);
   assert.match(svg, new RegExp(`<svg y="${height - SIZE.height}" `));
   // T2887: notes over it, at their fractions of the plot's size; none otherwise.
   assert.ok(!svg.includes("note"));
@@ -291,6 +291,55 @@ test("T2844: the saved SVG stands alone, with the heading and the theme's colour
   // Every tag closes.
   const open = (svg.match(/<(svg|g|text|style|clipPath)\b/g) ?? []).length;
   assert.strictEqual((svg.match(/<\/(svg|g|text|style|clipPath)>/g) ?? []).length, open);
+});
+
+test("T3476: a saved plot has a key of the curves it shows", async () => {
+  const { view, plot, data } = await drawing("bd");
+  const f = JSON.parse(fs.readFileSync(path.join(PLOTS, "bd", "case-1.json"), "utf8"));
+  const numbers = plot.headingNumbers(f.case) as { rows: unknown[][]; controls: unknown[] };
+  const names: Record<string, string> = { cl: "cl", cl_norm: "cl normal", cnc: "c cl / Cref", ai: "ai" };
+  type Line = { colour: string; dash: string };
+  const file = (of: string, shown: string[], more: object = {}) => {
+    const svg = view.trefftzFile(data, of, shown, SIZE, { notes: [] }, "h", { ...numbers, ...more }, {}) as string;
+    const at = svg.indexOf("<svg y=");
+    const PATH =
+      /<path class="curve (\w+)" stroke-dasharray="([^"]*)" d="M (\d+) (\d+) h 26"\/><text x="(\d+)" y="(\d+)">([^<]*)</g;
+    const key = [...svg.slice(0, at).matchAll(PATH)].map(([, colour, dash, x, y, tx, ty, name]) => {
+      // The line ends before its name, at half the letters' height.
+      assert.deepStrictEqual([Number(tx) - Number(x), Number(ty) - Number(y)], [32, 4]);
+      return { colour, dash, name, x: Number(tx), y: Number(ty) };
+    });
+    const drawn = new Map<string, Line>();
+    for (const [, colour, dash] of svg.slice(at).matchAll(/<path class="curve (\w+)" stroke-dasharray="([^"]*)"/g)) {
+      drawn.set(colour, { colour, dash });
+    }
+    return { svg, key, drawn: [...drawn.values()], top: Number(/<svg y="(\d+)"/.exec(svg)?.[1]) };
+  };
+  const sorted = (lines: Line[]) => lines.map((l) => `${l.colour} ${l.dash}`).sort();
+  for (const of of ["y", "z"]) {
+    for (const shown of [ALL, ["ai"], ["cnc", "cl"], []]) {
+      const { key, drawn, top } = file(of, shown);
+      assert.deepStrictEqual(sorted(key), sorted(drawn), `${of}, ${shown}`);
+      assert.strictEqual(key.length, shown.length);
+      // In the order of the panel's buttons, whichever was shown first.
+      assert.deepStrictEqual(
+        key.map((k) => k.name),
+        ALL.filter((c) => shown.includes(c)).map((c) => names[c]),
+      );
+      // Beside each other under the last number and above the plot.
+      const rows = Math.max(numbers.rows.length, numbers.controls.length);
+      assert.strictEqual(top, 34 + 16 * (rows + (shown.length > 0 ? 1 : 0)));
+      for (const [j, k] of key.entries()) {
+        assert.deepStrictEqual([k.x, k.y], [44 + 140 * j, 44 + 16 * rows]);
+      }
+    }
+  }
+  // More controls than rows of numbers: under them.
+  const many = Array.from({ length: 9 }, (_, k) => [`c${k}`, "1"]);
+  assert.strictEqual(file("y", ALL, { controls: many }).key[0].y, 44 + 16 * 9);
+  // The rear view has no such curves.
+  const rear = file("trace", ALL);
+  assert.deepStrictEqual([rear.key, rear.top], [[], 34 + 16 * Math.max(numbers.rows.length, numbers.controls.length)]);
 });
 
 test("T2913: no surface number lies on another, and none is lost", async () => {

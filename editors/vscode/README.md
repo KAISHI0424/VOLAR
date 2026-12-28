@@ -404,8 +404,7 @@ its own, and the heading names it.
 
 ![The Trefftz plane plot of the vanilla sample: loading, lift coefficients and induced angle over the span](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/trefftz-plane.png)
 
-This is `vanilla.avl` in case 1: green is c cl / Cref, orange and red are the two
-cl, and the dotted blue line, with its scale at the right, is `ai`. The wing's cl
+This is `vanilla.avl` in case 1, with its scale for `ai` at the right. The wing's cl
 stays near 1.3 out to three fifths of the half span and falls toward the tip.
 The short curves in the middle are the tail's.
 
