@@ -3221,6 +3221,8 @@ def test_a_place_of_the_weight_equals_the_programs(sample, places, tmp_path):
             getattr(volar, function)(avl, 1, cg=math.nan)
 
 
+# T3422: this grid warns, which its own test checks.
+@pytest.mark.filterwarnings("ignore:run case 1 is trimmed once, so every state keeps its")
 @pytest.mark.parametrize("sample", ["plane", "b737"])
 def test_trim_targets_of_the_flow_and_grid(sample, tmp_path):
     """T3197: `survey`, `pressures` and `grid` at the trim targets are those of
@@ -5987,6 +5989,44 @@ def test_grid_varies_a_design_variable(tmp_path):
     want = f"Des1 is a control and a design variable of {shared}; vary turns the control"
     assert [str(w.message) for w in said_] == [want]
     assert table["d1"].tolist() == [0, 1] and "g1" not in table
+
+
+def test_grid_warns_that_its_states_keep_one_trim():
+    """T3422: the program's note where a control or design variable varies."""
+    path = RUNS / "supra.avl"
+
+    def said(vary, **options):
+        with warnings.catch_warnings(record=True) as got:
+            warnings.simplefilter("always")
+            table = volar.grid(path, vary, **options)
+        return [str(w.message) for w in got], table
+
+    for axis, vary, case, options, flags in [
+        ("twist=-2:2:2", {"twist": [-2, 2]}, 2, {}, []),
+        ("elevator=-1:1:2", {"elevator": [-1, 1]}, 2, {}, []),
+        ("twist=-2:2:2", {"twist": [-2, 2]}, 1, {"cl": 0.4}, ["--cl", "0.4"]),
+    ]:
+        r = subprocess.run(
+            [VOLAR, "grid", path, "--case", str(case), "--vary", axis, *flags],
+            capture_output=True, text=True, check=True,
+        )
+        head = "volar grid: note: "
+        want = [t[len(head):] for t in r.stderr.splitlines() if t.startswith(head)]
+        assert len(want) == 1 and "trimmed once" in want[0], r.stderr
+        got, table = said(vary, case=case, **options)
+        assert got == want
+        assert table["alpha"][0] == table["alpha"][1] and table["CL"][0] != table["CL"][1]
+    # Alpha varies too, nothing moves a surface, or the case trims no alpha.
+    for vary, case in [
+        ({"twist": [0, 1], "alpha": [0, 4]}, 2),
+        ({"mach": [0, 0.1]}, 2),
+        ({"twist": [0, 1]}, 1),
+    ]:
+        assert said(vary, case=case)[0] == []
+    # Nor does the table that one of them gave.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        volar.grid(path, {"twist": [0, 1]}, case=2)
 
 
 @pytest.mark.parametrize("sample", ["plane", "supra"])

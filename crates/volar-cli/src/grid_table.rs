@@ -192,8 +192,8 @@ pub fn one_trim_note(
         _ => names.join(""),
     };
     Some(format!(
-        "run case {case} is trimmed once, so every state keeps its {}, and CL changes with {}; a \
-         sweep file trims each state (volar sweep)",
+        "run case {case} is trimmed once, so every state keeps its {}, and CL and the \
+         moments change with {}; a sweep file trims each state (volar sweep)",
         list(&held),
         list(&turned)
     ))

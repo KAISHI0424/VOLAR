@@ -63,7 +63,9 @@ New options:
   mode before its terms (`without_rate_terms`).
 - `volar.grid`: a design variable among the `vary` values, such as
   `{"twist": [-2, 0, 2]}`, each state solved from the one setup; its column is
-  `g1` for the file's first.
+  `g1` for the file's first. A warning says that the states keep the run
+  case's one trimmed `alpha`, so that `CL` and the moments change with a control
+  or a design variable; a sweep file trims each state.
 - `volar.sensitivities`: a large airplane's many dimensions take a quarter of
   the time or less, equal to round-off; `fast=False` solves each exactly, and
   the dict's `fast` says which. `doubled=True` gives each one also at twice the

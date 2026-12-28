@@ -5387,7 +5387,9 @@ fn compare_tables<'py>(
 /// and their total.
 /// `cl`, `velocity`, `cm_zero`, `roll_zero` and `yaw_zero` trim the run
 /// case the states start from, as in `volar.solve`: what `vary` or `states`
-/// does not set stays as trimmed. `cg` moves its center of gravity first.
+/// does not set stays as trimmed. A UserWarning says so when `vary` names a
+/// control or a design variable but not `alpha`, which the case trims: `CL`
+/// and the moments then change from state to state. `cg` moves its center of gravity first.
 #[pyfunction]
 #[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None, karman_tsien = false, wave_drag = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, trailing_legs = false, profile_drag = true, body_velocity = false, progress = None))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
@@ -5418,7 +5420,8 @@ fn grid<'py>(
     progress: Option<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use volar_cli::grid_table::{
-        Columns, critical_lists, polar_grid, rows, shared_names, table_states, vary_states,
+        Columns, critical_lists, one_trim_note, polar_grid, rows, shared_names, table_states,
+        vary_states,
     };
     let refuse = |e: String| PyValueError::new_err(e);
     if polars.is_none() && (karman_tsien || wave_drag.is_some()) {
@@ -5488,6 +5491,10 @@ fn grid<'py>(
     };
     for text in shared_names(named, "vary", &axes) {
         warn(py, text)?;
+    }
+    // T3422: a grid of the one trimmed alpha.
+    if let Some(note) = one_trim_note(&m.case.avl, case, &base.run.icon, &axes) {
+        warn(py, note)?;
     }
     let points = &states.points;
     let (file, mesh) = (&m.case.avl, &m.mesh);

@@ -752,7 +752,7 @@ fn a_kept_trim_is_noted() {
     let kept = |case: usize, held: &str, turned: &str| {
         format!(
             "volar grid: note: run case {case} is trimmed once, so every state keeps its {held}, \
-             and CL changes with {turned}; {sweep}\n"
+             and CL and the moments change with {turned}; {sweep}\n"
         )
     };
     let all = "alpha, aileron, elevator and rudder";

@@ -398,7 +398,9 @@ rest is taken from; `derivatives=True`, `printed_moments=True`,
 options, `polars="test.polars"` solves each state with a side
 file's section polars (with `karman_tsien=True` and `wave_drag=0.87` as the
 program's options), and `states="table.csv"` solves the states of a table `volar grid`
-wrote instead; `progress=callable` is `volar.sweep`'s.
+wrote instead; `progress=callable` is `volar.sweep`'s. When a control or a
+design variable varies and `alpha` does not, a warning says that every state
+keeps the case's one trimmed `alpha`; `volar.sweep` trims each state.
 `volar.sensitivities("sweep.toml", "all", sort="CD", top=5)` returns
 the dict `volar sweep FILE --sensitivities PATH,... --json` prints: how the
 outputs of the sweep file's base run case change with model paths (one, a
