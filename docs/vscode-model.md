@@ -552,8 +552,10 @@ time and each state.
 
 The stall curve plot's numbers. Parameters: `{"textDocument": {"uri": ...},
 "case": N, "alphas": TEXT}`, and optionally `"sectionPolars"`, as `volar/run`
-takes it, `"damping": true` for `--damping`'s numbers (T3020) and
-`"autorotation": true` for `--autorotation`'s (T3401). Without a
+takes it, `"damping": true` for `--damping`'s numbers (T3020),
+`"autorotation": true` for `--autorotation`'s (T3401) and `"cmZero": NAME` for
+`--cm-zero NAME`, the curve with that control holding the pitching moment at
+zero (T3451). Without a
 `NAME.polars` the answer's `needsPolars` is the name of the one missing, which
 `volar/polarsFile` starts (T3059). `alphas` is `volar stall --alpha`'s text, with spaces allowed around
 its commas. The server runs `volar stall FILE --case N --alpha ALPHAS --json
@@ -561,8 +563,9 @@ its commas. The server runs `volar stall FILE --case N --alpha ALPHAS --json
 `sectionPolars` (the runs then trim with them too), and with an unsaved `.run`
 or `.mass` editor's text as `volar/run` takes it. The answer has `volar/run`'s
 keys: `result` is that command's JSON ([cli-json.md](cli-json.md)), `ok` says
-that an angle was solved, and `error` holds the command's messages, the largest
-CL and the start of stall among them, or how to add the polars that are not
+that an angle was solved, `controls` are the model's control names (T3451), and
+`error` holds the command's messages, the largest CL and the start of stall
+among them, or how to add the polars that are not
 there. `null` for a document that is not an open `.avl` file.
 
 # `volar/survey`: the flow at points off the model (T2855)

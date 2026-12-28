@@ -1615,8 +1615,17 @@ impl Server {
                 given.map_or(Some(false), serde_json::Value::as_bool)
             };
             let rolls = flag("damping").zip(flag("autorotation"));
-            let (Ok(p), Some(case @ 1..), Some(alphas), Some(section_polars), Some(rolls)) =
-                (doc_id, case, alphas, flag("sectionPolars"), rolls)
+            // T3451: a control's name, or none.
+            let held = r.params.get("cmZero");
+            let held = held.map_or(Some(None), |name| name.as_str().map(Some));
+            let (
+                Ok(p),
+                Some(case @ 1..),
+                Some(alphas),
+                Some(section_polars),
+                Some((damping, autorotation)),
+                Some(cm_zero),
+            ) = (doc_id, case, alphas, flag("sectionPolars"), rolls, held)
             else {
                 return Response::new_err(
                     r.id,
@@ -1635,7 +1644,7 @@ impl Server {
                             cli.as_deref(),
                             &path,
                             (case as usize, alphas, section_polars),
-                            rolls,
+                            (damping, autorotation, cm_zero),
                             doc.text(),
                             self.open_text(&run_path, RUN_LANGUAGE),
                             self.open_text(&mass_path, MASS_LANGUAGE),

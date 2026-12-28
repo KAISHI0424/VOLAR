@@ -125,6 +125,8 @@ fn the_curve_is_volar_stall_json() {
     assert_eq!(named(got["result"].clone()), want);
     assert_eq!(want["points"].as_array().unwrap().len(), 5);
     assert_eq!(want["polars"], "test.polars");
+    let controls = ["flap", "aileron", "elevator", "rudder"];
+    assert_eq!(got["controls"], json!(controls));
     // The command's own words, with the three numbers.
     assert_eq!(got["error"], json!(said));
     for words in ["largest CL ", "stall starts at alpha ", " on strip "] {
@@ -183,6 +185,24 @@ fn the_curve_is_volar_stall_json() {
         assert_eq!(got_clp(&got).is_some(), damping);
     }
 
+    // T3451: the curve with the elevator holding the moment, and a control
+    // that can't.
+    let held = |s: &mut Server, name: &str| {
+        let params =
+            json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0:4:2", "cmZero": name});
+        request(s, params).unwrap()
+    };
+    let got = held(&mut s, "elevator");
+    assert_eq!(
+        named(got["result"].clone()),
+        m.cli(&[alphas, "--cm-zero=elevator"]).0
+    );
+    assert!(got["result"]["points"][1]["trim"].is_number(), "{got}");
+    let got = held(&mut s, "elevatr");
+    assert_eq!((&got["ok"], &got["result"]), (&json!(false), &Value::Null));
+    let error = got["error"].as_str().unwrap();
+    assert!(error.contains("did you mean `elevator`?"), "{error}");
+
     // An unsaved .run editor is read in place of the file.
     m.open(&mut s, "test.run", "avl-run", &run);
     let got = ask(&mut s, "0:4:2", false);
@@ -222,6 +242,7 @@ fn without_a_curve_the_error_says_why() {
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "sectionPolars": 1}),
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "damping": "yes"}),
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "autorotation": 1}),
+        json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "cmZero": true}),
     ] {
         assert_eq!(
             request(&mut s, bad).unwrap_err(),
@@ -313,8 +334,8 @@ fn the_plots_input_is_what_volar_gives() {
         }
     }
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data");
-    let kept = |got: Value, name: &str, states: usize| {
-        let file = data.join("plots").join(name).join("stall.json");
+    let kept = |got: Value, name: &str, file: &str, states: usize| {
+        let file = data.join("plots").join(name).join(file);
         if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
             std::fs::write(&file, format!("{got}\n")).unwrap();
         }
@@ -324,7 +345,10 @@ fn the_plots_input_is_what_volar_gives() {
     };
     let m = Model::new("fixture");
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--damping"]).0);
-    kept(got, "test", 5);
+    kept(got, "test", "stall.json", 5);
+    // T3451: the same angles with the elevator holding the moment.
+    let got = rounded(m.cli(&["--alpha", "0:20:5", "--cm-zero=elevator"]).0);
+    kept(got, "test", "stall-held.json", 5);
     // T3401: the rates that a dropped wing settles at.
     let out = Command::new(VOLAR)
         .current_dir(data.join("dropped-wing"))
@@ -333,5 +357,5 @@ fn the_plots_input_is_what_volar_gives() {
         .output()
         .unwrap();
     let got = rounded(serde_json::from_slice(&out.stdout).unwrap());
-    kept(got, "dropped-wing", 8);
+    kept(got, "dropped-wing", "stall.json", 8);
 }

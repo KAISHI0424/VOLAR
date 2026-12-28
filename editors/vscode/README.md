@@ -500,6 +500,12 @@ are shaded in both plots. A half airplane (`iYsym`) has neither, nor the next
 choice. Every model has the pitching moment `Cm` about the run case's reference
 point: where it rises with alpha past stall, the airplane pitches up.
 
+**hold Cm at 0 with** draws a second curve: the lift with the control picked
+turned at each angle until the pitching moment is zero, as `volar stall
+--cm-zero` works it out. That is the lift the airplane can hold in steady flight,
+and its largest value has a label of its own. **under it** then has the control's
+deflections too, to compare with its stops.
+
 **dropped wing's roll** under it draws the roll rate p'b/2V that a wing dropped
 into a stall settles at, as `volar stall --autorotation` works it out: with the
 right wing down, and with the left as a choice of its own where that is not the

@@ -195,6 +195,41 @@ suite("Stall curve panel", () => {
     panel.type("lower", "");
     assert.deepStrictEqual([(await alone).rolls, (await alone).rolling], [[], ""]);
 
+    // T3451: a second curve with the elevator holding the moment, its deflections under it.
+    assert.deepStrictEqual(both.holders, ["", "flap", "aileron", "elevator", "rudder"]);
+    assert.deepStrictEqual([both.cmZero, both.trimmed, both.held], ["", [], ""]);
+    const holding = drawn("the curve in trim", (d) => d.trimmed.length > 0);
+    panel.type("held", "elevator");
+    const trim = await holding;
+    assert.deepStrictEqual([trim.cmZero, trim.states], ["elevator", both.states]);
+    const held = volar("0:12:4,8:0:3", "--cm-zero=elevator");
+    assert.deepStrictEqual(
+      trim.trimmed.map(([alpha, cl]) => [alpha, cl]),
+      held,
+    );
+    assert.match(trim.held, /^held: (largest )?CL 1\.\d+ at \d+ deg$/);
+    assert.match(trim.note, /^elevator holding Cm at 0: largest CL 1\.\d+ at alpha .* held by elevator .*deg$/m);
+    const deflections = drawn("its deflections", (d) => d.roll === "trim(elevator)");
+    panel.type("lower", "trim(elevator)");
+    assert.deepStrictEqual(
+      (await deflections).rolls,
+      trim.trimmed.map(([alpha, , deg]) => [alpha, deg]),
+    );
+    // A page restored after a reload tells the panel of it: the next curve has it again.
+    panel["shown"] = undefined;
+    panel["cmZero"] = "";
+    const limited = drawn("the page's own word", (d) => d.limits.x === "0 12 4");
+    panel.type("x", "0 12 4");
+    await limited;
+    const restored = drawn("both curves again", (d) => d.trimmed.length > 0);
+    await panel.resolve();
+    assert.deepStrictEqual((await restored).trimmed, trim.trimmed);
+    const nothing = drawn("one curve again", (d) => d.trimmed.length === 0 && d.cmZero === "");
+    panel.type("x", "auto");
+    panel.type("held", "");
+    const { roll: under, note: words } = await nothing;
+    assert.deepStrictEqual([under, words.includes("holding Cm")], ["", false]);
+
     // What the program refuses is said, with the angles left to correct.
     const refused = drawn("the refusal", (d) => d.alphas === "0:x:5");
     panel.type("angles", "0:x:5");

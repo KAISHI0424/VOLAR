@@ -29,8 +29,11 @@ interface Result {
   CLmax: { alpha: number; CL: number } | null;
   onset: { alpha: number; at: { strip: number; surface: string; y: number } | null } | null;
 }
-const result = () =>
-  JSON.parse(fs.readFileSync(path.resolve(ROOT, "../../tests/data/plots/test/stall.json"), "utf8")) as Result;
+const read = (name: string) =>
+  JSON.parse(fs.readFileSync(path.resolve(ROOT, "../../tests/data/plots/test", name), "utf8")) as Result;
+const result = () => read("stall.json");
+/** T3451: the same angles with the elevator holding the pitching moment at zero. */
+const inTrim = () => read("stall-held.json") as Result & { points: { trim: number | null }[] };
 
 const SIZE = { width: 800, height: 500 };
 
@@ -674,4 +677,166 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   assert.ok(s.rolls(calm).includes(right));
   assert.strictEqual(s.hasRoll(calm, right), false);
   assert.ok(!s.rolls(s.stallCurve(result())).includes(right));
+});
+
+test("T3451: the curve held in trim, its deflections under it, and both largest lifts named, in wide and narrow panels", async () => {
+  const s = await media("stall.js");
+  const [plain, trimmed] = [result(), inTrim()];
+  const curve = s.stallCurve(plain, trimmed);
+  const roll = "trim(elevator)";
+  assert.strictEqual(curve.held.control, "elevator");
+  assert.deepStrictEqual((s.rolls(curve) as string[]).slice(-2), ["Cm", roll]);
+  type Box = { left: number; right: number; top: number; bottom: number };
+  for (const width of [280, 320, 360, 480, 720, 1200]) {
+    for (const under of [null, roll]) {
+      const what = `${under}, ${width}`;
+      const { svg, points, areas } = s.stallSvg(curve, { width, height: 500 }, s.stallAxes(curve), under);
+      // The values of the pixels, from the plots' own boxes.
+      const at = (k: number, x: number, y: number) => {
+        const { box, x: xs, y: ys } = areas[k];
+        return [
+          xs.min + ((x - box.left) / (box.right - box.left)) * (xs.max - xs.min),
+          ys.max - ((y - box.top) / (box.bottom - box.top)) * (ys.max - ys.min),
+        ];
+      };
+      // The first is the key's; the lower plot's has the curve's colour.
+      const lines = [...svg.matchAll(/<path class="held" d="([^"]+)"/g)].slice(1).map((m) =>
+        (m[1] as string)
+          .split(/[ML] /)
+          .filter((p) => p !== "")
+          .map((p) => p.trim().split(" ").map(Number)),
+      );
+      assert.strictEqual(lines.length, under === null ? 1 : 2, what);
+      lines.forEach((line, plot) => {
+        assert.strictEqual(line.length, 5);
+        line.forEach(([px, py], k) => {
+          const [alpha, value] = at(plot, px, py);
+          const want = trimmed.points[k];
+          near(alpha, want.alpha, 0.06, what);
+          near(value, (plot === 0 ? want.CL : want.trim) ?? Number.NaN, plot === 0 ? 0.01 : 0.15, what);
+        });
+      });
+      const kinds = points as { x: number; y: number; state: number; held?: boolean; roll?: boolean }[];
+      const states = kinds.filter((p) => p.held === true).map((p) => p.state);
+      assert.deepStrictEqual(states, [0, 1, 2, 3, 4], what);
+      assert.strictEqual((svg.match(/<circle class="state held"/g) ?? []).length, under === null ? 5 : 10, what);
+      assert.strictEqual(kinds.filter((p) => p.roll === true).length, under === null ? 0 : 5, what);
+      // Both labels are in the plot, clear of the curves, the rings and each other.
+      const labels = [
+        ...svg.matchAll(/<text class="(peak|held|onset)-text" x="([^"]+)" y="([^"]+)"([^>]*)>([^<]*)</g),
+      ].map(([, name, x, y, anchor, words]) => {
+        const half = (6.2 * words.length) / 2;
+        const to = anchor === "" ? half : anchor.includes("end") ? -half : 0;
+        return { name, words, box: s.labelBox({ x: Number(x) + to, y: Number(y) }, 2 * half) as Box };
+      });
+      assert.deepStrictEqual(
+        labels.map((l) => l.name),
+        ["onset", "peak", "held"],
+      );
+      const said = labels[2].words as string;
+      assert.ok(
+        said === "held: largest CL 1.222 at 10 deg" || (width < 720 && said === "held: CL 1.222 at 10 deg"),
+        said,
+      );
+      const plot = areas[0].box as Box;
+      const rings = [...svg.matchAll(/<circle class="peak" cx="([^"]+)" cy="([^"]+)"/g)].map((m) => {
+        const [x, y] = [Number(m[1]), Number(m[2])];
+        return { left: x - 6, right: x + 6, top: y - 6, bottom: y + 6 };
+      });
+      assert.strictEqual(rings.length, 2);
+      const apart = (a: Box, b: Box) =>
+        a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+      for (const [k, { words, box }] of labels.entries()) {
+        const of = `${what}: ${words}`;
+        assert.ok(box.left >= plot.left - 0.01 && box.right <= plot.right + 0.01, of);
+        assert.ok(box.top >= plot.top && box.bottom <= plot.bottom, of);
+        assert.ok(
+          [...rings, ...labels.slice(k + 1).map((l) => l.box)].every((b) => apart(box, b)),
+          of,
+        );
+        assert.ok(
+          lines[0].every((p, i) => i === 0 || !s.crosses(lines[0][i - 1], p, box)),
+          of,
+        );
+      }
+      // The key has the three lines, each clear of the next and of the plot.
+      const names = [...svg.matchAll(/<text class="name" x="([^"]+)" y="([^"]+)">([^<]*)</g)]
+        .map((m) => ({
+          left: Number(m[1]) - 30,
+          right: Number(m[1]) + 6.2 * m[3].length,
+          y: Number(m[2]),
+          words: m[3],
+        }))
+        .filter((n) => n.y < plot.top);
+      assert.deepStrictEqual(
+        names.map((n) => n.words),
+        ["with the airfoils' polars", "elevator holds Cm at 0", "the lattice's, without stall"],
+      );
+      names.forEach((n, k) => {
+        assert.ok(n.right <= width && n.y + 4 < plot.top, `${what}: ${n.words}`);
+        assert.ok(
+          names.slice(k + 1).every((o) => Math.abs(n.y - o.y) >= 16 || n.right <= o.left),
+          `${what}: ${n.words}`,
+        );
+      });
+      assert.strictEqual(svg.includes(">elevator (deg)</text>"), under !== null, what);
+    }
+  }
+  // The mouse: a state in trim has its deflection and no moment, and the lower plot's states are those.
+  const hover = [
+    "alpha 10 deg",
+    "CL 1.2222",
+    "the lattice's CL 1.7564",
+    "CDvis 0.050582",
+    "elevator 0.43567 deg holds Cm at 0",
+    "6 strips stalled",
+  ];
+  assert.deepStrictEqual(s.stallLines(s.stateAt(curve, { state: 2, held: true })), hover);
+  assert.deepStrictEqual(s.stallLines(s.stateAt(curve, { state: 2 }, roll), roll), hover);
+  assert.strictEqual(s.stateAt(curve, { state: 2 }, "Cm"), curve.points[2]);
+  assert.ok(!s.stallLines(curve.points[2], roll).some((l: string) => l.includes("elevator")));
+});
+
+test("T3451: without a curve in trim the plot is as before, and states without one leave gaps", async () => {
+  const s = await media("stall.js");
+  const [plain, trimmed] = [result(), inTrim()];
+  const alone = s.stallCurve(plain);
+  assert.strictEqual(alone.held, null);
+  assert.doesNotMatch(s.stallSvg(alone, SIZE).svg, /held|holds/);
+  // Refused, or without a solution at any angle: the first curve alone.
+  const none = trimmed.points.map((p) => ({ ...p, CL: null, trim: null }));
+  for (const nothing of [null, { ...trimmed, points: none }, { ...trimmed, cm_zero: undefined }]) {
+    const curve = s.stallCurve(plain, nothing);
+    assert.strictEqual(curve.held, null);
+    assert.deepStrictEqual(s.rolls(curve), s.rolls(alone));
+  }
+  // The control can't hold the third angle.
+  const gap = trimmed.points.map((p, k) => (k === 2 ? { ...p, CL: null, trim: null, message: "no" } : p));
+  const curve = s.stallCurve(plain, { ...trimmed, points: gap });
+  const { svg, points } = s.stallSvg(curve, SIZE, s.stallAxes(curve), "trim(elevator)");
+  const drawn = (points as { held?: boolean; roll?: boolean; state: number }[]).map((p) => [
+    p.held === true ? "held" : p.roll === true ? "roll" : "",
+    p.state,
+  ]);
+  assert.deepStrictEqual(
+    drawn.filter(([kind]) => kind !== ""),
+    ["held", "roll"].flatMap((kind) => [0, 1, 3, 4].map((k) => [kind, k])),
+  );
+  const [, upper, lower] = [...svg.matchAll(/<path class="held" d="([^"]+)"/g)].map((m) => m[1] as string);
+  assert.deepStrictEqual(
+    [upper, lower].map((d) => (d.match(/M /g) ?? []).length),
+    [2, 2],
+  );
+  // The axis has room for a lift above the first curve's.
+  const high = { ...trimmed, points: trimmed.points.map((p) => ({ ...p, CL: 4 })) };
+  assert.ok(s.stallAxes(s.stallCurve(plain, high)).y.max >= 4);
+  // The saved picture has the second curve in its colour.
+  const file = s.stallFile(
+    s.stallCurve(plain, trimmed),
+    SIZE,
+    undefined,
+    { heading: "h", notes: [] },
+    { orange: "#654321" },
+  );
+  assert.ok(file.includes("path.held { fill: none; stroke: #654321;") && file.includes('class="held"'), file);
 });
