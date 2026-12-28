@@ -1748,7 +1748,11 @@ impl Server {
             let paths = r.params.get("paths").map_or(Ok(Vec::new()), |p| {
                 serde_json::from_value::<Vec<String>>(p.clone())
             });
-            let (Ok(p), Ok(paths)) = (doc, paths) else {
+            let doubled = match r.params.get("doubled") {
+                None => Some(false),
+                Some(v) => v.as_bool(),
+            };
+            let (Ok(p), Ok(paths), Some(doubled)) = (doc, paths, doubled) else {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,
@@ -1761,7 +1765,7 @@ impl Server {
                     let (cli, text) = (cli.as_deref(), doc.text());
                     Response::new_ok(
                         r.id,
-                        sensitivities::sweep_sensitivities(cli, text, &path, &paths),
+                        sensitivities::sweep_sensitivities(cli, text, &path, (&paths, doubled)),
                     )
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),

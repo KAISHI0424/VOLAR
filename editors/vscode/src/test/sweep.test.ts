@@ -717,7 +717,10 @@ suite("sweep editor", () => {
       return r;
     };
     const sorted = (r: Awaited<ReturnType<typeof press>>, column: string) => {
-      assert.strictEqual(r.caption, `${column} in run case 1 changes most with these (solved fast, equal to round-off):`);
+      assert.strictEqual(
+        r.caption,
+        `${column} in run case 1 changes most with these (solved fast, equal to round-off):`,
+      );
       assert.strictEqual(r.columns[0], column);
       assert.deepStrictEqual(r.failed, []);
       const sizes = r.dimensions.map((d) => Math.abs(d.changes[0] ?? -1));
@@ -771,6 +774,17 @@ suite("sweep editor", () => {
     assert.deepStrictEqual(names(again).sort(), [swept, "Sref"].sort());
     assert.strictEqual(again.dimensions.find((d) => d.path === swept)?.sweep, false);
     assert.strictEqual(doc.isDirty, true);
+    // T3408: at twice the vortex counts too, and no longer when it is not asked.
+    const both = await press({ column: "CL", paths: ` ${swept}, Sref`, doubled: true });
+    assert.ok(both.caption.includes("an arrow leads to the number at twice the vortex counts"), both.caption);
+    assert.deepStrictEqual(names(both), names(again));
+    both.dimensions.forEach((d, k) => {
+      assert.deepStrictEqual(d.changes, again.dimensions[k].changes);
+      assert.strictEqual(typeof d.twice?.[0], "number");
+    });
+    assert.ok((await copied("copy-strongest"))[0].includes("\tdoubled(CL)\t"));
+    const alone = await press({ column: "CL", paths: "Sref" });
+    assert.strictEqual(alone.dimensions[0].twice, null);
     const wrong = await press({ column: "CL", paths: "Nose.scale_y" });
     assert.ok(wrong.caption.startsWith("volar sweep: --sensitivities: "), wrong.caption);
     // A run that would take minutes ends at once.

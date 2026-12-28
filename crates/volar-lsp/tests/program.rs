@@ -25,7 +25,8 @@ fn without_the_program_the_answer_says_so() {
     let dir = folder("none");
     // Not a file on disk: the text would be run from a copy beside it.
     let path = dir.join("s.sweep.toml");
-    let ask = |cli: Option<&std::path::Path>| sweep_sensitivities(cli, "[sweep]\n", &path, &[]);
+    let ask =
+        |cli: Option<&std::path::Path>| sweep_sensitivities(cli, "[sweep]\n", &path, (&[], false));
     assert_eq!(
         ask(None),
         json!({"sensitivities": null, "error": volar_lsp::run::NO_CLI})
@@ -147,7 +148,7 @@ mod with_scripts {
     fn long_and_empty_outputs() {
         let dir = folder("outputs");
         let path = dir.join("s.sweep.toml");
-        let ask = |cli: &Path| sweep_sensitivities(Some(cli), "", &path, &[]);
+        let ask = |cli: &Path| sweep_sensitivities(Some(cli), "", &path, (&[], false));
         let long = "head -c 300000 /dev/zero | tr '\\0' x >&2\necho '{\"paths\": []}'";
         assert_eq!(
             ask(&script(&dir, long)),

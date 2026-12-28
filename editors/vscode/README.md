@@ -889,6 +889,9 @@ its buttons:
   other outputs change for one percent more of each. Picking another output
   sorts them again at once; name some model paths, or `all`, to ask for those.
   **Copy** and **MD** copy every row, with the derivatives themselves.
+  With **also at twice the mesh** it solves a mesh of twice the vortex counts
+  too and writes a number that changes by more than a tenth as the first, an
+  arrow and the second: it is the mesh's more than the airplane's.
   **Sweep this** adds one as a parameter, one percent either way. It solves the
   run case again for every path (`volar sweep --sensitivities`), as the form
   stands, saved or not: seconds for a small model, many minutes for one with

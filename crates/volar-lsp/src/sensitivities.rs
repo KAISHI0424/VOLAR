@@ -19,17 +19,29 @@ pub const METHOD: &str = "volar/sweepSensitivities";
 /// `--sensitivities` takes them; every path when empty): `{"sensitivities",
 /// "error"}`, the program's JSON
 /// (docs/schema/sweep-sensitivities.schema.json; a path that failed is a row
-/// with its message there) or `null` and why there is none. A text that is
+/// with its message there) or `null` and why there is none. With `doubled`
+/// each path has its numbers at twice the vortex counts too (T3408). A text that is
 /// not the saved file's is read from a copy beside it, which is gone when
 /// this returns.
-pub fn sweep_sensitivities(cli: Option<&Path>, text: &str, path: &Path, paths: &[String]) -> Value {
-    match run(cli, text, path, paths) {
+pub fn sweep_sensitivities(
+    cli: Option<&Path>,
+    text: &str,
+    path: &Path,
+    (paths, doubled): (&[String], bool),
+) -> Value {
+    match run(cli, text, path, paths, doubled) {
         Ok(v) => json!({"sensitivities": v, "error": null}),
         Err(e) => json!({"sensitivities": null, "error": e}),
     }
 }
 
-fn run(cli: Option<&Path>, text: &str, path: &Path, paths: &[String]) -> Result<Value, String> {
+fn run(
+    cli: Option<&Path>,
+    text: &str,
+    path: &Path,
+    paths: &[String],
+    doubled: bool,
+) -> Result<Value, String> {
     let cli = cli.ok_or(crate::run::NO_CLI)?;
     let copy = Unsaved::of(path, path, text, "toml")
         .map_err(|e| format!("can't copy the unsaved sweep file: {e}"))?;
@@ -44,6 +56,7 @@ fn run(cli: Option<&Path>, text: &str, path: &Path, paths: &[String]) -> Result<
         .arg(copy.as_ref().map_or(path, Unsaved::path))
         .arg(format!("--sensitivities={paths}"))
         .arg("--json")
+        .args(doubled.then_some("--doubled"))
         .current_dir(path.parent().unwrap_or(Path::new(".")));
     let out = crate::program::output(&mut command)
         .map_err(|e| format!("can't run {}: {e}", cli.display()))?;

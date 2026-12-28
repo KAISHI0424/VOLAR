@@ -37,6 +37,8 @@ interface SensitivityRow {
   slopes: (number | null)[];
   changes: (number | null)[];
   sweep: boolean;
+  twice?: (number | null)[] | null;
+  apart?: boolean[];
 }
 
 interface Field {
@@ -2754,6 +2756,78 @@ test("T2643: the sensitivities sorted by an output, and the parameter each becom
     caption: "No path was solved.",
   });
   assert.deepStrictEqual(f.strongestRows({ error: "Cancelled." }, null, "CL"), { ...none, caption: "Cancelled." });
+});
+
+test("T3408: numbers that twice the vortex counts change", async () => {
+  const f = await form();
+  const at = (CL: number | null, Cm: number) => ({
+    derivatives: { CL, Cm },
+    bounds: { CL: 1e-6, Cm: 1e-6 },
+    error: null,
+  });
+  const failed = (error: string) => ({ derivatives: null, bounds: null, error });
+  const path = (name: string, value: number, own: object, doubled: object) => ({ path: name, value, ...own, doubled });
+  const json = {
+    case: 1,
+    fast: true,
+    columns: ["CL", "Cm"],
+    paths: [
+      // A tenth of the larger one, and just over it; another sign.
+      path("A", 100, at(-1, 1), at(-0.9, 0.899)),
+      path("B", 100, at(0.5, -0.003), at(0.5, 0.05)),
+      // Round-off is zero on either side; undefined; failed at twice the counts.
+      path("C", 100, at(1e-7, 0.4), at(-1e-7, 1e-7)),
+      path("D", 100, at(null, 0.1), at(3, 0.1)),
+      path("E", 100, at(0.01, 0.02), failed("no")),
+      path("F", 100, failed("never"), failed("nor here")),
+    ],
+  };
+  const got = f.strongestRows({ json }, null, "CL");
+  assert.strictEqual(
+    got.caption,
+    "CL in run case 1 changes most with these (solved fast, equal to round-off; an arrow leads to the number at twice the vortex counts where that differs by over a tenth):",
+  );
+  assert.deepStrictEqual(
+    got.rows.map((r) => [r.path, r.slopes, r.twice, r.apart]),
+    [
+      ["A", [-1, 1], [-0.9, 0.899], [false, true]],
+      ["B", [0.5, -0.003], [0.5, 0.05], [false, true]],
+      ["E", [0.01, 0.02], [null, null], [false, false]],
+      ["C", [0, 0.4], [0, 0], [false, true]],
+      ["D", [null, 0.1], [3, 0.1], [false, false]],
+    ],
+  );
+  assert.deepStrictEqual(got.failed, [
+    { path: "E", error: "at twice the vortex counts: no" },
+    { path: "F", error: "never" },
+  ]);
+  // The copy has every one of them.
+  const table = f.strongestTable({ ...got, columns: ["CL"], rows: [got.rows[1], got.rows[2]] });
+  const rest = got.columns.slice(1).length;
+  assert.strictEqual(rest, 1);
+  assert.deepStrictEqual(table.header, ["Dimension", "Value", "CL for +1%", "d(CL)", "doubled(CL)", "Error"]);
+  const cells = table.rows.map((r: unknown[]) => [r[0], ...r.slice(-2)]);
+  assert.deepStrictEqual(cells.slice(2), [
+    ["E", "", "at twice the vortex counts: no"],
+    ["F", "", "never"],
+  ]);
+  assert.ok(table.rows.slice(2).every((r) => r.length === table.header.length));
+  const both = f.strongestTable({ ...got, failed: [] });
+  assert.deepStrictEqual(both.header.slice(2), [
+    "CL for +1%",
+    "d(CL)",
+    "doubled(CL)",
+    "Cm for +1%",
+    "d(Cm)",
+    "doubled(Cm)",
+  ]);
+  assert.deepStrictEqual(both.rows[1], ["B", 100, 0.5, 0.5, 0.5, -0.003, -0.003, 0.05]);
+  assert.deepStrictEqual(both.rows[4], ["D", 100, "", "", 3, 0.1, 0.1, 0.1]);
+  // Without it no row has them, and nothing is said of an arrow.
+  const alone = { ...json, paths: json.paths.map((p) => ({ ...p, doubled: undefined })) };
+  const plain = f.strongestRows({ json: alone }, null, "CL");
+  assert.ok(!plain.caption.includes("arrow"), plain.caption);
+  assert.ok(plain.rows.every((r) => r.twice === null && r.apart?.every((a) => !a)));
 });
 
 test("T3378: the server's answer, as the program's JSON or why there is none", () => {

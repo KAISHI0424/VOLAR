@@ -249,7 +249,8 @@ list of model paths (`all` and `shape` as on the command line; every path
 without one), and answers `{"sensitivities", "error"}`: what `volar sweep FILE
 --sensitivities PATH,... --json` prints for the file as it stands in the editor,
 saved or not, in which a path that failed is a row with its message; or `null`
-and why there is none.
+and why there is none. With `doubled` true (T3408) it is that of `--doubled`:
+each path has its numbers at twice the model's vortex counts too.
 
 While the program works for one of these requests the server answers the others
 (T3383): a hover comes at once. `volar/sweepSensitivities` can take minutes and
