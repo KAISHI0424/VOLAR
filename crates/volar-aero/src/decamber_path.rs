@@ -368,10 +368,23 @@ fn still(share: f64) -> f64 {
     if share.abs() < 1e-12 { 0.0 } else { share }
 }
 
-/// The square matrix `columns` (by column) times `x`.
+/// The square matrix `columns` (by column) times `x`: each sum in the columns'
+/// order, four columns at a time (T3442), so that the sums are read and written
+/// a quarter as often.
 fn times(columns: &[f64], x: &[f64]) -> Vec<f64> {
-    let mut out = vec![0.0; x.len()];
-    for (column, x) in columns.chunks(x.len().max(1)).zip(x) {
+    let m = x.len();
+    let mut out = vec![0.0; m];
+    let mut fours = columns.chunks_exact(4 * m.max(1));
+    let (xs, left) = x.as_chunks::<4>();
+    for (four, x) in fours.by_ref().zip(xs) {
+        let (a, rest) = four.split_at(m);
+        let (b, rest) = rest.split_at(m);
+        let (c, d) = rest.split_at(m);
+        for ((((o, a), b), c), d) in out.iter_mut().zip(a).zip(b).zip(c).zip(d) {
+            *o = *o + a * x[0] + b * x[1] + c * x[2] + d * x[3];
+        }
+    }
+    for (column, x) in fours.remainder().chunks(m.max(1)).zip(left) {
         for (o, c) in out.iter_mut().zip(column) {
             *o += c * x;
         }
@@ -426,15 +439,17 @@ impl System<'_> {
                     change * (own - self.camber[a * m + k] / curve)
                 })
                 .collect();
-            let w = times(inverse, &u);
+            let mut w = times(inverse, &u);
             let size = 1.0 + w[k];
             if size.abs() < 1e-6 {
                 return false;
             }
-            let f: Vec<f64> = w.iter().map(|w| w / size).collect();
+            for w in &mut w {
+                *w /= size;
+            }
             for column in inverse.chunks_mut(m) {
                 let own = column[k];
-                for (x, f) in column.iter_mut().zip(&f) {
+                for (x, f) in column.iter_mut().zip(&w) {
                     *x -= f * own;
                 }
             }
@@ -612,6 +627,24 @@ mod tests {
             (0..4).map(row).collect(),
             (0..4).map(|k| -0.2 * x(k + 9)).collect(),
         )
+    }
+
+    /// T3442: four columns at a time give the sums of one after the other bit
+    /// for bit, for every number of columns left over.
+    #[test]
+    fn a_product_is_summed_in_the_columns_order() {
+        for m in 0..14 {
+            let x = |k: usize| {
+                let (sign, size) = (1.0 - 2.0 * (k % 2) as f64, (k * 7 % 11) as i32 - 5);
+                sign * (1.0 + (k * 37 % 101) as f64 / 101.0) * 10_f64.powi(size)
+            };
+            let columns: Vec<f64> = (0..m * m).map(x).collect();
+            let by: Vec<f64> = (0..m).map(|k| x(k + 5)).collect();
+            let want: Vec<f64> = (0..m)
+                .map(|a| (0..m).fold(0.0, |sum, b| sum + columns[b * m + a] * by[b]))
+                .collect();
+            assert_eq!(times(&columns, &by), want, "{m}");
+        }
     }
 
     /// T3441: the paths from near the start, followed side by side, give the
