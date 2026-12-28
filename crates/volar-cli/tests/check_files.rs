@@ -282,3 +282,75 @@ fn missing_files_in_another_folder_have_one_note() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T3529: the likely file of each missing one has a key of its own in the
+/// JSON, as the message names it, and only there.
+#[test]
+fn the_json_has_the_likely_files() {
+    let dir = std::env::temp_dir().join(format!("volar-check-key-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(dir.join("my foils (new)")).unwrap();
+    let put = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let section = |y: u32, name: &str| format!("SECTION\n0 {y} 0 1 0\nAFILE\n{name}\n");
+    put(
+        "w.avl",
+        &format!(
+            "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nWing\n1 1 2 1\n{}{}{}BODY\nPod\n4 1\nBFILE\npod.dat\n",
+            section(0, "a.dat"),
+            section(1, "none.dat"),
+            section(2, "a.dat"),
+        ),
+    );
+    put(
+        "w.polars",
+        "Wing, 1, a.csv\nWing, 2, none.csv\nWing, 3, a.csv\n",
+    );
+    put(
+        "w.sweep.toml",
+        "[sweep]\nmodel = \"x.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+         [output]\ncolumns = [\"CL\"]\n",
+    );
+    for name in ["a.dat", "pod.dat", "a.csv", "x.avl"] {
+        put(&format!("my foils (new)/{name}"), "");
+    }
+    let json = |file: &str| -> Value {
+        let out = check(&dir, &[file, "--json"]);
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let likely = |list: &Value| -> Vec<Value> {
+        let all = list.as_array().unwrap().iter();
+        all.map(|said| {
+            let message = said["message"].as_str().unwrap();
+            assert_eq!(
+                message.contains("; there is "),
+                said.get("likely").is_some(),
+                "{said}"
+            );
+            said["likely"].clone()
+        })
+        .collect()
+    };
+    let named = |name: &str| Value::from(format!("my foils (new)/{name}"));
+    let model = json("w.avl");
+    let mut foils = likely(&model["warnings"]);
+    foils.sort_by_key(ToString::to_string);
+    let none = Value::Null;
+    assert_eq!(
+        foils,
+        [
+            named("a.dat"),
+            named("a.dat"),
+            named("pod.dat"),
+            none.clone()
+        ]
+    );
+    let side = &model["polars"];
+    assert_eq!(
+        likely(&side["errors"]),
+        [named("a.csv"), none, named("a.csv")]
+    );
+    assert_eq!(side["error"], side["errors"][0]);
+    let sweep = json("w.sweep.toml");
+    assert_eq!(likely(&sweep["errors"]), [named("x.avl")]);
+    assert_eq!(sweep["error"], sweep["errors"][0]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

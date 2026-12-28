@@ -33,7 +33,7 @@ The file loads (exit code 0):
 | `file` | string | The file name as given on the command line |
 | `status` | `"loaded"` | The file loads as AVL loads it |
 | `latin1` | bool | The file is not UTF-8 and was read as Latin-1 (the text output's note) |
-| `warnings` | array | One `{"line": n, "message": text}` per warning, in the order AVL meets them (the text output's `file:n: warning: text` lines; with `--json` they are here and not on stderr, which stays empty, so `volar check` needs no `-q`) |
+| `warnings` | array | One `{"line": n, "message": text}` per warning, in the order AVL meets them (the text output's `file:n: warning: text` lines; with `--json` they are here and not on stderr, which stays empty, so `volar check` needs no `-q`). For a missing airfoil or body file also `likely`, the file that is likely meant (`foils/sd7037.dat`, T3529), as a name from the `.avl` file's folder, where there is one; so in the errors of a `.polars` file and of a sweep file |
 | `surfaces` | number | Surfaces AVL builds, `YDUPLICATE` images included |
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
 | `run` | object | Only with a run-case file beside the `.avl` file (T3321): its `file`, how many `cases` it has, its `warnings` (as above), and `left_out`, the cases without a line for a parameter that the `.avl` file gives (T3319), where AVL takes 0: each one's `line`, `case`, `message` (the text output's note) and `parameters`, the `.avl` file's values by name (`{"X_cg": 0.5}`). An `error` (`line` and `message`), and 0 cases, when AVL reads no run case from it; when AVL stops on it with a Fortran error the exit code is 1 |

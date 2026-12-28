@@ -438,7 +438,8 @@ pub fn check_json(path: &Path) -> (String, bool) {
     let (sweep, model, mass, run) = match checked(path) {
         Ok(c) => c,
         Err(all) => {
-            let at_line = |m: &String| volar_cli::sweep_trims::at_line(m);
+            let at_line =
+                |m: &String| crate::check::with_likely(volar_cli::sweep_trims::at_line(m));
             let errors: Vec<serde_json::Value> = all.iter().map(at_line).collect();
             let v = serde_json::json!({
                 "file": name, "status": "error", "points": null,

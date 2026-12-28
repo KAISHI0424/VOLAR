@@ -78,12 +78,9 @@ fn likely_files_note(file: &AvlFile) -> Option<String> {
     let mut files = std::collections::BTreeSet::new();
     let mut folders = std::collections::BTreeSet::new();
     for warning in &file.warnings {
-        let Some((_, name)) = warning.message.split_once("; there is ") else {
+        let Some(name) = volar_io::text::likely_in(&warning.message) else {
             continue;
         };
-        let name = name
-            .split_once("); AVL 3.52 ")
-            .map_or(name, |(name, _)| name);
         if let Some((folder, _)) = name.rsplit_once('/') {
             files.insert(name);
             folders.insert(format!("{folder}/"));
@@ -402,9 +399,20 @@ pub fn json_airfoils(uses: &[AirfoilUse<'_>]) -> serde_json::Value {
 
 /// The file's warnings as JSON output lists them.
 pub fn json_warnings(file: &AvlFile) -> serde_json::Value {
-    let one =
-        |w: &volar_io::avl::Warning| serde_json::json!({"line": w.line, "message": w.message});
+    let one = |w: &volar_io::avl::Warning| {
+        with_likely(serde_json::json!({"line": w.line, "message": w.message}))
+    };
     file.warnings.iter().map(one).collect()
+}
+
+/// `said`, an object with a `message`, and the likely file that it names for a
+/// missing one as `likely` (T3529).
+pub fn with_likely(mut said: serde_json::Value) -> serde_json::Value {
+    let likely = said["message"].as_str().and_then(volar_io::text::likely_in);
+    if let Some(likely) = likely.map(str::to_owned) {
+        said["likely"] = likely.into();
+    }
+    said
 }
 
 /// `volar check --airfoils`' text (T2582): one line per section.
@@ -1087,7 +1095,7 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
         Ok(SideReport::Stop(refused)) => {
             let lines = refused.iter();
             let errors: Vec<_> = lines
-                .map(|(line, why)| json!({"line": line, "message": why}))
+                .map(|(line, why)| with_likely(json!({"line": line, "message": why})))
                 .collect();
             (
                 json!({"file": name, "error": errors[0], "errors": errors}),

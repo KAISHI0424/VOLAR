@@ -226,10 +226,18 @@ pub fn missing(dir: &Path, path: &Path, error: &std::io::Error) -> String {
     let there = (error.kind() == std::io::ErrorKind::NotFound)
         .then(|| likely(dir, path))
         .flatten();
-    there.map_or_else(
-        || error.to_string(),
-        |name| format!("{error}; there is {name}"),
-    )
+    there.map_or_else(|| error.to_string(), |name| format!("{error}{THERE}{name}"))
+}
+
+const THERE: &str = "; there is ";
+
+/// The likely file that a `message` with [`missing`]'s words names (T3529),
+/// also where an airfoil's warning goes on after it.
+#[must_use]
+pub fn likely_in(message: &str) -> Option<&str> {
+    let (_, name) = message.split_once(THERE)?;
+    let end = name.find("); AVL 3.52 ").unwrap_or(name.len());
+    Some(&name[..end])
 }
 
 /// The file that [`missing`] names for `path`, whether that exists or not.
