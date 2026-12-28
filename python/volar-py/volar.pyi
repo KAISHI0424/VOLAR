@@ -1088,6 +1088,7 @@ _RefinedAt = TypedDict(
 
 class _RefinedLift(_RefinedAt, total=False):
     trim: float
+    from_stalled: Literal[True]
 
 class _Refined(TypedDict, total=False):
     refined: Optional[_RefinedLift]

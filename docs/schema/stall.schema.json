@@ -569,6 +569,10 @@
         "trim": {
           "description": "Only with --cm-zero: the control's deflection there, degrees",
           "$ref": "#/$defs/number"
+        },
+        "from_stalled": {
+          "description": "Only where a strip is stalled at the first angle already (T3490): the states then depend on it, and a larger lift may come before it",
+          "const": true
         }
       },
       "required": [

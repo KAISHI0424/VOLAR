@@ -2954,6 +2954,12 @@ fn stall_output() {
         let at = at.into_iter().find(|at| v.pointer(at).is_some()).unwrap();
         assert_eq!(v.pointer(at).unwrap()["refined"]["of"], "CLmax", "{at}");
         assert_eq!(check_against(&v, &s), None, "{at}");
+        // T3490: only ever true.
+        for (given, ok) in [(true, true), (false, false)] {
+            let mut v = v.clone();
+            v.pointer_mut(at).unwrap()["refined"]["from_stalled"] = json!(given);
+            assert_eq!(check_against(&v, &s).is_none(), ok, "{at}");
+        }
         v.pointer_mut(at).unwrap()["refined"]["of"] = json!("onset");
         assert!(check_against(&v, &s).is_some(), "{at}");
     }

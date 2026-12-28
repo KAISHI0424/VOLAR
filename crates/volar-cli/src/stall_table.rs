@@ -49,6 +49,9 @@ pub struct Refined {
     pub trim: Option<f64>,
     /// The first and the last of the angles (radians).
     pub range: (f64, f64),
+    /// Whether a strip is stalled at the first of them already (T3490): these
+    /// states then depend on it, and a larger lift may come before it.
+    pub stalled: bool,
 }
 
 /// The table's columns.
@@ -508,6 +511,8 @@ pub fn stall_table(
             first: table.first_peak.is_some(),
             trim,
             range: (fine[0], fine[fine.len() - 1]),
+            stalled: !(0..alphas.len())
+                .any(|k| alphas[k] == fine[0] && table.stalled(k).is_some_and(|s| s.is_empty())),
         });
     }
     Ok(table)
@@ -970,9 +975,14 @@ impl StallTable {
             let trim = (self.trimmed.as_ref().zip(r.trim)).map_or(String::new(), |(t, deg)| {
                 format!(", held by {} {deg:.4} deg", t.control)
             });
+            let late = if r.stalled {
+                " (strips are stalled at the first of these already: give smaller angles too)"
+            } else {
+                ""
+            };
             format!(
                 "in steps of 0.05 deg from alpha {:.4} to {:.4} deg the {what} is {:.5} at \
-                 {:.4} deg{trim}",
+                 {:.4} deg{trim}{late}",
                 r.range.0.to_degrees(),
                 r.range.1.to_degrees(),
                 r.clmax.0,
@@ -1133,6 +1143,9 @@ impl StallTable {
             });
             if let Some(trim) = r.trim {
                 v["refined"]["trim"] = number(trim);
+            }
+            if r.stalled {
+                v["refined"]["from_stalled"] = json!(true);
             }
         }
         if let Some(end) = self.clmax_at_end() {

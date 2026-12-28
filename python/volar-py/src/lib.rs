@@ -927,8 +927,10 @@ impl Prepared {
     /// there is one) in steps of 0.05 degrees about where the angles have it,
     /// as `volar stall --refine` does, and adds `refined`: a dict with its `CL`
     /// and `alpha`, the ends of that search, `from` and `to`, `of` ("CLmax" or
-    /// "first_peak"), and with `cm_zero` the control's deflection, `trim`; None
-    /// where there is no angle on both sides.
+    /// "first_peak"), with `cm_zero` the control's deflection, `trim`, and
+    /// `from_stalled`, True, where strips are stalled at `from` already, so that
+    /// smaller angles may have more lift; None where there is no angle on both
+    /// sides.
     #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false, autorotation = false, cm_zero = None, extend_polars = false, refine = false))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
@@ -1679,6 +1681,9 @@ fn refined_dict<'py>(
     d.set_item("to", angle(r.range.1))?;
     if let Some(trim) = r.trim {
         d.set_item("trim", trim)?;
+    }
+    if r.stalled {
+        d.set_item("from_stalled", true)?;
     }
     Ok(Some(d))
 }
@@ -3356,7 +3361,8 @@ fn strip_polars<'py>(
 /// strips past their own polar's end. `refine=True` is `volar stall --refine`:
 /// the largest lift, or the first peak where the lift climbs again past it, in
 /// steps of 0.05 degrees about where the angles have it, as the dict `refined`
-/// with `CL`, `alpha`, `from`, `to`, `of` and with `cm_zero` `trim`, and in the
+/// with `CL`, `alpha`, `from`, `to`, `of`, with `cm_zero` `trim`, and with
+/// strips stalled at `from` already `from_stalled`, and in the
 /// tables below as the columns `refined` and `alpha_refined`. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
 /// NAME=A,B,...` prints it: the deflections under the control's name,
 /// `CLmax` and its angle `alpha_CLmax`, where some row's lift climbs again past

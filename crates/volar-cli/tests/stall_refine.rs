@@ -230,6 +230,52 @@ fn the_first_peak_and_the_places() {
     let _ = std::fs::remove_dir_all(d);
 }
 
+/// T3490: with strips stalled at every angle given the search starts from such
+/// a state, and the line, the JSON and nothing else say so: the flap at 10 deg
+/// from 0 deg on finds the lift far past the stall, and from -6 deg on the peak
+/// at the stall, without the note.
+#[test]
+fn a_search_from_a_stalled_state_says_so() {
+    let d = scratch("stalled");
+    let base = [
+        "test.avl",
+        "--polars=deep.polars",
+        "--extend-polars",
+        "--control=flap=10",
+        "--refine",
+    ];
+    let note = " deg (strips are stalled at the first of these already: give smaller angles too)";
+    for (alphas, at, stalled) in [
+        ("--alpha=0:30:16", 21.85, true),
+        ("--alpha=-6:18:13", 0.75, false),
+        // No strip is stalled at the largest lift, the first angle: no note.
+        ("--alpha=-8,-9,-10", f64::NAN, false),
+    ] {
+        let args = [&base[..], &[alphas]].concat();
+        let (out, err) = stall(&d, &[&args[..], &["--json"]].concat());
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v.pointer("/refined/from_stalled").is_some(), stalled, "{v}");
+        if at.is_finite() {
+            let of = number(&v, "/refined/alpha");
+            assert!((of - at).abs() < 1e-9, "{alphas}: {of}");
+        }
+        let first = number(&v, "/refined/from");
+        let points = v["points"].as_array().unwrap();
+        let start = points.iter().find(|p| p["alpha"] == first).unwrap();
+        assert_eq!(start["stalled"] != serde_json::json!([]), stalled);
+        assert_eq!(err.contains(note), stalled, "{err}");
+        assert_eq!(err.matches("already").count(), usize::from(stalled));
+        // The page has both.
+        if at.is_finite() {
+            let page = volar_testdata::doc_text("docs/decambering.md");
+            let cl = number(&v, "/refined/CL");
+            let shown = [format!("{cl:.4} at {at} deg"), format!("{cl:.4} at {at}.")];
+            assert!(shown.iter().any(|s| page.contains(s)), "{shown:?}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
 /// One angle: nothing to search between, and no word of a search.
 #[test]
 fn one_angle_has_nothing_between() {

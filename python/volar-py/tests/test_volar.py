@@ -7405,6 +7405,14 @@ def test_the_largest_lift_between_the_angles(tmp_path, monkeypatch):
         assert "refined" not in volar.stall_polar("wing.avl", [0, 10], controls={"flap": [0, 20]})
         assert volar.stall_polar("wing.avl", 17.0, refine=True)["refined"] is None
 
+        # T3490: with strips stalled at every angle, as the program says it.
+        for degrees, stalled in [(range(0, 31, 2), True), (range(-6, 19, 2), False)]:
+            controls = {"flap": 10.0, "elevator": 0.0}
+            got = volar.stall_polar("test.avl", degrees, **deep, controls=controls, refine=True)["refined"]
+            more = [*deeper, "--control=flap=10", "--control=elevator=0", "--json"]
+            assert got == json.loads(printed("test.avl", degrees, *more))["refined"]
+            assert got.get("from_stalled", False) is stalled
+
 
 def test_autorotation_past_stall(tmp_path, monkeypatch):
     """T3402: `autorotation=True` of `volar.stall_polar` and `Prepared.stall`:
