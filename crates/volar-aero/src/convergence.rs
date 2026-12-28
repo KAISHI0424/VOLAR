@@ -143,6 +143,44 @@ impl Doubled {
         mach: f64,
         xyz_ref: [f64; 3],
     ) -> Result<Self, ConvergenceError> {
+        let (file, mesh) = Self::geometry(file, (dir, latin1))?;
+        let prepared = crate::Prepared::for_one_state(&file, &mesh, mach, xyz_ref, xyz_ref)
+            .map_err(ConvergenceError::Solve)?;
+        Ok(Self {
+            file,
+            mesh,
+            prepared,
+        })
+    }
+
+    /// The setup of another geometry, `file`, from this one, at its Mach
+    /// number and reference point (T3389): bit for bit [`Doubled::new`]'s,
+    /// but only what the vortices that moved touch is assembled again, as
+    /// [`crate::Prepared::into_moved`] does. A file with other counts is set
+    /// up anew.
+    ///
+    /// # Errors
+    /// As [`check`].
+    pub fn into_moved(
+        self,
+        file: &AvlFile,
+        (dir, latin1): (&Path, bool),
+    ) -> Result<Self, ConvergenceError> {
+        let (file, mesh) = Self::geometry(file, (dir, latin1))?;
+        let prepared = (self.prepared.into_moved(&self.mesh, &file, &mesh))
+            .map_err(ConvergenceError::Solve)?;
+        Ok(Self {
+            file,
+            mesh,
+            prepared,
+        })
+    }
+
+    /// `file` at twice its counts and its mesh.
+    fn geometry(
+        file: &AvlFile,
+        (dir, latin1): (&Path, bool),
+    ) -> Result<(AvlFile, volar_geom::mesh::Mesh), ConvergenceError> {
         let file = refined(file, 2);
         // AVL cuts Nchordwise to 50 without a word, which would leave this
         // surface's chord as it is.
@@ -155,13 +193,7 @@ impl Doubled {
         }
         let mesh = volar_geom::mesh::Mesh::from_avl_past_limits(&file, dir, latin1)
             .map_err(|e| ConvergenceError::Mesh(e.to_string()))?;
-        let prepared = crate::Prepared::for_one_state(&file, &mesh, mach, xyz_ref, xyz_ref)
-            .map_err(ConvergenceError::Solve)?;
-        Ok(Self {
-            file,
-            mesh,
-            prepared,
-        })
+        Ok((file, mesh))
     }
 
     /// The estimates at `point` (of this setup's Mach number and reference

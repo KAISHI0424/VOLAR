@@ -2232,13 +2232,19 @@ impl<'a> Moved<'a> {
         use std::sync::Arc;
         // The velocities have no normal in them: a twist leaves them.
         let displaced = crate::aic::displaced_vortices(old, mesh, &changed);
-        if !displaced.is_empty() {
+        // T3389: a setup of `Prepared::for_one_state` holds none.
+        let held = mats.n == mesh.vortices.len();
+        if held && !displaced.is_empty() {
             let mats = Arc::make_mut(&mut mats);
             crate::velsum::update_velocity_matrices(mats, mesh, beta, planes, core, &displaced);
         }
         if !changed.is_empty() {
             let aic = Arc::make_mut(&mut aic);
-            crate::aic::update_aic_from(aic, mesh, &mats.at_control, &changed);
+            if held {
+                crate::aic::update_aic_from(aic, mesh, &mats.at_control, &changed);
+            } else {
+                crate::aic::update_aic(aic, mesh, beta, planes, core, &changed);
+            }
         }
         Self {
             aic,
@@ -2276,7 +2282,8 @@ impl Prepared {
     /// memory (T2826): for [`Prepared::solve`] of one state, which then sums
     /// them row by row ([`crate::velsum::velsum_once`]) with the same bits.
     /// Nothing else may be asked of it, so it stays in this crate (T2829:
-    /// [`crate::convergence::Doubled`] solves several states from one).
+    /// [`crate::convergence::Doubled`] solves several states from one), but
+    /// [`Prepared::into_moved`], which gives one of the same kind (T3389).
     pub(crate) fn for_one_state(
         file: &AvlFile,
         mesh: &Mesh,
@@ -2456,10 +2463,12 @@ impl Prepared {
     pub fn into_moved(self, old: &Mesh, file: &AvlFile, mesh: &Mesh) -> Result<Self, SolveError> {
         let (mach, xyz_ref, body_ref) = (self.mach, self.xyz_ref, self.body_ref);
         let forces = self.forces;
+        let one_state = self.mats.n != self.aic.n;
         match self.into_moved_matrices(old, file, mesh) {
             Some(m) => Self::build(
                 file, mesh, mach, xyz_ref, body_ref, m.aic, m.mats, m.factors,
             ),
+            None if one_state => Self::for_one_state(file, mesh, mach, xyz_ref, body_ref),
             None => Self::new(file, mesh, mach, xyz_ref, body_ref),
         }
         .map(|p| p.with_force_options(forces))
