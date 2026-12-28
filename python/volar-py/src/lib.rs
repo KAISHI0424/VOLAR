@@ -1584,6 +1584,13 @@ fn stall_deflections<'py>(
             column(&|r| r.within_stops.map(|c| c.1)),
         )?;
     }
+    if args.refined && stops.is_some() {
+        d.set_item("refined_stops", column(&|r| r.refined_stops.map(|c| c.0)))?;
+        d.set_item(
+            "alpha_refined_stops",
+            column(&|r| r.refined_stops.map(|c| c.1)),
+        )?;
+    }
     d.set_item("alpha_stall", column(&|r| r.start.map(|s| s.0)))?;
     d.set_item("strip", column(&|r| r.start.map(|s| s.1 as f64)))?;
     d.set_item("failed", column(&|r| r.failed.map(|n| n as f64)))?;
@@ -3393,7 +3400,9 @@ fn strip_polars<'py>(
 /// steps of 0.05 degrees about where the angles have it, as the dict `refined`
 /// with `CL`, `alpha`, `from`, `to`, `of`, with `cm_zero` `trim`, and with
 /// strips stalled at `from` already `from_stalled`, and in the
-/// tables below as the columns `refined` and `alpha_refined`. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
+/// tables below as the columns `refined` and `alpha_refined`; with the stops also
+/// the largest lift between them, as `refined` in `stops` and the columns
+/// `refined_stops` and `alpha_refined_stops`. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
 /// NAME=A,B,...` prints it: the deflections under the control's name,
 /// `CLmax` and its angle `alpha_CLmax`, where some row's lift climbs again past
 /// its peak at the stall that `first_peak` and `alpha_first_peak`, the angle `alpha_stall` where stall

@@ -502,14 +502,25 @@ fn the_tables_have_the_lift_within_the_stops() {
         for given in ["elevator=-40:40", "elevator=-10:15", "elevator=40:50"] {
             let rows = table(&of(given, more));
             assert_eq!(rows.len(), 3);
-            assert_eq!(rows[0][at..at + 2], ["CLmax_stops", "alpha_CLmax_stops"]);
-            let json: Value = serde_json::from_str(&of(given, &["--json"])).unwrap();
+            let json = of(given, &[more, &["--json"]].concat());
+            let json: Value = serde_json::from_str(&json).unwrap();
+            // T3494: in fine steps too, where a row has it.
+            let finer = refined && given != "elevator=40:50";
+            let names = ["CLmax_stops", "refined_stops"];
+            let names = &names[..1 + usize::from(finer)];
+            let end = at + 2 * names.len();
+            let heads = names
+                .iter()
+                .flat_map(|n| [n.to_string(), format!("alpha_{n}")]);
+            assert_eq!(rows[0][at..end], heads.collect::<Vec<_>>());
             for (k, (row, without)) in rows.iter().zip(&plain).enumerate() {
-                assert_eq!([&row[..at], &row[at + 2..]].concat(), *without, "{given}");
+                assert_eq!([&row[..at], &row[end..]].concat(), *without, "{given}");
                 let Some(k) = k.checked_sub(1) else { continue };
-                let most = &json[key][k]["stops"]["CLmax"];
-                for (cell, name) in row[at..at + 2].iter().zip(["CL", "alpha"]) {
-                    assert_eq!(cell.parse().ok(), most[name].as_f64(), "{given} {name}");
+                let stops = &json[key][k]["stops"];
+                let most = [&stops["CLmax"], &stops["refined"]];
+                let most = most.map(|m| [&m["CL"], &m["alpha"]]).concat();
+                for (cell, most) in row[at..end].iter().zip(most) {
+                    assert_eq!(cell.parse().ok(), most.as_f64(), "{given} {row:?}");
                     *(if cell.is_empty() {
                         &mut empty
                     } else {
@@ -519,7 +530,7 @@ fn the_tables_have_the_lift_within_the_stops() {
             }
         }
     }
-    assert_eq!((full, empty), (24, 12));
+    assert_eq!((full, empty), (32, 12));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

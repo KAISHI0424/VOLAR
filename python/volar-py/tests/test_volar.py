@@ -7324,7 +7324,18 @@ def test_the_stops_of_the_control_that_holds_the_moment(tmp_path, monkeypatch):
             columns = [table["CLmax_stops"].tolist(), table["alpha_CLmax_stops"].tolist()]
             most = [stops["CLmax"] for stops in table["stops"]]
             assert columns == [[m["CL"] for m in most], [m["alpha"] for m in most]]
-        none = polar(cg=[0.2, 0.5], cm_zero=("elevator", 40, 50))
+            assert "refined_stops" not in table
+        # T3494: and in fine steps.
+        for given, key in [({"cg": [0.2, 0.5]}, "places"), ({"controls": {"flap": [0, 10]}}, "deflections")]:
+            table = polar(refine=True, **given, **held)
+            option = "--cg=0.2,0.5" if key == "places" else "--control=flap=0,10"
+            most = [row["stops"]["refined"] for row in printed("-10:15", option, "--refine")[key]]
+            assert [stops["refined"] for stops in table["stops"]] == most
+            columns = [table["refined_stops"].tolist(), table["alpha_refined_stops"].tolist()]
+            assert columns == [[m["CL"] for m in most], [m["alpha"] for m in most]]
+            assert (table["refined_stops"] >= table["CLmax_stops"]).all()
+        none = polar(cg=[0.2, 0.5], cm_zero=("elevator", 40, 50), refine=True)
+        assert np.isnan([none["refined_stops"], none["alpha_refined_stops"]]).all()
         assert np.isnan([none["CLmax_stops"], none["alpha_CLmax_stops"]]).all()
         assert "CLmax_stops" not in polar(cg=[0.2, 0.5], cm_zero="elevator") and "CLmax_stops" not in polar(**held)
 
