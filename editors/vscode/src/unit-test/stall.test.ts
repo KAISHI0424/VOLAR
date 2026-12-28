@@ -870,6 +870,10 @@ test("T3493: the largest lift within the stops between the angles has its ring a
   const wide = { min: -60, max: 60, CLmax: whole.CLmax, from: 0, to: 20, refined: whole.refined };
   const all = s.stallSvg(s.stallCurve(refined, { ...whole, stops: wide }), SIZE, undefined, "trim(elevator)").svg;
   assert.deepStrictEqual([circles(all, "fine").length, circles(all, "peak").length], [2, 2]);
+  // T3497: stops that the elevator passes between two of the angles, held at none of them.
+  const passed = s.stallCurve(refined, { ...held, stops: { ...held.stops, CLmax: null, from: null, to: null } });
+  assert.deepStrictEqual([passed.held.stops.peak, passed.held.stops.given], [peak, null]);
+  assert.strictEqual(s.stallSvg(passed, SIZE).svg, s.stallSvg(curve, SIZE).svg);
   // Without the box the panel is as it was: a ring at the state, and no dot.
   const bare = s.stallSvg(s.stallCurve(result(), coarse), SIZE, undefined, "trim(elevator)").svg;
   assert.deepStrictEqual([circles(bare, "fine").length, circles(bare, "peak").length], [0, 3]);

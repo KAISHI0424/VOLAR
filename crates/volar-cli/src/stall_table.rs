@@ -145,7 +145,7 @@ pub struct Trimmed {
     pub stops: Option<(f64, f64)>,
     /// With [`StallWanted::refine`] the largest lift between them in fine
     /// steps (T3491); `None` without stops, or where no state given is held
-    /// between them.
+    /// between them and none passes them (T3497).
     pub refined: Option<Refined>,
 }
 
@@ -1035,15 +1035,43 @@ impl StallTable {
     /// [`Self::fine_angles`] about the largest lift that the control holds
     /// between its stops (T3491), but up to the next angle given where it does
     /// not hold the moment so there, however far that is: the control reaches
-    /// a stop between the two. `None` without stops or such a state.
+    /// a stop between the two. Where it holds the moment so at no angle given,
+    /// but its deflections at two of them, one after the other, lie on either
+    /// side of the stops, up to the higher of these (T3497): the two with the
+    /// largest lift. `None` without stops or such states.
     #[must_use]
     pub fn fine_angles_within_stops(&self) -> Option<Vec<f64>> {
-        let (_, peak) = self.within_stops()??.clmax;
+        let Some(WithinStops { clmax, .. }) = self.within_stops()? else {
+            let to = self.passes_stops()?;
+            return self.fine_about(to, Some(to));
+        };
+        let (_, peak) = clmax;
         let given = self.sweep.points.iter().map(|p| p.alpha).enumerate();
         let past = given.filter(|(_, a)| *a > peak);
         let next = past.min_by(|a, b| a.1.total_cmp(&b.1));
         let next = next.filter(|(k, _)| self.held_lift(*k).is_none());
         self.fine_about(peak, next.map(|(_, a)| a))
+    }
+
+    /// The higher angle (radians) of the two states, one after the other, with
+    /// a deflection of the control below its stops at one and above them at the
+    /// other; of several such pairs that with the largest lift.
+    fn passes_stops(&self) -> Option<f64> {
+        let trimmed = self.trimmed.as_ref()?;
+        let (least, most) = trimmed.stops?;
+        let mut top: Option<(f64, f64)> = None;
+        for k in 1..self.cl.len() {
+            let both = |of: &[Option<f64>]| Some((of[k - 1]?, of[k]?));
+            if let Some((a, b)) = both(&trimmed.deflections)
+                && let Some((before, after)) = both(&self.cl)
+                && (a.min(b) < least && a.max(b) > most)
+                && top.is_none_or(|(cl, _)| before.max(after) > cl)
+            {
+                let at = |k: usize| self.sweep.points[k].alpha;
+                top = Some((before.max(after), at(k - 1).max(at(k))));
+            }
+        }
+        top.map(|(_, to)| to)
     }
 
     /// The angles of [`Self::fine_angles`] about `peak`, or up to `until`.

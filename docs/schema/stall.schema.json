@@ -532,7 +532,7 @@
           ]
         },
         "refined": {
-          "description": "Only with --refine too (T3491): that CLmax looked for in steps of 0.05 degrees, and of 0.01 where the control reaches a stop",
+          "description": "Only with --refine too (T3491): that CLmax looked for in steps of 0.05 degrees, and of 0.01 where the control reaches a stop; also where CLmax is null, but the control passes its stops between two of the angles (T3497)",
           "$ref": "#/$defs/refined"
         }
       },

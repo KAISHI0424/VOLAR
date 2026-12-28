@@ -2,7 +2,8 @@
 //! steps of 0.05 deg: the same whatever the step of the angles, bit for bit
 //! what a sweep over the fine angles finds, and nothing else moves. With a
 //! control's stops the largest lift that it holds between them too, to 0.01 deg
-//! where a stop is what ends it (T3491).
+//! where a stop is what ends it (T3491), also where the angles step over the
+//! stops (T3497).
 
 use std::path::{Path, PathBuf};
 
@@ -380,5 +381,73 @@ fn the_largest_lift_within_the_stops() {
         &[&["test.avl", "--polars=stall.polars"], &none[..]].concat(),
     );
     assert!(!err.contains("holds within its stops"), "{err}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// T3497: stops that the control passes between two of the angles, held at
+/// neither of them, get the lift that finer angles find; `CLmax`, `from` and
+/// `to` stay null. Also where the angles go down again, and in the table over
+/// places.
+#[test]
+fn stops_passed_between_the_angles() {
+    let d = scratch("passed");
+    let base = ["test.avl", "-q", "--polars=stall.polars", "--refine"];
+    let run = |alphas: &str, stops: &str, more: &[&str]| -> (String, String) {
+        let held = format!("--cm-zero=elevator={stops}");
+        let alphas = format!("--alpha={alphas}");
+        stall(&d, &[&base[..], &[&*alphas, &*held], more].concat())
+    };
+    let json = |alphas: &str, stops: &str| -> Value {
+        serde_json::from_str(&run(alphas, stops, &["--json"]).0).unwrap()
+    };
+    for (stops, least, most) in [("-2:0", -2.0, 0.0), ("4:7", 4.0, 7.0), ("8:12", 8.0, 12.0)] {
+        let fine = json("0:12:25", stops);
+        let want = &fine["stops"]["refined"];
+        assert!(!fine["stops"]["CLmax"].is_null());
+        for coarse in ["0:15:4", "15,10,5,0"] {
+            let v = json(coarse, stops);
+            let got = &v["stops"];
+            for key in ["CLmax", "from", "to"] {
+                assert!(got[key].is_null(), "{stops}: {got}");
+            }
+            for key in ["/CL", "/alpha", "/trim"] {
+                let (a, b) = (number(&got["refined"], key), number(want, key));
+                assert!(
+                    (a - b).abs() < 1e-7,
+                    "{coarse} {stops} {key}: {got}, {want}"
+                );
+            }
+            let trim = number(got, "/refined/trim");
+            assert!(least <= trim && trim <= most, "{got}");
+        }
+    }
+    // The words say both; a row over places has the refined lift alone.
+    let words = ["test.avl", "--polars=stall.polars", "--refine"];
+    let given = ["--alpha=0:10:3", "--cm-zero=elevator=8:12"];
+    let (_, err) = stall(&d, &[&words[..], &given].concat());
+    let none = "at no angle given does elevator hold the moment within its stops at 8 and 12 deg";
+    assert!(err.contains(none), "{err}");
+    assert!(err.contains(" the largest CL that elevator holds within its stops is "));
+    let (csv, _) = run("0:10:3", "8:12", &["--cg=0.45,0.5"]);
+    let mut rows = csv.lines().map(|l| l.split(',').collect::<Vec<_>>());
+    let head = rows.next().unwrap();
+    let cells = |row: &[&str]| {
+        ["CLmax_stops", "refined_stops"].map(|name| {
+            let k = head.iter().position(|h| *h == name).unwrap();
+            row[k].parse::<f64>().ok()
+        })
+    };
+    let rows: Vec<_> = rows.map(|row| cells(&row)).collect();
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter()
+            .any(|[own, fine]| own.is_none() && fine.is_some()),
+        "{csv}"
+    );
+    // Stops beyond every deflection, and none passed.
+    for stops in ["20:30", "-60:-40"] {
+        let v = json("0:15:4", stops);
+        assert!(v["stops"].get("refined").is_none(), "{v}");
+    }
     let _ = std::fs::remove_dir_all(d);
 }
