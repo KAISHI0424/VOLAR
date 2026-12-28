@@ -82,7 +82,7 @@ def main(folder: pathlib.Path) -> None:
     print(line["parameter"], met, line["before"])
     print(reached["rows"][0]["row"], crossed["value"], [u["at"] for u in reached["unreached"]])
     strongest = volar.sensitivities(sweep_file, "all", sort="CD", top=5)
-    volar.sensitivities(sweep_file, ["Sref"], tol=1e-3, columns=["CL"])
+    volar.sensitivities(sweep_file, ["Sref"], tol=1e-3, columns=["CL"], fast=False)
     for dim in strongest["paths"]:
         if dim["derivatives"] is not None:
             slope: Optional[float] = dim["derivatives"]["CD"]
@@ -204,6 +204,7 @@ def main(folder: pathlib.Path) -> None:
     print(volar.solve_table(folder / "test.avl", polars=side)["CD"][0])
     print(volar.shear(folder / "plane.avl", alpha=1)["alpha"])
     grid_columns = volar.grid(folder / "plane.avl", {"alpha": [0, 2], "beta": np.linspace(0, 4, 3)})
+    print(volar.grid("supra.avl", {"twist": np.linspace(-2, 2, 3)})["g1"])
     print(list(grid_columns), volar.grid("plane.avl", states=folder / "t.csv", polars=folder / "p"))
     kept = volar.solve(folder / "plane.avl", None, skip=True)
     print(kept[0]["case"], volar.loads(folder / "plane.avl", [1, 2], skip=True)[0]["case"])

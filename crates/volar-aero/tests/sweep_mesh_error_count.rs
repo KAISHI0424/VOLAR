@@ -1,7 +1,8 @@
 //! T2829: the mesh error columns set up the doubled mesh once for the points
 //! that share a geometry, Mach number and reference point, and each point's
-//! numbers are still a fresh `check_solved`'s, bit for bit. One test in its
-//! own binary, as the count of assemblies is per process.
+//! numbers are still a fresh `check_solved`'s, bit for bit; a chain of
+//! geometries moves it from one to the next (T3390). One test in its own
+//! binary, as the count of assemblies is per process.
 
 use volar_aero::convergence::{Doubled, check_solved};
 use volar_aero::exec::{AxisOptions, OperatingPoint, solve};
@@ -40,9 +41,19 @@ fn the_doubled_mesh_is_set_up_once() {
     assert_eq!(count(alphas, "\"CL\", \"CL_mesh_error\""), (2, 8));
     let both = "\"CDind_mesh_error\", \"CL_mesh_error\"";
     assert_eq!(count(alphas, both), (2, 8));
-    // Two for each Mach number, and for each geometry.
+    // Two for each Mach number.
     assert_eq!(count(&format!("{machs}{alphas}"), both), (4, 16));
-    assert_eq!(count(&format!("{fins}{alphas}"), both), (6, 24));
+    // Two for each geometry set up apart (a small lattice's three geometries
+    // on more than one thread); on one thread they are a chain, both its
+    // setups moved from one geometry to the next (T3390).
+    for (threads, setups) in [(1, 2), (2, 6), (4, 6)] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
+        let got = pool
+            .build()
+            .unwrap()
+            .install(|| count(&format!("{fins}{alphas}"), both));
+        assert_eq!(got, (setups, 24), "{threads} threads");
+    }
 
     // One `Doubled` for many states gives each fresh estimate's bits.
     let case = volar_io::case::load(&dir.join("bd.avl")).unwrap();

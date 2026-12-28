@@ -72,7 +72,7 @@ Solve again only the failed rows of a CSV this sweep file wrote and write the wh
 Print the failed points of a CSV this sweep file wrote as `[[parameter]]` tables (zip value lists) to paste into a sweep file, without solving
 .TP
 \fB\-\-sensitivities\fR \fI<PATH,...>\fR
-Instead of running the sweep, print how the base run case\*(Aqs outputs change with these model paths (WING.section2.chord), as CSV: each path\*(Aqs value and step, then every output\*(Aqs derivative and its error bound. A case that trims is trimmed again on each side, and its trimmed variables follow. The word all takes every path of the model, and shape those that change the airplane\*(Aqs shape (not the references, spacings or gains)
+Instead of running the sweep, print how the base run case\*(Aqs outputs change with these model paths (WING.section2.chord), as CSV: each path\*(Aqs value and step, then every output\*(Aqs derivative and its error bound. A case that trims is trimmed again on each side, and its trimmed variables follow. The word all takes every path of the model, and shape those that change the airplane\*(Aqs shape (not the references, spacings or gains). A path that moves few of the vortices is solved from the unedited model\*(Aqs factors, equal to round\-off; \-\-exact, or fast = false in the file, solves every one anew
 .TP
 \fB\-\-tol\fR \fI<TOL>\fR
 With \-\-sensitivities: halve each path\*(Aqs step until every error bound is within this fraction of its output (at most 8 times); without it the file\*(Aqs sensitivity_tol, or 1e\-6

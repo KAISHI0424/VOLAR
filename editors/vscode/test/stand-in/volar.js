@@ -43,6 +43,25 @@ if (command === "sweep" && rest[0] === "--rerun-failed" && rest.includes("--json
   process.exit(0);
 }
 const n = Number(rest[rest.indexOf("--case") + 1]);
+// T3385: beside a file `slow` it never answers: it writes its process id to
+// `slow.pid` and waits until it is ended, or the shell that started it is
+// (volar.cmd on Windows).
+const slow = path.join(path.dirname(path.resolve(file ?? "")), "slow");
+if (fs.existsSync(slow)) {
+  fs.writeFileSync(`${slow}.pid`, `${process.pid}\n`);
+  const alive = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  while (alive(process.ppid)) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  }
+  process.exit(1);
+}
 // T1837: vanilla.avl case 1 from vanilla-strips.json (a solve answer with its strips, no derivatives).
 const fixtures = { "bd.avl": { 1: "bd.json", 2: "bd-2.json" }, "vanilla.avl": { 1: "vanilla-strips.json" } };
 const fixture = (fixtures[path.basename(file ?? "")] ?? {})[n];

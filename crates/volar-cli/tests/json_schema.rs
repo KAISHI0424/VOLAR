@@ -1852,7 +1852,7 @@ fn grid_outputs() {
             _ => v.as_f64().unwrap().to_bits(),
         }
     };
-    let cases: [&[&str]; 4] = [
+    let cases: [&[&str]; 5] = [
         &[
             "plane.avl",
             "--vary",
@@ -1861,6 +1861,8 @@ fn grid_outputs() {
             "elevator=-2:2:2",
             "--derivatives",
         ],
+        // T3379.
+        &["testdes.avl", "--vary", "Des2=-1:1:3"],
         // T2596.
         &["plane.avl", "--vary", "mach=0.5:1.2:2", "--printed-moments"],
         &["test.avl", "--vary", "beta=0:4:3", "-q"],
@@ -1882,7 +1884,21 @@ fn grid_outputs() {
         if let Some(e) = check_against(&v, &s) {
             panic!("{args:?}: {e}");
         }
-        assert_mutations_fail(&v, &s, &format!("{args:?}"));
+        // T3379: `designs` is there with a design variable only.
+        let mut always = v.clone();
+        let designs = always.as_object_mut().unwrap().remove("designs");
+        assert_eq!(designs.is_some(), args[0] == "testdes.avl");
+        assert_mutations_fail(&always, &s, &format!("{args:?}"));
+        if designs.is_some() {
+            for bad in [json!([]), json!("Des2"), json!([2])] {
+                let mut v = v.clone();
+                v["designs"] = bad;
+                assert!(check_against(&v, &s).is_some());
+            }
+            let mut v = v.clone();
+            v["rows"][0]["deldes"] = json!([]);
+            assert!(check_against(&v, &s).is_some());
+        }
         if args.contains(&"--trailing-legs") {
             let mut v = v.clone();
             v["force_options"]["trailing_legs"] = json!(1);
@@ -1898,6 +1914,12 @@ fn grid_outputs() {
             assert_eq!(bits(&o["beta"]), r.beta.to_bits());
             // T1368: the Mach number with --vary mach, else no key.
             assert_eq!(o.get("mach").map(bits), r.mach.map(f64::to_bits));
+            // T3379: the design variables' values with one that varies.
+            let deldes = o
+                .get("deldes")
+                .map(|v| v.as_array().unwrap().iter().map(bits).collect());
+            let want: Vec<u64> = r.designs.iter().map(|(_, v)| v.to_bits()).collect();
+            assert_eq!(deldes, (!want.is_empty()).then_some(want));
             assert_eq!(r.mach.is_some(), args.contains(&"mach=0.5:1.2:2"));
             for k in 0..3 {
                 assert_eq!(bits(&o["wrot"][k]), r.wrot[k].to_bits());
@@ -2777,6 +2799,32 @@ fn stall_output() {
         bad["points"][0][key] = wrong;
         assert!(check_against(&bad, &s).is_some(), "{key}");
     }
+    // T3382: the steady rolls of --autorotation.
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["stall", "test.avl", "--polars", "stall.polars", "--json"])
+        .args(["--alpha", "0,10,24", "--autorotation"])
+        .output()
+        .unwrap();
+    let rolls: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&rolls, &s), None);
+    let side = rolls["points"][1]["autorotation"]["left"].as_object();
+    assert!(side.is_some_and(|s| s["rate"].is_number() && s.len() == 6));
+    assert!(rolls["points"][2]["autorotation"].is_null());
+    for key in side.unwrap().keys() {
+        let mut bad = rolls.clone();
+        let left = &mut bad["points"][1]["autorotation"]["left"];
+        left.as_object_mut().unwrap().remove(key).unwrap();
+        assert!(check_against(&bad, &s).is_some(), "{key}");
+        let mut bad = rolls.clone();
+        bad["points"][1]["autorotation"]["left"][key] = json!(true);
+        assert!(check_against(&bad, &s).is_some(), "{key}");
+    }
+    let mut bad = rolls.clone();
+    let sides = bad["points"][1]["autorotation"].as_object_mut().unwrap();
+    sides.remove("right").unwrap();
+    assert!(check_against(&bad, &s).is_some());
     // T3049: several deflections of a control, one of them outside its flap
     // table.
     let wing = workspace_root().join("tests/data/flap-tables");

@@ -839,6 +839,7 @@ class _PathSensitivity(TypedDict):
 class _Sensitivities(TypedDict):
     case: int
     columns: list[str]
+    fast: bool
     paths: list[_PathSensitivity]
 
 class _BestRow(TypedDict):
@@ -2014,6 +2015,7 @@ def sensitivities(
     columns: Optional[Sequence[str]] = None,
     sort: Optional[str] = None,
     top: Optional[int] = None,
+    fast: Optional[bool] = None,
 ) -> _Sensitivities: ...
 def strip_polars(
     path: _Path,

@@ -639,7 +639,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     document: vscode.TextDocument,
     press:
       | { readonly column: string; readonly paths?: string }
-      | { readonly press: "all-strongest" | "cancel-strongest" }
+      | { readonly press: "all-strongest" | "cancel-strongest" | "copy-strongest" | "markdown-strongest" }
       | { readonly row: number },
   ): void {
     const type = "row" in press ? "press-sweep-this" : "press-strongest";

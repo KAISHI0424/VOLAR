@@ -33,7 +33,10 @@ These subcommands take `--design`:
 The design variables apply to every state the command solves. When a run
 case needs trim, the trim is done with them too, so the trimmed controls
 and angles are those of the changed geometry. `volar grid` holds them at
-the values given in every state of the grid; it can't sweep one yet.
+the values given in every state of the grid, unless a `--vary` names one
+(T3379): `--vary Des2=-3:3:7` gives each state its own value. The run case is
+still trimmed once, with `--design`'s values, so that the states differ in
+nothing else; every state is solved from the one setup.
 
 ## Examples
 
@@ -45,6 +48,7 @@ $ volar solve testdes.avl --design Des2=3
 $ volar derivs testdes.avl --design Des1=2 --design Des3=-1
 $ volar loads testdes.avl --design Des2=3 -o testdes-loads.csv
 $ volar grid testdes.avl --vary alpha=0:4:3 --design Des2=3 -o testdes-grid.csv
+$ volar grid testdes.avl --vary Des2=-3:3:7 -o testdes-des2.csv
 ```
 
 `volar check --designs` lists where each design variable acts (each DESIGN

@@ -21,6 +21,9 @@ export type { RunAnswer, RunEvent } from "./report";
 
 export const RUN_CASE_COMMAND = "volar.runCase";
 
+/** T3385: how long a run takes before a notification offers to cancel it (milliseconds). */
+export const PATIENCE_MS = 5000;
+
 /**
  * T2554: the server answers for open documents only, and a command from a
  * `.run` file names an `.avl` file no editor may show: open it (without
@@ -35,13 +38,26 @@ export async function openForServer(uri: vscode.Uri): Promise<void> {
   }
 }
 
+/** T3385: a run on its way: what ends it, and the answer of the one that did. */
+interface Run {
+  readonly stop: vscode.CancellationTokenSource;
+  later?: Promise<RunAnswer | null>;
+}
+
 export class CaseRunner implements vscode.Disposable {
   private readonly ran = new vscode.EventEmitter<RunEvent>();
   /** Fires after each run (tests and the results panel wait on it). */
   readonly onDidRun = this.ran.event;
+  private readonly offered = new vscode.EventEmitter<string>();
+  /** T3385: fires with the title of the notification that offers to cancel a run (for the tests). */
+  readonly onDidOfferCancel = this.offered.event;
+  /** T3385: `PATIENCE_MS`, shorter in a test. */
+  patience = PATIENCE_MS;
   private channel: vscode.OutputChannel | undefined;
   /** T1680: each case's last answer, by "uri#n". */
   private readonly answers = new Map<string, RunAnswer | null>();
+  /** T3385: the runs the server has not answered yet, by what they ask. */
+  private readonly running = new Map<string, Run>();
 
   /** `modesSettings`: the settings a run with modes takes (T1907, T1890), read at each run. */
   constructor(
@@ -82,26 +98,71 @@ export class CaseRunner implements vscode.Disposable {
    * Runs case `n` of the `.avl` file `uri` and shows the answer; `opts`
    * also asks for the case's modes (T1629) or trims to a CL (T1630).
    * T2919: with `wanted`, a run that fails, or is not wanted any more when it
-   * ends, says and shows nothing.
+   * ends, says and shows nothing. T3385: asked for again while it runs (a
+   * later save), the run before it is ended and answers with this one's; one
+   * that is cancelled answers null and shows nothing.
    */
-  async run(uri: vscode.Uri, n: number, opts: RunOptions = {}, wanted?: () => boolean): Promise<RunAnswer | null> {
+  run(uri: vscode.Uri, n: number, opts: RunOptions = {}, wanted?: () => boolean): Promise<RunAnswer | null> {
+    const stop = new vscode.CancellationTokenSource();
+    if (wanted !== undefined) {
+      return this.runOnce(uri, n, opts, stop, wanted);
+    }
+    const key = JSON.stringify(runParams(uri.toString(), n, opts, this.modesSettings()));
+    const before = this.running.get(key);
+    const run: Run = { stop };
+    this.running.set(key, run);
+    const done = this.runOnce(uri, n, opts, stop)
+      .then((answer) => run.later ?? answer)
+      .finally(() => {
+        if (this.running.get(key) === run) {
+          this.running.delete(key);
+        }
+      });
+    if (before !== undefined) {
+      before.later = done;
+      before.stop.cancel();
+    }
+    return done;
+  }
+
+  /** T3385: ends every run that the server has not answered. */
+  cancel(): void {
+    for (const { stop } of this.running.values()) {
+      stop.cancel();
+    }
+  }
+
+  private async runOnce(
+    uri: vscode.Uri,
+    n: number,
+    opts: RunOptions,
+    stop: vscode.CancellationTokenSource,
+    wanted?: () => boolean,
+  ): Promise<RunAnswer | null> {
     const name = uri.path.split("/").pop() ?? uri.toString();
-    const [answer, apart] = await vscode.window.withProgress(
-      {
-        location: vscode.ProgressLocation.Window,
-        title: `VOLAR: ${runDescription(opts)} ${name} case ${n}`,
-      },
-      async () => {
-        await openForServer(uri);
-        return Promise.all([
-          this.client.sendRequest<RunAnswer | null>(
-            "volar/run",
-            runParams(uri.toString(), n, opts, this.modesSettings()),
-          ),
-          casesApart(this.client, uri.toString()),
-        ]);
-      },
-    );
+    const title = `VOLAR: ${runDescription(opts)} ${name} case ${n}`;
+    const got = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title }, async () => {
+      await openForServer(uri);
+      const asked = Promise.all([
+        this.client.sendRequest<RunAnswer | null>(
+          "volar/run",
+          runParams(uri.toString(), n, opts, this.modesSettings()),
+          stop.token,
+        ),
+        casesApart(this.client, uri.toString()),
+      ]).catch((e: unknown) => {
+        if (stop.token.isCancellationRequested) {
+          return undefined;
+        }
+        throw e;
+      });
+      const offer = setTimeout(() => this.offerCancel(title, stop, asked), this.patience);
+      return asked.finally(() => clearTimeout(offer));
+    });
+    if (got === undefined) {
+      return null;
+    }
+    const [answer, apart] = got;
     if (wanted !== undefined && (answer?.ok !== true || !wanted())) {
       return answer;
     }
@@ -118,13 +179,25 @@ export class CaseRunner implements vscode.Disposable {
     return answer;
   }
 
+  /** T3385: a notification with a Cancel button until the run `asked` ends. */
+  private offerCancel(title: string, stop: vscode.CancellationTokenSource, asked: Promise<unknown>): void {
+    this.offered.fire(title);
+    const options = { location: vscode.ProgressLocation.Notification, title, cancellable: true };
+    void vscode.window.withProgress(options, async (_progress, token) => {
+      token.onCancellationRequested(() => stop.cancel());
+      await asked.catch(() => undefined);
+    });
+  }
+
   /** T1680: case `n`'s last answer from `run`, if it has run. */
   lastAnswer(uri: vscode.Uri, n: number): RunAnswer | null | undefined {
     return this.answers.get(`${uri.toString()}#${n}`);
   }
 
   dispose(): void {
+    this.cancel();
     this.ran.dispose();
+    this.offered.dispose();
     this.channel?.dispose();
   }
 }

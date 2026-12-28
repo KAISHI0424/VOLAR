@@ -1,0 +1,19 @@
+Wing
+0.0
+0 0 0.0
+8.0 1.0 8.0
+0.25 0.0 0.0
+0.0
+SURFACE
+Wing
+6 1.0 12 1.0
+YDUPLICATE
+0.0
+SECTION
+0 0 0 1 0
+CONTROL
+aileron 2.0 0.75 0 0 0 -1
+SECTION
+0 4 0 1 0
+CONTROL
+aileron 2.0 0.75 0 0 0 -1

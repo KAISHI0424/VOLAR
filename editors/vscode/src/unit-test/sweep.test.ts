@@ -30,6 +30,15 @@ import {
 } from "../panels/sweep-files";
 import { tableMarkdown } from "../panels/results-tables";
 
+/** A row of the sweep editor's sensitivities (T3378). */
+interface SensitivityRow {
+  path: string;
+  value: number;
+  slopes: (number | null)[];
+  changes: (number | null)[];
+  sweep: boolean;
+}
+
 interface Field {
   id: string;
   label: string;
@@ -80,7 +89,7 @@ interface FormModule {
   listCompletions(text: string, names: string[]): string[];
   namesFor(a: unknown, id: string): string[];
   offeredFor(a: unknown, id: string): string[];
-  previewText(p: { caption: string; header: string[]; rows: string[][] }): string;
+  previewText(p: { header: string[]; rows: string[][] }): string;
   previewMarkdown(title: string, p: { header: string[]; rows: string[][] }): string;
   keepPreview(key: string | null, a: unknown): boolean;
   previewOf(p: unknown): { caption: string; header: string[]; rows: string[][] };
@@ -101,8 +110,12 @@ interface FormModule {
   ): {
     caption: string;
     columns: string[];
-    rows: { path: string; value: number; changes: (number | null)[]; sweep: boolean }[];
+    rows: SensitivityRow[];
     failed: { path: string; error: string }[];
+  };
+  strongestTable(t: { columns: string[]; rows: SensitivityRow[]; failed: { path: string; error: string }[] }): {
+    header: string[];
+    rows: string[][];
   };
   reachLines(r: unknown): { text: string; row: number | null }[];
   bestLines(r: unknown, a?: unknown): { text: string; row: number | null }[];
@@ -2642,6 +2655,7 @@ test("T2643: the sensitivities sorted by an output, and the parameter each becom
   });
   const json = {
     case: 2,
+    fast: true,
     columns: ["Cm", "CL", "e", "CY"],
     paths: [
       path("D", 1, null, 0.02),
@@ -2655,7 +2669,10 @@ test("T2643: the sensitivities sorted by an output, and the parameter each becom
   const own = { ...sweep("factorial", list).sweep, columns: ["CL", "CD", "Cm"].map((name) => ({ name })) };
   const rowsBy = (column: string, a: unknown) => {
     const got = f.strongestRows({ json }, a, column);
-    assert.strictEqual(got.caption, `${column} in run case 2 changes most with these:`);
+    const starts = `${column} in run case 2 changes most with these`;
+    assert.strictEqual(got.caption, `${starts} (solved fast, equal to round-off):`);
+    const exact = f.strongestRows({ json: { ...json, fast: false } }, a, column);
+    assert.deepStrictEqual(exact, { ...got, caption: `${starts} (each solved exactly):` });
     assert.deepStrictEqual(got.failed, [{ path: "E", error: "no" }]);
     const changes = (r: (typeof got.rows)[number]) =>
       r.changes.map((c) => (c === null ? null : Number(c.toPrecision(12))));
@@ -2679,6 +2696,30 @@ test("T2643: the sensitivities sorted by an output, and the parameter each becom
       ["C.z", 0, [0, 0, 0, 0], false],
     ],
   });
+  // T3384: the whole table for a copy.
+  const short = { columns: ["CL", "CY"], rows: [], failed: [] };
+  const row = { path: "A|x", value: 2, slopes: [-0.5, 0], changes: [-0.01, 0], sweep: true };
+  const undef = { ...row, path: "D", slopes: [null, 0], changes: [null, 0] };
+  const whole = f.strongestTable({ ...short, rows: [row, undef] });
+  const names = "Dimension\tValue\tCL for +1%\td(CL)\tCY for +1%\td(CY)";
+  assert.strictEqual(f.previewText(whole), `${names}\nA|x\t2\t-0.01\t-0.5\t0\t0\nD\t2\t\t\t0\t0\n`);
+  const bad = f.strongestTable({ ...short, rows: [row], failed: [{ path: "E", error: "no\nway" }] });
+  assert.strictEqual(f.previewText(bad), `${names}\tError\nA|x\t2\t-0.01\t-0.5\t0\t0\t\nE\t\t\t\t\t\tno way\n`);
+  assert.strictEqual(
+    f.previewMarkdown(
+      "CL",
+      f.strongestTable({ columns: ["CL"], rows: [{ ...undef, slopes: [null], changes: [null] }], failed: [] }),
+    ),
+    "### CL\n\n| Dimension | Value | CL for +1% | d(CL) |\n| --- | ---: | ---: | ---: |\n| D | 2 |  |  |\n",
+  );
+  // The derivatives are the answer's, the round-off is 0.
+  const slopes = f.strongestRows({ json }, { sweep: own }, "CL").rows.map((r) => [r.path, ...r.slopes]);
+  assert.deepStrictEqual(slopes, [
+    ["A.x", -0.5, 0.1],
+    ["B.y", 0.069, -4],
+    ["C.z", 3, 5],
+    ["D", null, 0.02],
+  ]);
   // Round-off, within its error bound: nothing changes it.
   const side = f.strongestRows({ json }, null, "CY");
   assert.strictEqual(side.caption, "None of these changes CY in run case 2.");

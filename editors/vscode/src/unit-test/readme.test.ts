@@ -1138,3 +1138,46 @@ test("T2589: README names the trim targets", () => {
     ),
   );
 });
+
+test("T3366: README's walk to a yaw damper's gain names the panel's own boxes and the recipe's numbers", async () => {
+  const unix = (file: string) => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+  const repo = path.join(ROOT, "..", "..");
+  const walk = unix(path.join(ROOT, "README.md")).split("**The gain a yaw damper needs:**")[1]?.split("\n**")[0] ?? "";
+  const steps = walk.match(/^\d\. [^]*?(?=\n\d\. |\n\n)/gm) ?? [];
+  assert.equal(steps.length, 5);
+  const panel = unix(path.join(ROOT, "src", "panels", "roots.ts"));
+  const labels = [...panel.matchAll(/<label[^>]*>([^<]+) <(?:select|input)/g)].map((m) => m[1].trim());
+  const { LOWER, STATES, SWEEPS } = (await import(pathToFileURL(path.join(ROOT, "media", "roots.js")).href)) as Record<
+    "LOWER" | "STATES" | "SWEEPS",
+    [string, string][]
+  >;
+  // Every bold name in the steps is a box of the panel, but for the command.
+  const bold = [...steps.join("\n").matchAll(/\*\*([^*]+)\*\*/g)].map((m) => m[1]);
+  assert.deepEqual(bold.slice(0, 1), ["VOLAR: Show Root Locus"]);
+  const boxes = ["sweep", "with", "on", "washout (s)", "servo (s)", "range", "servo (s)", "plot under it"];
+  assert.deepEqual(bold.slice(1), boxes);
+  for (const box of boxes) {
+    assert.ok(labels.includes(box), `${box} is no box of the panel: ${labels.join(", ")}`);
+  }
+  // Every quoted choice is one that its box offers.
+  const quoted = [...steps.join("\n").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(quoted, ["damper's gain", "r (yaw rate)", "damping ratio"]);
+  for (const [i, list] of [SWEEPS, STATES, LOWER].entries()) {
+    assert.ok(
+      list.some(([, title]) => title === quoted[i]),
+      `${quoted[i]} is no choice`,
+    );
+  }
+  // The gains are those of the recipe, which the program's tests check.
+  const recipes = unix(path.join(repo, "docs", "cli-recipes.md"));
+  const gains = steps.join("\n").match(/-0\.\d{4}/g) ?? [];
+  assert.deepEqual(gains, ["-0.0444", "-0.0934"]);
+  for (const gain of gains) {
+    assert.ok(recipes.includes(gain), `the recipe has no ${gain}`);
+  }
+  // The picture is in the repository, at the path its address names.
+  const picture = walk.match(/!\[[^\]]+\]\(https:\/\/raw\.githubusercontent\.com\/KAISHI0424\/VOLAR\/main\/([^)]+)\)/);
+  assert.ok(picture, "the walk has no picture");
+  const png = fs.readFileSync(path.join(repo, ...picture[1].split("/")));
+  assert.equal(png.subarray(1, 4).toString("latin1"), "PNG");
+});

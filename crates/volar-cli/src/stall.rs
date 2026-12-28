@@ -17,7 +17,7 @@ use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
 use volar_cli::modes_json::number;
 use volar_cli::names::no_control;
 use volar_cli::stall_deflections::StallDeflections;
-use volar_cli::stall_table::{StallTable, stall_table};
+use volar_cli::stall_table::{RollWanted, StallTable, stall_table};
 
 use crate::modes::{load_with_run, wanted_cases};
 use crate::polars::design_values;
@@ -48,6 +48,9 @@ pub struct State<'a> {
     /// `--damping` (T3010): the roll damping and the controls' rolling
     /// moments at every angle.
     pub damping: bool,
+    /// `--autorotation` (T3382): the steady roll rates a dropped wing settles
+    /// at, at every angle.
+    pub autorotation: bool,
 }
 
 /// Runs `volar stall`: the table (or JSON) on stdout or into `output`, the
@@ -139,9 +142,14 @@ fn table(
                 list.len()
             )));
         }
-        if state.damping {
+        let option = match (state.damping, state.autorotation) {
+            (true, _) => Some("--damping"),
+            (_, true) => Some("--autorotation"),
+            _ => None,
+        };
+        if let Some(option) = option {
             return Err(Some(format!(
-                "--damping needs one deflection of {name}: the table over {} has no column for it",
+                "{option} needs one deflection of {name}: the table over {} has no column for it",
                 list.len()
             )));
         }
@@ -201,7 +209,10 @@ fn table(
             reynolds,
             point,
             &radians,
-            state.damping,
+            RollWanted {
+                damping: state.damping,
+                autorotation: state.autorotation,
+            },
         )
     };
     let thickness = if state.karman_tsien {
@@ -294,10 +305,13 @@ fn table(
     if let Some(note) = table.roll_note() {
         eprintln!("volar stall: warning: {note}");
     }
+    if let Some(note) = table.spin_note(state.alphas) {
+        eprintln!("volar stall: warning: {note}");
+    }
     for note in critical_notes_of(&table) {
         eprintln!("volar stall: warning: at the largest CL, {note}");
     }
-    for line in table.summary(mesh) {
+    for line in table.summary(mesh).into_iter().chain(table.spin_summary()) {
         eprintln!("volar stall: {line}");
     }
     Ok(match table.failed() {

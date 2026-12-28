@@ -60,6 +60,7 @@ fn a_trimmed_sensitivity_is_the_difference_of_two_trims() {
             &[("WING.section2.chord".to_string(), Some(h))],
             None,
             AxisOptions::default(),
+            false,
         )
         .unwrap()
         .remove(0);

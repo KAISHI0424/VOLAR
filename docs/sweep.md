@@ -507,7 +507,7 @@ trim` names them). Each strip's Reynolds number comes from the base run case's
 velocity and density and the strip's chord at that point, so a swept `Mach`
 leaves it as it is; the run case needs a positive velocity. The mode columns
 are `volar modes --polars`'. A base case that needs no trim goes through EXEC
-too, and `fast` has no effect. Tests: `crates/volar-cli/tests/sweep_polars.rs`.
+too, and `fast` counts for the sensitivities alone. Tests: `crates/volar-cli/tests/sweep_polars.rs`.
 
 ### Strips past their critical Mach number
 
@@ -911,6 +911,17 @@ above. Tests: `geomsens.rs` (the balance holds, and the chain rule through
 alpha and the elevator) and `crates/volar-cli/tests/trimmed_sensitivities.rs`
 (the difference of two `volar trim --json` runs on edited files).
 
+With `fast` (T3386) the three functions take the sides of a dimension that
+moves at most half of the vortices (a section's chord, a tail's place) from
+the factors of the unedited model's matrix, as `Prepared::with_moved_fast`
+does, instead of factoring each side's own; a path's later sides also change
+the matrices of the one before instead of copying the model's, and all
+right-hand sides are solved together. The numbers
+equal the exact ones to rounding, which the stated bounds hold; without
+`fast` they are bit for bit those of a new setup. Tests:
+`crates/volar-aero/tests/geomsens_fast.rs` (every shape dimension of
+vanilla, bd and supra, and bd trimmed).
+
 The `[output]` key `sensitivities` (T804, plan B6c) lists model paths;
 the CSV then has, after the output columns, a column `d(COLUMN)/d(PATH)`
 for each path and each output column, path by path. Each cell is
@@ -926,7 +937,9 @@ When the base case trims, each side is trimmed again (T2602,
 `geomsens::trimmed_sensitivities`), so a column's derivative is that of
 the balanced airplane, and the trimmed variables get columns of their own,
 `d(trim(alpha))/d(PATH)`, after the last ones and before `error`
-(`crates/volar-aero/tests/sweep_trimmed.rs`).
+(`crates/volar-aero/tests/sweep_trimmed.rs`). The points themselves are
+always trimmed exactly; the sweep's `fast` gives the sensitivities alone the
+fast sides (T3395).
 
 Two more keys choose the steps (T1559). `sensitivity_steps` lists one
 positive step per path, in the paths' order and units, instead of the
@@ -953,7 +966,10 @@ output columns are left out. Each path is a row with its value and step,
 then for every column its derivative and error bound, `d(CL)` and
 `bound(CL)`: `estimated_sensitivities` to the tolerance `--tol` (without
 it the file's `sensitivity_tol`, or 1e-6), or `trimmed_sensitivities` when
-the case trims. A path that the file lists with a step in
+the case trims. Both take the fast sides above, equal to the exact ones to
+rounding, unless `--exact` or `fast = false` in the file asks for every side
+solved anew (T3387; `--fast` overrides the file, and `--json` says which in
+`fast`). A path that the file lists with a step in
 `sensitivity_steps` starts from that step (T2607). A path whose
 sides can't be solved keeps its row, with the reason in `error`, and the
 command's exit code is 1

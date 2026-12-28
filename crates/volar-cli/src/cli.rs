@@ -1511,8 +1511,10 @@ pub enum Command {
         targets: TrimArgs,
         /// A variable and its values: alpha or beta (degrees), wx, wy or wz
         /// (the rotation rate in geometry axes, per unit speed and length),
-        /// mach, xref, or a control's name (degrees); give one --vary per
-        /// variable, the first changing slowest
+        /// mach, xref, a control's name (degrees) or a design variable's
+        /// (its own unit; the run case is trimmed once, with --design's
+        /// values, and the table has a column gK for the file's K-th); give
+        /// one --vary per variable, the first changing slowest
         #[arg(
             long,
             value_name = "VAR=FROM:TO:COUNT",
@@ -1522,8 +1524,9 @@ pub enum Command {
         vary: Vec<(String, Sweep)>,
         /// Instead of --vary, solve the states a table written by volar
         /// grid lists (their alpha, beta, rotation rate and deflections,
-        /// and their Mach numbers if the table has a mach column; else the
-        /// Mach number is the run case's, as is the reference point)
+        /// their Mach numbers if the table has a mach column and their
+        /// design variables if it has a gK column; else the Mach number is
+        /// the run case's, as is the reference point)
         #[arg(long, value_name = "TABLE.csv", conflicts_with = "vary")]
         states: Option<PathBuf>,
         /// Solve the states in batches with a shared setup (equal to
@@ -2232,6 +2235,14 @@ pub enum Command {
         /// airplane (iYsym 0)
         #[arg(long)]
         damping: bool,
+        /// Add the steady roll rate p'b/2V that a dropped wing settles at
+        /// (autorotation), at every angle, for the right wing dropped and for
+        /// the left, and the rate from which the roll drives itself; no
+        /// value where every roll dies out. Quasi-steady: a steady roll at a
+        /// constant angle, without a section's stall lag or a yaw rate. For
+        /// a whole airplane (iYsym 0)
+        #[arg(long)]
+        autorotation: bool,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE")]
@@ -2373,8 +2384,11 @@ pub enum Command {
         /// derivative and its error bound. A case that trims is trimmed
         /// again on each side, and its trimmed variables follow. The word
         /// all takes every path of the model, and shape those that change
-        /// the airplane's shape (not the references, spacings or gains)
-        #[arg(long, value_name = "PATH,...", value_delimiter = ',', conflicts_with_all = ["summary", "dry_run", "rerun_failed", "failed_parameters", "fast", "exact", "progress", "parquet", "no_summary"])]
+        /// the airplane's shape (not the references, spacings or gains).
+        /// A path that moves few of the vortices is solved from the
+        /// unedited model's factors, equal to round-off; --exact, or
+        /// fast = false in the file, solves every one anew
+        #[arg(long, value_name = "PATH,...", value_delimiter = ',', conflicts_with_all = ["summary", "dry_run", "rerun_failed", "failed_parameters", "progress", "parquet", "no_summary"])]
         sensitivities: Vec<String>,
         /// With --sensitivities: halve each path's step until every error
         /// bound is within this fraction of its output (at most 8 times);

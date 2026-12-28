@@ -1682,6 +1682,10 @@ suite("results panel", () => {
         editor.edit((e) => e.replace(editor.document.lineAt(25).range, line.text.replace("1.0", text)));
       for (let k = 0, apart = Infinity; apart >= AUTORUN_DELAY_MS - 50; k++) {
         assert.ok(k < 5, `the saves came ${apart} ms apart`);
+        if (k > 0) {
+          // A second re-run of the time before may not be over yet: this one ends it.
+          await vscode.commands.executeCommand("volar.runCase", uri, 2);
+        }
         runs.length = 1;
         saves.length = 0;
         await chord("1.2");

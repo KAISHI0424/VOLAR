@@ -19,6 +19,10 @@
 //! - T957: `--states TABLE.csv` re-solves a table written by `volar grid`
 //!   byte for byte; malformed or foreign tables give exact errors;
 //!   `--states` with `--vary` is refused.
+//! - T3379: `--vary` of a design variable (testdes, supra): each row equals,
+//!   bit for bit, that of the same state solved with `--design NAME=VALUE`;
+//!   one setup; the table's `gK` columns read back by `--states`; a name that
+//!   a control has too is the control's, with a warning; exact refusals.
 //! - T953: `--timing` names the states and the setups `solve_grid` counts
 //!   (2 on the fast path for plane's 2 Mach x 2 xref values, 4 without),
 //!   then the stages; stdout is unchanged byte for byte.
@@ -592,5 +596,290 @@ fn states_from_a_table() {
     let out = volar(&dir, &[p, "--states", t, "--vary", "alpha=0:1:2"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A CSV's columns without the design variables' `gK`, and those columns.
+fn split_designs(csv: &str) -> (String, Vec<Vec<String>>) {
+    let mut lines = csv.lines();
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let is_design: Vec<bool> = head
+        .iter()
+        .map(|c| {
+            c.strip_prefix('g')
+                .is_some_and(|k| k.parse::<usize>().is_ok())
+        })
+        .collect();
+    let mut plain = String::new();
+    let mut designs = Vec::new();
+    for line in csv.lines() {
+        let cells: Vec<&str> = line.split(',').collect();
+        assert_eq!(cells.len(), head.len());
+        let of = |design: bool| -> Vec<&str> {
+            cells
+                .iter()
+                .zip(&is_design)
+                .filter(|(_, d)| **d == design)
+                .map(|(c, _)| *c)
+                .collect()
+        };
+        plain.push_str(&of(false).join(","));
+        plain.push('\n');
+        designs.push(of(true).iter().map(|c| (*c).to_string()).collect());
+    }
+    (plain, designs)
+}
+
+/// A sample, the design variable that varies, its column and values, the other
+/// axis and the options.
+type VaryDesign<'a> = (&'a str, &'a str, &'a str, &'a [f64], &'a str, &'a [&'a str]);
+
+/// T3379: design variables among the axes.
+#[test]
+fn design_variables_vary() {
+    let dir = scratch("vary-designs");
+    let cases: [VaryDesign; 4] = [
+        (
+            "testdes",
+            "Des2",
+            "g2",
+            &[-3.0, 0.0, 3.0],
+            "alpha=0:4:2",
+            &[],
+        ),
+        (
+            "testdes",
+            "Des5",
+            "g5",
+            &[-1.0, 1.0],
+            "beta=0:5:2",
+            &["--derivatives", "--printed-moments", "--design", "Des1=2"],
+        ),
+        (
+            "supra",
+            "twist",
+            "g1",
+            &[-2.0, 2.0],
+            "elevator=-3:3:2",
+            &["-q"],
+        ),
+        (
+            "supra",
+            "twist",
+            "g1",
+            &[-2.0, 2.0],
+            "mach=0:0.3:2",
+            &["-q", "--trailing-legs"],
+        ),
+    ];
+    for (k, (sample, name, column, values, other, options)) in cases.into_iter().enumerate() {
+        let avl = runs_dir().join(format!("{sample}.avl"));
+        let avl = avl.to_str().unwrap();
+        let (from, to, n) = (values[0], values[values.len() - 1], values.len());
+        let range = format!("{name}={from}:{to}:{n}");
+        let mut args = vec![avl, "--vary", &range, "--vary", other];
+        args.extend(options);
+        let out = volar(&dir, &args);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let csv = String::from_utf8(out.stdout).unwrap();
+        let (plain, designs) = split_designs(&csv);
+        assert_eq!(designs[0], [column]);
+        assert_eq!(designs.len(), 1 + 2 * n);
+        // The states of one value, as a table without the design's column.
+        let lines: Vec<&str> = plain.lines().collect();
+        for (i, value) in values.iter().enumerate() {
+            let rows = &lines[1 + 2 * i..][..2];
+            for d in &designs[1 + 2 * i..][..2] {
+                assert_eq!(d[0].parse::<f64>().unwrap().to_bits(), value.to_bits());
+            }
+            let table = dir.join(format!("s{k}-{i}.csv"));
+            let want = format!("{}\n{}\n{}\n", lines[0], rows[0], rows[1]);
+            std::fs::write(&table, &want).unwrap();
+            let one = format!("--design={name}={value}");
+            let mut args = vec![avl, "--states", table.to_str().unwrap(), &one];
+            args.extend(options);
+            let alone = volar(&dir, &args);
+            assert!(alone.status.success());
+            assert_eq!(
+                String::from_utf8(alone.stdout).unwrap(),
+                want,
+                "{sample} {name}={value}"
+            );
+        }
+        // The rows of two values differ, or the test shows nothing.
+        let outputs = |line: &str| {
+            line.split(',')
+                .skip(9)
+                .map(String::from)
+                .collect::<Vec<_>>()
+        };
+        assert_ne!(outputs(lines[1]), outputs(lines[3]));
+        // The table read back gives itself.
+        let table = dir.join(format!("t{k}.csv"));
+        std::fs::write(&table, &csv).unwrap();
+        let mut args = vec![avl, "--states", table.to_str().unwrap()];
+        args.extend(options);
+        let again = volar(&dir, &args);
+        assert_eq!(String::from_utf8(again.stdout).unwrap(), csv);
+        // The fast path is close and has the same columns.
+        let mut args = vec![avl, "--vary", &range, "--vary", other, "--fast"];
+        args.extend(options);
+        let fast = String::from_utf8(volar(&dir, &args).stdout).unwrap();
+        for (a, b) in csv.lines().zip(fast.lines()) {
+            for (a, b) in a.split(',').zip(b.split(',')) {
+                match (a.parse::<f64>(), b.parse::<f64>()) {
+                    (Ok(a), Ok(b)) => assert!((a - b).abs() <= 1e-10 * a.abs().max(1.0), "{a} {b}"),
+                    _ => assert_eq!(a, b),
+                }
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3379: the columns come in the file's order whatever that of the axes is,
+/// `--vary` goes before `--design`'s value of the same variable, all states
+/// share one setup, and the JSON has the CSV's numbers.
+#[test]
+fn several_design_variables() {
+    let args = [
+        "testdes.avl",
+        "--vary",
+        "Des4=0:1:2",
+        "--vary",
+        "Des1=2:4:3",
+    ];
+    let csv = table(&args);
+    let (_, designs) = split_designs(&csv);
+    assert_eq!(designs[0], ["g1", "g4"]);
+    let got: Vec<[f64; 2]> = designs[1..]
+        .iter()
+        .map(|d| [d[0].parse().unwrap(), d[1].parse().unwrap()])
+        .collect();
+    let want = [
+        [2.0, 0.0],
+        [3.0, 0.0],
+        [4.0, 0.0],
+        [2.0, 1.0],
+        [3.0, 1.0],
+        [4.0, 1.0],
+    ];
+    assert_eq!(got, want);
+    let mut with = args.to_vec();
+    with.push("--design=Des4=7");
+    assert_eq!(table(&with), csv);
+    with[5] = "--design=Des5=7";
+    assert_ne!(table(&with), csv);
+    let mut timed = args.to_vec();
+    timed.push("--timing");
+    let out = volar(&runs_dir(), &timed);
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(
+        err.contains("volar grid: case 1: 6 states, 1 factorized setup\n"),
+        "{err}"
+    );
+    let mut json = args.to_vec();
+    json.push("--json");
+    let v: serde_json::Value = serde_json::from_str(&table(&json)).unwrap();
+    assert_eq!(v["designs"], serde_json::json!(["Des1", "Des4"]));
+    for (row, want) in v["rows"].as_array().unwrap().iter().zip(want) {
+        assert_eq!(row["deldes"], serde_json::json!(want));
+    }
+    // Without such an axis neither key nor column.
+    let v = table(&[
+        "testdes.avl",
+        "--vary",
+        "alpha=0:1:2",
+        "--design=Des1=2",
+        "--json",
+    ]);
+    assert!(!v.contains("designs") && !v.contains("deldes"), "{v}");
+}
+
+/// T3379: refusals, and a name that is a control's and a design variable's.
+#[test]
+fn names_of_design_variables() {
+    let refused = |args: &[&str], dir: &Path| {
+        let out = volar(dir, args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(out.stdout.is_empty());
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let list = "vary alpha, beta, wx, wy, wz, mach, xref, a control or a design variable of";
+    assert_eq!(
+        refused(&["testdes.avl", "--vary", "des2=0:1:2"], &runs_dir()),
+        format!(
+            "volar grid: --vary: no control or design variable is named \"des2\"; {list} \
+             testdes.avl (it has none; its design variables: Des1, Des2, Des3, Des4, Des5); did \
+             you mean `Des2`?\n"
+        )
+    );
+    assert_eq!(
+        refused(&["supra.avl", "--vary", "slat=0:1:2"], &runs_dir()),
+        format!(
+            "volar grid: --vary: no control or design variable is named \"slat\"; {list} \
+             supra.avl (its controls: flap, aileron, elevator, rudder; its design variables: \
+             twist)\n"
+        )
+    );
+    let dir = scratch("design-names");
+    // A table with a design variable that the configuration doesn't have.
+    let csv = table(&["testdes.avl", "--vary", "Des5=0:1:2"]);
+    std::fs::write(dir.join("t.csv"), &csv).unwrap();
+    for (n, plural) in [(4, "s"), (1, "")] {
+        let mut text = std::fs::read_to_string(runs_dir().join("testdes.avl")).unwrap();
+        for k in n + 1..=5 {
+            text = text.replace(&format!("Des{k} "), "Des1 ");
+        }
+        std::fs::write(dir.join("few.avl"), text).unwrap();
+        assert_eq!(
+            refused(&["few.avl", "--states", "t.csv"], &dir),
+            format!(
+                "volar grid: t.csv: it has a column g5, few.avl has {n} design variable{plural}\n"
+            )
+        );
+    }
+    // Headers that no table has.
+    for bad in ["g0", "g", "gx", "g+5", "g05"] {
+        std::fs::write(
+            dir.join("bad.csv"),
+            csv.replacen(",g5,", &format!(",{bad},"), 1),
+        )
+        .unwrap();
+        assert_eq!(
+            refused(&["few.avl", "--states", "bad.csv"], &dir),
+            "volar grid: bad.csv: the first line is not a sweep table header\n",
+            "{bad}"
+        );
+    }
+    // The name of a control and of a design variable: the control's, and a
+    // warning says so.
+    let text = std::fs::read_to_string(runs_dir().join("testdes.avl")).unwrap();
+    let both = text.replacen(
+        "DESIGN\nDes1 1.0",
+        "DESIGN\nDes1 1.0\nCONTROL\nDes1 1.0 0.7 0 0 0 1",
+        1,
+    );
+    let both = both.replacen(
+        "DESIGN\r\nDes1 1.0",
+        "DESIGN\nDes1 1.0\nCONTROL\nDes1 1.0 0.7 0 0 0 1",
+        1,
+    );
+    assert_ne!(both, text);
+    std::fs::write(dir.join("both.avl"), both).unwrap();
+    let out = volar(&dir, &["both.avl", "--vary", "Des1=0:1:2"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    let warning = "volar grid: warning: Des1 is a control and a design variable of both.avl; \
+                   --vary turns the control\n";
+    assert_eq!(err.matches(warning).count(), 1, "{err}");
+    let (_, designs) = split_designs(&String::from_utf8(out.stdout).unwrap());
+    assert!(designs.iter().all(Vec::is_empty));
+    let out = volar(&dir, &["both.avl", "--vary", "Des1=0:1:2", "--quiet"]);
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("Des1 is a control"));
     std::fs::remove_dir_all(&dir).unwrap();
 }

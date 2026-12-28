@@ -34,19 +34,26 @@ fn measured<T>(f: impl FnOnce() -> T) -> (Option<[usize; 2]>, T) {
 }
 
 #[test]
-fn a_setup_holds_72_bytes_per_pair_of_vortices() {
+fn a_setup_holds_64_bytes_per_pair_of_vortices() {
     let path = runs_dir().join("b737.avl");
     let case = volar_io::case::load(&path).unwrap();
     let mesh = Mesh::from_avl(&case.avl, &runs_dir(), false).unwrap();
     let pairs = mesh.vortices.len().pow(2);
     let xyz = case.avl.header.xyz_ref;
+    // T3399: each thread keeps about 1 MB for the matrix products it takes
+    // part in; those are no setup's.
+    let n = 700_usize;
+    let rows: Vec<f64> = (0..n * n)
+        .map(|k| 1.0 / (1 + (k / n).abs_diff(k % n)) as f64)
+        .collect();
+    volar_aero::linsolve::Lu::from_rows(n, &rows).unwrap();
     let (held, setup) = measured(|| Prepared::new(&case.avl, &mesh, 0.0, xyz, xyz).unwrap());
     let memory = setup.memory();
     assert_eq!(memory.velocities, 48 * pairs);
     assert_eq!(memory.aic, 8 * pairs);
-    assert_eq!(memory.lu, 16 * pairs);
-    assert_eq!(memory.total(), 72 * pairs);
-    assert_eq!(memory.total() / 1_000_000, 163);
+    assert_eq!(memory.lu, 8 * pairs);
+    assert_eq!(memory.total(), 64 * pairs);
+    assert_eq!(memory.total() / 1_000_000, 144);
     eprintln!("a setup: {held:?}");
     if let Some([held, _]) = held {
         let part = held as f64 / memory.total() as f64;
@@ -98,7 +105,7 @@ fn a_setup_holds_72_bytes_per_pair_of_vortices() {
     drop(results);
 
     // T2814: over eight Mach numbers each thread builds a setup of its own,
-    // which holds only the AIC and its factors (a third of a setup) while it is
+    // which holds only the AIC and its factors (a quarter of a setup) while it is
     // built, and none of the matrices after. The rest of the peak is the
     // results, too much beside the setups of a few threads.
     let points: Vec<_> = (0..8)

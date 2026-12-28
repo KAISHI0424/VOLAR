@@ -2011,8 +2011,9 @@ fn mesh_shape(mesh: &Mesh) -> [usize; 6] {
 /// A fingerprint of the whole mesh (every vortex, strip, surface, body
 /// and body node, numbers by their exact values, `-0` apart from `0`), so
 /// a kept setup is not used for a moved surface of the same size. It
-/// hashes the mesh's `Debug` text, which prints every `f64` so that it
-/// reads back to the same bits.
+/// hashes the bits of the vortices' numbers, and of everything else the
+/// `Debug` text, which prints every `f64` so that it reads back to the same
+/// bits (the vortices' text took 8 ms on b737, T3387).
 fn mesh_fingerprint(mesh: &Mesh) -> u64 {
     use std::fmt::Write as _;
     use std::hash::Hasher as _;
@@ -2036,7 +2037,10 @@ fn mesh_fingerprint(mesh: &Mesh) -> u64 {
     } = mesh;
     let mut feed = Feed(std::hash::DefaultHasher::new());
     let counts = (n_controls, n_designs);
-    write!(feed, "{counts:?} {strips:?} {vortices:?} {body_nodes:?}").expect("hashing never fails");
+    write!(feed, "{counts:?} {strips:?} {body_nodes:?}").expect("hashing never fails");
+    for vortex in vortices {
+        hash_vortex(vortex, &mut feed.0);
+    }
     for surface in surfaces {
         let mut s = surface.clone();
         s.name.clear();
@@ -2048,6 +2052,70 @@ fn mesh_fingerprint(mesh: &Mesh) -> u64 {
         write!(feed, "{b:?}").expect("hashing never fails");
     }
     feed.0.finish()
+}
+
+/// Every number of `v`, for [`mesh_fingerprint`].
+fn hash_vortex(v: &volar_geom::mesh::VortexElement, to: &mut std::hash::DefaultHasher) {
+    use std::hash::Hash as _;
+    // Without `..`: a new field must be hashed too.
+    let volar_geom::mesh::VortexElement {
+        left,
+        right,
+        center,
+        control_point,
+        source_point,
+        dx,
+        strip_chord,
+        slope_vortex,
+        slope_control,
+        normal_control,
+        normal_vortex,
+        control_gain,
+        normal_control_d,
+        normal_vortex_d,
+        normal_control_g,
+        normal_vortex_g,
+        component,
+        enforce_flow_tangency,
+        sees_freestream,
+        aft_nodes,
+    } = v;
+    let bits = |p: &Vec3| [p.x, p.y, p.z].map(f64::to_bits);
+    [
+        left,
+        right,
+        center,
+        control_point,
+        source_point,
+        normal_control,
+        normal_vortex,
+    ]
+    .map(bits)
+    .hash(to);
+    [dx, strip_chord, slope_vortex, slope_control]
+        .map(|x| x.to_bits())
+        .hash(to);
+    // A list's length first, so that no two lists run together.
+    control_gain.len().hash(to);
+    control_gain.iter().for_each(|x| x.to_bits().hash(to));
+    for list in [
+        normal_control_d,
+        normal_vortex_d,
+        normal_control_g,
+        normal_vortex_g,
+    ] {
+        list.len().hash(to);
+        list.iter().for_each(|p| bits(p).hash(to));
+    }
+    (component, enforce_flow_tangency, sees_freestream).hash(to);
+    for volar_geom::mesh::AftNode {
+        xy: [x, y],
+        z_lower,
+        z_upper,
+    } in aft_nodes
+    {
+        [x, y, z_lower, z_upper].map(|x| x.to_bits()).hash(to);
+    }
 }
 
 /// What the solver chain builds before it knows the state: the influence
@@ -2164,13 +2232,19 @@ impl<'a> Moved<'a> {
         use std::sync::Arc;
         // The velocities have no normal in them: a twist leaves them.
         let displaced = crate::aic::displaced_vortices(old, mesh, &changed);
-        if !displaced.is_empty() {
+        // T3389: a setup of `Prepared::for_one_state` holds none.
+        let held = mats.n == mesh.vortices.len();
+        if held && !displaced.is_empty() {
             let mats = Arc::make_mut(&mut mats);
             crate::velsum::update_velocity_matrices(mats, mesh, beta, planes, core, &displaced);
         }
         if !changed.is_empty() {
             let aic = Arc::make_mut(&mut aic);
-            crate::aic::update_aic_from(aic, mesh, &mats.at_control, &changed);
+            if held {
+                crate::aic::update_aic_from(aic, mesh, &mats.at_control, &changed);
+            } else {
+                crate::aic::update_aic(aic, mesh, beta, planes, core, &changed);
+            }
         }
         Self {
             aic,
@@ -2208,7 +2282,8 @@ impl Prepared {
     /// memory (T2826): for [`Prepared::solve`] of one state, which then sums
     /// them row by row ([`crate::velsum::velsum_once`]) with the same bits.
     /// Nothing else may be asked of it, so it stays in this crate (T2829:
-    /// [`crate::convergence::Doubled`] solves several states from one).
+    /// [`crate::convergence::Doubled`] solves several states from one), but
+    /// [`Prepared::into_moved`], which gives one of the same kind (T3389).
     pub(crate) fn for_one_state(
         file: &AvlFile,
         mesh: &Mesh,
@@ -2388,10 +2463,12 @@ impl Prepared {
     pub fn into_moved(self, old: &Mesh, file: &AvlFile, mesh: &Mesh) -> Result<Self, SolveError> {
         let (mach, xyz_ref, body_ref) = (self.mach, self.xyz_ref, self.body_ref);
         let forces = self.forces;
+        let one_state = self.mats.n != self.aic.n;
         match self.into_moved_matrices(old, file, mesh) {
             Some(m) => Self::build(
                 file, mesh, mach, xyz_ref, body_ref, m.aic, m.mats, m.factors,
             ),
+            None if one_state => Self::for_one_state(file, mesh, mach, xyz_ref, body_ref),
             None => Self::new(file, mesh, mach, xyz_ref, body_ref),
         }
         .map(|p| p.with_force_options(forces))
@@ -2690,10 +2767,14 @@ impl Prepared {
     /// full on first use and its AIC matrix is singular (its unit
     /// solutions were solved, so this does not happen in practice).
     pub fn lu(&self) -> &crate::linsolve::Lu {
-        self.lu.get_or_init(|| {
-            crate::linsolve::Lu::from_rows(self.aic.n, &self.aic.matrix)
-                .expect("the moved AIC matrix factors")
-        })
+        if self.lu.get().is_none() {
+            // Not inside the lock: a thread that waits for the others in the
+            // factorization may take up work that asks for this one (T3399).
+            let lu = crate::linsolve::Lu::from_rows(self.aic.n, &self.aic.matrix)
+                .expect("the moved AIC matrix factors");
+            let _ = self.lu.set(lu);
+        }
+        self.lu.get().expect("just set")
     }
 
     /// The unit solution of flow unit `u` (`GAM_U`: 0, 1, 2 the
@@ -3050,6 +3131,14 @@ impl Prepared {
     pub fn unit_velocities(&self) -> &crate::velsum::UnitVelocities {
         self.unit_v
             .get_or_init(|| crate::velsum::unit_velocities(&self.mats, &self.unit_solutions()))
+    }
+
+    /// [`Prepared::unit_velocities`] built now, through the matrix library's
+    /// products (T3387) and at the bound legs only: the loads are equal to
+    /// rounding, for the sides of a sensitivity.
+    pub(crate) fn build_unit_velocities_blocked(&self) {
+        let build = || crate::velsum::unit_velocities_blocked(&self.mats, &self.unit_solutions());
+        self.unit_v.get_or_init(build);
     }
 
     fn unit_solutions(&self) -> crate::unit::UnitSolutions {
@@ -3696,6 +3785,80 @@ pub use crate::sfforc::StripPolarFn;
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    /// T3387: a mesh's fingerprint follows every number of a vortex, to the
+    /// last bit, and the names not at all.
+    #[test]
+    fn the_fingerprint_follows_every_number() {
+        use volar_geom::mesh::VortexElement as V;
+        let dir = volar_testdata::runs_dir();
+        let text = std::fs::read_to_string(dir.join("supra.avl")).unwrap();
+        let file = volar_io::avl::parse_avl(&text).unwrap();
+        let mesh = Mesh::from_avl(&file, &dir, false).unwrap();
+        let own = mesh_fingerprint(&mesh);
+        assert_eq!(own, mesh_fingerprint(&mesh.clone()));
+        let next = |x: &mut f64| *x = f64::from_bits(x.to_bits() ^ 1);
+        let numbers: [fn(&mut V) -> &mut f64; 30] = [
+            |v| &mut v.left.x,
+            |v| &mut v.left.y,
+            |v| &mut v.left.z,
+            |v| &mut v.right.y,
+            |v| &mut v.center.z,
+            |v| &mut v.control_point.x,
+            |v| &mut v.source_point.y,
+            |v| &mut v.dx,
+            |v| &mut v.strip_chord,
+            |v| &mut v.slope_vortex,
+            |v| &mut v.slope_control,
+            |v| &mut v.normal_control.x,
+            |v| &mut v.normal_control.y,
+            |v| &mut v.normal_control.z,
+            |v| &mut v.normal_vortex.x,
+            |v| &mut v.control_gain[0],
+            |v| &mut v.control_gain[1],
+            |v| &mut v.normal_control_d[0].x,
+            |v| &mut v.normal_control_d[1].z,
+            |v| &mut v.normal_vortex_d[0].y,
+            |v| &mut v.normal_control_g[0].x,
+            |v| &mut v.normal_vortex_g[0].z,
+            |v| &mut v.aft_nodes[0].xy[0],
+            |v| &mut v.aft_nodes[0].xy[1],
+            |v| &mut v.aft_nodes[0].z_lower,
+            |v| &mut v.aft_nodes[0].z_upper,
+            |v| &mut v.aft_nodes[1].xy[0],
+            |v| &mut v.aft_nodes[1].xy[1],
+            |v| &mut v.aft_nodes[1].z_lower,
+            |v| &mut v.aft_nodes[1].z_upper,
+        ];
+        let mut seen = vec![own];
+        let mut other = |change: &dyn Fn(&mut Mesh)| {
+            let mut m = mesh.clone();
+            change(&mut m);
+            let f = mesh_fingerprint(&m);
+            assert!(!seen.contains(&f), "change {}", seen.len());
+            seen.push(f);
+        };
+        for number in numbers {
+            other(&|m| next(number(&mut m.vortices[7])));
+        }
+        other(&|m| m.vortices[7].component += 1);
+        other(&|m| m.vortices[7].enforce_flow_tangency ^= true);
+        other(&|m| m.vortices[7].sees_freestream ^= true);
+        // The same numbers in other lists or places.
+        other(&|m| m.vortices.swap(7, 8));
+        other(&|m| {
+            let last = m.vortices[7].normal_control_d.pop().unwrap();
+            m.vortices[7].normal_vortex_d.insert(0, last);
+        });
+        other(&|m| next(&mut m.strips[3].chord));
+        other(&|m| next(&mut m.body_nodes[2].radius));
+        other(&|m| m.surfaces[0].reflected ^= true);
+        other(&|m| next(&mut m.bodies[0].length));
+        let mut named = mesh.clone();
+        named.surfaces[0].name = "another".into();
+        named.bodies[0].name = "another".into();
+        assert_eq!(own, mesh_fingerprint(&named));
+    }
 
     #[test]
     fn the_largest_residual_keeps_a_nan() {

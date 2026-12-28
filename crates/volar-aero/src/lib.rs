@@ -173,6 +173,7 @@
 //! ```
 
 pub mod aic;
+pub mod autorotation;
 pub mod bdforc;
 pub mod body;
 pub mod body_setup;
@@ -198,6 +199,7 @@ pub mod lattice;
 pub mod linsolve;
 pub mod listings;
 pub mod loads;
+mod lu_factor;
 pub mod mach;
 pub mod modeanim;
 pub mod modeinputs;

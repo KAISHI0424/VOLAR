@@ -134,6 +134,80 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "steady_roll": {
+      "type": "object",
+      "properties": {
+        "rate": {
+          "description": "The p'b/2V the wing settles at, positive for the right wing down; null when every roll dies out or no steady rate was found",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from": {
+          "description": "The p'b/2V from which the roll drives itself, to 0.01: 0, or what a gust or a wing drop has to give first; null when none does up to the search's end",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "moment": {
+          "description": "The rolling moment coefficient at the rate: zero, or its value just before it jumps through zero where a strip stalls at that very rate",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Clp": {
+          "description": "The roll damping at the rate, negative; null where the moment jumps through zero",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to": {
+          "description": "The largest p'b/2V whose state was solved, 0.5 at most",
+          "$ref": "#/$defs/number"
+        },
+        "message": {
+          "description": "Why the search ended before 0.5: the next state has no solution, or a strip leaves its polar",
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "rate",
+        "from",
+        "moment",
+        "Clp",
+        "to",
+        "message"
+      ],
+      "additionalProperties": false
+    },
     "number": {
       "oneOf": [
         {
@@ -249,6 +323,30 @@
               }
             ]
           }
+        },
+        "autorotation": {
+          "description": "Only with --autorotation (T3382): the steady roll about the stability axis that a dropped wing settles at, quasi-steady, with the right wing dropped and with the left; null without a solution",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "right": {
+                  "$ref": "#/$defs/steady_roll"
+                },
+                "left": {
+                  "$ref": "#/$defs/steady_roll"
+                }
+              },
+              "required": [
+                "right",
+                "left"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "message": {
           "description": "Why the state has no solution",

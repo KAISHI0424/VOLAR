@@ -902,6 +902,7 @@ schema is `docs/schema/grid.schema.json`. For `test.avl` with
 | `run` | string or null | The `.run` file read, or null without one (AVL's default case) |
 | `case` | integer | The run case whose state the grid varies, from 1 |
 | `controls` | array | The control names, in the order of each row's `delcon` |
+| `designs` | array | Only when `--vary` names a design variable, or the table of `--states` has its column (T3379): those design variables, in the order of each row's `deldes` |
 | `derivatives` | boolean | Whether the solved rows carry `derivatives` (`--derivatives`) |
 | `rows` | array | One object per state, in the CSV's order (the first `--vary` slowest) |
 | `polars` | string | Only with `--polars FILE` (T1113): the side file as given; the outputs then hold the section polars' drag and moments |
@@ -919,7 +920,9 @@ geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),
 else null) and `error` (the state's error text, else null). With `--vary
 mach` (or `--states` with a table that has the column) each row also holds
 `mach`, the state's Mach number, as the CSV's `mach` column after `wz`
-(T1368). With `--printed-moments` (T2596) each row also holds
+(T1368); with `designs`, `deldes`, the state's value of each of them, as the
+CSV's `gK` columns after the controls' (`K` the variable's number in the
+`.avl` file, T3379). With `--printed-moments` (T2596) each row also holds
 `printed_moments`: the roll and yaw moments with the signs AVL prints,
 `Cl_std` and `Cn_std` in body axes (`volar solve --json`'s `Cl` and `Cn`)
 and `Cl_stab` and `Cn_stab` in stability axes (its `Cl'` and `Cn'`); null
@@ -1020,7 +1023,16 @@ the nearest solution found), `warning` (past a strip's largest lift, which of
 several possible solutions this is, else null) and `message`. With `--damping`
 (T3010) also `Clp`, the roll damping about the stability axis, and `Cl_d`, an
 object of each control's rolling moment per degree (without the controls that
-have a flap table); null and an object of nulls without a solution. A state without a solution has its
+have a flap table); null and an object of nulls without a solution. With
+`--autorotation` (T3382) also `autorotation`, the steady rolls a dropped wing
+settles at, null without a solution and otherwise an object of `right` and
+`left`, the side that drops. Each holds `rate`, the steady p'b/2V, positive for
+the right wing down, and `from`, the one from which the roll drives itself (both
+null when every roll dies out, `rate` alone when no steady one was found);
+`moment`, the rolling moment there, zero or its value just before it jumps
+through zero; `Clp`, the roll damping there, null at such a jump; `to`, the
+largest p'b/2V whose state was solved, 0.5 at most; and `message`, why the
+search ended before that, else null. A state without a solution has its
 reason in `message` and null for the others but `alpha` and `CL_lattice`; the
 exit code is then 1, with the object still written.
 
@@ -1211,13 +1223,14 @@ file's base run case change with model paths (docs/sweep.md,
 `tests/data/sweepfile` sweep and `Sref`:
 
 ```json
-{"case":1,"columns":["Alpha","CL",...],"paths":[{"bounds":{"Alpha":...},"derivatives":{"Alpha":...},"error":null,"path":"Sref","relative_error":...,"step":...,"value":...}]}
+{"case":1,"columns":["Alpha","CL",...],"fast":true,"paths":[{"bounds":{"Alpha":...},"derivatives":{"Alpha":...},"error":null,"path":"Sref","relative_error":...,"step":...,"value":...}]}
 ```
 
 | Key | Type | Meaning |
 |-----|------|---------|
 | `case` | integer | The base run case, from 1 |
 | `columns` | array | The outputs' names in the CSV's order; a case that trims ends them with its trimmed variables |
+| `fast` | boolean | Whether a path that moves few of the vortices was solved from the unedited model's factors: `false` with `--exact`, or with `fast = false` in the file and no `--fast` (T3387) |
 | `paths` | array | One object per path, in the order given, or with `--sort` the strongest first |
 
 Each path has `path`, its `value` in the model and the `step` used, then

@@ -2,11 +2,14 @@
 //! section polar (`volar_aero::decamber::stall_sweep`), the wing's largest
 //! lift and where stall starts (`volar_aero::decamber::stall_onset`), as CSV,
 //! as JSON and as lines for stderr. With its roll damping and the controls'
-//! rolling moments at every angle on request (T3010).
+//! rolling moments at every angle on request (T3010), and the roll rate a
+//! dropped wing settles at (T3382).
 
 use std::fmt::Write as _;
 
+use rayon::prelude::*;
 use serde_json::{Value, json};
+use volar_aero::autorotation::{AutorotationSearch, autorotation, roll_damping};
 use volar_aero::camber::{camber_moment, control_moment};
 use volar_aero::compress::{StripCritical, strip_critical_rows};
 use volar_aero::decamber::{
@@ -41,6 +44,20 @@ pub const DAMPING: &str = "Clp";
 #[must_use]
 pub fn control_column(name: &str) -> String {
     format!("Cl_d({name})")
+}
+
+/// The columns with `--autorotation` (T3382), before the message: for the
+/// right wing dropped and then the left, the steady `p'b/2V` and the one from
+/// which the roll drives itself.
+pub const AUTOROTATION: &str = "p'b/2V_right,from_right,p'b/2V_left,from_left";
+
+/// What of the airplane's roll a table has at every angle.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RollWanted {
+    /// The roll damping and the controls' rolling moments (T3010).
+    pub damping: bool,
+    /// The steady roll rates a dropped wing settles at (T3382).
+    pub autorotation: bool,
 }
 
 /// The rolling moment's derivatives at a decambered state (T3010), in AVL's
@@ -113,34 +130,14 @@ pub struct StallTable {
     pub onset: Result<Option<StallOnset>, String>,
     /// The roll damping and the controls' rolling moments, when asked for.
     pub roll: Option<RollTable>,
+    /// The steady roll at each state ([`autorotation`]) with the right wing
+    /// dropped and with the left, when asked for (T3382); `None` for a state
+    /// that did not solve.
+    pub spins: Option<Vec<Option<[AutorotationSearch; 2]>>>,
 }
 
-/// The rolling moment coefficient of the strips' lift coefficients `cl` about
-/// the stability axis at the angle of attack `alpha` (radians) through
-/// `reference`: each strip's lift at its quarter chord, at a right angle to
-/// the freestream along its normal in the Trefftz plane, on the file's `Sref`
-/// and `Bref`; positive for the right wing down, as AVL's `Cl'`. The drag is
-/// left out.
-#[must_use]
-pub fn stability_roll(
-    (file, mesh): (&AvlFile, &Mesh),
-    cl: &[f64],
-    alpha: f64,
-    reference: [f64; 3],
-) -> f64 {
-    let wind = volar_aero::vinfab(alpha, 0.0).v;
-    let moment: f64 = cl
-        .iter()
-        .zip(&mesh.strips)
-        .map(|(c, s)| {
-            let x = s.le.x + 0.25 * s.chord - reference[0];
-            let (y, z) = (s.le.y - reference[1], s.le.z - reference[2]);
-            let up = z * wind.x - x * wind.z;
-            c * s.chord * s.width * (y * s.trefftz_normal_z - up * s.trefftz_normal_y)
-        })
-        .sum();
-    -moment / (file.header.sref_used() * file.header.bref_used())
-}
+/// The strips' rolling moment, now the library's (T3381).
+pub use volar_aero::autorotation::stability_roll;
 
 /// The rolling moment's derivatives at the decambered state `solution` of
 /// `point`, with a value for each control (from 0) of `controls`; `None`
@@ -160,19 +157,27 @@ pub fn roll_derivatives(
         let r = point.xyz_ref;
         Some(stability_roll((file, mesh), &d.cl, point.alpha, r))
     };
-    // AVL's x axis points aft, so a positive roll turns the other way.
-    let per_rate = -2.0 / file.header.bref_used();
-    let wind = volar_aero::vinfab(point.alpha, 0.0).v;
-    let (x, z) = (
-        along(StateVariable::RotationX)?,
-        along(StateVariable::RotationZ)?,
-    );
+    let model = (file, mesh);
+    let clp = roll_damping(prep, model, camber, point, sections, solution).ok()?;
     Some(RollDerivatives {
-        clp: per_rate * (wind.x * x + wind.z * z),
+        clp,
         controls: controls
             .iter()
             .map(|&k| along(StateVariable::Control(k)))
             .collect::<Option<_>>()?,
+    })
+}
+
+/// One side's search for `point.autorotation` in the JSON.
+fn spin_json(s: &AutorotationSearch) -> Value {
+    let found = s.found.as_ref();
+    json!({
+        "rate": found.map(|a| number(a.rate)),
+        "from": s.driven_from.map(number),
+        "moment": found.map(|a| number(a.moment)),
+        "Clp": found.and_then(|a| a.damping).map(number),
+        "to": number(s.to),
+        "message": s.stopped.as_ref().map(ToString::to_string),
     })
 }
 
@@ -191,12 +196,13 @@ pub(crate) fn csv_cell(text: &str) -> String {
 /// tables at the state's deflections. States that Newton's steps
 /// from the last one don't reach come from
 /// [`DecamberOptions::follow`]. The design variables are zero, or those
-/// `prep` has built in ([`Prepared::twisted`]). With `damping` the table has
-/// the rolling moment's derivatives at every state (T3010).
+/// `prep` has built in ([`Prepared::twisted`]). `wanted` adds the rolling
+/// moment's derivatives (T3010) and the steady roll rates (T3382) at every
+/// state.
 ///
 /// # Errors
 /// The message of polars that give a strip no lift curve, of a deflection
-/// outside its flap table, or of `damping` for half an airplane (`iYsym`).
+/// outside its flap table, or of `wanted` for half an airplane (`iYsym`).
 pub fn stall_table(
     prep: &Prepared,
     (file, mesh): (&AvlFile, &Mesh),
@@ -204,12 +210,16 @@ pub fn stall_table(
     reynolds: &[f64],
     point: &OperatingPoint,
     alphas: &[f64],
-    damping: bool,
+    wanted: RollWanted,
 ) -> Result<StallTable, String> {
-    if damping && file.header.iysym != 0 {
+    let what = match wanted {
+        RollWanted { damping: true, .. } => "the roll damping",
+        _ => "autorotation",
+    };
+    if wanted != RollWanted::default() && file.header.iysym != 0 {
         return Err(format!(
-            "the roll damping needs both halves of the airplane, and the file has one and its \
-             image (iYsym {})",
+            "{what} needs both halves of the airplane, and the file has one and its image \
+             (iYsym {})",
             file.header.iysym
         ));
     }
@@ -300,7 +310,7 @@ pub fn stall_table(
             clmax = Some((cl, p.alpha));
         }
     }
-    let roll = damping.then(|| {
+    let roll = wanted.damping.then(|| {
         let names = file.control_names();
         let flapped = |k: &usize| polars.1.iter().any(|f| f.control == *k);
         let (without, controls): (Vec<usize>, Vec<usize>) =
@@ -322,6 +332,21 @@ pub fn stall_table(
             controls,
         }
     });
+    // Each search starts from its own state, so they run side by side.
+    let spins = wanted.autorotation.then(|| {
+        let states = sweep.points.par_iter().map(|p| {
+            let solution = p.solution.as_ref().ok()?;
+            let at = OperatingPoint {
+                alpha: p.alpha,
+                ..point.clone()
+            };
+            let model = (file, mesh);
+            Some([true, false].map(|right| {
+                autorotation(prep, model, &camber, &at, &sections, solution, opts, right)
+            }))
+        });
+        states.collect()
+    });
     Ok(StallTable {
         sections,
         clamped,
@@ -335,6 +360,7 @@ pub fn stall_table(
         cm,
         onset,
         roll,
+        spins,
     })
 }
 
@@ -390,29 +416,42 @@ impl StallTable {
     /// lattice's own, the strips' profile drag `CDvis` and pitching moment `Cm`, how many strips are
     /// stalled, whether the state continues the branch of the one before (`yes`, or `no` for the nearest solution
     /// found), and the message of a state that did not solve, whose other
-    /// cells are empty but for the lattice's lift. With [`Self::roll`] its
-    /// columns come before the message.
+    /// cells are empty but for the lattice's lift. The columns of
+    /// [`Self::roll`] and then [`AUTOROTATION`] come before the message; a
+    /// side whose rolls all die out has empty cells, and one whose steady
+    /// roll was not found only the rate from which it is driven.
     #[must_use]
     pub fn csv(&self, alphas: &[f64]) -> String {
         let names = self.roll.iter().flat_map(|r| {
             let controls = r.names.iter().map(|n| csv_cell(&control_column(n)));
             std::iter::once(DAMPING.to_string()).chain(controls)
         });
+        let names = names.chain(self.spins.iter().map(|_| AUTOROTATION.to_string()));
         let more: String = names.map(|n| format!("{n},")).collect();
         let (start, message) = HEADER.split_at(HEADER.len() - "message".len());
         let mut out = format!("{start}{more}{message}\n");
         for (k, (p, alpha)) in self.sweep.points.iter().zip(alphas).enumerate() {
             let lattice = self.lattice[k];
-            let more: String = self
-                .roll
-                .iter()
-                .fold(String::new(), |_, r| match &r.states[k] {
-                    Some(d) => std::iter::once(&d.clp)
-                        .chain(&d.controls)
-                        .map(|x| format!("{x},"))
-                        .collect(),
-                    None => ",".repeat(1 + r.controls.len()),
-                });
+            let mut more: String =
+                self.roll
+                    .iter()
+                    .fold(String::new(), |_, r| match &r.states[k] {
+                        Some(d) => std::iter::once(&d.clp)
+                            .chain(&d.controls)
+                            .map(|x| format!("{x},"))
+                            .collect(),
+                        None => ",".repeat(1 + r.controls.len()),
+                    });
+            if let Some(spins) = &self.spins {
+                for side in 0..2 {
+                    let search = spins[k].as_ref().map(|s| &s[side]);
+                    let rate = search.and_then(|s| s.found.as_ref()).map(|a| a.rate);
+                    let from = search.and_then(|s| s.driven_from);
+                    for x in [rate, from] {
+                        more += &x.map_or_else(|| ",".to_string(), |x| format!("{x},"));
+                    }
+                }
+            }
             let solved = self.cl[k].zip(self.cdvis[k]).zip(self.cm[k]);
             let _ = match (&p.solution, solved, self.stalled(k)) {
                 (Ok(_), Some(((cl, cd), cm)), Some(stalled)) => {
@@ -478,6 +517,65 @@ impl StallTable {
         })
     }
 
+    /// The angles (degrees, `alphas` as swept) where a roll still drives
+    /// itself at the end of its search, and why the first one ends there, or
+    /// `None`.
+    #[must_use]
+    pub fn spin_note(&self, alphas: &[f64]) -> Option<String> {
+        let states = self.spins.as_ref()?.iter().zip(alphas);
+        let mut driven = states.filter_map(|(s, alpha)| {
+            let on = |s: &&AutorotationSearch| s.found.is_none() && s.driven_from.is_some();
+            Some((alpha, s.as_ref()?.iter().find(on)?))
+        });
+        let (alpha, first) = driven.next()?;
+        let more = match driven.count() {
+            0 => String::new(),
+            1 => " and at 1 more angle".to_string(),
+            n => format!(" and at {n} more angles"),
+        };
+        let why = first.stopped.as_ref();
+        let why = why.map_or_else(
+            || "the largest rate looked at".to_string(),
+            ToString::to_string,
+        );
+        Some(format!(
+            "no steady roll found at alpha {alpha} deg{more}, where the roll still drives itself \
+             at the search's end: past p'b/2V {:.2}, {why}",
+            first.to
+        ))
+    }
+
+    /// The fastest steady roll of [`Self::spins`] and its angle, a line for
+    /// stderr, `None` when not asked for or no state solved.
+    #[must_use]
+    pub fn spin_summary(&self) -> Option<String> {
+        let spins = self.spins.as_ref()?;
+        self.clmax?;
+        let mut fastest: Option<(f64, f64)> = None;
+        let mut driven = false;
+        for (s, p) in spins.iter().zip(&self.sweep.points) {
+            for side in s.iter().flatten() {
+                driven |= side.driven_from.is_some();
+                let Some(a) = &side.found else { continue };
+                let rate = a.rate.abs();
+                if fastest.is_none_or(|(most, _)| rate > most) {
+                    fastest = Some((rate, p.alpha));
+                }
+            }
+        }
+        Some(match fastest {
+            Some((rate, alpha)) => format!(
+                "a dropped wing keeps rolling at a p'b/2V of up to {rate:.4}, at alpha {:.4} deg",
+                alpha.to_degrees()
+            ),
+            None if driven => {
+                "a dropped wing drives its roll on, but no rate where it settles was found"
+                    .to_string()
+            }
+            None => "a dropped wing's roll dies out at the angles given".to_string(),
+        })
+    }
+
     /// The largest lift and where stall starts, a line each, for stderr.
     #[must_use]
     pub fn summary(&self, mesh: &Mesh) -> Vec<String> {
@@ -539,6 +637,12 @@ impl StallTable {
                         .map(|(i, name)| (name.clone(), of(i)))
                         .collect::<serde_json::Map<_, _>>()
                         .into();
+                }
+                if let Some(spins) = &self.spins {
+                    let sides = spins[k].as_ref();
+                    point["autorotation"] = json!(sides.map(|[right, left]| {
+                        json!({"right": spin_json(right), "left": spin_json(left)})
+                    }));
                 }
                 point
             })

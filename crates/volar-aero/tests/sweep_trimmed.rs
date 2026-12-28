@@ -274,6 +274,7 @@ fn sensitivities_of_a_trimmed_sweep() {
             &[(w.to_string(), None), (s.to_string(), None)],
             None,
             AxisOptions::default(),
+            false,
         )
         .unwrap();
         let mut checked = 0;
@@ -334,9 +335,17 @@ fn an_unknown_sensitivity_path_is_refused() {
 }
 
 /// T1559: a trimmed sweep takes its sensitivities with the file's steps
-/// and tolerance too, and says how good they are.
+/// and tolerance too, and says how good they are; T3395: from the fast
+/// sides when the sweep is fast.
 #[test]
 fn chosen_steps_in_a_trimmed_sweep() {
+    let exact = chosen_steps(None, false);
+    assert_eq!(chosen_steps(Some(false), false), exact);
+    assert_ne!(chosen_steps(Some(true), true), exact);
+}
+
+/// The sweep's CSV with `asked`, its cells those of the library with `fast`.
+fn chosen_steps(asked: Option<bool>, fast: bool) -> String {
     use volar_aero::geomsens::{trimmed_columns, trimmed_sensitivities};
     let sweep = head("[[parameter]]\npath = \"CL\"\nvalues = [0.4]\n", "\"CDff\"").replace(
         "columns = [",
@@ -344,7 +353,7 @@ fn chosen_steps_in_a_trimmed_sweep() {
          sensitivity_steps = [0.01, 0.5]\nsensitivity_tol = 1e-5\ncolumns = [",
     );
     let d = folder("steps", &sweep);
-    let csv = run_sweep_file(&d.join("sweep.toml"), AxisOptions::default(), None).unwrap();
+    let csv = run_sweep_file(&d.join("sweep.toml"), AxisOptions::default(), asked).unwrap();
     let _ = std::fs::remove_dir_all(&d);
     let table = read_sweep_file_csv(&csv).unwrap();
     let (w, s) = ("WING.section2.chord", "STAB.angle");
@@ -372,6 +381,7 @@ fn chosen_steps_in_a_trimmed_sweep() {
         &[(w.to_string(), Some(0.01)), (s.to_string(), Some(0.5))],
         Some(1e-5),
         AxisOptions::default(),
+        fast,
     )
     .unwrap();
     let mut checked = 0;
@@ -396,6 +406,78 @@ fn chosen_steps_in_a_trimmed_sweep() {
     // Two paths: CDff, the error and four trims.
     let trims = names.iter().filter(|n| n.starts_with("trim(")).count();
     assert_eq!(checked, 2 * (2 + trims));
+    csv
+}
+
+/// T3395: on plane and bd (with its bodies), over two lift coefficients: a fast sweep's
+/// sensitivities are the exact one's within the bounds that both state, and
+/// every other cell is the exact one's bit for bit, because the points
+/// themselves are trimmed exactly.
+#[test]
+fn fast_sensitivities_of_a_trimmed_sweep() {
+    for sample in ["plane", "bd"] {
+        fast_sensitivities(sample);
+    }
+}
+
+fn fast_sensitivities(sample: &str) {
+    let model = volar_testdata::runs_dir().join(format!("{sample}.avl"));
+    let avl = std::fs::read_to_string(&model).unwrap();
+    let avl = volar_io::avl::parse_avl(&avl).unwrap();
+    let shape = volar_io::avl::shape_paths(&avl);
+    let ends = |e: &str| shape.iter().filter(|p| p.ends_with(e)).nth(1).unwrap();
+    let paths = [ends(".chord"), ends(".zle"), ends(".ainc")];
+    let sweep = format!(
+        "[sweep]\nmodel = {:?}\ncase = 1\n[[parameter]]\npath = \"CL\"\nvalues = [0.5, 0.8]\n\
+         [output]\nsensitivities = {paths:?}\nsensitivity_tol = 1e-6\n\
+         columns = [\"CL\", \"CD\", \"Cma\"]\n",
+        model.display().to_string()
+    );
+    let d = folder(&format!("fast-{sample}"), &sweep);
+    let run = |fast| {
+        let axes = AxisOptions::default();
+        let csv = run_sweep_file(&d.join("sweep.toml"), axes, Some(fast)).unwrap();
+        read_sweep_file_csv(&csv).unwrap()
+    };
+    let (exact, fast) = (run(false), run(true));
+    let _ = std::fs::remove_dir_all(&d);
+    assert_eq!((exact.rows.len(), &exact.outputs), (2, &fast.outputs));
+    let (mut same, mut near, mut other) = (0, 0, 0);
+    for (e, f) in exact.rows.iter().zip(&fast.rows) {
+        let (e, f) = (e.result.as_ref().unwrap(), f.result.as_ref().unwrap());
+        let at =
+            |row: &[f64], name: &str| row[exact.outputs.iter().position(|c| c == name).unwrap()];
+        for (k, column) in exact.outputs.iter().enumerate() {
+            let Some((of, path)) = (column.strip_prefix("d("))
+                .and_then(|c| c.strip_suffix(')'))
+                .and_then(|c| c.split_once(")/d("))
+            else {
+                if !column.starts_with("error(") {
+                    assert_eq!(e[k].to_bits(), f[k].to_bits(), "{column}");
+                    same += 1;
+                }
+                continue;
+            };
+            // The error column is relative to the column's scale.
+            let error = format!("error({path})");
+            let scale = at(e, of).abs().max(e[k].abs()).max(f[k].abs()).max(1e-3);
+            let bound = (at(e, &error) + at(f, &error)) * scale;
+            let off = (e[k] - f[k]).abs();
+            assert!(off <= bound, "{sample} {column}: {off:e} > {bound:e}");
+            near += 1;
+            other += usize::from(off > 0.0);
+        }
+    }
+    // Three columns, their sensitivities to three paths, and both of each
+    // trimmed variable; the iterations.
+    let trims = exact
+        .outputs
+        .iter()
+        .filter(|c| c.starts_with("trim("))
+        .count();
+    assert!(trims >= 2, "{:?}", exact.outputs);
+    assert_eq!((same, near), (2 * (3 + 1 + trims), 2 * 3 * (3 + trims)));
+    assert!(other > near / 2, "{sample}: {other} of {near}");
 }
 
 /// T1583: a trimmed sweep reports its rows a thread's worth at a time, over

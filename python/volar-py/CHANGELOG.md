@@ -58,6 +58,12 @@ New options:
   (`margins=`), the size and phase of every state in each mode (`shapes=`),
   each case from a session of its own (`fresh=`), and with `rate_terms=` each
   mode before its terms (`without_rate_terms`).
+- `volar.grid`: a design variable among the `vary` values, such as
+  `{"twist": [-2, 0, 2]}`, each state solved from the one setup; its column is
+  `g1` for the file's first.
+- `volar.sensitivities`: a large airplane's many dimensions take a quarter of
+  the time or less, equal to round-off; `fast=False` solves each exactly, and
+  the dict's `fast` says which.
 - `volar.sweep_best`: `between=True` also gives the point between the rows, on
   the parabola through the best one and the two beside it.
 - `volar.check_sweep` and `volar.sweep_points` have `left_out` when the base run

@@ -19,6 +19,10 @@
       },
       "minItems": 1
     },
+    "fast": {
+      "type": "boolean",
+      "description": "Whether a path that moves few of the vortices was solved from the unedited model's factors (T3387; equal to round-off), not with `--exact` or `fast = false` in the file."
+    },
     "paths": {
       "type": "array",
       "description": "One object per path, in the order given.",
@@ -97,6 +101,7 @@
   "required": [
     "case",
     "columns",
+    "fast",
     "paths"
   ],
   "additionalProperties": false

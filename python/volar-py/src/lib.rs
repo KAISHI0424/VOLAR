@@ -1371,7 +1371,10 @@ fn stall_table(
                 &reynolds,
                 point,
                 alphas,
-                damping,
+                volar_cli::stall_table::RollWanted {
+                    damping,
+                    autorotation: false,
+                },
             )
         })
         .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
@@ -1437,7 +1440,7 @@ fn stall_deflections<'py>(
                 &reynolds,
                 &point,
                 &radians,
-                false,
+                volar_cli::stall_table::RollWanted::default(),
             )
         })
     });
@@ -2841,10 +2844,15 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Paths {
 /// until every bound is within that fraction of its output, `columns`
 /// keeps only those outputs, `sort` puts the path first that changes that
 /// output most for the same relative change of its value, and `top` keeps
-/// so many of the sorted paths. Raises ValueError when the file, a path or
+/// so many of the sorted paths. `fast=False` solves every path anew, bit
+/// for bit as `volar solve` does, where a path that moves few of the
+/// vortices is otherwise solved from the unedited model's factors (equal to
+/// round-off; without `fast` the file's own key counts); the dict's `fast`
+/// says which. Raises ValueError when the file, a path or
 /// an output's name is refused (the message `volar sweep` prints).
 #[pyfunction]
-#[pyo3(signature = (path, paths, *, tol = None, columns = None, sort = None, top = None))]
+#[pyo3(signature = (path, paths, *, tol = None, columns = None, sort = None, top = None, fast = None))]
+#[allow(clippy::too_many_arguments)]
 fn sensitivities<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2853,6 +2861,7 @@ fn sensitivities<'py>(
     columns: Option<Vec<String>>,
     sort: Option<String>,
     top: Option<usize>,
+    fast: Option<bool>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::sensitivities::{Options, Refused, table, table_json};
     let refused = |m: &str| Err(PyValueError::new_err(m.to_string()));
@@ -2874,6 +2883,7 @@ fn sensitivities<'py>(
         columns: columns.unwrap_or_default(),
         sort,
         top,
+        fast,
     };
     let text = py
         .detach(|| table(&path, &paths, &options).map(|t| table_json(&path, &t).to_string()))
@@ -5293,7 +5303,8 @@ fn compare_tables<'py>(
 /// `path`, as columns (as `volar.sweep` gives a sweep file's): the states,
 /// the outputs and `error`, None for a state that solved. `vary` is a dict
 /// of values by variable (`alpha`, `beta` in degrees, `wx`, `wy`, `wz`,
-/// `mach`, `xref` or a control's name, in degrees) and the table holds
+/// `mach`, `xref`, a control's name, in degrees, or a design variable's,
+/// whose column is `gK` for the K-th of the file) and the table holds
 /// every combination, the first name changing slowest; or `states` names a
 /// table `volar grid` wrote, whose states are solved. The table's own
 /// `alpha` and `beta` are in radians, as the CSV's. `derivatives`,
@@ -5305,7 +5316,7 @@ fn compare_tables<'py>(
 /// tables as measured at Mach 0 and `wave_drag` adds Lock's wave drag with
 /// that technology factor (which `critical_mach` then uses too), as the
 /// options of those names. `designs` (a dict of values by name) sets design
-/// variables for every state. The numbers equal the CSV's bit for bit.
+/// variables for every state, but where `vary` sets one. The numbers equal the CSV's bit for bit.
 /// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
 /// AVL's force options (OPER's `O` menu, T, V and N), as `--trailing-legs`,
 /// `--no-profile-drag` (not with `polars`) and `--body-velocity` switch them:
@@ -5346,7 +5357,7 @@ fn grid<'py>(
     progress: Option<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use volar_cli::grid_table::{
-        Columns, critical_lists, polar_grid, rows, table_states, vary_states,
+        Columns, critical_lists, polar_grid, rows, shared_names, table_states, vary_states,
     };
     let refuse = |e: String| PyValueError::new_err(e);
     if polars.is_none() && (karman_tsien || wave_drag.is_some()) {
@@ -5405,17 +5416,19 @@ fn grid<'py>(
     let (m, point) = (&model.inner, &base.solved.point);
     let name = path.display().to_string();
     let named = (&m.case.avl, name.as_str());
-    let (points, table_mach) = match &states {
+    let deldes = base.setup.deldes();
+    let about = (point, deldes.as_ref());
+    let states = match &states {
         Some(table) => {
             side_opens(table)?;
-            table_states(named, point, table).map_err(refuse)?
+            table_states(named, about, table).map_err(refuse)?
         }
-        None => (
-            vary_states(named, point, &axes).map_err(|e| refuse(format!("vary: {e}")))?,
-            false,
-        ),
+        None => vary_states(named, about, &axes).map_err(|e| refuse(format!("vary: {e}")))?,
     };
-    let deldes = base.setup.deldes();
+    for text in shared_names(named, "vary", &axes) {
+        warn(py, text)?;
+    }
+    let points = &states.points;
     let (file, mesh) = (&m.case.avl, &m.mesh);
     let total = points.len();
     let results = if let Some(side) = &base.side {
@@ -5425,8 +5438,7 @@ fn grid<'py>(
             polar_grid(
                 file,
                 mesh,
-                &points,
-                &deldes,
+                (points, &states.deldes),
                 span,
                 reynolds,
                 (false, forces),
@@ -5440,24 +5452,24 @@ fn grid<'py>(
         with_progress(py, progress, |report| {
             let mut report = |done| report(done, total);
             let how = (fast, forces);
-            volar_aero::sweep::solve_grid_with(file, mesh, &points, &deldes, how, &mut report)
+            let deldes = |k: usize| states.deldes[k].as_slice();
+            volar_aero::sweep::solve_states(file, mesh, points, &deldes, how, &mut report)
         })?
         .0
     };
     let critical = if critical_mach {
         let t = volar_cli::critical::thickness_ratios(&m.case.avl, &path)
             .map_err(|e| refuse(format!("run case {case} of {name}: {e}")))?;
-        critical_lists((&m.mesh, &t), &points, &results, kappa)
+        critical_lists((&m.mesh, &t), points, &results, kappa)
     } else {
         Vec::new()
     };
     let columns = Columns {
-        mach: table_mach || axes.iter().any(|(name, _)| name == "mach"),
         derivatives,
         printed_moments,
         past_mcr: critical_mach,
     };
-    let rows = rows(&m.case.avl, &points, &results, &critical, columns);
+    let rows = rows(&m.case.avl, &states, &results, &critical, columns);
     let table = volar_aero::sweep::table_csv(&rows)
         .map_err(|e| e.to_string())
         .and_then(|csv| volar_aero::sweep::read_sweep_file_csv(&csv).map_err(|e| e.to_string()))

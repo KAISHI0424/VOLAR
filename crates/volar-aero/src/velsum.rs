@@ -178,6 +178,48 @@ fn sum_rows_many(w: &[Vec3], n: usize, gs: &[&[f64]]) -> Vec<Vec<Vec3>> {
     per_vector(&rows, gs.len())
 }
 
+/// How many rows of [`sum_rows_blocked`] one product takes: their numbers
+/// fit the second-level cache on b737.
+const BLOCK_ROWS: usize = 8;
+
+/// [`sum_rows_many`] through the matrix library's products (T3387), which
+/// use the machine's widest arithmetic: a third of the time for b737's 36
+/// unit solutions, equal to rounding, not bit for bit. The blocks are the
+/// same whatever the number of threads, and so are the numbers.
+fn sum_rows_blocked(w: &[Vec3], n: usize, gs: &[&[f64]]) -> Vec<Vec<Vec3>> {
+    let g = faer::Mat::<f64>::from_fn(n, gs.len(), |j, k| gs[k][j]);
+    let rows: Vec<Vec<Vec3>> = w
+        .par_chunks((n * BLOCK_ROWS).max(1))
+        .flat_map_iter(|block| {
+            // Each vortex row's x, y and z as rows of their own.
+            let mut xyz = Vec::with_capacity(3 * block.len());
+            for row in block.chunks(n) {
+                xyz.extend(row.iter().map(|v| v.x));
+                xyz.extend(row.iter().map(|v| v.y));
+                xyz.extend(row.iter().map(|v| v.z));
+            }
+            let sums = product(&xyz, n, g.as_ref());
+            (0..block.len() / n).map(move |i| {
+                (0..sums.ncols())
+                    .map(|k| {
+                        Vec3::new(sums[(3 * i, k)], sums[(3 * i + 1, k)], sums[(3 * i + 2, k)])
+                    })
+                    .collect()
+            })
+        })
+        .collect();
+    per_vector(&rows, gs.len())
+}
+
+/// The matrix `a`, rows of `n` numbers, times `x`, on this thread alone.
+pub(crate) fn product(a: &[f64], n: usize, x: faer::MatRef<'_, f64>) -> faer::Mat<f64> {
+    use faer::linalg::matmul::matmul;
+    let a = faer::MatRef::from_row_major_slice(a, a.len() / n, n);
+    let mut out = faer::Mat::zeros(a.nrows(), x.ncols());
+    matmul(&mut out, faer::Accum::Replace, a, x, 1.0, faer::Par::Seq);
+    out
+}
+
 /// [`lanes`] of `gs`, [`LANES`] at a time.
 fn lane_blocks(gs: &[&[f64]], n: usize) -> Vec<Vec<[f64; LANES]>> {
     gs.chunks(LANES).map(|b| lanes(b, n)).collect()
@@ -422,6 +464,20 @@ pub fn unit_velocities(m: &VelocityMatrices, sol: &UnitSolutions) -> UnitVelocit
     of_units(at, sol)
 }
 
+/// [`unit_velocities`] at the bound legs to rounding, in a sixth of the time
+/// (T3387); at the control points zero, as the forces take none there.
+///
+/// # Panics
+/// As [`unit_velocities`].
+pub(crate) fn unit_velocities_blocked(m: &VelocityMatrices, sol: &UnitSolutions) -> UnitVelocities {
+    let gs = unit_circulations(sol);
+    let at = at_points(
+        vec![vec![Vec3::ZERO; m.n]; gs.len()],
+        sum_rows_blocked(&m.at_bound, m.n, &gs),
+    );
+    of_units(at, sol)
+}
+
 /// [`unit_velocities`] of [`velocity_matrices`]`(mesh, beta, planes, core)`,
 /// bit for bit, without holding the matrices (T2814, as [`velsum_once`]).
 ///
@@ -518,4 +574,44 @@ pub fn velsum_fast(
     let control = uv.control.iter().map(with_flow).collect();
     let design = uv.design.iter().map(with_flow).collect();
     with_bodies(n, v, hv_unit, control, design, bodies, flow)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// T3387: the blocked products are the plain sums to rounding, for
+    /// sizes on either side of a block, one vector to many; and the same
+    /// bits on one thread as on several.
+    #[test]
+    fn blocked_sums_are_the_plain_ones() {
+        let value = |k: usize| ((k * 7919 + 13) % 1009) as f64 / 504.5 - 1.0;
+        let one = rayon::ThreadPoolBuilder::new().num_threads(1);
+        let one = one.build().unwrap();
+        for n in [0, 1, 7, 8, 9, 100] {
+            let w: Vec<Vec3> = (0..n * n)
+                .map(|k| Vec3::new(value(k), value(3 * k + 1), value(5 * k + 2)))
+                .collect();
+            for count in [1, 6, 8, 36] {
+                let gs: Vec<Vec<f64>> = (0..count)
+                    .map(|k| (0..n).map(|j| value(11 * j + 17 * k)).collect())
+                    .collect();
+                let gs: Vec<&[f64]> = gs.iter().map(|g| &g[..]).collect();
+                let plain = sum_rows_many(&w, n, &gs);
+                let blocked = sum_rows_blocked(&w, n, &gs);
+                assert_eq!((plain.len(), blocked.len()), (count, count));
+                let off = |a: f64, b: f64| (a - b).abs();
+                for (p, b) in plain.iter().zip(&blocked) {
+                    assert_eq!((p.len(), b.len()), (n, n));
+                    // n terms of at most 1, n additions.
+                    let bound = f64::EPSILON * (n * n) as f64;
+                    for (p, b) in p.iter().zip(b) {
+                        let worst = off(p.x, b.x).max(off(p.y, b.y)).max(off(p.z, b.z));
+                        assert!(worst <= bound, "{n} {count}: {worst:e}");
+                    }
+                }
+                assert_eq!(one.install(|| sum_rows_blocked(&w, n, &gs)), blocked);
+            }
+        }
+    }
 }

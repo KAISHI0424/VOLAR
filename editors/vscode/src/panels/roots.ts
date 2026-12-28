@@ -198,27 +198,31 @@ export class RootsPanel extends PlotPanel {
     };
   }
 
-  /** T3285: finds the modes of the file shown over the page's sweep, which it names by `wanted`. */
+  /** T3285: finds the modes of the file shown over the page's sweep, which it names by `wanted`; T3388: only over its newest one. */
   private async sweep(uri: string, m: Record<string, unknown>): Promise<void> {
     const levels = this.levels();
     const more = levels === "" ? {} : { levels };
-    const { result = null, error = null, stale = false } = (await this.locus(uri, m, more)) ?? {};
-    this.post({ type: "locus", uri, wanted: m.wanted, result, error, stale });
+    const answer = await this.latest.ask("sweep", (token) => this.locus(uri, m, more, token));
+    if (answer !== undefined) {
+      const { result = null, error = null, stale = false } = answer ?? {};
+      this.post({ type: "locus", uri, wanted: m.wanted, result, error, stale });
+    }
   }
 
   /** The server's answer about the page's sweep `m`, with `more` parameters of `volar/locus`. */
-  private async locus(uri: string, m: Record<string, unknown>, more: object = {}): Promise<RunAnswer | null> {
+  private async locus(
+    uri: string,
+    m: Record<string, unknown>,
+    more: object = {},
+    // Not optional below: the client would send an undefined one as a parameter.
+    token = new vscode.CancellationTokenSource().token,
+  ): Promise<RunAnswer | null> {
     return vscode.window.withProgress(
       { location: vscode.ProgressLocation.Window, title: `VOLAR: a root locus of ${fileName(uri)}` },
       async () => {
         await openForServer(vscode.Uri.parse(uri));
-        return this.client.sendRequest<RunAnswer | null>("volar/locus", {
-          textDocument: { uri },
-          case: m.case,
-          sweep: m.sweep,
-          ...this.runOptions(),
-          ...more,
-        });
+        const params = { textDocument: { uri }, case: m.case, sweep: m.sweep, ...this.runOptions(), ...more };
+        return this.client.sendRequest<RunAnswer | null>("volar/locus", params, token);
       },
     );
   }

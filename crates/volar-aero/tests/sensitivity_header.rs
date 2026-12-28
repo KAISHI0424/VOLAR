@@ -215,7 +215,8 @@ fn a_trim_follows_too() {
     };
     let base = trim(&file);
     let paths = HEADER.map(|p| (p.to_string(), Some(0.01)));
-    let got = trimmed_sensitivities(&file, &dir, false, &base, &none, &paths, None, axes).unwrap();
+    let got =
+        trimmed_sensitivities(&file, &dir, false, &base, &none, &paths, None, axes, false).unwrap();
     let columns = trimmed_columns(&base, &file.control_names());
     for (s, path) in got.iter().zip(HEADER) {
         let hand = |v: f64| {
@@ -274,7 +275,7 @@ fn the_sweep_file_says_it() {
     let named = |rows: &[volar_aero::geomsens::TrimmedSensitivity]| -> Vec<String> {
         rows.iter().map(|r| r.path.clone()).collect()
     };
-    let (_, rows) = base_sensitivities(&path, &all, None, axes).unwrap();
+    let (_, rows) = base_sensitivities(&path, &all, None, axes, false).unwrap();
     assert_eq!(named(&rows), model_paths(&vanilla()));
     for r in rows.iter().filter(|r| HEADER.contains(&&*r.path)) {
         let d = r.derivatives.as_ref().unwrap();
@@ -300,13 +301,14 @@ fn the_sweep_file_says_it() {
         ("Zref", "Z_cg"),
         ("CDp", "CDo"),
     ] {
-        let e = base_sensitivities(&path, &["Sref".into(), p.into()], None, axes).unwrap_err();
+        let e =
+            base_sensitivities(&path, &["Sref".into(), p.into()], None, axes, false).unwrap_err();
         let want = format!(
             "`{p}` changes nothing here: run case 1 of m.run has its own, `{own}`; leave it out"
         );
         assert_eq!(e.to_string(), want);
     }
-    let (_, rows) = base_sensitivities(&path, &all, None, axes).unwrap();
+    let (_, rows) = base_sensitivities(&path, &all, None, axes, false).unwrap();
     let mut left = model_paths(&vanilla());
     left.retain(|p| !HEADER.contains(&&**p));
     assert_eq!(named(&rows), left);

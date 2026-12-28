@@ -8,7 +8,8 @@ use serde_json::{Map, Value, json};
 use volar_aero::exec::AxisOptions;
 use volar_aero::geomsens::TrimmedSensitivity;
 use volar_aero::sweep::{
-    RunSweepError, base_sensitivities, pick_sensitivity_columns, sort_sensitivities,
+    RunSweepError, base_sensitivities, checked_sweep_file, pick_sensitivity_columns,
+    sort_sensitivities,
 };
 
 /// Which part of the table is wanted.
@@ -22,6 +23,10 @@ pub struct Options {
     pub sort: Option<String>,
     /// `--top` (T2613): only so many of the sorted rows.
     pub top: Option<usize>,
+    /// `--fast` and `--exact` (T3387): whether a path that moves few of the
+    /// vortices is solved from the base model's factors; `None` leaves it
+    /// to the sweep file's `fast` key, and without one it is on.
+    pub fast: Option<bool>,
 }
 
 /// The table, one row per path.
@@ -35,6 +40,8 @@ pub struct Table {
     /// (`top` leaves rows out, not these counts).
     pub failed: usize,
     pub total: usize,
+    /// How they were solved: [`Options::fast`] or what the file says.
+    pub fast: bool,
 }
 
 /// What was refused, each with its message.
@@ -58,6 +65,9 @@ pub enum Refused {
 /// [`Refused`].
 pub fn table(path: &Path, paths: &[String], o: &Options) -> Result<Table, Refused> {
     let axes = AxisOptions::default();
+    // A file that is refused is refused below.
+    let key = || checked_sweep_file(path).ok().and_then(|c| c.0.fast);
+    let fast = o.fast.or_else(key).unwrap_or(true);
     // Sorted by a column that need not be printed.
     let arrange = |columns: Vec<String>, rows| {
         let rows = match &o.sort {
@@ -73,14 +83,15 @@ pub fn table(path: &Path, paths: &[String], o: &Options) -> Result<Table, Refuse
     };
     // Without paths only the columns.
     if (o.sort.is_some() || !o.columns.is_empty())
-        && let Ok((columns, rows)) = base_sensitivities(path, &[], o.tol, axes)
+        && let Ok((columns, rows)) = base_sensitivities(path, &[], o.tol, axes, fast)
     {
         arrange(columns, rows)?;
     }
-    let (columns, rows) = base_sensitivities(path, paths, o.tol, axes).map_err(|e| match e {
-        RunSweepError::Sensitivity(_) => Refused::Paths(e.to_string()),
-        e => Refused::Sweep(e.to_string()),
-    })?;
+    let (columns, rows) =
+        base_sensitivities(path, paths, o.tol, axes, fast).map_err(|e| match e {
+            RunSweepError::Sensitivity(_) => Refused::Paths(e.to_string()),
+            e => Refused::Sweep(e.to_string()),
+        })?;
     let total = rows.len();
     let failed = rows.iter().filter(|r| r.derivatives.is_err()).count();
     let (columns, rows) = arrange(columns, rows)?;
@@ -89,6 +100,7 @@ pub fn table(path: &Path, paths: &[String], o: &Options) -> Result<Table, Refuse
         rows,
         failed,
         total,
+        fast,
     })
 }
 
@@ -96,7 +108,7 @@ pub fn table(path: &Path, paths: &[String], o: &Options) -> Result<Table, Refuse
 /// `path` is the sweep file it came from.
 #[must_use]
 pub fn table_json(path: &Path, table: &Table) -> Value {
-    let case = volar_aero::sweep::checked_sweep_file(path).map_or(1, |c| c.0.case.unwrap_or(1));
+    let case = checked_sweep_file(path).map_or(1, |c| c.0.case.unwrap_or(1));
     // By column name; NaN is null.
     let by_name = |v: &[f64]| -> Map<String, Value> {
         let pairs = table.columns.iter().zip(v);
@@ -118,5 +130,5 @@ pub fn table_json(path: &Path, table: &Table) -> Value {
             })
         })
         .collect();
-    json!({"case": case, "columns": table.columns, "paths": paths})
+    json!({"case": case, "columns": table.columns, "fast": table.fast, "paths": paths})
 }

@@ -113,6 +113,95 @@ suite("stand-in volar", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
+  test("T3385: a run asked for again ends the one before; one can be cancelled", async () => {
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.results && a.runner);
+    const { results, runner } = a;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-standin-slow-"));
+    for (const name of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, name), path.join(dir, name));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const slow = path.join(dir, "slow");
+    // The process that the stand-in program waits in, once it does.
+    const waiting = async () => {
+      const read = () => (fs.existsSync(`${slow}.pid`) ? fs.readFileSync(`${slow}.pid`, "utf8") : "");
+      const pid = Number(await until("the program", () => (read().endsWith("\n") ? read() : undefined)));
+      fs.rmSync(`${slow}.pid`);
+      return pid;
+    };
+    const ended = (pid: number) =>
+      until(`the end of ${pid}`, () => {
+        try {
+          process.kill(pid, 0);
+          return undefined;
+        } catch {
+          return true;
+        }
+      });
+    let runs = 0;
+    const sub = runner.onDidRun(() => runs++);
+    const patience = runner.patience;
+    try {
+      fs.writeFileSync(slow, "");
+      const first = runner.run(uri, 1);
+      const pid = await waiting();
+      fs.rmSync(slow);
+      const second = await runner.run(uri, 1);
+      assert.strictEqual(second?.ok, true);
+      assert.strictEqual(await first, second);
+      await ended(pid);
+      assert.strictEqual(runs, 1, "one answer shown");
+      const heading = results.current?.heading;
+      assert.ok(heading !== undefined && results.last?.uri === uri.toString());
+      // A run of another case ends nothing.
+      const [one, two] = await Promise.all([runner.run(uri, 1), runner.run(uri, 2)]);
+      assert.deepStrictEqual([one?.ok, two?.ok, runs], [true, true, 3]);
+      assert.notDeepStrictEqual(one?.result, two?.result);
+      const last = results.current?.heading;
+      // Cancelled: nothing new on show.
+      fs.writeFileSync(slow, "");
+      runner.patience = 10;
+      const offered = new Promise<string>((resolve) => {
+        const d = runner.onDidOfferCancel((title) => {
+          d.dispose();
+          resolve(title);
+        });
+      });
+      const third = runner.run(uri, 1);
+      assert.strictEqual(await offered, "VOLAR: solving bd.avl case 1");
+      const pid3 = await waiting();
+      runner.cancel();
+      assert.strictEqual(await third, null);
+      await ended(pid3);
+      assert.strictEqual(runs, 3);
+      assert.strictEqual(results.current?.heading, last);
+      // T3388: a save while the time response is worked out starts it again, and
+      // the panel opens for that one.
+      const { response } = a;
+      assert.ok(response && !response.visible);
+      const drawn: string[] = [];
+      // The page also reports the empty drawing it starts with: no response yet.
+      const draws = response.onDidDraw((d) => (d.input === "" ? 0 : drawn.push(d.title)));
+      const old = response.show(uri, 1);
+      const pid4 = await waiting();
+      fs.rmSync(slow);
+      await response.resolve();
+      assert.strictEqual(await old, null);
+      await ended(pid4);
+      await until("the response panel", () => (drawn.length > 0 ? true : undefined));
+      draws.dispose();
+      assert.deepStrictEqual([response.visible, drawn.length], [true, 1], drawn.join());
+    } finally {
+      sub.dispose();
+      runner.patience = patience;
+      runner.cancel();
+      fs.rmSync(slow, { force: true });
+    }
+  });
   test("T1843: bd case 1's node holds its results; Derivatives scrolls to the ST table", async () => {
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);

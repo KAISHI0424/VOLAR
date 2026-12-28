@@ -34,7 +34,12 @@ What the table shows:
   VELSUM is 22 times faster, and VOLAR's fast path skips it for a state on a stored setup
   (`Prepared`, about 1 ms per state; tools/bench/budget.txt).
 - **LU**: VOLAR's factoring (faer, blocked) is 6 times faster than AVL's
-  LUDCMP.
+  LUDCMP. The table's is on one core: since T3399 (2026-12-28) the products
+  in it are split over all of them (`lu_factor.rs`), the factors bit for bit
+  those of one core whatever the number of threads. On four cores a matrix of
+  1505 rows takes 24 ms instead of 46 and one of 6020 rows (b737 at twice its
+  counts) 0.9 s instead of 2.5; the b737's `volar solve` 0.27 s instead of
+  0.33.
 - **Unit solutions**: VOLAR's separate functions (`unit_solutions`,
   `control_unit_solutions`) each factor the matrix again (360 ms, the
   serial column, benchmark `unit_solutions/separate`). A setup
@@ -88,6 +93,17 @@ What the table shows:
   model from the unedited one's setup. Every dimension of the shape, 4 cores:
   vanilla 4.5 s before and 2.3 s after, bd 10.1 and 5.8, supra 51 and 25;
   two of b737's 4.0 and 2.4.
+- **Shape sensitivities from the base factors** (T3386, T3387, 2026-12-27):
+  a dimension that moves at most half of the vortices takes its sides from
+  the factors of the unedited model's matrix (`BorderedLu`), and a path's
+  later sides change the matrices of the one before instead of copying the
+  model's; equal to rounding, and `volar sweep --sensitivities ... --exact`
+  solves each side anew. The solves
+  and the unit solutions' velocities go through the matrix library's
+  products, eight b737 rows at a time, and only at the bound legs, where the
+  forces need them. b737's 350 shape dimensions at its trimmed first run
+  case, 4 cores: 57 s, and 3 min 39 s with `--exact`
+  (`sensitivities_vs_exact` in the budget).
 - **An exact state** (T3040, 2026-12-25): `velsum` sums the velocities of the
   state's circulation and its slopes (seven and one per control and design
   variable) eight at a time too, in AVL's order: 45 ms before and 15 ms
@@ -112,9 +128,9 @@ What the table shows:
   budget); exact, 3.6 s against 6.2 s. A trimmed sweep does the same
   (T2831): 12 places of the fin in 3.7 s and 209 MB, 4.6 s and 727 MB
   before.
-- **Memory** (T1062, `Prepared::memory`): b737's setup holds 163 MB, 72
+- **Memory** (T1062, `Prepared::memory`): b737's setup holds 145 MB, 64
   bytes per pair of vortices: 109 MB of velocity matrices, 18 MB of AIC
-  and 36 MB of LU factors (faer stores L and U each in full). A setup
+  and 18 MB of LU factors (L and U in one matrix since T3399). A setup
   moved to another reference point shares all of them, so a fast grid
   over many reference points holds one setup's matrices per Mach number,
   at most a thread's worth of Mach numbers at a time (eight reference

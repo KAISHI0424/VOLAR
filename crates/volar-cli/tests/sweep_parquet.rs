@@ -277,6 +277,46 @@ fn a_sensitivity_without_a_value_does_not_stop_the_run() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// T3380: the columns of the design variables that a grid varies, by the same
+/// rules.
+#[test]
+fn a_grid_of_design_variables() {
+    let d = folder("");
+    let avl = volar_testdata::runs_dir().join("testdes.avl");
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&d)
+        .args([
+            "grid",
+            avl.to_str().unwrap(),
+            "-q",
+            "--parquet",
+            "g.parquet",
+        ])
+        .args(["--vary=Des4=-1:1:3", "--vary=Des2=0:3:2"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let csv = String::from_utf8(out.stdout).unwrap();
+    let (names, rows) = read_back(&d.join("g.parquet"));
+    assert_eq!(
+        names,
+        csv.lines().next().unwrap().split(',').collect::<Vec<_>>()
+    );
+    assert_eq!(names[5..8], ["g2", "g4", "CL"]);
+    assert_eq!(rows.len(), 6);
+    for (row, line) in rows.iter().zip(csv.lines().skip(1)) {
+        for (cell, value) in line.split(',').zip(row) {
+            match value {
+                Some(Ok(bits)) => assert_eq!(cell.parse::<f64>().unwrap().to_bits(), *bits),
+                Some(Err(text)) => panic!("{text}"),
+                None => assert!(cell.is_empty()),
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// T1580: `volar grid --parquet FILE` writes the grid's table by the same
 /// rules: every column of the CSV bit for bit (with the derivatives, the
 /// printed moments and a Mach column), a failed state's outputs null with

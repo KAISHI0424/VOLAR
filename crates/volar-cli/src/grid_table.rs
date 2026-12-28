@@ -7,7 +7,8 @@ use volar_aero::compress::state_critical_rows;
 use volar_aero::exec::{AxisOptions, SolveError};
 use volar_aero::polar::StripClamps;
 use volar_aero::sweep::{
-    SweepAxis, SweepRow, SweepVariable, grid, printed_moments, row, row_with_derivatives,
+    GridError, SweepAxis, SweepRow, SweepVariable, grid_designs, printed_moments, row,
+    row_with_derivatives,
 };
 use volar_aero::{OperatingPoint, Solution, references};
 use volar_geom::mesh::Mesh;
@@ -22,9 +23,6 @@ pub type CriticalLists = (Vec<usize>, Vec<usize>);
 /// Which columns the table has besides the states' and outputs'.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Columns {
-    /// Each state's Mach number: the grid varies it, or its table of
-    /// states carries it (T1368).
-    pub mach: bool,
     /// `--derivatives`.
     pub derivatives: bool,
     /// `--printed-moments` (T2596): the moments as the FT listing prints
@@ -35,19 +33,37 @@ pub struct Columns {
     pub past_mcr: bool,
 }
 
+/// The states of a grid.
+#[derive(Debug, Clone, Default)]
+pub struct States {
+    /// Each state's operating point.
+    pub points: Vec<OperatingPoint>,
+    /// Each state's design changes (T3379), one per design variable.
+    pub deldes: Vec<Vec<f64>>,
+    /// The table has a column of each state's Mach number: the grid varies
+    /// it, or its table of states carries it (T1368).
+    pub mach: bool,
+    /// The design variables with a column, from 0 in the order of the
+    /// `.avl` file: those that the grid varies or its table carries.
+    pub designs: Vec<usize>,
+}
+
 /// Every combination of `axes`' values (`--vary`: a variable's name and its
 /// values, angles in degrees, the first changing slowest), the rest as the
-/// run case's state `point`.
+/// run case's state `point`, solved with the design changes `deldes`. A name
+/// that a control and a design variable share is the control's, as in a sweep
+/// file.
 ///
 /// # Errors
 /// An axis the configuration `file` (called `name` in the message) can't
 /// vary, as the program prints it.
 pub fn vary_states(
     (file, name): (&AvlFile, &str),
-    point: &OperatingPoint,
+    (point, deldes): (&OperatingPoint, &[f64]),
     axes: &[(String, Vec<f64>)],
-) -> Result<Vec<OperatingPoint>, String> {
+) -> Result<States, String> {
     let control_names = file.control_names();
+    let design_names = file.design_names();
     let dtr = std::f64::consts::PI / 180.0;
     let axes: Vec<SweepAxis> = axes
         .iter()
@@ -60,6 +76,9 @@ pub fn vary_states(
                 "wx" => (SweepVariable::P, 1.0),
                 "wy" => (SweepVariable::Q, 1.0),
                 "wz" => (SweepVariable::R, 1.0),
+                g if !control_names.contains(&g) && design_names.contains(&g) => {
+                    (SweepVariable::Design(g.to_string()), 1.0)
+                }
                 c => (SweepVariable::Control(c.to_string()), 1.0),
             };
             SweepAxis {
@@ -68,46 +87,108 @@ pub fn vary_states(
             }
         })
         .collect();
-    grid(point, &axes, &control_names).map_err(|e| {
-        let list = if control_names.is_empty() {
-            "it has none".to_string()
-        } else {
-            format!("its controls: {}", control_names.join(", "))
-        };
-        // T2931: the variable or control the name is a letter or two off.
-        let hint = match &e {
-            volar_aero::sweep::GridError::UnknownControl(wrong) => {
-                let own = ["alpha", "beta", "wx", "wy", "wz", "mach", "xref"];
-                volar_io::sweep::name_hint(wrong, &[&own[..], &control_names].concat())
-            }
-        };
-        format!(
-            "{e}; vary alpha, beta, wx, wy, wz, mach, xref or a control of {name} ({list}){hint}"
-        )
+    let states =
+        grid_designs((point, deldes), &axes, &control_names, &design_names).map_err(|e| {
+            let list = if control_names.is_empty() {
+                "it has none".to_string()
+            } else {
+                format!("its controls: {}", control_names.join(", "))
+            };
+            // T3379: design variables only where the configuration has some.
+            let (or, list) = if design_names.is_empty() {
+                (" or a control", list)
+            } else {
+                let designs = design_names.join(", ");
+                (
+                    ", a control or a design variable",
+                    format!("{list}; its design variables: {designs}"),
+                )
+            };
+            // T2931: the variable or control the name is a letter or two off.
+            let hint = match &e {
+                GridError::UnknownControl(wrong) | GridError::UnknownDesign(wrong) => {
+                    let own = ["alpha", "beta", "wx", "wy", "wz", "mach", "xref"];
+                    let known = [&own[..], &control_names, &design_names].concat();
+                    volar_io::sweep::name_hint(wrong, &known)
+                }
+            };
+            let e = if design_names.is_empty() {
+                e.to_string()
+            } else {
+                let (GridError::UnknownControl(wrong) | GridError::UnknownDesign(wrong)) = &e;
+                format!("no control or design variable is named \"{wrong}\"")
+            };
+            format!("{e}; vary alpha, beta, wx, wy, wz, mach, xref{or} of {name} ({list}){hint}")
+        })?;
+    let (points, deldes) = states.into_iter().unzip();
+    let varied = |name: &str| {
+        axes.iter()
+            .any(|a| matches!(&a.variable, SweepVariable::Design(d) if d == name))
+    };
+    Ok(States {
+        points,
+        deldes,
+        mach: axes.iter().any(|a| a.variable == SweepVariable::Mach),
+        designs: (0..design_names.len())
+            .filter(|&k| varied(design_names[k]))
+            .collect(),
     })
 }
 
+/// T3379: a warning for each name of `axes` that a control and a design
+/// variable of `file` (called `model`) share: [`vary_states`] takes the
+/// control, which `option` names (`--vary`).
+#[must_use]
+pub fn shared_names(
+    (file, model): (&AvlFile, &str),
+    option: &str,
+    axes: &[(String, Vec<f64>)],
+) -> Vec<String> {
+    let (controls, designs) = (file.control_names(), file.design_names());
+    axes.iter()
+        .map(|(name, _)| name.as_str())
+        .filter(|name| controls.contains(name) && designs.contains(name))
+        .map(|name| {
+            format!(
+                "{name} is a control and a design variable of {model}; {option} turns the control"
+            )
+        })
+        .collect()
+}
+
 /// `volar grid --states TABLE` (T957): the states a sweep table lists
-/// (alpha, beta, the rotation rate and the deflections, and the Mach
-/// number where the table has a `mach` column, T1368), the rest (Mach
-/// number, reference point, CDo) as the case's state `point`; and whether
-/// the table has the column.
+/// (alpha, beta, the rotation rate and the deflections, the Mach number
+/// where the table has a `mach` column, T1368, and the design variables where
+/// it has theirs, T3379), the rest (Mach number, reference point, CDo and
+/// other design changes) as the case's state `point` and its `deldes`.
 ///
 /// # Errors
-/// A table that can't be read, or whose controls are not the
-/// configuration's (`file`, called `model` in the message).
+/// A table that can't be read, or whose controls or design variables are not
+/// the configuration's (`file`, called `model` in the message).
 pub fn table_states(
     (file, model): (&AvlFile, &str),
-    point: &OperatingPoint,
+    (point, deldes): (&OperatingPoint, &[f64]),
     table: &Path,
-) -> Result<(Vec<OperatingPoint>, bool), String> {
+) -> Result<States, String> {
     let name = table.display();
     let text = std::fs::read(table).map_err(|e| format!("can't read {name}: {e}"))?;
     let rows = volar_aero::sweep::read_table_csv(&String::from_utf8_lossy(&text))
         .map_err(|e| format!("{name}: {e}"))?;
     let with_mach = rows.first().is_some_and(|r| r.mach.is_some());
+    let designs: Vec<usize> = rows
+        .first()
+        .map_or_else(Vec::new, |r| r.designs.iter().map(|(k, _)| k - 1).collect());
+    if let Some(k) = designs.iter().find(|&&k| k >= deldes.len()) {
+        let n = deldes.len();
+        return Err(format!(
+            "{name}: it has a column g{}, {model} has {n} design variable{}",
+            k + 1,
+            if n == 1 { "" } else { "s" }
+        ));
+    }
     let n = file.control_names().len();
-    rows.iter()
+    let (points, deldes) = rows
+        .iter()
         .enumerate()
         .map(|(k, r)| {
             if r.delcon.len() != n {
@@ -127,10 +208,21 @@ pub fn table_states(
             if let Some(m) = r.mach {
                 p.mach = m;
             }
-            Ok(p)
+            let mut g = deldes.to_vec();
+            for &(number, value) in &r.designs {
+                g[number - 1] = value;
+            }
+            Ok((p, g))
         })
-        .collect::<Result<Vec<_>, _>>()
-        .map(|points| (points, with_mach))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .unzip();
+    Ok(States {
+        points,
+        deldes,
+        mach: with_mach,
+        designs,
+    })
 }
 
 /// Each state's strips past Korn's critical Mach number (T1370) and those
@@ -165,14 +257,15 @@ pub fn critical_lists(
 #[must_use]
 pub fn rows(
     file: &AvlFile,
-    points: &[OperatingPoint],
+    states: &States,
     results: &[Result<Solution, SolveError>],
     critical: &[CriticalLists],
     columns: Columns,
 ) -> Vec<SweepRow> {
     let refs = references(&file.header);
     let axes = AxisOptions::default();
-    points
+    states
+        .points
         .iter()
         .zip(results)
         .enumerate()
@@ -182,9 +275,11 @@ pub fn rows(
             } else {
                 row(p, r)
             };
-            if columns.mach {
+            if states.mach {
                 out.mach = Some(p.mach);
             }
+            let deldes = &states.deldes[k];
+            out.designs = states.designs.iter().map(|&g| (g + 1, deldes[g])).collect();
             if let Ok(s) = r {
                 if columns.printed_moments {
                     out.printed_moments = Some(printed_moments(p, s, refs, axes));
@@ -208,7 +303,7 @@ pub fn rows(
 /// spacing) end the whole grid. With `cdw` (T1371), each solved state's
 /// wave drag share of CDvis too (`volar_aero::polar::wave_drag_share`,
 /// from the same setup). Every setup has the force options `forces`
-/// (T3178). `progress` is called as
+/// (T3178), and each state its own design changes (T3379). `progress` is called as
 /// `volar_aero::sweep::solve_grid_with` calls it (T2806).
 ///
 /// # Errors
@@ -219,8 +314,7 @@ pub fn rows(
 pub fn polar_grid(
     file: &AvlFile,
     mesh: &Mesh,
-    points: &[OperatingPoint],
-    deldes: &[f64],
+    (points, deldes): (&[OperatingPoint], &[Vec<f64>]),
     span: &volar_aero::polar::SpanPolars,
     reynolds: &[f64],
     (cdw, forces): (bool, volar_aero::ForceOptions),
@@ -261,7 +355,7 @@ pub fn polar_grid(
                     .as_ref()
                     .map_err(|e| PolarSolveError::Solve(e.clone()))
                     .and_then(|prep| {
-                        let point = &points[k];
+                        let (point, deldes) = (&points[k], &deldes[k]);
                         let (s, c) = solve_with_span_polars_clamps(
                             prep,
                             file,

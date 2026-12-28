@@ -4684,6 +4684,18 @@ def test_sensitivities_equal_the_programs_json(tmp_path):
     assert got == cli_sensitivities(trimmed, "Sref,Cref")
     assert got["case"] == 1
     assert "trim(alpha)" in got["columns"]
+    # T3387: fast unless it is asked not to be, by the keyword or the file.
+    surface = next(p["path"] for p in shape["paths"] if p["path"].endswith(".section2.chord"))
+    for sweep, path in [(direct, surface), (trimmed, "STAB.section2.chord")]:
+        fast = volar.sensitivities(sweep, path)
+        exact = volar.sensitivities(sweep, path, fast=False)
+        assert fast == volar.sensitivities(sweep, path, fast=True) == cli_sensitivities(sweep, path)
+        assert exact == cli_sensitivities(sweep, path, "--exact")
+        assert (fast["fast"], exact["fast"]) == (True, False)
+        (a,), (b,) = fast["paths"], exact["paths"]
+        assert a["derivatives"] != b["derivatives"]
+        for name, x in a["derivatives"].items():
+            assert abs(x - b["derivatives"][name]) <= a["bounds"][name] + b["bounds"][name], name
     # One path as a string is the list of it.
     assert volar.sensitivities(direct, "Sref") == volar.sensitivities(direct, ["Sref"])
 
@@ -5876,6 +5888,51 @@ def same_table(columns, table):
         for got, row in zip(columns[name], rows):
             assert same(got, float(row[k]) if row[k] else math.nan), (name, got, row[k])
     assert columns["error"] == [row[-1] or None for row in rows]
+
+
+def test_grid_varies_a_design_variable(tmp_path):
+    import numpy as np
+
+    vary = {"twist": [-2, 0, 2], "alpha": np.array([0.0, 4.0])}
+    args = ["--vary=twist=-2:2:3", "--vary=alpha=0:4:2", "--derivatives"]
+    avl = RUNS / "supra.avl"
+    got = volar.grid(avl, vary, derivatives=True)
+    same_table(got, cli_grid(avl, *args))
+    assert got["g1"].tolist() == [-2, -2, 0, 0, 2, 2]
+    assert len(set(got["CL"].tolist())) == 6
+    same_table(volar.grid(avl, vary, derivatives=True, fast=True), cli_grid(avl, *args, "--fast"))
+    # The JSON's numbers, and each state with `designs` instead.
+    r = subprocess.run([VOLAR, "grid", str(avl), *args, "--json", "-q"], check=True, capture_output=True, text=True)
+    table = json.loads(r.stdout)
+    assert table["designs"] == ["twist"]
+    assert [row["deldes"] for row in table["rows"]] == [[g] for g in got["g1"]]
+    assert [row["outputs"]["CL"] for row in table["rows"]] == got["CL"].tolist()
+    # The other variables stay at `designs`, the varied one is the state's own.
+    avl = RUNS / "testdes.avl"
+    both = volar.grid(avl, {"Des2": [1, 3], "Des1": [2]}, designs={"Des2": 9, "Des4": -1})
+    assert both["g1"].tolist() == [2, 2] and both["g2"].tolist() == [1, 3]
+    for k, value in enumerate([1, 3]):
+        alone = volar.grid(avl, {"alpha": [0]}, designs={"Des1": 2, "Des2": value, "Des4": -1})
+        assert alone["CL"][0] == both["CL"][k] and alone["CDff"][0] == both["CDff"][k]
+        assert "g2" not in alone
+    # A table with the column, read back.
+    file = tmp_path / "t.csv"
+    volar.write_csv(both, file)
+    again = volar.grid(avl, states=file, designs={"Des4": -1})
+    assert list(again) == list(both) and again["CL"].tolist() == both["CL"].tolist()
+    with pytest.raises(ValueError) as e:
+        volar.grid(avl, {"des2": [0]})
+    assert 'vary: no control or design variable is named "des2"' in str(e.value)
+    assert str(e.value).endswith("did you mean `Des2`?")
+    # A name that a control has too.
+    text = avl.read_text().replace("DESIGN\nDes1 1.0", "DESIGN\nDes1 1.0\nCONTROL\nDes1 1.0 0.7 0 0 0 1", 1)
+    shared = tmp_path / "both.avl"
+    shared.write_text(text)
+    with pytest.warns(UserWarning) as said_:
+        table = volar.grid(shared, {"Des1": [0, 1]})
+    want = f"Des1 is a control and a design variable of {shared}; vary turns the control"
+    assert [str(w.message) for w in said_] == [want]
+    assert table["d1"].tolist() == [0, 1] and "g1" not in table
 
 
 @pytest.mark.parametrize("sample", ["plane", "supra"])

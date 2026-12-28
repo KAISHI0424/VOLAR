@@ -68,6 +68,9 @@ pub struct SweepRow {
     pub wrot: [f64; 3],
     /// The control deflections, degrees.
     pub delcon: Vec<f64>,
+    /// T3379: the design variables that the table carries (`gK`), each by
+    /// its number in the `.avl` file (from 1) with the state's value.
+    pub designs: Vec<(usize, f64)>,
     /// The state's Mach number, when the table carries a `mach` column
     /// (T1367; `None` in tables without it).
     pub mach: Option<f64>,
@@ -131,6 +134,15 @@ pub fn header_critical(
     printed: bool,
     critical: bool,
 ) -> String {
+    header_designs((n_controls, &[]), (derivatives, mach, printed, critical))
+}
+
+/// [`header_critical`] with a column `gK` after the controls' for each
+/// design variable number `K` of `designs` (T3379).
+fn header_designs(
+    (n_controls, designs): (usize, &[usize]),
+    (derivatives, mach, printed, critical): (bool, bool, bool, bool),
+) -> String {
     let mut cols: Vec<String> = ["alpha", "beta", "wx", "wy", "wz"]
         .iter()
         .map(|s| (*s).to_string())
@@ -139,6 +151,7 @@ pub fn header_critical(
         cols.push("mach".to_string());
     }
     cols.extend((1..=n_controls).map(|k| format!("d{k}")));
+    cols.extend(designs.iter().map(|k| format!("g{k}")));
     cols.extend(OUTPUTS.iter().map(|s| (*s).to_string()));
     if derivatives {
         cols.extend(DERIVATIVES.iter().map(|s| (*s).to_string()));
@@ -167,6 +180,7 @@ pub fn row(point: &OperatingPoint, solution: &Result<Solution, SolveError>) -> S
         beta: point.beta,
         wrot: [point.wrot.x, point.wrot.y, point.wrot.z],
         delcon: point.delcon.clone(),
+        designs: Vec::new(),
         mach: None,
         result: match solution {
             Ok(s) => {
@@ -205,6 +219,9 @@ pub fn row_with_derivatives(
 pub enum TableError {
     /// The states have different numbers of controls (a row, from 0).
     Controls { row: usize },
+    /// The states carry the values of different design variables (a row,
+    /// from 0; T3379).
+    Designs { row: usize },
     /// Some solved states have derivatives and others not (a row, from 0).
     Derivatives { row: usize },
     /// Some rows carry a Mach number and others not (a row, from 0;
@@ -227,6 +244,9 @@ impl std::fmt::Display for TableError {
         match self {
             Self::Controls { row } => {
                 write!(f, "state {row} has another number of controls than state 0")
+            }
+            Self::Designs { row } => {
+                write!(f, "state {row} has other design variables than state 0")
             }
             Self::Derivatives { row } => write!(
                 f,
@@ -258,7 +278,9 @@ impl std::error::Error for TableError {}
 ///
 /// # Errors
 /// [`TableError::Controls`] when the rows hold different numbers of
-/// controls, [`TableError::Derivatives`] when some solved rows carry
+/// controls, [`TableError::Designs`] when they hold the values of
+/// different design variables (the columns `gK` after the controls', T3379),
+/// [`TableError::Derivatives`] when some solved rows carry
 /// derivatives and others not (or a failed row carries them),
 /// [`TableError::Mach`] when some rows carry a Mach number and others not
 /// (the table has a `mach` column after `wz` when they all do, T1367),
@@ -270,6 +292,12 @@ pub fn table_csv(rows: &[SweepRow]) -> Result<String, TableError> {
     let nc = rows.first().map_or(0, |r| r.delcon.len());
     if let Some(row) = rows.iter().position(|r| r.delcon.len() != nc) {
         return Err(TableError::Controls { row });
+    }
+    let numbers =
+        |r: &SweepRow| -> Vec<usize> { r.designs.iter().map(|&(number, _)| number).collect() };
+    let designs = rows.first().map_or_else(Vec::new, numbers);
+    if let Some(row) = rows.iter().position(|r| numbers(r) != designs) {
+        return Err(TableError::Designs { row });
     }
     let solved = rows.iter().find(|r| r.result.is_ok());
     let with = solved.is_some_and(|r| r.derivatives.is_some());
@@ -297,13 +325,14 @@ pub fn table_csv(rows: &[SweepRow]) -> Result<String, TableError> {
     if let Some(row) = rows.iter().position(|r| r.mach.is_some() != mach) {
         return Err(TableError::Mach { row });
     }
-    let mut out = header_critical(nc, with, mach, printed, critical);
+    let mut out = header_designs((nc, &designs), (with, mach, printed, critical));
     out.push('\n');
     for r in rows {
         let mut fields: Vec<String> = [r.alpha, r.beta, r.wrot[0], r.wrot[1], r.wrot[2]]
             .iter()
             .chain(&r.mach)
             .chain(&r.delcon)
+            .chain(r.designs.iter().map(|(_, value)| value))
             .map(|x| format!("{x:?}"))
             .collect();
         match &r.result {
@@ -352,10 +381,23 @@ pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
     let nd = if with { DERIVATIVES.len() } else { 0 };
     // T1367: an optional `mach` column after `wz`.
     let nm = usize::from(first.starts_with("alpha,beta,wx,wy,wz,mach,"));
+    // T3379: the design variables' columns after the controls'.
+    let designs: Vec<usize> = first
+        .split(',')
+        .filter_map(|c| c.strip_prefix('g')?.parse().ok())
+        .collect();
+    let ng = designs.len();
+    if designs
+        .iter()
+        .enumerate()
+        .any(|(k, d)| *d == 0 || designs[..k].contains(d))
+    {
+        return Err(TableError::Header);
+    }
     let nc = ncols
-        .checked_sub(5 + nm + OUTPUTS.len() + nd + np + nk + 1)
+        .checked_sub(5 + nm + ng + OUTPUTS.len() + nd + np + nk + 1)
         .ok_or(TableError::Header)?;
-    if first != header_critical(nc, with, nm == 1, np > 0, nk == 1) {
+    if first != header_designs((nc, &designs), (with, nm == 1, np > 0, nk == 1)) {
         return Err(TableError::Header);
     }
     let mut out = Vec::new();
@@ -366,11 +408,11 @@ pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
             return Err(bad());
         }
         let num = |s: &str| s.parse::<f64>().map_err(|_| bad());
-        let inputs: Vec<f64> = f[..5 + nm + nc]
+        let inputs: Vec<f64> = f[..5 + nm + nc + ng]
             .iter()
             .map(|s| num(s))
             .collect::<Result<_, _>>()?;
-        let outs = &f[5 + nm + nc..ncols - 1];
+        let outs = &f[5 + nm + nc + ng..ncols - 1];
         let error = f[ncols - 1];
         let (result, derivatives, printed_moments, past_mcr) = if error.is_empty() {
             let (outs, count) = outs.split_at(outs.len() - nk);
@@ -398,7 +440,12 @@ pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
             beta: inputs[1],
             wrot: [inputs[2], inputs[3], inputs[4]],
             mach: (nm == 1).then(|| inputs[5]),
-            delcon: inputs[5 + nm..].to_vec(),
+            delcon: inputs[5 + nm..][..nc].to_vec(),
+            designs: designs
+                .iter()
+                .copied()
+                .zip(inputs[5 + nm + nc..].iter().copied())
+                .collect(),
             result,
             derivatives,
             printed_moments,
@@ -423,6 +470,9 @@ pub enum SweepVariable {
     R,
     /// A control's deflection (degrees), by its name in the `.avl` file.
     Control(String),
+    /// A design variable's value, by its name in the `.avl` file (T3379);
+    /// [`grid_designs`] only.
+    Design(String),
     /// The Mach number (each value needs its own [`crate::Prepared`]).
     Mach,
     /// The reference point's x (`XYZREF(1)`; each value needs its own
@@ -442,12 +492,15 @@ pub struct SweepAxis {
 pub enum GridError {
     /// No control of that name.
     UnknownControl(String),
+    /// No design variable of that name (T3379).
+    UnknownDesign(String),
 }
 
 impl std::fmt::Display for GridError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnknownControl(name) => write!(f, "no control is named \"{name}\""),
+            Self::UnknownDesign(name) => write!(f, "no design variable is named \"{name}\""),
         }
     }
 }
@@ -463,25 +516,52 @@ impl std::error::Error for GridError {}
 ///
 /// # Errors
 /// [`GridError::UnknownControl`] for a control name not in
-/// `control_names`.
+/// `control_names`, and [`GridError::UnknownDesign`] for a design variable,
+/// which an [`OperatingPoint`] does not hold ([`grid_designs`] varies them).
 pub fn grid(
     base: &OperatingPoint,
     axes: &[SweepAxis],
     control_names: &[&str],
 ) -> Result<Vec<OperatingPoint>, GridError> {
+    let states = grid_designs((base, &[]), axes, control_names, &[])?;
+    Ok(states.into_iter().map(|(p, _)| p).collect())
+}
+
+/// [`grid`] with design variables among the axes (T3379): each state with
+/// its design changes, `deldes` where no axis varies them (in the order of
+/// `design_names`, `AvlFile::design_names`).
+///
+/// # Errors
+/// [`GridError`] for a name in neither list, or for a design variable that
+/// `deldes` has no value of.
+pub fn grid_designs(
+    (base, deldes): (&OperatingPoint, &[f64]),
+    axes: &[SweepAxis],
+    control_names: &[&str],
+    design_names: &[&str],
+) -> Result<Vec<(OperatingPoint, Vec<f64>)>, GridError> {
     for a in axes {
-        if let SweepVariable::Control(name) = &a.variable
-            && !control_names.contains(&name.as_str())
-        {
-            return Err(GridError::UnknownControl(name.clone()));
+        match &a.variable {
+            SweepVariable::Control(name) if !control_names.contains(&name.as_str()) => {
+                return Err(GridError::UnknownControl(name.clone()));
+            }
+            SweepVariable::Design(name)
+                if design_names
+                    .iter()
+                    .position(|d| d == name)
+                    .is_none_or(|k| k >= deldes.len()) =>
+            {
+                return Err(GridError::UnknownDesign(name.clone()));
+            }
+            _ => {}
         }
     }
-    let mut out = vec![base.clone()];
+    let mut out = vec![(base.clone(), deldes.to_vec())];
     for a in axes {
         let mut next = Vec::with_capacity(out.len() * a.values.len());
-        for p in &out {
+        for state in &out {
             for &v in &a.values {
-                let mut q = p.clone();
+                let (mut q, mut g) = state.clone();
                 match &a.variable {
                     SweepVariable::Alpha => q.alpha = v,
                     SweepVariable::Beta => q.beta = v,
@@ -496,8 +576,14 @@ pub fn grid(
                             *d = v;
                         }
                     }
+                    SweepVariable::Design(name) => {
+                        let k = design_names.iter().position(|d| d == name).unwrap_or(0);
+                        if let Some(d) = g.get_mut(k) {
+                            *d = v;
+                        }
+                    }
                 }
-                next.push(q);
+                next.push((q, g));
             }
         }
         out = next;
@@ -549,7 +635,7 @@ pub fn solve_grid_with(
 /// [`solve_grid_with`] with design changes of each state's own, `deldes(k)`
 /// for `points[k]` (T1280): a setup doesn't depend on them, so states that
 /// differ in nothing else share one.
-fn solve_states<'a>(
+pub fn solve_states<'a>(
     file: &volar_io::avl::AvlFile,
     mesh: &volar_geom::mesh::Mesh,
     points: &[OperatingPoint],
@@ -2106,8 +2192,8 @@ pub(crate) fn run_file_value(
 /// [`trim_column`] per variable the base drives by another constraint
 /// and no parameter sets, in the run file's units. A point whose trim
 /// fails gets AVL's message (`Trim convergence failed`, `Cannot trim.
-/// ...`) in its `error` cell. `fast` has no effect here: each trim is
-/// exact.
+/// ...`) in its `error` cell. Each trim is exact; `fast` is for the
+/// sensitivities alone (T3395).
 ///
 /// The [`PAST_MCR`] column (T2680), how many strips are past Korn's
 /// critical Mach number at the point ([`crate::compress`], with `[output]`
@@ -2115,7 +2201,7 @@ pub(crate) fn run_file_value(
 /// Between them stand the [`MESH_ERRORS`] columns (T2828): each point's
 /// state solved again at twice the vortex counts
 /// ([`crate::convergence::Doubled`], set up once for the points that share a
-/// setup, T2829), so such a sweep takes several times as long; a point whose mesh can't have them fails.
+/// setup, T2829, and moved from geometry to geometry with it, T3390), so such a sweep takes several times as long; a point whose mesh can't have them fails.
 /// After them stand the [`PART_COLUMNS`] in the file's order:
 /// [`crate::lag::NormalwashParts::from_others`] of a surface (T3259) and what a
 /// surface with its image or a body adds to a derivative of the `ST` listing
@@ -2137,7 +2223,7 @@ pub(crate) fn run_file_value(
 /// outputs, [`sensitivity_column`] of every output column, and at the end
 /// (before `error`) one of every [`trim_column`]:
 /// [`crate::geomsens::trimmed_sensitivities`] of the row's edited file and
-/// constraints, so each side is trimmed again.
+/// constraints, so each side is trimmed again, with `fast` as it takes it.
 ///
 /// # Errors
 /// [`SweepFileError`]: an unknown parameter name, output column or
@@ -2152,12 +2238,13 @@ pub fn sweep_file_csv_trimmed(
     base: &crate::exec::RunConstraints,
     base_deldes: &[f64],
     axes: AxisOptions,
+    fast: bool,
     modes: Option<&ModeBase>,
     polars: Option<&PolarBase>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<String, SweepFileError> {
     trimmed_csv(
-        (sweep, false),
+        (sweep, false, fast),
         file,
         mesh,
         model_dir,
@@ -2175,7 +2262,7 @@ pub fn sweep_file_csv_trimmed(
 /// ([`from_header`]).
 #[allow(clippy::too_many_arguments)]
 fn trimmed_csv(
-    (sweep, follows): (&volar_io::sweep::SweepFile, bool),
+    (sweep, follows, fast): (&volar_io::sweep::SweepFile, bool, bool),
     file: &volar_io::avl::AvlFile,
     mesh: &volar_geom::mesh::Mesh,
     model_dir: &std::path::Path,
@@ -2400,11 +2487,8 @@ fn trimmed_csv(
     // strips' thickness ratios and the setups by Mach number and reference
     // point (bits), each with the doubled mesh's when mesh errors are asked
     // for (T2829).
-    type Setup = (
-        [u64; 4],
-        Result<crate::Prepared, String>,
-        Option<Result<crate::convergence::Doubled, String>>,
-    );
+    type Finer = Result<crate::convergence::Doubled, String>;
+    type Setup = ([u64; 4], Result<crate::Prepared, String>, Option<Finer>);
     struct Shared<'a> {
         edited: volar_io::avl::AvlFile,
         mesh: Result<std::borrow::Cow<'a, volar_geom::mesh::Mesh>, String>,
@@ -2444,6 +2528,21 @@ fn trimmed_csv(
             setups: Vec::new(),
         }
     };
+    // T3390: the doubled mesh's setup of a geometry, moved from the last one's
+    // when there is one.
+    let doubled = |last: Option<crate::convergence::Doubled>,
+                   edited: &volar_io::avl::AvlFile,
+                   c: &crate::exec::RunConstraints|
+     -> Option<Finer> {
+        let dir = (model_dir, latin1);
+        (!mesh_errors.is_empty()).then(|| {
+            match last {
+                Some(d) => d.into_moved(edited, dir),
+                None => crate::convergence::Doubled::new(edited, dir, c.mach, c.xyz_ref),
+            }
+            .map_err(mesh_error)
+        })
+    };
     let set_up = |s: &Shared<'_>, members: &Vec<usize>| -> Vec<Setup> {
         let mut setups: Vec<Setup> = Vec::new();
         if let Ok(mesh) = &s.mesh {
@@ -2453,12 +2552,7 @@ fn trimmed_csv(
                 if setups.iter().all(|(k, ..)| *k != key) {
                     let p = crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref)
                         .map_err(|e| e.to_string());
-                    let doubled = (!mesh_errors.is_empty()).then(|| {
-                        let dir = (model_dir, latin1);
-                        crate::convergence::Doubled::new(&s.edited, dir, c.mach, c.xyz_ref)
-                            .map_err(mesh_error)
-                    });
-                    setups.push((key, p, doubled));
+                    setups.push((key, p, doubled(None, &s.edited, &c)));
                 }
             }
         }
@@ -2533,6 +2627,7 @@ fn trimmed_csv(
                         &sens_paths,
                         tol,
                         axes,
+                        fast,
                     )
                     .expect("checked above")
                 };
@@ -2708,11 +2803,10 @@ fn trimmed_csv(
     }
     let links: usize = chains.iter().map(|c| c.1.len()).sum();
     // With fewer moves than full setups the geometries are better solved
-    // apart; the doubled meshes of the mesh errors are set up apart too.
-    // A small lattice needs a move for each thread, too.
+    // apart. A small lattice needs a move for each thread, too.
     let large = mesh.vortices.len() >= CHAIN_ALONE_MIN;
     let threads = if large { 1 } else { batch };
-    let chained = mesh_errors.is_empty() && links >= 2 * threads * chains.len();
+    let chained = links >= 2 * threads * chains.len();
     if chained {
         let shared: Vec<Shared<'_>> = groups.par_iter().map(|(_, m)| share(m)).collect();
         // The rows of `links`, each geometry's setup moved from the previous
@@ -2721,17 +2815,17 @@ fn trimmed_csv(
                      links: &[(usize, Vec<usize>)],
                      after: &mut dyn FnMut(Vec<(usize, Trimmed)>)| {
             let mut last: Option<(&volar_geom::mesh::Mesh, crate::Prepared)> = None;
+            let mut last_doubled = None;
             for (g, here) in links {
                 let s = &shared[*g];
                 let setup: Option<Setup> = s.mesh.as_ref().ok().map(|mesh| {
+                    let (c, _) = row_case(here[0]);
                     let made = match last.take() {
                         Some((old, p)) => p.into_moved(old, &s.edited, mesh),
-                        None => {
-                            let (c, _) = row_case(here[0]);
-                            crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref)
-                        }
+                        None => crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref),
                     };
-                    (*key, made.map_err(|e| e.to_string()), None)
+                    let finer = doubled(last_doubled.take(), &s.edited, &c);
+                    (*key, made.map_err(|e| e.to_string()), finer)
                 });
                 for some in here.chunks(batch) {
                     let part = some
@@ -2739,8 +2833,9 @@ fn trimmed_csv(
                         .map(|&i| (i, solve_row(s, setup.as_ref(), i)));
                     after(part.collect());
                 }
-                if let (Ok(mesh), Some((_, Ok(p), _))) = (&s.mesh, setup) {
-                    last = Some((mesh.as_ref(), p));
+                if let (Ok(mesh), Some((_, made, finer))) = (&s.mesh, setup) {
+                    last = made.ok().map(|p| (mesh.as_ref(), p));
+                    last_doubled = finer.and_then(Result::ok);
                 }
             }
         };
@@ -3817,7 +3912,8 @@ fn base_message(e: &crate::exec::DirectError) -> String {
 /// [`sweep_file_csv_trimmed`]'s instead (T1553). A `mass` or `run` file the sweep names must
 /// exist; companions may be missing, as at AVL's start-up. A sweep with
 /// more points than its `max_points` is refused before anything is
-/// loaded. `fast` picks the solve path as [`sweep_file_csv`] takes it;
+/// loaded. `fast` picks the solve path as [`sweep_file_csv`] takes it (in a
+/// sweep that trims, the sensitivities' alone);
 /// `None` leaves it to the file's `fast` key (default `false`). The `csv`
 /// key is ignored here: [`run_sweep_file_to`] writes that file.
 ///
@@ -4320,7 +4416,8 @@ pub const SHAPE_PATHS: &str = "shape";
 /// [`volar_io::avl::model_paths`]' order (T2609), and [`SHAPE_PATHS`] for
 /// those that change the airplane's shape (T2642). The header values a run
 /// case of a run file holds its own of are refused, and [`ALL_PATHS`]
-/// leaves them out (T3244, [`volar_io::sweep::held_sensitivity`]).
+/// leaves them out (T3244, [`volar_io::sweep::held_sensitivity`]). `fast`
+/// is [`crate::geomsens::sensitivities`]' (T3387).
 ///
 /// # Errors
 /// As [`run_sweep_file`]; [`RunSweepError::Sensitivity`] for a path the
@@ -4330,6 +4427,7 @@ pub fn base_sensitivities(
     paths: &[String],
     tol: Option<f64>,
     axes: AxisOptions,
+    fast: bool,
 ) -> Result<(Vec<String>, Vec<crate::geomsens::TrimmedSensitivity>), RunSweepError> {
     use crate::geomsens::{
         TrimmedSensitivity, estimated_sensitivities, trimmed_columns, trimmed_sensitivities,
@@ -4382,7 +4480,7 @@ pub fn base_sensitivities(
     match crate::exec::case_values(&case.run, &case.avl.header, controls.len(), ir - 1) {
         Ok(base) => {
             let all = estimated_sensitivities(
-                &case.avl, model_dir, latin1, &base, &deldes, &paths, tol, axes, false,
+                &case.avl, model_dir, latin1, &base, &deldes, &paths, tol, axes, fast,
             )
             .map_err(RunSweepError::Sensitivity)?;
             let columns = OUTPUTS.iter().chain(&DERIVATIVES);
@@ -4414,6 +4512,7 @@ pub fn base_sensitivities(
                 &paths,
                 Some(tol),
                 axes,
+                fast,
             )
             .map_err(RunSweepError::Sensitivity)?;
             Ok((trimmed_columns(&c, &controls), rows))
@@ -4622,6 +4721,7 @@ fn run_parsed(
                 || whole_column(c).is_some()
                 || part_column(c).is_some()
         });
+    let fast = fast.or(sweep.fast).unwrap_or(false);
     let trimmed = |progress: &mut dyn FnMut(usize, usize)| -> Result<String, RunSweepError> {
         let c = crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
             .map_err(|e| base_err(&e))?;
@@ -4633,7 +4733,7 @@ fn run_parsed(
             _ => None,
         };
         trimmed_csv(
-            (&sweep, follows),
+            (&sweep, follows, fast),
             &case.avl,
             &mesh,
             model_dir,
@@ -4660,7 +4760,6 @@ fn run_parsed(
         }
         Err(e) => return Err(base_err(&e)),
     };
-    let fast = fast.or(sweep.fast).unwrap_or(false);
     let text = models_csv(
         (&sweep, follows),
         &case.avl,

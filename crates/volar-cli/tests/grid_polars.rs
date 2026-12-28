@@ -8,6 +8,8 @@
 //! - Two Mach numbers: two factorized setups (`--timing`).
 //! - The Mach 0.3 states read past the tables' Mach range: one warning on
 //!   stderr, the same line `volar solve --polars` prints there.
+//! - T3379: a design variable that the grid varies, on that sample with one
+//!   added: each row equals the state's with `--design`, bit for bit.
 //! - `--fast` with `--polars` is refused (exit code 2, nothing on
 //!   stdout).
 
@@ -366,4 +368,57 @@ fn progress_lines() {
         assert!(!err.contains(" points"), "{err}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3379: each state its own design changes, with the polars.
+#[test]
+fn a_design_variable_varies() {
+    let d = scratch("designs");
+    let avl = d.join("testcdcl-section.avl");
+    let text = std::fs::read_to_string(&avl).unwrap().replace("\r\n", "\n");
+    // A twist of every section: after each SECTION's line of numbers.
+    let mut out = Vec::new();
+    let mut section = false;
+    for line in text.lines() {
+        out.push(line.to_string());
+        if line.trim_start().to_uppercase().starts_with("SECT") {
+            section = true;
+        } else if section
+            && line
+                .trim_start()
+                .starts_with(|c: char| "0123456789.-".contains(c))
+        {
+            out.push("DESIGN\ntwist 1.0".to_string());
+            section = false;
+        }
+    }
+    let changed = out.join("\n") + "\n";
+    assert!(changed.matches("DESIGN").count() >= 2);
+    std::fs::write(&avl, changed).unwrap();
+    let polars = ["--polars", "section.polars"];
+    let run = |args: &[&str]| {
+        let mut all = vec!["grid", "testcdcl-section.avl"];
+        all.extend(args);
+        all.extend(polars);
+        let out = volar(&d, &all);
+        assert_eq!(out.status.code(), Some(0), "{}", self::text(&out.stderr));
+        self::text(&out.stdout)
+    };
+    let (head, rows) = table(&run(&["--vary", "twist=-2:2:3", "--vary", "alpha=0:4:2"]));
+    let g = head.iter().position(|h| h == "g1").unwrap();
+    assert_eq!(rows.len(), 6);
+    for (k, value) in ["-2.0", "0.0", "2.0"].iter().enumerate() {
+        let design = format!("--design=twist={value}");
+        let (one_head, one) = table(&run(&["--vary", "alpha=0:4:2", &design]));
+        let mut plain = head.clone();
+        plain.remove(g);
+        assert_eq!(one_head, plain);
+        for (row, want) in rows[2 * k..].iter().zip(&one) {
+            let mut row = row.clone();
+            assert_eq!(&row.remove(g), value);
+            assert_eq!(&row, want);
+        }
+    }
+    assert_ne!(rows[0][g + 1..], rows[2][g + 1..]);
+    std::fs::remove_dir_all(&d).unwrap();
 }

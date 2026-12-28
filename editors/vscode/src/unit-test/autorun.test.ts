@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   AUTORUN_DELAY_MS,
   Debouncer,
+  SavedFiles,
   affects,
   otherModels,
   polarFiles,
@@ -144,6 +145,59 @@ test("the debounce runs once, 300 ms after the last save", () => {
   d.cancel();
   advance(1000);
   assert.strictEqual(runs, 1);
+});
+
+// The server's answer says which files count; on a slow machine it comes late.
+test("a burst of saves runs once, however late its files are known", async () => {
+  const { timers, advance } = fakeTimers();
+  const asked: { files: readonly string[]; answer: (yes: boolean) => void }[] = [];
+  let runs = 0;
+  const saves = new SavedFiles(
+    (files) => new Promise((answer) => asked.push({ files, answer })),
+    () => runs++,
+    timers,
+  );
+  const answer = async (k: number, yes: boolean) => {
+    asked[k].answer(yes);
+    await new Promise((r) => setImmediate(r));
+  };
+  saves.saved("a.avl");
+  advance(200);
+  saves.saved("b.dat");
+  saves.saved("a.avl");
+  advance(299);
+  assert.strictEqual(asked.length, 0);
+  advance(1);
+  assert.deepStrictEqual(
+    asked.map((a) => a.files),
+    [["a.avl", "b.dat"]],
+  );
+  assert.strictEqual(runs, 0);
+  await answer(0, true);
+  assert.strictEqual(runs, 1);
+  // Files that no case reads.
+  saves.saved("notes.txt");
+  advance(300);
+  await answer(1, false);
+  assert.strictEqual(runs, 1);
+  // Saved again before the answer: one run, after the later save, for the files of both.
+  saves.saved("a.avl");
+  advance(300);
+  saves.saved("notes.txt");
+  await answer(2, true);
+  assert.strictEqual(runs, 1);
+  advance(300);
+  assert.deepStrictEqual(asked[3].files, ["notes.txt", "a.avl"]);
+  await answer(3, true);
+  assert.strictEqual(runs, 2);
+  // Nothing after the end, waiting or asked.
+  saves.saved("a.avl");
+  advance(300);
+  saves.saved("b.dat");
+  saves.dispose();
+  await answer(4, true);
+  advance(1000);
+  assert.deepStrictEqual([runs, asked.length], [2, 5]);
 });
 
 // T2901: the files Compare... offers beside the shown one's own cases.
