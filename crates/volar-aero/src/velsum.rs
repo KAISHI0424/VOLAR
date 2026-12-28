@@ -101,10 +101,11 @@ pub fn update_velocity_matrices(
 }
 
 /// One velocity at the control point (`WC...`) and one at the bound-leg
-/// midpoint (`WV...`) per vortex element.
+/// midpoint (`WV...`) per vortex element. What the solver sums for the
+/// forces has none at the control points (T3396): they take none there.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PointVelocities {
-    /// At the control points `RC`.
+    /// At the control points `RC`; empty where only the forces want them.
     pub control: Vec<Vec3>,
     /// At the bound-leg midpoints `RV`.
     pub bound: Vec<Vec3>,
@@ -301,6 +302,21 @@ pub fn velsum(
     of_state(m.n, all, circ, bodies, flow)
 }
 
+/// [`velsum`] at the bound legs only, for the forces (T3396): bit for bit
+/// its numbers there, in half the time.
+///
+/// # Panics
+/// As [`velsum`].
+pub(crate) fn velsum_bound(
+    m: &VelocityMatrices,
+    circ: &Circulation,
+    bodies: Option<&BodyVelocities>,
+    flow: &Flow,
+) -> Velocities {
+    let all = at_bound(sum_rows_many(&m.at_bound, m.n, &circulations(circ)));
+    of_state(m.n, all, circ, bodies, flow)
+}
+
 /// The state's circulation and its change per unit, control and design
 /// variable: `VELSUM`'s right-hand sides, in the order [`of_state`] takes
 /// their velocities.
@@ -320,6 +336,14 @@ fn at_points(
 ) -> impl Iterator<Item = PointVelocities> {
     let both = control.into_iter().zip(bound);
     both.map(|(control, bound)| PointVelocities { control, bound })
+}
+
+/// Each circulation's velocities at the bound legs, none elsewhere.
+fn at_bound(bound: Vec<Vec<Vec3>>) -> impl Iterator<Item = PointVelocities> {
+    bound.into_iter().map(|bound| PointVelocities {
+        control: Vec::new(),
+        bound,
+    })
 }
 
 /// `VELSUM`'s results from the velocities of [`circulations`].
@@ -351,30 +375,49 @@ pub fn velsum_once(
     bodies: Option<&BodyVelocities>,
     flow: &Flow,
 ) -> Velocities {
-    let all = sums_once(mesh, options, &circulations(circ));
+    let gs = circulations(circ);
+    let all = at_points(
+        sums_once(mesh, options, &gs, false),
+        sums_once(mesh, options, &gs, true),
+    );
     of_state(mesh.vortices.len(), all, circ, bodies, flow)
 }
 
-/// The velocities each circulation of `gs` induces, from rows of the velocity
-/// matrices that are computed, summed against all of `gs` and dropped.
+/// [`velsum_once`] at the bound legs only, as [`velsum_bound`].
+///
+/// # Panics
+/// As [`velsum`].
+pub(crate) fn velsum_once_bound(
+    mesh: &Mesh,
+    options: (f64, &ImagePlanes, &CoreSize),
+    circ: &Circulation,
+    bodies: Option<&BodyVelocities>,
+    flow: &Flow,
+) -> Velocities {
+    let all = at_bound(sums_once(mesh, options, &circulations(circ), true));
+    of_state(mesh.vortices.len(), all, circ, bodies, flow)
+}
+
+/// The velocities each circulation of `gs` induces at the control points, or
+/// with `bound` at the bound legs, from rows of the velocity matrix that are
+/// computed, summed against all of `gs` and dropped.
 fn sums_once(
     mesh: &Mesh,
     (beta, planes, core): (f64, &ImagePlanes, &CoreSize),
     gs: &[&[f64]],
-) -> impl Iterator<Item = PointVelocities> + use<> {
+    bound: bool,
+) -> Vec<Vec<Vec3>> {
     let hs = horseshoes(mesh);
     let blocks = lane_blocks(gs, hs.len());
-    let sums = |points: &[crate::influence::FieldPoint], self_test: bool| -> Vec<Vec<Vec3>> {
-        let rows =
-            crate::influence::vvor_map_rows(beta, planes, core, &hs, points, self_test, |row| {
-                sum_row_blocks(row, &blocks, gs.len())
-            });
-        per_vector(&rows, gs.len())
+    let points = if bound {
+        bound_points(mesh)
+    } else {
+        control_points(mesh)
     };
-    at_points(
-        sums(&control_points(mesh), false),
-        sums(&bound_points(mesh), true),
-    )
+    let rows = crate::influence::vvor_map_rows(beta, planes, core, &hs, &points, bound, |row| {
+        sum_row_blocks(row, &blocks, gs.len())
+    });
+    per_vector(&rows, gs.len())
 }
 
 /// `VELSUM`'s results from the horseshoe velocities: the bodies' part at
@@ -396,9 +439,10 @@ fn with_bodies(
     let b = bodies.unwrap_or(&zeros);
     assert_eq!(b.at_control.len(), n * UNITS, "six WCSRD_U per vortex");
     assert_eq!(b.at_bound.len(), n * UNITS, "six WVSRD_U per vortex");
+    // As many control points as the horseshoes' velocities have.
+    let at_control = &b.at_control[..v.control.len() * UNITS];
     let srd = PointVelocities {
-        control: b
-            .at_control
+        control: at_control
             .chunks(UNITS)
             .map(|u| at_state(u, flow))
             .collect(),
@@ -414,9 +458,10 @@ fn with_bodies(
     };
     let unit = std::array::from_fn(|u| {
         let vu = &hv_unit[u];
-        let pick = |all: &[Vec3]| -> Vec<Vec3> { (0..n).map(|i| all[i * UNITS + u]).collect() };
+        let pick =
+            |all: &[Vec3]| -> Vec<Vec3> { all.chunks(UNITS).map(|units| units[u]).collect() };
         PointVelocities {
-            control: add(&vu.control, &pick(&b.at_control)),
+            control: add(&vu.control, &pick(at_control)),
             bound: add(&vu.bound, &pick(&b.at_bound)),
         }
     });
@@ -464,18 +509,22 @@ pub fn unit_velocities(m: &VelocityMatrices, sol: &UnitSolutions) -> UnitVelocit
     of_units(at, sol)
 }
 
-/// [`unit_velocities`] at the bound legs to rounding, in a sixth of the time
-/// (T3387); at the control points zero, as the forces take none there.
+/// [`unit_velocities`] at the bound legs only, as [`velsum_bound`].
+///
+/// # Panics
+/// As [`unit_velocities`].
+pub(crate) fn unit_velocities_bound(m: &VelocityMatrices, sol: &UnitSolutions) -> UnitVelocities {
+    let gs = unit_circulations(sol);
+    of_units(at_bound(sum_rows_many(&m.at_bound, m.n, &gs)), sol)
+}
+
+/// [`unit_velocities_bound`] to rounding, in a third of the time (T3387).
 ///
 /// # Panics
 /// As [`unit_velocities`].
 pub(crate) fn unit_velocities_blocked(m: &VelocityMatrices, sol: &UnitSolutions) -> UnitVelocities {
     let gs = unit_circulations(sol);
-    let at = at_points(
-        vec![vec![Vec3::ZERO; m.n]; gs.len()],
-        sum_rows_blocked(&m.at_bound, m.n, &gs),
-    );
-    of_units(at, sol)
+    of_units(at_bound(sum_rows_blocked(&m.at_bound, m.n, &gs)), sol)
 }
 
 /// [`unit_velocities`] of [`velocity_matrices`]`(mesh, beta, planes, core)`,
@@ -489,7 +538,25 @@ pub fn unit_velocities_once(
     options: (f64, &ImagePlanes, &CoreSize),
     sol: &UnitSolutions,
 ) -> UnitVelocities {
-    of_units(sums_once(mesh, options, &unit_circulations(sol)), sol)
+    let gs = unit_circulations(sol);
+    let at = at_points(
+        sums_once(mesh, options, &gs, false),
+        sums_once(mesh, options, &gs, true),
+    );
+    of_units(at, sol)
+}
+
+/// [`unit_velocities_once`] at the bound legs only, as [`velsum_bound`].
+///
+/// # Panics
+/// As [`unit_velocities`].
+pub(crate) fn unit_velocities_once_bound(
+    mesh: &Mesh,
+    options: (f64, &ImagePlanes, &CoreSize),
+    sol: &UnitSolutions,
+) -> UnitVelocities {
+    let gs = unit_circulations(sol);
+    of_units(at_bound(sums_once(mesh, options, &gs, true)), sol)
 }
 
 /// Every unit solution: `GAM_U_0`, then `GAM_U_D` and `GAM_U_G`.
@@ -511,9 +578,9 @@ fn of_units(mut at: impl Iterator<Item = PointVelocities>, sol: &UnitSolutions) 
 }
 
 /// `sum_k parts[k].1 * parts[k].0`, point by point, the terms in order.
-fn combine(parts: &[(&PointVelocities, f64)], n: usize) -> PointVelocities {
+fn combine(parts: &[(&PointVelocities, f64)]) -> PointVelocities {
     let sum = |pick: fn(&PointVelocities) -> &[Vec3]| -> Vec<Vec3> {
-        let mut out = vec![Vec3::ZERO; n];
+        let mut out = vec![Vec3::ZERO; pick(parts[0].0).len()];
         for (p, w) in parts {
             for (o, a) in out.iter_mut().zip(pick(p)) {
                 o.x += a.x * w;
@@ -552,7 +619,7 @@ pub fn velsum_fast(
 ) -> Velocities {
     assert!(delcon.len() >= uv.control.len(), "one DELCON per control");
     assert!(deldes.len() >= uv.design.len(), "one DELDES per design");
-    let n = uv.unit[0].control.len();
+    let n = uv.unit[0].bound.len();
     let w = [
         flow.vinf.x,
         flow.vinf.y,
@@ -565,10 +632,10 @@ pub fn velsum_fast(
         let mut parts = vec![(&uv.unit[u], 1.0)];
         parts.extend(uv.control.iter().zip(delcon).map(|(c, d)| (&c[u], *d)));
         parts.extend(uv.design.iter().zip(deldes).map(|(g, d)| (&g[u], *d)));
-        combine(&parts, n)
+        combine(&parts)
     });
     let with_flow = |p: &[PointVelocities; UNITS]| -> PointVelocities {
-        combine(&p.iter().zip(w).collect::<Vec<_>>(), n)
+        combine(&p.iter().zip(w).collect::<Vec<_>>())
     };
     let v = with_flow(&hv_unit);
     let control = uv.control.iter().map(with_flow).collect();
@@ -579,6 +646,76 @@ pub fn velsum_fast(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T3396: the sums for the forces are `VELSUM`'s at the bound legs bit
+    /// for bit, with bodies and without, from the matrices, without them and
+    /// from the unit solutions' velocities; none at the control points.
+    #[test]
+    fn the_sums_for_the_forces_are_velsums() {
+        let dir = volar_testdata::runs_dir();
+        let text = std::fs::read_to_string(dir.join("supra.avl")).unwrap();
+        let text = volar_testdata::with_chordwise(&text, 2);
+        let file = volar_io::avl::parse_avl(&text).unwrap();
+        let mesh = Mesh::from_avl(&file, &dir, false).unwrap();
+        let (n, value) = (mesh.vortices.len(), |k: usize| {
+            (k % 101) as f64 / 50.0 - 1.0
+        });
+        let (planes, core) = (
+            crate::aic::image_planes(&file.header),
+            crate::aic::core_size(&file.header),
+        );
+        let options = (0.9, &planes, &core);
+        let mats = velocity_matrices(&mesh, 0.9, &planes, &core);
+        let gamma = |s: usize| -> Vec<f64> { (0..n).map(|k| value(37 * k + 11 * s)).collect() };
+        let units = |s: usize| std::array::from_fn(|u| gamma(s + u));
+        let circ = Circulation {
+            gam: gamma(1),
+            gam_u: units(2),
+            gam_d: vec![gamma(9), gamma(10)],
+            gam_g: vec![gamma(11)],
+        };
+        let sol = UnitSolutions {
+            g0: units(20),
+            gd: vec![units(30), units(40)],
+            gg: vec![units(50)],
+            warning: None,
+        };
+        let flow = Flow {
+            vinf: Vec3::new(0.99, 0.02, 0.1),
+            wrot: Vec3::new(0.01, -0.03, 0.02),
+        };
+        let v3 = |k: usize| Vec3::new(value(k), value(7 * k + 1), value(3 * k + 2));
+        let body = BodyVelocities {
+            at_control: (0..n * UNITS).map(v3).collect(),
+            at_bound: (n * UNITS..2 * n * UNITS).map(v3).collect(),
+        };
+        let only_bound = |mut v: Velocities| {
+            let all = [&mut v.total, &mut v.bodies, &mut v.horseshoes];
+            let all = all
+                .into_iter()
+                .chain(&mut v.unit)
+                .chain(&mut v.horseshoes_unit);
+            for p in all.chain(&mut v.control).chain(&mut v.design) {
+                assert_eq!((p.control.len(), p.bound.len()), (n, n));
+                p.control.clear();
+            }
+            v
+        };
+        let uv = unit_velocities(&mats, &sol);
+        let uv_bound = unit_velocities_bound(&mats, &sol);
+        assert_eq!(unit_velocities_once_bound(&mesh, options, &sol), uv_bound);
+        for bodies in [None, Some(&body)] {
+            let want = only_bound(velsum(&mats, &circ, bodies, &flow));
+            assert_eq!(velsum_bound(&mats, &circ, bodies, &flow), want);
+            assert_eq!(
+                velsum_once_bound(&mesh, options, &circ, bodies, &flow),
+                want
+            );
+            let (d, g) = ([1.0, -2.0], [0.5]);
+            let want = only_bound(velsum_fast(&uv, bodies, &d, &g, &flow));
+            assert_eq!(velsum_fast(&uv_bound, bodies, &d, &g, &flow), want);
+        }
+    }
 
     /// T3387: the blocked products are the plain sums to rounding, for
     /// sizes on either side of a block, one vector to many; and the same
