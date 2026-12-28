@@ -435,6 +435,11 @@ and the 3D view, under its new name. VS Code asks whether to rename its `.run`,
 `.mass` and `.polars` files along with it (not one that another model reads as well);
 Undo takes all of them back. The sweep files that name any of them get the new names.
 
+**VOLAR: Duplicate Model...** writes a copy of a model under another name, with its
+`.run`, `.mass` and `.polars` files, and opens it, to try a change beside the first
+one: **Compare...** on the table of all cases shows the two side by side. It never
+writes over a file.
+
 An airfoil, body or polar file renamed or moved in VS Code gets its new name in the
 models and `.polars` files that read it, and a model moved to another folder still
 finds its own. A name that AVL would read as another one, such as one with a `!`, is
@@ -812,6 +817,7 @@ hovers and completion from it.
 
 Where each command is: the command palette, the editor's title bar, the
 VOLAR Model tree's title bar, and the right-click menu of a tree item.
+**Duplicate Model...** is in the Explorer's menu of an `.avl` file too.
 
 | Command | Palette | Editor title | Tree title | Tree item menu |
 | --- | --- | --- | --- | --- |
@@ -819,6 +825,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Show 3D Geometry** | yes | yes | yes | yes |
 | **VOLAR: Hide or Show in 3D View** |  |  |  | yes |
 | **VOLAR: Open Sweep Editor** | yes | yes |  |  |
+| **VOLAR: Duplicate Model...** | yes | yes |  | yes |
 | **VOLAR: New Sweep File** | yes | yes |  |  |
 | **VOLAR: New Section Polars File** | yes | yes |  |  |
 | **VOLAR: New Airfoil File...** | yes | yes |  |  |

@@ -1,0 +1,85 @@
+// T3510: "Duplicate Model..." on real files: the copies are the same to the
+// last byte and solve the same case, and it writes all of them or none.
+
+import * as assert from "node:assert";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import * as vscode from "vscode";
+
+import type { VolarApi } from "../extension";
+
+suite("Duplicate Model", () => {
+  let dir: string;
+  setup(() => {
+    const root = path.resolve(__dirname, "../../../..");
+    const [polars, samples] = [path.join(root, "tests/data/polars"), path.join(root, "reference/avl-3.52/runs")];
+    dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-duplicate-")));
+    for (const [from, to] of [
+      [path.join(samples, "test.avl"), "test.avl"],
+      [path.join(samples, "sd7037.dat"), "sd7037.dat"],
+      [path.join(polars, "test.run"), "test.run"],
+      [path.join(polars, "stall.polars"), "test.polars"],
+      [path.join(polars, "stall.csv"), "stall.csv"],
+    ]) {
+      fs.copyFileSync(from, path.join(dir, to));
+    }
+  });
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  test("T3510: the copy is the same to the last byte and runs", async () => {
+    const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    const avl = vscode.Uri.file(path.join(dir, "test.avl"));
+    const files = () => fs.readdirSync(dir).sort();
+    const bytes = (name: string) => fs.readFileSync(path.join(dir, name));
+    const { showInputBox, showErrorMessage } = vscode.window;
+    let asked: vscode.InputBoxOptions = {};
+    const said: string[] = [];
+    /** The command with `typed` in its box; `during` runs while the box is open. */
+    const duplicate = async (typed: string | undefined, during = () => {}) => {
+      Object.assign(vscode.window, {
+        showInputBox: (o: vscode.InputBoxOptions) => ((asked = o), during(), Promise.resolve(typed)),
+        showErrorMessage: (m: string) => (said.push(m), Promise.resolve(undefined)),
+      });
+      try {
+        return await vscode.commands.executeCommand<vscode.Uri | undefined>("volar.duplicateModel", avl);
+      } finally {
+        Object.assign(vscode.window, { showInputBox, showErrorMessage });
+      }
+    };
+    const before = files();
+    // Cancel writes nothing.
+    assert.strictEqual(await duplicate(undefined), undefined);
+    assert.deepStrictEqual([files(), asked.value, asked.valueSelection], [before, "test-2.avl", [0, 6]]);
+    assert.deepStrictEqual(
+      [asked.validateInput?.("test"), asked.validateInput?.("wing")],
+      ["There is a test.avl already.", undefined],
+    );
+    const copy = await duplicate("wing");
+    assert.strictEqual(copy?.fsPath, vscode.Uri.file(path.join(dir, "wing.avl")).fsPath);
+    assert.strictEqual(vscode.window.activeTextEditor?.document.uri.fsPath, copy.fsPath);
+    assert.deepStrictEqual(files(), [...before, "wing.avl", "wing.polars", "wing.run"].sort());
+    for (const ext of ["avl", "run", "polars"]) {
+      assert.ok(bytes(`wing.${ext}`).equals(bytes(`test.${ext}`)), ext);
+    }
+    if (api?.runner !== undefined) {
+      const runs = [await api.runner.run(avl, 1), await api.runner.run(copy, 1)];
+      runs.forEach((r) => assert.strictEqual(r?.ok, true, r?.error ?? ""));
+      const states = runs.map((r) => (r?.result as { cases: { state: unknown }[] }).cases[0].state);
+      assert.deepStrictEqual(states[1], states[0]);
+    }
+
+    // A name that is taken, and one that is taken while the box is open: nothing is left behind.
+    const after = files();
+    assert.strictEqual(await duplicate("wing"), undefined);
+    assert.deepStrictEqual([said, files()], [["VOLAR: There is a wing.avl already."], after]);
+    const late = path.join(dir, "late.run");
+    assert.strictEqual(await duplicate("late", () => fs.writeFileSync(late, "mine")), undefined);
+    assert.deepStrictEqual(files(), [...after, "late.run"].sort());
+    assert.strictEqual(fs.readFileSync(late, "utf8"), "mine");
+    assert.strictEqual(said[1], "VOLAR: There is a late.run already, which late.avl would read.");
+  });
+});

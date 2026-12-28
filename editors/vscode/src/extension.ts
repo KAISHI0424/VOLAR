@@ -47,6 +47,7 @@ import {
 } from "./panels/sweep-files";
 import { SavedFiles, affects, companionRenames, polarFiles } from "./commands/autorun";
 import { COMMANDS, MESSAGES, SETTINGS_QUERY } from "./commands/messages";
+import { DUPLICATE_COMMAND, duplicateModel } from "./commands/duplicate";
 import { NEW_POLARS_COMMAND, newPolarsFile } from "./commands/polars";
 import { NACA_AIRFOIL_COMMAND, NEW_AIRFOIL_COMMAND, newAirfoilFile, useNacaAirfoil, type NacaFix } from "./commands/naca";
 import { avlTarget, registerCommands } from "./commands/palette";
@@ -594,6 +595,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     }),
   );
   context.subscriptions.push(
+    vscode.commands.registerCommand(DUPLICATE_COMMAND, async (arg?: unknown) => {
+      // T3510: from the Explorer or an editor its file, from the model tree the model shown there.
+      const avl = arg instanceof vscode.Uri || arg === undefined ? avlTarget(arg, tree) : tree?.document;
+      if (avl === undefined || avl.scheme !== "file" || !/\.avl$/i.test(avl.fsPath)) {
+        void vscode.window.showWarningMessage(MESSAGES.noAvl);
+        return undefined;
+      }
+      return duplicateModel(avl);
+    }),
     vscode.commands.registerCommand(NEW_POLARS_COMMAND, async (uri?: vscode.Uri) => {
       // T3059: beside the .avl file, never over a file.
       const avl = uri ?? vscode.window.activeTextEditor?.document.uri;
