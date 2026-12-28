@@ -7,6 +7,7 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { casesApart } from "../panels/ran-files";
+import { fileNameOf } from "../panels/results-tables";
 import {
   runDescription,
   runParams,
@@ -56,6 +57,8 @@ export class CaseRunner implements vscode.Disposable {
   private channel: vscode.OutputChannel | undefined;
   /** T1680: each case's last answer, by "uri#n". */
   private readonly answers = new Map<string, RunAnswer | null>();
+  /** T3504: the renames of files, in turn: what each made of an address. */
+  private readonly renames: ((uri: string) => string)[] = [];
   /** T3385: the runs the server has not answered yet, by what they ask. */
   private readonly running = new Map<string, Run>();
 
@@ -139,8 +142,8 @@ export class CaseRunner implements vscode.Disposable {
     stop: vscode.CancellationTokenSource,
     wanted?: () => boolean,
   ): Promise<RunAnswer | null> {
-    const name = uri.path.split("/").pop() ?? uri.toString();
-    const title = `VOLAR: ${runDescription(opts)} ${name} case ${n}`;
+    const before = this.renames.length;
+    const title = `VOLAR: ${runDescription(opts)} ${fileNameOf(uri.toString())} case ${n}`;
     const got = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title }, async () => {
       await openForServer(uri);
       const asked = Promise.all([
@@ -163,6 +166,9 @@ export class CaseRunner implements vscode.Disposable {
       return null;
     }
     const [answer, apart] = got;
+    // T3504: a file renamed meanwhile has its new name.
+    const file = this.renames.slice(before).reduce((u, now) => now(u), uri.toString());
+    const name = fileNameOf(file);
     if (wanted !== undefined && (answer?.ok !== true || !wanted())) {
       return answer;
     }
@@ -174,8 +180,8 @@ export class CaseRunner implements vscode.Disposable {
     if (answer !== null && !answer.ok) {
       void vscode.window.showErrorMessage(`VOLAR: ${name} case ${n} failed: ${answer.error ?? "no message"}`);
     }
-    this.answers.set(`${uri.toString()}#${n}`, answer);
-    this.ran.fire({ uri: uri.toString(), case: n, answer, ...opts, apart: apart.get(n) ?? "" });
+    this.answers.set(`${file}#${n}`, answer);
+    this.ran.fire({ uri: file, case: n, answer, ...opts, apart: apart.get(n) ?? "" });
     return answer;
   }
 
@@ -192,6 +198,14 @@ export class CaseRunner implements vscode.Disposable {
   /** T1680: case `n`'s last answer from `run`, if it has run. */
   lastAnswer(uri: vscode.Uri, n: number): RunAnswer | null | undefined {
     return this.answers.get(`${uri.toString()}#${n}`);
+  }
+
+  /** T3504: files got the names that `now` gives: their answers, and the runs that are on, go by those. */
+  renamed(now: (uri: string) => string): void {
+    this.renames.push(now);
+    const answers = [...this.answers].map(([key, answer]) => [key.replace(/^.*(?=#\d+$)/, now), answer] as const);
+    this.answers.clear();
+    answers.forEach(([key, answer]) => this.answers.set(key, answer));
   }
 
   dispose(): void {

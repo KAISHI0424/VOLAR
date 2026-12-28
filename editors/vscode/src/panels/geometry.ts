@@ -363,6 +363,10 @@ export class GeometryPanel implements vscode.Disposable {
       // T2847: an older server doesn't know the items: no Show menu then.
       this.client.sendRequest<unknown>("volar/geometryItems", document).catch(() => null),
     ]);
+    if (this.tree.document?.toString() !== uri.toString()) {
+      // T3504: renamed meanwhile, or another file: its own drawing follows.
+      return;
+    }
     const turned = uri.toString() !== this.shownUri;
     if (turned) {
       this.selection = null;
@@ -381,6 +385,20 @@ export class GeometryPanel implements vscode.Disposable {
         this.post({ type: "run-notes", uri: run.uri, notes });
       }
     }
+  }
+
+  /** T3504: `files` or folders got other names, which `now` gives: the view and each file's run go by those. */
+  renamed(files: readonly { readonly from: string; readonly to: string }[], now: (uri: string) => string): void {
+    const runs = [...this.runs.values()].map((e) => ({ ...e, uri: now(e.uri) }));
+    this.runs.clear();
+    runs.forEach((e) => this.runs.set(e.uri, e));
+    this.files.renamed(now);
+    this.compared = this.compared && { ...this.compared, uri: now(this.compared.uri) };
+    this.shownUri = this.shownUri && now(this.shownUri);
+    if (this.panel !== undefined && this.shownUri !== undefined) {
+      this.panel.title = `VOLAR 3D: ${fileName(this.shownUri)}`;
+    }
+    this.post({ type: "renamed", files });
   }
 
   /** T2837: which run `e` is, and whether the file still is the one that ran. */

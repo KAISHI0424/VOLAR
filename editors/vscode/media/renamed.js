@@ -10,7 +10,7 @@ export function renamedUri(uri, files) {
 /** The file name of `uri`, as the headings begin with it. */
 const fileName = (uri) => decodeURIComponent(uri.split("/").pop());
 
-/** The page's plot `message` (null: none) after the renames `files`; the same object when they aren't of its file. */
+/** The page's plot, model or run `message` (null: none) after the renames `files`; the same object when they aren't of its file. */
 export function renamedMessage(message, files) {
   if (typeof message?.uri !== "string") {
     return message;
@@ -20,10 +20,10 @@ export function renamedMessage(message, files) {
     return message;
   }
   const name = fileName(message.uri);
-  const heading = message.heading.startsWith(name)
-    ? fileName(uri) + message.heading.slice(name.length)
-    : message.heading;
-  return { ...message, uri, heading };
+  const heading = message.heading?.startsWith(name) && {
+    heading: fileName(uri) + message.heading.slice(name.length),
+  };
+  return { ...message, uri, ...heading };
 }
 
 /** The notes `all` by their plots' keys after the renames `files`: a key is a file's address, alone or before "#" or " ". */

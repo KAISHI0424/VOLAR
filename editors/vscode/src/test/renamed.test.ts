@@ -104,4 +104,87 @@ suite("Renamed models", () => {
       }
     });
   }
+
+  test("T3504: the results panel, the 3D view and the model tree follow their model", async () => {
+    const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(api?.results && api.geometry && api.tree && api.runner);
+    const { results, geometry, tree, runner } = api;
+    const wait = async (what: string, ok: () => boolean) => {
+      for (const end = Date.now() + 30_000; !ok(); await new Promise((r) => setTimeout(r, 20))) {
+        assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+      }
+    };
+    const at = (name: string) => vscode.Uri.file(path.join(dir, `${name}.avl`));
+    fs.copyFileSync(path.join(dir, "test.avl"), path.join(dir, "second.avl"));
+    fs.copyFileSync(path.join(dir, "test.run"), path.join(dir, "second.run"));
+    fs.copyFileSync(path.join(dir, "test.polars"), path.join(dir, "second.polars"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(at("test")));
+    await tree.refresh();
+    await geometry.show();
+    const colours: { uri: string; panels: number }[] = [];
+    const notes: number[] = [];
+    const subs = [geometry.onDidColour((c) => colours.push(c)), geometry.onDidChangeNotes((n) => notes.push(n.length))];
+    try {
+      const answer = await runner.run(at("test"), 1);
+      assert.strictEqual(answer?.ok, true, answer?.error ?? "");
+      assert.ok(results.setPinned(true));
+      await wait("the coloured view", () => (colours.at(-1)?.panels ?? 0) > 0);
+      const panels = colours.at(-1)?.panels;
+      geometry.note({ action: "put", x: 0.25, y: 0.125, text: "here" });
+      await wait("the note", () => notes.at(-1) === 1);
+
+      await rename("test", "other");
+      const now = at("other").toString();
+      await wait("the results' new name", () => results.last?.uri === now);
+      await wait("the tree's", () => tree.document?.toString() === now);
+      await tree.refresh();
+      await geometry.update();
+      await wait("the view of the new name", () => geometry.lastDrawn?.uri === now);
+      assert.strictEqual(geometry.lastDrawn?.error, null);
+      const tab = vscode.window.tabGroups.all.flatMap((g) => g.tabs).map((t) => t.label);
+      assert.ok(tab.includes("VOLAR 3D: other.avl"), tab.join());
+      // The view still has the run's colours: another quantity is drawn at once.
+      colours.length = 0;
+      geometry.setQuantity("cl_norm");
+      await wait("the colours", () => colours.length > 0);
+      assert.deepStrictEqual([colours.at(-1)?.uri, colours.at(-1)?.panels], [now, panels]);
+      geometry.setQuantity("cl");
+      // Its note is on it: a click and Delete take it off.
+      geometry.note({ action: "click", note: 0 });
+      geometry.note({ action: "key", key: "Delete" });
+      await wait("the note's end", () => notes.at(-1) === 0);
+      // The tree still has the case's results under it.
+      assert.ok(JSON.stringify(tree.getChildren()).includes('"results"'));
+
+      // The next run is the new file's, and compared with the pinned one of before.
+      assert.strictEqual((await runner.run(at("other"), 1))?.ok, true);
+      assert.deepStrictEqual(
+        [results.last?.uri, results.current?.compared, results.current?.pinned],
+        [now, true, true],
+      );
+
+      // Compared with another file's case, whose name changes.
+      const second = await runner.answer(at("second"), 1);
+      assert.ok(results.compareWith(1, second, at("second").toString()));
+      assert.strictEqual(results.current?.comparedFile, "second.avl");
+      await rename("second", "third");
+      await wait("the other file's new name", () => results.comparingFile === at("third").toString());
+      assert.strictEqual(results.current?.comparedFile, "third.avl");
+      assert.ok(results.showDifferencesAs("relative"));
+      assert.strictEqual(results.current?.comparedFile, "third.avl");
+
+      // The table of all the cases.
+      await vscode.commands.executeCommand("volar.runAllCases", at("other"));
+      assert.deepStrictEqual(results.allCasesShown, { uri: now });
+      const { tables } = results.current;
+      await rename("other", "test");
+      await wait("the table's file", () => results.allCasesShown?.uri === at("test").toString());
+      assert.strictEqual(results.current?.allCasesOf, at("test").toString());
+      assert.ok(results.redrawAllCases());
+      assert.strictEqual(results.current?.allCasesOf, at("test").toString());
+      assert.deepStrictEqual(results.current.tables, tables);
+    } finally {
+      subs.forEach((s) => s.dispose());
+    }
+  });
 });

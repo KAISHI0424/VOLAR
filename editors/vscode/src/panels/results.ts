@@ -459,7 +459,11 @@ export class ResultsPanel implements vscode.Disposable {
     if (against !== undefined) {
       const plain = this.shown;
       const other = against.build(this.format());
-      this.redo = (m) => allCasesDifferences(plain, other, against.name, m);
+      // T3504: under the names the files have by then.
+      this.redo = (m) => {
+        const now = this.allCases ?? { uri, against };
+        return allCasesDifferences({ ...plain, allCasesOf: now.uri }, other, (now.against ?? against).name, m);
+      };
       this.shownMode = this.differences();
       this.shown = this.redo(this.shownMode);
     }
@@ -1015,7 +1019,9 @@ export class ResultsPanel implements vscode.Disposable {
     this.waiting = undefined;
     // T1675: the other case was trimmed to this run's targets.
     const as = trimmedAs(this.last);
-    this.redo = (m) => comparedCases(plain, other, n, as, m, file, answer?.casesFrom);
+    // T3504: under the name the other file has by then.
+    const named = () => file && (this.history.comparingFile ?? file);
+    this.redo = (m) => comparedCases(plain, other, n, as, m, named(), answer?.casesFrom);
     this.shown = this.redo(this.differences());
     this.shownMode = this.differences();
     this.other = answer;
@@ -1155,6 +1161,34 @@ export class ResultsPanel implements vscode.Disposable {
     this.shown = comparing === undefined ? again : { ...again, comparing };
     this.post();
     return true;
+  }
+
+  /** T3504: files got the names that `now` gives: the run or table shown, and what it is compared with, go by those. */
+  renamed(now: (uri: string) => string): void {
+    const { last, allCases: all, shown } = this;
+    const file = last?.uri ?? shown?.allCasesOf;
+    this.last = last && { ...last, uri: now(last.uri) };
+    this.history.renamed(now);
+    if (all !== undefined) {
+      const [uri, { against }] = [now(all.uri), all];
+      this.allCases = {
+        ...all,
+        uri,
+        build: (format) => ({ ...all.build(format), allCasesOf: uri }),
+        // Its name may have "with" another's run file after it (T2961).
+        against: against && {
+          ...against,
+          uri: now(against.uri),
+          name: fileNameOf(now(against.uri)) + against.name.slice(fileNameOf(against.uri).length),
+        },
+      };
+    }
+    if (shown !== undefined && file !== undefined) {
+      const comparing = shown.comparing === undefined ? {} : { comparing: shown.comparing };
+      const allCasesOf = shown.allCasesOf === undefined ? {} : { allCasesOf: now(shown.allCasesOf) };
+      this.shown = { ...(this.redo?.(this.shownMode) ?? shown), ...allCasesOf, ...comparing };
+      this.post(file);
+    }
   }
 
   /**
@@ -1486,7 +1520,8 @@ export class ResultsPanel implements vscode.Disposable {
     return base === undefined ? undefined : { ...at, label: "the pinned run", answer: this.answers.get(base) ?? null };
   }
 
-  private post(): void {
+  /** Draws what is shown; T3504: `was`: the file's name until now, whose place in the page it keeps. */
+  private post(was?: string): void {
     const c = this.comparedRun();
     const same = (["uri", "case", "label", "answer", "own"] as const).every((k) => c?.[k] === this.told?.[k]);
     if (!same) {
@@ -1506,6 +1541,7 @@ export class ResultsPanel implements vscode.Disposable {
               ? undefined
               : runShown(this.last, this.history.comparing, this.history.comparingFile),
         },
+        was,
         differences: this.shownMode,
         // T1724: the run shown came from a click on its file's All cases table.
         back: canGoBack(this.allCases?.uri, this.last?.uri),

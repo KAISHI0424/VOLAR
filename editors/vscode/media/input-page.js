@@ -225,9 +225,14 @@ export function inputPage(vscode, page) {
     } else if (m.type === "renamed") {
       // T3503: the same plot under its file's new name.
       notes.rename(m.files);
-      message = renamedMessage(message, m.files);
-      page.renamed?.(message);
-      draw();
+      const named = renamedMessage(message, m.files);
+      if (named === message) {
+        keep();
+      } else {
+        message = named;
+        page.renamed?.(message);
+        draw();
+      }
     } else if (m.type === "note") {
       // For tests: the mouse and the keys on the notes.
       notes.act(m);

@@ -80,6 +80,12 @@ export class RunHistory {
     }
   }
 
+  /** T3504: the files got the names that `now` gives. */
+  renamed(now: (uri: string) => string): void {
+    this.key = this.key?.replace(/(?<=^\d+ ).*$/, now);
+    this.otherFile = this.otherFile && now(this.otherFile);
+  }
+
   /** T1653: the other run case the case is compared with, or undefined. */
   get comparing(): number | undefined {
     return this.other;

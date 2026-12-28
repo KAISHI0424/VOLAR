@@ -115,6 +115,7 @@ import { airplaneLines, endPoints } from "./animation.js";
 import { Player, PLAYER_KEYS } from "./player.js";
 import { copyPicture, COPY_TITLE, decoded } from "./plot-page.js";
 import { Notes } from "./plot-notes.js";
+import { renamedMessage } from "./renamed.js";
 import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
 const vscode = acquireVsCodeApi();
@@ -1154,6 +1155,19 @@ window.addEventListener("message", (e) => {
       surveyBox.value = "";
     }
     draw(msg.geometry, same);
+  } else if (msg.type === "renamed") {
+    // T3504: the same view under its file's new name.
+    notes.rename(msg.files);
+    model = renamedMessage(model, msg.files);
+    run = renamedMessage(run, msg.files);
+    render();
+    // An answer under the old name comes too late.
+    if (survey === null && surveyError === null) {
+      askSurvey();
+    }
+    if (forces === null && forcesError === null) {
+      askForces();
+    }
   } else if (msg.type === "select") {
     select(msg.selection);
     showSelection();

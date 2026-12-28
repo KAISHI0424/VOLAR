@@ -23,6 +23,7 @@ import { ROOTS_VIEW_TYPE, RootsPanel, SHOW_ROOTS_COMMAND } from "./panels/roots"
 import { BODE_VIEW_TYPE, BodePanel } from "./panels/bode";
 import { RESPONSE_VIEW_TYPE, ResponsePanel } from "./panels/response";
 import { STALL_VIEW_TYPE, StallPanel } from "./panels/stall";
+import { newNames } from "./panels/rename-order";
 import { followRenames } from "./panels/renamed-forms";
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
 import { partOf, stripNodeOf } from "./panels/selection";
@@ -461,6 +462,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       }),
       vscode.window.registerWebviewPanelSerializer(RESPONSE_VIEW_TYPE, {
         deserializeWebviewPanel: async (p) => inTime.restore(p),
+      }),
+    );
+    // T3504: the runs and views of a model stay with it under a new name.
+    const named = tree;
+    context.subscriptions.push(
+      vscode.workspace.onDidRenameFiles((e) => {
+        const files = e.files.map(({ oldUri, newUri }) => ({ from: oldUri.toString(), to: newUri.toString() }));
+        const now = newNames(files);
+        r.renamed(now);
+        named.renamed(now);
+        panel.renamed(files, now);
+        rp.renamed(now);
       }),
     );
     await tree.refresh();

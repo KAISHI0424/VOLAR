@@ -202,6 +202,69 @@ suite("stand-in volar", () => {
       fs.rmSync(slow, { force: true });
     }
   });
+  test("T3504: a model renamed while it runs answers under its new name", async () => {
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.results && a.runner && a.response);
+    const { results, runner, response } = a;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-standin-renamed-"));
+    for (const name of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, name), path.join(dir, name));
+    }
+    const at = (name: string) => vscode.Uri.file(path.join(dir, name));
+    const rename = async (from: string, to: string) => {
+      const edit = new vscode.WorkspaceEdit();
+      edit.renameFile(at(`${from}.avl`), at(`${to}.avl`));
+      edit.renameFile(at(`${from}.run`), at(`${to}.run`));
+      assert.ok(await vscode.workspace.applyEdit(edit));
+    };
+    const [slow, go] = [path.join(dir, "slow"), path.join(dir, "slow.go")];
+    const waiting = async () => {
+      await until("the program", () => fs.existsSync(`${slow}.pid`) || undefined);
+      fs.rmSync(`${slow}.pid`);
+    };
+    const [old, now] = [at("bd.avl"), at("other.avl")];
+    // Without the plots of the tests before.
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(old));
+    try {
+      fs.writeFileSync(slow, "");
+      const run = runner.run(old, 1);
+      await waiting();
+      await rename("bd", "other");
+      fs.writeFileSync(go, "");
+      const answer = await run;
+      assert.strictEqual(answer?.ok, true, answer?.error ?? "");
+      assert.strictEqual(results.last?.uri, now.toString());
+      assert.deepStrictEqual([runner.lastAnswer(now, 1), runner.lastAnswer(old, 1)], [answer, undefined]);
+      // And back.
+      await rename("other", "bd");
+      await until("the old name", () => results.last?.uri === old.toString() || undefined);
+      assert.deepStrictEqual([runner.lastAnswer(now, 1), runner.lastAnswer(old, 1)], [undefined, answer]);
+
+      // T3503: a plot being worked out begins again.
+      fs.rmSync(go);
+      const drawn: string[] = [];
+      const draws = response.onDidDraw((d) => (d.input === "" ? 0 : drawn.push(d.title)));
+      const plot = response.show(old, 1);
+      await waiting();
+      await rename("bd", "other");
+      await waiting();
+      fs.writeFileSync(go, "");
+      assert.strictEqual(await plot, null);
+      await until("the response panel", () => drawn.length > 0 || undefined);
+      draws.dispose();
+      assert.ok(
+        drawn.every((title) => title.startsWith("other.avl, case 1")),
+        drawn.join(),
+      );
+    } finally {
+      runner.cancel();
+      fs.writeFileSync(go, "");
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    }
+  });
   test("T1843: bd case 1's node holds its results; Derivatives scrolls to the ST table", async () => {
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);

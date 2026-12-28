@@ -347,8 +347,13 @@ window.addEventListener("message", ({ data: m }) => {
   } else if (m.type === "renamed") {
     // T3503: the same plot under its file's new name.
     notes.rename(m.files);
-    message = renamedMessage(message, m.files);
-    draw();
+    const named = renamedMessage(message, m.files);
+    if (named === message) {
+      keep();
+    } else {
+      message = named;
+      draw();
+    }
   } else if (m.type === "note") {
     // For tests: the mouse and the keys on the notes.
     notes.act(m);
