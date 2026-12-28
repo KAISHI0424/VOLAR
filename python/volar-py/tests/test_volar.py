@@ -7433,6 +7433,54 @@ def test_stall_with_the_moment_held_by_a_flap_table(tmp_path, monkeypatch):
     assert none["message"][0].startswith("no deflection of its flap table, 0 to 20 deg, holds the")
 
 
+def test_stall_with_the_polars_carried_on(tmp_path, monkeypatch):
+    """T3462: `extend_polars=True` gives the cells of `volar stall
+    --extend-polars`, says what is made up, and refuses polars that all end
+    before the stall."""
+    polars = ROOT / "tests" / "data" / "polars"
+    for f in [*RUNS.glob("*.dat"), RUNS / "test.avl", *polars.iterdir()]:
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    # Every variable at zero, with a velocity for the Reynolds numbers.
+    run = (RUNS / "test.run").read_text()
+    assert run.count("velocity  =   0.00000") >= 1
+    (tmp_path / "test.run").write_text(run.replace("velocity  =   0.00000", "velocity  =   10.0000"))
+    monkeypatch.chdir(tmp_path)
+    degrees = [0.0, 8.0, 16.0, 24.0, 32.0]
+    alpha = "--alpha=" + ",".join(f"{a:g}" for a in degrees)
+    made_up = "above 20 deg and below -20 deg the polars are made up"
+    for more, given in [([], {}), (["--cm-zero=elevator"], {"cm_zero": "elevator"})]:
+        rows, _, _ = stall_csv("test.avl", alpha, "--polars=deep.polars", "--extend-polars", *more)
+        with warnings.catch_warnings(record=True) as told:
+            warnings.simplefilter("always")
+            got = volar.stall_polar("test.avl", degrees, polars="deep.polars", extend_polars=True, **given)
+        assert sum(f"run case 1 of test.avl: {made_up}" in str(w.message) for w in told) == 1
+        for name in ["CL", "CL_lattice", "CDvis", "Cm", "stalled"]:
+            assert got[name].tolist() == [float(r[name]) for r in rows], name
+        assert got["message"] == [None] * 5
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        one = volar.load("test.avl").prepare(1)
+        radians = [math.radians(a) for a in degrees]
+        table = volar.stall_polar("test.avl", degrees, polars="deep.polars", extend_polars=True)
+        whole = one.stall(radians, polars="deep.polars", extend_polars=True)
+        assert whole["CL"] == pytest.approx(table["CL"], abs=1e-9)
+        assert math.degrees(max(x for x in whole["alpha_eff"][-1] if x == x)) > 20
+        # Without it the wing's strips leave the table.
+        plain = one.stall(radians, polars="deep.polars")
+        assert [m is None for m in plain["message"]] == [True, True, False, False, False]
+        assert plain["CL"][:2].tolist() == pytest.approx(whole["CL"][:2].tolist(), abs=1e-9)
+        # Each deflection's row too.
+        flaps = volar.stall_polar(
+            "test.avl", degrees, polars="deep.polars", extend_polars=True, controls={"flap": [0, 5]}
+        )
+        assert flaps["failed"].tolist() == [0, 0] and flaps["CLmax"][0] == table["CL"].max()
+        no = "run case 1 of test.avl: extend_polars: no polar ends past its section's stall"
+        with pytest.raises(ValueError, match=no):
+            volar.stall_polar("test.avl", degrees, polars="test.polars", extend_polars=True)
+        with pytest.raises(ValueError, match=no):
+            one.stall(0.0, polars="test.polars", extend_polars=True)
+
+
 def test_stall_reads_flap_tables(tmp_path, monkeypatch):
     """T2727: a side file's flap tables in `Prepared.stall`: `volar stall`'s
     numbers bit for bit; other readers refuse them."""

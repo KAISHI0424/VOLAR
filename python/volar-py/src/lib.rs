@@ -911,7 +911,10 @@ impl Prepared {
     /// deflection (degrees) as `trim(elevator)`, NaN without a solution. With
     /// a flap table for it a strip that it moves has another polar at each
     /// angle, and NaN in `alpha_stall`.
-    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false, autorotation = false, cm_zero = None))]
+    /// `extend_polars=True` carries every polar that ends past stall on to 90
+    /// degrees with Viterna and Corrigan's formulas, and a UserWarning says
+    /// from which angles the polars are made up.
+    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false, autorotation = false, cm_zero = None, extend_polars = false))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
         &self,
@@ -926,8 +929,10 @@ impl Prepared {
         damping: bool,
         autorotation: bool,
         cm_zero: Option<String>,
+        extend_polars: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let args = SideArgs::new(Some(polars.clone()), karman_tsien, (kappa, None), None)?;
+        let mut args = SideArgs::new(Some(polars.clone()), karman_tsien, (kappa, None), None)?;
+        args.extended = extend_polars;
         if self.prepared.force_options() != ForceOptions::default() {
             return Err(PyValueError::new_err(
                 "stall takes a setup without force options (trailing_legs, profile_drag, \
@@ -1390,6 +1395,7 @@ fn stall_table(
     polars.span.karman_tsien = args.karman_tsien;
     let reynolds = side_reynolds(m, case, &polars)?;
     let head = format!("run case {case} of {}", m.case.avl_path.display());
+    args.extend(py, &mut polars, &head)?;
     let table = py
         .detach(|| {
             volar_cli::stall_table::stall_table(
@@ -1457,6 +1463,7 @@ fn stall_deflections<'py>(
     polars.span.karman_tsien = args.karman_tsien;
     let reynolds = side_reynolds(m, case, &polars)?;
     let head = format!("run case {case} of {name}");
+    args.extend(py, &mut polars, &head)?;
     let radians: Vec<f64> = alphas.iter().map(|a| a.to_radians()).collect();
     let all = py.detach(|| {
         StallDeflections::sweep(control, deflections, |deg| {
@@ -3139,7 +3146,9 @@ fn strip_polars<'py>(
 /// --cm-zero elevator`: that control holds `Cm` at zero at every angle, and
 /// `trim(elevator)` is its deflection, NaN without a solution. `cg=0.2` puts
 /// the center of gravity at that x, in the file's lengths, as `volar stall
-/// --cg` does. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
+/// --cg` does. `extend_polars=True` is `volar stall --extend-polars`: every
+/// polar that ends past stall goes on to 90 degrees, and a UserWarning says
+/// from which angles they are made up. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
 /// NAME=A,B,...` prints it: the deflections under the control's name,
 /// `CLmax` and its angle `alpha_CLmax`, the angle `alpha_stall` where stall
 /// starts and the `strip` (from 1) it starts on, how many angles `failed`,
@@ -3149,7 +3158,7 @@ fn strip_polars<'py>(
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, damping = false, autorotation = false, cm_zero = None, cg = None))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, damping = false, autorotation = false, cm_zero = None, cg = None, extend_polars = false))]
 fn stall_polar<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -3167,6 +3176,7 @@ fn stall_polar<'py>(
     autorotation: bool,
     cm_zero: Option<String>,
     cg: Option<f64>,
+    extend_polars: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::strip_polars::{no_side_file, session, stall_state};
@@ -3203,7 +3213,8 @@ fn stall_polar<'py>(
             side
         }
     };
-    let args = SideArgs::new(Some(side.clone()), karman_tsien, (kappa, None), None)?;
+    let mut args = SideArgs::new(Some(side.clone()), karman_tsien, (kappa, None), None)?;
+    args.extended = extend_polars;
     std::fs::File::open(&path)
         .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", path.display())))?;
     let loaded =
@@ -4449,6 +4460,8 @@ struct SideArgs {
     kappa: f64,
     /// Lock's wave drag with this technology factor over the tables' drag.
     wave_drag: Option<f64>,
+    /// The stall functions' `extend_polars` (T3462).
+    extended: bool,
 }
 
 impl SideArgs {
@@ -4479,7 +4492,23 @@ impl SideArgs {
             karman_tsien,
             kappa: critical_kappa(true, wave_drag.or(kappa))?,
             wave_drag,
+            extended: false,
         })
+    }
+
+    /// With `extended`, `polars` carried on to 90 degrees as `volar stall
+    /// --extend-polars` does; what is made up is a UserWarning.
+    fn extend(&self, py: Python<'_>, polars: &mut Polars, head: &str) -> PyResult<()> {
+        if self.extended {
+            let on = volar_cli::extend_polars::extended((&polars.span, &polars.flaps));
+            let (span, flaps, found) = on.map_err(|e| {
+                let why = e.trim_start_matches("--extend-polars: ");
+                PyValueError::new_err(format!("{head}: extend_polars: {why}"))
+            })?;
+            (polars.span, polars.flaps) = (span, flaps);
+            warn(py, format!("{head}: {}", found.note()))?;
+        }
+        Ok(())
     }
 
     /// The side file's section polars for the configuration `m`, with these

@@ -18,17 +18,18 @@ fn scratch(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("volar-extend-{tag}-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
+    for from in ["polars", "flap-tables"] {
+        for e in std::fs::read_dir(workspace_root().join("tests/data").join(from)).unwrap() {
+            let p = e.unwrap().path();
+            std::fs::copy(&p, d.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    // After the polars' folder, which has a test.run of its own.
     for e in std::fs::read_dir(runs_dir()).unwrap() {
         let p = e.unwrap().path();
         let name = p.file_name().unwrap().to_str().unwrap().to_string();
         if ["test.avl", "test.run"].contains(&name.as_str()) || name.ends_with(".dat") {
             std::fs::copy(&p, d.join(name)).unwrap();
-        }
-    }
-    for from in ["polars", "flap-tables"] {
-        for e in std::fs::read_dir(workspace_root().join("tests/data").join(from)).unwrap() {
-            let p = e.unwrap().path();
-            std::fs::copy(&p, d.join(p.file_name().unwrap())).unwrap();
         }
     }
     d
