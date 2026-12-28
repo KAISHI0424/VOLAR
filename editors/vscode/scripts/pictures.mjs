@@ -13,11 +13,16 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32 } from "node:zlib";
+import { pictureFile } from "../media/plot-frame.js";
+import { rootCases, sweepCurves } from "../media/roots.js";
+import { rootsStyles, rootsSvg } from "../media/roots-view.js";
 import { rollAxis, stallAxes, stallCurve, stallFile } from "../media/stall.js";
 
 const REPOSITORY = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 /** Where the pictures lie. */
 export const FOLDER = join(REPOSITORY, "docs", "pictures");
+/** The width and the height that an SVG file starts with. */
+const SIZE = /<svg [^>]*?width="([\d.]+)" height="([\d.]+)"/;
 const plotData = (name) => JSON.parse(readFileSync(join(REPOSITORY, "tests", "data", "plots", name), "utf8"));
 
 /** The stall curve panel's plot with the elevator that holds the moment under it. */
@@ -29,8 +34,42 @@ function stallPicture() {
   return stallFile(curve, { width: 900, height: 620 }, axes, { heading, notes: [], roll });
 }
 
+/** SVG files side by side in one. */
+function beside(files) {
+  let [x, high] = [0, 0];
+  const placed = files.map((file) => {
+    const [, width, height] = SIZE.exec(file);
+    const at = x;
+    x += Number(width);
+    high = Math.max(high, Number(height));
+    return file.replace(/^<\?xml[^>]*>\s*/, "").replace("<svg ", `<svg x="${at}" `);
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${x}" height="${high}">\n${placed.join("")}</svg>\n`;
+}
+
+/** The root locus panel's plots of the walk "The gain a yaw damper needs", without a servo and with one. */
+function yawDamperPicture() {
+  const cases = rootCases(plotData("b737/roots.json"));
+  // The part of the plane with the Dutch roll, as typed into the panel's boxes.
+  const axes = { x: { min: -1.2, max: 0.2, step: 0.2 }, y: { min: 0, max: 2.5, step: 0.5 } };
+  const plot = (name, servo) => {
+    const result = plotData(`b737/${name}.json`);
+    const size = { width: 470, height: 700 };
+    const curves = sweepCurves(result);
+    const gain = result.level_changes.find((c) => c.name === "dutch_roll" && c.to === "one").value;
+    return pictureFile({
+      svg: rootsSvg(cases, size, axes, { curves }).svg,
+      size,
+      heading: `servo (s) ${servo}: Level 1 from ${gain.toPrecision(3)}`,
+      texts: [],
+      styles: rootsStyles,
+    });
+  };
+  return beside([plot("damper", "empty"), plot("damper-servo", "0.5")]);
+}
+
 /** Each picture's name and what gives it as an SVG file. */
-export const PICTURES = { "stall-curve": stallPicture };
+export const PICTURES = { "stall-curve": stallPicture, "yaw-damper": yawDamperPicture };
 
 const UNESCAPED = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&amp;": "&" };
 /** The texts that the SVG file `svg` draws, in its order, one a line. */
@@ -75,7 +114,7 @@ export function textsIn(png) {
 
 /** `svg` drawn by the browser `chrome`, two pixels to each of its own. */
 function drawn(svg, chrome) {
-  const [, width, height] = /<svg [^>]*?width="([\d.]+)" height="([\d.]+)"/.exec(svg);
+  const [, width, height] = SIZE.exec(svg);
   const folder = mkdtempSync(join(tmpdir(), "volar-pictures-"));
   try {
     const [page, png] = [join(folder, "page.html"), join(folder, "picture.png")];

@@ -70,9 +70,24 @@ test("the stall curve's picture shows what the README says of it", async () => {
   );
 });
 
+test("the yaw damper's picture has the gains of the README's walk in its titles", async () => {
+  const { PICTURES, textsOf } = await script();
+  const titles = textsOf(PICTURES["yaw-damper"]())
+    .split("\n")
+    .filter((t) => t.startsWith("servo"));
+  assert.deepStrictEqual(titles, ["servo (s) empty: Level 1 from -0.0444", "servo (s) 0.5: Level 1 from -0.0934"]);
+  const words = readme().replace(/\s+/g, " ");
+  assert.ok(words.includes("it changes from level 2 to level 1 at a gain of -0.0444."));
+  assert.ok(words.includes("Level 1 takes a gain of -0.0934, twice as much."));
+});
+
 test("a picture keeps its texts, and one without them says so", async () => {
-  const { FOLDER, textsIn, textsOf, withTexts } = await script();
-  const bare = fs.readFileSync(path.join(FOLDER, "yaw-damper.png"));
+  const { textsIn, textsOf, withTexts } = await script();
+  // One white pixel.
+  const bare = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAG7buVgAAAABJRU5ErkJggg==",
+    "base64",
+  );
   assert.strictEqual(textsIn(bare), null);
   const texts = 'a "b" < c\n0.5° & more';
   const kept = withTexts(bare, texts);

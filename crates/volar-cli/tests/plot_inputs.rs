@@ -249,6 +249,66 @@ fn the_locus_curves_inputs_are_what_volar_gives() {
     }
 }
 
+/// T3391: what the picture of the guide's yaw damper walk is drawn from: the
+/// b737's roots, and the curves over the damper's gain without a servo and with
+/// one of 0.5 s, with the gains where the Dutch roll reaches Level 1.
+#[test]
+fn the_yaw_damper_picture_s_inputs_are_what_volar_gives() {
+    let avl = runs_dir().join("b737.avl");
+    let text = volar_io::text::decode(&std::fs::read(&avl).unwrap())
+        .text
+        .into_owned();
+    let cli = std::path::Path::new(env!("CARGO_BIN_EXE_volar"));
+    let kept = |kind: &str, answer: Value| {
+        assert_eq!(answer["ok"], true, "{answer}");
+        let mut result = answer["result"].clone();
+        result["file"] = json!("b737.avl");
+        result["run"] = json!("b737.run");
+        for c in result["cases"].as_array_mut().into_iter().flatten() {
+            for m in c["modes"].as_array_mut().unwrap() {
+                m.as_object_mut().unwrap().remove("vector");
+            }
+        }
+        let got = rounded(result);
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../tests/data/plots/b737/{kind}.json"));
+        if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
+            std::fs::write(&file, format!("{got}\n")).unwrap();
+        }
+        let want: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        same(kind, &got, &want);
+        got
+    };
+    kept(
+        "roots",
+        volar_lsp::run::roots(Some(cli), &avl, &text, None, None, (false, &[]), None),
+    );
+    for (kind, servo, gain) in [
+        ("damper", None, -0.0444),
+        ("damper-servo", Some("0.5"), -0.0934),
+    ] {
+        let mut sweep = json!({"parameter": "loop", "control": "rudder", "state": "r",
+            "degrees": true, "range": "0:-0.5:26", "crossings": true});
+        if let Some(servo) = servo {
+            sweep["servo"] = json!(servo);
+        }
+        let args = volar_lsp::run::locus_args(&sweep).unwrap();
+        let (of, how) = ((1, &args[..], None), (false, &[][..], Some("A,III")));
+        let answer = volar_lsp::run::locus(Some(cli), &avl, of, &text, None, None, how);
+        let changes = kept(kind, answer)["level_changes"].clone();
+        let [change] = &changes.as_array().unwrap()[..] else {
+            panic!("{kind}: {changes}");
+        };
+        assert_eq!(
+            (&change["name"], &change["to"]),
+            (&json!("dutch_roll"), &json!("one"))
+        );
+        // The guide's number, to its digits.
+        let value = change["value"].as_f64().unwrap();
+        assert!((value - gain).abs() <= 5e-5, "{kind}: {value}");
+    }
+}
+
 /// T3349: the frequency response plot's: `volar/bode`'s results for bd: level
 /// (case 1) to the elevator, where only the longitudinal states move, and
 /// banked 20 degrees (case 3) to a gust along z, where all twelve do.
