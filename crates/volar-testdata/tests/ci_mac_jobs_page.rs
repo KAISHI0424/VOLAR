@@ -174,17 +174,14 @@ fn the_counts_agree() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_script_shows_mains_jobs() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir().join(format!("volar-main-jobs-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     let gh = dir.join("gh");
-    std::fs::write(
+    volar_testdata::write_program(
         &gh,
         "#!/usr/bin/env python3\nimport json, os, sys\nassert sys.argv[1] == 'api'\n\
          print(json.dumps(json.load(open(os.environ['ANSWERS']))[sys.argv[2]]))\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let saved = workspace_root().join("tests/data/ci/main-answers.json");
     let run = |answers: &std::path::Path| {
         let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());

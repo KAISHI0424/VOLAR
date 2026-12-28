@@ -341,18 +341,15 @@ fn the_rerun_completes_the_csv() {
 #[cfg(unix)]
 #[test]
 fn the_rerun_reads_an_older_programs_line() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = folder("rerun-old-cli");
     let script = dir.join("old-volar");
-    std::fs::write(
+    volar_testdata::write_program(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = --json ]; then\n    echo \"error: unexpected argument '--json' found\" >&2\n    exit 2\n  fi\ndone\nexec '{}' \"$@\"\n",
             env!("CARGO_BIN_EXE_volar")
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     rerun_completes_the_csv("rerun-old", script, Value::Null);
     std::fs::remove_dir_all(&dir).unwrap();
 }
