@@ -79,6 +79,50 @@ fn the_rectangular_wing_is_inside_its_bands() {
     }
 }
 
+/// T1049: the swept wing in the tunnel: the lift slope to the report's two
+/// digits; the neutral point 2.0 % (2.5 % of the mean chord) ahead of the
+/// measured place, outside the band, which the page lists.
+#[test]
+fn the_swept_wing_in_the_tunnel() {
+    let dir = workspace_root().join("reference/theory/validation");
+    let r = run_case(&dir.join("swept-46.toml")).unwrap();
+    let [cla, xnp] = &r.outcomes[..] else {
+        panic!("{:?}", r.outcomes)
+    };
+    assert_eq!(
+        (cla.quantity.as_str(), xnp.quantity.as_str()),
+        ("CLa", "Xnp")
+    );
+    let per_degree = cla.avl_mode.to_radians();
+    assert_eq!(format!("{per_degree:.3}"), "0.054");
+    assert!(cla.within() && !xnp.within());
+    let gap = xnp.deviation();
+    assert!((-0.0198..-0.0193).contains(&gap), "{gap}");
+    let text = page(&run_all(&dir).unwrap());
+    let found = part(&text, "## Differences found\n\n", "\n## References");
+    assert_eq!(
+        found,
+        format!(
+            "- {}: Xnp is {:+.1} % from the expected value, past its band of 0.8 %.\n",
+            r.case.name,
+            100.0 * gap
+        )
+    );
+    // Without that case there is nothing to list.
+    let rest: Vec<_> = (run_all(&dir).unwrap().into_iter())
+        .filter(|c| c.file != "swept-46.toml")
+        .collect();
+    assert_eq!(
+        part(&page(&rest), "## Differences found\n\n", "\n## References"),
+        "None found.\n"
+    );
+}
+
+/// The text between `start` and the next `end`.
+fn part<'a>(text: &'a str, start: &str, end: &str) -> &'a str {
+    text.split_once(start).unwrap().1.split_once(end).unwrap().0
+}
+
 /// T3431: a computed case at half and twice its vortex counts: the
 /// rectangular wing's numbers go to the kernel function's, the Warren wing's
 /// stay about the report's; each mesh is a model's with those counts, and a

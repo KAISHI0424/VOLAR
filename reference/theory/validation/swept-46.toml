@@ -1,0 +1,22 @@
+# T1049: a swept and tapered wing in a wind tunnel, alone (its fuselage taken off).
+# Lengths are in feet, the moment is about the quarter chord of the mean chord.
+[case]
+name = "Swept wing in the tunnel: aspect ratio 4, swept 46.7 degrees, taper 0.6"
+model = "swept-46.avl"
+kind = "measured"
+source = "W. Letko and W. D. Wolhart, Effect of Sweepback on the Low-Speed Static and Rolling Stability Derivatives of Thin Tapered Wings of Aspect Ratio 4, NACA RM L9F14, 1949 (NTRS 19930085889, public), figure 2 and the section Straight-Flow Characteristics: NACA 65A006 section, Mach 0.13, Reynolds number 720000; the wing alone has a lift slope of 0.054 per degree near zero lift (the report's theory: 0.052)"
+alpha = [0, 2]
+
+# 0.054 per degree, printed to two digits.
+[[expect]]
+quantity = "CLa"
+value = 3.094
+band = 0.02
+
+# 27.0 percent of the mean chord 0.765625 behind its leading edge at 0.772526; the
+# band is one percent of that chord, the report's own difference from its theory.
+[[expect]]
+quantity = "Xnp"
+value = 0.9792
+band = 0.0078
+source = "The same report, conclusion 2: the aerodynamic center at 27.0 percent of the mean aerodynamic chord, with the fuselage, which the report says has almost no effect on this wing's"

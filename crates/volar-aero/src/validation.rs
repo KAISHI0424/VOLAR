@@ -227,6 +227,26 @@ pub fn run_all(dir: &Path) -> Result<Vec<CaseResult>, String> {
     paths.iter().map(|p| run_case(p)).collect()
 }
 
+/// The quantities outside their bands, a line each.
+fn differences(results: &[CaseResult]) -> String {
+    let mut out = String::new();
+    for r in results {
+        for o in r.outcomes.iter().filter(|o| !o.within()) {
+            out += &format!(
+                "- {}: {} is {:+.1} % from the expected value, past its band of {:.1} %.\n",
+                r.case.name,
+                o.quantity,
+                100.0 * o.improved_deviation().unwrap_or_else(|| o.deviation()),
+                100.0 * o.band
+            );
+        }
+    }
+    if out.is_empty() {
+        out += "None found.\n";
+    }
+    out
+}
+
 /// The validation page (Markdown) for `results`, in the layout of
 /// `docs/theory/template.md`.
 #[must_use]
@@ -333,7 +353,8 @@ pub fn page(results: &[CaseResult]) -> String {
     let _ = write!(
         out,
         "\n{inside} of {n} quantities lie within their bands.\n\n\
-         ## Differences found\n\nNone found.\n\n## References\n\n"
+         ## Differences found\n\n{}\n## References\n\n",
+        differences(results)
     );
     for (k, r) in refs.iter().enumerate() {
         let _ = writeln!(out, "{}. {r}", k + 1);

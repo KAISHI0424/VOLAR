@@ -9,5 +9,5 @@ per checked quantity (`CLa` and `Cma` per radian, `e` the Trefftz span
 efficiency, `Xnp` the neutral point, `Cmq+Cmad` the pitch damping of an
 oscillating model), with the expected value, a relative band, and
 optionally a source of its own. Every case names its
-source; the files are read by `volar_io::validation::read_case`.
-Measured data (NACA reports, T1049) join later.
+source; the files are read by `volar_io::validation::read_case`. A quantity
+outside its band stays in its case: the page lists it as a difference.

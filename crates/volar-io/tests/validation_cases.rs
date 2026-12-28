@@ -115,6 +115,45 @@ fn the_rectangular_wing_is_the_reports() {
     assert_eq!(format!("{:.4}", value("Xnp")), "0.2094");
 }
 
+/// T1049: the swept wing's file is the report's wing (area 2.25 square feet,
+/// span 3, chords 0.938 and 0.563, quarter-chord sweep 46.7 degrees), and its
+/// two expected numbers are the printed 0.054 per degree and 27.0 percent of
+/// the mean chord.
+#[test]
+fn the_swept_wing_is_the_reports() {
+    let dir = workspace_root().join("reference/theory/validation");
+    let read = |f: &str| {
+        std::fs::read_to_string(dir.join(f))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    let c = parse_case(&read("swept-46.toml")).unwrap();
+    assert_eq!((c.kind, c.model.as_str()), (Kind::Measured, "swept-46.avl"));
+    let avl = volar_io::avl::parse_avl(&read("swept-46.avl")).unwrap();
+    let [root, tip] = &avl.surfaces[0].sections[..] else {
+        panic!("two sections")
+    };
+    let h = &avl.header;
+    assert_eq!((h.sref, h.bref, h.mach), (2.25, 3.0, 0.13));
+    assert_eq!(h.bref * h.bref / h.sref, 4.0);
+    assert!((root.chord - 0.938).abs() < 6e-4 && (tip.chord - 0.563).abs() < 6e-4);
+    assert_eq!(tip.chord / root.chord, 0.6);
+    let quarter = |s: &volar_io::avl::Section| s.xle[0] + 0.25 * s.chord;
+    let sweep = ((quarter(tip) - quarter(root)) / tip.xle[1]).atan();
+    assert!((sweep.to_degrees() - 46.7).abs() < 1e-4, "{sweep}");
+    // The mean chord and its leading edge, of a straight taper of 0.6.
+    let mean = root.chord * 2.0 / 3.0 * (1.0 + 0.6 + 0.36) / 1.6;
+    assert!((h.cref - mean).abs() < 1e-12 && (mean - 0.765).abs() < 1e-3);
+    let y = h.bref / 6.0 * 2.2 / 1.6;
+    let lead = tip.xle[0] * y / tip.xle[1];
+    assert!((h.xyz_ref[0] - lead - 0.25 * mean).abs() < 1e-6);
+    let expect = |q: &str| c.expect.iter().find(|e| e.quantity == q).unwrap();
+    assert!((expect("CLa").value - f64::to_degrees(0.054)).abs() < 5e-4);
+    let xnp = expect("Xnp");
+    assert!((xnp.value - lead - 0.270 * mean).abs() < 1e-4);
+    assert!((xnp.band * xnp.value - 0.01 * mean).abs() < 1e-4);
+}
+
 const GOOD: &str = "[case]\nname = \"W\"\nmodel = \"w.avl\"\nkind = \"measured\"\n\
                     source = \"S\"\nalpha = [0, 4]\n\n[[expect]]\nquantity = \"Cma\"\n\
                     value = -1\nband = 0.1\n";
