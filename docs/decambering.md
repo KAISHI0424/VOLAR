@@ -80,6 +80,16 @@ In VS Code, **VOLAR: Show Stall Curve** draws the table, with `--damping`'s colu
 
 From Python, `setup.stall(alphas, polars=FILE)` gives the same curve and every strip's lift, decambering and effective angle as numpy arrays (`python/volar-py/README.md`).
 
+### The rate a dropped wing settles at
+
+`volar_aero::autorotation::autorotation` (T3381) finds the steady roll that a stalled wing gets into once something has dropped one side: from rate zero it follows the strips through steps of 0.01 in p'b/2V, each state decambered from the last, to the first rate where their rolling moment stops driving the roll on. It gives that rate, the roll damping there, which is negative, and the rate from which the roll is driven at all: past stall `Clp` at rate zero can still be negative while a larger push, a gust or a wing drop, sets the roll off. On a rectangular wing of aspect ratio 8 with the rounded polar of `crates/volar-aero/tests/autorotation.rs` there is no such rate up to 16 deg, and at 25 deg the wing settles at a p'b/2V of 0.33 to either side. In between, while its strips stall one after the other, the first rate that holds is often a small one, 0.03 to 0.1, and a harder push would take the wing past it to a faster one.
+
+- It is quasi-steady: a steady roll about the stability axis at a constant angle of attack. A real section stalls and recovers with a lag, and a spin also yaws.
+- The strips' drag is left out, as in `Clp`.
+- A tip that goes down sees a much larger angle: at a p'b/2V of 0.4 about 22 deg more. The polars must reach that far, and to negative angles for the other tip; the search says where it stopped if they do not.
+- Where a strip stalls or recovers right at the rate, the moment jumps through zero and the wing hangs at the jump, without a damping.
+- Below stall it is the rate that the ailerons hold, `-Cl/Clp`.
+
 ## The method
 
 Mukherjee and Gopalarathnam's decambering, one variable per strip:

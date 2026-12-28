@@ -7,6 +7,7 @@
 use std::fmt::Write as _;
 
 use serde_json::{Value, json};
+use volar_aero::autorotation::roll_damping;
 use volar_aero::camber::{camber_moment, control_moment};
 use volar_aero::compress::{StripCritical, strip_critical_rows};
 use volar_aero::decamber::{
@@ -115,32 +116,8 @@ pub struct StallTable {
     pub roll: Option<RollTable>,
 }
 
-/// The rolling moment coefficient of the strips' lift coefficients `cl` about
-/// the stability axis at the angle of attack `alpha` (radians) through
-/// `reference`: each strip's lift at its quarter chord, at a right angle to
-/// the freestream along its normal in the Trefftz plane, on the file's `Sref`
-/// and `Bref`; positive for the right wing down, as AVL's `Cl'`. The drag is
-/// left out.
-#[must_use]
-pub fn stability_roll(
-    (file, mesh): (&AvlFile, &Mesh),
-    cl: &[f64],
-    alpha: f64,
-    reference: [f64; 3],
-) -> f64 {
-    let wind = volar_aero::vinfab(alpha, 0.0).v;
-    let moment: f64 = cl
-        .iter()
-        .zip(&mesh.strips)
-        .map(|(c, s)| {
-            let x = s.le.x + 0.25 * s.chord - reference[0];
-            let (y, z) = (s.le.y - reference[1], s.le.z - reference[2]);
-            let up = z * wind.x - x * wind.z;
-            c * s.chord * s.width * (y * s.trefftz_normal_z - up * s.trefftz_normal_y)
-        })
-        .sum();
-    -moment / (file.header.sref_used() * file.header.bref_used())
-}
+/// The strips' rolling moment, now the library's (T3381).
+pub use volar_aero::autorotation::stability_roll;
 
 /// The rolling moment's derivatives at the decambered state `solution` of
 /// `point`, with a value for each control (from 0) of `controls`; `None`
@@ -160,15 +137,10 @@ pub fn roll_derivatives(
         let r = point.xyz_ref;
         Some(stability_roll((file, mesh), &d.cl, point.alpha, r))
     };
-    // AVL's x axis points aft, so a positive roll turns the other way.
-    let per_rate = -2.0 / file.header.bref_used();
-    let wind = volar_aero::vinfab(point.alpha, 0.0).v;
-    let (x, z) = (
-        along(StateVariable::RotationX)?,
-        along(StateVariable::RotationZ)?,
-    );
+    let model = (file, mesh);
+    let clp = roll_damping(prep, model, camber, point, sections, solution).ok()?;
     Some(RollDerivatives {
-        clp: per_rate * (wind.x * x + wind.z * z),
+        clp,
         controls: controls
             .iter()
             .map(|&k| along(StateVariable::Control(k)))

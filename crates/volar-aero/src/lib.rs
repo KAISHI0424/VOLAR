@@ -173,6 +173,7 @@
 //! ```
 
 pub mod aic;
+pub mod autorotation;
 pub mod bdforc;
 pub mod body;
 pub mod body_setup;

@@ -1,0 +1,322 @@
+//! T3381: the steady roll rate that a stalled wing settles at
+//! (`volar_aero::autorotation`), on the rectangular wing of T1037 with its
+//! rounded polar carried on to both sides, at every degree from 0 to 28 and the half ones from 17.5 to 22.5: the
+//! moment at the rate is zero and stops a faster roll, it drives the roll all
+//! the way there from the rate it starts at, the left wing's rate is the right
+//! one's mirrored, and below stall there is none. The rate that ailerons hold
+//! on a wing whose polars do not stall is the linear one.
+
+use volar_aero::autorotation::{
+    AutorotationSearch, RATE_LIMIT, RATE_STEP, autorotation, roll_damping, rolling, stability_roll,
+};
+use volar_aero::decamber::{
+    DecamberError, DecamberOptions, Decambered, StripCamber, StripSection, decamber, stall_sweep,
+};
+use volar_aero::exec::{OperatingPoint, Prepared};
+use volar_geom::Vec3;
+use volar_geom::mesh::Mesh;
+use volar_io::avl::{AvlFile, parse_avl};
+use volar_io::polar::PolarSet;
+
+const AVL: &str = "Wing\n0.0\n0 0 0.0\n8.0 1.0 8.0\n0.25 0.0 0.0\n0.0\n\
+                   SURFACE\nWing\n6 1.0 12 1.0\nYDUPLICATE\n0.0\n\
+                   SECTION\n0 0 0 1 0\nCONTROL\naileron 2.0 0.75 0 0 0 -1\n\
+                   SECTION\n0 4 0 1 0\nCONTROL\naileron 2.0 0.75 0 0 0 -1\n";
+
+fn polar(rows: &[(f64, f64)]) -> PolarSet {
+    PolarSet {
+        reynolds: 1e6,
+        mach: 0.0,
+        alpha: rows.iter().map(|r| r.0).collect(),
+        cl: rows.iter().map(|r| r.1).collect(),
+        cd: vec![0.01; rows.len()],
+        cm: vec![0.0; rows.len()],
+    }
+}
+
+/// The lattice's slope to 10 deg, a rounded peak at 14 and flat past 30.
+fn stalling() -> PolarSet {
+    let slope = std::f64::consts::TAU;
+    let mut rows = vec![(-40.0, -1.2), (-14.0, -1.2)];
+    rows.extend((-10..=10).map(|a| (f64::from(a), slope * f64::from(a).to_radians())));
+    rows.extend([
+        (11.0, 1.17),
+        (12.0, 1.21),
+        (13.0, 1.24),
+        (14.0, 1.25),
+        (15.0, 1.23),
+        (16.0, 1.18),
+        (18.0, 1.05),
+        (20.0, 0.95),
+        (25.0, 0.85),
+        (30.0, 0.80),
+        (60.0, 0.80),
+    ]);
+    polar(&rows)
+}
+
+struct Wing {
+    file: AvlFile,
+    mesh: Mesh,
+    prepared: Prepared,
+    camber: StripCamber,
+    sections: Vec<Option<StripSection>>,
+}
+
+impl Wing {
+    fn new(set: PolarSet) -> Self {
+        let file = parse_avl(AVL).unwrap();
+        let mesh = Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
+        let r = file.header.xyz_ref;
+        let prepared = Prepared::new(&file, &mesh, 0.0, r, r).unwrap();
+        let camber = prepared.strip_camber(&mesh).unwrap();
+        let sections = vec![Some(StripSection::new(set).unwrap()); mesh.strips.len()];
+        Self {
+            file,
+            mesh,
+            prepared,
+            camber,
+            sections,
+        }
+    }
+
+    fn at(&self, degrees: f64, aileron: f64) -> OperatingPoint {
+        OperatingPoint {
+            alpha: degrees.to_radians(),
+            beta: 0.0,
+            wrot: Vec3::ZERO,
+            delcon: vec![aileron],
+            mach: 0.0,
+            xyz_ref: self.file.header.xyz_ref,
+            cdref: 0.0,
+        }
+    }
+
+    fn solve(
+        &self,
+        p: &OperatingPoint,
+        start: &[f64],
+        follow: bool,
+    ) -> Result<Decambered, DecamberError> {
+        let cl0 = self.prepared.strip_cl0(&self.mesh, p, &[]);
+        let vinf = volar_aero::vinfab(p.alpha, p.beta).v;
+        let s = self.camber.matrix(&self.mesh, vinf, p.wrot);
+        let options = DecamberOptions {
+            follow,
+            ..DecamberOptions::default()
+        };
+        let tight = DecamberOptions {
+            tolerance: 1e-13,
+            follow: false,
+            ..options
+        };
+        let solve = |options| decamber(&cl0, &s, &self.sections, start, options);
+        solve(tight)
+            .or_else(|_| solve(DecamberOptions { follow, ..tight }))
+            .or_else(|_| solve(options))
+    }
+
+    fn search(
+        &self,
+        p: &OperatingPoint,
+        d: &Decambered,
+        follow: bool,
+        right: bool,
+    ) -> AutorotationSearch {
+        let options = DecamberOptions {
+            follow,
+            ..DecamberOptions::default()
+        };
+        let model = (&self.file, &self.mesh);
+        let (prep, camber) = (&self.prepared, &self.camber);
+        autorotation(prep, model, camber, p, &self.sections, d, options, right)
+    }
+
+    fn roll(&self, p: &OperatingPoint, d: &Decambered) -> f64 {
+        stability_roll((&self.file, &self.mesh), &d.cl, p.alpha, p.xyz_ref)
+    }
+
+    fn damping(&self, p: &OperatingPoint, d: &Decambered) -> f64 {
+        let model = (&self.file, &self.mesh);
+        roll_damping(&self.prepared, model, &self.camber, p, &self.sections, d).unwrap()
+    }
+}
+
+#[test]
+fn a_stalled_wing_settles_where_its_moment_is_zero() {
+    let wing = Wing::new(stalling());
+    let bref = 8.0;
+    // Every half degree where the strips stall one by one.
+    let degrees: Vec<f64> = (0..=56)
+        .filter(|k| k % 2 == 0 || (35..=45).contains(k))
+        .map(|k| 0.5 * f64::from(k))
+        .collect();
+    let alphas: Vec<f64> = degrees.iter().map(|d| d.to_radians()).collect();
+    let options = DecamberOptions {
+        follow: true,
+        ..DecamberOptions::default()
+    };
+    let sweep = stall_sweep(
+        &wing.prepared,
+        &wing.mesh,
+        &wing.camber,
+        &wing.at(0.0, 0.0),
+        &alphas,
+        &wing.sections,
+        options,
+    );
+    let (mut steady, mut at_once, mut after_a_push, mut none) = (0, 0, 0, 0);
+    for (state, &degrees) in sweep.points.iter().zip(&degrees) {
+        let p = wing.at(degrees, 0.0);
+        let d = state.solution.as_ref().unwrap();
+        let right = wing.search(&p, d, true, true);
+        let left = wing.search(&p, d, true, false);
+        assert_eq!(right.stopped, None, "{degrees}");
+        let clp = wing.damping(&p, d);
+        let Some(found) = &right.found else {
+            // Never driven: the moment stops the roll at every rate.
+            assert_eq!((right.driven_from, left.found), (None, None), "{degrees}");
+            assert!(
+                (right.to - RATE_LIMIT).abs() < 1e-12 && clp < 0.0,
+                "{degrees}"
+            );
+            let mut strips = d.clone();
+            for k in 1..=(RATE_LIMIT / RATE_STEP).round() as i32 {
+                let p = rolling(&p, RATE_STEP * f64::from(k), bref);
+                strips = wing.solve(&p, &strips.delta, true).unwrap();
+                assert!(wing.roll(&p, &strips) < 0.0, "{degrees} {k}");
+            }
+            none += 1;
+            continue;
+        };
+        // docs/decambering.md's numbers.
+        assert!(degrees > 16.0, "{degrees}");
+        if degrees == 25.0 {
+            assert!((0.32..0.33).contains(&found.rate), "{}", found.rate);
+        }
+        eprintln!("{degrees} deg: from {} to {:.4}", found.from, found.rate);
+        assert_eq!(right.driven_from, Some(found.from));
+        assert!(
+            (0.0..found.rate).contains(&found.from),
+            "{degrees} {found:?}"
+        );
+        // The other wing's drop is the mirror image.
+        let other = left.found.unwrap();
+        assert!((other.rate + found.rate).abs() < 1e-9, "{degrees}");
+        assert_eq!(other.from + found.from, 0.0, "{degrees}");
+        assert_eq!(other.damping.is_some(), found.damping.is_some());
+        let n = wing.mesh.strips.len();
+        for i in 0..n / 2 {
+            let (a, b) = (found.solution.cl[i], other.solution.cl[i + n / 2]);
+            assert!((a - b).abs() < 1e-8, "{degrees}: strip {i}: {a} {b}");
+        }
+        // It is the state it says: solved again from itself.
+        let there = rolling(&p, found.rate, bref);
+        let again = wing.solve(&there, &found.solution.delta, true).unwrap();
+        assert!((wing.roll(&there, &again) - found.moment).abs() < 1e-11);
+        if let Some(damping) = found.damping {
+            assert!(found.moment.abs() < 1e-10, "{degrees}: {}", found.moment);
+            assert!(damping < 0.0, "{degrees}: {damping}");
+            let beside = |h: f64| {
+                let p = rolling(&p, found.rate + h, bref);
+                wing.roll(&p, &wing.solve(&p, &found.solution.delta, false).unwrap())
+            };
+            let h = 1e-6;
+            let slope = (beside(h) - beside(-h)) / (2.0 * h);
+            assert!(
+                (slope - damping).abs() < 1e-5,
+                "{degrees}: {slope} {damping}"
+            );
+            steady += 1;
+        } else {
+            // A jump: it still drives the roll here, and just past it no more.
+            assert!(found.moment > 1e-10, "{degrees}: {}", found.moment);
+            let past = rolling(&p, found.rate + 1e-9, bref);
+            let beyond = wing.solve(&past, &found.solution.delta, true).unwrap();
+            assert!(wing.roll(&past, &beyond) < 0.0, "{degrees}");
+        }
+        // In the last step before `from` the roll is not driven yet.
+        if found.from > 0.0 {
+            let mut strips = d.clone();
+            for k in 1..=(found.from / RATE_STEP).round() as i32 {
+                let p = rolling(&p, RATE_STEP * f64::from(k), bref);
+                strips = wing.solve(&p, &strips.delta, true).unwrap();
+                assert!(wing.roll(&p, &strips) <= 1e-11, "{degrees} {k}");
+            }
+        }
+        if found.from == 0.0 {
+            at_once += 1;
+        } else {
+            after_a_push += 1;
+        }
+    }
+    eprintln!("{steady} steady, {at_once} at once, {after_a_push} after a push, {none} none");
+    assert_eq!(at_once + after_a_push + none, 35);
+    assert!(steady >= 15 && at_once >= 7 && after_a_push >= 7 && none >= 16);
+}
+
+/// Without stall the wing rolls as fast as its ailerons and its damping say,
+/// `-Cl/Clp`, to the side they push, and not at all to the other.
+#[test]
+fn ailerons_hold_the_linear_rate() {
+    let line = std::f64::consts::TAU * 60f64.to_radians();
+    let wing = Wing::new(polar(&[(-60.0, -line), (60.0, line)]));
+    for (degrees, aileron) in [(0.0, 1.0), (4.0, -2.5), (10.0, 6.0)] {
+        let p = wing.at(degrees, aileron);
+        let d = wing.solve(&p, &vec![0.0; wing.mesh.strips.len()], false);
+        let d = d.unwrap();
+        let (roll, clp) = (wing.roll(&p, &d), wing.damping(&p, &d));
+        assert!(roll.abs() > 1e-3 && clp < -0.3, "{roll} {clp}");
+        let to = |right| wing.search(&p, &d, false, right);
+        let found = to(roll > 0.0).found.unwrap();
+        let want = -roll / clp;
+        assert!(
+            (found.rate - want).abs() < 1e-9,
+            "{degrees}: {} {want}",
+            found.rate
+        );
+        assert_eq!(found.from, 0.0);
+        assert!((found.damping.unwrap() - clp).abs() < 1e-9);
+        let other = to(roll < 0.0);
+        assert_eq!((other.found, other.driven_from), (None, None));
+    }
+}
+
+/// The search says how far it came where a state has no solution, and where
+/// a tip's section leaves its polar.
+#[test]
+fn a_search_that_stops_says_why() {
+    let wing = Wing::new(stalling());
+    let mut strips = vec![0.0; wing.mesh.strips.len()];
+    let mut last = None;
+    for degrees in 0..=16 {
+        let d = wing.solve(&wing.at(f64::from(degrees), 0.0), &strips, false);
+        last = Some(d.unwrap());
+        strips.clone_from(&last.as_ref().unwrap().delta);
+    }
+    let search = wing.search(&wing.at(16.0, 0.0), &last.unwrap(), false, true);
+    assert!(
+        matches!(search.stopped, Some(DecamberError::NotConverged { .. })),
+        "{search:?}"
+    );
+    assert!(search.found.is_none() && search.to < RATE_LIMIT);
+
+    let mut short = stalling();
+    let keep = short.alpha.iter().position(|&a| a == 25.0).unwrap();
+    for column in [
+        &mut short.alpha,
+        &mut short.cl,
+        &mut short.cd,
+        &mut short.cm,
+    ] {
+        column.truncate(keep + 1);
+    }
+    let wing = Wing::new(short);
+    let p = wing.at(8.0, 0.0);
+    let d = wing.solve(&p, &vec![0.0; wing.mesh.strips.len()], true);
+    let search = wing.search(&p, &d.unwrap(), true, false);
+    // The left tip goes down, to 25 deg and more past 17 deg of its own.
+    assert!(search.stopped.is_some() && search.found.is_none());
+    let tip = 8.0 + (-search.to - RATE_STEP).atan().to_degrees();
+    assert!(tip > 25.0 && search.to > -RATE_LIMIT, "{}", search.to);
+}
