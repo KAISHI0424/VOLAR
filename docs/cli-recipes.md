@@ -1156,6 +1156,13 @@ columns agree. A small number is the first to go wrong, because it is what is
 left of larger ones that cancel. `--sensitivities shape --doubled` checks every
 dimension like this, and takes about half a minute here.
 
+For the first look you don't need the script. Without `--json` the command
+prints both columns as a table, and counts on stderr:
+
+```text
+volar sweep: note: at twice the vortex counts 1 of 8 numbers changes sign and 5 more move by over a tenth; those are the mesh's more than the airplane's
+```
+
 ## How much twist should the wing tips have?
 
 The `DESIGN` lines of a model name the angles that are open to change.

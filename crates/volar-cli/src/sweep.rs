@@ -11,7 +11,7 @@ use volar_aero::sweep::{
     SweepFileTable, SweepSummary, best_between, best_rows, between_rows, read_sweep_file_csv,
     run_sweep_file_with, sweep_summary,
 };
-use volar_cli::sensitivities::{Options, Refused, table, table_json};
+use volar_cli::sensitivities::{Options, Refused, mesh_decides, table, table_json};
 use volar_cli::sweep_best::{
     add_between_json, add_vertex_json, best_json, between_csv, first_found, first_json,
     unreached_lines, vertex_csv,
@@ -22,8 +22,8 @@ use volar_cli::sweep_best::{
 /// columns `wanted` when there are any (T2609), the `top` strongest rows by
 /// the column `sort` when it is given (T2613), solved as `fast` says
 /// (T3387, [`Options::fast`]), with `doubled` also at twice the vortex
-/// counts (T3398), as CSV to
-/// `output` (an existing file refused unless `force`) or stdout; with
+/// counts (T3398; a note on stderr counts the numbers that differ much
+/// there, T3415), as CSV to `output` (an existing file refused unless `force`) or stdout; with
 /// `json` (T2604) as one JSON object, and nothing on stderr for a file and
 /// paths that are not refused. Exit
 /// code 1 when the file or a path is refused, and when a path's sides
@@ -85,6 +85,12 @@ pub fn sensitivities(
     }
     if table.failed > 0 && json {
         return ExitCode::FAILURE;
+    }
+    if !quiet
+        && !json
+        && let Some(found) = mesh_decides(&table)
+    {
+        eprintln!("volar sweep: note: {found}");
     }
     if table.failed > 0 {
         return fail(format!("{} of {} paths failed", table.failed, table.total));

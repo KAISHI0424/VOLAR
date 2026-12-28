@@ -131,6 +131,85 @@ pub fn table(path: &Path, paths: &[String], o: &Options) -> Result<Table, Refuse
     })
 }
 
+/// How much of a table with [`Options::doubled`] the mesh decides (T3415):
+/// what twice the vortex counts change of its numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MeshDecides {
+    /// The numbers that both tables have.
+    pub numbers: usize,
+    /// Those with another sign at twice the counts.
+    pub signs: usize,
+    /// The others that differ by over a tenth of the larger one.
+    pub apart: usize,
+}
+
+/// `table`'s [`MeshDecides`], or `None` without the doubled counts or with
+/// every path failed. A number within its own error bound counts as 0, as the
+/// VS Code editor's Find takes it: the round-off of a symmetric airplane's CY.
+#[must_use]
+pub fn mesh_decides(table: &Table) -> Option<MeshDecides> {
+    let mut found = MeshDecides {
+        numbers: 0,
+        signs: 0,
+        apart: 0,
+    };
+    for (own, twice) in table.rows.iter().zip(table.doubled.as_ref()?) {
+        let numbers = |r: &TrimmedSensitivity| -> Option<Vec<f64>> {
+            let d = r.derivatives.as_ref().ok()?;
+            let bound = |k: usize| r.error.get(k).copied().unwrap_or(0.0);
+            let zero = |(k, d): (usize, &f64)| if d.abs() <= bound(k) { 0.0 } else { *d };
+            Some(d.iter().enumerate().map(zero).collect())
+        };
+        let (Some(own), Some(twice)) = (numbers(own), numbers(twice)) else {
+            continue;
+        };
+        for (a, b) in own.into_iter().zip(twice) {
+            if a.is_nan() || b.is_nan() {
+                continue;
+            }
+            found.numbers += 1;
+            if a * b < 0.0 {
+                found.signs += 1;
+            } else if (a - b).abs() > 0.1 * a.abs().max(b.abs()) {
+                found.apart += 1;
+            }
+        }
+    }
+    (found.numbers > 0).then_some(found)
+}
+
+impl std::fmt::Display for MeshDecides {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            numbers,
+            signs,
+            apart,
+        } = *self;
+        write!(f, "at twice the vortex counts ")?;
+        if signs + apart == 0 {
+            let of = if numbers == 1 {
+                "the number keeps its".to_string()
+            } else {
+                format!("all {numbers} numbers keep their")
+            };
+            return write!(f, "{of} sign and stay{} within a tenth", s(numbers));
+        }
+        write!(
+            f,
+            "{signs} of {numbers} number{} change{} sign and {apart} more move{} by over a tenth; \
+             those are the mesh's more than the airplane's",
+            if numbers == 1 { "" } else { "s" },
+            s(signs),
+            s(apart)
+        )
+    }
+}
+
+/// The verb's ending: one thing `stays`, several `stay`.
+fn s(n: usize) -> &'static str {
+    if n == 1 { "s" } else { "" }
+}
+
 /// `table` as one JSON object (docs/schema/sweep-sensitivities.schema.json);
 /// `path` is the sweep file it came from.
 #[must_use]

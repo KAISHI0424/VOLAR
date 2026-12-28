@@ -1006,7 +1006,9 @@ counts). The bounds only say how well the difference stands for the
 derivative of the mesh at hand; where the two derivatives differ much, the
 number is the mesh's, not the airplane's. On AVL's b737 the fin's place along
 the fuselage changes CYb by -0.0033 per foot at the file's counts and by
-+0.0500 at twice them: not even its sign can be used. A surface that AVL
++0.0500 at twice them: not even its sign can be used. A note on stderr (T3415,
+not with `-q` or `--json`) counts the table's numbers that change sign and the
+others that move by over a tenth; a number within its bound counts as 0. A surface that AVL
 would not build at twice its counts (more than 25 vortices along the chord,
 or 250 strips) is refused; a lattice of 4000 vortices or more solves its
 paths one after another, because each setup takes gigabytes (b737's 6020

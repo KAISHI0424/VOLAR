@@ -655,6 +655,134 @@ fn doubled_is_the_refined_files_own_table() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// T3415: the counts of the numbers that the mesh decides, at the edges of the
+/// rule, and their words.
+#[test]
+fn the_mesh_decides_counts() {
+    use volar_cli::sensitivities::{MeshDecides, Table, mesh_decides};
+    let row = |numbers: &[(f64, f64)], failed: bool| {
+        let (d, error): (Vec<f64>, Vec<f64>) = numbers.iter().copied().unzip();
+        volar_aero::geomsens::TrimmedSensitivity {
+            path: "Sref".to_string(),
+            value: 2.0,
+            step: 0.5,
+            derivatives: if failed { Err("no".to_string()) } else { Ok(d) },
+            error,
+            relative_error: f64::NAN,
+            halvings: 0,
+        }
+    };
+    let of = |rows: Vec<_>, doubled: Option<Vec<_>>| {
+        let table = Table {
+            columns: vec!["CL".to_string()],
+            rows,
+            doubled,
+            failed: 0,
+            total: 1,
+            fast: true,
+        };
+        mesh_decides(&table).map(|m| (m.numbers, m.signs, m.apart))
+    };
+    let one = |own: (f64, f64), twice: (f64, f64)| {
+        of(vec![row(&[own], false)], Some(vec![row(&[twice], false)])).unwrap()
+    };
+    // A tenth of the larger one, and just over it, either way round.
+    assert_eq!(one((1.0, 0.0), (0.9, 0.0)), (1, 0, 0));
+    assert_eq!(one((1.0, 0.0), (0.89, 0.0)), (1, 0, 1));
+    assert_eq!(one((-0.89, 0.0), (-1.0, 0.0)), (1, 0, 1));
+    assert_eq!(one((1.0, 0.0), (-1.0, 0.0)), (1, 1, 0));
+    // Within its bound a number is 0: round-off has no sign.
+    assert_eq!(one((1e-17, 1e-15), (-3e-17, 1e-15)), (1, 0, 0));
+    assert_eq!(one((1e-17, 1e-15), (-3e-17, 1e-18)), (1, 0, 1));
+    assert_eq!(one((0.0, 0.0), (0.0, 0.0)), (1, 0, 0));
+    assert_eq!(one((1.0, 0.0), (0.0, 0.0)), (1, 0, 1));
+    // Not without the doubled counts, nor for what is not there in both.
+    assert_eq!(of(vec![row(&[(1.0, 0.0)], false)], None), None);
+    let bad = || row(&[(1.0, 0.0)], true);
+    assert_eq!(of(vec![bad()], Some(vec![bad()])), None);
+    let own = vec![bad(), row(&[(1.0, 0.0), (2.0, 0.0)], false), bad()];
+    let twice = vec![
+        row(&[(1.0, 0.0), (2.0, 0.0)], false),
+        row(&[(f64::NAN, 0.0), (-2.0, 0.0)], false),
+        bad(),
+    ];
+    assert_eq!(of(own, Some(twice)), Some((1, 1, 0)));
+
+    let said = |numbers, signs, apart| {
+        let found = MeshDecides {
+            numbers,
+            signs,
+            apart,
+        };
+        found.to_string()
+    };
+    let head = "at twice the vortex counts";
+    let tail = "those are the mesh's more than the airplane's";
+    assert_eq!(
+        said(8, 0, 0),
+        format!("{head} all 8 numbers keep their sign and stay within a tenth")
+    );
+    assert_eq!(
+        said(1, 0, 0),
+        format!("{head} the number keeps its sign and stays within a tenth")
+    );
+    assert_eq!(
+        said(1, 1, 0),
+        format!("{head} 1 of 1 number changes sign and 0 more move by over a tenth; {tail}")
+    );
+    assert_eq!(
+        said(9, 2, 1),
+        format!("{head} 2 of 9 numbers change sign and 1 more moves by over a tenth; {tail}")
+    );
+}
+
+/// T3415: the note on stderr has the counts of the table on stdout, and is
+/// not there with `-q`, `--json` or without `--doubled`.
+#[test]
+fn the_mesh_decides_note() {
+    let d = folder("decides");
+    let args = [
+        "sweep",
+        "sweep.toml",
+        "--sensitivities",
+        "Sref,Horizontal tail.section2.chord",
+    ];
+    let run = |more: &[&str]| {
+        let out = volar(&d, &[&args[..], more].concat());
+        assert_eq!(out.status.code(), Some(0), "{more:?}");
+        let err = String::from_utf8(out.stderr.clone()).unwrap();
+        let notes: Vec<String> = (err.lines())
+            .filter(|l| l.contains("vortex counts"))
+            .map(str::to_string)
+            .collect();
+        (table(&out).1, notes)
+    };
+    let (rows, notes) = run(&["--doubled"]);
+    let (mut numbers, mut signs, mut apart) = (0, 0, 0);
+    for row in &rows {
+        for cell in row[3..row.len() - 1].chunks(4) {
+            let [a, e, b, f] = [0, 1, 2, 3].map(|k| cell[k].parse::<f64>().unwrap());
+            let a = if a.abs() <= e { 0.0 } else { a };
+            let b = if b.abs() <= f { 0.0 } else { b };
+            numbers += 1;
+            signs += usize::from(a * b < 0.0);
+            apart += usize::from(a * b >= 0.0 && (a - b).abs() > 0.1 * a.abs().max(b.abs()));
+        }
+    }
+    assert!(numbers > 20 && signs + apart > 0, "{signs} {apart}");
+    let found = volar_cli::sensitivities::MeshDecides {
+        numbers,
+        signs,
+        apart,
+    };
+    assert_eq!(notes, [format!("volar sweep: note: {found}")]);
+    assert!(run(&["--doubled", "-q"]).1.is_empty());
+    assert!(run(&[]).1.is_empty());
+    let out = volar(&d, &[&args[..], &["--doubled", "--json"]].concat());
+    assert!(out.status.success() && out.stderr.is_empty());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// T3398: a path that fails at only one of the counts keeps the other's
 /// numbers, and says which failed.
 #[test]
@@ -738,7 +866,10 @@ fn doubled_past_avls_limits() {
     }
     // 4 x 130 strips at twice the counts, over AVL's 500.
     let (code, out, err) = run("1 1.0 65 0.0", &["--doubled"]);
-    assert_eq!((code, err.as_str()), (Some(0), ""));
+    // T3415's note alone: 0.02 apart at most, below.
+    let note = "volar sweep: note: at twice the vortex counts the number keeps its sign and stays \
+                within a tenth\n";
+    assert_eq!((code, err.as_str()), (Some(0), note));
     let cells: Vec<f64> = (out.lines().nth(1).unwrap().split(','))
         .skip(1)
         .take(6)

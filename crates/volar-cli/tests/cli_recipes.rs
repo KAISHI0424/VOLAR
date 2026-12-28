@@ -1576,6 +1576,11 @@ fn mesh_decides_recipe() {
     assert_eq!(script, "mesh_decides.py");
     let out = run(&dir, volar);
     assert!(out.status.success(), "{volar}");
+    // T3415: the note of the same command without the JSON.
+    let note = part.split("```text\n").nth(2).unwrap();
+    let note = &note[..note.find("```").unwrap()];
+    let table = run(&dir, volar.strip_suffix(" --json").unwrap());
+    assert_eq!(String::from_utf8_lossy(&table.stderr), note);
     let python = python();
     assert!(python.is_some() || std::env::var_os("CI").is_none());
     if let Some(python) = python {
@@ -1589,7 +1594,17 @@ fn mesh_decides_recipe() {
             assert!(out.status.success(), "{out:?}");
             String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n")
         };
-        assert_eq!(said(&out.stdout), block("```text\n"));
+        let lines = said(&out.stdout);
+        assert_eq!(lines, block("```text\n"));
+        // T3415: the note counts what the script says.
+        let count = |what: &str| lines.lines().filter(|l| l.ends_with(what)).count();
+        let counts = format!(
+            " {} of {} numbers changes sign and {} more ",
+            count("the sign is the mesh's"),
+            lines.lines().count(),
+            count(" apart")
+        );
+        assert!(note.contains(&counts), "{counts}");
         let verdict = |own: f64, twice: f64| {
             let path = serde_json::json!({
                 "path": "W.angle",
