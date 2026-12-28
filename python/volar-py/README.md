@@ -108,7 +108,8 @@ wing to, `faster_right` and `faster_left`, per angle as pairs of the rate to
 push past and the one it then settles at.
 `cm_zero="elevator"` has the elevator hold the pitching moment at zero at every
 angle, so that `CLmax` is a lift the airplane can hold; its deflections
-(degrees) are `trim(elevator)`. With its stops,
+(degrees) are `trim(elevator)`, and where it can't at some angle, a UserWarning
+says between which it does and why not further. With its stops,
 `cm_zero=("elevator", -25, 15)`, `stops` has the largest lift that it holds
 between them, `CLmax`, and the angles `from` and `to` where it stays there.
 

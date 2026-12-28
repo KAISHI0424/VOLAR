@@ -1034,7 +1034,8 @@ impl StallTable {
     /// lift, and why not at the next angle (T3530), for stderr: what follows
     /// that angle or, where the sweep ends with it, what comes before the
     /// first. `None` where it holds every state, or none.
-    fn held_line(&self) -> Option<String> {
+    #[must_use]
+    pub fn held_line(&self) -> Option<String> {
         let trimmed = self.trimmed.as_ref().filter(|t| t.stops.is_none())?;
         let (first, last) = self.held_about_the_largest()?.states;
         let next = [Some(last + 1), first.checked_sub(1)];

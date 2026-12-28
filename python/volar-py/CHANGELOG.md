@@ -57,7 +57,8 @@ New options:
   `autorotation="all"` also the faster rates after a harder push
   (`faster_right`, `faster_left`).
 - `volar.stall_polar` and `Prepared.stall`: `cm_zero="elevator"` holds the
-  pitching moment at zero at every angle and gives the control's deflections,
+  pitching moment at zero at every angle and gives the control's deflections
+  (and a UserWarning where it can't: the angles between which it does),
   and with its stops, `cm_zero=("elevator", -25, 15)`, the largest lift that it
   holds between them (`stops`, and in the tables over deflections and places
   `CLmax_stops`);

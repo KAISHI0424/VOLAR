@@ -7297,6 +7297,47 @@ def test_stall_with_the_moment_held(tmp_path, monkeypatch):
         assert said == "cm_zero: controls sets the deflection of elevator"
 
 
+def test_where_the_control_holds_the_moment(tmp_path, monkeypatch):
+    """T3534: a UserWarning of `volar.stall_polar` and `Prepared.stall` says between
+    which angles `cm_zero`'s control holds the moment and why not further, in the
+    words of `volar stall`; none where it holds it at every angle, or with stops."""
+    stall_folder(tmp_path)
+    for f in ["deep.polars", "deep.csv"]:
+        (tmp_path / f).write_bytes((ROOT / "tests" / "data" / "polars" / f).read_bytes())
+    # Every control at zero, as the setup has them.
+    run = (RUNS / "test.run").read_text()
+    assert run.count("velocity  =   0.00000") == 1
+    (tmp_path / "test.run").write_text(run.replace("velocity  =   0.00000", "velocity  =   30.0000"))
+    monkeypatch.chdir(tmp_path)
+    side = {"polars": "deep.polars"}
+    setup = volar.load("test.avl").prepare(1)
+
+    def told(call):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            call()
+        assert all(w.category is UserWarning for w in caught)
+        return [str(w.message) for w in caught if " holds the pitching moment " in str(w.message)]
+
+    seen = []
+    for degrees in [[9.6, 9.7], [9.5, 9.6, 9.7, 9.8, 9.9, 10.0], [0.0, 2.0, 4.0]]:
+        args = ["stall", "test.avl", "--polars=deep.polars", "--cm-zero=flap", "-q"]
+        args.append("--alpha=" + ",".join(f"{a:g}" for a in degrees))
+        err = subprocess.run([VOLAR, *args], capture_output=True, text=True).stderr
+        said = [line for line in err.splitlines() if " holds the pitching moment " in line]
+        want = [line.replace("volar stall: ", "run case 1 of test.avl: ") for line in said]
+        assert told(lambda: volar.stall_polar("test.avl", degrees, cm_zero="flap", **side)) == want
+        radians = [math.radians(a) for a in degrees]
+        assert told(lambda: setup.stall(radians, cm_zero="flap", **side)) == want
+        seen.append(want)
+    stops = {"cm_zero": ("flap", -20, 20), **side}
+    assert told(lambda: volar.stall_polar("test.avl", [9.6, 9.7], **stops)) == []
+    begin = "run case 1 of test.avl: flap holds the pitching moment at zero "
+    assert [len(w) for w in seen] == [1, 1, 0]
+    assert seen[0][0].startswith(begin + "at alpha 9.6000 deg; at 9.7000 deg: no deflection up to 60 deg holds")
+    assert seen[1][0].startswith(begin + "from alpha 9.8000 to 10.0000 deg; at 9.7000 deg: no deflection")
+
+
 def test_the_stops_of_the_control_that_holds_the_moment(tmp_path, monkeypatch):
     """T3482: `cm_zero=("elevator", LEAST, MOST)`: `stops` is the JSON of `volar
     stall --cm-zero elevator=LEAST:MOST`, some of the angles, all, one and none

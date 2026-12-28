@@ -916,7 +916,9 @@ impl Prepared {
     /// settles at.
     /// `cm_zero="elevator"` has that control hold the pitching moment at zero
     /// at every angle, from its deflection in `delcon` on, and adds its
-    /// deflection (degrees) as `trim(elevator)`, NaN without a solution. With
+    /// deflection (degrees) as `trim(elevator)`, NaN without a solution; a
+    /// UserWarning then says between which angles it holds the moment and why
+    /// not further. With
     /// a flap table for it a strip that it moves has another polar at each
     /// angle, and NaN in `alpha_stall`. `cm_zero=("elevator", -25, 15)` gives
     /// its stops too (degrees), and adds `stops`, a dict with them, `min` and
@@ -1452,6 +1454,7 @@ fn stall_table(
         table.clamp_note(),
         table.roll_note(),
         table.spin_note(&degrees),
+        table.held_line(),
     ];
     for note in notes.into_iter().flatten() {
         warn(py, format!("{head}: {note}"))?;
@@ -3427,7 +3430,8 @@ fn strip_polars<'py>(
 /// list of pairs, the rate that the push has to pass and the one the wing then
 /// settles at. `cm_zero="elevator"` is `volar stall
 /// --cm-zero elevator`: that control holds `Cm` at zero at every angle, and
-/// `trim(elevator)` is its deflection, NaN without a solution. With its stops,
+/// `trim(elevator)` is its deflection, NaN without a solution (a UserWarning
+/// then says between which angles it does and why not further). With its stops,
 /// `cm_zero=("elevator", -25, 15)` (degrees), the dict also has `stops`: a dict
 /// with them, `min` and `max`, the largest lift that it holds between them and
 /// its angle, `CLmax`, and the angles about that one, `from` and `to`, where it
