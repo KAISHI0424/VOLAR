@@ -763,13 +763,17 @@ fn a_deflection_nearer_the_last_one_solves() {
     for r in held.iter().filter(|r| r[7].is_some()) {
         assert!(r[4].unwrap().abs() <= 1e-9, "{r:?}");
     }
-    let own = rows(&[
-        "--alpha=0:10:6",
-        &format!("--control=flap={}", flap[5].unwrap()),
-    ]);
-    for column in [0, 1, 2, 3, 5] {
-        let (a, b) = (held[5][column].unwrap(), own[5][column].unwrap());
-        assert!((a - b).abs() <= 1e-9 * b.abs(), "{column}: {a} {b}");
+    // T3524: and at 9.8 deg, where the moment jumps over zero at -0.99 deg of
+    // flap, the branch below the jump holds it.
+    assert!(flap[4].unwrap() < -1.1, "{held:?}");
+    for (k, alphas) in [(5, "--alpha=0:10:6"), (4, "--alpha=0:9.8:50")] {
+        let set = format!("--control=flap={}", flap[k].unwrap());
+        let own = rows(&[alphas, &set]);
+        let own = own.last().unwrap();
+        for column in [0, 1, 2, 3, 5] {
+            let (a, b) = (held[k][column].unwrap(), own[column].unwrap());
+            assert!((a - b).abs() <= 1e-9 * b.abs(), "{column}: {a} {b}");
+        }
     }
     std::fs::remove_dir_all(&d).unwrap();
 }
