@@ -30,7 +30,7 @@ test("the package has one file for the extension's code, exact", async () => {
       ...names("media"),
       ...names("syntaxes"),
       ...names("out", "schemas"),
-      ...["LICENSE", "three.core.js", "three.module.js"].map((f) => `out/vendor/three/${f}`),
+      ...["LICENSE", "three.js"].map((f) => `out/vendor/three/${f}`),
     ].sort(),
   );
   assert.ok(files.length <= 100, String(files.length));
@@ -91,8 +91,7 @@ test("check-vsix.mjs refuses a package that lacks a file or has one too many", (
     "extension/dist/extension.js": 9,
     "extension/dist/LICENSES.txt": 9,
     "extension/media/geometry.js": 9,
-    "extension/out/vendor/three/three.module.js": 9,
-    "extension/out/vendor/three/three.core.js": 9,
+    "extension/out/vendor/three/three.js": 9,
     "extension/out/vendor/three/LICENSE": 9,
     "extension/out/schemas/solve.schema.json": 9,
     "extension/server/volar": 7,
@@ -105,20 +104,20 @@ test("check-vsix.mjs refuses a package that lacks a file or has one too many", (
   };
   assert.deepStrictEqual(check({ ...good, "extension/README.md": 30 }, "volar"), [
     0,
-    "a.vsix: 12 files, 120 bytes without the programs, the largest README.md 30, extension.vsixmanifest 9, " +
+    "a.vsix: 11 files, 111 bytes without the programs, the largest README.md 30, extension.vsixmanifest 9, " +
       "[Content_Types].xml 9, package.json 9, dist/extension.js 9\na.vsix: extension/server/volar, 7 bytes\n",
     "",
   ]);
   // T3149: the programs may grow; the rest by a tenth.
-  const most = Math.floor(1.1 * 929_040) - 90;
+  const most = Math.floor(1.1 * 704_760) - 81;
   const grown = (n: number) => ({ ...good, "extension/server/volar": 9e7, "extension/media/a.png": n });
   assert.strictEqual(check(grown(most), "volar")[0], 0);
   for (const n of [most + 1, 1.9e6]) {
     assert.deepStrictEqual(check(grown(n), "volar"), [
       1,
       "",
-      `a.vsix: ${n + 90} bytes without the programs, the largest media/a.png ${n}, extension.vsixmanifest 9, ` +
-        "[Content_Types].xml 9, package.json 9, dist/extension.js 9; that is over a tenth more than the 929040 " +
+      `a.vsix: ${n + 81} bytes without the programs, the largest media/a.png ${n}, extension.vsixmanifest 9, ` +
+        "[Content_Types].xml 9, package.json 9, dist/extension.js 9; that is over a tenth more than the 704760 " +
         "in check-vsix.mjs\n",
     ]);
   }

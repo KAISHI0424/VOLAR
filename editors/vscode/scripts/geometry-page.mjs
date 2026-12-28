@@ -80,7 +80,7 @@ const stand = `<style>:root { ${colours.join(" ")} }</style>
 </script>
 </head>`;
 
-const page = geometryPage({ nonce, source: "'self'", three: "./three/three.module.js", main: "./media/geometry.js" });
+const page = geometryPage({ nonce, source: "'self'", three: "./three/three.js", main: "./media/geometry.js" });
 mkdirSync(to, { recursive: true });
 cpSync(join(root, "media"), join(to, "media"), { recursive: true });
 cpSync(join(root, "out", "vendor", "three"), join(to, "three"), { recursive: true });

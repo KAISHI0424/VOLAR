@@ -272,12 +272,30 @@ test("the camera frames the bounds and orbits around their middle", async () => 
   }
 });
 
-test("the vendored three.js files are copied by the compile step", () => {
-  for (const f of ["three.module.js", "three.core.js", "LICENSE"]) {
-    assert.ok(fs.existsSync(path.join(ROOT, "out", "vendor", "three", f)), f);
-  }
-  const head = fs.readFileSync(path.join(ROOT, "out", "vendor", "three", "three.module.js"), "utf8").slice(0, 20000);
-  assert.ok(head.includes("from './three.core.js'"));
+test("T3484: the compile step puts what the pages use of three.js, and nothing else, into one module", async () => {
+  const [folder, media] = [path.join(ROOT, "out", "vendor", "three"), path.join(ROOT, "media")];
+  assert.deepStrictEqual(fs.readdirSync(folder).sort(), ["LICENSE", "three.js"]);
+  const file = path.join(folder, "three.js");
+  const text = fs.readFileSync(file, "utf8");
+  assert.doesNotMatch(text, /\b(?:from|import)\s*["']/);
+  // The library's names are read by name alone, so that the script finds them.
+  const scripts = fs.readdirSync(media).filter((f) => f.endsWith(".js"));
+  const pages = scripts.map((f) => fs.readFileSync(path.join(media, f), "utf8")).join("\n");
+  const uses = [...pages.matchAll(/\bTHREE\b(\.\w+)?/g)].map((m) => m[1]);
+  assert.strictEqual(uses.filter((name) => name === undefined).length, 1, "its import");
+  const wanted = [...new Set(uses.filter((name) => name !== undefined).map((name) => name.slice(1)))].sort();
+  type Three = Record<string, unknown>;
+  const load = (at: string) => import(pathToFileURL(at).href) as Promise<Three>;
+  const [ours, whole] = [await load(file), await load(path.join(ROOT, "node_modules/three/build/three.module.js"))];
+  assert.deepStrictEqual(Object.keys(ours).sort(), wanted);
+  assert.ok(wanted.length > 15 && wanted.every((name) => typeof ours[name] === typeof whole[name]));
+  // Its version is the library's, and it holds less than half of it.
+  const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, "node_modules/three/package.json"), "utf8")) as {
+    version: string;
+  };
+  assert.ok(text.includes(`"${version.split(".")[1]}"`), version);
+  const size = (f: string) => fs.statSync(path.join(ROOT, "node_modules/three/build", f)).size;
+  assert.ok(text.length < 0.5 * (size("three.module.js") + size("three.core.js")), String(text.length));
 });
 
 // T1626: the run case of a strip node, for the results panel's row.

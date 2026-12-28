@@ -859,7 +859,7 @@ export class GeometryPanel implements vscode.Disposable {
     return geometryPage({
       nonce: crypto.randomBytes(16).toString("base64"),
       source: webview.cspSource,
-      three: webview.asWebviewUri(vscode.Uri.joinPath(vendor, "three.module.js")).toString(),
+      three: webview.asWebviewUri(vscode.Uri.joinPath(vendor, "three.js")).toString(),
       main: webview.asWebviewUri(vscode.Uri.joinPath(media, "geometry.js")).toString(),
     });
   }

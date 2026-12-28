@@ -24,9 +24,9 @@ function* entries() {
   }
 }
 
-/** The bytes of the package's files but the programs, compressed (2026-12-27).
+/** The bytes of the package's files but the programs, compressed (2026-12-28).
  * When a new page or feature needs more, write the size this script prints. */
-const PACKED = 929_040;
+const PACKED = 704_760;
 
 const listed = [...entries()];
 const sizes = new Map(listed.map((e) => [e.name, e.size]));
@@ -41,8 +41,7 @@ const NEEDED = [
   "dist/extension.js",
   "dist/LICENSES.txt",
   "media/geometry.js",
-  "out/vendor/three/three.module.js",
-  "out/vendor/three/three.core.js",
+  "out/vendor/three/three.js",
   "out/vendor/three/LICENSE",
   "out/schemas/solve.schema.json",
 ];
