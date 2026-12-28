@@ -993,12 +993,14 @@ pub const STALL_METHOD: &str = "volar/stall";
 /// the runs then are. `ok` when an angle was solved; `error` holds the
 /// command's messages, the largest CL and the start of stall among them.
 /// `damping` adds the roll damping and each control's rolling moment
-/// (`--damping`, T3020). `run_text` and `mass_text` are the companion files'
+/// (`--damping`, T3020), and `autorotation` the roll rates that a dropped wing
+/// settles at (`--autorotation`, T3401). `run_text` and `mass_text` are the companion files'
 /// open editors, as in [`RunOptions`].
 pub fn stall(
     cli: Option<&Path>,
     avl: &Path,
-    (case, alphas, section_polars, damping): (usize, &str, bool, bool),
+    (case, alphas, section_polars): (usize, &str, bool),
+    (damping, autorotation): (bool, bool),
     text: &str,
     run_text: Option<&str>,
     mass_text: Option<&str>,
@@ -1043,6 +1045,9 @@ pub fn stall(
     }
     if damping {
         extra.push("--damping".to_string());
+    }
+    if autorotation {
+        extra.push("--autorotation".to_string());
     }
     extra.extend(unsaved.iter().flat_map(Unsaved::args));
     let (_, result, stderr) = match volar_json(cli, "stall", avl, case, &extra) {

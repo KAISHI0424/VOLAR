@@ -1614,8 +1614,9 @@ impl Server {
                 let given = r.params.get(key);
                 given.map_or(Some(false), serde_json::Value::as_bool)
             };
-            let (Ok(p), Some(case @ 1..), Some(alphas), Some(section_polars), Some(damping)) =
-                (doc_id, case, alphas, flag("sectionPolars"), flag("damping"))
+            let rolls = flag("damping").zip(flag("autorotation"));
+            let (Ok(p), Some(case @ 1..), Some(alphas), Some(section_polars), Some(rolls)) =
+                (doc_id, case, alphas, flag("sectionPolars"), rolls)
             else {
                 return Response::new_err(
                     r.id,
@@ -1633,7 +1634,8 @@ impl Server {
                         run::stall(
                             cli.as_deref(),
                             &path,
-                            (case as usize, alphas, section_polars, damping),
+                            (case as usize, alphas, section_polars),
+                            rolls,
                             doc.text(),
                             self.open_text(&run_path, RUN_LANGUAGE),
                             self.open_text(&mass_path, MASS_LANGUAGE),

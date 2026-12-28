@@ -388,3 +388,64 @@ test("T3020: the lower axis, a missing number, the hover text and the file", asy
   const older = bare.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== "Cm")));
   assert.deepStrictEqual(s.rolls(s.stallCurve({ ...r, points: older })), []);
 });
+
+test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps where every roll dies out", async () => {
+  const s = await media("stall.js");
+  const file = path.resolve(ROOT, "../../tests/data/plots/dropped-wing/stall.json");
+  type Side = { rate: number | null; from: number | null };
+  type Spun = Point & { autorotation: { right: Side; left: Side } | null };
+  const read = () => JSON.parse(fs.readFileSync(file, "utf8")) as Omit<Result, "points"> & { points: Spun[] };
+  const r = read();
+  const curve = s.stallCurve(r);
+  const right = s.SPINS.right as string;
+  // The left wing's is the mirror image: no choice of its own.
+  assert.deepStrictEqual(s.rolls(curve), ["Clp", "Cl_d(aileron)", right, "Cm"]);
+  const rates = r.points.map((p) => p.autorotation?.right.rate ?? null);
+  assert.deepStrictEqual(
+    rates.map((v) => v === null),
+    [true, true, true, true, true, false, false, false],
+  );
+  const own = s.rollAxis(curve, right);
+  const { svg, points, areas } = s.stallSvg(curve, SIZE, s.stallAxes(curve), right);
+  const lower = (points as { x: number; y: number; state: number; roll?: boolean }[]).filter((p) => p.roll);
+  assert.deepStrictEqual(
+    lower.map((p) => p.state),
+    [5, 6, 7],
+  );
+  const { box } = areas[1];
+  for (const p of lower) {
+    const v = own.min + ((box.bottom - p.y) / (box.bottom - box.top)) * (own.max - own.min);
+    near(v, rates[p.state] ?? Number.NaN, 1e-9, `state ${p.state}`);
+  }
+  assert.deepStrictEqual(
+    pieces(svg, "roll").map((p) => p.length),
+    [3],
+  );
+  const said = (k: number, name: string | null) => s.stallLines(curve.points[k], name) as string[];
+  assert.ok(said(7, right).includes("p'b/2V right 0.44796") && said(7, right).includes("driven from a p'b/2V of 0.07"));
+  assert.ok(said(5, right).includes("the smallest roll drives itself"));
+  assert.ok(said(0, right).includes("every roll dies out"));
+  assert.ok(!said(7, "Clp").some((l) => /driven|dies out|p'b/.test(l)));
+
+  // A roll without a steady rate, a state without a solution, and a left wing of its own.
+  const other = read();
+  const [a, b] = [other.points[5].autorotation, other.points[6].autorotation];
+  assert.ok(a !== null && b !== null);
+  a.right.rate = null;
+  b.left.rate = -0.2;
+  other.points[7].autorotation = null;
+  other.points[7].CL = null;
+  const two = s.stallCurve(other);
+  assert.deepStrictEqual(s.rolls(two), ["Clp", "Cl_d(aileron)", right, s.SPINS.left, "Cm"]);
+  const lines = s.stallLines(two.points[5], right) as string[];
+  assert.ok(lines.includes("no steady roll found") && lines.includes("the smallest roll drives itself"));
+  assert.ok((s.stallLines(two.points[6], s.SPINS.left) as string[]).includes("p'b/2V left -0.2"));
+  assert.ok(!(s.stallLines(two.points[7], right) as string[]).some((l) => /driven|dies out|steady/.test(l)));
+
+  // Below stall there is nothing to draw, and without the option nothing to pick.
+  assert.strictEqual(s.hasRoll(curve, right), true);
+  const calm = s.stallCurve({ ...r, points: r.points.slice(0, 5) });
+  assert.ok(s.rolls(calm).includes(right));
+  assert.strictEqual(s.hasRoll(calm, right), false);
+  assert.ok(!s.rolls(s.stallCurve(result())).includes(right));
+});

@@ -21,7 +21,7 @@ const PAGE = {
   script: "stall-panel.js",
   body: `<div id="note" role="status" hidden></div>
 <div id="start" hidden><button id="polars" title="Writes the file with a line for each section, for you to fill in"></button></div>
-<div id="toolbar" role="toolbar" aria-label="Stall curve plot"><div id="solved" role="group" aria-label="Angles"><label>angles <input id="angles" title="The angles of attack (deg) in the order solved: numbers and ranges FROM:TO:COUNT, apart by commas, such as 0:20:21, or 0:20:41,20:0:41 for up and back down. Start below stall."></label><label>under it <select id="lower" title="A second plot over the same angles: the roll damping Clp per p'b/2V, or a control's rolling moment Cl_d per degree, both about the stability axis, or the pitching moment Cm about the run case's reference point. Above zero, Clp drives a roll on by itself."></select></label></div><div id="limits" role="group" aria-label="Limits"><label>alpha limits <input id="x"></label><label>CL limits <input id="y"></label><label id="roll-limits">lower limits <input id="roll"></label></div><div id="options" role="group" aria-label="Options"></div></div>`,
+<div id="toolbar" role="toolbar" aria-label="Stall curve plot"><div id="solved" role="group" aria-label="Angles"><label>angles <input id="angles" title="The angles of attack (deg) in the order solved: numbers and ranges FROM:TO:COUNT, apart by commas, such as 0:20:21, or 0:20:41,20:0:41 for up and back down. Start below stall."></label><label>under it <select id="lower" title="A second plot over the same angles: the roll damping Clp per p'b/2V, or a control's rolling moment Cl_d per degree, both about the stability axis, the roll rate p'b/2V that a dropped wing settles at past stall, or the pitching moment Cm about the run case's reference point. Above zero, Clp drives a roll on by itself."></select></label></div><div id="limits" role="group" aria-label="Limits"><label>alpha limits <input id="x"></label><label>CL limits <input id="y"></label><label id="roll-limits">lower limits <input id="roll"></label></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
   #note { white-space: pre-line; }
   #angles { width: 12em; }
@@ -75,6 +75,8 @@ export class StallPanel extends PlotPanel {
   private alphas = STALL_ALPHAS;
   /** T3020: whether the next curve has the roll damping (`--damping`): the page draws it. */
   private damping = false;
+  /** T3401: whether it has the roll rates that a dropped wing settles at (`--autorotation`). */
+  private autorotation = false;
 
   constructor(
     extensionUri: vscode.Uri,
@@ -112,6 +114,7 @@ export class StallPanel extends PlotPanel {
       alphas,
       ...(this.sectionPolars() ? { sectionPolars: true } : {}),
       ...(this.damping ? { damping: true } : {}),
+      ...(this.autorotation ? { autorotation: true } : {}),
     };
     const work = async (token: vscode.CancellationToken) => {
       await openForServer(uri);
@@ -185,6 +188,7 @@ export class StallPanel extends PlotPanel {
         this.shown = { uri: m.uri, case: Number(m.case) };
         this.alphas = String(m.alphas);
         this.damping = m.damping === true;
+        this.autorotation = m.autorotation === true;
       }
       this.drawn.fire({
         alphas: String(m.alphas ?? ""),
@@ -209,6 +213,7 @@ export class StallPanel extends PlotPanel {
     } else if (m.type === "again" && this.shown !== undefined) {
       this.alphas = String(m.alphas).trim() || STALL_ALPHAS;
       this.damping = m.damping === true;
+      this.autorotation = m.autorotation === true;
       void this.show(vscode.Uri.parse(this.shown.uri), this.shown.case);
     }
   }

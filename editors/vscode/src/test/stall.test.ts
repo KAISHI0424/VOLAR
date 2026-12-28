@@ -145,7 +145,7 @@ suite("Stall curve panel", () => {
     const pitching = drawn("the pitching moment", (d) => d.roll === "Cm");
     panel.type("lower", "Cm");
     const { rolls: moments, choices: offered } = await pitching;
-    assert.deepStrictEqual(offered, ["", "Clp", "Cm"]);
+    assert.deepStrictEqual(offered, ["", "Clp", "p'b/2V right", "Cm"]);
     assert.ok(moments.length === 7 && moments[3][1] < moments[0][1], String(moments));
 
     // T3020: the damping under it, solved with `--damping`, then a control's
@@ -173,6 +173,20 @@ suite("Stall curve panel", () => {
     const unzoomed = drawn("both plots whole", (d) => d.limits.x === "auto" && d.limits.roll === "auto");
     panel.zoom(undefined, undefined, false, "Cl_d(aileron)");
     assert.strictEqual((await unzoomed).rolls.length, 7);
+    // T3401: the roll that a dropped wing settles at, solved with `--autorotation`: none below
+    // stall, which the program's words say, and one at 9.5 degrees.
+    const calm = drawn("the rolls that die out", (d) => d.note.includes("a dropped wing's roll dies out"));
+    panel.type("angles", "0,4");
+    panel.type("lower", "p'b/2V right");
+    assert.deepStrictEqual([(await calm).roll, (await calm).rolls], ["", []]);
+    const spun = drawn("the dropped wing's roll", (d) => d.roll === "p'b/2V right" && d.alphas === "0,9.5");
+    panel.type("angles", "0,9.5");
+    const { rolls: settled } = await spun;
+    assert.ok(settled.length === 1 && settled[0][0] === 9.5 && settled[0][1] > 0.1, String(settled));
+    const undamped = drawn("the angles before", (d) => d.alphas === "0:12:4, 8:0:3" && d.states.length === 7);
+    panel.type("lower", "");
+    panel.type("angles", "0:12:4, 8:0:3");
+    await undamped;
     const alone = drawn("the lift alone", (d) => d.roll === "");
     panel.type("lower", "");
     assert.deepStrictEqual((await alone).rolls, []);

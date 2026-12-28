@@ -16,7 +16,7 @@ import {
   toolbar,
 } from "./plot-page.js";
 import { areaAt, boxLimits, Zoom } from "./plot-zoom.js";
-import { rollAxis, rolls, stallAxes, stallCurve, stallFile, stallLines, stallSvg } from "./stall.js";
+import { hasRoll, rollAxis, rolls, SPINS, stallAxes, stallCurve, stallFile, stallLines, stallSvg } from "./stall.js";
 import { typedAxis } from "./trefftz.js";
 
 const vscode = acquireVsCodeApi();
@@ -39,33 +39,48 @@ let areas = [];
 const areaOf = (part) => areas.find((a) => a.part === part) ?? null;
 
 const { buttons, add } = toolbar();
+/** T3401: whether the lower plot draws what only `--autorotation` solves. */
+const spun = () => Object.values(SPINS).includes(roll);
 /** Whether the lower plot draws what only `--damping` solves (T3060: Cm is there without it). */
-const damped = () => roll !== "" && roll !== "Cm";
+const damped = () => roll !== "" && roll !== "Cm" && !spun();
 /** Asks for the curve at the angles typed, after an edit of the files too. */
-const again = () => vscode.postMessage({ type: "again", alphas: angles.value, damping: damped() });
+const again = () =>
+  vscode.postMessage({ type: "again", alphas: angles.value, damping: damped(), autorotation: spun() });
 add("options", "again", "Run again", "Solve the angles again, after an edit", again);
 angles.addEventListener("change", again);
 lower.addEventListener("change", () => {
   roll = lower.value;
   limits = { ...limits, roll: "auto" };
   // The curve on show has the roll damping or not, or was refused with it.
-  if (curve === null || (damped() && !rolls(curve).includes("Clp"))) {
+  const names = curve === null ? [] : rolls(curve);
+  if (curve === null || (damped() && !names.includes("Clp")) || (spun() && !names.includes(SPINS.right))) {
     again();
   } else {
     draw();
   }
 });
-/** What the lower plot draws of the curve on show, or null. */
-const drawnRoll = () => (curve !== null && rolls(curve).includes(roll) ? roll : null);
-/** The lower plot's choices: none, the damping, and the controls that the curve has or had. */
+/** What the lower plot draws of the curve on show, or null: also (T3401) where no angle has a steady roll, as the program's words then say. */
+const drawnRoll = () => (curve !== null && rolls(curve).includes(roll) && hasRoll(curve, roll) ? roll : null);
+/** The lower plot's choices: none, the damping, a dropped wing's roll, and the controls that the curve has or had. */
 function chooseLower() {
   const names = curve === null ? [] : rolls(curve);
   if (damped() && names.includes("Clp") && !names.includes(roll)) {
     roll = "Clp";
   }
-  const words = { "": "lift only", Clp: "roll damping Clp", Cm: "pitching moment Cm" };
+  if (roll === SPINS.left && names.includes(SPINS.right) && !names.includes(roll)) {
+    roll = SPINS.right;
+  }
+  // The left wing's is there to pick where it is another one than the right's.
+  const sides = names.includes(SPINS.left);
+  const words = {
+    "": "lift only",
+    Clp: "roll damping Clp",
+    Cm: "pitching moment Cm",
+    [SPINS.right]: `dropped ${sides ? "right " : ""}wing's roll p'b/2V`,
+    [SPINS.left]: "dropped left wing's roll p'b/2V",
+  };
   lower.replaceChildren(
-    ...[...new Set(["", "Clp", ...(roll === "" ? [] : [roll]), ...names])].map(
+    ...[...new Set(["", "Clp", SPINS.right, ...(roll === "" ? [] : [roll]), ...names])].map(
       (name) => new Option(words[name] ?? name, name, false, name === roll),
     ),
   );
@@ -169,6 +184,7 @@ function draw() {
     case: message?.case,
     alphas: angles.value,
     damping: damped(),
+    autorotation: spun(),
     states: points.filter((p) => p.roll !== true).map((p) => [curve.points[p.state].alpha, curve.points[p.state].CL]),
     roll: drawnRoll() ?? "",
     rolls: points

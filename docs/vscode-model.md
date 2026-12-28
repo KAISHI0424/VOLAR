@@ -544,7 +544,8 @@ time and each state.
 
 The stall curve plot's numbers. Parameters: `{"textDocument": {"uri": ...},
 "case": N, "alphas": TEXT}`, and optionally `"sectionPolars"`, as `volar/run`
-takes it, and `"damping": true` for `--damping`'s numbers (T3020). Without a
+takes it, `"damping": true` for `--damping`'s numbers (T3020) and
+`"autorotation": true` for `--autorotation`'s (T3401). Without a
 `NAME.polars` the answer's `needsPolars` is the name of the one missing, which
 `volar/polarsFile` starts (T3059). `alphas` is `volar stall --alpha`'s text, with spaces allowed around
 its commas. The server runs `volar stall FILE --case N --alpha ALPHAS --json
