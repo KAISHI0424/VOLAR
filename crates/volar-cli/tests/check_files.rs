@@ -235,3 +235,50 @@ fn a_missing_file_has_its_likely_one() {
     assert_eq!(said(runs[4]), [""; 0]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T3528: supra.avl without its folder, in which its airfoils and its body's
+/// shape are: one note at the end says so of all five, for one it takes none.
+#[test]
+fn missing_files_in_another_folder_have_one_note() {
+    let dir = std::env::temp_dir().join(format!("volar-check-moved-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(dir.join("my shapes/more")).unwrap();
+    let runs = volar_testdata::runs_dir();
+    std::fs::copy(runs.join("supra.avl"), dir.join("supra.avl")).unwrap();
+    let foils = ["ag40d.dat", "ag41d.dat", "ag42d.dat", "ag43d.dat"];
+    for name in foils {
+        std::fs::copy(runs.join(name), dir.join("my shapes").join(name)).unwrap();
+    }
+    let body = "fuseSupra.dat";
+    std::fs::copy(runs.join(body), dir.join("my shapes/more").join(body)).unwrap();
+    let notes = || -> Vec<String> {
+        let out = assert_cmd::Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["check", "supra.avl"])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let text = String::from_utf8(out.stdout).unwrap();
+        let lines = text.lines().filter(|l| l.contains("missing files"));
+        lines.map(str::to_owned).collect()
+    };
+    assert_eq!(
+        notes(),
+        [
+            "supra.avl: note: 5 missing files are in my shapes/ and my shapes/more/: copy them \
+             beside the .avl file, or write their names as the warnings do"
+        ]
+    );
+    for (k, name) in foils.iter().chain([&body]).enumerate() {
+        std::fs::copy(runs.join(name), dir.join(name)).unwrap();
+        let left = 4 - k;
+        let got = notes();
+        assert_eq!(got.len(), usize::from(left > 1), "{got:?}");
+        assert!(
+            got.iter()
+                .all(|l| l.contains(&format!(" {left} missing files are in "))),
+            "{got:?}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

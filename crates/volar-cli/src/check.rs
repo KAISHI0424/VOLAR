@@ -64,8 +64,39 @@ pub fn report(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
         plural(bodies, "body", "bodies"),
         plural(file.warnings.len(), "warning", "warnings"),
     ));
+    if let Some(note) = likely_files_note(file) {
+        tail.push_str(&format!("{name}: note: {note}\n"));
+    }
     out.extend_from_slice(tail.as_bytes());
     out
+}
+
+/// What to do about two or more missing airfoil and body files that are in
+/// other folders, as the warnings say of each (`; there is foils/a.dat`,
+/// T3520), once for all of them (T3528).
+fn likely_files_note(file: &AvlFile) -> Option<String> {
+    let mut files = std::collections::BTreeSet::new();
+    let mut folders = std::collections::BTreeSet::new();
+    for warning in &file.warnings {
+        let Some((_, name)) = warning.message.split_once("; there is ") else {
+            continue;
+        };
+        let name = name
+            .split_once("); AVL 3.52 ")
+            .map_or(name, |(name, _)| name);
+        if let Some((folder, _)) = name.rsplit_once('/') {
+            files.insert(name);
+            folders.insert(format!("{folder}/"));
+        }
+    }
+    (files.len() > 1).then(|| {
+        format!(
+            "{} missing files are in {}: copy them beside the .avl file, or write their names \
+             as the warnings do",
+            files.len(),
+            folders.into_iter().collect::<Vec<_>>().join(" and ")
+        )
+    })
 }
 
 /// The lines AVL's `LOAD` prints for each surface and body it starts
