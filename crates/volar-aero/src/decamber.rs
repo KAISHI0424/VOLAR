@@ -654,6 +654,15 @@ fn polar_slope(set: &volar_io::polar::PolarSet, alpha: f64) -> f64 {
 /// largest residual.
 type Trial = (Vec<f64>, Vec<f64>, Vec<f64>, f64);
 
+/// Past stall [`stall_sweep_held`] solves a deflection this close (degrees) to
+/// the one tried just before from that one's solution (T3499), if no strip's
+/// decambering changes by more than [`BESIDE`] (radians): it is the solution
+/// that the paths from the last state find. 96 sweeps of test.avl take 38 %
+/// less time so, and all their 1725 solved states stay; with 0.3 degrees two
+/// were another solution.
+const BESIDE_DEGREES: f64 = 0.1;
+const BESIDE: f64 = 2e-3;
+
 /// Settings of [`decamber`] (T1036).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DecamberOptions {
@@ -1574,6 +1583,7 @@ pub fn stall_sweep_held(
             ..base.clone()
         };
         let s = camber.matrix(mesh, crate::vinfab(p.alpha, p.beta).v, p.wrot);
+        let mut beside: Option<(f64, Vec<f64>)> = None;
         let at = |deflection: f64| {
             p.delcon[held.control] = deflection;
             let sections = match held.table {
@@ -1581,7 +1591,19 @@ pub fn stall_sweep_held(
                 Some(t) => flapped_sections(mesh, sections, held.control, t, &p.delcon)?.into(),
             };
             let cl0 = prepared.strip_cl0(mesh, &p, &zero);
-            let (solution, off) = newton_or_nearest(&cl0, &s, &sections, start, opts)?;
+            let near = beside
+                .as_ref()
+                .filter(|(at, _)| (at - deflection).abs() < BESIDE_DEGREES)
+                .and_then(|(_, from)| {
+                    let found = newton(&cl0, &s, &sections, from, opts).ok()?;
+                    let change = found.delta.iter().zip(from).map(|(a, b)| (a - b).abs());
+                    (change.fold(0.0, f64::max) < BESIDE).then_some((found, true))
+                });
+            let (solution, off) = match near {
+                Some(found) => found,
+                None => newton_or_nearest(&cl0, &s, &sections, start, opts)?,
+            };
+            beside = off.then(|| (deflection, solution.delta.clone()));
             let moment = (held.moment)(&p, &solution, &sections);
             let found = Found {
                 solution,
