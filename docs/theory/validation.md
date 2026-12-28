@@ -16,7 +16,7 @@ AVL has no validation set; its `ST` command gives `CLa`, `Cma` and `Xnp` from th
 
 ## In VOLAR
 
-`volar_io::validation::parse_case` reads a case file; `volar_aero::validation::{run_case, run_all, page}` solves the cases and writes this page. "AVL mode" is the default solve; "improved mode" adds the improved models that a case's `options` name (T1600): `alpha_dot` (the wake's lag, `volar_aero::lag::alpha_dot_derivatives`) and `body_velocity` (the bodies' velocity at the wing's vortices, `volar_aero::ForceOptions`). The band is then for the improved mode. A case without options has only AVL mode.
+`volar_io::validation::parse_case` reads a case file; `volar_aero::validation::{run_case, run_all, page}` solves the cases and writes this page. "AVL mode" is the default solve; "improved mode" adds the improved models that a case's `options` name (T1600): `alpha_dot` (the wake's lag, `volar_aero::lag::alpha_dot_derivatives`) and `body_velocity` (the bodies' velocity at the wing's vortices, `volar_aero::ForceOptions`). The band is then for the improved mode. A case without options has only AVL mode. A computed case is also solved at half and twice its vortex counts (T3431), which shows how far its numbers still move with the mesh.
 
 ## Checks
 
@@ -48,6 +48,14 @@ Cma: source [4].
 
 e: source [5].
 
+With a finer mesh (deviations in brackets):
+
+| Vortices | CLa | Xnp | Cma | e |
+| --- | --- | --- | --- | --- |
+| 80 | 2.47355 (-0.034 %) | 0.20960 (+0.101 %) | -0.51846 (-0.067 %) | 0.99935 (+0.035 %) |
+| 320 | 2.47428 (-0.005 %) | 0.20941 (+0.009 %) | -0.51814 (-0.005 %) | 0.99934 (+0.034 %) |
+| 1280 | 2.47439 (-0.000 %) | 0.20938 (-0.003 %) | -0.51810 (+0.002 %) | 0.99934 (+0.034 %) |
+
 ### Warren-12 wing: aspect ratio 2.83, swept 53.5 degrees, taper 1 to 3
 
 `warren-12.toml` (computed, model `warren-12.avl`, alpha 0, 2 deg). Source: [6].
@@ -62,6 +70,14 @@ e: source [5].
 Cma: source [7].
 
 e: source [8].
+
+With a finer mesh (deviations in brackets):
+
+| Vortices | CLa | Xnp | Cma | e |
+| --- | --- | --- | --- | --- |
+| 80 | 2.74751 (+0.274 %) | 0.74922 (-0.238 %) | -3.08773 (-0.024 %) | 0.99313 (+0.113 %) |
+| 320 | 2.74661 (+0.241 %) | 0.75076 (-0.031 %) | -3.09309 (-0.197 %) | 0.99231 (+0.032 %) |
+| 1280 | 2.74718 (+0.262 %) | 0.75192 (+0.122 %) | -3.09848 (-0.372 %) | 0.99188 (-0.012 %) |
 
 10 of 10 quantities lie within their bands.
 

@@ -79,6 +79,77 @@ fn the_rectangular_wing_is_inside_its_bands() {
     }
 }
 
+/// T3431: a computed case at half and twice its vortex counts: the
+/// rectangular wing's numbers go to the kernel function's, the Warren wing's
+/// stay about the report's; each mesh is a model's with those counts, and a
+/// case of another kind has none.
+#[test]
+fn a_computed_case_has_three_meshes() {
+    let dir = workspace_root().join("reference/theory/validation");
+    let r = run_case(&dir.join("rectangular-ar2.toml")).unwrap();
+    let counts: Vec<usize> = r.meshes.iter().map(|m| m.0).collect();
+    assert_eq!(counts, [2 * 4 * 10, 2 * 8 * 20, 2 * 16 * 40]);
+    for (k, o) in r.outcomes.iter().enumerate() {
+        assert_eq!(r.meshes[1].1[k].to_bits(), o.avl_mode.to_bits());
+        let off: Vec<f64> = (r.meshes.iter())
+            .map(|m| (m.1[k] - o.expected).abs())
+            .collect();
+        // The report gives three decimals of K, e's inverse.
+        if o.quantity != "e" {
+            assert!(
+                off[1] < 0.5 * off[0] && off[2] < off[1],
+                "{} {off:?}",
+                o.quantity
+            );
+        }
+    }
+    // The finest one is the file's with its counts changed by hand.
+    let text = std::fs::read_to_string(dir.join("rectangular-ar2.avl")).unwrap();
+    assert_eq!(text.matches("8 1.0 20 -2.0").count(), 1);
+    let file = volar_io::avl::parse_avl(&text.replace("8 1.0 20 -2.0", "16 1.0 40 -2.0")).unwrap();
+    let mesh = Mesh::from_avl(&file, &dir, false).unwrap();
+    let cl = |a: f64| {
+        let s = solve(&file, &mesh, &at(a, &file, &mesh), &[]).unwrap();
+        s.totals.loads.cl
+    };
+    let cla = (cl(0.1) - cl(0.0)) / f64::to_radians(0.1);
+    assert_eq!(r.outcomes[0].quantity, "CLa");
+    close(r.meshes[2].1[0], cla, "CLa");
+
+    let r = run_case(&dir.join("warren-12.toml")).unwrap();
+    assert_eq!(r.meshes.len(), 3);
+    for (n, values) in &r.meshes {
+        for (o, v) in r.outcomes.iter().zip(values) {
+            let off = (v - o.expected) / o.expected;
+            assert!(off.abs() < 0.004, "{} at {n}: {off}", o.quantity);
+        }
+    }
+    let r = run_case(&dir.join("elliptic-ar8.toml")).unwrap();
+    assert!(r.meshes.is_empty());
+}
+
+/// T3431: a computed case that has no half, or no double that AVL would build.
+#[test]
+fn a_computed_case_without_a_mesh() {
+    let dir = std::env::temp_dir().join(format!("volar-meshes-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let from = workspace_root().join("reference/theory/validation");
+    std::fs::copy(from.join("rectangular-ar2.toml"), dir.join("a.toml")).unwrap();
+    let avl = std::fs::read_to_string(from.join("rectangular-ar2.avl")).unwrap();
+    let run = |counts: &str| {
+        let text = avl.replace("8 1.0 20 -2.0", counts);
+        std::fs::write(dir.join("rectangular-ar2.avl"), text).unwrap();
+        run_case(&dir.join("a.toml")).map(|r| r.meshes.len())
+    };
+    assert_eq!(run("4 1.0 6 -2.0"), Ok(3));
+    let odd = "a.toml: a computed case needs even vortex counts";
+    assert_eq!(run("5 1.0 6 -2.0"), Err(odd.to_string()));
+    assert_eq!(run("4 1.0 7 -2.0"), Err(odd.to_string()));
+    let over = "a.toml: surface 'Wing': twice its Nchordwise is 52, over AVL's 50";
+    assert_eq!(run("26 1.0 6 -2.0"), Err(over.to_string()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T1600: a wing and a tail behind it, in components of their own.
 const WING_TAIL: &str = "Wing and tail\n0.0\n0 0 0.0\n8.0 1.0 8.0\n0.25 0.0 0.0\n0.0\n\
     SURFACE\nWing\n6 1.0 10 1.0\nCOMPONENT\n1\nYDUPLICATE\n0.0\n\

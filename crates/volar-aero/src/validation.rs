@@ -11,11 +11,16 @@
 //! model oscillating in a tunnel shows (per `q c/2V`). "AVL mode" is the
 //! default solve; "improved mode" (T1600) adds the improved models a case's
 //! `options` ask for: AVL has no `Cmad`, so there `Cmq+Cmad` is its `Cmq`.
+//!
+//! A computed case, whose expected numbers are another method's converged
+//! ones, is also solved at half and twice its vortex counts (T3431).
 
 use std::path::Path;
 
+use volar_io::avl::AvlFile;
 use volar_io::validation::{Improvement, Kind, ValidationCase, parse_case};
 
+use crate::convergence::doubled;
 use crate::exec::{OperatingPoint, Prepared, Solution, solve};
 use crate::sfforc::{ForceOptions, NearField};
 
@@ -72,6 +77,27 @@ pub struct CaseResult {
     pub case: ValidationCase,
     /// One per `[[expect]]`, in file order.
     pub outcomes: Vec<Outcome>,
+    /// T3431: a computed case's meshes, half its vortex counts, its own and
+    /// twice them: how many vortices each has (the images' too), and each of
+    /// `outcomes`' quantities in AVL mode. Empty for the other kinds.
+    pub meshes: Vec<(usize, Vec<f64>)>,
+}
+
+/// `file` at half its vortex counts; `None` when one is odd.
+fn halved(file: &AvlFile) -> Option<AvlFile> {
+    let mut f = file.clone();
+    let counts = f.surfaces.iter_mut().flat_map(|s| {
+        let spans = s.span.iter_mut();
+        let spans = spans.chain(s.sections.iter_mut().filter_map(|c| c.span.as_mut()));
+        std::iter::once(&mut s.n_chord).chain(spans.map(|p| &mut p.n_span))
+    });
+    for n in counts.chain(f.bodies.iter_mut().map(|b| &mut b.n_body)) {
+        if *n % 2 != 0 {
+            return None;
+        }
+        *n /= 2;
+    }
+    Some(f)
 }
 
 /// Solves one case file.
@@ -120,6 +146,25 @@ pub fn run_case(path: &Path) -> Result<CaseResult, String> {
     let avl_mode = (points.iter())
         .map(|p| solve(&file, &mesh, p, &deldes).map_err(|e| fail(&e)))
         .collect::<Result<Vec<_>, _>>()?;
+    let quantities = |solved: &[Solution]| -> Vec<f64> {
+        (case.expect.iter())
+            .map(|e| value(solved, 0.0, &e.quantity))
+            .collect()
+    };
+    let mut meshes = Vec::new();
+    if case.kind == Kind::Computed {
+        meshes.push((mesh.vortices.len(), quantities(&avl_mode)));
+        let half =
+            halved(&file).ok_or_else(|| fail(&"a computed case needs even vortex counts"))?;
+        for (at, file) in [(0, half), (2, doubled(&file).map_err(|e| fail(&e))?)] {
+            let mesh =
+                volar_geom::mesh::Mesh::from_avl(&file, dir, latin1).map_err(|e| fail(&e))?;
+            let solved = (points.iter())
+                .map(|p| solve(&file, &mesh, p, &deldes).map_err(|e| fail(&e)))
+                .collect::<Result<Vec<_>, _>>()?;
+            meshes.insert(at, (mesh.vortices.len(), quantities(&solved)));
+        }
+    }
     let improved = if case.options.is_empty() {
         None
     } else {
@@ -164,6 +209,7 @@ pub fn run_case(path: &Path) -> Result<CaseResult, String> {
         file: name,
         case,
         outcomes,
+        meshes,
     })
 }
 
@@ -212,7 +258,9 @@ pub fn page(results: &[CaseResult]) -> String {
          the improved models that a case's `options` name (T1600): `alpha_dot` (the \
          wake's lag, `volar_aero::lag::alpha_dot_derivatives`) and `body_velocity` (the \
          bodies' velocity at the wing's vortices, `volar_aero::ForceOptions`). The band is then for the \
-         improved mode. A case without options has only AVL mode.\n\n\
+         improved mode. A case without options has only AVL mode. A computed case is also \
+         solved at half and twice its vortex counts (T3431), which shows how far \
+         its numbers still move with the mesh.\n\n\
          ## Checks\n\n\
          crates/volar-aero/tests/validation_page.rs checks that this page equals a \
          fresh run (`VOLAR_UPDATE_SNAPSHOTS=1` rewrites it).\n",
@@ -266,6 +314,21 @@ pub fn page(results: &[CaseResult]) -> String {
             }
         }
         out.push_str(&notes);
+        if !r.meshes.is_empty() {
+            let names: Vec<&str> = r.outcomes.iter().map(|o| o.quantity.as_str()).collect();
+            let _ = write!(
+                out,
+                "\nWith a finer mesh (deviations in brackets):\n\n| Vortices | {} |\n| ---{} |\n",
+                names.join(" | "),
+                " | ---".repeat(names.len())
+            );
+            for (n, values) in &r.meshes {
+                let cells: Vec<String> = (r.outcomes.iter().zip(values))
+                    .map(|(o, v)| format!("{v:.5} ({:+.3} %)", o.off(*v) * 100.0))
+                    .collect();
+                let _ = writeln!(out, "| {n} | {} |", cells.join(" | "));
+            }
+        }
     }
     let _ = write!(
         out,
