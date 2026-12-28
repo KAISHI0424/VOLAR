@@ -312,6 +312,9 @@ one, with every wrong word of the path changed at once. T1950: a mode column wit
 line for each `.mass` file beside the sweep file (at most 3, by name).
 T1951: a level column without `hq_category`/`hq_class` offers both keys
 after `[output]` for category A, B or C with class IIL.
+T3425: `fast = true` where it changes nothing, because every point is solved
+exactly (`exact_points` above) and the sweep has no sensitivities, is marked as
+information in the words of `volar sweep`, and its fix removes the line.
 
 # `volar/sweepEdit`: form changes as text edits (T1615)
 

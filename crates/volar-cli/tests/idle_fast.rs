@@ -138,6 +138,8 @@ fn a_fast_that_changes_nothing_is_said() {
             );
         }
 
+        editor(&dir, &note, &sweep(case, "", path, output));
+
         // With a sensitivity the fast path has its use.
         let with = format!("{output}\nsensitivities = [\"Vertical tail.translate_x\"]");
         write(sweep(case, "fast = true\n", path, &with));
@@ -150,6 +152,58 @@ fn a_fast_that_changes_nothing_is_said() {
     }
     assert_eq!(told, 5);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3425: the editor marks the `fast` line of the sweep file in `dir` in the
+/// words of the program's `note` (none for an empty one), and its fix makes the
+/// file `without` the line.
+fn editor(dir: &Path, note: &str, without: &str) {
+    use volar_lsp::sweep::{sweep_diagnostics_at, sweep_fixes};
+    let file = dir.join("s.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let uri = volar_lsp::diagnostics::path_to_uri(&file).unwrap();
+    let words = note.trim_start_matches("note: ");
+    let about = |text: &str| {
+        let mut marks = sweep_diagnostics_at(text, Some(&file));
+        marks.retain(|d| d.message.starts_with("fast "));
+        marks
+    };
+    let marks = about(&text);
+    let row = text.lines().position(|l| l.starts_with("fast")).unwrap() as u32;
+    let fixes = |at: u32| {
+        let mut all = sweep_fixes(&text, &uri, Some(&file), at, at);
+        all.retain(|f| f.title.contains("fast"));
+        all
+    };
+    if note.is_empty() {
+        assert!(marks.is_empty() && fixes(row).is_empty(), "{marks:?}");
+        return;
+    }
+    let [mark] = &marks[..] else {
+        panic!("{marks:?}")
+    };
+    assert_eq!(mark.message, words);
+    assert_eq!(mark.range.start.line, row);
+    assert_eq!(
+        mark.severity,
+        Some(lsp_types::DiagnosticSeverity::INFORMATION)
+    );
+    assert!(fixes(row - 1).is_empty() && fixes(row + 1).is_empty());
+    let [fix] = &fixes(row)[..] else { panic!() };
+    assert_eq!(fix.title, "Remove `fast = true`");
+    assert_eq!(fix.diagnostics.as_deref(), Some(&marks[..]));
+    #[allow(clippy::mutable_key_type)]
+    let changes = fix.edit.clone().unwrap().changes.unwrap();
+    let [edit] = &changes[&uri][..] else { panic!() };
+    let (from, to) = (edit.range.start, edit.range.end);
+    assert_eq!((from.line, from.character), (row, 0));
+    assert_eq!((to.line, to.character), (row + 1, 0));
+    assert_eq!(edit.new_text, "");
+    let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
+    lines.remove(row as usize);
+    let fixed = lines.concat();
+    assert_eq!(fixed, without);
+    assert!(about(&fixed).is_empty());
 }
 
 /// With section polars every point is solved exactly too, and the committed

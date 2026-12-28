@@ -156,7 +156,46 @@ pub fn sweep_fixes(
         out.extend(derived_fixes(&s, avl, place, &in_range));
     }
     out.extend(held_fixes(&s, text, path, uri, &published, &in_range));
+    out.extend(idle_fast_fix(&s, text, path, uri, &published, &in_range));
     out
+}
+
+/// T3425: where `fast = true` changes nothing ([`idle_fast`]) and its line is in
+/// range, the fix that takes the line out.
+fn idle_fast_fix(
+    s: &SweepFile,
+    text: &str,
+    path: Option<&std::path::Path>,
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Option<lsp_types::CodeAction> {
+    let note = idle_fast(s, path)?;
+    let row = key_row(text, "fast").filter(|&r| in_range(r))?;
+    let at = u32::try_from(row).ok()?;
+    let edit = lsp_types::TextEdit {
+        range: lsp_types::Range::new(
+            lsp_types::Position::new(at, 0),
+            lsp_types::Position::new(at + 1, 0),
+        ),
+        new_text: String::new(),
+    };
+    let marks: Vec<Diagnostic> = published
+        .iter()
+        .filter(|d| d.message == note)
+        .cloned()
+        .collect();
+    Some(lsp_types::CodeAction {
+        title: "Remove `fast = true`".to_string(),
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        is_preferred: Some(true),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..lsp_types::WorkspaceEdit::default()
+        }),
+        diagnostics: (!marks.is_empty()).then_some(marks),
+        ..lsp_types::CodeAction::default()
+    })
 }
 
 /// T3249: for each `[output]` sensitivity on a line in range that is a
@@ -1823,6 +1862,30 @@ fn trimmed_path_hover(
 /// that needs it, each goes through AVL's trim loop
 /// (`volar_aero::sweep::sweep_file_csv_trimmed`). `None` otherwise.
 fn exact_points(s: &SweepFile, path: Option<&std::path::Path>) -> Option<String> {
+    let why = exact_why(s, path)?;
+    let (first, rest) = why.split_at(1);
+    Some(format!(
+        "{}{rest}: only the sensitivities take the fast path here.",
+        first.to_uppercase()
+    ))
+}
+
+/// T3425: that this sweep's `fast = true` changes nothing, since every point is
+/// solved exactly and it asks for no sensitivities: the words of `volar sweep`
+/// (`volar_cli::sweep_trims::idle_fast`, T3406).
+fn idle_fast(s: &SweepFile, path: Option<&std::path::Path>) -> Option<String> {
+    if s.fast != Some(true) || !s.sensitivities.is_empty() {
+        return None;
+    }
+    let why = exact_why(s, path)?;
+    Some(format!(
+        "fast changes nothing here: {why}, and the sweep asks for no sensitivities"
+    ))
+}
+
+/// Why every point of this sweep is solved exactly, for [`exact_points`] and
+/// [`idle_fast`].
+fn exact_why(s: &SweepFile, path: Option<&std::path::Path>) -> Option<String> {
     let number = s.case.unwrap_or(1);
     let uses = used_files(s, path);
     let cases = used_cases(s, path, uses[1].as_deref());
@@ -1831,19 +1894,17 @@ fn exact_points(s: &SweepFile, path: Option<&std::path::Path>) -> Option<String>
         c["number"].as_u64() == Some(number as u64) && trim.is_some_and(|t| !t.is_empty())
     };
     let why = if cases.iter().any(trims) {
-        format!("Run case {number} trims, so every point is trimmed exactly")
+        format!("run case {number} trims, so every point is trimmed exactly")
     } else if s.polars.is_some() {
-        "With section polars every point is solved exactly".to_string()
+        "with section polars every point is solved exactly".to_string()
     } else {
         // `volar_aero::sweep::exact_column`.
         let modes = &column_names()[OTHER_COLUMNS..];
         let exact = |c: &&String| modes.contains(*c) || volar_io::sweep::exact_only(c);
         let column = s.columns.iter().find(exact)?;
-        format!("The column {column} has every point solved exactly")
+        format!("the column {column} has every point solved exactly")
     };
-    Some(format!(
-        "{why}: only the sensitivities take the fast path here."
-    ))
+    Some(why)
 }
 
 /// The swept paths the base run case (`case`, default 1) trims, each with
@@ -4297,6 +4358,17 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
             // gives it.
             if let Some((_, note)) = left_out(&s, path)
                 && let Some(row) = left_out_row(text)
+            {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    row + 1,
+                    DiagnosticSeverity::INFORMATION,
+                    &note,
+                ));
+            }
+            // T3425: a fast path that no point takes.
+            if let Some(note) = idle_fast(&s, path)
+                && let Some(row) = key_row(text, "fast")
             {
                 d.push(diagnostics::line_diagnostic(
                     text,
