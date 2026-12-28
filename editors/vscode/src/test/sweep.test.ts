@@ -317,6 +317,60 @@ suite("sweep editor", () => {
     assert.ok(await vscode.workspace.applyEdit(edit));
     await none;
   });
+  test("T3508: the open form takes the new name of its model, and its results stay", async () => {
+    const { sweepEditor: editor } = await api();
+    assert.ok(editor, "the server is running");
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-model-")));
+    const at = (name: string) => vscode.Uri.file(path.join(dir, name));
+    const file = at("t.sweep.toml");
+    const text = `${TEXT}\n[output]\ncolumns = ["CL"]\ncsv = "out.csv"\n`;
+    fs.writeFileSync(file.fsPath, text);
+    fs.writeFileSync(at("out.csv").fsPath, "alpha,CL,error\n0,0.18,\n2,0.35,\n4,0.53,\n");
+    const runs = vscode.workspace.workspaceFolders?.[0].uri.fsPath ?? "";
+    for (const name of ["vanilla.avl", "vanilla.run"]) {
+      fs.copyFileSync(path.join(runs, name), at(name).fsPath);
+    }
+    const doc = await vscode.workspace.openTextDocument(file);
+    // What the form says last, for as long as it takes.
+    let reads: string | null = "";
+    let rows = -1;
+    const sub = editor.onDidReport((r) => {
+      if (r.uri === file.toString()) {
+        reads = r.type === "drawn" ? r.reads : reads;
+        rows = r.type === "results-shown" ? r.rows : rows;
+      }
+    });
+    const until = async (what: string, ok: () => boolean) => {
+      for (const end = Date.now() + 30_000; !ok(); await new Promise((r) => setTimeout(r, 20))) {
+        assert.ok(Date.now() < end, `timed out waiting for ${what}: ${reads}, ${rows} rows`);
+      }
+    };
+    const line = (name: string) => `Reads model ${name}.avl, mass none, run ${name}.run, run case 1`;
+    try {
+      await vscode.commands.executeCommand("volar.openSweepEditor", file);
+      await until("the form", () => reads === line("vanilla"));
+      assert.strictEqual(await editor.showResults(doc), true);
+      await until("the results", () => rows === 3);
+      const points = await editor.previewPoints(doc);
+      for (const [from, to] of [
+        ["vanilla", "second"],
+        ["second", "vanilla"],
+      ]) {
+        const edit = new vscode.WorkspaceEdit();
+        edit.renameFile(at(`${from}.avl`), at(`${to}.avl`));
+        assert.ok(await vscode.workspace.applyEdit(edit));
+        await until(`the form with ${to}.avl`, () => reads === line(to));
+        // As it stays, once every file's change has been seen.
+        await new Promise((r) => setTimeout(r, 1000));
+        assert.deepStrictEqual([reads, rows], [line(to), 3]);
+        assert.strictEqual(doc.getText(), text.replace("vanilla.avl", `${to}.avl`));
+        assert.deepStrictEqual(await editor.previewPoints(doc), points);
+        assert.strictEqual((await editor.sweepResults(doc)).text, fs.readFileSync(at("out.csv").fsPath, "utf8"));
+      }
+    } finally {
+      sub.dispose();
+    }
+  });
   test("T3231: the form follows the files beside a model in another folder", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
