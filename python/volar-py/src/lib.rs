@@ -2849,6 +2849,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Paths {
 /// an output's name is refused (the message `volar sweep` prints).
 #[pyfunction]
 #[pyo3(signature = (path, paths, *, tol = None, columns = None, sort = None, top = None, fast = None))]
+#[allow(clippy::too_many_arguments)]
 fn sensitivities<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
