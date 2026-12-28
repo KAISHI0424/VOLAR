@@ -59,7 +59,8 @@ New options:
   `cg=` of `volar.stall_polar` puts the center of gravity at another x, and
   a list of places gives a row for each.
 - `volar.stall_polar` and `Prepared.stall`: `extend_polars=True` carries polars
-  that end past stall on to 90 degrees, for angles past their last row.
+  that end past stall on to 90 degrees, for angles past their last row, and
+  `made_up` tells the strips that see one.
 - `volar.stall_polar`: the pitching moment past stall, and the largest lift at
   each of several deflections of a control
   (`controls={"flap": [0, 10, 20]}`).

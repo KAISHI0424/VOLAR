@@ -6,9 +6,12 @@ use serde_json::{Value, json};
 use volar_aero::decamber::FlapTable;
 use volar_aero::polar::SpanPolars;
 use volar_aero::side_flaps::SideFlap;
+use volar_geom::mesh::Mesh;
+use volar_io::avl::AvlFile;
 use volar_io::polar::PolarSet;
 use volar_io::polar_extend::PLATE_CD;
 
+use crate::decambered::polars_of_strips;
 use crate::modes_json::number;
 
 /// Which parts of the polars are made up.
@@ -132,4 +135,24 @@ pub fn extended(
         ..span.clone()
     };
     Ok((span, flaps, found))
+}
+
+/// The first and the last angle (degrees) that each strip's polar was given
+/// for (T3469), `polars` being those before [`extended`]; `None` for a strip
+/// without one. The Reynolds numbers, the Mach number and the control values
+/// are [`polars_of_strips`]'.
+///
+/// # Errors
+/// Those of [`polars_of_strips`].
+pub fn own_ends(
+    model: (&AvlFile, &Mesh),
+    polars: (&SpanPolars, &[SideFlap]),
+    reynolds: &[f64],
+    at: (f64, &[f64]),
+) -> Result<Vec<Option<(f64, f64)>>, String> {
+    let own = polars_of_strips(model, polars, reynolds, at)?;
+    let ends = |alpha: &[f64]| (alpha[0], alpha[alpha.len() - 1]);
+    Ok((own.sections.iter())
+        .map(|s| s.as_ref().map(|s| ends(&s.polar.alpha)))
+        .collect())
 }

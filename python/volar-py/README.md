@@ -353,7 +353,8 @@ and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
 `autorotation=True` those of `--autorotation`, and `cm_zero="elevator"` the
 column `trim(elevator)` of `--cm-zero elevator`, which holds `Cm` at zero;
 `cg=0.2` moves the center of gravity there, and `extend_polars=True` carries the
-polars on to 90 degrees, as `--extend-polars` does.
+polars on to 90 degrees, as `--extend-polars` does; `made_up` then counts the
+strips past their own polar's end.
 With several deflections of one control, `controls={"flap": [0, 10, 20]}`, each
 row is a deflection: the largest lift `CLmax` and its angle `alpha_CLmax`, the
 angle `alpha_stall` where stall starts and the `strip` it starts on, as `volar

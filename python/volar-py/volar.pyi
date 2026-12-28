@@ -1070,7 +1070,14 @@ class _StallOnset(TypedDict):
     strip: int
     message: Optional[str]
 
-class _Stall(_KarmanKeys):
+# With extend_polars=True: the strips past their own polar's end.
+class _MadeUpStrips(TypedDict, total=False):
+    made_up: npt.NDArray[np.bool_]
+
+class _MadeUpCount(TypedDict, total=False):
+    made_up: _Floats
+
+class _Stall(_KarmanKeys, _MadeUpStrips):
     alpha: _Floats
     CL: _Floats
     CL_lattice: _Floats
@@ -1089,7 +1096,7 @@ class _Stall(_KarmanKeys):
     onset: Optional[_StallOnset]
 
 # `volar.stall_polar`'s columns, one entry per angle.
-class _StallPolar(TypedDict):
+class _StallPolar(_MadeUpCount):
     alpha: _Floats
     CL: _Floats
     CL_lattice: _Floats

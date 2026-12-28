@@ -7493,6 +7493,8 @@ def test_stall_with_the_polars_carried_on(tmp_path, monkeypatch):
     """T3462: `extend_polars=True` gives the cells of `volar stall
     --extend-polars`, says what is made up, and refuses polars that all end
     before the stall."""
+    import numpy as np
+
     polars = ROOT / "tests" / "data" / "polars"
     for f in [*RUNS.glob("*.dat"), RUNS / "test.avl", *polars.iterdir()]:
         (tmp_path / f.name).write_bytes(f.read_bytes())
@@ -7513,6 +7515,12 @@ def test_stall_with_the_polars_carried_on(tmp_path, monkeypatch):
         for name in ["CL", "CL_lattice", "CDvis", "Cm", "stalled"]:
             assert got[name].tolist() == [float(r[name]) for r in rows], name
         assert got["message"] == [None] * 5
+        # T3471: the strips past their own polar's end, as the JSON names them.
+        args = ["stall", "test.avl", alpha, "--polars=deep.polars", "--extend-polars", "--json", "-q", *more]
+        points = json.loads(subprocess.run([VOLAR, *args], capture_output=True, text=True).stdout)["points"]
+        named = [p["made_up"] for p in points]
+        assert got["made_up"].tolist() == [len(s) for s in named]
+        assert named[0] == [] and 0 < len(named[-1])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         one = volar.load("test.avl").prepare(1)
@@ -7521,6 +7529,15 @@ def test_stall_with_the_polars_carried_on(tmp_path, monkeypatch):
         whole = one.stall(radians, polars="deep.polars", extend_polars=True)
         assert whole["CL"] == pytest.approx(table["CL"], abs=1e-9)
         assert math.degrees(max(x for x in whole["alpha_eff"][-1] if x == x)) > 20
+        points = whole["made_up"]
+        assert points.dtype == bool and points.shape == whole["alpha_eff"].shape
+        # The polar's own angles are -20 to 20 deg.
+        assert (points == (abs(np.degrees(whole["alpha_eff"])) > 20)).all()
+        assert points.sum(axis=1).tolist() == table["made_up"].tolist()
+        assert "made_up" not in one.stall(radians, polars="deep.polars")
+        # A state without a solution has none.
+        far = volar.stall_polar("test.avl", [0.0, 85.0], polars="deep.polars", extend_polars=True)
+        assert far["made_up"][0] == 0 and math.isnan(far["made_up"][1])
         # Without it the wing's strips leave the table.
         plain = one.stall(radians, polars="deep.polars")
         assert [m is None for m in plain["message"]] == [True, True, False, False, False]

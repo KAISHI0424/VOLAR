@@ -9,15 +9,13 @@ use std::process::ExitCode;
 use rayon::prelude::*;
 use serde_json::Value;
 use volar_aero::compress::KAPPA_CONVENTIONAL;
-use volar_aero::decamber::StripSection;
 use volar_aero::{OperatingPoint, Prepared};
 use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::tables::Parameter;
 
 use volar_cli::cli::{AngleList, CaseArg};
 use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
-use volar_cli::decambered::polars_of_strips;
-use volar_cli::extend_polars::extended;
+use volar_cli::extend_polars::{extended, own_ends};
 use volar_cli::modes_json::number;
 use volar_cli::names::no_control;
 use volar_cli::stall_deflections::StallDeflections;
@@ -282,18 +280,9 @@ fn table(
     } else {
         ((polars.span.clone(), polars.flaps.clone()), None)
     };
-    // T3469: the angles that each strip's polar was given for, with the
-    // controls at `delcon`.
-    let own_ends = |delcon: &[f64]| -> Vec<Option<(f64, f64)>> {
-        let own = (&polars.span, &polars.flaps[..]);
-        let own = polars_of_strips((file, mesh), own, reynolds, (point.mach, delcon));
-        let own = own.map_or_else(|_| Vec::new(), |own| own.sections);
-        let ends = |s: StripSection| (s.polar.alpha[0], s.polar.alpha[s.polar.alpha.len() - 1]);
-        own.into_iter().map(|s| s.map(ends)).collect()
-    };
     let radians: Vec<f64> = state.alphas.iter().map(|a| a.to_radians()).collect();
     let sweep = |prep: &Prepared, point: &OperatingPoint| {
-        stall_table(
+        let mut table = stall_table(
             prep,
             (file, mesh),
             (&strips.0, &strips.1),
@@ -305,7 +294,13 @@ fn table(
                 autorotation: state.autorotation,
                 cm_zero,
             },
-        )
+        )?;
+        if extended.is_some() {
+            let own = (&polars.span, &polars.flaps[..]);
+            let at = (point.mach, &point.delcon[..]);
+            table.own_ends = Some(own_ends((file, mesh), own, reynolds, at)?);
+        }
+        Ok(table)
     };
     let thickness = if state.karman_tsien {
         Some(thickness_ratios(file, path).map_err(in_case)?)
@@ -352,15 +347,9 @@ fn table(
             v["karman_tsien"] = Value::Bool(true);
         }
     };
-    let lists = |v: &mut Value, table: &StallTable, delcon: &[f64]| {
+    let lists = |v: &mut Value, table: &StallTable| {
         if state.karman_tsien {
             add_lists_json(v, &criticals(table), point.mach);
-        }
-        if extended.is_some() {
-            let ends = own_ends(delcon);
-            for (k, point) in v["points"].as_array_mut().into_iter().flatten().enumerate() {
-                point["made_up"] = table.made_up(k, &ends).into();
-            }
         }
     };
     let all = if let Some((i, name, list)) = varied {
@@ -384,11 +373,7 @@ fn table(
             let rows = if all.places { "places" } else { "deflections" };
             for (k, table) in all.tables.iter().enumerate() {
                 if let Ok(table) = table {
-                    let mut delcon = point.delcon.clone();
-                    if let Some((i, _, list)) = varied {
-                        delcon[i] = list[k];
-                    }
-                    lists(&mut v[rows][k], table, &delcon);
+                    lists(&mut v[rows][k], table);
                 }
             }
             format!("{v}\n")
@@ -417,7 +402,7 @@ fn table(
     let text = if json {
         let mut v = table.json(mesh, state.alphas);
         heading(&mut v);
-        lists(&mut v, &table, &point.delcon);
+        lists(&mut v, &table);
         format!("{v}\n")
     } else {
         table.csv(state.alphas)

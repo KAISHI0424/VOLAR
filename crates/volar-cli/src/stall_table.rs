@@ -162,6 +162,9 @@ pub struct StallTable {
     pub spins: Option<Vec<Option<[AutorotationSearch; 2]>>>,
     /// The control that holds [`Self::cm`] at zero, when asked for.
     pub trimmed: Option<Trimmed>,
+    /// Where the strips' polars ended before they were carried on
+    /// ([`crate::extend_polars::own_ends`]); `None` for polars as they are.
+    pub own_ends: Option<Vec<Option<(f64, f64)>>>,
 }
 
 /// The strips' rolling moment, now the library's (T3381).
@@ -426,6 +429,7 @@ pub fn stall_table(
         roll,
         spins,
         trimmed,
+        own_ends: None,
     })
 }
 
@@ -459,12 +463,12 @@ impl StallTable {
         Some((0..margins.len()).filter(past).map(|i| i + 1).collect())
     }
 
-    /// The strips (from 1) whose section sees an angle outside its row of
-    /// `own`, the first and the last angle (degrees) that its polar was given
-    /// for before it was carried on (T3469): their lift and drag at state `k`
-    /// are made up. `None` for a state that did not solve.
+    /// The strips (from 1) whose section sees an angle outside
+    /// [`Self::own_ends`] (T3469): their lift and drag at state `k` are made
+    /// up. `None` for a state that did not solve, or without carried-on polars.
     #[must_use]
-    pub fn made_up(&self, k: usize, own: &[Option<(f64, f64)>]) -> Option<Vec<usize>> {
+    pub fn made_up(&self, k: usize) -> Option<Vec<usize>> {
+        let own = self.own_ends.as_ref()?;
         let d = self.sweep.points[k].solution.as_ref().ok()?;
         let sections = self.sections_at(k).iter().zip(own).enumerate();
         let outside = sections.filter_map(|(i, (section, own))| {
@@ -788,6 +792,9 @@ impl StallTable {
                     "warning": p.warning,
                     "message": p.solution.as_ref().err().map(ToString::to_string),
                 });
+                if self.own_ends.is_some() {
+                    point["made_up"] = json!(self.made_up(k));
+                }
                 if let Some(t) = &self.trimmed {
                     point["trim"] = json!(t.deflections[k].map(number));
                 }

@@ -913,7 +913,8 @@ impl Prepared {
     /// angle, and NaN in `alpha_stall`.
     /// `extend_polars=True` carries every polar that ends past stall on to 90
     /// degrees with Viterna and Corrigan's formulas, and a UserWarning says
-    /// from which angles the polars are made up.
+    /// from which angles the polars are made up; per angle and strip `made_up`
+    /// is then True where a section sees an angle past its own polar's end.
     #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false, autorotation = false, cm_zero = None, extend_polars = false))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
@@ -1395,18 +1396,27 @@ fn stall_table(
     polars.span.karman_tsien = args.karman_tsien;
     let reynolds = side_reynolds(m, case, &polars)?;
     let head = format!("run case {case} of {}", m.case.avl_path.display());
+    let own = args.extended.then(|| polars.clone());
     args.extend(py, &mut polars, &head)?;
     let table = py
         .detach(|| {
-            volar_cli::stall_table::stall_table(
+            let model = (&m.case.avl, &m.mesh);
+            let mut table = volar_cli::stall_table::stall_table(
                 prepared,
-                (&m.case.avl, &m.mesh),
+                model,
                 (&polars.span, &polars.flaps),
                 &reynolds,
                 point,
                 alphas,
                 wanted,
-            )
+            )?;
+            if let Some(own) = &own {
+                let at = (point.mach, &point.delcon[..]);
+                let own = (&own.span, &own.flaps[..]);
+                let ends = volar_cli::extend_polars::own_ends(model, own, &reynolds, at)?;
+                table.own_ends = Some(ends);
+            }
+            Ok::<_, String>(table)
         })
         .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
     let degrees: Vec<f64> = alphas.iter().map(|a| a.to_degrees()).collect();
@@ -1653,6 +1663,17 @@ fn stall_dict<'py>(
         "stalled",
         past.map_err(|e| PyValueError::new_err(e.to_string()))?,
     )?;
+    // T3471: the strips on a made-up part of their polar.
+    if table.own_ends.is_some() {
+        let made = |k| {
+            let strips = table.made_up(k).unwrap_or_default();
+            (1..=n).map(|j| strips.contains(&j)).collect()
+        };
+        let made: Vec<Vec<bool>> = (0..points.len()).map(made).collect();
+        let made = PyArray2::from_vec2(py, &made);
+        let made = made.map_err(|e| PyValueError::new_err(e.to_string()))?;
+        d.set_item("made_up", made)?;
+    }
     let peaks = table.sections.iter().enumerate().map(|(i, s)| {
         // T3452: a flap table under the control that holds the moment gives
         // the strip another polar at each angle.
@@ -3199,7 +3220,8 @@ fn strip_polars<'py>(
 /// the center of gravity at that x, in the file's lengths, as `volar stall
 /// --cg` does. `extend_polars=True` is `volar stall --extend-polars`: every
 /// polar that ends past stall goes on to 90 degrees, and a UserWarning says
-/// from which angles they are made up. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
+/// from which angles they are made up; `made_up` counts at each angle the
+/// strips past their own polar's end. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
 /// NAME=A,B,...` prints it: the deflections under the control's name,
 /// `CLmax` and its angle `alpha_CLmax`, the angle `alpha_stall` where stall
 /// starts and the `strip` (from 1) it starts on, how many angles `failed`,
@@ -3430,6 +3452,11 @@ fn stall_polar<'py>(
     }
     let on = points.iter().map(|p| p.solution.is_ok() && p.on_branch);
     d.set_item("on_branch", PyArray1::from_iter(py, on))?;
+    if table.own_ends.is_some() {
+        let strips = |k| table.made_up(k).map_or(f64::NAN, |s| s.len() as f64);
+        let strips = (0..points.len()).map(strips).collect();
+        d.set_item("made_up", PyArray1::from_vec(py, strips))?;
+    }
     roll_items(py, &d, &table)?;
     let why = points
         .iter()
