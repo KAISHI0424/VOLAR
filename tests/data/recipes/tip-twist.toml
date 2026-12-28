@@ -1,0 +1,16 @@
+# The Supra's induced drag against the twist of its outer wing, by the
+# model's design variable `twist` (degrees), trimmed at three CL.
+[sweep]
+model = "supra.avl"
+case = 2
+
+[[parameter]]
+path = "twist"
+values = [-3, -2, -1, 0, 1, 2, 3]
+
+[[parameter]]
+path = "CL"
+values = [0.3, 0.7, 1.1]
+
+[output]
+columns = ["CDff", "e"]

@@ -1156,6 +1156,111 @@ columns agree. A small number is the first to go wrong, because it is what is
 left of larger ones that cancel. `--sensitivities shape --doubled` checks every
 dimension like this, and takes about half a minute here.
 
+## How much twist should the wing tips have?
+
+The `DESIGN` lines of a model name the angles that are open to change.
+In supra.avl they are one design variable, `twist`, which turns the four
+outboard sections of the outer wing (`volar check supra.avl --designs` lists
+them). A `--vary` of `volar grid` tries values of it at the angles and
+controls of a run case:
+
+```console
+$ volar grid supra.avl --case 3 --vary twist=-3:3:7 -o tip-twist-grid.csv
+```
+
+Look at `e` there, not at `CDff`. Alpha stays the same, so each degree of twist
+also adds lift: `CL` goes from 0.279 to 0.421. The least `CDff` is at -3
+degrees, and only because the wing lifts least there. To compare twists at the
+same lift, let the run case trim at each of them. A sweep file does that, for
+several lift coefficients:
+
+```toml
+# The Supra's induced drag against the twist of its outer wing, by the
+# model's design variable `twist` (degrees), trimmed at three CL.
+[sweep]
+model = "supra.avl"
+case = 2
+
+[[parameter]]
+path = "twist"
+values = [-3, -2, -1, 0, 1, 2, 3]
+
+[[parameter]]
+path = "CL"
+values = [0.3, 0.7, 1.1]
+
+[output]
+columns = ["CDff", "e"]
+```
+
+```console
+$ volar sweep tip-twist.toml -o tip-twist.csv
+```
+
+The induced drag against that of the wing as it is, in percent:
+
+| Twist, degrees | CL 0.3 | CL 0.7 | CL 1.1 |
+|----------------|--------|--------|--------|
+| -3 | 26.0 | 3.9 | 1.2 |
+| -2 | 11.9 | 1.6 | 0.4 |
+| -1 | 3.2 | 0.3 | 0.0 |
+| 0 | 0.0 | 0.0 | 0.0 |
+| 1 | 2.2 | 0.7 | 0.4 |
+| 2 | 9.9 | 2.4 | 1.2 |
+| 3 | 22.9 | 5.1 | 2.4 |
+
+```console
+$ volar sweep --summary tip-twist.csv --best CDff --per CL --between
+```
+
+This puts the least drag at 0.09, -0.20 and -0.53 degrees of twist: the wing is
+already right to about half a degree at every speed. Twist matters most when
+the wing flies fast, at a low `CL`: the load that it moves along the span is
+the same at any lift, and so a larger part of a small one.
+
+A design variable is AVL's straight-line answer: the angles add a slope times
+their value. To build the twist into the wing, sweep the angles
+themselves. Here `[[derived]]` gives the other three sections the first one's:
+
+```toml
+# The same twist built into the wing: the angles of the outer wing's four
+# outboard sections, -0.5 degrees in the file, turned together.
+[sweep]
+model = "supra.avl"
+case = 2
+
+[[parameter]]
+path = "Outer Wing.section2.ainc"
+values = [-3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5]
+
+[[parameter]]
+path = "CL"
+values = [0.3, 0.7, 1.1]
+
+[[derived]]
+path = "Outer Wing.section3.ainc"
+expr = "Outer Wing.section2.ainc"
+
+[[derived]]
+path = "Outer Wing.section4.ainc"
+expr = "Outer Wing.section2.ainc"
+
+[[derived]]
+path = "Outer Wing.section5.ainc"
+expr = "Outer Wing.section2.ainc"
+
+[output]
+columns = ["CDff", "e"]
+```
+
+```console
+$ volar sweep tip-angles.toml -o tip-angles.csv
+```
+
+The two agree to within 0.3 percent of the induced drag up to 3 degrees. Use
+the design variable to look around, for it is quicker, and the angles for a
+large twist, for a dimension that is no angle, and for the last check.
+
 ## How tall must the fin be?
 
 An airplane turns its nose into the wind when `Cnb`, the yawing moment by

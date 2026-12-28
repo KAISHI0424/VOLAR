@@ -183,7 +183,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 163);
+    assert_eq!(list.len(), 167);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -292,6 +292,9 @@ fn every_recipe_runs() {
         ("fin-height.toml", "toml"),
         // T3312: the static margin.
         ("static-margin.toml", "toml"),
+        // T3394: a design variable, and its angles.
+        ("tip-twist.toml", "toml"),
+        ("tip-angles.toml", "toml"),
     ] {
         let text = std::fs::read_to_string(workspace_root().join("tests/data/recipes").join(f))
             .unwrap()
@@ -392,6 +395,7 @@ fn every_recipe_runs() {
     strongest_dimension(&page, &dir);
     least_sweep_angle(&page, &dir);
     fin_height(&page, &dir);
+    tip_twist(&page, &dir);
     aft_center_of_gravity(&page, &dir);
     yaw_damper(&page, &dir);
     beam_loads(&dir);
@@ -1230,6 +1234,64 @@ fn fin_height(page: &str, dir: &Path) {
             assert!(page.contains(&format!("a `Cnb` of {cnb}")));
         }
     }
+}
+
+/// T3394: what the page says of the outer wing's twist: the lift that a grid's
+/// twist adds, the drag at equal lift, the best twists and how near the turned
+/// sections come.
+fn tip_twist(page: &str, dir: &Path) {
+    let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+    let grid = read("tip-twist-grid.csv");
+    let mut lines = grid.lines();
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let at = |name: &str| head.iter().position(|h| *h == name).unwrap();
+    let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
+    let column = |name: &str| -> Vec<f64> {
+        let k = at(name);
+        rows.iter().map(|r| r[k].parse().unwrap()).collect()
+    };
+    assert_eq!(column("g1"), [-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0]);
+    let (cl, drag, e) = (column("CL"), column("CDff"), column("e"));
+    let lifts = format!("from {:.3} to {:.3}", cl[0], cl[6]);
+    assert!(page.contains(&lifts), "{lifts}");
+    assert!(drag.windows(2).all(|d| d[0] < d[1]), "{drag:?}");
+    assert!(e[2] < e[3] && e[3] > e[4], "{e:?}");
+
+    let swept = |file: &str| -> Vec<f64> {
+        let t = volar_aero::sweep::read_sweep_file_csv(&read(file)).unwrap();
+        let k = t.outputs.iter().position(|o| o == "CDff").unwrap();
+        (t.rows.iter())
+            .map(|r| r.result.as_ref().unwrap()[k])
+            .collect()
+    };
+    let (twist, angles) = (swept("tip-twist.csv"), swept("tip-angles.csv"));
+    assert_eq!((twist.len(), angles.len()), (21, 21));
+    let mut table = String::new();
+    for (k, row) in twist.chunks(3).enumerate() {
+        let percent = |j: usize| {
+            // "-0.0" reads as "0.0" on the page.
+            let text = format!("{:.1}", 100.0 * (row[j] / twist[9 + j] - 1.0));
+            if text == "-0.0" { "0.0".into() } else { text }
+        };
+        let cells = [percent(0), percent(1), percent(2)].join(" | ");
+        table += &format!("| {} | {cells} |\n", k as i32 - 3);
+    }
+    assert!(page.contains(&format!("-|\n{table}\n")), "{table}");
+    let apart = twist.iter().zip(&angles).map(|(t, a)| (a / t - 1.0).abs());
+    let apart = apart.fold(0.0, f64::max);
+    assert!(apart < 0.003 && apart > 0.002, "{apart}");
+
+    let line = "volar sweep --summary tip-twist.csv --best CDff --per CL --between";
+    let text = String::from_utf8(run(dir, line).stdout).unwrap();
+    let best: Vec<String> = (text.lines().skip(1))
+        .map(|l| l.split(',').nth(1).unwrap().parse::<f64>().unwrap())
+        .map(|t| format!("{t:.2}"))
+        .collect();
+    let said = format!(
+        "at {}, {} and {} degrees of twist",
+        best[0], best[1], best[2]
+    );
+    assert!(page.contains(&said), "{said}");
 }
 
 /// T2688: the least sweep angle the page names is the first row of the sweep
