@@ -23,6 +23,7 @@ interface Point {
   message: string | null;
   Clp: number | null;
   Cl_d: Record<string, number | null> | null;
+  made_up?: number[] | null;
 }
 interface Result {
   points: Point[];
@@ -381,6 +382,48 @@ test("T3009: limits cut the plot, and the marks outside them go", async () => {
   );
   assert.doesNotMatch(svg, /class="(peak|onset)/);
   assert.match(svg, /<g clip-path="url\(#limits\)"><path class="lattice"/);
+});
+
+test("T3466: the part of a curve on polars carried on past their end is dashed, and a hover counts the strips", async () => {
+  const s = await media("stall.js");
+  const [plain, held] = [read("stall-on.json"), read("stall-held-on.json")];
+  const curve = s.stallCurve(plain, held);
+  const axes = { ...s.stallAxes(curve), roll: s.rollAxis(curve, "trim(elevator)") };
+  const { svg } = s.stallSvg(curve, SIZE, axes, "trim(elevator)");
+  /** Each path of the class: its pieces' numbers of points, those of one point left out. */
+  const pieces = (cls: string) =>
+    [...(svg as string).matchAll(new RegExp(`<path class="${cls}" d="([^"]*)"`, "g"))]
+      .map(([, d]) => d.split("M ").map((part) => part.split("L").length))
+      .map((n) => n.filter((k) => k > 1));
+  // Every step between two states that solved is in one of the two paths: whole where neither has a strip past the end.
+  const steps = ({ points }: Result) => {
+    const kinds = points.slice(1).map((p, k) => {
+      const before = points[k];
+      const made = [before, p].some((q) => (q.made_up ?? []).length > 0);
+      return before.CL === null || p.CL === null ? "" : made ? "dashed" : "whole";
+    });
+    return ["whole", "dashed"].map((kind) => kinds.filter((k) => k === kind).length);
+  };
+  const drawn = (...paths: [cls: string, at: number][]) =>
+    paths.map(([cls, at]) => (pieces(cls)[at] ?? []).reduce((n: number, k: number) => n + k - 1, 0));
+  // The first path of a class is the key's line, but for the curve in trim's dashes, which have none.
+  const [own, other] = [steps(plain), steps(held)];
+  assert.ok(own[0] > 3 && own[1] > 0 && other[0] > 3 && other[1] > 0, String([own, other]));
+  assert.strictEqual(plain.points.at(-1)?.CL, null);
+  assert.deepStrictEqual(drawn(["stall", 1], ["stall made-up", 1]), own);
+  assert.deepStrictEqual(drawn(["held", 1], ["held made-up", 0]), other);
+  assert.deepStrictEqual(drawn(["held", 2], ["held made-up", 1]), other);
+  assert.ok(svg.includes(">past the polars&apos; end<") || svg.includes(">past the polars' end<"), "the key");
+  const lines = (k: number) => s.stallLines(curve.points[k]) as string[];
+  const k = plain.points.findIndex((p) => (p.made_up ?? []).length > 1);
+  assert.ok(lines(k).includes(`${plain.points[k].made_up?.length} strips past the polar's end, made up`));
+  assert.ok(s.stallLines({ ...curve.points[k], madeUp: 1 }).includes("1 strip past the polar's end, made up"));
+  assert.ok(!lines(0).some((l) => l.includes("made up")));
+  // The saved file has the dashes too, and a curve without such a strip has neither them nor the key.
+  const file = s.stallFile(curve, SIZE, axes, { heading: "h", notes: [], roll: "trim(elevator)" }) as string;
+  assert.ok(file.includes("path.made-up { stroke-dasharray: 3 3; }"));
+  const without = s.stallSvg(s.stallCurve(result(), inTrim()), SIZE).svg as string;
+  assert.ok(!without.includes("made-up") && !without.includes("past the polars"));
 });
 
 test("T3009: the saved file has the heading, the notes and its own styles", async () => {

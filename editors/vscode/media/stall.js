@@ -98,7 +98,8 @@ export function rollAxis(curve, name) {
 /**
  * The curve in `result` (`volar stall --json`): `points`, a state per angle
  * in the order solved, `{alpha, CL, lattice, CDvis, stalled, onBranch,
- * message, roll, from}` (null for a missing number, `stalled` the count of strips,
+ * message, roll, from, madeUp}` (null for a missing number, `stalled` the count of strips,
+ * T3466: `madeUp` that of the strips past their own polar's end,
  * T3020: `roll` the lower plot's numbers by the names of {@link rolls}, T3401:
  * `from` where a roll drives itself from),
  * `peak`, the largest lift `{alpha, CL}`, `onset`, where stall starts
@@ -136,6 +137,7 @@ export function stallCurve(result, trimmed = null) {
             lattice: number(p.CL_lattice),
             CDvis: number(p.CDvis),
             stalled: Array.isArray(p.stalled) ? p.stalled.length : 0,
+            madeUp: Array.isArray(p.made_up) ? p.made_up.length : 0,
             onBranch: p.on_branch !== false,
             message: typeof p.message === "string" ? p.message : "",
             roll: { ...rollOf(p), ...trimAt(k) },
@@ -283,6 +285,9 @@ export function labelSpot(want, width, box, lines, others) {
 export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const { x, y } = axes;
   const { held } = curve;
+  /** T3466: whether a state rests on a polar carried on past its end. */
+  const madeUp = (p) => p.madeUp > 0;
+  const anyMadeUp = [...curve.points, ...(held?.points ?? [])].some((p) => p.CL !== null && madeUp(p));
   const narrow = size.width < KEY_WIDTH;
   const right = Math.max(MARGIN.left + 40, size.width - MARGIN.right);
   // The key above the plot, each line a row of its own without room.
@@ -290,6 +295,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     [
       { cls: "stall", words: "with the airfoils' polars", room: 190 },
       ...(held === null ? [] : [{ cls: "held", words: `${held.control} holds Cm at 0`, room: 0 }]),
+      ...(anyMadeUp ? [{ cls: "stall made-up", words: "past the polars' end", room: 0 }] : []),
       { cls: "lattice", words: "the lattice's, without stall", room: 0 },
     ].map((item) => ({ ...item, room: item.room || 46 + LETTER * item.words.length })),
     right - MARGIN.left,
@@ -328,20 +334,27 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const up = height(box, y);
   const lift = (of) => (p) => p[of];
   const px = (v) => v.toFixed(2);
-  /** The line through `of` every state at `to`, lifted off the paper where one has none. */
-  const line = (of, to, states = curve.points) => {
-    let down = false;
-    const steps = states.flatMap((p) => {
+  /** The line through `of` every state at `to`, lifted off the paper where one has none and between two states that `joined` takes apart. */
+  const line = (of, to, states = curve.points, joined = () => true) => {
+    let last = -1;
+    const steps = states.flatMap((p, k) => {
       const v = of(p);
       if (v === null) {
-        down = false;
         return [];
       }
-      const step = `${down ? "L" : "M"} ${px(across(p.alpha))} ${px(to(v))}`;
-      down = true;
+      const step = `${k > 0 && last === k - 1 && joined(last, k) ? "L" : "M"} ${px(across(p.alpha))} ${px(to(v))}`;
+      last = k;
       return [step];
     });
     return steps.join(" ");
+  };
+  /** T3466: {@link line} as a path of class `cls`, dashed to and from a state for which `made` holds. */
+  const drawn = (cls, of, to, states, made) => {
+    const dashed = (a, b) => made(states[a]) || made(states[b]);
+    const whole = `<path class="${cls}" d="${line(of, to, states, (a, b) => !dashed(a, b))}"/>`;
+    return states.some((p) => of(p) !== null && made(p))
+      ? `${whole}<path class="${cls} made-up" d="${line(of, to, states, dashed)}"/>`
+      : whole;
   };
   const inside = (a, v, axis = y) => a >= x.min && a <= x.max && v >= axis.min && v <= axis.max;
   /** Every other number of an axis whose lines are too close for them. */
@@ -377,6 +390,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     const to = height(lower, z);
     const of = (p) => p.roll[roll] ?? null;
     const from = (p) => p.from[roll] ?? null;
+    const made = trims ? (p) => madeUp(held.points[curve.points.indexOf(p)]) : madeUp;
     const states = (value, kind) =>
       curve.points.flatMap((p, state) =>
         value(p) !== null && inside(p.alpha, value(p), z)
@@ -402,7 +416,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       ...named,
       ...goesOn(lower),
       clip("lower", lower),
-      `<g clip-path="url(#lower)">${spun ? `<path class="from" d="${line(from, to)}"/>` : ""}<path class="${trims ? "held" : "roll"}" d="${line(of, to)}"/></g>`,
+      `<g clip-path="url(#lower)">${spun ? `<path class="from" d="${line(from, to)}"/>` : ""}${drawn(trims ? "held" : "roll", of, to, curve.points, made)}</g>`,
       ...circles(starts),
       ...circles(at),
     ];
@@ -512,7 +526,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     ...(start === null ? [] : [`<path class="onset" d="M ${px(start)} ${box.top} V ${px(box.bottom)}"/>`]),
     ...goesOn(box),
     clip("limits", box),
-    `<g clip-path="url(#limits)"><path class="lattice" d="${line(lift("lattice"), up)}"/>${held === null ? "" : `<path class="held" d="${line(lift("CL"), up, held.points)}"/>`}<path class="stall" d="${line(lift("CL"), up)}"/></g>`,
+    `<g clip-path="url(#limits)"><path class="lattice" d="${line(lift("lattice"), up)}"/>${held === null ? "" : drawn("held", lift("CL"), up, held.points, madeUp)}${drawn("stall", lift("CL"), up, curve.points, madeUp)}</g>`,
     ...circles(trims),
     ...circles(points),
     ...[top, most].flatMap((at) =>
@@ -568,6 +582,7 @@ export function stallLines(p, roll = null) {
     ...((p.trim?.deg ?? null) === null ? [] : [`${p.trim.control} ${short(p.trim.deg)} deg holds Cm at 0`]),
     ...spinLines(p, roll),
     p.stalled === 0 ? "no strip stalled" : `${p.stalled} strip${p.stalled === 1 ? "" : "s"} stalled`,
+    ...(p.madeUp === 0 ? [] : [`${p.madeUp} strip${p.madeUp === 1 ? "" : "s"} past the polar's end, made up`]),
     ...(p.onBranch ? [] : ["does not continue the state before it"]),
   ];
 }
@@ -577,6 +592,7 @@ export const stallStyles = (colour) => [
   `.stall { fill: none; stroke: ${colour("blue")}; stroke-width: 2; stroke-linejoin: round; }`,
   `.lattice { fill: none; stroke: ${colour("text")}; stroke-opacity: 0.6; stroke-width: 1.5; stroke-dasharray: 6 4; }`,
   `path.held { fill: none; stroke: ${colour("orange")}; stroke-width: 2; stroke-linejoin: round; }`,
+  "path.made-up { stroke-dasharray: 3 3; }",
   `.state { fill: ${colour("blue")}; stroke: ${colour("blue")}; stroke-width: 1.5; }`,
   `.peak { fill: none; stroke: ${colour("text")}; stroke-width: 1.5; }`,
   `.onset { fill: none; stroke: ${colour("red")}; stroke-width: 1.5; stroke-dasharray: 2 3; }`,

@@ -507,6 +507,11 @@ and its largest value has a label of its own. **under it** then has the control'
 deflections too, to compare with its stops. **center of gravity x** moves the
 point that the moment is about: the foremost loading gives the least lift.
 
+**carry the polars on** goes past the last angle of polars that end past stall,
+to a flat plate's lift and drag at 90 degrees, as `volar stall --extend-polars`
+does. The dashed part of a curve rests on that: it shows what a deep stall looks
+like, not its last percent.
+
 ![The stall curve of the test sample with the lift that its elevator can hold, and the elevator's deflections under it](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/stall-curve.png)
 
 Here the wing's polars allow a CL of 1.289, and with the elevator holding the

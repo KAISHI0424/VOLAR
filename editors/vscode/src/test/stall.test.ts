@@ -246,6 +246,19 @@ suite("Stall curve panel", () => {
     const { roll: under, note: words } = await nothing;
     assert.deepStrictEqual([under, words.includes("holding Cm")], ["", false]);
 
+    // T3466: the polars carried on past their ends, the part of the curve there dashed.
+    const deep = drawn("the polars carried on", (d) => d.extendPolars && d.alphas === "0:24:7" && d.states.length > 0);
+    panel.type("extend", "on");
+    panel.type("angles", "0:24:7");
+    const far = await deep;
+    assert.deepStrictEqual(far.states, volar("0:24:7", "--extend-polars"));
+    assert.deepStrictEqual([far.madeUp, far.note.includes("the polars are made up")], [true, true]);
+    const ended = drawn("the polars as they are", (d) => !d.extendPolars && d.alphas === "0:12:4, 8:0:3");
+    panel.type("extend", "");
+    panel.type("angles", "0:12:4, 8:0:3");
+    const { states: before, madeUp } = await ended;
+    assert.deepStrictEqual([before, madeUp], [both.states, false]);
+
     // What the program refuses is said, with the angles left to correct.
     const refused = drawn("the refusal", (d) => d.alphas === "0:x:5");
     panel.type("angles", "0:x:5");

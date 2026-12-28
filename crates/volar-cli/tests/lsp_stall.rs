@@ -218,6 +218,28 @@ fn the_curve_is_volar_stall_json() {
     let words = "The center of gravity's x must be a number, not \"aft\".";
     assert_eq!(got["error"], words);
 
+    // T3466: the polars carried on, alone and with the elevator holding the
+    // moment; the note on what is made up is in `error`.
+    let deep = |more: Value| {
+        let mut params = json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0:30:16",
+            "extendPolars": true});
+        let more = more.as_object().unwrap().clone();
+        params.as_object_mut().unwrap().extend(more);
+        params
+    };
+    for (more, args) in [
+        (json!({}), &[][..]),
+        (json!({"cmZero": "elevator"}), &["--cm-zero=elevator"]),
+    ] {
+        let got = request(&mut s, deep(more)).unwrap();
+        let (want, said) = m.cli(&[&["--alpha=0:30:16", "--extend-polars"], args].concat());
+        assert_eq!(named(got["result"].clone()), want);
+        assert_eq!(got["error"], json!(said));
+        assert!(said.contains(" the polars are made up, "), "{said}");
+        assert!(got["result"]["points"][0]["made_up"].is_array(), "{got}");
+    }
+    assert!(request(&mut s, deep(json!({"extendPolars": "yes"}))).is_err());
+
     // An unsaved .run editor is read in place of the file.
     m.open(&mut s, "test.run", "avl-run", &run);
     let got = ask(&mut s, "0:4:2", false);
@@ -336,6 +358,18 @@ fn the_plots_input_is_what_volar_gives() {
                     same(&format!("{at}.{k}"), a, &b[k]);
                 }
             }
+            // A message's words, its numbers as the others: another math
+            // library has other last digits.
+            (Value::String(a), Value::String(b)) if a != b => {
+                assert_eq!(a.split(' ').count(), b.split(' ').count(), "{at}: {a}");
+                for (a, b) in a.split(' ').zip(b.split(' ')) {
+                    let number = |w: &str| w.trim_matches(['(', ')', ',']).parse::<f64>();
+                    match (number(a), number(b)) {
+                        (Ok(a), Ok(b)) => assert!((a - b).abs() <= 2e-9, "{at}: {a} now, {b}"),
+                        _ => assert_eq!(a, b, "{at}"),
+                    }
+                }
+            }
             _ => assert_eq!(got, want, "{at}"),
         }
     }
@@ -374,6 +408,16 @@ fn the_plots_input_is_what_volar_gives() {
         "stall-held-fine.json",
         21,
     );
+    // T3466: past the polars' ends, both carried on.
+    let on = |more: &[&str]| {
+        rounded(
+            m.cli(&[&["--alpha", "0:28:8", "--extend-polars"], more].concat())
+                .0,
+        )
+    };
+    kept(on(&[]), "test", "stall-on.json", 8);
+    let held = on(&["--cm-zero=elevator"]);
+    kept(held, "test", "stall-held-on.json", 8);
     // T3401: the rates that a dropped wing settles at.
     let out = Command::new(VOLAR)
         .current_dir(data.join("dropped-wing"))

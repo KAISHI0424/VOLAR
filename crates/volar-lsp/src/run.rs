@@ -994,7 +994,8 @@ pub const STALL_METHOD: &str = "volar/stall";
 /// command's messages, the largest CL and the start of stall among them.
 /// `damping` adds the roll damping and each control's rolling moment
 /// (`--damping`, T3020), and `autorotation` the roll rates that a dropped wing
-/// settles at (`--autorotation`, T3401). `cm_zero` names the control that holds
+/// settles at (`--autorotation`, T3401), and `extend` carries the polars on past
+/// their last angles (`--extend-polars`, T3466). `cm_zero` names the control that holds
 /// the pitching moment at zero at every angle (`--cm-zero`, T3451); the answer's
 /// `controls` are the names there are. `x_cg` is `--cg`'s text (T3456).
 /// `run_text` and `mass_text` are the companion files'
@@ -1003,7 +1004,7 @@ pub fn stall(
     cli: Option<&Path>,
     avl: &Path,
     (case, alphas, section_polars): (usize, &str, bool),
-    (damping, autorotation): (bool, bool),
+    (damping, autorotation, extend): (bool, bool, bool),
     (cm_zero, x_cg): (Option<&str>, Option<&str>),
     text: &str,
     run_text: Option<&str>,
@@ -1059,6 +1060,9 @@ pub fn stall(
     }
     if autorotation {
         extra.push("--autorotation".to_string());
+    }
+    if extend {
+        extra.push("--extend-polars".to_string());
     }
     extra.extend(cm_zero.map(|control| format!("--cm-zero={control}")));
     extra.extend(x_cg.map(|x| format!("--cg={x}")));

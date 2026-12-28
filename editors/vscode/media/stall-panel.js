@@ -41,6 +41,9 @@ const holder = element("held");
 /** T3456: the center of gravity's x ("" the run case's). */
 const cg = element("cg");
 
+/** T3466: whether the polars are carried on past their last angles. */
+const extend = element("extend");
+
 /** The page's state, kept over a reload. */
 const saved = vscode.getState() ?? {};
 let message = saved.message ?? null;
@@ -68,10 +71,12 @@ const again = () =>
     autorotation: spun(),
     cmZero: holder.value,
     cg: cg.value,
+    extendPolars: extend.checked,
   });
 add("options", "again", "Run again", "Solve the angles again, after an edit", again);
 angles.addEventListener("change", again);
 cg.addEventListener("change", again);
+extend.addEventListener("change", again);
 holder.addEventListener("change", () => {
   // The lower plot goes with the curve whose deflections it draws.
   if (roll.startsWith("trim(")) {
@@ -200,6 +205,7 @@ function draw() {
   element("toolbar").hidden = message === null;
   angles.value = message?.alphas ?? "";
   cg.value = message?.cg ?? "";
+  extend.checked = message?.extendPolars === true;
   chooseHolder();
   chooseLower();
   element("roll-limits").hidden = drawnRoll() === null;
@@ -245,6 +251,8 @@ function draw() {
     autorotation: spun(),
     cmZero: holder.value,
     cg: cg.value,
+    extendPolars: extend.checked,
+    madeUp: plot.querySelectorAll("path.stall.made-up[d], path.held.made-up[d]").length > 0,
     states: points
       .filter((p) => p.roll !== true && p.from !== true && p.held !== true)
       .map((p) => [curve.points[p.state].alpha, curve.points[p.state].CL]),
@@ -327,8 +335,13 @@ window.addEventListener("message", ({ data: m }) => {
     buttons.get(m.button)?.click();
   } else if (m.type === "type") {
     // For tests: a text typed in the angles or a limits box, or picked for the lower plot.
-    element(m.box).value = m.text;
-    element(m.box).dispatchEvent(new Event("change"));
+    const box = element(m.box);
+    if (box.type === "checkbox") {
+      box.checked = m.text !== "";
+    } else {
+      box.value = m.text;
+    }
+    box.dispatchEvent(new Event("change"));
   } else if (m.type === "polars") {
     element("polars").click();
   } else if (m.type === "hover") {

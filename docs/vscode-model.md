@@ -555,8 +555,9 @@ The stall curve plot's numbers. Parameters: `{"textDocument": {"uri": ...},
 takes it, `"damping": true` for `--damping`'s numbers (T3020),
 `"autorotation": true` for `--autorotation`'s (T3401) and `"cmZero": NAME` for
 `--cm-zero NAME`, the curve with that control holding the pitching moment at
-zero (T3451), and `"cg": TEXT` for `--cg`, the center of gravity at another x
-(T3456). Without a
+zero (T3451), `"cg": TEXT` for `--cg`, the center of gravity at another x
+(T3456), and `"extendPolars": true` for `--extend-polars`, the polars carried
+on past their last angles (T3466). Without a
 `NAME.polars` the answer's `needsPolars` is the name of the one missing, which
 `volar/polarsFile` starts (T3059). `alphas` is `volar stall --alpha`'s text, with spaces allowed around
 its commas. The server runs `volar stall FILE --case N --alpha ALPHAS --json
