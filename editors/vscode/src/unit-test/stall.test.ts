@@ -750,6 +750,74 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   assert.ok(!s.rolls(s.stallCurve(result())).includes(right));
 });
 
+test("T3489: the largest lift between the angles has its ring off the line, with a dot, in both curves", async () => {
+  const s = await media("stall.js");
+  interface Fine {
+    of: string;
+    CL: number;
+    alpha: number;
+    trim?: number;
+  }
+  const [refined, trimmed] = [
+    read("stall-refined.json") as Result & { refined: Fine },
+    read("stall-held-refined.json") as ReturnType<typeof inTrim> & { refined: Fine },
+  ];
+  // Every other number is as without it.
+  const { refined: a, ...plain } = refined;
+  const { refined: b, ...held } = trimmed;
+  assert.deepStrictEqual(held, inTrim());
+  const bare = (r: Result) => r.points.map(({ alpha, CL }) => [alpha, CL]);
+  assert.deepStrictEqual(bare(plain as Result), bare(result()));
+  const curve = s.stallCurve(refined, trimmed);
+  assert.deepStrictEqual(curve.peak, { alpha: a.alpha, CL: a.CL });
+  assert.deepStrictEqual(curve.fine, { ...curve.peak, trim: null });
+  assert.deepStrictEqual(curve.given, { alpha: refined.CLmax?.alpha, CL: refined.CLmax?.CL });
+  assert.ok(a.CL > (refined.CLmax?.CL ?? Number.NaN));
+  assert.deepStrictEqual(curve.held.fine, { alpha: b.alpha, CL: b.CL, trim: b.trim });
+  const circles = (svg: string, cls: string) =>
+    [...svg.matchAll(new RegExp(`<circle class="${cls}" cx="([^"]+)" cy="([^"]+)"`, "g"))].map((m) => [m[1], m[2]]);
+  for (const width of [320, 480, 720, 1200]) {
+    const { svg } = s.stallSvg(curve, { width, height: 500 }, undefined, "trim(elevator)");
+    const at = scales(s.stallSvg(curve, { width, height: 500 }).svg);
+    const dots = circles(s.stallSvg(curve, { width, height: 500 }).svg, "fine");
+    assert.strictEqual(dots.length, 2);
+    [a, b].forEach((fine, k) => {
+      near(at.x(Number(dots[k][0])), fine.alpha, 0.03, `${width}: alpha`);
+      near(at.y(Number(dots[k][1])), fine.CL, 0.003, `${width}: CL`);
+    });
+    // Each dot is in the middle of a ring, and there is no other ring.
+    assert.deepStrictEqual(circles(svg, "peak"), circles(svg, "fine"));
+    assert.strictEqual(circles(svg, "fine").length, 2);
+  }
+  const { svg } = s.stallSvg(curve, SIZE);
+  assert.ok(svg.includes(`>${s.peakText(a)}<`) && svg.includes(`>${s.heldText(b)}<`));
+  // Without it, or with no number, there is no dot, and the ring is a state's.
+  for (const none of [undefined, null, { of: "CLmax", CL: null, alpha: 3 }]) {
+    const c = s.stallCurve({ ...plain, refined: none });
+    assert.deepStrictEqual([c.fine, c.peak], [null, c.given]);
+    assert.ok(!s.stallSvg(c, SIZE).svg.includes('class="fine"'));
+  }
+  // The axis holds a largest lift above every state's.
+  const high = s.stallCurve({ ...plain, refined: { ...a, CL: 9.1 } });
+  assert.ok(s.stallAxes(high).y.max >= 9.1);
+  // That of a first peak is the first peak's, and the largest stays the states'.
+  const first = s.stallCurve({ ...plain, first_peak: { CL: 1.1, alpha: 8 }, refined: { ...a, of: "first_peak" } });
+  assert.deepStrictEqual([first.first, first.peak], [{ alpha: a.alpha, CL: a.CL }, first.given]);
+  // The stops: a state that holds the largest lift between them needs no ring of its own while
+  // the largest between the angles is held too, and has one where that needs more.
+  const top = held.CLmax as { CL: number; alpha: number };
+  const trim = b.trim as number;
+  for (const [least, most, rings] of [
+    [trim - 1, trim + 30, 2],
+    [trim + 0.01, trim + 30, 3],
+    [trim - 30, trim - 0.01, 3],
+  ]) {
+    const stops = { min: least, max: most, CLmax: top, from: 0, to: 10 };
+    const c = s.stallCurve(refined, { ...trimmed, stops });
+    assert.strictEqual(circles(s.stallSvg(c, SIZE).svg, "peak").length, rings, `${least} ${most}`);
+  }
+});
+
 test("T3481: the control's stops as lines in the plot of its deflections, and a ring where they take some of its lift", async () => {
   const s = await media("stall.js");
   const [plain, held] = [result(), read("stall-held-stops.json") as ReturnType<typeof inTrim> & { stops: object }];

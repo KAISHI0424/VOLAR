@@ -253,6 +253,27 @@ fn the_curve_is_volar_stall_json() {
     }
     assert!(request(&mut s, deep(json!({"extendPolars": "yes"}))).is_err());
 
+    // T3489: the largest lift between the angles, alone and with the elevator
+    // holding the moment; its line is in `error`.
+    for (more, args) in [
+        (json!({"refine": true}), &[][..]),
+        (
+            json!({"refine": true, "cmZero": "elevator"}),
+            &["--cm-zero=elevator"],
+        ),
+    ] {
+        let got = request(&mut s, deep(more)).unwrap();
+        let args = [&["--alpha=0:30:16", "--extend-polars", "--refine"], args].concat();
+        let (want, said) = m.cli(&args);
+        assert_eq!(named(got["result"].clone()), want);
+        assert_eq!(got["error"], json!(said));
+        assert!(said.contains(" in steps of 0.05 deg from "), "{said}");
+        assert!(got["result"]["refined"]["CL"].is_number(), "{got}");
+    }
+    let off = request(&mut s, deep(json!({"refine": false}))).unwrap();
+    assert!(off["result"].get("refined").is_none());
+    assert!(request(&mut s, deep(json!({"refine": 1}))).is_err());
+
     // An unsaved .run editor is read in place of the file.
     m.open(&mut s, "test.run", "avl-run", &run);
     let got = ask(&mut s, "0:4:2", false);
@@ -415,6 +436,16 @@ fn the_plots_input_is_what_volar_gives() {
     // T3481: with stops that take some of that lift.
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--cm-zero=elevator=5:15"]).0);
     kept(got, "test", "stall-held-stops.json", 5);
+    // T3489: both with the largest lift between the angles.
+    let refined = |more: &[&str]| {
+        rounded(
+            m.cli(&[&["--alpha", "0:20:5", "--refine"], more].concat())
+                .0,
+        )
+    };
+    kept(refined(&[]), "test", "stall-refined.json", 5);
+    let held = refined(&["--cm-zero=elevator"]);
+    kept(held, "test", "stall-held-refined.json", 5);
     // T3457: both at 21 angles, for the picture in the extension's guide.
     let fine = |more: &str| rounded(m.cli(&["--alpha", "0:20:21", more]).0);
     kept(fine("--damping"), "test", "stall-fine.json", 21);

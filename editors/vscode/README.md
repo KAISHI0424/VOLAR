@@ -521,6 +521,11 @@ does. The dashed part of a curve rests on that: it shows what a deep stall looks
 like, not its last percent. The lift may climb again there, as a flat plate's
 does; its first peak, at the stall itself, then has a ring and a label too.
 
+**look between the angles** finds the largest lift in steps of 0.05 degrees about
+where your angles have it, as `volar stall --refine` does, so that the number
+hardly depends on their step. A dot in the ring marks it: it lies between the
+states drawn, often a little above the line.
+
 ![The stall curve of the test sample with the lift that its elevator can hold, and the elevator's deflections under it](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/stall-curve.png)
 
 Here the wing's polars allow a CL of 1.289, and with the elevator holding the

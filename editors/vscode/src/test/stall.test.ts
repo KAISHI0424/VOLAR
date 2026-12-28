@@ -288,6 +288,29 @@ suite("Stall curve panel", () => {
     const { states: before, madeUp } = await ended;
     assert.deepStrictEqual([before, madeUp], [both.states, false]);
 
+    // T3489: the largest lift between the angles, a dot in its ring; the states stay.
+    const closer = drawn("the largest lift between the angles", (d) => d.refine && d.fines > 0);
+    panel.type("refine", "on");
+    const fine = await closer;
+    assert.deepStrictEqual([fine.states, fine.fines, fine.rings], [both.states, 1, 1]);
+    const said = /in steps of 0\.05 deg from .* deg the largest CL is ([\d.]+) at ([\d.]+) deg/.exec(fine.note);
+    assert.ok(said !== null, fine.note);
+    assert.ok(Number(said[1]) > Math.max(...both.states.map(([, cl]) => cl)), fine.note);
+    assert.ok(fine.peak.endsWith(`at ${Number(Number(said[2]).toPrecision(4))} deg`), `${fine.peak} ${fine.note}`);
+    // A page restored after a reload keeps it.
+    panel["shown"] = undefined;
+    panel["refine"] = false;
+    const told = drawn("the page's word of it", (d) => d.limits.x === "0 12 4");
+    panel.type("x", "0 12 4");
+    await told;
+    const kept2 = drawn("the dot again", (d) => d.fines === 1);
+    await panel.resolve();
+    assert.strictEqual((await kept2).refine, true);
+    const coarse = drawn("the states' own largest", (d) => !d.refine && d.fines === 0 && d.states.length > 0);
+    panel.type("x", "auto");
+    panel.type("refine", "");
+    assert.deepStrictEqual((await coarse).states, both.states);
+
     // What the program refuses is said, with the angles left to correct.
     const refused = drawn("the refusal", (d) => d.alphas === "0:x:5");
     panel.type("angles", "0:x:5");

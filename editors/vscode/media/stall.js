@@ -114,7 +114,11 @@ export function rollAxis(curve, name) {
  * with `control`, the one that holds the moment, and each state's `trim`,
  * `{control, deg}`; null without one. T3481: its `stops` are those given for
  * that control, `{min, max, peak}`, `peak` the largest lift that it holds
- * between them (null at no angle); null without. Null when there are no states.
+ * between them (null at no angle); null without. T3489: with `volar stall
+ * --refine` `fine` is the largest lift between the angles, `{alpha, CL, trim}`
+ * (`trim` the deflection there of the control that holds the moment, or null),
+ * and stands in `peak`, or in `first` where it is that peak's; `given` is the
+ * largest at the angles themselves. Null when there are no states.
  */
 export function stallCurve(result, trimmed = null) {
   const states = Array.isArray(result?.points) ? result.points : [];
@@ -160,12 +164,17 @@ export function stallCurve(result, trimmed = null) {
   if (!points.some((p) => p.CL !== null)) {
     return null;
   }
-  const [peak, onset] = [result.CLmax, result.onset];
+  const { onset } = result;
   const strip = onset?.at;
+  const [given, best] = [top(result.CLmax), top(result.refined)];
+  const fine = best === null ? null : { ...best, trim: number(result.refined.trim) };
+  const ofFirst = result.refined?.of === "first_peak";
   return {
     points,
-    peak: top(peak),
-    first: top(result.first_peak),
+    peak: ofFirst ? given : (best ?? given),
+    first: ofFirst ? best : top(result.first_peak),
+    given,
+    fine,
     onset:
       number(onset?.alpha) === null
         ? null
@@ -182,13 +191,13 @@ export function stallCurve(result, trimmed = null) {
 }
 
 /** The plot's axes, round limits around every angle and lift: `x` (alpha) and `y` (CL, with 0), `{min, max, step}` each. */
-export function stallAxes({ points, held }) {
+export function stallAxes({ points, held, fine = null }) {
   const alphas = points.map((p) => p.alpha);
   let [first, last] = [Math.min(...alphas), Math.max(...alphas)];
   if (first === last) {
     [first, last] = [first - 1, last + 1];
   }
-  const trimmed = (held?.points ?? []).map((p) => p.CL);
+  const trimmed = [...(held?.points ?? []), ...[fine, held?.fine ?? null].filter((p) => p !== null)].map((p) => p.CL);
   const lifts = [...points.flatMap((p) => [p.CL, p.lattice]), ...trimmed].filter((v) => v !== null);
   return {
     x: axisAdjust(first, last),
@@ -300,7 +309,9 @@ export function labelSpot(want, width, box, lines, others) {
  * `points` with `from` true. T3451: the curve held in trim (`curve.held`) is a
  * line of its own with its largest lift, its states in `points` with `held`.
  * T3481: the stops of its control are lines in the plot of its deflections, and
- * where they leave less lift, the largest between them has a ring too.
+ * where they leave less lift, the largest between them has a ring too. T3489:
+ * the largest lift between the angles has a dot in its ring, for it is no state
+ * of the lines.
  */
 export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const { x, y } = axes;
@@ -463,9 +474,13 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const firsts = [curve.first, held?.first ?? null];
   const [stalled, eased] = firsts.map((first) => summit(first ?? null));
   const limited = held?.stops?.peak ?? null;
-  const eases = limited !== null && limited.CL !== held.peak?.CL;
+  const [best, reach] = [held?.fine?.trim ?? null, held?.stops ?? null];
+  // The largest between the angles may need more than the largest at one of them.
+  const beyond = best !== null && reach !== null && (best < reach.min || best > reach.max);
+  const eases = limited !== null && (limited.CL !== held.given?.CL || beyond);
   const within = eases ? summit(limited) : null;
   const rings = [top, most, stalled, eased, within].filter((at) => at !== null);
+  const fines = [curve.fine, held?.fine ?? null].map((fine) => summit(fine ?? null)).filter((at) => at !== null);
   const start = onset !== null && onset.alpha >= x.min && onset.alpha <= x.max ? across(onset.alpha) : null;
   const text = (cls, tx, ty, s) => `<text class="${cls}" x="${px(tx)}" y="${px(ty)}">${escape(s)}</text>`;
   const key = heads.flatMap((row, k) =>
@@ -569,6 +584,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     ...circles(trims),
     ...circles(points),
     ...rings.map((at) => `<circle class="peak" cx="${px(at.x)}" cy="${px(at.y)}" r="6"/>`),
+    ...fines.map((at) => `<circle class="fine" cx="${px(at.x)}" cy="${px(at.y)}" r="2"/>`),
     ...labels,
     ...below.markup,
   ];
@@ -632,6 +648,7 @@ export const stallStyles = (colour) => [
   "path.made-up { stroke-dasharray: 3 3; }",
   `.state { fill: ${colour("blue")}; stroke: ${colour("blue")}; stroke-width: 1.5; }`,
   `.peak { fill: none; stroke: ${colour("text")}; stroke-width: 1.5; }`,
+  `.fine { fill: ${colour("text")}; }`,
   `.onset { fill: none; stroke: ${colour("red")}; stroke-width: 1.5; stroke-dasharray: 2 3; }`,
   `.rolls-from { fill: none; stroke: ${colour("green")}; stroke-width: 1.5; stroke-dasharray: 2 3; }`,
   `.stop { fill: none; stroke: ${colour("orange")}; stroke-width: 1.5; stroke-dasharray: 8 3 2 3; }`,

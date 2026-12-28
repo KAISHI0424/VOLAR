@@ -45,6 +45,8 @@ const cg = element("cg");
 
 /** T3466: whether the polars are carried on past their last angles. */
 const extend = element("extend");
+/** T3489: whether the largest lift is looked for between the angles. */
+const refine = element("refine");
 
 /** The page's state, kept over a reload. */
 const saved = vscode.getState() ?? {};
@@ -75,11 +77,13 @@ const again = () =>
     stops: stops.map((box) => box.value),
     cg: cg.value,
     extendPolars: extend.checked,
+    refine: refine.checked,
   });
 add("options", "again", "Run again", "Solve the angles again, after an edit", again);
 angles.addEventListener("change", again);
 cg.addEventListener("change", again);
 extend.addEventListener("change", again);
+refine.addEventListener("change", again);
 stops.forEach((box) => box.addEventListener("change", again));
 holder.addEventListener("change", () => {
   // Another control has stops of its own.
@@ -214,6 +218,7 @@ function draw() {
   angles.value = message?.alphas ?? "";
   cg.value = message?.cg ?? "";
   extend.checked = message?.extendPolars === true;
+  refine.checked = message?.refine === true;
   chooseHolder();
   chooseLower();
   element("roll-limits").hidden = drawnRoll() === null;
@@ -264,6 +269,8 @@ function draw() {
     within: texts(".stops-text").join(""),
     cg: cg.value,
     extendPolars: extend.checked,
+    refine: refine.checked,
+    fines: plot.querySelectorAll("circle.fine").length,
     madeUp: plot.querySelectorAll("path.stall.made-up[d], path.held.made-up[d]").length > 0,
     states: points
       .filter((p) => p.roll !== true && p.from !== true && p.held !== true)

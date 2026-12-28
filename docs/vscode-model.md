@@ -557,7 +557,8 @@ takes it, `"damping": true` for `--damping`'s numbers (T3020),
 `--cm-zero NAME`, the curve with that control holding the pitching moment at
 zero (T3451), or `NAME=MIN:MAX` with its stops too (T3481), `"cg": TEXT` for `--cg`, the center of gravity at another x
 (T3456), and `"extendPolars": true` for `--extend-polars`, the polars carried
-on past their last angles (T3466). Without a
+on past their last angles (T3466), and `"refine": true` for `--refine`, the
+largest lift between the angles (T3489). Without a
 `NAME.polars` the answer's `needsPolars` is the name of the one missing, which
 `volar/polarsFile` starts (T3059). `alphas` is `volar stall --alpha`'s text, with spaces allowed around
 its commas. The server runs `volar stall FILE --case N --alpha ALPHAS --json
