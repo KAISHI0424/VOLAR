@@ -2250,6 +2250,11 @@ pub enum Command {
         /// where none up to 60 degrees does it has a message
         #[arg(long, value_name = "CONTROL")]
         cm_zero: Option<String>,
+        /// Put the center of gravity at this x (in the .avl file's lengths),
+        /// as the run case's X_cg does, for the trim, the moments and
+        /// --cm-zero; the mass and the inertia stay
+        #[arg(long = "cg", value_name = "X", value_parser = finite, allow_negative_numbers = true)]
+        x_cg: Option<f64>,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE")]

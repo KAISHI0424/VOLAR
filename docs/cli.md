@@ -826,6 +826,7 @@ Usage: `volar stall [OPTIONS] --alpha <LIST> <FILE>`
 | `--damping` |  |  | Add the roll damping Clp and each control's rolling moment per degree, Cl_d(NAME), at every angle, in the stability axes of volar derivs: past stall both fall as strips stall. For a whole airplane (iYsym 0) |
 | `--autorotation` |  |  | Add the steady roll rate p'b/2V that a dropped wing settles at (autorotation), at every angle, for the right wing dropped and for the left, and the rate from which the roll drives itself; no value where every roll dies out. Quasi-steady: a steady roll at a constant angle, without a section's stall lag or a yaw rate. For a whole airplane (iYsym 0) |
 | `--cm-zero` | `<CONTROL>` |  | Have this control hold the pitching moment (Cm, about the run case's reference point) at zero at every angle, instead of staying at its deflection: the largest CL is then one that the airplane can hold. The deflection is the column trim(CONTROL); an angle where none up to 60 degrees does it has a message |
+| `--cg` | `<X>` |  | Put the center of gravity at this x (in the .avl file's lengths), as the run case's X_cg does, for the trim, the moments and --cm-zero; the mass and the inertia stay |
 | `-o`, `--output` | `<FILE>` |  | Write the table (or the JSON) into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
 | `--json` |  |  | Write JSON instead of CSV, with each state's stalled strips, the largest CL and the start of stall (docs/schema/stall.schema.json) |

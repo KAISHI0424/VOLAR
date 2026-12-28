@@ -54,6 +54,8 @@ pub struct State<'a> {
     /// `--cm-zero CONTROL` (T3448): the control that holds the pitching moment
     /// at zero at every angle.
     pub cm_zero: Option<&'a str>,
+    /// `--cg X` (T3453): the center of gravity's x, in the file's lengths.
+    pub x_cg: Option<f64>,
 }
 
 /// Runs `volar stall`: the table (or JSON) on stdout or into `output`, the
@@ -110,6 +112,7 @@ fn table(
         &CaseArg::One(state.case),
         &(state.mach.map(|_| Parameter::Mach))
             .into_iter()
+            .chain(state.x_cg.map(|_| Parameter::XCg))
             .collect::<Vec<_>>(),
         quiet,
     );
@@ -174,10 +177,14 @@ fn table(
         }
     };
     let deldes = design_values(&loaded.file, path, state.designs)?;
-    // `--mach` as the run case's line would set it, for the trim too.
-    if let (Some(m), RunFile::Read { tables, .. }) = (state.mach, &mut loaded.run) {
-        for case in 0..tables.nrun {
-            tables.parval[case][Parameter::Mach as usize] = m;
+    // `--mach` and `--cg` as the run case's lines would set them, for the
+    // trim too.
+    let set = [(Parameter::Mach, state.mach), (Parameter::XCg, state.x_cg)];
+    if let RunFile::Read { tables, .. } = &mut loaded.run {
+        for (parameter, value) in set.iter().filter_map(|(p, v)| Some((*p, (*v)?))) {
+            for case in 0..tables.nrun {
+                tables.parval[case][parameter as usize] = value;
+            }
         }
     }
     let mass_path = volar_cli::mass_file::path_for(path);
@@ -264,6 +271,9 @@ fn table(
             .map(|(name, x)| (name.to_string(), number(*x)))
             .collect::<serde_json::Map<_, _>>()
             .into();
+        if let Some(x) = state.x_cg {
+            v["X_cg"] = number(x);
+        }
         if let Some(control) = state.cm_zero {
             v["cm_zero"] = control.into();
         }

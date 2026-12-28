@@ -7,7 +7,8 @@
 //! that deflection; with polars of the lattice's own slope the deflections are
 //! those `volar derivs --cm-zero` trims to; an angle where the control holds
 //! nothing has a message; the JSON and the table over several deflections
-//! have the same numbers; every refusal's message.
+//! have the same numbers; `--cg` moves the point that the moment is about;
+//! every refusal's message.
 
 use std::path::{Path, PathBuf};
 
@@ -310,6 +311,52 @@ fn what_no_deflection_holds_and_the_rolls_about_the_trim() {
     for (a, b) in trimmed[8..13].iter().zip(&one[7..12]) {
         assert!((a - b).abs() < 1e-8, "{a} {b}");
     }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3453: `--cg X` gives the table of a run file with that `X_cg`, trimmed by
+/// the elevator or not and for a run case that trims itself, and works without
+/// a run file; the JSON says where it is. A foremost center of gravity takes
+/// more download of the tail: less lift that the airplane can hold.
+#[test]
+fn the_center_of_gravity_moves() {
+    let dir = scratch("cg");
+    let runs = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let line = |x: &str| format!(" X_cg      =  {x}     Lunit");
+    let trims = " alpha        ->  CL          =   0.70000    ";
+    let direct = " alpha        ->  alpha       =   0.00000    ";
+    assert!(runs.contains(&line("0.500000")) && runs.contains(direct));
+    for (name, x, alpha) in [
+        ("moved.run", "0.300000", direct),
+        ("trims.run", "0.500000", trims),
+        ("both.run", "0.300000", trims),
+    ] {
+        let text = runs.replace(&line("0.500000"), &line(x));
+        std::fs::write(dir.join(name), text.replace(direct, alpha)).unwrap();
+    }
+    let angles = ["--alpha", "0,8,12"];
+    let held = ["--cm-zero", "elevator"];
+    for more in [&held[..], &["--control=elevator=-3"], &[]] {
+        for (of, with) in [("test.run", "moved.run"), ("trims.run", "both.run")] {
+            let args = [&STALL[..], &angles, more].concat();
+            let got = volar(&dir, &[&args[..], &["--run", of, "--cg", "0.3"]].concat());
+            let want = volar(&dir, &[&args[..], &["--run", with]].concat());
+            assert_eq!(got.0, Some(0), "{}", got.2);
+            assert_eq!(got, want, "{of} {more:?}");
+            let stays = volar(&dir, &[&args[..], &["--run", of]].concat());
+            assert_ne!(got.1, stays.1, "{of} {more:?}");
+        }
+    }
+    let largest = |x: &str| {
+        let more = ["--alpha", "4:14:6", "--cg", x, "--json"];
+        let (code, json, err) = volar(&dir, &[&STALL[..], &held, &more].concat());
+        assert_eq!(code, Some(0), "{err}");
+        let v: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["X_cg"], x.parse::<f64>().unwrap());
+        v["CLmax"]["CL"].as_f64().unwrap()
+    };
+    let (fore, aft) = (largest("0.1"), largest("0.6"));
+    assert!(fore < aft - 0.01, "{fore} {aft}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

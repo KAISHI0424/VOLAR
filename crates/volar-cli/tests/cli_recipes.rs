@@ -193,7 +193,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 168);
+    assert_eq!(list.len(), 170);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -426,6 +426,7 @@ fn every_recipe_runs() {
     fin_height(&page, &dir);
     tip_twist(&page, &dir);
     dropped_wing(&page, &dir, &ran);
+    held_lift(&page, &dir);
     aft_center_of_gravity(&page, &dir, &ran);
     yaw_damper(&page, &dir);
     beam_loads(&dir);
@@ -1391,6 +1392,45 @@ fn dropped_wing(page: &str, dir: &Path, ran: &Ran) {
     let (low, high) = (spread(16.9, 22.6), spread(24.9, 28.1));
     says(format!("jump between {:.2} and {:.2} from", low.0, low.1));
     says(format!("stay between {:.2} and\n{:.2}.", high.0, high.1));
+}
+
+/// T3453: the page's table, largest lifts, speeds and elevator stop of the
+/// two places of the center of gravity, from its commands' tables.
+fn held_lift(page: &str, dir: &Path) {
+    let says = |text: String| assert!(page.contains(&text), "{text}");
+    let read = |name: &str| -> Vec<[f64; 3]> {
+        let csv = std::fs::read_to_string(dir.join(name)).unwrap();
+        let mut lines = csv.lines();
+        let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+        let at = ["alpha", "CL", "trim(elevator)"]
+            .map(|name| head.iter().position(|h| *h == name).unwrap());
+        lines
+            .map(|l| l.split(',').collect::<Vec<_>>())
+            .map(|row| at.map(|k| row[k].parse().unwrap()))
+            .collect()
+    };
+    let (fore, aft) = (read("held-fore.csv"), read("held-aft.csv"));
+    assert_eq!((fore.len(), aft.len()), (17, 17));
+    let mut table = String::new();
+    for k in [0, 4, 8, 10, 12, 16] {
+        let ([alpha, cl, trim], [_, aft_cl, aft_trim]) = (fore[k], aft[k]);
+        table += &format!("| {alpha} | {cl:.3} | {trim:.1} | {aft_cl:.3} | {aft_trim:.1} |\n");
+    }
+    says(format!("-|\n{table}\n"));
+    let top = |rows: &[[f64; 3]]| {
+        let most = rows.iter().max_by(|a, b| a[1].total_cmp(&b[1]));
+        *most.unwrap()
+    };
+    let (f, a) = (top(&fore), top(&aft));
+    says(format!("falls from\n{:.3} to {:.3}.", a[1], f[1]));
+    let faster = 100.0 * ((a[1] / f[1]).sqrt() - 1.0);
+    says(format!("at that lift is {faster:.1} percent faster"));
+    says(format!("the largest lift takes {:.1}\ndegrees", f[2]));
+    let held = fore.iter().rfind(|row| row[2] >= -10.0).unwrap();
+    says(format!(
+        "the last row it can hold is {} degrees, at a `CL` of {:.3}.",
+        held[0], held[1]
+    ));
 }
 
 /// T2688: the least sweep angle the page names is the first row of the sweep

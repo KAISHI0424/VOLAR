@@ -2149,6 +2149,36 @@ quasi-steady: it is steady at a constant angle, without the lag of a real
 section's stall, without yaw and so without a spin
 ([decambering.md](decambering.md#the-rate-a-dropped-wing-settles-at)).
 
+## What does a forward center of gravity cost in lift?
+
+The largest lift of a stall curve is only of use if the elevator can hold the
+airplane there. `--cm-zero elevator` sets it at every angle so that the pitching
+moment is zero, and `--cg` puts the center of gravity where the loading has it.
+Here are the foremost and the aftmost place of one airplane, with the made-up
+polar of `stall.polars`:
+
+```console
+$ volar stall test-polars.avl --polars stall.polars --alpha 0:16:17 --cm-zero elevator --cg 0.2 -o held-fore.csv
+$ volar stall test-polars.avl --polars stall.polars --alpha 0:16:17 --cm-zero elevator --cg 0.5 -o held-aft.csv
+```
+
+| Alpha | CL, x = 0.2 | Elevator | CL, x = 0.5 | Elevator |
+|-------|-------------|----------|-------------|----------|
+| 0 | 0.772 | 4.2 | 0.835 | 12.4 |
+| 4 | 0.992 | -1.7 | 1.071 | 8.9 |
+| 8 | 1.115 | -8.3 | 1.203 | 3.7 |
+| 10 | 1.134 | -11.9 | 1.222 | 0.4 |
+| 12 | 1.120 | -15.6 | 1.206 | -3.3 |
+| 16 | 0.965 | -23.4 | 1.038 | -12.6 |
+
+The tail pushes down harder with the weight forward, so the largest `CL` falls from
+1.222 to 1.134. Level flight at that lift is 3.8 percent faster, since the speed
+goes with 1 / √`CL`. Take the stall speed from the foremost loading.
+
+Look at the elevator too. At the foremost place the largest lift takes -11.9
+degrees. If it stops at -10, the elevator and not the stall sets the least speed:
+the last row it can hold is 8 degrees, at a `CL` of 1.115.
+
 ## The same from Python
 
 ```sh

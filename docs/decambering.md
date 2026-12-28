@@ -74,6 +74,7 @@ The curve above keeps every control where the run case has it, so its largest li
 - Where stall starts is looked for between the angles with the moment held there too.
 - With polars of the lattice's own slope the deflections are those of `volar derivs --cm-zero` within 0.1 deg at 0 deg and 0.22 deg at 6 deg, the gap of AVL's near field described below.
 - An angle where no deflection up to 60 deg does it, or where the moment jumps over zero as strips change their branch, has a message that names the least moment found, and the exit code is 1. Its `CL_lattice` is that of the control as the run case has it.
+- `--cg X` (T3453) puts the center of gravity at another x, as the run case's `X_cg` does, with or without `--cm-zero`. On `test.avl` the largest held `CL` is 1.222 with it at 0.5 and 1.134 at 0.2 ([recipe](cli-recipes.md#what-does-a-forward-center-of-gravity-cost-in-lift)).
 - With several deflections of another control (`--control flap=0,10,20`) each has its own trimmed curve.
 - A control with a `flap` table is refused: its strips' polars change with the deflection.
 

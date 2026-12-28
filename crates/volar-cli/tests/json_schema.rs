@@ -2863,6 +2863,13 @@ fn stall_output() {
     assert!(check_against(&bad, &s).is_some());
     let held = trimmed(&["--control=flap=0,5"]);
     assert!(held["deflections"][1]["points"][0]["trim"].is_number());
+    // T3453: --cg's key is in the heading of both.
+    for more in [&["--cg=0.3"][..], &["--cg=0.3", "--control=flap=0,5"]] {
+        let mut held = trimmed(more);
+        assert_eq!(held["X_cg"], json!(0.3));
+        held["X_cg"] = json!("0.3");
+        assert!(check_against(&held, &s).is_some());
+    }
     // T3049: several deflections of a control, one of them outside its flap
     // table.
     let wing = workspace_root().join("tests/data/flap-tables");

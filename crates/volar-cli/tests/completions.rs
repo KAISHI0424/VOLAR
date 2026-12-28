@@ -326,6 +326,7 @@ fn stall_options_complete() {
         "damping",
         "autorotation",
         "cm-zero",
+        "cg",
         "output",
         "force",
         "json",

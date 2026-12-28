@@ -74,6 +74,10 @@
     "onset": {
       "$ref": "#/$defs/onset"
     },
+    "X_cg": {
+      "description": "Only with --cg (T3453): the x of the center of gravity, in the .avl file's lengths, that the moments are about",
+      "$ref": "#/$defs/number"
+    },
     "cm_zero": {
       "description": "Only with --cm-zero (T3448): the control that holds the pitching moment at zero at every angle; its deflections are the points' trim",
       "type": "string"
