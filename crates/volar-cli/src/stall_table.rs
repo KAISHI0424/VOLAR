@@ -80,6 +80,20 @@ pub struct Trimmed {
     /// Its deflection (degrees) at each state; `None` for a state that did not
     /// solve.
     pub deflections: Vec<Option<f64>>,
+    /// Its stops (degrees), the least and the largest deflection that it has,
+    /// where they are given (T3480).
+    pub stops: Option<(f64, f64)>,
+}
+
+/// What the control that holds the moment does between its stops (T3480).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WithinStops {
+    /// The largest lift among the states that it holds between them, and its
+    /// angle (radians).
+    pub clmax: (f64, f64),
+    /// The first and the last of the states (from 0) about that one, each
+    /// beside the next, that it holds so.
+    pub states: (usize, usize),
 }
 
 /// The rolling moment's derivatives at a decambered state (T3010), in AVL's
@@ -313,6 +327,7 @@ pub fn stall_table(
         let trimmed = Trimmed {
             control: names[control].to_string(),
             deflections: found.deflections,
+            stops: None,
         };
         let own = found.sections;
         (found.sweep, found.onset, Some((control, trimmed, own)))
@@ -770,6 +785,61 @@ impl StallTable {
         Some((&trimmed.control, trimmed.deflections[k]?))
     }
 
+    /// What the control does between its stops: `None` without stops, and
+    /// `Some(None)` where no state solved with a deflection between them
+    /// (T3480).
+    #[must_use]
+    pub fn within_stops(&self) -> Option<Option<WithinStops>> {
+        let trimmed = self.trimmed.as_ref()?;
+        let (least, most) = trimmed.stops?;
+        let held = |k: usize| {
+            let at = trimmed.deflections[k]?;
+            (least..=most).contains(&at).then_some(self.cl[k]?)
+        };
+        let mut top: Option<(usize, f64)> = None;
+        for k in 0..self.cl.len() {
+            if let Some(cl) = held(k)
+                && top.is_none_or(|(_, most)| cl > most)
+            {
+                top = Some((k, cl));
+            }
+        }
+        Some(top.map(|(k, cl)| {
+            let first = (0..=k).rev().take_while(|&i| held(i).is_some()).last();
+            let last = (k..self.cl.len()).take_while(|&i| held(i).is_some()).last();
+            WithinStops {
+                clmax: (cl, self.sweep.points[k].alpha),
+                states: (first.unwrap_or(k), last.unwrap_or(k)),
+            }
+        }))
+    }
+
+    /// [`Self::within_stops`] in words, for stderr.
+    fn stops_line(&self) -> Option<String> {
+        let within = self.within_stops()?;
+        let trimmed = self.trimmed.as_ref()?;
+        let (least, most) = trimmed.stops?;
+        let name = &trimmed.control;
+        let stops = format!("its stops at {least} and {most} deg");
+        let Some(WithinStops { clmax, states }) = within else {
+            return Some(format!(
+                "at no angle given does {name} hold the moment within {stops}"
+            ));
+        };
+        let at = |k: usize| self.sweep.points[k].alpha.to_degrees();
+        let where_ = match states {
+            (0, last) if last + 1 == self.cl.len() => "at every angle given".to_string(),
+            (first, last) if first == last => format!("at alpha {:.4} deg", at(first)),
+            (first, last) => format!("from alpha {:.4} to {:.4} deg", at(first), at(last)),
+        };
+        Some(format!(
+            "{name} stays within {stops} {where_}; the largest CL that it holds there is {:.5} \
+             at alpha {:.4} deg",
+            clmax.0,
+            clmax.1.to_degrees()
+        ))
+    }
+
     /// The largest lift and where stall starts, a line each, for stderr.
     #[must_use]
     pub fn summary(&self, mesh: &Mesh) -> Vec<String> {
@@ -809,6 +879,7 @@ impl StallTable {
             _ if self.clmax.is_none() => return out,
             _ => "no strip stalls at the angles given".to_string(),
         });
+        out.extend(self.stops_line());
         out.extend(self.made_up_line());
         out
     }
@@ -927,6 +998,21 @@ impl StallTable {
         });
         if let Some((cl, a)) = self.first_peak {
             v["first_peak"] = json!({"CL": number(cl), "alpha": number(a.to_degrees())});
+        }
+        if let (Some(within), Some((least, most))) = (
+            self.within_stops(),
+            self.trimmed.as_ref().and_then(|t| t.stops),
+        ) {
+            let of = |k: usize| number(alphas[k]);
+            v["stops"] = json!({
+                "min": number(least),
+                "max": number(most),
+                "CLmax": within.map(|w| {
+                    json!({"CL": number(w.clmax.0), "alpha": number(w.clmax.1.to_degrees())})
+                }),
+                "from": within.map(|w| of(w.states.0)),
+                "to": within.map(|w| of(w.states.1)),
+            });
         }
         if self.spins.is_some() {
             v["autorotation_from"] = json!(self.rolls_from().map(|k| number(alphas[k])));

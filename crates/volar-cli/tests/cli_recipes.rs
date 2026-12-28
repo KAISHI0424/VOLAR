@@ -1435,6 +1435,13 @@ fn held_lift(page: &str, dir: &Path) {
         "the last row it can hold is {} degrees, at a `CL` of {:.3}.",
         held[0], held[1]
     ));
+    // T3480: and by the stops themselves.
+    says("`--cm-zero\nelevator=-10:15` gives the command both stops".into());
+    let line = "volar stall test-polars.avl --polars stall.polars --alpha 0:16:17 \
+                --cm-zero elevator=-10:15 --cg 0.2 --json";
+    let v: serde_json::Value = serde_json::from_slice(&run(dir, line).stdout).unwrap();
+    assert_eq!(v["stops"]["to"], held[0]);
+    assert_eq!(v["stops"]["CLmax"]["CL"], held[1]);
 }
 
 /// T3477: the lift far past the stall, from the two commands' tables and the

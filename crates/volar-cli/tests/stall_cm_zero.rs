@@ -361,6 +361,116 @@ fn the_center_of_gravity_moves() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3480: with its stops the control's angles within them and the largest lift
+/// there, worked out here from the rows of the run without stops, whose table
+/// it prints; in the table over places each row its own.
+#[test]
+fn the_stops_of_the_control() {
+    let dir = scratch("stops");
+    let alphas = "--alpha=0:20:11";
+    let of = |cm_zero: &str, more: &[&str]| {
+        let held = format!("--cm-zero={cm_zero}");
+        volar(&dir, &[&STALL[..], &[alphas, &held], more].concat())
+    };
+    let (_, plain, plain_err) = of("elevator", &[]);
+    let head: Vec<&str> = plain.lines().next().unwrap().split(',').collect();
+    let at =
+        ["alpha", "CL", "trim(elevator)"].map(|name| head.iter().position(|h| *h == name).unwrap());
+    let rows: Vec<[f64; 3]> = (plain.lines().skip(1).map(numbers))
+        .map(|r| at.map(|k| r[k]))
+        .collect();
+    let trims: Vec<f64> = rows.iter().map(|r| r[2]).collect();
+    assert!(trims.windows(2).all(|w| w[0] > w[1]), "{trims:?}");
+    let mut seen = [0; 4];
+    for (least, most) in [
+        (-25.0, 15.0),
+        (-5.0, 20.0),
+        (-60.0, 60.0),
+        (-10.0, 0.0),
+        (-3.0, 2.0),
+        (20.0, 30.0),
+        // A stop is still held.
+        (trims[7], trims[2]),
+    ] {
+        let given = format!("elevator={least}:{most}");
+        let (code, csv, err) = of(&given, &[]);
+        assert_eq!((code, &csv), (Some(0), &plain), "{given}");
+        let said: Vec<&str> = err.lines().filter(|l| !plain_err.contains(l)).collect();
+        let [said] = said[..] else {
+            panic!("{given}: {err}")
+        };
+        let within: Vec<&[f64; 3]> = (rows.iter())
+            .filter(|r| least <= r[2] && r[2] <= most)
+            .collect();
+        let (_, json, _) = of(&given, &["--json"]);
+        let v: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["cm_zero"], "elevator");
+        let stops = &v["stops"];
+        let number = |key: &str| stops.pointer(key).and_then(Value::as_f64);
+        assert_eq!([number("/min"), number("/max")], [Some(least), Some(most)]);
+        let stated = format!("its stops at {least} and {most} deg");
+        let Some(top) = within.iter().max_by(|a, b| a[1].total_cmp(&b[1])) else {
+            let words = format!("at no angle given does elevator hold the moment within {stated}");
+            assert_eq!(said, format!("volar stall: {words}"));
+            for key in ["CLmax", "from", "to"] {
+                assert!(stops[key].is_null() && stops.get(key).is_some(), "{key}");
+            }
+            seen[0] += 1;
+            continue;
+        };
+        let (from, to) = (within[0][0], within[within.len() - 1][0]);
+        let angles = match within.len() {
+            1 => format!("at alpha {from:.4} deg"),
+            11 => "at every angle given".to_string(),
+            _ => format!("from alpha {from:.4} to {to:.4} deg"),
+        };
+        seen[if within.len() == 1 {
+            1
+        } else {
+            2 + usize::from(within.len() == 11)
+        }] += 1;
+        assert_eq!(
+            said,
+            format!(
+                "volar stall: elevator stays within {stated} {angles}; the largest CL that it \
+                 holds there is {:.5} at alpha {:.4} deg",
+                top[1], top[0]
+            )
+        );
+        assert_eq!(number("/CLmax/CL"), Some(top[1]));
+        assert!((number("/CLmax/alpha").unwrap() - top[0]).abs() < 1e-9);
+        assert_eq!([number("/from"), number("/to")], [Some(from), Some(to)]);
+    }
+    assert!(seen.iter().all(|n| *n > 0), "{seen:?}");
+    // Without stops nothing is said of them.
+    let v: Value = serde_json::from_str(&of("elevator", &["--json"]).1).unwrap();
+    assert!(v.get("stops").is_none() && !plain_err.contains("stops"));
+
+    // Each place its own, as alone.
+    let given = "elevator=-10:15";
+    let list = of(given, &["--cg=0.2,0.5", "--json"]);
+    let all: Value = serde_json::from_str(&list.1).unwrap();
+    let words = of(given, &["--cg=0.2,0.5"]).2;
+    let mut last = Vec::new();
+    for (k, place) in ["0.2", "0.5"].iter().enumerate() {
+        let cg = format!("--cg={place}");
+        let one: Value = serde_json::from_str(&of(given, &[&cg, "--json"]).1).unwrap();
+        assert!(one["stops"].is_object());
+        assert_eq!(all["places"][k]["stops"], one["stops"], "{place}");
+        last.push(one["stops"]["to"].as_f64().unwrap());
+        let line = words
+            .lines()
+            .find(|l| l.contains(&format!("X_cg {place}: ")));
+        assert!(
+            line.unwrap()
+                .contains("; elevator stays within its stops at -10 and 15 deg")
+        );
+    }
+    // The foremost place runs out of elevator first.
+    assert!(last[0] < last[1], "{last:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn the_refusals() {
     let dir = scratch("refusals");
@@ -373,6 +483,26 @@ fn the_refusals() {
         (
             &["--cm-zero=elevator", "--control=elevator=2"],
             "--cm-zero elevator: --control sets the deflection of elevator",
+        ),
+        (
+            &["--cm-zero=elevatr=-5:5"],
+            "--cm-zero elevatr: test.avl has no control named \"elevatr\" (its controls: flap, \
+             aileron, elevator, rudder); did you mean `elevator`?",
+        ),
+        (
+            &["--cm-zero=elevator=-25"],
+            "--cm-zero elevator=-25: the stops must be MIN:MAX, two deflections in degrees, as in \
+             elevator=-25:15",
+        ),
+        (
+            &["--cm-zero=elevator=15:-25"],
+            "--cm-zero elevator=15:-25: the stops must be MIN:MAX, two deflections in degrees, as \
+             in elevator=-25:15",
+        ),
+        (
+            &["--cm-zero=elevator=-inf:15"],
+            "--cm-zero elevator=-inf:15: the stops must be MIN:MAX, two deflections in degrees, as \
+             in elevator=-25:15",
         ),
         (
             &["--cm-zero=flap", "--control=flap=0,5"],

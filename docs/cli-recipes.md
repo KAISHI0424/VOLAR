@@ -2178,7 +2178,8 @@ goes with 1 / √`CL`. Take the stall speed from the foremost loading. With
 
 Look at the elevator too. At the foremost place the largest lift takes -11.9
 degrees. If it stops at -10, the elevator and not the stall sets the least speed:
-the last row it can hold is 8 degrees, at a `CL` of 1.115.
+the last row it can hold is 8 degrees, at a `CL` of 1.115. `--cm-zero
+elevator=-10:15` gives the command both stops, and it names that row itself.
 
 ## What happens far past the stall?
 

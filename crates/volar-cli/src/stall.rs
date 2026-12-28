@@ -54,7 +54,7 @@ pub struct State<'a> {
     /// at, at every angle.
     pub autorotation: bool,
     /// `--cm-zero CONTROL` (T3448): the control that holds the pitching moment
-    /// at zero at every angle.
+    /// at zero at every angle, with its stops if they are given (T3480).
     pub cm_zero: Option<&'a str>,
     /// `--cg LIST` (T3453): the center of gravity's x, in the file's lengths,
     /// or several (T3455); empty without the option.
@@ -62,6 +62,32 @@ pub struct State<'a> {
     /// `--extend-polars` (T3461): the polars that end past stall go on to 90
     /// degrees.
     pub extend_polars: bool,
+}
+
+/// A control's least and largest deflection, degrees.
+type Stops = (f64, f64);
+
+/// `--cm-zero`'s control in `given`, and its stops (T3480): `NAME`, one of
+/// `names`, or `NAME=MIN:MAX`, two deflections in degrees.
+fn control_and_stops<'a>(
+    given: &'a str,
+    names: &[&str],
+) -> Result<(&'a str, Option<Stops>), String> {
+    let Some((name, range)) = given.rsplit_once('=').filter(|_| !names.contains(&given)) else {
+        return Ok((given, None));
+    };
+    let ends = range.split_once(':').map(|(a, b)| [a, b].map(str::parse));
+    match ends {
+        Some([Ok(least), Ok(most)])
+            if f64::is_finite(least) && least < most && most.is_finite() =>
+        {
+            Ok((name, Some((least, most))))
+        }
+        _ => Err(format!(
+            "--cm-zero {given}: the stops must be MIN:MAX, two deflections in degrees, as in \
+             {name}=-25:15"
+        )),
+    }
 }
 
 /// Runs `volar stall`: the table (or JSON) on stdout or into `output`, the
@@ -187,7 +213,12 @@ fn table(
             )));
         }
     }
-    let cm_zero = match state.cm_zero {
+    let (cm_zero_name, stops) = match state.cm_zero.map(|given| control_and_stops(given, &names)) {
+        None => (None, None),
+        Some(Ok((name, stops))) => (Some(name), stops),
+        Some(Err(why)) => return Err(Some(why)),
+    };
+    let cm_zero = match cm_zero_name {
         None => None,
         Some(wanted) => {
             let Some(i) = names.iter().position(|c| *c == wanted) else {
@@ -295,6 +326,9 @@ fn table(
                 cm_zero,
             },
         )?;
+        if let Some(trimmed) = &mut table.trimmed {
+            trimmed.stops = stops;
+        }
         if extended.is_some() {
             let own = (&polars.span, &polars.flaps[..]);
             let at = (point.mach, &point.delcon[..]);
@@ -334,7 +368,7 @@ fn table(
         if let ([x], None) = (state.x_cg, places) {
             v["X_cg"] = number(*x);
         }
-        if let Some(control) = state.cm_zero {
+        if let Some(control) = cm_zero_name {
             v["cm_zero"] = control.into();
         }
         if let Some(extended) = &extended {

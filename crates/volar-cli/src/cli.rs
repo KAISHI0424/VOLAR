@@ -2247,8 +2247,10 @@ pub enum Command {
         /// case's reference point) at zero at every angle, instead of staying
         /// at its deflection: the largest CL is then one that the airplane
         /// can hold. The deflection is the column trim(CONTROL); an angle
-        /// where none up to 60 degrees does it has a message
-        #[arg(long, value_name = "CONTROL")]
+        /// where none up to 60 degrees does it has a message. With the
+        /// control's stops, as in elevator=-25:15 (degrees), a line also
+        /// tells the angles that it holds within them and the largest CL there
+        #[arg(long, value_name = "CONTROL[=MIN:MAX]")]
         cm_zero: Option<String>,
         /// Put the center of gravity at this x (in the .avl file's lengths),
         /// as the run case's X_cg does, for the trim, the moments and

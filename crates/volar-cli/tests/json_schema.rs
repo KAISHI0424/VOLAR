@@ -2839,11 +2839,14 @@ fn stall_output() {
     assert!(check_against(&bad, &s).is_some());
     // T3448: the two keys of --cm-zero, also with several deflections.
     let trimmed = |more: &[&str]| {
+        let own = more.iter().any(|m| m.starts_with("--cm-zero"));
+        let held = ["--cm-zero=elevator"];
         let out = Command::cargo_bin("volar")
             .unwrap()
             .current_dir(&dir)
             .args(["stall", "test.avl", "--polars", "stall.polars", "--json"])
-            .args(["--alpha", "0,60", "--cm-zero", "elevator"])
+            .args(["--alpha", "0,60"])
+            .args(&held[usize::from(own)..])
             .args(more)
             .output()
             .unwrap();
@@ -2906,6 +2909,16 @@ fn stall_output() {
                 *strips = json!([0]);
                 assert!(check_against(&wrong, &s).is_some(), "{at}");
             }
+        }
+    }
+    // T3480: the stops of the control that holds the moment, one that it never
+    // stays within, and each place its own.
+    for more in [&[][..], &["--cg=0.2,0.3"]] {
+        for stops in ["--cm-zero=elevator=-5:15", "--cm-zero=elevator=40:50"] {
+            let v = trimmed(&[&[stops], more].concat());
+            let of = v.pointer("/places/1").unwrap_or(&v);
+            assert_eq!(of["stops"]["CLmax"].is_null(), stops.ends_with("40:50"));
+            assert_eq!(check_against(&v, &s), None, "{stops}");
         }
     }
     // T3473: the peak at the stall, in each kind of table.

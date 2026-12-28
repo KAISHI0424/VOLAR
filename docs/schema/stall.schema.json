@@ -74,6 +74,9 @@
     "first_peak": {
       "$ref": "#/$defs/first_peak"
     },
+    "stops": {
+      "$ref": "#/$defs/stops"
+    },
     "onset": {
       "$ref": "#/$defs/onset"
     },
@@ -487,6 +490,51 @@
         "$ref": "#/$defs/point"
       }
     },
+    "stops": {
+      "description": "Only with --cm-zero CONTROL=MIN:MAX (T3480): what the control that holds the moment does between its stops, in degrees",
+      "type": "object",
+      "properties": {
+        "min": {
+          "$ref": "#/$defs/number"
+        },
+        "max": {
+          "$ref": "#/$defs/number"
+        },
+        "CLmax": {
+          "$ref": "#/$defs/CLmax"
+        },
+        "from": {
+          "description": "The first of the angles about that CLmax, each beside the next, at which the control stays within its stops; null when it does at none",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to": {
+          "description": "The last of them",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "min",
+        "max",
+        "CLmax",
+        "from",
+        "to"
+      ],
+      "additionalProperties": false
+    },
     "first_peak": {
       "description": "Only where the lift climbs past its peak at the stall again (T3473): that peak, the largest CL before the first fall of a twentieth as alpha grows",
       "type": "object",
@@ -618,6 +666,9 @@
         "first_peak": {
           "$ref": "#/$defs/first_peak"
         },
+        "stops": {
+          "$ref": "#/$defs/stops"
+        },
         "onset": {
           "$ref": "#/$defs/onset"
         },
@@ -678,6 +729,9 @@
         },
         "first_peak": {
           "$ref": "#/$defs/first_peak"
+        },
+        "stops": {
+          "$ref": "#/$defs/stops"
         },
         "onset": {
           "$ref": "#/$defs/onset"
