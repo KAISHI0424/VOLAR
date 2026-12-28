@@ -2270,7 +2270,8 @@ pub enum Command {
         /// climbs again past it) in steps of 0.05 deg about where the angles
         /// have it, so that it hardly depends on their step; the rows stay
         /// those of --alpha, and the number comes on stderr, in --json and in
-        /// the tables over deflections or --cg
+        /// the tables over deflections or --cg. With the stops of --cm-zero
+        /// also the largest CL that the control holds between them
         #[arg(long)]
         refine: bool,
         /// Write the table (or the JSON) into this file instead of standard

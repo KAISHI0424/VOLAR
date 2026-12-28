@@ -1,6 +1,8 @@
 //! T3487: `volar stall --refine`, the largest lift (or the first peak) in
 //! steps of 0.05 deg: the same whatever the step of the angles, bit for bit
-//! what a sweep over the fine angles finds, and nothing else moves.
+//! what a sweep over the fine angles finds, and nothing else moves. With a
+//! control's stops the largest lift that it holds between them too, to 0.01 deg
+//! where a stop is what ends it (T3491).
 
 use std::path::{Path, PathBuf};
 
@@ -286,5 +288,97 @@ fn one_angle_has_nothing_between() {
     let (out, _) = stall(&d, &[&refine[..], &["--json"]].concat());
     let v: Value = serde_json::from_str(&out).unwrap();
     assert!(v.get("refined").is_none());
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// T3491: with the stops of the control that holds the moment, the largest
+/// lift between them is found to a hundredth of a degree whatever the step of
+/// the angles: it is the largest of the states of a sweep in steps of 0.01 deg
+/// whose deflection is between them. The rest of the JSON is the one without
+/// the option, but for `refined`, which the stops leave as it is.
+#[test]
+fn the_largest_lift_within_the_stops() {
+    let d = scratch("stops");
+    let base = ["test.avl", "-q", "--polars=stall.polars", "--json"];
+    let json = |more: &[&str]| -> Value {
+        let (out, _) = stall(&d, &[&base[..], more].concat());
+        serde_json::from_str(&out).unwrap()
+    };
+    // The lift and the deflection every 0.01 deg from 7 to 12.
+    let hundredths = |cg: &[&str]| -> Vec<[f64; 3]> {
+        let v = json(&[&["--alpha=7:12:501", "--cm-zero=elevator"], cg].concat());
+        let points = v["points"].as_array().unwrap();
+        let of = |p: &Value| ["/alpha", "/CL", "/trim"].map(|at| number(p, at));
+        points.iter().map(of).collect()
+    };
+    let (home, moved): (&[&str], &[&str]) = (&[], &["--cg=0.2"]);
+    let rows = [(home, hundredths(home)), (moved, hundredths(moved))];
+    // The place, the stops, whether they take the peak of all states, and the
+    // angle.
+    let cases = [
+        (moved, [-10.0, 15.0], true),
+        (home, [3.0, 15.0], true),
+        (home, [-25.0, -1.0], true),
+        (home, [-25.0, 15.0], false),
+    ];
+    for (cg, [least, most], cut) in cases {
+        let held = format!("--cm-zero=elevator={least}:{most}");
+        let (_, rows) = rows.iter().find(|r| r.0 == cg).unwrap();
+        let within = rows.iter().filter(|r| least <= r[2] && r[2] <= most);
+        let top = within.max_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
+        for steps in ["0:20:11", "0:20:41", "0,4,8.5,13,14,15.5"] {
+            let steps = format!("--alpha={steps}");
+            let args = [&[&*steps, &*held], cg].concat();
+            let (was, mut v) = (json(&args), json(&[&args[..], &["--refine"]].concat()));
+            let whole = v.as_object_mut().unwrap().remove("refined").unwrap();
+            let stops = v["stops"].as_object_mut().unwrap();
+            let r = stops.remove("refined").unwrap();
+            assert_eq!(v, was, "{args:?}");
+            let [at, cl, trim] = ["/alpha", "/CL", "/trim"].map(|key| number(&r, key));
+            assert!(least <= trim && trim <= most, "{args:?}: {r}");
+            assert_eq!(r["of"], "CLmax");
+            assert!(number(&r, "/from") < at && at < number(&r, "/to"), "{r}");
+            assert!(cl >= number(&was, "/stops/CLmax/CL") - 1e-9, "{r}");
+            if cut {
+                // A stop ends it, and the state is that of the sweep.
+                for (found, own) in [at, cl, trim].iter().zip(top) {
+                    assert!((found - own).abs() < 1e-7, "{args:?}: {r}, {top:?}");
+                }
+                assert!((trim - least).min(most - trim) < 0.04, "{args:?}: {r}");
+                assert!(cl < number(&whole, "/CL") - 1e-3, "{r}, {whole}");
+            } else {
+                assert_eq!(r, whole, "{args:?}");
+                assert!((cl - top[1]).abs() < 2e-6, "{args:?}: {r}, {top:?}");
+            }
+        }
+    }
+    // The line on stderr, after the stops' own.
+    let args = [
+        "test.avl",
+        "--polars=stall.polars",
+        "--alpha=0:20:11",
+        moved[0],
+    ];
+    let held = "--cm-zero=elevator=-10:15";
+    let (_, err) = stall(&d, &[&args[..], &[held, "--refine"]].concat());
+    let lines: Vec<&str> = err.lines().collect();
+    let k = lines
+        .iter()
+        .position(|l| l.contains(" stays within its stops "));
+    assert_eq!(
+        lines[k.unwrap() + 1],
+        "volar stall: in steps of 0.05 deg from alpha 6.0000 to 10.0000 deg, and of 0.01 to a \
+         stop, the largest CL that elevator holds within its stops is 1.12816 at 8.9400 deg, \
+         held by elevator -9.9855 deg"
+    );
+    // Stops that the control is between at no angle given.
+    let none = ["--alpha=0:20:5", "--cm-zero=elevator=20:30", "--refine"];
+    let v = json(&none);
+    assert!(v["stops"]["CLmax"].is_null() && v["stops"].get("refined").is_none());
+    let (_, err) = stall(
+        &d,
+        &[&["test.avl", "--polars=stall.polars"], &none[..]].concat(),
+    );
+    assert!(!err.contains("holds within its stops"), "{err}");
     let _ = std::fs::remove_dir_all(d);
 }

@@ -37,8 +37,13 @@ pub const ONSET_TOLERANCE: f64 = 0.01;
 /// `--refine` (T3487): so many angles to a degree about the largest lift.
 pub const REFINED_PER_DEGREE: f64 = 20.0;
 
+/// `--refine` with stops (T3491): so many angles to a degree between the last
+/// one that the control holds and the next, where it reaches a stop.
+pub const STOPS_PER_DEGREE: f64 = 100.0;
+
 /// The largest lift, or the first peak where there is one, in steps of 0.05
 /// degrees (T3487): [`StallTable::fine_angles`] solved as a sweep of their own.
+/// Or the largest one that a control holds between its stops (T3491).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Refined {
     /// The largest `CL` of these states and its angle (radians).
@@ -52,6 +57,35 @@ pub struct Refined {
     /// Whether a strip is stalled at the first of them already (T3490): these
     /// states then depend on it, and a larger lift may come before it.
     pub stalled: bool,
+}
+
+impl Refined {
+    /// The end of its line on stderr where [`Self::stalled`].
+    fn late(&self) -> &'static str {
+        if self.stalled {
+            " (strips are stalled at the first of these already: give smaller angles too)"
+        } else {
+            ""
+        }
+    }
+
+    /// Its JSON, angles in degrees.
+    fn json(&self) -> Value {
+        let mut v = json!({
+            "of": if self.first { "first_peak" } else { "CLmax" },
+            "CL": number(self.clmax.0),
+            "alpha": number(self.clmax.1.to_degrees()),
+            "from": number(self.range.0.to_degrees()),
+            "to": number(self.range.1.to_degrees()),
+        });
+        if let Some(trim) = self.trim {
+            v["trim"] = number(trim);
+        }
+        if self.stalled {
+            v["from_stalled"] = json!(true);
+        }
+        v
+    }
 }
 
 /// The table's columns.
@@ -81,7 +115,7 @@ pub fn trim_column(name: &str) -> String {
 }
 
 /// What a table has at every angle besides the lift curve.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct StallWanted {
     /// The roll damping and the controls' rolling moments (T3010).
     pub damping: bool,
@@ -90,7 +124,11 @@ pub struct StallWanted {
     /// The control (from 0) that holds the pitching moment at zero at every
     /// angle instead of staying at the state's deflection (T3448).
     pub cm_zero: Option<usize>,
-    /// The largest lift in steps of 0.05 degrees too (T3487).
+    /// Its stops (degrees), the least and the largest deflection that it has
+    /// (T3480).
+    pub stops: Option<(f64, f64)>,
+    /// The largest lift in steps of 0.05 degrees too (T3487), and with the
+    /// stops the largest one between them (T3491).
     pub refine: bool,
 }
 
@@ -105,6 +143,10 @@ pub struct Trimmed {
     /// Its stops (degrees), the least and the largest deflection that it has,
     /// where they are given (T3480).
     pub stops: Option<(f64, f64)>,
+    /// With [`StallWanted::refine`] the largest lift between them in fine
+    /// steps (T3491); `None` without stops, or where no state given is held
+    /// between them.
+    pub refined: Option<Refined>,
 }
 
 /// What the control that holds the moment does between its stops (T3480).
@@ -355,7 +397,8 @@ pub fn stall_table(
         let trimmed = Trimmed {
             control: names[control].to_string(),
             deflections: found.deflections,
-            stops: None,
+            stops: wanted.stops,
+            refined: None,
         };
         let own = found.sections;
         (found.sweep, found.onset, Some((control, trimmed, own)))
@@ -483,39 +526,109 @@ pub fn stall_table(
         trimmed,
         own_ends: None,
     };
-    let fine = wanted.refine.then(|| table.fine_angles()).flatten();
-    if let Some(fine) = fine {
+    if !wanted.refine {
+        return Ok(table);
+    }
+    // The lift and the deflection at each of the `fine` angles.
+    let solved = |fine: &[f64]| -> Vec<FineState> {
         let of = &table.sections[..];
         let (sweep, trims) = match &held {
             Some(held) => {
                 let found =
-                    stall_sweep_held(prep, mesh, &camber, point, &fine, of, opts, held, tolerance);
+                    stall_sweep_held(prep, mesh, &camber, point, fine, of, opts, held, tolerance);
                 (found.sweep, found.deflections)
             }
             None => {
-                let sweep = stall_sweep(prep, mesh, &camber, point, &fine, of, opts);
+                let sweep = stall_sweep(prep, mesh, &camber, point, fine, of, opts);
                 (sweep, vec![None; fine.len()])
             }
         };
-        let mut most: Option<(f64, f64, Option<f64>)> = None;
-        for (p, trim) in sweep.points.iter().zip(trims) {
-            if let Ok(d) = &p.solution {
-                let cl = airplane_lift((file, mesh), &d.cl);
-                if most.is_none_or(|(most, ..)| cl > most) {
-                    most = Some((cl, p.alpha, trim));
-                }
-            }
-        }
-        table.refined = most.map(|(cl, alpha, trim)| Refined {
-            clmax: (cl, alpha),
-            first: table.first_peak.is_some(),
-            trim,
+        let states = sweep.points.iter().zip(trims);
+        let states = states.map(|(p, trim)| {
+            let cl = p.solution.as_ref().ok();
+            (cl.map(|d| airplane_lift((file, mesh), &d.cl)), trim)
+        });
+        states.collect()
+    };
+    let refined = |fine: &[f64], states: &[FineState], first: bool| {
+        let k = largest(states, |_| true)?;
+        Some(Refined {
+            clmax: (states[k].0?, fine[k]),
+            first,
+            trim: states[k].1,
             range: (fine[0], fine[fine.len() - 1]),
             stalled: !(0..alphas.len())
                 .any(|k| alphas[k] == fine[0] && table.stalled(k).is_some_and(|s| s.is_empty())),
-        });
+        })
+    };
+    let fine = table.fine_angles();
+    let states = fine.as_deref().map(&solved);
+    let whole = (fine.as_ref().zip(states.as_ref()))
+        .and_then(|(fine, states)| refined(fine, states, table.first_peak.is_some()));
+    // Between the stops, over angles that are often the same.
+    let within = wanted.stops.zip(table.fine_angles_within_stops());
+    let within = within.and_then(|((least, most), angles)| {
+        let between = |deg: f64| (least..=most).contains(&deg);
+        let mut states = match states {
+            Some(states) if fine.as_ref() == Some(&angles) => states,
+            _ => solved(&angles),
+        };
+        let past = |state: &FineState| state.1.is_some_and(|deg| !between(deg));
+        let k = largest(&states, |s| s.1.is_some_and(between))?;
+        let before = k > 0 && past(&states[k - 1]);
+        let after = k + 1 < states.len() && past(&states[k + 1]);
+        let mut finer = angles.clone();
+        if before || after {
+            finer.truncate(k);
+            if before {
+                finer.extend(between_angles(angles[k - 1], angles[k], STOPS_PER_DEGREE));
+            }
+            finer.push(angles[k]);
+            if after {
+                finer.extend(between_angles(angles[k], angles[k + 1], STOPS_PER_DEGREE));
+                finer.push(angles[k + 1]);
+            }
+            states = solved(&finer);
+        }
+        // A state past a stop has no lift that counts.
+        for (cl, trim) in &mut states {
+            *cl = cl.filter(|_| trim.is_some_and(between));
+        }
+        let mut found = refined(&finer, &states, false)?;
+        found.range.1 = angles[angles.len() - 1];
+        Some(found)
+    });
+    table.refined = whole;
+    if let Some(trimmed) = &mut table.trimmed {
+        trimmed.refined = within;
     }
     Ok(table)
+}
+
+/// The lift coefficient of a state of a fine sweep, `None` where it did not
+/// solve, and the deflection (degrees) of the control that holds the moment.
+type FineState = (Option<f64>, Option<f64>);
+
+/// The first of `states` with the largest lift among those that `counts`.
+fn largest(states: &[FineState], counts: impl Fn(&FineState) -> bool) -> Option<usize> {
+    let mut top: Option<(usize, f64)> = None;
+    for (k, state) in states.iter().enumerate() {
+        if let Some(cl) = state.0.filter(|_| counts(state))
+            && top.is_none_or(|(_, most)| cl > most)
+        {
+            top = Some((k, cl));
+        }
+    }
+    top.map(|(k, _)| k)
+}
+
+/// The angles (radians) between `from` and `to` that are whole multiples of a
+/// `per_degree`th of a degree, without the ends.
+fn between_angles(from: f64, to: f64, per_degree: f64) -> Vec<f64> {
+    let step = |a: f64| a.to_degrees() * per_degree;
+    let between = (step(from) + 1e-9).floor() as i64 + 1..(step(to) - 1e-9).ceil() as i64;
+    let between = between.map(|i| (i as f64 / per_degree).to_radians());
+    between.collect()
 }
 
 /// How far past the stall (radians, 5 deg) the lift has to pass its peak again
@@ -852,12 +965,8 @@ impl StallTable {
     /// (T3480).
     #[must_use]
     pub fn within_stops(&self) -> Option<Option<WithinStops>> {
-        let trimmed = self.trimmed.as_ref()?;
-        let (least, most) = trimmed.stops?;
-        let held = |k: usize| {
-            let at = trimmed.deflections[k]?;
-            (least..=most).contains(&at).then_some(self.cl[k]?)
-        };
+        self.trimmed.as_ref()?.stops?;
+        let held = |k: usize| self.held_lift(k);
         let mut top: Option<(usize, f64)> = None;
         for k in 0..self.cl.len() {
             if let Some(cl) = held(k)
@@ -874,6 +983,15 @@ impl StallTable {
                 states: (first.unwrap_or(k), last.unwrap_or(k)),
             }
         }))
+    }
+
+    /// The lift coefficient of the state `k` (from 0) if the control holds it
+    /// between its stops.
+    fn held_lift(&self, k: usize) -> Option<f64> {
+        let trimmed = self.trimmed.as_ref()?;
+        let (least, most) = trimmed.stops?;
+        let at = trimmed.deflections[k]?;
+        (least..=most).contains(&at).then_some(self.cl[k]?)
     }
 
     /// [`Self::within_stops`] in words, for stderr.
@@ -911,6 +1029,25 @@ impl StallTable {
     #[must_use]
     pub fn fine_angles(&self) -> Option<Vec<f64>> {
         let (_, peak) = self.first_peak.or(self.clmax)?;
+        self.fine_about(peak, None)
+    }
+
+    /// [`Self::fine_angles`] about the largest lift that the control holds
+    /// between its stops (T3491), but up to the next angle given where it does
+    /// not hold the moment so there, however far that is: the control reaches
+    /// a stop between the two. `None` without stops or such a state.
+    #[must_use]
+    pub fn fine_angles_within_stops(&self) -> Option<Vec<f64>> {
+        let (_, peak) = self.within_stops()??.clmax;
+        let given = self.sweep.points.iter().map(|p| p.alpha).enumerate();
+        let past = given.filter(|(_, a)| *a > peak);
+        let next = past.min_by(|a, b| a.1.total_cmp(&b.1));
+        let next = next.filter(|(k, _)| self.held_lift(*k).is_none());
+        self.fine_about(peak, next.map(|(_, a)| a))
+    }
+
+    /// The angles of [`Self::fine_angles`] about `peak`, or up to `until`.
+    fn fine_about(&self, peak: f64, until: Option<f64>) -> Option<Vec<f64>> {
         let given = || self.sweep.points.iter().map(|p| p.alpha);
         let below = |whole: bool| {
             let states = given().enumerate().filter(move |(k, a)| {
@@ -924,13 +1061,11 @@ impl StallTable {
         let past = given().filter(|a| *a >= peak + 1f64.to_radians() - 1e-12);
         let to = past.reduce(f64::min);
         let to = to.or_else(|| given().reduce(f64::max))?;
-        let to = to.min(peak + 5f64.to_radians());
+        let to = until.unwrap_or(to.min(peak + 5f64.to_radians()));
         if from >= to {
             return None;
         }
-        let step = |a: f64| a.to_degrees() * REFINED_PER_DEGREE;
-        let between = (step(from) + 1e-9).floor() as i64 + 1..(step(to) - 1e-9).ceil() as i64;
-        let between = between.map(|i| (i as f64 / REFINED_PER_DEGREE).to_radians());
+        let between = between_angles(from, to, REFINED_PER_DEGREE);
         Some([from].into_iter().chain(between).chain([to]).collect())
     }
 
@@ -975,11 +1110,7 @@ impl StallTable {
             let trim = (self.trimmed.as_ref().zip(r.trim)).map_or(String::new(), |(t, deg)| {
                 format!(", held by {} {deg:.4} deg", t.control)
             });
-            let late = if r.stalled {
-                " (strips are stalled at the first of these already: give smaller angles too)"
-            } else {
-                ""
-            };
+            let late = r.late();
             format!(
                 "in steps of 0.05 deg from alpha {:.4} to {:.4} deg the {what} is {:.5} at \
                  {:.4} deg{trim}{late}",
@@ -1017,6 +1148,21 @@ impl StallTable {
             _ => "no strip stalls at the angles given".to_string(),
         });
         out.extend(self.stops_line());
+        out.extend(self.trimmed.as_ref().and_then(|t| {
+            let r = t.refined?;
+            let name = &t.control;
+            Some(format!(
+                "in steps of 0.05 deg from alpha {:.4} to {:.4} deg, and of 0.01 to a stop, the \
+                 largest CL that {name} holds within its stops is {:.5} at {:.4} deg, held by \
+                 {name} {:.4} deg{}",
+                r.range.0.to_degrees(),
+                r.range.1.to_degrees(),
+                r.clmax.0,
+                r.clmax.1.to_degrees(),
+                r.trim?,
+                r.late()
+            ))
+        }));
         out.extend(self.made_up_line());
         out
     }
@@ -1134,19 +1280,7 @@ impl StallTable {
             }),
         });
         if let Some(r) = self.refined {
-            v["refined"] = json!({
-                "of": if r.first { "first_peak" } else { "CLmax" },
-                "CL": number(r.clmax.0),
-                "alpha": number(r.clmax.1.to_degrees()),
-                "from": number(r.range.0.to_degrees()),
-                "to": number(r.range.1.to_degrees()),
-            });
-            if let Some(trim) = r.trim {
-                v["refined"]["trim"] = number(trim);
-            }
-            if r.stalled {
-                v["refined"]["from_stalled"] = json!(true);
-            }
+            v["refined"] = r.json();
         }
         if let Some(end) = self.clmax_at_end() {
             v["CLmax_at_end"] = end.into();
@@ -1168,6 +1302,9 @@ impl StallTable {
                 "from": within.map(|w| of(w.states.0)),
                 "to": within.map(|w| of(w.states.1)),
             });
+            if let Some(r) = self.trimmed.as_ref().and_then(|t| t.refined) {
+                v["stops"]["refined"] = r.json();
+            }
         }
         if self.spins.is_some() {
             v["autorotation_from"] = json!(self.rolls_from().map(|k| number(alphas[k])));

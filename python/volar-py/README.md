@@ -359,7 +359,7 @@ with its stops, `cm_zero=("elevator", -25, 15)`, the program's `stops`;
 polars on to 90 degrees, as `--extend-polars` does; `made_up` then counts the
 strips past their own polar's end. `refine=True` finds the largest lift between
 the angles, as `--refine` does (`refined`), so that it no longer depends on their
-step.
+step, and with stops the largest one between them (`refined` in `stops`).
 With several deflections of one control, `controls={"flap": [0, 10, 20]}`, each
 row is a deflection: the largest lift `CLmax` and its angle `alpha_CLmax`, the
 angle `alpha_stall` where stall starts and the `strip` it starts on, as `volar

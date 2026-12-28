@@ -7309,9 +7309,16 @@ def test_the_stops_of_the_control_that_holds_the_moment(tmp_path, monkeypatch):
         assert list(places)[-1] == "stops" and "stops" not in polar(cg=[0.2, 0.5], cm_zero="elevator")
         want = [row["stops"] for row in printed("-10:15", "--cg=0.2,0.5")["places"]]
         assert places["stops"] == want and want[0]["to"] < want[1]["to"]
+        want_at_02 = want[0]
         flaps = polar(controls={"flap": [0, 10]}, **held)
         want = [row["stops"] for row in printed("-10:15", "--control=flap=0,10")["deflections"]]
         assert flaps["stops"] == want and want[0] != want[1]
+        # T3491: with `refine` the largest lift between them in fine steps too.
+        fine = polar(cg=0.2, refine=True, **held)["stops"]
+        assert fine == printed("-10:15", "--cg=0.2", "--refine")["stops"]
+        peak = fine.pop("refined")
+        assert fine == want_at_02 and peak["CL"] > fine["CLmax"]["CL"] and -10 <= peak["trim"] < -9.9
+        assert "refined" not in polar(cm_zero=("elevator", 40, 50), refine=True)["stops"]
         # T3483: the same as columns, NaN where no angle is between the stops.
         for table in (places, flaps):
             columns = [table["CLmax_stops"].tolist(), table["alpha_CLmax_stops"].tolist()]

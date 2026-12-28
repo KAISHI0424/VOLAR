@@ -974,12 +974,12 @@ impl Prepared {
             damping,
             autorotation,
             cm_zero,
+            stops,
             refine,
         };
-        let (mut table, critical) = stall_table(
+        let (table, critical) = stall_table(
             py, m, prep, self.case, &point, &alphas, &polars, &args, wanted,
         )?;
-        set_stops(&mut table, stops);
         let d = stall_dict(py, &table)?;
         roll_items(py, &d, &table)?;
         if let Some(stops) = stops_dict(py, &table, |a| a, &alphas)? {
@@ -1516,7 +1516,7 @@ fn stall_deflections<'py>(
     args.extend(py, &mut polars, &head)?;
     let radians: Vec<f64> = alphas.iter().map(|a| a.to_radians()).collect();
     let sweep = |prepared: &RustPrepared, point: &OperatingPoint| {
-        let mut table = volar_cli::stall_table::stall_table(
+        volar_cli::stall_table::stall_table(
             prepared,
             (&m.case.avl, &m.mesh),
             (&polars.span, &polars.flaps),
@@ -1525,12 +1525,11 @@ fn stall_deflections<'py>(
             &radians,
             StallWanted {
                 cm_zero,
+                stops,
                 refine: args.refined,
                 ..StallWanted::default()
             },
-        )?;
-        set_stops(&mut table, stops);
-        Ok(table)
+        )
     };
     let all = py.detach(|| match rows {
         StallRows::Control(control, deflections) => {
@@ -1653,13 +1652,6 @@ fn held_control(
     Ok((Some(index), stops))
 }
 
-/// `stops` (degrees) as those of the control that holds the moment in `table`.
-fn set_stops(table: &mut volar_cli::stall_table::StallTable, stops: Option<(f64, f64)>) {
-    if let Some(trimmed) = &mut table.trimmed {
-        trimmed.stops = stops;
-    }
-}
-
 /// What the control that holds the moment does between its stops, as `volar
 /// stall --json` has it (T3480), or `None` without stops. `angle` turns the
 /// largest lift's angle from radians to the unit of `alphas`, the angles given.
@@ -1685,6 +1677,9 @@ fn stops_dict<'py>(
     d.set_item("CLmax", clmax.transpose()?)?;
     d.set_item("from", within.map(|w| alphas[w.states.0]))?;
     d.set_item("to", within.map(|w| alphas[w.states.1]))?;
+    if let Some(r) = table.trimmed.as_ref().and_then(|t| t.refined) {
+        d.set_item("refined", peak_dict(py, &r, &angle)?)?;
+    }
     Ok(Some(d))
 }
 
@@ -1696,9 +1691,16 @@ fn refined_dict<'py>(
     table: &volar_cli::stall_table::StallTable,
     angle: impl Fn(f64) -> f64,
 ) -> PyResult<Option<Bound<'py, PyDict>>> {
-    let Some(r) = table.refined else {
-        return Ok(None);
-    };
+    let peak = |r| peak_dict(py, &r, &angle);
+    table.refined.map(peak).transpose()
+}
+
+/// `r` as `volar stall --json` has it.
+fn peak_dict<'py>(
+    py: Python<'py>,
+    r: &volar_cli::stall_table::Refined,
+    angle: impl Fn(f64) -> f64,
+) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     d.set_item("of", if r.first { "first_peak" } else { "CLmax" })?;
     d.set_item("CL", r.clmax.0)?;
@@ -1711,7 +1713,7 @@ fn refined_dict<'py>(
     if r.stalled {
         d.set_item("from_stalled", true)?;
     }
-    Ok(Some(d))
+    Ok(d)
 }
 
 /// With `cm_zero` the array `trim(NAME)` in `d`, with `damping` `Clp` and `Cl_d(NAME)` per control in `d`, and
@@ -3603,12 +3605,12 @@ fn stall_polar<'py>(
         damping,
         autorotation,
         cm_zero,
+        stops,
         refine,
     };
-    let (mut table, _) = stall_table(
+    let (table, _) = stall_table(
         py, m, &prepared, case, &point, &radians, &side, &args, wanted,
     )?;
-    set_stops(&mut table, stops);
     let points = &table.sweep.points;
     let d = PyDict::new(py);
     let lift = table.cl.iter().map(|c| c.unwrap_or(f64::NAN)).collect();

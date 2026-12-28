@@ -326,12 +326,10 @@ fn table(
                 damping: state.damping,
                 autorotation: state.autorotation,
                 cm_zero,
+                stops,
                 refine: state.refine,
             },
         )?;
-        if let Some(trimmed) = &mut table.trimmed {
-            trimmed.stops = stops;
-        }
         if extended.is_some() {
             let own = (&polars.span, &polars.flaps[..]);
             let at = (point.mach, &point.delcon[..]);

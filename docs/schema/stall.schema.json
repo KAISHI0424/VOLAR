@@ -530,6 +530,10 @@
               "type": "null"
             }
           ]
+        },
+        "refined": {
+          "description": "Only with --refine too (T3491): that CLmax looked for in steps of 0.05 degrees, and of 0.01 where the control reaches a stop",
+          "$ref": "#/$defs/refined"
         }
       },
       "required": [

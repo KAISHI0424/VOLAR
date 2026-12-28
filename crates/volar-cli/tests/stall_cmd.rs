@@ -1329,6 +1329,7 @@ fn the_force_options_do_not_apply() {
             damping: true,
             autorotation: true,
             cm_zero: None,
+            stops: None,
             refine: false,
         };
         let t = volar_cli::stall_table::stall_table(prep, of, polars, &re, &point, &alphas, all)
