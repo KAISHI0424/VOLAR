@@ -115,6 +115,7 @@ interface FormModule {
     rows: SensitivityRow[];
     failed: { path: string; error: string }[];
   };
+  meshLine(r: unknown): string;
   strongestTable(t: { columns: string[]; rows: SensitivityRow[]; failed: { path: string; error: string }[] }): {
     header: string[];
     rows: string[][];
@@ -2828,6 +2829,23 @@ test("T3408: numbers that twice the vortex counts change", async () => {
   const plain = f.strongestRows({ json: alone }, null, "CL");
   assert.ok(!plain.caption.includes("arrow"), plain.caption);
   assert.ok(plain.rows.every((r) => r.twice === null && r.apart?.every((a) => !a)));
+});
+
+test("T3429: the counts of what the mesh decides, in the program's words", async () => {
+  const f = await form();
+  const said = (numbers: number, signs: number, apart: number) =>
+    f.meshLine({ json: { mesh_decides: { numbers, signs, apart } } });
+  // The texts of the test `the_mesh_decides_counts` (volar-cli's sweep_sensitivities.rs).
+  const head = "At twice the vortex counts";
+  const tail = "those are the mesh's more than the airplane's.";
+  assert.strictEqual(said(8, 0, 0), `${head} all 8 numbers keep their sign and stay within a tenth.`);
+  assert.strictEqual(said(1, 0, 0), `${head} the number keeps its sign and stays within a tenth.`);
+  assert.strictEqual(said(1, 1, 0), `${head} 1 of 1 number changes sign and 0 more move by over a tenth; ${tail}`);
+  assert.strictEqual(said(9, 2, 1), `${head} 2 of 9 numbers change sign and 1 more moves by over a tenth; ${tail}`);
+  assert.strictEqual(said(9, 0, 3), `${head} 0 of 9 numbers change sign and 3 more move by over a tenth; ${tail}`);
+  for (const reply of [null, { error: "Cancelled." }, { json: { case: 1, columns: ["CL"], paths: [] } }]) {
+    assert.strictEqual(f.meshLine(reply), "");
+  }
 });
 
 test("T3378: the server's answer, as the program's JSON or why there is none", () => {

@@ -777,6 +777,7 @@ suite("sweep editor", () => {
     // T3408: at twice the vortex counts too, and no longer when it is not asked.
     const both = await press({ column: "CL", paths: ` ${swept}, Sref`, doubled: true });
     assert.ok(both.caption.includes("an arrow leads to the number at twice the vortex counts"), both.caption);
+    assert.match(both.mesh, /^At twice the vortex counts .* within a tenth\.$|^At twice the vortex counts \d+ of \d+ /);
     assert.deepStrictEqual(names(both), names(again));
     both.dimensions.forEach((d, k) => {
       assert.deepStrictEqual(d.changes, again.dimensions[k].changes);
@@ -785,6 +786,7 @@ suite("sweep editor", () => {
     assert.ok((await copied("copy-strongest"))[0].includes("\tdoubled(CL)\t"));
     const alone = await press({ column: "CL", paths: "Sref" });
     assert.strictEqual(alone.dimensions[0].twice, null);
+    assert.strictEqual(alone.mesh, "");
     const wrong = await press({ column: "CL", paths: "Nose.scale_y" });
     assert.ok(wrong.caption.startsWith("volar sweep: --sensitivities: "), wrong.caption);
     // A run that would take minutes ends at once.

@@ -1395,6 +1395,30 @@ export function sensitivityPaths(text) {
 }
 
 /**
+ * T3429: how many of the numbers of an answer at twice the vortex counts the
+ * mesh decides (`mesh_decides`), in the words of `volar sweep`'s note
+ * (`MeshDecides` in crates/volar-cli/src/sensitivities.rs); "" for an answer
+ * without them.
+ */
+export function meshLine(reply) {
+  const found = reply?.json?.mesh_decides;
+  if (!found) {
+    return "";
+  }
+  const { numbers, signs, apart } = found;
+  // The verb's ending: one thing `stays`, several `stay`.
+  const s = (n) => (n === 1 ? "s" : "");
+  if (signs + apart === 0) {
+    const kept = numbers === 1 ? "the number keeps its" : `all ${numbers} numbers keep their`;
+    return `At twice the vortex counts ${kept} sign and stay${s(numbers)} within a tenth.`;
+  }
+  return (
+    `At twice the vortex counts ${signs} of ${numbers} number${numbers === 1 ? "" : "s"} change${s(signs)} sign and ` +
+    `${apart} more move${s(apart)} by over a tenth; those are the mesh's more than the airplane's.`
+  );
+}
+
+/**
  * T2643, T3378: the answer to "Sensitivities" (`{json}`, what `volar sweep
  * FILE --sensitivities PATH,... --json` prints, or `{error}`) as a caption and
  * rows, sorted by the output `column` as `--sort COLUMN` does: each path, its

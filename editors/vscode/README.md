@@ -892,7 +892,8 @@ its buttons:
   **Copy** and **MD** copy every row, with the derivatives themselves.
   With **also at twice the mesh** it solves a mesh of twice the vortex counts
   too and writes a number that changes by more than a tenth as the first, an
-  arrow and the second: it is the mesh's more than the airplane's.
+  arrow and the second: it is the mesh's more than the airplane's. A line above
+  the table counts those numbers, and the ones that change sign.
   **Sweep this** adds one as a parameter, one percent either way. It solves the
   run case again for every path (`volar sweep --sensitivities`), as the form
   stands, saved or not: seconds for a small model, many minutes for one with

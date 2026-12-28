@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, PLOT, allMarks, bestMarks, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
@@ -293,7 +293,8 @@ function reportStrongest() {
   if (strongest.reply !== null) {
     const { caption, columns, rows, failed } = strongestRows(strongest.reply, answer, strongest.column);
     const listed = document.querySelectorAll("#strongest tr.dimension").length;
-    vscode.postMessage({ type: "strongest-shown", caption, columns, dimensions: rows, failed, listed });
+    const mesh = document.querySelector("#strongest .strongest-mesh")?.textContent ?? "";
+    vscode.postMessage({ type: "strongest-shown", caption, mesh, columns, dimensions: rows, failed, listed });
   }
 }
 
@@ -371,6 +372,10 @@ function showStrongest() {
   const { caption, columns, rows, failed } = strongestRows(strongest.reply, answer, strongest.column);
   const line = el("p", { class: "strongest-caption", role: "status" }, caption);
   box.append(line);
+  const mesh = meshLine(strongest.reply);
+  if (mesh !== "") {
+    box.append(el("p", { class: "strongest-mesh" }, mesh));
+  }
   if (rows.length > 0) {
     // T3384: every row, listed or not, with the derivatives themselves.
     const whole = strongestTable({ columns, rows, failed });

@@ -75,6 +75,8 @@ export type SweepReport =
       readonly type: "strongest-shown";
       readonly uri: string;
       readonly caption: string;
+      /** The line about twice the vortex counts, "" without one. */
+      readonly mesh: string;
       readonly columns: readonly string[];
       readonly dimensions: readonly {
         path: string;
@@ -386,6 +388,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             type: "strongest-shown",
             uri,
             caption: String(m.caption),
+            mesh: String(m.mesh),
             columns: m.columns as [],
             dimensions: m.dimensions as [],
             failed: m.failed as [],
