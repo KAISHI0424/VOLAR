@@ -44,7 +44,7 @@ import {
   sweepCsvName,
   sweepKinds,
 } from "./panels/sweep-files";
-import { Debouncer, affects, polarFiles } from "./commands/autorun";
+import { SavedFiles, affects, polarFiles } from "./commands/autorun";
 import { COMMANDS, MESSAGES, SETTINGS_QUERY } from "./commands/messages";
 import { NEW_POLARS_COMMAND, newPolarsFile } from "./commands/polars";
 import { NACA_AIRFOIL_COMMAND, NEW_AIRFOIL_COMMAND, newAirfoilFile, useNacaAirfoil, type NacaFix } from "./commands/naca";
@@ -746,7 +746,7 @@ function textOf(path: string): string | undefined {
  * files; T3004: with `volar.sectionPolars` its section polars' files too), 300 ms after the last such save, while `volar.autoRun` is on.
  */
 function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vscode.Disposable[] {
-  const rerun = new Debouncer(() => {
+  const run = () => {
     const last = panel.last;
     if (last !== undefined && panel.isOpen) {
       void runner.run(vscode.Uri.parse(last.uri), last.case, {
@@ -759,11 +759,11 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
         zeroMoments: last.zeroMoments,
       });
     }
-  });
-  const save = vscode.workspace.onDidSaveTextDocument(async (doc) => {
+  };
+  const affected = async (files: readonly string[]) => {
     const last = panel.last;
-    if (last === undefined || !panel.isOpen || !settings().autoRun) {
-      return;
+    if (last === undefined) {
+      return false;
     }
     let links: string[] = [];
     try {
@@ -780,13 +780,17 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
     const read = (uri: string, also: readonly string[]) => {
       const avl = vscode.Uri.parse(uri).fsPath;
       const polars = settings().sectionPolars ? polarFiles(avl, textOf) : [];
-      return affects(doc.uri.fsPath, avl, [...also, ...polars], windows);
+      return files.some((file) => affects(file, avl, [...also, ...polars], windows));
     };
-    if (read(last.uri, links) || (other !== undefined && read(other, []))) {
-      rerun.trigger();
+    return read(last.uri, links) || (other !== undefined && read(other, []));
+  };
+  const rerun = new SavedFiles(affected, run);
+  const save = vscode.workspace.onDidSaveTextDocument((doc) => {
+    if (panel.last !== undefined && panel.isOpen && settings().autoRun) {
+      rerun.saved(doc.uri.fsPath);
     }
   });
-  return [save, { dispose: () => rerun.cancel() }];
+  return [save, rerun];
 }
 
 export async function deactivate(): Promise<void> {
