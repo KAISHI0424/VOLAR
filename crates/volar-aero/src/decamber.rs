@@ -292,6 +292,10 @@ pub enum DecamberError {
         /// The deflections looked at, from the control's flap table (T3452);
         /// `None` for those within the limit.
         table: Option<(f64, f64)>,
+        /// Where the moment jumps over zero (T3527): the deflection, degrees,
+        /// and the moment just below and just above it. `None` where it keeps
+        /// its sign.
+        jump: Option<(f64, [f64; 2])>,
     },
 }
 
@@ -365,6 +369,7 @@ impl std::fmt::Display for DecamberError {
                 moment,
                 deflection,
                 table,
+                jump,
             } => {
                 match table {
                     None => write!(f, "no deflection up to {TRIM_LIMIT} deg"),
@@ -372,11 +377,13 @@ impl std::fmt::Display for DecamberError {
                         write!(f, "no deflection of its flap table, {from} to {to} deg,")
                     }
                 }?;
-                write!(
-                    f,
-                    " holds the pitching moment at zero: Cm {moment:.4} is left at \
-                     {deflection:.2} deg"
-                )
+                write!(f, " holds the pitching moment at zero: Cm ")?;
+                match jump {
+                    None => write!(f, "{moment:.4} is left at {deflection:.2} deg"),
+                    Some((at, [below, above])) => {
+                        write!(f, "jumps from {below:.4} to {above:.4} at {at:.2} deg")
+                    }
+                }
             }
         }
     }
@@ -1512,8 +1519,8 @@ const NEARER: usize = 3;
 /// from this many steps of this size (degrees) on either side, and as far past
 /// it: a state so near the last one is found from it ([`BESIDE_DEGREES`]), so
 /// that the steps stay on their branch, which may go through zero. Of 574
-/// states of test.avl held by its flap this solves 3 more, one in 18 of the
-/// jumps; 8 steps solve no other.
+/// states of test.avl held by its flap 11 end at a jump, and this solves 3 of
+/// them; 8 steps solve no other.
 const OTHER_STEPS: u32 = 3;
 const OTHER_STEP: f64 = 0.09;
 
@@ -1737,8 +1744,10 @@ fn zero_moment<T>(
     if let Secant::Zero(x, state) = end {
         return Ok((x, state));
     }
+    let mut jump = None;
     // Another branch may have the zero that this one jumps over.
-    if let Secant::Jump(x) = end {
+    if let Secant::Jump(x, moments) = end {
+        jump = Some((x, moments));
         for side in [-1.0, 1.0] {
             let mut last: Option<(f64, f64)> = None;
             for k in 0..=2 * OTHER_STEPS {
@@ -1767,6 +1776,7 @@ fn zero_moment<T>(
         moment: least.0,
         deflection: least.1,
         table,
+        jump,
     })
 }
 
@@ -1774,9 +1784,10 @@ fn zero_moment<T>(
 enum Secant<T> {
     /// The deflection where the moment is zero, and its state.
     Zero(f64, T),
-    /// The deflection where the moment jumps over zero.
-    Jump(f64),
-    /// The straight line leads past the limit.
+    /// The deflection where the moment jumps over zero, and the moments just
+    /// below and just above it.
+    Jump(f64, [f64; 2]),
+    /// The straight line leads past the limit, or comes to rest at a moment.
     Limit,
 }
 
@@ -1790,6 +1801,8 @@ fn secant<T>(
     (low, high): (f64, f64),
     least: &mut (f64, f64),
 ) -> Result<Secant<T>, DecamberError> {
+    // The moment at `a`, of which `fa` may be a part.
+    let mut far = fa;
     // A moment that jumps over zero leaves an interval this small.
     while (b - a).abs() > 1e-10 {
         // Of equal ones the last, which is beside a jump.
@@ -1817,11 +1830,14 @@ fn secant<T>(
             // The far end stays: its moment counts half as much.
             fa *= 0.5;
         } else {
-            (a, fa) = (b, fb);
+            (a, fa, far) = (b, fb, fb);
         }
         (b, fb) = (next, moment);
     }
-    Ok(Secant::Jump(b))
+    if (far < 0.0) == (fb < 0.0) {
+        return Ok(Secant::Limit);
+    }
+    Ok(Secant::Jump(b, if a < b { [far, fb] } else { [fb, far] }))
 }
 
 /// The decambered lift's derivatives with respect to one variable of a
@@ -2334,31 +2350,55 @@ mod tests {
             assert!(state == x && moment(x).abs() <= HELD, "{k}: {x}");
             assert!(calls <= most, "{k}: {calls}");
         }
-        let left: [(Moment, f64, f64); 4] = [
-            // A jump over zero at 5.
+        type Left = (Moment, f64, f64, Option<[f64; 2]>);
+        let left: [Left; 7] = [
+            // A jump over zero at 5, from either side, and one the other way.
             (
                 |x| if x < 5.0 { 0.205 } else { -0.095 } - 0.001 * x,
                 -0.1,
                 5.0,
+                Some([0.2, -0.1]),
+            ),
+            (
+                |x| if x < -5.0 { 0.195 } else { -0.105 } - 0.001 * x,
+                -0.1,
+                -5.0,
+                Some([0.2, -0.1]),
+            ),
+            (
+                |x| if x < 5.0 { -0.105 } else { 0.195 } + 0.001 * x,
+                -0.1,
+                5.0,
+                Some([-0.1, 0.2]),
             ),
             // Never zero up to the limit, on one side or the other.
-            (|x| 1.0 + 0.001 * x, 0.94, -60.0),
-            (|x| 1.0 - 0.001 * x, 0.94, 60.0),
+            (|x| 1.0 + 0.001 * x, 0.94, -60.0, None),
+            (|x| 1.0 - 0.001 * x, 0.94, 60.0, None),
             // No change at all.
-            (|_| 0.5, 0.5, 60.0),
+            (|_| 0.5, 0.5, 60.0, None),
+            // Least at 0, where it stays above zero.
+            (|x| 0.1 + x * x, 0.1, 0.0, None),
         ];
-        for (moment, least, at) in left {
+        for (moment, least, at, sides) in left {
             let found = zero_moment(|x| Ok((moment(x), ())), 0.0, None);
             let Err(DecamberError::MomentLeft {
                 moment,
                 deflection,
                 table: None,
+                jump,
             }) = found
             else {
                 panic!("{found:?}");
             };
             assert!((moment - least).abs() < 1e-12, "{moment} {least}");
             assert!((deflection - at).abs() < 1e-9, "{deflection} {at}");
+            assert_eq!(jump.is_some(), sides.is_some(), "{jump:?}");
+            if let (Some((x, got)), Some(sides)) = (jump, sides) {
+                assert!((x - at).abs() < 1e-9, "{x} {at}");
+                for (a, b) in got.into_iter().zip(sides) {
+                    assert!((a - b).abs() < 1e-12, "{got:?} {sides:?}");
+                }
+            }
         }
         let failed = zero_moment(
             |x| {
@@ -2376,11 +2416,23 @@ mod tests {
             moment: -0.1132,
             deflection: 7.0,
             table: None,
+            jump: None,
         };
         assert_eq!(
             left.to_string(),
             "no deflection up to 60 deg holds the pitching moment at zero: Cm -0.1132 is left at \
              7.00 deg"
+        );
+        let jumps = DecamberError::MomentLeft {
+            moment: 0.001,
+            deflection: 3.0,
+            table: Some((-10.0, 20.0)),
+            jump: Some((-0.99, [0.0037, -0.0107])),
+        };
+        assert_eq!(
+            jumps.to_string(),
+            "no deflection of its flap table, -10 to 20 deg, holds the pitching moment at zero: \
+             Cm jumps from 0.0037 to -0.0107 at -0.99 deg"
         );
     }
 
@@ -2517,6 +2569,7 @@ mod tests {
                 moment: moment(near),
                 deflection: near,
                 table: Some(range),
+                jump: None,
             };
             assert_eq!(found.unwrap_err(), left);
         }
@@ -2524,6 +2577,7 @@ mod tests {
             moment: 0.25,
             deflection: 20.0,
             table: Some((-10.0, 20.0)),
+            jump: None,
         };
         assert_eq!(
             left.to_string(),

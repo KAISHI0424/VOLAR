@@ -763,6 +763,21 @@ fn a_deflection_nearer_the_last_one_solves() {
     for r in held.iter().filter(|r| r[7].is_some()) {
         assert!(r[4].unwrap().abs() <= 1e-9, "{r:?}");
     }
+    // T3527: at 9.7 deg no branch near the jump does, and the message says so.
+    let mut c = Command::cargo_bin("volar").unwrap();
+    c.current_dir(&d)
+        .args(["stall", "test.avl", "-q", "--polars=deep.polars"])
+        .args(["--alpha=9.6:9.7:2", "--cm-zero=flap"]);
+    let out = c.output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let text = String::from_utf8(out.stdout).unwrap();
+    let last = text.lines().last().unwrap();
+    let message =
+        "holds the pitching moment at zero: Cm jumps from 0.0074 to -0.0029 at -0.83 deg\"";
+    assert!(
+        last.starts_with("9.7,,") && last.ends_with(message),
+        "{last}"
+    );
     // T3524: and at 9.8 deg, where the moment jumps over zero at -0.99 deg of
     // flap, the branch below the jump holds it.
     assert!(flap[4].unwrap() < -1.1, "{held:?}");
