@@ -2096,6 +2096,52 @@ the wave drag's share of CD there, the rise above without the second grid:
 $ volar grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 --json -o b737-drag-rise.json
 ```
 
+## Does a dropped wing keep rolling?
+
+Past the stall a wing can drive its own roll. When something drops one side,
+the strips there go to a higher angle, and past the peak of their polar that
+gives them less lift, so the side drops on. `--autorotation` finds the steady
+roll rate this comes to at each angle of attack. The wing here is a plain
+rectangle of aspect ratio 8, with a made-up polar that peaks at 14 degrees
+(`tests/data/dropped-wing`):
+
+```console
+$ volar stall dropped-wing/wing.avl --alpha 0:28:57 --autorotation -o dropped-wing.csv
+```
+
+Its messages say that the first strip stalls at 15.84 degrees and that the largest
+`CL`, 1.138, comes at 16.5. The first row with a rate is the one at 17 degrees: from
+there on a dropped wing keeps rolling. Below, every roll dies out. Some of the
+rows after it, with the last column for this wing's span of 8 m at 15 m/s
+(p = p'b/2V · 2V/b):
+
+| Alpha | CL | Steady p'b/2V | Driven from | Degrees a second |
+|-------|----|---------------|-------------|------------------|
+| 17 | 1.13 | 0.06 | 0.02 | 12 |
+| 18 | 1.09 | 0.03 | 0.00 | 6 |
+| 20 | 1.01 | 0.10 | 0.01 | 22 |
+| 22 | 0.94 | 0.03 | 0.00 | 6 |
+| 24 | 0.91 | 0.11 | 0.02 | 23 |
+| 26 | 0.85 | 0.30 | 0.00 | 64 |
+| 28 | 0.82 | 0.43 | 0.00 | 92 |
+
+"Driven from" is how fast the wing must already roll before it goes on by itself.
+At 0.00 it needs no push at all.
+
+A stall warning has to come well before 17 degrees. Say it comes at a speed 5
+percent above the least one of level flight. The wing then flies at `CL`
+1.138 / 1.05² = 1.033, which is 13.3 degrees in the table. That leaves 2.6
+degrees to the first stalled strip and 3.7 to the roll that keeps going.
+
+Take the first angle and the size of the rates from this, not each rate by
+itself. Up to 22.5 degrees the strips stall one after the other and the rates
+jump between 0.03 and 0.17 from row to row; from 25 on they stay between 0.30 and
+0.44. They also depend on the angles before them, since each state starts from
+the last, so another step can move the first angle by half a degree. And the roll is
+quasi-steady: it is steady at a constant angle, without the lag of a real
+section's stall, without yaw and so without a spin
+([decambering.md](decambering.md#the-rate-a-dropped-wing-settles-at)).
+
 ## The same from Python
 
 ```sh

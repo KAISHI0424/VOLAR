@@ -183,7 +183,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 167);
+    assert_eq!(list.len(), 168);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -257,6 +257,12 @@ fn every_recipe_runs() {
         dir.join("b737-wing.polars"),
     )
     .unwrap();
+    // T3403: the wing that keeps rolling past its stall.
+    let from = workspace_root().join("tests/data/dropped-wing");
+    std::fs::create_dir(dir.join("dropped-wing")).unwrap();
+    for f in ["wing.avl", "wing.run", "wing.polars", "polar.csv"] {
+        std::fs::copy(from.join(f), dir.join("dropped-wing").join(f)).unwrap();
+    }
     // T2591: the trimmed polar's sweep file, the one the page shows.
     let sweep =
         std::fs::read_to_string(workspace_root().join("tests/data/recipes/trimmed-polar.toml"))
@@ -396,6 +402,7 @@ fn every_recipe_runs() {
     least_sweep_angle(&page, &dir);
     fin_height(&page, &dir);
     tip_twist(&page, &dir);
+    dropped_wing(&page, &dir);
     aft_center_of_gravity(&page, &dir);
     yaw_damper(&page, &dir);
     beam_loads(&dir);
@@ -1292,6 +1299,69 @@ fn tip_twist(page: &str, dir: &Path) {
         best[0], best[1], best[2]
     );
     assert!(page.contains(&said), "{said}");
+}
+
+/// T3403: the page's angles, table, warning margins and spread of rates of
+/// the dropped wing, from its command's table and messages.
+fn dropped_wing(page: &str, dir: &Path) {
+    let csv = std::fs::read_to_string(dir.join("dropped-wing.csv")).unwrap();
+    let mut lines = csv.lines();
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
+    let column = |name: &str| -> Vec<Option<f64>> {
+        let k = head.iter().position(|h| *h == name).unwrap();
+        rows.iter().map(|r| r[k].parse().ok()).collect()
+    };
+    let all = |name| -> Vec<f64> { column(name).into_iter().map(Option::unwrap).collect() };
+    let (alpha, cl) = (all("alpha"), all("CL"));
+    let (rate, from) = (column("p'b/2V_right"), column("from_right"));
+    let says = |text: String| assert!(page.contains(&text), "{text}");
+
+    // No row before 17 degrees has a rate, every one after it has.
+    for (a, r) in alpha.iter().zip(&rate) {
+        assert_eq!(r.is_some(), *a > 16.75, "{a}");
+    }
+    let mut table = String::new();
+    for want in [17.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0] {
+        let k = alpha.iter().position(|a| (a - want).abs() < 1e-9).unwrap();
+        let (p, from) = (rate[k].unwrap(), from[k].unwrap());
+        let turn = (p * 2.0 * 15.0 / 8.0).to_degrees();
+        table += &format!(
+            "| {want} | {:.2} | {p:.2} | {from:.2} | {turn:.0} |\n",
+            cl[k]
+        );
+    }
+    says(format!("-|\n{table}\n"));
+
+    let line = "volar stall dropped-wing/wing.avl --alpha 0:28:57 --json";
+    let v: serde_json::Value = serde_json::from_slice(&run(dir, line).stdout).unwrap();
+    let start = v["onset"]["alpha"].as_f64().unwrap();
+    says(format!("the first strip stalls at {start:.2} degrees"));
+    let peak = (0..cl.len())
+        .max_by(|a, b| cl[*a].total_cmp(&cl[*b]))
+        .unwrap();
+    says(format!("`CL`, {:.3}, comes at {}.", cl[peak], alpha[peak]));
+    let warned = cl[peak] / (1.05 * 1.05);
+    says(format!("{:.3} / 1.05² = {warned:.3}", cl[peak]));
+    let k = cl.iter().position(|c| *c > warned).unwrap();
+    let part = (warned - cl[k - 1]) / (cl[k] - cl[k - 1]);
+    let at = alpha[k - 1] + part * (alpha[k] - alpha[k - 1]);
+    says(format!("which is {at:.1} degrees in the table"));
+    let (strip, roll) = (start - at, 17.0 - at);
+    says(format!(
+        "That leaves {strip:.1}\ndegrees to the first stalled strip and {roll:.1} to"
+    ));
+
+    let spread = |from: f64, to: f64| {
+        let of = alpha.iter().zip(&rate);
+        let of = of.filter(|(a, _)| (from..to).contains(*a));
+        let all: Vec<f64> = of.map(|(_, r)| r.unwrap()).collect();
+        let least = all.iter().copied().fold(f64::MAX, f64::min);
+        (least, all.iter().copied().fold(0.0, f64::max))
+    };
+    let (low, high) = (spread(16.9, 22.6), spread(24.9, 28.1));
+    says(format!("jump between {:.2} and {:.2} from", low.0, low.1));
+    says(format!("stay between {:.2} and\n{:.2}.", high.0, high.1));
 }
 
 /// T2688: the least sweep angle the page names is the first row of the sweep
