@@ -200,6 +200,7 @@ function draw() {
     apart: plot.querySelectorAll(".apart").length,
     peak: texts(".peak-text").join(""),
     onset: texts(".onset-text").join(""),
+    rolling: texts(".rolls-text").join(""),
     title: heading.textContent,
     note: note.textContent,
     start: element("polars").textContent,

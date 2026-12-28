@@ -95,8 +95,9 @@ export function rollAxis(curve, name) {
  * message, roll, from}` (null for a missing number, `stalled` the count of strips,
  * T3020: `roll` the lower plot's numbers by the names of {@link rolls}, T3401:
  * `from` where a roll drives itself from),
- * `peak`, the largest lift `{alpha, CL}`, and `onset`, where stall starts
- * `{alpha, at}` (`at` its strip in words), each null without one. Null when
+ * `peak`, the largest lift `{alpha, CL}`, `onset`, where stall starts
+ * `{alpha, at}` (`at` its strip in words), and T3430: `rollsFrom`, the angle
+ * from which a dropped wing keeps rolling, each null without one. Null when
  * there are no states.
  */
 export function stallCurve(result) {
@@ -136,6 +137,7 @@ export function stallCurve(result) {
                 ? ""
                 : `strip ${strip.strip} (${strip.surface}, y ${short(strip.y, 4)})`,
           },
+    rollsFrom: number(result.autorotation_from),
   };
 }
 
@@ -153,10 +155,11 @@ export function stallAxes({ points }) {
   };
 }
 
-/** The label of the largest lift, and of the start of stall. */
+/** The label of the largest lift, of the start of stall, and (T3430) of the angle from which a dropped wing keeps rolling. */
 export const peakText = (peak) => `largest CL ${short(peak.CL, 4)} at ${short(peak.alpha, 4)} deg`;
 export const onsetText = (onset) =>
   `stall starts at ${short(onset.alpha, 4)} deg${onset.at === "" ? "" : `, ${onset.at}`}`;
+export const rollsText = (alpha) => `keeps rolling from ${short(alpha, 4)} deg`;
 
 /**
  * The plot of `curve` (stallCurve), `size` pixels large: its SVG, `points`,
@@ -272,6 +275,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
             text("name", first + 130, lower.top - 8, "driven from"),
           ]
         : []),
+      ...goesOn(lower, false),
       clip("lower", lower),
       `<g clip-path="url(#lower)">${spun ? `<path class="from" d="${line(from, to)}"/>` : ""}<path class="roll" d="${line(of, to)}"/></g>`,
       ...circles(starts),
@@ -305,6 +309,20 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   // Without room for it the strip is left to the program's words above the plot.
   const room = (right ? start - box.left : box.right - start) - 12;
   const stalls = onset !== null && LETTER * onsetText(onset).length > room ? { ...onset, at: "" } : onset;
+  /** T3430: with a dropped wing's roll under it, the angle from which it goes on, over plot `b`; its label is above that of the stall's start. */
+  const rolls = Object.values(SPINS).includes(roll) ? curve.rollsFrom : null;
+  const goesOn = (b, named) => {
+    if (rolls === null || rolls < x.min || rolls > x.max) {
+      return [];
+    }
+    const at = across(rolls);
+    // Right of its line where it fits: left of it is the start of stall.
+    const end = at + 6 + LETTER * rollsText(rolls).length > b.right;
+    return [
+      `<path class="rolls-from" d="M ${px(at)} ${px(b.top)} V ${px(b.bottom)}"/>`,
+      ...(named ? [text("rolls-text", at + (end ? -6 : 6), b.bottom - 24, rollsText(rolls), end)] : []),
+    ];
+  };
   const below = lower === null ? { points: [], markup: [] } : under();
   const markup = [
     ...key,
@@ -316,6 +334,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
           `<path class="onset" d="M ${px(start)} ${box.top} V ${px(box.bottom)}"/>`,
           text("onset-text", start + (right ? -6 : 6), box.bottom - 8, onsetText(stalls), right),
         ]),
+    ...goesOn(box, true),
     clip("limits", box),
     `<g clip-path="url(#limits)"><path class="lattice" d="${line(lift("lattice"), up)}"/><path class="stall" d="${line(lift("CL"), up)}"/></g>`,
     ...circles(points),
@@ -378,7 +397,8 @@ export const stallStyles = (colour) => [
   `.state { fill: ${colour("blue")}; stroke: ${colour("blue")}; stroke-width: 1.5; }`,
   `.peak { fill: none; stroke: ${colour("text")}; stroke-width: 1.5; }`,
   `.onset { fill: none; stroke: ${colour("red")}; stroke-width: 1.5; stroke-dasharray: 2 3; }`,
-  ".peak-text, .onset-text { font-size: 12px; }",
+  `.rolls-from { fill: none; stroke: ${colour("green")}; stroke-width: 1.5; stroke-dasharray: 2 3; }`,
+  ".peak-text, .onset-text, .rolls-text { font-size: 12px; }",
   `path.roll { fill: none; stroke: ${colour("green")}; stroke-width: 2; stroke-linejoin: round; }`,
   `path.from { fill: none; stroke: ${colour("green")}; stroke-width: 1.5; stroke-dasharray: 5 3; }`,
   `circle.from { fill: ${colour("green")}; stroke: ${colour("green")}; stroke-width: 1; }`,

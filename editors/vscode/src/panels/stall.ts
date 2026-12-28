@@ -30,7 +30,8 @@ const PAGE = {
   .state { fill: var(--vscode-charts-blue); stroke: var(--vscode-charts-blue); stroke-width: 1.5; }
   .peak { fill: none; stroke: var(--vscode-foreground); stroke-width: 1.5; }
   .onset { fill: none; stroke: var(--vscode-charts-red); stroke-width: 1.5; stroke-dasharray: 2 3; }
-  svg .peak-text, svg .onset-text { font-size: 12px; }
+  .rolls-from { fill: none; stroke: var(--vscode-charts-green); stroke-width: 1.5; stroke-dasharray: 2 3; }
+  svg .peak-text, svg .onset-text, svg .rolls-text { font-size: 12px; }
   path.roll { fill: none; stroke: var(--vscode-charts-green); stroke-width: 2; stroke-linejoin: round; }
   path.from { fill: none; stroke: var(--vscode-charts-green); stroke-width: 1.5; stroke-dasharray: 5 3; }
   circle.from { fill: var(--vscode-charts-green); stroke: var(--vscode-charts-green); stroke-width: 1; }
@@ -58,6 +59,8 @@ export interface StallDrawn {
   /** The labels of the largest lift and of where stall starts; "" without one. */
   readonly peak: string;
   readonly onset: string;
+  /** T3430: the label of the angle from which a dropped wing keeps rolling. */
+  readonly rolling: string;
   readonly title: string;
   /** The program's messages; "" without one. */
   readonly note: string;
@@ -205,6 +208,7 @@ export class StallPanel extends PlotPanel {
         apart: Number(m.apart),
         peak: String(m.peak ?? ""),
         onset: String(m.onset ?? ""),
+        rolling: String(m.rolling ?? ""),
         title: String(m.title ?? ""),
         note: String(m.note ?? ""),
         start: String(m.start ?? ""),

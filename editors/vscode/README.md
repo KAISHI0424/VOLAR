@@ -505,7 +505,8 @@ into a stall settles at, as `volar stall --autorotation` works it out: with the
 right wing down, and with the left as a choice of its own where that is not the
 mirror image. The dashed line is the rate from which a roll drives itself; it is
 also there where the search ended before a steady rate, and an angle where every
-roll dies out has neither. This choice solves the angles again, which takes
+roll dies out has neither. A dotted line marks the angle from which it keeps
+rolling at every angle given. This choice solves the angles again, which takes
 longer.
 
 **Frequency response:** **VOLAR: Show Frequency Response** (also in a run case's

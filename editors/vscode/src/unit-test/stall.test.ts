@@ -432,7 +432,35 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   });
   assert.ok(svg.includes(">settles at</text>") && svg.includes(">driven from</text>"));
   const damped = s.stallSvg(curve, SIZE, s.stallAxes(curve), "Clp");
-  assert.ok(!/class="[^"]*from|settles at/.test(damped.svg));
+  assert.ok(!/class="[^"]*from|settles at|rolls-/.test(damped.svg));
+  // T3430: the angle from which every one rolls, over both plots, with its words in the upper one.
+  const marks = (text: string) =>
+    [...text.matchAll(/<path class="rolls-from" d="M ([\d.]+) ([\d.]+) V ([\d.]+)"/g)].map((m) =>
+      m.slice(1).map(Number),
+    );
+  const [above, under, ...others] = marks(svg);
+  assert.deepStrictEqual([curve.rollsFrom, others], [20, []]);
+  assert.strictEqual(
+    rates.findIndex((v) => v !== null),
+    r.points.findIndex((p) => p.alpha === curve.rollsFrom),
+  );
+  for (const [k, mark] of [above, under].entries()) {
+    const b = areas[k].box;
+    const x = areas[k].x;
+    near(mark[0], b.left + ((20 - x.min) / (x.max - x.min)) * (b.right - b.left), 0.01, `mark ${k}`);
+    assert.ok(Math.abs(mark[1] - b.top) < 0.01 && Math.abs(mark[2] - b.bottom) < 0.01, String(mark));
+  }
+  const words = (text: string) => /<text class="rolls-text" x="([\d.]+)"([^>]*)>([^<]*)</.exec(text)?.slice(1);
+  const [wx, anchor, said20] = words(svg) ?? [];
+  assert.deepStrictEqual([Number(wx) > above[0], said20], [true, "keeps rolling from 20 deg"]);
+  assert.doesNotMatch(anchor, /anchor/);
+  // Left of its line where the plot ends; none past the axis or where every roll dies out.
+  const late = s.stallSvg({ ...curve, rollsFrom: 28 }, SIZE, s.stallAxes(curve), right).svg as string;
+  assert.ok(Number(words(late)?.[0]) < marks(late)[0][0] && words(late)?.[1].includes('text-anchor="end"'));
+  for (const rollsFrom of [null, 40]) {
+    assert.doesNotMatch(s.stallSvg({ ...curve, rollsFrom }, SIZE, s.stallAxes(curve), right).svg, /rolls-/);
+  }
+  assert.strictEqual(s.stallCurve({ ...r, autorotation_from: undefined }).rollsFrom, null);
   const said = (k: number, name: string | null) => s.stallLines(curve.points[k], name) as string[];
   assert.ok(said(7, right).includes("p'b/2V right 0.44796") && said(7, right).includes("driven from a p'b/2V of 0.07"));
   assert.ok(said(5, right).includes("the smallest roll drives itself"));
