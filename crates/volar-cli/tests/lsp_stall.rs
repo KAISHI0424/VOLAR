@@ -365,6 +365,15 @@ fn the_plots_input_is_what_volar_gives() {
     // T3451: the same angles with the elevator holding the moment.
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--cm-zero=elevator"]).0);
     kept(got, "test", "stall-held.json", 5);
+    // T3457: both at 21 angles, for the picture in the extension's guide.
+    let fine = |more: &str| rounded(m.cli(&["--alpha", "0:20:21", more]).0);
+    kept(fine("--damping"), "test", "stall-fine.json", 21);
+    kept(
+        fine("--cm-zero=elevator"),
+        "test",
+        "stall-held-fine.json",
+        21,
+    );
     // T3401: the rates that a dropped wing settles at.
     let out = Command::new(VOLAR)
         .current_dir(data.join("dropped-wing"))
