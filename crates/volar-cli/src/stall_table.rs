@@ -766,7 +766,45 @@ impl StallTable {
             _ if self.clmax.is_none() => return out,
             _ => "no strip stalls at the angles given".to_string(),
         });
+        out.extend(self.made_up_line());
         out
+    }
+
+    /// Which states rest on made-up polars ([`Self::made_up`]), and whether
+    /// that of the largest lift does (T3472); `None` for polars as they are.
+    fn made_up_line(&self) -> Option<String> {
+        self.own_ends.as_ref()?;
+        let states: Vec<(f64, usize, bool)> = (self.sweep.points.iter().enumerate())
+            .filter_map(|(k, p)| {
+                let strips = self.made_up(k)?.len();
+                let largest = self.clmax == self.cl[k].map(|cl| (cl, p.alpha));
+                (strips > 0).then_some((p.alpha.to_degrees(), strips, largest))
+            })
+            .collect();
+        let Some(&(first, ..)) = states.first() else {
+            return Some("no state sees an angle past the polars' own ends".to_string());
+        };
+        let of = |f: fn(f64, f64) -> f64| states.iter().map(|s| s.0).fold(first, f);
+        let (least, most) = (of(f64::min), of(f64::max));
+        let strips = states.iter().map(|s| s.1).max().unwrap_or(0);
+        let at = match least == most {
+            true => format!("at alpha {least:.4} deg"),
+            false => format!("between alpha {least:.4} and {most:.4} deg"),
+        };
+        let states_rest = if states.len() == 1 {
+            "state rests"
+        } else {
+            "states rest"
+        };
+        let largest = match states.iter().any(|s| s.2) {
+            true => "; the largest CL is one of them",
+            false => "",
+        };
+        let s = if strips == 1 { "" } else { "s" };
+        Some(format!(
+            "{} {states_rest} on made-up polars, {at}, on up to {strips} strip{s}{largest}",
+            states.len()
+        ))
     }
 
     /// The table's parts of the JSON: `points`, `CLmax` and `onset`, and with

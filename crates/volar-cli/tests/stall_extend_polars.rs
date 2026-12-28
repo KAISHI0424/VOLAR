@@ -128,8 +128,21 @@ fn it_is_the_carried_on_table_given_as_a_csv() {
         let whole = of("--polars=whole.polars", &[]);
         assert_eq!(own.1, whole.1, "{more:?}");
         assert_eq!(own.0, whole.0);
-        // The line of what is made up is all that differs on stderr.
-        assert_eq!(own.2, format!("volar stall: {NOTE}\n{}", whole.2));
+        // What is made up, first and in the summary (T3472), is all that
+        // differs on stderr.
+        let mut told = 0;
+        let rest: String = (own.2.lines())
+            .filter_map(|l| match l.find(" states rest on made-up polars") {
+                Some(at) => {
+                    told += 1;
+                    let start = l[..at].rfind([';', ':']).unwrap();
+                    (l.as_bytes()[start] == b';').then(|| format!("{}\n", &l[..start]))
+                }
+                None => Some(format!("{l}\n")),
+            })
+            .collect();
+        assert_eq!(rest, format!("volar stall: {NOTE}\n{}", whole.2));
+        assert_eq!(told, if more == ["--control=flap=0,5"] { 2 } else { 1 });
         // A table at 90 deg already does not go on.
         let (code, out, err) = of("--polars=whole.polars", &["--extend-polars"]);
         assert_eq!((code, out.as_str()), (Some(1), ""));
@@ -266,6 +279,77 @@ fn a_flap_table_goes_on_whole_or_not_at_all() {
     let (_, _, err) = of("--polars=half.polars", &["--extend-polars"]);
     let left = "; 2 of 3 polars end before their section stalls and stay as they are\n";
     assert!(err.contains(left), "{err}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// T3472: the summary says which states rest on made-up polars, by the JSON's
+/// `made_up`: none, some, up and back down, one, and the largest lift among
+/// them; each deflection has its own, and there is none without the option.
+#[test]
+fn the_summary_tells_the_made_up_states() {
+    let d = scratch("summary");
+    let of = |alphas: &str, more: &[&str]| -> (Value, String) {
+        let args = ["test.avl", "--polars=deep.polars", "--json", alphas];
+        let (_, out, err) = run(&d, &[&args[..], more].concat());
+        (serde_json::from_str(&out).unwrap(), err)
+    };
+    let line = |points: &Value, clmax: &Value| -> String {
+        let made: Vec<(f64, usize)> = (points.as_array().unwrap().iter())
+            .filter_map(|p| Some((p["alpha"].as_f64()?, p["made_up"].as_array()?.len())))
+            .filter(|(_, n)| *n > 0)
+            .collect();
+        let least = made.iter().map(|m| m.0).fold(f64::INFINITY, f64::min);
+        let most = made.iter().map(|m| m.0).fold(f64::NEG_INFINITY, f64::max);
+        let strips = made.iter().map(|m| m.1).max().unwrap_or(0);
+        let most_at = clmax["alpha"].as_f64().unwrap();
+        let tail = match made.iter().any(|m| (most_at - m.0).abs() < 1e-9) {
+            true => "; the largest CL is one of them",
+            false => "",
+        };
+        match made.len() {
+            0 => "no state sees an angle past the polars' own ends".to_string(),
+            1 => format!(
+                "1 state rests on made-up polars, at alpha {least:.4} deg, on up to {strips} \
+                 strips{tail}"
+            ),
+            n => format!(
+                "{n} states rest on made-up polars, between alpha {least:.4} and {most:.4} deg, on \
+                 up to {strips} strips{tail}"
+            ),
+        }
+    };
+    let mut lines = Vec::new();
+    for alphas in ["0:4:3", "0:20:11", "0:24:7,20:0:6", "0:16:3", "30,34"] {
+        let alphas = format!("--alpha={alphas}");
+        let (v, err) = of(&alphas, &["--extend-polars"]);
+        let want = line(&v["points"], &v["CLmax"]);
+        assert_eq!(
+            err.lines().last(),
+            Some(&*format!("volar stall: {want}")),
+            "{err}"
+        );
+        lines.push(want);
+        assert!(!of(&alphas, &[]).1.contains("made-up"));
+    }
+    for (k, start) in ["no state sees", "6 states", "", "1 state rests", "2 states"]
+        .iter()
+        .enumerate()
+    {
+        assert!(lines[k].starts_with(start), "{lines:?}");
+    }
+    assert!(
+        lines[4].ends_with("; the largest CL is one of them"),
+        "{lines:?}"
+    );
+    assert!(!lines[1].contains("the largest CL"), "{lines:?}");
+    let (v, err) = of("--alpha=0:24:7", &["--extend-polars", "--control=flap=0,5"]);
+    for k in 0..2 {
+        let table = &v["deflections"][k];
+        let want = line(&table["points"], &table["CLmax"]);
+        let own = format!("volar stall: flap {} deg: ", [0, 5][k]);
+        let said = err.lines().find(|l| l.starts_with(&own)).unwrap();
+        assert!(said.ends_with(&format!("; {want}")), "{said}");
+    }
     let _ = std::fs::remove_dir_all(d);
 }
 
