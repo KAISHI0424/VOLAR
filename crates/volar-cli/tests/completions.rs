@@ -83,6 +83,103 @@ fn power_shell_offers_values() {
     assert!(offers("volar st").starts_with(&["stl".to_string()]));
 }
 
+/// T3418: Elvish's script without the lines after clap_complete's own.
+fn without_elvish_values(script: &str) -> &str {
+    &script[..script.find("\nvar volar-options~ = ").unwrap()]
+}
+
+/// T3418: the values Elvish's script lists are the program's own, each
+/// option's by its subcommand, and PowerShell's script lists the same.
+#[test]
+fn elvish_lists_the_values() {
+    let script = |shell: &str| String::from_utf8(volar(&["completions", shell]).stdout).unwrap();
+    let elvish = script("elvish");
+    let list = part(&elvish, "var volar-values = [\n", "\n]\n");
+    let listed: Vec<(&str, Vec<&str>)> = (list.lines())
+        .map(|l| {
+            let (option, values) = l
+                .strip_prefix("    &'")
+                .unwrap()
+                .split_once("'= [")
+                .unwrap();
+            let values = values.strip_suffix(']').unwrap();
+            (option, values.split(' ').collect())
+        })
+        .collect();
+    assert!(listed.contains(&("stl --format", vec!["stl", "obj", "vtk"])));
+    assert!(listed.contains(&("modes --order", vec!["real", "eispack"])));
+    let powershell = script("powershell");
+    for (option, values) in &listed {
+        let quoted: Vec<String> = values.iter().map(|v| format!("'{v}'")).collect();
+        let line = format!("        '{option}' {{ {}; break }}\n", quoted.join(", "));
+        assert!(powershell.contains(&line), "{line}");
+        // The program names the same ones when it refuses another.
+        let (sub, flag) = option.split_once(' ').unwrap();
+        let out = volar(&[sub, "x.avl", &format!("{flag}=no-such-value")]);
+        let err = String::from_utf8(out.stderr).unwrap();
+        let names = format!("[possible values: {}]", values.join(", "));
+        assert!(err.contains(&names), "{option}: {err}");
+    }
+    assert_eq!(
+        powershell.matches("; break }").count(),
+        listed.len() + {
+            // clap_complete's own cases end so too.
+            without_values(&powershell).matches("; break }").count()
+        }
+    );
+    // Letters, digits and hyphens need no quotes in Elvish.
+    assert!(
+        (listed.iter().flat_map(|(_, v)| v))
+            .all(|v| v.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+    );
+}
+
+/// T3418: what Elvish offers after the words of a command, where it is
+/// installed (GitHub's machines have none). Its `edit:` module is only there
+/// at a terminal, so the parts that the script uses stand in for it.
+#[test]
+fn elvish_offers_values() {
+    let dir = std::env::temp_dir().join(format!("volar-elvish-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("complete.elv");
+    let script = String::from_utf8(volar(&["completions", "elvish"]).stdout).unwrap();
+    let ask = format!(
+        "var edit: = (ns [\n  &completion:=(ns [&arg-completer=[&]])\n  \
+         &complex-candidate~={{|text &display=''| put $text}}\n  &wcswidth~={{|t| count $t}}\n])\n\
+         {script}\nfn offers {{|@w| echo ($edit:completion:arg-completer[volar] volar $@w) }}\n\
+         offers stl --format ''\noffers stl plane.avl --format o\noffers modes --order ''\n\
+         offers stl --output ''\noffers solve --format ''\noffers st\n"
+    );
+    std::fs::write(&file, ask).unwrap();
+    let out = std::process::Command::new("elvish")
+        .arg("-norc")
+        .arg(&file)
+        .output();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let Ok(out) = out else { return };
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    let [stl, begun, order, output, solve, first] = lines[..] else {
+        panic!("{text}")
+    };
+    // Elvish itself keeps those that start with the word typed.
+    assert_eq!(
+        [stl, begun, order],
+        ["stl obj vtk", "stl obj vtk", "real eispack"]
+    );
+    for other in [output, solve] {
+        assert!(
+            other.contains(" --help ") && !other.contains(" obj"),
+            "{other}"
+        );
+    }
+    assert!(
+        first.contains(" stl ") && first.contains(" solve "),
+        "{first}"
+    );
+}
+
 #[test]
 fn scripts_name_every_subcommand_and_option() {
     let cmd = Cli::command();
@@ -112,6 +209,7 @@ fn scripts_name_every_subcommand_and_option() {
         let text = String::from_utf8(out.stdout).unwrap();
         let plain = match shell {
             Shell::PowerShell => without_values(&text),
+            Shell::Elvish => without_elvish_values(&text).to_string(),
             _ => text.clone(),
         };
         assert!(
