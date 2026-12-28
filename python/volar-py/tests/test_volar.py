@@ -7151,6 +7151,68 @@ def test_roll_damping_past_stall(tmp_path, monkeypatch):
     assert "no Cl_d(flap) column" in said[-1] and "Cl_d(flap)" not in got and "Clp" in got
 
 
+def test_stall_with_the_moment_held(tmp_path, monkeypatch):
+    """T3450: `cm_zero=` of `volar.stall_polar` and `Prepared.stall`: every cell
+    of `volar stall --cm-zero`'s table and the JSON's largest lift, NaN for the
+    angle without a solution, no key without it, the rows of several deflections
+    of another control, and the refusals."""
+    import numpy as np
+
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    degrees = [0.0, 8.0, 12.0, 60.0]
+    args = ["test.avl", "--alpha=0,8,12,60", "--polars=stall.polars", "--cm-zero=elevator"]
+    rows, _, _ = stall_csv(*args, code=1)
+    run = [VOLAR, "stall", *args, "--json", "-q"]
+    printed = json.loads(subprocess.run(run, capture_output=True, text=True).stdout)
+    side = {"polars": "stall.polars"}
+    held = {"cm_zero": "elevator", **side}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = volar.stall_polar("test.avl", degrees, **held)
+        plain = volar.stall_polar("test.avl", degrees, **side)
+        setup = volar.load("test.avl").prepare(1)
+        radians = [math.radians(a) for a in degrees]
+        whole = setup.stall(radians, **held)
+        without = setup.stall(radians, **side)
+        rolls = volar.stall_polar("test.avl", 8, damping=True, **held)
+        flaps = volar.stall_polar("test.avl", degrees[:3], controls={"flap": [0, 10]}, **held)
+    name = "trim(elevator)"
+    assert list(got) == list(rows[0]) and list(got)[7] == name
+    assert list(rolls)[7:9] == [name, "Clp"]
+    assert [n for n in got if n != name] == list(plain)
+    assert [n for n in whole if n != name] == list(without)
+    for key in ["CL", "CL_lattice", "CDvis", "Cm", name]:
+        want = [float(r[key] or "nan") for r in rows]
+        assert np.array_equal(got[key], want, equal_nan=True), key
+        # The setup has its elevator at zero, not at the run case's: another start, and
+        # another lattice where there is no solution.
+        if key != "Cm":
+            n = 3 if key == "CL_lattice" else 4
+            assert whole[key][:n] == pytest.approx(want[:n], abs=1e-8, nan_ok=True), key
+    assert np.isnan(got[name]).tolist() == [False, False, False, True]
+    assert np.abs(got["Cm"][:3]).max() < 1e-8 < np.abs(plain["Cm"][:3]).min()
+    assert printed["CLmax"]["CL"] == got["CL"][:3].max() == pytest.approx(whole["CLmax"]["CL"], abs=1e-8)
+    assert math.degrees(whole["onset"]["alpha"]) == pytest.approx(printed["onset"]["alpha"], rel=1e-15)
+    args[1] = "--alpha=0,8,12"
+    many, _, _ = stall_csv(*args, "--control=flap=0,10")
+    assert flaps["CLmax"].tolist() == [float(r["CLmax"]) for r in many]
+    assert flaps["CLmax"][0] == got["CL"][:3].max()
+
+    def message(call, **kw):
+        with pytest.raises(ValueError) as e:
+            call(**side, **kw)
+        return str(e.value)
+
+    polar = lambda **kw: volar.stall_polar("test.avl", 0, **kw)
+    unknown = message(polar, cm_zero="elevatr")
+    assert unknown.startswith('cm_zero: test.avl has no control named "elevatr"')
+    assert message(lambda **kw: setup.stall(0.0, **kw), cm_zero="elevatr") == unknown
+    for deflections in [2.0, [0, 2]]:
+        said = message(polar, cm_zero="elevator", controls={"elevator": deflections})
+        assert said == "cm_zero: controls sets the deflection of elevator"
+
+
 def test_autorotation_past_stall(tmp_path, monkeypatch):
     """T3402: `autorotation=True` of `volar.stall_polar` and `Prepared.stall`:
     every cell of `volar stall --autorotation`'s columns and the JSON's rates,

@@ -54,6 +54,8 @@ New options:
 - `volar.stall_polar` and `Prepared.stall`: `autorotation=True` gives the
   steady roll rate that a dropped wing settles at past stall, and the second
   the angle from which on there is one (`autorotation_from`).
+- `volar.stall_polar` and `Prepared.stall`: `cm_zero="elevator"` holds the
+  pitching moment at zero at every angle and gives the control's deflections.
 - `volar.stall_polar`: the pitching moment past stall, and the largest lift at
   each of several deflections of a control
   (`controls={"flap": [0, 10, 20]}`).
