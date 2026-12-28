@@ -2192,8 +2192,8 @@ pub(crate) fn run_file_value(
 /// [`trim_column`] per variable the base drives by another constraint
 /// and no parameter sets, in the run file's units. A point whose trim
 /// fails gets AVL's message (`Trim convergence failed`, `Cannot trim.
-/// ...`) in its `error` cell. `fast` has no effect here: each trim is
-/// exact.
+/// ...`) in its `error` cell. Each trim is exact; `fast` is for the
+/// sensitivities alone (T3395).
 ///
 /// The [`PAST_MCR`] column (T2680), how many strips are past Korn's
 /// critical Mach number at the point ([`crate::compress`], with `[output]`
@@ -2223,7 +2223,7 @@ pub(crate) fn run_file_value(
 /// outputs, [`sensitivity_column`] of every output column, and at the end
 /// (before `error`) one of every [`trim_column`]:
 /// [`crate::geomsens::trimmed_sensitivities`] of the row's edited file and
-/// constraints, so each side is trimmed again.
+/// constraints, so each side is trimmed again, with `fast` as it takes it.
 ///
 /// # Errors
 /// [`SweepFileError`]: an unknown parameter name, output column or
@@ -2238,12 +2238,13 @@ pub fn sweep_file_csv_trimmed(
     base: &crate::exec::RunConstraints,
     base_deldes: &[f64],
     axes: AxisOptions,
+    fast: bool,
     modes: Option<&ModeBase>,
     polars: Option<&PolarBase>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<String, SweepFileError> {
     trimmed_csv(
-        (sweep, false),
+        (sweep, false, fast),
         file,
         mesh,
         model_dir,
@@ -2261,7 +2262,7 @@ pub fn sweep_file_csv_trimmed(
 /// ([`from_header`]).
 #[allow(clippy::too_many_arguments)]
 fn trimmed_csv(
-    (sweep, follows): (&volar_io::sweep::SweepFile, bool),
+    (sweep, follows, fast): (&volar_io::sweep::SweepFile, bool, bool),
     file: &volar_io::avl::AvlFile,
     mesh: &volar_geom::mesh::Mesh,
     model_dir: &std::path::Path,
@@ -2619,7 +2620,7 @@ fn trimmed_csv(
                         &sens_paths,
                         tol,
                         axes,
-                        false,
+                        fast,
                     )
                     .expect("checked above")
                 };
@@ -3904,7 +3905,8 @@ fn base_message(e: &crate::exec::DirectError) -> String {
 /// [`sweep_file_csv_trimmed`]'s instead (T1553). A `mass` or `run` file the sweep names must
 /// exist; companions may be missing, as at AVL's start-up. A sweep with
 /// more points than its `max_points` is refused before anything is
-/// loaded. `fast` picks the solve path as [`sweep_file_csv`] takes it;
+/// loaded. `fast` picks the solve path as [`sweep_file_csv`] takes it (in a
+/// sweep that trims, the sensitivities' alone);
 /// `None` leaves it to the file's `fast` key (default `false`). The `csv`
 /// key is ignored here: [`run_sweep_file_to`] writes that file.
 ///
@@ -4712,6 +4714,7 @@ fn run_parsed(
                 || whole_column(c).is_some()
                 || part_column(c).is_some()
         });
+    let fast = fast.or(sweep.fast).unwrap_or(false);
     let trimmed = |progress: &mut dyn FnMut(usize, usize)| -> Result<String, RunSweepError> {
         let c = crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
             .map_err(|e| base_err(&e))?;
@@ -4723,7 +4726,7 @@ fn run_parsed(
             _ => None,
         };
         trimmed_csv(
-            (&sweep, follows),
+            (&sweep, follows, fast),
             &case.avl,
             &mesh,
             model_dir,
@@ -4750,7 +4753,6 @@ fn run_parsed(
         }
         Err(e) => return Err(base_err(&e)),
     };
-    let fast = fast.or(sweep.fast).unwrap_or(false);
     let text = models_csv(
         (&sweep, follows),
         &case.avl,

@@ -43,6 +43,7 @@ fn trimmed() {
             &base,
             &deldes,
             AxisOptions::default(),
+            false,
             None,
             None,
             &mut |_, _| {},

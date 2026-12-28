@@ -507,7 +507,7 @@ trim` names them). Each strip's Reynolds number comes from the base run case's
 velocity and density and the strip's chord at that point, so a swept `Mach`
 leaves it as it is; the run case needs a positive velocity. The mode columns
 are `volar modes --polars`'. A base case that needs no trim goes through EXEC
-too, and `fast` has no effect. Tests: `crates/volar-cli/tests/sweep_polars.rs`.
+too, and `fast` counts for the sensitivities alone. Tests: `crates/volar-cli/tests/sweep_polars.rs`.
 
 ### Strips past their critical Mach number
 
@@ -937,7 +937,9 @@ When the base case trims, each side is trimmed again (T2602,
 `geomsens::trimmed_sensitivities`), so a column's derivative is that of
 the balanced airplane, and the trimmed variables get columns of their own,
 `d(trim(alpha))/d(PATH)`, after the last ones and before `error`
-(`crates/volar-aero/tests/sweep_trimmed.rs`).
+(`crates/volar-aero/tests/sweep_trimmed.rs`). The points themselves are
+always trimmed exactly; the sweep's `fast` gives the sensitivities alone the
+fast sides (T3395).
 
 Two more keys choose the steps (T1559). `sensitivity_steps` lists one
 positive step per path, in the paths' order and units, instead of the
