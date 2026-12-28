@@ -92,7 +92,7 @@ XFOIL's and most measured polars end a few degrees past stall, and a state whose
 
 - The rows past the table are made up. A line on stderr says from which angles, and `--json` has them as `extended_polars`. Use them for what a deep stall looks like, not for its last percent.
 - A table that ends before its section stalls stays as it is, and the line counts it. A `flap` table goes on with all of its polars or with none.
-- Past about 40 deg the lattice and a flat plate are too far apart for the decambering to find its state, and the row has a message.
+- Past about 40 deg of a wing's angle no state is found, and the row has a message. The method's effective angle is the cause. On a long wing a section meets the flow at the wing's own angle `a`, but `cl / a0 + alpha0 - delta` is `tan a` less a small part of the lift there: 0.7 deg too much at 20 deg, 2 at 30, 5 at 40 and 27 at 56, where the strips run off the polar's end at 90 (`decamber_section_angle.rs`). Below 15 deg it is within half a degree.
 
 ### Roll damping past stall
 
