@@ -7327,6 +7327,85 @@ def test_the_stops_of_the_control_that_holds_the_moment(tmp_path, monkeypatch):
                 call(cm_zero=bad)
 
 
+def test_the_largest_lift_between_the_angles(tmp_path, monkeypatch):
+    """T3488: `refine=True`: `refined` is the JSON of `volar stall --refine` to
+    the last bit, on the flapped wing, with a control that holds the moment and
+    at a first peak; its columns over deflections and places are the CSV's; the
+    other keys stay, and one angle has nothing to search."""
+    import numpy as np
+
+    stall_folder(tmp_path)
+    data = pathlib.Path(__file__).parents[3] / "tests" / "data"
+    for file in [*(data / "flap-tables").iterdir(), *(data / "polars").glob("deep.*")]:
+        shutil.copy(file, tmp_path / file.name)
+    monkeypatch.chdir(tmp_path)
+
+    def printed(model, degrees, *more):
+        listed = "--alpha=" + ",".join(f"{a:g}" for a in degrees)
+        done = subprocess.run([VOLAR, "stall", model, listed, *more, "--refine", "-q"], capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        return done.stdout
+
+    def equal(a, b):
+        for key in b:
+            if isinstance(b[key], np.ndarray):
+                assert np.array_equal(a[key], b[key], equal_nan=True), key
+            else:
+                assert a[key] == b[key], key
+
+    deep = {"polars": "deep.polars", "extend_polars": True}
+    deeper = ["--polars=deep.polars", "--extend-polars"]
+    level = {"elevator": 0.0}
+    cases = [
+        ("wing.avl", range(0, 21, 5), {}, [], "CLmax"),
+        ("wing.avl", range(0, 21), {}, [], "CLmax"),
+        ("test.avl", range(0, 31, 2), {**deep, "controls": level}, [*deeper, "--control=elevator=0"], "first_peak"),
+        ("test.avl", range(0, 13, 2), {**deep, "cm_zero": "elevator"}, [*deeper, "--cm-zero=elevator"], "CLmax"),
+    ]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for model, degrees, how, more, of in cases:
+            plain = volar.stall_polar(model, degrees, **how)
+            got = volar.stall_polar(model, degrees, **how, refine=True)
+            assert list(got) == [*plain, "refined"]
+            equal(got, plain)
+            want = json.loads(printed(model, degrees, *more, "--json"))["refined"]
+            assert got["refined"] == want and want["of"] == of
+            assert ("trim" in want) == ("cm_zero" in how)
+            # From a setup, in radians.
+            setup = volar.load(model).prepare(1)
+            side = {key: how[key] for key in how if key != "controls"} or {"polars": "wing.polars"}
+            radians = [math.radians(a) for a in degrees]
+            point = {}
+            if model == "test.avl":
+                now = {row["name"]: row["deflection"] for row in volar.solve(model, 1)["controls"]}
+                now.update(how.get("controls", {}))
+                point = {"delcon": list(now.values())}
+            before = setup.stall(radians, **point, **side)
+            mine = setup.stall(radians, **point, **side, refine=True)
+            assert list(mine) == [*before, "refined"]
+            equal(mine, before)
+            mine = mine["refined"]
+            assert list(mine) == list(got["refined"]) and mine["of"] == of
+            for key in ["CL", "alpha", "from", "to", *(["trim"] if "trim" in want else [])]:
+                value = mine[key] if key in ("CL", "trim") else math.degrees(mine[key])
+                assert value == pytest.approx(want[key], rel=1e-6, abs=1e-6), key
+
+        # The tables, by the CSV: a row outside the flap table has neither.
+        flaps = volar.stall_polar("wing.avl", range(0, 21, 5), controls={"flap": [0, 20, 30]}, refine=True)
+        places = volar.stall_polar("test.avl", range(0, 13, 2), **deep, cg=[0.2, 0.3], refine=True)
+        run = [VOLAR, "stall", "wing.avl", "--alpha=0:20:5", "--control=flap=0,20,30", "--refine", "-q"]
+        rows = subprocess.run(run, capture_output=True, text=True).stdout
+        for got, text in [(flaps, rows), (places, printed("test.avl", range(0, 13, 2), *deeper, "--cg=0.2,0.3"))]:
+            table = list(csv.DictReader(text.splitlines()))
+            for key in ["CLmax", "refined", "alpha_refined"]:
+                want = [float(row[key] or "nan") for row in table]
+                assert np.array_equal(got[key], want, equal_nan=True), key
+        assert np.isnan(flaps["refined"]).tolist() == [False, False, True]
+        assert "refined" not in volar.stall_polar("wing.avl", [0, 10], controls={"flap": [0, 20]})
+        assert volar.stall_polar("wing.avl", 17.0, refine=True)["refined"] is None
+
+
 def test_autorotation_past_stall(tmp_path, monkeypatch):
     """T3402: `autorotation=True` of `volar.stall_polar` and `Prepared.stall`:
     every cell of `volar stall --autorotation`'s columns and the JSON's rates,

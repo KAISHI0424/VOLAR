@@ -923,7 +923,13 @@ impl Prepared {
     /// degrees with Viterna and Corrigan's formulas, and a UserWarning says
     /// from which angles the polars are made up; per angle and strip `made_up`
     /// is then True where a section sees an angle past its own polar's end.
-    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false, autorotation = false, cm_zero = None, extend_polars = false))]
+    /// `refine=True` also looks for the largest lift (or the first peak, where
+    /// there is one) in steps of 0.05 degrees about where the angles have it,
+    /// as `volar stall --refine` does, and adds `refined`: a dict with its `CL`
+    /// and `alpha`, the ends of that search, `from` and `to`, `of` ("CLmax" or
+    /// "first_peak"), and with `cm_zero` the control's deflection, `trim`; None
+    /// where there is no angle on both sides.
+    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false, autorotation = false, cm_zero = None, extend_polars = false, refine = false))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
         &self,
@@ -939,6 +945,7 @@ impl Prepared {
         autorotation: bool,
         cm_zero: Option<Held>,
         extend_polars: bool,
+        refine: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
         let mut args = SideArgs::new(Some(polars.clone()), karman_tsien, (kappa, None), None)?;
         args.extended = extend_polars;
@@ -965,7 +972,7 @@ impl Prepared {
             damping,
             autorotation,
             cm_zero,
-            refine: false,
+            refine,
         };
         let (mut table, critical) = stall_table(
             py, m, prep, self.case, &point, &alphas, &polars, &args, wanted,
@@ -975,6 +982,9 @@ impl Prepared {
         roll_items(py, &d, &table)?;
         if let Some(stops) = stops_dict(py, &table, |a| a, &alphas)? {
             d.set_item("stops", stops)?;
+        }
+        if refine {
+            d.set_item("refined", refined_dict(py, &table, |a| a)?)?;
         }
         // T3417: the least angle with a steady roll from there on.
         if table.spins.is_some() {
@@ -1513,6 +1523,7 @@ fn stall_deflections<'py>(
             &radians,
             StallWanted {
                 cm_zero,
+                refine: args.refined,
                 ..StallWanted::default()
             },
         )?;
@@ -1560,6 +1571,10 @@ fn stall_deflections<'py>(
     if rows.iter().any(|r| r.first_peak.is_some()) {
         d.set_item("first_peak", column(&|r| r.first_peak.map(|c| c.0)))?;
         d.set_item("alpha_first_peak", column(&|r| r.first_peak.map(|c| c.1)))?;
+    }
+    if args.refined {
+        d.set_item("refined", column(&|r| r.refined.map(|c| c.0)))?;
+        d.set_item("alpha_refined", column(&|r| r.refined.map(|c| c.1)))?;
     }
     d.set_item("alpha_stall", column(&|r| r.start.map(|s| s.0)))?;
     d.set_item("strip", column(&|r| r.start.map(|s| s.1 as f64)))?;
@@ -1642,6 +1657,29 @@ fn stops_dict<'py>(
     d.set_item("CLmax", clmax.transpose()?)?;
     d.set_item("from", within.map(|w| alphas[w.states.0]))?;
     d.set_item("to", within.map(|w| alphas[w.states.1]))?;
+    Ok(Some(d))
+}
+
+/// The largest lift in fine steps, as `volar stall --json` has it (T3487), or
+/// `None` where nothing was searched. `angle` turns radians to the caller's
+/// unit.
+fn refined_dict<'py>(
+    py: Python<'py>,
+    table: &volar_cli::stall_table::StallTable,
+    angle: impl Fn(f64) -> f64,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let Some(r) = table.refined else {
+        return Ok(None);
+    };
+    let d = PyDict::new(py);
+    d.set_item("of", if r.first { "first_peak" } else { "CLmax" })?;
+    d.set_item("CL", r.clmax.0)?;
+    d.set_item("alpha", angle(r.clmax.1))?;
+    d.set_item("from", angle(r.range.0))?;
+    d.set_item("to", angle(r.range.1))?;
+    if let Some(trim) = r.trim {
+        d.set_item("trim", trim)?;
+    }
     Ok(Some(d))
 }
 
@@ -3315,7 +3353,11 @@ fn strip_polars<'py>(
 /// --cg` does. `extend_polars=True` is `volar stall --extend-polars`: every
 /// polar that ends past stall goes on to 90 degrees, and a UserWarning says
 /// from which angles they are made up; `made_up` counts at each angle the
-/// strips past their own polar's end. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
+/// strips past their own polar's end. `refine=True` is `volar stall --refine`:
+/// the largest lift, or the first peak where the lift climbs again past it, in
+/// steps of 0.05 degrees about where the angles have it, as the dict `refined`
+/// with `CL`, `alpha`, `from`, `to`, `of` and with `cm_zero` `trim`, and in the
+/// tables below as the columns `refined` and `alpha_refined`. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
 /// NAME=A,B,...` prints it: the deflections under the control's name,
 /// `CLmax` and its angle `alpha_CLmax`, where some row's lift climbs again past
 /// its peak at the stall that `first_peak` and `alpha_first_peak`, the angle `alpha_stall` where stall
@@ -3329,7 +3371,7 @@ fn strip_polars<'py>(
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, damping = false, autorotation = false, cm_zero = None, cg = None, extend_polars = false))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, damping = false, autorotation = false, cm_zero = None, cg = None, extend_polars = false, refine = false))]
 fn stall_polar<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -3348,6 +3390,7 @@ fn stall_polar<'py>(
     cm_zero: Option<Held>,
     cg: Option<Places>,
     extend_polars: bool,
+    refine: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::strip_polars::{no_side_file, session, stall_state};
@@ -3405,6 +3448,7 @@ fn stall_polar<'py>(
     };
     let mut args = SideArgs::new(Some(side.clone()), karman_tsien, (kappa, None), None)?;
     args.extended = extend_polars;
+    args.refined = refine;
     std::fs::File::open(&path)
         .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", path.display())))?;
     let loaded =
@@ -3525,7 +3569,7 @@ fn stall_polar<'py>(
         damping,
         autorotation,
         cm_zero,
-        refine: false,
+        refine,
     };
     let (mut table, _) = stall_table(
         py, m, &prepared, case, &point, &radians, &side, &args, wanted,
@@ -3563,6 +3607,9 @@ fn stall_polar<'py>(
     d.set_item("message", why.collect::<Vec<_>>())?;
     if let Some(stops) = stops_dict(py, &table, f64::to_degrees, &degrees)? {
         d.set_item("stops", stops)?;
+    }
+    if refine {
+        d.set_item("refined", refined_dict(py, &table, f64::to_degrees)?)?;
     }
     Ok(d)
 }
@@ -4678,6 +4725,8 @@ struct SideArgs {
     wave_drag: Option<f64>,
     /// The stall functions' `extend_polars` (T3462).
     extended: bool,
+    /// Their `refine` in a table over deflections or places (T3488).
+    refined: bool,
 }
 
 impl SideArgs {
@@ -4709,6 +4758,7 @@ impl SideArgs {
             kappa: critical_kappa(true, wave_drag.or(kappa))?,
             wave_drag,
             extended: false,
+            refined: false,
         })
     }
 

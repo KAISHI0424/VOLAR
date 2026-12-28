@@ -1079,7 +1079,20 @@ class _MadeUpStrips(TypedDict, total=False):
 class _MadeUpCount(TypedDict, total=False):
     made_up: _Floats
 
-class _Stall(_KarmanKeys, _MadeUpStrips):
+# With refine=True: the largest lift in steps of 0.05 degrees; `trim` with
+# cm_zero.
+_RefinedAt = TypedDict(
+    "_RefinedAt",
+    {"of": Literal["CLmax", "first_peak"], "CL": float, "alpha": float, "from": float, "to": float},
+)
+
+class _RefinedLift(_RefinedAt, total=False):
+    trim: float
+
+class _Refined(TypedDict, total=False):
+    refined: Optional[_RefinedLift]
+
+class _Stall(_KarmanKeys, _MadeUpStrips, _Refined):
     alpha: _Floats
     CL: _Floats
     CL_lattice: _Floats
@@ -1100,7 +1113,7 @@ class _Stall(_KarmanKeys, _MadeUpStrips):
     onset: Optional[_StallOnset]
 
 # `volar.stall_polar`'s columns, one entry per angle.
-class _StallPolar(_MadeUpCount):
+class _StallPolar(_MadeUpCount, _Refined):
     alpha: _Floats
     CL: _Floats
     CL_lattice: _Floats
@@ -1305,6 +1318,7 @@ class Prepared:
         autorotation: Literal[False] = False,
         cm_zero: None = None,
         extend_polars: bool = False,
+        refine: bool = False,
     ) -> _Stall: ...
     @overload
     def stall(
@@ -1321,6 +1335,7 @@ class Prepared:
         autorotation: bool = False,
         cm_zero: Optional[_Held] = None,
         extend_polars: bool = False,
+        refine: bool = False,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1337,6 +1352,7 @@ class Prepared:
         autorotation: bool,
         cm_zero: Optional[_Held] = None,
         extend_polars: bool = False,
+        refine: bool = False,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1353,6 +1369,7 @@ class Prepared:
         autorotation: bool = False,
         cm_zero: _Held,
         extend_polars: bool = False,
+        refine: bool = False,
     ) -> dict[str, Any]: ...
     @overload
     def trim(
@@ -2123,6 +2140,7 @@ def stall_polar(
     cm_zero: None = None,
     cg: Optional[float] = None,
     extend_polars: bool = False,
+    refine: bool = False,
 ) -> _StallPolar: ...
 @overload
 def stall_polar(
@@ -2143,6 +2161,7 @@ def stall_polar(
     cm_zero: Optional[_Held] = None,
     cg: Optional[float] = None,
     extend_polars: bool = False,
+    refine: bool = False,
 ) -> dict[str, Any]: ...
 @overload
 def stall_polar(
@@ -2163,6 +2182,7 @@ def stall_polar(
     cm_zero: Optional[_Held] = None,
     cg: Optional[float] = None,
     extend_polars: bool = False,
+    refine: bool = False,
 ) -> dict[str, Any]: ...
 @overload
 def stall_polar(
@@ -2183,6 +2203,7 @@ def stall_polar(
     cm_zero: _Held,
     cg: Optional[float] = None,
     extend_polars: bool = False,
+    refine: bool = False,
 ) -> dict[str, Any]: ...
 # With several deflections of one control: a row for each, under its name.
 @overload
@@ -2202,6 +2223,7 @@ def stall_polar(
     cm_zero: Optional[_Held] = None,
     cg: Optional[float] = None,
     extend_polars: bool = False,
+    refine: bool = False,
 ) -> dict[str, Any]: ...
 # With several places of the center of gravity: a row for each, under `X_cg`.
 @overload
@@ -2221,6 +2243,7 @@ def stall_polar(
     cm_zero: Optional[_Held] = None,
     cg: Union[Sequence[float], _Floats],
     extend_polars: bool = False,
+    refine: bool = False,
 ) -> dict[str, Any]: ...
 @overload
 def modes(

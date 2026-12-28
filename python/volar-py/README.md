@@ -357,11 +357,14 @@ column `trim(elevator)` of `--cm-zero elevator`, which holds `Cm` at zero, and
 with its stops, `cm_zero=("elevator", -25, 15)`, the program's `stops`;
 `cg=0.2` moves the center of gravity there, and `extend_polars=True` carries the
 polars on to 90 degrees, as `--extend-polars` does; `made_up` then counts the
-strips past their own polar's end.
+strips past their own polar's end. `refine=True` finds the largest lift between
+the angles, as `--refine` does (`refined`), so that it no longer depends on their
+step.
 With several deflections of one control, `controls={"flap": [0, 10, 20]}`, each
 row is a deflection: the largest lift `CLmax` and its angle `alpha_CLmax`, the
 angle `alpha_stall` where stall starts and the `strip` it starts on, as `volar
-stall --control flap=0,10,20` writes them; where the lift climbs again far past
+stall --control flap=0,10,20` writes them, with `refine=True` also `refined` and
+`alpha_refined`; where the lift climbs again far past
 the stall, `first_peak` and `alpha_first_peak` are the peak at the stall itself.
 With several places, `cg=[0.2, 0.35,
 0.5]`, each row is a place, under `X_cg`.

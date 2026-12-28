@@ -66,6 +66,8 @@ New options:
   of a lift that climbs again far past the stall and says in `CLmax_at_end`
   that the largest lift is at an end of the angles given, and the rows of
   `volar.stall_polar` over several deflections or places have it too.
+- `volar.stall_polar` and `Prepared.stall`: `refine=True` finds the largest lift
+  between the angles given, in steps of 0.05 degrees (`refined`).
 - `volar.stall_polar`: the pitching moment past stall, and the largest lift at
   each of several deflections of a control
   (`controls={"flap": [0, 10, 20]}`).
