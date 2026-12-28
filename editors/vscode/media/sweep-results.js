@@ -148,6 +148,68 @@ export function inputColumns(header, answer) {
   return same && paths.length > 0 && inputs < header.length - 1 ? { parameters: paths.length, inputs } : null;
 }
 
+/** T3518: two inputs are the same this close, as a share of the column's largest (`volar compare`'s INPUT_TOL). */
+const INPUT_TOL = 1e-9;
+
+/** T3518: the name of the CSV `other` beside the CSV `csv`: its path in full where the names are the same. */
+function otherName(csv, other) {
+  const base = (file) => String(file).split(/[\\/]/).pop();
+  return base(other) === base(csv) ? String(other) : base(other);
+}
+
+/**
+ * T3518: `table` minus the table of the results answer `other`, for "Compare...":
+ * `table`'s first `inputs` columns as they are, then `table` minus `other` for
+ * each output of both (empty where one has no number), and either row's error;
+ * `name` is how the other CSV is called. `{name, error}` when there is no such
+ * table or its rows are not at the same inputs, as `volar compare` tells.
+ */
+export function comparedTable(table, inputs, csv, other) {
+  const name = otherName(csv, other.csv);
+  const refuse = (why) => ({ name, error: `Not compared: ${why}` });
+  if (typeof other.text !== "string") {
+    return refuse(other.error ?? `${name} does not read`);
+  }
+  const b = readResults(other.text);
+  if (b.error !== undefined) {
+    return refuse(`${name}: ${b.error}`);
+  }
+  const last = table.header.length - 1;
+  const place = table.header.map((h) => b.header.indexOf(h));
+  const lacking = place.slice(0, inputs).findIndex((k) => k < 0);
+  if (lacking >= 0) {
+    return refuse(`${name} has no input column ${table.header[lacking]}`);
+  }
+  if (b.rows.length !== table.rows.length) {
+    return refuse(`${name} has ${b.rows.length} rows, not ${table.rows.length}`);
+  }
+  for (let k = 0; k < inputs; k++) {
+    const pairs = table.rows.map((r, i) => [valueOf(r.cells[k]), valueOf(b.rows[i].cells[place[k]])]);
+    const largest = pairs.flat().reduce((m, x) => (Number.isFinite(x) ? Math.max(m, Math.abs(x)) : m), 0);
+    const within = INPUT_TOL * largest + 1e-12;
+    // Two that are no numbers (a derived value's) are the same.
+    const same = ([x, y]) => Object.is(x, y) || x === y || Math.abs(x - y) <= within;
+    const row = pairs.findIndex((p) => !same(p));
+    if (row >= 0) {
+      const [x, y] = [table.rows[row].cells[k], b.rows[row].cells[place[k]]];
+      return refuse(`in row ${row + 1} ${table.header[k]} is ${x}, and ${y} in ${name}`);
+    }
+  }
+  const outputs = place.flatMap((k, j) => (j >= inputs && j < last && k >= 0 && k < b.header.length - 1 ? [j] : []));
+  if (outputs.length === 0) {
+    return refuse(`${name} has none of the same outputs`);
+  }
+  const minus = (x, y) => (Number.isFinite(x - y) ? String(x - y) : "");
+  const rows = table.rows.map((r, i) => {
+    const s = b.rows[i].cells;
+    const theirs = s[b.header.length - 1];
+    const error = r.cells[last] !== "" ? r.cells[last] : theirs !== "" ? `${name}: ${theirs}` : "";
+    const cells = outputs.map((j) => minus(valueOf(r.cells[j]), valueOf(s[place[j]])));
+    return { row: r.row, cells: [...r.cells.slice(0, inputs), ...cells, error] };
+  });
+  return { name, header: [...table.header.slice(0, inputs), ...outputs.map((j) => table.header[j]), "error"], rows };
+}
+
 /**
  * The columns the plot offers: `across`, the parameters and derived values
  * with two values or more, and `up`, the outputs with a number in some row.
@@ -353,9 +415,10 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null) {
 /**
  * The line above the table for a results answer `{csv, text, error}`: the
  * CSV's name and its rows, how many failed and how many are not shown; or
- * why there are no results.
+ * why there are no results. T3518: `minus` is the name of the CSV that
+ * `table` is compared with.
  */
-export function resultsCaption(reply, table) {
+export function resultsCaption(reply, table, minus = null) {
   if (typeof reply?.text !== "string") {
     return `No results: ${reply?.error ?? "no answer"}`;
   }
@@ -366,7 +429,8 @@ export function resultsCaption(reply, table) {
   const n = table.rows.length;
   const failed = table.rows.filter((r) => r.cells[r.cells.length - 1] !== "").length;
   const shown = n > MAX_ROWS ? `; the first ${MAX_ROWS} shown` : "";
-  return `${name}: ${n} row${n === 1 ? "" : "s"}, ${failed} failed${shown}`;
+  const of = minus === null ? name : `${name} minus ${minus}`;
+  return `${of}: ${n} row${n === 1 ? "" : "s"}, ${failed} failed${shown}`;
 }
 
 /** T2832: the lines' colours in a saved plot, by plot-frame.js's names (sweep.ts's LINE_COLOURS). */

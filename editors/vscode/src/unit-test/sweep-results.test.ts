@@ -39,6 +39,12 @@ interface Results {
   sortedRows(rows: Row[], sort: Sort): Row[];
   resultRanges(table: Table): ({ text: string; low: number[]; high: number[]; note: string | null } | null)[];
   inputColumns(header: string[], answer: unknown): Columns;
+  comparedTable(
+    table: Table,
+    inputs: number,
+    csv: string,
+    other: { csv: string | null; text: string | null; error: string | null },
+  ): Partial<Table> & { name: string };
   plotColumns(table: Table, columns: Columns): { across: number[]; up: number[] };
   plotLines(table: Table, columns: Columns, x: number, y: number): Line[];
   ticks(from: number, to: number): number[];
@@ -56,7 +62,7 @@ interface Results {
     marks?: Marks | null,
   ): string;
   FILE_LINES: string[];
-  resultsCaption(reply: unknown, table: Partial<Table>): string;
+  resultsCaption(reply: unknown, table: Partial<Table>, minus?: string | null): string;
   plotNote(columns: Columns, lines: Line[] | null): string;
 }
 
@@ -528,4 +534,71 @@ test("T2987: each column's range over the rows with a number, and the rows of it
   // Every row counts, also those past the ones shown.
   assert.deepStrictEqual(r.resultRanges(many(r.MAX_ROWS))[1]?.high, [r.MAX_ROWS + 1]);
   assert.deepStrictEqual(r.resultRanges(r.readResults("alpha,CL,error\n")), [null, null, null]);
+});
+
+test("T3518: a sweep's numbers minus another CSV's, at the same inputs", async () => {
+  const r = await results();
+  const own = r.readResults(
+    [
+      "alpha,geom.x,Mach,CL,CD,Cm,error",
+      "0,NaN,0.3,0.5,0.25,1,",
+      "2,1,0.3,0.75,,2,",
+      "4,1,0.3,,,,no, trim",
+      "6,1,0.3,1,2,3,",
+      "",
+    ].join("\n"),
+  );
+  const other = (text: string | null, csv = "/a/copy.csv", error: string | null = null) => ({ csv, text, error });
+  const compared = (text: string) => r.comparedTable(own, 3, "/a/out.csv", other(text));
+  // Other columns' order, an input apart in its last digits, an output of one file only and Windows line ends.
+  const copy = [
+    "Mach,alpha,geom.x,CD,CL,CDi,error",
+    "0.3,0,NaN,0.5,0.25,9,",
+    "0.3,2.000000001,1,1,0.75,9,",
+    "0.3,4,1,1,1,9,",
+    "0.3,6,1,,,,out, too",
+    "",
+  ];
+  assert.deepStrictEqual(compared(copy.join("\r\n")), {
+    name: "copy.csv",
+    header: ["alpha", "geom.x", "Mach", "CL", "CD", "error"],
+    rows: [
+      { row: 1, cells: ["0", "NaN", "0.3", "0.25", "-0.25", ""] },
+      { row: 2, cells: ["2", "1", "0.3", "0", "", ""] },
+      { row: 3, cells: ["4", "1", "0.3", "", "", "no, trim"] },
+      { row: 4, cells: ["6", "1", "0.3", "", "", "copy.csv: out, too"] },
+    ],
+  });
+  // With itself: no difference in any row, whatever the inputs.
+  for (const file of ["grid", "failed"]) {
+    const written = text(file);
+    const table = r.readResults(written);
+    const same = r.comparedTable(table, 2, file, other(written, file));
+    assert.deepStrictEqual(same.header, table.header);
+    table.rows.forEach((row, i) => {
+      const want = row.cells.map((c, k) => (k < 2 || k === row.cells.length - 1 || c === "" ? c : "0"));
+      assert.deepStrictEqual(same.rows?.[i], { row: row.row, cells: want });
+    });
+  }
+  // What is not compared, and why.
+  const refused: [string, string][] = [
+    ["alpha,Mach,CL,error\n0,0.3,1,\n", "copy.csv has no input column geom.x"],
+    [copy.slice(0, 3).join("\n") + "\n", "copy.csv has 2 rows, not 4"],
+    [copy.join("\n").replace("0.3,2.000000001", "0.3,2.0001"), "in row 2 alpha is 2, and 2.0001 in copy.csv"],
+    [copy.join("\n").replace("0.3,0,NaN", "0.3,0,1"), "in row 1 geom.x is NaN, and 1 in copy.csv"],
+    [copy.join("\n").replace("CD,CL", "a,b"), "copy.csv has none of the same outputs"],
+    ["CL,CD\n1,2\n", "copy.csv: not a CSV that volar sweep wrote"],
+  ];
+  for (const [text, why] of refused) {
+    assert.deepStrictEqual(compared(text), { name: "copy.csv", error: `Not compared: ${why}` });
+  }
+  const gone = other(null, "/a/copy.csv", "copy.csv is not written yet: run the sweep");
+  const why = "Not compared: copy.csv is not written yet: run the sweep";
+  assert.deepStrictEqual(r.comparedTable(own, 3, "/a/out.csv", gone), { name: "copy.csv", error: why });
+  // A file of the same name in another folder is called by its path.
+  const there = r.comparedTable(own, 3, "/a/out.csv", other(copy.join("\n"), "/b/out.csv"));
+  assert.strictEqual(there.name, "/b/out.csv");
+  assert.strictEqual(there.rows?.[3].cells[5], "/b/out.csv: out, too");
+  const caption = r.resultsCaption({ csv: "/a/out.csv", text: "" }, there, there.name);
+  assert.strictEqual(caption, "out.csv minus /b/out.csv: 4 rows, 2 failed");
 });
