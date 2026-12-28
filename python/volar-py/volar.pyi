@@ -14,6 +14,8 @@ _Path = Union[str, PathLike[str]]
 _Floats = npt.NDArray[np.float64]
 # The control that holds the moment past stall, or it with its stops (degrees).
 _Held = Union[str, tuple[str, float, float]]
+# Whether a dropped wing's steady roll rates are added, or the faster ones too.
+_Rolls = Union[bool, Literal["all"]]
 # A dict per state, or a dict of arrays over the states.
 _States = Union[Sequence[Mapping[str, object]], Mapping[str, object]]
 # Called with the points done and their total (T1583).
@@ -1333,7 +1335,7 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         damping: bool,
-        autorotation: bool = False,
+        autorotation: _Rolls = False,
         cm_zero: Optional[_Held] = None,
         extend_polars: bool = False,
         refine: bool = False,
@@ -1350,7 +1352,7 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         damping: bool = False,
-        autorotation: bool,
+        autorotation: _Rolls,
         cm_zero: Optional[_Held] = None,
         extend_polars: bool = False,
         refine: bool = False,
@@ -1367,7 +1369,7 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         damping: bool = False,
-        autorotation: bool = False,
+        autorotation: _Rolls = False,
         cm_zero: _Held,
         extend_polars: bool = False,
         refine: bool = False,
@@ -2158,7 +2160,7 @@ def stall_polar(
     kappa: Optional[float] = None,
     trim_with_polars: bool = False,
     damping: bool,
-    autorotation: bool = False,
+    autorotation: _Rolls = False,
     cm_zero: Optional[_Held] = None,
     cg: Optional[float] = None,
     extend_polars: bool = False,
@@ -2179,7 +2181,7 @@ def stall_polar(
     kappa: Optional[float] = None,
     trim_with_polars: bool = False,
     damping: bool = False,
-    autorotation: bool,
+    autorotation: _Rolls,
     cm_zero: Optional[_Held] = None,
     cg: Optional[float] = None,
     extend_polars: bool = False,
@@ -2200,7 +2202,7 @@ def stall_polar(
     kappa: Optional[float] = None,
     trim_with_polars: bool = False,
     damping: bool = False,
-    autorotation: bool = False,
+    autorotation: _Rolls = False,
     cm_zero: _Held,
     cg: Optional[float] = None,
     extend_polars: bool = False,
