@@ -21,10 +21,11 @@ const PAGE = {
   script: "stall-panel.js",
   body: `<div id="note" role="status" hidden></div>
 <div id="start" hidden><button id="polars" title="Writes the file with a line for each section, for you to fill in"></button></div>
-<div id="toolbar" role="toolbar" aria-label="Stall curve plot"><div id="solved" role="group" aria-label="Angles"><label>angles <input id="angles" title="The angles of attack (deg) in the order solved: numbers and ranges FROM:TO:COUNT, apart by commas, such as 0:20:21, or 0:20:41,20:0:41 for up and back down. Start below stall."></label><label>under it <select id="lower" title="A second plot over the same angles: the roll damping Clp per p'b/2V, or a control's rolling moment Cl_d per degree, both about the stability axis, the roll rate p'b/2V that a dropped wing settles at past stall, or the pitching moment Cm about the run case's reference point. Above zero, Clp drives a roll on by itself."></select></label><label>hold Cm at 0 with <select id="held" title="A second curve: the lift with this control turned at each angle until the pitching moment about the run case's reference point is zero, which is what the airplane can hold in steady flight. The lower plot then has its deflections too."></select></label></div><div id="limits" role="group" aria-label="Limits"><label>alpha limits <input id="x"></label><label>CL limits <input id="y"></label><label id="roll-limits">lower limits <input id="roll"></label></div><div id="options" role="group" aria-label="Options"></div></div>`,
+<div id="toolbar" role="toolbar" aria-label="Stall curve plot"><div id="solved" role="group" aria-label="Angles"><label>angles <input id="angles" title="The angles of attack (deg) in the order solved: numbers and ranges FROM:TO:COUNT, apart by commas, such as 0:20:21, or 0:20:41,20:0:41 for up and back down. Start below stall."></label><label>under it <select id="lower" title="A second plot over the same angles: the roll damping Clp per p'b/2V, or a control's rolling moment Cl_d per degree, both about the stability axis, the roll rate p'b/2V that a dropped wing settles at past stall, or the pitching moment Cm about the run case's reference point. Above zero, Clp drives a roll on by itself."></select></label><label>hold Cm at 0 with <select id="held" title="A second curve: the lift with this control turned at each angle until the pitching moment about the run case's reference point is zero, which is what the airplane can hold in steady flight. The lower plot then has its deflections too."></select></label><label>center of gravity x <input id="cg" placeholder="run case's" title="Where the moments are taken about, in the file's lengths (volar stall --cg); empty for the run case's X_cg."></label></div><div id="limits" role="group" aria-label="Limits"><label>alpha limits <input id="x"></label><label>CL limits <input id="y"></label><label id="roll-limits">lower limits <input id="roll"></label></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
   #note { white-space: pre-line; }
   #angles { width: 12em; }
+  #cg { width: 6em; }
   .stall { fill: none; stroke: var(--vscode-charts-blue); stroke-width: 2; stroke-linejoin: round; }
   .lattice { fill: none; stroke: currentColor; stroke-opacity: 0.6; stroke-width: 1.5; stroke-dasharray: 6 4; }
   path.held { fill: none; stroke: var(--vscode-charts-orange); stroke-width: 2; stroke-linejoin: round; }
@@ -58,6 +59,8 @@ export interface StallDrawn {
   readonly cmZero: string;
   readonly trimmed: readonly (readonly [number, number, number])[];
   readonly held: string;
+  /** T3456: the center of gravity's x typed, "" for the run case's. */
+  readonly cg: string;
   readonly holders: readonly string[];
   /** T3020: what is drawn under it ("" nothing), its states, what there is to pick, and the shaded ranges with their key. */
   readonly roll: string;
@@ -98,6 +101,8 @@ export class StallPanel extends PlotPanel {
   private autorotation = false;
   /** T3451: the control that holds the pitching moment at zero in a second curve (`--cm-zero`), "" for none. */
   private cmZero = "";
+  /** T3456: the x of the center of gravity (`--cg`), "" for the run case's. */
+  private cg = "";
 
   constructor(
     extensionUri: vscode.Uri,
@@ -113,8 +118,8 @@ export class StallPanel extends PlotPanel {
   /** Solves the lift curve of run case `n` of `uri` and draws it. */
   async show(uri: vscode.Uri, n: number): Promise<RunAnswer | null> {
     if (this.shown !== undefined && this.shown.uri !== uri.toString()) {
-      // Another model has controls of its own.
-      this.cmZero = "";
+      // Another model has controls and lengths of its own.
+      [this.cmZero, this.cg] = ["", ""];
     }
     return this.solve(uri, n, () => this.open());
   }
@@ -131,13 +136,14 @@ export class StallPanel extends PlotPanel {
   /** What `show` does, with `open` before the page gets the curve; null too once a later one has ended it (T3388). */
   private async solve(uri: vscode.Uri, n: number, open?: () => Promise<void>): Promise<RunAnswer | null> {
     const name = fileName(uri.toString());
-    const [alphas, cmZero] = [this.alphas, this.cmZero];
+    const [alphas, cmZero, cg] = [this.alphas, this.cmZero, this.cg];
     const progress = { location: vscode.ProgressLocation.Window, title: `VOLAR: the stall curve of ${name} case ${n}` };
     const same = {
       textDocument: { uri: uri.toString() },
       case: n,
       alphas,
       ...(this.sectionPolars() ? { sectionPolars: true } : {}),
+      ...(cg === "" ? {} : { cg }),
     };
     const params = {
       ...same,
@@ -177,6 +183,7 @@ export class StallPanel extends PlotPanel {
         unlike: answer.ok ? withoutForces(this.forceOptions()) : "",
         needsPolars: answer.needsPolars ?? "",
         controls: answer.controls ?? [],
+        cg,
         ...(held === null ? {} : { held: { control: cmZero, result: held.result, error: held.error } }),
       },
       name,
@@ -184,8 +191,8 @@ export class StallPanel extends PlotPanel {
     return answer;
   }
 
-  /** For tests: type `text` in the box "angles", "x" (alpha limits), "y" (CL limits) or "roll" (the lower plot's), or pick it in "lower" or "held". */
-  type(box: "angles" | "x" | "y" | "roll" | "lower" | "held", text: string): void {
+  /** For tests: type `text` in the box "angles", "x" (alpha limits), "y" (CL limits), "roll" (the lower plot's) or "cg", or pick it in "lower" or "held". */
+  type(box: "angles" | "cg" | "x" | "y" | "roll" | "lower" | "held", text: string): void {
     this.post({ type: "type", box, text });
   }
 
@@ -221,6 +228,7 @@ export class StallPanel extends PlotPanel {
         this.damping = m.damping === true;
         this.autorotation = m.autorotation === true;
         this.cmZero = String(m.cmZero ?? "");
+        this.cg = String(m.cg ?? "");
       }
       this.drawn.fire({
         alphas: String(m.alphas ?? ""),
@@ -228,6 +236,7 @@ export class StallPanel extends PlotPanel {
         cmZero: String(m.cmZero ?? ""),
         trimmed: Array.isArray(m.trimmed) ? (m.trimmed as [number, number, number][]) : [],
         held: String(m.held ?? ""),
+        cg: String(m.cg ?? ""),
         holders: Array.isArray(m.holders) ? m.holders.map(String) : [],
         roll: String(m.roll ?? ""),
         rolls: Array.isArray(m.rolls) ? (m.rolls as [number, number][]) : [],
@@ -253,6 +262,7 @@ export class StallPanel extends PlotPanel {
       this.damping = m.damping === true;
       this.autorotation = m.autorotation === true;
       this.cmZero = String(m.cmZero ?? "");
+      this.cg = String(m.cg ?? "").trim();
       void this.show(vscode.Uri.parse(this.shown.uri), this.shown.case);
     }
   }

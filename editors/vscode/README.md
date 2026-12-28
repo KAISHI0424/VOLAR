@@ -504,7 +504,8 @@ point: where it rises with alpha past stall, the airplane pitches up.
 turned at each angle until the pitching moment is zero, as `volar stall
 --cm-zero` works it out. That is the lift the airplane can hold in steady flight,
 and its largest value has a label of its own. **under it** then has the control's
-deflections too, to compare with its stops.
+deflections too, to compare with its stops. **center of gravity x** moves the
+point that the moment is about: the foremost loading gives the least lift.
 
 **dropped wing's roll** under it draws the roll rate p'b/2V that a wing dropped
 into a stall settles at, as `volar stall --autorotation` works it out: with the

@@ -38,6 +38,8 @@ const [heading, note, plot, angles] = ["heading", "note", "plot", "angles"].map(
 const lower = element("lower");
 /** T3451: the control that holds the pitching moment at zero in a second curve ("" none). */
 const holder = element("held");
+/** T3456: the center of gravity's x ("" the run case's). */
+const cg = element("cg");
 
 /** The page's state, kept over a reload. */
 const saved = vscode.getState() ?? {};
@@ -65,9 +67,11 @@ const again = () =>
     damping: damped(),
     autorotation: spun(),
     cmZero: holder.value,
+    cg: cg.value,
   });
 add("options", "again", "Run again", "Solve the angles again, after an edit", again);
 angles.addEventListener("change", again);
+cg.addEventListener("change", again);
 holder.addEventListener("change", () => {
   // The lower plot goes with the curve whose deflections it draws.
   if (roll.startsWith("trim(")) {
@@ -195,6 +199,7 @@ function draw() {
   heading.textContent = message?.heading ?? "VOLAR: Show Stall Curve draws a run case's lift past stall here.";
   element("toolbar").hidden = message === null;
   angles.value = message?.alphas ?? "";
+  cg.value = message?.cg ?? "";
   chooseHolder();
   chooseLower();
   element("roll-limits").hidden = drawnRoll() === null;
@@ -239,6 +244,7 @@ function draw() {
     damping: damped(),
     autorotation: spun(),
     cmZero: holder.value,
+    cg: cg.value,
     states: points
       .filter((p) => p.roll !== true && p.from !== true && p.held !== true)
       .map((p) => [curve.points[p.state].alpha, curve.points[p.state].CL]),

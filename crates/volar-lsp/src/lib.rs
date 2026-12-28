@@ -1615,17 +1615,20 @@ impl Server {
                 given.map_or(Some(false), serde_json::Value::as_bool)
             };
             let rolls = flag("damping").zip(flag("autorotation"));
-            // T3451: a control's name, or none.
-            let held = r.params.get("cmZero");
-            let held = held.map_or(Some(None), |name| name.as_str().map(Some));
+            // T3451, T3456: a control's name and `volar stall --cg`'s text, or none.
+            let text = |key| {
+                let given = r.params.get(key);
+                given.map_or(Some(None), |text| text.as_str().map(Some))
+            };
+            let trimmed = text("cmZero").zip(text("cg"));
             let (
                 Ok(p),
                 Some(case @ 1..),
                 Some(alphas),
                 Some(section_polars),
-                Some((damping, autorotation)),
-                Some(cm_zero),
-            ) = (doc_id, case, alphas, flag("sectionPolars"), rolls, held)
+                Some(rolls),
+                Some(trimmed),
+            ) = (doc_id, case, alphas, flag("sectionPolars"), rolls, trimmed)
             else {
                 return Response::new_err(
                     r.id,
@@ -1644,7 +1647,8 @@ impl Server {
                             cli.as_deref(),
                             &path,
                             (case as usize, alphas, section_polars),
-                            (damping, autorotation, cm_zero),
+                            rolls,
+                            trimmed,
                             doc.text(),
                             self.open_text(&run_path, RUN_LANGUAGE),
                             self.open_text(&mass_path, MASS_LANGUAGE),

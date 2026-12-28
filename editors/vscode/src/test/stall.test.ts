@@ -224,6 +224,22 @@ suite("Stall curve panel", () => {
     const restored = drawn("both curves again", (d) => d.trimmed.length > 0);
     await panel.resolve();
     assert.deepStrictEqual((await restored).trimmed, trim.trimmed);
+    // T3456: a forward center of gravity takes a part of that lift, and an empty box is the run case's.
+    const forward = drawn("the forward place", (d) => d.cg === "0.2");
+    panel.type("cg", " 0.2 ");
+    const fore = await forward;
+    assert.deepStrictEqual(
+      fore.trimmed.map(([alpha, cl]) => [alpha, cl]),
+      volar("0:12:4,8:0:3", "--cm-zero=elevator", "--cg=0.2"),
+    );
+    const most = (d: StallDrawn) => Math.max(...d.trimmed.map(([, cl]) => cl));
+    assert.ok(most(fore) < most(trim) - 0.05, `${most(fore)} ${most(trim)}`);
+    const wrong = drawn("the refusal of a place", (d) => d.cg === "aft");
+    panel.type("cg", "aft");
+    assert.strictEqual((await wrong).note, 'The center of gravity\'s x must be a number, not "aft".');
+    const own = drawn("the run case's place", (d) => d.cg === "" && d.trimmed.length > 0);
+    panel.type("cg", "");
+    assert.deepStrictEqual((await own).trimmed, trim.trimmed);
     const nothing = drawn("one curve again", (d) => d.trimmed.length === 0 && d.cmZero === "");
     panel.type("x", "auto");
     panel.type("held", "");

@@ -996,13 +996,15 @@ pub const STALL_METHOD: &str = "volar/stall";
 /// (`--damping`, T3020), and `autorotation` the roll rates that a dropped wing
 /// settles at (`--autorotation`, T3401). `cm_zero` names the control that holds
 /// the pitching moment at zero at every angle (`--cm-zero`, T3451); the answer's
-/// `controls` are the names there are. `run_text` and `mass_text` are the companion files'
+/// `controls` are the names there are. `x_cg` is `--cg`'s text (T3456).
+/// `run_text` and `mass_text` are the companion files'
 /// open editors, as in [`RunOptions`].
 pub fn stall(
     cli: Option<&Path>,
     avl: &Path,
     (case, alphas, section_polars): (usize, &str, bool),
-    (damping, autorotation, cm_zero): (bool, bool, Option<&str>),
+    (damping, autorotation): (bool, bool),
+    (cm_zero, x_cg): (Option<&str>, Option<&str>),
     text: &str,
     run_text: Option<&str>,
     mass_text: Option<&str>,
@@ -1040,6 +1042,13 @@ pub fn stall(
         Err(e) => return failure(e, stale),
     };
     stale |= !unsaved.is_empty();
+    let x_cg = x_cg.map(str::trim);
+    if let Some(x) = x_cg
+        && !x.parse().is_ok_and(f64::is_finite)
+    {
+        let words = format!("The center of gravity's x must be a number, not {x:?}.");
+        return failure(words, stale);
+    }
     let parts: Vec<&str> = alphas.split(',').map(str::trim).collect();
     let mut extra = vec![format!("--alpha={}", parts.join(",")), polars];
     if section_polars {
@@ -1052,6 +1061,7 @@ pub fn stall(
         extra.push("--autorotation".to_string());
     }
     extra.extend(cm_zero.map(|control| format!("--cm-zero={control}")));
+    extra.extend(x_cg.map(|x| format!("--cg={x}")));
     extra.extend(unsaved.iter().flat_map(Unsaved::args));
     let (_, result, stderr) = match volar_json(cli, "stall", avl, case, &extra) {
         Ok(r) => r,

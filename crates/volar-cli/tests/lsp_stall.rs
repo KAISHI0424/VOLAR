@@ -203,6 +203,21 @@ fn the_curve_is_volar_stall_json() {
     let error = got["error"].as_str().unwrap();
     assert!(error.contains("did you mean `elevator`?"), "{error}");
 
+    // T3456: the center of gravity elsewhere, and a text that is no number.
+    let moved = |s: &mut Server, cg: &str| {
+        let params = json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0:4:2",
+            "cmZero": "elevator", "cg": cg});
+        request(s, params).unwrap()
+    };
+    let got = moved(&mut s, " 0.2 ");
+    let args = [alphas, "--cm-zero=elevator", "--cg=0.2"];
+    assert_eq!(named(got["result"].clone()), m.cli(&args).0);
+    assert_eq!(got["result"]["X_cg"], json!(0.2));
+    let got = moved(&mut s, "aft");
+    assert_eq!((&got["ok"], &got["result"]), (&json!(false), &Value::Null));
+    let words = "The center of gravity's x must be a number, not \"aft\".";
+    assert_eq!(got["error"], words);
+
     // An unsaved .run editor is read in place of the file.
     m.open(&mut s, "test.run", "avl-run", &run);
     let got = ask(&mut s, "0:4:2", false);
@@ -243,6 +258,7 @@ fn without_a_curve_the_error_says_why() {
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "damping": "yes"}),
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "autorotation": 1}),
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "cmZero": true}),
+        json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "cg": 0.2}),
     ] {
         assert_eq!(
             request(&mut s, bad).unwrap_err(),
