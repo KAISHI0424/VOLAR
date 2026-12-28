@@ -1,0 +1,5 @@
+# test.avl: a made-up polar on the wing and the stabilizer that stalls at 14 deg and ends at 20 (T3461)
+Wing, 1, deep.csv
+Wing, 2, deep.csv
+H-stab, 1, deep.csv
+H-stab, 2, deep.csv

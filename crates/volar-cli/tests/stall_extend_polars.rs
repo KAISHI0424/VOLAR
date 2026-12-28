@@ -1,0 +1,269 @@
+//! T3461: `volar stall --extend-polars`, the polars carried on to 90 deg.
+//!
+//! test.avl with a polar that stalls at 14 deg and ends at 20
+//! (tests/data/polars/deep.polars): the wing goes on where the table alone
+//! ends, the states before are the same numbers, and the output is, byte for
+//! byte, that of the polar carried on by the library and given as a CSV. What
+//! is made up is named on stderr and in the JSON; a flap table goes on with
+//! all of its polars or with none.
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use serde_json::{Value, json};
+use volar_io::polar::{PolarSet, read_polar_csv, write_polar_csv};
+use volar_testdata::{runs_dir, workspace_root};
+
+fn scratch(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("volar-extend-{tag}-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let p = e.unwrap().path();
+        let name = p.file_name().unwrap().to_str().unwrap().to_string();
+        if ["test.avl", "test.run"].contains(&name.as_str()) || name.ends_with(".dat") {
+            std::fs::copy(&p, d.join(name)).unwrap();
+        }
+    }
+    for from in ["polars", "flap-tables"] {
+        for e in std::fs::read_dir(workspace_root().join("tests/data").join(from)).unwrap() {
+            let p = e.unwrap().path();
+            std::fs::copy(&p, d.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    d
+}
+
+fn run(dir: &Path, args: &[&str]) -> (Option<i32>, String, String) {
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(dir)
+        .arg("stall")
+        .args(args)
+        .arg("-q")
+        .output()
+        .unwrap();
+    let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+    (out.status.code(), text(out.stdout), text(out.stderr))
+}
+
+/// The cells of a table's rows.
+fn cells(csv: &str) -> Vec<Vec<&str>> {
+    csv.lines()
+        .skip(1)
+        .map(|l| l.splitn(8, ',').collect())
+        .collect()
+}
+
+fn sets(dir: &Path, name: &str) -> Vec<PolarSet> {
+    read_polar_csv(&std::fs::read_to_string(dir.join(name)).unwrap()).unwrap()
+}
+
+const NOTE: &str = "above 20 deg and below -20 deg the polars are made up, by Viterna and \
+                    Corrigan's formulas to a flat plate's at 90 deg";
+
+#[test]
+fn a_wing_past_its_tables_end_solves() {
+    let d = scratch("wing");
+    let args = ["test.avl", "--polars=deep.polars", "--alpha=0:34:18"];
+    let (code, own, err) = run(&d, &args);
+    assert_eq!(code, Some(1));
+    assert!(!err.contains("made up"), "{err}");
+    let more = [&args[..], &["--extend-polars"]].concat();
+    let (code, on, err) = run(&d, &more);
+    assert_eq!(code, Some(0), "{err}");
+    let first = err.lines().next().unwrap();
+    assert_eq!(first, format!("volar stall: {NOTE}"));
+    let (own, on) = (cells(&own), cells(&on));
+    // The table alone ends the sweep after 8 deg; the rows up to there are
+    // the same.
+    let (mut same, mut new) = (0, 0);
+    let mut outside = 0;
+    for (a, b) in own.iter().zip(&on) {
+        assert!(b[1].parse::<f64>().unwrap() > 0.0, "{b:?}");
+        if a[1].is_empty() {
+            outside += usize::from(a[7].contains("is outside its polar's range -20 to 20 deg"));
+            new += 1;
+            continue;
+        }
+        assert_eq!(new, 0, "solved states come first");
+        for k in 0..5 {
+            let (x, y): (f64, f64) = (a[k].parse().unwrap(), b[k].parse().unwrap());
+            assert!((x - y).abs() < 1e-9, "{a:?} {b:?}");
+        }
+        assert_eq!(a[5], b[5]);
+        same += 1;
+    }
+    assert_eq!(same + new, 18);
+    // At 10 deg the steps to the outside end without a solution.
+    assert_eq!((same, new, outside), (5, 13, 12));
+    // With every strip's section on the made-up part, the airplane's drag
+    // grows and its lift stays below a flat plate's largest, 1 plus the
+    // tail's.
+    let of = |k: usize, c: usize| on[k][c].parse::<f64>().unwrap();
+    assert!(of(17, 3) > 1.0 && of(17, 3) > of(10, 3) && of(17, 1) < 1.4);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn it_is_the_carried_on_table_given_as_a_csv() {
+    let d = scratch("csv");
+    let on: Vec<PolarSet> = (sets(&d, "deep.csv").iter())
+        .map(|s| s.extended(2.0).unwrap().set)
+        .collect();
+    std::fs::write(d.join("whole.csv"), write_polar_csv(&on)).unwrap();
+    let side = std::fs::read_to_string(d.join("deep.polars")).unwrap();
+    std::fs::write(
+        d.join("whole.polars"),
+        side.replace("deep.csv", "whole.csv"),
+    )
+    .unwrap();
+    for more in [&[][..], &["--autorotation"], &["--control=flap=0,5"]] {
+        let of = |side: &str, extra: &[&str]| {
+            let args = ["test.avl", side, "--alpha=0:24:7"];
+            run(&d, &[&args[..], extra, more].concat())
+        };
+        let own = of("--polars=deep.polars", &["--extend-polars"]);
+        let whole = of("--polars=whole.polars", &[]);
+        assert_eq!(own.1, whole.1, "{more:?}");
+        assert_eq!(own.0, whole.0);
+        // The line of what is made up is all that differs on stderr.
+        assert_eq!(own.2, format!("volar stall: {NOTE}\n{}", whole.2));
+        // A table at 90 deg already does not go on.
+        let (code, out, err) = of("--polars=whole.polars", &["--extend-polars"]);
+        assert_eq!((code, out.as_str()), (Some(1), ""));
+        assert_eq!(err, ALL_SHORT);
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+const ALL_SHORT: &str = "volar stall: --extend-polars: no polar ends past its section's stall and \
+                         before 90 deg, so none can be carried on\n";
+
+#[test]
+fn what_is_made_up_is_named() {
+    let d = scratch("named");
+    // The stabilizer's polar ends before its stall, and the wing's lower end
+    // is cut off at -6 deg.
+    let cut = |name: &str, from: f64, to: f64| {
+        let mut all = sets(&d, "deep.csv");
+        for s in &mut all {
+            let keep: Vec<bool> = s.alpha.iter().map(|a| (from..=to).contains(a)).collect();
+            for v in [&mut s.alpha, &mut s.cl, &mut s.cd, &mut s.cm] {
+                let mut k = keep.iter();
+                v.retain(|_| *k.next().unwrap());
+            }
+        }
+        std::fs::write(d.join(name), write_polar_csv(&all)).unwrap();
+    };
+    cut("wing.csv", -6.0, 18.0);
+    cut("tail.csv", -20.0, 12.0);
+    cut("short.csv", -10.0, 13.0);
+    let side = |name: &str, wing: &str, tail: &str| {
+        let text =
+            format!("Wing, 1, {wing}\nWing, 2, {wing}\nH-stab, 1, {tail}\nH-stab, 2, {tail}\n");
+        std::fs::write(d.join(name), text).unwrap();
+    };
+    side("mixed.polars", "wing.csv", "tail.csv");
+    side("short.polars", "short.csv", "short.csv");
+    side("wing-short.polars", "wing.csv", "short.csv");
+    let of = |side: &str, more: &[&str]| {
+        let side = format!("--polars={side}");
+        let args = ["test.avl", &side, "--alpha=0,6", "--extend-polars"];
+        run(&d, &[&args[..], more].concat())
+    };
+    let first = |err: &str| err.lines().next().unwrap().to_string();
+    // The wing's from 18 deg up, the stabilizer's from -20 deg down.
+    let (code, _, err) = of("mixed.polars", &[]);
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        first(&err),
+        "volar stall: above 18 deg and below -20 deg the polars are made up, by Viterna and \
+         Corrigan's formulas to a flat plate's at 90 deg"
+    );
+    let (_, _, err) = of("wing-short.polars", &[]);
+    assert_eq!(
+        first(&err),
+        "volar stall: above 18 deg the polars are made up, by Viterna and Corrigan's formulas to a \
+         flat plate's at 90 deg; 1 of 2 polars end before their section stalls and stay as they are"
+    );
+    let extended = |more: &[&str], side: &str| -> Value {
+        let out = of(side, &[&["--json"], more].concat()).1;
+        serde_json::from_str::<Value>(&out).unwrap()["extended_polars"].clone()
+    };
+    let want = json!({"above": 18.0, "below": null, "left": 1});
+    assert_eq!(extended(&[], "wing-short.polars"), want);
+    assert_eq!(extended(&["--control=flap=0,5"], "wing-short.polars"), want);
+    let both = json!({"above": 18.0, "below": -20.0, "left": 0});
+    assert_eq!(extended(&[], "mixed.polars"), both);
+    // None at all: refused, before anything is written.
+    let (code, out, err) = of("short.polars", &["--output=new.csv"]);
+    assert_eq!((code, out.as_str(), err.as_str()), (Some(1), "", ALL_SHORT));
+    assert!(!d.join("new.csv").exists());
+    // Without the option the JSON has no such key.
+    let args = ["test.avl", "--polars=mixed.polars", "--alpha=0", "--json"];
+    let v: Value = serde_json::from_str(&run(&d, &args).1).unwrap();
+    assert!(v.get("extended_polars").is_none());
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// wing.avl's flap table: three polars that all stall go on together, and
+/// with one that does not the table stays, and the section's own goes on.
+#[test]
+fn a_flap_table_goes_on_whole_or_not_at_all() {
+    let d = scratch("flaps");
+    let bent = |flap: f64, stalls: bool| {
+        let alpha: Vec<f64> = (-10..=18).map(f64::from).collect();
+        let cl = |a: &f64| match stalls && *a > 14.0 {
+            true => 0.1 * 14.0 + 0.04 * flap - 0.08 * (a - 14.0),
+            false => 0.1 * a + 0.04 * flap,
+        };
+        let n = alpha.len();
+        let set = PolarSet {
+            reynolds: 1e6,
+            mach: 0.0,
+            cl: alpha.iter().map(cl).collect(),
+            cd: vec![0.02; n],
+            cm: vec![-0.01 * flap; n],
+            alpha,
+        };
+        write_polar_csv(&[set])
+    };
+    let write = |name: &str, text: &str| std::fs::write(d.join(name), text).unwrap();
+    write("p0.csv", &bent(0.0, true));
+    write("p10.csv", &bent(10.0, true));
+    write("l10.csv", &bent(10.0, false));
+    let side = |ten: &str| {
+        format!(
+            "Wing, 1, p0.csv\nWing, 2, p0.csv\nWing, 3, p0.csv\nflap flap, 0 = p0.csv; 10 = {ten}\n"
+        )
+    };
+    write("good.polars", &side("p10.csv"));
+    write("half.polars", &side("l10.csv"));
+    let of = |side: &str, more: &[&str]| {
+        let args = ["wing.avl", side, "--alpha=0:28:15", "--control=flap=10"];
+        run(&d, &[&args[..], more].concat())
+    };
+    // From 20 deg on (rows 10 to 14) the strips are past the tables' 18 deg.
+    let solved = |out: &str| -> Vec<bool> {
+        let rows = cells(out);
+        assert_eq!(rows.len(), 15);
+        rows[10..].iter().map(|r| !r[1].is_empty()).collect()
+    };
+    let (_, out, _) = of("--polars=good.polars", &[]);
+    assert_eq!(solved(&out), [false; 5], "{out}");
+    let (_, out, err) = of("--polars=good.polars", &["--extend-polars"]);
+    assert_eq!(solved(&out), [true; 5], "{out}");
+    assert!(
+        err.starts_with(
+            "volar stall: above 18 deg the polars are made up, by Viterna and Corrigan's formulas \
+             to a flat plate's at 90 deg\n"
+        ),
+        "{err}"
+    );
+    // The section's own polar and the table's two: the table stays.
+    let (_, _, err) = of("--polars=half.polars", &["--extend-polars"]);
+    let left = "; 2 of 3 polars end before their section stalls and stay as they are\n";
+    assert!(err.contains(left), "{err}");
+    let _ = std::fs::remove_dir_all(d);
+}

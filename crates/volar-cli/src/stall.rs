@@ -14,6 +14,7 @@ use volar_io::run::tables::Parameter;
 
 use volar_cli::cli::{AngleList, CaseArg};
 use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
+use volar_cli::extend_polars::extended;
 use volar_cli::modes_json::number;
 use volar_cli::names::no_control;
 use volar_cli::stall_deflections::StallDeflections;
@@ -56,6 +57,9 @@ pub struct State<'a> {
     pub cm_zero: Option<&'a str>,
     /// `--cg X` (T3453): the center of gravity's x, in the file's lengths.
     pub x_cg: Option<f64>,
+    /// `--extend-polars` (T3461): the polars that end past stall go on to 90
+    /// degrees.
+    pub extend_polars: bool,
 }
 
 /// Runs `volar stall`: the table (or JSON) on stdout or into `output`, the
@@ -226,12 +230,19 @@ fn table(
         .map_err(|e| in_case(e.to_string()))?
         .twisted(&deldes);
     let reynolds = &session.conditions.reynolds;
+    // The trim above reads the tables as they are.
+    let (strips, extended) = if state.extend_polars {
+        let (span, flaps, found) = extended((&polars.span, &polars.flaps))?;
+        ((span, flaps), Some(found))
+    } else {
+        ((polars.span, polars.flaps), None)
+    };
     let radians: Vec<f64> = state.alphas.iter().map(|a| a.to_radians()).collect();
     let sweep = |point: &OperatingPoint| {
         stall_table(
             &prep,
             (file, mesh),
-            (&polars.span, &polars.flaps),
+            (&strips.0, &strips.1),
             reynolds,
             point,
             &radians,
@@ -277,6 +288,9 @@ fn table(
         if let Some(control) = state.cm_zero {
             v["cm_zero"] = control.into();
         }
+        if let Some(extended) = &extended {
+            v["extended_polars"] = extended.json();
+        }
         if state.trim_with_polars {
             v["trim_with_polars"] = Value::Bool(true);
         }
@@ -308,6 +322,9 @@ fn table(
             all.csv(state.alphas)
         };
         emit(&text, output)?;
+        if let Some(extended) = &extended {
+            eprintln!("volar stall: {}", extended.note());
+        }
         let mut notes = all.notes(StallTable::clamp_note);
         notes.extend(all.notes_at_clmax(critical_notes_of));
         for note in notes {
@@ -332,6 +349,9 @@ fn table(
         table.csv(state.alphas)
     };
     emit(&text, output)?;
+    if let Some(extended) = &extended {
+        eprintln!("volar stall: {}", extended.note());
+    }
     if let Some(note) = table.clamp_note() {
         eprintln!("volar stall: warning: {note}");
     }

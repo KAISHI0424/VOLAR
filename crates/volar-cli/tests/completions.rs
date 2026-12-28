@@ -327,6 +327,7 @@ fn stall_options_complete() {
         "autorotation",
         "cm-zero",
         "cg",
+        "extend-polars",
         "output",
         "force",
         "json",

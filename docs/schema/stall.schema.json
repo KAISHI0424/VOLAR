@@ -78,6 +78,45 @@
       "description": "Only with --cg (T3453): the x of the center of gravity, in the .avl file's lengths, that the moments are about",
       "$ref": "#/$defs/number"
     },
+    "extended_polars": {
+      "description": "Only with --extend-polars (T3461): which parts of the section polars are made up, in degrees",
+      "type": "object",
+      "properties": {
+        "above": {
+          "description": "The lowest angle above which a polar is made up; null when none is",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "below": {
+          "description": "The highest angle below which a polar is made up; null when none is",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "left": {
+          "description": "How many polars end before their section stalls and stay as they are",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "above",
+        "below",
+        "left"
+      ],
+      "additionalProperties": false
+    },
     "cm_zero": {
       "description": "Only with --cm-zero (T3448): the control that holds the pitching moment at zero at every angle; its deflections are the points' trim",
       "type": "string"

@@ -78,6 +78,22 @@ The curve above keeps every control where the run case has it, so its largest li
 - With several deflections of another control (`--control flap=0,10,20`) each has its own trimmed curve.
 - A control with a `flap` table (T3452) takes its strips' polars along: each try reads the table at its own deflection. An angle that needs more than the table has gets a message with the table's first and last deflection.
 
+### Past the end of the polars
+
+XFOIL's and most measured polars end a few degrees past stall, and a state whose strips see more says `is outside its polar's range`. `--extend-polars` (T3461) carries each table that ends past stall on to 90 degrees either way with Viterna and Corrigan's formulas, to a long flat plate's drag of 2 and no lift ([polars.md](polars.md)). The tables' own rows stay, so a state whose strips stay inside them keeps its numbers. On `test.avl` with a polar that stalls at 14 deg and ends at 20 (`volar stall test.avl --polars deep.polars --alpha 0:34:18`, `tests/data/polars`):
+
+| alpha | `CL`, the table alone | `CL`, `--extend-polars` | `CDvis` |
+|------:|----------------------:|------------------------:|--------:|
+| 8 | 1.160 | 1.160 | 0.091 |
+| 14 | - | 1.093 | 0.294 |
+| 20 | - | 1.199 | 0.482 |
+| 30 | - | 1.262 | 0.928 |
+| 34 | - | 1.230 | 1.169 |
+
+- The rows past the table are made up. A line on stderr says from which angles, and `--json` has them as `extended_polars`. Use them for what a deep stall looks like, not for its last percent.
+- A table that ends before its section stalls stays as it is, and the line counts it. A `flap` table goes on with all of its polars or with none.
+- Past about 40 deg the lattice and a flat plate are too far apart for the decambering to find its state, and the row has a message.
+
 ### Roll damping past stall
 
 `--damping` adds `Clp`, the roll damping about the stability axis per p'b/2V, and one column `Cl_d(NAME)` per control, its rolling moment per degree, before `message`. They are the derivatives of the rolling moment of the strips' lift with every strip held to its polar. On `test.avl` as above:

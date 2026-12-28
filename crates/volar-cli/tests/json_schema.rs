@@ -2870,6 +2870,24 @@ fn stall_output() {
         held["X_cg"] = json!("0.3");
         assert!(check_against(&held, &s).is_some());
     }
+    // T3461: so is --extend-polars'.
+    for more in [
+        &["--extend-polars"][..],
+        &["--extend-polars", "--control=flap=0,5"],
+    ] {
+        let held = trimmed(more);
+        assert!(held["extended_polars"]["above"].is_number(), "{held}");
+        for (key, bad) in [
+            ("above", json!("20")),
+            ("below", json!("20")),
+            ("left", json!(-1)),
+            ("more", json!(1)),
+        ] {
+            let mut wrong = held.clone();
+            wrong["extended_polars"][key] = bad;
+            assert!(check_against(&wrong, &s).is_some(), "{key}");
+        }
+    }
     // T3049: several deflections of a control, one of them outside its flap
     // table.
     let wing = workspace_root().join("tests/data/flap-tables");

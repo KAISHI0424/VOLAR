@@ -2255,6 +2255,13 @@ pub enum Command {
         /// --cm-zero; the mass and the inertia stay
         #[arg(long = "cg", value_name = "X", value_parser = finite, allow_negative_numbers = true)]
         x_cg: Option<f64>,
+        /// Carry every section polar that ends past stall on to 90 degrees,
+        /// with Viterna and Corrigan's formulas to a flat plate's lift and
+        /// drag, so that an angle past the table's last row solves too. The
+        /// rows of the tables stay, and a line on stderr says from which
+        /// angle the polars are made up
+        #[arg(long = "extend-polars")]
+        extend_polars: bool,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE")]
