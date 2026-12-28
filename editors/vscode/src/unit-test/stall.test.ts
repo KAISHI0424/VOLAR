@@ -152,6 +152,80 @@ test("T3009: the labels, and the numbers beside the mouse", async () => {
   assert.doesNotMatch(/<text class="onset-text"[^>]*>/.exec(svg)?.[0] ?? "", /anchor/);
 });
 
+test("T3433: the largest lift's label is clear of both lines, in wide and narrow panels", async () => {
+  const s = await media("stall.js");
+  type Box = { left: number; right: number; top: number; bottom: number };
+  const dropped = JSON.parse(
+    fs.readFileSync(path.resolve(ROOT, "../../tests/data/plots/dropped-wing/stall.json"), "utf8"),
+  );
+  for (const [name, answer] of [
+    ["test", result()],
+    ["dropped-wing", dropped],
+  ]) {
+    const curve = s.stallCurve(answer);
+    for (const roll of name === "test" ? [null] : [null, s.SPINS.right]) {
+      for (const width of [280, 320, 360, 480, 720, 1200]) {
+        const what = `${name}, ${roll}, ${width}`;
+        const { svg, areas } = s.stallSvg(curve, { width, height: 500 }, s.stallAxes(curve), roll);
+        const [, x, y] = /<text class="peak-text" x="([^"]+)" y="([^"]+)"/.exec(svg) ?? [];
+        const box: Box = s.labelBox({ x: Number(x), y: Number(y) }, 6.2 * s.peakText(curve.peak).length);
+        const plot = areas[0].box as Box;
+        assert.ok(box.left >= plot.left - 0.01 && box.right <= plot.right + 0.01, what);
+        assert.ok(box.top >= plot.top && box.bottom <= plot.bottom, what);
+        for (const cls of ["stall", "lattice"]) {
+          // The second path of the class: the first is the key's.
+          const d = [...svg.matchAll(new RegExp(`<path class="${cls}" d="([^"]+)"`, "g"))][1][1] as string;
+          const at = d.split(/[ML] /).filter((p) => p !== "");
+          const points = at.map((p) => p.trim().split(" ").map(Number));
+          assert.strictEqual(points.length, curve.points.length);
+          for (const [i, p] of points.entries()) {
+            assert.ok(i === 0 || !s.crosses(points[i - 1], p, box), `${what}: ${cls} ${i}`);
+          }
+        }
+        // Clear of the upright lines too where there is width for it.
+        for (const [, at] of svg.matchAll(/<path class="(?:onset|rolls-from)" d="M ([\d.]+) /g)) {
+          assert.ok(width < 720 || Number(at) <= box.left || Number(at) >= box.right, `${what}: ${at}`);
+        }
+      }
+    }
+  }
+});
+
+test("T3433: a label's place is the wanted one, else the nearest free one, else none", async () => {
+  const s = await media("stall.js");
+  const plot = { left: 0, right: 200, top: 0, bottom: 100 };
+  const want = { x: 100, y: 50 };
+  const at = (lines: number[][][], others: object[] = [], width = 40) => {
+    const spot = s.labelSpot(want, width, plot, lines, others);
+    return spot === null ? null : [spot.x, spot.y];
+  };
+  assert.deepStrictEqual(at([]), [100, 50]);
+  // A level line just touching the box's lower edge leaves it; one through it moves it a little down.
+  const level = (y: number) => [
+    [0, y],
+    [200, y],
+  ];
+  assert.deepStrictEqual(at([level(54)]), [100, 50]);
+  const moved = at([level(45)]);
+  assert.ok(
+    moved !== null && moved[1] - 11 >= 45 && moved[1] < 45 + 11 + 6 && Math.abs(moved[0] - 100) <= 3,
+    `${moved}`,
+  );
+  // Another label in the way, and a plot full of lines.
+  const beside = at([], [{ left: 90, right: 200, top: 0, bottom: 100 }]);
+  assert.ok(beside !== null && beside[0] + 20 <= 90 && beside[0] + 20 > 84, `${beside}`);
+  assert.strictEqual(at([10, 20, 30, 40, 50, 60, 70, 80, 90].map(level)), null);
+  // A wide label is moved into the plot.
+  assert.deepStrictEqual(at([], [], 200), [100, 50]);
+  assert.deepStrictEqual(s.labelSpot({ x: 190, y: 50 }, 40, plot, [], []).x, 180);
+  // A line that ends before the box, one inside it, and one along its edge.
+  const box = { left: 10, right: 20, top: 10, bottom: 20 };
+  assert.ok(!s.crosses([0, 15], [9, 15], box));
+  assert.ok(s.crosses([12, 12], [13, 14], box));
+  assert.ok(!s.crosses([0, 10], [30, 10], box));
+  assert.ok(!s.crosses([0, 15], [15, 30], box) && s.crosses([0, 15], [30, 16], box));
+});
+
 test("T3009: a state without a solution, and one off the branch", async () => {
   const s = await media("stall.js");
   const r = result();

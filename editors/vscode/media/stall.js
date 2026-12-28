@@ -161,6 +161,57 @@ export const onsetText = (onset) =>
   `stall starts at ${short(onset.alpha, 4)} deg${onset.at === "" ? "" : `, ${onset.at}`}`;
 export const rollsText = (alpha) => `keeps rolling from ${short(alpha, 4)} deg`;
 
+/** Whether the line from `a` to `b` (`[x, y]` each) passes through `box`. */
+export function crosses([ax, ay], [bx, by], box) {
+  let [from, to] = [0, 1];
+  for (const [start, step, low, high] of [
+    [ax, bx - ax, box.left, box.right],
+    [ay, by - ay, box.top, box.bottom],
+  ]) {
+    if (step === 0) {
+      if (start <= low || start >= high) {
+        return false;
+      }
+      continue;
+    }
+    const [t0, t1] = [(low - start) / step, (high - start) / step];
+    [from, to] = [Math.max(from, Math.min(t0, t1)), Math.min(to, Math.max(t0, t1))];
+  }
+  return from < to;
+}
+
+/** The box of a label `width` pixels wide in the middle at `x`, on the line `y`. */
+export const labelBox = ({ x, y }, width) => ({
+  left: x - width / 2,
+  right: x + width / 2,
+  top: y - 11,
+  bottom: y + 4,
+});
+
+/**
+ * T3433: where a label `width` wide goes in the plot `box`: at `want` or as
+ * near to it as none of `lines` (lists of `[x, y]`) passes through it and
+ * none of the boxes `others` touches it. Null where there is no such place.
+ */
+export function labelSpot(want, width, box, lines, others) {
+  const [least, most] = [box.left + width / 2, box.right - width / 2];
+  const free = (at) => {
+    const b = labelBox(at, width);
+    return (
+      !others.some((o) => o.left < b.right && o.right > b.left && o.top < b.bottom && o.bottom > b.top) &&
+      !lines.some((line) => line.some((p, i) => i > 0 && crosses(line[i - 1], p, b)))
+    );
+  };
+  const places = [{ x: Math.max(least, Math.min(want.x, most)), y: want.y, far: 0 }];
+  for (let y = box.top + 13; y <= box.bottom - 6; y += 6) {
+    for (let x = least; x <= most; x += 6) {
+      places.push({ x, y, far: Math.hypot(x - want.x, y - want.y) });
+    }
+  }
+  places.sort((a, b) => a.far - b.far);
+  return places.find(free) ?? null;
+}
+
 /**
  * The plot of `curve` (stallCurve), `size` pixels large: its SVG, `points`,
  * where each solved state is (`{x, y, state}`, `state` its index), and
@@ -292,12 +343,6 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const start = onset !== null && onset.alpha >= x.min && onset.alpha <= x.max ? across(onset.alpha) : null;
   const text = (cls, tx, ty, s, end = false) =>
     `<text class="${cls}" x="${px(tx)}" y="${px(ty)}"${end ? ' text-anchor="end"' : ""}>${escape(s)}</text>`;
-  /** The largest lift's label: under its ring, inside the plot and, with room there, right of the start of stall. */
-  const label = () => {
-    const half = (LETTER * peakText(peak).length) / 2;
-    const least = start !== null && start <= top.x ? start + 6 + half : 0;
-    return Math.max(box.left + half, Math.min(Math.max(top.x, least), box.right - half));
-  };
   // The key above the plot.
   const key = [
     `<path class="stall" d="M ${box.left} 14 h 24"/>`,
@@ -324,6 +369,55 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     ];
   };
   const below = lower === null ? { points: [], markup: [] } : under();
+  /**
+   * The largest lift's label: under its ring, or as near as it is clear of
+   * the curves, the upright lines and the other labels; over an upright line
+   * where a narrow plot has no such place, and under the ring without any.
+   */
+  const label = () => {
+    const width = LETTER * peakText(peak).length;
+    /** The line of `of` in pixels, cut where a state has none. */
+    const pieces = (of) =>
+      curve.points.reduce(
+        (all, p) => {
+          if (p[of] === null) {
+            return [...all, []];
+          }
+          all.at(-1).push([across(p.alpha), up(p[of])]);
+          return all;
+        },
+        [[]],
+      );
+    const upright = (x) => [
+      [x, box.top],
+      [x, box.bottom],
+    ];
+    const uprights = [start, rolls === null ? null : across(rolls)].filter((x) => x !== null).map(upright);
+    const words = [];
+    if (start !== null) {
+      const length = LETTER * onsetText(stalls).length + 6;
+      const [left, end] = right ? [start - length, start] : [start, start + length];
+      words.push({ left, right: end, top: box.bottom - 19, bottom: box.bottom - 4 });
+    }
+    if (rolls !== null) {
+      const length = LETTER * rollsText(rolls).length + 6;
+      const at = across(rolls);
+      const left = at + length > box.right ? at - length : at;
+      words.push({ left, right: left + length, top: box.bottom - 35, bottom: box.bottom - 20 });
+    }
+    const ring = { left: top.x - 7, right: top.x + 7, top: top.y - 7, bottom: top.y + 7 };
+    const want = { x: top.x, y: top.y + 24 };
+    const curves = [...pieces("CL"), ...pieces("lattice")];
+    const half = width / 2;
+    return (
+      labelSpot(want, width, box, [...curves, ...uprights], [ring, ...words]) ??
+      labelSpot(want, width, box, curves, [ring, ...words]) ?? {
+        x: Math.max(box.left + half, Math.min(top.x, box.right - half)),
+        y: want.y,
+      }
+    );
+  };
+  const spot = top === null ? null : label();
   const markup = [
     ...key,
     ...ruled(box, y, up, { xName: lower === null ? "alpha (deg)" : "", yName: "CL" }),
@@ -342,7 +436,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       ? []
       : [
           `<circle class="peak" cx="${px(top.x)}" cy="${px(top.y)}" r="6"/>`,
-          `<text class="peak-text" x="${px(label())}" y="${px(top.y + 24)}" text-anchor="middle">${escape(peakText(peak))}</text>`,
+          `<text class="peak-text" x="${px(spot.x)}" y="${px(spot.y)}" text-anchor="middle">${escape(peakText(peak))}</text>`,
         ]),
     ...below.markup,
   ];
