@@ -358,7 +358,9 @@ strips past their own polar's end.
 With several deflections of one control, `controls={"flap": [0, 10, 20]}`, each
 row is a deflection: the largest lift `CLmax` and its angle `alpha_CLmax`, the
 angle `alpha_stall` where stall starts and the `strip` it starts on, as `volar
-stall --control flap=0,10,20` writes them. With several places, `cg=[0.2, 0.35,
+stall --control flap=0,10,20` writes them; where the lift climbs again far past
+the stall, `first_peak` and `alpha_first_peak` are the peak at the stall itself.
+With several places, `cg=[0.2, 0.35,
 0.5]`, each row is a place, under `X_cg`.
 `Prepared.stall`, above, also gives each strip's numbers.
 `derivatives`, `solve`, `hinge_moments`, `shear`, `loads`, `survey` and

@@ -307,11 +307,32 @@ fn the_first_peak_is_the_stall_s() {
         &[0.5, 1.0, 0.9, 0.99],
         &[0.5, 1.0, 0.9, 1.0],
         &[-1.0, -1.2, -0.5],
+        // From the first state on (T3474): where its peak is nobody knows.
+        &[1.0, 0.9, 0.5, 1.1],
+        &[f64::NAN, 1.0, 0.9, 1.1],
         &[f64::NAN, f64::NAN],
         &[],
     ] {
         assert_eq!(of(none), None, "{none:?}");
     }
+    // Passed again less than 5 deg further on, the lift only jumps about its
+    // stall, and its peak there is the largest of those.
+    let of_degrees = |states: &[(f64, f64)]| {
+        let states = states.iter().map(|&(a, cl)| (a.to_radians(), Some(cl)));
+        first_peak(&states.collect::<Vec<_>>()).map(|(cl, a)| (cl, a.to_degrees().round()))
+    };
+    let jumps = [
+        (8.0, 0.8),
+        (10.0, 1.0),
+        (11.0, 0.9),
+        (14.0, 1.01),
+        (15.0, 0.9),
+    ];
+    assert_eq!(of_degrees(&jumps), None);
+    let far = |a: f64| [&jumps[..], &[(a, 1.02)]].concat();
+    assert_eq!(of_degrees(&far(18.0)), None);
+    assert_eq!(of_degrees(&far(19.0)), Some((1.01, 14.0)));
+    assert_eq!(of_degrees(&far(40.0)), Some((1.01, 14.0)));
     // Back down again the lift may be larger than on the way up.
     let (up, down) = ([0.0, 1.0, 2.0], [1.0, 0.0]);
     let there_and_back: Vec<_> = (up.into_iter().chain(down))
@@ -347,6 +368,49 @@ fn the_first_peak_is_the_stall_s() {
         v.get("first_peak").is_none() && !err.contains("first peak"),
         "{err}"
     );
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// T3474: the tables of several deflections and places have each row's.
+#[test]
+fn each_row_has_its_first_peak() {
+    let d = scratch("rows");
+    let extended = ["test.avl", "--polars=deep.polars", "--extend-polars"];
+    let old = "CLmax,alpha_CLmax,alpha_stall,strip,failed,message";
+    let new = "CLmax,alpha_CLmax,first_peak,alpha_first_peak,alpha_stall,strip,failed,message";
+    let mut peaks = [0, 0];
+    for (option, name, values) in [
+        ("--control=flap=", "flap", ["-10", "0", "10"]),
+        ("--cg=", "X_cg", ["0.2", "0.3", "0.4"]),
+    ] {
+        let list = format!("{option}{}", values.join(","));
+        let of =
+            |alphas: &str, more: &[&str]| run(&d, &[&extended[..], &[alphas], more].concat()).1;
+        let far = "--alpha=0:24:13";
+        let csv = of(far, &[&list]);
+        let mut lines = csv.lines();
+        assert_eq!(lines.next().unwrap(), format!("{name},{new}"));
+        let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
+        assert_eq!(rows.len(), 3);
+        for (row, value) in rows.iter().zip(values) {
+            let one = of(far, &[&format!("{option}{value}"), "--json"]);
+            let one: Value = serde_json::from_str(&one).unwrap();
+            let cell = |k: usize| row[k].parse::<f64>().ok();
+            assert_eq!(cell(1), one["CLmax"]["CL"].as_f64());
+            let first = |key: &str| one.pointer(&format!("/first_peak/{key}"))?.as_f64();
+            assert_eq!([cell(3), cell(4)], [first("CL"), first("alpha")], "{list}");
+            assert_eq!(row[3].is_empty(), row[4].is_empty());
+            peaks[usize::from(cell(3).is_some())] += 1;
+        }
+        // Without such a row the table that it was.
+        let csv = of("--alpha=0:20:11", &[&list]);
+        assert_eq!(csv.lines().next().unwrap(), format!("{name},{old}"));
+        for line in csv.lines() {
+            assert_eq!(line.split(',').count(), 7, "{line}");
+        }
+    }
+    // Rows of both kinds: the flap up stalls once, the flap down before 0 deg.
+    assert_eq!(peaks, [2, 4]);
     let _ = std::fs::remove_dir_all(d);
 }
 

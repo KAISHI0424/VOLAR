@@ -1545,6 +1545,10 @@ fn stall_deflections<'py>(
     )?;
     d.set_item("CLmax", column(&|r| r.clmax.map(|c| c.0)))?;
     d.set_item("alpha_CLmax", column(&|r| r.clmax.map(|c| c.1)))?;
+    if rows.iter().any(|r| r.first_peak.is_some()) {
+        d.set_item("first_peak", column(&|r| r.first_peak.map(|c| c.0)))?;
+        d.set_item("alpha_first_peak", column(&|r| r.first_peak.map(|c| c.1)))?;
+    }
     d.set_item("alpha_stall", column(&|r| r.start.map(|s| s.0)))?;
     d.set_item("strip", column(&|r| r.start.map(|s| s.1 as f64)))?;
     d.set_item("failed", column(&|r| r.failed.map(|n| n as f64)))?;
@@ -3226,7 +3230,8 @@ fn strip_polars<'py>(
 /// from which angles they are made up; `made_up` counts at each angle the
 /// strips past their own polar's end. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
 /// NAME=A,B,...` prints it: the deflections under the control's name,
-/// `CLmax` and its angle `alpha_CLmax`, the angle `alpha_stall` where stall
+/// `CLmax` and its angle `alpha_CLmax`, where some row's lift climbs again past
+/// its peak at the stall that `first_peak` and `alpha_first_peak`, the angle `alpha_stall` where stall
 /// starts and the `strip` (from 1) it starts on, how many angles `failed`,
 /// and which and why in `message`; NaN where there is none, and in every
 /// column for a deflection outside a flap table. A list of places for `cg`

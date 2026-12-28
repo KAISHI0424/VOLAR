@@ -7466,6 +7466,24 @@ def test_stall_over_places_of_the_center_of_gravity(tmp_path, monkeypatch):
         assert np.array([got[n] for n in names]).T.tolist() == cells(rows)
         assert got["message"] == [None] * 3 == [r["message"] or None for r in rows]
         assert got["CLmax"].tolist() == [a["CL"].max() for a in alone]
+    # T3474: where a row's lift climbs again far past the stall, its first peak.
+    far = ("test.avl", "--alpha=0:24:13", "--polars=deep.polars", "--extend-polars")
+    for options, given in [
+        (["--control=flap=-10,0", "--cg=0.2"], {"controls": {"flap": [-10, 0]}, "cg": 0.2}),
+        (["--cg=0.2,0.3"], {"cg": [0.2, 0.3]}),
+    ]:
+        rows, _, _ = stall_csv(*far, *options)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            got = volar.stall_polar(
+                "test.avl", np.linspace(0, 24, 13), polars="deep.polars", extend_polars=True, **given
+            )
+        assert list(got) == list(rows[0]) and "first_peak" in got
+        for name in ("CLmax", "first_peak", "alpha_first_peak"):
+            want = [float(r[name] or "nan") for r in rows]
+            assert np.array_equal(got[name], want, equal_nan=True), name
+        both = got["first_peak"][-1] < got["CLmax"][-1] and got["alpha_first_peak"][-1] < got["alpha_CLmax"][-1]
+        assert both and np.isnan(got["first_peak"][0]) == ("controls" in given)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         # No finite deflection balances the weight that far away.

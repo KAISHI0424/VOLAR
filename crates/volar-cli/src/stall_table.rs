@@ -441,25 +441,35 @@ pub fn stall_table(
     })
 }
 
+/// How far past the stall (radians, 5 deg) the lift has to pass its peak again
+/// for that to be another climb: just past it one strip after the other stalls,
+/// and the lift jumps up and down.
+const CLIMBS_AGAIN: f64 = 5.0 * std::f64::consts::PI / 180.0;
+
 /// The peak of the lift at the stall itself (T3473), its `CL` and angle, where
-/// the lift climbs past it again: the largest of `states` (angle and `CL`) on
-/// the first way up before a fall of [`STALL_DROP`], as a section's stall is
-/// told from a wiggle. `None` where the lift falls no such way or never gets
-/// as high again, so that the largest lift is the stall's.
+/// the lift climbs past it again 5 degrees or more further on: the
+/// largest of `states` (angle, radians, and `CL`) on the first way up before a
+/// fall of [`STALL_DROP`], as a section's stall is told from a wiggle. `None`
+/// where the lift falls no such way or never gets as high again, so that the
+/// largest lift is the stall's, and where it falls from the first state on,
+/// which tells no peak (T3474).
 #[must_use]
 pub fn first_peak(states: &[(f64, Option<f64>)]) -> Option<(f64, f64)> {
     let up = (1..states.len()).find(|&k| states[k].0 <= states[k - 1].0);
     let up = &states[..up.unwrap_or(states.len())];
     let mut solved = up.iter().filter_map(|&(alpha, cl)| Some((cl?, alpha)));
-    let mut top = solved.next()?;
-    let falls = solved.any(|(cl, alpha)| {
-        if cl > top.0 {
-            top = (cl, alpha);
+    let first = solved.next()?;
+    let (mut top, mut fallen) = (first, false);
+    for (cl, alpha) in solved {
+        if cl <= top.0 {
+            fallen |= top.0 > 0.0 && cl < top.0 * (1.0 - STALL_DROP);
+        } else if fallen && alpha - top.1 >= CLIMBS_AGAIN * (1.0 - 1e-9) {
+            return (top.1 > first.1).then_some(top);
+        } else {
+            (top, fallen) = ((cl, alpha), false);
         }
-        top.0 > 0.0 && cl < top.0 * (1.0 - STALL_DROP)
-    });
-    // What `any` left are the states after the fall.
-    (falls && solved.any(|(cl, _)| cl > top.0)).then_some(top)
+    }
+    None
 }
 
 /// The sections of the strips at state `k` ([`StallTable::sections_at`]).
