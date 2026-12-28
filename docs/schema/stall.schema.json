@@ -356,6 +356,21 @@
             }
           ]
         },
+        "made_up": {
+          "description": "Only with --extend-polars (T3469): the strips, from 1, whose section sees an angle past the end of its own polar, so that their lift and drag are made up; null without a solution",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "on_branch": {
           "description": "Whether the state continues the one before it; false for the nearest solution found, null without one",
           "type": [

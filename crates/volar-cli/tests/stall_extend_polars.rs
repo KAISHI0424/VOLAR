@@ -268,3 +268,123 @@ fn a_flap_table_goes_on_whole_or_not_at_all() {
     assert!(err.contains(left), "{err}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+/// T3469: `made_up` names the strips past their own polar's end: against
+/// `volar solve --decamber` with the carried-on table, which prints each
+/// strip's effective angle, at angles with none, some and most of them; with a
+/// table per surface that ends elsewhere.
+#[test]
+fn the_strips_on_a_made_up_part_are_named() {
+    let d = scratch("strips");
+    let whole = |from: &str, to: &str, last: f64| {
+        let own = &sets(&d, "deep.csv")[0];
+        let n = own.alpha.iter().filter(|a| **a <= last).count();
+        let cut = PolarSet {
+            alpha: own.alpha[..n].to_vec(),
+            cl: own.cl[..n].to_vec(),
+            cd: own.cd[..n].to_vec(),
+            cm: own.cm[..n].to_vec(),
+            ..own.clone()
+        };
+        std::fs::write(d.join(from), write_polar_csv(std::slice::from_ref(&cut))).unwrap();
+        let on = cut.extended(2.0).unwrap().set;
+        std::fs::write(d.join(to), write_polar_csv(&[on])).unwrap();
+    };
+    // The wing's table ends at 18 deg, the stabilizer's at 20.
+    whole("wing.csv", "wing-on.csv", 18.0);
+    whole("tail.csv", "tail-on.csv", 20.0);
+    let side = std::fs::read_to_string(d.join("deep.polars")).unwrap();
+    let side = |wing: &str, tail: &str| -> String {
+        let lines = side.lines().map(|l| match l.starts_with("Wing") {
+            true => l.replace("deep.csv", wing),
+            false => l.replace("deep.csv", tail),
+        });
+        lines.map(|l| l + "\n").collect()
+    };
+    std::fs::write(d.join("own.polars"), side("wing.csv", "tail.csv")).unwrap();
+    std::fs::write(d.join("on.polars"), side("wing-on.csv", "tail-on.csv")).unwrap();
+    // `volar solve` needs a velocity for its polars.
+    let run_text = std::fs::read_to_string(d.join("test.run")).unwrap();
+    let run_text = run_text.replace(" velocity  =   0.00000 ", " velocity  =   10.0000 ");
+    assert!(run_text.contains("velocity  =   10.0000"));
+    let mut counts = Vec::new();
+    // In steps of a degree from 0, as `volar solve` gets to an angle past stall.
+    let args = ["test.avl", "--polars=own.polars", "--alpha=0:24:25"];
+    let args = [&args[..], &["--extend-polars", "--json"]].concat();
+    let v: Value = serde_json::from_str(&run(&d, &args).1).unwrap();
+    for alpha in [4, 8, 10, 12, 16, 24] {
+        let point = &v["points"][alpha];
+        let text: String = (run_text.lines())
+            .map(|l| match l.trim_start().starts_with("alpha        ->") {
+                true => format!(" alpha        ->  alpha       =  {alpha}\n"),
+                false => format!("{l}\n"),
+            })
+            .collect();
+        assert_ne!(text, run_text);
+        std::fs::write(d.join("at.run"), text).unwrap();
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&d)
+            .args([
+                "solve",
+                "test.avl",
+                "--run=at.run",
+                "--case=1",
+                "--json",
+                "-q",
+            ])
+            .args(["--decamber", "--polars=on.polars"])
+            .output()
+            .unwrap();
+        let solved: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let state = &solved["cases"][0]["decambered"];
+        let (a, b) = (state["CL"].as_f64(), point["CL"].as_f64());
+        assert!(
+            (a.unwrap() - b.unwrap()).abs() < 1e-9,
+            "{alpha}: {a:?} {b:?}"
+        );
+        let strips = state["strips"].as_array().unwrap();
+        // test.avl's first strips are the wing's.
+        let wing = |k: u64| k <= 24;
+        let want: Vec<u64> = (strips.iter())
+            .filter_map(|s| {
+                let (k, angle) = (s["strip"].as_u64()?, s["alpha_eff"].as_f64()?);
+                let last = if wing(k) { 18.0 } else { 20.0 };
+                (angle > last || angle < -20.0).then_some(k)
+            })
+            .collect();
+        assert_eq!(point["made_up"], json!(want), "{alpha}");
+        counts.push(want.len());
+    }
+    assert!(counts[0] == 0 && counts[5] > counts[2], "{counts:?}");
+    assert!(counts[2] > 0 && counts[2] < 24, "{counts:?}");
+    // Not a word of it without the option, and none for a state without a
+    // solution; with a flap table and several deflections each has its own.
+    let of = |args: &[&str]| -> Value {
+        serde_json::from_str(&run(&d, &[args, &["--json"]].concat()).1).unwrap()
+    };
+    let plain = ["test.avl", "--polars=own.polars", "--alpha=0,85"];
+    assert!(of(&plain)["points"][0].get("made_up").is_none());
+    let on = of(&[&plain[..], &["--extend-polars"]].concat());
+    assert_eq!(on["points"][0]["made_up"], json!([]));
+    assert_eq!(
+        (&on["points"][1]["CL"], &on["points"][1]["made_up"]),
+        (&Value::Null, &Value::Null)
+    );
+    let many = of(&[
+        "test.avl",
+        "--polars=own.polars",
+        "--alpha=0,24",
+        "--extend-polars",
+        "--control=flap=0,5",
+    ]);
+    for k in 0..2 {
+        let points = &many["deflections"][k]["points"];
+        assert_eq!(points[0]["made_up"], json!([]), "{many}");
+        assert!(
+            !points[1]["made_up"].as_array().unwrap().is_empty(),
+            "{many}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(d);
+}

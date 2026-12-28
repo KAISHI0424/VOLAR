@@ -2898,6 +2898,15 @@ fn stall_output() {
             wrong["extended_polars"][key] = bad;
             assert!(check_against(&wrong, &s).is_some(), "{key}");
         }
+        // T3469: the strips on a made-up part.
+        for at in ["/points/0/made_up", "/deflections/1/points/0/made_up"] {
+            let mut wrong = held.clone();
+            if let Some(strips) = wrong.pointer_mut(at) {
+                assert!(strips.is_array(), "{strips}");
+                *strips = json!([0]);
+                assert!(check_against(&wrong, &s).is_some(), "{at}");
+            }
+        }
     }
     // T3049: several deflections of a control, one of them outside its flap
     // table.

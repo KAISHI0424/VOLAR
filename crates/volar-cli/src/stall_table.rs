@@ -459,6 +459,22 @@ impl StallTable {
         Some((0..margins.len()).filter(past).map(|i| i + 1).collect())
     }
 
+    /// The strips (from 1) whose section sees an angle outside its row of
+    /// `own`, the first and the last angle (degrees) that its polar was given
+    /// for before it was carried on (T3469): their lift and drag at state `k`
+    /// are made up. `None` for a state that did not solve.
+    #[must_use]
+    pub fn made_up(&self, k: usize, own: &[Option<(f64, f64)>]) -> Option<Vec<usize>> {
+        let d = self.sweep.points[k].solution.as_ref().ok()?;
+        let sections = self.sections_at(k).iter().zip(own).enumerate();
+        let outside = sections.filter_map(|(i, (section, own))| {
+            let (section, (first, last)) = (section.as_ref()?, (*own)?);
+            let angle = section.curve.effective_alpha(d.cl[i], d.delta[i]);
+            (!(first..=last).contains(&angle.to_degrees())).then_some(i + 1)
+        });
+        Some(outside.collect())
+    }
+
     /// The angle where stall starts (radians) and the strip (from 0) it
     /// starts on, as [`Self::json`]'s `onset`: the sweep's own first stalled
     /// state where none nearer solves; `None` when no state is stalled.

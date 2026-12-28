@@ -186,22 +186,20 @@ pub fn approach(alpha: f64) -> Vec<f64> {
     out
 }
 
-/// What decambering a state at the Mach number `mach` needs: each strip's
-/// section polar at the Reynolds number `reynolds[j]` (and which strips are
-/// outside a table), and the strips' camber solutions. The strips a control
-/// of `flaps` moves get its table's polar at their deflection, from the
-/// control values `delcon` (degrees; T2727).
+/// Each strip's section polar at the Mach number `mach` and the Reynolds
+/// number `reynolds[j]`, and which strips are outside a table. The strips a
+/// control of `flaps` moves get its table's polar at their deflection, from
+/// the control values `delcon` (degrees; T2727).
 ///
 /// # Errors
 /// The message of polars that give a strip no lift curve, or of a deflection
 /// outside its flap table.
-pub fn strips(
-    prep: &Prepared,
+pub fn polars_of_strips(
     (file, mesh): (&AvlFile, &Mesh),
     (polars, flaps): (&SpanPolars, &[SideFlap]),
     reynolds: &[f64],
     (mach, delcon): (f64, &[f64]),
-) -> Result<(StripSections, StripCamber), String> {
+) -> Result<StripSections, String> {
     let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
     let mut sections =
         strip_sections(polars, &weights, reynolds, mach).map_err(|e| e.to_string())?;
@@ -210,7 +208,23 @@ pub fn strips(
         sections.sections = flapped_sections(mesh, &sections.sections, *control, &table, delcon)
             .map_err(|e| e.to_string())?;
     }
-    let camber = prep.strip_camber(mesh).map_err(|e| e.to_string())?;
+    Ok(sections)
+}
+
+/// What decambering a state needs: [`polars_of_strips`] and the strips' camber
+/// solutions.
+///
+/// # Errors
+/// Those of [`polars_of_strips`].
+pub fn strips(
+    prep: &Prepared,
+    model: (&AvlFile, &Mesh),
+    polars: (&SpanPolars, &[SideFlap]),
+    reynolds: &[f64],
+    at: (f64, &[f64]),
+) -> Result<(StripSections, StripCamber), String> {
+    let sections = polars_of_strips(model, polars, reynolds, at)?;
+    let camber = prep.strip_camber(model.1).map_err(|e| e.to_string())?;
     Ok((sections, camber))
 }
 
