@@ -1819,8 +1819,9 @@ fn trimmed_path_hover(
 }
 
 /// T3397: that the fast path is not for the points of this sweep: where the
-/// base run case trims, or with section polars, each goes through AVL's trim
-/// loop (`volar_aero::sweep::sweep_file_csv_trimmed`). `None` otherwise.
+/// base run case trims, with section polars, or (T3421) for an output column
+/// that needs it, each goes through AVL's trim loop
+/// (`volar_aero::sweep::sweep_file_csv_trimmed`). `None` otherwise.
 fn exact_points(s: &SweepFile, path: Option<&std::path::Path>) -> Option<String> {
     let number = s.case.unwrap_or(1);
     let uses = used_files(s, path);
@@ -1834,7 +1835,11 @@ fn exact_points(s: &SweepFile, path: Option<&std::path::Path>) -> Option<String>
     } else if s.polars.is_some() {
         "With section polars every point is solved exactly".to_string()
     } else {
-        return None;
+        // `volar_aero::sweep::exact_column`.
+        let modes = &column_names()[OTHER_COLUMNS..];
+        let exact = |c: &&String| modes.contains(*c) || volar_io::sweep::exact_only(c);
+        let column = s.columns.iter().find(exact)?;
+        format!("The column {column} has every point solved exactly")
     };
     Some(format!(
         "{why}: only the sensitivities take the fast path here."

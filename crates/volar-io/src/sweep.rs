@@ -133,6 +133,17 @@ pub const PAST_MCR: &str = "past_mcr";
 /// `volar solve --convergence` estimates it.
 pub const MESH_ERRORS: [&str; 2] = ["CL_mesh_error", "CDind_mesh_error"];
 
+/// T3421: whether the `[output]` column `column`, no mode column, is one that
+/// every point goes through AVL's trim loop for, as a mode column has it:
+/// [`PAST_MCR`], [`MESH_ERRORS`], a [`whole_column`] and a [`part_column`].
+#[must_use]
+pub fn exact_only(column: &str) -> bool {
+    column == PAST_MCR
+        || MESH_ERRORS.contains(&column)
+        || whole_column(column).is_some()
+        || part_column(column).is_some()
+}
+
 /// T3259, T3277, T3300: how the messages write the `[output]` columns that are
 /// about one surface, body or control ([`part_column`]).
 pub const PART_COLUMNS: &str =

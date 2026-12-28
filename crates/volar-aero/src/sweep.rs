@@ -1719,13 +1719,7 @@ pub const WAVE_DRAG_COLUMN: &str = "cdw";
 /// The fast path is then for the sensitivities alone (T3406).
 #[must_use]
 pub fn exact_column(sweep: &volar_io::sweep::SweepFile) -> Option<&str> {
-    let exact = |c: &&String| {
-        MODE_COLUMNS.contains(&c.as_str())
-            || *c == PAST_MCR
-            || MESH_ERRORS.contains(&c.as_str())
-            || whole_column(c).is_some()
-            || part_column(c).is_some()
-    };
+    let exact = |c: &&String| MODE_COLUMNS.contains(&c.as_str()) || volar_io::sweep::exact_only(c);
     sweep.columns.iter().find(exact).map(String::as_str)
 }
 

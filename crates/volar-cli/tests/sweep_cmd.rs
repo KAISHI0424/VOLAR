@@ -1743,6 +1743,79 @@ fn the_editor_knows_which_points_are_trimmed() {
     }
 }
 
+/// T3421: so it does for each output column, one at a time, where the case
+/// trims nothing: the program writes its Newton steps for a mode column and
+/// the others that need the trim loop, and for no more.
+#[test]
+fn the_editor_knows_which_columns_are_exact() {
+    use volar_aero::sweep::{
+        DERIVATIVES, MODE_COLUMNS, OUTPUTS, PRINTED_MOMENTS, exact_column, run_sweep_file,
+    };
+    let dir = folder("");
+    let from = volar_testdata::runs_dir();
+    std::fs::copy(from.join("plane.avl"), dir.join("plane.avl")).unwrap();
+    std::fs::copy(from.join("plane.mass"), dir.join("plane.mass")).unwrap();
+    // Every variable at the value 0 of its own.
+    let run = std::fs::read_to_string(from.join("plane.run")).unwrap();
+    let direct: String = run
+        .lines()
+        .map(|l| match l.split_once("->") {
+            Some((name, _)) => format!("{name}->  {} =   0.00000\n", name.trim()),
+            None => format!("{l}\n"),
+        })
+        .collect();
+    assert_ne!(run.replace("\r\n", "\n"), direct);
+    std::fs::write(dir.join("plane.run"), direct).unwrap();
+    let model = volar_io::avl::parse_avl(
+        &std::fs::read_to_string(dir.join("plane.avl"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+    )
+    .unwrap();
+    let fast = [&OUTPUTS[..], &DERIVATIVES, &PRINTED_MOMENTS].concat();
+    let whole = [
+        &volar_io::sweep::MORE_DERIVATIVES[..],
+        &volar_io::sweep::BALANCE_COLUMNS,
+    ];
+    let others = [
+        &volar_io::sweep::MESH_ERRORS[..],
+        &[volar_io::sweep::PAST_MCR],
+    ];
+    let exact = [whole.concat(), others.concat(), MODE_COLUMNS.to_vec()].concat();
+    let parts = volar_io::sweep::part_columns(&model);
+    assert!(fast.len() + exact.len() == 89 && parts.len() > 10);
+    let all = (fast.iter().map(|c| (c.to_string(), false)))
+        .chain(exact.iter().map(|c| (c.to_string(), true)))
+        .chain(parts.into_iter().map(|c| (c, true)));
+    for (column, want) in all {
+        let levels = if column.ends_with("_level") {
+            "hq_category = \"B\"\nhq_class = \"I\"\n"
+        } else {
+            ""
+        };
+        let text = format!(
+            "[sweep]\nmodel = \"plane.avl\"\nfast = true\n[[parameter]]\npath = \"alpha\"\n\
+             values = [2]\n[output]\n{levels}columns = [\"{column}\"]\n"
+        );
+        let file = dir.join("s.toml");
+        std::fs::write(&file, &text).unwrap();
+        let csv = run_sweep_file(&file, volar_aero::AxisOptions::default(), None).unwrap();
+        let sweep = volar_io::sweep::parse_sweep(&text).unwrap();
+        let header: Vec<&str> = csv.lines().next().unwrap().split(',').collect();
+        assert_eq!(header.contains(&"iterations"), want, "{column}: {csv}");
+        assert_eq!(exact_column(&sweep), want.then_some(&*column));
+        let form = volar_lsp::sweep::sweep_form_at(&text, Some(&file));
+        let said = want.then(|| {
+            format!(
+                "The column {column} has every point solved exactly: only the sensitivities take \
+                 the fast path here."
+            )
+        });
+        assert_eq!(form["exact_points"], serde_json::json!(said), "{column}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T2363: the VS Code editor's `volar/sweep` answer lists the same
 /// `dropped_trims` as `--dry-run --json`, for every run case of
 /// tests/data/sweepfile's run file and a case it does not have.
