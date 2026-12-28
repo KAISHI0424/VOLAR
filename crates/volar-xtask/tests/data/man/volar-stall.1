@@ -4,7 +4,7 @@
 .SH NAME
 volar\-stall \- The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip\*(Aqs lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice\*(Aqs own CL, the profile drag, the pitching moment and the count of stalled strips
 .SH SYNOPSIS
-\fBvolar stall\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-polars\fR] [\fB\-\-trim\-with\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-kappa\fR] [\fB\-\-mach\fR] [\fB\-\-beta\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-damping\fR] [\fB\-\-autorotation\fR] [\fB\-\-cm\-zero\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-alpha\fR> <\fIFILE\fR> 
+\fBvolar stall\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-polars\fR] [\fB\-\-trim\-with\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-kappa\fR] [\fB\-\-mach\fR] [\fB\-\-beta\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-damping\fR] [\fB\-\-autorotation\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-cg\fR] [\fB\-\-extend\-polars\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-alpha\fR> <\fIFILE\fR> 
 .SH DESCRIPTION
 The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip\*(Aqs lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice\*(Aqs own CL, the profile drag, the pitching moment and the count of stalled strips
 .PP
@@ -55,6 +55,12 @@ Add the steady roll rate p\*(Aqb/2V that a dropped wing settles at (autorotation
 .TP
 \fB\-\-cm\-zero\fR \fI<CONTROL>\fR
 Have this control hold the pitching moment (Cm, about the run case\*(Aqs reference point) at zero at every angle, instead of staying at its deflection: the largest CL is then one that the airplane can hold. The deflection is the column trim(CONTROL); an angle where none up to 60 degrees does it has a message
+.TP
+\fB\-\-cg\fR \fI<LIST>\fR
+Put the center of gravity at this x (in the .avl file\*(Aqs lengths), as the run case\*(Aqs X_cg does, for the trim, the moments and \-\-cm\-zero; the mass and the inertia stay. Several, as \-\-alpha takes them, such as 0.2:0.5:4: the table then has a row per place with the largest CL, its angle and the angle where stall starts
+.TP
+\fB\-\-extend\-polars\fR
+Carry every section polar that ends past stall on to 90 degrees, with Viterna and Corrigan\*(Aqs formulas to a flat plate\*(Aqs lift and drag, so that an angle past the table\*(Aqs last row solves too. The rows of the tables stay, and a line on stderr says from which angle the polars are made up
 .TP
 \fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
 Write the table (or the JSON) into this file instead of standard output

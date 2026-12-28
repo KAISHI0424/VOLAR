@@ -1,0 +1,151 @@
+// Draws the pictures of the guide (README.md) in docs/pictures/ (T3457):
+//
+//   CHROME=/path/to/chrome node scripts/pictures.mjs [NAME...]
+//
+// Each is a plot's own "Save plot" file (media/) of numbers the program gave
+// (tests/data/plots/), turned into a PNG by a Chrome or Chromium without a
+// window. The PNG keeps the texts drawn on it, so that a unit test
+// (src/unit-test/pictures.test.ts) can tell a picture that no longer shows what
+// the panel draws without one.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { crc32 } from "node:zlib";
+import { pictureFile } from "../media/plot-frame.js";
+import { rootCases, sweepCurves } from "../media/roots.js";
+import { rootsStyles, rootsSvg } from "../media/roots-view.js";
+import { rollAxis, stallAxes, stallCurve, stallFile } from "../media/stall.js";
+
+const REPOSITORY = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+/** Where the pictures lie. */
+export const FOLDER = join(REPOSITORY, "docs", "pictures");
+/** The width and the height that an SVG file starts with. */
+const SIZE = /<svg [^>]*?width="([\d.]+)" height="([\d.]+)"/;
+const plotData = (name) => JSON.parse(readFileSync(join(REPOSITORY, "tests", "data", "plots", name), "utf8"));
+
+/** The stall curve panel's plot with the elevator that holds the moment under it. */
+function stallPicture() {
+  const curve = stallCurve(plotData("test/stall-fine.json"), plotData("test/stall-held-fine.json"));
+  const roll = "trim(elevator)";
+  const axes = { ...stallAxes(curve), roll: rollAxis(curve, roll) };
+  const heading = "test.avl, case 1, with test.polars";
+  return stallFile(curve, { width: 900, height: 620 }, axes, { heading, notes: [], roll });
+}
+
+/** SVG files side by side in one. */
+function beside(files) {
+  let [x, high] = [0, 0];
+  const placed = files.map((file) => {
+    const [, width, height] = SIZE.exec(file);
+    const at = x;
+    x += Number(width);
+    high = Math.max(high, Number(height));
+    return file.replace(/^<\?xml[^>]*>\s*/, "").replace("<svg ", `<svg x="${at}" `);
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${x}" height="${high}">\n${placed.join("")}</svg>\n`;
+}
+
+/** The root locus panel's plots of the walk "The gain a yaw damper needs", without a servo and with one. */
+function yawDamperPicture() {
+  const cases = rootCases(plotData("b737/roots.json"));
+  // The part of the plane with the Dutch roll, as typed into the panel's boxes.
+  const axes = { x: { min: -1.2, max: 0.2, step: 0.2 }, y: { min: 0, max: 2.5, step: 0.5 } };
+  const plot = (name, servo) => {
+    const result = plotData(`b737/${name}.json`);
+    const size = { width: 470, height: 700 };
+    const curves = sweepCurves(result);
+    const gain = result.level_changes.find((c) => c.name === "dutch_roll" && c.to === "one").value;
+    return pictureFile({
+      svg: rootsSvg(cases, size, axes, { curves }).svg,
+      size,
+      heading: `servo (s) ${servo}: Level 1 from ${gain.toPrecision(3)}`,
+      texts: [],
+      styles: rootsStyles,
+    });
+  };
+  return beside([plot("damper", "empty"), plot("damper-servo", "0.5")]);
+}
+
+/** Each picture's name and what gives it as an SVG file. */
+export const PICTURES = { "stall-curve": stallPicture, "yaw-damper": yawDamperPicture };
+
+const UNESCAPED = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&amp;": "&" };
+/** The texts that the SVG file `svg` draws, in its order, one a line. */
+export const textsOf = (svg) =>
+  [...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)]
+    .map(([, t]) => t.replace(/<[^>]*>/g, "").replace(/&(?:lt|gt|quot|amp);/g, (e) => UNESCAPED[e]))
+    .join("\n");
+
+const SIGNATURE = Buffer.from("\x89PNG\r\n\x1a\n", "latin1");
+const KEY = Buffer.from("Texts\0\0\0\0\0", "latin1");
+
+/** A PNG's chunks: each one's type and data. */
+function* chunks(png) {
+  if (!png.subarray(0, 8).equals(SIGNATURE)) {
+    throw new Error("not a PNG file");
+  }
+  for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) {
+    const data = png.subarray(at + 8, at + 8 + png.readUInt32BE(at));
+    yield { type: png.toString("latin1", at + 4, at + 8), data };
+  }
+}
+
+/** The file `png` with `texts` in an iTXt chunk before its end. */
+export function withTexts(png, texts) {
+  const body = Buffer.concat([Buffer.from("iTXt", "latin1"), KEY, Buffer.from(texts, "utf8")]);
+  const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+  size.writeUInt32BE(body.length - 4);
+  sum.writeUInt32BE(crc32(body));
+  const end = png.length - 12; // IEND is 12 bytes
+  return Buffer.concat([png.subarray(0, end), size, body, sum, png.subarray(end)]);
+}
+
+/** The texts that withTexts gave the file `png`, or null. */
+export function textsIn(png) {
+  for (const { type, data } of chunks(png)) {
+    if (type === "iTXt" && data.subarray(0, KEY.length).equals(KEY)) {
+      return data.toString("utf8", KEY.length);
+    }
+  }
+  return null;
+}
+
+/** `svg` drawn by the browser `chrome`, two pixels to each of its own. */
+function drawn(svg, chrome) {
+  const [, width, height] = SIZE.exec(svg);
+  const folder = mkdtempSync(join(tmpdir(), "volar-pictures-"));
+  try {
+    const [page, png] = [join(folder, "page.html"), join(folder, "picture.png")];
+    writeFileSync(page, `<!DOCTYPE html><meta charset="utf-8"><style>*{margin:0}svg{display:block}</style>${svg}`);
+    execFileSync(chrome, [
+      "--headless",
+      "--no-sandbox",
+      "--hide-scrollbars",
+      "--force-device-scale-factor=2",
+      `--window-size=${Math.ceil(Number(width))},${Math.ceil(Number(height))}`,
+      `--screenshot=${png}`,
+      page,
+    ]);
+    return readFileSync(png);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(PICTURES);
+  const unknown = names.filter((n) => !Object.hasOwn(PICTURES, n));
+  const chrome = process.env.CHROME;
+  if (chrome === undefined || unknown.length > 0) {
+    console.error(`usage: CHROME=/path/to/chrome node scripts/pictures.mjs [${Object.keys(PICTURES).join(" ")}]`);
+    process.exit(2);
+  }
+  for (const name of names) {
+    const svg = PICTURES[name]();
+    const file = join(FOLDER, `${name}.png`);
+    writeFileSync(file, withTexts(drawn(svg.replace(/^<\?xml[^>]*>\s*/, ""), chrome), textsOf(svg)));
+    console.log(file);
+  }
+}

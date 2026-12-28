@@ -16,7 +16,19 @@ import {
   toolbar,
 } from "./plot-page.js";
 import { areaAt, boxLimits, Zoom } from "./plot-zoom.js";
-import { hasRoll, rollAxis, rolls, SPINS, stallAxes, stallCurve, stallFile, stallLines, stallSvg } from "./stall.js";
+import {
+  hasRoll,
+  rollAxis,
+  rolls,
+  SPINS,
+  stallAxes,
+  stallCurve,
+  stallFile,
+  stallLines,
+  stallSvg,
+  stateAt,
+  trimName,
+} from "./stall.js";
 import { typedAxis } from "./trefftz.js";
 
 const vscode = acquireVsCodeApi();
@@ -24,6 +36,13 @@ const element = (id) => document.getElementById(id);
 const [heading, note, plot, angles] = ["heading", "note", "plot", "angles"].map(element);
 /** T3020: what the lower plot draws ("" none). */
 const lower = element("lower");
+/** T3451: the control that holds the pitching moment at zero in a second curve ("" none). */
+const holder = element("held");
+/** T3456: the center of gravity's x ("" the run case's). */
+const cg = element("cg");
+
+/** T3466: whether the polars are carried on past their last angles. */
+const extend = element("extend");
 
 /** The page's state, kept over a reload. */
 const saved = vscode.getState() ?? {};
@@ -42,12 +61,50 @@ const { buttons, add } = toolbar();
 /** T3401: whether the lower plot draws what only `--autorotation` solves. */
 const spun = () => Object.values(SPINS).includes(roll);
 /** Whether the lower plot draws what only `--damping` solves (T3060: Cm is there without it). */
-const damped = () => roll !== "" && roll !== "Cm" && !spun();
+const damped = () => roll !== "" && roll !== "Cm" && !roll.startsWith("trim(") && !spun();
 /** Asks for the curve at the angles typed, after an edit of the files too. */
 const again = () =>
-  vscode.postMessage({ type: "again", alphas: angles.value, damping: damped(), autorotation: spun() });
+  vscode.postMessage({
+    type: "again",
+    alphas: angles.value,
+    damping: damped(),
+    autorotation: spun(),
+    cmZero: holder.value,
+    cg: cg.value,
+    extendPolars: extend.checked,
+  });
 add("options", "again", "Run again", "Solve the angles again, after an edit", again);
 angles.addEventListener("change", again);
+cg.addEventListener("change", again);
+extend.addEventListener("change", again);
+holder.addEventListener("change", () => {
+  // The lower plot goes with the curve whose deflections it draws.
+  if (roll.startsWith("trim(")) {
+    roll = holder.value === "" ? "" : trimName(holder.value);
+    limits = { ...limits, roll: "auto" };
+  }
+  again();
+});
+/** T3451: the controls that the case's model has, and the one that holds the moment. */
+function chooseHolder() {
+  const control = message?.held?.control ?? "";
+  const names = [...new Set([...(message?.controls ?? []), ...(control === "" ? [] : [control])])];
+  holder.replaceChildren(
+    ...["", ...names].map((name) => new Option(name === "" ? "nothing" : name, name, false, name === control)),
+  );
+}
+/** T3451: what the program says of the curve in trim alone, by its control. */
+function heldLines(plain) {
+  const { control, error } = message?.held ?? {};
+  return programLines(error)
+    .filter((line) => !plain.includes(line))
+    .map((line) => `${control} holding Cm at 0: ${line}`);
+}
+const programLines = (error) =>
+  (error ?? "")
+    .split("\n")
+    .map((line) => line.replace(/^volar stall: /, ""))
+    .filter((line) => line !== "");
 lower.addEventListener("change", () => {
   roll = lower.value;
   limits = { ...limits, roll: "auto" };
@@ -64,6 +121,7 @@ const drawnRoll = () => (curve !== null && rolls(curve).includes(roll) && hasRol
 /** The lower plot's choices: none, the damping, a dropped wing's roll, and the controls that the curve has or had. */
 function chooseLower() {
   const names = curve === null ? [] : rolls(curve);
+  const trims = curve === null || curve.held === null ? null : trimName(curve.held.control);
   if (damped() && names.includes("Clp") && !names.includes(roll)) {
     roll = "Clp";
   }
@@ -78,6 +136,7 @@ function chooseLower() {
     Cm: "pitching moment Cm",
     [SPINS.right]: `dropped ${sides ? "right " : ""}wing's roll p'b/2V`,
     [SPINS.left]: "dropped left wing's roll p'b/2V",
+    ...(trims === null ? {} : { [trims]: `${curve.held.control} that holds Cm at 0` }),
   };
   lower.replaceChildren(
     ...[...new Set(["", "Clp", SPINS.right, ...(roll === "" ? [] : [roll]), ...names])].map(
@@ -140,18 +199,23 @@ function limited() {
 
 function draw() {
   showTip(plot, null, null);
-  curve = message === null ? null : stallCurve(message.result);
+  curve = message === null ? null : stallCurve(message.result, message.held?.result ?? null);
   const ready = curve !== null;
   heading.textContent = message?.heading ?? "VOLAR: Show Stall Curve draws a run case's lift past stall here.";
   element("toolbar").hidden = message === null;
   angles.value = message?.alphas ?? "";
+  cg.value = message?.cg ?? "";
+  extend.checked = message?.extendPolars === true;
+  chooseHolder();
   chooseLower();
   element("roll-limits").hidden = drawnRoll() === null;
   ["svg", "copy"].forEach((key) => (buttons.get(`options/${key}`).hidden = !ready));
   element("limits").hidden = !ready;
   // Above the plot, for the text's height is part of what the plot leaves.
+  const plain = programLines(message?.error);
   note.textContent = [
-    ...(message?.error ?? "").split("\n").map((line) => line.replace(/^volar stall: /, "")),
+    ...plain,
+    ...heldLines(plain),
     message?.stale === true ? "The file has unsaved changes: the curve is the saved file's." : "",
     message?.unlike ?? "",
   ]
@@ -185,9 +249,18 @@ function draw() {
     alphas: angles.value,
     damping: damped(),
     autorotation: spun(),
+    cmZero: holder.value,
+    cg: cg.value,
+    extendPolars: extend.checked,
+    madeUp: plot.querySelectorAll("path.stall.made-up[d], path.held.made-up[d]").length > 0,
     states: points
-      .filter((p) => p.roll !== true && p.from !== true)
+      .filter((p) => p.roll !== true && p.from !== true && p.held !== true)
       .map((p) => [curve.points[p.state].alpha, curve.points[p.state].CL]),
+    trimmed: points
+      .filter((p) => p.held === true)
+      .map(({ state }) => curve.held.points[state])
+      .map((p) => [p.alpha, p.CL, p.trim.deg]),
+    holders: [...holder.options].map((o) => o.value),
     roll: drawnRoll() ?? "",
     rolls: points
       .filter((p) => p.roll === true)
@@ -199,6 +272,7 @@ function draw() {
     drives: plot.querySelectorAll(".drives").length,
     apart: plot.querySelectorAll(".apart").length,
     peak: texts(".peak-text").join(""),
+    held: texts(".held-text").join(""),
     onset: texts(".onset-text").join(""),
     rolling: texts(".rolls-text").join(""),
     title: heading.textContent,
@@ -214,7 +288,12 @@ function draw() {
 /** Shows the numbers of the state at point `k` beside it, or hides the box (k < 0). */
 function show(k) {
   const p = points[k];
-  return showTip(plot, p, p === undefined ? null : stallLines(curve.points[p.state], drawnRoll()), p && [p]);
+  return showTip(
+    plot,
+    p,
+    p === undefined ? null : stallLines(stateAt(curve, p, p.roll === true ? drawnRoll() : null), drawnRoll()),
+    p && [p],
+  );
 }
 follow(
   plot,
@@ -256,8 +335,13 @@ window.addEventListener("message", ({ data: m }) => {
     buttons.get(m.button)?.click();
   } else if (m.type === "type") {
     // For tests: a text typed in the angles or a limits box, or picked for the lower plot.
-    element(m.box).value = m.text;
-    element(m.box).dispatchEvent(new Event("change"));
+    const box = element(m.box);
+    if (box.type === "checkbox") {
+      box.checked = m.text !== "";
+    } else {
+      box.value = m.text;
+    }
+    box.dispatchEvent(new Event("change"));
   } else if (m.type === "polars") {
     element("polars").click();
   } else if (m.type === "hover") {

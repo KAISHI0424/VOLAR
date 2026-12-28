@@ -326,6 +326,8 @@ fn stall_options_complete() {
         "damping",
         "autorotation",
         "cm-zero",
+        "cg",
+        "extend-polars",
         "output",
         "force",
         "json",

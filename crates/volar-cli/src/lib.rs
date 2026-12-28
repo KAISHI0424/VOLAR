@@ -30,6 +30,7 @@ pub mod derivs_json;
 pub mod diagnostic;
 pub mod downwash;
 pub mod dynamics;
+pub mod extend_polars;
 pub mod force_options;
 pub mod grid_table;
 pub mod hinge_json;

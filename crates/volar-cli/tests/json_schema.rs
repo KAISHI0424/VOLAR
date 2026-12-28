@@ -2863,6 +2863,51 @@ fn stall_output() {
     assert!(check_against(&bad, &s).is_some());
     let held = trimmed(&["--control=flap=0,5"]);
     assert!(held["deflections"][1]["points"][0]["trim"].is_number());
+    // T3453: --cg's key is in the heading of both.
+    for more in [&["--cg=0.3"][..], &["--cg=0.3", "--control=flap=0,5"]] {
+        let mut held = trimmed(more);
+        assert_eq!(held["X_cg"], json!(0.3));
+        held["X_cg"] = json!("0.3");
+        assert!(check_against(&held, &s).is_some());
+    }
+    // T3455: several places of it.
+    let mut places = trimmed(&["--cg=0.2,0.3"]);
+    assert_eq!(places["places"][1]["X_cg"], json!(0.3));
+    assert!(places["places"][0]["points"][0]["trim"].is_number());
+    for (key, bad) in [("X_cg", json!("0.3")), ("deflection", json!(1))] {
+        let mut wrong = places.clone();
+        wrong["places"][1][key] = bad;
+        assert!(check_against(&wrong, &s).is_some(), "{key}");
+    }
+    places["points"] = json!([]);
+    assert!(check_against(&places, &s).is_some());
+    // T3461: so is --extend-polars'.
+    for more in [
+        &["--extend-polars"][..],
+        &["--extend-polars", "--control=flap=0,5"],
+    ] {
+        let held = trimmed(more);
+        assert!(held["extended_polars"]["above"].is_number(), "{held}");
+        for (key, bad) in [
+            ("above", json!("20")),
+            ("below", json!("20")),
+            ("left", json!(-1)),
+            ("more", json!(1)),
+        ] {
+            let mut wrong = held.clone();
+            wrong["extended_polars"][key] = bad;
+            assert!(check_against(&wrong, &s).is_some(), "{key}");
+        }
+        // T3469: the strips on a made-up part.
+        for at in ["/points/0/made_up", "/deflections/1/points/0/made_up"] {
+            let mut wrong = held.clone();
+            if let Some(strips) = wrong.pointer_mut(at) {
+                assert!(strips.is_array(), "{strips}");
+                *strips = json!([0]);
+                assert!(check_against(&wrong, &s).is_some(), "{at}");
+            }
+        }
+    }
     // T3049: several deflections of a control, one of them outside its flap
     // table.
     let wing = workspace_root().join("tests/data/flap-tables");

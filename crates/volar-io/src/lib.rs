@@ -8,6 +8,7 @@ pub mod lexer;
 pub mod mass;
 pub mod obj;
 pub mod polar;
+pub mod polar_extend;
 pub mod polar_side;
 pub mod run;
 pub mod stl;

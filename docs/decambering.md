@@ -24,7 +24,7 @@ With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) 
 
 - `cl` is the strip's lift coefficient after decambering. It lies on its section's polar at `alpha_eff`.
 - `alpha_eff` is the angle the section sees, in degrees: the lattice's angle less the decambering.
-- `alpha_stall` is the angle of the polar's largest lift.
+- `alpha_stall` is the angle of the polar's largest lift. In a polar that goes on far past stall it is the largest before the lift first falls by a twentieth: a flat plate's lift near 45 degrees can be above the section's own peak.
 - `margin` is `alpha_stall` less `alpha_eff`. Below zero the strip has `stalled`.
 - A strip without a section polar shows `no polar` and keeps the lattice's lift.
 - The last line has the airplane's lift and profile drag from the strips. Both are explained below, and `--json` has each strip's `cd`.
@@ -74,8 +74,25 @@ The curve above keeps every control where the run case has it, so its largest li
 - Where stall starts is looked for between the angles with the moment held there too.
 - With polars of the lattice's own slope the deflections are those of `volar derivs --cm-zero` within 0.1 deg at 0 deg and 0.22 deg at 6 deg, the gap of AVL's near field described below.
 - An angle where no deflection up to 60 deg does it, or where the moment jumps over zero as strips change their branch, has a message that names the least moment found, and the exit code is 1. Its `CL_lattice` is that of the control as the run case has it.
+- `--cg X` (T3453) puts the center of gravity at another x, as the run case's `X_cg` does, with or without `--cm-zero`. On `test.avl` the largest held `CL` is 1.222 with it at 0.5 and 1.134 at 0.2 ([recipe](cli-recipes.md#what-does-a-forward-center-of-gravity-cost-in-lift)). Several places, `--cg 0.2:0.5:4` (T3455), give a table with a row for each: the largest `CL`, its angle and where stall starts.
 - With several deflections of another control (`--control flap=0,10,20`) each has its own trimmed curve.
-- A control with a `flap` table is refused: its strips' polars change with the deflection.
+- A control with a `flap` table (T3452) takes its strips' polars along: each try reads the table at its own deflection. An angle that needs more than the table has gets a message with the table's first and last deflection.
+
+### Past the end of the polars
+
+XFOIL's and most measured polars end a few degrees past stall, and a state whose strips see more says `is outside its polar's range`. `--extend-polars` (T3461) carries each table that ends past stall on to 90 degrees either way with Viterna and Corrigan's formulas, to a long flat plate's drag of 2 and no lift ([polars.md](polars.md)). The tables' own rows stay, so a state whose strips stay inside them keeps its numbers. On `test.avl` with a polar that stalls at 14 deg and ends at 20 (`volar stall test.avl --polars deep.polars --alpha 0:34:18`, `tests/data/polars`):
+
+| alpha | `CL`, the table alone | `CL`, `--extend-polars` | `CDvis` |
+|------:|----------------------:|------------------------:|--------:|
+| 8 | 1.160 | 1.160 | 0.091 |
+| 14 | - | 1.093 | 0.294 |
+| 20 | - | 1.199 | 0.482 |
+| 30 | - | 1.262 | 0.928 |
+| 34 | - | 1.230 | 1.169 |
+
+- The rows past the table are made up. A line on stderr says from which angles, and `--json` has them as `extended_polars`, with the strips that see such an angle in each state's `made_up` (T3469). Use them for what a deep stall looks like, not for its last percent.
+- A table that ends before its section stalls stays as it is, and the line counts it. A `flap` table goes on with all of its polars or with none.
+- Past about 40 deg of a wing's angle no state is found, and the row has a message. The method's effective angle is the cause. On a long wing a section meets the flow at the wing's own angle `a`, but `cl / a0 + alpha0 - delta` is `tan a` less a small part of the lift there: 0.7 deg too much at 20 deg, 2 at 30, 5 at 40 and 27 at 56, where the strips run off the polar's end at 90 (`decamber_section_angle.rs`). Below 15 deg it is within half a degree.
 
 ### Roll damping past stall
 
@@ -130,7 +147,7 @@ Past stall a rate belongs to the angles that lead to it, as the lift does: in st
 Mukherjee and Gopalarathnam's decambering, one variable per strip:
 
 1. Each strip gets a small change of camber `delta`, which turns the normals of its control points. The lattice's lift is linear in it, so one matrix gives every strip's change (`Prepared::strip_camber`, `StripCamber::matrix`).
-2. A strip's effective angle is `cl / a0 + alpha0 - delta`, with the slope `a0` and zero-lift angle `alpha0` of its polar.
+2. A strip's effective angle is `cl / a0 + alpha0 - delta`, with the slope `a0` and zero-lift angle `alpha0` of its polar. A polar that goes far past stall has zero lift again near 90 and 180 degrees: the angle nearest to 0 where the lift rises through zero counts.
 3. Newton's method finds the `delta` of every strip that puts its lattice lift on its polar at that angle (`decamber`).
 
 A strip's polar is read at its own Reynolds and Mach numbers and blended from the two sections beside it (`strip_sections`). A strip with a polar on one side only takes that one whole. With the side file's `swept` line, simple sweep theory turns the polar into the streamwise strip's: angles times the cosine of the sweep, coefficients times its square. With `--karman-tsien`, whose tables are measured at Mach 0, each table's lift and moment are taken to the strip's Mach number at the same angle (`karman_tsien_polar`), a flap table's too.

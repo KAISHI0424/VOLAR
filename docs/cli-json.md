@@ -1008,6 +1008,7 @@ shortened (`...`):
 | `designs` | object | Every design variable of the model and its value (`--design`, zero otherwise); empty without design variables |
 | `trim_with_polars` | boolean | Only with `--trim-with-polars` (T3006): `true`; a case that needs trim was trimmed with the section polars |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T2734): `true`; the polar tables, measured at Mach 0, were taken to the case's Mach number with the Karman-Tsien rule |
+| `X_cg` | number | Only with `--cg` (T3453): the x of the center of gravity that the moments are about, in the `.avl` file's lengths |
 | `cm_zero` | string | Only with `--cm-zero` (T3448): the control that holds the pitching moment at zero at every angle |
 | `critical_mach_strips` | array | Only with `--karman-tsien` (T2734): the strips (from 1) past their Korn critical Mach number at the largest `CL`; empty when no state solved |
 | `near_critical_strips` | array | Only with `--karman-tsien` (T2734): the strips within 0.05 below their Korn critical Mach number at the largest `CL` |

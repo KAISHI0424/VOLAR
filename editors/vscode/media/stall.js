@@ -11,7 +11,7 @@ const MARGIN = { left: 60, right: 18, top: 34, bottom: 44 };
 /** T3020: the lift plot's part of the height above the lower plot, and the room between them. */
 const LIFT = 0.58;
 const BETWEEN = 34;
-/** A plot narrower than this has the two lines of its key under each other. */
+/** A plot narrower than this has fewer words in its key. */
 const KEY_WIDTH = 470;
 /** T3443: from one line of a key to the next. */
 const KEY_ROW = 16;
@@ -38,6 +38,9 @@ const rollOf = (p) => ({
 const drivenFrom = (p) =>
   Object.fromEntries(Object.entries(SPINS).map(([side, name]) => [name, number(p.autorotation?.[side]?.from)]));
 
+/** T3451: the lower plot's name of the deflection with which `control` holds the pitching moment at zero (`volar stall --cm-zero`). */
+export const trimName = (control) => `trim(${control})`;
+
 /** T3401: whether the left wing's steady rolls are the right one's mirrored at every state. */
 const mirrored = ({ points }) =>
   points.every(({ roll: r }) => {
@@ -47,8 +50,9 @@ const mirrored = ({ points }) =>
 
 /**
  * T3020: what the lower plot can draw of `curve`: "Clp" and "Cl_d(NAME)" per
- * control with `--damping`, "Cm", and (T3401) those of {@link SPINS}, the left
- * one only where it isn't the right one's mirror image.
+ * control with `--damping`, "Cm", (T3401) those of {@link SPINS}, the left one
+ * only where it isn't the right one's mirror image, and (T3451) with a curve
+ * held in trim the deflection that holds it, {@link trimName}.
  */
 export const rolls = (curve) =>
   [...new Set(curve.points.flatMap((p) => Object.keys(p.roll)))].filter(
@@ -94,17 +98,36 @@ export function rollAxis(curve, name) {
 /**
  * The curve in `result` (`volar stall --json`): `points`, a state per angle
  * in the order solved, `{alpha, CL, lattice, CDvis, stalled, onBranch,
- * message, roll, from}` (null for a missing number, `stalled` the count of strips,
+ * message, roll, from, madeUp}` (null for a missing number, `stalled` the count of strips,
+ * T3466: `madeUp` that of the strips past their own polar's end,
  * T3020: `roll` the lower plot's numbers by the names of {@link rolls}, T3401:
  * `from` where a roll drives itself from),
  * `peak`, the largest lift `{alpha, CL}`, `onset`, where stall starts
  * `{alpha, at}` (`at` its strip in words), and T3430: `rollsFrom`, the angle
- * from which a dropped wing keeps rolling, each null without one. Null when
- * there are no states.
+ * from which a dropped wing keeps rolling, each null without one. T3451:
+ * `held` is the curve of `trimmed`, the same angles' `volar stall --cm-zero`,
+ * with `control`, the one that holds the moment, and each state's `trim`,
+ * `{control, deg}`; null without one. Null when there are no states.
  */
-export function stallCurve(result) {
+export function stallCurve(result, trimmed = null) {
   const states = Array.isArray(result?.points) ? result.points : [];
-  const points = states.flatMap((p) =>
+  const control = typeof trimmed?.cm_zero === "string" ? trimmed.cm_zero : null;
+  const other = control === null ? null : stallCurve({ ...trimmed, cm_zero: undefined });
+  const held =
+    other === null
+      ? null
+      : {
+          ...other,
+          control,
+          points: other.points.map((p, k) => ({
+            ...p,
+            trim: { control, deg: number(trimmed.points[k]?.trim) },
+          })),
+        };
+  /** The deflection at the angle of state `k`. */
+  const trimAt = (k) =>
+    held !== null && held.points[k]?.alpha === states[k].alpha ? { [trimName(control)]: held.points[k].trim.deg } : {};
+  const points = states.flatMap((p, k) =>
     number(p?.alpha) === null
       ? []
       : [
@@ -114,9 +137,10 @@ export function stallCurve(result) {
             lattice: number(p.CL_lattice),
             CDvis: number(p.CDvis),
             stalled: Array.isArray(p.stalled) ? p.stalled.length : 0,
+            madeUp: Array.isArray(p.made_up) ? p.made_up.length : 0,
             onBranch: p.on_branch !== false,
             message: typeof p.message === "string" ? p.message : "",
-            roll: rollOf(p),
+            roll: { ...rollOf(p), ...trimAt(k) },
             from: drivenFrom(p),
           },
         ],
@@ -140,17 +164,19 @@ export function stallCurve(result) {
                 : `strip ${strip.strip} (${strip.surface}, y ${short(strip.y, 4)})`,
           },
     rollsFrom: number(result.autorotation_from),
+    held,
   };
 }
 
 /** The plot's axes, round limits around every angle and lift: `x` (alpha) and `y` (CL, with 0), `{min, max, step}` each. */
-export function stallAxes({ points }) {
+export function stallAxes({ points, held }) {
   const alphas = points.map((p) => p.alpha);
   let [first, last] = [Math.min(...alphas), Math.max(...alphas)];
   if (first === last) {
     [first, last] = [first - 1, last + 1];
   }
-  const lifts = points.flatMap((p) => [p.CL, p.lattice]).filter((v) => v !== null);
+  const trimmed = (held?.points ?? []).map((p) => p.CL);
+  const lifts = [...points.flatMap((p) => [p.CL, p.lattice]), ...trimmed].filter((v) => v !== null);
   return {
     x: axisAdjust(first, last),
     y: axisAdjust(Math.min(0, ...lifts), Math.max(0, ...lifts)),
@@ -161,10 +187,13 @@ export function stallAxes({ points }) {
 export const peakText = (peak) => `largest CL ${short(peak.CL, 4)} at ${short(peak.alpha, 4)} deg`;
 export const onsetText = (onset) =>
   `stall starts at ${short(onset.alpha, 4)} deg${onset.at === "" ? "" : `, ${onset.at}`}`;
+/** T3451: the largest lift that the airplane can hold. */
+export const heldText = (peak) => `held: ${peakText(peak)}`;
 export const rollsText = (alpha) => `keeps rolling from ${short(alpha, 4)} deg`;
 /** T3439: the same in fewer words, for a narrow plot. */
 export const SHORT = {
   peak: (peak) => `CL ${short(peak.CL, 4)} at ${short(peak.alpha, 4)} deg`,
+  held: (peak) => `held: ${SHORT.peak(peak)}`,
   onset: (onset) => `stall at ${short(onset.alpha, 4)} deg`,
   rolls: (alpha) => `rolls from ${short(alpha, 4)} deg`,
 };
@@ -250,15 +279,31 @@ export function labelSpot(want, width, box, lines, others) {
  * given), its states in `points` with `roll` true, and the angles where a
  * roll drives itself are shaded in both plots. T3404: under a dropped wing's
  * roll the rate from which it is driven is a dashed line, its states in
- * `points` with `from` true.
+ * `points` with `from` true. T3451: the curve held in trim (`curve.held`) is a
+ * line of its own with its largest lift, its states in `points` with `held`.
  */
 export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const { x, y } = axes;
+  const { held } = curve;
+  /** T3466: whether a state rests on a polar carried on past its end. */
+  const madeUp = (p) => p.madeUp > 0;
+  const anyMadeUp = [...curve.points, ...(held?.points ?? [])].some((p) => p.CL !== null && madeUp(p));
   const narrow = size.width < KEY_WIDTH;
-  const above = MARGIN.top + (narrow ? 16 : 0);
+  const right = Math.max(MARGIN.left + 40, size.width - MARGIN.right);
+  // The key above the plot, each line a row of its own without room.
+  const heads = keyRows(
+    [
+      { cls: "stall", words: "with the airfoils' polars", room: 190 },
+      ...(held === null ? [] : [{ cls: "held", words: `${held.control} holds Cm at 0`, room: 0 }]),
+      ...(anyMadeUp ? [{ cls: "stall made-up", words: "past the polars' end", room: 0 }] : []),
+      { cls: "lattice", words: "the lattice's, without stall", room: 0 },
+    ].map((item) => ({ ...item, room: item.room || 46 + LETTER * item.words.length })),
+    right - MARGIN.left,
+  );
+  const above = MARGIN.top + KEY_ROW * (heads.length - 1);
   const box = {
     left: MARGIN.left,
-    right: Math.max(MARGIN.left + 40, size.width - MARGIN.right),
+    right,
     top: above,
     bottom: Math.max(above + 40, size.height - MARGIN.bottom),
   };
@@ -289,20 +334,27 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const up = height(box, y);
   const lift = (of) => (p) => p[of];
   const px = (v) => v.toFixed(2);
-  /** The line through `of` every state at `to`, lifted off the paper where one has none. */
-  const line = (of, to) => {
-    let down = false;
-    const steps = curve.points.flatMap((p) => {
+  /** The line through `of` every state at `to`, lifted off the paper where one has none and between two states that `joined` takes apart. */
+  const line = (of, to, states = curve.points, joined = () => true) => {
+    let last = -1;
+    const steps = states.flatMap((p, k) => {
       const v = of(p);
       if (v === null) {
-        down = false;
         return [];
       }
-      const step = `${down ? "L" : "M"} ${px(across(p.alpha))} ${px(to(v))}`;
-      down = true;
+      const step = `${k > 0 && last === k - 1 && joined(last, k) ? "L" : "M"} ${px(across(p.alpha))} ${px(to(v))}`;
+      last = k;
       return [step];
     });
     return steps.join(" ");
+  };
+  /** T3466: {@link line} as a path of class `cls`, dashed to and from a state for which `made` holds. */
+  const drawn = (cls, of, to, states, made) => {
+    const dashed = (a, b) => made(states[a]) || made(states[b]);
+    const whole = `<path class="${cls}" d="${line(of, to, states, (a, b) => !dashed(a, b))}"/>`;
+    return states.some((p) => of(p) !== null && made(p))
+      ? `${whole}<path class="${cls} made-up" d="${line(of, to, states, dashed)}"/>`
+      : whole;
   };
   const inside = (a, v, axis = y) => a >= x.min && a <= x.max && v >= axis.min && v <= axis.max;
   /** Every other number of an axis whose lines are too close for them. */
@@ -323,7 +375,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const circles = (of) =>
     of.map(
       (p) =>
-        `<circle class="state${p.roll ? " roll" : p.from ? " from" : ""}${curve.points[p.state].onBranch ? "" : " apart"}" cx="${px(p.x)}" cy="${px(p.y)}" r="2.5"/>`,
+        `<circle class="state${p.held || p.trims ? " held" : p.roll ? " roll" : p.from ? " from" : ""}${stateAt(curve, p, p.trims ? roll : null).onBranch ? "" : " apart"}" cx="${px(p.x)}" cy="${px(p.y)}" r="2.5"/>`,
     );
   /** The shades over plot `b`. */
   const driven = (b) =>
@@ -333,16 +385,19 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     );
   /** T3020: the lower plot and its states. */
   const under = () => {
+    // T3451: the deflections that hold the moment have their curve's colour.
+    const trims = held !== null && roll === trimName(held.control);
     const to = height(lower, z);
     const of = (p) => p.roll[roll] ?? null;
     const from = (p) => p.from[roll] ?? null;
+    const made = trims ? (p) => madeUp(held.points[curve.points.indexOf(p)]) : madeUp;
     const states = (value, kind) =>
       curve.points.flatMap((p, state) =>
         value(p) !== null && inside(p.alpha, value(p), z)
           ? [{ x: across(p.alpha), y: to(value(p)), state, ...kind }]
           : [],
       );
-    const [at, starts] = [states(of, { roll: true }), states(from, { from: true })];
+    const [at, starts] = [states(of, { roll: true, trims }), states(from, { from: true })];
     const named = keys.flatMap((row, k) => {
       const on = lower.top - 8 - KEY_ROW * (keys.length - 1 - k);
       return row.flatMap(({ cls, words, at }) => [
@@ -353,35 +408,41 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       ]);
     });
     const markup = [
-      ...ruled(lower, z, to, { xName: "alpha (deg)", yName: roll }),
+      ...ruled(lower, z, to, {
+        xName: "alpha (deg)",
+        yName: trims ? `${held.control} (deg)` : roll,
+      }),
       ...driven(lower),
       ...named,
       ...goesOn(lower),
       clip("lower", lower),
-      `<g clip-path="url(#lower)">${spun ? `<path class="from" d="${line(from, to)}"/>` : ""}<path class="roll" d="${line(of, to)}"/></g>`,
+      `<g clip-path="url(#lower)">${spun ? `<path class="from" d="${line(from, to)}"/>` : ""}${drawn(trims ? "held" : "roll", of, to, curve.points, made)}</g>`,
       ...circles(starts),
       ...circles(at),
     ];
     // The steady rate is the one that the mouse finds where both are.
     return { points: [...at, ...starts], markup };
   };
-  const points = curve.points.flatMap((p, state) =>
-    p.CL !== null && inside(p.alpha, p.CL) ? [{ x: across(p.alpha), y: up(p.CL), state }] : [],
-  );
+  const lifted = (states, kind) =>
+    states.flatMap((p, state) =>
+      p.CL !== null && inside(p.alpha, p.CL) ? [{ x: across(p.alpha), y: up(p.CL), state, ...kind }] : [],
+    );
+  const [points, trims] = [lifted(curve.points, {}), lifted(held?.points ?? [], { held: true })];
   const { peak, onset } = curve;
-  const top = peak !== null && inside(peak.alpha, peak.CL) ? { x: across(peak.alpha), y: up(peak.CL) } : null;
+  const summit = (peak) =>
+    peak !== null && inside(peak.alpha, peak.CL) ? { x: across(peak.alpha), y: up(peak.CL) } : null;
+  const [top, most] = [summit(peak), summit(held?.peak ?? null)];
   const start = onset !== null && onset.alpha >= x.min && onset.alpha <= x.max ? across(onset.alpha) : null;
   const text = (cls, tx, ty, s) => `<text class="${cls}" x="${px(tx)}" y="${px(ty)}">${escape(s)}</text>`;
-  // The key above the plot.
-  const key = [
-    `<path class="stall" d="M ${box.left} 14 h 24"/>`,
-    text("name", box.left + 30, 18, "with the airfoils' polars"),
-    `<path class="lattice" d="M ${box.left + (narrow ? 0 : 190)} ${narrow ? 30 : 14} h 24"/>`,
-    text("name", box.left + (narrow ? 30 : 220), narrow ? 34 : 18, "the lattice's, without stall"),
-  ];
-  const right = start !== null && start > (box.left + box.right) / 2;
+  const key = heads.flatMap((row, k) =>
+    row.flatMap(({ cls, words, at }) => [
+      `<path class="${cls}" d="M ${box.left + at} ${14 + KEY_ROW * k} h 24"/>`,
+      text("name", box.left + at + 30, 18 + KEY_ROW * k, words),
+    ]),
+  );
+  const late = start !== null && start > (box.left + box.right) / 2;
   // Without room for it the strip is left to the program's words above the plot.
-  const room = (right ? start - box.left : box.right - start) - 12;
+  const room = (late ? start - box.left : box.right - start) - 12;
   const stalls = onset !== null && LETTER * onsetText(onset).length > room ? { ...onset, at: "" } : onset;
   /** T3430: with a dropped wing's roll under it, the angle from which it goes on, over plot `b`. */
   const rolls = Object.values(SPINS).includes(roll) ? curve.rollsFrom : null;
@@ -390,8 +451,8 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     on === null ? [] : [`<path class="rolls-from" d="M ${px(on)} ${px(b.top)} V ${px(b.bottom)}"/>`];
   const below = lower === null ? { points: [], markup: [] } : under();
   /** The line of `of` in pixels, cut where a state has none. */
-  const pieces = (of) =>
-    curve.points.reduce(
+  const pieces = (of, states = curve.points) =>
+    states.reduce(
       (all, p) => {
         if (p[of] === null) {
           return [...all, []];
@@ -401,14 +462,16 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       },
       [[]],
     );
-  const curves = [...pieces("CL"), ...pieces("lattice")];
+  const curves = [...pieces("CL"), ...pieces("lattice"), ...pieces("CL", held?.points ?? [])];
   const uprights = [start, on]
     .filter((at) => at !== null)
     .map((at) => [
       [at, box.top],
       [at, box.bottom],
     ]);
-  const taken = top === null ? [] : [{ left: top.x - 7, right: top.x + 7, top: top.y - 7, bottom: top.y + 7 }];
+  const taken = [top, most]
+    .filter((at) => at !== null)
+    .map((at) => ({ left: at.x - 7, right: at.x + 7, top: at.y - 7, bottom: at.y + 7 }));
   /**
    * T3433, T3439: a label as near to the place that `at` wants for it as it is
    * clear of the curves, the upright lines, the ring and the labels before it.
@@ -440,7 +503,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     label(cls, texts, end ? "end" : "start", (wide) => ({ x: line + (end ? -1 : 1) * (6 + wide / 2), y }));
   const labels = [];
   if (start !== null) {
-    labels.push(beside("onset-text", [onsetText(stalls), SHORT.onset(onset)], start, box.bottom - 8, right));
+    labels.push(beside("onset-text", [onsetText(stalls), SHORT.onset(onset)], start, box.bottom - 8, late));
   }
   if (on !== null) {
     // Above that of the stall's start, and right of its line where it fits.
@@ -448,9 +511,13 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     const end = on + 6 + LETTER * texts[0].length > box.right;
     labels.push(beside("rolls-text", texts, on, box.bottom - 24, end));
   }
-  if (top !== null) {
-    const under = () => ({ x: top.x, y: top.y + 24 });
-    labels.push(label("peak-text", [peakText(peak), SHORT.peak(peak)], "middle", under));
+  for (const [at, cls, texts] of [
+    [top, "peak-text", () => [peakText(peak), SHORT.peak(peak)]],
+    [most, "held-text", () => [heldText(held.peak), SHORT.held(held.peak)]],
+  ]) {
+    if (at !== null) {
+      labels.push(label(cls, texts(), "middle", () => ({ x: at.x, y: at.y + 24 })));
+    }
   }
   const markup = [
     ...key,
@@ -459,15 +526,18 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     ...(start === null ? [] : [`<path class="onset" d="M ${px(start)} ${box.top} V ${px(box.bottom)}"/>`]),
     ...goesOn(box),
     clip("limits", box),
-    `<g clip-path="url(#limits)"><path class="lattice" d="${line(lift("lattice"), up)}"/><path class="stall" d="${line(lift("CL"), up)}"/></g>`,
+    `<g clip-path="url(#limits)"><path class="lattice" d="${line(lift("lattice"), up)}"/>${held === null ? "" : drawn("held", lift("CL"), up, held.points, madeUp)}${drawn("stall", lift("CL"), up, curve.points, madeUp)}</g>`,
+    ...circles(trims),
     ...circles(points),
-    ...(top === null ? [] : [`<circle class="peak" cx="${px(top.x)}" cy="${px(top.y)}" r="6"/>`]),
+    ...[top, most].flatMap((at) =>
+      at === null ? [] : [`<circle class="peak" cx="${px(at.x)}" cy="${px(at.y)}" r="6"/>`],
+    ),
     ...labels,
     ...below.markup,
   ];
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}" role="img" aria-label="Stall curve plot">${markup.join("")}</svg>`,
-    points: [...points, ...below.points],
+    points: [...points, ...trims, ...below.points],
     areas: [{ part: "CL", box, y }, ...(lower === null ? [] : [{ part: roll, box: lower, y: z }])].map((a) => ({
       ...a,
       x: { min: x.min, max: x.max },
@@ -475,6 +545,12 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     })),
   };
 }
+
+/** T3451: the state of `curve` that a point of the plot stands for: the lower plot's deflections are the curve in trim's. */
+export const stateAt = (curve, { state, held = false }, roll = null) =>
+  held || (curve.held !== null && roll === trimName(curve.held.control))
+    ? curve.held.points[state]
+    : curve.points[state];
 
 /** T3401: what the hover text says of a dropped wing's roll `name` at state `p`: the rate alone is among its other numbers. */
 function spinLines(p, name) {
@@ -491,7 +567,7 @@ function spinLines(p, name) {
   ];
 }
 
-/** The hover text of state `p` of the curve; T3020: with the damping and `roll` of the lower plot, unless that is the Cm every state has. */
+/** The hover text of state `p` of the curve; T3020: with the damping and `roll` of the lower plot, unless that is the Cm every state has, and T3451: with the deflection that holds the moment, for a state in trim. */
 export function stallLines(p, roll = null) {
   const of = (label, v) => (v === null ? [] : [`${label} ${short(v)}`]);
   return [
@@ -499,12 +575,14 @@ export function stallLines(p, roll = null) {
     ...of("CL", p.CL),
     ...of("the lattice's CL", p.lattice),
     ...of("CDvis", p.CDvis),
-    ...of("Cm", p.roll.Cm ?? null),
-    ...(roll === null || roll === "Cm"
+    ...(p.trim === undefined ? of("Cm", p.roll.Cm ?? null) : []),
+    ...(roll === null || roll === "Cm" || roll.startsWith("trim(")
       ? []
       : [...new Set(["Clp", roll])].flatMap((name) => of(name, p.roll[name] ?? null))),
+    ...((p.trim?.deg ?? null) === null ? [] : [`${p.trim.control} ${short(p.trim.deg)} deg holds Cm at 0`]),
     ...spinLines(p, roll),
     p.stalled === 0 ? "no strip stalled" : `${p.stalled} strip${p.stalled === 1 ? "" : "s"} stalled`,
+    ...(p.madeUp === 0 ? [] : [`${p.madeUp} strip${p.madeUp === 1 ? "" : "s"} past the polar's end, made up`]),
     ...(p.onBranch ? [] : ["does not continue the state before it"]),
   ];
 }
@@ -513,15 +591,18 @@ export function stallLines(p, roll = null) {
 export const stallStyles = (colour) => [
   `.stall { fill: none; stroke: ${colour("blue")}; stroke-width: 2; stroke-linejoin: round; }`,
   `.lattice { fill: none; stroke: ${colour("text")}; stroke-opacity: 0.6; stroke-width: 1.5; stroke-dasharray: 6 4; }`,
+  `path.held { fill: none; stroke: ${colour("orange")}; stroke-width: 2; stroke-linejoin: round; }`,
+  "path.made-up { stroke-dasharray: 3 3; }",
   `.state { fill: ${colour("blue")}; stroke: ${colour("blue")}; stroke-width: 1.5; }`,
   `.peak { fill: none; stroke: ${colour("text")}; stroke-width: 1.5; }`,
   `.onset { fill: none; stroke: ${colour("red")}; stroke-width: 1.5; stroke-dasharray: 2 3; }`,
   `.rolls-from { fill: none; stroke: ${colour("green")}; stroke-width: 1.5; stroke-dasharray: 2 3; }`,
-  ".peak-text, .onset-text, .rolls-text { font-size: 12px; }",
+  ".peak-text, .held-text, .onset-text, .rolls-text { font-size: 12px; }",
   `path.roll { fill: none; stroke: ${colour("green")}; stroke-width: 2; stroke-linejoin: round; }`,
   `path.from { fill: none; stroke: ${colour("green")}; stroke-width: 1.5; stroke-dasharray: 5 3; }`,
   `circle.from { fill: ${colour("green")}; stroke: ${colour("green")}; stroke-width: 1; }`,
   `circle.roll { fill: ${colour("green")}; stroke: ${colour("green")}; }`,
+  `circle.held { fill: ${colour("orange")}; stroke: ${colour("orange")}; }`,
   `circle.apart { fill: ${colour("background")}; }`,
   `.drives { fill: ${colour("red")}; fill-opacity: 0.16; }`,
 ];

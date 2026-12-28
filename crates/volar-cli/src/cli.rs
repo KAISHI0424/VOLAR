@@ -2250,6 +2250,20 @@ pub enum Command {
         /// where none up to 60 degrees does it has a message
         #[arg(long, value_name = "CONTROL")]
         cm_zero: Option<String>,
+        /// Put the center of gravity at this x (in the .avl file's lengths),
+        /// as the run case's X_cg does, for the trim, the moments and
+        /// --cm-zero; the mass and the inertia stay. Several, as --alpha
+        /// takes them, such as 0.2:0.5:4: the table then has a row per place
+        /// with the largest CL, its angle and the angle where stall starts
+        #[arg(long = "cg", value_name = "LIST", value_parser = angles_arg, allow_hyphen_values = true)]
+        x_cg: Option<AngleList>,
+        /// Carry every section polar that ends past stall on to 90 degrees,
+        /// with Viterna and Corrigan's formulas to a flat plate's lift and
+        /// drag, so that an angle past the table's last row solves too. The
+        /// rows of the tables stay, and a line on stderr says from which
+        /// angle the polars are made up
+        #[arg(long = "extend-polars")]
+        extend_polars: bool,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE")]

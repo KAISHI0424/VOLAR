@@ -351,11 +351,14 @@ and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
 `trim_with_polars=True` trims the run case with the polars here as well, and
 `damping=True` adds `volar stall --damping`'s columns `Clp` and `Cl_d(NAME)`,
 `autorotation=True` those of `--autorotation`, and `cm_zero="elevator"` the
-column `trim(elevator)` of `--cm-zero elevator`, which holds `Cm` at zero.
+column `trim(elevator)` of `--cm-zero elevator`, which holds `Cm` at zero;
+`cg=0.2` moves the center of gravity there, and `extend_polars=True` carries the
+polars on to 90 degrees, as `--extend-polars` does.
 With several deflections of one control, `controls={"flap": [0, 10, 20]}`, each
 row is a deflection: the largest lift `CLmax` and its angle `alpha_CLmax`, the
 angle `alpha_stall` where stall starts and the `strip` it starts on, as `volar
-stall --control flap=0,10,20` writes them.
+stall --control flap=0,10,20` writes them. With several places, `cg=[0.2, 0.35,
+0.5]`, each row is a place, under `X_cg`.
 `Prepared.stall`, above, also gives each strip's numbers.
 `derivatives`, `solve`, `hinge_moments`, `shear`, `loads`, `survey` and
 `pressures` take several run

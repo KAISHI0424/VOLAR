@@ -3,10 +3,9 @@
 //! only, as the other tests that need python3.
 #![cfg(target_os = "linux")]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use volar_testdata::{test_id, workspace_root};
+use volar_testdata::{test_id, workspace_root, write_program};
 
 const READS: &str = "if std::env::var_os(\"VOLAR_UPDATE_SNAPSHOTS\").is_some() {}\n";
 
@@ -26,8 +25,8 @@ fn write(path: &Path, text: &str) {
 }
 
 fn program(path: &Path, commands: &str) {
-    write(path, &format!("#!/bin/sh\n{commands}\n"));
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    write_program(path, &format!("#!/bin/sh\n{commands}\n"));
 }
 
 /// A repository `repo` with the files `files` committed, and beside it a

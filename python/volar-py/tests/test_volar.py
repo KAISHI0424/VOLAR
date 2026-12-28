@@ -7151,6 +7151,42 @@ def test_roll_damping_past_stall(tmp_path, monkeypatch):
     assert "no Cl_d(flap) column" in said[-1] and "Cl_d(flap)" not in got and "Clp" in got
 
 
+def test_stall_with_the_center_of_gravity_moved(tmp_path, monkeypatch):
+    """T3454: `cg=` of `volar.stall_polar`: every cell of `volar stall --cg`'s
+    table, with the moment held and without, also with several deflections of a
+    control; the setup of `prepare` at that reference point gives the same; and
+    a `cg` that is no number is refused."""
+    import numpy as np
+
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    side = {"polars": "stall.polars"}
+    args = ["test.avl", "--alpha=0,8,12", "--polars=stall.polars"]
+    setup = volar.load("test.avl").prepare(1, xyz_ref=(0.2, 0.0, 0.0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for more, option in [({}, []), ({"cm_zero": "elevator"}, ["--cm-zero=elevator"])]:
+            rows, _, _ = stall_csv(*args, *option, "--cg=0.2")
+            got = volar.stall_polar("test.avl", [0, 8, 12], cg=0.2, **side, **more)
+            stays = volar.stall_polar("test.avl", [0, 8, 12], **side, **more)
+            assert list(got) == list(rows[0]) == list(stays)
+            for key in got:
+                if key != "message" and key != "on_branch":
+                    assert got[key].tolist() == [float(r[key]) for r in rows], key
+            if not more:
+                assert np.abs(got["Cm"] - stays["Cm"]).max() > 0.1
+            else:
+                whole = setup.stall([math.radians(a) for a in [0, 8, 12]], **side, **more)
+                assert whole["CL"] == pytest.approx(got["CL"], abs=1e-8)
+                assert got["CL"].max() < stays["CL"].max() - 0.05
+        rows, _, _ = stall_csv(*args, "--cm-zero=elevator", "--cg=0.2", "--control=flap=0,10")
+        flaps = {"controls": {"flap": [0, 10]}, "cm_zero": "elevator"}
+        got = volar.stall_polar("test.avl", [0, 8, 12], cg=0.2, **side, **flaps)
+        assert got["CLmax"].tolist() == [float(r["CLmax"]) for r in rows]
+    with pytest.raises(ValueError, match="^cg"):
+        volar.stall_polar("test.avl", 0, cg=math.nan, **side)
+
+
 def test_stall_with_the_moment_held(tmp_path, monkeypatch):
     """T3450: `cm_zero=` of `volar.stall_polar` and `Prepared.stall`: every cell
     of `volar stall --cm-zero`'s table and the JSON's largest lift, NaN for the
@@ -7361,6 +7397,144 @@ def test_stall_polar_that_is_refused(tmp_path, monkeypatch):
     assert message(OSError, "none.avl", 0, **side).startswith("can't read none.avl: ")
     (tmp_path / "test.run").unlink()
     assert printed("--polars=stall.polars") == message(ValueError, "test.avl", 0, **side)
+
+
+def test_stall_with_the_moment_held_by_a_flap_table(tmp_path, monkeypatch):
+    """T3452: `cm_zero="flap"` where the side file has the flap's table: every
+    cell of the program's table, each angle's strips as with the flap set there,
+    no stall angle for the strips it moves, and the table's end in the message."""
+    import numpy as np
+
+    for f in (ROOT / "tests" / "data" / "flap-tables").iterdir():
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    monkeypatch.chdir(tmp_path)
+    # Behind the quarter chord: the lift takes the nose up, and the flap down.
+    degrees = [2.0, 4.0, 6.0]
+    rows, _, _ = stall_csv("wing.avl", "--alpha=2,4,6", "--cm-zero=flap", "--cg=0.35")
+    setup = volar.load("wing.avl").prepare(1, xyz_ref=(0.35, 0.0, 0.0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = volar.stall_polar("wing.avl", degrees, cm_zero="flap", cg=0.35)
+        whole = setup.stall([math.radians(a) for a in degrees], cm_zero="flap", polars="wing.polars")
+        assert got["trim(flap)"].tolist() == [float(r["trim(flap)"]) for r in rows]
+        assert got["CL"].tolist() == [float(r["CL"]) for r in rows]
+        assert 0 < got["trim(flap)"][0] < got["trim(flap)"][1] < got["trim(flap)"][2] < 20
+        for k, flap in enumerate(whole["trim(flap)"]):
+            one = setup.stall(math.radians(degrees[k]), delcon=[flap], polars="wing.polars")
+            for key in ["cl", "cd", "alpha_eff"]:
+                assert whole[key][k] == pytest.approx(one[key][0], abs=1e-8), key
+        free = setup.stall(0.0, polars="wing.polars")
+        far = setup.stall(math.radians(4.0), cm_zero="flap", polars="wing.polars")
+        too = volar.load("wing.avl").prepare(1, xyz_ref=(0.1, 0.0, 0.0))
+        none = too.stall(math.radians(4.0), cm_zero="flap", polars="wing.polars")
+    moved = np.isnan(whole["alpha_stall"])
+    assert 0 < moved.sum() < len(moved) and moved.tolist() == np.isnan(far["alpha_stall"]).tolist()
+    assert np.array_equal(whole["alpha_stall"][~moved], free["alpha_stall"][~moved])
+    assert none["message"][0].startswith("no deflection of its flap table, 0 to 20 deg, holds the")
+
+
+def test_stall_over_places_of_the_center_of_gravity(tmp_path, monkeypatch):
+    """T3465: `volar.stall_polar(cg=[...])` gives every cell of `volar stall
+    --cg LIST`, and each row the numbers at that place alone."""
+    import numpy as np
+
+    polars = ROOT / "tests" / "data" / "polars"
+    for f in [*RUNS.glob("*.dat"), RUNS / "test.avl", *polars.iterdir()]:
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    monkeypatch.chdir(tmp_path)
+    degrees, places = [0.0, 6.0, 9.0, 12.0, 15.0], [0.2, 0.35, 0.5]
+    alpha = "--alpha=" + ",".join(f"{a:g}" for a in degrees)
+    names = ["X_cg", "CLmax", "alpha_CLmax", "alpha_stall", "strip", "failed"]
+
+    def cells(rows):
+        return [[float(r[n] or "nan") for n in names] for r in rows]
+
+    for more, given in [
+        ([], {}),
+        (["--cm-zero=elevator", "--mach=0.2"], {"cm_zero": "elevator", "mach": 0.2}),
+        (["--control=flap=5", "--beta=2"], {"controls": {"flap": 5}, "beta": 2.0}),
+    ]:
+        rows, _, _ = stall_csv(
+            "test.avl", alpha, "--polars=stall.polars", "--cg=0.2,0.35,0.5", *more
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            kw = {"polars": "stall.polars", **given}
+            got = volar.stall_polar("test.avl", degrees, cg=np.array(places), **kw)
+            alone = [volar.stall_polar("test.avl", degrees, cg=x, **kw) for x in places]
+        assert list(got) == [*names, "message"]
+        assert np.array([got[n] for n in names]).T.tolist() == cells(rows)
+        assert got["message"] == [None] * 3 == [r["message"] or None for r in rows]
+        assert got["CLmax"].tolist() == [a["CL"].max() for a in alone]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        # No finite deflection balances the weight that far away.
+        far = volar.stall_polar("test.avl", degrees, polars="stall.polars", cg=[1e160, 0.35])
+        assert np.isnan(far["CLmax"][0]) and np.isnan(far["failed"][0])
+        assert far["message"] == ["run case 1 of test.run: Trim convergence failed", None]
+        near = volar.stall_polar("test.avl", degrees, polars="stall.polars", cg=0.35)
+        assert far["CLmax"][1] == near["CL"].max()
+    for given, why in [
+        ({"cg": [1e160, 1e161]}, "run case 1 of test.run: Trim convergence failed"),
+        ({"cg": []}, "the list of places cg is empty"),
+        ({"cg": [0.2, math.nan]}, "cg must be finite"),
+        ({"cg": places, "damping": True}, "damping needs one cg: the table over 3 places has no column for it"),
+        ({"cg": places, "autorotation": True}, "autorotation needs one cg: the table over 3 places has no column for it"),
+        (
+            {"cg": places, "controls": {"flap": [0, 5]}},
+            "only one of cg and controls may have several values: cg has 3, and flap has 2",
+        ),
+    ]:
+        with pytest.raises(ValueError, match=f"^{re.escape(why)}$"):
+            volar.stall_polar("test.avl", degrees, polars="stall.polars", **given)
+
+
+def test_stall_with_the_polars_carried_on(tmp_path, monkeypatch):
+    """T3462: `extend_polars=True` gives the cells of `volar stall
+    --extend-polars`, says what is made up, and refuses polars that all end
+    before the stall."""
+    polars = ROOT / "tests" / "data" / "polars"
+    for f in [*RUNS.glob("*.dat"), RUNS / "test.avl", *polars.iterdir()]:
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    # Every variable at zero, with a velocity for the Reynolds numbers.
+    run = (RUNS / "test.run").read_text()
+    assert run.count("velocity  =   0.00000") >= 1
+    (tmp_path / "test.run").write_text(run.replace("velocity  =   0.00000", "velocity  =   10.0000"))
+    monkeypatch.chdir(tmp_path)
+    degrees = [0.0, 8.0, 16.0, 24.0, 32.0]
+    alpha = "--alpha=" + ",".join(f"{a:g}" for a in degrees)
+    made_up = "above 20 deg and below -20 deg the polars are made up"
+    for more, given in [([], {}), (["--cm-zero=elevator"], {"cm_zero": "elevator"})]:
+        rows, _, _ = stall_csv("test.avl", alpha, "--polars=deep.polars", "--extend-polars", *more)
+        with warnings.catch_warnings(record=True) as told:
+            warnings.simplefilter("always")
+            got = volar.stall_polar("test.avl", degrees, polars="deep.polars", extend_polars=True, **given)
+        assert sum(f"run case 1 of test.avl: {made_up}" in str(w.message) for w in told) == 1
+        for name in ["CL", "CL_lattice", "CDvis", "Cm", "stalled"]:
+            assert got[name].tolist() == [float(r[name]) for r in rows], name
+        assert got["message"] == [None] * 5
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        one = volar.load("test.avl").prepare(1)
+        radians = [math.radians(a) for a in degrees]
+        table = volar.stall_polar("test.avl", degrees, polars="deep.polars", extend_polars=True)
+        whole = one.stall(radians, polars="deep.polars", extend_polars=True)
+        assert whole["CL"] == pytest.approx(table["CL"], abs=1e-9)
+        assert math.degrees(max(x for x in whole["alpha_eff"][-1] if x == x)) > 20
+        # Without it the wing's strips leave the table.
+        plain = one.stall(radians, polars="deep.polars")
+        assert [m is None for m in plain["message"]] == [True, True, False, False, False]
+        assert plain["CL"][:2].tolist() == pytest.approx(whole["CL"][:2].tolist(), abs=1e-9)
+        # Each deflection's row too.
+        flaps = volar.stall_polar(
+            "test.avl", degrees, polars="deep.polars", extend_polars=True, controls={"flap": [0, 5]}
+        )
+        assert flaps["failed"].tolist() == [0, 0] and flaps["CLmax"][0] == table["CL"].max()
+        no = "run case 1 of test.avl: extend_polars: no polar ends past its section's stall"
+        with pytest.raises(ValueError, match=no):
+            volar.stall_polar("test.avl", degrees, polars="test.polars", extend_polars=True)
+        with pytest.raises(ValueError, match=no):
+            one.stall(0.0, polars="test.polars", extend_polars=True)
 
 
 def test_stall_reads_flap_tables(tmp_path, monkeypatch):

@@ -368,6 +368,20 @@ const bead = (d, classes, filter, r) =>
 /** The colours of run cases 1 to 8, by plot-frame.js's names (AVL's IRCOLOR order). */
 export const CASE_COLOURS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"];
 
+/** The rules of the plot's own classes in a file, from the names' colours (see pictureFile). */
+export const rootsStyles = (colour) => [
+  ".half { stroke-opacity: 0.07; }",
+  ".zero { stroke-dasharray: 1 3; }",
+  ".root { fill: none; stroke-width: 2; }",
+  ".moved { fill: none; stroke-width: 1; }",
+  ".curve { fill: none; stroke-width: 1.5; }",
+  ".crossing { fill: none; stroke-width: 1; }",
+  ".level { fill: none; stroke-width: 1; }",
+  ".filter { stroke-width: 1; }",
+  `.selected { stroke: ${colour.text}; }`,
+  ...CASE_COLOURS.map((c, k) => `.c${k} { stroke: ${colour[c]}; }`),
+];
+
 /** T2846: the plot as an SVG file, the cases' parameters above it as PLTPAR lists them (see pictureFile). */
 export function rootsFile(cases, size, axes, options, heading, colours = {}) {
   const { svg, height } = rootsSvg(cases, size, axes, options);
@@ -389,18 +403,7 @@ export function rootsFile(cases, size, axes, options, heading, colours = {}) {
       }),
       ...levelLines(options.curves).map((text, k) => ({ text, x: 12, line: cases.length + 1 + k })),
     ],
-    styles: (colour) => [
-      ".half { stroke-opacity: 0.07; }",
-      ".zero { stroke-dasharray: 1 3; }",
-      ".root { fill: none; stroke-width: 2; }",
-      ".moved { fill: none; stroke-width: 1; }",
-      ".curve { fill: none; stroke-width: 1.5; }",
-      ".crossing { fill: none; stroke-width: 1; }",
-      ".level { fill: none; stroke-width: 1; }",
-      ".filter { stroke-width: 1; }",
-      `.selected { stroke: ${colour.text}; }`,
-      ...CASE_COLOURS.map((c, k) => `.c${k} { stroke: ${colour[c]}; }`),
-    ],
+    styles: rootsStyles,
     colours,
     notes: options.notes,
   });

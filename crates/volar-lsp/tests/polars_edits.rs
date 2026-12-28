@@ -242,7 +242,7 @@ fn the_outline_of_the_samples_side_files() {
         let lines = lines.filter(|l| !l.is_empty() && !l.starts_with('#'));
         assert_eq!(sections.count(), lines.count(), "{}", path.display());
     }
-    assert_eq!(files, 3);
+    assert_eq!(files, 4);
     let text = std::fs::read_to_string(data.join("test.polars")).unwrap();
     assert_eq!(
         shown(&text, &side_symbols(&text, Some(&model))),

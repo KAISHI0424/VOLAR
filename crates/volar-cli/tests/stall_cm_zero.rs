@@ -7,7 +7,9 @@
 //! that deflection; with polars of the lattice's own slope the deflections are
 //! those `volar derivs --cm-zero` trims to; an angle where the control holds
 //! nothing has a message; the JSON and the table over several deflections
-//! have the same numbers; every refusal's message.
+//! have the same numbers; a control with a flap table takes its polars along
+//! (T3452); `--cg` moves the point that the moment is about;
+//! every refusal's message.
 
 use std::path::{Path, PathBuf};
 
@@ -313,6 +315,52 @@ fn what_no_deflection_holds_and_the_rolls_about_the_trim() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3453: `--cg X` gives the table of a run file with that `X_cg`, trimmed by
+/// the elevator or not and for a run case that trims itself, and works without
+/// a run file; the JSON says where it is. A foremost center of gravity takes
+/// more download of the tail: less lift that the airplane can hold.
+#[test]
+fn the_center_of_gravity_moves() {
+    let dir = scratch("cg");
+    let runs = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let line = |x: &str| format!(" X_cg      =  {x}     Lunit");
+    let trims = " alpha        ->  CL          =   0.70000    ";
+    let direct = " alpha        ->  alpha       =   0.00000    ";
+    assert!(runs.contains(&line("0.500000")) && runs.contains(direct));
+    for (name, x, alpha) in [
+        ("moved.run", "0.300000", direct),
+        ("trims.run", "0.500000", trims),
+        ("both.run", "0.300000", trims),
+    ] {
+        let text = runs.replace(&line("0.500000"), &line(x));
+        std::fs::write(dir.join(name), text.replace(direct, alpha)).unwrap();
+    }
+    let angles = ["--alpha", "0,8,12"];
+    let held = ["--cm-zero", "elevator"];
+    for more in [&held[..], &["--control=elevator=-3"], &[]] {
+        for (of, with) in [("test.run", "moved.run"), ("trims.run", "both.run")] {
+            let args = [&STALL[..], &angles, more].concat();
+            let got = volar(&dir, &[&args[..], &["--run", of, "--cg", "0.3"]].concat());
+            let want = volar(&dir, &[&args[..], &["--run", with]].concat());
+            assert_eq!(got.0, Some(0), "{}", got.2);
+            assert_eq!(got, want, "{of} {more:?}");
+            let stays = volar(&dir, &[&args[..], &["--run", of]].concat());
+            assert_ne!(got.1, stays.1, "{of} {more:?}");
+        }
+    }
+    let largest = |x: &str| {
+        let more = ["--alpha", "4:14:6", "--cg", x, "--json"];
+        let (code, json, err) = volar(&dir, &[&STALL[..], &held, &more].concat());
+        assert_eq!(code, Some(0), "{err}");
+        let v: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["X_cg"], x.parse::<f64>().unwrap());
+        v["CLmax"]["CL"].as_f64().unwrap()
+    };
+    let (fore, aft) = (largest("0.1"), largest("0.6"));
+    assert!(fore < aft - 0.01, "{fore} {aft}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn the_refusals() {
     let dir = scratch("refusals");
@@ -336,13 +384,156 @@ fn the_refusals() {
         assert_eq!(err, format!("volar stall: {want}\n"));
     }
     std::fs::remove_dir_all(&dir).unwrap();
-    let wing = workspace_root().join("tests/data/flap-tables");
-    let args = ["stall", "wing.avl", "-q", "--alpha=0", "--cm-zero=flap"];
-    let (code, out, err) = volar(&wing, &args);
-    assert_eq!((code, out.as_str()), (Some(1), ""), "{err}");
-    assert_eq!(
-        err,
-        "volar stall: run case 1 of wing.avl: flap has a flap table in the side file, whose \
-         polars change with the deflection: it can't hold the pitching moment at zero\n"
-    );
+}
+
+/// T3452: an elevator with a flap table, whose strips take the table's polar
+/// at each deflection tried. The rows are those of `--control` at the
+/// deflections found, stalled ones too, and not those of the table left out;
+/// the strips past their peak are counted by the polars of each deflection;
+/// an angle that needs more than the table has says so; and the damping goes
+/// with it.
+#[test]
+fn a_flap_table_follows_the_deflection() {
+    let dir = std::env::temp_dir().join(format!("volar-cm0-flaps-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data/flap-tables");
+    let wing = volar_testdata::doc_text("tests/data/flap-tables/wing.avl");
+    // The wing keeps its shape and loses its flap; the tail has the control.
+    let wing = wing.replace("CONTROL\nflap 1.0 0.75 0 0 0 1\n", "");
+    let header = "\n8.0 1.0 8.0\n0.25 0.0 0.0\n";
+    assert!(wing.contains(header) && !wing.contains("flap 1.0"));
+    let tail = "SURFACE\nTail\n6 1.0 8 1.0\nYDUPLICATE\n0.0\n\
+                SECTION\n5 0 0.5 0.7 0\nCONTROL\nelevator 1.0 0.7 0 0 0 1\n\
+                SECTION\n5 1.5 0.5 0.7 0\nCONTROL\nelevator 1.0 0.7 0 0 0 1\n";
+    let wing = wing.replace(header, "\n8.0 1.0 8.0\n0.45 0.0 0.0\n");
+    std::fs::write(dir.join("plane.avl"), wing + tail).unwrap();
+    let run = volar_testdata::doc_text("tests/data/flap-tables/wing.run");
+    let run: String = (run.lines())
+        .map(|l| match l.trim_start().starts_with("flap ") {
+            true => " elevator     ->  elevator    =   0.00000\n".to_string(),
+            false if l.trim_start().starts_with("X_cg ") => {
+                " X_cg      =  0.450000     Lunit\n".to_string()
+            }
+            false => format!("{l}\n"),
+        })
+        .collect();
+    std::fs::write(dir.join("plane.run"), run).unwrap();
+    std::fs::copy(data.join("up.csv"), dir.join("up.csv")).unwrap();
+    // The tail's polars: the flap moves the lift, and takes 0.2 degrees of the
+    // stall's angle a degree on either side.
+    let ends = [-20, -10, 0, 10, 20];
+    for d in ends {
+        let mut csv = "re,mach,alpha,cl,cd,cm\n".to_string();
+        let deg = f64::from(d);
+        let (top, low) = (14.0 - 0.2 * deg, -14.0 - 0.2 * deg);
+        for alpha in -50..=50_i32 {
+            let a = f64::from(alpha);
+            let past = (a - top).max(0.0) + (a - low).min(0.0);
+            let cl = 0.109 * a + 0.035 * deg - 0.13 * past;
+            let cd = 0.01 + 1e-5 * (a * a + deg * deg);
+            csv += &format!("1e6,0,{alpha},{cl},{cd},{}\n", -0.008 * deg);
+        }
+        std::fs::write(dir.join(format!("d{d}.csv")), csv).unwrap();
+    }
+    let side = |name: &str, ends: &[i32]| {
+        let table: Vec<String> = ends.iter().map(|d| format!("{d} = d{d}.csv")).collect();
+        let lines = "Wing, 1, up.csv\nWing, 2, up.csv\nWing, 3, up.csv\n\
+                     Tail, 1, d0.csv\nTail, 2, d0.csv\n";
+        let flap = if ends.is_empty() {
+            String::new()
+        } else {
+            format!("flap elevator, {}\n", table.join("; "))
+        };
+        std::fs::write(dir.join(name), format!("{lines}{flap}")).unwrap();
+    };
+    side("plane.polars", &ends);
+    side("few.polars", &[-10, 0, 10]);
+    side("up.polars", &[0, 10, 20]);
+    side("none.polars", &[]);
+    let stall = |side: &str, more: &[&str]| {
+        let args = ["stall", "plane.avl", "-q", "--polars", side];
+        volar(&dir, &[&args[..], more].concat())
+    };
+    let trim = ["--alpha", "0:20:11", "--cm-zero", "elevator"];
+    let (code, csv, err) = stall("plane.polars", &trim);
+    assert_eq!(code, Some(0), "{err}{csv}");
+    let rows: Vec<Vec<f64>> = csv.lines().skip(1).map(numbers).collect();
+    assert_eq!(rows.len(), 11);
+    let (_, left_out, _) = stall("none.polars", &trim);
+    let left_out: Vec<Vec<f64>> = left_out.lines().skip(1).map(numbers).collect();
+    let (mut stalled, mut apart, mut last) = (0, 0.0_f64, f64::INFINITY);
+    for (row, other) in rows.iter().zip(&left_out) {
+        assert!(row[4].abs() < 1e-8, "{row:?}");
+        assert!(row[7] < last && row[7].abs() < 20.0, "{row:?}");
+        last = row[7];
+        apart = apart.max((row[7] - other[7]).abs());
+        // The rows before on the way there, for the branch past stall.
+        let (alphas, set) = (
+            (0..=20).step_by(2).map(f64::from).filter(|a| *a <= row[0]),
+            format!("elevator={}", row[7]),
+        );
+        let alphas: Vec<String> = alphas.map(|a| a.to_string()).collect();
+        let more = ["--alpha", &alphas.join(","), "--control", &set];
+        let (code, one, err) = stall("plane.polars", &more);
+        assert_eq!(code, Some(0), "{err}");
+        let one = numbers(one.lines().last().unwrap());
+        for k in 1..6 {
+            let off = (one[k] - row[k]).abs();
+            assert!(off < 1e-8, "column {k}: {} {}", one[k], row[k]);
+        }
+        stalled += usize::from(row[5] > 0.0);
+    }
+    assert!((2..10).contains(&stalled), "{stalled}");
+    // Before stall the lift is the lattice's either way: only the moments differ.
+    assert!(apart > 0.2, "{apart}");
+
+    // Too few degrees in the table: the rest of the rows stay.
+    let reaches = |k: usize, (from, to): (f64, f64)| (from..=to).contains(&rows[k][7]);
+    for (side, range, words) in [
+        ("few.polars", (-10.0, 10.0), "-10 to 10"),
+        ("up.polars", (0.0, 20.0), "0 to 20"),
+    ] {
+        let (code, some, err) = stall(side, &trim);
+        assert_eq!(code, Some(1), "{err}");
+        let mut out = 0;
+        for (k, line) in some.lines().skip(1).enumerate() {
+            let cells = numbers(line);
+            if reaches(k, range) {
+                assert!((cells[7] - rows[k][7]).abs() < 1e-6, "{side} {line}");
+                assert!((cells[1] - rows[k][1]).abs() < 1e-7, "{side} {line}");
+                continue;
+            }
+            out += 1;
+            let end = if rows[k][7] < range.0 {
+                range.0
+            } else {
+                range.1
+            };
+            let start = format!("\"no deflection of its flap table, {words} deg, holds the");
+            let end = format!("is left at {end:.2} deg\"");
+            assert!(line.contains(&start) && line.ends_with(&end), "{line}");
+        }
+        assert!((1..11).contains(&out), "{side} {out}");
+    }
+
+    // The damping, about each state's own polars.
+    let (code, csv, err) = stall("plane.polars", &[&trim[..], &["--damping"]].concat());
+    assert_eq!(code, Some(0), "{err}");
+    let head: Vec<&str> = csv.lines().next().unwrap().split(',').collect();
+    assert_eq!(head[7..9], ["trim(elevator)", "Clp"]);
+    for (row, line) in rows.iter().zip(csv.lines().skip(1)).take(4) {
+        let set = format!("elevator={}", row[7]);
+        let more = [
+            "--alpha",
+            &row[0].to_string(),
+            "--damping",
+            "--control",
+            &set,
+        ];
+        let (_, one, _) = stall("plane.polars", &more);
+        let one = numbers(one.lines().last().unwrap());
+        assert!((one[7] - numbers(line)[8]).abs() < 1e-8, "{line}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }

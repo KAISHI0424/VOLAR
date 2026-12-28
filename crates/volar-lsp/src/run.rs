@@ -994,13 +994,18 @@ pub const STALL_METHOD: &str = "volar/stall";
 /// command's messages, the largest CL and the start of stall among them.
 /// `damping` adds the roll damping and each control's rolling moment
 /// (`--damping`, T3020), and `autorotation` the roll rates that a dropped wing
-/// settles at (`--autorotation`, T3401). `run_text` and `mass_text` are the companion files'
+/// settles at (`--autorotation`, T3401), and `extend` carries the polars on past
+/// their last angles (`--extend-polars`, T3466). `cm_zero` names the control that holds
+/// the pitching moment at zero at every angle (`--cm-zero`, T3451); the answer's
+/// `controls` are the names there are. `x_cg` is `--cg`'s text (T3456).
+/// `run_text` and `mass_text` are the companion files'
 /// open editors, as in [`RunOptions`].
 pub fn stall(
     cli: Option<&Path>,
     avl: &Path,
     (case, alphas, section_polars): (usize, &str, bool),
-    (damping, autorotation): (bool, bool),
+    (damping, autorotation, extend): (bool, bool, bool),
+    (cm_zero, x_cg): (Option<&str>, Option<&str>),
     text: &str,
     run_text: Option<&str>,
     mass_text: Option<&str>,
@@ -1038,6 +1043,13 @@ pub fn stall(
         Err(e) => return failure(e, stale),
     };
     stale |= !unsaved.is_empty();
+    let x_cg = x_cg.map(str::trim);
+    if let Some(x) = x_cg
+        && !x.parse().is_ok_and(f64::is_finite)
+    {
+        let words = format!("The center of gravity's x must be a number, not {x:?}.");
+        return failure(words, stale);
+    }
     let parts: Vec<&str> = alphas.split(',').map(str::trim).collect();
     let mut extra = vec![format!("--alpha={}", parts.join(",")), polars];
     if section_polars {
@@ -1049,6 +1061,11 @@ pub fn stall(
     if autorotation {
         extra.push("--autorotation".to_string());
     }
+    if extend {
+        extra.push("--extend-polars".to_string());
+    }
+    extra.extend(cm_zero.map(|control| format!("--cm-zero={control}")));
+    extra.extend(x_cg.map(|x| format!("--cg={x}")));
     extra.extend(unsaved.iter().flat_map(Unsaved::args));
     let (_, result, stderr) = match volar_json(cli, "stall", avl, case, &extra) {
         Ok(r) => r,
@@ -1057,10 +1074,15 @@ pub fn stall(
     let solved = result["points"]
         .as_array()
         .is_some_and(|p| p.iter().any(|p| p["CL"].is_number()));
+    let controls = volar_io::avl::parse_avl(text).map(|f| {
+        let names = f.control_names().into_iter();
+        names.map(str::to_string).collect::<Vec<_>>()
+    });
     json!({
         "schema": 1,
         "ok": solved,
         "result": result,
+        "controls": controls.unwrap_or_default(),
         "error": if stderr.is_empty() { Value::Null } else { Value::String(refusal(&stderr)) },
         "stale": stale,
     })

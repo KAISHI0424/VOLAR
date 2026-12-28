@@ -3,10 +3,9 @@
 //! script in cargo's place. Linux only, as the other tests that need python3.
 #![cfg(target_os = "linux")]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use volar_testdata::{test_id, workspace_root};
+use volar_testdata::{test_id, workspace_root, write_program};
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -62,8 +61,8 @@ fn folder(name: &str, commands: &str) -> PathBuf {
         noted.display(),
         seen.display()
     );
-    write(&cargo, script.as_bytes());
-    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::create_dir_all(cargo.parent().unwrap()).unwrap();
+    write_program(&cargo, &script);
     dir
 }
 

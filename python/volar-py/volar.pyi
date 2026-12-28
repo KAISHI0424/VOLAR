@@ -1293,6 +1293,7 @@ class Prepared:
         damping: Literal[False] = False,
         autorotation: Literal[False] = False,
         cm_zero: None = None,
+        extend_polars: bool = False,
     ) -> _Stall: ...
     @overload
     def stall(
@@ -1308,6 +1309,7 @@ class Prepared:
         damping: bool,
         autorotation: bool = False,
         cm_zero: Optional[str] = None,
+        extend_polars: bool = False,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1323,6 +1325,7 @@ class Prepared:
         damping: bool = False,
         autorotation: bool,
         cm_zero: Optional[str] = None,
+        extend_polars: bool = False,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1338,6 +1341,7 @@ class Prepared:
         damping: bool = False,
         autorotation: bool = False,
         cm_zero: str,
+        extend_polars: bool = False,
     ) -> dict[str, Any]: ...
     @overload
     def trim(
@@ -2106,6 +2110,8 @@ def stall_polar(
     damping: Literal[False] = False,
     autorotation: Literal[False] = False,
     cm_zero: None = None,
+    cg: Optional[float] = None,
+    extend_polars: bool = False,
 ) -> _StallPolar: ...
 @overload
 def stall_polar(
@@ -2124,6 +2130,8 @@ def stall_polar(
     damping: bool,
     autorotation: bool = False,
     cm_zero: Optional[str] = None,
+    cg: Optional[float] = None,
+    extend_polars: bool = False,
 ) -> dict[str, Any]: ...
 @overload
 def stall_polar(
@@ -2142,6 +2150,8 @@ def stall_polar(
     damping: bool = False,
     autorotation: bool,
     cm_zero: Optional[str] = None,
+    cg: Optional[float] = None,
+    extend_polars: bool = False,
 ) -> dict[str, Any]: ...
 @overload
 def stall_polar(
@@ -2160,6 +2170,8 @@ def stall_polar(
     damping: bool = False,
     autorotation: bool = False,
     cm_zero: str,
+    cg: Optional[float] = None,
+    extend_polars: bool = False,
 ) -> dict[str, Any]: ...
 # With several deflections of one control: a row for each, under its name.
 @overload
@@ -2177,6 +2189,27 @@ def stall_polar(
     kappa: Optional[float] = None,
     trim_with_polars: bool = False,
     cm_zero: Optional[str] = None,
+    cg: Optional[float] = None,
+    extend_polars: bool = False,
+) -> dict[str, Any]: ...
+# With several places of the center of gravity: a row for each, under `X_cg`.
+@overload
+def stall_polar(
+    path: _Path,
+    alpha: Union[float, Sequence[float], _Floats],
+    case: int = 1,
+    *,
+    polars: Optional[_Path] = None,
+    mach: Optional[float] = None,
+    beta: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+    trim_with_polars: bool = False,
+    cm_zero: Optional[str] = None,
+    cg: Union[Sequence[float], _Floats],
+    extend_polars: bool = False,
 ) -> dict[str, Any]: ...
 @overload
 def modes(

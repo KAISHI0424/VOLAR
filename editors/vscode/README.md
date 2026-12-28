@@ -500,6 +500,24 @@ are shaded in both plots. A half airplane (`iYsym`) has neither, nor the next
 choice. Every model has the pitching moment `Cm` about the run case's reference
 point: where it rises with alpha past stall, the airplane pitches up.
 
+**hold Cm at 0 with** draws a second curve: the lift with the control picked
+turned at each angle until the pitching moment is zero, as `volar stall
+--cm-zero` works it out. That is the lift the airplane can hold in steady flight,
+and its largest value has a label of its own. **under it** then has the control's
+deflections too, to compare with its stops. **center of gravity x** moves the
+point that the moment is about: the foremost loading gives the least lift.
+
+**carry the polars on** goes past the last angle of polars that end past stall,
+to a flat plate's lift and drag at 90 degrees, as `volar stall --extend-polars`
+does. The dashed part of a curve rests on that: it shows what a deep stall looks
+like, not its last percent.
+
+![The stall curve of the test sample with the lift that its elevator can hold, and the elevator's deflections under it](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/stall-curve.png)
+
+Here the wing's polars allow a CL of 1.289, and with the elevator holding the
+moment 1.222 is left. The blue curve ends at 17 degrees, past which no state was
+found, and in the shaded angles a roll drives itself.
+
 **dropped wing's roll** under it draws the roll rate p'b/2V that a wing dropped
 into a stall settles at, as `volar stall --autorotation` works it out: with the
 right wing down, and with the left as a choice of its own where that is not the
@@ -1053,4 +1071,5 @@ npm run package # builds volar.vsix; the extension's code is one file in it,
                 # dist/extension.js (scripts/bundle.mjs)
 npm run watch   # rebuilds that file after every change
 node scripts/geometry-page.mjs DIR  # the 3D panel as a page for a browser, with a sample model
+CHROME=/path/to/chrome node scripts/pictures.mjs  # this page's pictures (docs/pictures) again
 ```

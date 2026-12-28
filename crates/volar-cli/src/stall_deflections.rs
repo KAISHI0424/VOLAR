@@ -1,7 +1,8 @@
 //! `volar stall --control NAME=LIST` with several deflections (T3049): the
 //! largest lift and where stall starts at each, as a table with a row per
 //! deflection. Each deflection is a [`StallTable`] of its own, so a row holds
-//! what a run with that one deflection prints.
+//! what a run with that one deflection prints. The same over places of the
+//! center of gravity, `volar stall --cg LIST` (T3455).
 
 use std::fmt::Write as _;
 
@@ -15,14 +16,22 @@ use crate::stall_table::{StallTable, csv_cell};
 /// The columns after the control's.
 const HEADER: &str = "CLmax,alpha_CLmax,alpha_stall,strip,failed,message";
 
-/// The sweeps of one control's deflections.
+/// The first column of a table over places of the center of gravity.
+pub const PLACE: &str = "X_cg";
+
+/// The sweeps of one control's deflections, or of the center of gravity's
+/// places.
 #[derive(Debug, Clone)]
 pub struct StallDeflections {
-    /// The control's name.
+    /// The control's name, or [`PLACE`].
     pub control: String,
-    /// Its deflections (degrees), in the order given.
+    /// Whether the rows are places of the center of gravity (T3455).
+    pub places: bool,
+    /// The deflections (degrees), or the places (in the file's lengths), in the
+    /// order given.
     pub deflections: Vec<f64>,
-    /// Each deflection's sweep; the message of one outside a flap table.
+    /// Each deflection's sweep; the message of one outside a flap table, or of
+    /// a place whose run case does not trim.
     pub tables: Vec<Result<StallTable, String>>,
 }
 
@@ -63,8 +72,24 @@ impl StallDeflections {
     ) -> Self {
         Self {
             control: control.to_string(),
+            places: false,
             deflections: deflections.to_vec(),
             tables: deflections.par_iter().map(|d| one(*d)).collect(),
+        }
+    }
+
+    /// The sweeps `one` gives with the center of gravity at each of `places`,
+    /// by its number from 0.
+    #[must_use]
+    pub fn over_places(
+        places: &[f64],
+        one: impl Fn(usize) -> Result<StallTable, String> + Send + Sync,
+    ) -> Self {
+        Self {
+            control: PLACE.to_string(),
+            places: true,
+            deflections: places.to_vec(),
+            tables: (0..places.len()).into_par_iter().map(one).collect(),
         }
     }
 
@@ -136,10 +161,12 @@ impl StallDeflections {
         out
     }
 
-    /// The control and `deflection` for a reader: `flap 10 deg`.
+    /// The control and `deflection` for a reader: `flap 10 deg`, or the place:
+    /// `X_cg 0.3`.
     #[must_use]
     pub fn at(&self, deflection: f64) -> String {
-        format!("{} {deflection} deg", self.control)
+        let unit = if self.places { "" } else { " deg" };
+        format!("{} {deflection}{unit}", self.control)
     }
 
     /// The warnings of the deflections' own `notes`: one that every
@@ -182,7 +209,7 @@ impl StallDeflections {
     /// The table's parts of the JSON: `control` and `deflections`, each with
     /// its `deflection`, the `points`, `CLmax` and `onset` of its sweep
     /// ([`StallTable::json`]) and the `message` of one outside a flap table
-    /// (whose `points` are empty).
+    /// (whose `points` are empty); over places `places`, each with its `X_cg`.
     #[must_use]
     pub fn json(&self, mesh: &Mesh, alphas: &[f64]) -> Value {
         let rows = self.deflections.iter().zip(&self.tables).map(|(d, table)| {
@@ -190,11 +217,14 @@ impl StallDeflections {
                 Ok(t) => t.json(mesh, alphas),
                 Err(_) => json!({"points": [], "CLmax": null, "onset": null}),
             };
-            row["deflection"] = number(*d);
+            row[if self.places { PLACE } else { "deflection" }] = number(*d);
             row["message"] = json!(table.as_ref().err());
             row
         });
         let rows: Vec<Value> = rows.collect();
-        json!({"control": self.control, "deflections": rows})
+        match self.places {
+            true => json!({"places": rows}),
+            false => json!({"control": self.control, "deflections": rows}),
+        }
     }
 }
