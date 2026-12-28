@@ -22,14 +22,40 @@ const at = (v) => String(Number(v.toFixed(2)));
 /** The SVG path through `points` ([x, y] pixels). */
 export const pathOf = (points) => points.map(([x, y], k) => `${k === 0 ? "M" : "L"} ${at(x)} ${at(y)}`).join(" ");
 
+/** The width of a letter and the height of a line of the axes' 11 pixel text, on average. */
+export const TICK_LETTER = 6.2;
+const TICK_LINE = 12;
+
+/**
+ * T3444: `ticks` ({at, label}) with every other label, every fifth or fewer
+ * where they are too close for all: `room` is the pixels that a label takes
+ * along the axis. That of 0 stays, and each grid line does.
+ */
+export function thinned(ticks, room) {
+  const zero = Math.max(
+    0,
+    ticks.findIndex((t) => t.label !== "" && Number(t.label) === 0),
+  );
+  const kept = (n) => ticks.filter((t, k) => (k - zero) % n === 0 && t.label !== "");
+  const clear = (n) =>
+    kept(n).every(
+      (t, k, all) => k === 0 || Math.abs(t.at - all[k - 1].at) >= (room(t.label) + room(all[k - 1].label)) / 2,
+    );
+  const n = [1, 2, 5, 10, 20, 50].find(clear) ?? ticks.length;
+  return ticks.map((t, k) => ((k - zero) % n === 0 ? t : { ...t, label: "" }));
+}
+
 /**
  * The grid and the labels of a plot in `box` ({left, right, top, bottom} in
  * pixels): `xs`, `ys` and optional `right` ticks as `{at, label}` (`at` in
  * pixels), and the axes' names.
  */
-export function axesSvg(box, { xs, ys, right = [], xName, yName, rightName = "" }) {
+export function axesSvg(box, { xName, yName, rightName = "", ...ticks }) {
   const { left, top } = box;
-  const middle = (top + box.bottom) / 2;
+  const xs = thinned(ticks.xs, (label) => TICK_LETTER * label.length + 4);
+  const [ys, right] = [ticks.ys, ticks.right ?? []].map((all) => thinned(all, () => TICK_LINE));
+  // A name longer than a low plot starts at the picture's top.
+  const middle = (name) => Math.max((top + box.bottom) / 2, (TICK_LETTER * name.length) / 2);
   return [
     ...xs.map((t) => `<path class="grid" d="M ${at(t.at)} ${at(top)} V ${at(box.bottom)}"/>`),
     ...ys.map((t) => `<path class="grid" d="M ${at(left)} ${at(t.at)} H ${at(box.right)}"/>`),
@@ -40,12 +66,12 @@ export function axesSvg(box, { xs, ys, right = [], xName, yName, rightName = "" 
     ...right.map((t) => `<path class="axis" d="M ${at(box.right)} ${at(t.at)} h 5"/>`),
     ...right.map((t) => `<text class="tick" x="${at(box.right + 8)}" y="${at(t.at + 4)}">${t.label}</text>`),
     `<text class="name" x="${at((left + box.right) / 2)}" y="${at(box.bottom + 34)}" text-anchor="middle">${escape(xName)}</text>`,
-    `<text class="name" transform="translate(14 ${at(middle)}) rotate(-90)" text-anchor="middle">${escape(yName)}</text>`,
+    `<text class="name" transform="translate(14 ${at(middle(yName))}) rotate(-90)" text-anchor="middle">${escape(yName)}</text>`,
     ...(rightName === ""
       ? []
       : [
           `<path class="axis" d="M ${at(box.right)} ${at(top)} V ${at(box.bottom)}"/>`,
-          `<text class="name" transform="translate(${at(box.right + 50)} ${at(middle)}) rotate(90)" text-anchor="middle">${escape(rightName)}</text>`,
+          `<text class="name" transform="translate(${at(box.right + 50)} ${at(middle(rightName))}) rotate(90)" text-anchor="middle">${escape(rightName)}</text>`,
         ]),
   ];
 }
@@ -79,7 +105,9 @@ export function placeTexts(marks, { area, gap, circles = [] }) {
       [x + gap, y + gap + HEIGHT],
       [x - gap - w, y + gap + HEIGHT],
     ]);
-    const boxOf = ([x, y]) => ({ left: x, right: x + w, top: y - HEIGHT, bottom: y });
+    // T3444: some letters go below the line.
+    const under = /[gjpqy]/.test(text) ? 2 : 0;
+    const boxOf = ([x, y]) => ({ left: x, right: x + w, top: y - HEIGHT, bottom: y + under });
     const free = (b) =>
       b.left >= area.left &&
       b.right <= area.right &&

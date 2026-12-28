@@ -2,7 +2,7 @@
 // colours, for the size of the panel, with the places of its roots for the
 // mouse. Free of the DOM, for the unit tests.
 
-import { axesSvg, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
+import { TICK_LETTER, axesSvg, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
 import { cutLine } from "./plot-zoom.js";
 import {
   LEVELS,
@@ -105,7 +105,9 @@ function lowerSvg(lower, box, colour, xName, levelOf, isFilter) {
     ...axesSvg(box, {
       xs: ticksOf(x).map((v) => ({ at: across(v), label: tickLabel(v, x.step) })),
       ys: ticksOf(y).map((v) => ({ at: up(v), label: tickLabel(v, y.step) })),
-      xName,
+      // T3444: a narrow panel leaves the loop's filter and servo to the words above it.
+      xName:
+        xName.length * TICK_LETTER <= box.right - box.left + 2 * MARGIN.left ? xName : xName.replace(/ \(.*\)$/, ""),
       yName: lower.name,
     }),
     `<path class="axis zero" d="M ${box.left} ${up(0).toFixed(2)} H ${box.right}"/>`,
@@ -250,6 +252,8 @@ export function rootsSvg(
           (dot) => curves.dots[dot].level,
           isFilter,
         );
+  // T3444: the whole name where the picture is high enough for it.
+  const cycles = "omega / 2 pi (cycles/s)";
   const markup = [
     `<path class="grid half" d="${halves.join(" ")}"/>`,
     ...axesSvg(box, {
@@ -258,7 +262,7 @@ export function rootsSvg(
       right: ticksOf(hz).map((v) => ({ at: at(0, TPI * v)[1], label: tickLabel(v, hz.step) })),
       xName: "sigma (1/s)",
       yName: "omega (rad/s)",
-      rightName: "omega / 2 pi (cycles/s)",
+      rightName: cycles.length * TICK_LETTER <= high1 ? cycles : "cycles/s",
     }),
     `<path class="axis zero" d="${zeros.join(" ")}"/>`,
     ...crosses,
