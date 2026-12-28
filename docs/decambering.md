@@ -92,9 +92,19 @@ XFOIL's and most measured polars end a few degrees past stall, and a state whose
 | 34 | - | 1.230 | 1.169 |
 
 - The rows past the table are made up. A line on stderr says from which angles, and `--json` has them as `extended_polars`, with the strips that see such an angle in each state's `made_up` (T3469); the summary on stderr counts these states, gives their angles and says whether the largest `CL` is one of them. Use them for what a deep stall looks like, not for its last percent.
-- The lift may climb again far past the stall, as a flat plate's does, and pass its peak there, 5 degrees or more past it. The summary and `--json` (`first_peak`, T3473) then also have the lift at the stall itself: the largest before the first fall of 5 %, the rule that tells a section's stall. A table over several deflections or places of the center of gravity has it in the columns `first_peak` and `alpha_first_peak`, where one of its rows has such a peak.
+- The lift may climb again far past the stall, as a flat plate's does, and pass its peak there, 5 degrees or more past it. The summary and `--json` (`first_peak`, T3473) then also have the lift at the stall itself: the largest before the first fall of 5 %, the rule that tells a section's stall. A table over several deflections or places of the center of gravity has it in the columns `first_peak` and `alpha_first_peak`, where one of its rows has such a peak. The table below tells how far it depends on the step of the angles.
 - A table that ends before its section stalls stays as it is, and the line counts it. A `flap` table goes on with all of its polars or with none.
 - Past about 40 deg of a wing's angle no state is found, and the row has a message. The method's effective angle is the cause. On a long wing a section meets the flow at the wing's own angle `a`, but `cl / a0 + alpha0 - delta` is `tan a` less a small part of the lift there: 0.7 deg too much at 20 deg, 2 at 30, 5 at 40 and 27 at 56, where the strips run off the polar's end at 90 (`decamber_section_angle.rs`). Below 15 deg it is within half a degree.
+
+The first peak by the step of the angles, from 0 to 30 deg on the same model with its flap up and down (`--control flap=0,5,10`):
+
+| Flap, degrees | 2 degrees | 1 degree | 0.5 degrees | 0.25 degrees |
+|---|---|---|---|---|
+| 0 | 1.2214 at 6 | 1.2214 at 6 | 1.2214 at 6 | 1.2228 at 6.25 |
+| 5 | 1.1855 at 4 | 1.1880 at 3 | 1.1914 at 3.5 | 1.1914 at 3.5 |
+| 10 | none | 1.1558 at 1 | 1.1584 at 0.5 | 1.1590 at 0.75 |
+
+The step moves its `CL` by no more than 0.006 and its angle by no more than the step itself. With the flap at 10 deg the wing stalls from 0 deg on, and steps of 2 deg pass over the peak: the lift is then the largest at the first angle, which is no peak. Start a sweep a few degrees below the stall.
 
 ### Roll damping past stall
 

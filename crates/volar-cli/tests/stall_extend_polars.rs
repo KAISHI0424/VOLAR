@@ -414,6 +414,64 @@ fn each_row_has_its_first_peak() {
     let _ = std::fs::remove_dir_all(d);
 }
 
+/// T3478: docs/decambering.md's table of the first peak by the step of the
+/// angles is the program's, and what the page says of it holds: the peak's CL
+/// within 0.006 and its angle within the step, and none where the first angle
+/// has the most lift.
+#[test]
+fn the_page_shows_the_first_peak_by_the_step() {
+    let page = volar_testdata::doc_text("docs/decambering.md");
+    let after = page
+        .split("The first peak by the step of the angles")
+        .nth(1);
+    let shown: Vec<&str> = after.unwrap().lines().skip(4).take(3).collect();
+    let d = scratch("steps");
+    // Per step and flap the peak's CL and angle.
+    let of = |count: usize| -> Vec<Option<(f64, f64)>> {
+        let alphas = format!("--alpha=0:30:{count}");
+        let args = ["test.avl", "--polars=deep.polars", "--extend-polars"];
+        let (_, out, err) = run(
+            &d,
+            &[&args[..], &[&alphas, "--control=flap=0,5,10"]].concat(),
+        );
+        let head = out.lines().next().unwrap_or(&err);
+        assert!(
+            head.starts_with("flap,CLmax,alpha_CLmax,first_peak,alpha_first_peak,"),
+            "{head}"
+        );
+        let rows = cells(&out);
+        assert_eq!(rows.len(), 3);
+        (rows.iter())
+            .map(|r| Some((r[3].parse().ok()?, r[4].parse().ok()?)))
+            .collect()
+    };
+    let steps = [2.0, 1.0, 0.5, 0.25];
+    let peaks = steps.map(|step| of((30.0 / step) as usize + 1));
+    let finest = peaks[3].iter().map(|p| p.unwrap()).collect::<Vec<_>>();
+    let mut without = Vec::new();
+    for (k, flap) in ["0", "5", "10"].iter().enumerate() {
+        let mut row = format!("| {flap} |");
+        for (step, peaks) in steps.iter().zip(&peaks) {
+            let Some((cl, alpha)) = peaks[k] else {
+                row += " none |";
+                without.push((*flap, *step));
+                continue;
+            };
+            // To the angles' own digits: 6.000000000000001 is 6.
+            let round = (alpha * 1e6).round() / 1e6;
+            row += &format!(" {cl:.4} at {round} |");
+            assert!((cl - finest[k].0).abs() <= 0.006, "{flap} by {step}");
+            assert!(
+                (alpha - finest[k].1).abs() <= step + 1e-9,
+                "{flap} by {step}"
+            );
+        }
+        assert_eq!(shown[k], row);
+    }
+    assert_eq!(without, [("10", 2.0)]);
+    let _ = std::fs::remove_dir_all(d);
+}
+
 /// T3472: the summary says which states rest on made-up polars, by the JSON's
 /// `made_up`: none, some, up and back down, one, and the largest lift among
 /// them; each deflection has its own, and there is none without the option.
