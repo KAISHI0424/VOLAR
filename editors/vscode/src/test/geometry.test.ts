@@ -98,7 +98,7 @@ suite("3D geometry panel", () => {
     assert.deepStrictEqual(await selectAndWait(geometry, undefined), { selection: null, highlighted: 0 });
 
     // Running the command again keeps one panel and redraws.
-    const again = next<DrawnReport>(geometry.onDidDraw, "the redraw");
+    const again = next<DrawnReport>(geometry.onDidDraw, "the redraw", (r) => r.uri === uri.toString());
     await vscode.commands.executeCommand("volar.showGeometry");
     assert.deepStrictEqual((await again).summary.sources, 3);
     const panels = vscode.window.tabGroups.all
