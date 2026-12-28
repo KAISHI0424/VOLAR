@@ -43,7 +43,7 @@ export const keptLine = (file: string, { line, name, now }: KeptName): string =>
   `${file}, line ${line + 1}, still names ${name}: "${now}" would be read as another name there.`;
 
 /** T3515: what is said of the `names` in `text`, the file called `file`, of files that are deleted; comments name none. */
-export function namedLines(file: string, text: string, names: RenamedNames): string[] {
+export function namedLines(file: string, text: string, names: RenamedNames): { line: number; said: string }[] {
   const lines = text.split(/\r?\n/);
   const found = [
     ...names.edits.map(({ line, from, to }) => ({ line, name: lines[line].slice(from, to) })),
@@ -52,7 +52,7 @@ export function namedLines(file: string, text: string, names: RenamedNames): str
   return found
     .filter(({ line }) => !/^\s*#/.test(lines[line]))
     .sort((a, b) => a.line - b.line)
-    .map(({ line, name }) => `${file}, line ${line + 1}, still names ${name}, which is deleted.`);
+    .map(({ line, name }) => ({ line, said: `${file}, line ${line + 1}, still names ${name}, which is deleted.` }));
 }
 
 /** The message of the lines `kept`, the first three of them. */

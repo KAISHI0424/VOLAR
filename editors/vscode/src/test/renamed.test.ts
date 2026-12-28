@@ -327,18 +327,30 @@ suite("Renamed models", () => {
     const lines = read("test.avl")
       .split("\n")
       .flatMap((l, k) => (/^\s*sd7037\.dat/.test(l) ? [k + 1] : []));
-    assert.ok(lines.length > 1);
+
     fs.writeFileSync(at("a.sweep.toml").fsPath, '[sweep]\n# test.avl\nmodel = "test.avl"\n');
     fs.writeFileSync(at("free.dat").fsPath, "free\n1 0\n0 0\n1 0\n");
     const kept = ["test.avl", "test.run", "test.polars", "a.sweep.toml"];
     const texts = kept.map(read);
     const { showWarningMessage } = vscode.window;
     const said: string[] = [];
+    // T3519: how often "Show" is pressed before Escape, and the line shown at each message and after the last.
+    let presses = 0;
+    const cursor = () => {
+      const editor = vscode.window.activeTextEditor;
+      return editor?.document.uri.fsPath === at("test.avl").fsPath ? editor.selection.active.line + 1 : undefined;
+    };
+    const shown: (number | undefined)[] = [];
     /** What is said when the files `names` are deleted in one step. */
     const gone = async (...names: string[]) => {
       said.length = 0;
       Object.assign(vscode.window, {
-        showWarningMessage: (m: string) => (said.push(m), Promise.resolve(undefined)),
+        showWarningMessage: (m: string, ...buttons: string[]) => {
+          const ours = m.startsWith("VOLAR: ");
+          said.push(m);
+          shown.push(...(ours ? [cursor()] : []));
+          return Promise.resolve(ours && presses-- > 0 ? buttons[0] : undefined);
+        },
       });
       try {
         const edit = new vscode.WorkspaceEdit();
@@ -348,6 +360,9 @@ suite("Renamed models", () => {
           names.map((name) => fs.existsSync(at(name).fsPath)),
           names.map(() => false),
         );
+        for (const end = Date.now() + 10_000; presses > 0; await new Promise((r) => setTimeout(r, 20))) {
+          assert.ok(Date.now() < end, `${presses} presses left: ${said.join("; ")}`);
+        }
       } finally {
         Object.assign(vscode.window, { showWarningMessage });
       }
@@ -355,13 +370,20 @@ suite("Renamed models", () => {
     };
     assert.deepStrictEqual(await gone("free.dat"), []);
     const line = (n: number) => `test.avl, line ${n}, still names sd7037.dat, which is deleted.`;
-    const more = lines.length > 3 ? ` And ${lines.length - 3} more.` : "";
-    assert.deepStrictEqual(await gone("sd7037.dat"), [`VOLAR: ${lines.slice(0, 3).map(line).join(" ")}${more}`]);
+    assert.strictEqual(lines.length, 2);
+    const all = `VOLAR: ${lines.map(line).join(" ")}`;
+    presses = lines.length;
+    assert.deepStrictEqual(await gone("sd7037.dat"), [all, ...lines.slice(1).map((n) => `VOLAR: ${line(n)}`)]);
+    for (const end = Date.now() + 10_000; cursor() !== lines.at(-1); await new Promise((r) => setTimeout(r, 20))) {
+      assert.ok(Date.now() < end, `the last line is not shown: ${cursor()}`);
+    }
+    assert.deepStrictEqual(shown, [undefined, ...lines.slice(0, -1)]);
     assert.deepStrictEqual(kept.map(read), texts);
     // The polars file goes with its table: only the sweep file is left that names the model.
     assert.deepStrictEqual(await gone("stall.csv", "test.polars", "test.avl"), [
       "VOLAR: a.sweep.toml, line 3, still names test.avl, which is deleted.",
     ]);
+    assert.notStrictEqual(vscode.window.activeTextEditor?.document.uri.fsPath, at("a.sweep.toml").fsPath);
     assert.deepStrictEqual(await gone("a.sweep.toml", "test.run"), []);
   });
 });

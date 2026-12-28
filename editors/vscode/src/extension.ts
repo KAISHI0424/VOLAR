@@ -61,6 +61,7 @@ import { LATIN1, REOPEN, latin1Note, latin1Unsaved, lostLetters } from "./latin1
 import { HIDDEN, nulRuns } from "./nul-bytes";
 import type { RunCases } from "./tree/model";
 import { runFileOf, sameFile } from "./tree/nodes";
+import { sayNamed, type NamedLine } from "./commands/deleted-names";
 import { keptLine, keptText, mayName, namedLines } from "./commands/renamed-names";
 import type { RenamedNames } from "./commands/renamed-names";
 import { sweepItemFile, sweepRenames } from "./tree/sweeps";
@@ -508,7 +509,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       }),
     );
     // T3515: asked while the files are there, said once they are gone; VS Code waits for no answer to a message.
-    const naming: string[] = [];
+    const naming: NamedLine[] = [];
     context.subscriptions.push(
       vscode.workspace.onWillDeleteFiles((e) => {
         const gone = e.files.filter((u) => u.scheme === "file").map((u) => u.fsPath);
@@ -516,7 +517,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       }),
       vscode.workspace.onDidDeleteFiles(() => {
         if (naming.length > 0) {
-          void vscode.window.showWarningMessage(keptText(naming.splice(0)));
+          void sayNamed(naming.splice(0));
         }
       }),
     );
@@ -958,14 +959,14 @@ async function stillNamed(
   gone: readonly string[],
   windows: boolean,
   c: LanguageClient | undefined,
-): Promise<string[]> {
+): Promise<NamedLine[]> {
   // What would change if they were renamed is what names them.
   const files = gone.map((from) => ({ from, to: `${from}.deleted` }));
-  const lines: string[] = [];
+  const lines: NamedLine[] = [];
   for await (const { file, editor, saved, names } of namings(files, files, windows, c)) {
     if (!gone.some((g) => file === g || file.startsWith(g + path.sep))) {
       const text = editor?.getText() ?? saved?.text ?? "";
-      lines.push(...namedLines(path.basename(file), text, await names(text)));
+      lines.push(...namedLines(path.basename(file), text, await names(text)).map((l) => ({ file, ...l })));
     }
   }
   return lines;

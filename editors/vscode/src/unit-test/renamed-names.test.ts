@@ -47,8 +47,8 @@ test("T3515: the lines that name a deleted file, without the comments", () => {
   ];
   const kept = [{ line: 3, name: "c!.csv", now: "c!.csv.deleted" }];
   assert.deepStrictEqual(namedLines("w.polars", text, { edits, kept }), [
-    "w.polars, line 2, still names a b.csv, which is deleted.",
-    "w.polars, line 4, still names c!.csv, which is deleted.",
+    { line: 1, said: "w.polars, line 2, still names a b.csv, which is deleted." },
+    { line: 3, said: "w.polars, line 4, still names c!.csv, which is deleted." },
   ]);
   assert.deepStrictEqual(namedLines("w.polars", text, { edits: [], kept: [] }), []);
 });
