@@ -7249,6 +7249,84 @@ def test_stall_with_the_moment_held(tmp_path, monkeypatch):
         assert said == "cm_zero: controls sets the deflection of elevator"
 
 
+def test_the_stops_of_the_control_that_holds_the_moment(tmp_path, monkeypatch):
+    """T3482: `cm_zero=("elevator", LEAST, MOST)`: `stops` is the JSON of `volar
+    stall --cm-zero elevator=LEAST:MOST`, some of the angles, all, one and none
+    within them; the rest is as without stops; a table over places or
+    deflections has one per row, None for a row without a table; and the
+    refusals."""
+    import numpy as np
+
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    degrees = [0.0, 4.0, 8.0, 12.0, 16.0]
+    listed = "--alpha=" + ",".join(f"{a:g}" for a in degrees)
+    side = {"polars": "stall.polars"}
+
+    def printed(stops, *more):
+        run = [VOLAR, "stall", "test.avl", listed, "--polars=stall.polars", f"--cm-zero=elevator={stops}"]
+        done = subprocess.run([*run, *more, "--json", "-q"], capture_output=True, text=True)
+        return json.loads(done.stdout)
+
+    def same(got, want):
+        assert list(got) == ["min", "max", "CLmax", "from", "to"] == [k for k in got if k in want]
+        assert got == want
+
+    polar = lambda **kw: volar.stall_polar("test.avl", degrees, **side, **kw)
+    setup = volar.load("test.avl").prepare(1)
+    whole = lambda **kw: setup.stall([math.radians(a) for a in degrees], **side, **kw)
+    seen = set()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        plain, rows = polar(cm_zero="elevator"), whole(cm_zero="elevator")
+        trims = plain["trim(elevator)"]
+        assert (np.diff(trims) < 0).all() and "stops" not in plain and "stops" not in rows
+        for least, most in [(-60, 60), (float(trims[3]), float(trims[1])), (float(trims[2]) - 0.1, float(trims[2]) + 0.1), (40.0, 50.0)]:
+            held = {"cm_zero": ("elevator", least, most)}
+            got = polar(**held)
+            same(got["stops"], printed(f"{least}:{most}")["stops"])
+            assert list(got) == [*plain, "stops"]
+            for key in plain:
+                if key != "message":
+                    assert np.array_equal(got[key], plain[key]), key
+            inside = [k for k, t in enumerate(trims) if least <= t <= most]
+            seen.add(len(inside))
+            # In radians, from the angles given; the setup starts elsewhere, so
+            # a stop at one of its own deflections may be just past it.
+            if len(inside) != 3:
+                mine = whole(**held)["stops"]
+                assert (mine["min"], mine["max"]) == (least, most)
+                if not inside:
+                    assert mine["CLmax"] is mine["from"] is mine["to"] is None
+                    continue
+                assert [mine["from"], mine["to"]] == [math.radians(degrees[k]) for k in (inside[0], inside[-1])]
+                top = max(inside, key=lambda k: rows["CL"][k])
+                assert mine["CLmax"] == {"CL": rows["CL"][top], "alpha": math.radians(degrees[top])}
+        assert seen == {0, 1, 3, 5}
+
+        held = {"cm_zero": ("elevator", -10, 15)}
+        places = polar(cg=[0.2, 0.5], **held)
+        assert list(places)[-1] == "stops" and "stops" not in polar(cg=[0.2, 0.5], cm_zero="elevator")
+        want = [row["stops"] for row in printed("-10:15", "--cg=0.2,0.5")["places"]]
+        assert places["stops"] == want and want[0]["to"] < want[1]["to"]
+        flaps = polar(controls={"flap": [0, 10]}, **held)
+        want = [row["stops"] for row in printed("-10:15", "--control=flap=0,10")["deflections"]]
+        assert flaps["stops"] == want and want[0] != want[1]
+
+    name = '("elevator", -25, 15)'
+    order = f"cm_zero: the stops must be two deflections in degrees, the lower one first, as in {name}"
+    for call in (polar, whole):
+        for least, most in [(15, -25), (1, 1), (-math.inf, 15), (-25, math.inf), (math.nan, 15), (-25, math.nan)]:
+            with pytest.raises(ValueError) as e:
+                call(cm_zero=("elevator", least, most))
+            assert str(e.value) == order
+        with pytest.raises(ValueError, match='^cm_zero: test.avl has no control named "elevatr"'):
+            call(cm_zero=("elevatr", -25, 15))
+        for bad in [("elevator", -25), ("elevator", "-25", "15"), 3]:
+            with pytest.raises(TypeError, match="cm_zero"):
+                call(cm_zero=bad)
+
+
 def test_autorotation_past_stall(tmp_path, monkeypatch):
     """T3402: `autorotation=True` of `volar.stall_polar` and `Prepared.stall`:
     every cell of `volar stall --autorotation`'s columns and the JSON's rates,

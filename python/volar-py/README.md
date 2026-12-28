@@ -105,7 +105,9 @@ and `from_left`, NaN where every roll dies out, and `autorotation_from`, the
 least angle from which on every angle given has such a rate (or None).
 `cm_zero="elevator"` has the elevator hold the pitching moment at zero at every
 angle, so that `CLmax` is a lift the airplane can hold; its deflections
-(degrees) are `trim(elevator)`.
+(degrees) are `trim(elevator)`. With its stops,
+`cm_zero=("elevator", -25, 15)`, `stops` has the largest lift that it holds
+between them, `CLmax`, and the angles `from` and `to` where it stays there.
 
 When a run case can't be trimmed, AVL's reason (`Cannot trim.  Alpha too
 large.  a = ...` or `Trim convergence failed`) comes back like this:
@@ -351,7 +353,8 @@ and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
 `trim_with_polars=True` trims the run case with the polars here as well, and
 `damping=True` adds `volar stall --damping`'s columns `Clp` and `Cl_d(NAME)`,
 `autorotation=True` those of `--autorotation`, and `cm_zero="elevator"` the
-column `trim(elevator)` of `--cm-zero elevator`, which holds `Cm` at zero;
+column `trim(elevator)` of `--cm-zero elevator`, which holds `Cm` at zero, and
+with its stops, `cm_zero=("elevator", -25, 15)`, the program's `stops`;
 `cg=0.2` moves the center of gravity there, and `extend_polars=True` carries the
 polars on to 90 degrees, as `--extend-polars` does; `made_up` then counts the
 strips past their own polar's end.

@@ -12,6 +12,8 @@ import numpy.typing as npt
 
 _Path = Union[str, PathLike[str]]
 _Floats = npt.NDArray[np.float64]
+# The control that holds the moment past stall, or it with its stops (degrees).
+_Held = Union[str, tuple[str, float, float]]
 # A dict per state, or a dict of arrays over the states.
 _States = Union[Sequence[Mapping[str, object]], Mapping[str, object]]
 # Called with the points done and their total (T1583).
@@ -1316,7 +1318,7 @@ class Prepared:
         kappa: Optional[float] = None,
         damping: bool,
         autorotation: bool = False,
-        cm_zero: Optional[str] = None,
+        cm_zero: Optional[_Held] = None,
         extend_polars: bool = False,
     ) -> dict[str, Any]: ...
     @overload
@@ -1332,7 +1334,7 @@ class Prepared:
         kappa: Optional[float] = None,
         damping: bool = False,
         autorotation: bool,
-        cm_zero: Optional[str] = None,
+        cm_zero: Optional[_Held] = None,
         extend_polars: bool = False,
     ) -> dict[str, Any]: ...
     @overload
@@ -1348,7 +1350,7 @@ class Prepared:
         kappa: Optional[float] = None,
         damping: bool = False,
         autorotation: bool = False,
-        cm_zero: str,
+        cm_zero: _Held,
         extend_polars: bool = False,
     ) -> dict[str, Any]: ...
     @overload
@@ -2137,7 +2139,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     damping: bool,
     autorotation: bool = False,
-    cm_zero: Optional[str] = None,
+    cm_zero: Optional[_Held] = None,
     cg: Optional[float] = None,
     extend_polars: bool = False,
 ) -> dict[str, Any]: ...
@@ -2157,7 +2159,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     damping: bool = False,
     autorotation: bool,
-    cm_zero: Optional[str] = None,
+    cm_zero: Optional[_Held] = None,
     cg: Optional[float] = None,
     extend_polars: bool = False,
 ) -> dict[str, Any]: ...
@@ -2177,7 +2179,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     damping: bool = False,
     autorotation: bool = False,
-    cm_zero: str,
+    cm_zero: _Held,
     cg: Optional[float] = None,
     extend_polars: bool = False,
 ) -> dict[str, Any]: ...
@@ -2196,7 +2198,7 @@ def stall_polar(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     trim_with_polars: bool = False,
-    cm_zero: Optional[str] = None,
+    cm_zero: Optional[_Held] = None,
     cg: Optional[float] = None,
     extend_polars: bool = False,
 ) -> dict[str, Any]: ...
@@ -2215,7 +2217,7 @@ def stall_polar(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     trim_with_polars: bool = False,
-    cm_zero: Optional[str] = None,
+    cm_zero: Optional[_Held] = None,
     cg: Union[Sequence[float], _Floats],
     extend_polars: bool = False,
 ) -> dict[str, Any]: ...

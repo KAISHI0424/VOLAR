@@ -30,6 +30,8 @@ def main(folder: pathlib.Path) -> None:
     held = volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", cm_zero="elevator", cg=0.2)
     print(held["trim(elevator)"], prepared.stall(0.1, polars="stall.polars", cm_zero="elevator")["CLmax"])
     print(volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", cm_zero="elevator", cg=[0.2, 0.5])["CLmax"])
+    print(volar.stall_polar("test.avl", 10.0, polars="stall.polars", cm_zero=("elevator", -25, 15))["stops"])
+    print(prepared.stall(0.1, polars="stall.polars", cm_zero=("elevator", -25.0, 15.0))["stops"])
     deep = volar.stall_polar("test.avl", [0.0, 30.0], polars="deep.polars", extend_polars=True)
     print(deep["CL"].max(), prepared.stall(0.5, polars="deep.polars", extend_polars=True)["CLmax"])
     print(volar.solve("supra.avl", designs={"twist": 1.5})["totals"], volar.grid("supra.avl", {"alpha": [0.0]}, designs={}))

@@ -911,7 +911,11 @@ impl Prepared {
     /// at every angle, from its deflection in `delcon` on, and adds its
     /// deflection (degrees) as `trim(elevator)`, NaN without a solution. With
     /// a flap table for it a strip that it moves has another polar at each
-    /// angle, and NaN in `alpha_stall`.
+    /// angle, and NaN in `alpha_stall`. `cm_zero=("elevator", -25, 15)` gives
+    /// its stops too (degrees), and adds `stops`, a dict with them, `min` and
+    /// `max`, the largest lift that it holds between them, `CLmax` (as the
+    /// largest lift of all is given), and the angles about that one, `from`
+    /// and `to`, where it stays between them; None where it does at no angle.
     /// `extend_polars=True` carries every polar that ends past stall on to 90
     /// degrees with Viterna and Corrigan's formulas, and a UserWarning says
     /// from which angles the polars are made up; per angle and strip `made_up`
@@ -930,7 +934,7 @@ impl Prepared {
         kappa: Option<f64>,
         damping: bool,
         autorotation: bool,
-        cm_zero: Option<String>,
+        cm_zero: Option<Held>,
         extend_polars: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
         let mut args = SideArgs::new(Some(polars.clone()), karman_tsien, (kappa, None), None)?;
@@ -952,20 +956,22 @@ impl Prepared {
             twisted = RustPrepared::clone(&self.prepared).twisted(&self.deldes);
             &twisted
         };
+        let name = m.case.avl_path.display().to_string();
+        let (cm_zero, stops) = held_control(&m.case.avl, &name, cm_zero)?;
         let wanted = StallWanted {
             damping,
             autorotation,
-            cm_zero: held_control(
-                &m.case.avl,
-                &m.case.avl_path.display().to_string(),
-                cm_zero.as_deref(),
-            )?,
+            cm_zero,
         };
-        let (table, critical) = stall_table(
+        let (mut table, critical) = stall_table(
             py, m, prep, self.case, &point, &alphas, &polars, &args, wanted,
         )?;
+        set_stops(&mut table, stops);
         let d = stall_dict(py, &table)?;
         roll_items(py, &d, &table)?;
+        if let Some(stops) = stops_dict(py, &table, |a| a, &alphas)? {
+            d.set_item("stops", stops)?;
+        }
         // T3417: the least angle with a steady roll from there on.
         if table.spins.is_some() {
             d.set_item("autorotation_from", table.rolls_from().map(|k| alphas[k]))?;
@@ -1471,7 +1477,7 @@ fn stall_deflections<'py>(
     side: &std::path::Path,
     args: &SideArgs,
     rows: StallRows<'_>,
-    cm_zero: Option<usize>,
+    (cm_zero, stops): (Option<usize>, Option<(f64, f64)>),
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::critical::{critical_notes, thickness_ratios};
@@ -1494,7 +1500,7 @@ fn stall_deflections<'py>(
     args.extend(py, &mut polars, &head)?;
     let radians: Vec<f64> = alphas.iter().map(|a| a.to_radians()).collect();
     let sweep = |prepared: &RustPrepared, point: &OperatingPoint| {
-        volar_cli::stall_table::stall_table(
+        let mut table = volar_cli::stall_table::stall_table(
             prepared,
             (&m.case.avl, &m.mesh),
             (&polars.span, &polars.flaps),
@@ -1505,7 +1511,9 @@ fn stall_deflections<'py>(
                 cm_zero,
                 ..StallWanted::default()
             },
-        )
+        )?;
+        set_stops(&mut table, stops);
+        Ok(table)
     };
     let all = py.detach(|| match rows {
         StallRows::Control(control, deflections) => {
@@ -1554,14 +1562,83 @@ fn stall_deflections<'py>(
     d.set_item("failed", column(&|r| r.failed.map(|n| n as f64)))?;
     let why: Vec<Option<String>> = rows.iter().map(|r| r.message.clone()).collect();
     d.set_item("message", why)?;
+    if stops.is_some() {
+        let each = all.tables.iter().map(|table| match table {
+            Ok(table) => stops_dict(py, table, f64::to_degrees, alphas),
+            Err(_) => Ok(None),
+        });
+        d.set_item("stops", each.collect::<PyResult<Vec<_>>>()?)?;
+    }
     Ok(d)
 }
 
+/// `cm_zero` of the stall functions: a control's name, or that with its stops
+/// (T3482).
+#[derive(FromPyObject)]
+enum Held {
+    Name(String),
+    WithStops(String, f64, f64),
+}
+
 /// The control (from 0) of `file`, called `model`, that `cm_zero` names
-/// (T3450).
-fn held_control(file: &AvlFile, model: &str, cm_zero: Option<&str>) -> PyResult<Option<usize>> {
-    let of = |name| control_index(&file.control_names(), name, model);
-    (cm_zero.map(of).transpose()).map_err(|e| PyValueError::new_err(format!("cm_zero: {e}")))
+/// (T3450), and its stops (degrees).
+#[allow(clippy::type_complexity)]
+fn held_control(
+    file: &AvlFile,
+    model: &str,
+    cm_zero: Option<Held>,
+) -> PyResult<(Option<usize>, Option<(f64, f64)>)> {
+    let (name, stops) = match cm_zero {
+        None => return Ok((None, None)),
+        Some(Held::Name(name)) => (name, None),
+        Some(Held::WithStops(name, least, most)) => (name, Some((least, most))),
+    };
+    let index = control_index(&file.control_names(), &name, model)
+        .map_err(|e| PyValueError::new_err(format!("cm_zero: {e}")))?;
+    if let Some((least, most)) = stops
+        && !(least.is_finite() && least < most && most.is_finite())
+    {
+        return Err(PyValueError::new_err(format!(
+            "cm_zero: the stops must be two deflections in degrees, the lower one first, as in \
+             (\"{name}\", -25, 15)"
+        )));
+    }
+    Ok((Some(index), stops))
+}
+
+/// `stops` (degrees) as those of the control that holds the moment in `table`.
+fn set_stops(table: &mut volar_cli::stall_table::StallTable, stops: Option<(f64, f64)>) {
+    if let Some(trimmed) = &mut table.trimmed {
+        trimmed.stops = stops;
+    }
+}
+
+/// What the control that holds the moment does between its stops, as `volar
+/// stall --json` has it (T3480), or `None` without stops. `angle` turns the
+/// largest lift's angle from radians to the unit of `alphas`, the angles given.
+fn stops_dict<'py>(
+    py: Python<'py>,
+    table: &volar_cli::stall_table::StallTable,
+    angle: impl Fn(f64) -> f64,
+    alphas: &[f64],
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let stops = table.trimmed.as_ref().and_then(|t| t.stops);
+    let (Some(within), Some((least, most))) = (table.within_stops(), stops) else {
+        return Ok(None);
+    };
+    let d = PyDict::new(py);
+    d.set_item("min", least)?;
+    d.set_item("max", most)?;
+    let clmax = within.map(|w| {
+        let d = PyDict::new(py);
+        d.set_item("CL", w.clmax.0)?;
+        d.set_item("alpha", angle(w.clmax.1))?;
+        PyResult::Ok(d)
+    });
+    d.set_item("CLmax", clmax.transpose()?)?;
+    d.set_item("from", within.map(|w| alphas[w.states.0]))?;
+    d.set_item("to", within.map(|w| alphas[w.states.1]))?;
+    Ok(Some(d))
 }
 
 /// With `cm_zero` the array `trim(NAME)` in `d`, with `damping` `Clp` and `Cl_d(NAME)` per control in `d`, and
@@ -3223,7 +3300,12 @@ fn strip_polars<'py>(
 /// `p'b/2V_right` and `p'b/2V_left`, and the one from which the roll drives
 /// itself, `from_right` and `from_left`. `cm_zero="elevator"` is `volar stall
 /// --cm-zero elevator`: that control holds `Cm` at zero at every angle, and
-/// `trim(elevator)` is its deflection, NaN without a solution. `cg=0.2` puts
+/// `trim(elevator)` is its deflection, NaN without a solution. With its stops,
+/// `cm_zero=("elevator", -25, 15)` (degrees), the dict also has `stops`: a dict
+/// with them, `min` and `max`, the largest lift that it holds between them and
+/// its angle, `CLmax`, and the angles about that one, `from` and `to`, where it
+/// stays between them; None where it does at no angle, and a list with one per
+/// row in the tables over deflections and places below. `cg=0.2` puts
 /// the center of gravity at that x, in the file's lengths, as `volar stall
 /// --cg` does. `extend_polars=True` is `volar stall --extend-polars`: every
 /// polar that ends past stall goes on to 90 degrees, and a UserWarning says
@@ -3258,7 +3340,7 @@ fn stall_polar<'py>(
     trim_with_polars: bool,
     damping: bool,
     autorotation: bool,
-    cm_zero: Option<String>,
+    cm_zero: Option<Held>,
     cg: Option<Places>,
     extend_polars: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
@@ -3354,7 +3436,7 @@ fn stall_polar<'py>(
         .map(|(wanted, list)| Ok((control_index(&names, wanted, &name)?, list[0])))
         .collect::<Result<Vec<_>, String>>()
         .map_err(PyValueError::new_err)?;
-    let cm_zero = held_control(&m.case.avl, &name, cm_zero.as_deref())?;
+    let (cm_zero, stops) = held_control(&m.case.avl, &name, cm_zero)?;
     if let Some(i) = cm_zero
         && controls.iter().any(|(set, _)| set == names[i])
     {
@@ -3418,8 +3500,9 @@ fn stall_polar<'py>(
         let (point, prepared) =
             (states[first].as_ref()).map_err(|e| PyValueError::new_err(e.clone()))?;
         let rows = StallRows::Places(places, &states);
+        let held = (cm_zero, stops);
         return stall_deflections(
-            py, m, prepared, case, point, &degrees, &side, &args, rows, cm_zero,
+            py, m, prepared, case, point, &degrees, &side, &args, rows, held,
         );
     }
     let (point, prepared) = py
@@ -3427,8 +3510,9 @@ fn stall_polar<'py>(
         .map_err(PyValueError::new_err)?;
     if let Some((name, list)) = varied {
         let rows = StallRows::Control(name, list);
+        let held = (cm_zero, stops);
         return stall_deflections(
-            py, m, &prepared, case, &point, &degrees, &side, &args, rows, cm_zero,
+            py, m, &prepared, case, &point, &degrees, &side, &args, rows, held,
         );
     }
     let radians: Vec<f64> = degrees.iter().map(|a| a.to_radians()).collect();
@@ -3437,9 +3521,10 @@ fn stall_polar<'py>(
         autorotation,
         cm_zero,
     };
-    let (table, _) = stall_table(
+    let (mut table, _) = stall_table(
         py, m, &prepared, case, &point, &radians, &side, &args, wanted,
     )?;
+    set_stops(&mut table, stops);
     let points = &table.sweep.points;
     let d = PyDict::new(py);
     let lift = table.cl.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
@@ -3449,7 +3534,7 @@ fn stall_polar<'py>(
         .map(|k| table.stalled(k).map_or(f64::NAN, |s| s.len() as f64))
         .collect();
     for (name, values) in [
-        ("alpha", degrees),
+        ("alpha", degrees.clone()),
         ("CL", lift),
         ("CL_lattice", table.lattice.clone()),
         ("CDvis", drag),
@@ -3470,6 +3555,9 @@ fn stall_polar<'py>(
         .iter()
         .map(|p| p.solution.as_ref().err().map(ToString::to_string));
     d.set_item("message", why.collect::<Vec<_>>())?;
+    if let Some(stops) = stops_dict(py, &table, f64::to_degrees, &degrees)? {
+        d.set_item("stops", stops)?;
+    }
     Ok(d)
 }
 
