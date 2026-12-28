@@ -2947,6 +2947,16 @@ fn stall_output() {
             assert!(check_against(&v, &s).is_some(), "{at}");
         }
     }
+    // T3487: the largest lift in fine steps, in each kind of table.
+    for more in [&[][..], &["--control=flap=0,5"], &["--cg=0.2,0.3"]] {
+        let mut v = trimmed(&[&["--refine"], more].concat());
+        let at = ["/deflections/1", "/places/1", ""];
+        let at = at.into_iter().find(|at| v.pointer(at).is_some()).unwrap();
+        assert_eq!(v.pointer(at).unwrap()["refined"]["of"], "CLmax", "{at}");
+        assert_eq!(check_against(&v, &s), None, "{at}");
+        v.pointer_mut(at).unwrap()["refined"]["of"] = json!("onset");
+        assert!(check_against(&v, &s).is_some(), "{at}");
+    }
     // T3049: several deflections of a control, one of them outside its flap
     // table.
     let wing = workspace_root().join("tests/data/flap-tables");

@@ -14,10 +14,11 @@ use crate::modes_json::number;
 use crate::stall_table::{StallTable, csv_cell};
 
 /// The columns after the control's, those between them only where a row has a
-/// first peak (T3474).
-const HEADER: [&str; 3] = [
+/// first peak (T3474) or with `--refine` (T3487).
+const HEADER: [&str; 4] = [
     "CLmax,alpha_CLmax,",
     "first_peak,alpha_first_peak,",
+    "refined,alpha_refined,",
     "alpha_stall,strip,failed,message",
 ];
 
@@ -48,6 +49,9 @@ pub struct DeflectionRow {
     /// The peak before it at the stall itself, with its angle (degrees), where
     /// the lift climbs past that again (T3474).
     pub first_peak: Option<(f64, f64)>,
+    /// The first of these peaks in steps of 0.05 degrees (T3487), with its
+    /// angle (degrees); `None` without `--refine`.
+    pub refined: Option<(f64, f64)>,
     /// The angle (degrees) where stall starts and its strip, from 1.
     pub start: Option<(f64, usize)>,
     /// How many states did not solve; `None` for a deflection outside a flap
@@ -108,6 +112,7 @@ impl StallDeflections {
             Ok(t) => DeflectionRow {
                 clmax: t.clmax.map(|(cl, a)| (cl, a.to_degrees())),
                 first_peak: t.first_peak.map(|(cl, a)| (cl, a.to_degrees())),
+                refined: t.refined.map(|r| (r.clmax.0, r.clmax.1.to_degrees())),
                 start: t.start().map(|(a, i)| (a.to_degrees(), i + 1)),
                 failed: Some(t.failed()),
                 message: unsolved(t, alphas),
@@ -115,6 +120,7 @@ impl StallDeflections {
             Err(e) => DeflectionRow {
                 clmax: None,
                 first_peak: None,
+                refined: None,
                 start: None,
                 failed: None,
                 message: Some(e.clone()),
@@ -136,22 +142,27 @@ impl StallDeflections {
     /// `alphas` (degrees) did not solve, and at which angles and why. A
     /// deflection outside a flap table has only its message. Where the lift of
     /// some row climbs again past its peak at the stall, that peak and its
-    /// angle come after the largest lift's (T3474).
+    /// angle come after the largest lift's (T3474), and the refined one after
+    /// these where some row has one (T3487).
     #[must_use]
     pub fn csv(&self, alphas: &[f64]) -> String {
         let rows = self.rows(alphas);
         let peaks = rows.iter().any(|r| r.first_peak.is_some());
-        let [largest, first, rest] = HEADER;
+        let refine = rows.iter().any(|r| r.refined.is_some());
+        let [largest, first, refined, rest] = HEADER;
         let first = if peaks { first } else { "" };
-        let mut out = format!("{},{largest}{first}{rest}\n", csv_cell(&self.control));
+        let refined = if refine { refined } else { "" };
+        let name = csv_cell(&self.control);
+        let mut out = format!("{name},{largest}{first}{refined}{rest}\n");
         for (deflection, row) in self.deflections.iter().zip(rows) {
             let cells = |(cl, at): (f64, f64)| (cl.to_string(), at.to_string());
             let (cl, at) = row.clmax.map(cells).unwrap_or_default();
-            let first = match row.first_peak.map(cells) {
-                _ if !peaks => String::new(),
+            let two = |shown: bool, found: Option<(f64, f64)>| match found {
+                _ if !shown => String::new(),
                 Some((cl, at)) => format!("{cl},{at},"),
                 None => ",,".to_string(),
             };
+            let first = two(peaks, row.first_peak) + &two(refine, row.refined);
             let cells = |(at, strip): (f64, usize)| (at.to_string(), strip.to_string());
             let (start, strip) = row.start.map(cells).unwrap_or_default();
             let failed = row.failed.map(|n| n.to_string()).unwrap_or_default();

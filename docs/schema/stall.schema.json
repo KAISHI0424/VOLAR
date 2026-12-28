@@ -71,6 +71,9 @@
     "CLmax": {
       "$ref": "#/$defs/CLmax"
     },
+    "refined": {
+      "$ref": "#/$defs/refined"
+    },
     "CLmax_at_end": {
       "$ref": "#/$defs/CLmax_at_end"
     },
@@ -538,6 +541,45 @@
       ],
       "additionalProperties": false
     },
+    "refined": {
+      "description": "Only with --refine (T3487): the largest CL, or the first peak where there is a first_peak, of a second sweep in steps of 0.05 degrees about it",
+      "type": "object",
+      "properties": {
+        "of": {
+          "description": "Which of the two it is",
+          "enum": [
+            "CLmax",
+            "first_peak"
+          ]
+        },
+        "CL": {
+          "$ref": "#/$defs/number"
+        },
+        "alpha": {
+          "$ref": "#/$defs/number"
+        },
+        "from": {
+          "description": "The first angle of the second sweep, degrees",
+          "$ref": "#/$defs/number"
+        },
+        "to": {
+          "description": "The last angle of the second sweep, degrees",
+          "$ref": "#/$defs/number"
+        },
+        "trim": {
+          "description": "Only with --cm-zero: the control's deflection there, degrees",
+          "$ref": "#/$defs/number"
+        }
+      },
+      "required": [
+        "of",
+        "CL",
+        "alpha",
+        "from",
+        "to"
+      ],
+      "additionalProperties": false
+    },
     "CLmax_at_end": {
       "description": "Only where the largest CL is at the least or the largest of the angles given, or at the only one, and may be larger beyond (T3485); not with a first_peak",
       "enum": [
@@ -674,6 +716,9 @@
         "CLmax": {
           "$ref": "#/$defs/CLmax"
         },
+        "refined": {
+          "$ref": "#/$defs/refined"
+        },
         "CLmax_at_end": {
           "$ref": "#/$defs/CLmax_at_end"
         },
@@ -740,6 +785,9 @@
         },
         "CLmax": {
           "$ref": "#/$defs/CLmax"
+        },
+        "refined": {
+          "$ref": "#/$defs/refined"
         },
         "CLmax_at_end": {
           "$ref": "#/$defs/CLmax_at_end"

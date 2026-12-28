@@ -2266,6 +2266,13 @@ pub enum Command {
         /// angle the polars are made up
         #[arg(long = "extend-polars")]
         extend_polars: bool,
+        /// Also look for the largest CL (or the first peak, where the lift
+        /// climbs again past it) in steps of 0.05 deg about where the angles
+        /// have it, so that it hardly depends on their step; the rows stay
+        /// those of --alpha, and the number comes on stderr, in --json and in
+        /// the tables over deflections or --cg
+        #[arg(long)]
+        refine: bool,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE")]

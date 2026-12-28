@@ -965,6 +965,7 @@ impl Prepared {
             damping,
             autorotation,
             cm_zero,
+            refine: false,
         };
         let (mut table, critical) = stall_table(
             py, m, prep, self.case, &point, &alphas, &polars, &args, wanted,
@@ -3524,6 +3525,7 @@ fn stall_polar<'py>(
         damping,
         autorotation,
         cm_zero,
+        refine: false,
     };
     let (mut table, _) = stall_table(
         py, m, &prepared, case, &point, &radians, &side, &args, wanted,

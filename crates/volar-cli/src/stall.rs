@@ -62,6 +62,8 @@ pub struct State<'a> {
     /// `--extend-polars` (T3461): the polars that end past stall go on to 90
     /// degrees.
     pub extend_polars: bool,
+    /// `--refine` (T3487): the largest lift in steps of 0.05 degrees too.
+    pub refine: bool,
 }
 
 /// A control's least and largest deflection, degrees.
@@ -324,6 +326,7 @@ fn table(
                 damping: state.damping,
                 autorotation: state.autorotation,
                 cm_zero,
+                refine: state.refine,
             },
         )?;
         if let Some(trimmed) = &mut table.trimmed {
