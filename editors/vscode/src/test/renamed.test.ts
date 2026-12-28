@@ -187,4 +187,42 @@ suite("Renamed models", () => {
       subs.forEach((s) => s.dispose());
     }
   });
+
+  test("T3505: a renamed model takes its files along", async () => {
+    const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(api?.runner);
+    const at = (name: string) => vscode.Uri.file(path.join(dir, name));
+    const names = () => fs.readdirSync(dir).sort();
+    const alone = async (from: string, to: string) => {
+      const edit = new vscode.WorkspaceEdit();
+      edit.renameFile(at(from), at(to));
+      assert.ok(await vscode.workspace.applyEdit(edit));
+    };
+    const before = names();
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(at("test.avl")));
+    const first = await api.runner.run(at("test.avl"), 1);
+    assert.strictEqual(first?.ok, true, first?.error ?? "");
+    await alone("test.avl", "other.avl");
+    const after = ["other.avl", "other.polars", "other.run", "sd7037.dat", "stall.csv"];
+    assert.deepStrictEqual(names(), after);
+    // One Undo takes all of it back.
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(at("other.avl")));
+    await vscode.commands.executeCommand("undo");
+    for (const end = Date.now() + 10_000; names().join() !== before.join() && Date.now() < end; ) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.deepStrictEqual(names(), before);
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(at("test.avl")));
+    await alone("test.avl", "other.avl");
+    assert.deepStrictEqual(names(), after);
+    const second = await api.runner.run(at("other.avl"), 1);
+    assert.strictEqual(second?.ok, true, second?.error ?? "");
+    const states = [first, second].map((a) => (a.result as { cases: { state: unknown }[] }).cases[0].state);
+    assert.deepStrictEqual(states[1], states[0]);
+    // Not over a file that is there.
+    fs.writeFileSync(path.join(dir, "test.run"), "mine");
+    await alone("other.avl", "test.avl");
+    assert.deepStrictEqual(names(), [...before, "other.run"].sort());
+    assert.strictEqual(fs.readFileSync(path.join(dir, "test.run"), "utf8"), "mine");
+  });
 });

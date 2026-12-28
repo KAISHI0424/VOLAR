@@ -45,7 +45,7 @@ import {
   sweepCsvName,
   sweepKinds,
 } from "./panels/sweep-files";
-import { SavedFiles, affects, polarFiles } from "./commands/autorun";
+import { SavedFiles, affects, companionRenames, polarFiles } from "./commands/autorun";
 import { COMMANDS, MESSAGES, SETTINGS_QUERY } from "./commands/messages";
 import { NEW_POLARS_COMMAND, newPolarsFile } from "./commands/polars";
 import { NACA_AIRFOIL_COMMAND, NEW_AIRFOIL_COMMAND, newAirfoilFile, useNacaAirfoil, type NacaFix } from "./commands/naca";
@@ -467,6 +467,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     // T3504: the runs and views of a model stay with it under a new name.
     const named = tree;
     context.subscriptions.push(
+      // T3505: and its files, in the same step for Undo; VS Code asks before it takes them along.
+      vscode.workspace.onWillRenameFiles((e) => {
+        const files = e.files.filter(({ oldUri, newUri }) => [oldUri, newUri].every((u) => u.scheme === "file"));
+        const paths = files.map(({ oldUri, newUri }) => ({ from: oldUri.fsPath, to: newUri.fsPath }));
+        const also = companionRenames(paths, namesIn, windows);
+        const edit = new vscode.WorkspaceEdit();
+        also.forEach(({ from, to }) => edit.renameFile(vscode.Uri.file(from), vscode.Uri.file(to)));
+        if (also.length > 0) {
+          e.waitUntil(Promise.resolve(edit));
+        }
+      }),
       vscode.workspace.onDidRenameFiles((e) => {
         const files = e.files.map(({ oldUri, newUri }) => ({ from: oldUri.toString(), to: newUri.toString() }));
         const now = newNames(files);
@@ -804,6 +815,15 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
     }
   });
   return [save, rerun];
+}
+
+/** The names of the files in `folder`; none where it can't be read. */
+function namesIn(folder: string): string[] {
+  try {
+    return fs.readdirSync(folder);
+  } catch {
+    return [];
+  }
 }
 
 export async function deactivate(): Promise<void> {

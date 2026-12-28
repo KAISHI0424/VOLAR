@@ -12,6 +12,7 @@ import {
   avlOfRun,
   caseAtLine,
   companionPath,
+  companionRenames,
   samePath,
   type Timers,
 } from "../commands/autorun";
@@ -206,4 +207,52 @@ test("the other .avl files of a folder", () => {
   assert.deepStrictEqual(otherModels(names, "a.avl"), ["b.avl", "c d.avl", "Z.AVL"]);
   assert.deepStrictEqual(otherModels(["a.avl"], "a.avl"), []);
   assert.deepStrictEqual(otherModels([], "a.avl"), []);
+});
+
+test("T3505: the files that go with a renamed model", () => {
+  const folders: Record<string, string[]> = {
+    "/w/": ["bd.avl", "bd.run", "bd.mass", "bd.polars", "bd.eig", "h.avl", "h.run", "h.old.avl", "x.avl", "y.run"],
+    "/v/": ["bd.mass"],
+  };
+  const moved = (files: [string, string][], windows = false) =>
+    companionRenames(
+      files.map(([from, to]) => ({ from, to })),
+      (folder) => folders[folder.replace(/\\/g, "/")] ?? [],
+      windows,
+    ).map(({ from, to }) => [from, to]);
+  const all = (to: string) => ["run", "mass", "polars"].map((ext) => [`/w/bd.${ext}`, `${to}.${ext}`]);
+  assert.deepStrictEqual(moved([["/w/bd.avl", "/w/new.avl"]]), all("/w/new"));
+  // AVL's names end at the first dot.
+  assert.deepStrictEqual(moved([["/w/bd.avl", "/w/new.v2.avl"]]), all("/w/new"));
+  assert.deepStrictEqual(moved([["/w/bd.avl", "/w/bd.v2.avl"]]), []);
+  // Into another folder, where one is there already.
+  assert.deepStrictEqual(moved([["/w/bd.avl", "/v/bd.avl"]]), [all("/v/bd")[0], all("/v/bd")[2]]);
+  // Another model reads h.run too, unless it is renamed as well: then it goes once.
+  assert.deepStrictEqual(moved([["/w/h.avl", "/w/k.avl"]]), []);
+  const both: [string, string][] = [
+    ["/w/h.avl", "/w/k.avl"],
+    ["/w/h.old.avl", "/w/l.avl"],
+  ];
+  assert.deepStrictEqual(moved(both), [["/w/h.run", "/w/k.run"]]);
+  // Renamed with the model already; its new name is taken; no files; not a model.
+  assert.deepStrictEqual(
+    moved([
+      ["/w/bd.avl", "/w/new.avl"],
+      ["/w/bd.run", "/w/mine.run"],
+      ["/w/bd.mass", "/w/new.mass"],
+    ]),
+    [all("/w/new")[2]],
+  );
+  assert.deepStrictEqual(moved([["/w/bd.avl", "/w/y.avl"]]), all("/w/y").slice(1));
+  assert.deepStrictEqual(moved([["/w/x.avl", "/w/new.avl"]]), []);
+  assert.deepStrictEqual(moved([["/w/bd.avl", "/w/bd.txt"]]), []);
+  assert.deepStrictEqual(moved([["/w/bd.run", "/w/new.run"]]), []);
+  assert.deepStrictEqual(moved([["/w", "/u"]]), []);
+  // Windows: its slashes, and letters of either case.
+  assert.deepStrictEqual(moved([["\\w\\BD.avl", "\\w\\New.avl"]], true), [
+    ["\\w\\BD.run", "\\w\\New.run"],
+    ["\\w\\BD.mass", "\\w\\New.mass"],
+    ["\\w\\BD.polars", "\\w\\New.polars"],
+  ]);
+  assert.deepStrictEqual(moved([["\\w\\bd.avl", "\\w\\BD.avl"]], true), []);
 });
