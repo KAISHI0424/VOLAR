@@ -1073,4 +1073,5 @@ npm run package # builds volar.vsix; the extension's code is one file in it,
 npm run watch   # rebuilds that file after every change
 node scripts/geometry-page.mjs DIR  # the 3D panel as a page for a browser, with a sample model
 CHROME=/path/to/chrome node scripts/pictures.mjs  # this page's pictures (docs/pictures) again
+node scripts/pictures.mjs --check  # the pictures that no longer show the plots' labels
 ```

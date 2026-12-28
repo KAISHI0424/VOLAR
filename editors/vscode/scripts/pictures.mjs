@@ -1,14 +1,16 @@
 // Draws the pictures of the guide (README.md) in docs/pictures/ (T3457):
 //
 //   CHROME=/path/to/chrome node scripts/pictures.mjs [NAME...]
+//   node scripts/pictures.mjs --check [NAME...]
 //
 // Each is a plot's own "Save plot" file (media/) of numbers the program gave
 // (tests/data/plots/), turned into a PNG by a Chrome or Chromium without a
 // window. The PNG keeps the texts drawn on it, so that a unit test
 // (src/unit-test/pictures.test.ts) can tell a picture that no longer shows what
-// the panel draws without one.
+// the panel draws without one. So does --check (T3468), which names those
+// pictures, draws nothing, and ends with 1 if there is one.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -112,6 +114,26 @@ export function textsIn(png) {
   return null;
 }
 
+/** What makes the picture `name` one to draw again, or null (T3468). */
+export function outOfDate(name) {
+  const file = join(FOLDER, `${name}.png`);
+  if (!existsSync(file)) {
+    return "there is no such file";
+  }
+  const kept = textsIn(readFileSync(file));
+  if (kept === null) {
+    return "it keeps no texts";
+  }
+  const [before, now] = [kept, textsOf(PICTURES[name]())].map((texts) => texts.split("\n"));
+  const at = now.findIndex((text, k) => text !== before[k]);
+  if (at === -1 && before.length === now.length) {
+    return null;
+  }
+  const k = at === -1 ? now.length : at;
+  const said = (texts) => (k < texts.length ? `"${texts[k]}"` : "nothing more");
+  return `it shows ${said(before)} where the plot now has ${said(now)}`;
+}
+
 /** `svg` drawn by the browser `chrome`, two pixels to each of its own. */
 function drawn(svg, chrome) {
   const [, width, height] = SIZE.exec(svg);
@@ -135,12 +157,23 @@ function drawn(svg, chrome) {
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(PICTURES);
+  const check = process.argv[2] === "--check";
+  const named = process.argv.slice(check ? 3 : 2);
+  const names = named.length > 0 ? named : Object.keys(PICTURES);
   const unknown = names.filter((n) => !Object.hasOwn(PICTURES, n));
   const chrome = process.env.CHROME;
-  if (chrome === undefined || unknown.length > 0) {
-    console.error(`usage: CHROME=/path/to/chrome node scripts/pictures.mjs [${Object.keys(PICTURES).join(" ")}]`);
+  if ((chrome === undefined && !check) || unknown.length > 0) {
+    const all = `[${Object.keys(PICTURES).join(" ")}]`;
+    console.error(`usage: CHROME=/path/to/chrome node scripts/pictures.mjs ${all}`);
+    console.error(`       node scripts/pictures.mjs --check ${all}`);
     process.exit(2);
+  }
+  if (check) {
+    const old = names.map((name) => ({ name, why: outOfDate(name) })).filter(({ why }) => why !== null);
+    for (const { name, why } of old) {
+      console.log(`${name}: ${why}`);
+    }
+    process.exit(old.length > 0 ? 1 : 0);
   }
   for (const name of names) {
     const svg = PICTURES[name]();
