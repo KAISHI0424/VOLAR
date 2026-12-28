@@ -31,6 +31,13 @@ export class RanFiles {
     }
   }
 
+  /** T3503: the files got the names that `now` gives. */
+  renamed(now: (uri: string) => string): void {
+    const texts = [...this.texts].map(([uri, text]) => [now(uri), text] as const);
+    this.texts.clear();
+    texts.forEach(([uri, text]) => this.texts.set(uri, text));
+  }
+
   /** Whether `uri`, as its editor has it (else as it is saved), reads otherwise than when it ran. */
   changed(uri: string): boolean {
     const ran = this.texts.get(uri);

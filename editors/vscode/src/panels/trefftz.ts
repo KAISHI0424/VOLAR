@@ -161,6 +161,7 @@ export class TrefftzPanel extends PlotPanel {
         type: "plot",
         uri: e.uri,
         heading: trefftzHeading(e.uri, e.case, run, e.apart),
+        apart: e.apart,
         geometry,
         run,
         stale: e.answer?.stale === true,
@@ -252,6 +253,23 @@ export class TrefftzPanel extends PlotPanel {
       const other = this.other(this.shown);
       this.post({ ...plot.message, other, changed: this.files.changed(uri) }, fileName(uri));
     }
+  }
+
+  protected renamed(now: (uri: string) => string): string | undefined {
+    this.shown = this.shown && { ...this.shown, uri: now(this.shown.uri) };
+    this.compared = this.compared && { ...this.compared, uri: now(this.compared.uri) };
+    this.files.renamed(now);
+    // A run whose geometry was asked of the old name is not kept.
+    [...this.coming.keys()].filter((uri) => now(uri) !== uri).forEach((uri) => this.coming.delete(uri));
+    const plots = [...this.plots.values()];
+    this.plots.clear();
+    for (const { case: n, message } of plots) {
+      const uri = now(String(message.uri));
+      const run = message.run as Record<string, unknown>;
+      const heading = trefftzHeading(uri, n, run, String(message.apart ?? ""));
+      this.plots.set(uri, { case: n, message: { ...message, uri, heading } });
+    }
+    return this.shown?.uri;
   }
 
   protected svgFile(view: string): vscode.Uri | undefined {

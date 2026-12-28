@@ -134,23 +134,22 @@ export class RootsPanel extends PlotPanel {
     return this.find(uri, over, () => this.open());
   }
 
-  /** T3336: finds the roots on show and their sweep again, where the panel is; nothing without one. */
-  async refind(): Promise<void> {
-    if (this.visible && this.shownUri !== undefined) {
-      await this.find(vscode.Uri.parse(this.shownUri));
-    }
+  /** T3336: the roots on show and their sweep. */
+  protected async redo(): Promise<unknown> {
+    return this.shownUri && this.find(vscode.Uri.parse(this.shownUri));
   }
 
-  /** What `show` does, with `open` before the page gets the roots. */
+  /** What `show` does, with `open` before the page gets the roots; null too once a later one has ended it (T3503). */
   private async find(uri: vscode.Uri, over?: number, open?: () => Promise<void>): Promise<RunAnswer | null> {
     const name = fileName(uri.toString());
-    const [answer, apart, model] = await vscode.window.withProgress(
+    const got = await this.newest(
+      { uri, again: (now) => this.find(now, over, open) },
       { location: vscode.ProgressLocation.Window, title: `VOLAR: finding the roots of ${name}` },
-      async () => {
+      async (token) => {
         await openForServer(uri);
         const textDocument = { uri: uri.toString() };
         return Promise.all([
-          this.roots(uri.toString()),
+          this.roots(uri.toString(), {}, token),
           casesApart(this.client, uri.toString()),
           this.client.sendRequest<{
             controls?: readonly { name: string }[];
@@ -159,6 +158,10 @@ export class RootsPanel extends PlotPanel {
         ]);
       },
     );
+    if (got === undefined) {
+      return null;
+    }
+    const [answer, apart, model] = got;
     if (answer === null) {
       void vscode.window.showErrorMessage(`VOLAR: ${name} can't be read.`);
       return null;
@@ -277,13 +280,14 @@ export class RootsPanel extends PlotPanel {
   }
 
   /** The server's answer about every run case's roots, with `more` parameters of `volar/roots`. */
-  private async roots(uri: string, more: object = {}): Promise<RunAnswer | null> {
+  private async roots(
+    uri: string,
+    more: object = {},
+    token = new vscode.CancellationTokenSource().token,
+  ): Promise<RunAnswer | null> {
     await openForServer(vscode.Uri.parse(uri));
-    return this.client.sendRequest<RunAnswer | null>("volar/roots", {
-      textDocument: { uri },
-      ...this.runOptions(),
-      ...more,
-    });
+    const params = { textDocument: { uri }, ...this.runOptions(), ...more };
+    return this.client.sendRequest<RunAnswer | null>("volar/roots", params, token);
   }
 
   /** For tests: press Save eigenvalue file, with `target` for the file. */
@@ -344,6 +348,12 @@ export class RootsPanel extends PlotPanel {
     this.asked.dispose();
     this.wrote.dispose();
     this.tabled.dispose();
+  }
+
+  protected renamed(now: (uri: string) => string): string | undefined {
+    this.shownUri = this.shownUri && now(this.shownUri);
+    this.compared = this.compared && { ...this.compared, uri: now(this.compared.uri) };
+    return this.shownUri;
   }
 
   protected svgFile(): vscode.Uri | undefined {

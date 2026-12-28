@@ -56,6 +56,12 @@ const page = inputPage(vscode, {
     }
     askDamped(message);
   },
+  renamed(message) {
+    // An answer about the damper under the old name comes too late.
+    if (damped === null) {
+      askDamped(message);
+    }
+  },
   above(message, data) {
     // A gust is a step: the command has no doublet of one.
     element("doublet").parentElement.hidden = message?.input.startsWith("gust:") === true;

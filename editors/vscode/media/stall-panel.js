@@ -16,6 +16,7 @@ import {
   toolbar,
 } from "./plot-page.js";
 import { areaAt, boxLimits, Zoom } from "./plot-zoom.js";
+import { renamedMessage } from "./renamed.js";
 import {
   hasRoll,
   rollAxis,
@@ -342,6 +343,11 @@ window.addEventListener("message", ({ data: m }) => {
       limits = { x: "auto", y: "auto", roll: "auto" };
     }
     message = m;
+    draw();
+  } else if (m.type === "renamed") {
+    // T3503: the same plot under its file's new name.
+    notes.rename(m.files);
+    message = renamedMessage(message, m.files);
     draw();
   } else if (m.type === "note") {
     // For tests: the mouse and the keys on the notes.

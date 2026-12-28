@@ -404,7 +404,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       // T3336: with another of the settings that its runs take, it finds them again.
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (["sectionPolars", "forceOptions", "levels"].some((name) => e.affectsConfiguration(`volar.${name}`))) {
-          void locus.refind();
+          void locus.resolve();
         }
       }),
       // T3288: the modes of the run case shown, over its speed.

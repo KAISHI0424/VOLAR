@@ -33,6 +33,19 @@ export function renamedPath(path: string, from: string, to: string): string | un
   return path === from ? to : path.startsWith(`${from}/`) ? to + path.slice(from.length) : undefined;
 }
 
+/** T3503: what the renames `files` (addresses of files or folders) make of an address: the new one, or the same. */
+export function newNames(files: readonly { readonly from: string; readonly to: string }[]): (uri: string) => string {
+  return (uri) => {
+    for (const { from, to } of files) {
+      const now = renamedPath(uri, from, to);
+      if (now !== undefined) {
+        return now;
+      }
+    }
+    return uri;
+  };
+}
+
 export class RenameOrder {
   private tabs: ClosedTab[] = [];
   private files: (RenamedFile & { at: number })[] = [];

@@ -6,6 +6,7 @@ import * as crypto from "crypto";
 import * as vscode from "vscode";
 import { NOTE_STYLE } from "./note-style";
 import { keptTab, scriptMissing, takeBack } from "./kept-tab";
+import { newNames } from "./rename-order";
 import { loadPage, pageScript } from "./page-load";
 import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
 import { Latest } from "./latest";
@@ -97,18 +98,17 @@ type Message = { type?: string } & Record<string, unknown>;
 export const beside = (uri: string, end: string) =>
   vscode.Uri.joinPath(vscode.Uri.parse(uri), "..", `${fileName(uri).replace(/\.[^.]*$/, "")}${end}`);
 
-/** Run case `n` of `uri`, with what opens the panel for it. */
+/** What a panel is working out: the model it is of, and how to begin again (T3503: with the model's new name). */
 interface Pending {
   readonly uri: vscode.Uri;
-  readonly n: number;
-  readonly open?: () => Promise<void>;
+  readonly again: (uri: vscode.Uri) => Promise<unknown>;
 }
 
 export abstract class PlotPanel implements vscode.Disposable {
   /** T3388: the requests of which only the newest counts. */
   protected readonly latest = new Latest(() => new vscode.CancellationTokenSource());
-  /** T3388: the case being worked out for the plot, which a save during it works out again. */
-  protected pending: Pending | undefined;
+  /** T3388: what is being worked out for the plot, which a save during it works out again. */
+  private pending: Pending | undefined;
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
   private queue: unknown[] = [];
@@ -129,6 +129,10 @@ export abstract class PlotPanel implements vscode.Disposable {
   readonly onDidAct = this.acted.event;
   /** For tests: where the next Save plot writes, without asking. */
   private target: vscode.Uri | undefined;
+  /** T3503: a model that is renamed keeps its plot. */
+  private readonly renames = vscode.workspace.onDidRenameFiles(({ files }) =>
+    this.rename(files.map(({ oldUri, newUri }) => ({ from: oldUri.toString(), to: newUri.toString() }))),
+  );
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -173,6 +177,7 @@ export abstract class PlotPanel implements vscode.Disposable {
   }
 
   dispose(): void {
+    this.renames.dispose();
     this.latest.end();
     this.panel?.dispose();
     this.noted.dispose();
@@ -181,7 +186,7 @@ export abstract class PlotPanel implements vscode.Disposable {
     this.saved.dispose();
   }
 
-  /** T3388: what `work` gives for the case `at`, with `progress` shown, ending the one before it; undefined once a later one has ended this one. */
+  /** T3388: what `work` gives for `at`, with `progress` shown, ending the one before it; undefined once a later one has ended this one. */
   protected async newest<T>(
     at: Pending,
     progress: vscode.ProgressOptions,
@@ -195,6 +200,37 @@ export abstract class PlotPanel implements vscode.Disposable {
         this.pending = undefined;
       }
     }
+  }
+
+  /** T3503: `files` or folders got other names: what the panel and its page know of them goes by those. */
+  private rename(files: readonly { readonly from: string; readonly to: string }[]): void {
+    const now = newNames(files);
+    const shown = this.renamed(now);
+    this.post({ type: "renamed", files }, shown === undefined ? undefined : fileName(shown));
+    // What is being worked out was asked of the old name.
+    const { pending } = this;
+    const uri = pending && now(pending.uri.toString());
+    if (pending !== undefined && uri !== undefined && uri !== pending.uri.toString()) {
+      this.pending = { ...pending, uri: vscode.Uri.parse(uri) };
+      void this.resolve();
+    }
+  }
+
+  /** T3503: takes the files' names as `now` gives them; the file on show, if any. */
+  protected abstract renamed(now: (uri: string) => string): string | undefined;
+
+  /** T3337: works out again what is being worked out, or else what is on show, where the panel is; nothing without either. */
+  async resolve(): Promise<void> {
+    if (this.pending !== undefined) {
+      await this.pending.again(this.pending.uri);
+    } else if (this.visible) {
+      await this.redo();
+    }
+  }
+
+  /** Works out what is on show again, on a panel that asks the server for it. */
+  protected async redo(): Promise<unknown> {
+    return Promise.resolve();
   }
 
   /** A message of the page's own: its drawings and picks. */

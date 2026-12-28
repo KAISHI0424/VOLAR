@@ -5,6 +5,7 @@
 // change, it keeps the values it was put at, and hides while they are off it.
 
 import { noteAnchor, notesSvg } from "./plot-frame.js";
+import { renamedNotes } from "./renamed.js";
 
 const within = (v) => Math.min(1, Math.max(0, v));
 
@@ -113,6 +114,12 @@ export class Notes {
     }
     this.button.hidden = key === null;
     this.draw();
+  }
+
+  /** T3503: the plots' files got other names (`files`, see renamed.js): each keeps its notes. */
+  rename(files) {
+    this.all = renamedNotes(this.all, files);
+    this.key = this.key === null ? null : Object.keys(renamedNotes({ [this.key]: [] }, files))[0];
   }
 
   /** The plot's size in its own units, which a page may show smaller. */

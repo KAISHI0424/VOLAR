@@ -429,7 +429,9 @@ notes while the panel is open, and a saved plot has them. The 3D view's **Note**
 is the same: a note stays at its place on the screen when the model turns. A
 note without room to its right is written to the left of its place. On the
 Trefftz plane, root locus, stall and response plots a note keeps the values it was put
-at when the limits change, and hides while they are off the plot.
+at when the limits change, and hides while they are off the plot. A model renamed in
+VS Code (or its folder) keeps these plots, with their limits and notes, under its new
+name.
 
 **Root locus plot:** **VOLAR: Show Root Locus** (also in the Run cases menu)
 draws AVL's root map: every run case's eigenvalues in the case's colour, with
