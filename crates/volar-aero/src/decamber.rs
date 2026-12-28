@@ -288,6 +288,22 @@ pub enum DecamberError {
     },
 }
 
+/// `x`, outside `range`, for a message (T3470): to four decimals without the
+/// zeros at their end, or to as many more as it takes to tell it from the end
+/// that it is past.
+fn outside(x: f64, (first, last): (f64, f64)) -> String {
+    let words = (4..18).map(|digits| format!("{x:.digits$}"));
+    let told = |s: &String| s.parse().is_ok_and(|y: f64| y < first || y > last);
+    let text = words
+        .into_iter()
+        .find(told)
+        .unwrap_or_else(|| x.to_string());
+    match text.contains('.') {
+        true => text.trim_end_matches('0').trim_end_matches('.').to_string(),
+        false => text,
+    }
+}
+
 impl std::fmt::Display for DecamberError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -301,7 +317,7 @@ impl std::fmt::Display for DecamberError {
                 residual,
             } => write!(
                 f,
-                "decambering did not converge in {iterations} steps (largest residual {residual:e})"
+                "decambering did not converge in {iterations} steps (largest residual {residual:.3e})"
             ),
             Self::SingularJacobian { iteration } => {
                 write!(
@@ -315,8 +331,9 @@ impl std::fmt::Display for DecamberError {
                 range,
             } => write!(
                 f,
-                "strip {}: effective alpha {alpha} deg is outside its polar's range {} to {} deg",
+                "strip {}: effective alpha {} deg is outside its polar's range {} to {} deg",
                 strip + 1,
+                outside(*alpha, *range),
                 range.0,
                 range.1
             ),
@@ -327,8 +344,9 @@ impl std::fmt::Display for DecamberError {
                 range,
             } => write!(
                 f,
-                "strip {}: flap deflection {deflection} deg is outside its flap table's {} to {} deg",
+                "strip {}: flap deflection {} deg is outside its flap table's {} to {} deg",
                 strip + 1,
+                outside(*deflection, *range),
                 range.0,
                 range.1
             ),
@@ -1984,6 +2002,50 @@ pub fn flapped_sections(
 
 #[cfg(test)]
 mod tests {
+    /// T3470: the angles of the messages: short, and never one that lies
+    /// inside the range that it is said to be outside of.
+    #[test]
+    fn angles_outside_are_short_and_outside() {
+        use super::{DecamberError, outside};
+        for (x, range, want) in [
+            (36.414_956_361_527_395, (-20.0, 36.0), "36.415"),
+            (25.0, (0.0, 20.0), "25"),
+            (-25.0, (0.0, 20.0), "-25"),
+            (120.0, (0.0, 20.0), "120"),
+            (36.000_04, (-20.0, 36.0), "36.00004"),
+            (-20.000_000_012_3, (-20.0, 36.0), "-20.00000001"),
+            (20.000_06, (0.0, 20.0), "20.0001"),
+            (0.1 + 0.2, (0.0, 0.3), "0.30000000000000004"),
+            (1e-20, (-1.0, 0.0), "0.00000000000000000001"),
+            (f64::NAN, (-1.0, 0.0), "NaN"),
+            (f64::INFINITY, (-1.0, 0.0), "inf"),
+        ] {
+            assert_eq!(outside(x, range), want);
+        }
+        let words = |alpha| {
+            let (strip, range) = (3, (-20.0, 36.0));
+            let error = DecamberError::OutsidePolar {
+                strip,
+                alpha,
+                range,
+            };
+            error.to_string()
+        };
+        assert_eq!(
+            words(36.414_956_361_527_395),
+            "strip 4: effective alpha 36.415 deg is outside its polar's range -20 to 36 deg"
+        );
+        let (iterations, residual) = (200, 1.123_390_459_886_589_6);
+        let error = DecamberError::NotConverged {
+            iterations,
+            residual,
+        };
+        assert_eq!(
+            error.to_string(),
+            "decambering did not converge in 200 steps (largest residual 1.123e0)"
+        );
+    }
+
     /// T3448: the deflection of a zero moment for a straight line, a curve, a
     /// moment that turns far off, and one that jumps over zero or never gets
     /// there, whose least moment the message names; a state's own error ends

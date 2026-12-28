@@ -233,6 +233,6 @@ fn iteration_limit_gives_the_exact_error() {
     assert!(residual > 1e-3);
     assert_eq!(
         e.to_string(),
-        format!("decambering did not converge in 0 steps (largest residual {residual:e})")
+        format!("decambering did not converge in 0 steps (largest residual {residual:.3e})")
     );
 }

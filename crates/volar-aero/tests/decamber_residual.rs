@@ -153,6 +153,6 @@ fn refusals_have_exact_messages() {
     assert!((alpha - 2.0 / 0.11).abs() < 1e-9, "{alpha}");
     assert_eq!(
         e.to_string(),
-        format!("strip 2: effective alpha {alpha} deg is outside its polar's range -4 to 4 deg")
+        "strip 2: effective alpha 18.1818 deg is outside its polar's range -4 to 4 deg"
     );
 }
