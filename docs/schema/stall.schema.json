@@ -269,6 +269,13 @@
             }
           ]
         },
+        "faster": {
+          "description": "The steady rolls past the rate (T3511), slowest first: a push that takes the wing past a rate, at least to the next one's from, makes it settle there",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/faster_roll"
+          }
+        },
         "to": {
           "description": "The largest p'b/2V whose state was solved, 0.5 at most",
           "$ref": "#/$defs/number"
@@ -291,8 +298,44 @@
         "from",
         "moment",
         "Clp",
+        "faster",
         "to",
         "message"
+      ],
+      "additionalProperties": false
+    },
+    "faster_roll": {
+      "type": "object",
+      "properties": {
+        "rate": {
+          "description": "The p'b/2V the wing settles at, positive for the right wing down",
+          "$ref": "#/$defs/number"
+        },
+        "from": {
+          "description": "The p'b/2V from which the roll drives itself again, to 0.01",
+          "$ref": "#/$defs/number"
+        },
+        "moment": {
+          "description": "As in the steady roll",
+          "$ref": "#/$defs/number"
+        },
+        "Clp": {
+          "description": "As in the steady roll",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "rate",
+        "from",
+        "moment",
+        "Clp"
       ],
       "additionalProperties": false
     },

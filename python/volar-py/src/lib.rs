@@ -973,6 +973,7 @@ impl Prepared {
         let wanted = StallWanted {
             damping,
             autorotation,
+            faster_rolls: false,
             cm_zero,
             stops,
             refine,
@@ -3613,6 +3614,7 @@ fn stall_polar<'py>(
     let wanted = StallWanted {
         damping,
         autorotation,
+        faster_rolls: false,
         cm_zero,
         stops,
         refine,

@@ -7,8 +7,8 @@
 //! on a wing whose polars do not stall is the linear one.
 
 use volar_aero::autorotation::{
-    AutorotationSearch, RATE_LIMIT, RATE_STEP, SMALLEST_RATE, autorotation, roll_damping, rolling,
-    stability_roll,
+    Autorotation, AutorotationSearch, RATE_LIMIT, RATE_STEP, SMALLEST_RATE, autorotation,
+    autorotation_beyond, roll_damping, rolling, stability_roll,
 };
 use volar_aero::decamber::{
     DecamberError, DecamberOptions, Decambered, LiftCurve, StripCamber, StripSection, decamber,
@@ -138,6 +138,20 @@ impl Wing {
         autorotation(prep, model, camber, p, &self.sections, d, options, right)
     }
 
+    /// Every steady rate past `found` (T3511).
+    fn beyond(&self, p: &OperatingPoint, found: &Autorotation, right: bool) -> Vec<Autorotation> {
+        let options = DecamberOptions {
+            follow: true,
+            ..DecamberOptions::default()
+        };
+        let model = (&self.file, &self.mesh);
+        let (prep, camber) = (&self.prepared, &self.camber);
+        let next = |a: &Autorotation| {
+            autorotation_beyond(prep, model, camber, p, &self.sections, a, options, right).found
+        };
+        std::iter::successors(next(found), next).collect()
+    }
+
     fn roll(&self, p: &OperatingPoint, d: &Decambered) -> f64 {
         stability_roll((&self.file, &self.mesh), &d.cl, p.alpha, p.xyz_ref)
     }
@@ -171,7 +185,7 @@ fn a_stalled_wing_settles_where_its_moment_is_zero() {
         &wing.sections,
         options,
     );
-    let mut slow = Vec::new();
+    let (mut slow, mut past) = (Vec::new(), Vec::new());
     let (mut steady, mut at_once, mut after_a_push, mut none) = (0, 0, 0, 0);
     for (state, &degrees) in sweep.points.iter().zip(&degrees) {
         let p = wing.at(degrees, 0.0);
@@ -208,6 +222,39 @@ fn a_stalled_wing_settles_where_its_moment_is_zero() {
             (0.0..found.rate).contains(&found.from),
             "{degrees} {found:?}"
         );
+        // T3511: each faster one is a steady rate as well, set off past the
+        // last one, and where the search from the last state in small steps
+        // is driven from `from` on.
+        let faster = wing.beyond(&p, found, true);
+        let mut before = found;
+        for a in &faster {
+            let what = format!("{degrees}: {} after {}", a.rate, before.rate);
+            assert!(before.rate <= a.from && a.from < a.rate, "{what}");
+            let steps = (a.from / RATE_STEP).floor() as i32;
+            let mut strips = before.solution.clone();
+            for k in (before.rate / RATE_STEP).floor() as i32 + 1..=steps + 1 {
+                let rate = RATE_STEP * f64::from(k);
+                let at = rolling(&p, rate, bref);
+                strips = wing.solve(&at, &strips.delta, true).unwrap();
+                let driven = wing.roll(&at, &strips) > 0.0;
+                assert_eq!(driven, rate > a.from + 1e-9, "{what}: {rate}");
+            }
+            let there = rolling(&p, a.rate, bref);
+            let again = wing.solve(&there, &a.solution.delta, true).unwrap();
+            assert!((wing.roll(&there, &again) - a.moment).abs() < 1e-11);
+            match a.damping {
+                Some(damping) => assert!(damping < 0.0 && a.moment.abs() < 1e-10, "{what}"),
+                None => assert!(a.moment > 1e-10, "{what}"),
+            }
+            before = a;
+        }
+        // Its mirror image is the left wing's list.
+        let others = wing.beyond(&p, left.found.as_ref().unwrap(), false);
+        assert_eq!(others.len(), faster.len(), "{degrees}");
+        for (a, b) in faster.iter().zip(&others) {
+            assert!((a.rate + b.rate).abs() < 1e-9 && (a.from + b.from).abs() < 1e-9);
+        }
+        past.push(faster.len());
         // The other wing's drop is the mirror image.
         let other = left.found.unwrap();
         assert!((other.rate + found.rate).abs() < 1e-9, "{degrees}");
@@ -260,6 +307,8 @@ fn a_stalled_wing_settles_where_its_moment_is_zero() {
     }
     eprintln!("{steady} steady, {at_once} at once, {after_a_push} after a push, {none} none");
     assert_eq!(slow, [17.5]);
+    // How many faster ones each angle with a rate has.
+    assert_eq!(past, [0, 0, 3, 2, 2, 0, 1, 1, 2, 1, 0, 1, 0, 1, 0, 0, 0]);
     assert_eq!(at_once + after_a_push + none, 35);
     assert!(steady >= 15 && at_once >= 5 && after_a_push >= 9 && none >= 16);
 }

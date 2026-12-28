@@ -1328,6 +1328,7 @@ fn the_force_options_do_not_apply() {
         let all = StallWanted {
             damping: true,
             autorotation: true,
+            faster_rolls: true,
             cm_zero: None,
             stops: None,
             refine: false,

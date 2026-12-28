@@ -325,6 +325,7 @@ fn table(
             StallWanted {
                 damping: state.damping,
                 autorotation: state.autorotation,
+                faster_rolls: json,
                 cm_zero,
                 stops,
                 refine: state.refine,

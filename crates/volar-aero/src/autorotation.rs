@@ -181,6 +181,53 @@ pub fn autorotation(
     options: DecamberOptions,
     right: bool,
 ) -> AutorotationSearch {
+    search(
+        prepared,
+        (file, mesh),
+        camber,
+        point,
+        sections,
+        (solution, None),
+        options,
+        right,
+    )
+}
+
+/// The next steady rate past `found`, which [`autorotation`] or this function
+/// gave with the same model, state and side (T3511): a push that takes the
+/// wing past the first rate, at least to [`Autorotation::from`] of the next
+/// one, makes it settle there. The states go on from `found`'s own.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn autorotation_beyond(
+    prepared: &Prepared,
+    model: (&AvlFile, &Mesh),
+    camber: &StripCamber,
+    point: &OperatingPoint,
+    sections: &[Option<StripSection>],
+    found: &Autorotation,
+    options: DecamberOptions,
+    right: bool,
+) -> AutorotationSearch {
+    let start = (&found.solution, Some(found));
+    search(
+        prepared, model, camber, point, sections, start, options, right,
+    )
+}
+
+/// [`autorotation`] from the state without a roll, or
+/// [`autorotation_beyond`] from the one that a search has found.
+#[allow(clippy::too_many_arguments)]
+fn search(
+    prepared: &Prepared,
+    (file, mesh): (&AvlFile, &Mesh),
+    camber: &StripCamber,
+    point: &OperatingPoint,
+    sections: &[Option<StripSection>],
+    (solution, beyond): (&Decambered, Option<&Autorotation>),
+    options: DecamberOptions,
+    right: bool,
+) -> AutorotationSearch {
     let side = if right { 1.0 } else { -1.0 };
     let bref = file.header.bref_used();
     let designs = vec![0.0; mesh.n_designs];
@@ -247,15 +294,15 @@ pub fn autorotation(
     let mut search = AutorotationSearch {
         found: None,
         driven_from: None,
-        to: 0.0,
+        to: beyond.map_or(0.0, |found| found.rate),
         stopped: None,
     };
     let mut last = Rolling {
-        rate: 0.0,
+        rate: beyond.map_or(0.0, |found| side * found.rate),
         push: push(solution),
         strips: solution.clone(),
     };
-    if last.push > NO_MOMENT {
+    if beyond.is_none() && last.push > NO_MOMENT {
         search.driven_from = Some(0.0);
     }
     let settled = |at: Rolling, jumps: bool, from: f64| -> Result<Autorotation, DecamberError> {
@@ -271,7 +318,8 @@ pub fn autorotation(
         })
     };
     let steps = (RATE_LIMIT / RATE_STEP).round() as usize;
-    for k in 1..=steps {
+    let passed = (last.rate / RATE_STEP).floor() as usize;
+    for k in passed + 1..=steps {
         let next = state(RATE_STEP * k as f64, &last.strips.delta);
         let ended = next.and_then(|next| {
             search.to = side * next.rate;
@@ -331,7 +379,8 @@ pub fn autorotation(
         }
         Ok(None)
     };
-    if search.driven_from.is_none()
+    if beyond.is_none()
+        && search.driven_from.is_none()
         && search.to != 0.0
         && push(solution).abs() <= NO_MOMENT
         && let Ok(Some(found)) = slow()

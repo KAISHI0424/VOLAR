@@ -2811,7 +2811,7 @@ fn stall_output() {
     let rolls: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(check_against(&rolls, &s), None);
     let side = rolls["points"][1]["autorotation"]["left"].as_object();
-    assert!(side.is_some_and(|s| s["rate"].is_number() && s.len() == 6));
+    assert!(side.is_some_and(|s| s["rate"].is_number() && s.len() == 7));
     assert!(rolls["points"][2]["autorotation"].is_null());
     for key in side.unwrap().keys() {
         let mut bad = rolls.clone();
