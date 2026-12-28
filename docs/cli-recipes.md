@@ -2180,6 +2180,44 @@ Look at the elevator too. At the foremost place the largest lift takes -11.9
 degrees. If it stops at -10, the elevator and not the stall sets the least speed:
 the last row it can hold is 8 degrees, at a `CL` of 1.115.
 
+## What happens far past the stall?
+
+Section polars often end a few degrees past the stall, and with them ends the
+stall curve. `--extend-polars` carries each one on to the lift and drag of a flat
+plate at 90 degrees. The polar of `deep.polars` is a made-up one that stalls at 14
+degrees and ends at 20; without the option the wing has no state past 9. First
+with the elevator left alone, then with one that holds the pitching moment at
+zero:
+
+```console
+$ volar stall test-polars.avl --polars deep.polars --alpha 0:30:31 --extend-polars --cg 0.2 -o far.csv
+$ volar stall test-polars.avl --polars deep.polars --alpha 0:30:31 --extend-polars --cg 0.2 --cm-zero elevator -o far-held.csv
+```
+
+| Alpha | CL | Sections' drag | CL held | Elevator |
+|-------|----|----------------|---------|----------|
+| 0 | 0.782 | 0.014 | 0.841 | 4.5 |
+| 6 | 1.198 | 0.030 | 1.188 | -4.5 |
+| 9 | 1.091 | 0.132 | 1.045 | -9.7 |
+| 12 | 1.027 | 0.243 | 0.936 | -15.6 |
+| 20 | 1.178 | 0.482 | 1.003 | -28.6 |
+| 30 | 1.254 | 0.922 | 1.054 | -48.3 |
+
+The wing stalls at 6 degrees, at a `CL` of 1.198. Its lift falls, and from 12
+degrees on it climbs again, as a flat plate's does up to 45 degrees. At 30 it is
+larger than at the stall, so the message names both: the largest `CL`, 1.254, and the
+first peak. Only the first is a stall speed's `CL`. The second comes with 30 times
+the drag of the sections.
+
+From 10 degrees on every state rests on the part of a polar that was made up, and
+the messages say so. Read a trend from those rows and not a number: it is the
+plate's lift, whatever the airfoil.
+
+The last columns tell whether the airplane can stay there. To hold 20 degrees
+the elevator has to go to -28.6, and held there the lift never comes back to that of
+the stall. With a stop at -25 the nose falls before that, and the airplane
+leaves the deep stall by itself.
+
 ## The same from Python
 
 ```sh

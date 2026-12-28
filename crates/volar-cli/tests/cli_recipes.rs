@@ -193,7 +193,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 170);
+    assert_eq!(list.len(), 172);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -217,6 +217,9 @@ fn every_recipe_runs() {
         "tip.csv",
         "stall.polars",
         "stall.csv",
+        // T3477: the polar that ends past its stall.
+        "deep.polars",
+        "deep.csv",
         "plane-switches.keys",
         "plane-switches-la.keys",
     ] {
@@ -427,6 +430,7 @@ fn every_recipe_runs() {
     tip_twist(&page, &dir);
     dropped_wing(&page, &dir, &ran);
     held_lift(&page, &dir);
+    far_past_the_stall(&page, &dir, &ran);
     aft_center_of_gravity(&page, &dir, &ran);
     yaw_damper(&page, &dir);
     beam_loads(&dir);
@@ -1431,6 +1435,81 @@ fn held_lift(page: &str, dir: &Path) {
         "the last row it can hold is {} degrees, at a `CL` of {:.3}.",
         held[0], held[1]
     ));
+}
+
+/// T3477: the lift far past the stall, from the two commands' tables and the
+/// first one's messages.
+fn far_past_the_stall(page: &str, dir: &Path, ran: &Ran) {
+    let says = |text: String| assert!(page.contains(&text), "{text}");
+    let read = |file: &str, last: &str| -> Vec<[f64; 5]> {
+        let csv = std::fs::read_to_string(dir.join(file)).unwrap();
+        let head: Vec<&str> = csv.lines().next().unwrap().split(',').collect();
+        let at = ["alpha", "CL", "CDvis", "Cm", last]
+            .map(|name| head.iter().position(|h| *h == name).unwrap());
+        (csv.lines().skip(1))
+            .map(|l| l.split(',').collect::<Vec<_>>())
+            .map(|row| at.map(|k| row[k].parse().unwrap()))
+            .collect()
+    };
+    let (free, held) = (
+        read("far.csv", "Cm"),
+        read("far-held.csv", "trim(elevator)"),
+    );
+    assert_eq!((free.len(), held.len()), (31, 31));
+    let mut table = String::new();
+    for k in [0, 6, 9, 12, 20, 30] {
+        let ([alpha, cl, cd, ..], [_, held_cl, _, _, trim]) = (free[k], held[k]);
+        assert!((alpha - k as f64).abs() < 1e-9);
+        table += &format!("| {k} | {cl:.3} | {cd:.3} | {held_cl:.3} | {trim:.1} |\n");
+    }
+    says(format!("-|\n{table}\n"));
+
+    // Down from the peak to 12 degrees, and up again to more.
+    let most = |rows: &[[f64; 5]]| {
+        let of = rows.iter().enumerate();
+        of.max_by(|a, b| a.1[1].total_cmp(&b.1[1])).unwrap().0
+    };
+    let least = (6..31).min_by(|a, b| free[*a][1].total_cmp(&free[*b][1]));
+    assert_eq!((most(&free[..13]), least, most(&free)), (6, Some(11), 30));
+    says(format!(
+        "at 6 degrees, at a `CL` of {:.3}. Its lift falls",
+        free[6][1]
+    ));
+    says(format!(
+        "the largest `CL`, {:.3}, and the\nfirst peak",
+        free[30][1]
+    ));
+    says(format!(
+        "with {:.0} times\nthe drag",
+        free[30][2] / free[6][2]
+    ));
+    let command = "volar stall test-polars.avl --polars deep.polars --alpha 0:30:31 \
+                   --extend-polars --cg 0.2 -o far.csv";
+    let said = String::from_utf8_lossy(&ran[command].stderr).replace("\r\n", "\n");
+    for words in [
+        format!(
+            "largest CL {:.5} at alpha 30.0000 deg, after a first peak of",
+            free[30][1]
+        ),
+        format!("{:.5} at 6.0000 deg", free[6][1]),
+        "states rest on made-up polars, between alpha 10.0000 and 30.0000 deg".into(),
+    ] {
+        assert!(said.contains(&words), "{words}: {said}");
+    }
+    // Without the option.
+    let line = "volar stall test-polars.avl --polars deep.polars --alpha 0:30:31 --cg 0.2 --json";
+    let v: serde_json::Value = serde_json::from_slice(&run(dir, line).stdout).unwrap();
+    for (k, p) in v["points"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(p["CL"].is_null(), k > 9, "{k}");
+    }
+
+    // The elevator that holds the airplane there.
+    says(format!(
+        "the elevator has to go to {:.1}, and held",
+        held[20][4]
+    ));
+    assert_eq!(most(&held), 6);
+    assert!(held[..17].iter().all(|r| r[4] > -25.0) && held[20][4] < -25.0);
 }
 
 /// T2688: the least sweep angle the page names is the first row of the sweep
