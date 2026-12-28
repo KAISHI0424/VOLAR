@@ -2,6 +2,8 @@
 //! filter (`washed_loop.rs`) or a servo (`lagged_loop.rs`): the loops of every
 //! sample, and how far an eigenvalue is from the closed loop's determinant.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use faer::linalg::solvers::Solve;
 use faer::{Mat, c64};
 use volar_dyn::eigen::{Eigenvalue, eigenvalues};
@@ -60,9 +62,43 @@ pub fn furthest(of: &[Eigenvalue], to: &[Eigenvalue]) -> f64 {
     far.fold(0.0, f64::max)
 }
 
+/// The sums of the `N` counts that `look` gives for each of `items`, looked at
+/// on four threads: each look is a solve or more, as slow as a debug build is.
+pub fn side_by_side<T: Sync, const N: usize>(
+    items: &[T],
+    look: impl Fn(&T) -> [usize; N] + Sync,
+) -> [usize; N] {
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut sums = [0; N];
+        while let Some(item) = items.get(next.fetch_add(1, Ordering::Relaxed)) {
+            for (sum, n) in sums.iter_mut().zip(look(item)) {
+                *sum += n;
+            }
+        }
+        sums
+    };
+    std::thread::scope(|scope| {
+        let threads = [(); 4].map(|()| scope.spawn(work));
+        threads.into_iter().fold([0; N], |mut sums, t| {
+            // The thread has said what failed.
+            for (sum, n) in sums.iter_mut().zip(t.join().expect("a look failed")) {
+                *sum += n;
+            }
+            sums
+        })
+    })
+}
+
 /// Runs `look` on every sample's first case, control and one of the first
-/// eight states with a gain of each sign that is neither tiny nor huge for it.
-pub fn each_loop(mut look: impl FnMut(&str, &StateSpace, (usize, usize), f64)) {
+/// eight states with a gain of each sign that is neither tiny nor huge for it,
+/// and adds up the `N` counts that it gives. The loops go to four threads
+/// (T3440).
+pub fn each_loop<const N: usize>(
+    look: impl Fn(&str, &StateSpace, (usize, usize), f64) -> [usize; N] + Sync,
+) -> [usize; N] {
+    let mut systems = Vec::new();
+    let mut loops = Vec::new();
     for name in SYS_CASES {
         let system = sysmat(&inputs_of(&sys_dump(name).unwrap()[0].state)).unwrap();
         for control in 0..system.b[0].len() {
@@ -78,9 +114,14 @@ pub fn each_loop(mut look: impl FnMut(&str, &StateSpace, (usize, usize), f64)) {
                     continue;
                 }
                 for k in [0.5 / size, -0.5 / size] {
-                    look(name, &system, (state, control), k);
+                    loops.push((systems.len(), (state, control), k));
                 }
             }
         }
+        systems.push((name, system));
     }
+    side_by_side(&loops, |&(i, at, k)| {
+        let (name, system) = &systems[i];
+        look(name, system, at, k)
+    })
 }

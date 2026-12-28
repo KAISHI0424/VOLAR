@@ -151,7 +151,16 @@ pub fn nearest(
     sections: &[Option<StripSection>],
     start: &[f64],
 ) -> Option<(Vec<f64>, usize)> {
+    use rayon::prelude::*;
     let mut best: Option<(Apart, Vec<f64>)> = None;
+    // Of solutions as near the first counts.
+    let keep = |best: &mut Option<(Apart, Vec<f64>)>, found: Option<(Apart, Vec<f64>)>| {
+        if let Some((far, delta)) = found
+            && best.as_ref().is_none_or(|(least, _)| far < *least)
+        {
+            *best = Some((far, delta));
+        }
+    };
     let problem = (cl0, s, sections);
     let from_start = |i: usize, s: &StripSection| {
         let cl = (0..cl0.len()).filter(|&j| sections[j].is_some());
@@ -162,12 +171,26 @@ pub fn nearest(
     let branch = (if alone { 1 } else { BRANCH_PIECES }, BRANCH_PIECES);
     let mut pieces = walk(problem, start, &from_start, branch, &mut best)?;
     // That path can close on itself: from the start's angles moved together.
-    for shift in SHIFTS {
-        if (best.as_ref()).is_some_and(|(far, _)| far.within(NEAR, sections)) {
-            break;
+    // They run side by side (T3441), and count as if one after the other.
+    let near = |best: &Option<(Apart, Vec<f64>)>| {
+        (best.as_ref()).is_some_and(|(far, _)| far.within(NEAR, sections))
+    };
+    if !near(&best) {
+        let beside = |shift: f64| {
+            let from = |i: usize, s: &StripSection| from_start(i, s) + shift.to_radians();
+            let mut own = None;
+            let pieces = walk(problem, start, &from, branch, &mut own)?;
+            Some((pieces, own))
+        };
+        let walks: Vec<_> = SHIFTS.into_par_iter().map(beside).collect();
+        for walk in walks {
+            if near(&best) {
+                break;
+            }
+            let (more, own) = walk?;
+            pieces += more;
+            keep(&mut best, own);
         }
-        let from = |i: usize, s: &StripSection| from_start(i, s) + shift.to_radians();
-        pieces += walk(problem, start, &from, branch, &mut best)?;
     }
     if best.is_none() {
         let ends: [&From; 3] = [
@@ -345,10 +368,23 @@ fn still(share: f64) -> f64 {
     if share.abs() < 1e-12 { 0.0 } else { share }
 }
 
-/// The square matrix `columns` (by column) times `x`.
+/// The square matrix `columns` (by column) times `x`: each sum in the columns'
+/// order, four columns at a time (T3442), so that the sums are read and written
+/// a quarter as often.
 fn times(columns: &[f64], x: &[f64]) -> Vec<f64> {
-    let mut out = vec![0.0; x.len()];
-    for (column, x) in columns.chunks(x.len().max(1)).zip(x) {
+    let m = x.len();
+    let mut out = vec![0.0; m];
+    let mut fours = columns.chunks_exact(4 * m.max(1));
+    let (xs, left) = x.as_chunks::<4>();
+    for (four, x) in fours.by_ref().zip(xs) {
+        let (a, rest) = four.split_at(m);
+        let (b, rest) = rest.split_at(m);
+        let (c, d) = rest.split_at(m);
+        for ((((o, a), b), c), d) in out.iter_mut().zip(a).zip(b).zip(c).zip(d) {
+            *o = *o + a * x[0] + b * x[1] + c * x[2] + d * x[3];
+        }
+    }
+    for (column, x) in fours.remainder().chunks(m.max(1)).zip(left) {
         for (o, c) in out.iter_mut().zip(column) {
             *o += c * x;
         }
@@ -403,15 +439,17 @@ impl System<'_> {
                     change * (own - self.camber[a * m + k] / curve)
                 })
                 .collect();
-            let w = times(inverse, &u);
+            let mut w = times(inverse, &u);
             let size = 1.0 + w[k];
             if size.abs() < 1e-6 {
                 return false;
             }
-            let f: Vec<f64> = w.iter().map(|w| w / size).collect();
+            for w in &mut w {
+                *w /= size;
+            }
             for column in inverse.chunks_mut(m) {
                 let own = column[k];
-                for (x, f) in column.iter_mut().zip(&f) {
+                for (x, f) in column.iter_mut().zip(&w) {
                     *x -= f * own;
                 }
             }
@@ -479,6 +517,7 @@ impl System<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::decamber::{DecamberOptions, decamber, decamber_tightly};
     use volar_io::polar::PolarSet;
 
     /// Lift curves of different peaks, bent at every row.
@@ -558,40 +597,155 @@ mod tests {
         assert_eq!(anew, 2, "made anew every {REFRESH} changes");
     }
 
+    /// Lift to 12 deg, then a drop to under half of it.
+    fn stalling(k: usize) -> StripSection {
+        let alpha: Vec<f64> = (-10..=30).map(f64::from).collect();
+        let cl = |a: &f64| match *a {
+            a if a <= 12.0 => 0.1 * a,
+            a => (1.2 - (0.35 + 0.05 * k as f64) * (a - 12.0)).max(0.5),
+        };
+        StripSection::new(PolarSet {
+            cl: alpha.iter().map(cl).collect(),
+            cd: vec![0.01; alpha.len()],
+            cm: vec![0.0; alpha.len()],
+            alpha,
+            ..section(0).polar
+        })
+        .unwrap()
+    }
+
+    /// Four strips near their stall: their lift without decambering, its camber
+    /// sensitivities and the decambering to start from.
+    fn small_system(n: usize) -> (Vec<f64>, Vec<Vec<f64>>, Vec<f64>) {
+        let x = |k: usize| ((n * 37 + k * 101) % 97) as f64 / 97.0;
+        let row = |a: usize| {
+            let of = |b: usize| if a == b { 4.5 } else { -0.8 * x(a + b + 5) };
+            (0..4).map(of).collect()
+        };
+        (
+            (0..4).map(|k| 0.9 + 0.8 * x(k)).collect(),
+            (0..4).map(row).collect(),
+            (0..4).map(|k| -0.2 * x(k + 9)).collect(),
+        )
+    }
+
+    /// T3442: four columns at a time give the sums of one after the other bit
+    /// for bit, for every number of columns left over.
+    #[test]
+    fn a_product_is_summed_in_the_columns_order() {
+        for m in 0..14 {
+            let x = |k: usize| {
+                let (sign, size) = (1.0 - 2.0 * (k % 2) as f64, (k * 7 % 11) as i32 - 5);
+                sign * (1.0 + (k * 37 % 101) as f64 / 101.0) * 10_f64.powi(size)
+            };
+            let columns: Vec<f64> = (0..m * m).map(x).collect();
+            let by: Vec<f64> = (0..m).map(|k| x(k + 5)).collect();
+            let want: Vec<f64> = (0..m)
+                .map(|a| (0..m).fold(0.0, |sum, b| sum + columns[b * m + a] * by[b]))
+                .collect();
+            assert_eq!(times(&columns, &by), want, "{m}");
+        }
+    }
+
+    /// T3441: the paths from near the start, followed side by side, give the
+    /// solution and the pieces of one path after the other, which stops at a
+    /// solution near enough.
+    #[test]
+    fn the_paths_side_by_side_are_those_in_turn() {
+        let sections: Vec<Option<StripSection>> = (0..4).map(|k| Some(stalling(k))).collect();
+        let branch = (BRANCH_PIECES, BRANCH_PIECES);
+        let [mut first, mut later, mut all] = [0; 3];
+        for n in 0..4000 {
+            let (cl0, s, mut start) = small_system(n / 10);
+            if n % 10 > 0 {
+                // Near a solution: the strips up to 0.045 from it.
+                (start, _) = nearest(&cl0, &s, &sections, &start).unwrap();
+                for (k, d) in start.iter_mut().enumerate() {
+                    let far = 0.01 * (n % 10) as f64;
+                    *d += far * (((n * 13 + k * 29) % 31) as f64 / 31.0 - 0.5);
+                }
+            }
+            let problem = (&cl0[..], &s[..], &sections[..]);
+            let mut best: Option<(Apart, Vec<f64>)> = None;
+            let (mut pieces, mut walks) = (0, 0);
+            for shift in [0.0].into_iter().chain(SHIFTS) {
+                if (best.as_ref()).is_some_and(|(far, _)| far.within(NEAR, &sections)) {
+                    break;
+                }
+                let from = |i: usize, sec: &StripSection| {
+                    let cl = (0..4).fold(cl0[i], |c, j| c + s[i][j] * start[j]);
+                    let own = sec.curve.effective_alpha(cl, start[i]);
+                    if walks == 0 {
+                        own
+                    } else {
+                        own + shift.to_radians()
+                    }
+                };
+                pieces += walk(problem, &start, &from, branch, &mut best).unwrap();
+                walks += 1;
+            }
+            let found = nearest(&cl0, &s, &sections, &start);
+            let (_, delta) = best.unwrap();
+            assert_eq!(found, Some((delta, pieces)), "system {n}");
+            match walks {
+                1 => first += 1,
+                7 => all += 1,
+                _ => later += 1,
+            }
+        }
+        println!("{first} {later} {all}");
+        assert!(first > 20 && later > 2 && all > 20, "{first} {later} {all}");
+    }
+
+    /// T3441: the paths followed once for both tolerances: the solution, its steps
+    /// or the error are those of [`decamber`] with the one, then with the other.
+    #[test]
+    fn two_tolerances_are_two_solves() {
+        let sections: Vec<Option<StripSection>> = (0..4).map(|k| Some(stalling(k))).collect();
+        let [mut newton, mut path, mut loose, mut none] = [0; 4];
+        for n in 0..400 {
+            let (cl0, s, start) = small_system(n);
+            for (tight, follow) in [(1e-13, true), (1e-17, true), (1e-13, false)] {
+                let of = |tolerance: f64, follow: bool| {
+                    let opts = DecamberOptions {
+                        tolerance,
+                        follow,
+                        ..DecamberOptions::default()
+                    };
+                    decamber(&cl0, &s, &sections, &start, opts)
+                };
+                let opts = DecamberOptions {
+                    follow,
+                    ..DecamberOptions::default()
+                };
+                let got = decamber_tightly(&cl0, &s, &sections, &start, tight, opts);
+                let plain = of(tight, false);
+                let tightly = of(tight, follow);
+                let want = tightly.clone().or_else(|_| of(opts.tolerance, follow));
+                assert_eq!(got, want, "system {n}, {tight:e}, {follow}");
+                match (plain.is_ok(), tightly.is_ok(), want.is_ok()) {
+                    (true, ..) => newton += 1,
+                    (_, true, _) => path += 1,
+                    (.., true) => loose += 1,
+                    _ => none += 1,
+                }
+            }
+        }
+        println!("{newton} {path} {loose} {none}");
+        let least = newton.min(path).min(loose).min(none);
+        assert!(least > 20, "{newton} {path} {loose} {none}");
+    }
+
     /// T3044: a path that closes on itself stops when it is back at its
     /// start: in small systems every path ends, there or past a polar's end,
     /// long before the most pieces, and with one piece fewer it is not at an
     /// end yet.
     #[test]
     fn a_closed_path_stops_at_its_start() {
-        // Lift to 12 deg, then a drop to under half of it.
-        let stalling = |k: usize| {
-            let alpha: Vec<f64> = (-10..=30).map(f64::from).collect();
-            let cl = |a: &f64| match *a {
-                a if a <= 12.0 => 0.1 * a,
-                a => (1.2 - (0.35 + 0.05 * k as f64) * (a - 12.0)).max(0.5),
-            };
-            StripSection::new(PolarSet {
-                cl: alpha.iter().map(cl).collect(),
-                cd: vec![0.01; alpha.len()],
-                cm: vec![0.0; alpha.len()],
-                alpha,
-                ..section(0).polar
-            })
-            .unwrap()
-        };
         let sections: Vec<Option<StripSection>> = (0..4).map(|k| Some(stalling(k))).collect();
         let mut closed = 0;
         for n in 0..400 {
-            let x = |k: usize| ((n * 37 + k * 101) % 97) as f64 / 97.0;
-            let cl0: Vec<f64> = (0..4).map(|k| 0.9 + 0.8 * x(k)).collect();
-            let s: Vec<Vec<f64>> = (0..4)
-                .map(|a| {
-                    let of = |b: usize| if a == b { 4.5 } else { -0.8 * x(a + b + 5) };
-                    (0..4).map(of).collect()
-                })
-                .collect();
-            let start: Vec<f64> = (0..4).map(|k| -0.2 * x(k + 9)).collect();
+            let (cl0, s, start) = small_system(n);
             let angle = |i: usize, sec: &StripSection| {
                 let cl = (0..4).fold(cl0[i], |c, j| c + s[i][j] * start[j]);
                 sec.curve.effective_alpha(cl, start[i])

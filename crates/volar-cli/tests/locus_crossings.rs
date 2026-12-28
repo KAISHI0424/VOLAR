@@ -429,6 +429,18 @@ fn known_crossings_are_found() {
     near(&search(&[0.0, 3.0], &reals, &[]), &[]);
     let both = [(1.0, 0.0, true), (2.0, 0.0, false)];
     near(&search(&[0.0, 1.5, 3.0], &reals, &[]), &both);
+    // T3446: beside a third one whose search falls between the two they are seen,
+    // the other way about too.
+    for third in [0.2, 0.4] {
+        let reals: [&dyn Fn(f64) -> f64; 2] = [reals[0], &|x| x - third];
+        let mut all = [&both[..], &[(third, 0.0, true)]].concat();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near(&search(&[0.0, 3.0], &reals, &[]), &all);
+        // Three times the halvings to 1e-12, and the names.
+        assert!(solves.get() < 150, "{} systems", solves.get());
+        let back: Vec<_> = all.iter().rev().map(|c| (c.0, c.1, !c.2)).collect();
+        near(&search(&[3.0, 0.0], &reals, &[]), &back);
+    }
     // A mode that only touches the axis, one value, and none at all.
     near(
         &search(&[0.0, 1.0, 3.0], &[&|x| -(x - 1.0) * (x - 1.0)], &[]),

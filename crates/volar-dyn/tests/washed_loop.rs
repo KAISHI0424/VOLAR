@@ -21,8 +21,8 @@ const TIMES: [f64; 5] = [0.01, 0.3, 1.0, 4.0, 200.0];
 
 #[test]
 fn the_eigenvalues_are_the_zeros_of_the_determinant() {
-    let (mut seen, mut still, mut worst) = (0, 0, 0.0_f64);
-    each_loop(|name, system, at, k| {
+    let [seen, still] = each_loop(|name, system, at, k| {
+        let (mut seen, mut still) = (0, 0);
         let list = log_frequencies(0.01, 100.0, 21);
         let moves = bode_summary(&system.a, &system.b, at.1, &list)[at.0]
             .peak_frequency
@@ -55,13 +55,13 @@ fn the_eigenvalues_are_the_zeros_of_the_determinant() {
                     newton_step(system, at, k, washout(t, z), z)
                 };
                 let off = step / e.re.hypot(e.im);
-                worst = worst.max(off);
                 assert!(off <= 1e-9, "{name} {at:?} k {k} T {t}: {e:?} off {off:e}");
                 seen += 1;
             }
         }
+        [seen, still]
     });
-    println!("{seen} eigenvalues, worst {worst:e}, {still} without a loop");
+    println!("{seen} eigenvalues, {still} without a loop");
     assert!(seen > 5_000 && still > 100, "{seen} {still}");
 }
 
@@ -71,8 +71,7 @@ fn the_eigenvalues_are_the_zeros_of_the_determinant() {
 /// nearer the airplane without a loop, in proportion to `T`.
 #[test]
 fn the_ends_are_the_plain_loop_and_no_loop() {
-    let mut seen = 0;
-    each_loop(|name, system, at, k| {
+    let [seen] = each_loop(|name, system, at, k| {
         let washed = |t: f64| every(&washed_loop(&system.a, &system.b, at, k, t));
         let plain = every(&closed_loop(&system.a, &system.b, at, k));
         let endless = washed(f64::INFINITY);
@@ -88,7 +87,7 @@ fn the_ends_are_the_plain_loop_and_no_loop() {
             let bound = far[0] / less + 1e-9;
             assert!(far[1] <= bound, "{name} {at:?} {k} {to}: {far:?}");
         }
-        seen += 1;
+        [1]
     });
     assert!(seen > 200, "{seen}");
 }
@@ -137,8 +136,8 @@ fn a_time_constant_must_be_above_zero() {
 #[test]
 fn margins_with_the_filter() {
     let list = log_frequencies(0.01, 100.0, 41);
-    let (mut gains, mut phases, mut moved) = (0, 0, 0);
-    each_loop(|name, system, at, k| {
+    let [gains, phases, moved] = each_loop(|name, system, at, k| {
+        let (mut gains, mut phases, mut moved) = (0, 0, 0);
         let (a, b) = (&system.a, &system.b);
         let k = 2.0 * k;
         let plain = loop_margins(a, b, at, k, &list);
@@ -180,6 +179,7 @@ fn margins_with_the_filter() {
                 gains += 1;
             }
         }
+        [gains, phases, moved]
     });
     println!("{gains} gain margins, {phases} phase margins, {moved} loops that differ");
     assert!(
@@ -211,8 +211,8 @@ fn a_margin_by_hand() {
 #[test]
 fn the_least_damped_mode_with_the_filter() {
     let units = (1.0, 1.0, 1.0);
-    let mut seen = 0;
-    each_loop(|name, system, at, k| {
+    let [seen] = each_loop(|name, system, at, k| {
+        let mut seen = 0;
         let (a, b) = (&system.a, &system.b);
         let plain = closed_loop_mode(a, b, at, k, units).unwrap();
         let endless = washed_loop_mode(a, b, at, (k, f64::INFINITY), units).unwrap();
@@ -225,7 +225,7 @@ fn the_least_damped_mode_with_the_filter() {
             .peak_frequency
             .is_none()
         {
-            return;
+            return [0];
         }
         let own = every(a);
         for t in TIMES {
@@ -241,6 +241,7 @@ fn the_least_damped_mode_with_the_filter() {
             }
             seen += 1;
         }
+        [seen]
     });
     assert!(seen > 500, "{seen}");
     // The filter's own: a fast state, a slow filter.

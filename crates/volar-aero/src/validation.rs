@@ -81,6 +81,17 @@ pub struct CaseResult {
     /// twice them: how many vortices each has (the images' too), and each of
     /// `outcomes`' quantities in AVL mode. Empty for the other kinds.
     pub meshes: Vec<(usize, Vec<f64>)>,
+    /// T3435: the same at each of the case's `chordwise` counts.
+    pub chordwise: Vec<(usize, Vec<f64>)>,
+}
+
+/// `file` with `n` vortices along the chord of every surface.
+fn with_chord_count(file: &AvlFile, n: i32) -> AvlFile {
+    let mut f = file.clone();
+    for s in &mut f.surfaces {
+        s.n_chord = n;
+    }
+    f
 }
 
 /// `file` at half its vortex counts; `None` when one is odd.
@@ -151,20 +162,30 @@ pub fn run_case(path: &Path) -> Result<CaseResult, String> {
             .map(|e| value(solved, 0.0, &e.quantity))
             .collect()
     };
+    let at_mesh = |file: &AvlFile| -> Result<(usize, Vec<f64>), String> {
+        let mesh = volar_geom::mesh::Mesh::from_avl(file, dir, latin1).map_err(|e| fail(&e))?;
+        let solved = (points.iter())
+            .map(|p| solve(file, &mesh, p, &deldes).map_err(|e| fail(&e)))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((mesh.vortices.len(), quantities(&solved)))
+    };
     let mut meshes = Vec::new();
     if case.kind == Kind::Computed {
         meshes.push((mesh.vortices.len(), quantities(&avl_mode)));
         let half =
             halved(&file).ok_or_else(|| fail(&"a computed case needs even vortex counts"))?;
         for (at, file) in [(0, half), (2, doubled(&file).map_err(|e| fail(&e))?)] {
-            let mesh =
-                volar_geom::mesh::Mesh::from_avl(&file, dir, latin1).map_err(|e| fail(&e))?;
-            let solved = (points.iter())
-                .map(|p| solve(&file, &mesh, p, &deldes).map_err(|e| fail(&e)))
-                .collect::<Result<Vec<_>, _>>()?;
-            meshes.insert(at, (mesh.vortices.len(), quantities(&solved)));
+            meshes.insert(at, at_mesh(&file)?);
         }
     }
+    let chordwise = (case.chordwise.iter())
+        .map(|&n| {
+            Ok((
+                n.unsigned_abs() as usize,
+                at_mesh(&with_chord_count(&file, n))?.1,
+            ))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let improved = if case.options.is_empty() {
         None
     } else {
@@ -210,6 +231,7 @@ pub fn run_case(path: &Path) -> Result<CaseResult, String> {
         case,
         outcomes,
         meshes,
+        chordwise,
     })
 }
 
@@ -280,7 +302,8 @@ pub fn page(results: &[CaseResult]) -> String {
          bodies' velocity at the wing's vortices, `volar_aero::ForceOptions`). The band is then for the \
          improved mode. A case without options has only AVL mode. A computed case is also \
          solved at half and twice its vortex counts (T3431), which shows how far \
-         its numbers still move with the mesh.\n\n\
+         its numbers still move with the mesh; a case's `chordwise` counts give it again \
+         with those numbers of vortices along the chord (T3435).\n\n\
          ## Checks\n\n\
          crates/volar-aero/tests/validation_page.rs checks that this page equals a \
          fresh run (`VOLAR_UPDATE_SNAPSHOTS=1` rewrites it).\n",
@@ -334,15 +357,23 @@ pub fn page(results: &[CaseResult]) -> String {
             }
         }
         out.push_str(&notes);
-        if !r.meshes.is_empty() {
+        let by_mesh = [
+            ("With a finer mesh", "Vortices", &r.meshes),
+            (
+                "By the number of vortices along the chord",
+                "Along the chord",
+                &r.chordwise,
+            ),
+        ];
+        for (title, head, meshes) in by_mesh.into_iter().filter(|(.., m)| !m.is_empty()) {
             let names: Vec<&str> = r.outcomes.iter().map(|o| o.quantity.as_str()).collect();
             let _ = write!(
                 out,
-                "\nWith a finer mesh (deviations in brackets):\n\n| Vortices | {} |\n| ---{} |\n",
+                "\n{title} (deviations in brackets):\n\n| {head} | {} |\n| ---{} |\n",
                 names.join(" | "),
                 " | ---".repeat(names.len())
             );
-            for (n, values) in &r.meshes {
+            for (n, values) in meshes {
                 let cells: Vec<String> = (r.outcomes.iter().zip(values))
                     .map(|(o, v)| format!("{v:.5} ({:+.3} %)", o.off(*v) * 100.0))
                     .collect();

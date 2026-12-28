@@ -1284,6 +1284,8 @@ fn models_csv(
         // Each chain's key, a point there and its links: a group and its
         // rows at the key, in order.
         type Link = (usize, Vec<usize>);
+        // The group a setup is at, and the setup.
+        type Strand = Option<(usize, crate::Prepared)>;
         type Chain<'a> = ((u64, [u64; 3]), &'a OperatingPoint, Vec<Link>);
         let mut chains: Vec<Chain> = Vec::new();
         for (g, (_, _, _, points)) in parts.iter().enumerate() {
@@ -1326,39 +1328,25 @@ fn models_csv(
         let mut n_done = 0;
         for (_, at, links) in &chains {
             let base = &parts[links[0].0];
-            let mut prep =
+            let prep =
                 crate::Prepared::new(&base.0, &base.1, at.mach, at.xyz_ref, at.xyz_ref).ok()?;
             let bordered = if fast && links.len() > 1 {
                 Some(prep.bordered(&moving).ok()?)
             } else {
                 None
             };
-            for (n, (g, here)) in links.iter().enumerate() {
+            // One link's rows on its setup.
+            let solve_link = |prep: &crate::Prepared, (g, here): &Link| {
                 let (edited, m, bound, points) = &parts[*g];
-                if n > 0 {
-                    let prev = &parts[links[n - 1].0].1;
-                    prep = match &bordered {
-                        Some(b) => prep.into_moved_fast(b, prev, edited, m),
-                        None => prep.into_moved(prev, edited, m),
-                    }
-                    .ok()?;
-                }
+                let changes = |j: usize| bound[j].1.iter().map(|x| x.to_bits());
+                let mut done: Vec<(usize, Result<Solution, SolveError>)> = Vec::new();
                 // One solve per design-change set: `solve_batch` takes one.
                 for &i in here {
-                    if results[*g][i].is_some() {
+                    if done.iter().any(|(j, _)| *j == i) {
                         continue;
                     }
-                    let set: Vec<usize> = here
-                        .iter()
-                        .copied()
-                        .filter(|&j| {
-                            results[*g][j].is_none()
-                                && bound[j]
-                                    .1
-                                    .iter()
-                                    .map(|x| x.to_bits())
-                                    .eq(bound[i].1.iter().map(|x| x.to_bits()))
-                        })
+                    let set: Vec<usize> = (here.iter().copied())
+                        .filter(|&j| changes(j).eq(changes(i)))
                         .collect();
                     let pts: Vec<OperatingPoint> = set.iter().map(|&j| points[j].clone()).collect();
                     // The fast path's unit velocities cost a few exact
@@ -1371,12 +1359,48 @@ fn models_csv(
                                 .map(|p| prep.solve(edited, m, p, &bound[i].1))
                                 .collect()
                         };
-                    for (j, r) in set.into_iter().zip(solved) {
-                        results[*g][j] = Some(r);
-                    }
+                    done.extend(set.into_iter().zip(solved));
+                }
+                done
+            };
+            let mut keep = |(g, here): &Link, done: Vec<(usize, _)>| {
+                for (j, r) in done {
+                    results[*g][j] = Some(r);
                 }
                 n_done += here.len();
                 progress(n_done, total);
+            };
+            let (first, rest) = links.split_first().expect("a chain has links");
+            keep(first, solve_link(&prep, first));
+            // T3438: with `fast` the chain goes on in several strands side by
+            // side, each moving a setup of its own, as most of a move runs on
+            // one thread. A setup's numbers do not depend on the one it was
+            // moved from, so neither do the rows on the count of strands.
+            let count = bordered.as_ref().map_or(1, |_| {
+                let threads = rayon::current_num_threads();
+                strands(rest.len(), prep.memory(), threads)
+            });
+            let mut strands: Vec<Strand> = vec![Some((first.0, prep)); count];
+            for links in rest.chunks(count) {
+                let done: Vec<Option<Vec<_>>> = (strands.par_iter_mut())
+                    .zip(links)
+                    .map(|(strand, link)| {
+                        let (prev, prep) = strand.take()?;
+                        let (edited, m, _, _) = &parts[link.0];
+                        let old = &parts[prev].1;
+                        let prep = match &bordered {
+                            Some(b) => prep.into_moved_fast(b, old, edited, m),
+                            None => prep.into_moved(old, edited, m),
+                        }
+                        .ok()?;
+                        let done = solve_link(&prep, link);
+                        *strand = Some((link.0, prep));
+                        Some(done)
+                    })
+                    .collect();
+                for (link, done) in links.iter().zip(done) {
+                    keep(link, done?);
+                }
             }
         }
         let out = parts
@@ -1690,6 +1714,20 @@ fn edited_model(
 /// because the fast path's unit velocities, built anew for every moved
 /// setup, cost about as much as three exact states (b737).
 pub const CHAIN_BATCH_MIN: usize = 4;
+
+/// The most bytes that the setups of a chain's strands may add to the first
+/// one's ([`strands`]): b737's velocities and AIC matrix are 126 MB.
+const STRANDS_MEMORY: usize = 512 << 20;
+
+/// In how many strands a chained fast geometry sweep takes the `links` after
+/// its first setup, which holds `memory` (T3438): one for each thread, where
+/// each has a few links to earn the copy of its matrices, and as many as
+/// [`STRANDS_MEMORY`] holds.
+fn strands(links: usize, memory: crate::exec::SetupMemory, threads: usize) -> usize {
+    let copy = memory.velocities + memory.aic;
+    let copies = STRANDS_MEMORY / copy.max(1);
+    threads.min(links / 3).min(copies.saturating_add(1)).max(1)
+}
 
 /// The fewest vortices with which a trimmed geometry sweep (T2831) moves one
 /// setup through all its geometries: setting up such a lattice (b737: 1505)
@@ -4863,4 +4901,33 @@ fn run_parsed(
     )
     .map_err(RunSweepError::Sweep)?;
     Ok((sweep, text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strands;
+    use crate::exec::SetupMemory;
+
+    /// The setup of a lattice of `n` vortices.
+    fn memory(n: usize) -> SetupMemory {
+        SetupMemory {
+            velocities: 48 * n * n,
+            aic: 8 * n * n,
+            lu: 8 * n * n,
+        }
+    }
+
+    #[test]
+    fn strands_need_links_threads_and_memory() {
+        // b737's 1505 vortices, on four threads.
+        for (links, count) in [(0, 1), (2, 1), (5, 1), (6, 2), (9, 3), (19, 4), (900, 4)] {
+            assert_eq!(strands(links, memory(1505), 4), count, "{links} links");
+        }
+        assert_eq!(strands(19, memory(1505), 1), 1);
+        // Four copies of it at most, and none of a lattice twice as fine.
+        assert_eq!(strands(900, memory(1505), 64), 5);
+        assert_eq!(strands(900, memory(3000), 64), 2);
+        assert_eq!(strands(900, memory(6020), 64), 1);
+        assert_eq!(strands(900, memory(0), 64), 64);
+    }
 }

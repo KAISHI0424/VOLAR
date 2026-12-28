@@ -84,14 +84,15 @@ const CASES: [Case; 12] = [
         "A,IV",
         2,
     ),
-    // Between two changes the roll is gone: one oscillation with the spiral.
+    // Between two changes the roll is gone: one oscillation with the spiral,
+    // whose own change is between the two rows (T3393).
     (
         "b737.avl",
         "--loop=p=",
         &["--control=aileron", "--degrees"],
         (0.0, 1.0, 2),
         "C,III",
-        3,
+        10,
     ),
     // Each place is a trim of its own.
     ("plane.avl", "--cg=", &[], (0.0, 0.5, 3), "B,I", 3),
@@ -109,7 +110,7 @@ fn level_of(v: &Value, name: &Value, row: usize) -> Option<String> {
 
 #[test]
 fn a_change_separates_two_levels() {
-    let (mut zeros, mut gone) = (0, 0);
+    let (mut zeros, mut gone, mut between) = (0, 0, 0);
     for (file, flag, extra, (from, to, count), levels, found) in CASES {
         let what = format!("{file} {flag}{from}:{to}:{count} {extra:?} {levels}");
         let json = |from: f64, to: f64, count: usize, more: &[&str]| -> Value {
@@ -153,6 +154,9 @@ fn a_change_separates_two_levels() {
         let at = |c: &Value| (c["value"].as_f64().unwrap() - from) / (to - from);
         assert!(changes.windows(2).all(|w| at(&w[0]) <= at(&w[1])), "{what}");
         let mut led = 0;
+        // A mode between two rows that is in neither.
+        let hidden = |c: &&Value| (0..count).all(|row| level_of(&v, &c["name"], row).is_none());
+        let hidden = changes.iter().filter(hidden).count();
         for (k, w) in values.windows(2).enumerate() {
             for name in [
                 "short_period",
@@ -179,9 +183,11 @@ fn a_change_separates_two_levels() {
                 assert_eq!(level, end, "{what}, row {k}: {name}");
             }
         }
-        assert_eq!(led, found, "{what}");
+        assert_eq!(led + hidden, found, "{what}");
+        between += hidden;
     }
-    assert_eq!((zeros, gone), (2, 1));
+    // The roll and the spiral of the b737 come back worse from being one motion.
+    assert_eq!((zeros, gone, between), (2, 2, 1));
 }
 
 /// The places are the same whatever rows they are between.
@@ -217,11 +223,12 @@ fn the_rows_do_not_matter() {
 
 /// T3392: the roll of the b737 is one oscillation with the spiral from a gain
 /// of 0.24 to 0.32 and comes back worse. Its changes are the same whether rows
-/// fall in between, and lead from level to level past such a row.
+/// fall in between, and lead from level to level past such a row. T3393: so are
+/// those of the other modes, which leave their level there and come back to it.
 #[test]
 fn a_mode_may_be_gone_in_a_row() {
     let names = ["roll", "spiral", "dutch_roll", "roll_spiral"];
-    let (mut few, mut gone) = (Vec::new(), 0);
+    let (mut few, mut gone, mut all) = (Vec::new(), 0, None);
     for count in 2..=21 {
         let sweep = format!("--loop=p=0:1:{count}");
         let control = "--control=aileron";
@@ -252,6 +259,20 @@ fn a_mode_may_be_gone_in_a_row() {
                 }
             }
             assert!(its.next().is_none());
+        }
+        let mut every: Vec<(String, f64)> = changes
+            .iter()
+            .map(|c| {
+                let of = ["name", "from", "to"].map(|key| c[key].as_str().unwrap());
+                (of.join(" "), c["value"].as_f64().unwrap())
+            })
+            .collect();
+        every.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(every.len(), 10, "{count} rows: {every:?}");
+        let first = all.get_or_insert_with(|| every.clone());
+        for (a, b) in first.iter().zip(&every) {
+            assert_eq!(a.0, b.0, "{count} rows");
+            assert!((a.1 - b.1).abs() <= 1e-9, "{count} rows: {a:?} {b:?}");
         }
         let roll = changes.iter().filter(|c| c["name"] == "roll");
         let roll: Vec<(&Value, &Value, f64)> = roll
@@ -388,6 +409,29 @@ fn known_changes_are_found() {
         (1.0 + off, Phugoid, Two, One),
     ];
     near(&search(&[0.0, 1.0, 3.0], &dip, &|_| 0.5), &both);
+    // T3393: or where the short period's changes are looked for there. Whichever
+    // of the two is searched first.
+    let among = [
+        (0.65, ShortPeriod, Worse, Three),
+        (0.7, ShortPeriod, Three, Two),
+        (1.0 - off, Phugoid, One, Two),
+        (0.8, ShortPeriod, Two, One),
+        (1.0 + off, Phugoid, Two, One),
+    ];
+    near(&search(&[0.0, 1.4], &dip, &|x| x - 0.5), &among);
+    assert!(solves.get() < 150, "{} systems", solves.get());
+    // Its other way about: the short period dips, the phugoid changes.
+    let short = |x: f64| 0.27 + (x - 1.0) * (x - 1.0);
+    let off = 0.03_f64.sqrt();
+    let among = [
+        (0.94, Phugoid, Two, One),
+        (1.0 - off, ShortPeriod, One, Two),
+        (1.0 + off, ShortPeriod, Two, One),
+    ];
+    let got = search(&[0.3, 1.7], &|x| 0.04 + 0.05 * (x - 0.94), &short);
+    let mut among = among.to_vec();
+    among.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near(&got, &among);
     // One value, and none.
     near(&search(&[1.0], &dip, &|_| 0.5), &[]);
     near(&search(&[], &dip, &|_| 0.5), &[]);

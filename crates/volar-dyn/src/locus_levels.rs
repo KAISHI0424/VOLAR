@@ -24,6 +24,7 @@ pub struct LevelChange {
 }
 
 /// The modes of the system at one value.
+#[derive(Clone)]
 struct Probe {
     x: f64,
     modes: Vec<(ModeInfo, Level)>,
@@ -39,6 +40,95 @@ impl Probe {
 
     fn level(&self, name: ModeName) -> Option<Level> {
         self.mode(name).map(|m| m.1)
+    }
+}
+
+/// Two neighbouring values of the sweep and those looked at between them.
+struct Interval {
+    /// In the sweep's order.
+    probes: Vec<Probe>,
+    /// The places between two of them that are not narrowed down any more, by
+    /// the value before.
+    narrowed: Vec<f64>,
+}
+
+impl Interval {
+    fn of(first: &Probe, last: &Probe) -> Self {
+        Self {
+            probes: vec![first.clone(), last.clone()],
+            narrowed: Vec::new(),
+        }
+    }
+
+    /// The modes' names, in the order they come in.
+    fn names(&self) -> Vec<ModeName> {
+        let mut names = Vec::new();
+        for (info, _) in self.probes.iter().flat_map(|p| &p.modes) {
+            if !names.contains(&info.name) {
+                names.push(info.name);
+            }
+        }
+        names
+    }
+
+    fn whole(&self) -> f64 {
+        self.probes[self.probes.len() - 1].x - self.probes[0].x
+    }
+
+    /// Whether the place between probe `k` and the next is narrow enough.
+    fn settled(&self, k: usize) -> bool {
+        let (a, b) = (self.probes[k].x, self.probes[k + 1].x);
+        (b - a).abs() <= 1e-12 * self.whole().abs() || self.narrowed.contains(&a)
+    }
+
+    /// The first probe after which the mode `name` has another level at the
+    /// next one, with a place between them still to be narrowed down. Where it
+    /// is gone at one of the two the place counts if it came with another level
+    /// than it left with (`had` before the interval), or if the interval's
+    /// two ends differ.
+    fn unsettled(&self, name: ModeName, had: Option<Level>) -> Option<usize> {
+        let level: Vec<Option<Level>> = self.probes.iter().map(|p| p.level(name)).collect();
+        let ends = level[0] != level[level.len() - 1];
+        let other = |a: Option<Level>, b: Option<Level>| a.is_some() && a != b;
+        let differ = |k: usize| match (level[k], level[k + 1]) {
+            (a, b) if a == b => false,
+            (Some(_), Some(_)) => true,
+            (None, to) => ends || other(level[..k].iter().rev().find_map(|l| *l).or(had), to),
+            (from, None) => ends || other(level[k + 1..].iter().find_map(|l| *l), from),
+        };
+        (0..level.len() - 1).find(|&k| differ(k) && !self.settled(k))
+    }
+
+    /// Narrows the place after probe `k` down to where the mode `name` leaves
+    /// the level it has there; every system looked at joins the probes.
+    fn narrow(
+        &mut self,
+        name: ModeName,
+        mut k: usize,
+        judge: impl Fn(&ModeInfo) -> Level,
+        look: impl Fn(f64) -> Result<Probe, LocusError>,
+    ) -> Result<(), LocusError> {
+        let (whole, start) = (self.whole(), self.probes[k].level(name));
+        for step in 0.. {
+            let (a, b) = (&self.probes[k], &self.probes[k + 1]);
+            let width = b.x - a.x;
+            if self.settled(k) {
+                break;
+            }
+            let both = a.mode(name).zip(b.mode(name));
+            let meets = both.and_then(|(a, b)| expected(&a.0, &b.0, &judge));
+            let least = 0.5e-12 * (whole / width).abs();
+            let x = a.x + next_look(meets, step, least) * width;
+            if x == a.x || x == b.x {
+                self.narrowed.push(a.x);
+                break;
+            }
+            let probe = look(x)?;
+            let same = probe.level(name) == start;
+            self.probes.insert(k + 1, probe);
+            k += usize::from(same);
+        }
+        Ok(())
     }
 }
 
@@ -88,9 +178,10 @@ fn expected(a: &ModeInfo, b: &ModeInfo, level: impl Fn(&ModeInfo) -> Level) -> O
 /// dozen systems. `system_at` gives the system at a value, its matrix and its
 /// inputs. A mode is judged by its name, as in `volar locus --levels`; of
 /// several of one name the worst level counts. Between two values at which a
-/// mode has one level nothing is looked for: two changes there that undo each
-/// other stay unseen, and need a finer sweep, and so does a mode that neither of
-/// them has. A mode that is gone for a while (a roll that is one oscillation
+/// mode has one level only the systems of the other modes' searches show whether
+/// it leaves it and comes back (T3393), and whether there is a
+/// mode in between that neither value has: what none of those systems falls on
+/// stays unseen, and needs a finer sweep. A mode that is gone for a while (a roll that is one oscillation
 /// with the spiral) and comes back with another level changes it where it comes
 /// back, whether or not one of `values` falls where it is gone (T3392).
 ///
@@ -133,69 +224,43 @@ pub fn level_changes<S: Into<RowSystem>>(
             let (system, p) = system_at(x)?;
             Ok(probe(x, &system.into(), &p, every.is_some())?.0)
         };
-        let whole = last.x - first.x;
-        let mut names: Vec<ModeName> = Vec::new();
-        for (info, _) in first.modes.iter().chain(&last.modes) {
-            if !names.contains(&info.name) {
-                names.push(info.name);
-            }
+        let mut between = Interval::of(first, last);
+        let had = |name| last_had.iter().find(|l| l.0 == name).map(|l| l.1);
+        // The systems of each mode's search serve the others, so that a mode is
+        // looked at again until none has a change left to narrow down (T3393).
+        let mut searched = Vec::new();
+        while let Some((name, at)) = (between.names().into_iter())
+            .filter(|name| searched.iter().filter(|n| *n == name).count() < MOST_CROSSINGS)
+            .find_map(|name| Some((name, between.unsettled(name, had(name))?)))
+        {
+            searched.push(name);
+            between.narrow(name, at, judge, look)?;
         }
         let mut here = Vec::new();
-        for name in names {
-            let end = last.level(name);
-            // Past the place of a change the search goes on from `past`.
-            let mut past: Option<Probe> = None;
-            let at = last_had.iter().position(|(n, _)| *n == name);
-            let mut had = first.level(name).or(at.map(|k| last_had[k].1));
-            for _ in 0..MOST_CROSSINGS {
-                let mut lo = past.take();
-                let start = lo.as_ref().unwrap_or(first).level(name);
-                if start == end {
-                    break;
+        for name in between.names() {
+            let at = last_had.iter().position(|l| l.0 == name);
+            let mut level = at.map(|k| last_had[k].1);
+            for (k, probe) in between.probes.iter().enumerate() {
+                let Some(to) = probe.level(name) else {
+                    continue;
+                };
+                if let Some(from) = level.filter(|from| *from != to)
+                    && k > 0
+                    && between.settled(k - 1)
+                {
+                    here.push(LevelChange {
+                        value: probe.x,
+                        name,
+                        from,
+                        to,
+                    });
                 }
-                let mut hi: Option<Probe> = None;
-                for step in 0.. {
-                    let (a, b) = (lo.as_ref().unwrap_or(first), hi.as_ref().unwrap_or(last));
-                    let width = b.x - a.x;
-                    if width.abs() <= 1e-12 * whole.abs() {
-                        break;
-                    }
-                    let both = a.mode(name).zip(b.mode(name));
-                    let meets = both.and_then(|(a, b)| expected(&a.0, &b.0, judge));
-                    let least = 0.5e-12 * (whole / width).abs();
-                    let x = a.x + next_look(meets, step, least) * width;
-                    if x == a.x || x == b.x {
-                        break;
-                    }
-                    let probe = look(x)?;
-                    if probe.level(name) == start {
-                        lo = Some(probe);
-                    } else {
-                        hi = Some(probe);
-                    }
-                }
-                let next = hi.as_ref().unwrap_or(last);
-                if let Some(to) = next.level(name) {
-                    if let Some(from) = had.filter(|from| *from != to) {
-                        here.push(LevelChange {
-                            value: next.x,
-                            name,
-                            from,
-                            to,
-                        });
-                    }
-                    had = Some(to);
-                }
-                match hi {
-                    Some(probe) => past = Some(probe),
-                    None => break,
-                }
+                level = Some(to);
             }
-            if let Some(level) = end.or(had) {
-                match at {
-                    Some(k) => last_had[k].1 = level,
-                    None => last_had.push((name, level)),
-                }
+            let Some(level) = level else { continue };
+            match at {
+                Some(k) => last_had[k].1 = level,
+                None => last_had.push((name, level)),
             }
         }
         here.sort_by(|a: &LevelChange, b| {

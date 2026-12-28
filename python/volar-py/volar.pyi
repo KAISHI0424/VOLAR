@@ -1292,6 +1292,7 @@ class Prepared:
         kappa: Optional[float] = None,
         damping: Literal[False] = False,
         autorotation: Literal[False] = False,
+        cm_zero: None = None,
     ) -> _Stall: ...
     @overload
     def stall(
@@ -1306,6 +1307,7 @@ class Prepared:
         kappa: Optional[float] = None,
         damping: bool,
         autorotation: bool = False,
+        cm_zero: Optional[str] = None,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1320,6 +1322,22 @@ class Prepared:
         kappa: Optional[float] = None,
         damping: bool = False,
         autorotation: bool,
+        cm_zero: Optional[str] = None,
+    ) -> dict[str, Any]: ...
+    @overload
+    def stall(
+        self,
+        alpha: Union[float, Sequence[float], _Floats],
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
+        damping: bool = False,
+        autorotation: bool = False,
+        cm_zero: str,
     ) -> dict[str, Any]: ...
     @overload
     def trim(
@@ -2087,6 +2105,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     damping: Literal[False] = False,
     autorotation: Literal[False] = False,
+    cm_zero: None = None,
 ) -> _StallPolar: ...
 @overload
 def stall_polar(
@@ -2104,6 +2123,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     damping: bool,
     autorotation: bool = False,
+    cm_zero: Optional[str] = None,
 ) -> dict[str, Any]: ...
 @overload
 def stall_polar(
@@ -2121,6 +2141,25 @@ def stall_polar(
     trim_with_polars: bool = False,
     damping: bool = False,
     autorotation: bool,
+    cm_zero: Optional[str] = None,
+) -> dict[str, Any]: ...
+@overload
+def stall_polar(
+    path: _Path,
+    alpha: Union[float, Sequence[float], _Floats],
+    case: int = 1,
+    *,
+    polars: Optional[_Path] = None,
+    mach: Optional[float] = None,
+    beta: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+    trim_with_polars: bool = False,
+    damping: bool = False,
+    autorotation: bool = False,
+    cm_zero: str,
 ) -> dict[str, Any]: ...
 # With several deflections of one control: a row for each, under its name.
 @overload
@@ -2137,6 +2176,7 @@ def stall_polar(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     trim_with_polars: bool = False,
+    cm_zero: Optional[str] = None,
 ) -> dict[str, Any]: ...
 @overload
 def modes(

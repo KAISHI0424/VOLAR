@@ -2837,6 +2837,32 @@ fn stall_output() {
     let sides = bad["points"][1]["autorotation"].as_object_mut().unwrap();
     sides.remove("right").unwrap();
     assert!(check_against(&bad, &s).is_some());
+    // T3448: the two keys of --cm-zero, also with several deflections.
+    let trimmed = |more: &[&str]| {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["stall", "test.avl", "--polars", "stall.polars", "--json"])
+            .args(["--alpha", "0,60", "--cm-zero", "elevator"])
+            .args(more)
+            .output()
+            .unwrap();
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(check_against(&v, &s), None);
+        assert_eq!(v["cm_zero"], "elevator");
+        v
+    };
+    let held = trimmed(&[]);
+    assert!(held["points"][0]["trim"].is_number());
+    assert!(held["points"][1]["trim"].is_null() && held["points"][1]["CL"].is_null());
+    let mut bad = held.clone();
+    bad["points"][0]["trim"] = json!("1");
+    assert!(check_against(&bad, &s).is_some());
+    let mut bad = held.clone();
+    bad["cm_zero"] = json!(3);
+    assert!(check_against(&bad, &s).is_some());
+    let held = trimmed(&["--control=flap=0,5"]);
+    assert!(held["deflections"][1]["points"][0]["trim"].is_number());
     // T3049: several deflections of a control, one of them outside its flap
     // table.
     let wing = workspace_root().join("tests/data/flap-tables");

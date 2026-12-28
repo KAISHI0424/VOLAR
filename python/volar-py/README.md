@@ -103,6 +103,9 @@ rate p'b/2V that a dropped wing settles at past stall, `p'b/2V_right` and
 `p'b/2V_left`, and the rate from which such a roll drives itself, `from_right`
 and `from_left`, NaN where every roll dies out, and `autorotation_from`, the
 least angle from which on every angle given has such a rate (or None).
+`cm_zero="elevator"` has the elevator hold the pitching moment at zero at every
+angle, so that `CLmax` is a lift the airplane can hold; its deflections
+(degrees) are `trim(elevator)`.
 
 When a run case can't be trimmed, AVL's reason (`Cannot trim.  Alpha too
 large.  a = ...` or `Trim convergence failed`) comes back like this:
@@ -347,7 +350,8 @@ controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's,
 and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
 `trim_with_polars=True` trims the run case with the polars here as well, and
 `damping=True` adds `volar stall --damping`'s columns `Clp` and `Cl_d(NAME)`,
-`autorotation=True` those of `--autorotation`.
+`autorotation=True` those of `--autorotation`, and `cm_zero="elevator"` the
+column `trim(elevator)` of `--cm-zero elevator`, which holds `Cm` at zero.
 With several deflections of one control, `controls={"flap": [0, 10, 20]}`, each
 row is a deflection: the largest lift `CLmax` and its angle `alpha_CLmax`, the
 angle `alpha_stall` where stall starts and the `strip` it starts on, as `volar

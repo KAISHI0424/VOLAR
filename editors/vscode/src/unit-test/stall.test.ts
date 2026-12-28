@@ -138,18 +138,191 @@ test("T3009: the labels, and the numbers beside the mouse", async () => {
   const ring = Number(/<circle class="peak" cx="[^"]+" cy="([^"]+)"/.exec(svg)?.[1]);
   assert.ok(Number(lx) - 3.1 * "largest CL 1.282 at 10 deg".length > line, `${lx}, ${line}`);
   assert.ok(Number(ly) - 12 > ring + 6, `${ly}, ${ring}`);
-  // In a narrow panel the largest lift's label stays inside the plot, and the strip goes from the other.
+  // Without room for the strip it goes; in a narrow panel both are in fewer words (T3439), inside the plot.
+  const less = s.stallSvg(curve, { width: 480, height: 300 }).svg as string;
+  assert.ok(less.includes(">stall starts at 9.746 deg<") && less.includes(">largest CL 1.282 at 10 deg<"));
   const thin = s.stallSvg(curve, { width: 320, height: 300 });
   const label = /<text class="peak-text" x="([^"]+)"[^>]* text-anchor="middle">([^<]*)</.exec(thin.svg);
-  assert.ok(label && label[2] === "largest CL 1.282 at 10 deg");
+  assert.ok(label && label[2] === "CL 1.282 at 10 deg");
   const half = 3.1 * label[2].length;
   assert.ok(Number(label[1]) - half >= thin.areas[0].box.left - 0.01, label[1]);
   assert.ok(Number(label[1]) + half <= thin.areas[0].box.right + 0.01, label[1]);
-  assert.match(thin.svg, />stall starts at 9\.746 deg</);
+  assert.match(thin.svg, />stall at 9\.746 deg</);
   // The label of a stall in the plot's right half is left of its line.
   const late = s.stallSvg({ ...curve, onset: { alpha: 19, at: "" } }, SIZE).svg as string;
   assert.match(late, /<text class="onset-text"[^>]* text-anchor="end">stall starts at 19 deg<\/text>/);
   assert.doesNotMatch(/<text class="onset-text"[^>]*>/.exec(svg)?.[0] ?? "", /anchor/);
+});
+
+test("T3433, T3439: the three labels are clear of the lines and of one another, in wide and narrow panels", async () => {
+  const s = await media("stall.js");
+  type Box = { left: number; right: number; top: number; bottom: number };
+  const dropped = JSON.parse(
+    fs.readFileSync(path.resolve(ROOT, "../../tests/data/plots/dropped-wing/stall.json"), "utf8"),
+  );
+  for (const [name, answer] of [
+    ["test", result()],
+    ["dropped-wing", dropped],
+  ]) {
+    const curve = s.stallCurve(answer);
+    for (const roll of name === "test" ? [null] : [null, s.SPINS.right]) {
+      for (const width of [280, 320, 360, 480, 720, 1200]) {
+        const what = `${name}, ${roll}, ${width}`;
+        const { svg, areas } = s.stallSvg(curve, { width, height: 500 }, s.stallAxes(curve), roll);
+        const labels = [
+          ...svg.matchAll(/<text class="(peak|onset|rolls)-text" x="([^"]+)" y="([^"]+)"([^>]*)>([^<]*)</g),
+        ].map(([, name, x, y, anchor, words]) => {
+          const half = (6.2 * words.length) / 2;
+          const to = anchor === "" ? half : anchor.includes("end") ? -half : 0;
+          return { name, words, box: s.labelBox({ x: Number(x) + to, y: Number(y) }, 2 * half) as Box };
+        });
+        assert.deepStrictEqual(
+          labels.map((l) => l.name),
+          roll === null ? ["onset", "peak"] : ["onset", "rolls", "peak"],
+        );
+        const full: Record<string, string> = {
+          peak: s.peakText(curve.peak),
+          onset: s.onsetText({ ...curve.onset, at: "" }),
+          rolls: roll === null ? "" : s.rollsText(curve.rollsFrom),
+        };
+        const few: Record<string, string> = {
+          peak: s.SHORT.peak(curve.peak),
+          onset: s.SHORT.onset(curve.onset),
+          rolls: roll === null ? "" : s.SHORT.rolls(curve.rollsFrom),
+        };
+        const plot = areas[0].box as Box;
+        const [, cx, cy] = (/<circle class="peak" cx="([^"]+)" cy="([^"]+)"/.exec(svg) ?? []).map(Number);
+        const ring = { left: cx - 6, right: cx + 6, top: cy - 6, bottom: cy + 6 };
+        const apart = (a: Box, b: Box) =>
+          a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+        for (const [k, { name, words, box }] of labels.entries()) {
+          const of = `${what}: ${words}`;
+          assert.ok(box.left >= plot.left - 0.01 && box.right <= plot.right + 0.01, of);
+          assert.ok(box.top >= plot.top && box.bottom <= plot.bottom, of);
+          assert.ok(apart(box, ring), of);
+          assert.ok(
+            labels.slice(k + 1).every((l) => apart(box, l.box)),
+            of,
+          );
+          // All of the words where there is width for them.
+          assert.ok(words.startsWith(full[name]) || (width < 720 && words === few[name]), of);
+        }
+        for (const cls of ["stall", "lattice"]) {
+          // The second path of the class: the first is the key's.
+          const d = [...svg.matchAll(new RegExp(`<path class="${cls}" d="([^"]+)"`, "g"))][1][1] as string;
+          const at = d.split(/[ML] /).filter((p) => p !== "");
+          const points = at.map((p) => p.trim().split(" ").map(Number));
+          assert.strictEqual(points.length, curve.points.length);
+          for (const [i, p] of points.entries()) {
+            for (const { box, words } of labels) {
+              assert.ok(i === 0 || !s.crosses(points[i - 1], p, box), `${what}: ${cls} ${i} ${words}`);
+            }
+          }
+        }
+        // Clear of the upright lines too but in the narrowest panels.
+        for (const [, at] of svg.matchAll(/<path class="(?:onset|rolls-from)" d="M ([\d.]+) /g)) {
+          for (const { box, words } of labels) {
+            const clear = Number(at) <= box.left + 0.01 || Number(at) >= box.right - 0.01;
+            assert.ok(width < 360 || clear, `${what}: ${at} ${words}`);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("T3443: every text of the picture ends inside it, and the keys have a line of their own, in wide and narrow panels", async () => {
+  const s = await media("stall.js");
+  const answer = JSON.parse(
+    fs.readFileSync(path.resolve(ROOT, "../../tests/data/plots/dropped-wing/stall.json"), "utf8"),
+  );
+  // A wing whose roll drives itself in the middle has the shades' words too.
+  const driven = {
+    ...answer,
+    points: answer.points.map((p: object, k: number) => ({ ...p, Clp: k === 5 ? 0.1 : -0.5 })),
+  };
+  const lines = new Set<number>();
+  for (const [name, from] of Object.entries({ answer, driven })) {
+    const curve = s.stallCurve(from);
+    for (const roll of [null, ...(s.rolls(curve) as string[])]) {
+      for (const width of [280, 320, 360, 480, 720, 1200]) {
+        const what = `${name}, ${roll}, ${width}`;
+        const { svg, areas } = s.stallSvg(curve, { width, height: 500 }, s.stallAxes(curve), roll);
+        const names = [...svg.matchAll(/<text class="name" x="([^"]+)" y="([^"]+)">([^<]*)</g)].map((m) => ({
+          left: Number(m[1]) - 30,
+          right: Number(m[1]) + 6.2 * m[3].length,
+          y: Number(m[2]),
+          words: m[3] as string,
+        }));
+        const spun = Object.values(s.SPINS).includes(roll);
+        const shaded = name === "driven" && roll !== null;
+        const words = names.map((n) => n.words);
+        assert.strictEqual(words.length, 2 + (spun ? 2 : 0) + (shaded ? 1 : 0), what);
+        assert.strictEqual(
+          words.some((w) => w.endsWith("drives itself (Clp above 0)")),
+          shaded,
+          what,
+        );
+        assert.strictEqual(words.includes("settles at") && words.includes("driven from"), spun, what);
+        for (const [k, n] of names.entries()) {
+          assert.ok(n.left >= 0 && n.right <= width, `${what}: ${n.words} ${n.right}`);
+          for (const o of names.slice(k + 1)) {
+            const apart = Math.abs(n.y - o.y) >= 16 || n.right <= o.left || o.right <= n.left;
+            assert.ok(apart, `${what}: ${n.words}, ${o.words}`);
+          }
+        }
+        if (roll === null) {
+          continue;
+        }
+        // The lower plot's key is between the plots, clear of the angles' marks.
+        const [upper, lower] = areas.map((a: { box: { top: number; bottom: number } }) => a.box);
+        const own = names.filter((n) => n.y > upper.bottom);
+        assert.strictEqual(own.length, names.length - 2, what);
+        assert.ok(
+          own.every((n) => n.y - 11 > upper.bottom && n.y + 4 < lower.top),
+          what,
+        );
+        assert.ok(lower.bottom - lower.top > 100, what);
+        lines.add(new Set(own.map((n) => n.y)).size);
+      }
+    }
+  }
+  assert.deepStrictEqual([...lines].sort(), [0, 1, 2]);
+});
+
+test("T3433: a label's place is the wanted one, else the nearest free one, else none", async () => {
+  const s = await media("stall.js");
+  const plot = { left: 0, right: 200, top: 0, bottom: 100 };
+  const want = { x: 100, y: 50 };
+  const at = (lines: number[][][], others: object[] = [], width = 40) => {
+    const spot = s.labelSpot(want, width, plot, lines, others);
+    return spot === null ? null : [spot.x, spot.y];
+  };
+  assert.deepStrictEqual(at([]), [100, 50]);
+  // A level line just touching the box's lower edge leaves it; one through it moves it a little down.
+  const level = (y: number) => [
+    [0, y],
+    [200, y],
+  ];
+  assert.deepStrictEqual(at([level(54)]), [100, 50]);
+  const moved = at([level(45)]);
+  assert.ok(
+    moved !== null && moved[1] - 11 >= 45 && moved[1] < 45 + 11 + 6 && Math.abs(moved[0] - 100) <= 3,
+    `${moved}`,
+  );
+  // Another label in the way, and a plot full of lines.
+  const beside = at([], [{ left: 90, right: 200, top: 0, bottom: 100 }]);
+  assert.ok(beside !== null && beside[0] + 20 <= 90 && beside[0] + 20 > 84, `${beside}`);
+  assert.strictEqual(at([10, 20, 30, 40, 50, 60, 70, 80, 90].map(level)), null);
+  // A wide label is moved into the plot.
+  assert.deepStrictEqual(at([], [], 200), [100, 50]);
+  assert.deepStrictEqual(s.labelSpot({ x: 190, y: 50 }, 40, plot, [], []).x, 180);
+  // A line that ends before the box, one inside it, and one along its edge.
+  const box = { left: 10, right: 20, top: 10, bottom: 20 };
+  assert.ok(!s.crosses([0, 15], [9, 15], box));
+  assert.ok(s.crosses([12, 12], [13, 14], box));
+  assert.ok(!s.crosses([0, 10], [30, 10], box));
+  assert.ok(!s.crosses([0, 15], [15, 30], box) && s.crosses([0, 15], [30, 16], box));
 });
 
 test("T3009: a state without a solution, and one off the branch", async () => {

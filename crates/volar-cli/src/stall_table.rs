@@ -13,8 +13,8 @@ use volar_aero::autorotation::{AutorotationSearch, autorotation, roll_damping};
 use volar_aero::camber::{camber_moment, control_moment};
 use volar_aero::compress::{StripCritical, strip_critical_rows};
 use volar_aero::decamber::{
-    DecamberOptions, Decambered, StallOnset, StallSweep, StateVariable, StripCamber, StripSection,
-    stall_margins, stall_onset, stall_sweep, state_derivative,
+    DecamberOptions, Decambered, HeldMoment, StallOnset, StallSweep, StateVariable, StripCamber,
+    StripSection, stall_margins, stall_onset, stall_sweep, stall_sweep_held, state_derivative,
 };
 use volar_aero::polar::{SpanPolars, strip_weights};
 use volar_aero::side_flaps::SideFlap;
@@ -51,13 +51,34 @@ pub fn control_column(name: &str) -> String {
 /// which the roll drives itself.
 pub const AUTOROTATION: &str = "p'b/2V_right,from_right,p'b/2V_left,from_left";
 
-/// What of the airplane's roll a table has at every angle.
+/// The column with `--cm-zero` (T3448), before the others that may precede the
+/// message: the deflection (degrees) of the control `name` at each angle, named
+/// as a sweep's.
+#[must_use]
+pub fn trim_column(name: &str) -> String {
+    format!("trim({name})")
+}
+
+/// What a table has at every angle besides the lift curve.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct RollWanted {
+pub struct StallWanted {
     /// The roll damping and the controls' rolling moments (T3010).
     pub damping: bool,
     /// The steady roll rates a dropped wing settles at (T3382).
     pub autorotation: bool,
+    /// The control (from 0) that holds the pitching moment at zero at every
+    /// angle instead of staying at the state's deflection (T3448).
+    pub cm_zero: Option<usize>,
+}
+
+/// The control that holds the pitching moment at zero over a sweep (T3448).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trimmed {
+    /// Its name.
+    pub control: String,
+    /// Its deflection (degrees) at each state; `None` for a state that did not
+    /// solve.
+    pub deflections: Vec<Option<f64>>,
 }
 
 /// The rolling moment's derivatives at a decambered state (T3010), in AVL's
@@ -109,7 +130,8 @@ pub struct StallTable {
     /// solved.
     pub clmax: Option<(f64, f64)>,
     /// The lattice's own lift coefficient at each angle, as `cl`: the
-    /// solve's `CLff`.
+    /// solve's `CLff`. With `trimmed` at its deflection, or at the state's
+    /// own where it did not solve.
     pub lattice: Vec<f64>,
     /// Every strip's profile drag coefficient at each state (T2736): its
     /// polar's at the angle its section sees, or its `CDCL`'s at its lift
@@ -134,6 +156,8 @@ pub struct StallTable {
     /// dropped and with the left, when asked for (T3382); `None` for a state
     /// that did not solve.
     pub spins: Option<Vec<Option<[AutorotationSearch; 2]>>>,
+    /// The control that holds [`Self::cm`] at zero, when asked for.
+    pub trimmed: Option<Trimmed>,
 }
 
 /// The strips' rolling moment, now the library's (T3381).
@@ -198,11 +222,12 @@ pub(crate) fn csv_cell(text: &str) -> String {
 /// [`DecamberOptions::follow`]. The design variables are zero, or those
 /// `prep` has built in ([`Prepared::twisted`]). `wanted` adds the rolling
 /// moment's derivatives (T3010) and the steady roll rates (T3382) at every
-/// state.
+/// state, and may have a control hold the pitching moment at zero (T3448).
 ///
 /// # Errors
 /// The message of polars that give a strip no lift curve, of a deflection
-/// outside its flap table, or of `wanted` for half an airplane (`iYsym`).
+/// outside its flap table, of a roll in `wanted` for half an airplane
+/// (`iYsym`), or of a control to trim with that has a flap table.
 pub fn stall_table(
     prep: &Prepared,
     (file, mesh): (&AvlFile, &Mesh),
@@ -210,13 +235,13 @@ pub fn stall_table(
     reynolds: &[f64],
     point: &OperatingPoint,
     alphas: &[f64],
-    wanted: RollWanted,
+    wanted: StallWanted,
 ) -> Result<StallTable, String> {
     let what = match wanted {
-        RollWanted { damping: true, .. } => "the roll damping",
+        StallWanted { damping: true, .. } => "the roll damping",
         _ => "autorotation",
     };
-    if wanted != RollWanted::default() && file.header.iysym != 0 {
+    if (wanted.damping || wanted.autorotation) && file.header.iysym != 0 {
         return Err(format!(
             "{what} needs both halves of the airplane, and the file has one and its image \
              (iYsym {})",
@@ -230,24 +255,87 @@ pub fn stall_table(
         follow: true,
         ..DecamberOptions::default()
     };
-    let sweep = stall_sweep(prep, mesh, &camber, point, alphas, &sections, opts);
+    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
+    // T3184: a polar is of its section as drawn, so a deflected control adds
+    // the lattice's own moment, but for one whose flap table the strips read;
+    // a strip without a polar keeps its camber's too.
+    let beta = (1.0 - point.mach * point.mach).sqrt();
+    let cambers: Vec<f64> = (0..mesh.strips.len())
+        .map(|j| match &sections[j] {
+            Some(_) => 0.0,
+            None => camber_moment(mesh, j, beta),
+        })
+        .collect();
+    // The pitching moment of a state's strips with their profile drag `cd`.
+    let pitch = |at: &OperatingPoint, d: &Decambered, cd: &[Option<f64>]| {
+        let induced = strip_induced_drag((file, mesh), &d.cl, at.mach);
+        let drag = induced.iter().zip(cd).map(|(i, cd)| i + cd.unwrap_or(0.0));
+        let drag: Vec<f64> = drag.collect();
+        let mut delcon = at.delcon.clone();
+        for flap in polars.1 {
+            delcon[flap.control] = 0.0;
+        }
+        let own = strip_moment(&sections, d);
+        let own = own.iter().zip(&cambers).enumerate();
+        let own: Vec<f64> = own
+            .map(|(j, (own, camber))| own + (camber + control_moment(mesh, j, beta, &delcon)))
+            .collect();
+        let of = (&d.cl[..], &drag[..], &own[..]);
+        airplane_pitch((file, mesh), of, at.alpha, at.xyz_ref)
+    };
     let tolerance = ONSET_TOLERANCE.to_radians();
-    let onset = stall_onset(
-        prep, mesh, &camber, point, &sections, opts, &sweep, tolerance,
-    )
-    .map_err(|e| e.to_string());
-    let designs = vec![0.0; mesh.n_designs];
-    let lattice = alphas
-        .iter()
-        .map(|&alpha| {
-            let p = OperatingPoint {
+    let (sweep, onset, trimmed) = if let Some(control) = wanted.cm_zero {
+        let names = file.control_names();
+        if polars.1.iter().any(|f| f.control == control) {
+            return Err(format!(
+                "{} has a flap table in the side file, whose polars change with the deflection: it \
+                 can't hold the pitching moment at zero",
+                names[control]
+            ));
+        }
+        let moment =
+            |at: &OperatingPoint, d: &Decambered| pitch(at, d, &strip_drag(&sections, &weights, d));
+        let held = HeldMoment {
+            control,
+            moment: &moment,
+        };
+        let found = stall_sweep_held(
+            prep, mesh, &camber, point, alphas, &sections, opts, &held, tolerance,
+        );
+        let trimmed = Trimmed {
+            control: names[control].to_string(),
+            deflections: found.deflections,
+        };
+        (found.sweep, found.onset, Some((control, trimmed)))
+    } else {
+        let sweep = stall_sweep(prep, mesh, &camber, point, alphas, &sections, opts);
+        let onset = stall_onset(
+            prep, mesh, &camber, point, &sections, opts, &sweep, tolerance,
+        );
+        (sweep, onset, None)
+    };
+    let onset = onset.map_err(|e| e.to_string());
+    // Each state with its own angle and trimmed deflection.
+    let states: Vec<OperatingPoint> = (alphas.iter().enumerate())
+        .map(|(k, &alpha)| {
+            let mut at = OperatingPoint {
                 alpha,
                 ..point.clone()
             };
-            airplane_lift((file, mesh), &prep.strip_cl0(mesh, &p, &designs))
+            if let Some((control, trimmed)) = &trimmed
+                && let Some(deflection) = trimmed.deflections[k]
+            {
+                at.delcon[*control] = deflection;
+            }
+            at
         })
         .collect();
-    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
+    let trimmed = trimmed.map(|(_, trimmed)| trimmed);
+    let designs = vec![0.0; mesh.n_designs];
+    let lattice = states
+        .iter()
+        .map(|p| airplane_lift((file, mesh), &prep.strip_cl0(mesh, p, &designs)))
+        .collect();
     let strip_cd: Vec<Vec<Option<f64>>> = sweep
         .points
         .iter()
@@ -262,37 +350,9 @@ pub fn stall_table(
         .iter()
         .map(|cd| (!cd.is_empty()).then(|| airplane_drag((file, mesh), cd)))
         .collect();
-    // T3184: a polar is of its section as drawn, so a deflected control adds
-    // the lattice's own moment, but for one whose flap table the strips read;
-    // a strip without a polar keeps its camber's too.
-    let beta = (1.0 - point.mach * point.mach).sqrt();
-    let mut delcon = point.delcon.clone();
-    for flap in polars.1 {
-        delcon[flap.control] = 0.0;
-    }
-    let kept: Vec<f64> = (0..mesh.strips.len())
-        .map(|j| {
-            let camber = match &sections[j] {
-                Some(_) => 0.0,
-                None => camber_moment(mesh, j, beta),
-            };
-            camber + control_moment(mesh, j, beta, &delcon)
-        })
-        .collect();
-    let cm = sweep
-        .points
-        .iter()
+    let cm = (sweep.points.iter().zip(&states))
         .zip(&strip_cd)
-        .map(|(p, cd)| {
-            let d = p.solution.as_ref().ok()?;
-            let induced = strip_induced_drag((file, mesh), &d.cl, point.mach);
-            let drag = induced.iter().zip(cd).map(|(i, cd)| i + cd.unwrap_or(0.0));
-            let drag: Vec<f64> = drag.collect();
-            let own = strip_moment(&sections, d);
-            let own: Vec<f64> = own.iter().zip(&kept).map(|(a, b)| a + b).collect();
-            let of = (&d.cl[..], &drag[..], &own[..]);
-            Some(airplane_pitch((file, mesh), of, p.alpha, point.xyz_ref))
-        })
+        .map(|((p, at), cd)| Some(pitch(at, p.solution.as_ref().ok()?, cd)))
         .collect();
     let cl: Vec<Option<f64>> = sweep
         .points
@@ -316,14 +376,10 @@ pub fn stall_table(
         let (without, controls): (Vec<usize>, Vec<usize>) =
             (0..mesh.n_controls).partition(|k| flapped(k));
         let named = |ks: &[usize]| ks.iter().map(|&k| names[k].to_string()).collect();
-        let states = sweep.points.iter().map(|p| {
+        let states = sweep.points.iter().zip(&states).map(|(p, at)| {
             let solution = p.solution.as_ref().ok()?;
-            let at = OperatingPoint {
-                alpha: p.alpha,
-                ..point.clone()
-            };
             let model = (file, mesh);
-            roll_derivatives(prep, model, &camber, &at, &sections, solution, &controls)
+            roll_derivatives(prep, model, &camber, at, &sections, solution, &controls)
         });
         RollTable {
             states: states.collect(),
@@ -334,16 +390,12 @@ pub fn stall_table(
     });
     // Each search starts from its own state, so they run side by side.
     let spins = wanted.autorotation.then(|| {
-        let states = sweep.points.par_iter().map(|p| {
+        let states = sweep.points.par_iter().zip(&states).map(|(p, at)| {
             let solution = p.solution.as_ref().ok()?;
-            let at = OperatingPoint {
-                alpha: p.alpha,
-                ..point.clone()
-            };
             let model = (file, mesh);
-            Some([true, false].map(|right| {
-                autorotation(prep, model, &camber, &at, &sections, solution, opts, right)
-            }))
+            let to =
+                |right| autorotation(prep, model, &camber, at, &sections, solution, opts, right);
+            Some(rayon::join(|| to(true), || to(false)).into())
         });
         states.collect()
     });
@@ -361,6 +413,7 @@ pub fn stall_table(
         onset,
         roll,
         spins,
+        trimmed,
     })
 }
 
@@ -416,8 +469,8 @@ impl StallTable {
     /// lattice's own, the strips' profile drag `CDvis` and pitching moment `Cm`, how many strips are
     /// stalled, whether the state continues the branch of the one before (`yes`, or `no` for the nearest solution
     /// found), and the message of a state that did not solve, whose other
-    /// cells are empty but for the lattice's lift. The columns of
-    /// [`Self::roll`] and then [`AUTOROTATION`] come before the message; a
+    /// cells are empty but for the lattice's lift. [`trim_column`] with
+    /// [`Self::trimmed`], the columns of [`Self::roll`] and then [`AUTOROTATION`] come before the message; a
     /// side whose rolls all die out has empty cells, and one whose steady
     /// roll was not found only the rate from which it is driven.
     #[must_use]
@@ -427,11 +480,18 @@ impl StallTable {
             std::iter::once(DAMPING.to_string()).chain(controls)
         });
         let names = names.chain(self.spins.iter().map(|_| AUTOROTATION.to_string()));
+        let trim = self.trimmed.iter();
+        let names = trim
+            .map(|t| csv_cell(&trim_column(&t.control)))
+            .chain(names);
         let more: String = names.map(|n| format!("{n},")).collect();
         let (start, message) = HEADER.split_at(HEADER.len() - "message".len());
         let mut out = format!("{start}{more}{message}\n");
         for (k, (p, alpha)) in self.sweep.points.iter().zip(alphas).enumerate() {
+            let cell = |x: Option<f64>| x.map_or(String::new(), |x| x.to_string());
             let lattice = self.lattice[k];
+            let trim = self.trimmed.iter();
+            let trim: String = trim.map(|t| cell(t.deflections[k]) + ",").collect();
             let mut more: String =
                 self.roll
                     .iter()
@@ -458,13 +518,13 @@ impl StallTable {
                     let on = if p.on_branch { "yes" } else { "no" };
                     writeln!(
                         out,
-                        "{alpha},{cl},{lattice},{cd},{cm},{},{on},{more}",
+                        "{alpha},{cl},{lattice},{cd},{cm},{},{on},{trim}{more}",
                         stalled.len()
                     )
                 }
                 (Err(e), ..) => {
                     let message = e.to_string().replace('"', "\"\"");
-                    writeln!(out, "{alpha},,{lattice},,,,,{more}\"{message}\"")
+                    writeln!(out, "{alpha},,{lattice},,,,,{trim}{more}\"{message}\"")
                 }
                 _ => unreachable!("a solved state has a lift"),
             };
@@ -610,12 +670,30 @@ impl StallTable {
         })
     }
 
+    /// The control that holds the moment at zero and its deflection (degrees)
+    /// at the state of the angle `alpha` (radians, one of the sweep's).
+    fn trim_at(&self, alpha: f64) -> Option<(&str, f64)> {
+        let trimmed = self.trimmed.as_ref()?;
+        let largest = |k: &usize| self.cl[*k] == self.clmax.map(|(cl, _)| cl);
+        let at = |k: &usize| self.sweep.points[*k].alpha == alpha && largest(k);
+        let k = (0..self.cl.len()).find(at)?;
+        Some((&trimmed.control, trimmed.deflections[k]?))
+    }
+
     /// The largest lift and where stall starts, a line each, for stderr.
     #[must_use]
     pub fn summary(&self, mesh: &Mesh) -> Vec<String> {
         let mut out = Vec::new();
         out.push(match self.clmax {
-            Some((cl, a)) => format!("largest CL {cl:.5} at alpha {:.4} deg", a.to_degrees()),
+            Some((cl, a)) => {
+                let trim = self.trim_at(a).map_or(String::new(), |(name, deflection)| {
+                    format!(", held by {name} {deflection:.4} deg")
+                });
+                format!(
+                    "largest CL {cl:.5} at alpha {:.4} deg{trim}",
+                    a.to_degrees()
+                )
+            }
             None => "no state solved".to_string(),
         });
         out.push(match (&self.onset, self.sweep.onset) {
@@ -663,6 +741,9 @@ impl StallTable {
                     "warning": p.warning,
                     "message": p.solution.as_ref().err().map(ToString::to_string),
                 });
+                if let Some(t) = &self.trimmed {
+                    point["trim"] = json!(t.deflections[k].map(number));
+                }
                 if let Some(r) = &self.roll {
                     let d = r.states[k].as_ref();
                     point["Clp"] = json!(d.map(|d| number(d.clp)));

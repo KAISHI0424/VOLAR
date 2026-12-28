@@ -4,6 +4,7 @@
     tools/slow_tests.py jobs RUN              # the test jobs of a `ci.yml` run
     tools/slow_tests.py log JOB mac.log       # saves a job's log, with `gh api`
     tools/slow_tests.py compare mac.log linux.log [ROWS]
+    tools/slow_tests.py slowest tests.log [ROWS]
 
 `compare` reads two logs of `cargo test --workspace` and prints, for the ROWS
 (20) files that cost the first machine the most extra time, the seconds on
@@ -11,6 +12,11 @@ each and how many times longer the first took. A file's time is from its
 "Running" line to the next one's, so it holds the start of the program and,
 for the last file of a crate, nothing of the build: cargo builds all first.
 docs/ci-mac-jobs.md tells what this found.
+
+`slowest` reads one log, a job's or what `cargo test` itself wrote, and prints
+its ROWS (10) test programs that took the longest by their own count ("finished
+in"). `ci.yml` puts the table into the summary of its Linux job (T3427), so that
+a test that has grown is seen before it holds up every machine.
 """
 
 import re
@@ -24,6 +30,8 @@ LINE = re.compile(r"\ufeff?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6})\d*Z ?(.*)")
 # The folder after `build` is the crate's name; a doc test names its own.
 RUNNING = re.compile(r"\s+Running (?:unittests )?(\S+) \(.*[/\\]build[/\\]([\w-]+)[/\\]")
 DOC = re.compile(r"\s+Doc-tests (\S+)$")
+DONE = re.compile(r"test result: .* finished in ([\d.]+)s$")
+NO_TESTS = "no test file in the log: is it a job that ran `cargo test`?"
 
 
 def times(text):
@@ -52,11 +60,43 @@ def times(text):
     return found
 
 
+def programs(text):
+    """Seconds by (crate, file) that each test program of a log says it took."""
+    found, at = {}, None
+    for line in text.splitlines():
+        stamped = LINE.match(line)
+        words = COLOUR.sub("", stamped[2] if stamped else line).rstrip()
+        running, doc, done = RUNNING.match(words), DOC.match(words), DONE.match(words)
+        if running:
+            at = (running[2], running[1].replace("\\", "/"))
+        elif doc:
+            at = (doc[1].replace("_", "-"), "doc tests")
+        elif done and at:
+            found[at] = found.get(at, 0.0) + float(done[1])
+    return found
+
+
+def slowest(text, rows=10):
+    """The table of the test programs that took the longest."""
+    found = programs(text)
+    if not found:
+        sys.exit(NO_TESTS)
+    out = [
+        f"{len(found)} test programs, {sum(found.values()) / 60:.1f} minutes. The slowest:",
+        "",
+        "| Crate | Test file | Seconds |",
+        "|-------|-----------|---------|",
+    ]
+    for key in sorted(found, key=lambda k: (-found[k], k))[:rows]:
+        out.append(f"| {key[0]} | `{key[1]}` | {found[key]:.1f} |")
+    return "\n".join(out)
+
+
 def compare(first, second, rows=20):
     """The table of the files that cost the first machine the most extra time."""
     a, b = times(first), times(second)
     if not a or not b:
-        sys.exit("no test file in the log: is it a job that ran `cargo test`?")
+        sys.exit(NO_TESTS)
     both = a.keys() & b.keys()
     whole = [sum(t[k] for k in both) for t in (a, b)]
     out = [
@@ -98,6 +138,10 @@ def main(args):
             print(compare(read(first), read(second)))
         case ["compare", first, second, rows] if rows.isdigit() and int(rows) > 0:
             print(compare(read(first), read(second), int(rows)))
+        case ["slowest", log]:
+            print(slowest(read(log)))
+        case ["slowest", log, rows] if rows.isdigit() and int(rows) > 0:
+            print(slowest(read(log), int(rows)))
         case _:
             sys.exit(__doc__.strip())
 

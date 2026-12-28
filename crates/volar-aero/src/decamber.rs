@@ -271,6 +271,14 @@ pub enum DecamberError {
         /// The table's first and last deflection, degrees.
         range: (f64, f64),
     },
+    /// No deflection within [`TRIM_LIMIT`] holds the pitching moment at zero
+    /// ([`stall_sweep_held`], T3448).
+    MomentLeft {
+        /// The least moment found.
+        moment: f64,
+        /// Its deflection, degrees.
+        deflection: f64,
+    },
 }
 
 impl std::fmt::Display for DecamberError {
@@ -313,6 +321,11 @@ impl std::fmt::Display for DecamberError {
                 strip + 1,
                 range.0,
                 range.1
+            ),
+            Self::MomentLeft { moment, deflection } => write!(
+                f,
+                "no deflection up to {TRIM_LIMIT} deg holds the pitching moment at zero: Cm \
+                 {moment:.4} is left at {deflection:.2} deg"
             ),
         }
     }
@@ -526,15 +539,66 @@ fn newton_or_nearest(
     start: &[f64],
     opts: DecamberOptions,
 ) -> Result<(Decambered, bool), DecamberError> {
-    let error = match newton(cl0, s, sections, start, opts) {
-        Err(e @ DecamberError::NotConverged { .. }) if opts.follow => e,
-        found => return found.map(|d| (d, false)),
-    };
+    match newton(cl0, s, sections, start, opts) {
+        Err(e @ DecamberError::NotConverged { .. }) if opts.follow => {
+            let path = crate::decamber_path::nearest(cl0, s, sections, start);
+            let found = beyond_newton(cl0, s, sections, start, opts, path.as_ref(), e)?;
+            Ok((found, true))
+        }
+        found => found.map(|d| (d, false)),
+    }
+}
+
+/// [`decamber`] to `tight` or, where that has no solution, to the looser
+/// `opts.tolerance`: `decamber` with the first, then with the second, each to
+/// the last bit, but the paths of [`DecamberOptions::follow`], which are the
+/// same for both, are followed once.
+pub(crate) fn decamber_tightly(
+    cl0: &[f64],
+    s: &[Vec<f64>],
+    sections: &[Option<StripSection>],
+    start: &[f64],
+    tight: f64,
+    opts: DecamberOptions,
+) -> Result<Decambered, DecamberError> {
+    let mut path = None;
+    let mut last = None;
+    for tolerance in [tight.min(opts.tolerance), opts.tolerance] {
+        let opts = DecamberOptions { tolerance, ..opts };
+        let error = match newton(cl0, s, sections, start, opts) {
+            Err(e @ DecamberError::NotConverged { .. }) => e,
+            found => return found,
+        };
+        if !opts.follow {
+            last = Some(error);
+            continue;
+        }
+        let path =
+            path.get_or_insert_with(|| crate::decamber_path::nearest(cl0, s, sections, start));
+        match beyond_newton(cl0, s, sections, start, opts, path.as_ref(), error) {
+            Err(e) => last = Some(e),
+            found => return found,
+        }
+    }
+    Err(last.expect("two tolerances"))
+}
+
+/// [`decamber`] where Newton's steps stopped with `error` and `path` is what
+/// [`crate::decamber_path::nearest`] found from `start`.
+fn beyond_newton(
+    cl0: &[f64],
+    s: &[Vec<f64>],
+    sections: &[Option<StripSection>],
+    start: &[f64],
+    opts: DecamberOptions,
+    path: Option<&(Vec<f64>, usize)>,
+    error: DecamberError,
+) -> Result<Decambered, DecamberError> {
     let DecamberError::NotConverged { iterations, .. } = error else {
         return Err(error);
     };
     let far = |d: &Decambered| crate::decamber_path::apart(&d.delta, start, cl0);
-    let mut found = on_path(cl0, s, sections, start, opts);
+    let mut found = path.and_then(|path| end_of(cl0, s, sections, path, opts));
     if (found.as_ref()).is_none_or(|d| !far(d).within(FAR, sections))
         && let Some(beside) = around(cl0, s, sections, start, opts)
         && found.as_ref().is_none_or(|d| far(&beside) < far(d))
@@ -543,7 +607,7 @@ fn newton_or_nearest(
     }
     let mut found = found.ok_or(error)?;
     found.iterations += iterations;
-    Ok((found, true))
+    Ok(found)
 }
 
 /// The solution nearest the decambering `from` on the paths from it
@@ -556,9 +620,20 @@ fn on_path(
     from: &[f64],
     opts: DecamberOptions,
 ) -> Option<Decambered> {
-    let (delta, pieces) = crate::decamber_path::nearest(cl0, s, sections, from)?;
-    // The path's solution is one but for round-off.
-    let mut found = newton(cl0, s, sections, &delta, opts).ok()?;
+    let path = crate::decamber_path::nearest(cl0, s, sections, from)?;
+    end_of(cl0, s, sections, &path, opts)
+}
+
+/// The solution that a path's `delta`, after its `pieces`, is but for
+/// round-off.
+fn end_of(
+    cl0: &[f64],
+    s: &[Vec<f64>],
+    sections: &[Option<StripSection>],
+    (delta, pieces): &(Vec<f64>, usize),
+    opts: DecamberOptions,
+) -> Option<Decambered> {
+    let mut found = newton(cl0, s, sections, delta, opts).ok()?;
     found.iterations += pieces;
     Some(found)
 }
@@ -991,6 +1066,24 @@ pub fn stall_onset(
     sweep: &StallSweep,
     tolerance: f64,
 ) -> Result<Option<StallOnset>, DecamberError> {
+    let mut state = |alpha: f64, start: &[f64]| {
+        let from = (mesh, camber);
+        state_at(prepared, from, base, alpha, sections, start, opts)
+    };
+    onset_between(&mut state, sections, sweep, tolerance)
+}
+
+/// A state's solution at an angle (radians) from a decambering to start
+/// with, and whether it is off the branch of that start.
+type StateFinder<'a> = &'a mut dyn FnMut(f64, &[f64]) -> Result<(Decambered, bool), DecamberError>;
+
+/// [`stall_onset`] over the states that `state_at` finds.
+fn onset_between(
+    state_at: StateFinder<'_>,
+    sections: &[Option<StripSection>],
+    sweep: &StallSweep,
+    tolerance: f64,
+) -> Result<Option<StallOnset>, DecamberError> {
     assert!(tolerance > 0.0, "a tolerance above zero");
     let Some((mut alpha, mut strip)) = sweep.onset else {
         return Ok(None);
@@ -1011,10 +1104,9 @@ pub fn stall_onset(
     };
     let mut start = d.delta.clone();
     while (alpha - below).abs() > tolerance {
-        let state = |t: f64| {
+        let mut state = |t: f64| {
             let mid = below + t * (alpha - below);
-            let from = (mesh, camber);
-            state_at(prepared, from, base, mid, sections, &start, opts).map(|(d, _)| (mid, d))
+            state_at(mid, &start).map(|(d, _)| (mid, d))
         };
         let (mid, d) = SPLITS[1..]
             .iter()
@@ -1078,6 +1170,21 @@ pub fn stall_sweep_while(
     alphas: &[f64],
     sections: &[Option<StripSection>],
     opts: DecamberOptions,
+    go_on: impl FnMut(&StallPoint) -> bool,
+) -> StallSweep {
+    let mut state = |alpha: f64, start: &[f64]| {
+        let from = (mesh, camber);
+        state_at(prepared, from, base, alpha, sections, start, opts)
+    };
+    sweep_over(&mut state, mesh, alphas, sections, go_on)
+}
+
+/// [`stall_sweep_while`] over the states that `state_at` finds.
+fn sweep_over(
+    state_at: StateFinder<'_>,
+    mesh: &Mesh,
+    alphas: &[f64],
+    sections: &[Option<StripSection>],
     mut go_on: impl FnMut(&StallPoint) -> bool,
 ) -> StallSweep {
     let area: Vec<f64> = mesh.strips.iter().map(|s| s.chord * s.width).collect();
@@ -1088,15 +1195,7 @@ pub fn stall_sweep_while(
     let mut clmax: Option<(f64, f64)> = None;
     let mut onset: Option<(f64, usize)> = None;
     for &alpha in alphas {
-        let found = state_at(
-            prepared,
-            (mesh, camber),
-            base,
-            alpha,
-            sections,
-            &start,
-            opts,
-        );
+        let found = state_at(alpha, &start);
         let on_branch = !matches!(found, Ok((_, true)));
         let solution = found.map(|(d, _)| d);
         let cl = solution
@@ -1145,6 +1244,172 @@ pub fn stall_sweep_while(
         clmax,
         onset,
     }
+}
+
+/// The largest deflection (degrees, to either side) that
+/// [`stall_sweep_held`] looks at.
+pub const TRIM_LIMIT: f64 = 60.0;
+
+/// A moment this small counts as zero in [`stall_sweep_held`]: well above what
+/// [`DecamberOptions::tolerance`] leaves in the strips' lift.
+const HELD: f64 = 1e-9;
+
+/// The control that holds the pitching moment at zero over a sweep
+/// ([`stall_sweep_held`], T3448).
+#[derive(Clone, Copy)]
+pub struct HeldMoment<'a> {
+    /// The control, from 0.
+    pub control: usize,
+    /// The pitching moment coefficient of a state and its strips.
+    pub moment: &'a dyn Fn(&crate::exec::OperatingPoint, &Decambered) -> f64,
+}
+
+impl std::fmt::Debug for HeldMoment<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HeldMoment")
+            .field("control", &self.control)
+            .finish_non_exhaustive()
+    }
+}
+
+/// [`stall_sweep_held`]'s answer.
+#[derive(Debug, Clone)]
+pub struct HeldSweep {
+    /// The sweep, each state at its own deflection.
+    pub sweep: StallSweep,
+    /// The control's deflection (degrees) at each state; `None` for a state
+    /// that did not solve.
+    pub deflections: Vec<Option<f64>>,
+    /// [`stall_onset`]'s answer, the states between trimmed as well.
+    pub onset: Result<Option<StallOnset>, DecamberError>,
+}
+
+/// [`stall_sweep`] and [`stall_onset`] with the pitching moment held at zero
+/// (T3448): at each angle the control of `held` takes the deflection at which
+/// the strips' moment is zero, so that the lift is one the airplane can
+/// hold. The first deflection tried is the last state's (`base`'s at the
+/// first angle), and every one of an angle starts from the decambering of the
+/// state before, as the states of [`stall_sweep`] do. The strips' polars stay
+/// those of `sections`: a control whose flap table changes them is not for
+/// this.
+///
+/// An angle where no deflection up to [`TRIM_LIMIT`] gives a zero moment has
+/// [`DecamberError::MomentLeft`], and the sweep goes on from the state before.
+///
+/// # Panics
+/// As [`stall_onset`].
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn stall_sweep_held(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    base: &crate::exec::OperatingPoint,
+    alphas: &[f64],
+    sections: &[Option<StripSection>],
+    opts: DecamberOptions,
+    held: &HeldMoment<'_>,
+    tolerance: f64,
+) -> HeldSweep {
+    let zero = vec![0.0; mesh.n_designs];
+    // The state at `alpha` and its deflection, looked for from `guess` on.
+    let trimmed = |alpha: f64, start: &[f64], guess: f64| {
+        let mut p = crate::exec::OperatingPoint {
+            alpha,
+            ..base.clone()
+        };
+        let s = camber.matrix(mesh, crate::vinfab(p.alpha, p.beta).v, p.wrot);
+        let at = |deflection: f64| {
+            p.delcon[held.control] = deflection;
+            let cl0 = prepared.strip_cl0(mesh, &p, &zero);
+            let (d, off) = newton_or_nearest(&cl0, &s, sections, start, opts)?;
+            let moment = (held.moment)(&p, &d);
+            Ok((moment, (d, off)))
+        };
+        zero_moment(at, guess)
+    };
+    let mut last = base.delcon[held.control];
+    let mut deflections = Vec::with_capacity(alphas.len());
+    let mut state = |alpha: f64, start: &[f64]| {
+        let found = trimmed(alpha, start, last);
+        deflections.push(found.as_ref().ok().map(|(deflection, _)| *deflection));
+        found.map(|(deflection, found)| {
+            last = deflection;
+            found
+        })
+    };
+    let sweep = sweep_over(&mut state, mesh, alphas, sections, |_| true);
+    // Between the states, from the first deflection that any of them has.
+    let mut last = (deflections.iter().flatten().next()).map_or(last, |first| *first);
+    let mut state = |alpha: f64, start: &[f64]| {
+        trimmed(alpha, start, last).map(|(deflection, found)| {
+            last = deflection;
+            found
+        })
+    };
+    let onset = onset_between(&mut state, sections, &sweep, tolerance);
+    HeldSweep {
+        sweep,
+        deflections,
+        onset,
+    }
+}
+
+/// The deflection (degrees) where the moment that `at` gives with its state is
+/// zero ([`HELD`]), and that state: the secant from `guess` on, kept
+/// between two deflections with moments of either sign once it has them, by
+/// the Illinois rule.
+fn zero_moment<T>(
+    mut at: impl FnMut(f64) -> Result<(f64, T), DecamberError>,
+    guess: f64,
+) -> Result<(f64, T), DecamberError> {
+    // The last deflection looked at (`b`) and the one before, or the other end
+    // of the interval that the zero is in.
+    let (mut a, (mut fa, state)) = (guess, at(guess)?);
+    if fa.abs() <= HELD {
+        return Ok((a, state));
+    }
+    let mut least = (fa, a);
+    let mut b = if a < 0.0 { a + 1.0 } else { a - 1.0 };
+    let (mut fb, state) = at(b)?;
+    if fb.abs() <= HELD {
+        return Ok((b, state));
+    }
+    // A moment that jumps over zero leaves an interval this small.
+    while (b - a).abs() > 1e-10 {
+        // Of equal ones the last, which is beside a jump.
+        if fb.abs() <= least.0.abs() {
+            least = (fb, b);
+        }
+        let between = (fa < 0.0) != (fb < 0.0);
+        let mut next = b - fb * (b - a) / (fb - fa);
+        if between {
+            if !(a.min(b) < next && next < a.max(b)) {
+                next = 0.5 * (a + b);
+            }
+        } else if next.is_nan() || next.abs() > TRIM_LIMIT {
+            // The straight line leads past the limit: is there a zero before it?
+            if next.is_nan() || b.abs() == TRIM_LIMIT {
+                break;
+            }
+            next = TRIM_LIMIT.copysign(next);
+        }
+        let (moment, state) = at(next)?;
+        if moment.abs() <= HELD {
+            return Ok((next, state));
+        }
+        if between && (moment < 0.0) == (fb < 0.0) {
+            // The far end stays: its moment counts half as much.
+            fa *= 0.5;
+        } else {
+            (a, fa) = (b, fb);
+        }
+        (b, fb) = (next, moment);
+    }
+    Err(DecamberError::MomentLeft {
+        moment: least.0,
+        deflection: least.1,
+    })
 }
 
 /// The decambered lift's derivatives with respect to one variable of a
@@ -1576,6 +1841,92 @@ pub fn flapped_sections(
 
 #[cfg(test)]
 mod tests {
+    /// T3448: the deflection of a zero moment for a straight line, a curve, a
+    /// moment that turns far off, and one that jumps over zero or never gets
+    /// there, whose least moment the message names; a state's own error ends
+    /// the search.
+    #[test]
+    fn zero_moments_are_found_or_named() {
+        use super::{DecamberError, HELD, zero_moment};
+        type Moment = fn(f64) -> f64;
+        let solved: [(Moment, f64, f64, usize); 7] = [
+            (|x| 0.3 - 0.1 * x, 0.0, 3.0, 3),
+            (|x| 0.3 - 0.1 * x, 3.0, 3.0, 1),
+            (|x| 0.3 - 0.1 * x, 4.0, 3.0, 2),
+            (|x| 0.1 * x + 5.9, 0.0, -59.0, 3),
+            (|x| (x - 7.0) / (10.0 + (x - 7.0).abs()), -20.0, 7.0, 20),
+            (|x| (x + 11.0).powi(3) * 1e-3, 5.0, -11.0, 60),
+            // Flat at the start, so that the line leads past the limit.
+            (
+                |x| {
+                    if x < 20.0 {
+                        1.0 - 1e-4 * x
+                    } else {
+                        2.996 - 0.0999 * x
+                    }
+                },
+                0.0,
+                29.99,
+                12,
+            ),
+        ];
+        for (k, (moment, guess, want, most)) in solved.into_iter().enumerate() {
+            let mut calls = 0;
+            let (x, state) = zero_moment(
+                |x| {
+                    calls += 1;
+                    Ok((moment(x), x))
+                },
+                guess,
+            )
+            .unwrap();
+            assert!((x - want).abs() < 2e-2, "{k}: {x}");
+            assert!(state == x && moment(x).abs() <= HELD, "{k}: {x}");
+            assert!(calls <= most, "{k}: {calls}");
+        }
+        let left: [(Moment, f64, f64); 4] = [
+            // A jump over zero at 5.
+            (
+                |x| if x < 5.0 { 0.205 } else { -0.095 } - 0.001 * x,
+                -0.1,
+                5.0,
+            ),
+            // Never zero up to the limit, on one side or the other.
+            (|x| 1.0 + 0.001 * x, 0.94, -60.0),
+            (|x| 1.0 - 0.001 * x, 0.94, 60.0),
+            // No change at all.
+            (|_| 0.5, 0.5, 60.0),
+        ];
+        for (moment, least, at) in left {
+            let found = zero_moment(|x| Ok((moment(x), ())), 0.0);
+            let Err(DecamberError::MomentLeft { moment, deflection }) = found else {
+                panic!("{found:?}");
+            };
+            assert!((moment - least).abs() < 1e-12, "{moment} {least}");
+            assert!((deflection - at).abs() < 1e-9, "{deflection} {at}");
+        }
+        let failed = zero_moment(
+            |x| {
+                if x < 0.0 {
+                    Err(DecamberError::FlatLiftCurve)
+                } else {
+                    Ok((1.0, ()))
+                }
+            },
+            0.5,
+        );
+        assert_eq!(failed, Err(DecamberError::FlatLiftCurve));
+        let left = DecamberError::MomentLeft {
+            moment: -0.1132,
+            deflection: 7.0,
+        };
+        assert_eq!(
+            left.to_string(),
+            "no deflection up to 60 deg holds the pitching moment at zero: Cm -0.1132 is left at \
+             7.00 deg"
+        );
+    }
+
     use super::*;
     use crate::exec::Prepared;
     use volar_testdata::runs_dir;

@@ -6,6 +6,7 @@
 mod common;
 
 use common::inputs_of;
+use common::loops::side_by_side;
 use volar_dyn::eigen::eigenvalues;
 use volar_dyn::response::{
     Damper, closed_loop, doublet_response, gust_inputs, gust_response, input_response,
@@ -76,63 +77,66 @@ fn moves(d: &Damper, x: &[[f64; NSYS]], dt: f64) -> Vec<f64> {
 /// leaves a quarter of the difference.
 #[test]
 fn it_is_the_plain_airplane_with_its_control_moved() {
-    let mut seen = 0;
+    let mut all = Vec::new();
     for (name, system) in systems() {
-        let gust = gust_inputs(&system.a);
         for washout in [None, Some(0.7)] {
-            for d in dampers(&system, washout) {
-                // Gusts from the side and from below, and the control itself.
-                let side = f64::from(u8::from(d.state != je::Q));
-                let nc = system.b[0].len();
-                let own: Vec<f64> = (0..nc)
-                    .map(|c| f64::from(u8::from(c == d.control)))
-                    .collect();
-                for (inputs, u) in [
-                    (&gust, vec![0.0, side, 1.0 - side]),
-                    (&system.b, own.clone()),
-                ] {
-                    let off = |n: usize| -> f64 {
-                        #[allow(clippy::cast_precision_loss)]
-                        let dt = 1.0 / n as f64;
-                        #[allow(clippy::cast_precision_loss)]
-                        let times: Vec<f64> = (0..=n).map(|k| k as f64 * dt).collect();
-                        let plant = (&system.a, &system.b[..]);
-                        let answer = d.response(plant, (inputs, &u), None, &times);
-                        let damped = answer.states;
-                        // T3359: what it says it does to the control is what
-                        // its state asks for.
-                        let own_moves = moves(&d, &damped, dt);
-                        let most = answer.moved.iter().fold(0.0, |m: f64, x| m.max(x.abs()));
-                        for (said, own) in answer.moved.iter().zip(&own_moves) {
-                            let off = (said - own).abs() / most;
-                            let bound = if washout.is_some() {
-                                dt * dt * 100.0
-                            } else {
-                                0.0
-                            };
-                            assert!(off <= bound, "{name} {d:?}: {said} {own} {off:e}");
-                        }
-                        let by: Vec<Vec<f64>> = (answer.moved.iter())
-                            .map(|m| own.iter().map(|c| c * m).collect())
-                            .collect();
-                        let alone = step_response(&system.a, inputs, &u, &times);
-                        let beside = input_response(&system.a, &system.b, &times, &by).unwrap();
-                        let size = peaks(&damped)[d.state];
-                        assert!(size > 0.0, "{name} {d:?}");
-                        let far = (0..=n).map(|k| {
-                            (damped[k][d.state] - alone[k][d.state] - beside[k][d.state]).abs()
-                        });
-                        far.fold(0.0, f64::max) / size
-                    };
-                    let (coarse, fine) = (off(400), off(800));
-                    assert!(coarse <= 3e-3, "{name} {d:?}: {coarse:e}");
-                    let bound = coarse / 3.5 + 1e-11;
-                    assert!(fine <= bound, "{name} {d:?}: {coarse:e} {fine:e}");
-                    seen += 1;
-                }
-            }
+            let every = dampers(&system, washout);
+            all.extend(every.into_iter().map(|d| (name, system.clone(), d)));
         }
     }
+    let [seen] = side_by_side(&all, |(name, system, d)| {
+        let (gust, washout) = (gust_inputs(&system.a), d.washout);
+        let mut seen = 0;
+        // Gusts from the side and from below, and the control itself.
+        let side = f64::from(u8::from(d.state != je::Q));
+        let nc = system.b[0].len();
+        let own: Vec<f64> = (0..nc)
+            .map(|c| f64::from(u8::from(c == d.control)))
+            .collect();
+        for (inputs, u) in [
+            (&gust, vec![0.0, side, 1.0 - side]),
+            (&system.b, own.clone()),
+        ] {
+            let off = |n: usize| -> f64 {
+                #[allow(clippy::cast_precision_loss)]
+                let dt = 1.0 / n as f64;
+                #[allow(clippy::cast_precision_loss)]
+                let times: Vec<f64> = (0..=n).map(|k| k as f64 * dt).collect();
+                let plant = (&system.a, &system.b[..]);
+                let answer = d.response(plant, (inputs, &u), None, &times);
+                let damped = answer.states;
+                // T3359: what it says it does to the control is what
+                // its state asks for.
+                let own_moves = moves(d, &damped, dt);
+                let most = answer.moved.iter().fold(0.0, |m: f64, x| m.max(x.abs()));
+                for (said, own) in answer.moved.iter().zip(&own_moves) {
+                    let off = (said - own).abs() / most;
+                    let bound = if washout.is_some() {
+                        dt * dt * 100.0
+                    } else {
+                        0.0
+                    };
+                    assert!(off <= bound, "{name} {d:?}: {said} {own} {off:e}");
+                }
+                let by: Vec<Vec<f64>> = (answer.moved.iter())
+                    .map(|m| own.iter().map(|c| c * m).collect())
+                    .collect();
+                let alone = step_response(&system.a, inputs, &u, &times);
+                let beside = input_response(&system.a, &system.b, &times, &by).unwrap();
+                let size = peaks(&damped)[d.state];
+                assert!(size > 0.0, "{name} {d:?}");
+                let far = (0..=n)
+                    .map(|k| (damped[k][d.state] - alone[k][d.state] - beside[k][d.state]).abs());
+                far.fold(0.0, f64::max) / size
+            };
+            let (coarse, fine) = (off(400), off(800));
+            assert!(coarse <= 3e-3, "{name} {d:?}: {coarse:e}");
+            let bound = coarse / 3.5 + 1e-11;
+            assert!(fine <= bound, "{name} {d:?}: {coarse:e} {fine:e}");
+            seen += 1;
+        }
+        [seen]
+    });
     println!("{seen} answers");
     assert!(seen > 200, "{seen}");
 }

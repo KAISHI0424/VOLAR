@@ -4,7 +4,7 @@
 #![cfg(target_os = "linux")]
 
 use std::process::Command;
-use volar_testdata::{test_id, workspace_root};
+use volar_testdata::{doc_text, test_id, workspace_root};
 
 /// A folder of its own, removed at the end.
 struct Logs(std::path::PathBuf);
@@ -176,16 +176,107 @@ fn a_log_without_tests_and_wrong_arguments_are_refused() {
             "no test file in the log: is it a job that ran `cargo test`?\n"
         );
     }
-    let wrong: [&[&str]; 5] = [
+    for log in [&none, &empty] {
+        let (code, out, err) = script(&["slowest", log]);
+        assert_eq!((code, out.as_str()), (1, ""));
+        assert!(err.starts_with("no test file in the log"), "{err}");
+    }
+    let wrong: [&[&str]; 8] = [
         &[],
         &["compare", &good],
         &["compare", &good, &good, "0"],
         &["compare", &good, &good, "-3"],
-        &["slowest", &good],
+        &["fastest", &good],
+        &["slowest"],
+        &["slowest", &good, "0"],
+        &["slowest", &good, "ten"],
     ];
     for args in wrong {
         let (code, out, err) = script(args);
         assert_eq!((code, out.as_str()), (1, ""), "{args:?}");
         assert!(err.contains("tools/slow_tests.py compare mac.log linux.log"));
     }
+}
+
+/// T3427: what `cargo test` writes, without GitHub's time stamps: a program
+/// that fails, one that a crate has twice (its library's own tests), one with
+/// a line like cargo's of its own, one whose end is missing, and a doc test.
+const PLAIN: &str = "\
+warning: something
+     Running unittests src/lib.rs (target/debug/build/volar-aero/3b5c/out/volar_aero-3b5c)
+
+running 2 tests
+test a ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.25s
+
+     Running tests/recipes.rs (target/debug/build/volar-cli/11/out/recipes-11)
+Running tests/nothing.rs in a test's own words
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 118.04s
+
+     Running tests/cut_short.rs (target/debug/build/volar-cli/12/out/cut_short-12)
+     Running unittests src/main.rs (target/debug/build/volar-cli/13/out/volar-13)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests volar_aero
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s
+";
+
+#[test]
+fn the_slowest_programs_of_one_log() {
+    let logs = Logs::new("slowest");
+    let plain = logs.save("tests.log", PLAIN);
+    let whole = "\
+4 test programs, 2.2 minutes. The slowest:
+
+| Crate | Test file | Seconds |
+|-------|-----------|---------|
+| volar-cli | `tests/recipes.rs` | 118.0 |
+| volar-aero | `src/lib.rs` | 12.2 |
+| volar-aero | `doc tests` | 0.7 |
+| volar-cli | `src/main.rs` | 0.0 |
+";
+    assert_eq!(
+        script(&["slowest", &plain]),
+        (0, whole.into(), String::new())
+    );
+    let (_, two, _) = script(&["slowest", &plain, "2"]);
+    let expected: Vec<&str> = whole.lines().take(6).collect();
+    assert_eq!(two.lines().collect::<Vec<_>>(), expected);
+    // The same with GitHub's stamps and cargo's colours.
+    let stamped: String = PLAIN
+        .replace("     Running ", &format!("{RUN} "))
+        .replace("   Doc-tests", DOC)
+        .lines()
+        .enumerate()
+        .map(|(k, l)| at(k as f64, l))
+        .collect();
+    let stamped = logs.save("job.log", &stamped);
+    assert_eq!(
+        script(&["slowest", &stamped]),
+        (0, whole.into(), String::new())
+    );
+}
+
+/// T3427: the Linux job keeps cargo's exit code through `tee`, and lists the
+/// slowest tests also after a failure; the other systems run the same tests.
+#[test]
+fn the_linux_job_lists_them() {
+    let ci = doc_text(".github/workflows/ci.yml");
+    let (_, job) = ci.split_once("\n  check:\n").unwrap();
+    let job = job.split("\n  musl:\n").next().unwrap();
+    let steps: Vec<&str> = job.split("\n      - ").collect();
+    let tests = "cargo test --workspace --no-fail-fast";
+    let run: Vec<&&str> = steps.iter().filter(|s| s.contains(tests)).collect();
+    assert_eq!(run.len(), 2, "{job}");
+    assert!(run[0].starts_with("if: runner.os != 'Linux'\n"));
+    assert!(run[0].lines().any(|l| l.trim() == format!("run: {tests}")));
+    // GitHub's `shell: bash` is `bash --noprofile --norc -eo pipefail`.
+    assert!(run[1].starts_with("if: runner.os == 'Linux'\n        shell: bash\n"));
+    assert!(run[1].contains(&format!("{tests} 2>&1 | tee \"$RUNNER_TEMP/tests.log\"")));
+    let last = steps.last().unwrap();
+    assert!(last.contains("if: ${{ !cancelled() && runner.os == 'Linux' }}"));
+    assert!(last.contains(
+        "tools/slow_tests.py slowest \"$RUNNER_TEMP/tests.log\" >> \"$GITHUB_STEP_SUMMARY\""
+    ));
 }

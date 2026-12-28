@@ -74,6 +74,10 @@
     "onset": {
       "$ref": "#/$defs/onset"
     },
+    "cm_zero": {
+      "description": "Only with --cm-zero (T3448): the control that holds the pitching moment at zero at every angle; its deflections are the points' trim",
+      "type": "string"
+    },
     "autorotation_from": {
       "description": "Only with --autorotation (T3417): the least angle given from which on a dropped wing settles at a steady roll at every angle given, to one side or the other; null when the largest angle given has no such roll",
       "oneOf": [
@@ -251,7 +255,7 @@
           ]
         },
         "CL_lattice": {
-          "description": "The lattice's own lift coefficient at the angle, volar solve's CLff",
+          "description": "The lattice's own lift coefficient at the angle, volar solve's CLff; with --cm-zero at the point's trim, or without a solution at the control's own deflection",
           "$ref": "#/$defs/number"
         },
         "CDvis": {
@@ -304,6 +308,17 @@
             {
               "type": "string",
               "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trim": {
+          "description": "Only with --cm-zero (T3448): the deflection of the control, degrees, at which Cm is zero; null without a solution",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
             },
             {
               "type": "null"

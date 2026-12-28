@@ -13,6 +13,8 @@ const LIFT = 0.58;
 const BETWEEN = 34;
 /** A plot narrower than this has the two lines of its key under each other. */
 const KEY_WIDTH = 470;
+/** T3443: from one line of a key to the next. */
+const KEY_ROW = 16;
 /** The width of a letter of the marks' 12 pixel text, on average. */
 const LETTER = 6.2;
 
@@ -160,6 +162,82 @@ export const peakText = (peak) => `largest CL ${short(peak.CL, 4)} at ${short(pe
 export const onsetText = (onset) =>
   `stall starts at ${short(onset.alpha, 4)} deg${onset.at === "" ? "" : `, ${onset.at}`}`;
 export const rollsText = (alpha) => `keeps rolling from ${short(alpha, 4)} deg`;
+/** T3439: the same in fewer words, for a narrow plot. */
+export const SHORT = {
+  peak: (peak) => `CL ${short(peak.CL, 4)} at ${short(peak.alpha, 4)} deg`,
+  onset: (onset) => `stall at ${short(onset.alpha, 4)} deg`,
+  rolls: (alpha) => `rolls from ${short(alpha, 4)} deg`,
+};
+
+/**
+ * T3443: the lines of a key of `items` (`words` after a mark, `room` pixels
+ * to the next one) in `width` pixels, each item with its place `at` from the
+ * left: the next line starts where its words would go past the end.
+ */
+export function keyRows(items, width) {
+  const rows = [];
+  let at = 0;
+  for (const item of items) {
+    if (rows.length === 0 || at + 30 + LETTER * item.words.length > width) {
+      rows.push([]);
+      at = 0;
+    }
+    rows.at(-1).push({ ...item, at });
+    at += item.room;
+  }
+  return rows;
+}
+
+/** Whether the line from `a` to `b` (`[x, y]` each) passes through `box`. */
+export function crosses([ax, ay], [bx, by], box) {
+  let [from, to] = [0, 1];
+  for (const [start, step, low, high] of [
+    [ax, bx - ax, box.left, box.right],
+    [ay, by - ay, box.top, box.bottom],
+  ]) {
+    if (step === 0) {
+      if (start <= low || start >= high) {
+        return false;
+      }
+      continue;
+    }
+    const [t0, t1] = [(low - start) / step, (high - start) / step];
+    [from, to] = [Math.max(from, Math.min(t0, t1)), Math.min(to, Math.max(t0, t1))];
+  }
+  return from < to;
+}
+
+/** The box of a label `width` pixels wide in the middle at `x`, on the line `y`. */
+export const labelBox = ({ x, y }, width) => ({
+  left: x - width / 2,
+  right: x + width / 2,
+  top: y - 11,
+  bottom: y + 4,
+});
+
+/**
+ * T3433: where a label `width` wide goes in the plot `box`: at `want` or as
+ * near to it as none of `lines` (lists of `[x, y]`) passes through it and
+ * none of the boxes `others` touches it. Null where there is no such place.
+ */
+export function labelSpot(want, width, box, lines, others) {
+  const [least, most] = [box.left + width / 2, box.right - width / 2];
+  const free = (at) => {
+    const b = labelBox(at, width);
+    return (
+      !others.some((o) => o.left < b.right && o.right > b.left && o.top < b.bottom && o.bottom > b.top) &&
+      !lines.some((line) => line.some((p, i) => i > 0 && crosses(line[i - 1], p, b)))
+    );
+  };
+  const places = [{ x: Math.max(least, Math.min(want.x, most)), y: want.y, far: 0 }];
+  for (let y = box.top + 13; y <= box.bottom - 6; y += 6) {
+    for (let x = least; x <= most; x += 6) {
+      places.push({ x, y, far: Math.hypot(x - want.x, y - want.y) });
+    }
+  }
+  places.sort((a, b) => a.far - b.far);
+  return places.find(free) ?? null;
+}
 
 /**
  * The plot of `curve` (stallCurve), `size` pixels large: its SVG, `points`,
@@ -184,10 +262,25 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     top: above,
     bottom: Math.max(above + 40, size.height - MARGIN.bottom),
   };
+  /** T3020: the angles on the axis where a roll drives itself. */
+  const shades = (roll === null ? [] : drivenRanges(curve))
+    .map((r) => [Math.max(x.min, Math.min(...r)), Math.min(x.max, Math.max(...r))])
+    .filter(([from, to]) => to > from);
+  // T3404: the two lines of a dropped wing's roll, named after the shades' words; T3443: below them without room.
+  const spun = Object.values(SPINS).includes(roll);
+  const drives = narrow ? "drives itself (Clp above 0)" : "a roll drives itself (Clp above 0)";
+  const keys = keyRows(
+    [
+      ...(shades.length === 0 ? [] : [{ cls: "drives", words: drives, room: 250 }]),
+      ...(spun ? [{ cls: "roll", words: "settles at", room: 100 }] : []),
+      ...(spun ? [{ cls: "from", words: "driven from", room: 130 }] : []),
+    ],
+    box.right - box.left,
+  );
   const lower = roll === null ? null : { ...box };
   if (lower !== null) {
     box.bottom = box.top + LIFT * (lower.bottom - box.top);
-    lower.top = box.bottom + BETWEEN;
+    lower.top = box.bottom + BETWEEN + KEY_ROW * Math.max(0, keys.length - 1);
     lower.bottom = Math.max(lower.bottom, lower.top + 30);
   }
   const z = roll === null ? null : (axes.roll ?? rollAxis(curve, roll));
@@ -232,16 +325,12 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       (p) =>
         `<circle class="state${p.roll ? " roll" : p.from ? " from" : ""}${curve.points[p.state].onBranch ? "" : " apart"}" cx="${px(p.x)}" cy="${px(p.y)}" r="2.5"/>`,
     );
-  /** T3020: the angles where a roll drives itself, over plot `b`. */
+  /** The shades over plot `b`. */
   const driven = (b) =>
-    (roll === null ? [] : drivenRanges(curve)).flatMap((r) => {
-      const [from, to] = [Math.max(x.min, Math.min(...r)), Math.min(x.max, Math.max(...r))];
-      return to <= from
-        ? []
-        : [
-            `<rect class="drives" x="${px(across(from))}" y="${px(b.top)}" width="${px(across(to) - across(from))}" height="${px(b.bottom - b.top)}"/>`,
-          ];
-    });
+    shades.map(
+      ([from, to]) =>
+        `<rect class="drives" x="${px(across(from))}" y="${px(b.top)}" width="${px(across(to) - across(from))}" height="${px(b.bottom - b.top)}"/>`,
+    );
   /** T3020: the lower plot and its states. */
   const under = () => {
     const to = height(lower, z);
@@ -254,28 +343,20 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
           : [],
       );
     const [at, starts] = [states(of, { roll: true }), states(from, { from: true })];
-    const shades = driven(lower);
-    // T3404: the two lines of a dropped wing's roll, named right of the shades' words.
-    const spun = Object.values(SPINS).includes(roll);
-    const first = box.left + (shades.length === 0 ? 0 : 250);
+    const named = keys.flatMap((row, k) => {
+      const on = lower.top - 8 - KEY_ROW * (keys.length - 1 - k);
+      return row.flatMap(({ cls, words, at }) => [
+        cls === "drives"
+          ? `<rect class="drives" x="${box.left + at}" y="${px(on - 9)}" width="24" height="10"/>`
+          : `<path class="${cls}" d="M ${box.left + at} ${px(on - 4)} h 24"/>`,
+        text("name", box.left + at + 30, on, words),
+      ]);
+    });
     const markup = [
       ...ruled(lower, z, to, { xName: "alpha (deg)", yName: roll }),
-      ...shades,
-      ...(shades.length === 0
-        ? []
-        : [
-            `<rect class="drives" x="${box.left}" y="${px(lower.top - 17)}" width="24" height="10"/>`,
-            text("name", box.left + 30, lower.top - 8, "a roll drives itself (Clp above 0)"),
-          ]),
-      ...(spun
-        ? [
-            `<path class="roll" d="M ${first} ${px(lower.top - 12)} h 24"/>`,
-            text("name", first + 30, lower.top - 8, "settles at"),
-            `<path class="from" d="M ${first + 100} ${px(lower.top - 12)} h 24"/>`,
-            text("name", first + 130, lower.top - 8, "driven from"),
-          ]
-        : []),
-      ...goesOn(lower, false),
+      ...driven(lower),
+      ...named,
+      ...goesOn(lower),
       clip("lower", lower),
       `<g clip-path="url(#lower)">${spun ? `<path class="from" d="${line(from, to)}"/>` : ""}<path class="roll" d="${line(of, to)}"/></g>`,
       ...circles(starts),
@@ -290,14 +371,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const { peak, onset } = curve;
   const top = peak !== null && inside(peak.alpha, peak.CL) ? { x: across(peak.alpha), y: up(peak.CL) } : null;
   const start = onset !== null && onset.alpha >= x.min && onset.alpha <= x.max ? across(onset.alpha) : null;
-  const text = (cls, tx, ty, s, end = false) =>
-    `<text class="${cls}" x="${px(tx)}" y="${px(ty)}"${end ? ' text-anchor="end"' : ""}>${escape(s)}</text>`;
-  /** The largest lift's label: under its ring, inside the plot and, with room there, right of the start of stall. */
-  const label = () => {
-    const half = (LETTER * peakText(peak).length) / 2;
-    const least = start !== null && start <= top.x ? start + 6 + half : 0;
-    return Math.max(box.left + half, Math.min(Math.max(top.x, least), box.right - half));
-  };
+  const text = (cls, tx, ty, s) => `<text class="${cls}" x="${px(tx)}" y="${px(ty)}">${escape(s)}</text>`;
   // The key above the plot.
   const key = [
     `<path class="stall" d="M ${box.left} 14 h 24"/>`,
@@ -309,41 +383,86 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   // Without room for it the strip is left to the program's words above the plot.
   const room = (right ? start - box.left : box.right - start) - 12;
   const stalls = onset !== null && LETTER * onsetText(onset).length > room ? { ...onset, at: "" } : onset;
-  /** T3430: with a dropped wing's roll under it, the angle from which it goes on, over plot `b`; its label is above that of the stall's start. */
+  /** T3430: with a dropped wing's roll under it, the angle from which it goes on, over plot `b`. */
   const rolls = Object.values(SPINS).includes(roll) ? curve.rollsFrom : null;
-  const goesOn = (b, named) => {
-    if (rolls === null || rolls < x.min || rolls > x.max) {
-      return [];
-    }
-    const at = across(rolls);
-    // Right of its line where it fits: left of it is the start of stall.
-    const end = at + 6 + LETTER * rollsText(rolls).length > b.right;
-    return [
-      `<path class="rolls-from" d="M ${px(at)} ${px(b.top)} V ${px(b.bottom)}"/>`,
-      ...(named ? [text("rolls-text", at + (end ? -6 : 6), b.bottom - 24, rollsText(rolls), end)] : []),
-    ];
-  };
+  const on = rolls !== null && rolls >= x.min && rolls <= x.max ? across(rolls) : null;
+  const goesOn = (b) =>
+    on === null ? [] : [`<path class="rolls-from" d="M ${px(on)} ${px(b.top)} V ${px(b.bottom)}"/>`];
   const below = lower === null ? { points: [], markup: [] } : under();
+  /** The line of `of` in pixels, cut where a state has none. */
+  const pieces = (of) =>
+    curve.points.reduce(
+      (all, p) => {
+        if (p[of] === null) {
+          return [...all, []];
+        }
+        all.at(-1).push([across(p.alpha), up(p[of])]);
+        return all;
+      },
+      [[]],
+    );
+  const curves = [...pieces("CL"), ...pieces("lattice")];
+  const uprights = [start, on]
+    .filter((at) => at !== null)
+    .map((at) => [
+      [at, box.top],
+      [at, box.bottom],
+    ]);
+  const taken = top === null ? [] : [{ left: top.x - 7, right: top.x + 7, top: top.y - 7, bottom: top.y + 7 }];
+  /**
+   * T3433, T3439: a label as near to the place that `at` wants for it as it is
+   * clear of the curves, the upright lines, the ring and the labels before it.
+   * `at` gives the wanted middle for a width. Of `texts`, the same said ever
+   * shorter, the first with such a place counts; without any the last one goes
+   * over an upright line, or else where it was wanted.
+   */
+  const label = (cls, texts, anchor, at) => {
+    const wide = (words) => LETTER * words.length;
+    const free = (words, lines) => {
+      const spot = labelSpot(at(wide(words)), wide(words), box, lines, taken);
+      return spot === null ? [] : [{ words, spot }];
+    };
+    const last = texts.at(-1);
+    const [{ words, spot }] = [
+      ...texts.flatMap((words) => free(words, [...curves, ...uprights])).slice(0, 1),
+      ...free(last, curves),
+      { words: last, spot: at(wide(last)) },
+    ];
+    const half = wide(words) / 2;
+    const middle = Math.max(box.left + half, Math.min(spot.x, box.right - half));
+    taken.push(labelBox({ x: middle, y: spot.y }, wide(words)));
+    const x = { start: middle - half, middle, end: middle + half }[anchor];
+    const how = anchor === "start" ? "" : ` text-anchor="${anchor}"`;
+    return `<text class="${cls}" x="${px(x)}" y="${px(spot.y)}"${how}>${escape(words)}</text>`;
+  };
+  /** A label beside the upright line at `line`, left of it with `end`, on the line `y`. */
+  const beside = (cls, texts, line, y, end) =>
+    label(cls, texts, end ? "end" : "start", (wide) => ({ x: line + (end ? -1 : 1) * (6 + wide / 2), y }));
+  const labels = [];
+  if (start !== null) {
+    labels.push(beside("onset-text", [onsetText(stalls), SHORT.onset(onset)], start, box.bottom - 8, right));
+  }
+  if (on !== null) {
+    // Above that of the stall's start, and right of its line where it fits.
+    const texts = [rollsText(rolls), SHORT.rolls(rolls)];
+    const end = on + 6 + LETTER * texts[0].length > box.right;
+    labels.push(beside("rolls-text", texts, on, box.bottom - 24, end));
+  }
+  if (top !== null) {
+    const under = () => ({ x: top.x, y: top.y + 24 });
+    labels.push(label("peak-text", [peakText(peak), SHORT.peak(peak)], "middle", under));
+  }
   const markup = [
     ...key,
     ...ruled(box, y, up, { xName: lower === null ? "alpha (deg)" : "", yName: "CL" }),
     ...driven(box),
-    ...(start === null
-      ? []
-      : [
-          `<path class="onset" d="M ${px(start)} ${box.top} V ${px(box.bottom)}"/>`,
-          text("onset-text", start + (right ? -6 : 6), box.bottom - 8, onsetText(stalls), right),
-        ]),
-    ...goesOn(box, true),
+    ...(start === null ? [] : [`<path class="onset" d="M ${px(start)} ${box.top} V ${px(box.bottom)}"/>`]),
+    ...goesOn(box),
     clip("limits", box),
     `<g clip-path="url(#limits)"><path class="lattice" d="${line(lift("lattice"), up)}"/><path class="stall" d="${line(lift("CL"), up)}"/></g>`,
     ...circles(points),
-    ...(top === null
-      ? []
-      : [
-          `<circle class="peak" cx="${px(top.x)}" cy="${px(top.y)}" r="6"/>`,
-          `<text class="peak-text" x="${px(label())}" y="${px(top.y + 24)}" text-anchor="middle">${escape(peakText(peak))}</text>`,
-        ]),
+    ...(top === null ? [] : [`<circle class="peak" cx="${px(top.x)}" cy="${px(top.y)}" r="6"/>`]),
+    ...labels,
     ...below.markup,
   ];
   return {

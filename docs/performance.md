@@ -67,6 +67,12 @@ What the table shows:
   since T2721 (2026-12-25: the strips' inverse kept by column, so its
   products run for all strips at once), and the whole state at 14, 17 and
   18 deg 0.21 to 0.31 s instead of 0.36 to 0.57 s.
+- `volar stall --autorotation` on `tests/data/dropped-wing` (4 cores): 0.72 s
+  for one angle past the peak and 5.2 s for the 15 from 14 to 28 deg, 1.8 and
+  8.7 s before T3441 (2026-12-28). Where the rolling moment jumps, some 70 states a
+  hair from the jump each need those paths: they are now followed once for
+  both tolerances and side by side, and so are the two sides. The numbers are
+  the same to the last bit.
 - A `volar stall` sweep past the peak in small steps, 61 angles from 14 to
   20 deg on `tests/data/flap-tables` with the flap at 10 deg: 0.7 s, 6.8 s
   before T3044, T3041 and T3046 (2026-12-25, 4 cores). A path along the polars' rows that
@@ -129,7 +135,8 @@ What the table shows:
   matrices), and `BorderedSolve` solves all right-hand sides as one
   block: a 20-point fast sweep of b737's fin position takes 2.3 s
   against 7.6 s for 20 fresh setups (`moved_sweep_vs_fresh` 0.31 in the
-  budget); exact, 3.6 s against 6.2 s. A trimmed sweep does the same
+  budget; T3438 takes a long fast chain in strands side by side, 1.45 s to
+  0.86 s for `volar sweep` on four cores); exact, 3.6 s against 6.2 s. A trimmed sweep does the same
   (T2831): 12 places of the fin in 3.7 s and 209 MB, 4.6 s and 727 MB
   before.
 - **Memory** (T1062, `Prepared::memory`): b737's setup holds 145 MB, 64
