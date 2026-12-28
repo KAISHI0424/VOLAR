@@ -1501,3 +1501,74 @@ fn the_induced_drag_is_the_far_fields() {
         assert!(want > 1e-3, "{name}: {want}");
     }
 }
+
+/// T3485: the largest lift at the least, the largest or the only one of the
+/// angles given is named on stderr and in the JSON, whatever their order, by
+/// the largest CL of the table's own rows; not where the lift falls on both
+/// sides of it, nor where the angle past it has no solution.
+#[test]
+fn the_largest_lift_at_an_end_of_the_angles() {
+    let d = scratch("ends");
+    let mut seen = Vec::new();
+    for alphas in [
+        "0:20:5",
+        "0:8:5",
+        "12:20:5",
+        "8:0:5",
+        "20:12:5",
+        "0:8:5,6:0:4",
+        "0:20:5,16:0:5",
+        "4",
+        "4,4",
+        "-4:4:3",
+        "0,8,60",
+        "8,60",
+    ] {
+        let alphas = &*format!("--alpha={alphas}");
+        let of = |more: &[&str]| run(&d, &[&["test.avl", alphas], more].concat());
+        let (_, csv, err) = of(&[]);
+        let rows: Vec<(f64, Option<f64>)> = (csv.lines().skip(1))
+            .map(|l| {
+                let mut cells = l.split(',').map(|c| c.parse().ok());
+                (cells.next().unwrap().unwrap(), cells.next().unwrap())
+            })
+            .collect();
+        let mut top = (0.0, f64::NEG_INFINITY);
+        for (alpha, cl) in &rows {
+            if let Some(cl) = cl.filter(|cl| *cl > top.1) {
+                top = (*alpha, cl);
+            }
+        }
+        let below = rows.iter().any(|r| r.0 < top.0);
+        let past = rows.iter().any(|r| r.0 > top.0);
+        let want = match (below, past) {
+            (true, true) => None,
+            (false, true) => Some(("least", "below it")),
+            (true, false) => Some(("largest", "past it")),
+            (false, false) => Some(("only", "at another")),
+        };
+        let lines: Vec<&str> = err
+            .lines()
+            .filter(|l| l.contains("may be larger"))
+            .collect();
+        let line = want.map(|(end, beyond)| {
+            format!(
+                "volar stall: the largest CL is at the {end} angle given and may be larger {beyond}"
+            )
+        });
+        assert_eq!(lines, line.iter().collect::<Vec<_>>(), "{alphas}: {err}");
+        let v: Value = serde_json::from_str(&of(&["--json"]).1).unwrap();
+        let key = v.get("CLmax_at_end").and_then(Value::as_str);
+        assert_eq!(key, want.map(|w| w.0), "{alphas}");
+        seen.push(key.map(str::to_string));
+    }
+    let seen: Vec<Option<&str>> = seen.iter().map(Option::as_deref).collect();
+    let (least, largest, only) = (Some("least"), Some("largest"), Some("only"));
+    assert_eq!(
+        seen,
+        [
+            None, largest, least, largest, least, largest, None, only, only, largest, None, least
+        ]
+    );
+    let _ = std::fs::remove_dir_all(d);
+}

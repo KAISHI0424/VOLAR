@@ -47,6 +47,7 @@ volar stall: largest CL 1.21914 at alpha 10.0000 deg
 volar stall: stall starts at alpha 9.7754 deg, on strip 6 (Wing, y 2.1737)
 ```
 
+- The largest `CL` is that of the angles given. At the least or the largest of them it may be larger beyond, and a line on stderr says so, with `CLmax_at_end` in the JSON (T3485): start below stall and go past it.
 - `CL` is the lift of the whole airplane from the decambered strips, on the file's `Sref`: the sum of `cl` times each strip's area seen from above. `CL_lattice` is the lattice's own without stall, the `CLff` of `volar solve` at that angle, so the two can be set beside a solve's totals.
 - `CDvis` is the profile drag, from each strip's polar at the angle its section sees, so a stalled strip has the drag of the far side of its lift peak. A strip without a polar has its `CDCL` line's drag, or none. Like `CL` it is on `Sref`. It leaves out the induced drag.
 - `Cm` is the pitching moment about the run case's reference point, nose up, on `Sref` and `Cref`. Each strip's lift, profile drag and induced drag (from the Trefftz plane) act at its quarter chord, and its polar's own `cm` is added; a strip without a polar adds the lattice's moment of its camber line. Where `Cm` stops falling with alpha and rises, the airplane pitches up. Below stall, with polars of the lattice's own slope, it is `volar solve --polars`' with the same side file to 0.004 on `test.avl`: both count a polar's `cm` once. A deflected control adds the moment that the lattice gives its section, unless the side file has a `flap` table for it, whose polars have it. Bodies are left out, so on a model with a fuselage compare `Cm`'s change with alpha, not its zero.
@@ -98,7 +99,7 @@ XFOIL's and most measured polars end a few degrees past stall, and a state whose
 
 The first peak by the step of the angles, from 0 to 30 deg on the same model with its flap up and down (`--control flap=0,5,10`):
 
-| Flap, degrees | 2 degrees | 1 degree | 0.5 degrees | 0.25 degrees |
+| `flap` | 2 degrees | 1 degree | 0.5 degrees | 0.25 degrees |
 |---|---|---|---|---|
 | 0 | 1.2214 at 6 | 1.2214 at 6 | 1.2214 at 6 | 1.2228 at 6.25 |
 | 5 | 1.1855 at 4 | 1.1880 at 3 | 1.1914 at 3.5 | 1.1914 at 3.5 |

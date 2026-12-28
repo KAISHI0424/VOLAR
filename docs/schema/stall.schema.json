@@ -71,6 +71,9 @@
     "CLmax": {
       "$ref": "#/$defs/CLmax"
     },
+    "CLmax_at_end": {
+      "$ref": "#/$defs/CLmax_at_end"
+    },
     "first_peak": {
       "$ref": "#/$defs/first_peak"
     },
@@ -535,6 +538,14 @@
       ],
       "additionalProperties": false
     },
+    "CLmax_at_end": {
+      "description": "Only where the largest CL is at the least or the largest of the angles given, or at the only one, and may be larger beyond (T3485); not with a first_peak",
+      "enum": [
+        "least",
+        "largest",
+        "only"
+      ]
+    },
     "first_peak": {
       "description": "Only where the lift climbs past its peak at the stall again (T3473): that peak, the largest CL before the first fall of a twentieth as alpha grows",
       "type": "object",
@@ -663,6 +674,9 @@
         "CLmax": {
           "$ref": "#/$defs/CLmax"
         },
+        "CLmax_at_end": {
+          "$ref": "#/$defs/CLmax_at_end"
+        },
         "first_peak": {
           "$ref": "#/$defs/first_peak"
         },
@@ -726,6 +740,9 @@
         },
         "CLmax": {
           "$ref": "#/$defs/CLmax"
+        },
+        "CLmax_at_end": {
+          "$ref": "#/$defs/CLmax_at_end"
         },
         "first_peak": {
           "$ref": "#/$defs/first_peak"

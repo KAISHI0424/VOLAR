@@ -886,7 +886,10 @@ impl Prepared {
     /// list `message` (None otherwise). The list `warning` says past stall
     /// which of several possible solutions a state is. `CLmax` is a dict of
     /// the largest `CL` and its `alpha`, `first_peak` one of the peak at the
-    /// stall where the lift climbs past that again (None elsewhere), and `onset` one of where stall
+    /// stall where the lift climbs past that again (None elsewhere),
+    /// `CLmax_at_end` "least", "largest" or "only" where the largest lift is at
+    /// that one of the angles given and may be larger beyond (None elsewhere),
+    /// and `onset` one of where stall
     /// starts: `alpha`, `below` (the largest angle found with no strip
     /// stalled), `strip` (from 1) and `message`; None when no state is
     /// solved or stalled. Strips outside a polar table's Reynolds or Mach
@@ -1796,6 +1799,7 @@ fn stall_dict<'py>(
         PyResult::Ok(d)
     });
     d.set_item("onset", onset.transpose()?)?;
+    d.set_item("CLmax_at_end", table.clmax_at_end())?;
     Ok(d)
 }
 

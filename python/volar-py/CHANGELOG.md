@@ -63,7 +63,8 @@ New options:
 - `volar.stall_polar` and `Prepared.stall`: `extend_polars=True` carries polars
   that end past stall on to 90 degrees, for angles past their last row, and
   `made_up` tells the strips that see one. `Prepared.stall` has the `first_peak`
-  of a lift that climbs again far past the stall, and the rows of
+  of a lift that climbs again far past the stall and says in `CLmax_at_end`
+  that the largest lift is at an end of the angles given, and the rows of
   `volar.stall_polar` over several deflections or places have it too.
 - `volar.stall_polar`: the pitching moment past stall, and the largest lift at
   each of several deflections of a control

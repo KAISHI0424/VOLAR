@@ -7630,6 +7630,11 @@ def test_stall_with_the_polars_carried_on(tmp_path, monkeypatch):
         assert math.degrees(fine["first_peak"]["alpha"]) == pytest.approx(6.0)
         assert fine["first_peak"]["CL"] == fine["CL"][3] < fine["CLmax"]["CL"]
         assert one.stall(radians[:2], polars="deep.polars")["first_peak"] is None
+        # T3485: at an end of the angles, but not past a peak at the stall.
+        assert fine["CLmax_at_end"] is None
+        for given, end in [((0, 2), "largest"), ((8, 10), "least"), ((4,), "only"), ((0, 6, 9), None)]:
+            got = one.stall([math.radians(a) for a in given], polars="deep.polars", extend_polars=True)
+            assert got["CLmax_at_end"] == end, given
         points = whole["made_up"]
         assert points.dtype == bool and points.shape == whole["alpha_eff"].shape
         # The polar's own angles are -20 to 20 deg.

@@ -265,15 +265,15 @@ fn each_flap_deflection_has_its_own_trim() {
         assert_eq!(clmax["CL"].as_f64(), Some(row[1]));
         assert_eq!(clmax["alpha"].as_f64(), Some(row[2]));
         assert_eq!(v["onset"]["alpha"].as_f64(), Some(row[3]));
-        let largest = one
+        // The lines of the one run, all in the row's.
+        let own: Vec<&str> = one
             .lines()
-            .find(|l| l.contains("held by elevator"))
-            .unwrap();
-        let largest = largest.strip_prefix("volar stall: ").unwrap();
-        assert!(
-            err.contains(&format!("flap {flap} deg: {largest}; stall")),
-            "{err}"
-        );
+            .filter(|l| !l.contains("warning"))
+            .map(|l| l.strip_prefix("volar stall: ").unwrap())
+            .collect();
+        assert!(own[0].contains("held by elevator") && own.len() >= 2);
+        let line = format!("volar stall: flap {flap} deg: {}", own.join("; "));
+        assert!(err.lines().any(|l| l == line), "{line}: {err}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

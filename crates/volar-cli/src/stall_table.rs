@@ -840,6 +840,22 @@ impl StallTable {
         ))
     }
 
+    /// Which of the angles given the largest lift is at when it is the
+    /// `"least"` or the `"largest"` of them, or the `"only"` one, so that the
+    /// lift may be larger beyond (T3485). `None` with a peak at the stall
+    /// before it: the lift is a flat plate's there.
+    #[must_use]
+    pub fn clmax_at_end(&self) -> Option<&'static str> {
+        let (_, at) = self.clmax.filter(|_| self.first_peak.is_none())?;
+        let angles = || self.sweep.points.iter().map(|p| p.alpha);
+        match (angles().all(|a| a >= at), angles().all(|a| a <= at)) {
+            (true, true) => Some("only"),
+            (true, false) => Some("least"),
+            (false, true) => Some("largest"),
+            (false, false) => None,
+        }
+    }
+
     /// The largest lift and where stall starts, a line each, for stderr.
     #[must_use]
     pub fn summary(&self, mesh: &Mesh) -> Vec<String> {
@@ -860,6 +876,14 @@ impl StallTable {
             }
             None => "no state solved".to_string(),
         });
+        out.extend(self.clmax_at_end().map(|end| {
+            let beyond = match end {
+                "least" => "below it",
+                "largest" => "past it",
+                _ => "at another",
+            };
+            format!("the largest CL is at the {end} angle given and may be larger {beyond}")
+        }));
         out.push(match (&self.onset, self.sweep.onset) {
             (Ok(Some(o)), _) => {
                 let (alpha, strip) = (o.alpha.to_degrees(), self.strip(mesh, o.strip));
@@ -996,6 +1020,9 @@ impl StallTable {
                 })
             }),
         });
+        if let Some(end) = self.clmax_at_end() {
+            v["CLmax_at_end"] = end.into();
+        }
         if let Some((cl, a)) = self.first_peak {
             v["first_peak"] = json!({"CL": number(cl), "alpha": number(a.to_degrees())});
         }
