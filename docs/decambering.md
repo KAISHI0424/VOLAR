@@ -58,6 +58,25 @@ Start below stall. Each state starts from the one before, so angles that go up p
 
 In VS Code, **VOLAR: Show Stall Curve** draws the table, with `--damping`'s columns as a second plot under it.
 
+### The lift that the airplane can hold
+
+The curve above keeps every control where the run case has it, so its largest lift comes with whatever pitching moment is left over. `--cm-zero CONTROL` (T3448) has that control hold `Cm`, about the run case's reference point, at zero at every angle, and prints its deflection in a column `trim(CONTROL)` before `message`. On `test.avl` as above (`volar stall test.avl --alpha 0:20:11 --cm-zero elevator`):
+
+| alpha | `CL`, elevator at 0 | its `Cm` | `CL`, held | elevator |
+|------:|--------------------:|---------:|-----------:|---------:|
+| 0 | 0.741 | 0.349 | 0.835 | 12.37 |
+| 8 | 1.176 | 0.103 | 1.203 | 3.71 |
+| 10 | 1.219 | 0.012 | 1.222 | 0.44 |
+| 12 | 1.229 | -0.090 | 1.206 | -3.33 |
+| 20 | 0.803 | -0.460 | 0.690 | -19.60 |
+
+- Each deflection is found by the secant from the one before, every try decambered from the state before (`volar_aero::decamber::stall_sweep_held`). A row is the one that `--control` gives at that deflection on the same branch.
+- Where stall starts is looked for between the angles with the moment held there too.
+- With polars of the lattice's own slope the deflections are those of `volar derivs --cm-zero` within 0.1 deg at 0 deg and 0.22 deg at 6 deg, the gap of AVL's near field described below.
+- An angle where no deflection up to 60 deg does it, or where the moment jumps over zero as strips change their branch, has a message that names the least moment found, and the exit code is 1. Its `CL_lattice` is that of the control as the run case has it.
+- With several deflections of another control (`--control flap=0,10,20`) each has its own trimmed curve.
+- A control with a `flap` table is refused: its strips' polars change with the deflection.
+
 ### Roll damping past stall
 
 `--damping` adds `Clp`, the roll damping about the stability axis per p'b/2V, and one column `Cl_d(NAME)` per control, its rolling moment per degree, before `message`. They are the derivatives of the rolling moment of the strips' lift with every strip held to its polar. On `test.avl` as above:

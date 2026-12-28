@@ -2243,6 +2243,13 @@ pub enum Command {
         /// a whole airplane (iYsym 0)
         #[arg(long)]
         autorotation: bool,
+        /// Have this control hold the pitching moment (Cm, about the run
+        /// case's reference point) at zero at every angle, instead of staying
+        /// at its deflection: the largest CL is then one that the airplane
+        /// can hold. The deflection is the column trim(CONTROL); an angle
+        /// where none up to 60 degrees does it has a message
+        #[arg(long, value_name = "CONTROL")]
+        cm_zero: Option<String>,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE")]

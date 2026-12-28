@@ -26,7 +26,7 @@ use volar_aero::exec::{
 };
 use volar_aero::polar::{PolarSolveError, StripClamps, solve_with_span_polars_clamps};
 use volar_aero::{ForceOptions, NearField};
-use volar_cli::stall_table::RollWanted;
+use volar_cli::stall_table::StallWanted;
 use volar_cli::strip_polars::{
     PolarTrimError, Polars, ReRange, add_drag_sources_json, add_state_json, case_reynolds,
     clamp_note, exec_with_side_polars, polar_loads, read_polars, read_polars_with_flaps,
@@ -939,9 +939,10 @@ impl Prepared {
             twisted = RustPrepared::clone(&self.prepared).twisted(&self.deldes);
             &twisted
         };
-        let wanted = RollWanted {
+        let wanted = StallWanted {
             damping,
             autorotation,
+            cm_zero: None,
         };
         let (table, critical) = stall_table(
             py, m, prep, self.case, &point, &alphas, &polars, &args, wanted,
@@ -1368,7 +1369,7 @@ fn stall_table(
     alphas: &[f64],
     side: &std::path::Path,
     args: &SideArgs,
-    wanted: RollWanted,
+    wanted: StallWanted,
 ) -> PyResult<(
     volar_cli::stall_table::StallTable,
     Option<serde_json::Value>,
@@ -1457,7 +1458,7 @@ fn stall_deflections<'py>(
                 &reynolds,
                 &point,
                 &radians,
-                RollWanted::default(),
+                StallWanted::default(),
             )
         })
     });
@@ -3249,9 +3250,10 @@ fn stall_polar<'py>(
         );
     }
     let radians: Vec<f64> = degrees.iter().map(|a| a.to_radians()).collect();
-    let wanted = RollWanted {
+    let wanted = StallWanted {
         damping,
         autorotation,
+        cm_zero: None,
     };
     let (table, _) = stall_table(
         py, m, &prepared, case, &point, &radians, &side, &args, wanted,

@@ -1008,6 +1008,7 @@ shortened (`...`):
 | `designs` | object | Every design variable of the model and its value (`--design`, zero otherwise); empty without design variables |
 | `trim_with_polars` | boolean | Only with `--trim-with-polars` (T3006): `true`; a case that needs trim was trimmed with the section polars |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T2734): `true`; the polar tables, measured at Mach 0, were taken to the case's Mach number with the Karman-Tsien rule |
+| `cm_zero` | string | Only with `--cm-zero` (T3448): the control that holds the pitching moment at zero at every angle |
 | `critical_mach_strips` | array | Only with `--karman-tsien` (T2734): the strips (from 1) past their Korn critical Mach number at the largest `CL`; empty when no state solved |
 | `near_critical_strips` | array | Only with `--karman-tsien` (T2734): the strips within 0.05 below their Korn critical Mach number at the largest `CL` |
 | `points` | array | One object per `--alpha` angle, in the order given |
@@ -1021,7 +1022,9 @@ case's reference point, nose up, from the strips' lift, profile and induced
 drag at their quarter chords and their polars' `cm`, T3060), `stalled` (the strips past their polar's largest lift,
 from 1), `on_branch` (whether the state continues the one before it, or is
 the nearest solution found), `warning` (past a strip's largest lift, which of
-several possible solutions this is, else null) and `message`. With `--damping`
+several possible solutions this is, else null) and `message`. With `--cm-zero`
+(T3448) also `trim`, the control's deflection in degrees at which `Cm` is zero,
+null without a solution (`CL_lattice` is then at the control's own deflection). With `--damping`
 (T3010) also `Clp`, the roll damping about the stability axis, and `Cl_d`, an
 object of each control's rolling moment per degree (without the controls that
 have a flap table); null and an object of nulls without a solution. With

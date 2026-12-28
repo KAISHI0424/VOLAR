@@ -18,7 +18,7 @@ use volar_aero::decamber::{
 use volar_aero::polar::strip_weights;
 use volar_aero::strip_sections::strip_sections;
 use volar_cli::decambered::{airplane_drag, strip_induced_drag};
-use volar_cli::stall_table::RollWanted;
+use volar_cli::stall_table::StallWanted;
 use volar_geom::mesh::Mesh;
 use volar_testdata::{GLIBC_MATH, runs_dir, workspace_root};
 
@@ -1325,9 +1325,10 @@ fn the_force_options_do_not_apply() {
     let tables = [&plain, &other].map(|prep| {
         let (of, polars) = ((&file, &mesh), (&read.span, &read.flaps[..]));
         let alphas = [0.0, 0.1, 0.3];
-        let all = RollWanted {
+        let all = StallWanted {
             damping: true,
             autorotation: true,
+            cm_zero: None,
         };
         let t = volar_cli::stall_table::stall_table(prep, of, polars, &re, &point, &alphas, all)
             .unwrap();
@@ -1404,7 +1405,7 @@ fn a_flaps_moment_counts_once() {
             &reynolds,
             &point,
             &alphas,
-            RollWanted::default(),
+            StallWanted::default(),
         )
         .unwrap();
         for (k, alpha) in alphas.iter().enumerate() {

@@ -17,7 +17,7 @@ use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
 use volar_cli::modes_json::number;
 use volar_cli::names::no_control;
 use volar_cli::stall_deflections::StallDeflections;
-use volar_cli::stall_table::{RollWanted, StallTable, stall_table};
+use volar_cli::stall_table::{StallTable, StallWanted, stall_table};
 
 use crate::modes::{load_with_run, wanted_cases};
 use crate::polars::design_values;
@@ -51,6 +51,9 @@ pub struct State<'a> {
     /// `--autorotation` (T3382): the steady roll rates a dropped wing settles
     /// at, at every angle.
     pub autorotation: bool,
+    /// `--cm-zero CONTROL` (T3448): the control that holds the pitching moment
+    /// at zero at every angle.
+    pub cm_zero: Option<&'a str>,
 }
 
 /// Runs `volar stall`: the table (or JSON) on stdout or into `output`, the
@@ -154,6 +157,22 @@ fn table(
             )));
         }
     }
+    let cm_zero = match state.cm_zero {
+        None => None,
+        Some(wanted) => {
+            let Some(i) = names.iter().position(|c| *c == wanted) else {
+                let why = no_control(&path.display().to_string(), wanted, &names);
+                return Err(Some(format!("--cm-zero {wanted}: {why}")));
+            };
+            let set = deflections.iter().map(|(j, _)| *j);
+            if set.chain(varied.map(|(j, ..)| j)).any(|j| j == i) {
+                return Err(Some(format!(
+                    "--cm-zero {wanted}: --control sets the deflection of {wanted}"
+                )));
+            }
+            Some(i)
+        }
+    };
     let deldes = design_values(&loaded.file, path, state.designs)?;
     // `--mach` as the run case's line would set it, for the trim too.
     if let (Some(m), RunFile::Read { tables, .. }) = (state.mach, &mut loaded.run) {
@@ -209,9 +228,10 @@ fn table(
             reynolds,
             point,
             &radians,
-            RollWanted {
+            StallWanted {
                 damping: state.damping,
                 autorotation: state.autorotation,
+                cm_zero,
             },
         )
     };
@@ -244,6 +264,9 @@ fn table(
             .map(|(name, x)| (name.to_string(), number(*x)))
             .collect::<serde_json::Map<_, _>>()
             .into();
+        if let Some(control) = state.cm_zero {
+            v["cm_zero"] = control.into();
+        }
         if state.trim_with_polars {
             v["trim_with_polars"] = Value::Bool(true);
         }

@@ -20,7 +20,7 @@ use clap::Arg;
 use std::process::Command;
 
 /// The options of every subcommand together.
-const OPTIONS: usize = 518;
+const OPTIONS: usize = 519;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -205,7 +205,7 @@ const NOT_QUIET: [&str; 8] = [
 const QUIET_HELP: &str =
     "Leave out the .avl and .run files' warnings on stderr (errors are still printed)";
 
-/// T1518: the page's "Warnings and `-q`" paragraph names every quiet
+/// T1519: the page's "Warnings and `-q`" paragraph names every quiet
 /// command, and no other.
 #[test]
 fn quiet_paragraph_names_the_quiet_commands() {
