@@ -130,8 +130,8 @@ test("T3468: --check lists the pictures that are out of date, and writes nothing
     };
     const fineJson = "tests/data/plots/test/stall-fine.json";
     const [, high] = /<svg [^>]*? height="(\d+)"/.exec(PICTURES["stall-curve"]()) ?? [];
-    // At most a pixel: the plot's whole height is of more than a CL of 1.4.
-    const pixel = 1.4 / Number(high);
+    // A pixel: a CL of 1.4 takes half of the plot's height.
+    const pixel = 2.8 / Number(high);
     changed(fineJson, moved(pixel), () => {
       const line = "stall-curve: its texts are the plot's, but a line or a dot has moved";
       assert.deepStrictEqual(check(), { status: 1, out: [line], err: "" });
