@@ -821,6 +821,60 @@ test("T3489: the largest lift between the angles has its ring off the line, with
   }
 });
 
+test("T3493: the largest lift within the stops between the angles has its ring and dot, in both plots", async () => {
+  const s = await media("stall.js");
+  const refined = read("stall-refined.json") as Result;
+  type Held = ReturnType<typeof inTrim> & { stops: { refined?: { CL: number; alpha: number; trim: number } } };
+  const [held, coarse] = [read("stall-held-stops-refined.json") as Held, read("stall-held-stops.json") as Held];
+  const { refined: best, ...rest } = held.stops;
+  assert.ok(best !== undefined);
+  // Every other number of the stops is as without it: steps of 5 degrees see only that at 5.
+  assert.deepStrictEqual(rest, coarse.stops);
+  const curve = s.stallCurve(refined, held);
+  const { peak, given, fine } = curve.held.stops;
+  assert.deepStrictEqual(peak, { alpha: best.alpha, CL: best.CL });
+  assert.deepStrictEqual(fine, { alpha: best.alpha, CL: best.CL, trim: best.trim });
+  assert.deepStrictEqual(given, { alpha: held.points[1].alpha, CL: held.points[1].CL });
+  assert.ok(best.CL > (given.CL ?? Number.NaN) + 0.05 && best.alpha > 6 && best.alpha < 8, JSON.stringify(best));
+  // The elevator is at its stop there, to the hundredth of a degree that the angle is found to.
+  assert.ok(best.trim >= 5 && best.trim < 5.02, String(best.trim));
+  const circles = (svg: string, cls: string) =>
+    [...svg.matchAll(new RegExp(`<circle class="${cls}" cx="([^"]+)" cy="([^"]+)"`, "g"))].map((m) => [m[1], m[2]]);
+  for (const width of [320, 480, 720, 1200]) {
+    const size = { width, height: 500 };
+    const { svg, areas } = s.stallSvg(curve, size, undefined, "trim(elevator)");
+    const [upper, lower] = areas;
+    const place = ({ box, x, y }: typeof upper, alpha: number, v: number): [number, number] => [
+      box.left + ((alpha - x.min) / (x.max - x.min)) * (box.right - box.left),
+      box.bottom - ((v - y.min) / (y.max - y.min)) * (box.bottom - box.top),
+    ];
+    const [dots, rings] = [circles(svg, "fine"), circles(svg, "peak")];
+    assert.deepStrictEqual([dots.length, rings.length], [4, 3], String(width));
+    assert.ok(
+      rings.every((at) => dots.some((dot) => dot.join() === at.join())),
+      "a dot in each ring",
+    );
+    for (const [dot, at] of [
+      [dots[2], place(upper, best.alpha, best.CL)],
+      [dots[3], place(lower, best.alpha, best.trim)],
+    ]) {
+      near(Number(dot[0]), at[0] as number, 0.006, `${width}: alpha`);
+      near(Number(dot[1]), at[1] as number, 0.006, `${width}: height`);
+    }
+    // Another quantity under it has no dot of the elevator's.
+    assert.strictEqual(circles(s.stallSvg(curve, size).svg, "fine").length, 3);
+  }
+  assert.ok(s.stallSvg(curve, SIZE).svg.includes(`>${s.stopsText(best)}<`));
+  // Stops that take none of the lift: neither a ring nor a dot of their own.
+  const whole = read("stall-held-refined.json") as Held & { refined: object };
+  const wide = { min: -60, max: 60, CLmax: whole.CLmax, from: 0, to: 20, refined: whole.refined };
+  const all = s.stallSvg(s.stallCurve(refined, { ...whole, stops: wide }), SIZE, undefined, "trim(elevator)").svg;
+  assert.deepStrictEqual([circles(all, "fine").length, circles(all, "peak").length], [2, 2]);
+  // Without the box the panel is as it was: a ring at the state, and no dot.
+  const bare = s.stallSvg(s.stallCurve(result(), coarse), SIZE, undefined, "trim(elevator)").svg;
+  assert.deepStrictEqual([circles(bare, "fine").length, circles(bare, "peak").length], [0, 3]);
+});
+
 test("T3481: the control's stops as lines in the plot of its deflections, and a ring where they take some of its lift", async () => {
   const s = await media("stall.js");
   const [plain, held] = [result(), read("stall-held-stops.json") as ReturnType<typeof inTrim> & { stops: object }];
@@ -833,7 +887,7 @@ test("T3481: the control's stops as lines in the plot of its deflections, and a 
   const curve = s.stallCurve(plain, held);
   // At 5 degrees it is turned by 7.8, at the largest lift of all, 10 degrees, by 0.4.
   const least = { CL: held.points[1].CL, alpha: 5 };
-  assert.deepStrictEqual(curve.held.stops, { min: 5, max: 15, peak: least });
+  assert.deepStrictEqual(curve.held.stops, { min: 5, max: 15, peak: least, given: least, fine: null });
   for (const width of [320, 480, 720, 1200]) {
     const size = { width, height: 500 };
     const drawn = s.stallSvg(curve, size, undefined, roll);

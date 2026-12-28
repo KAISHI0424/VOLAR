@@ -113,8 +113,10 @@ export function rollAxis(curve, name) {
  * `held` is the curve of `trimmed`, the same angles' `volar stall --cm-zero`,
  * with `control`, the one that holds the moment, and each state's `trim`,
  * `{control, deg}`; null without one. T3481: its `stops` are those given for
- * that control, `{min, max, peak}`, `peak` the largest lift that it holds
- * between them (null at no angle); null without. T3489: with `volar stall
+ * that control, `{min, max, peak, given, fine}`, `peak` the largest lift that
+ * it holds between them (null at no angle), T3493: with `--refine` that between
+ * the angles, `fine` (or null), while `given` is that at the angles themselves;
+ * null without. T3489: with `volar stall
  * --refine` `fine` is the largest lift between the angles, `{alpha, CL, trim}`
  * (`trim` the deflection there of the control that holds the moment, or null),
  * and stands in `peak`, or in `first` where it is that peak's; `given` is the
@@ -125,6 +127,13 @@ export function stallCurve(result, trimmed = null) {
   const control = typeof trimmed?.cm_zero === "string" ? trimmed.cm_zero : null;
   const other = control === null ? null : stallCurve({ ...trimmed, cm_zero: undefined });
   const top = (p) => (number(p?.CL) === null || number(p?.alpha) === null ? null : { alpha: p.alpha, CL: p.CL });
+  /** The largest lift between the angles, `{alpha, CL, trim}`, or null. */
+  const between = (p) => (top(p) === null ? null : { ...top(p), trim: number(p.trim) });
+  /** The stops of `trimmed`. */
+  const stops = ({ min, max, CLmax, refined }) => {
+    const [given, best] = [top(CLmax), top(refined)];
+    return { min, max, peak: best ?? given, given, fine: between(refined) };
+  };
   const held =
     other === null
       ? null
@@ -136,9 +145,7 @@ export function stallCurve(result, trimmed = null) {
             trim: { control, deg: number(trimmed.points[k]?.trim) },
           })),
           stops:
-            number(trimmed.stops?.min) === null || number(trimmed.stops.max) === null
-              ? null
-              : { min: trimmed.stops.min, max: trimmed.stops.max, peak: top(trimmed.stops.CLmax) },
+            number(trimmed.stops?.min) === null || number(trimmed.stops.max) === null ? null : stops(trimmed.stops),
         };
   /** The deflection at the angle of state `k`. */
   const trimAt = (k) =>
@@ -167,7 +174,7 @@ export function stallCurve(result, trimmed = null) {
   const { onset } = result;
   const strip = onset?.at;
   const [given, best] = [top(result.CLmax), top(result.refined)];
-  const fine = best === null ? null : { ...best, trim: number(result.refined.trim) };
+  const fine = between(result.refined);
   const ofFirst = result.refined?.of === "first_peak";
   return {
     points,
@@ -457,6 +464,10 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       `<g clip-path="url(#lower)">${spun ? `<path class="from" d="${line(from, to)}"/>` : ""}${drawn(trims ? "held" : "roll", of, to, curve.points, made)}</g>`,
       ...circles(starts),
       ...circles(at),
+      // T3493: the deflection there, on a stop where that is what ends it.
+      ...(trims && between !== null && inside(between.alpha, between.trim, z)
+        ? [`<circle class="fine" cx="${px(across(between.alpha))}" cy="${px(to(between.trim))}" r="2"/>`]
+        : []),
     ];
     // The steady rate is the one that the mouse finds where both are.
     return { points: [...at, ...starts], markup };
@@ -477,10 +488,14 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const [best, reach] = [held?.fine?.trim ?? null, held?.stops ?? null];
   // The largest between the angles may need more than the largest at one of them.
   const beyond = best !== null && reach !== null && (best < reach.min || best > reach.max);
-  const eases = limited !== null && (limited.CL !== held.given?.CL || beyond);
+  const eases = limited !== null && (reach.given?.CL !== held.given?.CL || beyond);
   const within = eases ? summit(limited) : null;
   const rings = [top, most, stalled, eased, within].filter((at) => at !== null);
-  const fines = [curve.fine, held?.fine ?? null].map((fine) => summit(fine ?? null)).filter((at) => at !== null);
+  // T3493: and that within the stops, where they take some of it.
+  const between = eases ? reach.fine : null;
+  const fines = [curve.fine, held?.fine ?? null, between]
+    .map((fine) => summit(fine ?? null))
+    .filter((at) => at !== null);
   const start = onset !== null && onset.alpha >= x.min && onset.alpha <= x.max ? across(onset.alpha) : null;
   const text = (cls, tx, ty, s) => `<text class="${cls}" x="${px(tx)}" y="${px(ty)}">${escape(s)}</text>`;
   const key = heads.flatMap((row, k) =>

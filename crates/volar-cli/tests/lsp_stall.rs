@@ -446,6 +446,9 @@ fn the_plots_input_is_what_volar_gives() {
     kept(refined(&[]), "test", "stall-refined.json", 5);
     let held = refined(&["--cm-zero=elevator"]);
     kept(held, "test", "stall-held-refined.json", 5);
+    // T3493: and with those stops.
+    let held = refined(&["--cm-zero=elevator=5:15"]);
+    kept(held, "test", "stall-held-stops-refined.json", 5);
     // T3457: both at 21 angles, for the picture in the extension's guide.
     let fine = |more: &str| rounded(m.cli(&["--alpha", "0:20:21", more]).0);
     kept(fine("--damping"), "test", "stall-fine.json", 21);

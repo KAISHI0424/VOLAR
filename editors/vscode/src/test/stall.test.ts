@@ -235,6 +235,18 @@ suite("Stall curve panel", () => {
     // A panel too low for the label has the ring alone.
     assert.strictEqual(kept.rings, trim.rings + 1);
     assert.ok(kept.within === "" || kept.within.endsWith(`at ${best[0]} deg`), kept.within);
+    // T3493: with the box the largest lift within them has its dot, under it too.
+    const finer = drawn("the lift within the stops between the angles", (d) => d.refine && d.fines > 0);
+    panel.type("refine", "on");
+    const closest = await finer;
+    assert.deepStrictEqual([closest.fines, closest.rings, closest.trimmed], [4, kept.rings, trim.trimmed]);
+    const reach =
+      /the largest CL that elevator holds within its stops is ([\d.]+) at [\d.]+ deg, held by elevator ([\d.]+)/;
+    const [, cl, deg] = reach.exec(closest.note) ?? [];
+    assert.ok(Number(cl) > best[1] && Math.abs(Number(deg) - 4) < 0.03, closest.note);
+    const unrefined = drawn("the states' own", (d) => !d.refine && d.fines === 0 && d.trimmed.length > 0);
+    panel.type("refine", "");
+    await unrefined;
     const refusal = drawn("stops that are none", (d) => d.stops[1] === "up");
     panel.type("most", "up");
     const bad = await refusal;
