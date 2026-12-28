@@ -402,6 +402,12 @@ run. While the results panel compares the run with another run case or file (its
 **Compare...** button) or with a pinned run, that run's curves are drawn thin behind
 its own, and the heading names it.
 
+![The Trefftz plane plot of the vanilla sample: loading, lift coefficients and induced angle over the span](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/trefftz-plane.png)
+
+This is `vanilla.avl` in case 1, with its scale for `ai` at the right. The wing's cl
+stays near 1.3 out to three fifths of the half span and falls toward the tip.
+The short curves in the middle are the tail's.
+
 **Plot options:** **Surface numbers** names the curves, the limits boxes take
 `auto` or a minimum and a maximum (and a step) such as `-4 6 2`, and **Save
 plot** saves the plot with its numbers, as an SVG file or, by the file type, as
@@ -504,19 +510,26 @@ point: where it rises with alpha past stall, the airplane pitches up.
 turned at each angle until the pitching moment is zero, as `volar stall
 --cm-zero` works it out. That is the lift the airplane can hold in steady flight,
 and its largest value has a label of its own. **under it** then has the control's
-deflections too, to compare with its stops. **center of gravity x** moves the
-point that the moment is about: the foremost loading gives the least lift.
+deflections too. Type its **stops** in degrees, `-25` to `15`, and they are lines
+in that plot, with a ring at the largest lift that it holds between them where
+they take some of it. **center of gravity x** moves the point that the moment is
+about: the foremost loading gives the least lift.
 
 **carry the polars on** goes past the last angle of polars that end past stall,
 to a flat plate's lift and drag at 90 degrees, as `volar stall --extend-polars`
 does. The dashed part of a curve rests on that: it shows what a deep stall looks
-like, not its last percent.
+like, not its last percent. The lift may climb again there, as a flat plate's
+does; its first peak, at the stall itself, then has a ring and a label too.
+
+**look between the angles** finds the largest lift in steps of 0.05 degrees about
+where your angles have it, as `volar stall --refine` does, so that the number
+hardly depends on their step. A dot in the ring marks it: it lies between the
+states drawn, often a little above the line.
 
 ![The stall curve of the test sample with the lift that its elevator can hold, and the elevator's deflections under it](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/stall-curve.png)
 
-Here the wing's polars allow a CL of 1.289, and with the elevator holding the
-moment 1.222 is left. The blue curve ends at 17 degrees, past which no state was
-found, and in the shaded angles a roll drives itself.
+Here the wing's polars allow a CL of 1.291, and with the elevator holding the
+moment 1.222 is left. In the shaded angles a roll drives itself.
 
 **dropped wing's roll** under it draws the roll rate p'b/2V that a wing dropped
 into a stall settles at, as `volar stall --autorotation` works it out: with the
@@ -534,6 +547,13 @@ its phase, both against the frequency. **of** picks the control or the gust,
 **frequencies** takes numbers and ranges `FROM:TO:COUNT`, and a button per state
 draws it or leaves it out; a state that the input does not move has a grey one.
 A hover shows a point's numbers, and **Save CSV** writes every state's.
+
+![The frequency response of the Bubble Dancer to its elevator: gain and phase of the speed and the pitch rate](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/frequency-response.png)
+
+Both the speed `u` and the pitch rate `q` of `bd.avl` answer most near 1.1 rad/s,
+the phugoid's own frequency, where their phases fall by 140 to 180 degrees.
+Above it the speed soon stops following the elevator; the pitch rate does up to
+about 10 rad/s.
 
 **A damper's margins:** with a **gain** in the frequency response's boxes, a
 damper moves the control by minus the gain times the state picked, with a
@@ -918,6 +938,13 @@ its buttons:
   stands, saved or not: seconds for a small model, many minutes for one with
   hundreds of dimensions, and **Cancel** ends it.
 
+![The sweep results' plot of the Supra sailplane's span efficiency against the lift coefficient, a line for each flap setting](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/flap-polars.png)
+
+That is **Show results** after the sweep "Trimmed drag polars" of
+`docs/cli-recipes.md` in the VOLAR repository, with `e` picked against
+`target(CL)`. A lowered flap spoils the Supra's span efficiency at low lift (0.711
+at a CL of 0.2 with 6 degrees) and costs next to nothing at a CL of 1.
+
 A run case the run file does not have gets a note under **Run case** in
 the words of `volar sweep` and of the text editor's error on the `case`
 line, such as "run case 9: does not exist (7 read)".
@@ -1072,4 +1099,5 @@ npm run package # builds volar.vsix; the extension's code is one file in it,
 npm run watch   # rebuilds that file after every change
 node scripts/geometry-page.mjs DIR  # the 3D panel as a page for a browser, with a sample model
 CHROME=/path/to/chrome node scripts/pictures.mjs  # this page's pictures (docs/pictures) again
+node scripts/pictures.mjs --check  # the pictures that no longer show the plots' labels
 ```

@@ -3,7 +3,7 @@
 //! rounded-peak section polar on every strip (`cl = 0.2 + 5.7 a - 30 a^3`,
 //! a in radians, rows every degree from -15 to 25; CLmax at 14 deg),
 //! decambered along 1 deg steps from 0 deg and listed at 4, 8 and 9 deg.
-//! Recorded 2026-12-20: 0, 2 and 12 of 137 strips stalled. Each strip's
+//! Recorded 2026-12-28: 0, 6 and 12 of 137 strips stalled. Each strip's
 //! `stalled` flag is the sign of its margin (stall angle minus effective
 //! angle) and of its residual's polar side: a stalled strip's effective
 //! angle lies past the polar's CLmax row. The whole text is pinned with
@@ -74,7 +74,7 @@ fn b737_stall_flags_and_listing() {
         for (i, line) in lines[2..2 + mesh.strips.len()].iter().enumerate() {
             let m = margins[i].unwrap();
             let sec = sections[i].as_ref().unwrap();
-            let eff = sec.curve.effective_alpha(d.cl[i], d.delta[i]).to_degrees();
+            let eff = sec.sees(d.cl[i], d.delta[i]).to_degrees();
             let flag = line.ends_with("  stalled");
             // The flag is the margin's sign, and a stalled strip sits on
             // the polar's falling side.
@@ -102,7 +102,7 @@ fn b737_stall_flags_and_listing() {
         counts.push(flagged);
         text.push_str(&listing);
     }
-    assert_eq!(counts, [0, 2, 12]);
+    assert_eq!(counts, [0, 6, 12]);
     let path = volar_testdata::workspace_root().join("tests/data/decamber-stall/b737.txt");
     if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

@@ -2247,8 +2247,10 @@ pub enum Command {
         /// case's reference point) at zero at every angle, instead of staying
         /// at its deflection: the largest CL is then one that the airplane
         /// can hold. The deflection is the column trim(CONTROL); an angle
-        /// where none up to 60 degrees does it has a message
-        #[arg(long, value_name = "CONTROL")]
+        /// where none up to 60 degrees does it has a message. With the
+        /// control's stops, as in elevator=-25:15 (degrees), a line also
+        /// tells the angles that it holds within them and the largest CL there
+        #[arg(long, value_name = "CONTROL[=MIN:MAX]")]
         cm_zero: Option<String>,
         /// Put the center of gravity at this x (in the .avl file's lengths),
         /// as the run case's X_cg does, for the trim, the moments and
@@ -2264,6 +2266,14 @@ pub enum Command {
         /// angle the polars are made up
         #[arg(long = "extend-polars")]
         extend_polars: bool,
+        /// Also look for the largest CL (or the first peak, where the lift
+        /// climbs again past it) in steps of 0.05 deg about where the angles
+        /// have it, so that it hardly depends on their step; the rows stay
+        /// those of --alpha, and the number comes on stderr, in --json and in
+        /// the tables over deflections or --cg. With the stops of --cm-zero
+        /// also the largest CL that the control holds between them
+        #[arg(long)]
+        refine: bool,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE")]

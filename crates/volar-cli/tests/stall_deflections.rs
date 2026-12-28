@@ -77,9 +77,16 @@ fn check(dir: &Path, args: &[&str], name: &str, list: &[f64]) -> Value {
     let (csv_code, csv, csv_err) = stall(dir, &[plain, &[&many]].concat());
     assert_eq!((csv_code, &csv_err), (code, &err), "{many}");
     let lines: Vec<&str> = csv.lines().collect();
-    let head = format!("{name},CLmax,alpha_CLmax,alpha_stall,strip,failed,message");
-    assert_eq!(lines[0], head);
     let rows = all["deflections"].as_array().unwrap();
+    // T3474: with the first peaks where a row has one.
+    let peaks = rows.iter().any(|r| r.get("first_peak").is_some());
+    let first = if peaks {
+        "first_peak,alpha_first_peak,"
+    } else {
+        ""
+    };
+    let head = format!("{name},CLmax,alpha_CLmax,{first}alpha_stall,strip,failed,message");
+    assert_eq!(lines[0], head);
     assert_eq!((rows.len(), lines.len()), (list.len(), list.len() + 1));
     let mut worst = 0;
     for ((row, line), deg) in rows.iter().zip(&lines[1..]).zip(&words) {
@@ -98,7 +105,8 @@ fn check(dir: &Path, args: &[&str], name: &str, list: &[f64]) -> Value {
                 "{at}: {one_err}"
             );
             assert_eq!(said, [reason], "{at}");
-            assert_eq!(*line, format!("{deg},,,,,,{reason}"));
+            let empty = if peaks { ",,,,,,,," } else { ",,,,,," };
+            assert_eq!(*line, format!("{deg}{empty}{reason}"));
             assert_eq!(row["points"], json!([]), "{at}");
             assert!(row["CLmax"].is_null() && row["onset"].is_null(), "{at}");
             continue;
@@ -108,6 +116,7 @@ fn check(dir: &Path, args: &[&str], name: &str, list: &[f64]) -> Value {
         for key in [
             "points",
             "CLmax",
+            "first_peak",
             "onset",
             "critical_mach_strips",
             "near_critical_strips",
@@ -121,7 +130,15 @@ fn check(dir: &Path, args: &[&str], name: &str, list: &[f64]) -> Value {
         }
         let points = v["points"].as_array().unwrap();
         let failed: Vec<&Value> = points.iter().filter(|p| p["CL"].is_null()).collect();
-        let start = format!("{deg},{},{},", cells(&v).join(","), failed.len());
+        let mut own = cells(&v).to_vec();
+        if peaks {
+            let first = |key: &str| match &v["first_peak"][key] {
+                Value::Null => String::new(),
+                x => x.as_f64().unwrap().to_string(),
+            };
+            own.splice(2..2, ["CL", "alpha"].map(first));
+        }
+        let start = format!("{deg},{},{},", own.join(","), failed.len());
         let message = line
             .strip_prefix(&start)
             .unwrap_or_else(|| panic!("{at}: {line}"));
@@ -277,7 +294,7 @@ fn refusals() {
 }
 
 /// docs/decambering.md's table of the largest lift by the angles' step, and
-/// what it says of it: within 0.015 in steps of 1 deg and 0.07 in steps of 2
+/// what it says of it: within 0.015 in steps of 1 deg and 0.1 in steps of 2
 /// deg, and stall starts at the same angle whatever the step.
 #[test]
 fn the_page_shows_the_largest_lift_by_the_step() {
@@ -302,7 +319,7 @@ fn the_page_shows_the_largest_lift_by_the_step() {
         }
         assert_eq!(*line, row);
         let finest = steps[3][k];
-        for (step, within) in steps.iter().zip([0.07, 0.015, 0.015, 0.0]) {
+        for (step, within) in steps.iter().zip([0.1, 0.015, 0.015, 0.0]) {
             assert!(finest.0 - step[k].0 <= within, "{line}");
             assert!((finest.1 - step[k].1).abs() <= 0.02, "{line}");
         }

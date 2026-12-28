@@ -71,6 +71,18 @@
     "CLmax": {
       "$ref": "#/$defs/CLmax"
     },
+    "refined": {
+      "$ref": "#/$defs/refined"
+    },
+    "CLmax_at_end": {
+      "$ref": "#/$defs/CLmax_at_end"
+    },
+    "first_peak": {
+      "$ref": "#/$defs/first_peak"
+    },
+    "stops": {
+      "$ref": "#/$defs/stops"
+    },
     "onset": {
       "$ref": "#/$defs/onset"
     },
@@ -484,6 +496,123 @@
         "$ref": "#/$defs/point"
       }
     },
+    "stops": {
+      "description": "Only with --cm-zero CONTROL=MIN:MAX (T3480): what the control that holds the moment does between its stops, in degrees",
+      "type": "object",
+      "properties": {
+        "min": {
+          "$ref": "#/$defs/number"
+        },
+        "max": {
+          "$ref": "#/$defs/number"
+        },
+        "CLmax": {
+          "$ref": "#/$defs/CLmax"
+        },
+        "from": {
+          "description": "The first of the angles about that CLmax, each beside the next, at which the control stays within its stops; null when it does at none",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to": {
+          "description": "The last of them",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refined": {
+          "description": "Only with --refine too (T3491): that CLmax looked for in steps of 0.05 degrees, and of 0.01 where the control reaches a stop",
+          "$ref": "#/$defs/refined"
+        }
+      },
+      "required": [
+        "min",
+        "max",
+        "CLmax",
+        "from",
+        "to"
+      ],
+      "additionalProperties": false
+    },
+    "refined": {
+      "description": "Only with --refine (T3487): the largest CL, or the first peak where there is a first_peak, of a second sweep in steps of 0.05 degrees about it",
+      "type": "object",
+      "properties": {
+        "of": {
+          "description": "Which of the two it is",
+          "enum": [
+            "CLmax",
+            "first_peak"
+          ]
+        },
+        "CL": {
+          "$ref": "#/$defs/number"
+        },
+        "alpha": {
+          "$ref": "#/$defs/number"
+        },
+        "from": {
+          "description": "The first angle of the second sweep, degrees",
+          "$ref": "#/$defs/number"
+        },
+        "to": {
+          "description": "The last angle of the second sweep, degrees",
+          "$ref": "#/$defs/number"
+        },
+        "trim": {
+          "description": "Only with --cm-zero: the control's deflection there, degrees",
+          "$ref": "#/$defs/number"
+        },
+        "from_stalled": {
+          "description": "Only where a strip is stalled at the first angle already (T3490): the states then depend on it, and a larger lift may come before it",
+          "const": true
+        }
+      },
+      "required": [
+        "of",
+        "CL",
+        "alpha",
+        "from",
+        "to"
+      ],
+      "additionalProperties": false
+    },
+    "CLmax_at_end": {
+      "description": "Only where the largest CL is at the least or the largest of the angles given, or at the only one, and may be larger beyond (T3485); not with a first_peak",
+      "enum": [
+        "least",
+        "largest",
+        "only"
+      ]
+    },
+    "first_peak": {
+      "description": "Only where the lift climbs past its peak at the stall again (T3473): that peak, the largest CL before the first fall of a twentieth as alpha grows",
+      "type": "object",
+      "properties": {
+        "CL": {
+          "$ref": "#/$defs/number"
+        },
+        "alpha": {
+          "$ref": "#/$defs/number"
+        }
+      },
+      "required": [
+        "CL",
+        "alpha"
+      ],
+      "additionalProperties": false
+    },
     "CLmax": {
       "description": "The largest CL of the solved states and its angle; null when none solved",
       "oneOf": [
@@ -595,6 +724,18 @@
         "CLmax": {
           "$ref": "#/$defs/CLmax"
         },
+        "refined": {
+          "$ref": "#/$defs/refined"
+        },
+        "CLmax_at_end": {
+          "$ref": "#/$defs/CLmax_at_end"
+        },
+        "first_peak": {
+          "$ref": "#/$defs/first_peak"
+        },
+        "stops": {
+          "$ref": "#/$defs/stops"
+        },
         "onset": {
           "$ref": "#/$defs/onset"
         },
@@ -652,6 +793,18 @@
         },
         "CLmax": {
           "$ref": "#/$defs/CLmax"
+        },
+        "refined": {
+          "$ref": "#/$defs/refined"
+        },
+        "CLmax_at_end": {
+          "$ref": "#/$defs/CLmax_at_end"
+        },
+        "first_peak": {
+          "$ref": "#/$defs/first_peak"
+        },
+        "stops": {
+          "$ref": "#/$defs/stops"
         },
         "onset": {
           "$ref": "#/$defs/onset"

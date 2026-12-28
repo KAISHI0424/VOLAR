@@ -105,7 +105,9 @@ and `from_left`, NaN where every roll dies out, and `autorotation_from`, the
 least angle from which on every angle given has such a rate (or None).
 `cm_zero="elevator"` has the elevator hold the pitching moment at zero at every
 angle, so that `CLmax` is a lift the airplane can hold; its deflections
-(degrees) are `trim(elevator)`.
+(degrees) are `trim(elevator)`. With its stops,
+`cm_zero=("elevator", -25, 15)`, `stops` has the largest lift that it holds
+between them, `CLmax`, and the angles `from` and `to` where it stays there.
 
 When a run case can't be trimmed, AVL's reason (`Cannot trim.  Alpha too
 large.  a = ...` or `Trim convergence failed`) comes back like this:
@@ -351,13 +353,21 @@ and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
 `trim_with_polars=True` trims the run case with the polars here as well, and
 `damping=True` adds `volar stall --damping`'s columns `Clp` and `Cl_d(NAME)`,
 `autorotation=True` those of `--autorotation`, and `cm_zero="elevator"` the
-column `trim(elevator)` of `--cm-zero elevator`, which holds `Cm` at zero;
+column `trim(elevator)` of `--cm-zero elevator`, which holds `Cm` at zero, and
+with its stops, `cm_zero=("elevator", -25, 15)`, the program's `stops`;
 `cg=0.2` moves the center of gravity there, and `extend_polars=True` carries the
-polars on to 90 degrees, as `--extend-polars` does.
+polars on to 90 degrees, as `--extend-polars` does; `made_up` then counts the
+strips past their own polar's end. `refine=True` finds the largest lift between
+the angles, as `--refine` does (`refined`), so that it no longer depends on their
+step, and with stops the largest one between them (`refined` in `stops`).
 With several deflections of one control, `controls={"flap": [0, 10, 20]}`, each
 row is a deflection: the largest lift `CLmax` and its angle `alpha_CLmax`, the
 angle `alpha_stall` where stall starts and the `strip` it starts on, as `volar
-stall --control flap=0,10,20` writes them. With several places, `cg=[0.2, 0.35,
+stall --control flap=0,10,20` writes them, with `refine=True` also `refined` and
+`alpha_refined`, with the stops of `cm_zero` `CLmax_stops` and
+`alpha_CLmax_stops`, and with both `refined_stops` and `alpha_refined_stops`; where the lift climbs again far past
+the stall, `first_peak` and `alpha_first_peak` are the peak at the stall itself.
+With several places, `cg=[0.2, 0.35,
 0.5]`, each row is a place, under `X_cg`.
 `Prepared.stall`, above, also gives each strip's numbers.
 `derivatives`, `solve`, `hinge_moments`, `shear`, `loads`, `survey` and

@@ -229,6 +229,9 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     // T2956: apart from the text's own tab.
     panel.title = `VOLAR Sweep: ${document.uri.path.split("/").pop() ?? ""}`;
     let ready = false;
+    // T3495: an answer can come once the editor has closed, and a closed page takes none.
+    let closed = false;
+    const post = (m: object): void => void (closed || panel.webview.postMessage(m));
     const uri = document.uri.toString();
     const sendForm = async (): Promise<void> => {
       if (!ready) {
@@ -240,7 +243,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       }
       // T1761: the file's name for the form's title line.
       const name = document.uri.path.split("/").pop() ?? "";
-      void panel.webview.postMessage({ type: "form", answer, trusted: vscode.workspace.isTrusted, name });
+      post({ type: "form", answer, trusted: vscode.workspace.isTrusted, name });
     };
     // T1772: once asked for, the summary follows the CSV file: a run that
     // writes it (or a later one that replaces it) redraws the table. T1617:
@@ -248,7 +251,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     const summaryFollows = new CsvFollower(() => void sendSummary());
     const sendSummary = async (): Promise<void> => {
       const reply = await this.sweepSummary(document);
-      void panel.webview.postMessage({ type: "summary", reply });
+      post({ type: "summary", reply });
       summaryFollows.follow(reply);
     };
     this.summarisers.set(uri, sendSummary);
@@ -261,9 +264,9 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       shown: false,
       savePlot: (target: vscode.Uri) => {
         plotTarget = target;
-        void panel.webview.postMessage({ type: "press-save-plot" });
+        post({ type: "press-save-plot" });
       },
-      post: (m: object) => void panel.webview.postMessage(m),
+      post,
     };
     const sendResults = async (): Promise<void> => {
       showResults.shown = true;
@@ -271,7 +274,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       const reply = await this.sweepResults(document);
       // An answer overtaken by a later one would show an older file.
       if (turn === asked) {
-        void panel.webview.postMessage({ type: "results", reply });
+        post({ type: "results", reply });
         resultsFollow.follow(reply);
       }
     };
@@ -312,17 +315,17 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         } else if (m.type === "change") {
           const error = await this.applyChange(document, m.change as SweepChange);
           if (error !== undefined) {
-            void panel.webview.postMessage({ type: "error", message: error });
+            post({ type: "error", message: error });
           }
         } else if (m.type === "pick-file") {
           const error = await this.pickFile(document, String(m.key));
           if (error !== undefined) {
-            void panel.webview.postMessage({ type: "error", message: error });
+            post({ type: "error", message: error });
           }
         } else if (m.type === "open-file") {
           const error = await this.openFile(document, String(m.name));
           if (error !== undefined) {
-            void panel.webview.postMessage({ type: "error", message: error });
+            post({ type: "error", message: error });
           }
         } else if (m.type === "paste-parameters") {
           // T1801: [[parameter]] tables from the clipboard replace the parameters.
@@ -332,13 +335,13 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
               ? parameters
               : await this.applyChange(document, { op: "replaceParameters", parameters });
           if (error !== undefined) {
-            void panel.webview.postMessage({ type: "error", message: error });
+            post({ type: "error", message: error });
           }
         } else if (m.type === "copy-failed-parameters") {
           // T1800: the failed points as [[parameter]] tables.
           const got = await this.copyFailedParameters(document);
           if (typeof got === "string") {
-            void panel.webview.postMessage({ type: "error", message: got });
+            post({ type: "error", message: got });
           } else {
             this.reports.fire({ type: "copied", uri, text: got.text });
           }
@@ -352,7 +355,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             this.reports.fire({ type: "copied", uri, text });
           } catch (e) {
             const message = `${String(m.name)}: ${e instanceof Error ? e.message : String(e)}`;
-            void panel.webview.postMessage({ type: "error", message });
+            post({ type: "error", message });
           }
         } else if (m.type === "open-row") {
           // T1796: a failed row number in the summary caption.
@@ -362,11 +365,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             this.reports.fire({ type: "row-shown", uri, file, row: Number(m.row) });
           } catch (e) {
             const message = `${String(m.name)}: ${e instanceof Error ? e.message : String(e)}`;
-            void panel.webview.postMessage({ type: "error", message });
+            post({ type: "error", message });
           }
         } else if (m.type === "preview-points") {
           const points = await this.previewPoints(document);
-          void panel.webview.postMessage({ type: "points", points });
+          post({ type: "points", points });
         } else if (m.type === "summary") {
           // T1771: the summary of the CSV the sweep wrote.
           await sendSummary();
@@ -374,13 +377,13 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           // T2702: where an output of that CSV reaches a value.
           const { column, value, per } = m;
           const reply = await this.ask(document, "volar/sweepFirst", { column, value, per });
-          void panel.webview.postMessage({ type: "first", reply });
+          post({ type: "first", reply });
         } else if (m.type === "strongest") {
           stop?.dispose();
           stop = new vscode.CancellationTokenSource();
           const paths = (m.paths as unknown[]).map(String);
           const reply = await this.sensitivities(document, paths, m.doubled === true, stop);
-          void panel.webview.postMessage({ type: "strongest", reply });
+          post({ type: "strongest", reply });
         } else if (m.type === "cancel-strongest") {
           stop?.cancel();
         } else if (m.type === "strongest-shown") {
@@ -398,7 +401,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           // T2621: which of its rows have an output's least or greatest value.
           const { column, greatest, per } = m;
           const reply = await this.ask(document, "volar/sweepBest", { column, greatest, per });
-          void panel.webview.postMessage({ type: "best", reply });
+          post({ type: "best", reply });
         } else if (m.type === "reached" || m.type === "best-rows") {
           this.reports.fire({ type: m.type, uri, lines: (m.lines as unknown[]).map(String) });
         } else if (m.type === "rerun-failed") {
@@ -407,7 +410,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           if (pick !== undefined) {
             const error = pick.id === "csv" ? await this.completeCsv(document) : await this.rerunFailed(document);
             if (typeof error === "string") {
-              void panel.webview.postMessage({ type: "error", message: error });
+              post({ type: "error", message: error });
             }
           }
         } else if (m.type === "summarised") {
@@ -484,7 +487,10 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         }
       }),
     ];
-    panel.onDidDispose(() => subs.forEach((s) => s.dispose()));
+    panel.onDidDispose(() => {
+      closed = true;
+      subs.forEach((s) => s.dispose());
+    });
   }
 
   /**

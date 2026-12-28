@@ -2789,7 +2789,7 @@ fn stall_output() {
         .unwrap()
         .current_dir(&dir)
         .args(["stall", "test.avl", "--polars", "stall.polars", "--json"])
-        .args(["--alpha", "0,24", "--damping"])
+        .args(["--alpha", "0,26", "--damping"])
         .output()
         .unwrap();
     let rolling: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -2805,7 +2805,7 @@ fn stall_output() {
         .unwrap()
         .current_dir(&dir)
         .args(["stall", "test.avl", "--polars", "stall.polars", "--json"])
-        .args(["--alpha", "0,10,24", "--autorotation"])
+        .args(["--alpha", "0,10,28", "--autorotation"])
         .output()
         .unwrap();
     let rolls: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -2839,11 +2839,14 @@ fn stall_output() {
     assert!(check_against(&bad, &s).is_some());
     // T3448: the two keys of --cm-zero, also with several deflections.
     let trimmed = |more: &[&str]| {
+        let own = more.iter().any(|m| m.starts_with("--cm-zero"));
+        let held = ["--cm-zero=elevator"];
         let out = Command::cargo_bin("volar")
             .unwrap()
             .current_dir(&dir)
             .args(["stall", "test.avl", "--polars", "stall.polars", "--json"])
-            .args(["--alpha", "0,60", "--cm-zero", "elevator"])
+            .args(&["--alpha=0,60"][usize::from(more.iter().any(|m| m.starts_with("--alpha")))..])
+            .args(&held[usize::from(own)..])
             .args(more)
             .output()
             .unwrap();
@@ -2908,6 +2911,58 @@ fn stall_output() {
             }
         }
     }
+    // T3480: the stops of the control that holds the moment, one that it never
+    // stays within, and each place its own.
+    for more in [&[][..], &["--cg=0.2,0.3"]] {
+        for stops in ["--cm-zero=elevator=-5:15", "--cm-zero=elevator=40:50"] {
+            let v = trimmed(&[&[stops], more].concat());
+            let of = v.pointer("/places/1").unwrap_or(&v);
+            assert_eq!(of["stops"]["CLmax"].is_null(), stops.ends_with("40:50"));
+            assert_eq!(check_against(&v, &s), None, "{stops}");
+        }
+    }
+    // T3473: the peak at the stall, in each kind of table.
+    for mut v in [
+        trimmed(&[]),
+        trimmed(&["--control=flap=0,5"]),
+        trimmed(&["--cg=0.2,0.3"]),
+    ] {
+        let at = ["/deflections/0", "/places/0", ""];
+        let at = at.into_iter().find(|at| v.pointer(at).is_some()).unwrap();
+        v.pointer_mut(at).unwrap()["first_peak"] = json!({"CL": 1.2, "alpha": 6.0});
+        assert_eq!(check_against(&v, &s), None, "{at}");
+        v.pointer_mut(at).unwrap()["first_peak"] = json!({"CL": 1.2});
+        assert!(check_against(&v, &s).is_some(), "{at}");
+    }
+    // T3485: the largest lift at an end of the angles, in each kind of table.
+    for more in [&[][..], &["--control=flap=0,5"], &["--cg=0.2,0.3"]] {
+        for (alphas, end) in [("2,4", "largest"), ("12,16", "least"), ("4", "only")] {
+            let alphas = format!("--alpha={alphas}");
+            let mut v = trimmed(&[&[&*alphas], more].concat());
+            let at = ["/deflections/1", "/places/1", ""];
+            let at = at.into_iter().find(|at| v.pointer(at).is_some()).unwrap();
+            assert_eq!(v.pointer(at).unwrap()["CLmax_at_end"], end, "{at}");
+            assert_eq!(check_against(&v, &s), None, "{at}");
+            v.pointer_mut(at).unwrap()["CLmax_at_end"] = json!("last");
+            assert!(check_against(&v, &s).is_some(), "{at}");
+        }
+    }
+    // T3487: the largest lift in fine steps, in each kind of table.
+    for more in [&[][..], &["--control=flap=0,5"], &["--cg=0.2,0.3"]] {
+        let mut v = trimmed(&[&["--refine"], more].concat());
+        let at = ["/deflections/1", "/places/1", ""];
+        let at = at.into_iter().find(|at| v.pointer(at).is_some()).unwrap();
+        assert_eq!(v.pointer(at).unwrap()["refined"]["of"], "CLmax", "{at}");
+        assert_eq!(check_against(&v, &s), None, "{at}");
+        // T3490: only ever true.
+        for (given, ok) in [(true, true), (false, false)] {
+            let mut v = v.clone();
+            v.pointer_mut(at).unwrap()["refined"]["from_stalled"] = json!(given);
+            assert_eq!(check_against(&v, &s).is_none(), ok, "{at}");
+        }
+        v.pointer_mut(at).unwrap()["refined"]["of"] = json!("onset");
+        assert!(check_against(&v, &s).is_some(), "{at}");
+    }
     // T3049: several deflections of a control, one of them outside its flap
     // table.
     let wing = workspace_root().join("tests/data/flap-tables");
@@ -2927,8 +2982,9 @@ fn stall_output() {
         assert!(check_against(&bad, &s).is_some(), "{key}");
     }
     let row = many["deflections"][0].as_object().unwrap();
-    assert_eq!(row.len(), 5);
-    for key in row.keys() {
+    // T3485: with the one that is there only at an end of the angles.
+    assert_eq!((row.len(), &row["CLmax_at_end"]), (6, &json!("least")));
+    for key in row.keys().filter(|key| *key != "CLmax_at_end") {
         let mut bad = many.clone();
         let row = bad["deflections"][0].as_object_mut().unwrap();
         row.remove(key).unwrap();

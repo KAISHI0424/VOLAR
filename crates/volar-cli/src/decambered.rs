@@ -57,7 +57,7 @@ pub fn strip_drag(
 ) -> Vec<Option<f64>> {
     let strip = |(i, s): (usize, &Option<StripSection>)| match s {
         Some(s) => {
-            let sees = s.curve.effective_alpha(solution.cl[i], solution.delta[i]);
+            let sees = s.sees(solution.cl[i], solution.delta[i]);
             let at = s.polar.at_alpha(sees.to_degrees());
             Some(at.expect("a solved strip is inside its polar").cd)
         }
@@ -107,7 +107,7 @@ pub fn strip_moment(sections: &[Option<StripSection>], solution: &Decambered) ->
         let Some(s) = s else {
             return 0.0;
         };
-        let sees = s.curve.effective_alpha(solution.cl[i], solution.delta[i]);
+        let sees = s.sees(solution.cl[i], solution.delta[i]);
         let at = s.polar.at_alpha(sees.to_degrees());
         at.expect("a solved strip is inside its polar").cm
     };
@@ -340,7 +340,7 @@ impl DecamberedState {
                     "cd": given(self.cd[i]),
                     "decambering": given(s.as_ref().map(|_| delta[i].to_degrees())),
                     "alpha_eff": given(s.as_ref().map(|s| {
-                        s.curve.effective_alpha(cl[i], delta[i]).to_degrees()
+                        s.sees(cl[i], delta[i]).to_degrees()
                     })),
                     "alpha_stall": given(s.as_ref().map(|s| stall_alpha(&s.polar))),
                     "margin": given(margins[i]),

@@ -2116,34 +2116,34 @@ rectangle of aspect ratio 8, with a made-up polar that peaks at 14 degrees
 $ volar stall dropped-wing/wing.avl --alpha 0:28:57 --autorotation -o dropped-wing.csv
 ```
 
-Its messages say that the first strip stalls at 15.84 degrees and that the largest
-`CL`, 1.138, comes at 16.5. They also name 17 degrees as the angle from which on
+Its messages say that the first strip stalls at 15.78 degrees and that the largest
+`CL`, 1.138, comes at 16.5. They also name 17.5 degrees as the angle from which on
 every row has a rate: there a dropped wing keeps rolling. Below, every roll dies out. Some of the
 rows after it, with the last column for this wing's span of 8 m at 15 m/s
 (p = p'b/2V · 2V/b):
 
 | Alpha | CL | Steady p'b/2V | Driven from | Degrees a second |
 |-------|----|---------------|-------------|------------------|
-| 17 | 1.13 | 0.06 | 0.02 | 12 |
-| 18 | 1.09 | 0.03 | 0.00 | 6 |
-| 20 | 1.01 | 0.10 | 0.01 | 22 |
-| 22 | 0.94 | 0.03 | 0.00 | 6 |
-| 24 | 0.91 | 0.11 | 0.02 | 23 |
-| 26 | 0.85 | 0.30 | 0.00 | 64 |
-| 28 | 0.82 | 0.43 | 0.00 | 92 |
+| 17.5 | 1.12 | 0.02 | 0.00 | 5 |
+| 18 | 1.11 | 0.04 | 0.01 | 8 |
+| 20 | 1.02 | 0.11 | 0.01 | 24 |
+| 22 | 0.97 | 0.10 | 0.04 | 22 |
+| 24 | 0.95 | 0.28 | 0.01 | 61 |
+| 26 | 0.87 | 0.38 | 0.00 | 81 |
+| 28 | 0.88 | 0.43 | 0.04 | 92 |
 
 "Driven from" is how fast the wing must already roll before it goes on by itself.
 At 0.00 it needs no push at all.
 
-A stall warning has to come well before 17 degrees. Say it comes at a speed 5
+A stall warning has to come well before 17.5 degrees. Say it comes at a speed 5
 percent above the least one of level flight. The wing then flies at `CL`
-1.138 / 1.05² = 1.033, which is 13.3 degrees in the table. That leaves 2.6
-degrees to the first stalled strip and 3.7 to the roll that keeps going.
+1.138 / 1.05² = 1.033, which is 13.2 degrees in the table. That leaves 2.6
+degrees to the first stalled strip and 4.3 to the roll that keeps going.
 
 Take the first angle and the size of the rates from this, not each rate by
-itself. Up to 22.5 degrees the strips stall one after the other and the rates
-jump between 0.03 and 0.17 from row to row; from 25 on they stay between 0.30 and
-0.44. They also depend on the angles before them, since each state starts from
+itself. Up to 25.5 degrees the strips stall one after the other and the rates
+jump between 0.01 and 0.31 from row to row; from 26 on they stay between 0.38 and
+0.43. They also depend on the angles before them, since each state starts from
 the last, so another step can move the first angle by half a degree. And the roll is
 quasi-steady: it is steady at a constant angle, without the lag of a real
 section's stall, without yaw and so without a spin
@@ -2164,12 +2164,12 @@ $ volar stall test-polars.avl --polars stall.polars --alpha 0:16:17 --cm-zero el
 
 | Alpha | CL, x = 0.2 | Elevator | CL, x = 0.5 | Elevator |
 |-------|-------------|----------|-------------|----------|
-| 0 | 0.772 | 4.2 | 0.835 | 12.4 |
-| 4 | 0.992 | -1.7 | 1.071 | 8.9 |
-| 8 | 1.115 | -8.3 | 1.203 | 3.7 |
+| 0 | 0.774 | 4.2 | 0.837 | 12.4 |
+| 4 | 0.995 | -1.7 | 1.074 | 8.9 |
+| 8 | 1.116 | -8.3 | 1.203 | 3.7 |
 | 10 | 1.134 | -11.9 | 1.222 | 0.4 |
-| 12 | 1.120 | -15.6 | 1.206 | -3.3 |
-| 16 | 0.965 | -23.4 | 1.038 | -12.6 |
+| 12 | 1.123 | -15.6 | 1.209 | -3.3 |
+| 16 | 1.001 | -22.9 | 1.078 | -11.7 |
 
 The tail pushes down harder with the weight forward, so the largest `CL` falls from
 1.222 to 1.134. Level flight at that lift is 3.8 percent faster, since the speed
@@ -2178,7 +2178,46 @@ goes with 1 / √`CL`. Take the stall speed from the foremost loading. With
 
 Look at the elevator too. At the foremost place the largest lift takes -11.9
 degrees. If it stops at -10, the elevator and not the stall sets the least speed:
-the last row it can hold is 8 degrees, at a `CL` of 1.115.
+the last row it can hold is 8 degrees, at a `CL` of 1.116. `--cm-zero
+elevator=-10:15` gives the command both stops, and it names that row itself.
+
+## What happens far past the stall?
+
+Section polars often end a few degrees past the stall, and with them ends the
+stall curve. `--extend-polars` carries each one on to the lift and drag of a flat
+plate at 90 degrees. The polar of `deep.polars` is a made-up one that stalls at 14
+degrees and ends at 20; without the option the wing has no state past 9. First
+with the elevator left alone, then with one that holds the pitching moment at
+zero:
+
+```console
+$ volar stall test-polars.avl --polars deep.polars --alpha 0:30:31 --extend-polars --cg 0.2 -o far.csv
+$ volar stall test-polars.avl --polars deep.polars --alpha 0:30:31 --extend-polars --cg 0.2 --cm-zero elevator -o far-held.csv
+```
+
+| Alpha | CL | Sections' drag | CL held | Elevator |
+|-------|----|----------------|---------|----------|
+| 0 | 0.784 | 0.014 | 0.844 | 4.5 |
+| 6 | 1.198 | 0.031 | 1.188 | -4.5 |
+| 9 | 1.106 | 0.125 | 1.059 | -9.0 |
+| 12 | 1.025 | 0.237 | 0.935 | -15.7 |
+| 20 | 1.168 | 0.447 | 0.985 | -29.3 |
+| 30 | 1.252 | 0.785 | 1.045 | -49.4 |
+
+The wing stalls at 6 degrees, at a `CL` of 1.198. Its lift falls, and from 12
+degrees on it climbs again, as a flat plate's does up to 45 degrees. At 30 it is
+larger than at the stall, so the message names both: the largest `CL`, 1.252, and the
+first peak. Only the first is a stall speed's `CL`. The second comes with 25 times
+the drag of the sections.
+
+From 10 degrees on every state rests on the part of a polar that was made up, and
+the messages say so. Read a trend from those rows and not a number: it is the
+plate's lift, whatever the airfoil.
+
+The last columns tell whether the airplane can stay there. To hold 20 degrees
+the elevator has to go to -29.3, and held there the lift never comes back to that of
+the stall. With a stop at -25 the nose falls before that, and the airplane
+leaves the deep stall by itself.
 
 ## The same from Python
 

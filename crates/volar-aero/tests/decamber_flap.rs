@@ -119,7 +119,7 @@ fn flapped_strips_sit_on_their_deflections_polar() {
                 &base[j].as_ref().unwrap().polar
             };
             assert_eq!(&sec.polar, polar_here, "strip {j}");
-            let eff = sec.curve.effective_alpha(d.cl[j], d.delta[j]).to_degrees();
+            let eff = sec.sees(d.cl[j], d.delta[j]).to_degrees();
             let on = polar_here.at_alpha(eff).unwrap().cl;
             assert!(
                 (d.cl[j] - on).abs() <= 1e-9,

@@ -124,7 +124,7 @@ fn the_block_follows_unchanged_listings() {
         "--control=elevator=0",
         "--polars=full.polars",
     ];
-    for (deg, stalled) in [(4, 0), (8, 2), (9, 12)] {
+    for (deg, stalled) in [(4, 0), (8, 6), (9, 12)] {
         let alpha = format!("--alpha={deg}");
         for listing in [&["--strips"][..], &["--listing", "fs"]] {
             let args = [&state[..], &[&alpha], listing].concat();
@@ -190,8 +190,8 @@ fn the_json_has_the_librarys_numbers() {
     let reynolds = vec![1e6; mesh.strips.len()];
     for (side, deg, stalled) in [
         ("full.polars", 4.0, 0),
-        ("full.polars", 8.0, 2),
-        ("wing.polars", 8.0, 2),
+        ("full.polars", 8.0, 6),
+        ("wing.polars", 8.0, 6),
     ] {
         let polars = format!("--polars={side}");
         let alpha = format!("--alpha={deg}");
@@ -302,7 +302,7 @@ fn past_the_jump_of_the_plane() {
         }
     }
     std::fs::write(dir.join("sin.polars"), side).unwrap();
-    for (deg, found) in [(22, false), (23, true), (31, false)] {
+    for (deg, found) in [(23, false), (24, true), (31, false)] {
         let out = Command::cargo_bin("volar")
             .unwrap()
             .current_dir(&dir)
@@ -332,7 +332,7 @@ fn past_the_jump_of_the_plane() {
         let warning = d["warning"].as_str().unwrap();
         assert!(err.contains(warning), "{err}");
         let how = if found {
-            "this one is the nearest found to the branch from alpha 22.000 deg"
+            "this one is the nearest found to the branch from alpha 23.000 deg"
         } else {
             "this one continues the branch from alpha "
         };

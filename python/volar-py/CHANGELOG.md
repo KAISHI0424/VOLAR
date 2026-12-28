@@ -55,11 +55,22 @@ New options:
   steady roll rate that a dropped wing settles at past stall, and the second
   the angle from which on there is one (`autorotation_from`).
 - `volar.stall_polar` and `Prepared.stall`: `cm_zero="elevator"` holds the
-  pitching moment at zero at every angle and gives the control's deflections;
+  pitching moment at zero at every angle and gives the control's deflections,
+  and with its stops, `cm_zero=("elevator", -25, 15)`, the largest lift that it
+  holds between them (`stops`, and in the tables over deflections and places
+  `CLmax_stops`);
   `cg=` of `volar.stall_polar` puts the center of gravity at another x, and
   a list of places gives a row for each.
 - `volar.stall_polar` and `Prepared.stall`: `extend_polars=True` carries polars
-  that end past stall on to 90 degrees, for angles past their last row.
+  that end past stall on to 90 degrees, for angles past their last row, and
+  `made_up` tells the strips that see one. `Prepared.stall` has the `first_peak`
+  of a lift that climbs again far past the stall and says in `CLmax_at_end`
+  that the largest lift is at an end of the angles given, and the rows of
+  `volar.stall_polar` over several deflections or places have it too.
+- `volar.stall_polar` and `Prepared.stall`: `refine=True` finds the largest lift
+  between the angles given, in steps of 0.05 degrees (`refined`), and with the
+  stops of `cm_zero` the largest one between them (`refined` in `stops`, in the tables
+  `refined_stops`).
 - `volar.stall_polar`: the pitching moment past stall, and the largest lift at
   each of several deflections of a control
   (`controls={"flap": [0, 10, 20]}`).
@@ -95,6 +106,11 @@ New options:
 
 Numbers that change:
 
+- `volar.stall_polar` and `Prepared.stall` read each section's polar at the
+  angle of the flow that it meets. Before, they read it at about the tangent of that angle, 0.7 degrees
+  too far at 20 degrees and 5 at 40. The lift below stall moves by less than half
+  a percent, past a sharp stall by several percent, and deep in a stall states are
+  found where there were none.
 - A section polar's measured `cm` takes the place of the moment that the
   lattice gives the airfoil's camber line. Before, the camber counted twice.
 - `volar.modes` for a model without a `.mass` file has no apparent mass of the

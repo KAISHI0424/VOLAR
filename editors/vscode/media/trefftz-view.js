@@ -229,10 +229,13 @@ export function stripLines(data, surface, strip) {
 /**
  * T2844: the plot as an SVG file that needs no style sheet: `heading` and
  * the numbers of `numbers` (headingNumbers) above what trefftzSvg draws, in
- * `colours` (see pictureFile).
+ * `colours` (see pictureFile). T3476: under them a key of the curves shown.
  */
 export function trefftzFile(data, view, shown, size, options, heading, numbers, colours = {}) {
   const cell = ([name, value], x, line) => ({ text: `${name} = ${value}`, x, line });
+  const curves = view === "trace" ? [] : CURVES.filter((c) => shown.includes(c.key));
+  const under = Math.max(numbers.rows.length, numbers.controls.length);
+  const keyOf = (c, j) => ({ text: c.name, x: 44 + 140 * j, line: under, key: { name: c.colour, dash: c.dash } });
   return pictureFile({
     svg: trefftzSvg(data, view, shown, size, options).svg,
     size,
@@ -240,6 +243,7 @@ export function trefftzFile(data, view, shown, size, options, heading, numbers, 
     texts: [
       ...numbers.rows.flatMap((row, k) => row.map((c, j) => cell(c, 12 + 140 * j, k))),
       ...numbers.controls.map((c, k) => cell(c, 12 + 140 * 3, k)),
+      ...curves.map(keyOf),
     ],
     styles: (colour) => [
       ".curve { fill: none; stroke-width: 2; stroke-linejoin: round; }",

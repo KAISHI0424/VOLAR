@@ -76,8 +76,9 @@ fn a_wing_past_its_tables_end_solves() {
     let first = err.lines().next().unwrap();
     assert_eq!(first, format!("volar stall: {NOTE}"));
     let (own, on) = (cells(&own), cells(&on));
-    // The table alone ends the sweep after 8 deg; the rows up to there are
-    // the same.
+    // The table alone ends the sweep after 10 deg. The rows up to 8 deg, where
+    // no strip sees a made-up angle, are the same; at 10 deg the table alone
+    // has another state, whose strips all stay inside it.
     let (mut same, mut new) = (0, 0);
     let mut outside = 0;
     for (a, b) in own.iter().zip(&on) {
@@ -88,6 +89,14 @@ fn a_wing_past_its_tables_end_solves() {
             continue;
         }
         assert_eq!(new, 0, "solved states come first");
+        if a[0] == "10" {
+            let cl = [a, b].map(|r| r[1].parse::<f64>().unwrap());
+            for (cl, want) in cl.iter().zip([1.061855, 1.131851]) {
+                assert!((cl - want).abs() < 1e-6, "{cl} {want}");
+            }
+            assert_eq!([a[6], b[6]], ["no", "no"]);
+            continue;
+        }
         for k in 0..5 {
             let (x, y): (f64, f64) = (a[k].parse().unwrap(), b[k].parse().unwrap());
             assert!((x - y).abs() < 1e-9, "{a:?} {b:?}");
@@ -95,14 +104,12 @@ fn a_wing_past_its_tables_end_solves() {
         assert_eq!(a[5], b[5]);
         same += 1;
     }
-    assert_eq!(same + new, 18);
-    // At 10 deg the steps to the outside end without a solution.
-    assert_eq!((same, new, outside), (5, 13, 12));
+    assert_eq!((same, new, outside), (5, 12, 11));
     // With every strip's section on the made-up part, the airplane's drag
     // grows and its lift stays below a flat plate's largest, 1 plus the
     // tail's.
     let of = |k: usize, c: usize| on[k][c].parse::<f64>().unwrap();
-    assert!(of(17, 3) > 1.0 && of(17, 3) > of(10, 3) && of(17, 1) < 1.4);
+    assert!(of(17, 3) > 0.95 && of(17, 3) > of(10, 3) && of(17, 1) < 1.4);
     let _ = std::fs::remove_dir_all(d);
 }
 
@@ -128,8 +135,21 @@ fn it_is_the_carried_on_table_given_as_a_csv() {
         let whole = of("--polars=whole.polars", &[]);
         assert_eq!(own.1, whole.1, "{more:?}");
         assert_eq!(own.0, whole.0);
-        // The line of what is made up is all that differs on stderr.
-        assert_eq!(own.2, format!("volar stall: {NOTE}\n{}", whole.2));
+        // What is made up, first and in the summary (T3472), is all that
+        // differs on stderr.
+        let mut told = 0;
+        let rest: String = (own.2.lines())
+            .filter_map(|l| match l.find(" states rest on made-up polars") {
+                Some(at) => {
+                    told += 1;
+                    let start = l[..at].rfind([';', ':']).unwrap();
+                    (l.as_bytes()[start] == b';').then(|| format!("{}\n", &l[..start]))
+                }
+                None => Some(format!("{l}\n")),
+            })
+            .collect();
+        assert_eq!(rest, format!("volar stall: {NOTE}\n{}", whole.2));
+        assert_eq!(told, if more == ["--control=flap=0,5"] { 2 } else { 1 });
         // A table at 90 deg already does not go on.
         let (code, out, err) = of("--polars=whole.polars", &["--extend-polars"]);
         assert_eq!((code, out.as_str()), (Some(1), ""));
@@ -269,6 +289,270 @@ fn a_flap_table_goes_on_whole_or_not_at_all() {
     let _ = std::fs::remove_dir_all(d);
 }
 
+/// T3473: the peak at the stall of a lift that climbs past it again.
+#[test]
+fn the_first_peak_is_the_stall_s() {
+    use volar_cli::stall_table::first_peak;
+    let of = |cls: &[f64]| {
+        let states = cls.iter().enumerate();
+        // NaN stands for a state without a solution.
+        let states = states.map(|(k, &cl)| (k as f64, (!cl.is_nan()).then_some(cl)));
+        first_peak(&states.collect::<Vec<_>>())
+    };
+    // Up, a fall over 5 %, and up past the peak: at once or after a second one.
+    assert_eq!(of(&[0.5, 1.0, 0.9, 1.1]), Some((1.0, 1.0)));
+    assert_eq!(of(&[0.5, 1.0, 0.9, 0.95, 0.7, 1.01, 1.2]), Some((1.0, 1.0)));
+    // The first of two equal ones, and a dent under 5 % on the way up to it.
+    assert_eq!(of(&[0.5, 0.48, 1.0, 1.0, 0.9, 1.1]), Some((1.0, 2.0)));
+    // A state without a solution in the fall.
+    assert_eq!(of(&[0.5, 1.0, f64::NAN, 0.9, 1.1]), Some((1.0, 1.0)));
+    // No fall, one of just 5 %, a fall that is not made good, no more than the
+    // peak again, a lift below zero, and nothing solved.
+    for none in [
+        &[0.5, 1.0, 1.1][..],
+        &[0.5, 1.0, 0.95, 1.1],
+        &[0.5, 1.0, 0.9, 0.99],
+        &[0.5, 1.0, 0.9, 1.0],
+        &[-1.0, -1.2, -0.5],
+        // From the first state on (T3474): where its peak is nobody knows.
+        &[1.0, 0.9, 0.5, 1.1],
+        &[f64::NAN, 1.0, 0.9, 1.1],
+        &[f64::NAN, f64::NAN],
+        &[],
+    ] {
+        assert_eq!(of(none), None, "{none:?}");
+    }
+    // Passed again less than 5 deg further on, the lift only jumps about its
+    // stall, and its peak there is the largest of those.
+    let of_degrees = |states: &[(f64, f64)]| {
+        let states = states.iter().map(|&(a, cl)| (a.to_radians(), Some(cl)));
+        first_peak(&states.collect::<Vec<_>>()).map(|(cl, a)| (cl, a.to_degrees().round()))
+    };
+    let jumps = [
+        (8.0, 0.8),
+        (10.0, 1.0),
+        (11.0, 0.9),
+        (14.0, 1.01),
+        (15.0, 0.9),
+    ];
+    assert_eq!(of_degrees(&jumps), None);
+    let far = |a: f64| [&jumps[..], &[(a, 1.02)]].concat();
+    assert_eq!(of_degrees(&far(18.0)), None);
+    assert_eq!(of_degrees(&far(19.0)), Some((1.01, 14.0)));
+    assert_eq!(of_degrees(&far(40.0)), Some((1.01, 14.0)));
+    // Back down again the lift may be larger than on the way up.
+    let (up, down) = ([0.0, 1.0, 2.0], [1.0, 0.0]);
+    let there_and_back: Vec<_> = (up.into_iter().chain(down))
+        .zip([0.5, 1.0, 0.9, 1.1, 0.5].map(Some))
+        .collect();
+    assert_eq!(first_peak(&there_and_back), None);
+
+    let d = scratch("peaks");
+    let table = |alphas: &str| -> (Value, String) {
+        let args = [
+            "test.avl",
+            "--polars=deep.polars",
+            "--json",
+            "--extend-polars",
+            alphas,
+        ];
+        let (_, out, err) = run(&d, &args);
+        (serde_json::from_str(&out).unwrap(), err)
+    };
+    let (v, err) = table("--alpha=0:30:16");
+    let (cl, alpha) = (&v["first_peak"]["CL"], v["first_peak"]["alpha"].as_f64());
+    assert_eq!(cl, &v["points"][3]["CL"]);
+    assert!((alpha.unwrap() - 6.0).abs() < 1e-9);
+    let (first, most) = (cl.as_f64().unwrap(), v["CLmax"]["CL"].as_f64().unwrap());
+    let line = format!(
+        "volar stall: largest CL {most:.5} at alpha 30.0000 deg, after a first peak of {first:.5} \
+         at 6.0000 deg"
+    );
+    assert!(first < most && err.lines().any(|l| l == line), "{err}");
+    // The angles that end before it climbs again: as before.
+    let (v, err) = table("--alpha=0:20:11");
+    assert!(
+        v.get("first_peak").is_none() && !err.contains("first peak"),
+        "{err}"
+    );
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// T3474: the tables of several deflections and places have each row's.
+#[test]
+fn each_row_has_its_first_peak() {
+    let d = scratch("rows");
+    let extended = ["test.avl", "--polars=deep.polars", "--extend-polars"];
+    let old = "CLmax,alpha_CLmax,alpha_stall,strip,failed,message";
+    let new = "CLmax,alpha_CLmax,first_peak,alpha_first_peak,alpha_stall,strip,failed,message";
+    let mut peaks = [0, 0];
+    for (option, name, values) in [
+        ("--control=flap=", "flap", ["-10", "0", "10"]),
+        ("--cg=", "X_cg", ["0.2", "0.3", "0.4"]),
+    ] {
+        let list = format!("{option}{}", values.join(","));
+        let of =
+            |alphas: &str, more: &[&str]| run(&d, &[&extended[..], &[alphas], more].concat()).1;
+        let far = "--alpha=0:30:16";
+        let csv = of(far, &[&list]);
+        let mut lines = csv.lines();
+        assert_eq!(lines.next().unwrap(), format!("{name},{new}"));
+        let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
+        assert_eq!(rows.len(), 3);
+        for (row, value) in rows.iter().zip(values) {
+            let one = of(far, &[&format!("{option}{value}"), "--json"]);
+            let one: Value = serde_json::from_str(&one).unwrap();
+            let cell = |k: usize| row[k].parse::<f64>().ok();
+            assert_eq!(cell(1), one["CLmax"]["CL"].as_f64());
+            let first = |key: &str| one.pointer(&format!("/first_peak/{key}"))?.as_f64();
+            assert_eq!([cell(3), cell(4)], [first("CL"), first("alpha")], "{list}");
+            assert_eq!(row[3].is_empty(), row[4].is_empty());
+            peaks[usize::from(cell(3).is_some())] += 1;
+        }
+        // Without such a row the table that it was.
+        let csv = of("--alpha=0:20:11", &[&list]);
+        assert_eq!(csv.lines().next().unwrap(), format!("{name},{old}"));
+        for line in csv.lines() {
+            assert_eq!(line.split(',').count(), 7, "{line}");
+        }
+    }
+    // Rows of both kinds: the flap up stalls once, the flap down before 0 deg.
+    assert_eq!(peaks, [2, 4]);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// T3478: docs/decambering.md's table of the first peak by the step of the
+/// angles is the program's, and what the page says of it holds: the peak's CL
+/// within 0.004 in steps of 1 deg or less and its angle within the step, and
+/// none where the first angle has the most lift.
+#[test]
+fn the_page_shows_the_first_peak_by_the_step() {
+    let page = volar_testdata::doc_text("docs/decambering.md");
+    let after = page
+        .split("The first peak by the step of the angles")
+        .nth(1);
+    let shown: Vec<&str> = after.unwrap().lines().skip(4).take(3).collect();
+    let d = scratch("steps");
+    // Per step and flap the peak's CL and angle.
+    let of = |count: usize| -> Vec<Option<(f64, f64)>> {
+        let alphas = format!("--alpha=0:30:{count}");
+        let args = ["test.avl", "--polars=deep.polars", "--extend-polars"];
+        let (_, out, err) = run(
+            &d,
+            &[&args[..], &[&alphas, "--control=flap=0,5,10"]].concat(),
+        );
+        let head = out.lines().next().unwrap_or(&err);
+        assert!(
+            head.starts_with("flap,CLmax,alpha_CLmax,first_peak,alpha_first_peak,"),
+            "{head}"
+        );
+        let rows = cells(&out);
+        assert_eq!(rows.len(), 3);
+        (rows.iter())
+            .map(|r| Some((r[3].parse().ok()?, r[4].parse().ok()?)))
+            .collect()
+    };
+    let steps = [2.0, 1.0, 0.5, 0.25];
+    let peaks = steps.map(|step| of((30.0 / step) as usize + 1));
+    let finest = peaks[3].iter().map(|p| p.unwrap()).collect::<Vec<_>>();
+    let mut without = Vec::new();
+    for (k, flap) in ["0", "5", "10"].iter().enumerate() {
+        let mut row = format!("| {flap} |");
+        for (step, peaks) in steps.iter().zip(&peaks) {
+            let Some((cl, alpha)) = peaks[k] else {
+                row += " none |";
+                without.push((*flap, *step));
+                continue;
+            };
+            // To the angles' own digits: 6.000000000000001 is 6.
+            let round = (alpha * 1e6).round() / 1e6;
+            row += &format!(" {cl:.4} at {round} |");
+            assert!(
+                *step > 1.0 || (cl - finest[k].0).abs() <= 0.004,
+                "{flap} by {step}"
+            );
+            assert!(
+                (alpha - finest[k].1).abs() <= step + 1e-9,
+                "{flap} by {step}"
+            );
+        }
+        assert_eq!(shown[k], row);
+    }
+    assert_eq!(without, [("10", 2.0)]);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// T3472: the summary says which states rest on made-up polars, by the JSON's
+/// `made_up`: none, some, up and back down, one, and the largest lift among
+/// them; each deflection has its own, and there is none without the option.
+#[test]
+fn the_summary_tells_the_made_up_states() {
+    let d = scratch("summary");
+    let of = |alphas: &str, more: &[&str]| -> (Value, String) {
+        let args = ["test.avl", "--polars=deep.polars", "--json", alphas];
+        let (_, out, err) = run(&d, &[&args[..], more].concat());
+        (serde_json::from_str(&out).unwrap(), err)
+    };
+    let line = |points: &Value, clmax: &Value| -> String {
+        let made: Vec<(f64, usize)> = (points.as_array().unwrap().iter())
+            .filter_map(|p| Some((p["alpha"].as_f64()?, p["made_up"].as_array()?.len())))
+            .filter(|(_, n)| *n > 0)
+            .collect();
+        let least = made.iter().map(|m| m.0).fold(f64::INFINITY, f64::min);
+        let most = made.iter().map(|m| m.0).fold(f64::NEG_INFINITY, f64::max);
+        let strips = made.iter().map(|m| m.1).max().unwrap_or(0);
+        let most_at = clmax["alpha"].as_f64().unwrap();
+        let tail = match made.iter().any(|m| (most_at - m.0).abs() < 1e-9) {
+            true => "; the largest CL is one of them",
+            false => "",
+        };
+        match made.len() {
+            0 => "no state sees an angle past the polars' own ends".to_string(),
+            1 => format!(
+                "1 state rests on made-up polars, at alpha {least:.4} deg, on up to {strips} \
+                 strips{tail}"
+            ),
+            n => format!(
+                "{n} states rest on made-up polars, between alpha {least:.4} and {most:.4} deg, on \
+                 up to {strips} strips{tail}"
+            ),
+        }
+    };
+    let mut lines = Vec::new();
+    for alphas in ["0:4:3", "0:20:11", "0:24:7,20:0:6", "0:12:3", "30,34"] {
+        let alphas = format!("--alpha={alphas}");
+        let (v, err) = of(&alphas, &["--extend-polars"]);
+        let want = line(&v["points"], &v["CLmax"]);
+        assert_eq!(
+            err.lines().last(),
+            Some(&*format!("volar stall: {want}")),
+            "{err}"
+        );
+        lines.push(want);
+        assert!(!of(&alphas, &[]).1.contains("made-up"));
+    }
+    for (k, start) in ["no state sees", "6 states", "", "1 state rests", "2 states"]
+        .iter()
+        .enumerate()
+    {
+        assert!(lines[k].starts_with(start), "{lines:?}");
+    }
+    assert!(
+        lines[4].ends_with("; the largest CL is one of them"),
+        "{lines:?}"
+    );
+    assert!(!lines[1].contains("the largest CL"), "{lines:?}");
+    let (v, err) = of("--alpha=0:24:7", &["--extend-polars", "--control=flap=0,5"]);
+    for k in 0..2 {
+        let table = &v["deflections"][k];
+        let want = line(&table["points"], &table["CLmax"]);
+        let own = format!("volar stall: flap {} deg: ", [0, 5][k]);
+        let said = err.lines().find(|l| l.starts_with(&own)).unwrap();
+        assert!(said.ends_with(&format!("; {want}")), "{said}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
 /// T3469: `made_up` names the strips past their own polar's end: against
 /// `volar solve --decamber` with the carried-on table, which prints each
 /// strip's effective angle, at angles with none, some and most of them; with a
@@ -363,7 +647,7 @@ fn the_strips_on_a_made_up_part_are_named() {
     let of = |args: &[&str]| -> Value {
         serde_json::from_str(&run(&d, &[args, &["--json"]].concat()).1).unwrap()
     };
-    let plain = ["test.avl", "--polars=own.polars", "--alpha=0,85"];
+    let plain = ["test.avl", "--polars=own.polars", "--alpha=0,88"];
     assert!(of(&plain)["points"][0].get("made_up").is_none());
     let on = of(&[&plain[..], &["--extend-polars"]].concat());
     assert_eq!(on["points"][0]["made_up"], json!([]));

@@ -348,7 +348,8 @@ suite("Trefftz plane panel", () => {
     panel.press("options/copy");
     assertCopied(await copied, Buffer.from(await vscode.workspace.fs.readFile(picture)));
     await vscode.workspace.fs.delete(picture);
-    assert.strictEqual((text.match(/class="curve /g) ?? []).length, 20);
+    // T3476: with a line of each of the four curves in the key.
+    assert.strictEqual((text.match(/class="curve /g) ?? []).length, 20 + 4);
     // T2887: with the note, at its place in the plot.
     const written = /<text class="note" x="([\d.]+)" y="([\d.]+)">([^<]*)<\/text><\/svg>\n<\/svg>\n$/.exec(text);
     const [, width, height] = /<svg y="\d+" [^>]*width="(\d+)" height="(\d+)"/.exec(text) ?? [];

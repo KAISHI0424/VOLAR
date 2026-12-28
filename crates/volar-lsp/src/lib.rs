@@ -1614,11 +1614,9 @@ impl Server {
                 let given = r.params.get(key);
                 given.map_or(Some(false), serde_json::Value::as_bool)
             };
-            // T3466: with the polars carried on.
-            let rolls = flag("damping")
-                .zip(flag("autorotation"))
-                .zip(flag("extendPolars"))
-                .map(|((damping, autorotation), extend)| (damping, autorotation, extend));
+            // T3466: with the polars carried on, T3489: the largest lift refined.
+            let rolls = (flag("damping").zip(flag("autorotation")))
+                .zip(flag("extendPolars").zip(flag("refine")));
             // T3451, T3456: a control's name and `volar stall --cg`'s text, or none.
             let text = |key| {
                 let given = r.params.get(key);

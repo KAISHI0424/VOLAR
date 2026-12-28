@@ -2,65 +2,56 @@
 // new name as text, since the form isn't the file's usual editor; the form
 // opens again in its place.
 import * as vscode from "vscode";
-
-/** How long before a rename is told of its editors may have closed (they close a few milliseconds before it), ms. */
-const JUST_CLOSED = 5000;
-
-/** How far apart a rename closes a file's own two tabs, at most (it takes a few milliseconds), ms. */
-const TOGETHER = 1000;
-
-/** The new name of `uri` once `from` (it, or a folder it is in) is called `to`; undefined when it isn't renamed. */
-export function renamedPath(uri: string, from: string, to: string): string | undefined {
-  return uri === from ? to : uri.startsWith(`${from}/`) ? to + uri.slice(from.length) : undefined;
-}
+import { RenameOrder } from "./rename-order";
 
 /**
  * Opens the custom editor `viewType` again for files matching `named` that
- * get another such name. It goes by the tabs VS Code has just closed, since
+ * get another such name. It goes by the tabs VS Code closes and shows, since
  * `onWillRenameFiles` doesn't fire when a rename is undone.
  */
 export function followRenames(viewType: string, named: RegExp): vscode.Disposable {
-  let closed: { uri: vscode.Uri; column: vscode.ViewColumn; form: boolean; at: number }[] = [];
+  const order = new RenameOrder(named);
   // The text tabs closed here, whose closing is no rename's.
   const own = new Set<string>();
-  const recent = () => (closed = closed.filter(({ at }) => Date.now() - at < JUST_CLOSED));
+  const reopen = async (): Promise<void> => {
+    // The new name's text, where it took the form's place on show.
+    let group: vscode.TabGroup | undefined;
+    let tab: vscode.Tab | undefined;
+    const form = order.next(Date.now(), (path, { scheme, column }) => {
+      group = vscode.window.tabGroups.all.find((g) => g.viewColumn === column);
+      tab = group?.activeTab;
+      return (
+        tab?.input instanceof vscode.TabInputText && tab.input.uri.scheme === scheme && tab.input.uri.path === path
+      );
+    });
+    if (form === undefined || !(tab?.input instanceof vscode.TabInputText)) {
+      return;
+    }
+    const options = { viewColumn: form.column, preserveFocus: group?.isActive !== true, preview: false };
+    await vscode.commands.executeCommand("vscode.openWith", tab.input.uri, viewType, options);
+    // Not one that VS Code would ask about.
+    if (!order.hadText(form) && !tab.isDirty) {
+      own.add(tab.input.uri.toString());
+      await vscode.window.tabGroups.close(tab, true);
+    }
+    // A folder's rename closes several forms.
+    await reopen();
+  };
   const tabs = vscode.window.tabGroups.onDidChangeTabs((e) => {
     for (const { input, group } of e.closed) {
       const form = input instanceof vscode.TabInputCustom && input.viewType === viewType;
       if (form || (input instanceof vscode.TabInputText && !own.delete(input.uri.toString()))) {
-        recent().push({ uri: input.uri, column: group.viewColumn, form, at: Date.now() });
+        const { scheme, path } = input.uri;
+        order.closed({ scheme, path, column: group.viewColumn, form, at: Date.now() });
       }
     }
+    void reopen();
   });
-  const did = vscode.workspace.onDidRenameFiles(async ({ files }) => {
-    const gone = recent();
-    closed = [];
+  const did = vscode.workspace.onDidRenameFiles(({ files }) => {
     for (const { oldUri, newUri } of files) {
-      for (const { uri, column, at } of gone.filter((c) => c.form && c.uri.scheme === oldUri.scheme)) {
-        const path = renamedPath(uri.path, oldUri.path, newUri.path);
-        const group = vscode.window.tabGroups.all.find((g) => g.viewColumn === column);
-        const tab = group?.activeTab;
-        // Only where the new name's text took the form's place on show.
-        if (
-          path === undefined ||
-          !named.test(path) ||
-          !(tab?.input instanceof vscode.TabInputText) ||
-          tab.input.uri.path !== path
-        ) {
-          continue;
-        }
-        const options = { viewColumn: column, preserveFocus: group?.isActive !== true, preview: false };
-        await vscode.commands.executeCommand("vscode.openWith", tab.input.uri, viewType, options);
-        const hadText = gone
-          .filter((c) => !c.form && c.column === column && Math.abs(c.at - at) < TOGETHER)
-          .some((c) => c.uri.toString() === uri.toString());
-        // Not one that VS Code would ask about.
-        if (!hadText && !tab.isDirty) {
-          own.add(tab.input.uri.toString());
-          await vscode.window.tabGroups.close(tab, true);
-        }
-      }
+      order.renamed({ scheme: oldUri.scheme, from: oldUri.path, to: newUri.path }, Date.now());
     }
+    void reopen();
   });
   return vscode.Disposable.from(tabs, did);
 }

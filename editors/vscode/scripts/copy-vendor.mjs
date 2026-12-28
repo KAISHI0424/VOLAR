@@ -1,21 +1,32 @@
-// Copies the parts of three.js the 3D geometry panel loads (T513) into
-// out/vendor/three, so the packaged extension ships two files instead of the
-// whole three package (node_modules/three is left out of the .vsix).
-import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
+// Puts the parts of three.js that the 3D geometry panel uses (T513) into one
+// module, out/vendor/three/three.js, minified (T3484): a third of the whole
+// library's bytes in the .vsix, which leaves node_modules/three out. The page's
+// `import * as THREE from "three"` loads it by its import map.
+import { buildSync } from "esbuild";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const from = join(root, "node_modules", "three");
 const to = join(root, "out", "vendor", "three");
+// Without the files that an earlier version of this script put there.
+rmSync(to, { recursive: true, force: true });
 mkdirSync(to, { recursive: true });
-for (const [src, dst] of [
-  ["build/three.module.js", "three.module.js"],
-  ["build/three.core.js", "three.core.js"],
-  ["LICENSE", "LICENSE"],
-]) {
-  copyFileSync(join(from, src), join(to, dst));
-}
+copyFileSync(join(root, "node_modules", "three", "LICENSE"), join(to, "LICENSE"));
+const pages = readdirSync(join(root, "media")).filter((f) => f.endsWith(".js"));
+const used = pages.flatMap((f) =>
+  [...readFileSync(join(root, "media", f), "utf8").matchAll(/\bTHREE\.(\w+)/g)].map((m) => m[1]),
+);
+buildSync({
+  stdin: { contents: `export { ${[...new Set(used)].sort().join(", ")} } from "three";`, resolveDir: root },
+  outfile: join(to, "three.js"),
+  bundle: true,
+  minify: true,
+  format: "esm",
+  // The browser of VS Code 1.95, the oldest that package.json allows.
+  target: "chrome128",
+  logLevel: "warning",
+});
 
 // T1409: the JSON schemas of the volar program's --json outputs
 // (docs/schema), for package.json's jsonValidation (files named

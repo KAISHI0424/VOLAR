@@ -38,7 +38,7 @@ fn scratch(tag: &str) -> PathBuf {
     let mut line = "re,mach,alpha,cl,cd,cm\n".to_string();
     for deg in -30..=60_i32 {
         let a = f64::from(if deg > 50 { 100 - deg } else { deg });
-        let cl = 2.0 * std::f64::consts::PI * a.to_radians();
+        let cl = 2.0 * std::f64::consts::PI * a.to_radians().sin();
         line += &format!("1e6,0,{deg},{cl},0,0\n");
     }
     std::fs::write(d.join("line.csv"), line).unwrap();
@@ -117,7 +117,7 @@ fn every_row_has_no_moment_left() {
         [&cells[..2], &cells[3..8]].concat(),
         ["26", "", "", "", "", "", ""]
     );
-    let why = "\"strip 5: effective alpha 38.06";
+    let why = "\"strip 5: effective alpha 37.67";
     assert!(cells[8].starts_with(why), "{unsolved}");
     // The lines on stderr: the largest lift with its deflection, and where
     // stall starts.
@@ -136,7 +136,7 @@ fn every_row_has_no_moment_left() {
         )
     );
     assert!(
-        err.contains("volar stall: stall starts at alpha 9.77"),
+        err.contains("volar stall: stall starts at alpha 9.80"),
         "{err}"
     );
     let (_, untrimmed, free) = volar(&dir, &[&STALL[..], &angles].concat());
@@ -206,7 +206,7 @@ fn stall_starts_at_the_trimmed_state() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// With polars of the lattice's own slope the strips have the lattice's lift,
+/// With polars of the lattice's own lift the strips have the lattice's lift,
 /// and the deflections are those `volar derivs` trims to at the same angle.
 /// (AVL's near-field moment has the wake along the x axis: the gap grows with
 /// the angle.)
@@ -265,15 +265,15 @@ fn each_flap_deflection_has_its_own_trim() {
         assert_eq!(clmax["CL"].as_f64(), Some(row[1]));
         assert_eq!(clmax["alpha"].as_f64(), Some(row[2]));
         assert_eq!(v["onset"]["alpha"].as_f64(), Some(row[3]));
-        let largest = one
+        // The lines of the one run, all in the row's.
+        let own: Vec<&str> = one
             .lines()
-            .find(|l| l.contains("held by elevator"))
-            .unwrap();
-        let largest = largest.strip_prefix("volar stall: ").unwrap();
-        assert!(
-            err.contains(&format!("flap {flap} deg: {largest}; stall")),
-            "{err}"
-        );
+            .filter(|l| !l.contains("warning"))
+            .map(|l| l.strip_prefix("volar stall: ").unwrap())
+            .collect();
+        assert!(own[0].contains("held by elevator") && own.len() >= 2);
+        let line = format!("volar stall: flap {flap} deg: {}", own.join("; "));
+        assert!(err.lines().any(|l| l == line), "{line}: {err}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -290,7 +290,7 @@ fn what_no_deflection_holds_and_the_rolls_about_the_trim() {
     assert_eq!(code, Some(1), "{err}");
     let row = csv.lines().nth(1).unwrap();
     assert!(
-        row.contains(",,,,,,\"no deflection up to 60 deg holds the pitching moment at zero: Cm 0.1826 is left at "),
+        row.contains(",,,,,,\"no deflection up to 60 deg holds the pitching moment at zero: Cm 0.1833 is left at "),
         "{row}"
     );
     assert!(
@@ -361,6 +361,179 @@ fn the_center_of_gravity_moves() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3480: with its stops the control's angles within them and the largest lift
+/// there, worked out here from the rows of the run without stops, whose table
+/// it prints; in the table over places each row its own.
+#[test]
+fn the_stops_of_the_control() {
+    let dir = scratch("stops");
+    let alphas = "--alpha=0:20:11";
+    let of = |cm_zero: &str, more: &[&str]| {
+        let held = format!("--cm-zero={cm_zero}");
+        volar(&dir, &[&STALL[..], &[alphas, &held], more].concat())
+    };
+    let (_, plain, plain_err) = of("elevator", &[]);
+    let head: Vec<&str> = plain.lines().next().unwrap().split(',').collect();
+    let at =
+        ["alpha", "CL", "trim(elevator)"].map(|name| head.iter().position(|h| *h == name).unwrap());
+    let rows: Vec<[f64; 3]> = (plain.lines().skip(1).map(numbers))
+        .map(|r| at.map(|k| r[k]))
+        .collect();
+    let trims: Vec<f64> = rows.iter().map(|r| r[2]).collect();
+    assert!(trims.windows(2).all(|w| w[0] > w[1]), "{trims:?}");
+    let mut seen = [0; 4];
+    for (least, most) in [
+        (-25.0, 15.0),
+        (-5.0, 20.0),
+        (-60.0, 60.0),
+        (-10.0, 0.0),
+        (-3.0, 2.0),
+        (20.0, 30.0),
+        // A stop is still held.
+        (trims[7], trims[2]),
+    ] {
+        let given = format!("elevator={least}:{most}");
+        let (code, csv, err) = of(&given, &[]);
+        assert_eq!((code, &csv), (Some(0), &plain), "{given}");
+        let said: Vec<&str> = err.lines().filter(|l| !plain_err.contains(l)).collect();
+        let [said] = said[..] else {
+            panic!("{given}: {err}")
+        };
+        let within: Vec<&[f64; 3]> = (rows.iter())
+            .filter(|r| least <= r[2] && r[2] <= most)
+            .collect();
+        let (_, json, _) = of(&given, &["--json"]);
+        let v: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["cm_zero"], "elevator");
+        let stops = &v["stops"];
+        let number = |key: &str| stops.pointer(key).and_then(Value::as_f64);
+        assert_eq!([number("/min"), number("/max")], [Some(least), Some(most)]);
+        let stated = format!("its stops at {least} and {most} deg");
+        let Some(top) = within.iter().max_by(|a, b| a[1].total_cmp(&b[1])) else {
+            let words = format!("at no angle given does elevator hold the moment within {stated}");
+            assert_eq!(said, format!("volar stall: {words}"));
+            for key in ["CLmax", "from", "to"] {
+                assert!(stops[key].is_null() && stops.get(key).is_some(), "{key}");
+            }
+            seen[0] += 1;
+            continue;
+        };
+        let (from, to) = (within[0][0], within[within.len() - 1][0]);
+        let angles = match within.len() {
+            1 => format!("at alpha {from:.4} deg"),
+            11 => "at every angle given".to_string(),
+            _ => format!("from alpha {from:.4} to {to:.4} deg"),
+        };
+        seen[if within.len() == 1 {
+            1
+        } else {
+            2 + usize::from(within.len() == 11)
+        }] += 1;
+        assert_eq!(
+            said,
+            format!(
+                "volar stall: elevator stays within {stated} {angles}; the largest CL that it \
+                 holds there is {:.5} at alpha {:.4} deg",
+                top[1], top[0]
+            )
+        );
+        assert_eq!(number("/CLmax/CL"), Some(top[1]));
+        assert!((number("/CLmax/alpha").unwrap() - top[0]).abs() < 1e-9);
+        assert_eq!([number("/from"), number("/to")], [Some(from), Some(to)]);
+    }
+    assert!(seen.iter().all(|n| *n > 0), "{seen:?}");
+    // Without stops nothing is said of them.
+    let v: Value = serde_json::from_str(&of("elevator", &["--json"]).1).unwrap();
+    assert!(v.get("stops").is_none() && !plain_err.contains("stops"));
+
+    // Each place its own, as alone.
+    let given = "elevator=-10:15";
+    let list = of(given, &["--cg=0.2,0.5", "--json"]);
+    let all: Value = serde_json::from_str(&list.1).unwrap();
+    let words = of(given, &["--cg=0.2,0.5"]).2;
+    let mut last = Vec::new();
+    for (k, place) in ["0.2", "0.5"].iter().enumerate() {
+        let cg = format!("--cg={place}");
+        let one: Value = serde_json::from_str(&of(given, &[&cg, "--json"]).1).unwrap();
+        assert!(one["stops"].is_object());
+        assert_eq!(all["places"][k]["stops"], one["stops"], "{place}");
+        last.push(one["stops"]["to"].as_f64().unwrap());
+        let line = words
+            .lines()
+            .find(|l| l.contains(&format!("X_cg {place}: ")));
+        assert!(
+            line.unwrap()
+                .contains("; elevator stays within its stops at -10 and 15 deg")
+        );
+    }
+    // The foremost place runs out of elevator first.
+    assert!(last[0] < last[1], "{last:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3483: a table over places or deflections has each row's largest lift
+/// within the stops, the JSON's to the last bit, and empty cells where the
+/// control holds the moment between them at no angle; every other cell is that
+/// of the table without stops, which has no such column.
+#[test]
+fn the_tables_have_the_lift_within_the_stops() {
+    let dir = scratch("stop-columns");
+    let angles = ["--alpha", "0:20:11"];
+    let (mut full, mut empty) = (0, 0);
+    for (list, key, refined) in [
+        ("--cg=0.2,0.5", "places", false),
+        ("--control=flap=0,10", "deflections", false),
+        ("--cg=0.2,0.5", "places", true),
+    ] {
+        let more: &[&str] = if refined { &["--refine"] } else { &[] };
+        let of = |given: &str, more: &[&str]| {
+            let trim = ["--cm-zero", given, list];
+            volar(&dir, &[&STALL[..], &angles, &trim, more].concat()).1
+        };
+        let table = |csv: &str| -> Vec<Vec<String>> {
+            let row = |l: &str| l.split(',').map(String::from).collect();
+            csv.lines().map(row).collect()
+        };
+        let plain = table(&of("elevator", more));
+        assert!(plain[0].iter().all(|c| !c.contains("stops")), "{plain:?}");
+        let at = plain[0].iter().position(|c| c == "alpha_stall").unwrap();
+        assert_eq!(at, if refined { 5 } else { 3 });
+        // The last two leave some of the lift, and none of it.
+        for given in ["elevator=-40:40", "elevator=-10:15", "elevator=40:50"] {
+            let rows = table(&of(given, more));
+            assert_eq!(rows.len(), 3);
+            let json = of(given, &[more, &["--json"]].concat());
+            let json: Value = serde_json::from_str(&json).unwrap();
+            // T3494: in fine steps too, where a row has it.
+            let finer = refined && given != "elevator=40:50";
+            let names = ["CLmax_stops", "refined_stops"];
+            let names = &names[..1 + usize::from(finer)];
+            let end = at + 2 * names.len();
+            let heads = names
+                .iter()
+                .flat_map(|n| [n.to_string(), format!("alpha_{n}")]);
+            assert_eq!(rows[0][at..end], heads.collect::<Vec<_>>());
+            for (k, (row, without)) in rows.iter().zip(&plain).enumerate() {
+                assert_eq!([&row[..at], &row[end..]].concat(), *without, "{given}");
+                let Some(k) = k.checked_sub(1) else { continue };
+                let stops = &json[key][k]["stops"];
+                let most = [&stops["CLmax"], &stops["refined"]];
+                let most = most.map(|m| [&m["CL"], &m["alpha"]]).concat();
+                for (cell, most) in row[at..end].iter().zip(most) {
+                    assert_eq!(cell.parse().ok(), most.as_f64(), "{given} {row:?}");
+                    *(if cell.is_empty() {
+                        &mut empty
+                    } else {
+                        &mut full
+                    }) += 1;
+                }
+            }
+        }
+    }
+    assert_eq!((full, empty), (32, 12));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn the_refusals() {
     let dir = scratch("refusals");
@@ -373,6 +546,26 @@ fn the_refusals() {
         (
             &["--cm-zero=elevator", "--control=elevator=2"],
             "--cm-zero elevator: --control sets the deflection of elevator",
+        ),
+        (
+            &["--cm-zero=elevatr=-5:5"],
+            "--cm-zero elevatr: test.avl has no control named \"elevatr\" (its controls: flap, \
+             aileron, elevator, rudder); did you mean `elevator`?",
+        ),
+        (
+            &["--cm-zero=elevator=-25"],
+            "--cm-zero elevator=-25: the stops must be MIN:MAX, two deflections in degrees, as in \
+             elevator=-25:15",
+        ),
+        (
+            &["--cm-zero=elevator=15:-25"],
+            "--cm-zero elevator=15:-25: the stops must be MIN:MAX, two deflections in degrees, as \
+             in elevator=-25:15",
+        ),
+        (
+            &["--cm-zero=elevator=-inf:15"],
+            "--cm-zero elevator=-inf:15: the stops must be MIN:MAX, two deflections in degrees, as \
+             in elevator=-25:15",
         ),
         (
             &["--cm-zero=flap", "--control=flap=0,5"],
@@ -455,7 +648,8 @@ fn a_flap_table_follows_the_deflection() {
         let args = ["stall", "plane.avl", "-q", "--polars", side];
         volar(&dir, &[&args[..], more].concat())
     };
-    let trim = ["--alpha", "0:20:11", "--cm-zero", "elevator"];
+    // Past 18.5 deg the wing needs more than the table's 20 deg.
+    let trim = ["--alpha", "0:16:9,17,18", "--cm-zero", "elevator"];
     let (code, csv, err) = stall("plane.polars", &trim);
     assert_eq!(code, Some(0), "{err}{csv}");
     let rows: Vec<Vec<f64>> = csv.lines().skip(1).map(numbers).collect();
@@ -470,7 +664,10 @@ fn a_flap_table_follows_the_deflection() {
         apart = apart.max((row[7] - other[7]).abs());
         // The rows before on the way there, for the branch past stall.
         let (alphas, set) = (
-            (0..=20).step_by(2).map(f64::from).filter(|a| *a <= row[0]),
+            [0, 2, 4, 6, 8, 10, 12, 14, 16, 17, 18]
+                .map(f64::from)
+                .into_iter()
+                .filter(|a| *a <= row[0]),
             format!("elevator={}", row[7]),
         );
         let alphas: Vec<String> = alphas.map(|a| a.to_string()).collect();

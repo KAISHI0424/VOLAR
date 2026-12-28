@@ -30,8 +30,12 @@ def main(folder: pathlib.Path) -> None:
     held = volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", cm_zero="elevator", cg=0.2)
     print(held["trim(elevator)"], prepared.stall(0.1, polars="stall.polars", cm_zero="elevator")["CLmax"])
     print(volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", cm_zero="elevator", cg=[0.2, 0.5])["CLmax"])
+    print(volar.stall_polar("test.avl", 10.0, polars="stall.polars", cm_zero=("elevator", -25, 15))["stops"])
+    print(prepared.stall(0.1, polars="stall.polars", cm_zero=("elevator", -25.0, 15.0))["stops"])
     deep = volar.stall_polar("test.avl", [0.0, 30.0], polars="deep.polars", extend_polars=True)
     print(deep["CL"].max(), prepared.stall(0.5, polars="deep.polars", extend_polars=True)["CLmax"])
+    fine = volar.stall_polar("test.avl", [0.0, 10.0, 20.0], polars="stall.polars", refine=True)["refined"]
+    print(fine["CL"] if fine is not None else None, prepared.stall([0.1, 0.3], polars="stall.polars", refine=True)["refined"])
     print(volar.solve("supra.avl", designs={"twist": 1.5})["totals"], volar.grid("supra.avl", {"alpha": [0.0]}, designs={}))
     print(past["CL"].max(), past["stalled"][past["on_branch"]], past["message"][0])
     outputs: dict[str, float] = prepared.evaluate(0.1, 0.0, [0.0, 0.0, 0.0], [1.0], fast=True)

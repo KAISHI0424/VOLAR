@@ -10,7 +10,8 @@ use volar_aero::autorotation::{
     AutorotationSearch, RATE_LIMIT, RATE_STEP, autorotation, roll_damping, rolling, stability_roll,
 };
 use volar_aero::decamber::{
-    DecamberError, DecamberOptions, Decambered, StripCamber, StripSection, decamber, stall_sweep,
+    DecamberError, DecamberOptions, Decambered, LiftCurve, StripCamber, StripSection, decamber,
+    stall_sweep,
 };
 use volar_aero::exec::{OperatingPoint, Prepared};
 use volar_geom::Vec3;
@@ -65,12 +66,16 @@ struct Wing {
 
 impl Wing {
     fn new(set: PolarSet) -> Self {
+        Self::with(StripSection::new(set).unwrap())
+    }
+
+    fn with(section: StripSection) -> Self {
         let file = parse_avl(AVL).unwrap();
         let mesh = Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
         let r = file.header.xyz_ref;
         let prepared = Prepared::new(&file, &mesh, 0.0, r, r).unwrap();
         let camber = prepared.strip_camber(&mesh).unwrap();
-        let sections = vec![Some(StripSection::new(set).unwrap()); mesh.strips.len()];
+        let sections = vec![Some(section); mesh.strips.len()];
         Self {
             file,
             mesh,
@@ -165,6 +170,7 @@ fn a_stalled_wing_settles_where_its_moment_is_zero() {
         &wing.sections,
         options,
     );
+    let mut unseen = Vec::new();
     let (mut steady, mut at_once, mut after_a_push, mut none) = (0, 0, 0, 0);
     for (state, &degrees) in sweep.points.iter().zip(&degrees) {
         let p = wing.at(degrees, 0.0);
@@ -174,12 +180,14 @@ fn a_stalled_wing_settles_where_its_moment_is_zero() {
         assert_eq!(right.stopped, None, "{degrees}");
         let clp = wing.damping(&p, d);
         let Some(found) = &right.found else {
-            // Never driven: the moment stops the roll at every rate.
+            // Never driven: the moment stops the roll at every step.
             assert_eq!((right.driven_from, left.found), (None, None), "{degrees}");
-            assert!(
-                (right.to - RATE_LIMIT).abs() < 1e-12 && clp < 0.0,
-                "{degrees}"
-            );
+            assert!((right.to - RATE_LIMIT).abs() < 1e-12, "{degrees}");
+            if clp >= 0.0 {
+                // Driven for less than the first step, which is not seen.
+                assert!(clp < 0.01, "{degrees}: {clp}");
+                unseen.push(degrees);
+            }
             let mut strips = d.clone();
             for k in 1..=(RATE_LIMIT / RATE_STEP).round() as i32 {
                 let p = rolling(&p, RATE_STEP * f64::from(k), bref);
@@ -192,7 +200,7 @@ fn a_stalled_wing_settles_where_its_moment_is_zero() {
         // docs/decambering.md's numbers.
         assert!(degrees > 16.0, "{degrees}");
         if degrees == 25.0 {
-            assert!((0.32..0.33).contains(&found.rate), "{}", found.rate);
+            assert!((0.30..0.31).contains(&found.rate), "{}", found.rate);
         }
         eprintln!("{degrees} deg: from {} to {:.4}", found.from, found.rate);
         assert_eq!(right.driven_from, Some(found.from));
@@ -251,16 +259,24 @@ fn a_stalled_wing_settles_where_its_moment_is_zero() {
         }
     }
     eprintln!("{steady} steady, {at_once} at once, {after_a_push} after a push, {none} none");
+    assert_eq!(unseen, [17.5]);
     assert_eq!(at_once + after_a_push + none, 35);
-    assert!(steady >= 15 && at_once >= 7 && after_a_push >= 7 && none >= 16);
+    assert!(steady >= 15 && at_once >= 5 && after_a_push >= 9 && none >= 16);
 }
 
 /// Without stall the wing rolls as fast as its ailerons and its damping say,
 /// `-Cl/Clp`, to the side they push, and not at all to the other.
 #[test]
 fn ailerons_hold_the_linear_rate() {
-    let line = std::f64::consts::TAU * 60f64.to_radians();
-    let wing = Wing::new(polar(&[(-60.0, -line), (60.0, line)]));
+    // A flat plate's `2 pi sin a`, the lattice's own lift (T3464).
+    let slope = std::f64::consts::TAU;
+    let line = slope * 60f64.to_radians().sin();
+    let curve = LiftCurve {
+        slope,
+        zero_lift: 0.0,
+    };
+    let set = polar(&[(-60.0, -line), (60.0, line)]);
+    let wing = Wing::with(StripSection::with_curve(set, curve).unwrap());
     for (degrees, aileron) in [(0.0, 1.0), (4.0, -2.5), (10.0, 6.0)] {
         let p = wing.at(degrees, aileron);
         let d = wing.solve(&p, &vec![0.0; wing.mesh.strips.len()], false);

@@ -328,6 +328,7 @@ fn stall_options_complete() {
         "cm-zero",
         "cg",
         "extend-polars",
+        "refine",
         "output",
         "force",
         "json",

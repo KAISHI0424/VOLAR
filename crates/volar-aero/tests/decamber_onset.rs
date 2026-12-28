@@ -203,7 +203,7 @@ fn the_onset_does_not_depend_on_the_step() {
 #[test]
 fn a_middle_state_that_does_not_solve() {
     let wing = Wing::new(0.0, 1.0);
-    let gap = 15.8413;
+    let gap = 15.779;
     let sweep = wing.sweep(&[14.0, gap - 0.5, gap, gap + 0.5]);
     let error = sweep.points[2].solution.clone().unwrap_err();
     assert!(
@@ -274,13 +274,20 @@ fn following_the_paths_reaches_any_tolerance() {
         // The state below has no strip past its peak, the one above has, by
         // hardly more than the tolerance where the lift does not jump.
         let ends = [fine.below.unwrap().to_degrees(), fine.alpha.to_degrees()];
-        let ends = wing.sweep_with(&[&[ends[0] - 0.5][..], &ends].concat(), follow);
+        // Right below a jump another state has a strip just past its peak, and
+        // a long step ends there: these shrink tenfold.
+        let before = [0.1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6].map(|d| ends[0] - d);
+        let last = before.len();
+        let ends = wing.sweep_with(&[&before[..], &ends].concat(), follow);
         let margin = |k: usize| {
             let m = stall_margins(&wing.sections, ends.points[k].solution.as_ref().unwrap());
             m.iter().flatten().copied().fold(f64::MAX, f64::min)
         };
-        assert!((0.0..1e-5).contains(&margin(1)), "{name}: {}", margin(1));
-        assert!(margin(2) < 0.0, "{name}: {}", margin(2));
+        for below in 0..=last {
+            assert!(margin(below) >= 0.0, "{name}: {below} {}", margin(below));
+        }
+        assert!(margin(last) < 1e-5, "{name}: {}", margin(last));
+        assert!(margin(last + 1) < 0.0, "{name}: {}", margin(last + 1));
         // The plain search stops at the gap where there is one.
         let plain = wing.onset(&wing.sweep(&steps(1.0, 18.0)), 1e-6);
         assert_eq!(plain.is_err(), gap, "{name}: {plain:?}");

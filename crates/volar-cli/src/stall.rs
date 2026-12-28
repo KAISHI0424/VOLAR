@@ -9,15 +9,13 @@ use std::process::ExitCode;
 use rayon::prelude::*;
 use serde_json::Value;
 use volar_aero::compress::KAPPA_CONVENTIONAL;
-use volar_aero::decamber::StripSection;
 use volar_aero::{OperatingPoint, Prepared};
 use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::tables::Parameter;
 
 use volar_cli::cli::{AngleList, CaseArg};
 use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
-use volar_cli::decambered::polars_of_strips;
-use volar_cli::extend_polars::extended;
+use volar_cli::extend_polars::{extended, own_ends};
 use volar_cli::modes_json::number;
 use volar_cli::names::no_control;
 use volar_cli::stall_deflections::StallDeflections;
@@ -56,7 +54,7 @@ pub struct State<'a> {
     /// at, at every angle.
     pub autorotation: bool,
     /// `--cm-zero CONTROL` (T3448): the control that holds the pitching moment
-    /// at zero at every angle.
+    /// at zero at every angle, with its stops if they are given (T3480).
     pub cm_zero: Option<&'a str>,
     /// `--cg LIST` (T3453): the center of gravity's x, in the file's lengths,
     /// or several (T3455); empty without the option.
@@ -64,6 +62,34 @@ pub struct State<'a> {
     /// `--extend-polars` (T3461): the polars that end past stall go on to 90
     /// degrees.
     pub extend_polars: bool,
+    /// `--refine` (T3487): the largest lift in steps of 0.05 degrees too.
+    pub refine: bool,
+}
+
+/// A control's least and largest deflection, degrees.
+type Stops = (f64, f64);
+
+/// `--cm-zero`'s control in `given`, and its stops (T3480): `NAME`, one of
+/// `names`, or `NAME=MIN:MAX`, two deflections in degrees.
+fn control_and_stops<'a>(
+    given: &'a str,
+    names: &[&str],
+) -> Result<(&'a str, Option<Stops>), String> {
+    let Some((name, range)) = given.rsplit_once('=').filter(|_| !names.contains(&given)) else {
+        return Ok((given, None));
+    };
+    let ends = range.split_once(':').map(|(a, b)| [a, b].map(str::parse));
+    match ends {
+        Some([Ok(least), Ok(most)])
+            if f64::is_finite(least) && least < most && most.is_finite() =>
+        {
+            Ok((name, Some((least, most))))
+        }
+        _ => Err(format!(
+            "--cm-zero {given}: the stops must be MIN:MAX, two deflections in degrees, as in \
+             {name}=-25:15"
+        )),
+    }
 }
 
 /// Runs `volar stall`: the table (or JSON) on stdout or into `output`, the
@@ -189,7 +215,12 @@ fn table(
             )));
         }
     }
-    let cm_zero = match state.cm_zero {
+    let (cm_zero_name, stops) = match state.cm_zero.map(|given| control_and_stops(given, &names)) {
+        None => (None, None),
+        Some(Ok((name, stops))) => (Some(name), stops),
+        Some(Err(why)) => return Err(Some(why)),
+    };
+    let cm_zero = match cm_zero_name {
         None => None,
         Some(wanted) => {
             let Some(i) = names.iter().position(|c| *c == wanted) else {
@@ -282,18 +313,9 @@ fn table(
     } else {
         ((polars.span.clone(), polars.flaps.clone()), None)
     };
-    // T3469: the angles that each strip's polar was given for, with the
-    // controls at `delcon`.
-    let own_ends = |delcon: &[f64]| -> Vec<Option<(f64, f64)>> {
-        let own = (&polars.span, &polars.flaps[..]);
-        let own = polars_of_strips((file, mesh), own, reynolds, (point.mach, delcon));
-        let own = own.map_or_else(|_| Vec::new(), |own| own.sections);
-        let ends = |s: StripSection| (s.polar.alpha[0], s.polar.alpha[s.polar.alpha.len() - 1]);
-        own.into_iter().map(|s| s.map(ends)).collect()
-    };
     let radians: Vec<f64> = state.alphas.iter().map(|a| a.to_radians()).collect();
     let sweep = |prep: &Prepared, point: &OperatingPoint| {
-        stall_table(
+        let mut table = stall_table(
             prep,
             (file, mesh),
             (&strips.0, &strips.1),
@@ -304,8 +326,16 @@ fn table(
                 damping: state.damping,
                 autorotation: state.autorotation,
                 cm_zero,
+                stops,
+                refine: state.refine,
             },
-        )
+        )?;
+        if extended.is_some() {
+            let own = (&polars.span, &polars.flaps[..]);
+            let at = (point.mach, &point.delcon[..]);
+            table.own_ends = Some(own_ends((file, mesh), own, reynolds, at)?);
+        }
+        Ok(table)
     };
     let thickness = if state.karman_tsien {
         Some(thickness_ratios(file, path).map_err(in_case)?)
@@ -339,7 +369,7 @@ fn table(
         if let ([x], None) = (state.x_cg, places) {
             v["X_cg"] = number(*x);
         }
-        if let Some(control) = state.cm_zero {
+        if let Some(control) = cm_zero_name {
             v["cm_zero"] = control.into();
         }
         if let Some(extended) = &extended {
@@ -352,15 +382,9 @@ fn table(
             v["karman_tsien"] = Value::Bool(true);
         }
     };
-    let lists = |v: &mut Value, table: &StallTable, delcon: &[f64]| {
+    let lists = |v: &mut Value, table: &StallTable| {
         if state.karman_tsien {
             add_lists_json(v, &criticals(table), point.mach);
-        }
-        if extended.is_some() {
-            let ends = own_ends(delcon);
-            for (k, point) in v["points"].as_array_mut().into_iter().flatten().enumerate() {
-                point["made_up"] = table.made_up(k, &ends).into();
-            }
         }
     };
     let all = if let Some((i, name, list)) = varied {
@@ -384,11 +408,7 @@ fn table(
             let rows = if all.places { "places" } else { "deflections" };
             for (k, table) in all.tables.iter().enumerate() {
                 if let Ok(table) = table {
-                    let mut delcon = point.delcon.clone();
-                    if let Some((i, _, list)) = varied {
-                        delcon[i] = list[k];
-                    }
-                    lists(&mut v[rows][k], table, &delcon);
+                    lists(&mut v[rows][k], table);
                 }
             }
             format!("{v}\n")
@@ -417,7 +437,7 @@ fn table(
     let text = if json {
         let mut v = table.json(mesh, state.alphas);
         heading(&mut v);
-        lists(&mut v, &table, &point.delcon);
+        lists(&mut v, &table);
         format!("{v}\n")
     } else {
         table.csv(state.alphas)

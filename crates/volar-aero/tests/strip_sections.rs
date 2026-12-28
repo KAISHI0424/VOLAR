@@ -286,8 +286,17 @@ fn mach_zero_tables_by_the_karman_tsien_rule() {
         "strip 2: its section polar's lift or moment is too negative for the Karman-Tsien rule at \
          its Mach number"
     );
+    // Just short of it the rule gives a lift of hundreds, which no section's
+    // angle goes with.
     polars.tables[1][0].cl[0] = -4.98;
-    assert!(strip_sections(&polars, &weights, &re, 0.7).is_ok());
+    let e = strip_sections(&polars, &weights, &re, 0.7).unwrap_err();
+    let row = polars.tables[1][0].alpha[0];
+    assert_eq!(
+        e.to_string(),
+        format!("strip 2: the polar's lift rises too steeply past alpha {row} deg")
+    );
+    polars.tables[1][0].cl[0] = -3.0;
+    strip_sections(&polars, &weights, &re, 0.7).unwrap();
 }
 
 /// Swept as the side file's `swept` line sets it: the cosine of b737's

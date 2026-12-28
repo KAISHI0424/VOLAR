@@ -345,6 +345,76 @@ fn the_frequency_response_s_inputs_are_what_volar_gives() {
     }
 }
 
+/// T3467: what the picture of the guide's sweep results is drawn from: the CSV
+/// of the sweep over the Supra's flap in docs/cli-recipes.md, with the numbers
+/// of its inputs and outputs to six decimals.
+#[test]
+fn the_sweep_picture_s_inputs_are_what_volar_gives() {
+    let recipes = volar_testdata::doc_text("docs/cli-recipes.md");
+    let sweep = (recipes.split("```toml\n"))
+        .find(|b| b.starts_with("# Trimmed drag polars of the Supra"))
+        .and_then(|b| b.split("```").next())
+        .unwrap();
+    let d = std::env::temp_dir().join(format!("volar-flap-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for name in [
+        "supra.avl",
+        "supra.run",
+        "supra.mass",
+        "fuseSupra.dat",
+        "ag40d.dat",
+        "ag41d.dat",
+        "ag42d.dat",
+        "ag43d.dat",
+    ] {
+        std::fs::copy(runs_dir().join(name), d.join(name)).unwrap();
+    }
+    std::fs::write(d.join("flap-polars.toml"), sweep).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+        .current_dir(&d)
+        .args(["sweep", "flap-polars.toml", "-o", "flap-polars.csv", "-q"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    // Those before `iterations`: the rest is not drawn, or is noise.
+    let columns = 6;
+    let csv = std::fs::read_to_string(d.join("flap-polars.csv")).unwrap();
+    let got: Vec<Vec<String>> = csv
+        .lines()
+        .map(|line| {
+            let cells = line.split(',').collect::<Vec<_>>();
+            let short = |c: &&str| match c.parse::<f64>() {
+                Ok(v) => ((v * 1e6).round() / 1e6).to_string(),
+                Err(_) => (*c).to_string(),
+            };
+            let kept = cells[..columns].iter().map(short);
+            kept.chain([(*cells.last().unwrap()).to_string()]).collect()
+        })
+        .collect();
+    assert_eq!(got.len(), 21);
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/data/plots/supra/flap-polars.csv");
+    if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
+        let text: String = got.iter().map(|row| row.join(",") + "\n").collect();
+        std::fs::write(&file, text).unwrap();
+    }
+    let want = std::fs::read_to_string(&file).unwrap();
+    let want: Vec<Vec<&str>> = want.lines().map(|l| l.split(',').collect()).collect();
+    assert_eq!(got.len(), want.len());
+    for (k, (got, want)) in got.iter().zip(&want).enumerate() {
+        assert_eq!(got.len(), want.len(), "line {}", k + 1);
+        for (a, b) in got.iter().zip(want) {
+            match (a.parse::<f64>(), b.parse::<f64>()) {
+                // Half a unit of the sixth decimal each way.
+                (Ok(x), Ok(y)) => assert!((x - y).abs() <= 1.001e-6, "line {}: {a}, {b}", k + 1),
+                _ => assert_eq!(a, b, "line {}", k + 1),
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// T3353: the time response plot's: `volar/response`'s results for bd: level
 /// (case 1) after a doublet of the elevator, which leaves the lateral states
 /// at rest, and banked 20 degrees (case 3) in a gust along y.

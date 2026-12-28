@@ -9,8 +9,8 @@
 //!   an alpha sweep in 1 deg steps, each state started from the previous
 //!   one's decambering, converges at every alpha up to the wing's CLmax
 //!   angle plus 2 deg; past onset the decambering is not zero. Recorded
-//!   2026-12-20 with the default options: CLmax 1.1339 at 16 deg,
-//!   converged from 0 to 18 and at 20 deg, not at 19, 21 and 22 deg (largest
+//!   2026-12-28 with the default options: CLmax 1.1345 at 16 deg,
+//!   converged from 0 to 20 deg, not at 21 and 22 deg (largest
 //!   residual 1e-2 to 3e-2 left: the strip system's post-stall branches,
 //!   T1039), where the steps give up before their limit (T3046).
 //! - The iteration limit gives the exact error.
@@ -77,24 +77,39 @@ fn polar(rows: &[(f64, f64)]) -> PolarSet {
     }
 }
 
+/// `cl = 5.5 (m + 1 deg)` at the method's angles `m` (T3464), from -20 to 40
+/// deg, with the lattice's own lift curve (a flat plate's: 2 pi, zero lift at
+/// 0), not the polar's: decambering takes up the difference. The polar's own
+/// rows are at the flow's angles `e` with `sin e - (m - k) cos e = k`, `k` being
+/// `cl / 2 pi`.
+fn linear() -> StripSection {
+    let two_pi = 2.0 * std::f64::consts::PI;
+    let rows: Vec<(f64, f64)> = (-20..=40)
+        .map(f64::from)
+        .map(|m| {
+            let cl = 5.5 * (m + 1.0).to_radians();
+            let k = cl / two_pi;
+            let c = m.to_radians() - k;
+            let e = c.atan() + (k / c.hypot(1.0)).asin();
+            (e.to_degrees(), cl)
+        })
+        .collect();
+    let curve = LiftCurve {
+        slope: two_pi,
+        zero_lift: 0.0,
+    };
+    let sec = StripSection::with_curve(polar(&rows), curve).unwrap();
+    for (m, turned) in (-20..=40).zip(&sec.turned().alpha) {
+        assert!((turned - f64::from(m)).abs() < 1e-12, "{m}: {turned}");
+    }
+    sec
+}
+
 #[test]
 fn linear_polar_converges_in_one_step() {
     let w = wing();
     let _ = &w.file;
-    // cl = 5.5 (alpha + 1 deg).
-    let rows: Vec<(f64, f64)> = (-20..=40)
-        .map(f64::from)
-        .map(|a| (a, 5.5 * (a + 1.0).to_radians()))
-        .collect();
-    // The lattice's own lift curve (a flat plate's: 2 pi, zero lift at 0),
-    // not the polar's: decambering takes up the difference.
-    let sec = StripSection {
-        curve: LiftCurve {
-            slope: 2.0 * std::f64::consts::PI,
-            zero_lift: 0.0,
-        },
-        polar: polar(&rows),
-    };
+    let sec = linear();
     for alpha in [2.0, 5.0] {
         let (cl0, s) = state(&w, alpha);
         let n = cl0.len();
@@ -185,7 +200,7 @@ fn stalling_polar_converges_past_clmax() {
     // T3046: steps that get nowhere stop long before the limit of 200, but
     // not before 25 of them, far from a solution.
     let angles: Vec<i32> = stuck.iter().map(|(a, _)| *a).collect();
-    assert_eq!(angles, [19, 21, 22]);
+    assert_eq!(angles, [21, 22]);
     for (_, e) in stuck {
         let DecamberError::NotConverged {
             iterations,
@@ -204,17 +219,7 @@ fn stalling_polar_converges_past_clmax() {
 #[test]
 fn iteration_limit_gives_the_exact_error() {
     let w = wing();
-    let rows: Vec<(f64, f64)> = (-20..=40)
-        .map(f64::from)
-        .map(|a| (a, 5.5 * (a + 1.0).to_radians()))
-        .collect();
-    let sec = StripSection {
-        curve: LiftCurve {
-            slope: 2.0 * std::f64::consts::PI,
-            zero_lift: 0.0,
-        },
-        polar: polar(&rows),
-    };
+    let sec = linear();
     let (cl0, s) = state(&w, 4.0);
     let n = cl0.len();
     let opts = DecamberOptions {
@@ -233,6 +238,6 @@ fn iteration_limit_gives_the_exact_error() {
     assert!(residual > 1e-3);
     assert_eq!(
         e.to_string(),
-        format!("decambering did not converge in 0 steps (largest residual {residual:e})")
+        format!("decambering did not converge in 0 steps (largest residual {residual:.3e})")
     );
 }

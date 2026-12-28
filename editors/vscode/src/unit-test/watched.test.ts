@@ -56,6 +56,9 @@ test("T2388: the sweep editor form refetches on model, mass and run changes", ()
     assert.ok(src.includes(`files?.${event}(refetch)`), event);
   }
   assert.ok(src.includes("const refetch = (): void => void sendForm();"));
+  // T3495: an answer that comes after the editor closed goes nowhere.
+  assert.ok(src.includes("(closed || panel.webview.postMessage(m))"));
+  assert.strictEqual(src.split("panel.webview.postMessage(").length, 2);
   // Disposed with the panel.
   assert.ok(src.includes("{ dispose: () => files?.dispose() },"));
 });

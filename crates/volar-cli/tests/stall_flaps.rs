@@ -246,15 +246,18 @@ fn every_angle_between_two_strips_stalls_solves() {
 /// T2735: of the solutions past the peak the one with the least change of
 /// decambering counts, so no angle's lift falls out of line with the angles
 /// beside it (it did by up to 1.09 of CL), and both halves of the wing stall
-/// alike.
+/// alike. That holds up to 18.75 deg. From there on the polars, which fall
+/// faster with every degree, leave no state near the last one, and the lift
+/// jumps (T3492).
 #[test]
 fn no_angle_past_stall_falls_out_of_line() {
-    // The largest step of CL between angles 0.25 deg apart, found and bound.
-    for (flap, bound) in [
-        ("flap=0", 0.06),
-        ("flap=5", 0.18),
-        ("flap=10", 0.13),
-        ("flap=15", 0.21),
+    // The largest step of CL between angles 0.25 deg apart: its bound up to
+    // 18.75 deg, and the one found up to 20 deg.
+    for (flap, bound, far) in [
+        ("flap=0", 0.06, 0.234),
+        ("flap=5", 0.18, 0.301),
+        ("flap=10", 0.13, 0.121),
+        ("flap=15", 0.21, 0.542),
     ] {
         let args = ["stall", "wing.avl", "--alpha", "13:20:29", "--control"];
         let (code, out, err) = volar(&data(), &[&args[..], &[flap, "--json"]].concat());
@@ -262,10 +265,13 @@ fn no_angle_past_stall_falls_out_of_line() {
         let v: Value = serde_json::from_str(&out).unwrap();
         let rows = v["points"].as_array().unwrap();
         let cl: Vec<f64> = rows.iter().map(|r| r["CL"].as_f64().unwrap()).collect();
-        for (k, pair) in cl.windows(2).enumerate() {
-            let step = (pair[1] - pair[0]).abs();
-            assert!(step <= bound, "{flap}: {step} after {}", rows[k]["alpha"]);
+        let mut largest = 0.0_f64;
+        for (pair, row) in cl.windows(2).zip(&rows[1..]) {
+            let (step, at) = ((pair[1] - pair[0]).abs(), row["alpha"].as_f64().unwrap());
+            assert!(step <= bound || at > 18.76, "{flap}: {step} to {at}");
+            largest = largest.max(step);
         }
+        assert!((largest - far).abs() < 1e-3, "{flap}: {largest}");
         // Newton's steps alone do not get to all of them.
         assert!(rows.iter().any(|r| r["on_branch"] == false), "{flap}");
         for r in rows {
