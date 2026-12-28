@@ -2173,7 +2173,8 @@ $ volar stall test-polars.avl --polars stall.polars --alpha 0:16:17 --cm-zero el
 
 The tail pushes down harder with the weight forward, so the largest `CL` falls from
 1.222 to 1.134. Level flight at that lift is 3.8 percent faster, since the speed
-goes with 1 / √`CL`. Take the stall speed from the foremost loading.
+goes with 1 / √`CL`. Take the stall speed from the foremost loading. With
+`--cg 0.2:0.5:4` one run prints the largest `CL` at four places, a row for each.
 
 Look at the elevator too. At the foremost place the largest lift takes -11.9
 degrees. If it stops at -10, the elevator and not the stall sets the least speed:

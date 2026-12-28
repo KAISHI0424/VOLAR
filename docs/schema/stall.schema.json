@@ -144,6 +144,14 @@
       "items": {
         "$ref": "#/$defs/deflection"
       }
+    },
+    "places": {
+      "description": "Only with several places of --cg (T3455): one object per place of the center of gravity, in the order given",
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "$ref": "#/$defs/place"
+      }
     }
   },
   "required": [
@@ -187,6 +195,16 @@
       "required": [
         "control",
         "deflections"
+      ]
+    },
+    {
+      "properties": {
+        "places": {
+          "type": "array"
+        }
+      },
+      "required": [
+        "places"
       ]
     }
   ],
@@ -596,6 +614,64 @@
       },
       "required": [
         "deflection",
+        "points",
+        "CLmax",
+        "onset",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "place": {
+      "type": "object",
+      "properties": {
+        "X_cg": {
+          "description": "The x of the center of gravity, in the .avl file's lengths, that the moments are about",
+          "$ref": "#/$defs/number"
+        },
+        "points": {
+          "description": "One object per --alpha angle, in the order given; empty when message is set",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          }
+        },
+        "CLmax": {
+          "$ref": "#/$defs/CLmax"
+        },
+        "onset": {
+          "$ref": "#/$defs/onset"
+        },
+        "critical_mach_strips": {
+          "description": "Only with --karman-tsien (T2734): the strips (from 1, increasing) past their Korn critical Mach number at the largest CL; empty when no state solved",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "near_critical_strips": {
+          "description": "Only with --karman-tsien (T2734): the strips (from 1, increasing) within 0.05 below their Korn critical Mach number at the largest CL (drag rise is near)",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "message": {
+          "description": "Why the place has no states: the run case does not trim there",
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "X_cg",
         "points",
         "CLmax",
         "onset",

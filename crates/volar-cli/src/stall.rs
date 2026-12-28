@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use rayon::prelude::*;
 use serde_json::Value;
 use volar_aero::compress::KAPPA_CONVENTIONAL;
 use volar_aero::{OperatingPoint, Prepared};
@@ -55,8 +56,9 @@ pub struct State<'a> {
     /// `--cm-zero CONTROL` (T3448): the control that holds the pitching moment
     /// at zero at every angle.
     pub cm_zero: Option<&'a str>,
-    /// `--cg X` (T3453): the center of gravity's x, in the file's lengths.
-    pub x_cg: Option<f64>,
+    /// `--cg LIST` (T3453): the center of gravity's x, in the file's lengths,
+    /// or several (T3455); empty without the option.
+    pub x_cg: &'a [f64],
     /// `--extend-polars` (T3461): the polars that end past stall go on to 90
     /// degrees.
     pub extend_polars: bool,
@@ -81,6 +83,12 @@ pub fn run(
         }
         Err(None) => ExitCode::FAILURE,
     }
+}
+
+/// The numbers as an option's list.
+fn list_of(numbers: &[f64]) -> String {
+    let numbers: Vec<String> = numbers.iter().map(f64::to_string).collect();
+    numbers.join(",")
 }
 
 /// [`run`] with the message of a refusal (`None` when it is printed).
@@ -116,7 +124,7 @@ fn table(
         &CaseArg::One(state.case),
         &(state.mach.map(|_| Parameter::Mach))
             .into_iter()
-            .chain(state.x_cg.map(|_| Parameter::XCg))
+            .chain(state.x_cg.first().map(|_| Parameter::XCg))
             .collect::<Vec<_>>(),
         quiet,
     );
@@ -125,10 +133,7 @@ fn table(
     // T3049: the control with several deflections.
     let mut varied: Option<(usize, &str, &[f64])> = None;
     for (wanted, list) in state.controls {
-        let given = |list: &AngleList| {
-            let list: Vec<String> = list.0.iter().map(f64::to_string).collect();
-            format!("--control {wanted}={}", list.join(","))
-        };
+        let given = |list: &AngleList| format!("--control {wanted}={}", list_of(&list.0));
         let Some(i) = names.iter().position(|c| c == wanted) else {
             let why = no_control(&path.display().to_string(), wanted, &names);
             return Err(Some(format!("{}: {why}", given(list))));
@@ -145,6 +150,12 @@ fn table(
         }
         varied = Some((i, wanted, &list.0));
     }
+    // What a table with a row per deflection or per place has no column for.
+    let more_columns = match (state.damping, state.autorotation) {
+        (true, _) => Some("--damping"),
+        (_, true) => Some("--autorotation"),
+        _ => None,
+    };
     if let Some((i, name, list)) = varied {
         if deflections.iter().any(|(j, _)| *j == i) {
             return Err(Some(format!(
@@ -152,15 +163,27 @@ fn table(
                 list.len()
             )));
         }
-        let option = match (state.damping, state.autorotation) {
-            (true, _) => Some("--damping"),
-            (_, true) => Some("--autorotation"),
-            _ => None,
-        };
-        if let Some(option) = option {
+        if let Some(option) = more_columns {
             return Err(Some(format!(
                 "{option} needs one deflection of {name}: the table over {} has no column for it",
                 list.len()
+            )));
+        }
+    }
+    // T3455: the places of the center of gravity, when there are several.
+    let places = Some(state.x_cg).filter(|places| places.len() > 1);
+    if let Some(places) = places {
+        if let Some((_, name, list)) = varied {
+            return Err(Some(format!(
+                "--cg {}: only one of --cg and --control may have several values, and {name} has {}",
+                list_of(places),
+                list.len()
+            )));
+        }
+        if let Some(option) = more_columns {
+            return Err(Some(format!(
+                "{option} needs one --cg: the table over {} places has no column for it",
+                places.len()
             )));
         }
     }
@@ -183,7 +206,8 @@ fn table(
     let deldes = design_values(&loaded.file, path, state.designs)?;
     // `--mach` and `--cg` as the run case's lines would set them, for the
     // trim too.
-    let set = [(Parameter::Mach, state.mach), (Parameter::XCg, state.x_cg)];
+    let x_cg = state.x_cg.first().copied();
+    let set = [(Parameter::Mach, state.mach), (Parameter::XCg, x_cg)];
     if let RunFile::Read { tables, .. } = &mut loaded.run {
         for (parameter, value) in set.iter().filter_map(|(p, v)| Some((*p, (*v)?))) {
             for case in 0..tables.nrun {
@@ -211,36 +235,55 @@ fn table(
     // T3007: with the side file's `swept` line (a swept session keeps its
     // cosines out of `session.polars`).
     let polars = polars.with_mesh(mesh);
-    let mut point = volar_cli::strip_polars::stall_state(
-        &case,
-        mesh,
-        k,
-        &loaded.run_name,
-        &deldes,
-        state.trim_with_polars.then_some((&polars, &session)),
-    )?;
-    if let Some(b) = state.beta {
-        point.beta = b.to_radians();
-    }
-    for (i, deg) in deflections {
-        point.delcon[i] = deg;
-    }
     let in_case = |e: String| format!("run case {k} of {}: {e}", path.display());
-    let prep = Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
-        .map_err(|e| in_case(e.to_string()))?
-        .twisted(&deldes);
+    let trim = state.trim_with_polars.then_some((&polars, &session));
+    // The state of `case` with the options' sideslip and deflections, and its
+    // solutions.
+    let state_of = |case: &Case| -> Result<(OperatingPoint, Prepared), String> {
+        let mut point =
+            volar_cli::strip_polars::stall_state(case, mesh, k, &loaded.run_name, &deldes, trim)?;
+        if let Some(b) = state.beta {
+            point.beta = b.to_radians();
+        }
+        for (i, deg) in &deflections {
+            point.delcon[*i] = *deg;
+        }
+        let prep = Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
+            .map_err(|e| in_case(e.to_string()))?
+            .twisted(&deldes);
+        Ok((point, prep))
+    };
+    // One per place, or the run case's own.
+    let mut states: Vec<Result<(OperatingPoint, Prepared), String>> = match places {
+        None => vec![state_of(&case)],
+        Some(places) => (places.par_iter())
+            .map(|&x| {
+                let mut case = case.clone();
+                if let RunFile::Read { tables, .. } = &mut case.run {
+                    tables.parval[k - 1][Parameter::XCg as usize] = x;
+                }
+                state_of(&case)
+            })
+            .collect(),
+    };
+    // The Mach number and the sideslip are the same at every place that trims.
+    let first = states.iter().position(Result::is_ok).unwrap_or(0);
+    let (point, prep) = match places {
+        None => states.remove(0)?,
+        Some(_) => states[first].clone()?,
+    };
     let reynolds = &session.conditions.reynolds;
     // The trim above reads the tables as they are.
     let (strips, extended) = if state.extend_polars {
         let (span, flaps, found) = extended((&polars.span, &polars.flaps))?;
         ((span, flaps), Some(found))
     } else {
-        ((polars.span, polars.flaps), None)
+        ((polars.span.clone(), polars.flaps.clone()), None)
     };
     let radians: Vec<f64> = state.alphas.iter().map(|a| a.to_radians()).collect();
-    let sweep = |point: &OperatingPoint| {
+    let sweep = |prep: &Prepared, point: &OperatingPoint| {
         stall_table(
-            &prep,
+            prep,
             (file, mesh),
             (&strips.0, &strips.1),
             reynolds,
@@ -282,8 +325,8 @@ fn table(
             .map(|(name, x)| (name.to_string(), number(*x)))
             .collect::<serde_json::Map<_, _>>()
             .into();
-        if let Some(x) = state.x_cg {
-            v["X_cg"] = number(x);
+        if let ([x], None) = (state.x_cg, places) {
+            v["X_cg"] = number(*x);
         }
         if let Some(control) = state.cm_zero {
             v["cm_zero"] = control.into();
@@ -303,18 +346,28 @@ fn table(
             add_lists_json(v, &criticals(table), point.mach);
         }
     };
-    if let Some((i, name, list)) = varied {
-        let all = StallDeflections::sweep(name, list, |deg| {
+    let all = if let Some((i, name, list)) = varied {
+        Some(StallDeflections::sweep(name, list, |deg| {
             let mut point = point.clone();
             point.delcon[i] = deg;
-            sweep(&point)
-        });
+            sweep(&prep, &point)
+        }))
+    } else {
+        places.map(|places| {
+            StallDeflections::over_places(places, |place| {
+                let (point, prep) = states[place].as_ref().map_err(String::clone)?;
+                sweep(prep, point)
+            })
+        })
+    };
+    if let Some(all) = all {
         let text = if json {
             let mut v = all.json(mesh, state.alphas);
             heading(&mut v);
+            let rows = if all.places { "places" } else { "deflections" };
             for (k, table) in all.tables.iter().enumerate() {
                 if let Ok(table) = table {
-                    lists(&mut v["deflections"][k], table);
+                    lists(&mut v[rows][k], table);
                 }
             }
             format!("{v}\n")
@@ -339,7 +392,7 @@ fn table(
             ExitCode::FAILURE
         });
     }
-    let table = sweep(&point).map_err(in_case)?;
+    let table = sweep(&prep, &point).map_err(in_case)?;
     let text = if json {
         let mut v = table.json(mesh, state.alphas);
         heading(&mut v);

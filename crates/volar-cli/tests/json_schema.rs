@@ -2870,6 +2870,17 @@ fn stall_output() {
         held["X_cg"] = json!("0.3");
         assert!(check_against(&held, &s).is_some());
     }
+    // T3455: several places of it.
+    let mut places = trimmed(&["--cg=0.2,0.3"]);
+    assert_eq!(places["places"][1]["X_cg"], json!(0.3));
+    assert!(places["places"][0]["points"][0]["trim"].is_number());
+    for (key, bad) in [("X_cg", json!("0.3")), ("deflection", json!(1))] {
+        let mut wrong = places.clone();
+        wrong["places"][1][key] = bad;
+        assert!(check_against(&wrong, &s).is_some(), "{key}");
+    }
+    places["points"] = json!([]);
+    assert!(check_against(&places, &s).is_some());
     // T3461: so is --extend-polars'.
     for more in [
         &["--extend-polars"][..],

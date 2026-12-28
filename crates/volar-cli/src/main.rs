@@ -550,7 +550,7 @@ fn run(cli: Cli) -> ExitCode {
                 damping,
                 autorotation,
                 cm_zero: cm_zero.as_deref(),
-                x_cg,
+                x_cg: x_cg.as_ref().map_or(&[], |x| &x.0),
                 extend_polars,
             },
             (output.as_deref(), force),
