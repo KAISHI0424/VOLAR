@@ -23,6 +23,7 @@ import { ROOTS_VIEW_TYPE, RootsPanel, SHOW_ROOTS_COMMAND } from "./panels/roots"
 import { BODE_VIEW_TYPE, BodePanel } from "./panels/bode";
 import { RESPONSE_VIEW_TYPE, ResponsePanel } from "./panels/response";
 import { STALL_VIEW_TYPE, StallPanel } from "./panels/stall";
+import { newNames } from "./panels/rename-order";
 import { followRenames } from "./panels/renamed-forms";
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
 import { partOf, stripNodeOf } from "./panels/selection";
@@ -44,7 +45,7 @@ import {
   sweepCsvName,
   sweepKinds,
 } from "./panels/sweep-files";
-import { SavedFiles, affects, polarFiles } from "./commands/autorun";
+import { SavedFiles, affects, companionRenames, polarFiles } from "./commands/autorun";
 import { COMMANDS, MESSAGES, SETTINGS_QUERY } from "./commands/messages";
 import { NEW_POLARS_COMMAND, newPolarsFile } from "./commands/polars";
 import { NACA_AIRFOIL_COMMAND, NEW_AIRFOIL_COMMAND, newAirfoilFile, useNacaAirfoil, type NacaFix } from "./commands/naca";
@@ -59,7 +60,7 @@ import { LATIN1, REOPEN, latin1Note, latin1Unsaved, lostLetters } from "./latin1
 import { HIDDEN, nulRuns } from "./nul-bytes";
 import type { RunCases } from "./tree/model";
 import { runFileOf, sameFile } from "./tree/nodes";
-import { sweepItemFile } from "./tree/sweeps";
+import { sweepItemFile, sweepRenames } from "./tree/sweeps";
 
 /** Language ids contributed in `package.json`, one per AVL file kind. */
 export const LANGUAGE_IDS = {
@@ -404,7 +405,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       // T3336: with another of the settings that its runs take, it finds them again.
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (["sectionPolars", "forceOptions", "levels"].some((name) => e.affectsConfiguration(`volar.${name}`))) {
-          void locus.refind();
+          void locus.resolve();
         }
       }),
       // T3288: the modes of the run case shown, over its speed.
@@ -461,6 +462,35 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       }),
       vscode.window.registerWebviewPanelSerializer(RESPONSE_VIEW_TYPE, {
         deserializeWebviewPanel: async (p) => inTime.restore(p),
+      }),
+    );
+    // T3504: the runs and views of a model stay with it under a new name.
+    const named = tree;
+    // T3506: the sweep files to save once a rename has changed the names in them.
+    const toSave = new Set<string>();
+    context.subscriptions.push(
+      // T3505: and its files, in the same step for Undo; VS Code asks before it takes them along.
+      vscode.workspace.onWillRenameFiles((e) => {
+        const files = e.files.filter(({ oldUri, newUri }) => [oldUri, newUri].every((u) => u.scheme === "file"));
+        const paths = files.map(({ oldUri, newUri }) => ({ from: oldUri.fsPath, to: newUri.fsPath }));
+        if (paths.length > 0) {
+          e.waitUntil(alongWith(paths, windows, toSave));
+        }
+      }),
+      vscode.workspace.onDidRenameFiles((e) => {
+        const files = e.files.map(({ oldUri, newUri }) => ({ from: oldUri.toString(), to: newUri.toString() }));
+        const now = newNames(files);
+        r.renamed(now);
+        named.renamed(now);
+        panel.renamed(files, now);
+        rp.renamed(now);
+        const saved = [...toSave].map(now);
+        toSave.clear();
+        for (const d of vscode.workspace.textDocuments) {
+          if (d.isDirty && saved.includes(d.uri.toString())) {
+            void d.save();
+          }
+        }
       }),
     );
     await tree.refresh();
@@ -791,6 +821,50 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
     }
   });
   return [save, rerun];
+}
+
+/** T3505: what goes with the renames `files` (paths): models' companion files, and (T3506) the names in the sweep files, of which `toSave` gets those without other changes; undefined: nothing. */
+async function alongWith(
+  files: readonly { readonly from: string; readonly to: string }[],
+  windows: boolean,
+  toSave: Set<string>,
+): Promise<vscode.WorkspaceEdit | undefined> {
+  const also = companionRenames(files, namesIn, windows);
+  const edit = new vscode.WorkspaceEdit();
+  // The workspace's sweep files, those beside the files and those that are open.
+  const isSweep = (file: string) => file.toLowerCase().endsWith(".sweep.toml");
+  const beside = files.flatMap(({ from }) => namesIn(path.dirname(from)).map((n) => path.join(path.dirname(from), n)));
+  const found = await vscode.workspace.findFiles("**/*.sweep.toml");
+  const open = vscode.workspace.textDocuments.filter((d) => !d.isClosed && d.uri.scheme === "file");
+  const sweeps = [...found, ...open.map((d) => d.uri)].map((u) => u.fsPath).concat(beside);
+  for (const file of new Set(sweeps.filter(isSweep))) {
+    const editor = open.find((d) => d.uri.fsPath === file);
+    const names = (text: string) => sweepRenames(file, text, [...files, ...also], windows);
+    if (names(editor?.getText() ?? textOf(file) ?? "").length === 0) {
+      continue;
+    }
+    // Its editor's text: VS Code asks again for the companion files' renames, with the names below just changed.
+    const sweep = await vscode.workspace.openTextDocument(file);
+    for (const { line, from, to, text } of names(sweep.getText())) {
+      edit.replace(sweep.uri, new vscode.Range(line, from, line, to), text);
+      if (!sweep.isDirty) {
+        toSave.add(sweep.uri.toString());
+      }
+    }
+  }
+  // After the names, for that.
+  also.forEach(({ from, to }) => edit.renameFile(vscode.Uri.file(from), vscode.Uri.file(to)));
+  // VS Code would ask about an empty edit too.
+  return edit.size > 0 || also.length > 0 ? edit : undefined;
+}
+
+/** The names of the files in `folder`; none where it can't be read. */
+function namesIn(folder: string): string[] {
+  try {
+    return fs.readdirSync(folder);
+  } catch {
+    return [];
+  }
 }
 
 export async function deactivate(): Promise<void> {

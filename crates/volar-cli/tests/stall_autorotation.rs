@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use assert_cmd::Command;
 use rayon::prelude::*;
 use serde_json::{Value, json};
-use volar_aero::autorotation::{AutorotationSearch, autorotation};
+use volar_aero::autorotation::{
+    Autorotation, AutorotationSearch, autorotation, autorotation_beyond,
+};
 use volar_aero::decamber::{DecamberOptions, stall_sweep};
 use volar_aero::polar::{SpanPolars, strip_weights};
 use volar_aero::strip_sections::strip_sections;
@@ -58,9 +60,12 @@ fn json_of(dir: &Path, args: &[&str]) -> Value {
     json_and_lines(dir, args).0
 }
 
+/// A side's search and the faster rates past its own.
+type Found = (AutorotationSearch, Vec<Autorotation>);
+
 /// The searches at `alphas` (degrees), right and left, with the aileron at
 /// `aileron` degrees; `None` for a state without a solution.
-fn library(alphas: &[f64], aileron: f64) -> Vec<Option<[AutorotationSearch; 2]>> {
+fn library(alphas: &[f64], aileron: f64) -> Vec<Option<[Found; 2]>> {
     let dir = wing();
     let case = volar_io::case::load(&dir.join("wing.avl")).unwrap();
     let file = &case.avl;
@@ -104,9 +109,16 @@ fn library(alphas: &[f64], aileron: f64) -> Vec<Option<[AutorotationSearch; 2]>>
         };
         let model = (file, &mesh);
         Some([true, false].map(|right| {
-            autorotation(
+            let first = autorotation(
                 &prep, model, &camber, &at, &sections, solution, options, right,
-            )
+            );
+            // T3511: and every one past it.
+            let next = |a: &Autorotation| {
+                autorotation_beyond(&prep, model, &camber, &at, &sections, a, options, right).found
+            };
+            let faster = std::iter::successors(first.found.as_ref().and_then(next), next);
+            let faster = faster.collect();
+            (first, faster)
         }))
     };
     sweep.points.par_iter().map(search).collect()
@@ -130,7 +142,7 @@ fn cells<'a>(csv: &'a str, columns: &[&str]) -> Vec<Vec<&'a str>> {
 /// with the aileron up, down and at zero.
 #[test]
 fn the_rates_are_the_functions() {
-    let [mut settled, mut none, mut jumps] = [0; 3];
+    let [mut settled, mut none, mut jumps, mut faster] = [0; 4];
     for aileron in ["0", "3", "-3"] {
         // At 22 deg, reached in steps of a degree, the moment jumps.
         let alphas = match aileron {
@@ -152,7 +164,12 @@ fn the_rates_are_the_functions() {
             let got = &v["points"][k]["autorotation"];
             assert_eq!(got.as_object().unwrap().len(), 2);
             for (i, side) in ["right", "left"].iter().enumerate() {
-                let s = &sides[i];
+                let (s, more) = &sides[i];
+                let one = |a: &Autorotation| {
+                    let moment = a.moment + 0.0;
+                    json!({"rate": a.rate, "from": a.from, "moment": moment, "Clp": a.damping})
+                };
+                faster += more.len();
                 let found = s.found.as_ref();
                 let rate = found.map(|a| a.rate);
                 let what = format!("aileron {aileron}, {} deg, {side}", alphas[k]);
@@ -166,6 +183,7 @@ fn the_rates_are_the_functions() {
                     "from": s.driven_from,
                     "moment": found.map(|a| a.moment + 0.0),
                     "Clp": found.and_then(|a| a.damping),
+                    "faster": more.iter().map(one).collect::<Vec<_>>(),
                     "to": s.to,
                     "message": message,
                 });
@@ -187,7 +205,7 @@ fn the_rates_are_the_functions() {
             .filter(|&k| {
                 want[k]
                     .as_ref()
-                    .is_none_or(|s| s.iter().all(|s| s.found.is_none()))
+                    .is_none_or(|s| s.iter().all(|s| s.0.found.is_none()))
             })
             .map(|k| alphas[k])
             .fold(f64::MIN, f64::max);
@@ -212,8 +230,8 @@ fn the_rates_are_the_functions() {
         assert!(err.ends_with(&line), "{line}{err}");
     }
     assert!(
-        settled >= 20 && none >= 10 && jumps >= 1,
-        "{settled} {none} {jumps}"
+        settled >= 20 && none >= 10 && jumps >= 1 && faster >= 10,
+        "{settled} {none} {jumps} {faster}"
     );
 }
 
@@ -378,5 +396,27 @@ fn the_page() {
     }
     let page = volar_testdata::doc_text("docs/decambering.md");
     assert!(page.contains(&table), "{table}");
+    // T3511: every faster one is named, and there are no others.
+    let mut pushes = Vec::new();
+    for p in v["points"].as_array().unwrap() {
+        for a in p["autorotation"]["right"]["faster"].as_array().unwrap() {
+            let [alpha, from, rate] = [&p["alpha"], &a["from"], &a["rate"]];
+            let [alpha, from, rate] = [alpha, from, rate].map(|x| x.as_f64().unwrap());
+            pushes.push(format!("{alpha:.0} {from:.2} {rate:.2}"));
+        }
+    }
+    assert_eq!(
+        pushes,
+        [
+            "18 0.07 0.09",
+            "20 0.10 0.13",
+            "20 0.14 0.19",
+            "24 0.09 0.28"
+        ]
+    );
+    let said = "a push past 0.07 at 18 deg makes the wing settle at 0.09, one past 0.10 at \
+                20 deg at 0.13 and one past 0.14 there at 0.19, and one past 0.09 at 24 deg \
+                at 0.28.";
+    assert!(page.contains(said));
     assert!(page.contains("quasi-steady"));
 }

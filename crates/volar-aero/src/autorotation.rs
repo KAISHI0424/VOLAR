@@ -23,6 +23,10 @@ use crate::exec::{OperatingPoint, Prepared};
 pub const RATE_STEP: f64 = 0.01;
 /// The largest p'b/2V looked at: the tips then move at half the flight speed.
 pub const RATE_LIMIT: f64 = 0.5;
+/// A roll that drives itself from rate zero and settles below this p'b/2V,
+/// which turns the flow at the tips by 0.14 deg, counts as none: right where
+/// `Clp` changes its sign it settles anywhere above zero.
+pub const SMALLEST_RATE: f64 = 0.25 * RATE_STEP;
 /// A rolling moment coefficient this small is zero.
 const NO_MOMENT: f64 = 1e-11;
 /// Two rates this close are one: a moment that changes sign between them
@@ -158,8 +162,10 @@ enum Crossing {
 /// the last one, to the first rate where the strips' rolling moment
 /// ([`stability_roll`]) goes from driving the roll on to stopping it. A moment
 /// that is there without a roll (sideslip, ailerons) counts, so for a wing
-/// that is not stalled this is the rate its ailerons hold. A driving moment
-/// that begins and ends within one step is not seen.
+/// that is not stalled this is the rate its ailerons hold. A roll that drives
+/// itself from rate zero but settles within the first step is found where no
+/// step drives it on, from a rate of [`SMALLEST_RATE`] (T3498); any other
+/// driving moment that begins and ends within one step is not seen.
 ///
 /// Past stall a state has more than one solution, so the rate belongs to the
 /// states that lead to it, as a stall curve's lift does.
@@ -172,6 +178,53 @@ pub fn autorotation(
     point: &OperatingPoint,
     sections: &[Option<StripSection>],
     solution: &Decambered,
+    options: DecamberOptions,
+    right: bool,
+) -> AutorotationSearch {
+    search(
+        prepared,
+        (file, mesh),
+        camber,
+        point,
+        sections,
+        (solution, None),
+        options,
+        right,
+    )
+}
+
+/// The next steady rate past `found`, which [`autorotation`] or this function
+/// gave with the same model, state and side (T3511): a push that takes the
+/// wing past the first rate, at least to [`Autorotation::from`] of the next
+/// one, makes it settle there. The states go on from `found`'s own.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn autorotation_beyond(
+    prepared: &Prepared,
+    model: (&AvlFile, &Mesh),
+    camber: &StripCamber,
+    point: &OperatingPoint,
+    sections: &[Option<StripSection>],
+    found: &Autorotation,
+    options: DecamberOptions,
+    right: bool,
+) -> AutorotationSearch {
+    let start = (&found.solution, Some(found));
+    search(
+        prepared, model, camber, point, sections, start, options, right,
+    )
+}
+
+/// [`autorotation`] from the state without a roll, or
+/// [`autorotation_beyond`] from the one that a search has found.
+#[allow(clippy::too_many_arguments)]
+fn search(
+    prepared: &Prepared,
+    (file, mesh): (&AvlFile, &Mesh),
+    camber: &StripCamber,
+    point: &OperatingPoint,
+    sections: &[Option<StripSection>],
+    (solution, beyond): (&Decambered, Option<&Autorotation>),
     options: DecamberOptions,
     right: bool,
 ) -> AutorotationSearch {
@@ -241,19 +294,32 @@ pub fn autorotation(
     let mut search = AutorotationSearch {
         found: None,
         driven_from: None,
-        to: 0.0,
+        to: beyond.map_or(0.0, |found| found.rate),
         stopped: None,
     };
     let mut last = Rolling {
-        rate: 0.0,
+        rate: beyond.map_or(0.0, |found| side * found.rate),
         push: push(solution),
         strips: solution.clone(),
     };
-    if last.push > NO_MOMENT {
+    if beyond.is_none() && last.push > NO_MOMENT {
         search.driven_from = Some(0.0);
     }
+    let settled = |at: Rolling, jumps: bool, from: f64| -> Result<Autorotation, DecamberError> {
+        let p = rolling(point, side * at.rate, bref);
+        let of = (file, mesh);
+        let damping = || roll_damping(prepared, of, camber, &p, sections, &at.strips);
+        Ok(Autorotation {
+            from,
+            rate: side * at.rate,
+            moment: side * at.push,
+            damping: if jumps { None } else { Some(damping()?) },
+            solution: at.strips,
+        })
+    };
     let steps = (RATE_LIMIT / RATE_STEP).round() as usize;
-    for k in 1..=steps {
+    let passed = (last.rate / RATE_STEP).floor() as usize;
+    for k in passed + 1..=steps {
         let next = state(RATE_STEP * k as f64, &last.strips.delta);
         let ended = next.and_then(|next| {
             search.to = side * next.rate;
@@ -275,16 +341,7 @@ pub fn autorotation(
                         return Ok(false);
                     }
                 };
-                let p = rolling(point, side * at.rate, bref);
-                let of = (file, mesh);
-                let damping = || roll_damping(prepared, of, camber, &p, sections, &at.strips);
-                search.found = Some(Autorotation {
-                    from,
-                    rate: side * at.rate,
-                    moment: side * at.push,
-                    damping: if jumps { None } else { Some(damping()?) },
-                    solution: at.strips,
-                });
+                search.found = Some(settled(at, jumps, from)?);
                 return Ok(true);
             }
             last = next;
@@ -298,6 +355,38 @@ pub fn autorotation(
                 break;
             }
         }
+    }
+    // T3498: no step drives the roll. Whether it drives itself from rate zero
+    // is in its damping there, and it then settles within the first step.
+    let slow = || -> Result<Option<Autorotation>, DecamberError> {
+        let of = (file, mesh);
+        let damping = roll_damping(prepared, of, camber, point, sections, solution)?;
+        if damping <= 0.0 {
+            return Ok(None);
+        }
+        let first = state(RATE_STEP, &solution.delta)?;
+        let mut rate = first.rate;
+        while rate > SMALLEST_RATE {
+            rate *= 0.5;
+            let small = state(rate, &solution.delta)?;
+            if small.push > NO_MOMENT {
+                return match crossing(&small, &first)? {
+                    Crossing::Zero(at) => settled(at, false, 0.0).map(Some),
+                    Crossing::Jump(at) => settled(at, true, 0.0).map(Some),
+                    Crossing::DrivenOn(_) => Ok(None),
+                };
+            }
+        }
+        Ok(None)
+    };
+    if beyond.is_none()
+        && search.driven_from.is_none()
+        && search.to != 0.0
+        && push(solution).abs() <= NO_MOMENT
+        && let Ok(Some(found)) = slow()
+    {
+        search.driven_from = Some(0.0);
+        search.found = Some(found);
     }
     search
 }

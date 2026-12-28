@@ -429,7 +429,11 @@ notes while the panel is open, and a saved plot has them. The 3D view's **Note**
 is the same: a note stays at its place on the screen when the model turns. A
 note without room to its right is written to the left of its place. On the
 Trefftz plane, root locus, stall and response plots a note keeps the values it was put
-at when the limits change, and hides while they are off the plot.
+at when the limits change, and hides while they are off the plot. A model renamed in
+VS Code (or its folder) keeps these plots, with their limits and notes, its results
+and the 3D view, under its new name. VS Code asks whether to rename its `.run`,
+`.mass` and `.polars` files along with it (not one that another model reads as well);
+Undo takes all of them back. The sweep files that name any of them get the new names.
 
 **Root locus plot:** **VOLAR: Show Root Locus** (also in the Run cases menu)
 draws AVL's root map: every run case's eigenvalues in the case's colour, with
@@ -524,7 +528,8 @@ does; its first peak, at the stall itself, then has a ring and a label too.
 **look between the angles** finds the largest lift in steps of 0.05 degrees about
 where your angles have it, as `volar stall --refine` does, so that the number
 hardly depends on their step. A dot in the ring marks it: it lies between the
-states drawn, often a little above the line.
+states drawn, often a little above the line. With an elevator's stops the largest
+lift within them has a dot too, there and in the plot of the deflections.
 
 ![The stall curve of the test sample with the lift that its elevator can hold, and the elevator's deflections under it](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/stall-curve.png)
 
@@ -536,7 +541,8 @@ into a stall settles at, as `volar stall --autorotation` works it out: with the
 right wing down, and with the left as a choice of its own where that is not the
 mirror image. The dashed line is the rate from which a roll drives itself; it is
 also there where the search ended before a steady rate, and an angle where every
-roll dies out has neither. A dotted line marks the angle from which it keeps
+roll dies out has neither. The pale dots are the faster rates that a harder push
+takes the wing to, and the hover text says which push. A dotted line marks the angle from which it keeps
 rolling at every angle given. This choice solves the angles again, which takes
 longer.
 

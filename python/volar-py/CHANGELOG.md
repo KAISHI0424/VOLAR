@@ -53,7 +53,9 @@ New options:
   surface and body adds, and every answer has the `static_margin`.
 - `volar.stall_polar` and `Prepared.stall`: `autorotation=True` gives the
   steady roll rate that a dropped wing settles at past stall, and the second
-  the angle from which on there is one (`autorotation_from`).
+  the angle from which on there is one (`autorotation_from`);
+  `autorotation="all"` also the faster rates after a harder push
+  (`faster_right`, `faster_left`).
 - `volar.stall_polar` and `Prepared.stall`: `cm_zero="elevator"` holds the
   pitching moment at zero at every angle and gives the control's deflections,
   and with its stops, `cm_zero=("elevator", -25, 15)`, the largest lift that it

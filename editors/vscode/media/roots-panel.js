@@ -17,6 +17,7 @@ import {
   toolbar,
 } from "./plot-page.js";
 import { Zoom } from "./plot-zoom.js";
+import { renamedMessage } from "./renamed.js";
 import {
   LOWER,
   PARAMETERS,
@@ -499,6 +500,20 @@ window.addEventListener("message", ({ data: m }) => {
     overlay = m.error === null ? { name: m.name, roots: m.roots } : null;
     overlayError = m.error === null ? "" : `${m.name}: ${m.error}`;
     draw();
+  } else if (m.type === "renamed") {
+    // T3503: the same plot under its file's new name.
+    notes.rename(m.files);
+    const named = renamedMessage(message, m.files);
+    if (named === message) {
+      keep();
+    } else {
+      message = named;
+      draw();
+      // An answer under the old name comes too late.
+      if (wanted !== null && JSON.stringify(locus?.wanted) !== JSON.stringify(wanted)) {
+        askSweep();
+      }
+    }
   } else if (m.type === "note") {
     // For tests: the mouse and the keys on the notes.
     notes.act(m);

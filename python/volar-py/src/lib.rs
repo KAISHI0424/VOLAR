@@ -910,6 +910,10 @@ impl Prepared {
     /// roll dies out. A roll whose steady rate was not found has only the
     /// second, and a UserWarning says why. `autorotation_from` is then the least
     /// angle from which on every angle given has such a rate, or None.
+    /// `autorotation="all"` also gives the faster rates that a harder push
+    /// takes the wing to, `faster_right` and `faster_left`: per angle a list
+    /// of pairs, the rate that the push has to pass and the one the wing then
+    /// settles at.
     /// `cm_zero="elevator"` has that control hold the pitching moment at zero
     /// at every angle, from its deflection in `delcon` on, and adds its
     /// deflection (degrees) as `trim(elevator)`, NaN without a solution. With
@@ -931,7 +935,7 @@ impl Prepared {
     /// `from_stalled`, True, where strips are stalled at `from` already, so that
     /// smaller angles may have more lift; None where there is no angle on both
     /// sides.
-    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false, autorotation = false, cm_zero = None, extend_polars = false, refine = false))]
+    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
         &self,
@@ -944,7 +948,7 @@ impl Prepared {
         karman_tsien: bool,
         kappa: Option<f64>,
         damping: bool,
-        autorotation: bool,
+        autorotation: Rolls,
         cm_zero: Option<Held>,
         extend_polars: bool,
         refine: bool,
@@ -972,7 +976,8 @@ impl Prepared {
         let (cm_zero, stops) = held_control(&m.case.avl, &name, cm_zero)?;
         let wanted = StallWanted {
             damping,
-            autorotation,
+            autorotation: autorotation != Rolls::None,
+            faster_rolls: autorotation == Rolls::All,
             cm_zero,
             stops,
             refine,
@@ -1606,6 +1611,31 @@ fn stall_deflections<'py>(
     Ok(d)
 }
 
+/// `autorotation` of the stall functions: False, True or "all" (T3513).
+#[derive(Clone, Copy, PartialEq)]
+enum Rolls {
+    None,
+    First,
+    All,
+}
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Rolls {
+    type Error = PyErr;
+
+    fn extract(ob: pyo3::Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        if let Ok(on) = ob.extract::<bool>() {
+            return Ok(if on { Rolls::First } else { Rolls::None });
+        }
+        if ob.extract::<String>().is_ok_and(|text| text == "all") {
+            return Ok(Rolls::All);
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err(format!(
+            "argument 'autorotation': expected True, False or \"all\", not {}",
+            ob.repr()?
+        )))
+    }
+}
+
 /// `cm_zero` of the stall functions: a control's name, or that with its stops
 /// (T3482).
 enum Held {
@@ -1725,7 +1755,7 @@ fn peak_dict<'py>(
 
 /// With `cm_zero` the array `trim(NAME)` in `d`, with `damping` `Clp` and `Cl_d(NAME)` per control in `d`, and
 /// with `autorotation` the rates of [`AUTOROTATION`]: NaN for a state without
-/// them.
+/// them. With all of them (T3513) also the lists `faster_right` and `faster_left`.
 fn roll_items(
     py: Python<'_>,
     d: &Bound<'_, PyDict>,
@@ -1761,6 +1791,15 @@ fn roll_items(
             });
             let cells: Vec<f64> = cells.map(|x| x.unwrap_or(f64::NAN)).collect();
             d.set_item(name, PyArray1::from_vec(py, cells))?;
+        }
+    }
+    if let Some(faster) = &table.faster_rolls {
+        for (side, name) in ["faster_right", "faster_left"].into_iter().enumerate() {
+            let pairs = faster.iter().map(|sides| -> Vec<(f64, f64)> {
+                let all = sides.iter().flat_map(|sides| &sides[side]);
+                all.map(|a| (a.from + 0.0, a.rate + 0.0)).collect()
+            });
+            d.set_item(name, pairs.collect::<Vec<_>>())?;
         }
     }
     Ok(())
@@ -3382,7 +3421,11 @@ fn strip_polars<'py>(
 /// degree, `Cl_d(NAME)`, and `autorotation=True` those of `volar stall
 /// --autorotation`: the steady roll rate that a dropped wing settles at,
 /// `p'b/2V_right` and `p'b/2V_left`, and the one from which the roll drives
-/// itself, `from_right` and `from_left`. `cm_zero="elevator"` is `volar stall
+/// itself, `from_right` and `from_left`. `autorotation="all"` also gives the
+/// faster rates that a harder push takes the wing to, as `volar stall
+/// --autorotation --json` does, `faster_right` and `faster_left`: per angle a
+/// list of pairs, the rate that the push has to pass and the one the wing then
+/// settles at. `cm_zero="elevator"` is `volar stall
 /// --cm-zero elevator`: that control holds `Cm` at zero at every angle, and
 /// `trim(elevator)` is its deflection, NaN without a solution. With its stops,
 /// `cm_zero=("elevator", -25, 15)` (degrees), the dict also has `stops`: a dict
@@ -3416,7 +3459,7 @@ fn strip_polars<'py>(
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, damping = false, autorotation = false, cm_zero = None, cg = None, extend_polars = false, refine = false))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, damping = false, autorotation = Rolls::None, cm_zero = None, cg = None, extend_polars = false, refine = false))]
 fn stall_polar<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -3431,7 +3474,7 @@ fn stall_polar<'py>(
     kappa: Option<f64>,
     trim_with_polars: bool,
     damping: bool,
-    autorotation: bool,
+    autorotation: Rolls,
     cm_zero: Option<Held>,
     cg: Option<Places>,
     extend_polars: bool,
@@ -3456,7 +3499,7 @@ fn stall_polar<'py>(
             "{other}: only one control may have several deflections, and {first} has them"
         )));
     }
-    if let (Some((name, list)), true) = (varied, damping || autorotation) {
+    if let (Some((name, list)), true) = (varied, damping || autorotation != Rolls::None) {
         let what = if damping { "damping" } else { "autorotation" };
         return Err(PyValueError::new_err(format!(
             "{what} needs one deflection of {name}: the table over {} has no column for it",
@@ -3473,7 +3516,7 @@ fn stall_polar<'py>(
                 list.len()
             )));
         }
-        if damping || autorotation {
+        if damping || autorotation != Rolls::None {
             let what = if damping { "damping" } else { "autorotation" };
             return Err(PyValueError::new_err(format!(
                 "{what} needs one cg: the table over {} places has no column for it",
@@ -3612,7 +3655,8 @@ fn stall_polar<'py>(
     let radians: Vec<f64> = degrees.iter().map(|a| a.to_radians()).collect();
     let wanted = StallWanted {
         damping,
-        autorotation,
+        autorotation: autorotation != Rolls::None,
+        faster_rolls: autorotation == Rolls::All,
         cm_zero,
         stops,
         refine,

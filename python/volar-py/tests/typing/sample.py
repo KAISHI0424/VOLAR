@@ -25,6 +25,8 @@ def main(folder: pathlib.Path) -> None:
     print(flaps["flap"], flaps["CLmax"])
     rolling = volar.stall_polar("test.avl", [0.0, 15.0], polars="stall.polars", damping=True)
     print(rolling["Clp"], prepared.stall(0.1, polars="stall.polars", damping=True)["Cl_d(aileron)"], past["CDvis"])
+    pushed = volar.stall_polar("test.avl", 25.0, autorotation="all")["faster_right"]
+    print(pushed)
     spins = volar.stall_polar("test.avl", [0.0, 25.0], autorotation=True)
     print(spins["p'b/2V_right"], prepared.stall(0.4, polars="stall.polars", autorotation=True)["from_left"])
     held = volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", cm_zero="elevator", cg=0.2)

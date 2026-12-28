@@ -38,6 +38,16 @@ const rollOf = (p) => ({
 const drivenFrom = (p) =>
   Object.fromEntries(Object.entries(SPINS).map(([side, name]) => [name, number(p.autorotation?.[side]?.from)]));
 
+/** T3512: the steady rolls past those of {@link rollOf} that a harder push takes the wing to, `{rate, from}` each, by the names of {@link SPINS}. */
+const fasterOf = (p) =>
+  Object.fromEntries(
+    Object.entries(SPINS).map(([side, name]) => {
+      const all = p.autorotation?.[side]?.faster;
+      const own = (Array.isArray(all) ? all : []).map((a) => ({ rate: number(a?.rate), from: number(a?.from) }));
+      return [name, own.filter((a) => a.rate !== null)];
+    }),
+  );
+
 /** T3451: the lower plot's name of the deflection with which `control` holds the pitching moment at zero (`volar stall --cm-zero`). */
 export const trimName = (control) => `trim(${control})`;
 
@@ -59,8 +69,9 @@ export const rolls = (curve) =>
     (name) => name !== SPINS.left || !mirrored(curve),
   );
 
-/** T3404: all the numbers of `name` of {@link rolls} at state `p` that the lower plot draws: a dropped wing's roll has the rate it is driven from too. */
-const drawnAt = (p, name) => [p.roll[name] ?? null, p.from[name] ?? null].filter((v) => v !== null);
+/** T3404: all the numbers of `name` of {@link rolls} at state `p` that the lower plot draws: a dropped wing's roll has the rate it is driven from too, and (T3512) the faster ones. */
+const drawnAt = (p, name) =>
+  [p.roll[name] ?? null, p.from[name] ?? null, ...(p.faster[name] ?? []).map((a) => a.rate)].filter((v) => v !== null);
 
 /** T3401: whether `curve` has a number to draw for `name` of {@link rolls}: a wing's roll may die out at every angle. */
 export const hasRoll = (curve, name) => curve.points.some((p) => drawnAt(p, name).length > 0);
@@ -113,8 +124,10 @@ export function rollAxis(curve, name) {
  * `held` is the curve of `trimmed`, the same angles' `volar stall --cm-zero`,
  * with `control`, the one that holds the moment, and each state's `trim`,
  * `{control, deg}`; null without one. T3481: its `stops` are those given for
- * that control, `{min, max, peak}`, `peak` the largest lift that it holds
- * between them (null at no angle); null without. T3489: with `volar stall
+ * that control, `{min, max, peak, given, fine}`, `peak` the largest lift that
+ * it holds between them (null at no angle), T3493: with `--refine` that between
+ * the angles, `fine` (or null), while `given` is that at the angles themselves;
+ * null without. T3489: with `volar stall
  * --refine` `fine` is the largest lift between the angles, `{alpha, CL, trim}`
  * (`trim` the deflection there of the control that holds the moment, or null),
  * and stands in `peak`, or in `first` where it is that peak's; `given` is the
@@ -125,6 +138,13 @@ export function stallCurve(result, trimmed = null) {
   const control = typeof trimmed?.cm_zero === "string" ? trimmed.cm_zero : null;
   const other = control === null ? null : stallCurve({ ...trimmed, cm_zero: undefined });
   const top = (p) => (number(p?.CL) === null || number(p?.alpha) === null ? null : { alpha: p.alpha, CL: p.CL });
+  /** The largest lift between the angles, `{alpha, CL, trim}`, or null. */
+  const between = (p) => (top(p) === null ? null : { ...top(p), trim: number(p.trim) });
+  /** The stops of `trimmed`. */
+  const stops = ({ min, max, CLmax, refined }) => {
+    const [given, best] = [top(CLmax), top(refined)];
+    return { min, max, peak: best ?? given, given, fine: between(refined) };
+  };
   const held =
     other === null
       ? null
@@ -136,9 +156,7 @@ export function stallCurve(result, trimmed = null) {
             trim: { control, deg: number(trimmed.points[k]?.trim) },
           })),
           stops:
-            number(trimmed.stops?.min) === null || number(trimmed.stops.max) === null
-              ? null
-              : { min: trimmed.stops.min, max: trimmed.stops.max, peak: top(trimmed.stops.CLmax) },
+            number(trimmed.stops?.min) === null || number(trimmed.stops.max) === null ? null : stops(trimmed.stops),
         };
   /** The deflection at the angle of state `k`. */
   const trimAt = (k) =>
@@ -158,6 +176,7 @@ export function stallCurve(result, trimmed = null) {
             message: typeof p.message === "string" ? p.message : "",
             roll: { ...rollOf(p), ...trimAt(k) },
             from: drivenFrom(p),
+            faster: fasterOf(p),
           },
         ],
   );
@@ -167,7 +186,7 @@ export function stallCurve(result, trimmed = null) {
   const { onset } = result;
   const strip = onset?.at;
   const [given, best] = [top(result.CLmax), top(result.refined)];
-  const fine = best === null ? null : { ...best, trim: number(result.refined.trim) };
+  const fine = between(result.refined);
   const ofFirst = result.refined?.of === "first_peak";
   return {
     points,
@@ -306,7 +325,8 @@ export function labelSpot(want, width, box, lines, others) {
  * given), its states in `points` with `roll` true, and the angles where a
  * roll drives itself are shaded in both plots. T3404: under a dropped wing's
  * roll the rate from which it is driven is a dashed line, its states in
- * `points` with `from` true. T3451: the curve held in trim (`curve.held`) is a
+ * `points` with `from` true, and (T3512) the faster rates after a harder push
+ * are dots of their own, in `points` with `faster` true. T3451: the curve held in trim (`curve.held`) is a
  * line of its own with its largest lift, its states in `points` with `held`.
  * T3481: the stops of its control are lines in the plot of its deflections, and
  * where they leave less lift, the largest between them has a ring too. T3489:
@@ -345,12 +365,14 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   // T3404: the two lines of a dropped wing's roll, named after the shades' words; T3443: below them without room.
   const spun = Object.values(SPINS).includes(roll);
   const drives = narrow ? "drives itself (Clp above 0)" : "a roll drives itself (Clp above 0)";
+  const pushed = curve.points.some((p) => (p.faster[roll] ?? []).length > 0);
   const stops = stopsOf(curve, roll);
   const keys = keyRows(
     [
       ...(shades.length === 0 ? [] : [{ cls: "drives", words: drives, room: 250 }]),
       ...(spun ? [{ cls: "roll", words: "settles at", room: 100 }] : []),
       ...(spun ? [{ cls: "from", words: "driven from", room: 130 }] : []),
+      ...(pushed ? [{ cls: "faster", words: "after a harder push", room: 160 }] : []),
       ...(stops === null
         ? []
         : [{ cls: "stop", words: `its stops at ${short(stops.min)} and ${short(stops.max)} deg`, room: 0 }]),
@@ -410,7 +432,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const circles = (of) =>
     of.map(
       (p) =>
-        `<circle class="state${p.held || p.trims ? " held" : p.roll ? " roll" : p.from ? " from" : ""}${stateAt(curve, p, p.trims ? roll : null).onBranch ? "" : " apart"}" cx="${px(p.x)}" cy="${px(p.y)}" r="2.5"/>`,
+        `<circle class="state${p.held || p.trims ? " held" : p.roll ? " roll" : p.from ? " from" : p.faster ? " faster" : ""}${stateAt(curve, p, p.trims ? roll : null).onBranch || p.faster ? "" : " apart"}" cx="${px(p.x)}" cy="${px(p.y)}" r="2.5"/>`,
     );
   /** The shades over plot `b`. */
   const driven = (b) =>
@@ -433,12 +455,19 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
           : [],
       );
     const [at, starts] = [states(of, { roll: true, trims }), states(from, { from: true })];
+    const faster = curve.points.flatMap((p, state) =>
+      (p.faster[roll] ?? [])
+        .filter(({ rate }) => inside(p.alpha, rate, z))
+        .map(({ rate }) => ({ x: across(p.alpha), y: to(rate), state, faster: true })),
+    );
     const named = keys.flatMap((row, k) => {
       const on = lower.top - 8 - KEY_ROW * (keys.length - 1 - k);
       return row.flatMap(({ cls, words, at }) => [
         cls === "drives"
           ? `<rect class="drives" x="${box.left + at}" y="${px(on - 9)}" width="24" height="10"/>`
-          : `<path class="${cls}" d="M ${box.left + at} ${px(on - 4)} h 24"/>`,
+          : cls === "faster"
+            ? `<circle class="faster" cx="${box.left + at + 12}" cy="${px(on - 4)}" r="2.5"/>`
+            : `<path class="${cls}" d="M ${box.left + at} ${px(on - 4)} h 24"/>`,
         text("name", box.left + at + 30, on, words),
       ]);
     });
@@ -456,10 +485,15 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
         .map((deg) => `<path class="stop" d="M ${lower.left} ${px(to(deg))} H ${lower.right}"/>`),
       `<g clip-path="url(#lower)">${spun ? `<path class="from" d="${line(from, to)}"/>` : ""}${drawn(trims ? "held" : "roll", of, to, curve.points, made)}</g>`,
       ...circles(starts),
+      ...circles(faster),
       ...circles(at),
+      // T3493: the deflection there, on a stop where that is what ends it.
+      ...(trims && between !== null && inside(between.alpha, between.trim, z)
+        ? [`<circle class="fine" cx="${px(across(between.alpha))}" cy="${px(to(between.trim))}" r="2"/>`]
+        : []),
     ];
     // The steady rate is the one that the mouse finds where both are.
-    return { points: [...at, ...starts], markup };
+    return { points: [...at, ...faster, ...starts], markup };
   };
   const lifted = (states, kind) =>
     states.flatMap((p, state) =>
@@ -477,10 +511,14 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const [best, reach] = [held?.fine?.trim ?? null, held?.stops ?? null];
   // The largest between the angles may need more than the largest at one of them.
   const beyond = best !== null && reach !== null && (best < reach.min || best > reach.max);
-  const eases = limited !== null && (limited.CL !== held.given?.CL || beyond);
+  const eases = limited !== null && (reach.given?.CL !== held.given?.CL || beyond);
   const within = eases ? summit(limited) : null;
   const rings = [top, most, stalled, eased, within].filter((at) => at !== null);
-  const fines = [curve.fine, held?.fine ?? null].map((fine) => summit(fine ?? null)).filter((at) => at !== null);
+  // T3493: and that within the stops, where they take some of it.
+  const between = eases ? reach.fine : null;
+  const fines = [curve.fine, held?.fine ?? null, between]
+    .map((fine) => summit(fine ?? null))
+    .filter((at) => at !== null);
   const start = onset !== null && onset.alpha >= x.min && onset.alpha <= x.max ? across(onset.alpha) : null;
   const text = (cls, tx, ty, s) => `<text class="${cls}" x="${px(tx)}" y="${px(ty)}">${escape(s)}</text>`;
   const key = heads.flatMap((row, k) =>
@@ -617,6 +655,8 @@ function spinLines(p, name) {
   return [
     ...((p.roll[name] ?? null) === null ? ["no steady roll found"] : []),
     from === 0 ? "the smallest roll drives itself" : `driven from a p'b/2V of ${short(from, 2)}`,
+    // T3512: what takes the wing past it, and to which rate.
+    ...p.faster[name].map((a) => `a push past ${short(a.from, 2)}: settles at ${short(a.rate)}`),
   ];
 }
 
@@ -657,6 +697,7 @@ export const stallStyles = (colour) => [
   `path.from { fill: none; stroke: ${colour("green")}; stroke-width: 1.5; stroke-dasharray: 5 3; }`,
   `circle.from { fill: ${colour("green")}; stroke: ${colour("green")}; stroke-width: 1; }`,
   `circle.roll { fill: ${colour("green")}; stroke: ${colour("green")}; }`,
+  `circle.faster { fill: ${colour("green")}; fill-opacity: 0.35; stroke: ${colour("green")}; stroke-width: 1; }`,
   `circle.held { fill: ${colour("orange")}; stroke: ${colour("orange")}; }`,
   `circle.apart { fill: ${colour("background")}; }`,
   `.drives { fill: ${colour("red")}; fill-opacity: 0.16; }`,

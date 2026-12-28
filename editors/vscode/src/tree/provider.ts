@@ -93,6 +93,15 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     }
   }
 
+  /** T3504: files got the names that `now` gives: the document shown, with its runs, goes by its own. */
+  renamed(now: (uri: string) => string): void {
+    const uri = this.uri && now(this.uri.toString());
+    if (uri !== undefined && uri !== this.uri?.toString()) {
+      this.uri = vscode.Uri.parse(uri);
+      this.schedule();
+    }
+  }
+
   /** The document the tree shows. */
   get document(): vscode.Uri | undefined {
     return this.uri;

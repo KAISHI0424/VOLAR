@@ -179,3 +179,18 @@ test("T2919: a comparison taken up after a restart, by the same case only", () =
   assert.strictEqual(cleared.cleared(), undefined);
   assert.strictEqual(cleared.comparing, undefined);
 });
+
+test("T3504: a renamed file keeps the pinned baseline and the comparison", () => {
+  const h = new RunHistory();
+  const [r1, r2] = [bd(2), bd(3)];
+  const now = (uri: string) => ({ "file:///a b.avl": "file:///c.avl", "file:///d.avl": "file:///e.avl" })[uri] ?? uri;
+  h.next("12 file:///a b.avl", r1);
+  h.pin();
+  h.compareWith(2, "file:///d.avl");
+  h.renamed(now);
+  assert.deepStrictEqual([h.comparing, h.comparingFile], [2, "file:///e.avl"]);
+  assert.deepStrictEqual(h.next("12 file:///c.avl", r2), withPinned(withDifferences(r2, r1), true));
+  assert.strictEqual(h.comparing, 2);
+  // The old name is another file now.
+  assert.deepStrictEqual(h.next("12 file:///a b.avl", r1), r1);
+});

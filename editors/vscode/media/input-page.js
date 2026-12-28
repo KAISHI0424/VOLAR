@@ -18,6 +18,7 @@ import {
   themeColours,
   toolbar,
 } from "./plot-page.js";
+import { renamedMessage } from "./renamed.js";
 
 const element = (id) => document.getElementById(id);
 
@@ -221,6 +222,17 @@ export function inputPage(vscode, page) {
       message = m;
       page.arrived?.(message, before, page.dataOf(message.result));
       draw();
+    } else if (m.type === "renamed") {
+      // T3503: the same plot under its file's new name.
+      notes.rename(m.files);
+      const named = renamedMessage(message, m.files);
+      if (named === message) {
+        keep();
+      } else {
+        message = named;
+        page.renamed?.(message);
+        draw();
+      }
     } else if (m.type === "note") {
       // For tests: the mouse and the keys on the notes.
       notes.act(m);

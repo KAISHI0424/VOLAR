@@ -7503,6 +7503,59 @@ def test_autorotation_past_stall(tmp_path, monkeypatch):
     assert str(e.value) == want
 
 
+def test_every_rate_of_a_dropped_wing(tmp_path, monkeypatch):
+    """T3513: `autorotation="all"` adds `faster_right` and `faster_left`, the
+    rates and their `from` of `volar stall --autorotation --json` to the last
+    bit, an empty list where there is none; the rest is `True`'s."""
+    import numpy as np
+
+    monkeypatch.chdir(ROOT / "tests/data/dropped-wing")
+    degrees = [12.0 + 2 * k for k in range(9)]
+    args = ["stall", "wing.avl", "--alpha=" + ",".join(map(str, degrees)), "--autorotation"]
+    printed = json.loads(subprocess.check_output([VOLAR, *args, "--json", "-q"], text=True))
+    lists = ["faster_right", "faster_left"]
+    radians = [math.radians(a) for a in degrees]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = volar.stall_polar("wing.avl", degrees, autorotation="all")
+        first = volar.stall_polar("wing.avl", degrees, autorotation=True)
+        setup = volar.load("wing.avl").prepare(1)
+        whole = setup.stall(radians, polars="wing.polars", autorotation="all")
+    assert [n for n in got if n not in lists] == list(first)
+    for name, column in first.items():
+        assert np.array_equal(got[name], column, equal_nan=name != "message"), name
+    for name in lists:
+        sides = [p["autorotation"][name[7:]]["faster"] for p in printed["points"]]
+        want = [[(a["from"], a["rate"]) for a in side] for side in sides]
+        assert got[name] == whole[name] == want, name
+        assert [len(w) for w in want][:2] == [0, 0] and sum(map(len, want)) >= 4
+        sign = 1 if name == "faster_right" else -1
+        assert all(0 < sign * a < sign * b for w in want for a, b in w)
+
+    # A state without a solution has none.
+    for name in ["wing.avl", "wing.run", "wing.polars"]:
+        shutil.copy(name, tmp_path)
+    kept = pathlib.Path("polar.csv").read_text().splitlines()
+    (tmp_path / "polar.csv").write_text("\n".join(l for l in kept if ",0,60," not in l) + "\n")
+    monkeypatch.chdir(tmp_path)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = volar.stall_polar("wing.avl", [20, 60], autorotation="all")
+    assert np.isnan(got["CL"][1]) and [got[n][1] for n in lists] == [[], []]
+
+    for wrong in ["both", None, 2]:
+        with pytest.raises(TypeError) as e:
+            volar.stall_polar("wing.avl", 20, autorotation=wrong)
+        want = f"argument 'autorotation': expected True, False or \"all\", not {wrong!r}"
+        assert str(e.value) == want
+        with pytest.raises(TypeError) as e:
+            setup.stall(0.1, polars="wing.polars", autorotation=wrong)
+        assert str(e.value) == want
+    for more, what in [({"controls": {"aileron": [0, 1]}}, "one deflection of aileron"), ({"cg": [0.1, 0.2]}, "one cg")]:
+        with pytest.raises(ValueError, match=f"autorotation needs {what}"):
+            volar.stall_polar("wing.avl", 20, autorotation="all", **more)
+
+
 def test_design_variables_of_stall_and_strip_polars(tmp_path, monkeypatch):
     """T2984: `designs=` of `volar.stall_polar` and `volar.strip_polars` is the
     programs' `--design`, in the trim and at every angle; a name the model

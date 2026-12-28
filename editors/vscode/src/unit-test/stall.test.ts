@@ -263,13 +263,17 @@ test("T3443: every text of the picture ends inside it, and the keys have a line 
         const spun = Object.values(s.SPINS).includes(roll);
         const shaded = name === "driven" && roll !== null;
         const words = names.map((n) => n.words);
-        assert.strictEqual(words.length, 2 + (spun ? 2 : 0) + (shaded ? 1 : 0), what);
+        assert.strictEqual(words.length, 2 + (spun ? 3 : 0) + (shaded ? 1 : 0), what);
         assert.strictEqual(
           words.some((w) => w.endsWith("drives itself (Clp above 0)")),
           shaded,
           what,
         );
-        assert.strictEqual(words.includes("settles at") && words.includes("driven from"), spun, what);
+        const lined = ["settles at", "driven from", "after a harder push"];
+        assert.ok(
+          lined.every((w) => words.includes(w) === spun),
+          what,
+        );
         for (const [k, n] of names.entries()) {
           assert.ok(n.left >= 0 && n.right <= width, `${what}: ${n.words} ${n.right}`);
           for (const o of names.slice(k + 1)) {
@@ -293,7 +297,7 @@ test("T3443: every text of the picture ends inside it, and the keys have a line 
       }
     }
   }
-  assert.deepStrictEqual([...lines].sort(), [0, 1, 2]);
+  assert.deepStrictEqual([...lines].sort(), [0, 1, 2, 3]);
 });
 
 test("T3433: a label's place is the wanted one, else the nearest free one, else none", async () => {
@@ -642,7 +646,8 @@ test("T3020: the lower axis, a missing number, the hover text and the file", asy
 test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps where every roll dies out", async () => {
   const s = await media("stall.js");
   const file = path.resolve(ROOT, "../../tests/data/plots/dropped-wing/stall.json");
-  type Side = { rate: number | null; from: number | null };
+  type Fast = { rate: number; from: number };
+  type Side = { rate: number | null; from: number | null; faster?: Fast[] };
   type Spun = Point & { autorotation: { right: Side; left: Side } | null };
   const read = () => JSON.parse(fs.readFileSync(file, "utf8")) as Omit<Result, "points"> & { points: Spun[] };
   const r = read();
@@ -716,6 +721,50 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   assert.ok(said(5, right).includes("the smallest roll drives itself"));
   assert.ok(said(0, right).includes("every roll dies out"));
   assert.ok(!said(7, "Clp").some((l) => /driven|dies out|p'b/.test(l)));
+
+  // T3512: every faster rate is a pale dot at its angle, and the hover text has the push that it takes.
+  type Dot = { x: number; y: number; state: number; faster?: boolean };
+  const pale = (points as Dot[]).filter((p) => p.faster);
+  const past = r.points.flatMap((p, state) => (p.autorotation?.right.faster ?? []).map((a) => ({ ...a, state })));
+  assert.deepStrictEqual(
+    [pale.map((p) => p.state), past.map((p) => p.state)],
+    [
+      [5, 5, 6],
+      [5, 5, 6],
+    ],
+  );
+  pale.forEach((p, k) => {
+    const v = own.min + ((box.bottom - p.y) / (box.bottom - box.top)) * (own.max - own.min);
+    near(v, past[k].rate, 1e-9, `the push past ${past[k].from}`);
+    near(p.x, (points as Dot[]).find((q) => q.state === p.state)?.x ?? Number.NaN, 1e-9, "its angle");
+  });
+  const dots = (text: string) => (text.match(/<circle class="state faster[ "]/g) ?? []).length;
+  const key = (text: string) => text.includes(">after a harder push</text>") && text.includes('<circle class="faster"');
+  assert.deepStrictEqual([dots(svg), key(svg), dots(damped.svg), key(damped.svg)], [3, true, 0, false]);
+  assert.deepStrictEqual(
+    said(5, right).filter((l) => l.startsWith("a push")),
+    ["a push past 0.1: settles at 0.13451", "a push past 0.14: settles at 0.19392"],
+  );
+  assert.ok(![...said(7, right), ...said(6, "Clp")].some((l) => l.startsWith("a push")));
+  // The axis goes on to a faster rate, and leaves out those past limits of its own.
+  const high = read();
+  const [first] = high.points[6].autorotation?.right.faster ?? [];
+  first.rate = 0.9;
+  assert.ok(s.rollAxis(s.stallCurve(high), right).max >= 0.9 && own.max < 0.9);
+  const cut = s.stallSvg(curve, SIZE, { ...s.stallAxes(curve), roll: { min: 0, max: 0.15, step: 0.05 } }, right);
+  assert.strictEqual(dots(cut.svg), 1);
+  // A result of a program without them draws as before.
+  const older = read();
+  for (const p of older.points) {
+    delete p.autorotation?.right.faster;
+    delete p.autorotation?.left.faster;
+  }
+  const without = s.stallSvg(s.stallCurve(older), SIZE, s.stallAxes(curve), right).svg as string;
+  assert.deepStrictEqual([dots(without), key(without)], [0, false]);
+  const bare = svg
+    .replace(/<circle class="(state )?faster[^>]*>/g, "")
+    .replace(/<text[^>]*>after a harder push<\/text>/, "");
+  assert.strictEqual(without, bare);
 
   // A roll without a steady rate, a state without a solution, and a left wing of its own.
   const other = read();
@@ -821,6 +870,64 @@ test("T3489: the largest lift between the angles has its ring off the line, with
   }
 });
 
+test("T3493: the largest lift within the stops between the angles has its ring and dot, in both plots", async () => {
+  const s = await media("stall.js");
+  const refined = read("stall-refined.json") as Result;
+  type Held = ReturnType<typeof inTrim> & { stops: { refined?: { CL: number; alpha: number; trim: number } } };
+  const [held, coarse] = [read("stall-held-stops-refined.json") as Held, read("stall-held-stops.json") as Held];
+  const { refined: best, ...rest } = held.stops;
+  assert.ok(best !== undefined);
+  // Every other number of the stops is as without it: steps of 5 degrees see only that at 5.
+  assert.deepStrictEqual(rest, coarse.stops);
+  const curve = s.stallCurve(refined, held);
+  const { peak, given, fine } = curve.held.stops;
+  assert.deepStrictEqual(peak, { alpha: best.alpha, CL: best.CL });
+  assert.deepStrictEqual(fine, { alpha: best.alpha, CL: best.CL, trim: best.trim });
+  assert.deepStrictEqual(given, { alpha: held.points[1].alpha, CL: held.points[1].CL });
+  assert.ok(best.CL > (given.CL ?? Number.NaN) + 0.05 && best.alpha > 6 && best.alpha < 8, JSON.stringify(best));
+  // The elevator is at its stop there, to the hundredth of a degree that the angle is found to.
+  assert.ok(best.trim >= 5 && best.trim < 5.02, String(best.trim));
+  const circles = (svg: string, cls: string) =>
+    [...svg.matchAll(new RegExp(`<circle class="${cls}" cx="([^"]+)" cy="([^"]+)"`, "g"))].map((m) => [m[1], m[2]]);
+  for (const width of [320, 480, 720, 1200]) {
+    const size = { width, height: 500 };
+    const { svg, areas } = s.stallSvg(curve, size, undefined, "trim(elevator)");
+    const [upper, lower] = areas;
+    const place = ({ box, x, y }: typeof upper, alpha: number, v: number): [number, number] => [
+      box.left + ((alpha - x.min) / (x.max - x.min)) * (box.right - box.left),
+      box.bottom - ((v - y.min) / (y.max - y.min)) * (box.bottom - box.top),
+    ];
+    const [dots, rings] = [circles(svg, "fine"), circles(svg, "peak")];
+    assert.deepStrictEqual([dots.length, rings.length], [4, 3], String(width));
+    assert.ok(
+      rings.every((at) => dots.some((dot) => dot.join() === at.join())),
+      "a dot in each ring",
+    );
+    for (const [dot, at] of [
+      [dots[2], place(upper, best.alpha, best.CL)],
+      [dots[3], place(lower, best.alpha, best.trim)],
+    ]) {
+      near(Number(dot[0]), at[0] as number, 0.006, `${width}: alpha`);
+      near(Number(dot[1]), at[1] as number, 0.006, `${width}: height`);
+    }
+    // Another quantity under it has no dot of the elevator's.
+    assert.strictEqual(circles(s.stallSvg(curve, size).svg, "fine").length, 3);
+  }
+  assert.ok(s.stallSvg(curve, SIZE).svg.includes(`>${s.stopsText(best)}<`));
+  // Stops that take none of the lift: neither a ring nor a dot of their own.
+  const whole = read("stall-held-refined.json") as Held & { refined: object };
+  const wide = { min: -60, max: 60, CLmax: whole.CLmax, from: 0, to: 20, refined: whole.refined };
+  const all = s.stallSvg(s.stallCurve(refined, { ...whole, stops: wide }), SIZE, undefined, "trim(elevator)").svg;
+  assert.deepStrictEqual([circles(all, "fine").length, circles(all, "peak").length], [2, 2]);
+  // T3497: stops that the elevator passes between two of the angles, held at none of them.
+  const passed = s.stallCurve(refined, { ...held, stops: { ...held.stops, CLmax: null, from: null, to: null } });
+  assert.deepStrictEqual([passed.held.stops.peak, passed.held.stops.given], [peak, null]);
+  assert.strictEqual(s.stallSvg(passed, SIZE).svg, s.stallSvg(curve, SIZE).svg);
+  // Without the box the panel is as it was: a ring at the state, and no dot.
+  const bare = s.stallSvg(s.stallCurve(result(), coarse), SIZE, undefined, "trim(elevator)").svg;
+  assert.deepStrictEqual([circles(bare, "fine").length, circles(bare, "peak").length], [0, 3]);
+});
+
 test("T3481: the control's stops as lines in the plot of its deflections, and a ring where they take some of its lift", async () => {
   const s = await media("stall.js");
   const [plain, held] = [result(), read("stall-held-stops.json") as ReturnType<typeof inTrim> & { stops: object }];
@@ -833,7 +940,7 @@ test("T3481: the control's stops as lines in the plot of its deflections, and a 
   const curve = s.stallCurve(plain, held);
   // At 5 degrees it is turned by 7.8, at the largest lift of all, 10 degrees, by 0.4.
   const least = { CL: held.points[1].CL, alpha: 5 };
-  assert.deepStrictEqual(curve.held.stops, { min: 5, max: 15, peak: least });
+  assert.deepStrictEqual(curve.held.stops, { min: 5, max: 15, peak: least, given: least, fine: null });
   for (const width of [320, 480, 720, 1200]) {
     const size = { width, height: 500 };
     const drawn = s.stallSvg(curve, size, undefined, roll);

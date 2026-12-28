@@ -3,7 +3,7 @@
 
 import * as assert from "assert";
 import { test } from "node:test";
-import { sweepDescription, sweepItemFile, sweepModel, sweepsModel } from "../tree/sweeps";
+import { sweepDescription, sweepItemFile, sweepModel, sweepRenames, sweepsModel } from "../tree/sweeps";
 import { sweepsNode } from "../tree/nodes";
 
 test("T1763: the model key of a sweep file", () => {
@@ -330,4 +330,48 @@ test("T3096: the tooltip names what the sweep uses", () => {
   for (const none of [{}, { used_lines: null }, { used_lines: [] }]) {
     assert.strictEqual(tip(none), file);
   }
+});
+
+test("T3506: the names of renamed files in a sweep file", () => {
+  /** `text` with the names that `files` change. */
+  const after = (file: string, text: string, files: [string, string][], windows = false) => {
+    const lines = text.split("\n");
+    const renames = files.map(([from, to]) => ({ from, to }));
+    for (const { line, from, to, text: name } of sweepRenames(file, text, renames, windows)) {
+      lines[line] = lines[line].slice(0, from) + name + lines[line].slice(to);
+    }
+    return lines.join("\n");
+  };
+  const sweep = (model: string, more = "") => `# a\n[sweep]\n  model = ${model} # "it"\n${more}`;
+  const one: [string, string][] = [["/w/a.avl", "/w/b c.avl"]];
+  assert.strictEqual(after("/w/s.sweep.toml", sweep('"a.avl"'), one), sweep('"b c.avl"'));
+  assert.strictEqual(after("/w/s.sweep.toml", sweep("'./a.avl'"), one), sweep("'./b c.avl'"));
+  assert.strictEqual(after("/w/s.sweep.toml", sweep('"/w/a.avl"'), one), sweep('"/w/b c.avl"'));
+  assert.strictEqual(after("/w/v/s.sweep.toml", sweep('"../a.avl"'), one), sweep('"../b c.avl"'));
+  assert.strictEqual(after("/w/s.sweep.toml", sweep('"\\u0061.avl"'), one), sweep('"b c.avl"'));
+  // Every file of the table, and nothing outside it; names of other files stay.
+  const all: [string, string][] = ["avl", "mass", "run", "polars"].map((ext) => [`/w/a.${ext}`, `/w/n.${ext}`]);
+  const more = (x: string) =>
+    `mass = "${x}.mass"\nrun="${x}.run"\npolars = "${x}.polars"\n[output]\ncsv = "a.run"\nmodel = "a.avl"\n`;
+  assert.strictEqual(after("/w/s.sweep.toml", sweep('"a.avl"', more("a")), all), sweep('"n.avl"', more("n")));
+  for (const same of ['"aa.avl"', '"v/a.avl"', '"a.avl', '""', '"\\q.avl"']) {
+    assert.deepStrictEqual(
+      sweepRenames("/w/s.sweep.toml", sweep(same), [{ from: "/w/a.avl", to: "/w/b.avl" }], false),
+      [],
+    );
+  }
+  // Into another folder, and back; a folder's own name; the folder that both are in.
+  assert.strictEqual(after("/w/s.sweep.toml", sweep('"a.avl"'), [["/w/a.avl", "/w/v/a.avl"]]), sweep('"v/a.avl"'));
+  assert.strictEqual(after("/w/s.sweep.toml", sweep('"./v/a.avl"'), [["/w/v/a.avl", "/a.avl"]]), sweep('"../a.avl"'));
+  assert.strictEqual(after("/w/s.sweep.toml", sweep('"v/a.avl"'), [["/w/v", "/w/u"]]), sweep('"u/a.avl"'));
+  assert.strictEqual(after("/w/s.sweep.toml", sweep('"a.avl"'), [["/w", "/u"]]), sweep('"a.avl"'));
+  // The sweep file itself moves, alone and with its model.
+  const moved: [string, string] = ["/w/s.sweep.toml", "/u/s.sweep.toml"];
+  assert.strictEqual(after("/w/s.sweep.toml", sweep('"a.avl"'), [moved]), sweep('"../w/a.avl"'));
+  assert.strictEqual(after("/w/s.sweep.toml", sweep('"a.avl"'), [moved, ["/w/a.avl", "/u/a.avl"]]), sweep('"a.avl"'));
+  // Windows: letters of either case, slashes, another drive.
+  const [file, old] = ["C:\\w\\s.sweep.toml", "c:\\W\\A.avl"];
+  assert.strictEqual(after(file, sweep('"a.avl"'), [[old, "C:\\w\\v\\b.avl"]], true), sweep('"v/b.avl"'));
+  assert.strictEqual(after(file, sweep("'v\\a.avl'"), [["C:\\w\\v\\a.avl", old]], true), sweep("'A.avl'"));
+  assert.strictEqual(after(file, sweep('"a.avl"'), [[old, "D:\\b.avl"]], true), sweep('"D:/b.avl"'));
 });

@@ -16,6 +16,7 @@ import {
   toolbar,
 } from "./plot-page.js";
 import { areaAt, boxLimits, Zoom } from "./plot-zoom.js";
+import { renamedMessage } from "./renamed.js";
 import {
   hasRoll,
   rollAxis,
@@ -273,7 +274,7 @@ function draw() {
     fines: plot.querySelectorAll("circle.fine").length,
     madeUp: plot.querySelectorAll("path.stall.made-up[d], path.held.made-up[d]").length > 0,
     states: points
-      .filter((p) => p.roll !== true && p.from !== true && p.held !== true)
+      .filter((p) => p.roll !== true && p.from !== true && p.faster !== true && p.held !== true)
       .map((p) => [curve.points[p.state].alpha, curve.points[p.state].CL]),
     trimmed: points
       .filter((p) => p.held === true)
@@ -343,6 +344,16 @@ window.addEventListener("message", ({ data: m }) => {
     }
     message = m;
     draw();
+  } else if (m.type === "renamed") {
+    // T3503: the same plot under its file's new name.
+    notes.rename(m.files);
+    const named = renamedMessage(message, m.files);
+    if (named === message) {
+      keep();
+    } else {
+      message = named;
+      draw();
+    }
   } else if (m.type === "note") {
     // For tests: the mouse and the keys on the notes.
     notes.act(m);

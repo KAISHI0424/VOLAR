@@ -9,7 +9,9 @@ use std::fmt::Write as _;
 
 use rayon::prelude::*;
 use serde_json::{Value, json};
-use volar_aero::autorotation::{AutorotationSearch, autorotation, roll_damping};
+use volar_aero::autorotation::{
+    Autorotation, AutorotationSearch, autorotation, autorotation_beyond, roll_damping,
+};
 use volar_aero::camber::{camber_moment, control_moment};
 use volar_aero::compress::{StripCritical, strip_critical_rows};
 use volar_aero::decamber::{
@@ -121,6 +123,9 @@ pub struct StallWanted {
     pub damping: bool,
     /// The steady roll rates a dropped wing settles at (T3382).
     pub autorotation: bool,
+    /// With [`Self::autorotation`] also the faster rates past the first one
+    /// (T3511).
+    pub faster_rolls: bool,
     /// The control (from 0) that holds the pitching moment at zero at every
     /// angle instead of staying at the state's deflection (T3448).
     pub cm_zero: Option<usize>,
@@ -145,7 +150,7 @@ pub struct Trimmed {
     pub stops: Option<(f64, f64)>,
     /// With [`StallWanted::refine`] the largest lift between them in fine
     /// steps (T3491); `None` without stops, or where no state given is held
-    /// between them.
+    /// between them and none passes them (T3497).
     pub refined: Option<Refined>,
 }
 
@@ -245,6 +250,9 @@ pub struct StallTable {
     /// dropped and with the left, when asked for (T3382); `None` for a state
     /// that did not solve.
     pub spins: Option<Vec<Option<[AutorotationSearch; 2]>>>,
+    /// The faster steady rolls past [`Self::spins`]'s, that a harder push
+    /// takes the wing to ([`autorotation_beyond`]), when asked for (T3511).
+    pub faster_rolls: Option<Vec<Option<[Vec<Autorotation>; 2]>>>,
     /// The control that holds [`Self::cm`] at zero, when asked for.
     pub trimmed: Option<Trimmed>,
     /// Where the strips' polars ended before they were carried on
@@ -285,9 +293,21 @@ pub fn roll_derivatives(
 }
 
 /// One side's search for `point.autorotation` in the JSON.
-fn spin_json(s: &AutorotationSearch) -> Value {
+fn spin_json(s: &AutorotationSearch, faster: Option<&Vec<Autorotation>>) -> Value {
     let found = s.found.as_ref();
+    let faster = faster.map(|all| {
+        let one = |a: &Autorotation| {
+            json!({
+                "rate": number(a.rate),
+                "from": number(a.from),
+                "moment": number(a.moment),
+                "Clp": a.damping.map(number),
+            })
+        };
+        all.iter().map(one).collect::<Vec<_>>()
+    });
     json!({
+        "faster": faster.unwrap_or_default(),
         "rate": found.map(|a| number(a.rate)),
         "from": s.driven_from.map(number),
         "moment": found.map(|a| number(a.moment)),
@@ -506,6 +526,25 @@ pub fn stall_table(
         });
         states.collect()
     });
+    let faster_rolls = spins.as_ref().filter(|_| wanted.faster_rolls);
+    let faster_rolls = faster_rolls.map(|spins: &Vec<Option<[AutorotationSearch; 2]>>| {
+        let states = spins.par_iter().zip(&states).enumerate();
+        let states = states.map(|(k, (sides, at))| {
+            let own = sections_at(k);
+            let past = |right: bool| {
+                let model = (file, mesh);
+                let next = |a: &Autorotation| {
+                    autorotation_beyond(prep, model, &camber, at, own, a, opts, right).found
+                };
+                let first = sides.as_ref()?[usize::from(!right)].found.as_ref();
+                let all = std::iter::successors(first.and_then(next), next);
+                Some(all.collect::<Vec<_>>())
+            };
+            let (right, left) = rayon::join(|| past(true), || past(false));
+            Some([right?, left?])
+        });
+        states.collect()
+    });
     let mut table = StallTable {
         sections,
         held_sections,
@@ -523,6 +562,7 @@ pub fn stall_table(
         onset,
         roll,
         spins,
+        faster_rolls,
         trimmed,
         own_ends: None,
     };
@@ -1035,15 +1075,43 @@ impl StallTable {
     /// [`Self::fine_angles`] about the largest lift that the control holds
     /// between its stops (T3491), but up to the next angle given where it does
     /// not hold the moment so there, however far that is: the control reaches
-    /// a stop between the two. `None` without stops or such a state.
+    /// a stop between the two. Where it holds the moment so at no angle given,
+    /// but its deflections at two of them, one after the other, lie on either
+    /// side of the stops, up to the higher of these (T3497): the two with the
+    /// largest lift. `None` without stops or such states.
     #[must_use]
     pub fn fine_angles_within_stops(&self) -> Option<Vec<f64>> {
-        let (_, peak) = self.within_stops()??.clmax;
+        let Some(WithinStops { clmax, .. }) = self.within_stops()? else {
+            let to = self.passes_stops()?;
+            return self.fine_about(to, Some(to));
+        };
+        let (_, peak) = clmax;
         let given = self.sweep.points.iter().map(|p| p.alpha).enumerate();
         let past = given.filter(|(_, a)| *a > peak);
         let next = past.min_by(|a, b| a.1.total_cmp(&b.1));
         let next = next.filter(|(k, _)| self.held_lift(*k).is_none());
         self.fine_about(peak, next.map(|(_, a)| a))
+    }
+
+    /// The higher angle (radians) of the two states, one after the other, with
+    /// a deflection of the control below its stops at one and above them at the
+    /// other; of several such pairs that with the largest lift.
+    fn passes_stops(&self) -> Option<f64> {
+        let trimmed = self.trimmed.as_ref()?;
+        let (least, most) = trimmed.stops?;
+        let mut top: Option<(f64, f64)> = None;
+        for k in 1..self.cl.len() {
+            let both = |of: &[Option<f64>]| Some((of[k - 1]?, of[k]?));
+            if let Some((a, b)) = both(&trimmed.deflections)
+                && let Some((before, after)) = both(&self.cl)
+                && (a.min(b) < least && a.max(b) > most)
+                && top.is_none_or(|(cl, _)| before.max(after) > cl)
+            {
+                let at = |k: usize| self.sweep.points[k].alpha;
+                top = Some((before.max(after), at(k - 1).max(at(k))));
+            }
+        }
+        top.map(|(_, to)| to)
     }
 
     /// The angles of [`Self::fine_angles`] about `peak`, or up to `until`.
@@ -1245,8 +1313,10 @@ impl StallTable {
                 }
                 if let Some(spins) = &self.spins {
                     let sides = spins[k].as_ref();
+                    let faster = self.faster_rolls.as_ref().and_then(|f| f[k].as_ref());
+                    let side = |i: usize, s| spin_json(s, faster.map(|f| &f[i]));
                     point["autorotation"] = json!(sides.map(|[right, left]| {
-                        json!({"right": spin_json(right), "left": spin_json(left)})
+                        json!({"right": side(0, right), "left": side(1, left)})
                     }));
                 }
                 point

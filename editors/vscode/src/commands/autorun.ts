@@ -18,6 +18,46 @@ export function companionPath(avl: string, ext: string): string {
   return dot < 0 ? `${dir}${name.trimEnd()}.${ext}` : `${dir}${name.slice(0, dot + 1)}${ext}`;
 }
 
+/** T3505: the companion files, found by the model's name, that its runs read. */
+const COMPANIONS = ["run", "mass", "polars"];
+
+/**
+ * T3505: the files that go with the renames `files` (paths): a model's
+ * companion files under its new name. Not those that are renamed themselves,
+ * whose new name is taken, or that a model that stays reads as well (AVL takes
+ * a name up to its first `.`, so `bd.avl` and `bd.old.avl` share `bd.run`).
+ * `namesIn` gives the names of a folder's files.
+ */
+export function companionRenames(
+  files: readonly { readonly from: string; readonly to: string }[],
+  namesIn: (folder: string) => readonly string[],
+  windows: boolean,
+): { from: string; to: string }[] {
+  const same = (a: string, b: string) => samePath(a, b, windows);
+  const has = (path: string) => {
+    const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
+    return namesIn(path.slice(0, cut)).some((name) => same(name, path.slice(cut)));
+  };
+  const out: { from: string; to: string }[] = [];
+  for (const { from, to } of files) {
+    if (![from, to].every((path) => /\.avl$/i.test(path))) {
+      continue;
+    }
+    const folder = from.slice(0, Math.max(from.lastIndexOf("/"), from.lastIndexOf("\\")) + 1);
+    const stays = namesIn(folder)
+      .filter((name) => /\.avl$/i.test(name) && !files.some((f) => same(f.from, folder + name)))
+      .some((name) => same(companionPath(folder + name, "run"), companionPath(from, "run")));
+    for (const ext of stays ? [] : COMPANIONS) {
+      const [old, now] = [companionPath(from, ext), companionPath(to, ext)];
+      const taken = same(old, now) || has(now) || [...files, ...out].some((f) => same(f.from, old) || same(f.to, now));
+      if (has(old) && !taken) {
+        out.push({ from: old, to: now });
+      }
+    }
+  }
+  return out;
+}
+
 /** Paths compared as the file system does: case-insensitively on Windows. */
 export function samePath(a: string, b: string, windows: boolean): boolean {
   const norm = (p: string) => (windows ? p.replace(/\\/g, "/").toLowerCase() : p);

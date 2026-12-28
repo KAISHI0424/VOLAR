@@ -1205,6 +1205,10 @@ window.addEventListener("message", (e) => {
   if (e.data?.type === "results") {
     // T1684: the difference mode of a comparison shown.
     differenceMode = e.data.differences === "relative" ? "relative" : "absolute";
+    // T3504: the same file under a new name keeps its place.
+    if (typeof e.data.was === "string" && shown?.file === e.data.was) {
+      shown = { ...shown, file: e.data.results.file };
+    }
     draw(e.data.results);
     // T1724: a run picked in the All cases table can go back to it.
     document.getElementById("back").hidden = e.data.back !== true;

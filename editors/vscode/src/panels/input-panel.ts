@@ -95,13 +95,8 @@ export abstract class InputPanel extends PlotPanel {
     return this.solve(uri, n, () => this.open());
   }
 
-  /** Works out the response on show again, where the panel is; nothing without one. */
-  async resolve(): Promise<void> {
-    if (this.pending !== undefined) {
-      await this.solve(this.pending.uri, this.pending.n, this.pending.open);
-    } else if (this.visible && this.shown !== undefined) {
-      await this.solve(vscode.Uri.parse(this.shown.uri), this.shown.case);
-    }
+  protected async redo(): Promise<unknown> {
+    return this.shown && this.solve(vscode.Uri.parse(this.shown.uri), this.shown.case);
   }
 
   /** What `show` does, with `open` before the page gets the response; null too once a later one has ended it (T3388). */
@@ -127,7 +122,7 @@ export abstract class InputPanel extends PlotPanel {
       ]);
       return { answer, apart, controls, input };
     };
-    const got = await this.newest({ uri, n, open }, progress, work);
+    const got = await this.newest({ uri, again: (now) => this.solve(now, n, open) }, progress, work);
     if (got === undefined) {
       return null;
     }
@@ -223,6 +218,14 @@ export abstract class InputPanel extends PlotPanel {
   dispose(): void {
     super.dispose();
     this.tabled.dispose();
+  }
+
+  protected renamed(now: (uri: string) => string): string | undefined {
+    this.shown = this.shown && { ...this.shown, uri: now(this.shown.uri) };
+    const inputs = [...this.inputs].map(([uri, input]) => [now(uri), input] as const);
+    this.inputs.clear();
+    inputs.forEach(([uri, input]) => this.inputs.set(uri, input));
+    return this.shown?.uri;
   }
 
   protected svgFile(): vscode.Uri | undefined {

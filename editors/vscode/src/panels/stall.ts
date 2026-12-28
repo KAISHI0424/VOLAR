@@ -42,6 +42,7 @@ const PAGE = {
   path.from { fill: none; stroke: var(--vscode-charts-green); stroke-width: 1.5; stroke-dasharray: 5 3; }
   circle.from { fill: var(--vscode-charts-green); stroke: var(--vscode-charts-green); stroke-width: 1; }
   circle.roll { fill: var(--vscode-charts-green); stroke: var(--vscode-charts-green); }
+  circle.faster { fill: var(--vscode-charts-green); fill-opacity: 0.35; stroke: var(--vscode-charts-green); stroke-width: 1; }
   circle.held { fill: var(--vscode-charts-orange); stroke: var(--vscode-charts-orange); }
   circle.apart { fill: var(--vscode-editor-background); }
   .drives { fill: var(--vscode-charts-red); fill-opacity: 0.16; }
@@ -151,13 +152,8 @@ export class StallPanel extends PlotPanel {
     return this.solve(uri, n, () => this.open());
   }
 
-  /** T3337: solves the curve on show again, where the panel is; nothing without one. */
-  async resolve(): Promise<void> {
-    if (this.pending !== undefined) {
-      await this.solve(this.pending.uri, this.pending.n, this.pending.open);
-    } else if (this.visible && this.shown !== undefined) {
-      await this.solve(vscode.Uri.parse(this.shown.uri), this.shown.case);
-    }
+  protected async redo(): Promise<unknown> {
+    return this.shown && this.solve(vscode.Uri.parse(this.shown.uri), this.shown.case);
   }
 
   /** What `show` does, with `open` before the page gets the curve; null too once a later one has ended it (T3388). */
@@ -195,7 +191,7 @@ export class StallPanel extends PlotPanel {
         control === "" ? null : this.client.sendRequest<StallAnswer | null>("volar/stall", { ...same, cmZero }, token),
       ]);
     };
-    const got = await this.newest({ uri, n, open }, progress, work);
+    const got = await this.newest({ uri, again: (now) => this.solve(now, n, open) }, progress, work);
     if (got === undefined) {
       return null;
     }
@@ -251,6 +247,11 @@ export class StallPanel extends PlotPanel {
   dispose(): void {
     super.dispose();
     this.drawn.dispose();
+  }
+
+  protected renamed(now: (uri: string) => string): string | undefined {
+    this.shown = this.shown && { ...this.shown, uri: now(this.shown.uri) };
+    return this.shown?.uri;
   }
 
   protected svgFile(): vscode.Uri | undefined {

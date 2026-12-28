@@ -19,6 +19,7 @@ import {
 } from "./plot-page.js";
 import { CURVES, comparedData, headingNumbers, trefftzData, typedAxis } from "./trefftz.js";
 import { Zoom } from "./plot-zoom.js";
+import { renamedMessage } from "./renamed.js";
 import { VIEWS, plotLimits, stripLines, trefftzFile, trefftzSvg } from "./trefftz-view.js";
 
 const vscode = acquireVsCodeApi();
@@ -285,6 +286,16 @@ window.addEventListener("message", ({ data: m }) => {
     tip.hidden = true;
     markPoints(plot, pointsOf(m.at));
     vscode.postMessage({ type: "marked", at: m.at, points: plot.querySelectorAll(".mark").length });
+  } else if (m.type === "renamed") {
+    // T3503: the same plot under its file's new name.
+    notes.rename(m.files);
+    const named = renamedMessage(message, m.files);
+    if (named === message) {
+      keep();
+    } else {
+      message = named;
+      draw();
+    }
   } else if (m.type === "note") {
     // For tests: the mouse and the keys on the notes.
     notes.act(m);
