@@ -1578,10 +1578,29 @@ fn stall_deflections<'py>(
 
 /// `cm_zero` of the stall functions: a control's name, or that with its stops
 /// (T3482).
-#[derive(FromPyObject)]
 enum Held {
     Name(String),
     WithStops(String, f64, f64),
+}
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Held {
+    type Error = PyErr;
+
+    // The message names the argument itself: PyO3 does so in a note, which
+    // Python has from 3.11 on.
+    fn extract(ob: pyo3::Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        if let Ok(name) = ob.extract::<String>() {
+            return Ok(Held::Name(name));
+        }
+        if let Ok((name, least, most)) = ob.extract::<(String, f64, f64)>() {
+            return Ok(Held::WithStops(name, least, most));
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err(format!(
+            "argument 'cm_zero': expected a control's name (a str) or a tuple of it and its two \
+             stops in degrees, as in (\"elevator\", -25, 15), not {}",
+            ob.repr()?
+        )))
+    }
 }
 
 /// The control (from 0) of `file`, called `model`, that `cm_zero` names
