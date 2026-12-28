@@ -6,7 +6,9 @@
 //! edited file's own sweep byte for byte; the fast chain's rows equal each
 //! edited file's own fast sweep to 1e-10 of each column's peak, both with
 //! design-change sets solved exactly (fewer than `CHAIN_BATCH_MIN` states)
-//! and on the fast path.
+//! and on the fast path. A long fast chain goes on in several strands side by
+//! side (T3438): its rows are the same bytes on one thread and on more, and
+//! the progress counts them up in order.
 
 use volar_aero::exec::{AxisOptions, CaseValues, case_values};
 use volar_aero::sweep::{CHAIN_BATCH_MIN, sweep_file_csv, sweep_file_csv_models_with};
@@ -54,19 +56,30 @@ fn alphas(n: usize) -> String {
     )
 }
 
-fn fins(c: &Case) -> Vec<String> {
+fn fins(c: &Case, n: u32) -> Vec<String> {
     let x0 = model_value(&c.avl, "Fin.translate_x").unwrap();
-    (0..3)
+    (0..n)
         .map(|k| format!("{}", x0 + 0.4 * f64::from(k)))
         .collect()
 }
 
 /// The chained sweep: the fin's x outermost, then the alphas.
 fn chained(c: &Case, n_alpha: usize, fast: bool) -> Vec<String> {
+    chained_along(c, 3, n_alpha, fast, &mut |_, _| {})
+}
+
+/// [`chained`] at `n_fin` places of the fin, telling its `progress`.
+fn chained_along(
+    c: &Case,
+    n_fin: u32,
+    n_alpha: usize,
+    fast: bool,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Vec<String> {
     let text = format!(
         "[sweep]\nmodel = \"b737.avl\"\n[[parameter]]\npath = \"Fin.translate_x\"\n\
          values = [{}]\n{}{OUTPUTS}",
-        fins(c).join(", "),
+        fins(c, n_fin).join(", "),
         alphas(n_alpha)
     );
     let s = parse_sweep(&text).unwrap();
@@ -81,7 +94,7 @@ fn chained(c: &Case, n_alpha: usize, fast: bool) -> Vec<String> {
         &deldes,
         AxisOptions::default(),
         fast,
-        &mut |_, _| {},
+        progress,
     )
     .unwrap();
     csv.lines().skip(1).map(str::to_string).collect()
@@ -91,7 +104,7 @@ fn chained(c: &Case, n_alpha: usize, fast: bool) -> Vec<String> {
 /// the fin's x put in front as the chained sweep writes it.
 fn fresh(c: &Case, n_alpha: usize, fast: bool) -> Vec<String> {
     let mut rows = Vec::new();
-    for x in fins(c) {
+    for x in fins(c, 3) {
         let mut avl = c.avl.clone();
         set_model_value(&mut avl, "Fin.translate_x", x.parse().unwrap()).unwrap();
         let mesh = Mesh::from_avl(&avl, &runs_dir(), false).unwrap();
@@ -203,7 +216,7 @@ fn each_mach_number_has_a_chain_of_its_own() {
         assert!(seen.is_sorted() && seen.last() == Some(&(rows.len(), rows.len())));
         rows
     };
-    let fin = parameter("Fin.translate_x", &fins(&c).join(", "));
+    let fin = parameter("Fin.translate_x", &fins(&c, 3).join(", "));
     let machs = ["0.2", "0.3"];
     let mach = parameter("Mach", &machs.join(", "));
     for (n, fast) in [(2, false), (2, true), (CHAIN_BATCH_MIN, true)] {
@@ -236,5 +249,33 @@ fn each_mach_number_has_a_chain_of_its_own() {
         }
         // The Mach number changes the rows.
         assert_ne!(cells(&outer[0])[4], cells(&outer[3 * n])[4]);
+    }
+}
+
+/// T3438: ten places of the fin make a strand for each of up to three
+/// threads; with one alpha at each (an exact state) and with a batch on the
+/// fast path. In a pool of one thread there is one strand.
+#[test]
+fn a_fast_chains_rows_do_not_depend_on_the_threads() {
+    let c = b737();
+    for n_alpha in [1, CHAIN_BATCH_MIN] {
+        let run = |threads: usize| {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build()
+                .unwrap();
+            let mut told = Vec::new();
+            let rows = pool
+                .install(|| chained_along(&c, 10, n_alpha, true, &mut |n, of| told.push((n, of))));
+            let all = 10 * n_alpha;
+            let want: Vec<_> = (1..=10).map(|k| (k * n_alpha, all)).collect();
+            assert_eq!(told, want, "{threads} threads");
+            rows
+        };
+        let one = run(1);
+        assert_eq!(one.len(), 10 * n_alpha);
+        for threads in [2, 3, 8] {
+            assert_eq!(run(threads), one, "{threads} threads");
+        }
     }
 }

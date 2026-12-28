@@ -129,7 +129,8 @@ What the table shows:
   matrices), and `BorderedSolve` solves all right-hand sides as one
   block: a 20-point fast sweep of b737's fin position takes 2.3 s
   against 7.6 s for 20 fresh setups (`moved_sweep_vs_fresh` 0.31 in the
-  budget); exact, 3.6 s against 6.2 s. A trimmed sweep does the same
+  budget; T3438 takes a long fast chain in strands side by side, 1.45 s to
+  0.86 s for `volar sweep` on four cores); exact, 3.6 s against 6.2 s. A trimmed sweep does the same
   (T2831): 12 places of the fin in 3.7 s and 209 MB, 4.6 s and 727 MB
   before.
 - **Memory** (T1062, `Prepared::memory`): b737's setup holds 145 MB, 64
