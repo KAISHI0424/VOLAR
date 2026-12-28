@@ -2201,7 +2201,7 @@ pub(crate) fn run_file_value(
 /// Between them stand the [`MESH_ERRORS`] columns (T2828): each point's
 /// state solved again at twice the vortex counts
 /// ([`crate::convergence::Doubled`], set up once for the points that share a
-/// setup, T2829), so such a sweep takes several times as long; a point whose mesh can't have them fails.
+/// setup, T2829, and moved from geometry to geometry with it, T3390), so such a sweep takes several times as long; a point whose mesh can't have them fails.
 /// After them stand the [`PART_COLUMNS`] in the file's order:
 /// [`crate::lag::NormalwashParts::from_others`] of a surface (T3259) and what a
 /// surface with its image or a body adds to a derivative of the `ST` listing
@@ -2487,11 +2487,8 @@ fn trimmed_csv(
     // strips' thickness ratios and the setups by Mach number and reference
     // point (bits), each with the doubled mesh's when mesh errors are asked
     // for (T2829).
-    type Setup = (
-        [u64; 4],
-        Result<crate::Prepared, String>,
-        Option<Result<crate::convergence::Doubled, String>>,
-    );
+    type Finer = Result<crate::convergence::Doubled, String>;
+    type Setup = ([u64; 4], Result<crate::Prepared, String>, Option<Finer>);
     struct Shared<'a> {
         edited: volar_io::avl::AvlFile,
         mesh: Result<std::borrow::Cow<'a, volar_geom::mesh::Mesh>, String>,
@@ -2531,6 +2528,21 @@ fn trimmed_csv(
             setups: Vec::new(),
         }
     };
+    // T3390: the doubled mesh's setup of a geometry, moved from the last one's
+    // when there is one.
+    let doubled = |last: Option<crate::convergence::Doubled>,
+                   edited: &volar_io::avl::AvlFile,
+                   c: &crate::exec::RunConstraints|
+     -> Option<Finer> {
+        let dir = (model_dir, latin1);
+        (!mesh_errors.is_empty()).then(|| {
+            match last {
+                Some(d) => d.into_moved(edited, dir),
+                None => crate::convergence::Doubled::new(edited, dir, c.mach, c.xyz_ref),
+            }
+            .map_err(mesh_error)
+        })
+    };
     let set_up = |s: &Shared<'_>, members: &Vec<usize>| -> Vec<Setup> {
         let mut setups: Vec<Setup> = Vec::new();
         if let Ok(mesh) = &s.mesh {
@@ -2540,12 +2552,7 @@ fn trimmed_csv(
                 if setups.iter().all(|(k, ..)| *k != key) {
                     let p = crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref)
                         .map_err(|e| e.to_string());
-                    let doubled = (!mesh_errors.is_empty()).then(|| {
-                        let dir = (model_dir, latin1);
-                        crate::convergence::Doubled::new(&s.edited, dir, c.mach, c.xyz_ref)
-                            .map_err(mesh_error)
-                    });
-                    setups.push((key, p, doubled));
+                    setups.push((key, p, doubled(None, &s.edited, &c)));
                 }
             }
         }
@@ -2796,11 +2803,10 @@ fn trimmed_csv(
     }
     let links: usize = chains.iter().map(|c| c.1.len()).sum();
     // With fewer moves than full setups the geometries are better solved
-    // apart; the doubled meshes of the mesh errors are set up apart too.
-    // A small lattice needs a move for each thread, too.
+    // apart. A small lattice needs a move for each thread, too.
     let large = mesh.vortices.len() >= CHAIN_ALONE_MIN;
     let threads = if large { 1 } else { batch };
-    let chained = mesh_errors.is_empty() && links >= 2 * threads * chains.len();
+    let chained = links >= 2 * threads * chains.len();
     if chained {
         let shared: Vec<Shared<'_>> = groups.par_iter().map(|(_, m)| share(m)).collect();
         // The rows of `links`, each geometry's setup moved from the previous
@@ -2809,17 +2815,17 @@ fn trimmed_csv(
                      links: &[(usize, Vec<usize>)],
                      after: &mut dyn FnMut(Vec<(usize, Trimmed)>)| {
             let mut last: Option<(&volar_geom::mesh::Mesh, crate::Prepared)> = None;
+            let mut last_doubled = None;
             for (g, here) in links {
                 let s = &shared[*g];
                 let setup: Option<Setup> = s.mesh.as_ref().ok().map(|mesh| {
+                    let (c, _) = row_case(here[0]);
                     let made = match last.take() {
                         Some((old, p)) => p.into_moved(old, &s.edited, mesh),
-                        None => {
-                            let (c, _) = row_case(here[0]);
-                            crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref)
-                        }
+                        None => crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref),
                     };
-                    (*key, made.map_err(|e| e.to_string()), None)
+                    let finer = doubled(last_doubled.take(), &s.edited, &c);
+                    (*key, made.map_err(|e| e.to_string()), finer)
                 });
                 for some in here.chunks(batch) {
                     let part = some
@@ -2827,8 +2833,9 @@ fn trimmed_csv(
                         .map(|&i| (i, solve_row(s, setup.as_ref(), i)));
                     after(part.collect());
                 }
-                if let (Ok(mesh), Some((_, Ok(p), _))) = (&s.mesh, setup) {
-                    last = Some((mesh.as_ref(), p));
+                if let (Ok(mesh), Some((_, made, finer))) = (&s.mesh, setup) {
+                    last = made.ok().map(|p| (mesh.as_ref(), p));
+                    last_doubled = finer.and_then(Result::ok);
                 }
             }
         };

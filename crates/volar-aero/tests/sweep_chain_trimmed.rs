@@ -3,7 +3,8 @@
 //! geometry's own sweep, byte for byte, on a large lattice (b737, one setup
 //! through all geometries) and on a small one (three sections, a setup per thread),
 //! whatever the number of threads and with a geometry that can't be built
-//! among them. The full assemblies are counted in this binary's one test, as
+//! among them; with the mesh error columns the setup of the doubled mesh
+//! moves along with it (T3390). The full assemblies are counted in this binary's one test, as
 //! the count is per process.
 
 use std::path::Path;
@@ -155,5 +156,28 @@ fn each_geometrys_rows_are_its_own_sweeps() {
         }
         assert_eq!(assembled, full, "{threads} threads");
     }
+
+    // T3390: bd's wing at three places and two Mach numbers with the mesh
+    // errors: on one thread a chain for each Mach number, of the mesh and of
+    // the doubled one; on four, too few places for two each, all apart.
+    let columns = "\"CL\", \"CD\", \"CL_mesh_error\", \"CDind_mesh_error\"";
+    let rest = format!(
+        "{}{}",
+        parameter("Mach", &[0.1, 0.3]),
+        parameter("CL", &[0.4, 0.8])
+    );
+    for (threads, full) in [(1, 4), (4, 12)] {
+        let places = [0.0, 0.1, 0.25];
+        let (rows, assembled) = check("bd", "WING.translate_x", &places, &rest, columns, threads);
+        assert_eq!((rows.len(), assembled), (12, full), "{threads} threads");
+        assert!(rows.iter().all(|r| r.ends_with(',')), "{rows:#?}");
+    }
+    // A place that can't be built between four that can: both chains go on
+    // after it.
+    let places = [0.9, 0.95, 0.01, 1.05, 1.1];
+    let (rows, assembled) = check("w", "W.section2.yle", &places, &beta, columns, 1);
+    assert_eq!((rows.len(), assembled), (15, 2));
+    let failed = rows.iter().filter(|r| !r.ends_with(',')).count();
+    assert_eq!(failed, 3, "{rows:#?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
