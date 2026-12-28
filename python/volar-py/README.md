@@ -370,6 +370,20 @@ stall --control flap=0,10,20` writes them, with `refine=True` also `refined` and
 `alpha_refined`, with the stops of `cm_zero` `CLmax_stops` and
 `alpha_CLmax_stops`, and with both `refined_stops` and `alpha_refined_stops`; where the lift climbs again far past
 the stall, `first_peak` and `alpha_first_peak` are the peak at the stall itself.
+
+A wing that drops past stall can have more than one steady roll rate at an
+angle. This lists all of them, to plot over the angle of attack:
+
+```python
+curve = volar.stall_polar("wing.avl", range(10, 31), autorotation="all")
+rates = []  # (alpha, p'b/2V), NaN at an angle where every roll dies out
+for side in ["right", "left"]:
+    columns = [curve[c] for c in ["alpha", f"p'b/2V_{side}", f"faster_{side}"]]
+    for alpha, first, faster in zip(*columns):
+        rates.append((alpha, first))
+        rates.extend((alpha, settles) for past, settles in faster)
+# import matplotlib.pyplot as plt; plt.plot(*zip(*rates), "o")
+```
 With several places, `cg=[0.2, 0.35,
 0.5]`, each row is a place, under `X_cg`.
 `Prepared.stall`, above, also gives each strip's numbers.

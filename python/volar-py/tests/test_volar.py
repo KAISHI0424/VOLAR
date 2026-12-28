@@ -1945,7 +1945,7 @@ def readme_example(word):
     test here that runs it."""
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
     examples = [b.split("```")[0] for b in readme.replace("\r\n", "\n").split("```python\n")[1:]]
-    assert len(examples) == 8
+    assert len(examples) == 9
     [code] = [e for e in examples if word in e]
     return code
 
@@ -7554,6 +7554,32 @@ def test_every_rate_of_a_dropped_wing(tmp_path, monkeypatch):
     for more, what in [({"controls": {"aileron": [0, 1]}}, "one deflection of aileron"), ({"cg": [0.1, 0.2]}, "one cg")]:
         with pytest.raises(ValueError, match=f"autorotation needs {what}"):
             volar.stall_polar("wing.avl", 20, autorotation="all", **more)
+
+
+def test_readme_example_of_every_roll_rate(monkeypatch):
+    """T3514: the README's list of every steady roll rate holds those of `volar
+    stall --autorotation --json`, NaN at an angle without one."""
+    monkeypatch.chdir(ROOT / "tests/data/dropped-wing")
+    scope = {"volar": volar}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        exec(compile(readme_example("faster_"), "README.md", "exec"), scope)
+    alphas = ",".join(map(str, range(10, 31)))
+    args = ["stall", "wing.avl", f"--alpha={alphas}", "--autorotation", "--json", "-q"]
+    points = json.loads(subprocess.check_output([VOLAR, *args], text=True))["points"]
+    want = []
+    for side in ["right", "left"]:
+        for point in points:
+            found = point["autorotation"][side]
+            rates = [found["rate"], *(more["rate"] for more in found["faster"])]
+            want += [(point["alpha"], math.nan if r is None else r) for r in rates]
+    got = scope["rates"]
+    assert len(got) == len(want) > 2 * 21
+    for (a, r), (b, s) in zip(got, want):
+        assert a == b and (r == s or math.isnan(r) and math.isnan(s)), (a, r, s)
+    # Nothing turns the wing before it stalls, and it drops to either side after.
+    assert all(math.isnan(r) for a, r in got if a <= 14)
+    assert {math.copysign(1, r) for a, r in got if a == 20} == {1, -1}
 
 
 def test_design_variables_of_stall_and_strip_polars(tmp_path, monkeypatch):
