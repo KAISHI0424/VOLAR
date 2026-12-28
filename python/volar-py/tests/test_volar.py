@@ -7399,6 +7399,40 @@ def test_stall_polar_that_is_refused(tmp_path, monkeypatch):
     assert printed("--polars=stall.polars") == message(ValueError, "test.avl", 0, **side)
 
 
+def test_stall_with_the_moment_held_by_a_flap_table(tmp_path, monkeypatch):
+    """T3452: `cm_zero="flap"` where the side file has the flap's table: every
+    cell of the program's table, each angle's strips as with the flap set there,
+    no stall angle for the strips it moves, and the table's end in the message."""
+    import numpy as np
+
+    for f in (ROOT / "tests" / "data" / "flap-tables").iterdir():
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    monkeypatch.chdir(tmp_path)
+    # Behind the quarter chord: the lift takes the nose up, and the flap down.
+    degrees = [2.0, 4.0, 6.0]
+    rows, _, _ = stall_csv("wing.avl", "--alpha=2,4,6", "--cm-zero=flap", "--cg=0.35")
+    setup = volar.load("wing.avl").prepare(1, xyz_ref=(0.35, 0.0, 0.0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = volar.stall_polar("wing.avl", degrees, cm_zero="flap", cg=0.35)
+        whole = setup.stall([math.radians(a) for a in degrees], cm_zero="flap", polars="wing.polars")
+        assert got["trim(flap)"].tolist() == [float(r["trim(flap)"]) for r in rows]
+        assert got["CL"].tolist() == [float(r["CL"]) for r in rows]
+        assert 0 < got["trim(flap)"][0] < got["trim(flap)"][1] < got["trim(flap)"][2] < 20
+        for k, flap in enumerate(whole["trim(flap)"]):
+            one = setup.stall(math.radians(degrees[k]), delcon=[flap], polars="wing.polars")
+            for key in ["cl", "cd", "alpha_eff"]:
+                assert whole[key][k] == pytest.approx(one[key][0], abs=1e-8), key
+        free = setup.stall(0.0, polars="wing.polars")
+        far = setup.stall(math.radians(4.0), cm_zero="flap", polars="wing.polars")
+        too = volar.load("wing.avl").prepare(1, xyz_ref=(0.1, 0.0, 0.0))
+        none = too.stall(math.radians(4.0), cm_zero="flap", polars="wing.polars")
+    moved = np.isnan(whole["alpha_stall"])
+    assert 0 < moved.sum() < len(moved) and moved.tolist() == np.isnan(far["alpha_stall"]).tolist()
+    assert np.array_equal(whole["alpha_stall"][~moved], free["alpha_stall"][~moved])
+    assert none["message"][0].startswith("no deflection of its flap table, 0 to 20 deg, holds the")
+
+
 def test_stall_reads_flap_tables(tmp_path, monkeypatch):
     """T2727: a side file's flap tables in `Prepared.stall`: `volar stall`'s
     numbers bit for bit; other readers refuse them."""

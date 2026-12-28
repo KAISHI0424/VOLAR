@@ -908,7 +908,9 @@ impl Prepared {
     /// angle from which on every angle given has such a rate, or None.
     /// `cm_zero="elevator"` has that control hold the pitching moment at zero
     /// at every angle, from its deflection in `delcon` on, and adds its
-    /// deflection (degrees) as `trim(elevator)`, NaN without a solution.
+    /// deflection (degrees) as `trim(elevator)`, NaN without a solution. With
+    /// a flap table for it a strip that it moves has another polar at each
+    /// angle, and NaN in `alpha_stall`.
     #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false, autorotation = false, cm_zero = None))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
@@ -1583,7 +1585,7 @@ fn stall_dict<'py>(
             }
             continue;
         };
-        let sees = table.sections.iter().enumerate().map(|(i, s)| {
+        let sees = table.sections_at(k).iter().enumerate().map(|(i, s)| {
             s.as_ref()
                 .map_or(f64::NAN, |s| s.curve.effective_alpha(d.cl[i], d.delta[i]))
         });
@@ -1615,10 +1617,16 @@ fn stall_dict<'py>(
         "stalled",
         past.map_err(|e| PyValueError::new_err(e.to_string()))?,
     )?;
-    let peaks = table.sections.iter().map(|s| {
-        s.as_ref().map_or(f64::NAN, |s| {
-            volar_aero::decamber::stall_alpha(&s.polar).to_radians()
-        })
+    let peaks = table.sections.iter().enumerate().map(|(i, s)| {
+        // T3452: a flap table under the control that holds the moment gives
+        // the strip another polar at each angle.
+        let own = |held: &Vec<_>| held.get(i).is_some_and(|h| h != s);
+        match s {
+            Some(s) if !table.held_sections.iter().any(own) => {
+                volar_aero::decamber::stall_alpha(&s.polar).to_radians()
+            }
+            _ => f64::NAN,
+        }
     });
     d.set_item("alpha_stall", column(peaks.collect()))?;
     let why =

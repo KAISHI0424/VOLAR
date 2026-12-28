@@ -205,18 +205,31 @@ pub fn strips(
     let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
     let mut sections =
         strip_sections(polars, &weights, reynolds, mach).map_err(|e| e.to_string())?;
-    for flap in flaps {
-        let SideFlap { control, table } = flap;
-        let corrected = polars
-            .karman_tsien
-            .then(|| at_mach(table, mach))
-            .transpose()?;
-        let table = corrected.as_ref().unwrap_or(table);
-        sections.sections = flapped_sections(mesh, &sections.sections, *control, table, delcon)
+    for SideFlap { control, .. } in flaps {
+        let table = flap_table((polars, flaps), *control, mach)?.expect("its own table");
+        sections.sections = flapped_sections(mesh, &sections.sections, *control, &table, delcon)
             .map_err(|e| e.to_string())?;
     }
     let camber = prep.strip_camber(mesh).map_err(|e| e.to_string())?;
     Ok((sections, camber))
+}
+
+/// The flap table of control `control` (from 0) at the Mach number `mach`;
+/// `None` for a control without one.
+///
+/// # Errors
+/// The message of a table that the Karman-Tsien rule can't take there.
+pub fn flap_table(
+    (polars, flaps): (&SpanPolars, &[SideFlap]),
+    control: usize,
+    mach: f64,
+) -> Result<Option<FlapTable>, String> {
+    let of = flaps.iter().find(|flap| flap.control == control);
+    of.map(|flap| match polars.karman_tsien {
+        true => at_mach(&flap.table, mach),
+        false => Ok(flap.table.clone()),
+    })
+    .transpose()
 }
 
 /// A flap table measured at Mach 0 at Mach `mach` by the Karman-Tsien rule

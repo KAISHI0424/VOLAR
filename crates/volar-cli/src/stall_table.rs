@@ -24,8 +24,8 @@ use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 
 use crate::decambered::{
-    airplane_drag, airplane_lift, airplane_pitch, strip_drag, strip_induced_drag, strip_moment,
-    strips,
+    airplane_drag, airplane_lift, airplane_pitch, flap_table, strip_drag, strip_induced_drag,
+    strip_moment, strips,
 };
 use crate::modes_json::number;
 use crate::strip_polars::strip_runs;
@@ -110,8 +110,12 @@ pub struct RollTable {
 #[derive(Debug, Clone)]
 pub struct StallTable {
     /// Each strip's section polar; `None` for one the side file covers with
-    /// none.
+    /// none. [`Self::sections_at`] has those of a state.
     pub sections: Vec<Option<StripSection>>,
+    /// The sections at each state where the control that holds the moment has a
+    /// flap table (T3452), whose polars change with its deflection: empty for a
+    /// state that did not solve, and without such a control.
+    pub held_sections: Vec<Vec<Option<StripSection>>>,
     /// The strips (from 0) whose Reynolds or Mach number lies outside a
     /// polar table, whose nearest set stands in.
     pub clamped: Vec<usize>,
@@ -226,8 +230,8 @@ pub(crate) fn csv_cell(text: &str) -> String {
 ///
 /// # Errors
 /// The message of polars that give a strip no lift curve, of a deflection
-/// outside its flap table, of a roll in `wanted` for half an airplane
-/// (`iYsym`), or of a control to trim with that has a flap table.
+/// outside its flap table, or of a roll in `wanted` for half an airplane
+/// (`iYsym`).
 pub fn stall_table(
     prep: &Prepared,
     (file, mesh): (&AvlFile, &Mesh),
@@ -267,7 +271,8 @@ pub fn stall_table(
         })
         .collect();
     // The pitching moment of a state's strips with their profile drag `cd`.
-    let pitch = |at: &OperatingPoint, d: &Decambered, cd: &[Option<f64>]| {
+    type Sections = [Option<StripSection>];
+    let pitch = |at: &OperatingPoint, d: &Decambered, cd: &[Option<f64>], sections: &Sections| {
         let induced = strip_induced_drag((file, mesh), &d.cl, at.mach);
         let drag = induced.iter().zip(cd).map(|(i, cd)| i + cd.unwrap_or(0.0));
         let drag: Vec<f64> = drag.collect();
@@ -275,7 +280,7 @@ pub fn stall_table(
         for flap in polars.1 {
             delcon[flap.control] = 0.0;
         }
-        let own = strip_moment(&sections, d);
+        let own = strip_moment(sections, d);
         let own = own.iter().zip(&cambers).enumerate();
         let own: Vec<f64> = own
             .map(|(j, (own, camber))| own + (camber + control_moment(mesh, j, beta, &delcon)))
@@ -286,18 +291,14 @@ pub fn stall_table(
     let tolerance = ONSET_TOLERANCE.to_radians();
     let (sweep, onset, trimmed) = if let Some(control) = wanted.cm_zero {
         let names = file.control_names();
-        if polars.1.iter().any(|f| f.control == control) {
-            return Err(format!(
-                "{} has a flap table in the side file, whose polars change with the deflection: it \
-                 can't hold the pitching moment at zero",
-                names[control]
-            ));
-        }
-        let moment =
-            |at: &OperatingPoint, d: &Decambered| pitch(at, d, &strip_drag(&sections, &weights, d));
+        let table = flap_table(polars, control, point.mach)?;
+        let moment = |at: &OperatingPoint, d: &Decambered, sections: &Sections| {
+            pitch(at, d, &strip_drag(sections, &weights, d), sections)
+        };
         let held = HeldMoment {
             control,
             moment: &moment,
+            table: table.as_ref(),
         };
         let found = stall_sweep_held(
             prep, mesh, &camber, point, alphas, &sections, opts, &held, tolerance,
@@ -306,7 +307,8 @@ pub fn stall_table(
             control: names[control].to_string(),
             deflections: found.deflections,
         };
-        (found.sweep, found.onset, Some((control, trimmed)))
+        let own = found.sections;
+        (found.sweep, found.onset, Some((control, trimmed, own)))
     } else {
         let sweep = stall_sweep(prep, mesh, &camber, point, alphas, &sections, opts);
         let onset = stall_onset(
@@ -322,7 +324,7 @@ pub fn stall_table(
                 alpha,
                 ..point.clone()
             };
-            if let Some((control, trimmed)) = &trimmed
+            if let Some((control, trimmed, _)) = &trimmed
                 && let Some(deflection) = trimmed.deflections[k]
             {
                 at.delcon[*control] = deflection;
@@ -330,7 +332,11 @@ pub fn stall_table(
             at
         })
         .collect();
-    let trimmed = trimmed.map(|(_, trimmed)| trimmed);
+    let (trimmed, held_sections) = match trimmed {
+        Some((_, trimmed, own)) => (Some(trimmed), own),
+        None => (None, Vec::new()),
+    };
+    let sections_at = |k| sections_of(&sections, &held_sections, k);
     let designs = vec![0.0; mesh.n_designs];
     let lattice = states
         .iter()
@@ -339,11 +345,12 @@ pub fn stall_table(
     let strip_cd: Vec<Vec<Option<f64>>> = sweep
         .points
         .iter()
-        .map(|p| {
+        .enumerate()
+        .map(|(k, p)| {
             let Ok(d) = &p.solution else {
                 return Vec::new();
             };
-            strip_drag(&sections, &weights, d)
+            strip_drag(sections_at(k), &weights, d)
         })
         .collect();
     let cdvis = strip_cd
@@ -352,7 +359,8 @@ pub fn stall_table(
         .collect();
     let cm = (sweep.points.iter().zip(&states))
         .zip(&strip_cd)
-        .map(|((p, at), cd)| Some(pitch(at, p.solution.as_ref().ok()?, cd)))
+        .enumerate()
+        .map(|(k, ((p, at), cd))| Some(pitch(at, p.solution.as_ref().ok()?, cd, sections_at(k))))
         .collect();
     let cl: Vec<Option<f64>> = sweep
         .points
@@ -376,10 +384,12 @@ pub fn stall_table(
         let (without, controls): (Vec<usize>, Vec<usize>) =
             (0..mesh.n_controls).partition(|k| flapped(k));
         let named = |ks: &[usize]| ks.iter().map(|&k| names[k].to_string()).collect();
-        let states = sweep.points.iter().zip(&states).map(|(p, at)| {
+        let states = sweep.points.iter().zip(&states).enumerate();
+        let states = states.map(|(k, (p, at))| {
             let solution = p.solution.as_ref().ok()?;
             let model = (file, mesh);
-            roll_derivatives(prep, model, &camber, at, &sections, solution, &controls)
+            let own = sections_at(k);
+            roll_derivatives(prep, model, &camber, at, own, solution, &controls)
         });
         RollTable {
             states: states.collect(),
@@ -390,17 +400,19 @@ pub fn stall_table(
     });
     // Each search starts from its own state, so they run side by side.
     let spins = wanted.autorotation.then(|| {
-        let states = sweep.points.par_iter().zip(&states).map(|(p, at)| {
+        let states = sweep.points.par_iter().zip(&states).enumerate();
+        let states = states.map(|(k, (p, at))| {
             let solution = p.solution.as_ref().ok()?;
             let model = (file, mesh);
-            let to =
-                |right| autorotation(prep, model, &camber, at, &sections, solution, opts, right);
+            let own = sections_at(k);
+            let to = |right| autorotation(prep, model, &camber, at, own, solution, opts, right);
             Some(rayon::join(|| to(true), || to(false)).into())
         });
         states.collect()
     });
     Ok(StallTable {
         sections,
+        held_sections,
         clamped,
         no_velocity: !reynolds.is_empty() && reynolds.iter().all(|re| *re == 0.0),
         sweep,
@@ -417,13 +429,32 @@ pub fn stall_table(
     })
 }
 
+/// The sections of the strips at state `k` ([`StallTable::sections_at`]).
+fn sections_of<'a>(
+    sections: &'a [Option<StripSection>],
+    held: &'a [Vec<Option<StripSection>>],
+    k: usize,
+) -> &'a [Option<StripSection>] {
+    held.get(k)
+        .filter(|s| !s.is_empty())
+        .map_or(sections, |s| s)
+}
+
 impl StallTable {
+    /// Each strip's section polar at state `k`: that of a strip which the
+    /// control that holds the moment moves is its flap table's at the state's
+    /// deflection (T3452).
+    #[must_use]
+    pub fn sections_at(&self, k: usize) -> &[Option<StripSection>] {
+        sections_of(&self.sections, &self.held_sections, k)
+    }
+
     /// The strips (from 1) past their polar's largest lift at state `k`;
     /// `None` for a state that did not solve.
     #[must_use]
     pub fn stalled(&self, k: usize) -> Option<Vec<usize>> {
         let solution = self.sweep.points[k].solution.as_ref().ok()?;
-        let margins = stall_margins(&self.sections, solution);
+        let margins = stall_margins(self.sections_at(k), solution);
         let past = |i: &usize| margins[*i].is_some_and(|m| m < 0.0);
         Some((0..margins.len()).filter(past).map(|i| i + 1).collect())
     }
