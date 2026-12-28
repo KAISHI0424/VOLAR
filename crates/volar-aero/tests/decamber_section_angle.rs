@@ -6,7 +6,7 @@
 //! lift there is `cl = s (sin a + delta cos a)`, as the decambering turns the
 //! normals, so the method's angle, `cl / a0 - delta`, is
 //! `tan a + cl (1 / a0 - 1 / (s cos a))`: every state that solves has it to
-//! 1e-9 rad, with the lattice's slope `s` from the one at 2 deg. It is 27 deg
+//! 1e-5 rad (the tips are 500 chords away), with the lattice's slope `s` from the one at 2 deg. It is 27 deg
 //! too large at 56 deg, and the wing's strips run past 90 deg, the end of the
 //! polar, at an angle of attack of less than 60.
 
@@ -70,8 +70,8 @@ fn a_long_wings_sections_see_the_tangent_of_its_angle() {
         };
         let (cl, eff) = (d.cl[j], sec.curve.effective_alpha(d.cl[j], d.delta[j]));
         let gap = eff - seen(a, cl);
-        eprintln!("{:.0} {:.3} {gap:.5}", a.to_degrees(), eff.to_degrees());
-        assert!(gap.abs() < 1e-9, "{:.0} deg: {gap}", a.to_degrees());
+        eprintln!("{:.0} {:.3} {gap:.1e}", a.to_degrees(), eff.to_degrees());
+        assert!(gap.abs() < 1e-5, "{:.0} deg: {gap}", a.to_degrees());
         last = a.to_degrees();
     }
     assert!((seen(56f64.to_radians(), 0.23).to_degrees() - 56.0 - 27.0).abs() < 2.0);
