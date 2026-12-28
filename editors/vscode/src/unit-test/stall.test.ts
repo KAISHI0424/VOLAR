@@ -263,13 +263,17 @@ test("T3443: every text of the picture ends inside it, and the keys have a line 
         const spun = Object.values(s.SPINS).includes(roll);
         const shaded = name === "driven" && roll !== null;
         const words = names.map((n) => n.words);
-        assert.strictEqual(words.length, 2 + (spun ? 2 : 0) + (shaded ? 1 : 0), what);
+        assert.strictEqual(words.length, 2 + (spun ? 3 : 0) + (shaded ? 1 : 0), what);
         assert.strictEqual(
           words.some((w) => w.endsWith("drives itself (Clp above 0)")),
           shaded,
           what,
         );
-        assert.strictEqual(words.includes("settles at") && words.includes("driven from"), spun, what);
+        const lined = ["settles at", "driven from", "after a harder push"];
+        assert.ok(
+          lined.every((w) => words.includes(w) === spun),
+          what,
+        );
         for (const [k, n] of names.entries()) {
           assert.ok(n.left >= 0 && n.right <= width, `${what}: ${n.words} ${n.right}`);
           for (const o of names.slice(k + 1)) {
@@ -293,7 +297,7 @@ test("T3443: every text of the picture ends inside it, and the keys have a line 
       }
     }
   }
-  assert.deepStrictEqual([...lines].sort(), [0, 1, 2]);
+  assert.deepStrictEqual([...lines].sort(), [0, 1, 2, 3]);
 });
 
 test("T3433: a label's place is the wanted one, else the nearest free one, else none", async () => {
@@ -642,7 +646,8 @@ test("T3020: the lower axis, a missing number, the hover text and the file", asy
 test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps where every roll dies out", async () => {
   const s = await media("stall.js");
   const file = path.resolve(ROOT, "../../tests/data/plots/dropped-wing/stall.json");
-  type Side = { rate: number | null; from: number | null };
+  type Fast = { rate: number; from: number };
+  type Side = { rate: number | null; from: number | null; faster?: Fast[] };
   type Spun = Point & { autorotation: { right: Side; left: Side } | null };
   const read = () => JSON.parse(fs.readFileSync(file, "utf8")) as Omit<Result, "points"> & { points: Spun[] };
   const r = read();
@@ -716,6 +721,50 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   assert.ok(said(5, right).includes("the smallest roll drives itself"));
   assert.ok(said(0, right).includes("every roll dies out"));
   assert.ok(!said(7, "Clp").some((l) => /driven|dies out|p'b/.test(l)));
+
+  // T3512: every faster rate is a pale dot at its angle, and the hover text has the push that it takes.
+  type Dot = { x: number; y: number; state: number; faster?: boolean };
+  const pale = (points as Dot[]).filter((p) => p.faster);
+  const past = r.points.flatMap((p, state) => (p.autorotation?.right.faster ?? []).map((a) => ({ ...a, state })));
+  assert.deepStrictEqual(
+    [pale.map((p) => p.state), past.map((p) => p.state)],
+    [
+      [5, 5, 6],
+      [5, 5, 6],
+    ],
+  );
+  pale.forEach((p, k) => {
+    const v = own.min + ((box.bottom - p.y) / (box.bottom - box.top)) * (own.max - own.min);
+    near(v, past[k].rate, 1e-9, `the push past ${past[k].from}`);
+    near(p.x, (points as Dot[]).find((q) => q.state === p.state)?.x ?? Number.NaN, 1e-9, "its angle");
+  });
+  const dots = (text: string) => (text.match(/<circle class="state faster[ "]/g) ?? []).length;
+  const key = (text: string) => text.includes(">after a harder push</text>") && text.includes('<circle class="faster"');
+  assert.deepStrictEqual([dots(svg), key(svg), dots(damped.svg), key(damped.svg)], [3, true, 0, false]);
+  assert.deepStrictEqual(
+    said(5, right).filter((l) => l.startsWith("a push")),
+    ["a push past 0.1: settles at 0.13451", "a push past 0.14: settles at 0.19392"],
+  );
+  assert.ok(![...said(7, right), ...said(6, "Clp")].some((l) => l.startsWith("a push")));
+  // The axis goes on to a faster rate, and leaves out those past limits of its own.
+  const high = read();
+  const [first] = high.points[6].autorotation?.right.faster ?? [];
+  first.rate = 0.9;
+  assert.ok(s.rollAxis(s.stallCurve(high), right).max >= 0.9 && own.max < 0.9);
+  const cut = s.stallSvg(curve, SIZE, { ...s.stallAxes(curve), roll: { min: 0, max: 0.15, step: 0.05 } }, right);
+  assert.strictEqual(dots(cut.svg), 1);
+  // A result of a program without them draws as before.
+  const older = read();
+  for (const p of older.points) {
+    delete p.autorotation?.right.faster;
+    delete p.autorotation?.left.faster;
+  }
+  const without = s.stallSvg(s.stallCurve(older), SIZE, s.stallAxes(curve), right).svg as string;
+  assert.deepStrictEqual([dots(without), key(without)], [0, false]);
+  const bare = svg
+    .replace(/<circle class="(state )?faster[^>]*>/g, "")
+    .replace(/<text[^>]*>after a harder push<\/text>/, "");
+  assert.strictEqual(without, bare);
 
   // A roll without a steady rate, a state without a solution, and a left wing of its own.
   const other = read();

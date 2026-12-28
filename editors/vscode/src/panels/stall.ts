@@ -42,6 +42,7 @@ const PAGE = {
   path.from { fill: none; stroke: var(--vscode-charts-green); stroke-width: 1.5; stroke-dasharray: 5 3; }
   circle.from { fill: var(--vscode-charts-green); stroke: var(--vscode-charts-green); stroke-width: 1; }
   circle.roll { fill: var(--vscode-charts-green); stroke: var(--vscode-charts-green); }
+  circle.faster { fill: var(--vscode-charts-green); fill-opacity: 0.35; stroke: var(--vscode-charts-green); stroke-width: 1; }
   circle.held { fill: var(--vscode-charts-orange); stroke: var(--vscode-charts-orange); }
   circle.apart { fill: var(--vscode-editor-background); }
   .drives { fill: var(--vscode-charts-red); fill-opacity: 0.16; }

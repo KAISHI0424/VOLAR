@@ -274,7 +274,7 @@ function draw() {
     fines: plot.querySelectorAll("circle.fine").length,
     madeUp: plot.querySelectorAll("path.stall.made-up[d], path.held.made-up[d]").length > 0,
     states: points
-      .filter((p) => p.roll !== true && p.from !== true && p.held !== true)
+      .filter((p) => p.roll !== true && p.from !== true && p.faster !== true && p.held !== true)
       .map((p) => [curve.points[p.state].alpha, curve.points[p.state].CL]),
     trimmed: points
       .filter((p) => p.held === true)
