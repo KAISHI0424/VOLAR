@@ -319,4 +319,49 @@ suite("Renamed models", () => {
     const side = await vscode.workspace.openTextDocument(at("sub", "moved.polars"));
     assert.strictEqual(side.getText(), polars.replaceAll("stall.csv", "../deep.csv"));
   });
+
+  test("T3515: a message says what still names a deleted file", async () => {
+    const at = (name: string) => vscode.Uri.file(path.join(dir, name));
+    const read = (name: string) => fs.readFileSync(at(name).fsPath, "utf8");
+    await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    const lines = read("test.avl")
+      .split("\n")
+      .flatMap((l, k) => (/^\s*sd7037\.dat/.test(l) ? [k + 1] : []));
+    assert.ok(lines.length > 1);
+    fs.writeFileSync(at("a.sweep.toml").fsPath, '[sweep]\n# test.avl\nmodel = "test.avl"\n');
+    fs.writeFileSync(at("free.dat").fsPath, "free\n1 0\n0 0\n1 0\n");
+    const kept = ["test.avl", "test.run", "test.polars", "a.sweep.toml"];
+    const texts = kept.map(read);
+    const { showWarningMessage } = vscode.window;
+    const said: string[] = [];
+    /** What is said when the files `names` are deleted in one step. */
+    const gone = async (...names: string[]) => {
+      said.length = 0;
+      Object.assign(vscode.window, {
+        showWarningMessage: (m: string) => (said.push(m), Promise.resolve(undefined)),
+      });
+      try {
+        const edit = new vscode.WorkspaceEdit();
+        names.forEach((name) => edit.deleteFile(at(name)));
+        assert.ok(await vscode.workspace.applyEdit(edit));
+        assert.deepStrictEqual(
+          names.map((name) => fs.existsSync(at(name).fsPath)),
+          names.map(() => false),
+        );
+      } finally {
+        Object.assign(vscode.window, { showWarningMessage });
+      }
+      return said.filter((m) => m.startsWith("VOLAR: "));
+    };
+    assert.deepStrictEqual(await gone("free.dat"), []);
+    const line = (n: number) => `test.avl, line ${n}, still names sd7037.dat, which is deleted.`;
+    const more = lines.length > 3 ? ` And ${lines.length - 3} more.` : "";
+    assert.deepStrictEqual(await gone("sd7037.dat"), [`VOLAR: ${lines.slice(0, 3).map(line).join(" ")}${more}`]);
+    assert.deepStrictEqual(kept.map(read), texts);
+    // The polars file goes with its table: only the sweep file is left that names the model.
+    assert.deepStrictEqual(await gone("stall.csv", "test.polars", "test.avl"), [
+      "VOLAR: a.sweep.toml, line 3, still names test.avl, which is deleted.",
+    ]);
+    assert.deepStrictEqual(await gone("a.sweep.toml", "test.run"), []);
+  });
 });

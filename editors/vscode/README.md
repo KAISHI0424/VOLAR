@@ -444,7 +444,8 @@ each with the copy's names and a CSV of its own. It never writes over a file.
 An airfoil, body or polar file renamed or moved in VS Code gets its new name in the
 models and `.polars` files that read it, and a model moved to another folder still
 finds its own. A name that AVL would read as another one, such as one with a `!`, is
-left as it was, and a message says where.
+left as it was, and a message says where. When a file is deleted, a message lists the
+lines of models, `.polars` and sweep files that still name it.
 
 **Root locus plot:** **VOLAR: Show Root Locus** (also in the Run cases menu)
 draws AVL's root map: every run case's eigenvalues in the case's colour, with

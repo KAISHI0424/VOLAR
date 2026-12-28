@@ -61,7 +61,7 @@ import { LATIN1, REOPEN, latin1Note, latin1Unsaved, lostLetters } from "./latin1
 import { HIDDEN, nulRuns } from "./nul-bytes";
 import type { RunCases } from "./tree/model";
 import { runFileOf, sameFile } from "./tree/nodes";
-import { keptLine, keptText, mayName } from "./commands/renamed-names";
+import { keptLine, keptText, mayName, namedLines } from "./commands/renamed-names";
 import type { RenamedNames } from "./commands/renamed-names";
 import { sweepItemFile, sweepRenames } from "./tree/sweeps";
 
@@ -507,6 +507,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         }
       }),
     );
+    // T3515: asked while the files are there, said once they are gone; VS Code waits for no answer to a message.
+    const naming: string[] = [];
+    context.subscriptions.push(
+      vscode.workspace.onWillDeleteFiles((e) => {
+        const gone = e.files.filter((u) => u.scheme === "file").map((u) => u.fsPath);
+        e.waitUntil(stillNamed(gone, windows, client).then((lines) => naming.splice(0, naming.length, ...lines)));
+      }),
+      vscode.workspace.onDidDeleteFiles(() => {
+        if (naming.length > 0) {
+          void vscode.window.showWarningMessage(keptText(naming.splice(0)));
+        }
+      }),
+    );
     await tree.refresh();
   }
   context.subscriptions.push(
@@ -880,26 +893,7 @@ async function alongWith(
   const also = companionRenames(files, namesIn, windows);
   const edit = new vscode.WorkspaceEdit();
   const all = [...files, ...also];
-  // The workspace's sweep files, models and polars files, those beside the files and those that are open.
-  const isSweep = (file: string) => file.toLowerCase().endsWith(".sweep.toml");
-  const isNaming = (file: string) => isSweep(file) || /\.(?:avl|polars)$/i.test(file);
-  const beside = files.flatMap(({ from }) => namesIn(path.dirname(from)).map((n) => path.join(path.dirname(from), n)));
-  const found = await vscode.workspace.findFiles("**/*.{sweep.toml,avl,polars}");
-  const open = vscode.workspace.textDocuments.filter((d) => !d.isClosed && d.uri.scheme === "file");
-  const naming = [...found, ...open.map((d) => d.uri)].map((u) => u.fsPath).concat(beside);
-  for (const file of new Set(naming.filter(isNaming))) {
-    const editor = open.find((d) => d.uri.fsPath === file);
-    const names = async (text: string): Promise<RenamedNames> =>
-      isSweep(file)
-        ? { edits: sweepRenames(file, text, all, windows), kept: [] }
-        : mayName(file, text, all)
-          ? await namesOf(c, file, text, all)
-          : { edits: [], kept: [] };
-    const saved = encodedText(file);
-    const before = await names(editor?.getText() ?? saved?.text ?? "");
-    if (before.edits.length + before.kept.length === 0) {
-      continue;
-    }
+  for await (const { file, editor, saved, names } of namings(files, all, windows, c)) {
     // Its editor's text: VS Code asks again for the companion files' renames, with the names below just changed.
     const latin = editor === undefined && saved?.encoding === LATIN1;
     const uri = vscode.Uri.file(file);
@@ -919,6 +913,62 @@ async function alongWith(
   also.forEach(({ from, to }) => edit.renameFile(vscode.Uri.file(from), vscode.Uri.file(to)));
   // VS Code would ask about an empty edit too.
   return edit.size > 0 || also.length > 0 ? edit : undefined;
+}
+
+/** A file that names others, with its editor and what the disk has of it. */
+interface Naming {
+  readonly file: string;
+  readonly editor: vscode.TextDocument | undefined;
+  readonly saved: ReturnType<typeof encodedText>;
+  /** The names in `text` that change. */
+  readonly names: (text: string) => Promise<RenamedNames>;
+}
+
+/** The workspace's sweep files, models and polars files, those beside `files` and those that are open, in which the renames `all` change a name. */
+async function* namings(
+  files: readonly { readonly from: string }[],
+  all: readonly { readonly from: string; readonly to: string }[],
+  windows: boolean,
+  c: LanguageClient | undefined,
+): AsyncGenerator<Naming> {
+  const isSweep = (file: string) => file.toLowerCase().endsWith(".sweep.toml");
+  const isNaming = (file: string) => isSweep(file) || /\.(?:avl|polars)$/i.test(file);
+  const beside = files.flatMap(({ from }) => namesIn(path.dirname(from)).map((n) => path.join(path.dirname(from), n)));
+  const found = await vscode.workspace.findFiles("**/*.{sweep.toml,avl,polars}");
+  const open = vscode.workspace.textDocuments.filter((d) => !d.isClosed && d.uri.scheme === "file");
+  const naming = [...found, ...open.map((d) => d.uri)].map((u) => u.fsPath).concat(beside);
+  for (const file of new Set(naming.filter(isNaming))) {
+    const editor = open.find((d) => d.uri.fsPath === file);
+    const names = async (text: string): Promise<RenamedNames> =>
+      isSweep(file)
+        ? { edits: sweepRenames(file, text, all, windows), kept: [] }
+        : mayName(file, text, all)
+          ? await namesOf(c, file, text, all)
+          : { edits: [], kept: [] };
+    const saved = encodedText(file);
+    const before = await names(editor?.getText() ?? saved?.text ?? "");
+    if (before.edits.length + before.kept.length > 0) {
+      yield { file, editor, saved, names };
+    }
+  }
+}
+
+/** T3515: the lines that still name the files or folders `gone`, in files that stay. */
+async function stillNamed(
+  gone: readonly string[],
+  windows: boolean,
+  c: LanguageClient | undefined,
+): Promise<string[]> {
+  // What would change if they were renamed is what names them.
+  const files = gone.map((from) => ({ from, to: `${from}.deleted` }));
+  const lines: string[] = [];
+  for await (const { file, editor, saved, names } of namings(files, files, windows, c)) {
+    if (!gone.some((g) => file === g || file.startsWith(g + path.sep))) {
+      const text = editor?.getText() ?? saved?.text ?? "";
+      lines.push(...namedLines(path.basename(file), text, await names(text)));
+    }
+  }
+  return lines;
 }
 
 /** T3507: what the server says of the names in the model or polars file `file` of `text`; none where it does not answer. */
