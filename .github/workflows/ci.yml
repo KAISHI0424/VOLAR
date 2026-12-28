@@ -41,7 +41,18 @@ jobs:
       # module builds it (T2201).
       - run: cargo clippy -p volar-cli --lib --no-default-features -- -D warnings
       # Every failure in one run (T2904): the slow machines need an hour each time.
-      - run: cargo test --workspace --no-fail-fast
+      - if: runner.os != 'Linux'
+        run: cargo test --workspace --no-fail-fast
+      # T3427: on Linux the log is kept too, for the list of the slowest
+      # tests in the job's summary. `bash` here fails when cargo does.
+      - if: runner.os == 'Linux'
+        shell: bash
+        run: cargo test --workspace --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      - name: The ten slowest test programs
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          echo "## The ten slowest test programs" >> "$GITHUB_STEP_SUMMARY"
+          python3 tools/slow_tests.py slowest "$RUNNER_TEMP/tests.log" >> "$GITHUB_STEP_SUMMARY"
 
   musl:
     # musl's libm rounds like the Windows and macOS ones, not like glibc,

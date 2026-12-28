@@ -112,6 +112,10 @@ tools/slow_tests.py log JOB mac.log
 tools/slow_tests.py compare mac.log linux.log
 ```
 
+`tools/slow_tests.py slowest` lists one log's ten slowest test programs. The
+Linux job writes that list into its summary on GitHub (T3427): one recipe test
+had grown to two minutes there before anybody saw it.
+
 The files that solve many linear systems stood out: `bordered_lu.rs` took 269
 seconds on the Mac and 8 on Linux. The solver multiplies matrices with the
 crate `gemm` on Apple chips, and with an assembly kernel on x86. Debug builds,
