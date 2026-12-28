@@ -1260,9 +1260,8 @@ fn run(cli: Cli) -> ExitCode {
         ),
         Command::Completions { shell } => {
             // T915: the script on stdout, as `volar-xtask assets` writes it.
-            let mut cmd = <Cli as clap::CommandFactory>::command();
-            let mut out = Vec::new();
-            clap_complete::generate(shell, &mut cmd, "volar", &mut out);
+            let cmd = <Cli as clap::CommandFactory>::command();
+            let out = volar_cli::completions::script(shell, cmd);
             if std::io::Write::write_all(&mut std::io::stdout().lock(), &out).is_err() {
                 return ExitCode::FAILURE;
             }

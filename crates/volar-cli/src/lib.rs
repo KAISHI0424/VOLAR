@@ -23,6 +23,7 @@ pub mod check;
 pub mod cli;
 pub mod compare;
 pub mod compare_tables;
+pub mod completions;
 pub mod critical;
 pub mod decambered;
 pub mod derivs_json;

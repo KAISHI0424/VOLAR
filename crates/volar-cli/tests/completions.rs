@@ -19,6 +19,70 @@ fn volar(args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
+/// PowerShell's script without the block of T2623.
+fn without_values(script: &str) -> String {
+    let start = script.find("    $words = @(").unwrap();
+    let end = script.find("    $completions = @(").unwrap();
+    format!("{}{}", &script[..start], &script[end..])
+}
+
+/// T2623: what PowerShell itself offers after `line`, with the script loaded.
+/// `None` where there is no PowerShell; GitHub's x86 Linux and Windows have it.
+fn power_shell_offers(line: &str) -> Option<Vec<String>> {
+    let dir = std::env::temp_dir().join(format!("volar-pwsh-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("complete.ps1");
+    let script = String::from_utf8(volar(&["completions", "powershell"]).stdout).unwrap();
+    let ask = format!(
+        "{script}\n$line = '{line}'\n\
+         $got = [System.Management.Automation.CommandCompletion]::CompleteInput($line, $line.Length, $null)\n\
+         $got.CompletionMatches | Where-Object {{ $_.ResultType -like 'Parameter*' }} | \
+         ForEach-Object {{ $_.CompletionText }}\n"
+    );
+    std::fs::write(&file, ask).unwrap();
+    let out = std::process::Command::new("pwsh")
+        .args(["-NoProfile", "-NonInteractive", "-File"])
+        .arg(&file)
+        .output();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let out = out.ok()?;
+    assert!(out.status.success(), "{out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    Some(text.lines().map(|l| l.trim().to_string()).collect())
+}
+
+#[test]
+fn power_shell_offers_values() {
+    let there = power_shell_offers("volar stl --form");
+    let github = std::env::var_os("GITHUB_ACTIONS").is_some();
+    let x86 = cfg!(all(target_arch = "x86_64", not(target_os = "macos")));
+    assert!(there.is_some() || !(github && x86), "no PowerShell");
+    let Some(option) = there else { return };
+    assert_eq!(option, ["--format"]);
+    let offers = |line: &str| power_shell_offers(line).unwrap();
+    assert_eq!(offers("volar stl --format "), ["stl", "obj", "vtk"]);
+    assert_eq!(
+        offers("volar stl plane.avl --format "),
+        ["stl", "obj", "vtk"]
+    );
+    assert_eq!(offers("volar stl --format o"), ["obj"]);
+    assert_eq!(offers("volar modes --order "), ["real", "eispack"]);
+    // No list: no value of another option, or of another subcommand's.
+    for line in [
+        "volar stl --output ",
+        "volar solve --format ",
+        "volar stl --format x",
+    ] {
+        let got = offers(line);
+        assert!(
+            !got.iter().any(|v| v == "obj" || v == "eispack"),
+            "{line}: {got:?}"
+        );
+    }
+    assert!(offers("volar st").starts_with(&["stl".to_string()]));
+}
+
 #[test]
 fn scripts_name_every_subcommand_and_option() {
     let cmd = Cli::command();
@@ -45,8 +109,15 @@ fn scripts_name_every_subcommand_and_option() {
         assert!(out.stderr.is_empty(), "{name}");
         let mut want = Vec::new();
         clap_complete::generate(shell, &mut Cli::command(), "volar", &mut want);
-        assert!(out.stdout == want, "{name}: not clap_complete's script");
         let text = String::from_utf8(out.stdout).unwrap();
+        let plain = match shell {
+            Shell::PowerShell => without_values(&text),
+            _ => text.clone(),
+        };
+        assert!(
+            plain.as_bytes() == want,
+            "{name}: not clap_complete's script"
+        );
         for (sub, longs) in &subs {
             assert!(text.contains(sub.as_str()), "{name}: no {sub}");
             for long in longs {

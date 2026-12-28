@@ -417,12 +417,6 @@ fn completions_offer_each_options_values() {
     for shell in SHELLS {
         let script = String::from_utf8(completion(shell)).unwrap();
         let fixture = String::from_utf8(completion_of(more.clone(), shell)).unwrap();
-        if shell == Shell::PowerShell {
-            // Its generator writes no values: a list there would show here.
-            assert_eq!(completion_values(&script, shell, "stl", "--format"), None);
-            assert!(!script.contains("::new('eispack'"));
-            continue;
-        }
         for (sub, option, values) in &known {
             assert_eq!(
                 completion_values(&script, shell, sub, option).as_ref(),

@@ -27,10 +27,8 @@ pub fn completion(shell: Shell) -> Vec<u8> {
 }
 
 /// The completion script of `cmd` (installed as `volar`) for `shell`.
-pub fn completion_of(mut cmd: clap::Command, shell: Shell) -> Vec<u8> {
-    let mut out = Vec::new();
-    clap_complete::generate(shell, &mut cmd, "volar", &mut out);
-    out
+pub fn completion_of(cmd: clap::Command, shell: Shell) -> Vec<u8> {
+    volar_cli::completions::script(shell, cmd)
 }
 
 /// `--help`, `--version` and their short forms, which every subcommand
@@ -411,8 +409,8 @@ pub fn completion_differences(script: &str, shell: Shell, cmd: &clap::Command) -
 /// The values a completion script ([`completion_of`]) offers after the long
 /// option `option` (`--order`) of subcommand `name`, in its order (task
 /// T1572): empty when it offers none, as for a file or a number. `None`
-/// when the script has no block for the subcommand, no entry for the
-/// option there, and for PowerShell, whose generator writes no values.
+/// when the script has no block for the subcommand and no entry for the
+/// option there.
 pub fn completion_values(
     script: &str,
     shell: Shell,
@@ -470,6 +468,20 @@ pub fn completion_values(
             }
             Some(values)
         }
+        Shell::PowerShell => {
+            // `'stl --format' { 'stl', 'obj', 'vtk'; break }`.
+            let key = format!("'{name} {option}' {{ ");
+            let list = lines.iter().find_map(|l| l.trim().strip_prefix(&key));
+            let Some(list) = list.and_then(|l| l.strip_suffix("; break }")) else {
+                let offered = completion_options(script, shell, name)?;
+                return offered.iter().any(|o| o == option).then(Vec::new);
+            };
+            Some(
+                list.split(", ")
+                    .map(|v| v.trim_matches('\'').to_string())
+                    .collect(),
+            )
+        }
         _ => None,
     }
 }
@@ -478,17 +490,13 @@ pub fn completion_values(
 /// allow disagree (task T1572), one line each: `<shell>: volar <sub>:
 /// --<long>: <value> not offered`, `... <value> offered but not allowed`,
 /// or `... --<long>: no entry`. An option that takes any text or number has
-/// no list and must offer none. Empty when they agree, and for PowerShell
-/// ([`completion_values`]).
+/// no list and must offer none. Empty when they agree.
 pub fn completion_value_differences(
     script: &str,
     shell: Shell,
     cmd: &clap::Command,
 ) -> Vec<String> {
     let mut out = Vec::new();
-    if shell == Shell::PowerShell {
-        return out;
-    }
     for s in cmd.get_subcommands() {
         let name = s.get_name();
         for a in s.get_arguments().filter(|a| a.get_action().takes_values()) {
