@@ -142,3 +142,47 @@ export class Debouncer {
     }
   }
 }
+
+/**
+ * T121: calls `run` once, `AUTORUN_DELAY_MS` after the last of a burst of
+ * saves, when `affected` says that one of the files saved counts. It is asked
+ * after the wait, not at each save: a late answer would make a second run.
+ */
+export class SavedFiles {
+  private readonly files = new Set<string>();
+  private readonly wait: Debouncer;
+  private disposed = false;
+
+  constructor(
+    private readonly affected: (files: readonly string[]) => Promise<boolean>,
+    private readonly run: () => void,
+    timers: Timers = REAL_TIMERS,
+  ) {
+    this.wait = new Debouncer(() => void this.check(), AUTORUN_DELAY_MS, timers);
+  }
+
+  saved(file: string): void {
+    this.files.add(file);
+    this.wait.trigger();
+  }
+
+  private async check(): Promise<void> {
+    const files = [...this.files];
+    this.files.clear();
+    if (!(await this.affected(files)) || this.disposed) {
+      return;
+    }
+    if (this.wait.pending) {
+      // Saved again meanwhile: the run after that save is enough.
+      files.forEach((f) => this.files.add(f));
+    } else {
+      this.run();
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.files.clear();
+    this.wait.cancel();
+  }
+}
