@@ -4,7 +4,7 @@
 #![cfg(target_os = "linux")]
 
 use std::process::Command;
-use volar_testdata::{test_id, workspace_root};
+use volar_testdata::{doc_text, test_id, workspace_root};
 
 /// A folder of its own, removed at the end.
 struct Logs(std::path::PathBuf);
@@ -262,7 +262,7 @@ fn the_slowest_programs_of_one_log() {
 /// slowest tests also after a failure; the other systems run the same tests.
 #[test]
 fn the_linux_job_lists_them() {
-    let ci = std::fs::read_to_string(workspace_root().join(".github/workflows/ci.yml")).unwrap();
+    let ci = doc_text(".github/workflows/ci.yml");
     let (_, job) = ci.split_once("\n  check:\n").unwrap();
     let job = job.split("\n  musl:\n").next().unwrap();
     let steps: Vec<&str> = job.split("\n      - ").collect();
