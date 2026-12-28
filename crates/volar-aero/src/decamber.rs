@@ -1503,6 +1503,11 @@ pub const TRIM_LIMIT: f64 = 60.0;
 /// [`DecamberOptions::tolerance`] leaves in the strips' lift.
 const HELD: f64 = 1e-9;
 
+/// How often in all [`zero_moment`] halves the way to a deflection that has no
+/// solution. Each try costs a walk along the paths, and beside a stretch of
+/// deflections without a solution there is no end to them.
+const NEARER: usize = 3;
+
 /// A moment coefficient of a state from its decambered strips and their
 /// sections.
 pub type StripsMoment<'a> =
@@ -1552,7 +1557,9 @@ pub struct HeldSweep {
 /// the strips' moment is zero, so that the lift is one the airplane can
 /// hold. The first deflection tried is the last state's (`base`'s at the
 /// first angle), and every one of an angle starts from the decambering of the
-/// state before, as the states of [`stall_sweep`] do. The strips' polars are
+/// state before, as the states of [`stall_sweep`] do. From a deflection
+/// without a solution the search steps back towards the last one that has it,
+/// three times an angle at most (T3502). The strips' polars are
 /// those of `sections`, and with [`HeldMoment::table`] that table's at each
 /// deflection tried, none outside it.
 ///
@@ -1693,13 +1700,25 @@ fn zero_moment<T>(
     if fa.abs() <= HELD {
         return Ok((a, state));
     }
+    // The state at `to`, or at a deflection nearer to `from` where it has none.
+    let mut left = NEARER;
+    let mut near = |from: f64, mut to: f64| {
+        let mut found = at(to);
+        while left > 0 && matches!(found, Err(DecamberError::NotConverged { .. })) {
+            left -= 1;
+            to = 0.5 * (from + to);
+            // Its own error says no more than the first.
+            found = at(to).or(found);
+        }
+        found.map(|f| (to, f))
+    };
     let mut least = (fa, a);
     let side = if a < 0.0 { 1.0 } else { -1.0 };
     let mut b = a + side;
     if table.is_some() && !(low..=high).contains(&b) {
         b = (a - side).max(low).min(high);
     }
-    let (mut fb, state) = at(b)?;
+    let (mut b, (mut fb, state)) = near(a, b)?;
     if fb.abs() <= HELD {
         return Ok((b, state));
     }
@@ -1722,7 +1741,7 @@ fn zero_moment<T>(
             }
             next = next.max(low).min(high);
         }
-        let (moment, state) = at(next)?;
+        let (next, (moment, state)) = near(b, next)?;
         if moment.abs() <= HELD {
             return Ok((next, state));
         }
@@ -2299,6 +2318,58 @@ mod tests {
             "no deflection up to 60 deg holds the pitching moment at zero: Cm -0.1132 is left at \
              7.00 deg"
         );
+    }
+
+    /// T3502: a deflection without a solution is stepped back from, to one
+    /// nearer the last that has one, three times in all; the error is then the
+    /// first one's, and another kind of error ends the search at once.
+    #[test]
+    fn zero_moments_are_looked_for_nearer() {
+        use super::{DecamberError, HELD, NEARER, zero_moment};
+        // Without a solution below `edge`; the moment is zero at -0.6.
+        let search = |edge: f64, other: bool| {
+            let mut tried = Vec::new();
+            let found = zero_moment(
+                |x| {
+                    tried.push(x);
+                    match x < edge {
+                        true if other => Err(DecamberError::FlatLiftCurve),
+                        true => Err(DecamberError::NotConverged {
+                            iterations: 1,
+                            residual: x,
+                        }),
+                        false => Ok((0.1 * (x + 0.6), x)),
+                    }
+                },
+                0.0,
+                None,
+            );
+            (found, tried)
+        };
+        let (found, tried) = search(-0.8, false);
+        let (x, state) = found.unwrap();
+        assert!((x + 0.6).abs() < 1e-7 && x == state && 0.1 * (x + 0.6).abs() <= HELD);
+        assert_eq!(tried[..3], [0.0, -1.0, -0.5]);
+        assert_eq!(tried.len(), 4);
+        // The zero itself has no solution: three steps back, then the error of
+        // the deflection that the line leads to.
+        let (found, tried) = search(-0.55, false);
+        let Err(DecamberError::NotConverged { residual, .. }) = found else {
+            panic!("{found:?}")
+        };
+        assert_eq!(tried[..3], [0.0, -1.0, -0.5]);
+        assert!((residual + 0.6).abs() < 1e-9, "{residual}");
+        let back = tried.windows(2).filter(|w| w[0] < -0.55).count();
+        assert_eq!((back, NEARER), (3, 3), "{tried:?}");
+        // Nothing solves but the first.
+        let (found, tried) = search(-1e-3, false);
+        assert_eq!(tried, [0.0, -1.0, -0.5, -0.25, -0.125]);
+        assert!(
+            matches!(found, Err(DecamberError::NotConverged { residual, .. }) if residual == -1.0)
+        );
+        let (found, tried) = search(-0.8, true);
+        assert_eq!(found, Err(DecamberError::FlatLiftCurve));
+        assert_eq!(tried, [0.0, -1.0]);
     }
 
     /// T3452: inside a flap table's range the zero is found from any guess,

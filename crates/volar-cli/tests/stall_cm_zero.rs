@@ -734,3 +734,42 @@ fn a_flap_table_follows_the_deflection() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T3502: with the flap a degree beside the last deflection has no solution at
+/// 9.6 and 10 deg, where nearer ones have. The state at 10 deg is the one that
+/// the command finds with the flap set there.
+#[test]
+fn a_deflection_nearer_the_last_one_solves() {
+    let d = scratch("nearer");
+    for f in ["deep.polars", "deep.csv"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/polars").join(f),
+            d.join(f),
+        )
+        .unwrap();
+    }
+    let rows = |args: &[&str]| -> Vec<Vec<Option<f64>>> {
+        let mut c = Command::cargo_bin("volar").unwrap();
+        c.current_dir(&d)
+            .args(["stall", "test.avl", "-q", "--polars=deep.polars"]);
+        let out = c.args(args).output().unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let row = |l: &str| l.splitn(9, ',').map(|c| c.parse().ok()).collect();
+        text.lines().skip(1).map(row).collect()
+    };
+    let held = rows(&["--alpha=9:10:6", "--cm-zero=flap"]);
+    let flap: Vec<Option<f64>> = held.iter().map(|r| r[7]).collect();
+    assert!(flap[3].is_some() && flap[5].is_some(), "{held:?}");
+    for r in held.iter().filter(|r| r[7].is_some()) {
+        assert!(r[4].unwrap().abs() <= 1e-9, "{r:?}");
+    }
+    let own = rows(&[
+        "--alpha=0:10:6",
+        &format!("--control=flap={}", flap[5].unwrap()),
+    ]);
+    for column in [0, 1, 2, 3, 5] {
+        let (a, b) = (held[5][column].unwrap(), own[5][column].unwrap());
+        assert!((a - b).abs() <= 1e-9 * b.abs(), "{column}: {a} {b}");
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}
