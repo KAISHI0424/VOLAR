@@ -35,6 +35,22 @@ impl Names<'_> {
             Self::Polars(_, model) => side_names(text, *model),
         }
     }
+
+    /// How `next` is written over the `range` of the name `i` (from 0) of the
+    /// document: as it stands, or in quotes where the line has none yet;
+    /// `None` when both would be read as another name.
+    pub(crate) fn written(&self, i: usize, range: Range, next: &str) -> Option<String> {
+        let (Self::Avl(text) | Self::Polars(text, _)) = self;
+        let start = offset(text, range.start).ok()?;
+        let end = offset(text, range.end).ok()?;
+        let reads = |written: &String| {
+            let again = self.of(&[&text[..start], written, &text[end..]].concat());
+            again.get(i).is_some_and(|(read, _)| read == next)
+        };
+        [next.to_string(), format!("\"{next}\"")]
+            .into_iter()
+            .find(reads)
+    }
 }
 
 /// `path` without `.` and `..`, by its letters alone.
@@ -136,17 +152,7 @@ pub fn renamed_names(names: &Names, file: &Path, files: &[(PathBuf, PathBuf)]) -
         if name.starts_with("./") && !next.starts_with("../") {
             next = format!("./{next}");
         }
-        // As it stands, or in quotes where the line has none yet.
-        let reads = |written: &str| {
-            let at = [range.start, range.end].map(|p| offset(text, p));
-            let [Ok(start), Ok(end)] = at else {
-                return false;
-            };
-            let again = names.of(&[&text[..start], written, &text[end..]].concat());
-            again.get(i).is_some_and(|(read, _)| *read == next)
-        };
-        let written = [next.clone(), format!("\"{next}\"")];
-        match written.into_iter().find(|w| reads(w)) {
+        match names.written(i, range, &next) {
             Some(text) => edits.push(json!({
                 "line": range.start.line,
                 "from": range.start.character,

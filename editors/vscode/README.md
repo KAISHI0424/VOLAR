@@ -27,7 +27,9 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   tree.
 - On the line under `AFILE` or `BFILE`, completion lists the `.dat` files
   beside the `.avl` file and one folder down, and a name whose file is
-  missing gets a quick fix to the nearest one.
+  missing gets a quick fix to the nearest one. A file of the same name in a
+  folder below or above is named in the mark, and is the first fix, also for
+  the files that a `.polars` or a sweep file names.
 - A `NACA` number that AVL misreads, such as `23012`, gets a warning and a
   quick fix that writes the real section to a file and names it with
   `AFILE`. Hovering the number says which section it is, and completion

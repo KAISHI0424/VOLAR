@@ -1403,7 +1403,8 @@ pub(crate) fn files_of_kind(dir: &std::path::Path, ext: &str) -> Vec<String> {
 /// `first..=last` whose file does not read (the diagnostic of T1739), the
 /// nearest names (edit distance up to 2, at most three) among the files of
 /// that kind beside the sweep file ([`files_of_kind`]), each replacing the
-/// name inside its quotes; a lone candidate is the preferred fix.
+/// name inside its quotes; a lone candidate is the preferred fix, and the
+/// likely file that the diagnostic names (T3520) comes first.
 fn file_name_fixes(
     s: &SweepFile,
     lines: &[&str],
@@ -1433,6 +1434,11 @@ fn file_name_fixes(
             continue;
         }
         let known = files_of_kind(dir, ext);
+        let missing = !dir.join(name).exists();
+        let likely = (missing
+            .then(|| volar_io::text::likely(dir, &dir.join(name)))
+            .flatten())
+        .filter(|n| !n.contains(['"', '\\']));
         let fixed: Vec<Diagnostic> = published
             .iter()
             .filter(|d| d.range.start.line as usize == line - 1 && d.message == message)
@@ -1442,7 +1448,7 @@ fn file_name_fixes(
             lines,
             (line - 1, line - 1),
             name,
-            (&known, None),
+            (&known, likely),
             uri,
             published,
         ) {
@@ -4566,7 +4572,8 @@ fn file_errors(
         let message = dir.zip(name).and_then(|(dir, name)| {
             let p = dir.join(name);
             let e = std::fs::read(&p).err()?;
-            Some(format!("{what} file {}: {e}", p.display()))
+            let why = volar_io::text::missing(dir, &p, &e);
+            Some(format!("{what} file {}: {why}", p.display()))
         });
         (what, line, message)
     })

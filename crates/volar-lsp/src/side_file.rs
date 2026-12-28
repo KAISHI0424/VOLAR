@@ -214,8 +214,9 @@ fn sorted_flap(raw: &str) -> Option<(std::ops::Range<usize>, String)> {
 
 /// T3070: the quick fixes of the marks on lines `first..=last` (from 0) of
 /// the side file `text` at `uri` in `dir`: a surface's or a control's name
-/// that is nearly right is changed to the one meant, and a flap table's
-/// deflections are put in order.
+/// that is nearly right is changed to the one meant, a flap table's
+/// deflections are put in order, and a missing polar file gets the name of
+/// the likely one that its mark gives (T3521).
 pub fn side_fixes(
     text: &str,
     uri: &Uri,
@@ -233,7 +234,7 @@ pub fn side_fixes(
             return None;
         }
         let raw = *lines.get(line as usize)?;
-        let (title, span, new) = match error {
+        let (title, range, new) = match error {
             SideFileError::UnknownSurface { hint, .. }
             | SideFileError::Flap {
                 problem: FlapLineProblem::UnknownControl(_, hint),
@@ -245,18 +246,31 @@ pub fn side_fixes(
                     return None;
                 }
                 let name = side_words(raw, model)?.name;
-                (format!("Change to `{meant}`"), name, meant.to_string())
+                let range = span_range(raw, line, &name);
+                (format!("Change to `{meant}`"), range, meant.to_string())
             }
             SideFileError::Flap {
                 problem: FlapLineProblem::Table(FlapTableProblem::NotIncreasing { .. }),
                 ..
             } => {
                 let (span, sorted) = sorted_flap(raw)?;
-                ("Put the deflections in order".to_string(), span, sorted)
+                let range = span_range(raw, line, &span);
+                ("Put the deflections in order".to_string(), range, sorted)
+            }
+            SideFileError::Csv { path, .. } if !path.exists() => {
+                let names = side_names(text, model);
+                let on_line =
+                    |(name, at): &(String, Range)| at.start.line == line && dir.join(name) == *path;
+                let i = names.iter().position(on_line)?;
+                let range = names[i].1;
+                let likely = volar_io::text::likely(dir, path)?;
+                let names = crate::renames::Names::Polars(text, model);
+                let written = names.written(i, range, &likely)?;
+                (format!("Change to `{likely}`"), range, written)
             }
             _ => return None,
         };
-        let edit = TextEdit::new(span_range(raw, line, &span), new);
+        let edit = TextEdit::new(range, new);
         Some(CodeAction {
             title,
             kind: Some(CodeActionKind::QUICKFIX),

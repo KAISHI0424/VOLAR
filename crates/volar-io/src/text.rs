@@ -232,8 +232,9 @@ pub fn missing(dir: &Path, path: &Path, error: &std::io::Error) -> String {
     )
 }
 
-/// The file that [`missing`] names.
-fn likely(dir: &Path, path: &Path) -> Option<String> {
+/// The file that [`missing`] names for `path`, whether that exists or not.
+#[must_use]
+pub fn likely(dir: &Path, path: &Path) -> Option<String> {
     let wanted = path.file_name()?.to_str()?;
     let lower = wanted.to_lowercase();
     // The folders to look in, each with its name from `dir` and how many
