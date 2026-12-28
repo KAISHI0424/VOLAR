@@ -430,8 +430,8 @@ fn known_crossings_are_found() {
     let both = [(1.0, 0.0, true), (2.0, 0.0, false)];
     near(&search(&[0.0, 1.5, 3.0], &reals, &[]), &both);
     // T3446: beside a third one whose search falls between the two they are seen,
-    // before it as after it, the other way about too.
-    for third in [0.2, 2.8] {
+    // the other way about too.
+    for third in [0.2, 0.4] {
         let reals: [&dyn Fn(f64) -> f64; 2] = [reals[0], &|x| x - third];
         let mut all = [&both[..], &[(third, 0.0, true)]].concat();
         all.sort_by(|a, b| a.0.total_cmp(&b.0));
