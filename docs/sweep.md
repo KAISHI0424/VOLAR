@@ -473,6 +473,18 @@ line and the message:
 bd.run:20: note: run case 3 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 3.4
 ```
 
+`fast = true` (or `--fast`) changes nothing where every point goes through
+AVL's trim loop and the sweep asks for no sensitivities. That is so when the
+base run case trims, with section polars, and with an output column that needs
+the loop: a mode column, `past_mcr`, a mesh error, a column about one surface
+or a derivative such as `Cnd(rudder)`. A run, a dry run and `volar check
+FILE.toml` say so on stderr (T3406), and the `--json` of the last two and
+Python's `volar.sweep_points` and `volar.check_sweep` have it as `idle_fast`:
+
+```text
+volar sweep: note: fast changes nothing here: run case 2 trims, so every point is trimmed exactly, and the sweep asks for no sensitivities
+```
+
 ### Section polars and wave drag
 
 With `polars` in `[sweep]` (T2992) every point is trimmed with section

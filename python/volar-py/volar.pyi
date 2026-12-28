@@ -626,6 +626,8 @@ class _SweepPoints(_SweepPointsBase, total=False):
     no_wake_lag: _NoWakeLag
     # Only when the base run case leaves out what the model gives.
     left_out: _SweepLeftOut
+    # Only when fast = true changes nothing in the sweep.
+    idle_fast: str
 
 # models: each point's .avl file, by its name in the folder.
 class _SweepModels(TypedDict):
@@ -826,6 +828,8 @@ class _CheckSweep(_CheckSweepBase, total=False):
     no_wake_lag: _NoWakeLag
     # Only when a passing sweep's base run case leaves out what the model gives.
     left_out: _SweepLeftOut
+    # Only when fast = true changes nothing in a passing sweep.
+    idle_fast: str
 
 class _DoubledSensitivity(TypedDict):
     step: float

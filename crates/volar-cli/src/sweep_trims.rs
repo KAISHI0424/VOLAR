@@ -146,6 +146,36 @@ pub fn left_out_json(sweep: &SweepFile, model: &Path, run: &Path) -> Option<serd
     Some(serde_json::json!({"line": line, "message": message}))
 }
 
+/// That `fast` changes nothing in this sweep (T3406), when `fast`
+/// (`--fast`, else the file's key) asks for it: every point goes through AVL's
+/// trim loop, since the base run case trims, or for section polars or an
+/// output column that needs it ([`volar_aero::sweep::exact_column`]), and
+/// there are no sensitivities, which alone would take the fast path. `None`
+/// where it does change something or is not asked for.
+#[must_use]
+pub fn idle_fast(
+    sweep: &SweepFile,
+    fast: Option<bool>,
+    model: &Path,
+    run: &Path,
+) -> Option<String> {
+    if !fast.or(sweep.fast).unwrap_or(false) || !sweep.sensitivities.is_empty() {
+        return None;
+    }
+    let case = sweep.case.unwrap_or(1);
+    let why = if !case_trims(model, run, case).is_empty() {
+        format!("run case {case} trims, so every point is trimmed exactly")
+    } else if sweep.polars.is_some() {
+        "with section polars every point is solved exactly".to_string()
+    } else {
+        let column = volar_aero::sweep::exact_column(sweep)?;
+        format!("the column {column} has every point solved exactly")
+    };
+    Some(format!(
+        "fast changes nothing here: {why}, and the sweep asks for no sensitivities"
+    ))
+}
+
 /// The refusals of [`every_refusal`] as lines of text (T3264): the names of
 /// every output column stand in the first message about an unknown one alone,
 /// since the others stand under it.

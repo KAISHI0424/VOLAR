@@ -1712,6 +1712,23 @@ pub fn trim_column(variable: &str) -> String {
 /// as `volar trim --polars --wave-drag --json` names it.
 pub const WAVE_DRAG_COLUMN: &str = "cdw";
 
+/// The first output column of `sweep` that has every point go through AVL's
+/// trim loop ([`sweep_file_csv_trimmed`]), also where the base run case trims
+/// nothing: a mode column, `past_mcr`, a mesh error, a derivative that
+/// [`OUTPUTS`] and [`DERIVATIVES`] leave out or a column about one surface.
+/// The fast path is then for the sensitivities alone (T3406).
+#[must_use]
+pub fn exact_column(sweep: &volar_io::sweep::SweepFile) -> Option<&str> {
+    let exact = |c: &&String| {
+        MODE_COLUMNS.contains(&c.as_str())
+            || *c == PAST_MCR
+            || MESH_ERRORS.contains(&c.as_str())
+            || whole_column(c).is_some()
+            || part_column(c).is_some()
+    };
+    sweep.columns.iter().find(exact).map(String::as_str)
+}
+
 /// The section polars [`sweep_file_csv_trimmed`] solves every point with
 /// (T2992).
 #[derive(Debug, Clone)]
@@ -4780,14 +4797,7 @@ fn run_parsed(
     };
     // T2680, T2828, T3259, T3277, T3280: and so do the critical Mach count, the
     // mesh errors, the columns about one surface and the other derivatives.
-    let with_exec = with_modes
-        || polars.is_some()
-        || sweep.columns.iter().any(|c| {
-            c == PAST_MCR
-                || MESH_ERRORS.contains(&c.as_str())
-                || whole_column(c).is_some()
-                || part_column(c).is_some()
-        });
+    let with_exec = polars.is_some() || exact_column(&sweep).is_some();
     let fast = fast.or(sweep.fast).unwrap_or(false);
     let trimmed = |progress: &mut dyn FnMut(usize, usize)| -> Result<String, RunSweepError> {
         let c = crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)

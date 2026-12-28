@@ -142,6 +142,10 @@ pub fn run(
         if let Some(note) = volar_geom::mesh::sweep_lag_note(&s, &model) {
             eprintln!("volar sweep: note: {note}");
         }
+        // T3406: a fast path that this sweep has no use for.
+        if let Some(note) = volar_cli::sweep_trims::idle_fast(&s, fast, &model, &run) {
+            eprintln!("volar sweep: note: {note}");
+        }
     }
     // The csv key (beside the sweep file) when no --output is given.
     let target: Option<PathBuf> = match output {
@@ -402,6 +406,10 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     if let Some(note) = volar_geom::mesh::sweep_lag_note(&sweep, &model) {
         eprintln!("volar check: note: {note}");
     }
+    // T3406: a `fast` key that the sweep has no use for.
+    if let Some(note) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
+        eprintln!("volar check: note: {note}");
+    }
     ExitCode::SUCCESS
 }
 
@@ -459,6 +467,9 @@ pub fn check_json(path: &Path) -> (String, bool) {
     }
     if let Some(n) = volar_cli::sweep_trims::left_out_json(&sweep, &model, &run) {
         v["left_out"] = n;
+    }
+    if let Some(n) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
+        v["idle_fast"] = n.into();
     }
     (format!("{v}\n"), true)
 }
@@ -615,6 +626,9 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         if let Some(n) = volar_cli::sweep_trims::left_out_json(&sweep, &model, &run) {
             v["left_out"] = n;
         }
+        if let Some(n) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
+            v["idle_fast"] = n.into();
+        }
         println!("{v}");
         return ExitCode::SUCCESS;
     }
@@ -661,6 +675,10 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     }
     // T2765: rate terms that find no wake lag in the model.
     if let Some(note) = volar_geom::mesh::sweep_lag_note(&sweep, &model) {
+        eprintln!("volar sweep: note: {note}");
+    }
+    // T3406: a `fast` key that the sweep has no use for.
+    if let Some(note) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
         eprintln!("volar sweep: note: {note}");
     }
     if let Some(g) = groups {

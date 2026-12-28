@@ -3322,6 +3322,19 @@ fn no_wake_lag_item(
     Ok(())
 }
 
+/// The sweep's `idle_fast` item (T3406), when its `fast` key changes nothing.
+fn idle_fast_item(
+    d: &Bound<'_, PyDict>,
+    sweep: &volar_io::sweep::SweepFile,
+    model: &std::path::Path,
+    run: &std::path::Path,
+) -> PyResult<()> {
+    if let Some(n) = volar_cli::sweep_trims::idle_fast(sweep, None, model, run) {
+        d.set_item("idle_fast", n)?;
+    }
+    Ok(())
+}
+
 /// The sweep's `left_out` item (T3324), when its base run case leaves out what
 /// the model gives, as the program's JSON has it.
 fn left_out_item(
@@ -3419,7 +3432,10 @@ fn mass<'py>(
 /// `component`, `surfaces`, the `lag_pairs` to give and the `message`) only
 /// when its `rate_terms` find no wake lag in the model, and `left_out` (a dict
 /// with the run file's `line` and the `message`) only when the base run case
-/// has no line for a value that the model gives and the sweep does not set.
+/// has no line for a value that the model gives and the sweep does not set,
+/// and `idle_fast` (a sentence) only when the file has `fast = true` and
+/// nothing to use it for: every point is trimmed or solved exactly, and there
+/// are no sensitivities.
 /// Never raises for a refused file; the dict says why.
 #[pyfunction]
 fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, PyDict>> {
@@ -3482,6 +3498,7 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
             levels_item(py, &d, &s)?;
             no_wake_lag_item(py, &d, &s, &model)?;
             left_out_item(&d, &s, &model, &run)?;
+            idle_fast_item(&d, &s, &model, &run)?;
         }
         Err(message) => {
             d.set_item("status", "error")?;
@@ -3928,8 +3945,8 @@ fn sweep<'py>(
 /// with `category` and `class`) only when `[output]` has `hq_category`
 /// and `hq_class`, and `derived` (a dict with `paths` and `points`, a
 /// float64 array with one row per point and one column per path) only when
-/// the sweep has `[[derived]]` tables, and `no_wake_lag` and `left_out` as
-/// `volar.check_sweep` gives them.
+/// the sweep has `[[derived]]` tables, and `no_wake_lag`, `left_out` and
+/// `idle_fast` as `volar.check_sweep` gives them.
 /// Raises ValueError with
 /// `volar sweep`'s message for a sweep it would refuse before solving
 /// (a path, column or run case the model does not have, and also a `[[derived]]` expression that divides by zero at a point,
@@ -4011,6 +4028,7 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
     levels_item(py, &d, &sweep)?;
     no_wake_lag_item(py, &d, &sweep, &model)?;
     left_out_item(&d, &sweep, &model, &run)?;
+    idle_fast_item(&d, &sweep, &model, &run)?;
     Ok(d)
 }
 
