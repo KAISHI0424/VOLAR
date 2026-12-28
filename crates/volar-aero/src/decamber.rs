@@ -915,17 +915,32 @@ fn newton(
     })
 }
 
+/// A section has stalled once its lift is this much of the largest so far
+/// below it (T3459). Less is a wiggle on the way up.
+const STALL_DROP: f64 = 0.05;
+
 /// The angle (degrees) of a polar set's largest lift: where the section
-/// stalls (T1037). The first such row when several share the largest.
+/// stalls (T1037). The first such row when several share the largest. In a
+/// polar that goes on far past stall the lift rises again to 45 degrees, as
+/// a flat plate's, and may pass the section's own peak: the largest lift is
+/// the one before the first fall of a twentieth above the zero-lift angle
+/// (T3459).
 ///
 /// # Panics
 /// If the set has no rows.
 #[must_use]
 pub fn stall_alpha(set: &volar_io::polar::PolarSet) -> f64 {
-    let mut k = 0;
-    for i in 1..set.cl.len() {
-        if set.cl[i] > set.cl[k] {
+    let from = LiftCurve::from_set(set).map_or(0, |c| {
+        let zero = c.zero_lift.to_degrees();
+        // No row above the zero: the whole table.
+        set.alpha.iter().position(|&a| a > zero).unwrap_or(0)
+    });
+    let mut k = from;
+    for (i, &cl) in set.cl.iter().enumerate().skip(from) {
+        if cl > set.cl[k] {
             k = i;
+        } else if cl < set.cl[k] * (1.0 - STALL_DROP) && set.cl[k] > 0.0 {
+            break;
         }
     }
     set.alpha[k]

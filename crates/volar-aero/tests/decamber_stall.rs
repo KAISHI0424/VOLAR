@@ -115,6 +115,23 @@ fn rectangular_wing_stalls_at_the_root() {
     assert!(at <= amax, "onset {at} before CLmax {amax}");
 }
 
+/// T3459: the polar goes on to 90 deg, and its flat plate's lift at 45 deg
+/// (1.3) is above its own peak (1.25). The wing stalls as before.
+#[test]
+fn a_polar_to_90_degrees_stalls_the_wing_at_its_own_peak() {
+    let mut long = stalling();
+    for a in [45.0_f64, 50.0, 60.0, 70.0, 80.0, 90.0] {
+        long.alpha.push(a);
+        long.cl.push(1.3 * (2.0 * a).to_radians().sin());
+        long.cd.push(0.01);
+        long.cm.push(0.0);
+    }
+    assert!(long.cl.iter().any(|&c| c > 1.25));
+    assert_eq!(stall_alpha(&long), 14.0);
+    let text = avl(0.0, 1.0);
+    assert_eq!(sweep(&text, long), sweep(&text, stalling()));
+}
+
 #[test]
 fn tapered_wing_stalls_further_out() {
     // Taper 0.3 with the quarter-chord line straight: the tip's leading

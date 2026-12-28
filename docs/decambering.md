@@ -24,7 +24,7 @@ With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) 
 
 - `cl` is the strip's lift coefficient after decambering. It lies on its section's polar at `alpha_eff`.
 - `alpha_eff` is the angle the section sees, in degrees: the lattice's angle less the decambering.
-- `alpha_stall` is the angle of the polar's largest lift.
+- `alpha_stall` is the angle of the polar's largest lift. In a polar that goes on far past stall it is the largest before the lift first falls by a twentieth: a flat plate's lift near 45 degrees can be above the section's own peak.
 - `margin` is `alpha_stall` less `alpha_eff`. Below zero the strip has `stalled`.
 - A strip without a section polar shows `no polar` and keeps the lattice's lift.
 - The last line has the airplane's lift and profile drag from the strips. Both are explained below, and `--json` has each strip's `cd`.
