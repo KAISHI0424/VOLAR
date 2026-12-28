@@ -403,7 +403,9 @@ the dict `volar sweep FILE --sensitivities PATH,... --json` prints: how the
 outputs of the sweep file's base run case change with model paths (one, a
 list, `"all"`, or `"shape"` for those that change the airplane's shape),
 each derivative with an error bound (docs/sweep.md, "Sensitivities"). `tol`, `columns`, `sort` and `top` are the options of
-those names, and `fast=False` is `--exact`.
+those names, and `fast=False` is `--exact`. `doubled=True` adds to each path
+`doubled`, the same numbers at twice the model's vortex counts: where the two
+differ much, they are the mesh's more than the airplane's.
 For example, the plane sample's short period with its MIL-F-8785C level:
 
 ```python

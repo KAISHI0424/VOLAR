@@ -65,7 +65,8 @@ New options:
   `g1` for the file's first.
 - `volar.sensitivities`: a large airplane's many dimensions take a quarter of
   the time or less, equal to round-off; `fast=False` solves each exactly, and
-  the dict's `fast` says which.
+  the dict's `fast` says which. `doubled=True` gives each one also at twice the
+  vortex counts, which tells the mesh's part from the shape's.
 - `volar.sweep_best`: `between=True` also gives the point between the rows, on
   the parabola through the best one and the two beside it.
 - `volar.check_sweep` and `volar.sweep_points` have `left_out` when the base run

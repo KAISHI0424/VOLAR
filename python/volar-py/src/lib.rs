@@ -2873,10 +2873,12 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Paths {
 /// for bit as `volar solve` does, where a path that moves few of the
 /// vortices is otherwise solved from the unedited model's factors (equal to
 /// round-off; without `fast` the file's own key counts); the dict's `fast`
-/// says which. Raises ValueError when the file, a path or
+/// says which. `doubled=True` adds to each path `doubled`, its numbers at
+/// twice the model's vortex counts: where the two differ much, they are the
+/// mesh's more than the airplane's. Raises ValueError when the file, a path or
 /// an output's name is refused (the message `volar sweep` prints).
 #[pyfunction]
-#[pyo3(signature = (path, paths, *, tol = None, columns = None, sort = None, top = None, fast = None))]
+#[pyo3(signature = (path, paths, *, tol = None, columns = None, sort = None, top = None, fast = None, doubled = false))]
 #[allow(clippy::too_many_arguments)]
 fn sensitivities<'py>(
     py: Python<'py>,
@@ -2887,6 +2889,7 @@ fn sensitivities<'py>(
     sort: Option<String>,
     top: Option<usize>,
     fast: Option<bool>,
+    doubled: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::sensitivities::{Options, Refused, table, table_json};
     let refused = |m: &str| Err(PyValueError::new_err(m.to_string()));
@@ -2909,7 +2912,7 @@ fn sensitivities<'py>(
         sort,
         top,
         fast,
-        doubled: false,
+        doubled,
     };
     let text = py
         .detach(|| table(&path, &paths, &options).map(|t| table_json(&path, &t).to_string()))

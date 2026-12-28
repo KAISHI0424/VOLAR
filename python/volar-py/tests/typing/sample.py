@@ -85,6 +85,9 @@ def main(folder: pathlib.Path) -> None:
     print(reached["rows"][0]["row"], crossed["value"], [u["at"] for u in reached["unreached"]])
     strongest = volar.sensitivities(sweep_file, "all", sort="CD", top=5)
     volar.sensitivities(sweep_file, ["Sref"], tol=1e-3, columns=["CL"], fast=False)
+    finer = volar.sensitivities(sweep_file, "Sref", doubled=True)["paths"][0].get("doubled")
+    if finer is not None and finer["derivatives"] is not None:
+        print(finer["step"], finer["derivatives"]["CL"], finer["error"])
     for dim in strongest["paths"]:
         if dim["derivatives"] is not None:
             slope: Optional[float] = dim["derivatives"]["CD"]

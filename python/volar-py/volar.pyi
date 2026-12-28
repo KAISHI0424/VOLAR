@@ -827,7 +827,18 @@ class _CheckSweep(_CheckSweepBase, total=False):
     # Only when a passing sweep's base run case leaves out what the model gives.
     left_out: _SweepLeftOut
 
-class _PathSensitivity(TypedDict):
+class _DoubledSensitivity(TypedDict):
+    step: float
+    derivatives: Optional[dict[str, Optional[float]]]
+    bounds: Optional[dict[str, Optional[float]]]
+    relative_error: Optional[float]
+    error: Optional[str]
+
+class _DoubledKey(TypedDict, total=False):
+    # Only with doubled=True.
+    doubled: _DoubledSensitivity
+
+class _PathSensitivity(_DoubledKey):
     path: str
     value: float
     step: float
@@ -2032,6 +2043,7 @@ def sensitivities(
     sort: Optional[str] = None,
     top: Optional[int] = None,
     fast: Optional[bool] = None,
+    doubled: bool = False,
 ) -> _Sensitivities: ...
 def strip_polars(
     path: _Path,

@@ -4700,6 +4700,35 @@ def test_sensitivities_equal_the_programs_json(tmp_path):
     assert volar.sensitivities(direct, "Sref") == volar.sensitivities(direct, ["Sref"])
 
 
+def test_sensitivities_at_twice_the_vortex_counts(tmp_path):
+    direct = ROOT / "tests" / "data" / "sweepfile" / "sweep.toml"
+    trimmed = plane_sweep(tmp_path)
+    for sweep, paths, more, args in [
+        (direct, ["Sref", "Horizontal tail.angle"], {}, []),
+        (trimmed, ["WING.angle"], {"columns": ["CD"], "fast": False}, ["--columns=CD", "--exact"]),
+    ]:
+        both = volar.sensitivities(sweep, paths, doubled=True, **more)
+        assert both == cli_sensitivities(sweep, ",".join(paths), "--doubled", *args)
+        own = volar.sensitivities(sweep, paths, doubled=False, **more)
+        assert own == volar.sensitivities(sweep, paths, **more)
+        for a, b in zip(own["paths"], both["paths"]):
+            finer = b.pop("doubled")
+            assert a == b
+            assert set(finer["derivatives"]) == set(both["columns"])
+            assert finer["derivatives"] != a["derivatives"] and finer["error"] is None
+    # Too many vortices along the chord to double: the program's message.
+    model = tmp_path / "w.avl"
+    model.write_text(
+        "W\n0\n0 0 0\n4 1 4\n0 0 0\nSURFACE\nW\n26 1 4 0\nSECTION\n0 0 0 1 0\nSECTION\n0 4 0 1 0\n"
+    )
+    sweep = tmp_path / "w.toml"
+    sweep.write_text('[sweep]\nmodel = "w.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n')
+    assert volar.sensitivities(sweep, "Sref")["paths"][0]["error"] is None
+    why = "surface 'W': twice its Nchordwise is 52, over AVL's 50$"
+    with pytest.raises(ValueError, match=why):
+        volar.sensitivities(sweep, "Sref", doubled=True)
+
+
 def test_sensitivities_of_a_path_that_fails(tmp_path):
     for name in ["sub.avl", "sub.run", "sub.dat", "sweep.toml"]:
         (tmp_path / name).write_bytes((ROOT / "tests" / "data" / "sweepfile" / name).read_bytes())
@@ -4750,9 +4779,15 @@ def test_sensitivities_stubs_follow_the_schema(tmp_path):
     )
     dicts = _stub_dicts()
     row = schema["properties"]["paths"]["items"]
-    for part, name in [(schema, "_Sensitivities"), (row, "_PathSensitivity")]:
+    finer = row["properties"]["doubled"]
+    for part, name, more in [
+        (schema, "_Sensitivities", set()),
+        (row, "_PathSensitivity", {"doubled"}),
+        (finer, "_DoubledSensitivity", set()),
+    ]:
         req, opt, _ = dicts[name]
-        assert req == set(part["required"]) == set(part["properties"]) and not opt, name
+        assert req == set(part["required"]), name
+        assert opt == set(part["properties"]) - req == more, name
     got = volar.sensitivities(plane_sweep(tmp_path), "Sref")
     assert set(got) == dicts["_Sensitivities"][0]
     assert set(got["paths"][0]) == dicts["_PathSensitivity"][0]
