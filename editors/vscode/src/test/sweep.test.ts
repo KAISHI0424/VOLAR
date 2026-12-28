@@ -717,7 +717,7 @@ suite("sweep editor", () => {
       return r;
     };
     const sorted = (r: Awaited<ReturnType<typeof press>>, column: string) => {
-      assert.strictEqual(r.caption, `${column} in run case 1 changes most with these:`);
+      assert.strictEqual(r.caption, `${column} in run case 1 changes most with these (solved fast, equal to round-off):`);
       assert.strictEqual(r.columns[0], column);
       assert.deepStrictEqual(r.failed, []);
       const sizes = r.dimensions.map((d) => Math.abs(d.changes[0] ?? -1));
@@ -748,7 +748,7 @@ suite("sweep editor", () => {
     const [, value0, change0, slope0] = lines[1].split("\t").map(Number);
     assert.ok(Math.abs(change0 - 0.01 * value0 * slope0) <= 1e-12 * Math.abs(change0), lines[1]);
     const marked = await copied("markdown-strongest");
-    assert.strictEqual(marked[0], "### CL in run case 1 changes most with these");
+    assert.strictEqual(marked[0], "### CL in run case 1 changes most with these (solved fast, equal to round-off)");
     assert.strictEqual(marked.length, dimensions.length + 4);
     // Another output sorts the same answer, without a run.
     const byMoment = await press({ column: "Cm" });

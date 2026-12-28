@@ -15,7 +15,9 @@
 //! - the AIC matrix after the fin moves (T1605: `update_aic` on the fin's
 //!   rows and columns) against a full `normalwash_aic`;
 //! - a setup after a hinge line moves (T3039: `Prepared::with_moved` with the
-//!   first setup's matrices and factors) against a fresh one.
+//!   first setup's matrices and factors) against a fresh one;
+//! - the sensitivities to 16 dimensions of the tail (T3387:
+//!   `geomsens::trimmed_sensitivities` fast) against the exact ones.
 //!
 //! It prints the timings and the ratios, and exits with status 1 when a
 //! ratio passes its limit in `tools/bench/budget.txt`. Ratios of timings
@@ -528,6 +530,35 @@ mod run {
                 chain, fresh
             );
             ratios.insert(format!("{name}.moved_sweep_vs_fresh"), chain / fresh);
+            // T3387: the trimmed sensitivities to 16 dimensions of the
+            // tail, from the base setup's factors over each side's own.
+            let (n, header) = (case.avl.control_names().len(), &case.avl.header);
+            let trimmed = volar_aero::exec::case_constraints(&case.run, header, n, 0).unwrap();
+            let paths: Vec<_> = [
+                "Stab.section2",
+                "Stab.section3",
+                "Fin.section1",
+                "Fin.section2",
+            ]
+            .iter()
+            .flat_map(|s| ["xle", "yle", "zle", "chord"].map(|k| (format!("{s}.{k}"), None)))
+            .collect();
+            let time = |fast: bool| {
+                best(1, || {
+                    let tol = Some(1e-6);
+                    let s = volar_aero::geomsens::trimmed_sensitivities(
+                        &case.avl, &dir, latin1, &trimmed, &d, &paths, tol, axes, fast,
+                    )
+                    .unwrap();
+                    assert!(s.iter().all(|s| s.derivatives.is_ok()));
+                    if fast {
+                        std::thread::sleep(slowdown * 64);
+                    }
+                })
+            };
+            let (quick, exact) = (time(true), time(false));
+            println!("{name}: 16 sensitivities {quick:.2} s fast, {exact:.2} s exact");
+            ratios.insert(format!("{name}.sensitivities_vs_exact"), quick / exact);
         }
         ratios.insert(format!("{name}.fast_vs_exact"), fast / exact);
         ratios.insert(format!("{name}.setup_with_fast"), setup_on / setup_off);
@@ -590,9 +621,10 @@ mod tests {
         )
         .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 20);
+        assert_eq!(b.len(), 21);
         assert!(b.contains_key("bd.grid_vs_fresh"));
         assert!(b.contains_key("b737.moved_sweep_vs_fresh"));
+        assert!(b.contains_key("b737.sensitivities_vs_exact"));
         assert!(b.contains_key("b737.unit_solutions_vs_lu"));
         assert!(b.contains_key("b737.strip_camber_vs_setup"));
         assert!(b.contains_key("b737.follow_vs_exact"));

@@ -96,9 +96,21 @@ fn a_direct_case_gives_the_estimated_sensitivities() {
         .chain(&DERIVATIVES)
         .map(|c| (*c).to_string())
         .collect();
-    for (tol, extra) in [(1e-6, None), (1e-2, Some("--tol=0.01"))] {
+    // T3387: fast unless `--exact` or the file says otherwise.
+    let text = std::fs::read_to_string(d.join("sweep.toml")).unwrap();
+    assert!(!text.contains("fast"));
+    let slow = text.replacen("[sweep]", "[sweep]\nfast = false", 1);
+    std::fs::write(d.join("slow.toml"), slow).unwrap();
+    let mut texts = Vec::new();
+    for (file, tol, extra, fast) in [
+        ("sweep.toml", 1e-6, &[][..], true),
+        ("sweep.toml", 1e-2, &["--tol=0.01"], true),
+        ("sweep.toml", 1e-6, &["--exact"], false),
+        ("slow.toml", 1e-6, &[], false),
+        ("slow.toml", 1e-6, &["--fast"], true),
+    ] {
         let list = paths.join(",");
-        let mut args = vec!["sweep", "sweep.toml", "--sensitivities", &list];
+        let mut args = vec!["sweep", file, "--sensitivities", &list];
         args.extend(extra);
         let out = volar(&d, &args);
         assert_eq!(out.status.code(), Some(0));
@@ -114,7 +126,7 @@ fn a_direct_case_gives_the_estimated_sensitivities() {
             &paths.clone().map(|p| (p, None)),
             tol,
             AxisOptions::default(),
-            false,
+            fast,
         )
         .unwrap();
         assert_eq!(rows.len(), 2);
@@ -123,7 +135,12 @@ fn a_direct_case_gives_the_estimated_sensitivities() {
             let v = s.derivatives.as_ref().unwrap();
             check(row, &s.path, s.value, s.step, v, &e.error);
         }
+        texts.push(out.stdout);
+        args.push("--json");
+        let v: serde_json::Value = serde_json::from_slice(&volar(&d, &args).stdout).unwrap();
+        assert_eq!(v["fast"], fast, "{args:?}");
     }
+    assert!(texts[0] == texts[4] && texts[2] == texts[3] && texts[0] != texts[2]);
     // Given twice, and into a file, which is not replaced without --force.
     let once = volar(&d, &["sweep", "sweep.toml", "--sensitivities", "Sref,Cref"]);
     let twice = [
@@ -151,38 +168,39 @@ fn a_trimmed_case_is_trimmed_again_on_each_side() {
     let case = volar_io::case::load(&d.join("plane.avl")).unwrap();
     let controls = case.avl.control_names();
     let c = case_constraints(&case.run, &case.avl.header, controls.len(), 0).unwrap();
-    let out = volar(
-        &d,
-        &["sweep", "plane.toml", "--sensitivities", "STAB.angle", "-q"],
-    );
-    assert_eq!(out.status.code(), Some(0));
-    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
-    let (head, rows) = table(&out);
     let columns = trimmed_columns(&c, &controls);
-    assert_eq!(head, header(&columns));
-    assert!(head.contains(&"d(trim(elevator))".to_string()));
-    let want = trimmed_sensitivities(
-        &case.avl,
-        &d,
-        false,
-        &c,
-        &[],
-        &[("STAB.angle".to_string(), None)],
-        Some(1e-6),
-        AxisOptions::default(),
-        false,
-    )
-    .unwrap();
-    assert_eq!((rows.len(), want.len()), (1, 1));
-    let v = want[0].derivatives.as_ref().unwrap();
-    check(
-        &rows[0],
-        "STAB.angle",
-        want[0].value,
-        want[0].step,
-        v,
-        &want[0].error,
-    );
+    for fast in [true, false] {
+        let mut args = vec!["sweep", "plane.toml", "--sensitivities", "STAB.angle", "-q"];
+        args.extend((!fast).then_some("--exact"));
+        let out = volar(&d, &args);
+        assert_eq!(out.status.code(), Some(0));
+        assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+        let (head, rows) = table(&out);
+        assert_eq!(head, header(&columns));
+        assert!(head.contains(&"d(trim(elevator))".to_string()));
+        let want = trimmed_sensitivities(
+            &case.avl,
+            &d,
+            false,
+            &c,
+            &[],
+            &[("STAB.angle".to_string(), None)],
+            Some(1e-6),
+            AxisOptions::default(),
+            fast,
+        )
+        .unwrap();
+        assert_eq!((rows.len(), want.len()), (1, 1));
+        let v = want[0].derivatives.as_ref().unwrap();
+        check(
+            &rows[0],
+            "STAB.angle",
+            want[0].value,
+            want[0].step,
+            v,
+            &want[0].error,
+        );
+    }
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -224,7 +242,7 @@ fn the_files_steps_and_tolerance_count() {
         let (_, rows) = table(&out);
         let axes = AxisOptions::default();
         let want =
-            estimated_sensitivities(&case.avl, &d, false, &base, &[], &paths, tol, axes, false)
+            estimated_sensitivities(&case.avl, &d, false, &base, &[], &paths, tol, axes, true)
                 .unwrap();
         assert_eq!(rows.len(), 3);
         for (row, e) in rows.iter().zip(&want) {

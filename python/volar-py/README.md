@@ -399,7 +399,7 @@ the dict `volar sweep FILE --sensitivities PATH,... --json` prints: how the
 outputs of the sweep file's base run case change with model paths (one, a
 list, `"all"`, or `"shape"` for those that change the airplane's shape),
 each derivative with an error bound (docs/sweep.md, "Sensitivities"). `tol`, `columns`, `sort` and `top` are the options of
-those names.
+those names, and `fast=False` is `--exact`.
 For example, the plane sample's short period with its MIL-F-8785C level:
 
 ```python

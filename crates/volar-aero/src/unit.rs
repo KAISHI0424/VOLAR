@@ -346,6 +346,22 @@ fn residuals(aic: &Aic, rhs: &[Vec<f64>], x: &[Vec<f64>]) -> Vec<Vec<f64>> {
     solved.into_iter().flatten().collect()
 }
 
+/// [`residuals`] through the matrix library's products (T3387), equal to
+/// rounding: b737's in a third of the time.
+fn residuals_blocked(aic: &Aic, rhs: &[Vec<f64>], x: &[Vec<f64>]) -> Vec<Vec<f64>> {
+    use rayon::prelude::*;
+    let n = aic.n;
+    let x = faer::Mat::<f64>::from_fn(n, x.len(), |i, k| x[k][i]);
+    let blocks: Vec<faer::Mat<f64>> = (aic.matrix.par_chunks((64 * n).max(1)))
+        .map(|rows| crate::velsum::product(rows, n, x.as_ref()))
+        .collect();
+    let of = |k: usize| {
+        let ax = (blocks.iter()).flat_map(move |b| (0..b.nrows()).map(move |i| b[(i, k)]));
+        rhs[k].iter().zip(ax).map(|(b, ax)| b - ax).collect()
+    };
+    (0..rhs.len()).map(of).collect()
+}
+
 /// [`all_unit_solutions`] solved through a [`crate::linsolve::BorderedSolve`]
 /// of `aic` (T1608, the fast setup of a moved surface), each right-hand
 /// side with one step of iterative refinement against `aic` as
@@ -366,7 +382,7 @@ pub fn all_unit_solutions_bordered(
     // iterative refinement against `aic`, also blocked.
     let mut x = rhs.clone();
     solver.solve_many_in_place(&mut x)?;
-    let mut r = residuals(aic, &rhs, &x);
+    let mut r = residuals_blocked(aic, &rhs, &x);
     solver.solve_many_in_place(&mut r)?;
     for (x, d) in x.iter_mut().zip(&r) {
         for (g, d) in x.iter_mut().zip(d) {

@@ -4684,6 +4684,18 @@ def test_sensitivities_equal_the_programs_json(tmp_path):
     assert got == cli_sensitivities(trimmed, "Sref,Cref")
     assert got["case"] == 1
     assert "trim(alpha)" in got["columns"]
+    # T3387: fast unless it is asked not to be, by the keyword or the file.
+    surface = next(p["path"] for p in shape["paths"] if p["path"].endswith(".section2.chord"))
+    for sweep, path in [(direct, surface), (trimmed, "STAB.section2.chord")]:
+        fast = volar.sensitivities(sweep, path)
+        exact = volar.sensitivities(sweep, path, fast=False)
+        assert fast == volar.sensitivities(sweep, path, fast=True) == cli_sensitivities(sweep, path)
+        assert exact == cli_sensitivities(sweep, path, "--exact")
+        assert (fast["fast"], exact["fast"]) == (True, False)
+        (a,), (b,) = fast["paths"], exact["paths"]
+        assert a["derivatives"] != b["derivatives"]
+        for name, x in a["derivatives"].items():
+            assert abs(x - b["derivatives"][name]) <= a["bounds"][name] + b["bounds"][name], name
     # One path as a string is the list of it.
     assert volar.sensitivities(direct, "Sref") == volar.sensitivities(direct, ["Sref"])
 

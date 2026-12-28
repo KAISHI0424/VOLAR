@@ -2376,8 +2376,11 @@ pub enum Command {
         /// derivative and its error bound. A case that trims is trimmed
         /// again on each side, and its trimmed variables follow. The word
         /// all takes every path of the model, and shape those that change
-        /// the airplane's shape (not the references, spacings or gains)
-        #[arg(long, value_name = "PATH,...", value_delimiter = ',', conflicts_with_all = ["summary", "dry_run", "rerun_failed", "failed_parameters", "fast", "exact", "progress", "parquet", "no_summary"])]
+        /// the airplane's shape (not the references, spacings or gains).
+        /// A path that moves few of the vortices is solved from the
+        /// unedited model's factors, equal to round-off; --exact, or
+        /// fast = false in the file, solves every one anew
+        #[arg(long, value_name = "PATH,...", value_delimiter = ',', conflicts_with_all = ["summary", "dry_run", "rerun_failed", "failed_parameters", "progress", "parquet", "no_summary"])]
         sensitivities: Vec<String>,
         /// With --sensitivities: halve each path's step until every error
         /// bound is within this fraction of its output (at most 8 times);

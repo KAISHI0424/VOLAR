@@ -2655,6 +2655,7 @@ test("T2643: the sensitivities sorted by an output, and the parameter each becom
   });
   const json = {
     case: 2,
+    fast: true,
     columns: ["Cm", "CL", "e", "CY"],
     paths: [
       path("D", 1, null, 0.02),
@@ -2668,7 +2669,10 @@ test("T2643: the sensitivities sorted by an output, and the parameter each becom
   const own = { ...sweep("factorial", list).sweep, columns: ["CL", "CD", "Cm"].map((name) => ({ name })) };
   const rowsBy = (column: string, a: unknown) => {
     const got = f.strongestRows({ json }, a, column);
-    assert.strictEqual(got.caption, `${column} in run case 2 changes most with these:`);
+    const starts = `${column} in run case 2 changes most with these`;
+    assert.strictEqual(got.caption, `${starts} (solved fast, equal to round-off):`);
+    const exact = f.strongestRows({ json: { ...json, fast: false } }, a, column);
+    assert.deepStrictEqual(exact, { ...got, caption: `${starts} (each solved exactly):` });
     assert.deepStrictEqual(got.failed, [{ path: "E", error: "no" }]);
     const changes = (r: (typeof got.rows)[number]) =>
       r.changes.map((c) => (c === null ? null : Number(c.toPrecision(12))));

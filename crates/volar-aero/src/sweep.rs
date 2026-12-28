@@ -4407,7 +4407,8 @@ pub const SHAPE_PATHS: &str = "shape";
 /// [`volar_io::avl::model_paths`]' order (T2609), and [`SHAPE_PATHS`] for
 /// those that change the airplane's shape (T2642). The header values a run
 /// case of a run file holds its own of are refused, and [`ALL_PATHS`]
-/// leaves them out (T3244, [`volar_io::sweep::held_sensitivity`]).
+/// leaves them out (T3244, [`volar_io::sweep::held_sensitivity`]). `fast`
+/// is [`crate::geomsens::sensitivities`]' (T3387).
 ///
 /// # Errors
 /// As [`run_sweep_file`]; [`RunSweepError::Sensitivity`] for a path the
@@ -4417,6 +4418,7 @@ pub fn base_sensitivities(
     paths: &[String],
     tol: Option<f64>,
     axes: AxisOptions,
+    fast: bool,
 ) -> Result<(Vec<String>, Vec<crate::geomsens::TrimmedSensitivity>), RunSweepError> {
     use crate::geomsens::{
         TrimmedSensitivity, estimated_sensitivities, trimmed_columns, trimmed_sensitivities,
@@ -4469,7 +4471,7 @@ pub fn base_sensitivities(
     match crate::exec::case_values(&case.run, &case.avl.header, controls.len(), ir - 1) {
         Ok(base) => {
             let all = estimated_sensitivities(
-                &case.avl, model_dir, latin1, &base, &deldes, &paths, tol, axes, false,
+                &case.avl, model_dir, latin1, &base, &deldes, &paths, tol, axes, fast,
             )
             .map_err(RunSweepError::Sensitivity)?;
             let columns = OUTPUTS.iter().chain(&DERIVATIVES);
@@ -4501,7 +4503,7 @@ pub fn base_sensitivities(
                 &paths,
                 Some(tol),
                 axes,
-                false,
+                fast,
             )
             .map_err(RunSweepError::Sensitivity)?;
             Ok((trimmed_columns(&c, &controls), rows))

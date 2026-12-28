@@ -1214,13 +1214,14 @@ file's base run case change with model paths (docs/sweep.md,
 `tests/data/sweepfile` sweep and `Sref`:
 
 ```json
-{"case":1,"columns":["Alpha","CL",...],"paths":[{"bounds":{"Alpha":...},"derivatives":{"Alpha":...},"error":null,"path":"Sref","relative_error":...,"step":...,"value":...}]}
+{"case":1,"columns":["Alpha","CL",...],"fast":true,"paths":[{"bounds":{"Alpha":...},"derivatives":{"Alpha":...},"error":null,"path":"Sref","relative_error":...,"step":...,"value":...}]}
 ```
 
 | Key | Type | Meaning |
 |-----|------|---------|
 | `case` | integer | The base run case, from 1 |
 | `columns` | array | The outputs' names in the CSV's order; a case that trims ends them with its trimmed variables |
+| `fast` | boolean | Whether a path that moves few of the vortices was solved from the unedited model's factors: `false` with `--exact`, or with `fast = false` in the file and no `--fast` (T3387) |
 | `paths` | array | One object per path, in the order given, or with `--sort` the strongest first |
 
 Each path has `path`, its `value` in the model and the `step` used, then

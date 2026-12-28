@@ -132,8 +132,7 @@ impl Near {
     }
 
     /// The setup of `mesh`, meshed from an edited `file`: bit for bit a new
-    /// one's, or with the fast setups equal to rounding where the edit
-    /// leaves half of the vortices or more. `last` is the path's last side,
+    /// one's, or with the fast setups equal to rounding. `last` is the path's last side,
     /// if any.
     fn setup(
         &self,
@@ -152,9 +151,10 @@ impl Near {
 
     /// The unedited matrix's factors without the vortices of `mesh` that
     /// moved, and those of `last` (T3386: a section's shift rounds a few
-    /// vortices beside it in one side and not in the next): `None` without the fast setups, when nothing moved (the whole
-    /// matrix's factors serve) or when more than half did (new factors cost
-    /// no more).
+    /// vortices beside it in one side and not in the next): `None` without
+    /// the fast setups. When nothing moved they are the whole matrix's
+    /// factors; when more than half did there are none, and each side
+    /// factors its own matrix for no more time.
     fn border(&self, mesh: &Mesh, last: Option<&Mesh>) -> Option<Arc<BorderedLu>> {
         let borders = self.borders.as_ref()?;
         let mut moved = crate::aic::changed_vortices(&self.mesh, mesh)?;
@@ -163,8 +163,8 @@ impl Near {
             moved.sort_unstable();
             moved.dedup();
         }
-        if moved.is_empty() || 2 * moved.len() > mesh.vortices.len() {
-            return None;
+        if 2 * moved.len() > mesh.vortices.len() {
+            moved = (0..mesh.vortices.len()).collect();
         }
         let recent = |b: &mut VecDeque<Arc<BorderedLu>>| {
             let k = b.iter().position(|b| b.moving() == moved)?;
@@ -424,8 +424,8 @@ impl From<Differences> for Sensitivity {
 /// header's `Mach`, `Xref`, `Yref`, `Zref` and `CDp` move the state's own
 /// Mach number, reference point and baseline drag (T3244). With `fast`, a
 /// path that moves at most half of the vortices takes its sides from the
-/// factors of `file`'s own matrix (T3386): equal to rounding, not bit for
-/// bit.
+/// factors of `file`'s own matrix (T3386), and every path's solves are
+/// blocked: equal to rounding, not bit for bit.
 ///
 /// # Errors
 /// The first path that names no value of `file`
@@ -625,6 +625,7 @@ fn trimmed_outputs_near(
     let t = match &setup {
         Some(s) => {
             let trim = if fast {
+                s.build_unit_velocities_blocked();
                 crate::exec::exec_fast_with_setup
             } else {
                 crate::exec::exec_with_setup

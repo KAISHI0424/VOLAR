@@ -88,6 +88,17 @@ What the table shows:
   model from the unedited one's setup. Every dimension of the shape, 4 cores:
   vanilla 4.5 s before and 2.3 s after, bd 10.1 and 5.8, supra 51 and 25;
   two of b737's 4.0 and 2.4.
+- **Shape sensitivities from the base factors** (T3386, T3387, 2026-12-27):
+  a dimension that moves at most half of the vortices takes its sides from
+  the factors of the unedited model's matrix (`BorderedLu`), and a path's
+  later sides change the matrices of the one before instead of copying the
+  model's; equal to rounding, and `volar sweep --sensitivities ... --exact`
+  solves each side anew. The solves
+  and the unit solutions' velocities go through the matrix library's
+  products, eight b737 rows at a time, and only at the bound legs, where the
+  forces need them. b737's 350 shape dimensions at its trimmed first run
+  case, 4 cores: 57 s, and 3 min 39 s with `--exact`
+  (`sensitivities_vs_exact` in the budget).
 - **An exact state** (T3040, 2026-12-25): `velsum` sums the velocities of the
   state's circulation and its slopes (seven and one per control and design
   variable) eight at a time too, in AVL's order: 45 ms before and 15 ms

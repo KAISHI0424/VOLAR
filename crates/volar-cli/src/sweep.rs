@@ -20,7 +20,8 @@ use volar_cli::sweep_best::{
 /// `volar sweep FILE --sensitivities PATH,...` (T1558): the base case's
 /// sensitivities (`volar_cli::sensitivities::table`), only the
 /// columns `wanted` when there are any (T2609), the `top` strongest rows by
-/// the column `sort` when it is given (T2613), as CSV to
+/// the column `sort` when it is given (T2613), solved as `fast` says
+/// (T3387, [`Options::fast`]), as CSV to
 /// `output` (an existing file refused unless `force`) or stdout; with
 /// `json` (T2604) as one JSON object, and nothing on stderr for a file and
 /// paths that are not refused. Exit
@@ -30,7 +31,7 @@ pub fn sensitivities(
     path: &Path,
     (paths, wanted): (&[String], &[String]),
     (sort, top): (Option<&str>, Option<usize>),
-    tol: Option<f64>,
+    (tol, fast): (Option<f64>, Option<bool>),
     (output, force): (Option<&Path>, bool),
     (quiet, json): (bool, bool),
 ) -> ExitCode {
@@ -52,6 +53,7 @@ pub fn sensitivities(
         columns: wanted.to_vec(),
         sort: sort.map(str::to_string),
         top,
+        fast,
     };
     let table = match table(path, paths, &wanted) {
         Ok(t) => t,

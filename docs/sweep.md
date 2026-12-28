@@ -915,7 +915,8 @@ With `fast` (T3386) the three functions take the sides of a dimension that
 moves at most half of the vortices (a section's chord, a tail's place) from
 the factors of the unedited model's matrix, as `Prepared::with_moved_fast`
 does, instead of factoring each side's own; a path's later sides also change
-the matrices of the one before instead of copying the model's. The numbers
+the matrices of the one before instead of copying the model's, and all
+right-hand sides are solved together. The numbers
 equal the exact ones to rounding, which the stated bounds hold; without
 `fast` they are bit for bit those of a new setup. Tests:
 `crates/volar-aero/tests/geomsens_fast.rs` (every shape dimension of
@@ -963,7 +964,10 @@ output columns are left out. Each path is a row with its value and step,
 then for every column its derivative and error bound, `d(CL)` and
 `bound(CL)`: `estimated_sensitivities` to the tolerance `--tol` (without
 it the file's `sensitivity_tol`, or 1e-6), or `trimmed_sensitivities` when
-the case trims. A path that the file lists with a step in
+the case trims. Both take the fast sides above, equal to the exact ones to
+rounding, unless `--exact` or `fast = false` in the file asks for every side
+solved anew (T3387; `--fast` overrides the file, and `--json` says which in
+`fast`). A path that the file lists with a step in
 `sensitivity_steps` starts from that step (T2607). A path whose
 sides can't be solved keeps its row, with the reason in `error`, and the
 command's exit code is 1

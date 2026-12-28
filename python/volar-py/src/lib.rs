@@ -2841,10 +2841,14 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Paths {
 /// until every bound is within that fraction of its output, `columns`
 /// keeps only those outputs, `sort` puts the path first that changes that
 /// output most for the same relative change of its value, and `top` keeps
-/// so many of the sorted paths. Raises ValueError when the file, a path or
+/// so many of the sorted paths. `fast=False` solves every path anew, bit
+/// for bit as `volar solve` does, where a path that moves few of the
+/// vortices is otherwise solved from the unedited model's factors (equal to
+/// round-off; without `fast` the file's own key counts); the dict's `fast`
+/// says which. Raises ValueError when the file, a path or
 /// an output's name is refused (the message `volar sweep` prints).
 #[pyfunction]
-#[pyo3(signature = (path, paths, *, tol = None, columns = None, sort = None, top = None))]
+#[pyo3(signature = (path, paths, *, tol = None, columns = None, sort = None, top = None, fast = None))]
 fn sensitivities<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2853,6 +2857,7 @@ fn sensitivities<'py>(
     columns: Option<Vec<String>>,
     sort: Option<String>,
     top: Option<usize>,
+    fast: Option<bool>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::sensitivities::{Options, Refused, table, table_json};
     let refused = |m: &str| Err(PyValueError::new_err(m.to_string()));
@@ -2874,6 +2879,7 @@ fn sensitivities<'py>(
         columns: columns.unwrap_or_default(),
         sort,
         top,
+        fast,
     };
     let text = py
         .detach(|| table(&path, &paths, &options).map(|t| table_json(&path, &t).to_string()))

@@ -42,6 +42,10 @@
 #   hinge_setup_vs_fresh  the setup after a hinge line moves (T3039: the
 #                   first setup's matrices and factors, new unit solutions)
 #                   over a fresh one (b737 only: 30-33 of 212 ms)            0.14-0.16
+#   sensitivities_vs_exact  the sensitivities of the trimmed state to 16
+#                   dimensions of the tail from the base setup's factors
+#                   (T3387) over the exact ones (b737 only: 3.5-3.7
+#                   of 10.4-11.2 s)                                        0.31-0.35
 # Limits leave about 3x room (plane's setup is ~1 ms, so it is noisy) on four
 # cores; on one or two, plane.batch_vs_exact, plane.grid_vs_fresh and
 # b737.unit_solutions_vs_lu pass theirs, and the run's last line says so (T3047).
@@ -67,3 +71,4 @@ b737.unit_solutions_vs_lu = 1.0
 b737.strip_camber_vs_setup = 0.4
 b737.follow_vs_exact = 40
 b737.hinge_setup_vs_fresh = 0.5
+b737.sensitivities_vs_exact = 0.7

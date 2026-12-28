@@ -1436,5 +1436,7 @@ export function strongestRows(reply, answer, column) {
     const caption = rows.length === 0 ? "No path was solved." : `None of these changes ${column} in run case ${json.case}.`;
     return { caption, columns, rows, failed };
   }
-  return { caption: `${column} in run case ${json.case} changes most with these:`, columns, rows, failed };
+  // T3387: how the program solved them.
+  const how = json.fast ? "solved fast, equal to round-off" : "each solved exactly";
+  return { caption: `${column} in run case ${json.case} changes most with these (${how}):`, columns, rows, failed };
 }
