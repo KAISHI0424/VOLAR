@@ -409,7 +409,11 @@ and its limits, buttons and numbers follow it.
 
 **Zoom:** drag a box over the Trefftz plane or root locus plot to zoom in on it
 (AVL's `Z oom`): the box sets the limits boxes, on round numbers. Escape gives
-up the box, and a double-click shows the whole plot again.
+up the box, and a double-click shows the whole plot again. On the frequency and
+time response plots a box zooms every plot of the panel to its frequencies or
+times, and its own plot to its values too. In the stall curve panel it sets the
+limits boxes of the plot that it is dragged over, the lift's or the lower one's.
+A saved picture is of what is shown.
 
 **Notes on a plot:** press **Note**, click where the note goes and type it
 (AVL's `A nnotate`). Drag a note to move it, double-click it to change it, and
@@ -417,8 +421,8 @@ click it and press Delete to take it off. Each view of a file keeps its own
 notes while the panel is open, and a saved plot has them. The 3D view's **Note**
 is the same: a note stays at its place on the screen when the model turns. A
 note without room to its right is written to the left of its place. On the
-Trefftz plane and root locus plots a note keeps the values it was put at when
-the limits change, and hides while they are off the plot.
+Trefftz plane, root locus, stall and response plots a note keeps the values it was put
+at when the limits change, and hides while they are off the plot.
 
 **Root locus plot:** **VOLAR: Show Root Locus** (also in the Run cases menu)
 draws AVL's root map: every run case's eigenvalues in the case's colour, with
@@ -432,20 +436,25 @@ other run, a small circle.
 
 **Its sweep box** draws the curves of one run case's modes over a range
 (`FROM:TO:COUNT`) of its speed, its speed in level flight, its mass, its center
-of gravity (the case trimmed again at each place), or the gain of a damper from a state to a control, as `volar locus` works them out; a
-hover on a dot shows its value and the name of the mode there. **Plot under it**
-draws each mode's damping ratio, natural frequency or sigma against the swept
-value. Where a mode turns unstable or stable there is a ring, and the heading
-says the value. With section polars (`volar.sectionPolars`), **trim each speed**
-trims the case again at every speed (`volar locus --trim-each`), without the
-rings. **Save eigenvalue file** writes the curves' roots, or without a sweep
-every run case's, as AVL's own file, to lay over another plot, and **Save CSV**
-the curves as a table, a row per value and mode with its damping ratio and
-natural frequency.
+of gravity (the case trimmed again at each place), or the gain of a damper from
+a state to a control, as `volar locus` works them out; a hover on a dot shows
+its value and the name of the mode there.
+
+**Plot under it** draws each mode's damping ratio, natural frequency or sigma
+against the swept value (of a short period or Dutch roll that is two real
+roots, the two as one motion's). Where a mode turns unstable or stable there is
+a ring, and the heading says the value. With section polars
+(`volar.sectionPolars`), **trim each speed** trims the case again at every
+speed (`volar locus --trim-each`), without the rings. **Save eigenvalue file**
+writes the curves' roots, or without a sweep every run case's, as AVL's own
+file, to lay over another plot, and **Save CSV** the curves as a table, a row
+per value and mode with its damping ratio and natural frequency.
 
 **A washout filter:** in the sweep box of a damper, **washout** puts a filter of
 that time constant (in seconds) into its loop, which lets a lasting rate
-through. The filter's own mode has open circles.
+through, and **servo** the lag of a control that takes that long to follow. The
+own modes of the two have open circles; where one of them is one oscillation with
+a mode of the airplane, a dot lies in the circle.
 
 **Levels along the sweep:** with the `volar.levels` setting, the lines above the
 plot give each mode's MIL-F-8785C level and the values at which it changes, and a dot below Level 1 is marked: a
@@ -480,7 +489,7 @@ A hover shows a point's numbers, and **Save CSV** writes every state's.
 
 **A damper's margins:** with a **gain** in the frequency response's boxes, a
 damper moves the control by minus the gain times the state picked, with a
-**washout** filter if that box has a time constant. The lines above the plot
+**washout** filter and a **servo** that lags if those boxes have time constants. The lines above the plot
 say whether the airplane is stable with it and give the gain and phase margins,
 as `volar bode --loop` finds them over the plot's frequencies.
 
@@ -494,7 +503,7 @@ are as in the frequency response.
 
 **With a damper:** a **gain** in the time response's boxes puts a damper to
 work, whose control moves by minus the gain times the state picked, with a
-**washout** filter if that box has a time constant. The plots then have the
+**washout** filter and a **servo** that lags if those boxes have time constants. The plots then have the
 response with it, a thin line without it, and how far it turns its control, as
 `volar response --damper` has them.
 
@@ -676,6 +685,10 @@ either way as the strip furthest past it, at least 0.05.
   report keep the sorted order.
 - **Run Failed Cases** runs again only the cases that failed in the last Run
   All Cases and keeps the other rows.
+- **Compare...** on this table runs every case of another `.avl` file of the
+  folder and shows each number's change from the case of the same number there.
+  Beside a title stands what no number says: that the case failed there, or
+  has another title. Running all cases again compares again.
 
 **Settings:**
 
@@ -777,9 +790,10 @@ applies):
 - **Export CSV**: every table in one CSV file.
 - **Trefftz plane**: AVL's Trefftz plane plot of the run.
 - **Pin** (then **Unpin**): compare later runs of the case with this run
-  (on a run, not on the All cases table; **Compare...** too).
+  (on a run, not on the All cases table).
 - **Compare...**: each number's difference from another run case of the file,
-  or from a run case of another `.avl` file in its folder.
+  or from a run case of another `.avl` file in its folder; on the All cases
+  table, from every case of another file.
 - **Clear differences**: hide the differences.
 - **Percent** (or **Absolute**): show the differences as percentages (or
   plain changes).
@@ -842,12 +856,14 @@ its buttons:
   alpha = 1, in row 4: 0.0052", again **for each** value of a parameter if you
   like, and with **Open row**. The plot has a larger ring at each point found
   when it shows that output.
-- **Strongest dimensions** lists the ten dimensions of the model (chords,
-  positions, twists and the like) that an output changes most with, and by how
-  much for one percent more of each. **Sweep this** adds one as a parameter,
-  one percent either way. It solves the run case again for every dimension
-  (`volar sweep --sensitivities shape`): seconds for a small model, many
-  minutes for one with hundreds of dimensions, and the notification cancels it.
+- **Sensitivities** lists the dimensions of the model (chords, positions, twists
+  and the like) that an output changes most with, and by how much it and the
+  other outputs change for one percent more of each. Picking another output
+  sorts them again at once; name some model paths, or `all`, to ask for those.
+  **Sweep this** adds one as a parameter, one percent either way. It solves the
+  run case again for every path (`volar sweep --sensitivities`), as the form
+  stands, saved or not: seconds for a small model, many minutes for one with
+  hundreds of dimensions, and **Cancel** ends it.
 
 A run case the run file does not have gets a note under **Run case** in
 the words of `volar sweep` and of the text editor's error on the `case`

@@ -336,7 +336,7 @@ Usage: volar response",
 }
 
 /// T3355: `--damper` is `volar_dyn::response::Damper` with the gain per degree
-/// or per radian, `--washout` its filter, for a gust, a step and a doublet; a
+/// or per radian, `--washout` its filter and `--servo` (T3361) its lag, for a gust, a step and a doublet; a
 /// gain of zero is the command without it, bit for bit.
 #[test]
 fn a_damper_at_work_matches_the_library() {
@@ -380,12 +380,21 @@ fn a_damper_at_work_matches_the_library() {
                 with(&stdout_of(&args), &[0.0; 41]),
                 "{file} {input:?}"
             );
-            for (washout, degrees) in [(None, false), (Some(1.5), false), (Some(1.5), true)] {
+            for (washout, servo, degrees) in [
+                (None, None, false),
+                (Some(1.5), None, false),
+                (Some(1.5), None, true),
+                (None, Some(0.2), true),
+                (Some(1.5), Some(0.2), false),
+            ] {
                 let gain = -0.25;
                 let arg = arg(gain);
                 let mut args = [&args[..], &["--damper", &arg]].concat();
                 if washout.is_some() {
                     args.extend(["--washout", "1.5"]);
+                }
+                if servo.is_some() {
+                    args.extend(["--servo", "0.2"]);
                 }
                 if degrees {
                     args.push("--degrees");
@@ -395,6 +404,7 @@ fn a_damper_at_work_matches_the_library() {
                     control: column,
                     gain: if degrees { gain.to_degrees() } else { gain },
                     washout,
+                    servo,
                 };
                 let x = d.response(plant, (columns, u), half, &t);
                 let want = match degrees {
@@ -416,17 +426,19 @@ fn a_damper_at_work_matches_the_library() {
 fn a_damped_tail_goes_as_the_closed_loop() {
     let path = sample("bd.avl");
     let p = path.to_str().unwrap();
-    for (gain, washout, after) in [
-        ("-20", None, 12.0),
-        ("-5", Some("1"), 50.0),
-        ("-5", None, 30.0),
-        ("20", None, 40.0),
-        ("-20", Some("1"), 60.0),
+    for (gain, lags, after) in [
+        ("-20", &[][..], 12.0),
+        ("-5", &["--washout", "1"], 50.0),
+        ("-5", &[], 30.0),
+        ("20", &[], 40.0),
+        ("-20", &["--washout", "1"], 60.0),
+        // T3361: a servo's lag.
+        ("-20", &["--servo", "0.3"], 20.0),
+        ("-20", &["--washout", "1", "--servo", "0.3"], 60.0),
     ] {
-        let filter = washout.map_or(Vec::new(), |t| vec!["--washout", t]);
         let feedback = format!("r={gain}");
         let bode = ["bode", p, "--control", "rudder", "-q", "--loop", &feedback];
-        let said = stdout_of(&[&bode[..], &filter].concat());
+        let said = stdout_of(&[&bode[..], lags].concat());
         let last = said.lines().last().unwrap();
         let mode: Vec<f64> = (last.strip_prefix("closed_loop,").unwrap().split(','))
             .map(|x| x.parse().unwrap())
@@ -436,7 +448,7 @@ fn a_damped_tail_goes_as_the_closed_loop() {
         let end = format!("{}", after + 1.0);
         let base = ["response", p, "--gust", "v", "--step", "1", "-q", "--dt"];
         let more = ["0.5", "--time", &end, "--damper", &damper];
-        let said = stdout_of(&[&base[..], &more, &filter].concat());
+        let said = stdout_of(&[&base[..], &more, lags].concat());
         let rows: Vec<Vec<f64>> = (said.lines().skip(1))
             .map(|l| l.split(',').map(|x| x.parse().unwrap()).collect())
             .collect();
@@ -454,8 +466,8 @@ fn a_damped_tail_goes_as_the_closed_loop() {
             let next = 2.0 * grow * (im * 0.5).cos() * b[i] - grow * grow * a[i];
             let size = a[i].abs().max(b[i].abs()).max(c[i].abs());
             let off = (c[i] - next).abs() / size;
-            println!("{gain} {washout:?} {state}: {re} {im} off {off:e}");
-            assert!(size > 0.0 && off <= 1e-6, "{gain} {washout:?}: {off:e}");
+            println!("{gain} {lags:?} {state}: {re} {im} off {off:e}");
+            assert!(size > 0.0 && off <= 1e-6, "{gain} {lags:?}: {off:e}");
         }
     }
 }

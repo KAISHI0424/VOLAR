@@ -687,7 +687,7 @@ suite("sweep editor", () => {
     editor.note(doc, { action: "click", note: 0 });
     assert.deepStrictEqual(await notesAfter("none", () => editor.note(doc, { action: "key", key: "Delete" })), []);
   });
-  test("T2643: the strongest dimensions, one of them swept", async () => {
+  test("T2643, T3378: the sensitivities, one of them swept, and one run cancelled", async () => {
     const a = await api();
     const editor = a.sweepEditor;
     assert.ok(editor, "the server is running");
@@ -708,21 +708,36 @@ suite("sweep editor", () => {
     const first = drawn();
     await vscode.commands.executeCommand("volar.openSweepEditor", file);
     await first;
-    const ask = async (column: string) => {
-      const shown = next(editor.onDidReport, (r) => r.type === "strongest-shown" && r.uri === uri, 25_000, column);
-      editor.pressStrongest(doc, { column });
+    const press = async (what: Parameters<typeof editor.pressStrongest>[1]) => {
+      const words = JSON.stringify(what);
+      const shown = next(editor.onDidReport, (r) => r.type === "strongest-shown" && r.uri === uri, 25_000, words);
+      editor.pressStrongest(doc, what);
       const r = await shown;
       assert.ok(r.type === "strongest-shown");
       return r;
     };
-    const { caption, dimensions } = await ask("CL");
-    assert.strictEqual(caption, "CL in run case 1 changes most with these dimensions:");
-    assert.strictEqual(dimensions.length, 10);
-    const sizes = dimensions.map((d) => Math.abs(d.change));
-    assert.deepStrictEqual(
-      sizes,
-      [...sizes].sort((x, y) => y - x),
-    );
+    const sorted = (r: Awaited<ReturnType<typeof press>>, column: string) => {
+      assert.strictEqual(r.caption, `${column} in run case 1 changes most with these:`);
+      assert.strictEqual(r.columns[0], column);
+      assert.deepStrictEqual(r.failed, []);
+      const sizes = r.dimensions.map((d) => Math.abs(d.changes[0] ?? -1));
+      assert.deepStrictEqual(
+        sizes,
+        [...sizes].sort((x, y) => y - x),
+      );
+    };
+    const byLift = await press({ column: "CL", paths: "" });
+    sorted(byLift, "CL");
+    const { dimensions } = byLift;
+    assert.ok(dimensions.length > 10, String(dimensions.length));
+    assert.strictEqual(byLift.listed, 10);
+    assert.strictEqual((await press({ press: "all-strongest" })).listed, dimensions.length);
+    // Another output sorts the same answer, without a run.
+    const byMoment = await press({ column: "Cm" });
+    sorted(byMoment, "Cm");
+    const names = (r: typeof byLift) => r.dimensions.map((d) => d.path);
+    assert.notDeepStrictEqual(names(byMoment), names(byLift));
+    assert.deepStrictEqual(names(byMoment).sort(), names(byLift).sort());
     const row = dimensions.findIndex((d) => d.sweep);
     const { path: swept, value } = dimensions[row];
     // The button writes the parameter, and the server takes it for the model's.
@@ -733,9 +748,22 @@ suite("sweep editor", () => {
     assert.ok(doc.getText().includes(`path = "${swept}"\nvalues = [${near.join(", ")}]`), doc.getText());
     const errors = vscode.languages.getDiagnostics(file).map((d) => d.message);
     assert.deepStrictEqual(errors, []);
-    const again = await ask("CL");
+    // The text in the editor is what runs, and it stays unsaved.
+    const again = await press({ column: "CL", paths: ` ${swept}, Sref` });
+    assert.deepStrictEqual(names(again).sort(), [swept, "Sref"].sort());
     assert.strictEqual(again.dimensions.find((d) => d.path === swept)?.sweep, false);
-    assert.strictEqual(doc.isDirty, false, "saved for the program");
+    assert.strictEqual(doc.isDirty, true);
+    const wrong = await press({ column: "CL", paths: "Nose.scale_y" });
+    assert.ok(wrong.caption.startsWith("volar sweep: --sensitivities: "), wrong.caption);
+    // A run that would take minutes ends at once.
+    fs.writeFileSync(path.join(dir, "vanilla.avl"), vanilla);
+    editor.pressStrongest(doc, { column: "CL", paths: "all" });
+    const cancelled = await press({ press: "cancel-strongest" });
+    assert.strictEqual(cancelled.caption, "Cancelled.");
+    assert.deepStrictEqual(
+      fs.readdirSync(dir).filter((n) => n.startsWith(".volar-unsaved-")),
+      [],
+    );
   });
   test("T1774: Open CSV opens the summary's CSV beside the form", async () => {
     const a = await api();

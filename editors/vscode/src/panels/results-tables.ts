@@ -133,6 +133,8 @@ export interface Results {
   readonly compared?: boolean;
   /** T1636: the differences are from a pinned baseline run. */
   readonly pinned?: boolean;
+  /** T3375: the differences of the All cases table are from the run cases of this other file, by its name. */
+  readonly comparedAll?: string;
   /** T1723: the All cases table's file (a click on a row runs its case). */
   readonly allCasesOf?: string;
   /** T1818: the run's JSON answer can be saved (Save JSON). */
@@ -498,7 +500,7 @@ export function cgMarginNote(margin: unknown, text: (x: unknown) => string): str
  * oscillation.
  */
 export function overdampedNote(modes: Json[], text: (x: number) => string): string {
-  const pair = oneMotion(modes, text);
+  const pair = oneMotion(modes, "short_period", text);
   if (pair === null) {
     return "";
   }
@@ -510,23 +512,31 @@ export function overdampedNote(modes: Json[], text: (x: number) => string): stri
     : `; its two real roots are judged as one motion: ${pair}`;
 }
 
-/** T3026: the line without the levels, as `volar modes --table` prints it; null for an oscillation. */
-export function overdampedLine(modes: Json[], text: (x: number) => string): string | null {
-  const pair = oneMotion(modes, text);
+/**
+ * T3026: the short period's line without the levels, and T3370: the Dutch
+ * roll's with and without them, as `volar modes --table` prints them; null
+ * for an oscillation.
+ */
+export function overdampedLine(
+  modes: Json[],
+  text: (x: number) => string,
+  name: "short_period" | "dutch_roll" = "short_period",
+): string | null {
+  const pair = oneMotion(modes, name, text);
   if (pair === null) {
     return null;
   }
+  const head = `${name === "short_period" ? "short period" : "Dutch roll"}: two real roots`;
   if (pair === "zero") {
-    return "short period: two real roots, one of which is zero: no frequency";
+    return `${head}, one of which is zero: no frequency`;
   }
-  return pair === "grows"
-    ? "short period: two real roots, one of which grows (past the maneuver point): no frequency"
-    : `short period: two real roots, as one motion: ${pair}`;
+  const why = name === "short_period" ? " (past the maneuver point)" : "";
+  return pair === "grows" ? `${head}, one of which grows${why}: no frequency` : `${head}, as one motion: ${pair}`;
 }
 
-/** The two real roots of a short period as one motion, "grows" where one does, "zero" where one is; null for an oscillation. */
-function oneMotion(modes: Json[], text: (x: number) => string): string | null {
-  const real = modes.filter((k) => k.name === "short_period" && k.im === 0).map((k) => k.re);
+/** The two real roots of the mode `name` as one motion, "grows" where one does, "zero" where one is; null for an oscillation. */
+function oneMotion(modes: Json[], name: string, text: (x: number) => string): string | null {
+  const real = modes.filter((k) => k.name === name && k.im === 0).map((k) => k.re);
   const [a, b] = real;
   if (real.length !== 2 || typeof a !== "number" || typeof b !== "number") {
     return null;
@@ -1036,6 +1046,58 @@ export function allCasesTables(
   };
 }
 
+/**
+ * T3375: the All cases table `now` with each case's differences from the case
+ * of the same number in `before`, the All cases table of the file named
+ * `file`, both drawn with the same quantities. Beside a case's title stands
+ * what no number says: that the case failed in the other file, or solved
+ * there alone, that the file has no such case, or its other title. The cases
+ * that only the other file has are named under the table.
+ */
+export function allCasesDifferences(
+  now: Results,
+  before: Results,
+  file: string,
+  mode: DifferenceMode = "absolute",
+): Results {
+  const old = before.tables.find((t) => t.title === ALL_CASES_TABLE);
+  const others = new Map((old?.rows ?? []).map((r, i) => [r[0], { title: r[1], failed: failedRow(old, i) }]));
+  const r = withDifferences(now, before, mode);
+  const tables = r.tables.map((t) => {
+    if (t.title !== ALL_CASES_TABLE) {
+      return t;
+    }
+    const diffs = t.rows.map(([n, title], i) => {
+      const other = others.get(n);
+      const failed = failedRow(t, i);
+      // T1730: a case that still waits for its run has nothing to compare.
+      const waits = title === "waiting" && t.rows[i].slice(2).every((x) => x === "");
+      const said = waits
+        ? ""
+        : other === undefined
+          ? `not in ${file}`
+          : other.failed && !failed
+            ? `failed in ${file}`
+            : failed && !other.failed
+              ? `solved in ${file}`
+              : failed || other.title === title
+                ? ""
+                : `${file}: ${other.title === "" ? "no title" : other.title}`;
+      return ["", said, ...(t.diffs?.[i] ?? []).slice(2)];
+    });
+    const here = new Set(t.rows.map((x) => x[0]));
+    const only = [...others].flatMap(([n, o]) =>
+      here.has(n) ? [] : [`Only in ${file}: run case ${n}${o.title === "" ? "" : `, ${o.title}`}`],
+    );
+    const caption = [...only, ...(t.caption === undefined ? [] : [t.caption])];
+    return { ...t, diffs, ...(caption.length === 0 ? {} : { caption: caption.join("\n") }) };
+  });
+  return { ...r, tables, comparedAll: file };
+}
+
+/** T3375: whether row `i` of the All cases table `t` is a case that failed, whose note is its error. */
+const failedRow = (t: Table | undefined, i: number): boolean => (t?.notes?.[i] ?? null) !== null;
+
 /** T1731: the cases whose run in `runs` failed (no answer, or not ok), in order. */
 export function failedCases(runs: readonly { readonly n: number; readonly answer: RunAnswer | null }[]): number[] {
   return runs.filter((r) => r.answer?.ok !== true).map((r) => r.n);
@@ -1204,6 +1266,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       sp === undefined
         ? overdampedLine(m.modes as Json[], (x) => said(x, 4))
         : `short period: n/alpha ${said(sp.n_alpha, 4)} g/rad, pair level ${levelLabel(sp.pair_level)} (the worse of its damping level and its CAP frequency level)${overdampedNote(m.modes as Json[], (x) => said(x, 4))}`,
+      // T3370: a Dutch roll of two real roots.
+      overdampedLine(m.modes as Json[], (x) => said(x, 4), "dutch_roll"),
       // T2732: the Dutch roll's |phi/beta|, and the limits it raised.
       dr === undefined
         ? null
@@ -1443,6 +1507,9 @@ export function comparisonLine(r: Results): string | null {
   if (r.compared !== true) {
     return null;
   }
+  if (r.comparedAll !== undefined) {
+    return `Differences from the run cases of ${r.comparedAll}`;
+  }
   return r.pinned === true ? "Differences from the pinned run" : "Differences from the previous run";
 }
 
@@ -1466,6 +1533,16 @@ export const comparingLine = (n: number, file?: string): string => `Comparing wi
 export function notComparedLine(n: number, error: string | null | undefined, file?: string): string {
   const why = (error ?? "").trim().split("\n")[0].trim();
   return `Not compared with run case ${caseOf(n, file)}: ${why === "" ? "no answer" : why}`;
+}
+
+/** T3376: the line shown while case `k` of the `n` run cases of the file named `file` is solved to compare the All cases table with. */
+export const comparingAllLine = (file: string, k: number, n: number): string =>
+  `Comparing with the run cases of ${file} (${k} of ${n})...`;
+
+/** T3376: the line shown when no run case of `file` solved, by the first one's error (its first line). */
+export function notComparedAllLine(file: string, error: string | null | undefined): string {
+  const why = (error ?? "").trim().split("\n")[0].trim();
+  return `Not compared with the run cases of ${file}: ${why === "" ? "no answer" : why}`;
 }
 
 /**

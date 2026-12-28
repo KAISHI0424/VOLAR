@@ -3773,6 +3773,13 @@ pub fn column_meaning(column: &str) -> String {
     let Some((mode, q)) = column.split_once('.') else {
         return String::new();
     };
+    // T3371: the pairs that can be two real roots which are one motion.
+    let pair = match mode {
+        "short_period" | "dutch_roll" => {
+            " (of two real roots, the two as one motion's; NaN when one of them grows)"
+        }
+        _ => "",
+    };
     let mode = match mode {
         "roll_spiral" => "joined roll and spiral".to_string(),
         _ => mode.replace('_', " "),
@@ -3780,8 +3787,8 @@ pub fn column_meaning(column: &str) -> String {
     match q {
         "re" => format!("the {mode} eigenvalue's real part, 1/s"),
         "im" => format!("the {mode} eigenvalue's imaginary part, rad/s"),
-        "zeta" => format!("the {mode} damping ratio"),
-        "wn" => format!("the {mode} natural frequency, rad/s"),
+        "zeta" => format!("the {mode} damping ratio{pair}"),
+        "wn" => format!("the {mode} natural frequency, rad/s{pair}"),
         "cond" => format!("the {mode} eigenvalue's condition number"),
         _ => String::new(),
     }
@@ -3883,15 +3890,15 @@ fn summary_answer(
     let Some(cli) = cli else {
         return answer(Some(&csv), Value::Null, Some(crate::run::NO_CLI.into()));
     };
-    let out = match std::process::Command::new(cli)
+    let mut command = std::process::Command::new(cli);
+    command
         .arg("sweep")
         .arg("--summary")
         .arg(&csv)
         .arg("--json")
         .args(more)
-        .current_dir(dir)
-        .output()
-    {
+        .current_dir(dir);
+    let out = match crate::program::output(&mut command) {
         Ok(o) => o,
         Err(e) => {
             let msg = format!("can't run {}: {e}", cli.display());
@@ -4009,6 +4016,7 @@ pub fn sweep_rerun(cli: Option<&std::path::Path>, text: &str, path: &std::path::
         if json {
             c.arg("--json");
         }
+        // Not `program::output`: ended while it writes, it would leave half a CSV.
         c.output()
     };
     let mut out = run(true);

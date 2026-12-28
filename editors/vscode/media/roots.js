@@ -164,6 +164,12 @@ export function sweepCurves(result) {
   }
   const [lines, dots] = [[], []];
   const above = (p) => p.im >= -1e-4;
+  const said = (k, row) => {
+    // T3335: its place in LEVELS, null without the levels.
+    const at = LEVELS.findIndex(([key]) => key === result.mode_levels?.[k - 1]?.[row]);
+    // T3289: the mode's name there; a server of an older version gives none.
+    return { name: result.names?.[k - 1]?.[row] ?? null, level: at < 0 ? null : at };
+  };
   for (let k = 1; Array.isArray(series[`re${k}`]) && Array.isArray(series[`im${k}`]); k++) {
     let line = [];
     let last = null;
@@ -181,24 +187,31 @@ export function sweepCurves(result) {
       } else if (above(p)) {
         // From the lower root of a pair: the one above it.
         line.push(...(last !== null && !above(last) ? [{ re: last.re, im: -last.im }] : []), p);
-        // T3289: the mode's name there; a server of an older version gives none.
-        const name = result.names?.[k - 1]?.[row] ?? null;
-        // T3335: its place in LEVELS, null without the levels.
-        const at = LEVELS.findIndex(([key]) => key === result.mode_levels?.[k - 1]?.[row]);
-        const level = at < 0 ? null : at;
-        dots.push({ ...p, value, name, level, mode: k, row, last: row === values.length - 1 });
-      } else if (line.length > 0) {
-        line.push({ re, im: -im });
-        end();
+        dots.push({ ...p, value, ...said(k, row), mode: k, row, last: row === values.length - 1 });
+      } else {
+        if (line.length > 0) {
+          line.push({ re, im: -im });
+          end();
+        }
+        // T3365: the lower half of an oscillation of a filter or a servo with a mode of
+        // the airplane is that mode's (T3362): its dot lies on the other's.
+        const own = said(k, row).name;
+        const mate = columns.findIndex((_, j) => series[`re${j}`]?.[row] === re && series[`im${j}`]?.[row] === -im);
+        if (own !== null && mate > 0 && result.names[mate - 1]?.[row] !== own) {
+          dots.push({ re, im: -im, value, ...said(k, row), mode: k, row, last: row === values.length - 1 });
+        }
       }
       last = p;
     });
     end();
   }
   const loop = result.loop ?? null;
-  // T3344: with a washout filter, its time constant.
-  const washed = typeof loop?.washout === "number" ? ` (washout ${loop.washout} s)` : "";
-  const name = loop === null ? parameter : `gain of ${loop.control} on ${loop.state}${washed}`;
+  // T3344, T3365: with a washout filter and with a servo, their time constants.
+  const lags = ["washout", "servo"]
+    .filter((key) => typeof loop?.[key] === "number")
+    .map((key) => `${key} ${loop[key]} s`);
+  const lagged = lags.length === 0 ? "" : ` (${lags.join(", ")})`;
+  const name = loop === null ? parameter : `gain of ${loop.control} on ${loop.state}${lagged}`;
   // T3166: with section polars, whether each speed is trimmed again or takes the run case's trimmed state.
   const trims = parameter !== "velocity" || typeof result.polars !== "string" ? null : Array.isArray(result.trims);
   // T3294: where a mode turns unstable or stable; not asked for with a trim at each speed.
@@ -248,6 +261,26 @@ export function levelSpans(curves) {
   });
 }
 
+/**
+ * T3372: where dot `p` of `dots` (sweepCurves') is one of the two real roots
+ * of a short period or Dutch roll at its value: the two as one motion,
+ * `{frequency, damping}`, and `other`, the other root's dot. Null for any
+ * other dot, and when one of the two grows or is zero.
+ */
+export function pairOf(dots, p) {
+  const real = (d) => Math.abs(d.im) <= 1e-4;
+  if (!["short_period", "dutch_roll"].includes(p.name) || !real(p)) {
+    return null;
+  }
+  const others = dots.filter((d) => d !== p && d.name === p.name && d.value === p.value && real(d));
+  const product = others.length === 1 ? p.re * others[0].re : 0;
+  if (!(product > 0)) {
+    return null;
+  }
+  const frequency = Math.sqrt(product);
+  return { frequency, damping: -(p.re + others[0].re) / (2 * frequency), other: others[0] };
+}
+
 /** T3290: what the plot under a sweep's curves can draw against the swept value: its key, its name and each root's number (null for none: a real root doesn't oscillate). */
 export const LOWER = [
   ["damping", "damping ratio", (p) => (p.im > 1e-4 ? -p.re / Math.hypot(p.re, p.im) : null)],
@@ -261,14 +294,26 @@ export const LOWER = [
  * one mode over values that follow each other (`dot` the index of its root in
  * `curves.dots`), broken where the mode has no number, the `x` and `y`
  * axes, with 0 on the latter, and `marks` (T3294), `{value, y}` where a mode
- * turns unstable or stable.
+ * turns unstable or stable. T3374: a line of the damping ratio or frequency
+ * goes on where its mode is two real roots, with the numbers of the two as
+ * one motion, once for the two.
  */
 export function lowerCurves(curves, key) {
   const [, name, number] = LOWER.find(([k]) => k === key);
   const lines = [];
   let last = null;
+  const oscillates = (mode, name) => curves.dots.some((d) => d.mode === mode && d.name === name && d.im > 1e-4);
+  /** The pair's number at the root in the column of its oscillation, else in the first; null at the other. */
+  const paired = (p) => {
+    const pair = key === "sigma" ? null : pairOf(curves.dots, p);
+    if (pair === null) {
+      return null;
+    }
+    const [own, others] = [p, pair.other].map((d) => oscillates(d.mode, p.name));
+    return (own === others ? p.mode < pair.other.mode : own) ? pair[key] : null;
+  };
   curves.dots.forEach((p, dot) => {
-    const y = number(p);
+    const y = number(p) ?? paired(p);
     if (y === null) {
       return;
     }

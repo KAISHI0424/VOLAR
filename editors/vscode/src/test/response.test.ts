@@ -103,6 +103,46 @@ suite("Time response panel", () => {
     assert.strictEqual(time, 1);
     assert.deepStrictEqual(await hovered, [`psi ${Number(value.toPrecision(5))} deg`, "at 1 s"]);
 
+    // T3356: a box over the plot of psi zooms every plot to its times, and a double-click takes that back. A box
+    // given up with Escape sets nothing: the first zoomed plots are the other's. A note keeps its time and value,
+    // and being picked it takes no Escape from the box.
+    const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.05, `${a}, not ${b}`);
+    assert.deepStrictEqual(Object.keys(picked.axes).sort(), ["input", "p", "phi", "psi", "r", "v"]);
+    assert.deepStrictEqual(picked.axes.psi.x, [0, 4]);
+    const noted = next(panel.onDidChangeNotes, "a note");
+    panel.note({ action: "put", x: 0.8, y: 0.85, text: "late" });
+    const [note] = await noted;
+    assert.ok(note.at?.part === "psi" && note.at.x > 2.2, JSON.stringify(note));
+    const boxed = drawn("the box", (d) => d.axes.psi.x[0] > 0);
+    const keys = next(panel.onDidAct, "the plot has the keys", (k) => k);
+    panel.zoom([0.6, 0.1], [0.9, 0.9], true, "psi");
+    panel.zoom([0.5, 0.95], [0.25, 0.05], false, "psi");
+    const part = await boxed;
+    await keys;
+    const [low, high] = part.axes.psi.x;
+    near(low, 1);
+    near(high, 2);
+    assert.ok(Object.values(part.axes).every(({ x }) => x[0] === low && x[1] === high));
+    const during = (points: ResponseDrawn["points"]) =>
+      Object.fromEntries(Object.entries(points).map(([s, all]) => [s, all.filter(([t]) => t >= low && t <= high)]));
+    const { psi, ...rest } = part.points;
+    const { psi: whole, ...others } = during(picked.points);
+    assert.deepStrictEqual(rest, others);
+    const [bottom, top] = part.axes.psi.y;
+    assert.deepStrictEqual(
+      psi,
+      whole.filter(([, v]) => v >= bottom && v <= top),
+    );
+    assert.strictEqual(part.notes, 0);
+    const undone = drawn("the whole plots", (d) => d.axes.psi.x[0] === 0);
+    panel.zoom();
+    const entire = await undone;
+    assert.deepStrictEqual([entire.points, entire.axes, entire.notes], [picked.points, picked.axes, 1]);
+    const cleared = next(panel.onDidChangeNotes, "no note");
+    panel.note({ action: "click", note: 0 });
+    panel.note({ action: "key", key: "Delete" });
+    assert.deepStrictEqual(await cleared, []);
+
     // The saved files: a picture of what is drawn, and every state's numbers.
     const save = async (name: string) => {
       const saved = next(panel.onDidSave, name);
@@ -131,7 +171,7 @@ suite("Time response panel", () => {
     assert.deepStrictEqual(all.points, volar(3, gust, all.states));
 
     // T3357: a yaw damper at work beside it, a rudder where the model has one.
-    assert.deepStrictEqual(all.damper, { control: "rudder", state: "r", gain: "", washout: "" });
+    assert.deepStrictEqual(all.damper, { control: "rudder", state: "r", gain: "", washout: "", servo: "" });
     assert.deepStrictEqual([all.damped, all.moved], ["", []]);
     /** The program's numbers with the damper and without it, by state, and the damper's own. */
     const both = (n: number, args: string[], damper: string[], states: readonly string[]) => {
@@ -158,6 +198,19 @@ suite("Time response panel", () => {
     const slow = await filtered;
     const washed = ["--damper=rudder:r=-0.5", "--washout=2"];
     assert.deepStrictEqual({ points: slow.points, moved: slow.moved }, both(3, gust, washed, all.states));
+    // T3365: a rudder that lags behind.
+    const late = drawn("servo 0.5", (d) => d.damper.servo === "0.5" && d.damped !== "" && d.states.length > 0);
+    panel.type("damper-servo", "0.5");
+    const lagged = await late;
+    assert.deepStrictEqual(
+      { points: lagged.points, moved: lagged.moved },
+      both(3, gust, [...washed, "--servo=0.5"], all.states),
+    );
+    assert.notDeepStrictEqual(lagged.moved, slow.moved);
+    assert.match(lagged.damped, /^rudder by minus -0\.5 times r, washout 2 s, servo 0\.5 s: at most /);
+    const unlagged = drawn("no servo", (d) => d.damper.servo === "" && d.damped === slow.damped && d.states.length > 0);
+    panel.type("damper-servo", "");
+    assert.deepStrictEqual((await unlagged).moved, slow.moved);
     const over = next(panel.onDidHover, "the hover box");
     panel.hover("r", 50);
     const at = slow.points.r[50].map((v) => Number(v.toPrecision(5)));

@@ -134,6 +134,8 @@ fn every_sweep_is_volar_locus_json() {
     degrees["degrees"] = json!(true);
     let mut washed = gain.clone();
     washed["washout"] = json!(" 0.5 ");
+    let mut lagged = washed.clone();
+    lagged["servo"] = json!("0.1 ");
     let mut seen: Vec<Value> = Vec::new();
     for (case, sweep, args, columns, rows) in [
         (1, &speed, vec!["--speed", "20:60:5"], "velocity", 5),
@@ -166,6 +168,18 @@ fn every_sweep_is_volar_locus_json() {
             1,
             &washed,
             vec!["--loop=q=-1:0:3", "--control=elevator", "--washout=0.5"],
+            "gain",
+            3,
+        ),
+        (
+            1,
+            &lagged,
+            vec![
+                "--loop=q=-1:0:3",
+                "--control=elevator",
+                "--washout=0.5",
+                "--servo=0.1",
+            ],
             "gain",
             3,
         ),

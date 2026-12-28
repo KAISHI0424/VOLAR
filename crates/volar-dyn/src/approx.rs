@@ -160,7 +160,7 @@ pub fn approximation_of(
         ModeName::DutchRoll => near(&ap.dutch_roll),
         // The two real roots that it takes the place of.
         ModeName::RollSpiral => near(&[ap.roll, ap.spiral]),
-        ModeName::Filter => full,
+        ModeName::Filter | ModeName::Servo => full,
     }
 }
 

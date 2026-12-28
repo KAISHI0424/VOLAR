@@ -22,11 +22,11 @@ const PAGE = {
   script: "response-panel.js",
   body: `<div id="note" role="status" hidden></div>
 <div id="damped" role="status" hidden></div>
-<div id="toolbar" role="toolbar" aria-label="Time response plot"><div id="asked" role="group" aria-label="Response"><label>of <select id="input" title="What moves: a control, or the air along a body axis (a gust that stays)"></select></label><label>size <input id="step" title="The control's deflection in degrees, or the gust's speed in the run case's units"></label><label>doublet (s) <input id="doublet" title="Empty: a step that stays. A time makes a doublet: the size for that long, its negative as long, then zero"></label><label>time (s) <input id="time" title="The last time"></label></div><div id="damper" role="group" aria-label="Damper"><label title="A damper at work besides: this control moves by minus the gain times the state, in degrees and degrees per second">damper: <select id="damper-control"></select></label><label>on <select id="damper-state"></select></label><label>gain <input id="damper-gain" title="The damper's gain, such as -0.5; the response with it is then drawn over the one without it (volar response --damper); empty: no damper"></label><label title="The time constant of a washout filter in the damper's loop, T s / (T s + 1), which lets a lasting rate through, as that of a steady turn; empty: no filter">washout (s) <input id="damper-washout"></label></div><div id="states" role="group" aria-label="States"></div><div id="options" role="group" aria-label="Options"></div></div>`,
+<div id="toolbar" role="toolbar" aria-label="Time response plot"><div id="asked" role="group" aria-label="Response"><label>of <select id="input" title="What moves: a control, or the air along a body axis (a gust that stays)"></select></label><label>size <input id="step" title="The control's deflection in degrees, or the gust's speed in the run case's units"></label><label>doublet (s) <input id="doublet" title="Empty: a step that stays. A time makes a doublet: the size for that long, its negative as long, then zero"></label><label>time (s) <input id="time" title="The last time"></label></div><div id="damper" role="group" aria-label="Damper"><label title="A damper at work besides: this control moves by minus the gain times the state, in degrees and degrees per second">damper: <select id="damper-control"></select></label><label>on <select id="damper-state"></select></label><label>gain <input id="damper-gain" title="The damper's gain, such as -0.5; the response with it is then drawn over the one without it (volar response --damper); empty: no damper"></label><label title="The time constant of a washout filter in the damper's loop, T s / (T s + 1), which lets a lasting rate through, as that of a steady turn; empty: no filter">washout (s) <input id="damper-washout"></label><label title="The time constant of the lag with which the control follows the damper, 1 / (S s + 1); empty: it follows at once">servo (s) <input id="damper-servo"></label></div><div id="states" role="group" aria-label="States"></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
   #note, #damped { white-space: pre-line; }
   #damped { margin-bottom: 6px; }
-  #step, #doublet, #time, #damper-gain, #damper-washout { width: 4em; }
+  #step, #doublet, #time, #damper-gain, #damper-washout, #damper-servo { width: 4em; }
   .response { fill: none; stroke-width: 1.75; stroke-linejoin: round; }
   .without { stroke-width: 0.75; }
   .input { stroke: var(--vscode-foreground); }
@@ -91,7 +91,10 @@ export class ResponsePanel extends InputPanel {
   }
 
   /** For tests: pick `text` in "input", "damper-control" or "damper-state", or type it in another box. */
-  type(box: "input" | keyof Numbers | `damper-${"control" | "state" | "gain" | "washout"}`, text: string): void {
+  type(
+    box: "input" | keyof Numbers | `damper-${"control" | "state" | "gain" | "washout" | "servo"}`,
+    text: string,
+  ): void {
     this.post({ type: "type", box, text });
   }
 

@@ -242,6 +242,21 @@ value; `false` when left out) and `per` as above. It answers `{"csv", "best",
 "error"}`: `best` is what `volar sweep --summary CSV --best COLUMN --json`
 prints (with `--greatest` and `--per PARAMETER` as asked).
 
+`volar/sweepSensitivities` (T3377) takes the same parameters with `paths`, a
+list of model paths (`all` and `shape` as on the command line; every path
+without one), and answers `{"sensitivities", "error"}`: what `volar sweep FILE
+--sensitivities PATH,... --json` prints for the file as it stands in the editor,
+saved or not, in which a path that failed is a row with its message; or `null`
+and why there is none.
+
+While the program works for one of these requests the server answers the others
+(T3383): a hover comes at once. `volar/sweepSensitivities` can take minutes and
+has the program to itself; the rest wait for each other, one program at a time,
+in the order asked, each with the documents as they were when it was asked.
+`$/cancelRequest` ends the program, or takes a request out that waits, and its
+answer is the error `RequestCanceled` (-32800); `volar/sweepRerun` finishes what
+it has begun, since it writes a CSV. The server's end ends the program too.
+
 The editor's "Show results" (T1617) needs no request of its own: the
 extension reads the CSV that `volar/sweep`'s `csv` key names (up to 20 MB)
 and `media/sweep-results.js` makes the plot and the table. Its columns are
@@ -476,7 +491,7 @@ optionally `"sectionPolars"`, `"forceOptions"` and (T3335) `"levels"`, as
 | `speed` | `--speed` | `"level": true` for `--level`, `"trimEach": true` for `--trim-each` (with `sectionPolars`) |
 | `mass` | `--mass` | |
 | `cg` | `--cg` | |
-| `loop` | `--loop` | `"control"` and `"state"`, the damper's; `"degrees": true` for `--degrees`, `"washout": "4"` for `--washout 4` (T3347) |
+| `loop` | `--loop` | `"control"` and `"state"`, the damper's; `"degrees": true` for `--degrees`, `"washout": "4"` for `--washout 4` (T3347), `"servo": "0.1"` for `--servo 0.1` (T3365) |
 
 `"crossings": true` in `sweep` is `--crossings` for any of them but with
 `"trimEach"`, which the command refuses beside it.
@@ -501,7 +516,7 @@ optionally `"sectionPolars"` and `"forceOptions"`, as `volar/run` takes them.
 | `"control": NAME` or `"gust": "u"` (`"v"`, `"w"`): one of them | `--control`, `--gust` |
 | `"frequency": TEXT`, optional | `--frequency`, with spaces allowed |
 | `"degrees": true`, `"db": true`, optional | `--degrees`, `--db` |
-| `"loop": {"state": ..., "gain": TEXT}`, optional, with `"washout": TEXT` optional in it | `--loop STATE=GAIN`, `--washout`: the margins of that damper's loop instead |
+| `"loop": {"state": ..., "gain": TEXT}`, optional, with `"washout": TEXT` and `"servo": TEXT` optional in it | `--loop STATE=GAIN`, `--washout`, `--servo`: the margins of that damper's loop instead |
 
 The server runs `volar bode FILE --case N --json --quiet` with these, and with
 an unsaved `.run` or `.mass` editor's text as `volar/run` takes it. The answer
@@ -522,7 +537,7 @@ time and each state.
 | `"control": NAME` or `"gust": "u"` (`"v"`, `"w"`): one of them | `--control`, `--gust` |
 | `"step": TEXT` | `--step` |
 | `"doublet": TEXT`, `"time": TEXT`, `"dt": TEXT`, each optional | `--doublet`, `--time`, `--dt` |
-| `"damper": {"control": NAME, "state": "r", "gain": TEXT}` with an optional `"washout": TEXT`, optional (T3357) | `--damper`, `--washout` |
+| `"damper": {"control": NAME, "state": "r", "gain": TEXT}` with an optional `"washout": TEXT` and `"servo": TEXT`, optional (T3357) | `--damper`, `--washout`, `--servo` |
 | `"degrees": true`, optional | `--degrees` |
 
 # `volar/stall`: a run case's lift curve past stall (T3009)

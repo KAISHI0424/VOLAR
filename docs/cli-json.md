@@ -677,8 +677,8 @@ oscillation beside the Dutch roll), `natural_frequency` (rad/s), `damping_ratio`
 `period`, `time_to_half` and `time_to_double` (s; `null` where the mode
 has none), as `volar modes --table` prints them (T3098: a mode at exactly
 zero, such as a neutral spiral, has the frequency 0 and the `damping_ratio`
-`"NaN"`, which is 0/0; the table and the panel say `-`); T3026: a short period of
-two real roots `a` and `b` has `pair_frequency` and `pair_damping_ratio` on
+`"NaN"`, which is 0/0; the table and the panel say `-`); T3026: a short period and,
+T3370, a Dutch roll of two real roots `a` and `b` has `pair_frequency` and `pair_damping_ratio` on
 both, those of the two as one motion, `sqrt(a b)` and
 `-(a + b) / (2 sqrt(a b))`, `"NaN"` when one of them grows (T3088: with a
 root at zero the frequency is 0 and the damping ratio `"Infinity"`, or
@@ -773,7 +773,7 @@ With `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T3177),
 `force_options` is that of `volar solve --json`.
 With `--damper` (T3355), `damper` holds its `control`, its `state` (a name of
 `columns`), its `gain` and, with `--washout`, the filter's time constant
-`washout` in seconds, and the last of the columns is `damper`, how far it has turned
+`washout` in seconds and with `--servo` (T3361) the servo's, `servo`, and the last of the columns is `damper`, how far it has turned
 its control, in the control's units (T3359).
 `no_apparent_mass` is `true`, and there, only when no mass file was read (not
 with `--approximate`): the system leaves out the air's apparent mass, as
@@ -840,7 +840,8 @@ airplane that is unstable without the loop the margins alone do not say which
 side of them is stable. Only the modes that the loop moves count: a pitch
 damper leaves the spiral as `volar modes` gives it. A state that the control does not move is refused. With `--washout T`
 (T3345) `loop` also has the filter's time constant `washout` in seconds, and the
-filter's own mode is one of those that count.
+filter's own mode is one of those that count; `servo` with `--servo S` (T3361)
+likewise.
 
 ## `volar locus --json <file.avl>` (T1392)
 
@@ -855,7 +856,7 @@ precision:
 `file`, `run` and `case` are as for `volar response --json`. `parameter` is
 the swept quantity (`velocity` for `--speed`, also with `--level`, `mass`,
 `X_cg` for `--cg` (T3287), or `gain` for `--loop`, with the damper's `control` and `state`, `q_deg` for `q`
-with `--degrees`, in `loop`, and with `--washout` the filter's time constant `washout` in seconds; T3174, T3344), `columns` the table header's names in order (the parameter, then
+with `--degrees`, in `loop`, and with `--washout` the filter's time constant `washout` and with `--servo` the servo's, `servo`, in seconds; T3174, T3344, T3362), `columns` the table header's names in order (the parameter, then
 `re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
 mode with no eigenvalue in a row (a complex pair split, or the value was
 dropped) is null there, where the table prints `-` (test.avl's run case
@@ -863,7 +864,8 @@ swept with `--speed 1:200:5` shows some, T1394). `names` has an array per
 mode, the one of `re1` and `im1` first, with the mode's name at each value as
 `volar modes --json` has it (T3289); it is null where the series are, and it can
 change along the sweep, as the motion does. The own mode of a `--washout` filter is
-named `filter`. With `--crossings` (T3292),
+named `filter`, that of a `--servo` `servo`; where one of them is
+one oscillation with the other or with a mode of the airplane, each has a half of it. With `--crossings` (T3292),
 `crossings` has an object per place where a mode turns unstable or stable: the
 swept `value`, the mode's `name` and `frequency` there (rad/s, 0 for a real
 root) and what it `turns`. With `--levels` (T3299), `levels` has the `category` and

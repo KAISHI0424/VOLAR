@@ -76,16 +76,24 @@ fn rows_hold_the_washed_loops_eigenvalues() {
                     let own = eigenvalues(&a, inp.parval[ip::VEE], inp.bref, inp.unitl).unwrap();
                     assert_eq!(row.value, k);
                     assert_eq!(bits(found(row)), bits(own), "{name} {at:?} {t} {k}");
-                    // One filter, or an oscillation of it; every mode named.
-                    let filter = called(row, ModeName::Filter);
-                    let pair = filter.len() == 2
-                        && filter[0].re == filter[1].re
-                        && filter[0].im == -filter[1].im
-                        && filter[0].im != 0.0;
-                    assert!(
-                        pair || filter.len() == 1 && filter[0].im == 0.0,
-                        "{name} {at:?} {t} {k}: {filter:?}"
-                    );
+                    // One filter; every mode named. Of an oscillation of it
+                    // the other half has the name of the airplane's mode.
+                    let [filter] = called(row, ModeName::Filter)[..] else {
+                        panic!("{name} {at:?} {t} {k}: {row:?}")
+                    };
+                    let pair = filter.im != 0.0;
+                    let other = row.eigenvalues.iter().zip(&row.infos);
+                    let mut other = other.filter_map(|(e, i)| Some(((*e)?, (*i)?)));
+                    let half = Eigenvalue {
+                        re: filter.re,
+                        im: -filter.im,
+                    };
+                    if let Some((_, info)) = other.find(|(e, _)| pair && *e == half) {
+                        assert!(filter.im > 0.0 && info.name.is_airplanes(), "{info:?}");
+                        assert_eq!(info.period, Some(std::f64::consts::TAU / filter.im));
+                    } else {
+                        assert!(!pair, "{name} {at:?} {t} {k}: {row:?}");
+                    }
                     let bare = row.eigenvalues.iter().zip(&row.names);
                     assert!(bare.clone().all(|(e, n)| e.is_some() == n.is_some()));
                     rows_seen += 1;
@@ -99,7 +107,7 @@ fn rows_hold_the_washed_loops_eigenvalues() {
 
 /// By hand: a yaw rate that decays at 2 1/s and a filter of 1 s, whose roots
 /// solve `s^2 + (3 + k) s + 2 = 0`. The filter's is the slower one, -1, up to
-/// where the two meet; both halves of the oscillation are the filter's; and of
+/// where the two meet; then the half with the positive frequency is; and of
 /// the two growing roots past it the faster one is.
 #[test]
 fn a_filter_that_meets_a_mode() {

@@ -3,6 +3,7 @@
 // log scale. Free of the DOM, for the unit tests.
 
 import { axesSvg, escape, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
+import { cutCurve, heightsIn, ticksInside } from "./plot-zoom.js";
 import { ticksOf } from "./trefftz.js";
 
 /** The states of `volar bode` in its order, with words for them (those of a damper first, as roots.js' STATES). */
@@ -94,14 +95,52 @@ export function bodeAxes(data, picked) {
   const high = Math.max(...gains);
   const gain = decades(Math.max(Math.min(...gains), high - DECADES), high);
   const phases = shown.flatMap((s) => s.phase.filter((p, k) => p !== null && Math.log10(s.gain[k]) >= gain.min));
-  const [low, top] = [Math.min(...phases), Math.max(...phases)];
-  const step = [15, 30, 45, 90, 180, 360, 720].find((s) => Math.ceil(top / s) - Math.floor(low / s) <= 6) ?? 1440;
-  const [min, max] = [step * Math.floor(low / step), step * Math.ceil(top / step)];
   return {
     x: slow < fast ? { min: slow, max: fast } : { min: slow - 0.5, max: fast + 0.5 },
     gain,
-    phase: min < max ? { min, max, step } : { min: min - step, max: max + step, step },
+    phase: phaseAxis(Math.min(...phases), Math.max(...phases)),
   };
+}
+
+/** The step of an axis of phases from `low` to `top` (degrees): a part of a turn, of which it takes six at most. */
+const turn = (low, top) =>
+  [15, 30, 45, 90, 180, 360, 720].find((s) => Math.ceil(top / s) - Math.floor(low / s) <= 6) ?? 1440;
+
+/** The axis of phases from `low` to `top`: `{min, max, step}`, whole steps. */
+function phaseAxis(low, top) {
+  const step = turn(low, top);
+  const [min, max] = [step * Math.floor(low / step), step * Math.ceil(top / step)];
+  return min < max ? { min, max, step } : { min: min - step, max: max + step, step };
+}
+
+/** T3356: what `lines` (lists of `{x, y, part}`) have of `part` inside the range `x`, for the axis `fit(low, high)`; `whole` where none is there. */
+function fitted(lines, part, x, whole, fit) {
+  const seen = lines
+    .filter((l) => l[0].part === part)
+    .flatMap((l) =>
+      heightsIn(
+        l.map((p) => [p.x, p.y]),
+        x,
+      ),
+    );
+  return seen.length === 0 ? whole : fit(Math.min(...seen), Math.max(...seen));
+}
+
+/**
+ * T3356: the axes of bodeAxes zoomed to `zoom` (boxRange: `x`, `y`, `part`):
+ * its frequencies, its gains or phases in its own plot, and in the other one
+ * those that `lines` have at these frequencies.
+ */
+function zoomedAxes(axes, lines, { x, y, part }) {
+  if (part === "gain") {
+    return { x, gain: y, phase: fitted(lines, "phase", x, axes.phase, phaseAxis) };
+  }
+  const s = turn(y.min, y.max);
+  const { step, values } =
+    y.max - y.min < 90
+      ? ticksInside(y.min, y.max)
+      : { step: s, values: ticksOf({ min: s * Math.ceil(y.min / s), max: s * Math.floor(y.max / s), step: s }) };
+  return { x, gain: fitted(lines, "gain", x, axes.gain, decades), phase: { ...y, step, ticks: values } };
 }
 
 /** A power of ten as a tick has it: 0.001 to 1000 written out, 1e-4 and 1e4 not. */
@@ -114,7 +153,8 @@ const logLabel = (v) => {
  * The ticks of a log axis `{min, max}` (exponents of ten), `{exponent,
  * label}`: the powers of ten, with 2 and 5 times them over less than three
  * decades and every digit over less than one, and over many decades every
- * second or third power, for ten at most.
+ * second or third power, for ten at most. T3356: a range of less than half a
+ * decade, or with less than three of them, has round numbers a step apart.
  */
 export function logTicks({ min, max }) {
   const span = max - min;
@@ -130,68 +170,97 @@ export function logTicks({ min, max }) {
       }
     }
   }
-  return ticks;
+  return ticks.length > 2 && span >= 0.5
+    ? ticks
+    : ticksInside(10 ** min, 10 ** max).values.map((v) => {
+        const value = Number(v.toPrecision(12));
+        return { exponent: Math.log10(value), label: logLabel(value) };
+      });
 }
 
 /**
  * The plot of the states `picked` (names) of `data` (bodeData), `size` pixels
- * large: its SVG, or null when none of them moves, and `points`, where each
- * drawn number is: `{x, y, state, k, part}`, `state` the index in
+ * large, T3356: zoomed to `zoom` (boxRange) unless it is null: its SVG, or
+ * null when none of them moves, `areas`, the two plots' `part`, `box` and axes
+ * (`x` and the gains as exponents of ten), and `points`, where each drawn
+ * number is: `{x, y, state, k, part}`, `state` the index in
  * `data.states`, `k` the frequency's, `part` "gain" or "phase". Each state is
  * a line in its colour with its name beside it, broken where the state has no
  * phase; a number without a neighbour is a dot. The gains have decibels on the
  * right.
  */
-export function bodeSvg(data, picked, size) {
-  const axes = bodeAxes(data, picked);
-  if (axes === null) {
+export function bodeSvg(data, picked, size, zoom = null) {
+  const whole = bodeAxes(data, picked);
+  if (whole === null) {
     return null;
   }
+  // The lines, in the axes' values: each of a state and a part, at frequencies next to each other.
+  const lines = [];
+  data.states.forEach((s, state) => {
+    for (const part of picked.includes(s.name) ? ["gain", "phase"] : []) {
+      data.frequency.forEach((f, k) => {
+        const e = s.gain[k] === null ? -Infinity : Math.log10(s.gain[k]);
+        if (e < whole.gain.min) {
+          return;
+        }
+        const p = { x: Math.log10(f), y: part === "gain" ? e : s.phase[k], state, k, part };
+        const last = lines.at(-1)?.at(-1);
+        if (last !== undefined && last.state === state && last.part === part && last.k === k - 1) {
+          lines.at(-1).push(p);
+        } else {
+          lines.push([p]);
+        }
+      });
+    }
+  });
+  const axes = zoom === null ? whole : zoomedAxes(whole, lines, zoom);
   const [left, right] = [MARGIN.left, Math.max(MARGIN.left + 40, size.width - MARGIN.right)];
   const each = Math.max(40, (size.height - MARGIN.top - MARGIN.between - MARGIN.bottom) / 2);
   const upper = { left, right, top: MARGIN.top, bottom: MARGIN.top + each };
   const lower = { left, right, top: upper.bottom + MARGIN.between, bottom: upper.bottom + MARGIN.between + each };
   const across = (e) => left + ((e - axes.x.min) / (axes.x.max - axes.x.min)) * (right - left);
   const up = (box, axis, v) => box.bottom - ((v - axis.min) / (axis.max - axis.min)) * (box.bottom - box.top);
-  const points = data.states.flatMap((s, state) =>
-    !picked.includes(s.name)
-      ? []
-      : ["gain", "phase"].flatMap((part) =>
-          data.frequency.flatMap((f, k) => {
-            const e = s.gain[k] === null ? -Infinity : Math.log10(s.gain[k]);
-            if (e < axes.gain.min) {
-              return [];
-            }
-            const y = part === "gain" ? up(upper, axes.gain, e) : up(lower, axes.phase, s.phase[k]);
-            return [{ x: across(Math.log10(f)), y, state, k, part }];
-          }),
-        ),
-  );
-  // The points of a line are next to each other, of one state and part, at frequencies next to each other.
-  const lines = [];
-  for (const p of points) {
-    const last = lines.at(-1)?.at(-1);
-    if (last !== undefined && last.state === p.state && last.part === p.part && last.k === p.k - 1) {
-      lines.at(-1).push(p);
-    } else {
-      lines.push([p]);
+  const areas = [
+    { part: "gain", box: upper, x: axes.x, y: { min: axes.gain.min, max: axes.gain.max } },
+    { part: "phase", box: lower, x: axes.x, y: { min: axes.phase.min, max: axes.phase.max } },
+  ];
+  /** Where the values `x`, `y` of `part` are. */
+  const pixel = (part, [x, y]) => [across(x), part === "gain" ? up(upper, axes.gain, y) : up(lower, axes.phase, y)];
+  /** What there is to see of each line, cut at the edges of a zoomed plot. */
+  const seen = lines.flatMap((l) => {
+    const [{ state, part }, at] = [l[0], l.map((p) => [p.x, p.y])];
+    const cuts =
+      zoom === null
+        ? [at]
+        : cutCurve(
+            at,
+            areas.find((a) => a.part === part),
+          );
+    return cuts.map((c) => ({ state, part, at: c.map((p) => pixel(part, p)) }));
+  });
+  const points = lines.flat().flatMap(({ x, y, state, k, part }) => {
+    const a = areas.find((o) => o.part === part);
+    if (zoom !== null && (x < a.x.min || x > a.x.max || y < a.y.min || y > a.y.max)) {
+      return [];
     }
-  }
-  const classes = (p) => {
-    const { colour } = data.states[p.state];
+    const [px, py] = pixel(part, [x, y]);
+    return [{ x: px, y: py, state, k, part }];
+  });
+  const classes = (state) => {
+    const { colour } = data.states[state];
     return `bode c${colour % 8}${colour < 8 ? "" : " dashed"}`;
   };
-  const drawn = lines.map((l) =>
-    l.length > 1
-      ? `<path class="${classes(l[0])}" d="${pathOf(l.map((p) => [p.x, p.y]))}"/>`
-      : `<circle class="${classes(l[0])}" cx="${l[0].x.toFixed(2)}" cy="${l[0].y.toFixed(2)}" r="2"/>`,
+  const drawn = seen.map(({ state, at }) =>
+    at.length > 1
+      ? `<path class="${classes(state)}" d="${pathOf(at)}"/>`
+      : `<circle class="${classes(state)}" cx="${at[0][0].toFixed(2)}" cy="${at[0][1].toFixed(2)}" r="2"/>`,
   );
-  const names = ["gain", "phase"].flatMap((part) => {
+  const names = areas.flatMap(({ part, box }) => {
     const of = data.states.flatMap((s, state) => {
-      const its = points.filter((p) => p.state === state && p.part === part).reverse();
-      return its.length === 0 ? [] : [{ text: s.name, at: its.map((p) => [p.x, p.y]) }];
+      const its = seen.filter((l) => l.state === state && l.part === part).flatMap((l) => l.at);
+      return its.length === 0 ? [] : [{ text: s.name, at: its.reverse() }];
     });
-    const places = placeTexts(of, { area: part === "gain" ? upper : lower, gap: 6 });
+    const places = placeTexts(of, { area: box, gap: 6 });
     return of.flatMap(({ text }, j) =>
       places[j] === null
         ? []
@@ -211,7 +280,10 @@ export function bodeSvg(data, picked, size) {
     }),
     ...axesSvg(lower, {
       xs,
-      ys: ticksOf(axes.phase).map((v) => ({ at: up(lower, axes.phase, v), label: tickLabel(v, axes.phase.step) })),
+      ys: (axes.phase.ticks ?? ticksOf(axes.phase)).map((v) => ({
+        at: up(lower, axes.phase, v),
+        label: tickLabel(v, axes.phase.step),
+      })),
       xName: "frequency (rad/s)",
       yName: "phase (degrees)",
     }),
@@ -222,6 +294,7 @@ export function bodeSvg(data, picked, size) {
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${height}" viewBox="0 0 ${size.width} ${height}" role="img" aria-label="Frequency response plot">${markup.join("")}</svg>`,
     points,
+    areas,
     height,
   };
 }
@@ -239,6 +312,10 @@ export function bodeLines(data, { state, k }, input) {
   ];
 }
 
+/** What a damper's `loop` has in it besides its gain, in words after a comma: a washout filter, a servo's lag (T3365). */
+export const lagWords = (loop) =>
+  ["washout", "servo"].map((key) => (typeof loop[key] === "number" ? `, ${key} ${short(loop[key])} s` : "")).join("");
+
 /**
  * T3351: the margins of a damper's loop in `result` (`volar bode --loop
  * --json`) in words, a line each: the loop and whether the airplane is stable
@@ -248,11 +325,10 @@ export function bodeLines(data, { state, k }, input) {
 export function marginLines({ loop, closed_loop: closed, gain_margins, phase_margins, frequencies }, input) {
   const degrees = loop.state.endsWith("_deg");
   const state = degrees ? loop.state.slice(0, -4) : loop.state;
-  const washout = typeof loop.washout === "number" ? `, washout ${short(loop.washout)} s` : "";
   const mode = `${short(closed.re)} 1/s${closed.im === 0 ? "" : `, ${short(Math.abs(closed.im))} rad/s`}`;
   const between = `between ${short(frequencies[0])} and ${short(frequencies[1])} rad/s`;
   return [
-    `${input} by minus ${short(loop.gain)} times ${state}${washout}: ` +
+    `${input} by minus ${short(loop.gain)} times ${state}${lagWords(loop)}: ` +
       `${closed.stable ? "stable" : "unstable"}, the least damped mode it moves at ${mode}`,
     ...(gain_margins.length === 0
       ? [`no gain margin: the loop's phase does not pass -180 degrees ${between}`]
@@ -280,8 +356,8 @@ export function responseCsv({ columns, series }) {
 export const COLOURS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"];
 
 /** T3350: the plot as an SVG file under its heading (see pictureFile). */
-export function bodeFile(data, picked, size, { heading, notes }, colours = {}) {
-  const { svg, height } = bodeSvg(data, picked, size);
+export function bodeFile(data, picked, size, { heading, notes, zoom = null }, colours = {}) {
+  const { svg, height } = bodeSvg(data, picked, size, zoom);
   return pictureFile({
     svg,
     size: { width: size.width, height },

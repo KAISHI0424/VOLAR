@@ -157,7 +157,12 @@ function draw(r) {
   // T1642: compare with another run case, and which case the differences are from.
   // T2926: not on the All cases table, which is no single run.
   const oneRun = r.tables.length > 0 && r.allCasesOf === undefined;
-  document.getElementById("compare").hidden = !oneRun;
+  // T3376: with the run cases of another file there.
+  const compare = document.getElementById("compare");
+  compare.hidden = r.tables.length === 0;
+  compare.title = oneRun
+    ? "Show each number's difference from another run case, of this file or of another .avl file in its folder"
+    : "Show each number's difference from the same run case of another .avl file in this file's folder";
   document.getElementById("keys").hidden = r.tables.length === 0;
   const compared = document.getElementById("compared");
   const other = typeof r.comparedWith === "number" ? r.comparedWith : null;
@@ -166,6 +171,7 @@ function draw(r) {
   // T2893: and that another case is still being solved for one, or why it gave none.
   compared.textContent = [
     ...(other === null ? [] : [`Differences from ${comparedCase(r)}${as}`]),
+    ...(typeof r.comparedAll === "string" ? [`Differences from the run cases of ${r.comparedAll}`] : []),
     ...(typeof r.comparing === "string" ? [r.comparing] : []),
   ].join(". ");
   compared.hidden = compared.textContent === "";

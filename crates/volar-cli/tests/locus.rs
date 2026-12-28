@@ -13,8 +13,8 @@ use volar_cli::cli::{Sweep, sweep_arg};
 use volar_cli::dynamics::{CaseSystem, Loaded, Outcome, session_systems};
 use volar_dyn::eigen::{eigenmodes, eigenvalues};
 use volar_dyn::locus::{
-    gain_locus, level_speed_locus, locus_table, mass_locus, root_locus, sweep_inputs,
-    washed_gain_locus,
+    gain_locus, lagged_gain_locus, level_speed_locus, locus_table, mass_locus, root_locus,
+    sweep_inputs, washed_gain_locus,
 };
 use volar_dyn::names::{ModeName, mode_infos};
 use volar_dyn::sysmat::{appmat, ip, sysmat};
@@ -492,18 +492,113 @@ fn a_washed_dampers_gain_matches_the_library() {
     assert_eq!(
         lines,
         [
-            "re6 im6 from 0.000000e0 to -8.000000e-1, re4 im4 and re5 im5 at -1.000000e0\n",
+            "re6 im6 from 0.000000e0 to -8.000000e-1, re4 im4 at -1.000000e0\n",
             "re4 im4 from -1.000000e0 to 5.000000e-1\n",
-            "re6 im6 from 0.000000e0 to -1.500000e0, re1 im1 and re6 im6 from -1.750000e0 to -2.000000e0\n",
+            "re6 im6 from 0.000000e0 to -1.500000e0, re1 im1 from -1.750000e0 to -2.000000e0\n",
             "none from 0.000000e0 to -1.000000e0\n",
         ]
         .map(|l| format!("{head}{l}"))
     );
 }
 
+/// T3362: `--servo` gives the control a lag, with a washout filter or
+/// without: the table is the one of `lagged_gain_locus`, the lines under it
+/// say where the filter's and the servo's own modes are, and the JSON names
+/// them, without a level.
+#[test]
+fn a_dampers_servo_matches_the_library() {
+    let mut lines = Vec::new();
+    for (file, control, (name, state), range, (time, servo), extra) in [
+        (
+            "b737.avl",
+            "rudder",
+            ("r", 6),
+            "0:-3:6",
+            (Some(4.0), 0.1),
+            &["--degrees"][..],
+        ),
+        (
+            "plane.avl",
+            "elevator",
+            ("q", 2),
+            "-1:0.5:4",
+            (None, 0.3),
+            &[],
+        ),
+        (
+            "plane.avl",
+            "rudder",
+            ("r", 6),
+            "0:-1:3",
+            (Some(0.5), 0.5),
+            &["--approximate"],
+        ),
+    ] {
+        let path = sample(file);
+        let l = loaded(&path);
+        let column = l.file.control_names().iter().position(|c| *c == control);
+        let at = (state, column.unwrap());
+        let cs = case_system(&path, 1);
+        let system = match extra.contains(&"--approximate") {
+            true => appmat(&cs.inputs, cs.system.r).unwrap(),
+            false => cs.system.clone(),
+        };
+        let gains = sweep_arg(range).unwrap().values();
+        let turned = extra.contains(&"--degrees");
+        let k: Vec<f64> = (gains.iter())
+            .map(|k| if turned { k.to_degrees() } else { *k })
+            .collect();
+        let lags = (time.unwrap_or(f64::INFINITY), servo);
+        let mut rows = lagged_gain_locus(&system, &cs.inputs, at, lags, &k).unwrap();
+        for (row, gain) in rows.iter_mut().zip(&gains) {
+            row.value = *gain;
+        }
+        let p = path.to_str().unwrap();
+        let mut args: Vec<String> = ["locus", p].map(String::from).into();
+        args.push(format!("--control={control}"));
+        args.push(format!("--loop={name}={range}"));
+        args.push(format!("--servo={servo}"));
+        args.extend(time.map(|t| format!("--washout={t}")));
+        args.extend(extra.iter().map(ToString::to_string));
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let got = stdout_of(&[&args[..], &["-q"]].concat());
+        let table = locus_table("gain", &rows);
+        let under = got.strip_prefix(&table).expect("the library's table");
+        lines.extend(under.lines().map(String::from));
+
+        let v = json_of(&[&args[..], &["--levels=A,III"]].concat());
+        assert_eq!(v["loop"]["servo"], json!(servo));
+        assert_eq!(v["loop"].get("washout"), time.map(|t| json!(t)).as_ref());
+        let (mut filters, mut servos) = (0, 0);
+        for (c, names) in v["names"].as_array().unwrap().iter().enumerate() {
+            for (n, name) in names.as_array().unwrap().iter().enumerate() {
+                assert_eq!(*name, json!(rows[n].names[c]), "{file}");
+                filters += usize::from(name == "filter");
+                servos += usize::from(name == "servo");
+                let level = &v["mode_levels"][c][n];
+                let none = name == "filter" || name == "servo" || name.is_null();
+                assert_eq!(level.is_null(), none, "{file} {name}");
+            }
+        }
+        assert!(servos >= rows.len(), "{file}: {servos}");
+        assert_eq!(filters > 0, time.is_some(), "{file}");
+    }
+    assert_eq!(
+        lines,
+        [
+            "# the washout filter's own mode: re7 im7 from 0.000000e0 to -6.000000e-1, re5 im5 from -1.200000e0 to -3.000000e0",
+            "# the servo's own mode: re1 im1 from 0.000000e0 to -3.000000e0",
+            "# the servo's own mode: re4 im4 from -1.000000e0 to 5.000000e-1",
+            "# the washout filter's own mode: re4 im4 from 0.000000e0 to -1.000000e0",
+            "# the servo's own mode: re5 im5 from 0.000000e0 to -1.000000e0",
+        ]
+    );
+}
+
 /// T3344: with the filter the searches between the rows close the same loop:
 /// the b737's Dutch roll gets to Level 1 at a gain of which the washed locus
-/// has its damping ratio at the limit, and the filter has no level.
+/// has its damping ratio at the limit, and the filter has no level. T3362: and
+/// so with a servo.
 #[test]
 fn searches_with_a_washout_filter() {
     let path = sample("b737.avl");
@@ -529,6 +624,18 @@ fn searches_with_a_washout_filter() {
     let text = stdout_of(&asked);
     assert!(!text.contains("the filter:"), "{text}");
     assert!(text.contains("# the spiral: level 1"), "{text}");
+
+    let v = json_of(&[&asked[..], &["--servo=0.5"]].concat());
+    let changes = v["level_changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    let slow = changes[0]["value"].as_f64().unwrap();
+    assert!(slow / gain > 1.5, "{slow} {gain}");
+    let k = [slow.to_degrees()];
+    let rows = lagged_gain_locus(&cs.system, &cs.inputs, at, (4.0, 0.5), &k).unwrap();
+    let roll = rows[0].infos.iter().flatten();
+    let mut roll = roll.filter(|i| i.name == ModeName::DutchRoll);
+    let zeta = roll.next().unwrap().damping_ratio;
+    assert!((zeta - 0.19).abs() < 1e-10, "{zeta}");
 }
 
 #[test]

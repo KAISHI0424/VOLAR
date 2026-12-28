@@ -6,6 +6,7 @@
 import { BODE_STATES } from "./bode.js";
 import { nearest } from "./plot-frame.js";
 import { Notes } from "./plot-notes.js";
+import { areaAt, boxRange, Zoom } from "./plot-zoom.js";
 import {
   copyPicture,
   COPY_TITLE,
@@ -29,8 +30,8 @@ export const inputWords = (input) => (input.startsWith("gust:") ? input.replace(
  * - `boxes`, the ids of the inputs with its numbers, each a key of the messages;
  * - `csvTitle`, the hover text of Save CSV, and `csv(result)`, the table;
  * - `dataOf(result)`, with `states` ({name, still, colour}), or null;
- * - `svg(data, picked, size, message)`, `{svg, points, height}`, each point with `state` (its index) and `k`;
- * - `file(data, picked, size, message, {heading, notes}, colours)`, the plot as a file;
+ * - `svg(data, picked, size, message, zoom)`, `{svg, points, areas, height}`, each point with `state` (its index) and `k`;
+ * - `file(data, picked, size, message, {heading, notes, zoom}, colours)`, the plot as a file;
  * - `lines(data, point, message)`, the hover text; `numbers(data, state, k)`, a point as the tests read it;
  * and optionally
  * - `arrived(message, before, data)`, called with each new response before it is drawn;
@@ -48,6 +49,10 @@ export function inputPage(vscode, page) {
   let data = null;
   let size = null;
   let points = [];
+  /** T3356: the plots on show under each other (each a `part` with its box and its axes), and what a box dragged over one holds of it (boxRange; null: the whole plots). */
+  let areas = [];
+  let zoom = saved.zoom ?? null;
+  const areaOf = (part) => areas.find((a) => a.part === part) ?? null;
 
   const { buttons, add } = toolbar();
   for (const [name, words] of BODE_STATES) {
@@ -73,7 +78,7 @@ export function inputPage(vscode, page) {
   [input, ...boxes].forEach((box) => box.addEventListener("change", again));
   const title = () => `${message.heading}: the response to ${inputWords(message.input)}`;
   const svgNow = () =>
-    page.file(data, wanted(), size, message, { heading: title(), notes: notes.visible }, themeColours());
+    page.file(data, wanted(), size, message, { heading: title(), notes: notes.visible, zoom }, themeColours());
   add("options", "svg", "Save plot", "Save the plot as an SVG or PNG file", async () => {
     const svg = svgNow();
     vscode.postMessage({ type: "save", svg, png: await pngOf(svg) });
@@ -92,9 +97,19 @@ export function inputPage(vscode, page) {
       keep();
       vscode.postMessage({ type: "notes", notes: notes.list });
     },
-    () => null,
+    // A note goes with its part of the plots; a new one is on the part that it is put on.
+    ({ y, at }) => (at === undefined ? areaAt(areas, y * notes.size.height) : areaOf(at.part)),
   );
-  const keep = () => vscode.setState({ ...page.kept?.(), message, picked, notes: notes.all });
+  const zoomer = new Zoom(
+    plot,
+    (at, part) => (part === undefined ? areaAt(areas, at?.[1] ?? 0) : areaOf(part)),
+    (range) => {
+      zoom = range;
+      draw();
+    },
+    boxRange,
+  );
+  const keep = () => vscode.setState({ ...page.kept?.(), message, picked, zoom, notes: notes.all });
 
   /** The choices of what moves: the model's controls and a gust along each body axis. */
   function chooseInput() {
@@ -136,12 +151,12 @@ export function inputPage(vscode, page) {
       .join("\n");
     note.hidden = note.textContent === "";
     page.above?.(message, data);
-    points = [];
+    [points, areas] = [[], []];
     if (drawnStates.length > 0) {
       size = roomFor(plot);
-      const drawn = page.svg(data, drawnStates, size, message);
+      const drawn = page.svg(data, drawnStates, size, message, zoom);
       plot.innerHTML = drawn.svg;
-      ({ points } = drawn);
+      ({ points, areas } = drawn);
     } else {
       plot.replaceChildren();
     }
@@ -168,6 +183,7 @@ export function inputPage(vscode, page) {
       states: drawnStates,
       still: states.filter((s) => s.still).map((s) => s.name),
       points: Object.fromEntries(drawnStates.map((s) => [s, numbers(s)])),
+      axes: Object.fromEntries(areas.map(({ part, x, y }) => [part, { x: [x.min, x.max], y: [y.min, y.max] }])),
       note: note.textContent,
       notes: plot.querySelectorAll(".note").length,
       place: placeOf(plot),
@@ -197,6 +213,10 @@ export function inputPage(vscode, page) {
       if (message !== null && ["uri", "case", "input"].some((key) => message[key] !== m[key])) {
         picked = null;
       }
+      // T3356: and with its own times or frequencies and values.
+      if (message !== null && ["uri", "case", "input", ...page.boxes].some((key) => message[key] !== m[key])) {
+        zoom = null;
+      }
       const before = message;
       message = m;
       page.arrived?.(message, before, page.dataOf(message.result));
@@ -204,6 +224,10 @@ export function inputPage(vscode, page) {
     } else if (m.type === "note") {
       // For tests: the mouse and the keys on the notes.
       notes.act(m);
+      vscode.postMessage({ type: "acted", keys: document.hasFocus() });
+    } else if (m.type === "zoom") {
+      // T3356, for tests: the mouse on the plots.
+      zoomer.act(m);
       vscode.postMessage({ type: "acted", keys: document.hasFocus() });
     } else if (m.type === "press") {
       buttons.get(m.button)?.click();

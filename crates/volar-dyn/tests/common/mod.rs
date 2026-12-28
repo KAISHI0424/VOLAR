@@ -4,6 +4,8 @@
 
 #![allow(dead_code)]
 
+pub mod loops;
+
 use volar_dyn::eigen::{Complex, Eigenvalue, Mode};
 use volar_dyn::sysmat::{NSYS, SysInputs, je};
 use volar_testdata::{SysState, outputs_dir};

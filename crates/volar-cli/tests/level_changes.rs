@@ -35,7 +35,7 @@ type Case<'a> = (
     usize,
 );
 
-const CASES: [Case; 11] = [
+const CASES: [Case; 12] = [
     // Worse, 3, 2 and 1 again between two rows; and backwards, over more rows.
     ("bd.avl", "--speed=", &[], (3.0, 6.0, 2), "B,I", 3),
     ("bd.avl", "--speed=", &[], (6.0, 3.0, 7), "B,I", 3),
@@ -75,7 +75,7 @@ const CASES: [Case; 11] = [
         "B,I",
         3,
     ),
-    // Past -0.8 there is no Dutch roll, and from -0.86 on one of level 2.
+    // Past -0.8 the Dutch roll is two real roots, which keep its name (T3364).
     (
         "plane.avl",
         "--loop=r=",
@@ -83,6 +83,15 @@ const CASES: [Case; 11] = [
         (0.0, -1.0, 5),
         "A,IV",
         2,
+    ),
+    // Between two changes the roll is gone: one oscillation with the spiral.
+    (
+        "b737.avl",
+        "--loop=p=",
+        &["--control=aileron", "--degrees"],
+        (0.0, 1.0, 2),
+        "C,III",
+        3,
     ),
     // Each place is a trim of its own.
     ("plane.avl", "--cg=", &[], (0.0, 0.5, 3), "B,I", 3),

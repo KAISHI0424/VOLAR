@@ -3,6 +3,7 @@
 // mouse. Free of the DOM, for the unit tests.
 
 import { axesSvg, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
+import { cutLine } from "./plot-zoom.js";
 import {
   LEVELS,
   LOWER,
@@ -11,6 +12,7 @@ import {
   hertzAxis,
   levelSpans,
   lowerCurves,
+  pairOf,
   numbered,
   rootAxes,
 } from "./roots.js";
@@ -122,28 +124,6 @@ function lowerSvg(lower, box, colour, xName, levelOf, isFilter) {
   return { markup, dots };
 }
 
-/** T2916: the part of the line from `a` to `b` ([x, y]) inside the axes `x` and `y` ({min, max}): its ends, or null for none. */
-export function cutLine(a, b, { x, y }) {
-  let [t0, t1] = [0, 1];
-  for (const [k, { min, max }] of [x, y].entries()) {
-    const d = b[k] - a[k];
-    if (d === 0) {
-      if (a[k] < min || a[k] > max) {
-        return null;
-      }
-      continue;
-    }
-    const [u, v] = [(min - a[k]) / d, (max - a[k]) / d];
-    [t0, t1] = [Math.max(t0, Math.min(u, v)), Math.min(t1, Math.max(u, v))];
-  }
-  if (t0 > t1) {
-    return null;
-  }
-  // An end inside is kept as it is, to the last digit.
-  const at = (t, end) => (t === end ? (end === 0 ? a : b) : [0, 1].map((k) => a[k] + t * (b[k] - a[k])));
-  return [at(t0, 0), at(t1, 1)];
-}
-
 /**
  * The plot of `cases` (rootCases), `size` pixels large: its SVG and
  * `points`, where each root is: `{x, y, case, root}`, both indices from 0.
@@ -226,7 +206,7 @@ export function rootsSvg(
     const [px, py] = at(p.re, p.im);
     return shown(p) ? [{ x: px, y: py, dot }] : [];
   });
-  const isFilter = (dot) => curves.dots[dot].name === "filter";
+  const isFilter = (dot) => ownMode(curves.dots[dot]);
   const beads = dots.map((d) => bead(d, curveColour, isFilter(d.dot), curves.dots[d.dot].last ? 3 : 1));
   const below = dots.map((d) => levelMark(d.x, d.y, curves.dots[d.dot].level, curveColour));
   const rings = (curves?.crossings ?? [])
@@ -309,6 +289,16 @@ export function parameterText(v) {
 
 const short = (v) => String(Number(v.toPrecision(5)) + 0);
 
+/**
+ * T3372: the hover line of a short period or Dutch roll of two real roots, as
+ * one motion of the frequency `w` and damping ratio `zeta`; none without them,
+ * as when one of the two grows.
+ */
+const oneMotion = (w, zeta) =>
+  [w, zeta].every((v) => typeof v === "number" && Number.isFinite(v))
+    ? [`its two real roots as one motion: ${short(w)} rad/s, damping ratio ${short(zeta)}`]
+    : [];
+
 /** The hover text of root `r` of run case `n`: its mode's name, sigma and omega, and the mode's numbers. */
 export function rootLines(n, r, apart = "") {
   const name = modeName(r);
@@ -325,18 +315,20 @@ export function rootLines(n, r, apart = "") {
     ...numbers
       .filter(([, v]) => typeof v === "number")
       .map(([label, v, unit]) => `${label} ${short(v)}${unit === "" ? "" : ` ${unit}`}`),
+    ...oneMotion(r.pair_frequency, r.pair_damping_ratio),
   ];
 }
 
 /** T3285: the hover text of dot `p` of `curves` (sweepCurves), with its mode's name (T3289). */
 export function curveLines(curves, p) {
   const frequency = Math.hypot(p.re, p.im);
+  const pair = pairOf(curves.dots ?? [], p);
   return [
     `Case ${curves.case}, ${curves.name} ${short(p.value)}${typeof p.name === "string" ? `: ${modeName(p)}` : ""}`,
     `sigma ${short(p.re)} 1/s, omega ${short(p.im)} rad/s`,
     ...(p.im > 1e-4
       ? [`natural frequency ${short(frequency)} rad/s`, `damping ratio ${short(-p.re / frequency)}`]
-      : []),
+      : oneMotion(pair?.frequency, pair?.damping)),
     ...(p.level === null || p.level === undefined ? [] : [LEVELS[p.level][1]]),
   ];
 }
@@ -354,11 +346,18 @@ export function curveText(curves) {
     (c, k) => `${k === 0 ? "The" : "the"} ${modeName(c)} turns ${c.turns} at ${short(c.value)}`,
   );
   const crossed = turns.length === 0 ? "" : `. ${turns.join(", ")}`;
-  const open = curves.dots.some((p) => p.name === "filter") ? "; open circles: the washout filter's own mode" : "";
+  const own = [
+    ["filter", "the washout filter's own mode"],
+    ["servo", "the servo's own mode"],
+  ].filter(([name]) => curves.dots.some((p) => p.name === name));
+  const open = own.length === 0 ? "" : `; open circles: ${own.map(([, words]) => words).join(" and ")}`;
   return `. Curves: case ${curves.case}, ${curves.name} from ${short(curves.from)} to ${short(curves.to)} (large dots${open})${state}${crossed}`;
 }
 
-/** The dot `d` of a sweep's curve with these classes and radius; T3347: a washout filter's own mode has an open circle. */
+/** Whether the dot `p` of a sweep's curve is of a mode that is not the airplane's: a washout filter's or a servo's (T3365). */
+const ownMode = (p) => p.name === "filter" || p.name === "servo";
+
+/** The dot `d` of a sweep's curve with these classes and radius; T3347: a mode that is not the airplane's has an open circle. */
 const bead = (d, classes, filter, r) =>
   `<circle class="curve ${filter ? "filter " : ""}${classes}" cx="${d.x.toFixed(2)}" cy="${d.y.toFixed(2)}" r="${filter ? r + 1.5 : r}"/>`;
 

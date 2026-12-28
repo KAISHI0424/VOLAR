@@ -2,8 +2,9 @@
 // each picked state, small plots over one time axis. Free of the DOM, for the
 // unit tests.
 
-import { BODE_STATES, COLOURS } from "./bode.js";
+import { BODE_STATES, COLOURS, lagWords } from "./bode.js";
 import { axesSvg, pathOf, pictureFile, tickLabel } from "./plot-frame.js";
+import { cutCurve, heightsIn, ticksInside } from "./plot-zoom.js";
 import { axisAdjust, ticksOf } from "./trefftz.js";
 
 /** The margins about the plots, in pixels: numbers and a name at the left, numbers and the name of the time under the last one. */
@@ -61,7 +62,7 @@ export function responseData(result) {
  * T3357: `data` (responseData) with what the same input does with a damper at
  * work beside it, `result` (`volar response --damper --json`): each state's
  * `damped` values, `still` only for one that rests in both, and `damper`,
- * `{control, state, gain, washout, still, moved}`, `moved` how far the damper
+ * `{control, state, gain, washout, servo, still, moved}`, `moved` how far the damper
  * has turned its control at each time, all zero where the state it feels
  * rests. `data` itself for another result.
  */
@@ -96,8 +97,7 @@ export function damperText({ damper, time }) {
   if (damper === undefined) {
     return "";
   }
-  const washout = typeof damper.washout === "number" ? `, washout ${short(damper.washout)} s` : "";
-  const loop = `${damper.control} by minus ${short(damper.gain)} times ${damper.state}${washout}`;
+  const loop = `${damper.control} by minus ${short(damper.gain)} times ${damper.state}${lagWords(damper)}`;
   if (damper.still) {
     return `${loop}: this input does not move ${damper.state}, so the damper does nothing`;
   }
@@ -141,7 +141,7 @@ export function valueAxis(values) {
 
 /** The ticks of `axis` for a plot `high` pixels high: every one, or every second or third with its zero, 14 pixels apart. */
 function spacedTicks(axis, high) {
-  const all = ticksOf(axis);
+  const all = axis.ticks ?? ticksOf(axis);
   const every = Math.max(1, Math.ceil((14 * (all.length - 1)) / high));
   return all.filter((v) => Math.round(v / axis.step) % every === 0);
 }
@@ -159,9 +159,12 @@ function unitOf({ name, degrees }) {
  * thin without the damper, and its points are those with it. `size` pixels large, or
  * higher where the plots need it: its SVG, `height`, and `points`, where each
  * number is: `{x, y, state, k}`, `state` the index in `data.states`, `k` the
- * time's. Null when none is picked.
+ * time's. T3356: zoomed to `zoom` (boxRange) unless it is null: every plot to
+ * its times, the one of its `part` to its values, the others to theirs at
+ * these times. `areas` are the plots' `part` ("input", "damper" or a state's
+ * name), `box` and axes. Null when none is picked.
  */
-export function responseSvg(data, picked, size, input) {
+export function responseSvg(data, picked, size, input, zoom = null) {
   const shown = data.states.flatMap((s, state) => (picked.includes(s.name) ? [{ s, state }] : []));
   if (shown.length === 0) {
     return null;
@@ -176,16 +179,31 @@ export function responseSvg(data, picked, size, input) {
     const top = MARGIN.top + j * (high + MARGIN.between);
     return { left, right, top, bottom: top + high };
   };
-  const [first, last] = [data.time[0], data.time.at(-1)];
-  const span = last > first ? last - first : 1;
+  const start = data.time[0];
+  const end = data.time.at(-1) > start ? data.time.at(-1) : start + 1;
+  const first = zoom?.x.min ?? start;
+  const span = (zoom?.x.max ?? end) - first;
   const across = (t) => left + ((t - first) / span) * (right - left);
   const ticks = axisAdjust(first, first + span);
   const xs = ticksOf(ticks)
     .filter((t) => t >= first - 1e-9 * span && t <= first + span * (1 + 1e-9))
     .map((t) => ({ at: across(t), label: tickLabel(t, ticks.step) }));
   const up = (box, axis, v) => box.bottom - ((v - axis.min) / (axis.max - axis.min)) * high;
-  const frame = (j, axis, name) => {
+  const areas = [];
+  /** The axis of the plot of `part`, whose lines in values are `lines`: about what they have at the times drawn, or zoomed. */
+  const axisOf = (part, lines) => {
+    if (zoom === null) {
+      return valueAxis(lines.flat().map(([, v]) => v));
+    }
+    if (zoom.part === part) {
+      const { step, values } = ticksInside(zoom.y.min, zoom.y.max);
+      return { ...zoom.y, step, ticks: values };
+    }
+    return valueAxis(lines.flatMap((l) => heightsIn(l, zoom.x)));
+  };
+  const frame = (j, axis, name, part) => {
     const box = boxOf(j);
+    areas.push({ part, box, x: { min: first, max: first + span }, y: { min: axis.min, max: axis.max } });
     const under = j === count - 1;
     return [
       ...axesSvg(box, {
@@ -199,42 +217,46 @@ export function responseSvg(data, picked, size, input) {
         : []),
     ];
   };
-  const corners = inputCorners(input, first + span);
-  const inputAxis = valueAxis(corners.map(([, v]) => v));
-  const points = [];
-  /** The curve of `values` in plot `j`: a line for each run of numbers. */
-  const curve = (j, axis, values, style, drawn = () => {}) => {
-    const lines = [[]];
-    values.forEach((v, k) => {
-      if (v === null) {
-        lines.push([]);
-        return;
-      }
-      const [x, y] = [across(data.time[k]), up(boxOf(j), axis, v)];
-      drawn({ x, y, k });
-      lines.at(-1).push([x, y]);
-    });
-    return lines
-      .filter((l) => l.length > 0)
+  /** The lines `lines` (in values) of plot `j`, cut at the edges of a zoomed one. */
+  const drawn = (j, axis, lines, style) =>
+    lines
+      .flatMap((l) => (zoom === null ? [l] : cutCurve(l, { x: { min: first, max: first + span }, y: axis })))
+      .map((l) => l.map(([t, v]) => [across(t), up(boxOf(j), axis, v)]))
       .map((l) => `<path class="response ${style}" d="${pathOf(l.length > 1 ? l : [l[0], l[0]])}"/>`);
+  const corners = [inputCorners(input, end)];
+  const inputAxis = axisOf("input", corners);
+  const points = [];
+  /** The curve through `values`: a line for each run of numbers. */
+  const curve = (values) => {
+    const lines = [[]];
+    values.forEach((v, k) => (v === null ? lines.push([]) : lines.at(-1).push([data.time[k], v])));
+    return lines.filter((l) => l.length > 0);
   };
   const plots = shown.flatMap(({ s, state }, i) => {
     const [j, colour] = [i + over, `c${s.colour % 8}`];
-    const axis = valueAxis([...s.values, ...(s.damped ?? [])]);
+    const [main, without] = [s.damped ?? s.values, s.damped === undefined ? [] : s.values];
+    const axis = axisOf(s.name, [...curve(without), ...curve(main)]);
+    main.forEach((v, k) => {
+      const t = data.time[k];
+      if (v !== null && (zoom === null || (t >= first && t <= first + span && v >= axis.min && v <= axis.max))) {
+        points.push({ x: across(t), y: up(boxOf(j), axis, v), k, state });
+      }
+    });
     const unit = unitOf(s);
     return [
-      ...frame(j, axis, `${s.name}${unit === "" ? "" : ` (${unit})`}`),
-      ...(s.damped === undefined ? [] : curve(j, axis, s.values, `without ${colour}`)),
-      ...curve(j, axis, s.damped ?? s.values, colour, (p) => points.push({ ...p, state })),
+      ...frame(j, axis, `${s.name}${unit === "" ? "" : ` (${unit})`}`, s.name),
+      ...drawn(j, axis, curve(without), `without ${colour}`),
+      ...drawn(j, axis, curve(main), colour),
     ];
   });
   const damper = () => {
-    const axis = valueAxis(data.damper.moved);
-    return [...frame(1, axis, `${data.damper.control} (damper)`), ...curve(1, axis, data.damper.moved, "input")];
+    const moved = curve(data.damper.moved);
+    const axis = axisOf("damper", moved);
+    return [...frame(1, axis, `${data.damper.control} (damper)`, "damper"), ...drawn(1, axis, moved, "input")];
   };
   const markup = [
-    ...frame(0, inputAxis, input.name),
-    `<path class="response input" d="${pathOf(corners.map(([t, v]) => [across(t), up(boxOf(0), inputAxis, v)]))}"/>`,
+    ...frame(0, inputAxis, input.name, "input"),
+    ...drawn(0, inputAxis, corners, "input"),
     ...(over === 2 ? damper() : []),
     ...plots,
   ];
@@ -242,6 +264,7 @@ export function responseSvg(data, picked, size, input) {
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${height}" viewBox="0 0 ${size.width} ${height}" role="img" aria-label="Time response plot">${markup.join("")}</svg>`,
     points,
+    areas,
     height,
   };
 }
@@ -263,9 +286,9 @@ export function responseLines(data, { state, k }) {
 }
 
 /** T3354: the plots as an SVG file under their heading (see pictureFile). */
-export function responseFile(data, picked, size, input, { heading, notes }, colours = {}) {
+export function responseFile(data, picked, size, input, { heading, notes, zoom = null }, colours = {}) {
   const text = damperText(data);
-  const { svg, height } = responseSvg(data, picked, size, input);
+  const { svg, height } = responseSvg(data, picked, size, input, zoom);
   return pictureFile({
     svg,
     size: { width: size.width, height },

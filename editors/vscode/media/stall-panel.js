@@ -15,7 +15,7 @@ import {
   themeColours,
   toolbar,
 } from "./plot-page.js";
-import { Zoom } from "./plot-zoom.js";
+import { areaAt, boxLimits, Zoom } from "./plot-zoom.js";
 import { rollAxis, rolls, stallAxes, stallCurve, stallFile, stallLines, stallSvg } from "./stall.js";
 import { typedAxis } from "./trefftz.js";
 
@@ -34,8 +34,9 @@ let curve = null;
 let axes = null;
 let size = null;
 let points = [];
-/** Where the plot's axes are and what they span (null: no plot). */
-let area = null;
+/** Where the plots' axes are and what they span (none: no plot). */
+let areas = [];
+const areaOf = (part) => areas.find((a) => a.part === part) ?? null;
 
 const { buttons, add } = toolbar();
 /** Whether the lower plot draws what only `--damping` solves (T3060: Cm is there without it). */
@@ -87,7 +88,8 @@ const notes = new Notes(
     keep();
     vscode.postMessage({ type: "notes", notes: notes.list });
   },
-  () => area,
+  // T3367: a note goes with its plot, one put before there were two with the lift's.
+  ({ y, at }) => (at === undefined ? areaAt(areas, y * notes.size.height) : areaOf(at.part ?? "CL")),
 );
 const keep = () => vscode.setState({ message, limits, roll, notes: notes.all });
 const boxes = { x: element("x"), y: element("y"), roll: element("roll") };
@@ -146,7 +148,7 @@ function draw() {
   element("start").hidden = missing === "";
   element("polars").textContent = missing === "" ? "" : "New polars file";
   points = [];
-  area = null;
+  areas = [];
   let errors = [];
   if (ready) {
     const l = limited();
@@ -154,7 +156,7 @@ function draw() {
     size = roomFor(plot);
     const drawn = stallSvg(curve, size, axes, drawnRoll());
     plot.innerHTML = drawn.svg;
-    ({ points, area } = drawn);
+    ({ points, areas } = drawn);
   } else {
     plot.replaceChildren();
   }
@@ -200,10 +202,15 @@ follow(
 );
 const zoom = new Zoom(
   plot,
-  () => area,
+  (at, part) => (part === undefined ? areaAt(areas, at?.[1] ?? 0) : areaOf(part)),
+  // T3367: a box over the lower plot sets its limits, and the angles of both.
   (l) => {
-    limits = { ...limits, x: l?.x ?? "auto", y: l?.y ?? "auto" };
+    limits = l === null ? { x: "auto", y: "auto", roll: "auto" } : { ...limits, ...l };
     draw();
+  },
+  (area, from, to) => {
+    const l = boxLimits(area, from, to);
+    return l && { x: l.x, [area.part === "CL" ? "y" : "roll"]: l.y };
   },
 );
 

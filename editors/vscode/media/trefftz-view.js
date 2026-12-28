@@ -3,7 +3,7 @@
 // points for the mouse. Free of the DOM, for the unit tests.
 
 import { axesSvg, escape, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
-import { roundLimits } from "./plot-zoom.js";
+import { ticksInside } from "./plot-zoom.js";
 import {
   CURVES,
   angleRatio,
@@ -57,13 +57,6 @@ function numbersSvg(numbers, area) {
 /** T2903: the limits of the plot of `data`, with room for the run `other` compared with it (null: none). */
 export const plotLimits = (data, other) =>
   trefftzLimits(other === null ? data : { surfaces: [...data.surfaces, ...other.surfaces] });
-
-/** T2915: the ticks of a range that a zoom set, `min` to `max`: the whole steps inside it, `{step, values}`. */
-function ticksInside(min, max) {
-  const step = Number(roundLimits(min, max).split(" ")[2]);
-  const [first, last] = [Math.ceil(min / step - 1e-6), Math.floor(max / step + 1e-6)];
-  return { step, values: Array.from({ length: last - first + 1 }, (_, k) => (first + k) * step) };
-}
 
 function loadingSvg(data, across, shown, size, { numbers = false, limits = {}, other = null, boxed = false }) {
   const own = plotLimits(data, other);

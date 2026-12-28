@@ -29,7 +29,9 @@ pub mod links;
 pub mod mass;
 pub mod model;
 pub mod outline;
+pub mod program;
 pub mod run;
+pub mod sensitivities;
 pub mod side_file;
 pub mod stl;
 pub mod sweep;
@@ -41,7 +43,7 @@ use std::path::PathBuf;
 
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use lsp_types::notification::{
-    DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, Notification as _,
+    Cancel, DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, Notification as _,
 };
 use lsp_types::{
     InitializeResult, PositionEncodingKind, ServerCapabilities, ServerInfo,
@@ -118,7 +120,7 @@ pub const CHECK_METHOD: &str = "volar/checkFiles";
 
 /// The server's state: the open documents and the messages waiting to go
 /// to the client.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Server {
     documents: HashMap<Uri, (Document, String)>,
     /// Notifications for the client (diagnostics, log messages); drained by
@@ -1737,6 +1739,32 @@ impl Server {
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
         }
+        if r.method == sensitivities::METHOD {
+            let doc = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let paths = r.params.get("paths").map_or(Ok(Vec::new()), |p| {
+                serde_json::from_value::<Vec<String>>(p.clone())
+            });
+            let (Ok(p), Ok(paths)) = (doc, paths) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/sweepSensitivities parameters".to_string(),
+                );
+            };
+            return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    let (cli, text) = (cli.as_deref(), doc.text());
+                    Response::new_ok(
+                        r.id,
+                        sensitivities::sweep_sensitivities(cli, text, &path, &paths),
+                    )
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
         if r.method == sweep::RERUN_METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
                 r.params.get("textDocument").cloned().unwrap_or_default(),
@@ -1958,21 +1986,62 @@ fn params<P: serde::de::DeserializeOwned>(n: &Notification) -> Option<P> {
 
 /// Run the server on a connection until the client shuts it down.
 pub fn run(connection: &Connection) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let (id, params) = connection.initialize_start()?;
+    run_with(connection, Server::new())
+}
+
+/// [`run()`] with a server of the caller's, whose program is set.
+pub fn run_with(
+    connection: &Connection,
+    mut server: Server,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let (id, client) = connection.initialize_start()?;
     connection.initialize_finish(id, serde_json::to_value(initialize_result())?)?;
-    let mut server = Server::new();
     // T2382: what the client supports (inlay hint refresh).
-    if let Ok(p) = serde_json::from_value::<lsp_types::InitializeParams>(params) {
+    if let Ok(p) = serde_json::from_value::<lsp_types::InitializeParams>(client) {
         server.set_client_capabilities(&p.capabilities);
     }
+    // T3377, T3383: the answers that wait for the program.
+    let mut jobs = program::Jobs::default();
     for msg in &connection.receiver {
         let mut response = None;
         match msg {
             Message::Request(r) => {
+                if r.method == <lsp_types::request::Shutdown as lsp_types::request::Request>::METHOD
+                {
+                    jobs.end();
+                }
                 if connection.handle_shutdown(&r)? {
                     return Ok(());
                 }
-                response = Some(server.handle_request(r));
+                let (minutes, waits) = (
+                    r.method == sensitivities::METHOD,
+                    program::runs_it(&r.method),
+                );
+                if minutes || waits {
+                    // The documents as they are now: what comes later does
+                    // not change the answer.
+                    let mut then = server.clone();
+                    let id = r.id.clone();
+                    let answer = move || then.handle_request(r);
+                    let sender = connection.sender.clone();
+                    // An error is a client that is gone.
+                    let send = move |m| drop(sender.send(m));
+                    if minutes {
+                        jobs.start(id, answer, send);
+                    } else {
+                        jobs.queue(id, answer, send);
+                    }
+                } else {
+                    response = Some(server.handle_request(r));
+                }
+            }
+            Message::Notification(n) if n.method == Cancel::METHOD => {
+                if let Some(p) = params::<lsp_types::CancelParams>(&n) {
+                    jobs.cancel(&match p.id {
+                        lsp_types::NumberOrString::Number(id) => id.into(),
+                        lsp_types::NumberOrString::String(id) => id.into(),
+                    });
+                }
             }
             Message::Notification(n) => server.handle_notification(n),
             Message::Response(_) => {}

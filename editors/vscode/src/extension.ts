@@ -185,7 +185,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       );
       return volarProgram(cli, process.env, started?.serverPath, fs.existsSync, windows);
     };
-    sweepEditor = new SweepEditorProvider(context.extensionUri, client, () => program() ?? "volar");
+    sweepEditor = new SweepEditorProvider(context.extensionUri, client);
     context.subscriptions.push(
       sweepEditor,
       vscode.window.registerCustomEditorProvider(SWEEP_EDITOR_VIEW_TYPE, sweepEditor),

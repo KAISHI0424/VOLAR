@@ -111,6 +111,45 @@ test("T2914: a note beside the plot, and one without values, keep their place", 
   assert.strictEqual(placeOfNote({ ...plain, at: { x: 0, y: -0.001 } }, area, size), null);
 });
 
+test("T3356: a note on one of the plots under each other goes with it, and hides without it", async () => {
+  const [{ bodeData, bodeSvg }, { responseData, responseSvg }] = [await media("bode.js"), await media("response.js")];
+  const { valuesAt, placeOfNote } = await media("plot-notes.js");
+  const { boxRange } = await media("plot-zoom.js");
+  type Area = { part: string; box: { left: number; right: number; top: number; bottom: number } };
+  type Drawn = Omit<Drawing, "area"> & { readonly areas: Area[]; readonly height: number };
+  const bode = bodeData(plotOf("bd", "bode-gust"));
+  const gust = responseData(plotOf("bd", "response-gust"));
+  const moved = { name: "gust v", step: 1, doublet: null };
+  const size = { width: 700, height: 500 };
+  const draws: [(states: string[], zoom?: object) => Drawn, string][] = [
+    [(states, zoom) => bodeSvg(bode, states, size, zoom), "phase"],
+    [(states, zoom) => responseSvg(gust, states, size, moved, zoom), "r"],
+  ];
+  for (const [draw, part] of draws) {
+    const whole = draw(["r", "p"]);
+    const sizeOf = (d: Drawn) => ({ width: size.width, height: d.height });
+    const areaOf = (d: Drawn) => d.areas.find((a) => a.part === part) ?? null;
+    const { box } = areaOf(whole) ?? assert.fail(part);
+    const middle = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
+    const at = { x: middle[0] / size.width, y: middle[1] / whole.height };
+    const values = valuesAt(at, areaOf(whole), sizeOf(whole));
+    assert.strictEqual(values.part, part);
+    const note = { ...at, text: "here", at: values };
+    near(placeOfNote(note, areaOf(whole), sizeOf(whole)), at, "the same plot");
+    // Zoomed to a box from its middle to its lower right corner: in the upper left one.
+    const zoomed = draw(["r", "p"], boxRange(areaOf(whole), middle, [box.right, box.bottom]));
+    const now = areaOf(zoomed)?.box ?? assert.fail(part);
+    const corner = { x: now.left / size.width, y: now.top / zoomed.height };
+    near(placeOfNote(note, areaOf(zoomed), sizeOf(zoomed)), corner, "zoomed");
+    // Off a box beside it.
+    const off = draw(["r", "p"], boxRange(areaOf(whole), [box.left, box.top], [middle[0] - 1, box.bottom]));
+    assert.strictEqual(placeOfNote(note, areaOf(off), sizeOf(off)), null);
+    assert.strictEqual(placeOfNote(note, null, size), null, "its plot is not there");
+  }
+  // Without the yaw rate its plot is gone.
+  assert.ok(draws[1][0](["p"]).areas.every((a) => a.part !== "r"));
+});
+
 test("T2917: a note's text box stays on the page", async () => {
   const { boxLeft } = await media("plot-notes.js");
   // Where the note is, when it fits; else 4 pixels from the right edge; never past the left one.

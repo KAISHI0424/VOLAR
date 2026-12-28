@@ -15,15 +15,72 @@ export function roundLimits(min, max) {
   return [...ends, step].map((v) => String(Number(v.toPrecision(12)) + 0)).join(" ");
 }
 
+/** T2916: the part of the line from `a` to `b` ([x, y]) inside the axes `x` and `y` ({min, max}): its ends, or null for none. */
+export function cutLine(a, b, { x, y }) {
+  let [t0, t1] = [0, 1];
+  for (const [k, { min, max }] of [x, y].entries()) {
+    const d = b[k] - a[k];
+    if (d === 0) {
+      if (a[k] < min || a[k] > max) {
+        return null;
+      }
+      continue;
+    }
+    const [u, v] = [(min - a[k]) / d, (max - a[k]) / d];
+    [t0, t1] = [Math.max(t0, Math.min(u, v)), Math.min(t1, Math.max(u, v))];
+  }
+  if (t0 > t1) {
+    return null;
+  }
+  // An end inside is kept as it is, to the last digit.
+  const at = (t, end) => (t === end ? (end === 0 ? a : b) : [0, 1].map((k) => a[k] + t * (b[k] - a[k])));
+  return [at(t0, 0), at(t1, 1)];
+}
+
 /**
- * The limits of the box between the pixels `from` and `to` ([x, y]) of a
- * plot whose `area` is `{box: {left, right, top, bottom}, x: {min, max}, y:
- * {min, max}}`, the values at the box's edges: `{x, y}`, texts for the
- * limits boxes. The part outside the plot is cut off; null for a box too
- * small to be meant.
+ * T3356: the parts of the line through `points` ([x, y]) inside the axes `x`
+ * and `y` ({min, max}), each a list of points: the line's own, and those where
+ * it crosses an edge. A lone point is a line of its own.
  */
-export function boxLimits(area, from, to) {
-  const { box, x, y } = area;
+export function cutCurve(points, axes) {
+  const lines = [];
+  points.forEach((b, k) => {
+    const cut = cutLine(points[k - 1] ?? b, b, axes);
+    if (cut === null) {
+      return;
+    }
+    if (k === 0) {
+      lines.push([b]);
+    } else if (lines.at(-1)?.at(-1) === cut[0]) {
+      lines.at(-1).push(cut[1]);
+    } else {
+      lines.push(cut);
+    }
+  });
+  return lines;
+}
+
+/** T3356: the heights that the line through `points` has inside the range `x` ({min, max}) and at its ends. */
+export const heightsIn = (points, x) =>
+  cutCurve(points, { x, y: { min: -Infinity, max: Infinity } })
+    .flat()
+    .map(([, y]) => y);
+
+/** T2915: the ticks of a range that a zoom set, `min` to `max`: the whole steps inside it, `{step, values}`. */
+export function ticksInside(min, max) {
+  const step = Number(roundLimits(min, max).split(" ")[2]);
+  const [first, last] = [Math.ceil(min / step - 1e-6), Math.floor(max / step + 1e-6)];
+  return { step, values: Array.from({ length: last - first + 1 }, (_, k) => (first + k) * step) };
+}
+
+/**
+ * The values that the box between the pixels `from` and `to` ([x, y]) holds of
+ * a plot whose `area` is `{box: {left, right, top, bottom}, x: {min, max}, y:
+ * {min, max}}`, the values at the box's edges: `{x: {min, max}, y}`, T3356:
+ * with the area's `part` if it has one. The part outside the plot is cut off;
+ * null for a box too small to be meant.
+ */
+export function boxRange({ box, x, y, part }, from, to) {
   const inside = (v, low, high) => Math.min(high, Math.max(low, v));
   const sorted = (k, low, high) => [from[k], to[k]].map((v) => inside(v, low, high)).sort((a, b) => a - b);
   const [left, right] = sorted(0, box.left, box.right);
@@ -31,16 +88,40 @@ export function boxLimits(area, from, to) {
   if (right - left < LEAST || bottom - top < LEAST) {
     return null;
   }
-  const across = (px) => x.min + ((px - box.left) / (box.right - box.left)) * (x.max - x.min);
-  const up = (py) => y.min + ((box.bottom - py) / (box.bottom - box.top)) * (y.max - y.min);
-  return { x: roundLimits(across(left), across(right)), y: roundLimits(up(bottom), up(top)) };
+  // An edge of the plot is its limit, to the last digit.
+  const at = (u, { min, max }) => (u === 1 ? max : min + u * (max - min));
+  const across = (px) => at((px - box.left) / (box.right - box.left), x);
+  const up = (py) => at((box.bottom - py) / (box.bottom - box.top), y);
+  return {
+    x: { min: across(left), max: across(right) },
+    y: { min: up(bottom), max: up(top) },
+    ...(part === undefined ? {} : { part }),
+  };
 }
 
-/** Lets the mouse zoom the plot in `plot`: `area()` is its area now (null: none), `apply` takes boxLimits' texts, or null for auto. */
+/** boxRange's values on round numbers, `{x, y}`, as the limits boxes take them. */
+export function boxLimits(area, from, to) {
+  const range = boxRange(area, from, to);
+  return range && { x: roundLimits(range.x.min, range.x.max), y: roundLimits(range.y.min, range.y.max) };
+}
+
+/** T3356: of the plots `areas` under each other, the one at the height `y` (pixels) or the nearest; null without any. */
+export function areaAt(areas, y) {
+  const off = ({ box }) => Math.max(box.top - y, y - box.bottom, 0);
+  return areas.reduce((best, a) => (best === null || off(a) < off(best) ? a : best), null);
+}
+
+/**
+ * Lets the mouse zoom the plot in `plot`: `area()` is its area now (null:
+ * none), `apply` takes what `limits(area, from, to)` makes of a box, or null
+ * for the whole plot. T3356: of plots under each other `area(at, part)` is the
+ * one at the pixel `at`, or the one that a test calls `part`.
+ */
 export class Zoom {
-  constructor(plot, area, apply) {
+  constructor(plot, area, apply, limits = boxLimits) {
     this.plot = plot;
     this.area = area;
+    this.limits = limits;
     plot.addEventListener("mousedown", (e) => {
       if (e.button === 0 && area() !== null && e.target.closest(".note, .placing, .dragging") === null) {
         this.drag(e, apply);
@@ -69,7 +150,7 @@ export class Zoom {
         return;
       }
       const to = at(e);
-      limits = boxLimits(this.area(), from, to);
+      limits = this.limits(this.area(from), from, to);
       if (rect === null && Math.hypot(to[0] - from[0], to[1] - from[1]) >= LEAST) {
         rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
         rect.setAttribute("class", "zoom-box");
@@ -115,10 +196,10 @@ export class Zoom {
     window.addEventListener("keydown", key, true);
   }
 
-  /** For tests: the mouse drags a box between the parts `m.from` and `m.to` ([across, down], 0 to 1) of the plot's area (`m.escape`: gives it up), or without them double-clicks its middle. */
+  /** For tests: the mouse drags a box between the parts `m.from` and `m.to` ([across, down], 0 to 1) of the plot's area (`m.escape`: gives it up; `m.part`: which plot), or without them double-clicks its middle. */
   act(m) {
     this.plot.firstElementChild.scrollIntoView({ block: "nearest", inline: "nearest" });
-    const { box } = this.area();
+    const { box } = this.area(undefined, m.part);
     const corner = this.plot.getBoundingClientRect();
     const mouse = (type, [u, v]) => {
       const clientX = corner.left + box.left + u * (box.right - box.left);

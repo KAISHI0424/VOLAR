@@ -2799,14 +2799,27 @@ fn column_completion() {
     };
     assert_eq!(detail("CL"), "the lift coefficient");
     assert_eq!(detail("Cma"), "dCm/dalpha, per radian");
-    assert_eq!(
-        detail("dutch_roll.wn"),
-        "the dutch roll natural frequency, rad/s"
-    );
-    assert_eq!(
-        detail("short_period.zeta"),
-        "the short period damping ratio"
-    );
+    // T3373: what the two numbers are where the mode is two real roots, on
+    // the short period and the Dutch roll alone.
+    let pair = " (of two real roots, the two as one motion's; NaN when one of them grows)";
+    for mode in ["short_period", "phugoid", "dutch_roll", "roll", "spiral"] {
+        let words = mode.replace('_', " ");
+        let pair = match mode {
+            "short_period" | "dutch_roll" => pair,
+            _ => "",
+        };
+        let of = |q: &str| detail(&format!("{mode}.{q}"));
+        assert_eq!(of("zeta"), format!("the {words} damping ratio{pair}"));
+        assert_eq!(
+            of("wn"),
+            format!("the {words} natural frequency, rad/s{pair}")
+        );
+        assert_eq!(of("re"), format!("the {words} eigenvalue's real part, 1/s"));
+        assert_eq!(
+            of("cond"),
+            format!("the {words} eigenvalue's condition number")
+        );
+    }
     assert_eq!(
         detail("sp_level"),
         "the short period's MIL-F-8785C level (needs `hq_category` and `hq_class`)"
@@ -2848,7 +2861,8 @@ fn column_item_hover() {
     let dz = line.find("dutch").unwrap();
     assert_eq!(
         hover(dz + 5).unwrap().0,
-        "**dutch_roll.zeta**: the dutch roll damping ratio."
+        "**dutch_roll.zeta**: the dutch roll damping ratio (of two real roots, the two as one \
+         motion's; NaN when one of them grows)."
     );
     // An unknown column, the gap between items, the key: nothing.
     assert!(hover(line.find("nope").unwrap() + 1).is_none());

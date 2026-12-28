@@ -603,14 +603,17 @@ plan B5a): `MODE.QUANTITY`, MODE one of `short_period`, `phugoid`,
 eigenvalue, 1/s), `zeta` (damping ratio), `wn` (natural frequency,
 rad/s) and `cond` (T1888: the eigenvalue's condition number, as
 `volar modes --json --conditions` gives it; a large value means the
-eigenvalue moves a lot for a small change of the system). Two
+eigenvalue moves a lot for a small change of the system). A short period or
+a Dutch roll that no longer oscillates is two real roots `a` and `b`: its
+`wn` and `zeta` are those of the two as one motion (T3371), `sqrt(a b)` and
+`-(a + b) / (2 sqrt(a b))`, so that a column runs on without a jump where
+the oscillation ends (`NaN` when one of the two grows), and its other
+columns are the more negative root's. Two
 handling-qualities columns come from the same system (T1283): `n_alpha`,
 the load factor per angle of attack in level flight (`CL_alpha / CL`, g
 per radian), and `cap`, the control anticipation parameter
 `short_period.wn^2 / n_alpha` (rad/s^2 per g; `NaN` without a short
-period; T2754: with an overdamped one, two real roots `a` and `b`, the
-frequency is `sqrt(a b)` and the damping ratio `-(a + b) / (2 sqrt(a b))`,
-one motion's, and `cap` is `NaN` and the level 4 when one of the two
+period; T2754: with an overdamped one `cap` is `NaN` and the level 4 when one of the two
 grows, and 0 and 4 when one is zero) behind MIL-F-8785C's short-period
 frequency limits. A third,
 `sp_level` (T1905), is the short period's MIL-F-8785C level for the
@@ -629,7 +632,9 @@ the same way, with the limits the second raises where it is over 20
 the roll mode's time constant) and `spiral_level` (by its time to double)
 are the other named modes' levels (T2750), each the worst of the modes
 with that name (a phugoid split into two real roots has two, one of them
-often growing) and `NaN` in a row where no mode has it. Where the roll mode
+often growing) and `NaN` in a row where no mode has it. A Dutch roll that no
+longer oscillates is two real roots too (T3364): `dutch_roll_level` is the
+worse of theirs. Where the roll mode
 and the spiral have joined into one slow oscillation (T3048, `volar modes`
 names it "roll-spiral"), the `roll.*` and `spiral.*` columns and both levels
 are `NaN` and the pair is in the `roll_spiral.*` columns and

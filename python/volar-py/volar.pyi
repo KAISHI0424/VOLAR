@@ -33,11 +33,12 @@ class _FrequencySummary(TypedDict):
     peak_frequency: Optional[float]
     bandwidth: Optional[float]
 
-# Only with `washout=T`.
-class _Washout(TypedDict, total=False):
+# Only with `washout=T` and with `servo=S`.
+class _Lags(TypedDict, total=False):
     washout: float
+    servo: float
 
-class _Loop(_Washout):
+class _Loop(_Lags):
     state: str
     gain: float
 
@@ -470,7 +471,8 @@ class _Mode(_ModeBase, total=False):
     # Only with rate_terms=True: the same mode without those terms, None when
     # the system without them has none of this name.
     without_rate_terms: Optional[_ModeBefore]
-    # Only on a short period of two real roots: the two as one motion.
+    # Only on a short period or a Dutch roll of two real roots: the two as one
+    # motion.
     pair_frequency: float
     pair_damping_ratio: float
     # Only with conditions=True.
@@ -2209,6 +2211,7 @@ def response(
     degrees: bool = False,
     damper: Optional[tuple[str, str, float]] = None,
     washout: Optional[float] = None,
+    servo: Optional[float] = None,
     designs: Optional[Mapping[str, float]] = None,
     approximate: bool = False,
     rate_terms: bool = False,
@@ -2273,6 +2276,7 @@ def loop_margins(
     frequencies: Union[float, Sequence[float], _Floats, None] = None,
     degrees: bool = False,
     washout: Optional[float] = None,
+    servo: Optional[float] = None,
     designs: Optional[Mapping[str, float]] = None,
     approximate: bool = False,
     rate_terms: bool = False,
@@ -2302,6 +2306,7 @@ def locus(
     state: Optional[Literal["u", "w", "q", "theta", "v", "p", "r", "phi", "x", "y", "z", "psi"]] = None,
     degrees: bool = False,
     washout: Optional[float] = None,
+    servo: Optional[float] = None,
     level: bool = False,
     designs: Optional[Mapping[str, float]] = None,
     approximate: bool = False,

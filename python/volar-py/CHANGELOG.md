@@ -10,20 +10,21 @@ New functions:
   each other, each output with its largest change.
 - `volar.response`: the time history after a control step, a doublet or a
   gust, as numpy columns; `damper=("rudder", "r", -20)` puts a damper to work
-  (`washout=T` with a washout filter), to compare a gust with it and without.
+  (`washout=T` with a washout filter, `servo=S` with a control that lags behind), to compare a gust with it and without.
 - `volar.frequency_response`: each state's gain and phase to a control or a
   gust over a list of frequencies.
 - `volar.frequency_summary`: each state's largest gain, where it is, and the
   bandwidth.
 - `volar.loop_margins`: the gain and phase margins of a pitch or yaw damper,
   and whether the airplane is stable with it; `washout=T` puts a washout filter
-  of T seconds into the loop, which lets the yaw rate of a steady turn through.
+  of T seconds into the loop, which lets the yaw rate of a steady turn through,
+  and `servo=S` the lag of the control.
 - `volar.locus`: the root locus over the flight speed, the mass, the center of
   gravity (`cg=`, trimmed again at each place) or a damper's gain, a complex column per mode, and each one's name; `trim_each=True` trims
   every speed again with section polars, `crossings=True` finds where a mode
   turns unstable or stable, such as the most aft center of gravity, `levels="B,I"` gives each mode's
   MIL-F-8785C level along the sweep, with both `level_changes` where a mode
-  changes it, `washout=T` puts a damper's washout filter into the loop, and `eig=PATH` also writes AVL's eigenvalue file.
+  changes it, `washout=T` puts a damper's washout filter and `servo=S` its control's lag into the loop, and `eig=PATH` also writes AVL's eigenvalue file.
 - `volar.write_eig`: the eigenvalues of answers of `volar.modes`, such as a
   loop over CG places, as AVL's eigenvalue file.
 - `volar.sweep_models`: each geometry of a sweep's points as an `.avl` file

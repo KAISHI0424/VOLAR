@@ -6,7 +6,6 @@
 // error shows above the form; "Run sweep" runs `volar sweep` on the file in
 // a terminal (trusted folders only).
 
-import { execFile } from "child_process";
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
@@ -28,9 +27,8 @@ import {
   parameterBlocks,
   parseParameterBlocks,
   rerunNotice,
-  STRONGEST_TITLE,
-  strongestAnswer,
-  strongestArgs,
+  SENSITIVITIES_TITLE,
+  sensitivitiesAnswer,
   SweepForm,
   failedPoints,
   freeSweepName,
@@ -77,7 +75,11 @@ export type SweepReport =
       readonly type: "strongest-shown";
       readonly uri: string;
       readonly caption: string;
-      readonly dimensions: readonly { path: string; value: number; change: number; sweep: boolean }[];
+      readonly columns: readonly string[];
+      readonly dimensions: readonly { path: string; value: number; changes: (number | null)[]; sweep: boolean }[];
+      readonly failed: readonly { path: string; error: string }[];
+      /** How many of the dimensions are listed. */
+      readonly listed: number;
     }
   | { readonly type: "reached" | "best-rows"; readonly uri: string; readonly lines: readonly string[] }
   | {
@@ -209,8 +211,6 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly client: LanguageClient,
-    /** The `volar` program (T2643). */
-    private readonly program: () => string,
   ) {}
 
   async resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel): Promise<void> {
@@ -281,7 +281,10 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     files?.onDidCreate(refetch);
     files?.onDidChange(refetch);
     files?.onDidDelete(refetch);
+    // T3378: ends the sensitivities being worked out; so does closing the editor.
+    let stop: vscode.CancellationTokenSource | undefined;
     const subs = [
+      { dispose: () => stop?.cancel() },
       { dispose: () => files?.dispose() },
       named,
       summaryFollows,
@@ -364,14 +367,21 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           const reply = await this.ask(document, "volar/sweepFirst", { column, value, per });
           void panel.webview.postMessage({ type: "first", reply });
         } else if (m.type === "strongest") {
-          const reply = await this.strongest(document, String(m.column));
+          stop?.dispose();
+          stop = new vscode.CancellationTokenSource();
+          const reply = await this.sensitivities(document, (m.paths as unknown[]).map(String), stop);
           void panel.webview.postMessage({ type: "strongest", reply });
+        } else if (m.type === "cancel-strongest") {
+          stop?.cancel();
         } else if (m.type === "strongest-shown") {
           this.reports.fire({
             type: "strongest-shown",
             uri,
             caption: String(m.caption),
+            columns: m.columns as [],
             dimensions: m.dimensions as [],
+            failed: m.failed as [],
+            listed: Number(m.listed),
           });
         } else if (m.type === "best") {
           // T2621: which of its rows have an output's least or greatest value.
@@ -583,42 +593,55 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   }
 
   /**
-   * T2643: the ten dimensions of the model that `column` changes most with,
-   * as `{column, json}` with the program's JSON, or `{column, error}` with why
-   * there is none. Run here and not by the server, which would answer
-   * nothing else for the minutes a large model takes.
+   * T2643, T3378: how the outputs of `document`'s base run case change with
+   * the model's `paths`, as the text stands in the editor; the server runs
+   * the program, which `stop` or the notification ends.
    */
-  async strongest(
+  private async sensitivities(
     document: vscode.TextDocument,
-    column: string,
-  ): Promise<{ readonly column: string; readonly json?: unknown; readonly error?: string }> {
+    paths: readonly string[],
+    stop: vscode.CancellationTokenSource,
+  ): Promise<{ readonly json: unknown } | { readonly error: string }> {
     if (!vscode.workspace.isTrusted) {
-      return { column, error: "Trust the folder to run volar." };
+      return { error: "Trust the folder to run volar." };
     }
-    // The program reads the saved file.
-    if (document.isDirty && !(await document.save())) {
-      return { column, error: "Save the sweep file first." };
-    }
-    const file = document.uri.fsPath;
     const options = {
       location: vscode.ProgressLocation.Notification,
-      title: STRONGEST_TITLE(column),
+      title: SENSITIVITIES_TITLE,
       cancellable: true,
     };
-    return vscode.window.withProgress(options, (_progress, cancel) => {
-      const abort = new AbortController();
-      cancel.onCancellationRequested(() => abort.abort());
-      return new Promise((resolve) => {
-        const more = { cwd: path.dirname(file), signal: abort.signal, maxBuffer: 1 << 26, windowsHide: true };
-        execFile(this.program(), strongestArgs(file, column), more, (e, stdout, stderr) => {
-          resolve({ column, ...strongestAnswer(e, stdout, stderr) });
-        });
-      });
+    return vscode.window.withProgress(options, async (_progress, cancel) => {
+      cancel.onCancellationRequested(() => stop.cancel());
+      try {
+        const params = { textDocument: { uri: document.uri.toString() }, paths };
+        const a = await this.client.sendRequest<{ sensitivities?: unknown; error?: unknown } | null>(
+          "volar/sweepSensitivities",
+          params,
+          stop.token,
+        );
+        return sensitivitiesAnswer(a);
+      } catch (e) {
+        if (stop.token.isCancellationRequested) {
+          return { error: "Cancelled." };
+        }
+        return { error: e instanceof Error ? e.message : String(e) };
+      }
     });
   }
 
-  /** T2643: press "Strongest dimensions" and find `column`'s in `document`'s sweep editor, or press "Sweep this" of `row` (from 0) (for the tests). */
-  pressStrongest(document: vscode.TextDocument, press: { readonly column: string } | { readonly row: number }): void {
+  /**
+   * T2643, T3378, for the tests: in `document`'s sweep editor, press
+   * "Sensitivities", pick `column` and, with `paths`, type them and press
+   * "Find"; or press the button of a class under it; or "Sweep this" of `row`
+   * (from 0).
+   */
+  pressStrongest(
+    document: vscode.TextDocument,
+    press:
+      | { readonly column: string; readonly paths?: string }
+      | { readonly press: "all-strongest" | "cancel-strongest" }
+      | { readonly row: number },
+  ): void {
     const type = "row" in press ? "press-sweep-this" : "press-strongest";
     this.resultShowers.get(document.uri.toString())?.post({ type, ...press });
   }
@@ -911,6 +934,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   /* T2929: the first column stays, with a line where the others pass under it (a collapsed border would scroll away, and half of the left one is outside the cell). */
   .wide :is(th, td):first-child { position: sticky; left: -1px; z-index: 1; background: linear-gradient(to left, var(--vscode-descriptionForeground) 1px, transparent 1px), var(--vscode-editor-background); }
   table.results td { white-space: nowrap; }
+  table.strongest td { white-space: nowrap; }
   table.results td:last-child, table.results th:last-child { text-align: left; }
   table.results tfoot td { border-top-width: 2px; color: var(--vscode-descriptionForeground); }
   button.sort.range { font-weight: inherit; }

@@ -133,7 +133,7 @@ test("T2902: lines from the compared run's roots", async () => {
 });
 
 test("T2916: a line's part inside the axes", async () => {
-  const { cutLine } = await media("roots-view.js");
+  const { cutLine } = await media("plot-zoom.js");
   const axes = { x: { min: -2, max: 2 }, y: { min: 0, max: 1 } };
   const cut = (a: number[], b: number[]) => cutLine(a, b, axes);
   // Inside: the ends as they are.
@@ -198,6 +198,20 @@ test("T2845: the parameters' and the hover box's text", async () => {
     ],
   );
   assert.deepStrictEqual(view.rootLines(1, { re: 0, im: -0 }), ["Case 1, mode", "sigma 0 1/s, omega 0 rad/s"]);
+  // T3372: two real roots as one motion, unless one of them grows.
+  const half = { name: "dutch_roll", re: -2, im: 0, pair_frequency: 4, pair_damping_ratio: 1.25 };
+  assert.deepStrictEqual(view.rootLines(1, half), [
+    "Case 1, Dutch roll",
+    "sigma -2 1/s, omega 0 rad/s",
+    "its two real roots as one motion: 4 rad/s, damping ratio 1.25",
+  ]);
+  for (const [w, zeta] of [
+    ["NaN", "NaN"],
+    [0, "Infinity"],
+    [0, "NaN"],
+  ]) {
+    assert.strictEqual(view.rootLines(1, { ...half, pair_frequency: w, pair_damping_ratio: zeta }).length, 2);
+  }
   // T2867: what tells the case from others of its title.
   assert.strictEqual(view.rootLines(2, { name: "spiral", re: 0, im: 0 }, "beta 5")[0], "Case 2 (beta 5), spiral");
 });
@@ -488,6 +502,27 @@ test("T3285: the curves are drawn where their roots are, cut at the edge, in the
     ["Case 3, mass 1.5: Dutch roll", "Case 3, mass 1.5: spiral", "Case 3, mass 1.5"],
   );
   assert.deepStrictEqual(lineOf({ re: -3, im: 0, value: 1.5 }), ["Case 3, mass 1.5", "sigma -3 1/s, omega 0 rad/s"]);
+  // T3372: a Dutch roll or short period of two real roots, by hand: sqrt(2 * 8) and 10 / 8.
+  const halves = (name: string, a: number, b: number, im = 0) => {
+    const dots = [
+      { re: a, im, value: 1.5, name },
+      { re: -7, im: 0, value: 1.5, name: "roll" },
+      { re: b, im, value: 1.5, name },
+      { re: -9, im: 0, value: 2, name },
+    ];
+    return dots.map((p) => view.curveLines({ case: 3, name: "mass", dots }, p).slice(2) as string[]);
+  };
+  const motion = ["its two real roots as one motion: 4 rad/s, damping ratio 1.25"];
+  assert.deepStrictEqual(halves("dutch_roll", -2, -8), [motion, [], motion, []]);
+  assert.deepStrictEqual(halves("short_period", -8, -2), [motion, [], motion, []]);
+  for (const none of [halves("phugoid", -2, -8), halves("dutch_roll", -2, 8), halves("dutch_roll", 0, -8)]) {
+    assert.deepStrictEqual(none, [[], [], [], []]);
+  }
+  assert.ok(
+    !halves("dutch_roll", -2, -2, 3)
+      .flat()
+      .some((l) => l.includes("one motion")),
+  );
   const file = view.rootsFile(cases, size, axes, { curves }, "bd") as string;
   assert.ok(file.includes(".curve { fill: none; stroke-width: 1.5; }"));
   assert.strictEqual(file.match(/<path class="curve c0"/g)?.length, 5);
@@ -563,6 +598,52 @@ test("T3290: a sweep's damping, frequency and sigma against its value", async ()
     ["4:-1"],
     ["2:-1", "1:-1", "0:0"],
   ]);
+  // T3374: a mode of two real roots goes on as one motion, in the column that
+  // holds its oscillation: 5, then sqrt(4 * 9) = 6 and sqrt(2 * 18) = 6, and no
+  // more where one root grows. A phugoid's line ends, as a mode without a name's.
+  const split = {
+    gain: [1, 2, 3, 4],
+    re1: [-3, -4, -2, 1],
+    im1: [-4, 0, 0, 0],
+    re2: [-3, -9, -18, -30],
+    im2: [4, 0, 0, 0],
+    re3: [-5, -5, -5, -5],
+    im3: [0, 0, 0, 0],
+  };
+  const linesOf = (key: string, name: string | null, columns: Record<string, number[]> = split) => {
+    const names = [name, name, "roll"].map((n) => [1, 2, 3, 4].map(() => n));
+    const all = sweepCurves({ case: 1, parameter: "gain", columns: Object.keys(columns), series: columns, names });
+    return (lowerCurves(all, key) as Lower).lines.map((l) => l.map((p) => [p.value, p.y, all.dots[p.dot].mode]));
+  };
+  for (const name of ["dutch_roll", "short_period"]) {
+    assert.deepStrictEqual(linesOf("frequency", name), [
+      [
+        [1, 5, 2],
+        [2, 6, 2],
+        [3, 6, 2],
+      ],
+    ]);
+    assert.deepStrictEqual(linesOf("damping", name), [
+      [
+        [1, 0.6, 2],
+        [2, 13 / 12, 2],
+        [3, 20 / 12, 2],
+      ],
+    ]);
+    // Never an oscillation: one line, of the first of the two.
+    const real = { ...split, re1: [-1, -4, -2, 1], im1: [0, 0, 0, 0], re2: [-4, -9, -18, -30], im2: [0, 0, 0, 0] };
+    assert.deepStrictEqual(linesOf("frequency", name, real), [
+      [
+        [1, 2, 1],
+        [2, 6, 1],
+        [3, 6, 1],
+      ],
+    ]);
+  }
+  for (const name of ["phugoid", null]) {
+    assert.deepStrictEqual(linesOf("frequency", name), [[[1, 5, 2]]]);
+  }
+  assert.strictEqual(linesOf("sigma", "dutch_roll").length, 3);
   // One value only, and no oscillation at all: axes with room.
   const one = { gain: [2], re1: [0], im1: [0] };
   const { lines, x, y } = lowerCurves(
@@ -900,4 +981,61 @@ test("T3285: the range that a sweep begins with", async () => {
   for (const cref of [undefined, null, 0, NaN]) {
     assert.strictEqual(firstRange("cg", at(1), cref), "");
   }
+});
+
+test("T3365: a servo's own mode too, and a half of an oscillation with the airplane's mode is that mode's", async () => {
+  const { view, cases } = await drawing("bd");
+  const { rootAxes, sweepCurves, levelSpans } = await media("roots.js");
+  const { result, curves } = await curvesOf("servo");
+  assert.strictEqual(curves.name, "gain of rudder on r_deg (washout 2 s, servo 0.1 s)");
+  assert.match(view.curveText(curves), /open circles: the washout filter's own mode and the servo's own mode\)/);
+  const of = (name: string) => curves.dots.filter((d) => d.name === name).sort((a, b) => a.row - b.row);
+  const [filter, servo] = [of("filter"), of("servo")];
+  assert.deepStrictEqual([filter.length, servo.length], [11, 11]);
+  assert.ok([filter[0].re, servo[0].re].every((re, k) => Math.abs(re - [-0.5, -10][k]) < 1e-12));
+  // From the second gain on the two are one oscillation: their dots lie on each other.
+  for (const [row, f] of filter.entries()) {
+    const s = servo[row];
+    assert.strictEqual(f.row, row);
+    assert.deepStrictEqual([f.re === s.re && f.im === s.im, f.im > 0], [row > 0, row > 0]);
+  }
+  // Every named root of the answer has a dot, but the lower half of an oscillation of one mode.
+  const names = result.names.map((column: (string | null)[]) => column[5]);
+  const twice = names.filter((n: string | null, k: number) => n !== null && names.indexOf(n) !== k);
+  const drawnThere = curves.dots.filter((d) => d.row === 5).length;
+  assert.strictEqual(drawnThere, names.filter((n: string | null) => n !== null).length - twice.length);
+  const axes = rootAxes([...cases, { roots: curves.dots }]);
+  const { svg } = view.rootsSvg(cases, { width: 900, height: 700 }, axes, { curves }) as Drawn;
+  assert.strictEqual([...svg.matchAll(/<circle class="curve filter c0"/g)].length, 22);
+
+  // The roll meets the servo: the roll keeps its level at each gain, as `volar locus --levels` has it.
+  const made = sweepCurves({
+    ...result,
+    columns: ["gain", "re1", "im1", "re2", "im2"],
+    series: { gain: [0, 1, 2], re1: [-5, -3, -4], im1: [0, 0.5, 0], re2: [-2, -3, -2.5], im2: [0, -0.5, 0] },
+    names: [
+      ["servo", "servo", "servo"],
+      ["roll", "roll", "roll"],
+    ],
+    mode_levels: [
+      [null, null, null],
+      ["one", "one", "two"],
+    ],
+    crossings: [],
+    level_changes: [],
+  }) as Curves;
+  assert.deepStrictEqual(levelSpans(made), [
+    [
+      "roll",
+      [
+        { level: 0, from: 0, to: 1 },
+        { level: 1, from: 2, to: 2 },
+      ],
+    ],
+  ]);
+  const met = made.dots.filter((d) => d.row === 1).map((d) => [d.name, d.re, d.im]);
+  assert.deepStrictEqual(met, [
+    ["servo", -3, 0.5],
+    ["roll", -3, 0.5],
+  ]);
 });

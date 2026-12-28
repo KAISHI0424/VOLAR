@@ -415,6 +415,7 @@ fn run(cli: Cli) -> ExitCode {
             feedback,
             degrees,
             washout,
+            servo,
             approximate,
             rate_terms,
             lag,
@@ -447,6 +448,7 @@ fn run(cli: Cli) -> ExitCode {
                     gains: gains.values(),
                     degrees,
                     washout,
+                    servo,
                 },
                 (None, None, None, None) => {
                     unreachable!("clap requires --speed, --mass, --cg or --loop")
@@ -830,6 +832,7 @@ fn run(cli: Cli) -> ExitCode {
             doublet,
             damper,
             washout,
+            servo,
             time,
             dt,
             degrees,
@@ -858,6 +861,7 @@ fn run(cli: Cli) -> ExitCode {
                     state,
                     gain,
                     washout,
+                    servo,
                 }),
             };
             response::run(
@@ -884,6 +888,7 @@ fn run(cli: Cli) -> ExitCode {
             summary,
             feedback,
             washout,
+            servo,
             degrees,
             approximate,
             rate_terms,
@@ -905,7 +910,9 @@ fn run(cli: Cli) -> ExitCode {
                 list: frequency.0,
                 db,
                 what: match feedback {
-                    Some((state, gain)) => response::Frequencies::Loop(state, gain, washout),
+                    Some((state, gain)) => {
+                        response::Frequencies::Loop(state, gain, (washout, servo))
+                    }
                     None if summary => response::Frequencies::Summary,
                     None => response::Frequencies::Table,
                 },

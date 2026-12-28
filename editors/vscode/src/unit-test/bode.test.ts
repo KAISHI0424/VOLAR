@@ -203,6 +203,20 @@ test("T3349: a log axis' ticks over many decades, few and less than one", async 
   assert.deepStrictEqual(labels(-5, 4), ["1e-5", "1e-4", "0.001", "0.01", "0.1", "1", "10", "100", "1000", "1e4"]);
   const wide = labels(-12, 12);
   assert.ok(wide.length <= 10 && wide.includes("1") && wide.includes("1e-12"), String(wide));
+  // T3356: a zoomed axis without a digit's tick, or with two, has round numbers a step apart.
+  assert.deepStrictEqual(labels(Math.log10(5.12), Math.log10(5.61)), ["5.2", "5.3", "5.4", "5.5", "5.6"]);
+  assert.deepStrictEqual(labels(Math.log10(0.79), Math.log10(1.51)), [
+    "0.8",
+    "0.9",
+    "1",
+    "1.1",
+    "1.2",
+    "1.3",
+    "1.4",
+    "1.5",
+  ]);
+  assert.deepStrictEqual(labels(Math.log10(10.5), Math.log10(39)), ["15", "20", "25", "30", "35"]);
+  assert.ok(labels(-4.1, -4.05).length >= 3);
   for (const { exponent, label } of logTicks({ min: -5, max: 4 })) {
     assert.strictEqual(exponent, Math.log10(Number(label)));
   }
@@ -232,8 +246,94 @@ test("T3349: the axes hold a lone frequency, a flat gain and a phase that does n
   assert.deepStrictEqual(bodeAxes(half, ["q"]).phase, { min: -210, max: -90, step: 30 } as unknown);
 });
 
+/** The pixels of the lines and dots of `svg`. */
+function corners(svg: string) {
+  const paths = [...svg.matchAll(/<path class="bode [^"]*" d="([^"]*)"/g)].flatMap((m) =>
+    [...m[1].matchAll(/[ML] (\S+) (\S+)/g)].map((c) => [Number(c[1]), Number(c[2])]),
+  );
+  const dots = [...svg.matchAll(/<circle class="bode [^"]*" cx="([^"]*)" cy="([^"]*)"/g)];
+  return [...paths, ...dots.map((m) => [Number(m[1]), Number(m[2])])];
+}
+
+interface Area {
+  part: "gain" | "phase";
+  box: { left: number; right: number; top: number; bottom: number };
+  x: { min: number; max: number };
+  y: { min: number; max: number };
+}
+
+for (const kind of ["elevator", "gust"]) {
+  test(`T3356: the ${kind}'s response zoomed to a box of either plot`, async () => {
+    const { bodeData, bodeSvg } = await bode();
+    const { boxRange } = await import(pathToFileURL(path.join(ROOT, "media", "plot-zoom.js")).href);
+    const data = bodeData(result(kind)) as Data;
+    const plain = bodeSvg(data, NAMES, SIZE) as Drawn & { areas: Area[] };
+    assert.deepStrictEqual(bodeSvg(data, NAMES, SIZE, null), plain);
+    assert.deepStrictEqual(
+      plain.areas.map((a) => a.part),
+      ["gain", "phase"],
+    );
+    for (const area of plain.areas) {
+      for (const [u0, v0, u1, v1] of [
+        [0.3, 0.1, 0.7, 0.6],
+        [0.45, 0.4, 0.5, 0.45],
+        [0, 0.3, 1, 0.8],
+      ]) {
+        const { box } = area;
+        const from = [box.left + u0 * (box.right - box.left), box.top + v0 * (box.bottom - box.top)];
+        const to = [box.left + u1 * (box.right - box.left), box.top + v1 * (box.bottom - box.top)];
+        const range = boxRange(area, from, to);
+        assert.strictEqual(range.part, area.part);
+        const drawn = bodeSvg(data, NAMES, SIZE, range) as typeof plain;
+        const [own, other] = area.part === "gain" ? drawn.areas : [...drawn.areas].reverse();
+        assert.deepStrictEqual([own.x, own.y, other.x], [range.x, range.y, range.x]);
+        // The points of the whole plot that the box holds, each where its values are, and in the other plot all at these frequencies.
+        const inside = plain.points.filter(
+          (p) => p.x >= from[0] && p.x <= to[0] && (p.part !== area.part || (p.y >= from[1] && p.y <= to[1])),
+        );
+        const id = (p: Drawn["points"][0]) => [p.state, p.part, p.k];
+        assert.deepStrictEqual(drawn.points.map(id), inside.map(id));
+        for (const p of drawn.points) {
+          const a = p.part === own.part ? own : other;
+          const s = data.states[p.state];
+          const v = p.part === "gain" ? Math.log10(s.gain[p.k] ?? 0) : (s.phase[p.k] ?? 0);
+          const x = ((Math.log10(data.frequency[p.k]) - a.x.min) / (a.x.max - a.x.min)) * (a.box.right - a.box.left);
+          near(p.x, a.box.left + x, 1e-9 * SIZE.width, "a frequency");
+          const y = ((v - a.y.min) / (a.y.max - a.y.min)) * (a.box.bottom - a.box.top);
+          near(p.y, a.box.bottom - y, 1e-9 * SIZE.height, "a value");
+        }
+        // The lines end at the plots' edges, and the ticks are at their values.
+        for (const [x, y] of corners(drawn.svg)) {
+          assert.ok(
+            drawn.areas.some(
+              ({ box: b }) => x >= b.left - 0.01 && x <= b.right + 0.01 && y >= b.top - 0.01 && y <= b.bottom + 0.01,
+            ),
+            `${x} ${y} is off the plots`,
+          );
+        }
+        const labels = ticks(drawn.svg);
+        for (const [marks, a, along] of [
+          [labels.frequency, own, true],
+          [labels.gain, drawn.areas[0], false],
+          [labels.phase, drawn.areas[1], false],
+        ] as [number[][], Area, boolean][]) {
+          assert.ok(marks.length >= 2, `${marks.length} ticks`);
+          const span = along ? a.x : a.y;
+          for (const [v, px] of marks) {
+            const share = (v - span.min) / (span.max - span.min);
+            const want = along
+              ? a.box.left + share * (a.box.right - a.box.left)
+              : a.box.bottom - share * (a.box.bottom - a.box.top);
+            near(px, want, 0.02, `the tick ${v}`);
+          }
+        }
+      }
+    }
+  });
+}
+
 test("T3350: the table and the saved picture", async () => {
-  const { bodeData, responseCsv, bodeFile } = await bode();
+  const { bodeData, responseCsv, bodeFile, bodeSvg } = await bode();
   const given = result("elevator") as Result & { columns: string[] };
   const data = bodeData(given) as Data;
 
@@ -250,6 +350,17 @@ test("T3350: the table and the saved picture", async () => {
     );
   }
 
+  // T3356: zoomed as the panel is.
+  const zoom = { x: { min: -1, max: 1 }, y: { min: -2, max: 1 }, part: "gain" };
+  const line = (text: string) => /<path class="bode c0" d="[^"]*"/.exec(text)?.[0];
+  assert.strictEqual(
+    line(bodeFile(data, ["u"], SIZE, { heading: "bd", notes: [], zoom }) as string),
+    line((bodeSvg(data, ["u"], SIZE, zoom) as Drawn).svg),
+  );
+  assert.notStrictEqual(
+    line(bodeFile(data, ["u"], SIZE, { heading: "bd", notes: [], zoom }) as string),
+    line((bodeSvg(data, ["u"], SIZE) as Drawn).svg),
+  );
   const svg = bodeFile(data, ["u", "x"], SIZE, { heading: "bd.avl <1>", notes: [] }, { red: "#123456" }) as string;
   assert.ok(svg.startsWith("<?xml") && svg.includes(">bd.avl &lt;1&gt;</text>"));
   assert.ok(svg.includes(".c0 { stroke: #123456; }") && svg.includes(".dashed { stroke-dasharray: 6 3; }"));
@@ -285,9 +396,9 @@ test("T3351: a damper's margins in words, and the state that it begins on", asyn
   ]);
   assert.match(marginLines(result, "rudder")[0], /: unstable, .* at 0\.0045678 1\/s, 0\.53436 rad\/s$/);
   result.phase_margins = [];
-  result.loop = { gain: 2, state: "u", washout: 4 };
+  result.loop = { gain: 2, state: "u", washout: 4, servo: 0.05 };
   const [first, , last] = marginLines(result, "flap");
-  assert.match(first, /^flap by minus 2 times u, washout 4 s: unstable, /);
+  assert.match(first, /^flap by minus 2 times u, washout 4 s, servo 0\.05 s: unstable, /);
   assert.strictEqual(last, "no phase margin: the loop's gain does not pass one between 0.01 and 100 rad/s");
 
   assert.strictEqual(dampedState(bodeData(elevator)), "q");

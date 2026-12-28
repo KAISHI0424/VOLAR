@@ -46,6 +46,7 @@ fn dampers(system: &StateSpace, washout: Option<f64>) -> Vec<Damper> {
                     control,
                     gain: by / own,
                     washout,
+                    servo: None,
                 });
             }
         }
@@ -187,6 +188,7 @@ fn a_gain_of_zero_is_the_airplane_alone() {
                 control: 0,
                 gain,
                 washout,
+                servo: None,
             };
             let step = d.response(plant, (&system.b, &u), None, &times);
             assert_eq!(step.states, step_response(&system.a, &system.b, &u, &times));
@@ -218,6 +220,7 @@ fn one_state_by_hand() {
         control: 0,
         gain: k,
         washout: None,
+        servo: None,
     };
     let times: Vec<f64> = (0..40).map(|k| 0.25 * f64::from(k)).collect();
     let rate = a0 + b0 * k;
@@ -250,6 +253,7 @@ fn the_filter_needs_a_time_above_zero() {
         control: 0,
         gain: 1.0,
         washout: Some(0.0),
+        servo: None,
     };
     let of = || d.response((&[[0.0; NSYS]; NSYS], &b), (&b, &[1.0]), None, &[1.0]);
     let said = std::panic::catch_unwind(of).unwrap_err();

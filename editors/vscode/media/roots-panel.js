@@ -51,7 +51,7 @@ let limits = { x: "auto", y: "auto", ...saved.limits };
 /** The eigenvalue file laid over the plot: `{name, roots}`, or null. */
 let overlay = saved.overlay ?? null;
 let overlayError = "";
-/** T3285: the sweep asked for, `{what, case, control, state, washout, range}` (what: SWEEPS' key; T3166: and `each`, to trim every speed again), or null, and the server's answer. */
+/** T3285: the sweep asked for, `{what, case, control, state, washout, servo, range}` (what: SWEEPS' key; T3166: and `each`, to trim every speed again), or null, and the server's answer. */
 let wanted = saved.wanted ?? null;
 let locus = saved.locus ?? null;
 /** T3290: what the plot under the curves draws (a key of LOWER, "" none). */
@@ -120,6 +120,8 @@ add("options", "svg", "Save plot", "Save the plot with its parameters as an SVG 
 const copyButton = add("options", "copy", "Copy picture", COPY_TITLE, async () => {
   vscode.postMessage(await copyPicture(await pngOf(svgNow()), copyButton));
 });
+/** The boxes of what a damper's loop has in it besides the gain: a washout filter's and a servo's time constant. */
+const LAGS = ["washout", "servo"];
 /** T3286: the sweep of the curves on show, as the server takes it. */
 const sweepOf = (w) => ({
   case: w.case,
@@ -127,8 +129,8 @@ const sweepOf = (w) => ({
     ...SWEEPS.find(([key]) => key === w.what)[2],
     range: w.range,
     ...(w.what === "loop" ? { control: w.control, state: w.state } : {}),
-    // T3347: no filter in an empty box, and in a sweep kept from before there was one.
-    ...(w.what === "loop" && (w.washout ?? "") !== "" ? { washout: w.washout } : {}),
+    // T3347, T3365: no filter or servo in an empty box, and in a sweep kept from before there was one.
+    ...Object.fromEntries(LAGS.filter((key) => w.what === "loop" && (w[key] ?? "") !== "").map((key) => [key, w[key]])),
     // T3294: the command finds no crossings where each speed has its own trim.
     ...(w.each === true && canTrimEach(w) ? { trimEach: true } : { crossings: true }),
   },
@@ -171,7 +173,7 @@ for (const [name, box] of Object.entries(boxes)) {
 
 /** T3285: the sweep's boxes. */
 const sweepBoxes = Object.fromEntries(
-  ["what", "case", "control", "state", "washout", "range"].map((name) => [name, element(`sweep-${name}`)]),
+  ["what", "case", "control", "state", ...LAGS, "range"].map((name) => [name, element(`sweep-${name}`)]),
 );
 /** T3166: the box to trim every speed again. */
 const each = element("sweep-each");
@@ -205,11 +207,10 @@ function showSweep() {
     wanted?.control ?? "",
   );
   fill(sweepBoxes.state, STATES, wanted?.state ?? "");
-  if (document.activeElement !== sweepBoxes.washout || wanted === null) {
-    sweepBoxes.washout.value = wanted?.washout ?? "";
-  }
-  if (document.activeElement !== sweepBoxes.range || wanted === null) {
-    sweepBoxes.range.value = wanted?.range ?? "";
+  for (const name of [...LAGS, "range"]) {
+    if (document.activeElement !== sweepBoxes[name] || wanted === null) {
+      sweepBoxes[name].value = wanted?.[name] ?? "";
+    }
   }
   fill(under, [["", "nothing"], ...LOWER], lower);
   under.parentElement.hidden = wanted === null;
@@ -217,8 +218,7 @@ function showSweep() {
   each.parentElement.hidden = !canTrimEach(wanted);
   for (const [name, box] of Object.entries(sweepBoxes)) {
     box.parentElement.hidden =
-      name !== "what" &&
-      (wanted === null || (wanted.what !== "loop" && ["control", "state", "washout"].includes(name)));
+      name !== "what" && (wanted === null || (wanted.what !== "loop" && ["control", "state", ...LAGS].includes(name)));
   }
 }
 /** Asks for the curves of the sweep wanted; what is drawn stays until they come. */
@@ -237,6 +237,7 @@ const sweepFrom = (what, n) => ({
   control: message.controls.find((c) => /^elev/i.test(c)) ?? message.controls[0] ?? "",
   state: "q",
   washout: "",
+  servo: "",
   range: firstRange(
     what,
     cases.find((c) => c.case === n),

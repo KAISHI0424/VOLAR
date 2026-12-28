@@ -234,6 +234,87 @@ test("T3353: a number that is none breaks the line, and what is no response", as
   assert.strictEqual(responseData({ series: { t: [0, 1] } }), null);
 });
 
+interface Area {
+  part: string;
+  box: { left: number; right: number; top: number; bottom: number };
+  x: { min: number; max: number };
+  y: { min: number; max: number };
+}
+
+for (const [kind, input] of [
+  ["doublet", ELEVATOR],
+  ["gust", { name: "gust v", step: 1, doublet: null }],
+] as [string, object][]) {
+  test(`T3356: the ${kind}'s response zoomed to a box of each plot`, async () => {
+    const { responseData, responseFile, responseSvg } = await response();
+    const { boxRange } = await import(pathToFileURL(path.join(ROOT, "media", "plot-zoom.js")).href);
+    const data = responseData(result(kind)) as Data;
+    const plain = responseSvg(data, NAMES, SIZE, input) as Drawn & { areas: Area[] };
+    assert.deepStrictEqual(responseSvg(data, NAMES, SIZE, input, null), plain);
+    assert.deepStrictEqual(new Set(plain.areas.map((a) => a.part)), new Set(["input", ...NAMES]));
+    const partOf = (p: Drawn["points"][0]) => data.states[p.state].name;
+    for (const area of plain.areas) {
+      const { box } = area;
+      const from = [box.left + 0.03 * (box.right - box.left), box.top + 0.25 * (box.bottom - box.top)];
+      const to = [box.left + 0.42 * (box.right - box.left), box.top + 0.8 * (box.bottom - box.top)];
+      const range = boxRange(area, from, to);
+      const drawn = responseSvg(data, NAMES, SIZE, input, range) as typeof plain;
+      const at = Object.fromEntries(drawn.areas.map((a) => [a.part, a]));
+      assert.deepStrictEqual([at[area.part].x, at[area.part].y], [range.x, range.y]);
+      // The points of the whole plots at these times, in the box's own plot only those in the box.
+      const inside = plain.points.filter(
+        (p) => p.x >= from[0] && p.x <= to[0] && (partOf(p) !== area.part || (p.y >= from[1] && p.y <= to[1])),
+      );
+      const id = (p: Drawn["points"][0]) => [p.state, p.k];
+      assert.deepStrictEqual(drawn.points.map(id), inside.map(id));
+      assert.ok(inside.length > 100);
+      const { own, time } = plots(drawn.svg);
+      for (const p of drawn.points) {
+        const { box: b, x, y } = at[partOf(p)];
+        const [t, v] = [data.time[p.k], data.states[p.state].values[p.k] ?? 0];
+        near(p.x, b.left + ((t - x.min) / (x.max - x.min)) * (b.right - b.left), 1e-9 * SIZE.width, "a time");
+        near(p.y, b.bottom - ((v - y.min) / (y.max - y.min)) * (b.bottom - b.top), 1e-9 * SIZE.height, "a value");
+        // And by the ticks.
+        near(time(p.x), t, 0.004 * (x.max - x.min), "a time by its ticks");
+        near(own[p.state + 1].value(p.y), v, 0.02 * (y.max - y.min), "a value by its ticks");
+      }
+      // A plot that is not the box's own holds its line at these times whole.
+      for (const other of drawn.areas.filter((a) => a.part !== area.part && a.part !== "input")) {
+        const its = plain.points.filter((p) => partOf(p) === other.part && p.x >= from[0] && p.x <= to[0]);
+        assert.strictEqual(drawn.points.filter((p) => partOf(p) === other.part).length, its.length);
+      }
+      // No line leaves its plot.
+      for (const m of drawn.svg.matchAll(/<path class="response [^"]*" d="([^"]*)"/g)) {
+        const ends = [...m[1].matchAll(/[ML] (\S+) (\S+)/g)].map((c) => [Number(c[1]), Number(c[2])]);
+        assert.ok(
+          drawn.areas.some(({ box: b }) =>
+            ends.every(
+              ([x, y]) => x >= b.left - 0.01 && x <= b.right + 0.01 && y >= b.top - 0.01 && y <= b.bottom + 0.01,
+            ),
+          ),
+          m[1],
+        );
+      }
+      assert.doesNotMatch(drawn.svg, /NaN|Infinity|null|undefined/);
+    }
+    // A plot that is no longer shown leaves the times.
+    const gone = responseSvg(data, ["u"], SIZE, input, {
+      x: { min: 1, max: 2 },
+      y: { min: 5, max: 6 },
+      part: "q",
+    }) as typeof plain;
+    const u = gone.areas.find((a) => a.part === "u");
+    assert.deepStrictEqual(u?.x, { min: 1, max: 2 });
+    assert.strictEqual(gone.points.length, data.time.filter((t) => t >= 1 && t <= 2).length);
+    // The saved picture is of the zoomed plots.
+    const zoom = { x: { min: 1, max: 2 }, y: { min: 0, max: 6 }, part: "u" };
+    const line = (svg: string) => /<path class="response c0" d="[^"]*"/.exec(svg)?.[0];
+    const file = responseFile(data, ["u"], SIZE, input, { heading: "bd", notes: [], zoom });
+    assert.strictEqual(line(file), line((responseSvg(data, ["u"], SIZE, input, zoom) as Drawn).svg));
+    assert.notStrictEqual(line(file), line((responseSvg(data, ["u"], SIZE, input) as Drawn).svg));
+  });
+}
+
 test("T3354: the saved picture and the table", async () => {
   const { responseData, responseFile } = await response();
   const { responseCsv } = await import(pathToFileURL(path.join(ROOT, "media", "bode.js")).href);

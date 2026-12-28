@@ -489,15 +489,8 @@ pub fn run(
                                 // T1613: the modes' handling-qualities levels.
                                 if let Some(l) = levels {
                                     t.push_str(&levels_text(&modes, &infos, &cs.inputs, l));
-                                } else if let Some(pair) =
-                                    volar_cli::modes_json::overdamped_pair(&infos)
-                                {
-                                    // T3026: without the levels, whose line says it.
-                                    t.push_str(&format!(
-                                        "   short period: two real roots, {}\n",
-                                        one_motion(pair)
-                                    ));
                                 }
+                                t.push_str(&overdamped_lines(&infos, levels.is_some()));
                                 if shapes {
                                     t.push_str(&volar_cli::modes_json::shapes_text(
                                         &modes,
@@ -912,21 +905,42 @@ fn levels_text(
 /// motion and its frequency and damping ratio, or that one of them grows.
 /// Empty for an oscillation.
 fn overdamped_note(infos: &[volar_dyn::names::ModeInfo]) -> String {
-    match volar_cli::modes_json::overdamped_pair(infos) {
+    let name = volar_dyn::ModeName::ShortPeriod;
+    match volar_cli::modes_json::overdamped_pair(infos, name) {
         None => String::new(),
         Some(pair) if pair.0.is_nan() => {
             ", one of its two real roots grows (past the maneuver point): no frequency".into()
         }
         Some((0.0, _)) => ", one of its two real roots is zero: no frequency".into(),
-        Some(pair) => format!(", its two real roots judged {}", one_motion(pair)),
+        Some(pair) => format!(", its two real roots judged {}", one_motion(pair, name)),
     }
 }
 
-/// T3026: a pair of real roots as one motion of frequency `w` and damping
-/// ratio `zeta`, or that one of them grows or is zero.
-fn one_motion((w, zeta): (f64, f64)) -> String {
+/// The lines under the modes table for each mode that is two real roots:
+/// T3026: the short period, unless its line in the `levels` block says it
+/// ([`overdamped_note`]), and T3370: the Dutch roll.
+fn overdamped_lines(infos: &[volar_dyn::names::ModeInfo], levels: bool) -> String {
+    use volar_dyn::ModeName::ShortPeriod;
+    (volar_cli::modes_json::OVERDAMPED.into_iter())
+        .filter(|&name| !(levels && name == ShortPeriod))
+        .filter_map(|name| {
+            let pair = volar_cli::modes_json::overdamped_pair(infos, name)?;
+            let motion = one_motion(pair, name);
+            Some(format!("   {}: two real roots, {motion}\n", name.label()))
+        })
+        .collect()
+}
+
+/// T3026: a mode `name` of two real roots as one motion of frequency `w` and
+/// damping ratio `zeta`, or that one of them grows or is zero. Only a short
+/// period's root grows past the maneuver point.
+fn one_motion((w, zeta): (f64, f64), name: volar_dyn::ModeName) -> String {
     if w.is_nan() {
-        return "one of which grows (past the maneuver point): no frequency".into();
+        let why = match name {
+            volar_dyn::ModeName::ShortPeriod => " (past the maneuver point)",
+            _ => "",
+        };
+        return format!("one of which grows{why}: no frequency");
     }
     if w == 0.0 {
         return "one of which is zero: no frequency".into();
@@ -1125,10 +1139,11 @@ mod judged_tests {
     /// T3086: the short period's words for two real roots, one of them zero.
     #[test]
     fn real_roots_in_words() {
-        use super::{one_motion, overdamped_note};
+        use super::{one_motion, overdamped_lines, overdamped_note};
+        use volar_cli::modes_json::overdamped_pair;
         use volar_dyn::names::{ModeInfo, ModeName};
-        let sp = |re: f64| ModeInfo {
-            name: ModeName::ShortPeriod,
+        let of_name = |name: ModeName, re: f64| ModeInfo {
+            name,
             natural_frequency: re.abs(),
             damping_ratio: -re / re.abs(),
             period: None,
@@ -1136,6 +1151,7 @@ mod judged_tests {
             time_to_double: None,
             roll_sideslip: None,
         };
+        let sp = |re: f64| of_name(ModeName::ShortPeriod, re);
         let both = "as one motion: frequency 4.0000e0 rad/s, damping ratio 1.2500e0";
         let judged = format!(", its two real roots judged {both}");
         let zero = "one of which is zero: no frequency";
@@ -1154,10 +1170,25 @@ mod judged_tests {
             ),
         ] {
             let infos = [sp(a), sp(b)];
-            let pair = volar_cli::modes_json::overdamped_pair(&infos).unwrap();
-            assert_eq!(one_motion(pair), line, "{a} {b}");
+            let pair = overdamped_pair(&infos, ModeName::ShortPeriod).unwrap();
+            assert_eq!(one_motion(pair, ModeName::ShortPeriod), line, "{a} {b}");
             assert_eq!(overdamped_note(&infos), note, "{a} {b}");
+            assert_eq!(overdamped_pair(&infos, ModeName::DutchRoll), None);
+            let short = format!("   short period: two real roots, {line}\n");
+            assert_eq!(overdamped_lines(&infos, false), short);
+            assert_eq!(overdamped_lines(&infos, true), "");
+            // T3370: a Dutch roll's, with the levels too; it has no maneuver point.
+            let halves = [a, b].map(|re| of_name(ModeName::DutchRoll, re));
+            let dutch = short
+                .replace("short period", "Dutch roll")
+                .replace(" (past the maneuver point)", "");
+            assert_eq!(overdamped_lines(&halves, false), dutch, "{a} {b}");
+            assert_eq!(overdamped_lines(&halves, true), dutch, "{a} {b}");
+            assert_eq!(overdamped_note(&halves), "");
+            let all = [infos, halves].concat();
+            assert_eq!(overdamped_lines(&all, false), short + &dutch);
         }
         assert_eq!(overdamped_note(&[sp(-1.0)]), "");
+        assert_eq!(overdamped_lines(&[sp(-1.0)], false), "");
     }
 }

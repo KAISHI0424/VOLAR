@@ -78,11 +78,28 @@ suite("Frequency response panel", () => {
     const elevator = ["--control=elevator", "--frequency=0.01:100:201"];
     assert.deepStrictEqual(plot.points, volar(1, elevator, plot.states));
 
+    // T3356: a box over the gains zooms both plots to its frequencies; the phases then fit theirs. Another response
+    // begins with the whole plots.
+    assert.deepStrictEqual(plot.axes.gain.x, [-2, 2]);
+    const boxed = drawn("the box", (d) => d.axes.gain.x[0] > -2);
+    panel.zoom([0.25, 0.1], [0.5, 0.6], false, "gain");
+    const part = await boxed;
+    const [slow, fast] = part.axes.gain.x;
+    assert.ok(Math.abs(slow + 1) < 0.05 && Math.abs(fast) < 0.05, `${slow} ${fast}`);
+    assert.deepStrictEqual(part.axes.phase.x, [slow, fast]);
+    const range = part.axes.phase.y;
+    for (const [state, all] of Object.entries(plot.points)) {
+      const held = all.filter(([f]) => Math.log10(f) >= slow && Math.log10(f) <= fast);
+      assert.ok(held.length > 40 && held.every(([, , p]) => p >= range[0] && p <= range[1]));
+      assert.deepStrictEqual(part.points[state], held);
+    }
+
     // Another control begins with its own states; one of them goes and comes back.
     const other = drawn("the rudder's", (d) => d.input === "control:rudder" && d.states.length > 0);
     panel.type("input", "control:rudder");
     const rudder = await other;
     assert.deepStrictEqual(rudder.states, ["v", "p", "r", "phi"]);
+    assert.deepStrictEqual(rudder.axes.gain.x, [-2, 2]);
     const few = drawn("fewer frequencies", (d) => d.frequency === "0.5:8:3, 20" && d.states.length > 0);
     panel.type("frequency", "0.5:8:3, 20");
     const four = await few;
@@ -126,7 +143,7 @@ suite("Frequency response panel", () => {
     assert.deepStrictEqual(table[3].split(",").slice(-2).map(Number), [gain, phase]);
 
     // T3351: a damper of this control on its yaw rate: the program's margins, with a filter, refused, and none.
-    assert.deepStrictEqual([picked.loop, picked.margins], [{ state: "r", gain: "", washout: "" }, ""]);
+    assert.deepStrictEqual([picked.loop, picked.margins], [{ state: "r", gain: "", washout: "", servo: "" }, ""]);
     /** The words that hold every number of the program's margins of the loop `r=gain`. */
     const margins = (gain: string, ...more: string[]) => {
       const all = ["bode", "bd.avl", "--json", "--quiet", "--degrees", ...args, `--loop=r=${gain}`, ...more];
@@ -149,7 +166,7 @@ suite("Frequency response panel", () => {
         ],
       };
     };
-    const typed = async (box: "loop-gain" | "loop-washout" | "loop-state", text: string) => {
+    const typed = async (box: "loop-gain" | "loop-washout" | "loop-servo" | "loop-state", text: string) => {
       const name = box.slice(5);
       const told = drawn(`the margins with ${name} ${text}`, (d) => d.loop[name] === text && d.margins !== "");
       panel.type(box, text);
@@ -185,6 +202,15 @@ suite("Frequency response panel", () => {
       /'0' for '--washout <T>': must be a finite number above zero/,
     );
     await typed("loop-washout", "2");
+    // T3365: and a servo's lag.
+    const lagged = await typed("loop-servo", "0.1");
+    assert.match(lagged.margins, /^rudder by minus -0\.4 times r, washout 2 s, servo 0\.1 s: /);
+    const late = margins("-0.4", "--washout=2", "--servo=0.1");
+    assert.notDeepStrictEqual(late.numbers, filtered.numbers);
+    assert.ok(
+      late.numbers.every((n) => lagged.margins.includes(n)),
+      lagged.margins,
+    );
     // Other frequencies find them over those.
     const over = drawn("the margins to 100 rad/s", (d) => d.margins.includes("100 rad/s"));
     panel.type("frequency", "0.01:100:5");

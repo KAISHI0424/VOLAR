@@ -565,6 +565,116 @@ fn cap_and_n_alpha_columns() {
     }
 }
 
+/// The columns of each row of the sweep `[[parameter]]` over `path`'s
+/// `values`, run in `dir` on `name`'s case 1.
+fn swept(
+    dir: &Path,
+    name: &str,
+    (path, values): (&str, &[f64]),
+    columns: &[&str],
+) -> Vec<Vec<f64>> {
+    std::fs::write(
+        dir.join("s.toml"),
+        format!(
+            "[sweep]\nmodel = \"{name}.avl\"\ncase = 1\n\n[[parameter]]\npath = \"{path}\"\n\
+             values = {values:?}\n\n[output]\ncolumns = {columns:?}\n"
+        ),
+    )
+    .unwrap();
+    let out = volar(dir, &["sweep", "s.toml", "-q", "--no-summary"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    let mut lines = text.lines();
+    let header: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let at = |c: &&str| header.iter().position(|h| h == c).unwrap();
+    let rows: Vec<Vec<f64>> = lines
+        .map(|l| {
+            let cells: Vec<&str> = l.split(',').collect();
+            columns
+                .iter()
+                .map(|c| cells[at(c)].parse().unwrap())
+                .collect()
+        })
+        .collect();
+    assert_eq!(rows.len(), values.len());
+    rows
+}
+
+/// T3371: supra in air five times as dense, with its fin higher and higher:
+/// the Dutch roll stops oscillating on the way. Its `wn` and `zeta` columns
+/// are the mode's own while it oscillates and then those of the two real
+/// roots as one motion, `sqrt(a b)` and `-(a + b) / (2 sqrt(a b))` of the
+/// roots `volar modes --json` gives, and `wn` runs on without a jump, which
+/// one root's own size would make. The short period is two real roots
+/// everywhere.
+#[test]
+fn a_split_pair_has_the_columns_of_one_motion() {
+    let dat = [
+        "fuseSupra.dat",
+        "ag40d.dat",
+        "ag41d.dat",
+        "ag42d.dat",
+        "ag43d.dat",
+    ];
+    let edits = [("density", " density   =   6.00000     kg/m^3")];
+    let dir = folder("split-pair", "supra", &dat, &edits);
+    let heights: Vec<f64> = (0..16).map(|k| 0.5 + 0.1 * f64::from(k)).collect();
+    let columns = [
+        "dutch_roll.wn",
+        "dutch_roll.zeta",
+        "short_period.wn",
+        "short_period.zeta",
+        "dutch_roll.re",
+    ];
+    let rows = swept(&dir, "supra", ("Fin.scale_z", &heights), &columns);
+    let split = rows.iter().filter(|r| r[1] > 1.0).count();
+    assert!((3..=13).contains(&split), "{split}");
+    for r in rows.windows(3) {
+        let step = r[1][0] - r[0][0];
+        let bend = r[2][0] - 2.0 * r[1][0] + r[0][0];
+        assert!(step > 0.0 && bend.abs() < 0.15 * step, "{step} {bend}");
+        assert!((r[1][1] - r[0][1]).abs() < 0.1);
+    }
+
+    let own = std::fs::read_to_string(dir.join("supra.avl")).unwrap();
+    for (height, row) in heights.iter().zip(&rows).step_by(5) {
+        let scale = "1.15 1.15 1.1";
+        assert_eq!(own.matches(scale).count(), 1);
+        let edited = own.replace(scale, &format!("1.15 1.15 {height}"));
+        std::fs::write(dir.join("supra.avl"), edited).unwrap();
+        let out = volar(&dir, &["modes", "supra.avl", "--case", "1", "--json", "-q"]);
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        for (k, name) in ["dutch_roll", "short_period"].into_iter().enumerate() {
+            let f = |m: &Value, key: &str| m[key].as_f64().unwrap();
+            let its: Vec<&Value> = (v["cases"][0]["modes"].as_array().unwrap().iter())
+                .filter(|m| m["name"] == name)
+                .collect();
+            let [a, b] = [f(its[0], "re"), f(its[1], "re")];
+            let want = if f(its[0], "im") == 0.0 {
+                let w = (a * b).sqrt();
+                (w, -(a + b) / (2.0 * w))
+            } else {
+                let w = a.hypot(f(its[0], "im"));
+                (w, -a / w)
+            };
+            for (got, want) in [(row[2 * k], want.0), (row[2 * k + 1], want.1)] {
+                let off = (got / want - 1.0).abs();
+                assert!(off < 1e-10, "{height} {name}: {got} {want}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // Past the maneuver point one root of plane's short period grows: the two
+    // have no frequency, as `volar modes --json`'s `pair_frequency`.
+    let dir = folder("split-pair", "plane", &[], &[]);
+    let columns = ["short_period.wn", "short_period.zeta", "short_period.re"];
+    let rows = swept(&dir, "plane", ("X_cg", &[0.6, 0.8]), &columns);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(rows[0][0] > 0.0 && rows[0][1] > 1.0, "{rows:?}");
+    assert!(rows[1][0].is_nan() && rows[1][1].is_nan() && rows[1][2] < 0.0);
+}
+
 /// T1905: `sp_level` is the short period's MIL-F-8785C level
 /// (`short_period_pair_level` of each row's own `short_period.zeta`,
 /// `short_period.wn` and `n_alpha`) for `[output]`'s category and class,

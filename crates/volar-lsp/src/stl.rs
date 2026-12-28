@@ -30,7 +30,7 @@ fn facts(cli: Option<&Path>, avl: &Path, flat: f64) -> Option<Value> {
         command.arg("--flat-thickness").arg(flat.to_string());
     }
     command.current_dir(avl.parent().unwrap_or(Path::new(".")));
-    let out = command.output().ok()?;
+    let out = crate::program::output(&mut command).ok()?;
     let v: Value = serde_json::from_slice(&out.stdout).ok()?;
     let list = |key: &str| v[key].is_array().then(|| v[key].clone());
     Some(json!({
