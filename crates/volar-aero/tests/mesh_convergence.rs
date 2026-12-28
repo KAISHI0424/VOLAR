@@ -9,7 +9,7 @@
 //! sections at each count.) `refined` multiplies every count and nothing
 //! else.
 
-use volar_aero::convergence::{Doubled, Estimate, check, refined};
+use volar_aero::convergence::{Doubled, Estimate, check, doubled, refined};
 use volar_aero::exec::{OperatingPoint, solve};
 use volar_geom::Vec3;
 use volar_io::avl::parse_avl;
@@ -66,6 +66,67 @@ fn refined_multiplies_the_counts() {
     back.surfaces[0].n_chord = 2;
     back.surfaces[0].span.as_mut().unwrap().n_span = 16;
     assert_eq!(back, f);
+}
+
+/// T3398: the doubled model, and the counts at which AVL would not build it:
+/// more than 50 vortices along the chord, and 500 strips, whose first control
+/// point it misplaces.
+#[test]
+fn a_model_too_fine_to_double_is_refused() {
+    use volar_io::avl::SpanSpacing;
+    let mut f = coarse();
+    f.surfaces[0].sections.truncate(2);
+    assert_eq!(doubled(&f).unwrap(), refined(&f, 2));
+    let name = f.surfaces[0].name.clone();
+    let with = |chord: i32, span: Option<i32>, sections: [i32; 2]| {
+        let mut f = f.clone();
+        let s = &mut f.surfaces[0];
+        s.n_chord = chord;
+        let of = |n_span| SpanSpacing {
+            n_span,
+            s_space: 1.0,
+        };
+        s.span = span.map(of);
+        for (c, n) in s.sections.iter_mut().zip(sections) {
+            c.span = Some(of(n));
+        }
+        f
+    };
+    let why = |what: &str| Err(format!("surface '{name}': twice its {what}"));
+    for (file, want) in [
+        (with(25, Some(8), [0, 0]), Ok(())),
+        (
+            with(26, Some(250), [0, 0]),
+            why("Nchordwise is 52, over AVL's 50"),
+        ),
+        (with(1, Some(249), [0, 0]), Ok(())),
+        (
+            with(1, Some(250), [0, 0]),
+            why("Nspanwise is 500, over AVL's 499"),
+        ),
+        // The surface's count wins; without one the sections' but the last.
+        (with(1, Some(8), [300, 300]), Ok(())),
+        (with(1, None, [249, 300]), Ok(())),
+        (with(1, Some(0), [249, 300]), Ok(())),
+        (
+            with(1, None, [251, 0]),
+            why("Nspanwise is 502, over AVL's 499"),
+        ),
+    ] {
+        assert_eq!(doubled(&file).map(|_| ()), want);
+    }
+    // The estimate says so too; with one strip fewer it is a small one.
+    let dir = std::path::Path::new(".");
+    let e = check(&with(1, Some(250), [0, 0]), dir, &point()).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        format!(
+            "mesh: {}",
+            why("Nspanwise is 500, over AVL's 499").unwrap_err()
+        )
+    );
+    let c = check(&with(1, Some(249), [0, 0]), dir, &point()).unwrap();
+    assert!(c.cl.error < 0.02 * c.cl.fine, "{c:?}");
 }
 
 #[test]

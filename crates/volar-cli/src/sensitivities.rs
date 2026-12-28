@@ -8,8 +8,8 @@ use serde_json::{Map, Value, json};
 use volar_aero::exec::AxisOptions;
 use volar_aero::geomsens::TrimmedSensitivity;
 use volar_aero::sweep::{
-    RunSweepError, base_sensitivities, checked_sweep_file, pick_sensitivity_columns,
-    sort_sensitivities,
+    RunSweepError, base_sensitivities, checked_sweep_file, doubled_sensitivities,
+    pick_sensitivity_columns, sort_sensitivities,
 };
 
 /// Which part of the table is wanted.
@@ -27,6 +27,8 @@ pub struct Options {
     /// vortices is solved from the base model's factors; `None` leaves it
     /// to the sweep file's `fast` key, and without one it is on.
     pub fast: Option<bool>,
+    /// `--doubled` (T3398): each path also at twice the vortex counts.
+    pub doubled: bool,
 }
 
 /// The table, one row per path.
@@ -36,8 +38,11 @@ pub struct Table {
     pub columns: Vec<String>,
     /// The rows, their derivatives and bounds in the columns' order.
     pub rows: Vec<TrimmedSensitivity>,
-    /// How many of the paths asked for failed, and how many there were
-    /// (`top` leaves rows out, not these counts).
+    /// With [`Options::doubled`], each of `rows`' path at twice the vortex
+    /// counts.
+    pub doubled: Option<Vec<TrimmedSensitivity>>,
+    /// How many of the paths asked for failed (in either table), and how
+    /// many there were (`top` leaves rows out, not these counts).
     pub failed: usize,
     pub total: usize,
     /// How they were solved: [`Options::fast`] or what the file says.
@@ -87,17 +92,39 @@ pub fn table(path: &Path, paths: &[String], o: &Options) -> Result<Table, Refuse
     {
         arrange(columns, rows)?;
     }
-    let (columns, rows) =
-        base_sensitivities(path, paths, o.tol, axes, fast).map_err(|e| match e {
-            RunSweepError::Sensitivity(_) => Refused::Paths(e.to_string()),
-            e => Refused::Sweep(e.to_string()),
-        })?;
+    let refused = |e| match e {
+        RunSweepError::Sensitivity(_) => Refused::Paths(e.to_string()),
+        e => Refused::Sweep(e.to_string()),
+    };
+    // First: too many chordwise vortices are refused before any solve.
+    let twice = if o.doubled {
+        let (all, rows) = doubled_sensitivities(path, paths, o.tol, axes, fast).map_err(refused)?;
+        Some(if o.columns.is_empty() {
+            rows
+        } else {
+            let picked = pick_sensitivity_columns(&all, rows, &o.columns);
+            picked.map_err(|e| Refused::Columns(e.to_string()))?.1
+        })
+    } else {
+        None
+    };
+    let (columns, rows) = base_sensitivities(path, paths, o.tol, axes, fast).map_err(refused)?;
     let total = rows.len();
-    let failed = rows.iter().filter(|r| r.derivatives.is_err()).count();
+    let bad = |r: &TrimmedSensitivity| r.derivatives.is_err();
+    let failed = (0..total)
+        .filter(|&k| bad(&rows[k]) || twice.as_ref().is_some_and(|t| bad(&t[k])))
+        .count();
     let (columns, rows) = arrange(columns, rows)?;
+    // In the rows' order.
+    let doubled = twice.map(|t| {
+        let of = |r: &TrimmedSensitivity| t.iter().find(|d| d.path == r.path);
+        let same = rows.iter().map(|r| of(r).expect("the same paths").clone());
+        same.collect()
+    });
     Ok(Table {
         columns,
         rows,
+        doubled,
         failed,
         total,
         fast,
@@ -117,9 +144,10 @@ pub fn table_json(path: &Path, table: &Table) -> Value {
     let paths: Vec<Value> = table
         .rows
         .iter()
-        .map(|r| {
+        .enumerate()
+        .map(|(n, r)| {
             let d = r.derivatives.as_ref().ok();
-            json!({
+            let mut row = json!({
                 "path": r.path,
                 "value": r.value,
                 "step": r.step,
@@ -127,7 +155,18 @@ pub fn table_json(path: &Path, table: &Table) -> Value {
                 "bounds": d.map(|_| by_name(&r.error)),
                 "relative_error": d.map(|_| r.relative_error),
                 "error": r.derivatives.as_ref().err(),
-            })
+            });
+            if let Some(r) = table.doubled.as_ref().map(|t| &t[n]) {
+                let d = r.derivatives.as_ref().ok();
+                row["doubled"] = json!({
+                    "step": r.step,
+                    "derivatives": d.map(|d| by_name(d)),
+                    "bounds": d.map(|_| by_name(&r.error)),
+                    "relative_error": d.map(|_| r.relative_error),
+                    "error": r.derivatives.as_ref().err(),
+                });
+            }
+            row
         })
         .collect();
     json!({"case": case, "columns": table.columns, "fast": table.fast, "paths": paths})

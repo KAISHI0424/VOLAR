@@ -82,6 +82,65 @@
               "null"
             ],
             "description": "Why the path failed (a side that could not be built or solved), or null."
+          },
+          "doubled": {
+            "type": "object",
+            "description": "The same path at twice the model's vortex counts (T3398), only with `--doubled`.",
+            "properties": {
+              "step": {
+                "type": "number",
+                "minimum": 0,
+                "description": "The step used there."
+              },
+              "derivatives": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Each output's derivative with respect to the path (null for one AVL leaves undefined); null for a path that failed.",
+                "additionalProperties": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "bounds": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Each derivative's error bound; null for a path that failed.",
+                "additionalProperties": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "relative_error": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "The largest bound as a fraction of its output, which the step control compares with the tolerance; null for a path that failed."
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why the path failed (a side that could not be built or solved), or null."
+              }
+            },
+            "required": [
+              "step",
+              "derivatives",
+              "bounds",
+              "relative_error",
+              "error"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

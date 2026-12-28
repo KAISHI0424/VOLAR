@@ -4,7 +4,7 @@
 .SH NAME
 volar\-sweep \- Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run\-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column
 .SH SYNOPSIS
-\fBvolar sweep\fR [\fB\-\-summary\fR] [\fB\-\-json\fR] [\fB\-\-failed\fR] [\fB\-\-best\fR] [\fB\-\-greatest\fR] [\fB\-\-first\fR] [\fB\-\-between\fR] [\fB\-\-per\fR] [\fB\-\-fast\fR] [\fB\-\-exact\fR] [\fB\-\-progress\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-parquet\fR] [\fB\-\-force\fR] [\fB\-\-no\-summary\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-dry\-run\fR] [\fB\-\-models\fR] [\fB\-\-rerun\-failed\fR] [\fB\-\-failed\-parameters\fR] [\fB\-\-sensitivities\fR] [\fB\-\-tol\fR] [\fB\-\-columns\fR] [\fB\-\-sort\fR] [\fB\-\-top\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIFILE\fR] 
+\fBvolar sweep\fR [\fB\-\-summary\fR] [\fB\-\-json\fR] [\fB\-\-failed\fR] [\fB\-\-best\fR] [\fB\-\-greatest\fR] [\fB\-\-first\fR] [\fB\-\-between\fR] [\fB\-\-per\fR] [\fB\-\-fast\fR] [\fB\-\-exact\fR] [\fB\-\-progress\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-parquet\fR] [\fB\-\-force\fR] [\fB\-\-no\-summary\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-dry\-run\fR] [\fB\-\-models\fR] [\fB\-\-rerun\-failed\fR] [\fB\-\-failed\-parameters\fR] [\fB\-\-sensitivities\fR] [\fB\-\-tol\fR] [\fB\-\-columns\fR] [\fB\-\-sort\fR] [\fB\-\-top\fR] [\fB\-\-doubled\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIFILE\fR] 
 .SH DESCRIPTION
 Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run\-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column
 .PP
@@ -85,6 +85,9 @@ With \-\-sensitivities: the paths by how much this output changes for the same r
 .TP
 \fB\-\-top\fR \fI<N>\fR
 With \-\-sort: print only the N strongest paths
+.TP
+\fB\-\-doubled\fR
+With \-\-sensitivities: each derivative and bound also at twice the model\*(Aqs vortex counts, beside the one at its own; where the two differ much, the number is the mesh\*(Aqs more than the airplane\*(Aqs (a surface with more than 25 vortices along the chord, or 250 strips, is refused)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help (see a summary with \*(Aq\-h\*(Aq)

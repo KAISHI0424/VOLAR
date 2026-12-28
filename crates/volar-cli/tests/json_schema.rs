@@ -6144,6 +6144,54 @@ fn sweep_sensitivities_output() {
         }
         assert_eq!(lines.next(), None);
     }
+    // T3398: `doubled` in each path, its numbers the CSV's; a path that fails
+    // at both counts.
+    for (file, paths, code) in [
+        ("sweep.toml", "Sref,Horizontal tail.angle", 0),
+        ("w.toml", "W.section2.yle,Sref", 1),
+    ] {
+        let args = [file, "-q", "--sensitivities", paths, "--doubled"];
+        let out = volar(&[&args[..], &["--json"]].concat());
+        assert_eq!(out.status.code(), Some(code), "{file}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{file}");
+        assert_mutations_fail(&v, &s, file);
+        let part = &s["properties"]["paths"]["items"]["properties"]["doubled"];
+        let csv = String::from_utf8(volar(&args).stdout).unwrap();
+        let rows = v["paths"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        for (r, line) in rows.iter().zip(csv.lines().skip(1)) {
+            let twice = &r["doubled"];
+            assert_mutations_fail(twice, part, file);
+            let cells: Vec<&str> = line.split(',').collect();
+            if r["path"] == "W.section2.yle" {
+                assert!(twice["error"].is_string() && twice["bounds"].is_null());
+                assert!(twice["derivatives"].is_null() && twice["relative_error"].is_null());
+                assert!(
+                    cells[3..cells.len() - 1].iter().all(|c| c.is_empty()),
+                    "{line}"
+                );
+                continue;
+            }
+            assert!(twice["error"].is_null() && twice["step"].as_f64().unwrap() > 0.0);
+            for (k, c) in v["columns"].as_array().unwrap().iter().enumerate() {
+                let c = c.as_str().unwrap();
+                let at = 3 + 4 * k;
+                for (j, cell) in [
+                    (&r["derivatives"], cells[at]),
+                    (&r["bounds"], cells[at + 1]),
+                    (&twice["derivatives"], cells[at + 2]),
+                    (&twice["bounds"], cells[at + 3]),
+                ] {
+                    let x: f64 = cell.parse().unwrap();
+                    match j[c].as_f64() {
+                        Some(y) => assert_eq!(x.to_bits(), y.to_bits(), "{c}"),
+                        None => assert!(x.is_nan() && j[c].is_null(), "{c}"),
+                    }
+                }
+            }
+        }
+    }
     // Refusals print on stderr, nothing on stdout.
     let out = volar(&["sweep.toml", "--sensitivities", "Lift", "--json"]);
     assert_eq!(out.status.code(), Some(1));

@@ -2909,6 +2909,7 @@ fn sensitivities<'py>(
         sort,
         top,
         fast,
+        doubled: false,
     };
     let text = py
         .detach(|| table(&path, &paths, &options).map(|t| table_json(&path, &t).to_string()))

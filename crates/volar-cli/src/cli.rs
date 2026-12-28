@@ -2414,6 +2414,13 @@ pub enum Command {
         /// With --sort: print only the N strongest paths
         #[arg(long, value_name = "N", requires = "sort")]
         top: Option<std::num::NonZeroUsize>,
+        /// With --sensitivities: each derivative and bound also at twice
+        /// the model's vortex counts, beside the one at its own; where the
+        /// two differ much, the number is the mesh's more than the
+        /// airplane's (a surface with more than 25 vortices along the chord,
+        /// or 250 strips, is refused)
+        #[arg(long, requires = "sensitivities")]
+        doubled: bool,
     },
     /// Feed an AVL keystroke file (what one types after starting avl
     /// FILE) through VOLAR's replays of AVL's OPER and MODE menus and print

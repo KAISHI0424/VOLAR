@@ -1238,7 +1238,9 @@ Each path has `path`, its `value` in the model and the `step` used, then
 largest bound as a fraction of its output, which `--tol` limits) and
 `error`. A path whose sides can't be solved has its message in `error` and
 `null` in the other three, and the exit code is 1 with nothing on standard
-error.
+error. With `--doubled` (T3398) each path also has `doubled`, an object with
+the same path's `step`, `derivatives`, `bounds`, `relative_error` and `error`
+at twice the model's vortex counts.
 
 ## `volar sweep FILE --rerun-failed <file.csv> --json` (T1792)
 

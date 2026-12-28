@@ -41,6 +41,42 @@ pub fn refined(file: &AvlFile, factor: i32) -> AvlFile {
     f
 }
 
+/// The model at twice its vortex counts ([`refined`]); a body's nodes stop at
+/// AVL's 101.
+///
+/// # Errors
+/// A surface, by name, that AVL would not build at twice its counts: it cuts
+/// `Nchordwise` to 50 without a word, which would leave the chord as it is,
+/// and it cuts the strips to 500, with which it misplaces the first one's
+/// control point (its arrays overlap there; T3398).
+pub fn doubled(file: &AvlFile) -> Result<AvlFile, String> {
+    use volar_io::avl::{CHORD_VORTEX_LIMIT, SPAN_VORTEX_LIMIT};
+    let file = refined(file, 2);
+    for s in &file.surfaces {
+        let refuse = |what: &str, n: i32, limit: i32| {
+            let name = &s.name;
+            Err(format!(
+                "surface '{name}': twice its {what} is {n}, over AVL's {limit}"
+            ))
+        };
+        if s.n_chord > CHORD_VORTEX_LIMIT {
+            return refuse("Nchordwise", s.n_chord, CHORD_VORTEX_LIMIT);
+        }
+        // The surface's own count, else its sections' but the last one's.
+        let last = s.sections.len().saturating_sub(1);
+        let strips = match s.span.map_or(0, |p| p.n_span) {
+            0 => (s.sections[..last].iter())
+                .map(|c| c.span.map_or(0, |p| p.n_span))
+                .sum(),
+            n => n,
+        };
+        if strips >= SPAN_VORTEX_LIMIT {
+            return refuse("Nspanwise", strips, SPAN_VORTEX_LIMIT - 1);
+        }
+    }
+    Ok(file)
+}
+
 /// A Richardson estimate of one coefficient.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Estimate {
@@ -181,16 +217,7 @@ impl Doubled {
         file: &AvlFile,
         (dir, latin1): (&Path, bool),
     ) -> Result<(AvlFile, volar_geom::mesh::Mesh), ConvergenceError> {
-        let file = refined(file, 2);
-        // AVL cuts Nchordwise to 50 without a word, which would leave this
-        // surface's chord as it is.
-        let limit = volar_io::avl::CHORD_VORTEX_LIMIT;
-        if let Some(s) = file.surfaces.iter().find(|s| s.n_chord > limit) {
-            return Err(ConvergenceError::Mesh(format!(
-                "surface '{}': twice its Nchordwise is {}, over AVL's {limit}",
-                s.name, s.n_chord
-            )));
-        }
+        let file = doubled(file).map_err(ConvergenceError::Mesh)?;
         let mesh = volar_geom::mesh::Mesh::from_avl_past_limits(&file, dir, latin1)
             .map_err(|e| ConvergenceError::Mesh(e.to_string()))?;
         Ok((file, mesh))

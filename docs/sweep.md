@@ -987,6 +987,18 @@ holds its own of them, which AVL takes instead, so there the sweep file's
 path first whose value, changed by the same fraction, changes CD most (the
 size of the derivative times the value; a path at zero, then one that
 failed, come last), and `--top 5` prints only the first five (T2613).
+`--doubled` (T3398) puts beside each `d(CL)` and `bound(CL)` the same two at
+twice the model's vortex counts, `doubled(CL)` and `doubled_bound(CL)`
+(`sweep::doubled_sensitivities`, bit for bit a file's with twice the
+counts). The bounds only say how well the difference stands for the
+derivative of the mesh at hand; where the two derivatives differ much, the
+number is the mesh's, not the airplane's. On AVL's b737 the fin's place along
+the fuselage changes CYb by -0.0033 per foot at the file's counts and by
++0.0500 at twice them: not even its sign can be used. A surface that AVL
+would not build at twice its counts (more than 25 vortices along the chord,
+or 250 strips) is refused; a lattice of 4000 vortices or more solves its
+paths one after another, because each setup takes gigabytes (b737's 6020
+vortices: 30 s a path and 6 GB).
 `--json` prints the table as one JSON object (docs/cli-json.md).
 
 On the sub sample (as the sampling examples above), CL and Cn with their

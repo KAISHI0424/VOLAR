@@ -21,7 +21,8 @@ use volar_cli::sweep_best::{
 /// sensitivities (`volar_cli::sensitivities::table`), only the
 /// columns `wanted` when there are any (T2609), the `top` strongest rows by
 /// the column `sort` when it is given (T2613), solved as `fast` says
-/// (T3387, [`Options::fast`]), as CSV to
+/// (T3387, [`Options::fast`]), with `doubled` also at twice the vortex
+/// counts (T3398), as CSV to
 /// `output` (an existing file refused unless `force`) or stdout; with
 /// `json` (T2604) as one JSON object, and nothing on stderr for a file and
 /// paths that are not refused. Exit
@@ -31,7 +32,7 @@ pub fn sensitivities(
     path: &Path,
     (paths, wanted): (&[String], &[String]),
     (sort, top): (Option<&str>, Option<usize>),
-    (tol, fast): (Option<f64>, Option<bool>),
+    (tol, fast, doubled): (Option<f64>, Option<bool>, bool),
     (output, force): (Option<&Path>, bool),
     (quiet, json): (bool, bool),
 ) -> ExitCode {
@@ -54,6 +55,7 @@ pub fn sensitivities(
         sort: sort.map(str::to_string),
         top,
         fast,
+        doubled,
     };
     let table = match table(path, paths, &wanted) {
         Ok(t) => t,
@@ -65,7 +67,11 @@ pub fn sensitivities(
     let text = if json {
         format!("{}\n", table_json(path, &table))
     } else {
-        volar_aero::sweep::base_sensitivities_csv(&table.columns, &table.rows)
+        use volar_aero::sweep::{base_sensitivities_csv, doubled_sensitivities_csv};
+        match &table.doubled {
+            Some(d) => doubled_sensitivities_csv(&table.columns, &table.rows, d),
+            None => base_sensitivities_csv(&table.columns, &table.rows),
+        }
     };
     let written = match output {
         Some(o) => std::fs::write(o, text).map_err(|e| format!("can't write {}: {e}", o.display())),

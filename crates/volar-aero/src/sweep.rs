@@ -4429,8 +4429,39 @@ pub fn base_sensitivities(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<(Vec<String>, Vec<crate::geomsens::TrimmedSensitivity>), RunSweepError> {
+    case_sensitivities(path, paths, tol, axes, fast, false)
+}
+
+/// [`base_sensitivities`] of the model at twice its vortex counts
+/// ([`crate::convergence::doubled`], T3398): bit for bit those of a sweep
+/// file whose model has them, also where AVL's arrays are too small for so
+/// many. A derivative that differs much between the two is the mesh's more
+/// than the airplane's.
+///
+/// # Errors
+/// As [`base_sensitivities`]; [`RunSweepError::Mesh`] for a surface with
+/// more than half of AVL's chordwise vortices.
+pub fn doubled_sensitivities(
+    path: &std::path::Path,
+    paths: &[String],
+    tol: Option<f64>,
+    axes: AxisOptions,
+    fast: bool,
+) -> Result<(Vec<String>, Vec<crate::geomsens::TrimmedSensitivity>), RunSweepError> {
+    case_sensitivities(path, paths, tol, axes, fast, true)
+}
+
+/// [`base_sensitivities`], or with `doubled` [`doubled_sensitivities`].
+fn case_sensitivities(
+    path: &std::path::Path,
+    paths: &[String],
+    tol: Option<f64>,
+    axes: AxisOptions,
+    fast: bool,
+    doubled: bool,
+) -> Result<(Vec<String>, Vec<crate::geomsens::TrimmedSensitivity>), RunSweepError> {
     use crate::geomsens::{
-        TrimmedSensitivity, estimated_sensitivities, trimmed_columns, trimmed_sensitivities,
+        Meshing, TrimmedSensitivity, estimated_with, trimmed_columns, trimmed_with,
     };
     let (sweep, model, mass, run) = checked_sweep_file(path)?;
     // T2992: solved without section polars, so not for a sweep with them.
@@ -4440,8 +4471,18 @@ pub fn base_sensitivities(
             message: "sensitivities can't go with [sweep] `polars`".to_string(),
         })));
     }
-    let (case, latin1) = load_model(&model, &mass, &run)?;
-    let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
+    let (mut case, latin1) = load_model(&model, &mass, &run)?;
+    if doubled {
+        case.avl = crate::convergence::doubled(&case.avl).map_err(|message| {
+            let path = model.clone();
+            RunSweepError::Mesh { path, message }
+        })?;
+    }
+    let meshing = Meshing {
+        dir: model.parent().unwrap_or(std::path::Path::new("")),
+        latin1,
+        past_limits: doubled,
+    };
     let controls = case.avl.control_names();
     let deldes = vec![0.0; case.avl.design_names().len()];
     let ir = sweep.case.unwrap_or(1);
@@ -4479,10 +4520,8 @@ pub fn base_sensitivities(
     let paths: Vec<(String, Option<f64>)> = paths.iter().map(|p| (p.clone(), step(p))).collect();
     match crate::exec::case_values(&case.run, &case.avl.header, controls.len(), ir - 1) {
         Ok(base) => {
-            let all = estimated_sensitivities(
-                &case.avl, model_dir, latin1, &base, &deldes, &paths, tol, axes, fast,
-            )
-            .map_err(RunSweepError::Sensitivity)?;
+            let all = estimated_with(&case.avl, meshing, &base, &deldes, &paths, tol, axes, fast)
+                .map_err(RunSweepError::Sensitivity)?;
             let columns = OUTPUTS.iter().chain(&DERIVATIVES);
             let rows = all.into_iter().map(|e| TrimmedSensitivity {
                 relative_error: e.relative_error,
@@ -4503,10 +4542,9 @@ pub fn base_sensitivities(
             let c =
                 crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
                     .map_err(base_err)?;
-            let rows = trimmed_sensitivities(
+            let rows = trimmed_with(
                 &case.avl,
-                model_dir,
-                latin1,
+                meshing,
                 &c,
                 &deldes,
                 &paths,
@@ -4600,27 +4638,56 @@ pub fn base_sensitivities_csv(
     columns: &[String],
     rows: &[crate::geomsens::TrimmedSensitivity],
 ) -> String {
+    sensitivities_csv(columns, rows, None)
+}
+
+/// [`base_sensitivities_csv`] with the rows of [`doubled_sensitivities`]
+/// beside it (T3398; one for each of `rows`, for the same path): after each
+/// column's `bound(COLUMN)` also `doubled(COLUMN)` and
+/// `doubled_bound(COLUMN)`. A path that failed only at twice the counts has
+/// those cells empty and its message after `doubled: `.
+#[must_use]
+pub fn doubled_sensitivities_csv(
+    columns: &[String],
+    rows: &[crate::geomsens::TrimmedSensitivity],
+    doubled: &[crate::geomsens::TrimmedSensitivity],
+) -> String {
+    sensitivities_csv(columns, rows, Some(doubled))
+}
+
+/// [`base_sensitivities_csv`], or with `doubled`
+/// [`doubled_sensitivities_csv`].
+fn sensitivities_csv(
+    columns: &[String],
+    rows: &[crate::geomsens::TrimmedSensitivity],
+    doubled: Option<&[crate::geomsens::TrimmedSensitivity]>,
+) -> String {
     let mut head = vec!["path".to_string(), "value".to_string(), "step".to_string()];
-    head.extend(
-        columns
-            .iter()
-            .flat_map(|c| [format!("d({c})"), format!("bound({c})")]),
-    );
+    for c in columns {
+        head.extend([format!("d({c})"), format!("bound({c})")]);
+        if doubled.is_some() {
+            head.extend([format!("doubled({c})"), format!("doubled_bound({c})")]);
+        }
+    }
     head.push("error".to_string());
     let mut out = head.join(",") + "\n";
-    for r in rows {
+    for (n, r) in rows.iter().enumerate() {
+        let twice = doubled.map(|d| &d[n]);
         let mut cells = vec![r.path.clone(), r.value.to_string(), r.step.to_string()];
-        match &r.derivatives {
-            Ok(d) => {
-                let pairs = d.iter().zip(&r.error);
-                cells.extend(pairs.flat_map(|(d, e)| [d.to_string(), e.to_string()]));
-                cells.push(String::new());
-            }
-            Err(e) => {
-                cells.extend(std::iter::repeat_n(String::new(), 2 * columns.len()));
-                cells.push(e.replace(',', ";").replace(['\n', '\r'], " "));
+        for k in 0..columns.len() {
+            for r in std::iter::once(r).chain(twice) {
+                cells.extend(match &r.derivatives {
+                    Ok(d) => [d[k].to_string(), r.error[k].to_string()],
+                    Err(_) => [String::new(), String::new()],
+                });
             }
         }
+        let why = match (&r.derivatives, twice.map(|r| &r.derivatives)) {
+            (Err(e), _) => e.clone(),
+            (Ok(_), Some(Err(e))) => format!("doubled: {e}"),
+            (Ok(_), _) => String::new(),
+        };
+        cells.push(why.replace(',', ";").replace(['\n', '\r'], " "));
         out.push_str(&cells.join(","));
         out.push('\n');
     }

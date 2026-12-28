@@ -869,6 +869,7 @@ Usage: `volar sweep [OPTIONS] [FILE]`
 | `--columns` | `<NAME,...>` |  | With --sensitivities: print only these outputs' derivatives and bounds, in this order |
 | `--sort` | `<NAME>` |  | With --sensitivities: the paths by how much this output changes for the same relative change of each path's value, the strongest first; a path at zero and one that failed come last |
 | `--top` | `<N>` |  | With --sort: print only the N strongest paths |
+| `--doubled` |  |  | With --sensitivities: each derivative and bound also at twice the model's vortex counts, beside the one at its own; where the two differ much, the number is the mesh's more than the airplane's (a surface with more than 25 vortices along the chord, or 250 strips, is refused) |
 
 ## `volar replay`
 

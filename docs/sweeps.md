@@ -164,7 +164,10 @@ one, the path `ALL_PATHS` means every one but the header values a run case
 holds its own of, `sensitivity_header.rs`, and `SHAPE_PATHS` those that
 change the airplane's shape, and
 `pick_sensitivity_columns` keeps some columns and `sort_sensitivities`
-puts the strongest paths first, `sensitivity_sort.rs`). A base case that needs trim
+puts the strongest paths first, `sensitivity_sort.rs`).
+`doubled_sensitivities` gives the same table for the model at twice its
+vortex counts (`convergence::doubled`), and `doubled_sensitivities_csv` the
+text with both (`--doubled`, T3398). A base case that needs trim
 (`alpha -> CL`) gives `sweep_file_csv_trimmed`'s text instead (T1553):
 each point sets its parameters as `volar trim` sets its options (a
 run-case variable or control parameter becomes direct at the value) and
