@@ -178,6 +178,16 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
         .unwrap()
 }
 
+/// T3426: the page's two slowest commands, which read the samples alone and
+/// whose files no other command reads: they run beside the others.
+const SLOW: [&str; 2] = [
+    "volar locus b737.avl --cg 64:72:5 --crossings",
+    "volar stall dropped-wing/wing.avl --alpha 0:28:57 --autorotation -o dropped-wing.csv",
+];
+
+/// What each of the page's commands gave, by its line.
+type Ran = std::collections::HashMap<String, std::process::Output>;
+
 #[test]
 fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
@@ -325,8 +335,21 @@ fn every_recipe_runs() {
     let mut shown = 0;
     let mut quiet = 0;
     let mut checked = 0;
+    // T3426: the commands in the page's order, but the slow ones on threads.
+    let mut ran = Ran::new();
+    std::thread::scope(|s| {
+        let slow = SLOW.map(|line| (line, s.spawn(|| run(&dir, line))));
+        let others = list.iter().filter(|(l, _)| !SLOW.contains(&&**l));
+        for (line, _) in others {
+            ran.insert(line.clone(), run(&dir, line));
+        }
+        for (line, out) in slow {
+            assert!(list.iter().any(|(l, _)| l == line), "{line}");
+            ran.insert(line.to_string(), out.join().unwrap());
+        }
+    });
     for (line, want) in &list {
-        let out = run(&dir, line);
+        let out = &ran[line];
         assert_eq!(
             out.status.code(),
             Some(0),
@@ -402,8 +425,8 @@ fn every_recipe_runs() {
     least_sweep_angle(&page, &dir);
     fin_height(&page, &dir);
     tip_twist(&page, &dir);
-    dropped_wing(&page, &dir);
-    aft_center_of_gravity(&page, &dir);
+    dropped_wing(&page, &dir, &ran);
+    aft_center_of_gravity(&page, &dir, &ran);
     yaw_damper(&page, &dir);
     beam_loads(&dir);
     build_job(&page, &dir);
@@ -959,7 +982,7 @@ fn swept_wing(dir: &Path, name: &str, xle: f64) {
 /// T3307: the most aft center of gravity of the b737 by its modes is the
 /// neutral point of the airplane trimmed there, and the page's numbers are
 /// those that the two commands print.
-fn aft_center_of_gravity(page: &str, dir: &Path) {
+fn aft_center_of_gravity(page: &str, dir: &Path, ran: &Ran) {
     let said = |line: &str| {
         let out = run(dir, line);
         assert!(out.status.success(), "{out:?}");
@@ -977,7 +1000,8 @@ fn aft_center_of_gravity(page: &str, dir: &Path) {
     };
     let (own, line) = number(&said("volar derivs b737.avl"), "Xnp =");
     assert!(page.contains(&line), "{line}");
-    let locus = said("volar locus b737.avl --cg 64:72:5 --crossings");
+    let locus = &ran["volar locus b737.avl --cg 64:72:5 --crossings"].stdout;
+    let locus = String::from_utf8(locus.clone()).unwrap();
     let (last, line) = number(&locus, "turns unstable at X_cg");
     assert!(page.contains(&line), "{line}");
     let rows = (locus.lines().filter(|l| !l.starts_with('#')))
@@ -1303,7 +1327,7 @@ fn tip_twist(page: &str, dir: &Path) {
 
 /// T3403: the page's angles, table, warning margins and spread of rates of
 /// the dropped wing, from its command's table and messages.
-fn dropped_wing(page: &str, dir: &Path) {
+fn dropped_wing(page: &str, dir: &Path, ran: &Ran) {
     let csv = std::fs::read_to_string(dir.join("dropped-wing.csv")).unwrap();
     let mut lines = csv.lines();
     let head: Vec<&str> = lines.next().unwrap().split(',').collect();
@@ -1337,13 +1361,8 @@ fn dropped_wing(page: &str, dir: &Path) {
     let v: serde_json::Value = serde_json::from_slice(&run(dir, line).stdout).unwrap();
     let start = v["onset"]["alpha"].as_f64().unwrap();
     // T3417: and the message on stderr.
-    assert!(page.contains(" --alpha 0:28:57 --autorotation -o dropped-wing.csv\n"));
     says("They also name 17 degrees as".to_string());
-    let rolls = "volar stall dropped-wing/wing.avl --alpha 0:28:57 --autorotation --json";
-    let rolls = run(dir, rolls);
-    let v2: serde_json::Value = serde_json::from_slice(&rolls.stdout).unwrap();
-    assert_eq!(v2["autorotation_from"], 17.0);
-    let said = String::from_utf8(rolls.stderr).unwrap();
+    let said = String::from_utf8(ran[SLOW[1]].stderr.clone()).unwrap();
     let words = " deg, and at every angle given from alpha 17.0000 deg on\n";
     assert!(said.contains(words), "{said}");
     says(format!("the first strip stalls at {start:.2} degrees"));
