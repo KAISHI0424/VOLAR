@@ -101,6 +101,16 @@ test("T3468: --check lists the pictures that are out of date, and writes nothing
       Buffer.from(bytes.toString("utf8").replace(from, to));
     const fine = { status: 0, out: [""], err: "" };
     assert.deepStrictEqual(check(), fine);
+    // Started through a link, as from macOS's temporary folder, it still runs.
+    const link = `${top}-link`;
+    fs.symlinkSync(top, link, "junction");
+    try {
+      const file = path.join(link, "editors/vscode/scripts/pictures.mjs");
+      const linked = spawnSync(process.execPath, [file, "--check", "no-such"], { encoding: "utf8" });
+      assert.strictEqual(linked.status, 2, linked.stderr);
+    } finally {
+      fs.unlinkSync(link);
+    }
 
     // A label of the panel.
     const label = 'it shows "largest CL 1.291 at 12 deg" where the plot now has "most CL 1.291 at 12 deg"';

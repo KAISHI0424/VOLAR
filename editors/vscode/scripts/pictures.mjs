@@ -10,9 +10,9 @@
 // the panel draws without one. So does --check (T3468), which names those
 // pictures, draws nothing, and ends with 1 if there is one.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32 } from "node:zlib";
 import { bodeData, bodeFile } from "../media/bode.js";
@@ -210,7 +210,8 @@ function drawn(svg, chrome) {
   }
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// The module's own path has no links in it (macOS's folder for temporary files is one).
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const check = process.argv[2] === "--check";
   const named = process.argv.slice(check ? 3 : 2);
   const names = named.length > 0 ? named : Object.keys(PICTURES);

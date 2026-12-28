@@ -7322,9 +7322,11 @@ def test_the_stops_of_the_control_that_holds_the_moment(tmp_path, monkeypatch):
             assert str(e.value) == order
         with pytest.raises(ValueError, match='^cm_zero: test.avl has no control named "elevatr"'):
             call(cm_zero=("elevatr", -25, 15))
+        expected = "expected a control's name (a str) or a tuple of it and its two stops in degrees"
         for bad in [("elevator", -25), ("elevator", "-25", "15"), 3]:
-            with pytest.raises(TypeError, match="cm_zero"):
+            with pytest.raises(TypeError) as e:
                 call(cm_zero=bad)
+            assert str(e.value) == f"argument 'cm_zero': {expected}, as in {name}, not {bad!r}"
 
 
 def test_the_largest_lift_between_the_angles(tmp_path, monkeypatch):
