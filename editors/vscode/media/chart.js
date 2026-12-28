@@ -18,6 +18,12 @@ export function chartAxes(lines) {
 /** The chart's size in pixels and the margin around the plot. */
 export const CHART = { width: 360, height: 160, pad: 30 };
 
+/** T3449: the chart's size where the panel has `room` pixels across. */
+export const chartSize = (room) => ({ ...CHART, width: Math.min(560, Math.max(240, Math.floor(room))) });
+
+/** The width of a letter of the chart's 10 pixel text, on average. */
+const LETTER = 5.6;
+
 /**
  * The axes' ranges for `points` ([x/c, Delta Cp] pairs): x over [0, 1] and
  * any point outside it, y over the data and zero (one unit either side of
@@ -201,6 +207,9 @@ export function linesSvg(lines, title, size = CHART, flip = false) {
       return `<g class="line-${k}">${was}<path class="line" d="${pathOn(points, r, size, flip)}"/><g class="dots">${dots}</g></g>`;
     })
     .join("");
+  // T3449: a title longer than the chart is cut; the whole one shows on hover.
+  const letters = Math.floor((width - left) / LETTER);
+  const heading = title.length > letters ? `${title.slice(0, letters - 1).trimEnd()}…` : title;
   const names = lines.length < 2 ? [] : lines.map((l, k) => [`line-${k}`, l.label]);
   const thin = lines.find((l) => l.was !== undefined)?.was.name;
   const legend =
@@ -225,7 +234,7 @@ export function linesSvg(lines, title, size = CHART, flip = false) {
     // T1708: flipped, the lowest Delta Cp is at the top.
     `<text x="${left - 4}" y="${pad + 4}" text-anchor="end">${label(flip ? r.ymin : r.ymax)}</text>` +
     `<text x="${left - 4}" y="${height - pad}" text-anchor="end">${label(flip ? r.ymax : r.ymin)}</text>` +
-    `<text x="${left}" y="${pad - 8}">${t}</text>` +
+    `<text x="${left}" y="${pad - 8}">${escape(heading)}</text>` +
     `</svg>`
   );
 }

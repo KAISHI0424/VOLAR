@@ -43,7 +43,7 @@ import {
   stateOf,
   notedLines,
 } from "./results-state.js";
-import { addedLine, chartAxes, chartFile, chartText, chartTitle, dotColumn, dotTarget, linesSvg, redrawnLines, rowLine } from "./chart.js";
+import { addedLine, chartAxes, chartFile, chartSize, chartText, chartTitle, dotColumn, dotTarget, linesSvg, redrawnLines, rowLine } from "./chart.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
@@ -894,6 +894,9 @@ function comparedRun() {
   return shown.pinned === true ? "the pinned run" : "the previous run";
 }
 
+/** T3449: draws the chart on show again when the panel's width changed. */
+let drawChart = () => {};
+
 /** T1699, T1700: draw `chartLines` in the chart row of `table` (made if missing, spanning `columns`). */
 function renderChart(table, columns) {
   let tr = table.querySelector("tr.chart");
@@ -921,12 +924,20 @@ function renderChart(table, columns) {
     table.append(tr);
   }
   hoverDot(null);
+  const [drawnLines, flipped] = [chartLines, chartFlip];
   const title = chartTitle(chartLines, chartFlip);
   const { x, y } = chartAxes(chartLines);
   // T2927: in a box that stays in view when the page scrolls sideways.
   const box = el("div");
   box.className = "view";
-  box.innerHTML = linesSvg(chartLines, title, undefined, chartFlip);
+  drawChart = () => {
+    // Beside the body's and the row's paddings.
+    const size = chartSize(document.documentElement.clientWidth - 52);
+    if (box.firstElementChild?.getAttribute("width") !== String(size.width)) {
+      box.innerHTML = linesSvg(drawnLines, title, size, flipped);
+    }
+  };
+  drawChart();
   tr.firstChild.replaceChildren(box);
   // T1701: the charted numbers to the clipboard.
   const copy = el("button", "Copy data");
@@ -1361,6 +1372,7 @@ window.addEventListener("message", (e) => {
 // T2836: folding, filtering, sorting, a chart or another panel size changes the room.
 new ResizeObserver(fitRoom).observe(document.getElementById("tables"));
 window.addEventListener("resize", fitRoom);
+window.addEventListener("resize", () => drawChart());
 // T131: after a reload, draw the tables this panel last showed.
 const saved = restoredResults(vscode.getState());
 const was = restoredRun(vscode.getState());

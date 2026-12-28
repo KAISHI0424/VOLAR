@@ -4,7 +4,7 @@
 // the other parameters' values. Free of the DOM, so the unit tests check its
 // numbers.
 
-import { pictureFile } from "./plot-frame.js";
+import { TICK_LETTER, pictureFile, thinned } from "./plot-frame.js";
 
 /** The table shows at most this many rows (Copy takes them all). */
 export const MAX_ROWS = 500;
@@ -14,6 +14,12 @@ export const MAX_LINES = 6;
 
 /** The plot's size in pixels and the room around it. */
 export const PLOT = { width: 560, height: 320, left: 70, right: 16, top: 16, bottom: 44 };
+
+/** T3449: the plot's size where the editor has `room` pixels across: lower in a narrow one. */
+export function plotSize(room) {
+  const width = Math.min(900, Math.max(260, Math.floor(room)));
+  return { ...PLOT, width, height: Math.min(PLOT.height, Math.max(200, Math.round(0.6 * width))) };
+}
 
 /**
  * A sweep CSV's text as `{header, rows}`, each row `{row, cells}` with its
@@ -287,18 +293,26 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null) {
   const px = (x) => Number((size.left + ((x - x0) / (x1 - x0)) * (right - size.left)).toFixed(2));
   const py = (y) => Number((bottom - ((y - y0) / (y1 - y0)) * (bottom - size.top)).toFixed(2));
   const title = escape(`${yName} against ${xName}`);
-  const across = ticks(x0, x1)
+  // T3449: labels too close together are left out.
+  const labels = (values, at, wide) =>
+    thinned(
+      values.map((v) => ({ v, at: at(v), label: String(v) })),
+      wide,
+    );
+  // The last label ends inside the picture.
+  const inside = (x, label) => Math.min(x, size.width - (TICK_LETTER * label.length) / 2);
+  const across = labels(ticks(x0, x1), px, (label) => TICK_LETTER * label.length + 4)
     .map(
-      (v) =>
+      ({ v, label }) =>
         `<line class="grid" x1="${px(v)}" y1="${size.top}" x2="${px(v)}" y2="${bottom}"/>` +
-        `<text x="${px(v)}" y="${bottom + 14}" text-anchor="middle">${v}</text>`,
+        `<text x="${inside(px(v), label)}" y="${bottom + 14}" text-anchor="middle">${label}</text>`,
     )
     .join("");
-  const up = ticks(y0, y1)
+  const up = labels(ticks(y0, y1), py, () => 12)
     .map(
-      (v) =>
+      ({ v, label }) =>
         `<line class="grid" x1="${size.left}" y1="${py(v)}" x2="${right}" y2="${py(v)}"/>` +
-        `<text x="${size.left - 6}" y="${py(v) + 4}" text-anchor="end">${v}</text>`,
+        `<text x="${size.left - 6}" y="${py(v) + 4}" text-anchor="end">${label}</text>`,
     )
     .join("");
   const paths = drawn

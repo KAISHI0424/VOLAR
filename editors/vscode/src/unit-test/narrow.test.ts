@@ -16,11 +16,11 @@ const plot = (name: string) =>
 type Size = { width: number; height: number };
 type Text = { words: string; left: number; right: number; top: number; bottom: number };
 
-/** The boxes of the texts of `svg`, each letter 6.2 pixels wide, and the picture's height. */
-function texts(svg: string): { all: Text[]; height: number } {
+/** The boxes of the texts of `svg`, each letter `letter` pixels wide, and the picture's height. */
+function texts(svg: string, letter = 6.2): { all: Text[]; height: number } {
   const all = [...svg.matchAll(/<text ([^>]*)>([^<]+)<\/text>/g)].map(([, how, words]) => {
     const number = (name: string) => Number(new RegExp(`(?:^| )${name}="([^"]+)"`).exec(how)?.[1]);
-    const wide = 6.2 * words.length;
+    const wide = letter * words.length;
     const turned = /translate\(([\d.]+) ([\d.]+)\) rotate\((-?90)\)/.exec(how)?.slice(1).map(Number);
     if (turned) {
       const [x, y, way] = turned;
@@ -76,19 +76,103 @@ test("T3444: the plots' texts end inside the picture and are apart, in wide and 
   assert.strictEqual(plots.length, 36);
   for (const [name, draw] of plots) {
     for (const width of [280, 320, 360, 480, 720, 1200]) {
-      const { all, height } = texts(draw({ width, height: 400 }).svg);
-      assert.ok(all.length >= 6 && height > 0, name);
-      for (const [k, a] of all.entries()) {
-        const what = `${name}, ${width}: ${a.words}`;
-        assert.ok(a.left >= 0 && a.right <= width + 0.01, `${what} ${a.left} ${a.right}`);
-        assert.ok(a.top >= -0.01 && a.bottom <= height, `${what} ${a.top} ${a.bottom} of ${height}`);
-        for (const b of all.slice(k + 1)) {
-          const apart = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
-          assert.ok(apart, `${what} over ${b.words}`);
-        }
+      assertClear(draw({ width, height: 400 }).svg, width, name);
+    }
+  }
+});
+
+/** Fails when a text of `svg` leaves the picture or lies over another one. */
+function assertClear(svg: string, width: number, name: string, letter?: number): void {
+  const { all, height } = texts(svg, letter);
+  assert.ok(all.length >= 6 && height > 0, name);
+  for (const [k, a] of all.entries()) {
+    const what = `${name}, ${width}: ${a.words}`;
+    assert.ok(a.left >= 0 && a.right <= width + 0.01, `${what} ${a.left} ${a.right}`);
+    assert.ok(a.top >= -0.01 && a.bottom <= height, `${what} ${a.top} ${a.bottom} of ${height}`);
+    for (const b of all.slice(k + 1)) {
+      const apart = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+      assert.ok(apart, `${what} over ${b.words}`);
+    }
+  }
+}
+
+test("T3449: the sweep's plot and the Delta Cp chart take the panel's width and keep their texts apart", async () => {
+  const [sweep, chart] = await Promise.all(["sweep-results.js", "chart.js"].map(media));
+  const size = (of: { width: number; height: number }) => [of.width, of.height];
+  assert.deepStrictEqual(
+    [0, 279.9, 400, 560, 700, 2000].map((room) => size(sweep.plotSize(room))),
+    [
+      [260, 200],
+      [279, 200],
+      [400, 240],
+      [560, 320],
+      [700, 320],
+      [900, 320],
+    ],
+  );
+  assert.deepStrictEqual(
+    [0, 279.9, 360, 2000].map((room) => size(chart.chartSize(room))),
+    [
+      [240, 160],
+      [279, 160],
+      [360, 160],
+      [560, 160],
+    ],
+  );
+  for (const width of [280, 320, 360, 480, 720, 900]) {
+    for (const [x0, x1] of [
+      [0, 10],
+      [-0.004, 0.0051],
+      [120000, 180000],
+      [-12.5, 12.5],
+    ]) {
+      for (const [y0, y1] of [
+        [-0.2, 1.31],
+        [0.00211, 0.00274],
+        [5, 5],
+      ]) {
+        const points = [
+          [x0, y0, 1],
+          [(x0 + x1) / 2, (y0 + y1) / 2, 2],
+          [x1, y1, 3],
+        ];
+        const lines = [{ label: "", points, joined: true }];
+        const svg = sweep.plotSvg(lines, "Wing.section2.translate_x", "trim(elevator)", sweep.plotSize(width));
+        assert.ok(svg.includes(`width="${width}"`), svg.slice(0, 100));
+        assertClear(svg, width, `sweep ${x0} ${y0}`);
+      }
+    }
+    const lines = [
+      {
+        label: "Horizontal tail strip 12",
+        points: [
+          [0.01, 5.21],
+          [0.9, 0.0312],
+        ],
+      },
+      {
+        label: "Horizontal tail strip 13",
+        points: [
+          [0.01, 4.1],
+          [0.9, -0.012],
+        ],
+      },
+    ];
+    for (const shown of [lines, lines.slice(1)]) {
+      for (const flip of [false, true]) {
+        const title = chart.chartTitle(shown, flip);
+        const of = chart.chartSize(width);
+        const svg = chart.linesSvg(shown, title, of, flip);
+        assert.ok(svg.includes(`<title>${title}</title>`), svg.slice(0, 300));
+        assertClear(svg, of.width, title, 5.6);
       }
     }
   }
+  // Only a title that does not fit is cut.
+  const title = chart.chartTitle([{ label: "Horizontal tail strip 13", points: [[0.5, 1]] }], true);
+  const written = (width: number) => texts(chart.chartSvg([[0.5, 1]], title, chart.chartSize(width))).all.at(-1)?.words;
+  assert.strictEqual(written(560), title);
+  assert.match(written(240) ?? "", /^Horizontal tail strip 13: Delta Cp.*…$/);
 });
 
 test("T3444: labels too close together are thinned out, 0 and the grid lines stay", async () => {

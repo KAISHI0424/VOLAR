@@ -3,7 +3,7 @@
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
 import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
-import { MAX_LINES, MAX_ROWS, PLOT, allMarks, bestMarks, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows } from "./sweep-results.js";
+import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
 
@@ -685,6 +685,8 @@ function markRange(range, column) {
 
 /** T3027, T3163: draws the plot on show again, with what the questions under the summary found on it. */
 let replot = () => {};
+// T3449: the plot takes the editor's width.
+window.addEventListener("resize", () => replot());
 
 // T1617: the CSV the sweep wrote as a plot and a table.
 function showResults(reply) {
@@ -750,7 +752,7 @@ function showResults(reply) {
         },
       }, "Copy picture"), " ", noteButton));
     replot = () => {
-      sweepPlot.innerHTML = plotSvg(lines, table.header[x], table.header[y], PLOT, marks());
+      sweepPlot.innerHTML = plotSvg(lines, table.header[x], table.header[y], plotSize(document.documentElement.clientWidth - 32), marks());
       notes.show(sweepPlot.firstElementChild === null ? null : JSON.stringify([reply.csv, table.header[x], table.header[y]]));
       markAgain();
     };
