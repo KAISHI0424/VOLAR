@@ -1423,6 +1423,64 @@ fn mesh_check_recipe() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3411: which sensitivities the mesh decides: the page's lines from its own
+/// command and script, and the script's words at the edges of its rules.
+#[test]
+fn mesh_decides_recipe() {
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
+    let part = page
+        .split("\n## ")
+        .find(|s| s.starts_with("Which of those numbers does the mesh decide?"))
+        .unwrap();
+    let block = |start: &str| -> &str {
+        let b = part.split(start).nth(1).unwrap();
+        &b[..b.find("```").unwrap()]
+    };
+    let dir = sample_copy();
+    let sweep = workspace_root().join("tests/data/recipes/wing-span.toml");
+    std::fs::copy(sweep, dir.join("wing-span.toml")).unwrap();
+    std::fs::write(dir.join("mesh_decides.py"), block("```python\n")).unwrap();
+    let (volar, script) = block("```sh\n").trim().split_once(" | python3 ").unwrap();
+    assert_eq!(script, "mesh_decides.py");
+    let out = run(&dir, volar);
+    assert!(out.status.success(), "{volar}");
+    let python = python();
+    assert!(python.is_some() || std::env::var_os("CI").is_none());
+    if let Some(python) = python {
+        let said = |json: &[u8]| {
+            let out = Command::new(python)
+                .current_dir(&dir)
+                .arg("mesh_decides.py")
+                .write_stdin(json)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n")
+        };
+        assert_eq!(said(&out.stdout), block("```text\n"));
+        let verdict = |own: f64, twice: f64| {
+            let path = serde_json::json!({
+                "path": "W.angle",
+                "derivatives": { "CL": own },
+                "doubled": { "derivatives": { "CL": twice } },
+            });
+            let line = said(
+                serde_json::json!({ "paths": [path] })
+                    .to_string()
+                    .as_bytes(),
+            );
+            line.trim_end().rsplit("  ").next().unwrap().to_string()
+        };
+        assert_eq!(verdict(1.0, 0.9), "holds");
+        assert_eq!(verdict(-1.0, -0.89), "11 % apart");
+        assert_eq!(verdict(0.89, 1.0), "11 % apart");
+        assert_eq!(verdict(1.0, -1.0), "the sign is the mesh's");
+        assert_eq!(verdict(0.0, 1.0), "100 % apart");
+        assert_eq!(verdict(0.0, 0.0), "holds");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T2996: the same Mach numbers from one sweep file at three lift
 /// coefficients: the page's lines, whose `CL` 0.5 is the loop's answer, a
 /// row that failed is left out, and a curve without a rise says so.

@@ -1101,6 +1101,61 @@ One percent of span does what the slope says to within 2 percent. Ten percent
 gives 87 percent of it, because each further inch helps less. The two rows
 beside 1 give the slope back: half their difference is 223.9 too.
 
+## Which of those numbers does the mesh decide?
+
+A sensitivity has an error bound, but the bound only says how well it was worked
+out on the mesh of the file. `--doubled` works each one out a second time with
+twice the vortices along the chord and twice the strips, and so shows which
+numbers belong to the airplane and which to its mesh. For the chords of the
+Bubble Dancer's wing and its two strongest dimensions, with the sweep file
+above:
+
+```sh
+volar sweep wing-span.toml --sensitivities WING.section1.chord,WING.section2.chord,WING.section3.chord,WING.section4.chord,WING.section5.chord,WING.section6.chord,WING.section6.yle,WING.scale_y --doubled --columns CD --json | python3 mesh_decides.py
+```
+
+`mesh_decides.py` holds the two numbers against each other:
+
+```python
+"""The JSON of `volar sweep --sensitivities ... --doubled --json` on stdin."""
+import json
+import sys
+
+for path in json.load(sys.stdin)["paths"]:
+    for output, own in path["derivatives"].items():
+        twice = path["doubled"]["derivatives"][output]
+        apart = abs(twice - own) / (max(abs(own), abs(twice)) or 1)
+        if own * twice < 0:
+            verdict = "the sign is the mesh's"
+        elif apart > 0.1:
+            verdict = f"{100 * apart:.0f} % apart"
+        else:
+            verdict = "holds"
+        print(f"{path['path']:<20} {output}  {1e6 * own:8.2f}  {1e6 * twice:8.2f}  {verdict}")
+```
+
+It prints both in millionths of `CD` for one unit more of the dimension, on the
+file's mesh first:
+
+```text
+WING.section1.chord  CD      8.37     -1.45  the sign is the mesh's
+WING.section2.chord  CD     21.60     10.37  52 % apart
+WING.section3.chord  CD    -67.98    -59.57  12 % apart
+WING.section4.chord  CD      8.63     17.88  52 % apart
+WING.section5.chord  CD      1.79      6.39  72 % apart
+WING.section6.chord  CD     -5.86     -3.38  42 % apart
+WING.section6.yle    CD   -289.67   -319.26  holds
+WING.scale_y         CD  -22390.43  -22474.29  holds
+```
+
+The span's numbers hold. The chords' do not: with 6 vortices along the chord
+and 30 strips a wing, an inch more chord at the root seems to add drag, and with
+twice as many it seems to save some. So don't pick a chord by these numbers.
+Raise `Nchordwise` and `Nspanwise` in the `.avl` file first, until the two
+columns agree. A small number is the first to go wrong, because it is what is
+left of larger ones that cancel. `--sensitivities shape --doubled` checks every
+dimension like this, and takes about half a minute here.
+
 ## How tall must the fin be?
 
 An airplane turns its nose into the wind when `Cnb`, the yawing moment by
