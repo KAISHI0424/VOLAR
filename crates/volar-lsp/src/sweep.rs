@@ -1177,7 +1177,7 @@ pub fn sweep_hover_at(
     sweep_value_hover_at(text, path, pos)
         .or_else(|| model_file_hover(text, path, pos))
         .or_else(|| hq_value_hover(text, pos))
-        .or_else(|| number_value_hover(text, pos))
+        .or_else(|| number_value_hover(text, path, pos))
         .or_else(|| case_value_hover(text, path, pos))
         .or_else(|| trimmed_path_hover(text, path, pos))
         .or_else(|| key_hover(text, pos))
@@ -1641,8 +1641,12 @@ fn hq_value_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hov
 /// T2335: hover on the value of `[sweep]` `samples`, `seed`, `max_points`
 /// or `fast` in a file that parses: what it does here (`samples` and
 /// `seed` parse only with `lhs`); `max_points` names this sweep's point
-/// count.
-fn number_value_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+/// count, and `fast` says when it is for the sensitivities alone (T3397).
+fn number_value_hover(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
     let lines: Vec<&str> = text.lines().collect();
     let at = pos.line as usize;
     let line = *lines.get(at)?;
@@ -1684,10 +1688,16 @@ fn number_value_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types:
                 .map_or_else(|| format!("more than {}", usize::MAX), |n| n.to_string());
             format!("`volar sweep` refuses more than {max} points; this sweep has {has}.")
         }
-        _ => match s.fast? {
-            true => "The sweep solves on the fast path unless `--exact` is given.".to_string(),
-            false => "The sweep solves on the exact path unless `--fast` is given.".to_string(),
-        },
+        _ => {
+            let own = match s.fast? {
+                true => "The sweep solves on the fast path unless `--exact` is given.",
+                false => "The sweep solves on the exact path unless `--fast` is given.",
+            };
+            match exact_points(&s, path) {
+                Some(more) => format!("{own} {more}"),
+                None => own.to_string(),
+            }
+        }
     };
     Some(lsp_types::Hover {
         contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
@@ -1806,6 +1816,29 @@ fn trimmed_path_hover(
             lsp_types::Position::new(at as u32, to),
         )),
     })
+}
+
+/// T3397: that the fast path is not for the points of this sweep: where the
+/// base run case trims, or with section polars, each goes through AVL's trim
+/// loop (`volar_aero::sweep::sweep_file_csv_trimmed`). `None` otherwise.
+fn exact_points(s: &SweepFile, path: Option<&std::path::Path>) -> Option<String> {
+    let number = s.case.unwrap_or(1);
+    let uses = used_files(s, path);
+    let cases = used_cases(s, path, uses[1].as_deref());
+    let trims = |c: &Value| {
+        let trim = c["trim"].as_array();
+        c["number"].as_u64() == Some(number as u64) && trim.is_some_and(|t| !t.is_empty())
+    };
+    let why = if cases.iter().any(trims) {
+        format!("Run case {number} trims, so every point is trimmed exactly")
+    } else if s.polars.is_some() {
+        "With section polars every point is solved exactly".to_string()
+    } else {
+        return None;
+    };
+    Some(format!(
+        "{why}: only the sensitivities take the fast path here."
+    ))
 }
 
 /// The swept paths the base run case (`case`, default 1) trims, each with
@@ -4499,7 +4532,8 @@ pub fn sweep_form(text: &str) -> Value {
 /// the model (T2765), its pairs as `UPSTREAM:DOWNSTREAM` or `null` when a
 /// name can't stand in the list, else `null`; `left_out` (T3329) is `{line,
 /// message}` when the base run case has no line for a value that the model
-/// gives and the sweep doesn't set, else `null`.
+/// gives and the sweep doesn't set, else `null`; `exact_points` (T3397) says
+/// that `fast` is for the sensitivities alone, else `null`.
 pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_at(text, path) {
         Ok(s) => {
@@ -4555,6 +4589,7 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                     })),
                 "left_out": left_out(&s, path)
                     .map(|(line, message)| json!({"line": line, "message": message})),
+                "exact_points": exact_points(&s, path),
             })
         }
         Err(e) => json!({

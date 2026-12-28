@@ -852,7 +852,7 @@ Usage: `volar sweep [OPTIONS] [FILE]`
 | `--first` | `<COLUMN=VALUE>` |  | With --summary: print only the first row where this output reaches the value (equals it, or lies on the other side of it than the first solved row), such as past_mcr=0 |
 | `--between` |  |  | With --first: print the parameter's value where a straight line from the row before meets the output's value, instead of the row (as CSV; --json gives both); with --best: where the parabola through the row and the two beside it is least or greatest, and the output there; one parameter must vary |
 | `--per` | `<PARAMETER>` |  | With --best or --first: one row for each value of this parameter column |
-| `--fast` |  |  | Solve each geometry's states in batches with a shared setup (equal to round-off) instead of each alone; overrides the file's fast key |
+| `--fast` |  |  | Solve each geometry's states in batches with a shared setup (equal to round-off) instead of each alone; overrides the file's fast key. Where the run case trims, or with section polars, every point is trimmed exactly and the sensitivities alone are fast |
 | `--exact` |  |  | Solve each state alone (bit for bit volar solve's); overrides the file's fast key |
 | `--progress` |  |  | Print the points solved so far on stderr as the sweep runs |
 | `-o`, `--output` | `<FILE>` |  | Write the CSV into this file instead of the sweep file's csv key or standard output |

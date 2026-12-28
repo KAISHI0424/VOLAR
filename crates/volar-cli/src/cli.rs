@@ -2330,7 +2330,9 @@ pub enum Command {
         per: Option<String>,
         /// Solve each geometry's states in batches with a shared setup
         /// (equal to round-off) instead of each alone; overrides the
-        /// file's fast key
+        /// file's fast key. Where the run case trims, or with section
+        /// polars, every point is trimmed exactly and the sensitivities
+        /// alone are fast
         #[arg(long, conflicts_with = "exact")]
         fast: bool,
         /// Solve each state alone (bit for bit volar solve's); overrides

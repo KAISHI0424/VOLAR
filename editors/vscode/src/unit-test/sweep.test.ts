@@ -1449,6 +1449,21 @@ test("T2365: a dropped trim is the parameter path's information, not (T2834) an 
   assert.strictEqual(f.fieldsOf(full).fields.find((g) => g.id === "parameter.0.path")?.info, undefined);
 });
 
+test("T3397: the fast path's field says when the points are trimmed exactly", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { exact_points: string | null };
+  assert.strictEqual(full.exact_points, null);
+  const field = (a: unknown) => f.fieldsOf(a).fields.find((g) => g.id === "sweep.fast");
+  assert.deepStrictEqual([field(full)?.info, field(full)?.hint], [undefined, f.FIELD_HINTS.fast]);
+  const exact_points =
+    "Run case 2 trims, so every point is trimmed exactly: only the sensitivities take the fast path here.";
+  const trimmed = f.fieldsOf({ ...full, exact_points }).fields;
+  assert.deepStrictEqual(
+    trimmed.filter((g) => g.info !== undefined).map((g) => [g.id, g.info, g.note]),
+    [["sweep.fast", exact_points, undefined]],
+  );
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries volar sweep's note.
 test("T1913: the Levels for field", async () => {

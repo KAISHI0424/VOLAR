@@ -166,6 +166,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "mach_warnings": [],
         // T2363: always there.
         "dropped_trims": [],
+        "exact_points": null,
             "held": [],
         "companion_notes": {"mass": null, "run": null},
         // T2771: the model does not read.
@@ -4516,6 +4517,46 @@ fn form_lists_dropped_trims() {
     );
     let form = volar_lsp::sweep::sweep_form_at(&two, None);
     assert_eq!(form["dropped_trims"], serde_json::json!([]));
+}
+
+/// T3397: where the base run case trims, or with section polars, the form and
+/// the hover on `fast` say that it is for the sensitivities alone
+/// (crates/volar-cli/tests/sweep_cmd.rs has the program's side).
+#[test]
+fn the_form_says_when_fast_is_for_the_sensitivities_alone() {
+    let data = volar_testdata::workspace_root().join("tests/data/sweepfile");
+    let here = data.join("sweep.toml");
+    let base = std::fs::read_to_string(&here).unwrap();
+    let base = base.replace("\r\n", "\n");
+    let trims = "Run case 2 trims, so every point is trimmed exactly: only the sensitivities take the \
+                 fast path here.";
+    let polars = "With section polars every point is solved exactly: only the sensitivities take the \
+                  fast path here.";
+    let with_polars = |text: &str| text.replace("case = ", "polars = \"sub.polars\"\ncase = ");
+    let two = base.replace("case = 1", "case = 2");
+    for (text, want) in [
+        (base.clone(), None),
+        (two.clone(), Some(trims)),
+        (with_polars(&base), Some(polars)),
+        (with_polars(&two), Some(trims)),
+        (base.replace("case = 1", "case = 9"), None),
+    ] {
+        let form = volar_lsp::sweep::sweep_form_at(&text, Some(&here));
+        assert_eq!(form["error"], serde_json::Value::Null, "{text}");
+        assert_eq!(form["exact_points"], serde_json::json!(want), "{text}");
+        let fast = text.replacen("case = ", "fast = true\ncase = ", 1);
+        let line = fast.lines().position(|l| l == "fast = true").unwrap();
+        let at = lsp_types::Position::new(line as u32, 8);
+        let hover = volar_lsp::sweep::sweep_hover_at(&fast, Some(&here), at).unwrap();
+        let lsp_types::HoverContents::Markup(said) = hover.contents else {
+            panic!("no markup")
+        };
+        let own = "The sweep solves on the fast path unless `--exact` is given.";
+        let all = want.map_or(own.to_string(), |w| format!("{own} {w}"));
+        assert_eq!(said.value, all, "{text}");
+    }
+    let form = volar_lsp::sweep::sweep_form_at(&two, None);
+    assert_eq!(form["exact_points"], serde_json::Value::Null, "no path");
 }
 
 /// T2374: `case = N` gets the run case's title (tests/data/sweepfile's

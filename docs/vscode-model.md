@@ -161,7 +161,9 @@ otherwise), `"left_out"` (T3329: `{"line", "message"}` when the base run case
 has no line for a value, such as `X_cg`, that the model gives and the sweep
 doesn't set: the case's line in the run file and the words of `volar sweep`,
 which the form shows under "Run case" and the Sweeps view in its tooltip;
-`null` otherwise), and `S` is:
+`null` otherwise), `"exact_points"` (T3397: that `fast` is for the
+sensitivities alone, because the base run case trims or the sweep has section
+polars, which the form shows under "Fast path"; `null` otherwise), and `S` is:
 
 | Key | Type | Meaning |
 |---|---|---|

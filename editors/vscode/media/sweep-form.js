@@ -890,7 +890,11 @@ export function fieldsOf(answer) {
     hint: maxPointsHint(answer),
     ...(over === "" ? {} : { note: over }),
   });
-  add("sweep.fast", "Fast path", "bool", s.fast === null ? "" : String(s.fast), 0, { hint: FIELD_HINTS.fast });
+  // T3397: where the points are trimmed, what is left for it.
+  add("sweep.fast", "Fast path", "bool", s.fast === null ? "" : String(s.fast), 0, {
+    hint: FIELD_HINTS.fast,
+    ...(typeof answer.exact_points === "string" ? { info: answer.exact_points } : {}),
+  });
   return { error: null, fields: f };
 }
 

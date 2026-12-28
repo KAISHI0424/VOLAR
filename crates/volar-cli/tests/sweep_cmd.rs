@@ -1720,6 +1720,29 @@ fn many_mach_warnings_are_capped() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T3397: the editor says that `fast` is for the sensitivities alone of just
+/// the sweeps whose points the program trims, by the Newton steps it writes,
+/// also where the sweep sets every value that the case trims.
+#[test]
+fn the_editor_knows_which_points_are_trimmed() {
+    let text = sweep_text().replace("\r\n", "\n");
+    for (case, other) in [(1, "rudder"), (2, "rudder"), (2, "elevator")] {
+        let text = text.replace("case = 1", &format!("case = {case}"));
+        let text = text.replace("path = \"rudder\"", &format!("path = \"{other}\""));
+        let dir = folder(&text);
+        let out = volar(&dir, &["s.toml", "--fast", "--quiet"]);
+        let csv = String::from_utf8(out.stdout).unwrap();
+        let header: Vec<&str> = csv.lines().next().unwrap().split(',').collect();
+        assert!(header.contains(&other), "{csv}");
+        let form = volar_lsp::sweep::sweep_form_at(&text, Some(&dir.join("s.toml")));
+        let said = &form["exact_points"];
+        let what = format!("case {case}, {other}: {said} {header:?}");
+        assert_eq!(said.is_string(), header.contains(&"iterations"), "{what}");
+        assert_eq!(said.is_string(), case == 2, "{what}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// T2363: the VS Code editor's `volar/sweep` answer lists the same
 /// `dropped_trims` as `--dry-run --json`, for every run case of
 /// tests/data/sweepfile's run file and a case it does not have.
