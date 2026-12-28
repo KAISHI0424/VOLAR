@@ -33,9 +33,24 @@ crates/volar-aero/tests/validation_page.rs checks that this page equals a fresh 
 
 CLa: source [2].
 
+### Rectangular wing, aspect ratio 2
+
+`rectangular-ar2.toml` (computed, model `rectangular-ar2.avl`, alpha 0, 0.1 deg). Source: [3].
+
+| Quantity | Expected | Band | AVL mode | Deviation | Improved mode | Within band |
+| --- | --- | --- | --- | --- | --- | --- |
+| CLa | 2.4744 | 0.1 % | 2.4743 | -0.00 % | as AVL mode | yes |
+| Xnp | 0.2094 | 0.1 % | 0.2094 | +0.01 % | as AVL mode | yes |
+| Cma | -0.5181 | 0.1 % | -0.5181 | -0.01 % | as AVL mode | yes |
+| e | 0.9990 | 0.5 % | 0.9993 | +0.03 % | as AVL mode | yes |
+
+Cma: source [4].
+
+e: source [5].
+
 ### Warren-12 wing: aspect ratio 2.83, swept 53.5 degrees, taper 1 to 3
 
-`warren-12.toml` (computed, model `warren-12.avl`, alpha 0, 2 deg). Source: [3].
+`warren-12.toml` (computed, model `warren-12.avl`, alpha 0, 2 deg). Source: [6].
 
 | Quantity | Expected | Band | AVL mode | Deviation | Improved mode | Within band |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -44,11 +59,11 @@ CLa: source [2].
 | Cma | -3.0870 | 1.0 % | -3.0931 | -0.20 % | as AVL mode | yes |
 | e | 0.9920 | 1.0 % | 0.9923 | +0.03 % | as AVL mode | yes |
 
-Cma: source [4].
+Cma: source [7].
 
-e: source [5].
+e: source [8].
 
-6 of 6 quantities lie within their bands.
+10 of 10 quantities lie within their bands.
 
 ## Differences found
 
@@ -58,6 +73,9 @@ None found.
 
 1. Prandtl's lifting-line theory: an untwisted elliptic planform has an elliptic load, span efficiency 1 (L. Prandtl, Tragflügeltheorie, Nachrichten der Gesellschaft der Wissenschaften zu Göttingen, 1918; public domain)
 2. Helmbold's equation for an elliptic wing, CLa = 2 pi A / (2 + sqrt(A^2 + 4)) at A = 8 (H. B. Helmbold, Der unverwundene Ellipsenflügel als tragende Wirbelfläche, Jahrbuch 1942 der deutschen Luftfahrtforschung, pp. I 111-113)
-3. G. R. Hough, Lattice Arrangements for Rapid Convergence, in Vortex-Lattice Utilization, NASA SP-405, 1976 (NTRS 19760021093, public use permitted), section Swept Tapered Planforms: tip edges at x 1.27614 and 1.60947, y 0.94281; estimated converged values CLa 2.74, xcp 0.751 and K 1.008
-4. From the report's own numbers: -CLa xcp / Cref with Cref = (1 + 0.33333) / 2 root chords
+3. G. R. Hough, Lattice Arrangements for Rapid Convergence, in Vortex-Lattice Utilization, NASA SP-405, 1976 (NTRS 19760021093, public use permitted), the uncambered rectangular wing of A = 2: CLa 2.4744 and xcp 0.20939 of the kernel-function approach, and K 1.001, the lattice's estimated converged value
+4. From the report's own numbers: -CLa xcp, Cref being the chord
 5. The report's K = pi A CDi / CL^2, whose inverse is e
+6. G. R. Hough, Lattice Arrangements for Rapid Convergence, in Vortex-Lattice Utilization, NASA SP-405, 1976 (NTRS 19760021093, public use permitted), section Swept Tapered Planforms: tip edges at x 1.27614 and 1.60947, y 0.94281; estimated converged values CLa 2.74, xcp 0.751 and K 1.008
+7. From the report's own numbers: -CLa xcp / Cref with Cref = (1 + 0.33333) / 2 root chords
+8. The report's K = pi A CDi / CL^2, whose inverse is e

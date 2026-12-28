@@ -61,6 +61,24 @@ fn the_warren_wing_is_inside_its_bands() {
     }
 }
 
+/// T3420: the rectangular wing of aspect ratio 2 agrees with the kernel
+/// function to its last digit but one: CLa 2.4743 for 2.4744, Xnp 0.20941 for
+/// 0.20939; with more vortices to the last (2.4744 and 0.20938 at 16 by 40,
+/// recorded 2026-12-28).
+#[test]
+fn the_rectangular_wing_is_inside_its_bands() {
+    let file = workspace_root().join("reference/theory/validation/rectangular-ar2.toml");
+    let r = run_case(&file).unwrap();
+    let off: Vec<(&str, f64)> = (r.outcomes.iter())
+        .map(|o| (o.quantity.as_str(), o.deviation().abs()))
+        .collect();
+    assert_eq!(off.len(), 4);
+    for (q, d) in off {
+        let most = if q == "e" { 1e-3 } else { 1.5e-4 };
+        assert!(d < most, "{q}: {d}");
+    }
+}
+
 /// T1600: a wing and a tail behind it, in components of their own.
 const WING_TAIL: &str = "Wing and tail\n0.0\n0 0 0.0\n8.0 1.0 8.0\n0.25 0.0 0.0\n0.0\n\
     SURFACE\nWing\n6 1.0 10 1.0\nCOMPONENT\n1\nYDUPLICATE\n0.0\n\

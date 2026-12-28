@@ -81,6 +81,40 @@ fn the_warren_wing_is_the_reports() {
     assert!((value("e") - 1.0 / 1.008).abs() < 5e-4);
 }
 
+/// T3420: the rectangular wing's file holds the report's numbers, and the
+/// moment slope and span efficiency that follow.
+#[test]
+fn the_rectangular_wing_is_the_reports() {
+    let dir = workspace_root().join("reference/theory/validation");
+    let read = |f: &str| {
+        std::fs::read_to_string(dir.join(f))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    let c = parse_case(&read("rectangular-ar2.toml")).unwrap();
+    assert_eq!(
+        (c.kind, c.model.as_str()),
+        (Kind::Computed, "rectangular-ar2.avl")
+    );
+    let avl = volar_io::avl::parse_avl(&read("rectangular-ar2.avl")).unwrap();
+    let [root, tip] = &avl.surfaces[0].sections[..] else {
+        panic!("two sections")
+    };
+    // In chords, from the root's leading edge.
+    assert_eq!((root.xle, root.chord), ([0.0; 3], 1.0));
+    assert_eq!((tip.xle, tip.chord), ([0.0, 1.0, 0.0], 1.0));
+    let h = &avl.header;
+    assert_eq!((h.sref, h.cref, h.bref), (2.0, 1.0, 2.0));
+    assert_eq!((h.bref * h.bref / h.sref, h.xyz_ref), (2.0, [0.0; 3]));
+    let value = |q: &str| c.expect.iter().find(|e| e.quantity == q).unwrap().value;
+    assert_eq!((value("CLa"), value("Xnp")), (2.4744, 0.20939));
+    assert!((value("Cma") + 2.4744 * 0.20939).abs() < 5e-6);
+    assert!((value("e") - 1.0 / 1.001).abs() < 5e-4);
+    // Both numbers of a report whose scan is hard to read hold together: the
+    // lattice's xcp, printed to four digits, is the kernel function's.
+    assert_eq!(format!("{:.4}", value("Xnp")), "0.2094");
+}
+
 const GOOD: &str = "[case]\nname = \"W\"\nmodel = \"w.avl\"\nkind = \"measured\"\n\
                     source = \"S\"\nalpha = [0, 4]\n\n[[expect]]\nquantity = \"Cma\"\n\
                     value = -1\nband = 0.1\n";
