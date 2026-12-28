@@ -778,6 +778,36 @@ fn a_deflection_nearer_the_last_one_solves() {
         last.starts_with("9.7,,") && last.ends_with(message),
         "{last}"
     );
+    // T3530: and where the flap holds the moment, and why not further.
+    let about = |alphas: &str| -> Vec<String> {
+        let mut c = Command::cargo_bin("volar").unwrap();
+        c.current_dir(&d)
+            .args(["stall", "test.avl", "-q", "--polars=deep.polars"])
+            .args([alphas, "--cm-zero=flap"]);
+        let err = String::from_utf8(c.output().unwrap().stderr).unwrap();
+        let lines = err.lines().filter(|l| l.contains(" holds the pitching "));
+        lines.map(str::to_string).collect()
+    };
+    let line = |held: &str, why: &str| {
+        [format!(
+            "volar stall: flap holds the pitching moment at zero {held}: {why}"
+        )]
+    };
+    let jumps = format!(
+        "no deflection up to 60 deg {}",
+        message.trim_end_matches('"')
+    );
+    assert_eq!(
+        about("--alpha=9.6:9.7:2"),
+        line("at alpha 9.6000 deg; at 9.7000 deg", &jumps)
+    );
+    // The angles about the largest lift, and the one before them where the
+    // sweep ends with them.
+    assert_eq!(
+        about("--alpha=9.5:10:6"),
+        line("from alpha 9.8000 to 10.0000 deg; at 9.7000 deg", &jumps)
+    );
+    assert_eq!(about("--alpha=0:6:4"), [""; 0]);
     // T3524: and at 9.8 deg, where the moment jumps over zero at -0.99 deg of
     // flap, the branch below the jump holds it.
     assert!(flap[4].unwrap() < -1.1, "{held:?}");
