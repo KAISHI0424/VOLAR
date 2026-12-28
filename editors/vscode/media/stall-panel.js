@@ -59,7 +59,7 @@ lower.addEventListener("change", () => {
     draw();
   }
 });
-/** What the lower plot draws of the curve on show, or null: also (T3401) where no angle has a steady roll, as the program's words then say. */
+/** What the lower plot draws of the curve on show, or null: also (T3401) where every roll dies out, as the program's words then say. */
 const drawnRoll = () => (curve !== null && rolls(curve).includes(roll) && hasRoll(curve, roll) ? roll : null);
 /** The lower plot's choices: none, the damping, a dropped wing's roll, and the controls that the curve has or had. */
 function chooseLower() {
@@ -185,11 +185,16 @@ function draw() {
     alphas: angles.value,
     damping: damped(),
     autorotation: spun(),
-    states: points.filter((p) => p.roll !== true).map((p) => [curve.points[p.state].alpha, curve.points[p.state].CL]),
+    states: points
+      .filter((p) => p.roll !== true && p.from !== true)
+      .map((p) => [curve.points[p.state].alpha, curve.points[p.state].CL]),
     roll: drawnRoll() ?? "",
     rolls: points
       .filter((p) => p.roll === true)
       .map((p) => [curve.points[p.state].alpha, curve.points[p.state].roll[roll]]),
+    froms: points
+      .filter((p) => p.from === true)
+      .map((p) => [curve.points[p.state].alpha, curve.points[p.state].from[roll]]),
     choices: [...lower.options].map((o) => o.value),
     drives: plot.querySelectorAll(".drives").length,
     apart: plot.querySelectorAll(".apart").length,

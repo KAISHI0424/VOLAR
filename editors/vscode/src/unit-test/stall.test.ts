@@ -421,6 +421,18 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
     pieces(svg, "roll").map((p) => p.length),
     [3],
   );
+  // T3404: the rate it is driven from is the dashed line, on the same axis.
+  const starts = (points as { y: number; state: number; from?: boolean }[]).filter((p) => p.from);
+  const [dashed, ...none] = pieces(svg, "from");
+  assert.deepStrictEqual([starts.map((p) => p.state), dashed.length, none], [[5, 6, 7], 3, []]);
+  starts.forEach((p, k) => {
+    const v = own.min + ((box.bottom - p.y) / (box.bottom - box.top)) * (own.max - own.min);
+    near(v, r.points[p.state].autorotation?.right.from ?? Number.NaN, 1e-9, `driven at state ${p.state}`);
+    near(dashed[k][1], p.y, 0.01, "the line");
+  });
+  assert.ok(svg.includes(">settles at</text>") && svg.includes(">driven from</text>"));
+  const damped = s.stallSvg(curve, SIZE, s.stallAxes(curve), "Clp");
+  assert.ok(!/class="[^"]*from|settles at/.test(damped.svg));
   const said = (k: number, name: string | null) => s.stallLines(curve.points[k], name) as string[];
   assert.ok(said(7, right).includes("p'b/2V right 0.44796") && said(7, right).includes("driven from a p'b/2V of 0.07"));
   assert.ok(said(5, right).includes("the smallest roll drives itself"));
@@ -439,6 +451,19 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   assert.deepStrictEqual(s.rolls(two), ["Clp", "Cl_d(aileron)", right, s.SPINS.left, "Cm"]);
   const lines = s.stallLines(two.points[5], right) as string[];
   assert.ok(lines.includes("no steady roll found") && lines.includes("the smallest roll drives itself"));
+  // T3404: the state without a rate is on the dashed line alone, and is drawn with no other too.
+  const drawnTwo = s.stallSvg(two, SIZE, s.stallAxes(two), right);
+  const kinds = (drawnTwo.points as { state: number; roll?: boolean; from?: boolean }[]).filter((p) => p.state >= 5);
+  assert.deepStrictEqual(
+    kinds.filter((p) => p.roll || p.from).map((p) => [p.state, p.roll === true]),
+    [
+      [6, true],
+      [5, false],
+      [6, false],
+    ],
+  );
+  const only = s.stallCurve({ ...other, points: other.points.slice(0, 6) });
+  assert.strictEqual(s.hasRoll(only, right), true);
   assert.ok((s.stallLines(two.points[6], s.SPINS.left) as string[]).includes("p'b/2V left -0.2"));
   assert.ok(!(s.stallLines(two.points[7], right) as string[]).some((l) => /driven|dies out|steady/.test(l)));
 

@@ -32,6 +32,8 @@ const PAGE = {
   .onset { fill: none; stroke: var(--vscode-charts-red); stroke-width: 1.5; stroke-dasharray: 2 3; }
   svg .peak-text, svg .onset-text { font-size: 12px; }
   path.roll { fill: none; stroke: var(--vscode-charts-green); stroke-width: 2; stroke-linejoin: round; }
+  path.from { fill: none; stroke: var(--vscode-charts-green); stroke-width: 1.5; stroke-dasharray: 5 3; }
+  circle.from { fill: var(--vscode-charts-green); stroke: var(--vscode-charts-green); stroke-width: 1; }
   circle.roll { fill: var(--vscode-charts-green); stroke: var(--vscode-charts-green); }
   circle.apart { fill: var(--vscode-editor-background); }
   .drives { fill: var(--vscode-charts-red); fill-opacity: 0.16; }
@@ -47,6 +49,8 @@ export interface StallDrawn {
   /** T3020: what is drawn under it ("" nothing), its states, what there is to pick, and the shaded ranges with their key. */
   readonly roll: string;
   readonly rolls: readonly (readonly [number, number])[];
+  /** T3404: the states of the rate from which a dropped wing's roll is driven. */
+  readonly froms: readonly (readonly [number, number])[];
   readonly choices: readonly string[];
   readonly drives: number;
   /** Those that don't continue the state before them. */
@@ -195,6 +199,7 @@ export class StallPanel extends PlotPanel {
         states: Array.isArray(m.states) ? (m.states as [number, number][]) : [],
         roll: String(m.roll ?? ""),
         rolls: Array.isArray(m.rolls) ? (m.rolls as [number, number][]) : [],
+        froms: Array.isArray(m.froms) ? (m.froms as [number, number][]) : [],
         choices: Array.isArray(m.choices) ? m.choices.map(String) : [],
         drives: Number(m.drives),
         apart: Number(m.apart),

@@ -181,8 +181,10 @@ suite("Stall curve panel", () => {
     assert.deepStrictEqual([(await calm).roll, (await calm).rolls], ["", []]);
     const spun = drawn("the dropped wing's roll", (d) => d.roll === "p'b/2V right" && d.alphas === "0,9.5");
     panel.type("angles", "0,9.5");
-    const { rolls: settled } = await spun;
+    const { rolls: settled, froms } = await spun;
     assert.ok(settled.length === 1 && settled[0][0] === 9.5 && settled[0][1] > 0.1, String(settled));
+    // T3404: the rate it is driven from is under it.
+    assert.ok(froms.length === 1 && froms[0][0] === 9.5 && froms[0][1] < settled[0][1], String(froms));
     const undamped = drawn("the angles before", (d) => d.alphas === "0:12:4, 8:0:3" && d.states.length === 7);
     panel.type("lower", "");
     panel.type("angles", "0:12:4, 8:0:3");

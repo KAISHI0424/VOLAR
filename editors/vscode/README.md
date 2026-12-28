@@ -502,9 +502,10 @@ point: where it rises with alpha past stall, the airplane pitches up.
 **dropped wing's roll** under it draws the roll rate p'b/2V that a wing dropped
 into a stall settles at, as `volar stall --autorotation` works it out: with the
 right wing down, and with the left as a choice of its own where that is not the
-mirror image. An angle where every roll dies out leaves a gap, and a hover says
-from which rate a roll drives itself. This choice solves the angles again, which
-takes longer.
+mirror image. The dashed line is the rate from which a roll drives itself; it is
+also there where the search ended before a steady rate, and an angle where every
+roll dies out has neither. This choice solves the angles again, which takes
+longer.
 
 **Frequency response:** **VOLAR: Show Frequency Response** (also in a run case's
 menu) draws how the trimmed case answers a sine of a control or of a gust, as
