@@ -54,6 +54,15 @@ works at any Mach number between the sets' own (linear in Mach between
 the two nearest), with `MachLookupError` naming the Mach number whose
 lookup failed.
 
+`PolarSet::extended` carries a polar on from its last row past stall to 90
+degrees with Viterna and Corrigan's formulas (`volar_io::polar_extend`):
+`cl = cd_max/2 sin 2a + A cos^2 a / sin a` and `cd = cd_max sin^2 a + B cos a`,
+where `A` and `B` make both meet that row. `cd_max` is the drag at 90
+degrees, 2 for a long flat plate (`PLATE_CD`): the lattice already counts the
+wing's span. The moment is VOLAR's own guess: the force across the chord
+moves evenly from where the last row has it to half chord. The table's own
+rows stay as they are, and an end that has not stalled is left alone.
+
 ## Which section uses which polar: the side file
 
 A case's polars live in `<name>.polars` beside its `.avl` file, one line
@@ -699,7 +708,7 @@ Every command that names strips near or past their Korn critical Mach number tak
 
 ## Tests
 
-The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
+The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`, `polar_extend.rs`,
 `polar_lookup.rs`, `polar_reynolds.rs`, `polar_mach.rs`, `polar_xfoil_csv.rs` (volar-io). The lookups and the
 side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
