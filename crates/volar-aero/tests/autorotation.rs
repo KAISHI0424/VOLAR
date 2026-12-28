@@ -7,7 +7,8 @@
 //! on a wing whose polars do not stall is the linear one.
 
 use volar_aero::autorotation::{
-    AutorotationSearch, RATE_LIMIT, RATE_STEP, autorotation, roll_damping, rolling, stability_roll,
+    AutorotationSearch, RATE_LIMIT, RATE_STEP, SMALLEST_RATE, autorotation, roll_damping, rolling,
+    stability_roll,
 };
 use volar_aero::decamber::{
     DecamberError, DecamberOptions, Decambered, LiftCurve, StripCamber, StripSection, decamber,
@@ -170,7 +171,7 @@ fn a_stalled_wing_settles_where_its_moment_is_zero() {
         &wing.sections,
         options,
     );
-    let mut unseen = Vec::new();
+    let mut slow = Vec::new();
     let (mut steady, mut at_once, mut after_a_push, mut none) = (0, 0, 0, 0);
     for (state, &degrees) in sweep.points.iter().zip(&degrees) {
         let p = wing.at(degrees, 0.0);
@@ -183,11 +184,7 @@ fn a_stalled_wing_settles_where_its_moment_is_zero() {
             // Never driven: the moment stops the roll at every step.
             assert_eq!((right.driven_from, left.found), (None, None), "{degrees}");
             assert!((right.to - RATE_LIMIT).abs() < 1e-12, "{degrees}");
-            if clp >= 0.0 {
-                // Driven for less than the first step, which is not seen.
-                assert!(clp < 0.01, "{degrees}: {clp}");
-                unseen.push(degrees);
-            }
+            assert!(clp < 0.0, "{degrees}: {clp}");
             let mut strips = d.clone();
             for k in 1..=(RATE_LIMIT / RATE_STEP).round() as i32 {
                 let p = rolling(&p, RATE_STEP * f64::from(k), bref);
@@ -204,6 +201,9 @@ fn a_stalled_wing_settles_where_its_moment_is_zero() {
         }
         eprintln!("{degrees} deg: from {} to {:.4}", found.from, found.rate);
         assert_eq!(right.driven_from, Some(found.from));
+        if found.rate < RATE_STEP {
+            slow.push(degrees);
+        }
         assert!(
             (0.0..found.rate).contains(&found.from),
             "{degrees} {found:?}"
@@ -259,9 +259,85 @@ fn a_stalled_wing_settles_where_its_moment_is_zero() {
         }
     }
     eprintln!("{steady} steady, {at_once} at once, {after_a_push} after a push, {none} none");
-    assert_eq!(unseen, [17.5]);
+    assert_eq!(slow, [17.5]);
     assert_eq!(at_once + after_a_push + none, 35);
     assert!(steady >= 15 && at_once >= 5 && after_a_push >= 9 && none >= 16);
+}
+
+/// T3498: a roll that drives itself from rate zero and settles within the
+/// first step of the search is found too, from [`SMALLEST_RATE`] on, where no
+/// push sets off a faster one.
+#[test]
+fn a_slow_autorotation_is_found() {
+    let wing = Wing::new(stalling());
+    let degrees: Vec<f64> = (0..=16)
+        .map(f64::from)
+        .chain((0..=16).map(|k| 17.0 + 0.05 * f64::from(k)))
+        .collect();
+    let alphas: Vec<f64> = degrees.iter().map(|d| d.to_radians()).collect();
+    let options = DecamberOptions {
+        follow: true,
+        ..DecamberOptions::default()
+    };
+    let zero = wing.at(0.0, 0.0);
+    let (prep, camber) = (&wing.prepared, &wing.camber);
+    let sweep = stall_sweep(
+        prep,
+        &wing.mesh,
+        camber,
+        &zero,
+        &alphas,
+        &wing.sections,
+        options,
+    );
+    let (mut slow, mut pushed, mut none) = (Vec::new(), 0, 0);
+    for (state, &degrees) in sweep.points.iter().zip(&degrees) {
+        let p = wing.at(degrees, 0.0);
+        let d = state.solution.as_ref().unwrap();
+        let clp = wing.damping(&p, d);
+        let right = wing.search(&p, d, true, true);
+        let left = wing.search(&p, d, true, false);
+        // The moment at a small rate is the damping's.
+        let small = rolling(&p, 1e-6, 8.0);
+        let push = wing.roll(&small, &wing.solve(&small, &d.delta, true).unwrap());
+        assert!((push / 1e-6 - clp).abs() < 1e-3, "{degrees}: {push} {clp}");
+        let Some(found) = right.found else {
+            assert_eq!(left.found, None, "{degrees}");
+            assert!(clp < 0.0, "{degrees}: {clp}");
+            none += 1;
+            continue;
+        };
+        if found.from > 0.0 {
+            // Only a push sets this one off, past the first step.
+            assert!(found.rate > RATE_STEP, "{degrees}: {}", found.rate);
+            pushed += 1;
+            continue;
+        }
+        assert!(clp > 0.0, "{degrees}: {clp}");
+        assert!(found.rate < RATE_STEP, "{degrees}: {}", found.rate);
+        assert_eq!((found.from, right.driven_from), (0.0, Some(0.0)));
+        assert!((left.found.unwrap().rate + found.rate).abs() < 1e-9);
+        assert!(found.rate > SMALLEST_RATE, "{degrees}: {}", found.rate);
+        // The moment is zero there, or jumps through it.
+        assert_eq!(found.moment < 1e-10, found.damping.is_some(), "{degrees}");
+        assert!(found.moment > -1e-10, "{degrees}: {}", found.moment);
+        assert!(found.damping.is_none_or(|d| d < 0.0), "{degrees}");
+        // Half as fast it still drives itself on, a little faster no more.
+        for (part, driven) in [(0.5, true), (1.01, false)] {
+            let p = rolling(&p, part * found.rate, 8.0);
+            let from = if driven { d } else { &found.solution };
+            let strips = wing.solve(&p, &from.delta, true).unwrap();
+            assert_eq!(wing.roll(&p, &strips) > 0.0, driven, "{degrees} {part}");
+        }
+        if slow.is_empty() {
+            // docs/decambering.md's number, at 17.45 deg.
+            assert!((found.rate - 0.0094).abs() < 5e-5, "{}", found.rate);
+        }
+        slow.push((degrees * 100.0).round());
+    }
+    eprintln!("{slow:?} slow, {pushed} after a push, {none} none");
+    assert_eq!(slow, [1745.0, 1750.0, 1770.0]);
+    assert_eq!((pushed, none), (8, 23));
 }
 
 /// Without stall the wing rolls as fast as its ailerons and its damping say,
