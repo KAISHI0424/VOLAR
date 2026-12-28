@@ -53,24 +53,17 @@ pub fn doubled(file: &AvlFile) -> Result<AvlFile, String> {
     use volar_io::avl::{CHORD_VORTEX_LIMIT, SPAN_VORTEX_LIMIT};
     let file = refined(file, 2);
     for s in &file.surfaces {
-        let refuse = |what: &str, n: i32, limit: i32| {
+        let refuse = |what: &str, n: i64, limit: i32| {
             let name = &s.name;
             Err(format!(
                 "surface '{name}': twice its {what} is {n}, over AVL's {limit}"
             ))
         };
         if s.n_chord > CHORD_VORTEX_LIMIT {
-            return refuse("Nchordwise", s.n_chord, CHORD_VORTEX_LIMIT);
+            return refuse("Nchordwise", s.n_chord.into(), CHORD_VORTEX_LIMIT);
         }
-        // The surface's own count, else its sections' but the last one's.
-        let last = s.sections.len().saturating_sub(1);
-        let strips = match s.span.map_or(0, |p| p.n_span) {
-            0 => (s.sections[..last].iter())
-                .map(|c| c.span.map_or(0, |p| p.n_span))
-                .sum(),
-            n => n,
-        };
-        if strips >= SPAN_VORTEX_LIMIT {
+        let strips = volar_io::avl::asked_strips(s);
+        if strips >= SPAN_VORTEX_LIMIT.into() {
             return refuse("Nspanwise", strips, SPAN_VORTEX_LIMIT - 1);
         }
     }

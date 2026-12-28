@@ -26,9 +26,9 @@ pub use model::{
 pub use parse::{
     BODY_LIMIT, BODY_NODE_LIMIT, BODY_NODES_TOTAL_LIMIT, CHORD_VORTEX_LIMIT, NAME_LENGTH,
     NUMBERS_END, SPAN_VORTEX_LIMIT, ShapeKind, ShapePoints, TITLE_LENGTH, VARIABLE_NAME_LENGTH,
-    airfoil_points, avl_bytes, bdupl_body_overflow_message, file_name, makebody_overflow_message,
-    makesurf_overflow_message, nlmax_overflow_message, parse_avl, parse_avl_bytes_in_checking,
-    parse_avl_bytes_printing, parse_avl_bytes_with, parse_avl_in, parse_avl_in_checking,
-    parse_avl_reading, parse_header,
+    airfoil_points, asked_strips, avl_bytes, bdupl_body_overflow_message, file_name,
+    makebody_overflow_message, makesurf_overflow_message, nlmax_overflow_message, parse_avl,
+    parse_avl_bytes_in_checking, parse_avl_bytes_printing, parse_avl_bytes_with, parse_avl_in,
+    parse_avl_in_checking, parse_avl_reading, parse_header,
 };
 pub use write::{WriteError, write_avl, write_body, write_header, write_surface};
