@@ -138,21 +138,23 @@ test("T3009: the labels, and the numbers beside the mouse", async () => {
   const ring = Number(/<circle class="peak" cx="[^"]+" cy="([^"]+)"/.exec(svg)?.[1]);
   assert.ok(Number(lx) - 3.1 * "largest CL 1.282 at 10 deg".length > line, `${lx}, ${line}`);
   assert.ok(Number(ly) - 12 > ring + 6, `${ly}, ${ring}`);
-  // In a narrow panel the largest lift's label stays inside the plot, and the strip goes from the other.
+  // Without room for the strip it goes; in a narrow panel both are in fewer words (T3439), inside the plot.
+  const less = s.stallSvg(curve, { width: 480, height: 300 }).svg as string;
+  assert.ok(less.includes(">stall starts at 9.746 deg<") && less.includes(">largest CL 1.282 at 10 deg<"));
   const thin = s.stallSvg(curve, { width: 320, height: 300 });
   const label = /<text class="peak-text" x="([^"]+)"[^>]* text-anchor="middle">([^<]*)</.exec(thin.svg);
-  assert.ok(label && label[2] === "largest CL 1.282 at 10 deg");
+  assert.ok(label && label[2] === "CL 1.282 at 10 deg");
   const half = 3.1 * label[2].length;
   assert.ok(Number(label[1]) - half >= thin.areas[0].box.left - 0.01, label[1]);
   assert.ok(Number(label[1]) + half <= thin.areas[0].box.right + 0.01, label[1]);
-  assert.match(thin.svg, />stall starts at 9\.746 deg</);
+  assert.match(thin.svg, />stall at 9\.746 deg</);
   // The label of a stall in the plot's right half is left of its line.
   const late = s.stallSvg({ ...curve, onset: { alpha: 19, at: "" } }, SIZE).svg as string;
   assert.match(late, /<text class="onset-text"[^>]* text-anchor="end">stall starts at 19 deg<\/text>/);
   assert.doesNotMatch(/<text class="onset-text"[^>]*>/.exec(svg)?.[0] ?? "", /anchor/);
 });
 
-test("T3433: the largest lift's label is clear of both lines, in wide and narrow panels", async () => {
+test("T3433, T3439: the three labels are clear of the lines and of one another, in wide and narrow panels", async () => {
   const s = await media("stall.js");
   type Box = { left: number; right: number; top: number; bottom: number };
   const dropped = JSON.parse(
@@ -167,11 +169,44 @@ test("T3433: the largest lift's label is clear of both lines, in wide and narrow
       for (const width of [280, 320, 360, 480, 720, 1200]) {
         const what = `${name}, ${roll}, ${width}`;
         const { svg, areas } = s.stallSvg(curve, { width, height: 500 }, s.stallAxes(curve), roll);
-        const [, x, y] = /<text class="peak-text" x="([^"]+)" y="([^"]+)"/.exec(svg) ?? [];
-        const box: Box = s.labelBox({ x: Number(x), y: Number(y) }, 6.2 * s.peakText(curve.peak).length);
+        const labels = [
+          ...svg.matchAll(/<text class="(peak|onset|rolls)-text" x="([^"]+)" y="([^"]+)"([^>]*)>([^<]*)</g),
+        ].map(([, name, x, y, anchor, words]) => {
+          const half = (6.2 * words.length) / 2;
+          const to = anchor === "" ? half : anchor.includes("end") ? -half : 0;
+          return { name, words, box: s.labelBox({ x: Number(x) + to, y: Number(y) }, 2 * half) as Box };
+        });
+        assert.deepStrictEqual(
+          labels.map((l) => l.name),
+          roll === null ? ["onset", "peak"] : ["onset", "rolls", "peak"],
+        );
+        const full: Record<string, string> = {
+          peak: s.peakText(curve.peak),
+          onset: s.onsetText({ ...curve.onset, at: "" }),
+          rolls: roll === null ? "" : s.rollsText(curve.rollsFrom),
+        };
+        const few: Record<string, string> = {
+          peak: s.SHORT.peak(curve.peak),
+          onset: s.SHORT.onset(curve.onset),
+          rolls: roll === null ? "" : s.SHORT.rolls(curve.rollsFrom),
+        };
         const plot = areas[0].box as Box;
-        assert.ok(box.left >= plot.left - 0.01 && box.right <= plot.right + 0.01, what);
-        assert.ok(box.top >= plot.top && box.bottom <= plot.bottom, what);
+        const [, cx, cy] = (/<circle class="peak" cx="([^"]+)" cy="([^"]+)"/.exec(svg) ?? []).map(Number);
+        const ring = { left: cx - 6, right: cx + 6, top: cy - 6, bottom: cy + 6 };
+        const apart = (a: Box, b: Box) =>
+          a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+        for (const [k, { name, words, box }] of labels.entries()) {
+          const of = `${what}: ${words}`;
+          assert.ok(box.left >= plot.left - 0.01 && box.right <= plot.right + 0.01, of);
+          assert.ok(box.top >= plot.top && box.bottom <= plot.bottom, of);
+          assert.ok(apart(box, ring), of);
+          assert.ok(
+            labels.slice(k + 1).every((l) => apart(box, l.box)),
+            of,
+          );
+          // All of the words where there is width for them.
+          assert.ok(words.startsWith(full[name]) || (width < 720 && words === few[name]), of);
+        }
         for (const cls of ["stall", "lattice"]) {
           // The second path of the class: the first is the key's.
           const d = [...svg.matchAll(new RegExp(`<path class="${cls}" d="([^"]+)"`, "g"))][1][1] as string;
@@ -179,12 +214,17 @@ test("T3433: the largest lift's label is clear of both lines, in wide and narrow
           const points = at.map((p) => p.trim().split(" ").map(Number));
           assert.strictEqual(points.length, curve.points.length);
           for (const [i, p] of points.entries()) {
-            assert.ok(i === 0 || !s.crosses(points[i - 1], p, box), `${what}: ${cls} ${i}`);
+            for (const { box, words } of labels) {
+              assert.ok(i === 0 || !s.crosses(points[i - 1], p, box), `${what}: ${cls} ${i} ${words}`);
+            }
           }
         }
-        // Clear of the upright lines too where there is width for it.
+        // Clear of the upright lines too but in the narrowest panels.
         for (const [, at] of svg.matchAll(/<path class="(?:onset|rolls-from)" d="M ([\d.]+) /g)) {
-          assert.ok(width < 720 || Number(at) <= box.left || Number(at) >= box.right, `${what}: ${at}`);
+          for (const { box, words } of labels) {
+            const clear = Number(at) <= box.left + 0.01 || Number(at) >= box.right - 0.01;
+            assert.ok(width < 360 || clear, `${what}: ${at} ${words}`);
+          }
         }
       }
     }

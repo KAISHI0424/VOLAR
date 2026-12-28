@@ -160,6 +160,12 @@ export const peakText = (peak) => `largest CL ${short(peak.CL, 4)} at ${short(pe
 export const onsetText = (onset) =>
   `stall starts at ${short(onset.alpha, 4)} deg${onset.at === "" ? "" : `, ${onset.at}`}`;
 export const rollsText = (alpha) => `keeps rolling from ${short(alpha, 4)} deg`;
+/** T3439: the same in fewer words, for a narrow plot. */
+export const SHORT = {
+  peak: (peak) => `CL ${short(peak.CL, 4)} at ${short(peak.alpha, 4)} deg`,
+  onset: (onset) => `stall at ${short(onset.alpha, 4)} deg`,
+  rolls: (alpha) => `rolls from ${short(alpha, 4)} deg`,
+};
 
 /** Whether the line from `a` to `b` (`[x, y]` each) passes through `box`. */
 export function crosses([ax, ay], [bx, by], box) {
@@ -326,7 +332,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
             text("name", first + 130, lower.top - 8, "driven from"),
           ]
         : []),
-      ...goesOn(lower, false),
+      ...goesOn(lower),
       clip("lower", lower),
       `<g clip-path="url(#lower)">${spun ? `<path class="from" d="${line(from, to)}"/>` : ""}<path class="roll" d="${line(of, to)}"/></g>`,
       ...circles(starts),
@@ -341,8 +347,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const { peak, onset } = curve;
   const top = peak !== null && inside(peak.alpha, peak.CL) ? { x: across(peak.alpha), y: up(peak.CL) } : null;
   const start = onset !== null && onset.alpha >= x.min && onset.alpha <= x.max ? across(onset.alpha) : null;
-  const text = (cls, tx, ty, s, end = false) =>
-    `<text class="${cls}" x="${px(tx)}" y="${px(ty)}"${end ? ' text-anchor="end"' : ""}>${escape(s)}</text>`;
+  const text = (cls, tx, ty, s) => `<text class="${cls}" x="${px(tx)}" y="${px(ty)}">${escape(s)}</text>`;
   // The key above the plot.
   const key = [
     `<path class="stall" d="M ${box.left} 14 h 24"/>`,
@@ -354,90 +359,86 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   // Without room for it the strip is left to the program's words above the plot.
   const room = (right ? start - box.left : box.right - start) - 12;
   const stalls = onset !== null && LETTER * onsetText(onset).length > room ? { ...onset, at: "" } : onset;
-  /** T3430: with a dropped wing's roll under it, the angle from which it goes on, over plot `b`; its label is above that of the stall's start. */
+  /** T3430: with a dropped wing's roll under it, the angle from which it goes on, over plot `b`. */
   const rolls = Object.values(SPINS).includes(roll) ? curve.rollsFrom : null;
-  const goesOn = (b, named) => {
-    if (rolls === null || rolls < x.min || rolls > x.max) {
-      return [];
-    }
-    const at = across(rolls);
-    // Right of its line where it fits: left of it is the start of stall.
-    const end = at + 6 + LETTER * rollsText(rolls).length > b.right;
-    return [
-      `<path class="rolls-from" d="M ${px(at)} ${px(b.top)} V ${px(b.bottom)}"/>`,
-      ...(named ? [text("rolls-text", at + (end ? -6 : 6), b.bottom - 24, rollsText(rolls), end)] : []),
-    ];
-  };
+  const on = rolls !== null && rolls >= x.min && rolls <= x.max ? across(rolls) : null;
+  const goesOn = (b) =>
+    on === null ? [] : [`<path class="rolls-from" d="M ${px(on)} ${px(b.top)} V ${px(b.bottom)}"/>`];
   const below = lower === null ? { points: [], markup: [] } : under();
-  /**
-   * The largest lift's label: under its ring, or as near as it is clear of
-   * the curves, the upright lines and the other labels; over an upright line
-   * where a narrow plot has no such place, and under the ring without any.
-   */
-  const label = () => {
-    const width = LETTER * peakText(peak).length;
-    /** The line of `of` in pixels, cut where a state has none. */
-    const pieces = (of) =>
-      curve.points.reduce(
-        (all, p) => {
-          if (p[of] === null) {
-            return [...all, []];
-          }
-          all.at(-1).push([across(p.alpha), up(p[of])]);
-          return all;
-        },
-        [[]],
-      );
-    const upright = (x) => [
-      [x, box.top],
-      [x, box.bottom],
-    ];
-    const uprights = [start, rolls === null ? null : across(rolls)].filter((x) => x !== null).map(upright);
-    const words = [];
-    if (start !== null) {
-      const length = LETTER * onsetText(stalls).length + 6;
-      const [left, end] = right ? [start - length, start] : [start, start + length];
-      words.push({ left, right: end, top: box.bottom - 19, bottom: box.bottom - 4 });
-    }
-    if (rolls !== null) {
-      const length = LETTER * rollsText(rolls).length + 6;
-      const at = across(rolls);
-      const left = at + length > box.right ? at - length : at;
-      words.push({ left, right: left + length, top: box.bottom - 35, bottom: box.bottom - 20 });
-    }
-    const ring = { left: top.x - 7, right: top.x + 7, top: top.y - 7, bottom: top.y + 7 };
-    const want = { x: top.x, y: top.y + 24 };
-    const curves = [...pieces("CL"), ...pieces("lattice")];
-    const half = width / 2;
-    return (
-      labelSpot(want, width, box, [...curves, ...uprights], [ring, ...words]) ??
-      labelSpot(want, width, box, curves, [ring, ...words]) ?? {
-        x: Math.max(box.left + half, Math.min(top.x, box.right - half)),
-        y: want.y,
-      }
+  /** The line of `of` in pixels, cut where a state has none. */
+  const pieces = (of) =>
+    curve.points.reduce(
+      (all, p) => {
+        if (p[of] === null) {
+          return [...all, []];
+        }
+        all.at(-1).push([across(p.alpha), up(p[of])]);
+        return all;
+      },
+      [[]],
     );
+  const curves = [...pieces("CL"), ...pieces("lattice")];
+  const uprights = [start, on]
+    .filter((at) => at !== null)
+    .map((at) => [
+      [at, box.top],
+      [at, box.bottom],
+    ]);
+  const taken = top === null ? [] : [{ left: top.x - 7, right: top.x + 7, top: top.y - 7, bottom: top.y + 7 }];
+  /**
+   * T3433, T3439: a label as near to the place that `at` wants for it as it is
+   * clear of the curves, the upright lines, the ring and the labels before it.
+   * `at` gives the wanted middle for a width. Of `texts`, the same said ever
+   * shorter, the first with such a place counts; without any the last one goes
+   * over an upright line, or else where it was wanted.
+   */
+  const label = (cls, texts, anchor, at) => {
+    const wide = (words) => LETTER * words.length;
+    const free = (words, lines) => {
+      const spot = labelSpot(at(wide(words)), wide(words), box, lines, taken);
+      return spot === null ? [] : [{ words, spot }];
+    };
+    const last = texts.at(-1);
+    const [{ words, spot }] = [
+      ...texts.flatMap((words) => free(words, [...curves, ...uprights])).slice(0, 1),
+      ...free(last, curves),
+      { words: last, spot: at(wide(last)) },
+    ];
+    const half = wide(words) / 2;
+    const middle = Math.max(box.left + half, Math.min(spot.x, box.right - half));
+    taken.push(labelBox({ x: middle, y: spot.y }, wide(words)));
+    const x = { start: middle - half, middle, end: middle + half }[anchor];
+    const how = anchor === "start" ? "" : ` text-anchor="${anchor}"`;
+    return `<text class="${cls}" x="${px(x)}" y="${px(spot.y)}"${how}>${escape(words)}</text>`;
   };
-  const spot = top === null ? null : label();
+  /** A label beside the upright line at `line`, left of it with `end`, on the line `y`. */
+  const beside = (cls, texts, line, y, end) =>
+    label(cls, texts, end ? "end" : "start", (wide) => ({ x: line + (end ? -1 : 1) * (6 + wide / 2), y }));
+  const labels = [];
+  if (start !== null) {
+    labels.push(beside("onset-text", [onsetText(stalls), SHORT.onset(onset)], start, box.bottom - 8, right));
+  }
+  if (on !== null) {
+    // Above that of the stall's start, and right of its line where it fits.
+    const texts = [rollsText(rolls), SHORT.rolls(rolls)];
+    const end = on + 6 + LETTER * texts[0].length > box.right;
+    labels.push(beside("rolls-text", texts, on, box.bottom - 24, end));
+  }
+  if (top !== null) {
+    const under = () => ({ x: top.x, y: top.y + 24 });
+    labels.push(label("peak-text", [peakText(peak), SHORT.peak(peak)], "middle", under));
+  }
   const markup = [
     ...key,
     ...ruled(box, y, up, { xName: lower === null ? "alpha (deg)" : "", yName: "CL" }),
     ...driven(box),
-    ...(start === null
-      ? []
-      : [
-          `<path class="onset" d="M ${px(start)} ${box.top} V ${px(box.bottom)}"/>`,
-          text("onset-text", start + (right ? -6 : 6), box.bottom - 8, onsetText(stalls), right),
-        ]),
-    ...goesOn(box, true),
+    ...(start === null ? [] : [`<path class="onset" d="M ${px(start)} ${box.top} V ${px(box.bottom)}"/>`]),
+    ...goesOn(box),
     clip("limits", box),
     `<g clip-path="url(#limits)"><path class="lattice" d="${line(lift("lattice"), up)}"/><path class="stall" d="${line(lift("CL"), up)}"/></g>`,
     ...circles(points),
-    ...(top === null
-      ? []
-      : [
-          `<circle class="peak" cx="${px(top.x)}" cy="${px(top.y)}" r="6"/>`,
-          `<text class="peak-text" x="${px(spot.x)}" y="${px(spot.y)}" text-anchor="middle">${escape(peakText(peak))}</text>`,
-        ]),
+    ...(top === null ? [] : [`<circle class="peak" cx="${px(top.x)}" cy="${px(top.y)}" r="6"/>`]),
+    ...labels,
     ...below.markup,
   ];
   return {
