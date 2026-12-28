@@ -184,7 +184,8 @@ suite("stand-in volar", () => {
       const { response } = a;
       assert.ok(response && !response.visible);
       const drawn: string[] = [];
-      const draws = response.onDidDraw((d) => drawn.push(d.title));
+      // The page also reports the empty drawing it starts with: no response yet.
+      const draws = response.onDidDraw((d) => (d.input === "" ? 0 : drawn.push(d.title)));
       const old = response.show(uri, 1);
       const pid4 = await waiting();
       fs.rmSync(slow);
@@ -193,7 +194,7 @@ suite("stand-in volar", () => {
       await ended(pid4);
       await until("the response panel", () => (drawn.length > 0 ? true : undefined));
       draws.dispose();
-      assert.deepStrictEqual([response.visible, drawn.length], [true, 1]);
+      assert.deepStrictEqual([response.visible, drawn.length], [true, 1], drawn.join());
     } finally {
       sub.dispose();
       runner.patience = patience;
