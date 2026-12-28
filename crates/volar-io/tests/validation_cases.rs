@@ -3,7 +3,7 @@
 //! and points at a model that loads; and the parser's refusals, each with
 //! its exact line and message.
 
-use volar_io::validation::{CaseError, Kind, QUANTITIES, parse_case};
+use volar_io::validation::{CaseError, Improvement, Kind, QUANTITIES, parse_case};
 use volar_testdata::workspace_root;
 
 #[test]
@@ -67,6 +67,46 @@ fn a_small_file() {
     assert_eq!(c.kind, Kind::Measured);
     assert_eq!(c.expect[0].line, 8);
     assert_eq!(c.expect[0].value, -1.0);
+    assert_eq!(c.options, []);
+}
+
+/// T1600: the improved models a case asks for, in its order, and each
+/// refusal at the line of the name, here in a list over several lines.
+#[test]
+fn options() {
+    let with = |list: &str| {
+        GOOD.replace(
+            "alpha = [0, 4]\n",
+            &format!("options = {list}\nalpha = [0, 4]\n"),
+        )
+    };
+    let names = |list: &str| parse_case(&with(list)).unwrap().options;
+    assert_eq!(names("[]"), []);
+    assert_eq!(
+        names("[\"body_velocity\", \"alpha_dot\"]"),
+        [Improvement::BodyVelocity, Improvement::AlphaDot]
+    );
+    let known = "(known: alpha_dot, body_velocity)";
+    assert_eq!(
+        err(&with("[\n  \"alpha_dot\",\n  \"alpha-dot\"]")),
+        e(8, &format!("unknown option \"alpha-dot\" {known}"))
+    );
+    assert_eq!(
+        err(&with("[\"alpha_dot\", \"alpha_dot\"]")),
+        e(6, "option \"alpha_dot\" given twice")
+    );
+    assert_eq!(
+        err(&with("\"alpha_dot\"")),
+        e(6, "`options` must be a list of names")
+    );
+    assert_eq!(
+        err(&with("[1]")),
+        e(6, "`options` must be a non-empty string")
+    );
+    assert_eq!(
+        err(&GOOD.replace("value = -1", "options = []\nvalue = -1")),
+        e(10, "unknown key `options` in [[expect]]")
+    );
 }
 
 #[test]
@@ -101,7 +141,10 @@ fn refusals() {
     );
     assert_eq!(
         err(&GOOD.replace("\"Cma\"", "\"CDo\"")),
-        e(9, "unknown quantity \"CDo\" (known: CLa, Cma, e, Xnp)")
+        e(
+            9,
+            "unknown quantity \"CDo\" (known: CLa, Cma, e, Xnp, Cmq+Cmad)"
+        )
     );
     assert_eq!(
         err(&GOOD.replace("band = 0.1", "band = 0")),

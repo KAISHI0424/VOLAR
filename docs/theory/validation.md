@@ -8,15 +8,15 @@ Each case is a wing with a known answer: a formula (analytic) or wind-tunnel dat
 
 ## Theory
 
-`CLa` and `Cma` are per radian, from the first two angles of attack (finite difference of the solves); `Xnp = Xref - Cref Cma / CLa`; `e` is the Trefftz-plane span efficiency at the last angle. Each case names the source of its expected values.
+`CLa` and `Cma` are per radian, from the first two angles of attack (finite difference of the solves); `Xnp = Xref - Cref Cma / CLa`; `e` is the Trefftz-plane span efficiency at the last angle; `Cmq+Cmad` is the pitch damping per `q c/2V` that a model oscillating in a tunnel shows, at the first angle. Each case names the source of its expected values.
 
 ## How AVL does it
 
-AVL has no validation set; its `ST` command gives `CLa`, `Cma` and `Xnp` from the unit solutions (`aoutput.f` OUTDERIV) and `FT` gives `e` (`atpforc.f` TPFORC).
+AVL has no validation set; its `ST` command gives `CLa`, `Cma` and `Xnp` from the unit solutions (`aoutput.f` OUTDERIV) and `FT` gives `e` (`atpforc.f` TPFORC). It has no `Cmad`, so in AVL mode `Cmq+Cmad` is `ST`'s `Cmq` alone.
 
 ## In VOLAR
 
-`volar_io::validation::parse_case` reads a case file; `volar_aero::validation::{run_case, run_all, page}` solves the cases and writes this page. "AVL mode" is the default solve; "improved mode" adds the improved-model options a case asks for. No case asks for one yet, so it equals AVL mode.
+`volar_io::validation::parse_case` reads a case file; `volar_aero::validation::{run_case, run_all, page}` solves the cases and writes this page. "AVL mode" is the default solve; "improved mode" adds the improved models that a case's `options` name (T1600): `alpha_dot` (the wake's lag, `volar_aero::lag::alpha_dot_derivatives`) and `body_velocity` (the bodies' velocity at the wing's vortices, `volar_aero::ForceOptions`). The band is then for the improved mode. A case without options has only AVL mode.
 
 ## Checks
 

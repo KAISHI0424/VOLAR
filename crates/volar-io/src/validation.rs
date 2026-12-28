@@ -9,9 +9,10 @@
 //! kind = "analytic"               # "analytic" or "measured"
 //! source = "..."                  # required
 //! alpha = [0, 2]                  # degrees; at least two angles
+//! options = ["alpha_dot"]         # optional: VOLAR's improved models (T1600)
 //!
 //! [[expect]]
-//! quantity = "CLa"                # "CLa", "Cma", "e" or "Xnp"
+//! quantity = "CLa"                # "CLa", "Cma", "e", "Xnp" or "Cmq+Cmad"
 //! value = 4.9058
 //! band = 0.03                     # relative, above 0
 //! source = "..."                  # optional, the value's own source
@@ -21,7 +22,33 @@ use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
 /// The quantities a case may check.
-pub const QUANTITIES: [&str; 4] = ["CLa", "Cma", "e", "Xnp"];
+pub const QUANTITIES: [&str; 5] = ["CLa", "Cma", "e", "Xnp", "Cmq+Cmad"];
+
+/// What a case may switch on beside AVL's own answer (T1600). The forces on
+/// the trailing legs (AVL's option `T`) are not here: without sideslip they
+/// push only sideways, in pairs that cancel, and change no quantity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Improvement {
+    /// `alpha_dot`: the pitching moment of a changing angle of attack, from
+    /// the lag of the wake.
+    AlphaDot,
+    /// `body_velocity`: the bodies' velocity at the wing's vortices.
+    BodyVelocity,
+}
+
+impl Improvement {
+    /// Every one, in the order of the message about an unknown name.
+    pub const ALL: [Self; 2] = [Self::AlphaDot, Self::BodyVelocity];
+
+    /// Its name in a case file.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::AlphaDot => "alpha_dot",
+            Self::BodyVelocity => "body_velocity",
+        }
+    }
+}
 
 /// A parsed validation case.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +63,8 @@ pub struct ValidationCase {
     pub source: String,
     /// The angles of attack to solve, degrees.
     pub alpha: Vec<f64>,
+    /// The improved models of the page's second column, in file order (T1600).
+    pub options: Vec<Improvement>,
     /// The checked quantities, in file order.
     pub expect: Vec<Expect>,
 }
@@ -151,12 +180,33 @@ impl Ctx<'_> {
     }
 }
 
+/// The `options` list `v`.
+fn improvements(cx: &Ctx<'_>, v: &Spanned<DeValue<'_>>) -> Result<Vec<Improvement>, CaseError> {
+    let DeValue::Array(list) = v.get_ref() else {
+        return cx.err(v.span().start, "`options` must be a list of names");
+    };
+    let mut out = Vec::new();
+    for x in list {
+        let at = x.span().start;
+        let name = cx.string("options", x)?;
+        let Some(option) = Improvement::ALL.into_iter().find(|o| o.name() == name) else {
+            let known = Improvement::ALL.map(Improvement::name).join(", ");
+            return cx.err(at, format!("unknown option \"{name}\" (known: {known})"));
+        };
+        if out.contains(&option) {
+            return cx.err(at, format!("option \"{name}\" given twice"));
+        }
+        out.push(option);
+    }
+    Ok(out)
+}
+
 /// Parses a validation case file.
 ///
 /// # Errors
 /// [`CaseError`] with the line and the reason: TOML syntax, a missing
 /// `[case]` table or required key, an unknown key, a wrong type, an
-/// unknown `kind` or `quantity`, fewer than two angles, a band not above
+/// unknown `kind`, `quantity` or option, an option given twice, fewer than two angles, a band not above
 /// 0, or no `[[expect]]` table.
 pub fn parse_case(text: &str) -> Result<ValidationCase, CaseError> {
     let cx = Ctx { text };
@@ -176,7 +226,9 @@ pub fn parse_case(text: &str) -> Result<ValidationCase, CaseError> {
         return cx.err(*at, "`case` must be a table");
     };
     let (mut name, mut model, mut kind, mut source, mut alpha) = (None, None, None, None, None);
-    for (k, v, _) in cx.entries(ct, "[case]", &["name", "model", "kind", "source", "alpha"])? {
+    let mut options = Vec::new();
+    let known = ["name", "model", "kind", "source", "alpha", "options"];
+    for (k, v, _) in cx.entries(ct, "[case]", &known)? {
         match k {
             "name" => name = Some(cx.string(k, v)?),
             "model" => model = Some(cx.string(k, v)?),
@@ -193,6 +245,7 @@ pub fn parse_case(text: &str) -> Result<ValidationCase, CaseError> {
                     }
                 });
             }
+            "options" => options = improvements(&cx, v)?,
             _ => {
                 let DeValue::Array(a) = v.get_ref() else {
                     return cx.err(v.span().start, "`alpha` must be a list of numbers");
@@ -237,7 +290,10 @@ pub fn parse_case(text: &str) -> Result<ValidationCase, CaseError> {
                         if !QUANTITIES.contains(&q.as_str()) {
                             return cx.err(
                                 v.span().start,
-                                format!("unknown quantity \"{q}\" (known: CLa, Cma, e, Xnp)"),
+                                format!(
+                                    "unknown quantity \"{q}\" (known: {})",
+                                    QUANTITIES.join(", ")
+                                ),
                             );
                         }
                         quantity = Some(q);
@@ -278,6 +334,7 @@ pub fn parse_case(text: &str) -> Result<ValidationCase, CaseError> {
         kind,
         source,
         alpha,
+        options,
         expect,
     })
 }
