@@ -13,6 +13,8 @@ const LIFT = 0.58;
 const BETWEEN = 34;
 /** A plot narrower than this has the two lines of its key under each other. */
 const KEY_WIDTH = 470;
+/** T3443: from one line of a key to the next. */
+const KEY_ROW = 16;
 /** The width of a letter of the marks' 12 pixel text, on average. */
 const LETTER = 6.2;
 
@@ -167,6 +169,25 @@ export const SHORT = {
   rolls: (alpha) => `rolls from ${short(alpha, 4)} deg`,
 };
 
+/**
+ * T3443: the lines of a key of `items` (`words` after a mark, `room` pixels
+ * to the next one) in `width` pixels, each item with its place `at` from the
+ * left: the next line starts where its words would go past the end.
+ */
+export function keyRows(items, width) {
+  const rows = [];
+  let at = 0;
+  for (const item of items) {
+    if (rows.length === 0 || at + 30 + LETTER * item.words.length > width) {
+      rows.push([]);
+      at = 0;
+    }
+    rows.at(-1).push({ ...item, at });
+    at += item.room;
+  }
+  return rows;
+}
+
 /** Whether the line from `a` to `b` (`[x, y]` each) passes through `box`. */
 export function crosses([ax, ay], [bx, by], box) {
   let [from, to] = [0, 1];
@@ -241,10 +262,25 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     top: above,
     bottom: Math.max(above + 40, size.height - MARGIN.bottom),
   };
+  /** T3020: the angles on the axis where a roll drives itself. */
+  const shades = (roll === null ? [] : drivenRanges(curve))
+    .map((r) => [Math.max(x.min, Math.min(...r)), Math.min(x.max, Math.max(...r))])
+    .filter(([from, to]) => to > from);
+  // T3404: the two lines of a dropped wing's roll, named after the shades' words; T3443: below them without room.
+  const spun = Object.values(SPINS).includes(roll);
+  const drives = narrow ? "drives itself (Clp above 0)" : "a roll drives itself (Clp above 0)";
+  const keys = keyRows(
+    [
+      ...(shades.length === 0 ? [] : [{ cls: "drives", words: drives, room: 250 }]),
+      ...(spun ? [{ cls: "roll", words: "settles at", room: 100 }] : []),
+      ...(spun ? [{ cls: "from", words: "driven from", room: 130 }] : []),
+    ],
+    box.right - box.left,
+  );
   const lower = roll === null ? null : { ...box };
   if (lower !== null) {
     box.bottom = box.top + LIFT * (lower.bottom - box.top);
-    lower.top = box.bottom + BETWEEN;
+    lower.top = box.bottom + BETWEEN + KEY_ROW * Math.max(0, keys.length - 1);
     lower.bottom = Math.max(lower.bottom, lower.top + 30);
   }
   const z = roll === null ? null : (axes.roll ?? rollAxis(curve, roll));
@@ -289,16 +325,12 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       (p) =>
         `<circle class="state${p.roll ? " roll" : p.from ? " from" : ""}${curve.points[p.state].onBranch ? "" : " apart"}" cx="${px(p.x)}" cy="${px(p.y)}" r="2.5"/>`,
     );
-  /** T3020: the angles where a roll drives itself, over plot `b`. */
+  /** The shades over plot `b`. */
   const driven = (b) =>
-    (roll === null ? [] : drivenRanges(curve)).flatMap((r) => {
-      const [from, to] = [Math.max(x.min, Math.min(...r)), Math.min(x.max, Math.max(...r))];
-      return to <= from
-        ? []
-        : [
-            `<rect class="drives" x="${px(across(from))}" y="${px(b.top)}" width="${px(across(to) - across(from))}" height="${px(b.bottom - b.top)}"/>`,
-          ];
-    });
+    shades.map(
+      ([from, to]) =>
+        `<rect class="drives" x="${px(across(from))}" y="${px(b.top)}" width="${px(across(to) - across(from))}" height="${px(b.bottom - b.top)}"/>`,
+    );
   /** T3020: the lower plot and its states. */
   const under = () => {
     const to = height(lower, z);
@@ -311,27 +343,19 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
           : [],
       );
     const [at, starts] = [states(of, { roll: true }), states(from, { from: true })];
-    const shades = driven(lower);
-    // T3404: the two lines of a dropped wing's roll, named right of the shades' words.
-    const spun = Object.values(SPINS).includes(roll);
-    const first = box.left + (shades.length === 0 ? 0 : 250);
+    const named = keys.flatMap((row, k) => {
+      const on = lower.top - 8 - KEY_ROW * (keys.length - 1 - k);
+      return row.flatMap(({ cls, words, at }) => [
+        cls === "drives"
+          ? `<rect class="drives" x="${box.left + at}" y="${px(on - 9)}" width="24" height="10"/>`
+          : `<path class="${cls}" d="M ${box.left + at} ${px(on - 4)} h 24"/>`,
+        text("name", box.left + at + 30, on, words),
+      ]);
+    });
     const markup = [
       ...ruled(lower, z, to, { xName: "alpha (deg)", yName: roll }),
-      ...shades,
-      ...(shades.length === 0
-        ? []
-        : [
-            `<rect class="drives" x="${box.left}" y="${px(lower.top - 17)}" width="24" height="10"/>`,
-            text("name", box.left + 30, lower.top - 8, "a roll drives itself (Clp above 0)"),
-          ]),
-      ...(spun
-        ? [
-            `<path class="roll" d="M ${first} ${px(lower.top - 12)} h 24"/>`,
-            text("name", first + 30, lower.top - 8, "settles at"),
-            `<path class="from" d="M ${first + 100} ${px(lower.top - 12)} h 24"/>`,
-            text("name", first + 130, lower.top - 8, "driven from"),
-          ]
-        : []),
+      ...driven(lower),
+      ...named,
       ...goesOn(lower),
       clip("lower", lower),
       `<g clip-path="url(#lower)">${spun ? `<path class="from" d="${line(from, to)}"/>` : ""}<path class="roll" d="${line(of, to)}"/></g>`,

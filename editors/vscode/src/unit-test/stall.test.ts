@@ -231,6 +231,65 @@ test("T3433, T3439: the three labels are clear of the lines and of one another, 
   }
 });
 
+test("T3443: every text of the picture ends inside it, and the keys have a line of their own, in wide and narrow panels", async () => {
+  const s = await media("stall.js");
+  const answer = JSON.parse(
+    fs.readFileSync(path.resolve(ROOT, "../../tests/data/plots/dropped-wing/stall.json"), "utf8"),
+  );
+  // A wing whose roll drives itself in the middle has the shades' words too.
+  const driven = {
+    ...answer,
+    points: answer.points.map((p: object, k: number) => ({ ...p, Clp: k === 5 ? 0.1 : -0.5 })),
+  };
+  const lines = new Set<number>();
+  for (const [name, from] of Object.entries({ answer, driven })) {
+    const curve = s.stallCurve(from);
+    for (const roll of [null, ...(s.rolls(curve) as string[])]) {
+      for (const width of [280, 320, 360, 480, 720, 1200]) {
+        const what = `${name}, ${roll}, ${width}`;
+        const { svg, areas } = s.stallSvg(curve, { width, height: 500 }, s.stallAxes(curve), roll);
+        const names = [...svg.matchAll(/<text class="name" x="([^"]+)" y="([^"]+)">([^<]*)</g)].map((m) => ({
+          left: Number(m[1]) - 30,
+          right: Number(m[1]) + 6.2 * m[3].length,
+          y: Number(m[2]),
+          words: m[3] as string,
+        }));
+        const spun = Object.values(s.SPINS).includes(roll);
+        const shaded = name === "driven" && roll !== null;
+        const words = names.map((n) => n.words);
+        assert.strictEqual(words.length, 2 + (spun ? 2 : 0) + (shaded ? 1 : 0), what);
+        assert.strictEqual(
+          words.some((w) => w.endsWith("drives itself (Clp above 0)")),
+          shaded,
+          what,
+        );
+        assert.strictEqual(words.includes("settles at") && words.includes("driven from"), spun, what);
+        for (const [k, n] of names.entries()) {
+          assert.ok(n.left >= 0 && n.right <= width, `${what}: ${n.words} ${n.right}`);
+          for (const o of names.slice(k + 1)) {
+            const apart = Math.abs(n.y - o.y) >= 16 || n.right <= o.left || o.right <= n.left;
+            assert.ok(apart, `${what}: ${n.words}, ${o.words}`);
+          }
+        }
+        if (roll === null) {
+          continue;
+        }
+        // The lower plot's key is between the plots, clear of the angles' marks.
+        const [upper, lower] = areas.map((a: { box: { top: number; bottom: number } }) => a.box);
+        const own = names.filter((n) => n.y > upper.bottom);
+        assert.strictEqual(own.length, names.length - 2, what);
+        assert.ok(
+          own.every((n) => n.y - 11 > upper.bottom && n.y + 4 < lower.top),
+          what,
+        );
+        assert.ok(lower.bottom - lower.top > 100, what);
+        lines.add(new Set(own.map((n) => n.y)).size);
+      }
+    }
+  }
+  assert.deepStrictEqual([...lines].sort(), [0, 1, 2]);
+});
+
 test("T3433: a label's place is the wanted one, else the nearest free one, else none", async () => {
   const s = await media("stall.js");
   const plot = { left: 0, right: 200, top: 0, bottom: 100 };
