@@ -27,7 +27,7 @@ fn without_values(script: &str) -> String {
 }
 
 /// T2623: what PowerShell itself offers after `line`, with the script loaded.
-/// `None` where there is no PowerShell; GitHub's x86 Linux and Windows have it.
+/// `None` where there is no PowerShell; GitHub's Linux and Windows have it.
 fn power_shell_offers(line: &str) -> Option<Vec<String>> {
     let dir = std::env::temp_dir().join(format!("volar-pwsh-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -80,7 +80,8 @@ fn power_shell_offers_values() {
             "{line}: {got:?}"
         );
     }
-    assert!(offers("volar st").starts_with(&["stl".to_string()]));
+    // The script puts what it offers in order.
+    assert_eq!(offers("volar st"), ["stall", "stl"]);
 }
 
 /// T3418: Elvish's script without the lines after clap_complete's own.
