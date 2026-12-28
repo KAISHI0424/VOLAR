@@ -638,6 +638,7 @@ pub(crate) const MOST_CROSSINGS: usize = 16;
 
 /// What one system of the search for crossings has: its value and its
 /// eigenvalues, all of them ([`roots_of`]) and those that AVL keeps.
+#[derive(Clone)]
 struct Probe {
     x: f64,
     all: Vec<Eigenvalue>,
@@ -701,7 +702,9 @@ pub(crate) fn next_look(expected: Option<f64>, step: usize, least: f64) -> f64 {
 /// mode that crosses is the one nearest to the axis (T3304). `system_at` gives
 /// the system at a value, its matrix and its inputs. Between two values of which
 /// as many modes are unstable nothing is looked for: two crossings there that
-/// undo each other stay unseen, and need a finer sweep.
+/// undo each other stay unseen, and need a finer sweep. Beside another crossing
+/// they are found where one of the systems of its search lies between them
+/// (T3446).
 ///
 /// AVL's size limit of an eigenvalue, which drops a slow mode before it gets to
 /// zero, is left out wherever all it drops at the two values is such a mode and
@@ -733,17 +736,23 @@ pub fn locus_crossings<S: Into<RowSystem>>(
     };
     let mut next = look(*first)?;
     for &to in rest {
-        let mut from = std::mem::replace(&mut next, look(to)?);
+        let from = std::mem::replace(&mut next, look(to)?);
         let whole = to - from.x;
         let all = from.modes && next.modes;
+        // Every system looked at stays, in the sweep's order: one that another
+        // search passed can show a crossing before or after it (T3446).
+        let mut probes = vec![from, next.clone()];
+        // How many of them are before the place where the next search starts.
+        let mut done = 0;
         for _ in 0..MOST_CROSSINGS {
-            let start = from.unstable(all);
-            if start == next.unstable(all) {
+            let changes = |w: &[Probe]| w[0].unstable(all) != w[1].unstable(all);
+            let Some(ahead) = probes[done..].windows(2).position(changes) else {
                 break;
-            }
-            let (mut lo, mut hi) = (from, None);
+            };
+            let mut k = done + ahead;
+            let start = probes[k].unstable(all);
             for step in 0.. {
-                let end: &Probe = hi.as_ref().unwrap_or(&next);
+                let (lo, end) = (&probes[k], &probes[k + 1]);
                 let width = end.x - lo.x;
                 if width.abs() <= 1e-12 * whole.abs() {
                     break;
@@ -752,20 +761,19 @@ pub fn locus_crossings<S: Into<RowSystem>>(
                 let least = 0.5e-12 * (whole / width).abs();
                 // Where the line through the two real parts nearest to the
                 // axis meets it; two of one sign are those of two modes.
-                let (a, b) = (re(&lo), re(end));
+                let (a, b) = (re(lo), re(end));
                 let meets = (a * b < 0.0).then(|| a / (a - b));
                 let x = lo.x + next_look(meets, step, least) * width;
                 if x == lo.x || x == end.x {
                     break;
                 }
                 let probe = look(x)?;
-                if probe.unstable(all) == start {
-                    lo = probe;
-                } else {
-                    hi = Some(probe);
-                }
+                let same = probe.unstable(all) == start;
+                probes.insert(k + 1, probe);
+                k += usize::from(same);
             }
-            let end = hi.as_ref().unwrap_or(&next);
+            done = k + 1;
+            let (lo, end) = (&probes[k], &probes[k + 1]);
             // The mode that crosses is the one next to the axis on either
             // side: at the value itself it can be zero, as those of the
             // position and the heading are.
@@ -798,10 +806,6 @@ pub fn locus_crossings<S: Into<RowSystem>>(
                 crossing.name = same.and_then(name_of);
             }
             out.push(crossing);
-            match hi {
-                Some(past) => from = past,
-                None => break,
-            }
         }
     }
     Ok(out)
