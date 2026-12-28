@@ -132,7 +132,8 @@ pub fn avl_folding(text: &str) -> Vec<FoldingRange> {
 /// at most 2 edits away, nearest first, at most three; each names the
 /// `published` diagnostics on its line, and a lone candidate is preferred.
 /// The likely file that the diagnostic names (T3520) is the first and the
-/// preferred one, wherever it is (T3521).
+/// preferred one, wherever it is (T3521). With two such names or more in the
+/// file a last fix changes them all (T3522).
 pub fn avl_file_fixes(
     text: &str,
     uri: &lsp_types::Uri,
@@ -209,6 +210,9 @@ pub fn avl_file_fixes(
             });
         }
     }
+    let names = crate::renames::Names::Avl(text);
+    let edits = crate::renames::likely_edits(&names, dir, (first, last));
+    out.extend(crate::renames::likely_files_fix(uri, edits, published));
     out
 }
 

@@ -24,22 +24,32 @@ fn folder(tag: &str, files: &[(&str, &str)]) -> PathBuf {
     dir
 }
 
-/// `text` after `fix`, whose one edit is on one line of ASCII.
+/// `text` after `fix`, whose edits are each on one line of ASCII, and how many
+/// they are.
 #[allow(clippy::mutable_key_type)] // `Uri` as a key is lsp-types' choice.
-fn made(text: &str, fix: &CodeAction) -> String {
+fn made(text: &str, fix: &CodeAction) -> (String, usize) {
     let changes = fix.edit.as_ref().unwrap().changes.as_ref().unwrap();
-    let edits: Vec<_> = changes.values().flatten().collect();
-    let [edit] = edits[..] else {
-        panic!("{edits:?}")
-    };
-    let (start, end) = (edit.range.start, edit.range.end);
-    assert_eq!(start.line, end.line);
+    let mut edits: Vec<_> = changes.values().flatten().collect();
+    // The last first, so that the places of the others stay.
+    edits.sort_by_key(|e| std::cmp::Reverse((e.range.start.line, e.range.start.character)));
     let mut lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
-    lines[start.line as usize].replace_range(
-        start.character as usize..end.character as usize,
-        &edit.new_text,
-    );
-    lines.join("\n")
+    for edit in &edits {
+        let (start, end) = (edit.range.start, edit.range.end);
+        assert_eq!(start.line, end.line);
+        lines[start.line as usize].replace_range(
+            start.character as usize..end.character as usize,
+            &edit.new_text,
+        );
+    }
+    (lines.join("\n"), edits.len())
+}
+
+/// The fix of all missing files at once (T3522), which is the last one.
+fn all_at_once(fixes: &[CodeAction]) -> Option<&CodeAction> {
+    let all = |f: &&CodeAction| f.title.starts_with("Change all ");
+    let found = fixes.iter().find(all);
+    assert_eq!(found, fixes.last().filter(all));
+    found
 }
 
 /// The marks of `text` that name a likely file.
@@ -55,10 +65,12 @@ fn mended(
     marks: &dyn Fn(&str) -> Vec<Diagnostic>,
     fixes: &dyn Fn(&str, &[Diagnostic]) -> Vec<CodeAction>,
 ) -> (String, usize) {
+    let mut once = None;
     for n in 0..10 {
         let now = marks(&text);
         let named = likely(&now);
         if named.is_empty() {
+            assert_eq!(once, Some((text.clone(), n)));
             return (text, n);
         }
         let got = fixes(&text, &now);
@@ -69,7 +81,21 @@ fn mended(
         let own = fix.diagnostics.as_ref().unwrap();
         let there = format!("; there is {name}");
         assert!(own.iter().any(|d| d.message.contains(&there)), "{own:?}");
-        text = made(&text, fix);
+        if n == 0 {
+            // T3522: all in one step comes to the same text.
+            let all = all_at_once(&got).unwrap();
+            let marks = all.diagnostics.as_ref().unwrap();
+            assert_eq!(likely(marks), named);
+            assert_eq!(marks.len(), named.len());
+            assert_eq!(all.is_preferred, None);
+            let (at_once, count) = made(&text, all);
+            assert_eq!(
+                all.title,
+                format!("Change all {count} names of missing files")
+            );
+            once = Some((at_once, count));
+        }
+        text = made(&text, fix).0;
     }
     panic!("still marked: {text}");
 }
@@ -188,8 +214,69 @@ fn a_sweeps_files() {
     let near = "Change to `w2.avl`".to_string();
     assert_eq!(
         titles,
-        [of("avl"), near, of("mass"), of("run"), of("polars")]
+        [
+            of("avl"),
+            near,
+            of("mass"),
+            of("run"),
+            of("polars"),
+            "Change all 4 names of missing files".to_string()
+        ]
     );
-    assert_eq!(fixes(&text("no/"), &[]).len(), 4);
+    // The four, and all of them (T3522).
+    assert_eq!(fixes(&text("no/"), &[]).len(), 4 + 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3522: supra.avl without its folder: its sections name four airfoils again
+/// and again, and its body a fifth file.
+#[test]
+fn every_airfoil_of_supra() {
+    let runs = volar_testdata::workspace_root().join("reference/avl-3.52/runs");
+    let foils = ["ag40d.dat", "ag41d.dat", "ag42d.dat", "ag43d.dat"];
+    let read = |name: &str| volar_testdata::doc_text(&format!("reference/avl-3.52/runs/{name}"));
+    let shapes = [&foils[..], &["fuseSupra.dat"]].concat();
+    let files: Vec<(String, String)> = shapes
+        .iter()
+        .map(|n| {
+            (
+                format!("shapes/{n}"),
+                std::fs::read_to_string(runs.join(n)).unwrap(),
+            )
+        })
+        .collect();
+    let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (&**a, &**b)).collect();
+    let dir = folder("supra", &files);
+    let uri = path_to_uri(&dir.join("supra.avl")).unwrap();
+    let marks = |text: &str| avl_diagnostics(text, Some(&dir.join("supra.avl")));
+    let fixes =
+        |text: &str, lines| volar_lsp::links::avl_file_fixes(text, &uri, &dir, lines, &marks(text));
+    let text = read("supra.avl");
+    let named: Vec<u32> = (0..)
+        .zip(text.lines())
+        .filter(|(_, l)| shapes.contains(&l.trim()))
+        .map(|(k, _)| k)
+        .collect();
+    assert!(named.len() > 6, "{named:?}");
+    assert_eq!(likely(&marks(&text)).len(), named.len());
+    for &line in &named {
+        let got = fixes(&text, (line, line));
+        // The one of the line, and all.
+        assert_eq!(got.len(), 2, "{got:?}");
+        let (after, n) = made(&text, all_at_once(&got).unwrap());
+        assert_eq!(n, named.len());
+        assert!(likely(&marks(&after)).is_empty());
+        assert_eq!(after.matches("shapes/").count(), n);
+        assert_eq!(after.replace("shapes/", ""), text);
+    }
+    // Not on another line, nor for the only one that is missing.
+    assert!(fixes(&text, (0, named[0] - 1)).is_empty());
+    let mut lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
+    for &line in &named[1..] {
+        lines[line as usize].insert_str(0, "shapes/");
+    }
+    let got = fixes(&lines.join("\n"), (0, 9999));
+    assert_eq!(got.len(), 1);
+    assert!(all_at_once(&got).is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }

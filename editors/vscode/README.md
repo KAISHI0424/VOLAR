@@ -1040,6 +1040,8 @@ keeps all of these together:
   still name the file; its button **Show** goes to each in turn.
 - **A missing file:** its mark names a file of the same name in a folder below or
   above, and the first quick fix puts that name in, in models, `.polars` and sweep files.
+  Where several are missing, another one changes them all, such as every airfoil of a
+  model that was copied without its folder.
 
 ## Running cases
 

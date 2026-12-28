@@ -2,9 +2,10 @@
 //! an `.avl` file and the polar files of a `.polars` file say once files have
 //! new names or places, so that the document reads the same files as before.
 
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
-use lsp_types::Range;
+use lsp_types::{CodeAction, CodeActionKind, Diagnostic, Range, TextEdit, Uri, WorkspaceEdit};
 use serde_json::{Value, json};
 use volar_io::avl::AvlFile;
 use volar_io::case::companion_path;
@@ -51,6 +52,63 @@ impl Names<'_> {
             .into_iter()
             .find(reads)
     }
+}
+
+/// T3522: the edits that put in the likely file's name (T3520) for every
+/// name of the document `names` in the folder `dir` whose file is missing;
+/// none where fewer than two have one, or none on the lines `first..=last`.
+pub(crate) fn likely_edits(names: &Names, dir: &Path, (first, last): (u32, u32)) -> Vec<TextEdit> {
+    let (Names::Avl(text) | Names::Polars(text, _)) = names;
+    let all = names.of(text).into_iter().enumerate();
+    let missing: Vec<_> = all.filter(|(_, (n, _))| !dir.join(n).is_file()).collect();
+    let here = |r: &Range| (first..=last).contains(&r.start.line);
+    if missing.len() < 2 || !missing.iter().any(|(_, (_, range))| here(range)) {
+        return Vec::new();
+    }
+    // A model names one airfoil at many sections: it is looked for once.
+    let mut found: HashMap<&str, Option<String>> = HashMap::new();
+    let mut edits = Vec::new();
+    for (i, (name, range)) in &missing {
+        let likely = found
+            .entry(name)
+            .or_insert_with(|| volar_io::text::likely(dir, &dir.join(name)));
+        let written = (likely.as_ref()).and_then(|new| names.written(*i, *range, new));
+        edits.extend(written.map(|new| TextEdit::new(*range, new)));
+    }
+    all_at_once(edits, here)
+}
+
+/// `edits` where there are two or more and one of them is `here`, else none.
+pub(crate) fn all_at_once(edits: Vec<TextEdit>, here: impl Fn(&Range) -> bool) -> Vec<TextEdit> {
+    if edits.len() < 2 || !edits.iter().any(|e| here(&e.range)) {
+        return Vec::new();
+    }
+    edits
+}
+
+/// T3522: the quick fix that makes the `edits` of [`likely_edits`] in the
+/// document at `uri`, for those of its `marks` that name a likely file.
+pub(crate) fn likely_files_fix(
+    uri: &Uri,
+    edits: Vec<TextEdit>,
+    marks: &[Diagnostic],
+) -> Option<CodeAction> {
+    if edits.is_empty() {
+        return None;
+    }
+    let lines: Vec<u32> = edits.iter().map(|e| e.range.start.line).collect();
+    let own =
+        |d: &&Diagnostic| d.message.contains("; there is ") && lines.contains(&d.range.start.line);
+    Some(CodeAction {
+        title: format!("Change all {} names of missing files", edits.len()),
+        kind: Some(CodeActionKind::QUICKFIX),
+        diagnostics: Some(marks.iter().filter(own).cloned().collect()),
+        edit: Some(WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), edits)).collect()),
+            ..WorkspaceEdit::default()
+        }),
+        ..CodeAction::default()
+    })
 }
 
 /// `path` without `.` and `..`, by its letters alone.

@@ -127,6 +127,9 @@ pub fn sweep_fixes(
     out.extend(file_name_fixes(
         &s, &lines, path, uri, &published, &in_range,
     ));
+    // T3522: and all of them at once.
+    let every = file_name_fixes(&s, &lines, path, uri, &published, &|_| true);
+    out.extend(all_files_fix(every, uri, &published, &in_range));
     // T1950: mode columns without a mass file: add a `mass` key naming one
     // of the `.mass` files beside the sweep file.
     out.extend(mass_fixes(&s, path, uri, &published, &in_range));
@@ -1457,6 +1460,27 @@ fn file_name_fixes(
         }
     }
     out
+}
+
+/// T3522: one fix for all of the missing files that have a likely one (T3520),
+/// two or more, from the `fixes` of [`file_name_fixes`] of the whole file.
+fn all_files_fix(
+    fixes: Vec<lsp_types::CodeAction>,
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Option<lsp_types::CodeAction> {
+    let likely = |fix: &lsp_types::CodeAction| {
+        let mut own = fix.diagnostics.iter().flatten();
+        fix.is_preferred == Some(true) && own.any(|d| d.message.contains("; there is "))
+    };
+    let edits = (fixes.into_iter().filter(likely))
+        .filter_map(|fix| fix.edit?.changes?.remove(uri))
+        .flatten()
+        .collect();
+    let here = |range: &lsp_types::Range| in_range(range.start.line as usize);
+    let edits = crate::renames::all_at_once(edits, here);
+    crate::renames::likely_files_fix(uri, edits, published)
 }
 
 /// T2300: links on the file names of a sweep file in folder `dir`: the

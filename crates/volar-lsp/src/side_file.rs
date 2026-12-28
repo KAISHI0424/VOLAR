@@ -216,7 +216,8 @@ fn sorted_flap(raw: &str) -> Option<(std::ops::Range<usize>, String)> {
 /// the side file `text` at `uri` in `dir`: a surface's or a control's name
 /// that is nearly right is changed to the one meant, a flap table's
 /// deflections are put in order, and a missing polar file gets the name of
-/// the likely one that its mark gives (T3521).
+/// the likely one that its mark gives (T3521); a last fix does that for all
+/// of them, where there are two or more (T3522).
 pub fn side_fixes(
     text: &str,
     uri: &Uri,
@@ -284,7 +285,14 @@ pub fn side_fixes(
         })
     };
     let refused = refused_lines(text, file, dir, FlapLines::Read);
-    refused.iter().filter_map(fix).collect()
+    let names = crate::renames::Names::Polars(text, model);
+    let edits = crate::renames::likely_edits(&names, dir, (first, last));
+    let marks: Vec<_> = (refused.iter())
+        .map(|error| refused_mark(text, dir, error))
+        .collect();
+    (refused.iter().filter_map(fix))
+        .chain(crate::renames::likely_files_fix(uri, edits, &marks))
+        .collect()
 }
 
 /// T3071: the outline of the side file `text`: a surface with its sections'
