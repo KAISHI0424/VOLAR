@@ -27,9 +27,7 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   tree.
 - On the line under `AFILE` or `BFILE`, completion lists the `.dat` files
   beside the `.avl` file and one folder down, and a name whose file is
-  missing gets a quick fix to the nearest one. A file of the same name in a
-  folder below or above is named in the mark, and is the first fix, also for
-  the files that a `.polars` or a sweep file names.
+  missing gets a quick fix to the nearest one.
 - A `NACA` number that AVL misreads, such as `23012`, gets a warning and a
   quick fix that writes the real section to a file and names it with
   `AFILE`. Hovering the number says which section it is, and completion
@@ -431,24 +429,7 @@ notes while the panel is open, and a saved plot has them. The 3D view's **Note**
 is the same: a note stays at its place on the screen when the model turns. A
 note without room to its right is written to the left of its place. On the
 Trefftz plane, root locus, stall and response plots a note keeps the values it was put
-at when the limits change, and hides while they are off the plot. A model renamed in
-VS Code (or its folder) keeps these plots, with their limits and notes, its results
-and the 3D view, under its new name. VS Code asks whether to rename its `.run`,
-`.mass` and `.polars` files along with it (not one that another model reads as well);
-Undo takes all of them back. The sweep files that name any of them get the new names.
-
-**VOLAR: Duplicate Model...** writes a copy of a model under another name, with its
-`.run`, `.mass` and `.polars` files, and opens it, to try a change beside the first
-one: **Compare...** on the table of all cases shows the two side by side. The sweep
-files beside the model that run it are listed to tick those that the copy gets too,
-each with the copy's names and a CSV of its own. It never writes over a file.
-
-An airfoil, body or polar file renamed or moved in VS Code gets its new name in the
-models and `.polars` files that read it, and a model moved to another folder still
-finds its own. A name that AVL would read as another one, such as one with a `!`, is
-left as it was, and a message says where. When a file is deleted, a message lists the
-lines of models, `.polars` and sweep files that still name it; its button **Show**
-goes to each in turn.
+at when the limits change, and hides while they are off the plot.
 
 **Root locus plot:** **VOLAR: Show Root Locus** (also in the Run cases menu)
 draws AVL's root map: every run case's eigenvalues in the case's colour, with
@@ -822,7 +803,8 @@ hovers and completion from it.
 
 Where each command is: the command palette, the editor's title bar, the
 VOLAR Model tree's title bar, and the right-click menu of a tree item.
-**Duplicate Model...** is in the Explorer's menu of an `.avl` file too.
+**Duplicate Model...** is in the Explorer's menu of an `.avl` file too (see
+[Files of a model](#files-of-a-model)).
 
 | Command | Palette | Editor title | Tree title | Tree item menu |
 | --- | --- | --- | --- | --- |
@@ -1005,6 +987,32 @@ The line under each field while it has no note (T1981):
 | Lag pairs | the surfaces that lag, as upstream:downstream names such as Wing:Stab, Wing:Fin; empty: every surface behind one of another COMPONENT |
 | Technology factor | Korn's technology factor for the past_mcr column: 0.87 (the default) for a conventional section, 0.95 for a supercritical one; a larger factor raises every strip's critical Mach number |
 | CSV file | where volar sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one |
+
+## Files of a model
+
+AVL and VOLAR find `NAME.run`, `NAME.mass` and `NAME.polars` beside `NAME.avl` by
+their name alone, up to its first dot. The model's lines name its airfoil and body
+files, a `.polars` file its polar files, and a sweep file its model. The extension
+keeps all of these together:
+
+- **Renaming:** a model renamed in VS Code (or its folder) keeps its plots, with their
+  limits and notes, its results and the 3D view, under its new name. VS Code asks
+  whether to rename its `.run`, `.mass` and `.polars` files along with it (not one that
+  another model reads as well); Undo takes all of them back. The sweep files that name
+  any of them get the new names. An airfoil, body or polar file renamed or moved gets
+  its new name in the models and `.polars` files that read it, and a model moved to
+  another folder still finds its own. A name that AVL would read as another one, such
+  as one with a `!`, is left as it was, and a message says where.
+- **Duplicating:** **VOLAR: Duplicate Model...** writes a copy of a model under another
+  name, with its `.run`, `.mass` and `.polars` files, and opens it, to try a change
+  beside the first one: **Compare...** on the table of all cases shows the two side by
+  side. The sweep files beside the model that run it are listed to tick those that the
+  copy gets too, each with the copy's names and a CSV of its own. It never writes over
+  a file.
+- **Deleting:** a message lists the lines of models, `.polars` and sweep files that
+  still name the file; its button **Show** goes to each in turn.
+- **A missing file:** its mark names a file of the same name in a folder below or
+  above, and the first quick fix puts that name in, in models, `.polars` and sweep files.
 
 ## Running cases
 
