@@ -224,138 +224,173 @@ pub fn trace_velocities(
     planes: ImagePlanes,
     core: CoreSize,
 ) -> Vec<TraceVelocity> {
-    let ns = mesh.strips.len();
-    assert_eq!(trace.len(), ns, "one trace per strip");
-    assert_eq!(gams.len(), ns, "one circulation per strip");
-    let hpi = 1.0 / (2.0 * PI);
-    let yoff = 2.0 * planes.ysym;
-    let zoff = 2.0 * planes.zsym;
-    let (iy, iz) = (f64::from(planes.iysym), f64::from(planes.izsym));
-    let comp = |j: usize| mesh.surfaces[mesh.strips[j].surface].component;
-    (0..ns)
-        .map(|jc| {
-            let (yc, zc) = (trace[jc].rtc.y, trace[jc].rtc.z);
-            let nd = gams[jc].gams_d.len();
-            let ng = gams[jc].gams_g.len();
-            let mut v = TraceVelocity {
-                vy: 0.0,
-                vz: 0.0,
-                dwwake: 0.0,
-                vy_u: [0.0; UNITS],
-                vz_u: [0.0; UNITS],
-                vy_d: vec![0.0; nd],
-                vz_d: vec![0.0; nd],
-                vy_g: vec![0.0; ng],
-                vz_g: vec![0.0; ng],
-            };
-            for (jv, (t, g)) in trace.iter().zip(gams).enumerate() {
-                let (r1, r2) = (t.rt1, t.rt2);
-                let dsyz = ((r2.y - r1.y) * (r2.y - r1.y) + (r2.z - r1.z) * (r2.z - r1.z)).sqrt();
-                let rcore = if comp(jc) == comp(jv) {
-                    0.0
-                } else {
-                    (core.chord_fraction * mesh.strips[jv].chord).max(core.width_fraction * dsyz)
-                };
-                let rc2 = rcore * rcore;
-                let rc4 = rc2 * rc2;
-                // The real wake, with the core.
-                let (dy1, dy2, dz1, dz2) = (yc - r1.y, yc - r2.y, zc - r1.z, zc - r2.z);
-                let s1 = dy1 * dy1 + dz1 * dz1;
-                let s2 = dy2 * dy2 + dz2 * dz2;
-                let rsq1 = (s1 * s1 + rc4).sqrt();
-                let rsq2 = (s2 * s2 + rc4).sqrt();
-                let ay = dz1 / rsq1 - dz2 / rsq2;
-                let az = -dy1 / rsq1 + dy2 / rsq2;
-                v.add(g, hpi, ay, az, None, None);
-                // An image pair: plain 2D vortices, no core.
-                let image = |y1: f64, y2: f64, z1: f64, z2: f64| {
-                    let (dy1, dy2, dz1, dz2) = (yc - y1, yc - y2, zc - z1, zc - z2);
-                    let rsq1 = dy1 * dy1 + dz1 * dz1;
-                    let rsq2 = dy2 * dy2 + dz2 * dz2;
-                    (dz1 / rsq1 - dz2 / rsq2, -dy1 / rsq1 + dy2 / rsq2)
-                };
-                if planes.izsym != 0 {
-                    let (ay, az) = image(r1.y, r2.y, zoff - r1.z, zoff - r2.z);
-                    v.sub(g, hpi, ay, az, iz);
-                }
-                if planes.iysym != 0 {
-                    let (ay, az) = image(yoff - r1.y, yoff - r2.y, r1.z, r2.z);
-                    v.sub(g, hpi, ay, az, iy);
-                    if planes.izsym != 0 {
-                        let (ay, az) = image(yoff - r1.y, yoff - r2.y, zoff - r1.z, zoff - r2.z);
-                        v.add(g, hpi, ay, az, Some(iy), Some(iz));
-                    }
-                }
-            }
-            v.dwwake = -(trace[jc].ny * v.vy + trace[jc].nz * v.vz);
-            v
-        })
-        .collect()
+    WakePairs::new(mesh, trace, planes, core).velocities(trace, gams)
 }
 
-impl TraceVelocity {
-    /// `V = V + HPI*G*A` (no image), or, for the image in both planes,
-    /// `V = V + HPI*G*A*IYSYM*IZSYM` with the sensitivities SUBTRACTED, as
-    /// AVL writes them.
-    fn add(
-        &mut self,
-        g: &StripCirculation,
-        hpi: f64,
-        ay: f64,
-        az: f64,
-        iy: Option<f64>,
-        iz: Option<f64>,
-    ) {
-        match (iy, iz) {
-            (Some(iy), Some(iz)) => {
-                self.vy += hpi * g.gams * ay * iy * iz;
-                self.vz += hpi * g.gams * az * iy * iz;
-                let pairs = [
-                    (&mut self.vy_u[..], &mut self.vz_u[..], &g.gams_u[..]),
-                    (&mut self.vy_d[..], &mut self.vz_d[..], &g.gams_d[..]),
-                    (&mut self.vy_g[..], &mut self.vz_g[..], &g.gams_g[..]),
-                ];
-                for (vy, vz, gs) in pairs {
-                    for ((y, z), &s) in vy.iter_mut().zip(vz.iter_mut()).zip(gs) {
-                        *y -= hpi * s * ay * iy * iz;
-                        *z -= hpi * s * az * iy * iz;
+/// How many trace centres [`WakePairs`] works on at a time.
+const LANES: usize = 4;
+
+/// The part of TPFORC's crossflow velocities that only the geometry decides:
+/// what each strip's trailing vortex pair of unit `HPI*GAMS`, and each of its
+/// images, gives at every trace centre. A setup keeps it for all its states
+/// (T3436).
+#[derive(Debug, Clone)]
+pub(crate) struct WakePairs {
+    n_strips: usize,
+    /// For each image, the real wake first: the sign of its `GAMS` and that of
+    /// the sensitivities.
+    signs: Vec<[f64; 2]>,
+    /// `AY` and `AZ` at [`LANES`] centres (0 past the last one), by those
+    /// centres, the wake's strip and the image.
+    a: Vec<[[f64; LANES]; 2]>,
+}
+
+impl WakePairs {
+    pub(crate) fn new(
+        mesh: &Mesh,
+        trace: &[TraceStrip],
+        planes: ImagePlanes,
+        core: CoreSize,
+    ) -> Self {
+        let ns = mesh.strips.len();
+        assert_eq!(trace.len(), ns, "one trace per strip");
+        let yoff = 2.0 * planes.ysym;
+        let zoff = 2.0 * planes.zsym;
+        let (iy, iz) = (f64::from(planes.iysym), f64::from(planes.izsym));
+        // `(image in y, image in z, signs)`. AVL adds the image in both planes
+        // to the velocity and SUBTRACTS it from the sensitivities.
+        let images: Vec<(bool, bool, [f64; 2])> = [
+            (false, false, [1.0, 1.0]),
+            (false, true, [-iz, -iz]),
+            (true, false, [-iy, -iy]),
+            (true, true, [iy * iz, -(iy * iz)]),
+        ]
+        .into_iter()
+        .filter(|&(y, z, _)| (!y || planes.iysym != 0) && (!z || planes.izsym != 0))
+        .collect();
+        let comp = |j: usize| mesh.surfaces[mesh.strips[j].surface].component;
+        let rc4: Vec<f64> = trace
+            .iter()
+            .zip(&mesh.strips)
+            .map(|(t, strip)| {
+                let (r1, r2) = (t.rt1, t.rt2);
+                let dsyz = ((r2.y - r1.y) * (r2.y - r1.y) + (r2.z - r1.z) * (r2.z - r1.z)).sqrt();
+                let rcore = (core.chord_fraction * strip.chord).max(core.width_fraction * dsyz);
+                let rc2 = rcore * rcore;
+                rc2 * rc2
+            })
+            .collect();
+        let mut a = Vec::with_capacity(ns.div_ceil(LANES) * ns * images.len());
+        for (block, centres) in trace.chunks(LANES).enumerate() {
+            for (jv, t) in trace.iter().enumerate() {
+                for &(y_image, z_image, _) in &images {
+                    let y = |y: f64| if y_image { yoff - y } else { y };
+                    let z = |z: f64| if z_image { zoff - z } else { z };
+                    let (y1, y2) = (y(t.rt1.y), y(t.rt2.y));
+                    let (z1, z2) = (z(t.rt1.z), z(t.rt2.z));
+                    let mut at = [[0.0; LANES]; 2];
+                    for (lane, c) in centres.iter().enumerate() {
+                        let (yc, zc) = (c.rtc.y, c.rtc.z);
+                        let (dy1, dy2, dz1, dz2) = (yc - y1, yc - y2, zc - z1, zc - z2);
+                        let mut rsq1 = dy1 * dy1 + dz1 * dz1;
+                        let mut rsq2 = dy2 * dy2 + dz2 * dz2;
+                        // The real wake of another component has a core, the
+                        // images are plain 2D vortices.
+                        if !y_image && !z_image {
+                            let same = comp(block * LANES + lane) == comp(jv);
+                            let rc4 = if same { 0.0 } else { rc4[jv] };
+                            rsq1 = (rsq1 * rsq1 + rc4).sqrt();
+                            rsq2 = (rsq2 * rsq2 + rc4).sqrt();
+                        }
+                        at[0][lane] = dz1 / rsq1 - dz2 / rsq2;
+                        at[1][lane] = -dy1 / rsq1 + dy2 / rsq2;
                     }
+                    a.push(at);
                 }
             }
-            _ => {
-                self.vy += hpi * g.gams * ay;
-                self.vz += hpi * g.gams * az;
-                let pairs = [
-                    (&mut self.vy_u[..], &mut self.vz_u[..], &g.gams_u[..]),
-                    (&mut self.vy_d[..], &mut self.vz_d[..], &g.gams_d[..]),
-                    (&mut self.vy_g[..], &mut self.vz_g[..], &g.gams_g[..]),
-                ];
-                for (vy, vz, gs) in pairs {
-                    for ((y, z), &s) in vy.iter_mut().zip(vz.iter_mut()).zip(gs) {
-                        *y += hpi * s * ay;
-                        *z += hpi * s * az;
-                    }
-                }
-            }
+        }
+        Self {
+            n_strips: ns,
+            signs: images.into_iter().map(|(.., signs)| signs).collect(),
+            a,
         }
     }
 
-    /// `V = V - HPI*G*A*ISYM`, sensitivities alike.
-    fn sub(&mut self, g: &StripCirculation, hpi: f64, ay: f64, az: f64, sym: f64) {
-        self.vy -= hpi * g.gams * ay * sym;
-        self.vz -= hpi * g.gams * az * sym;
-        let pairs = [
-            (&mut self.vy_u[..], &mut self.vz_u[..], &g.gams_u[..]),
-            (&mut self.vy_d[..], &mut self.vz_d[..], &g.gams_d[..]),
-            (&mut self.vy_g[..], &mut self.vz_g[..], &g.gams_g[..]),
-        ];
-        for (vy, vz, gs) in pairs {
-            for ((y, z), &s) in vy.iter_mut().zip(vz.iter_mut()).zip(gs) {
-                *y -= hpi * s * ay * sym;
-                *z -= hpi * s * az * sym;
+    /// The velocities at a state's `gams`, the wakes added up in AVL's order.
+    pub(crate) fn velocities(
+        &self,
+        trace: &[TraceStrip],
+        gams: &[StripCirculation],
+    ) -> Vec<TraceVelocity> {
+        let ns = self.n_strips;
+        assert_eq!(trace.len(), ns, "one trace per strip");
+        assert_eq!(gams.len(), ns, "one circulation per strip");
+        let hpi = 1.0 / (2.0 * PI);
+        let (nd, ng) = gams
+            .first()
+            .map_or((0, 0), |g| (g.gams_d.len(), g.gams_g.len()));
+        // `HPI*GAMS` with the images' signs by the wake's strip and the image,
+        // then the same of `GAMS_U(1)`, and so on.
+        let columns = 1 + UNITS + nd + ng;
+        let mut strengths = Vec::with_capacity(columns * ns * self.signs.len());
+        for column in 0..columns {
+            for g in gams {
+                let (s, k) = match column.checked_sub(1) {
+                    None => (g.gams, 0),
+                    Some(u) if u < UNITS => (g.gams_u[u], 1),
+                    Some(d) if d < UNITS + nd => (g.gams_d[d - UNITS], 1),
+                    Some(d) => (g.gams_g[d - UNITS - nd], 1),
+                };
+                strengths.extend(self.signs.iter().map(|sign| hpi * s * sign[k]));
+            }
+        }
+        let zero = || TraceVelocity {
+            vy: 0.0,
+            vz: 0.0,
+            dwwake: 0.0,
+            vy_u: [0.0; UNITS],
+            vz_u: [0.0; UNITS],
+            vy_d: vec![0.0; nd],
+            vz_d: vec![0.0; nd],
+            vy_g: vec![0.0; ng],
+            vz_g: vec![0.0; ng],
+        };
+        let mut out: Vec<TraceVelocity> = (0..ns).map(|_| zero()).collect();
+        let wakes = ns * self.signs.len();
+        for (out, a) in out.chunks_mut(LANES).zip(self.a.chunks_exact(wakes.max(1))) {
+            for (column, s) in strengths.chunks_exact(wakes.max(1)).enumerate() {
+                let [vy, vz] = weighted_sum(s, a);
+                for ((v, &vy), &vz) in out.iter_mut().zip(&vy).zip(&vz) {
+                    let (y, z) = match column.checked_sub(1) {
+                        None => (&mut v.vy, &mut v.vz),
+                        Some(u) if u < UNITS => (&mut v.vy_u[u], &mut v.vz_u[u]),
+                        Some(d) if d < UNITS + nd => {
+                            (&mut v.vy_d[d - UNITS], &mut v.vz_d[d - UNITS])
+                        }
+                        Some(d) => (&mut v.vy_g[d - UNITS - nd], &mut v.vz_g[d - UNITS - nd]),
+                    };
+                    (*y, *z) = (vy, vz);
+                }
+            }
+        }
+        for (v, t) in out.iter_mut().zip(trace) {
+            v.dwwake = -(t.ny * v.vy + t.nz * v.vz);
+        }
+        out
+    }
+}
+
+/// `sum(s * a)`, one after another from the first.
+fn weighted_sum(s: &[f64], a: &[[[f64; LANES]; 2]]) -> [[f64; LANES]; 2] {
+    let mut sum = [[0.0; LANES]; 2];
+    for (&s, a) in s.iter().zip(a) {
+        for (sum, a) in sum.iter_mut().zip(a) {
+            for (sum, &a) in sum.iter_mut().zip(a) {
+                *sum += s * a;
             }
         }
     }
+    sum
 }
 
 /// Far-field lift, side force, induced drag and span efficiency, or one

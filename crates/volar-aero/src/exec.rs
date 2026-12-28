@@ -32,7 +32,7 @@ use crate::sfforc::{
     strips_viscous, surfaces_derivs, surfaces_loads, vortex_forces_with,
 };
 use crate::totals::{Totals, aero_totals, surface_viscous_drag};
-use crate::tpforc::{FarField, far_field, strip_circulations, trace_velocities, trefftz_trace};
+use crate::tpforc::{FarField, WakePairs, far_field, strip_circulations, trefftz_trace};
 use crate::unit::all_unit_solutions_with_lu;
 use crate::velsum::velocity_matrices;
 
@@ -2167,13 +2167,16 @@ pub struct Prepared {
     /// off-body survey's ([`Session::survey_bodies`]).
     lines_ref: [f64; 3],
     trace: Vec<crate::tpforc::TraceStrip>,
+    /// What the wakes of `trace` do to one another at unit circulation.
+    wake_pairs: std::sync::Arc<WakePairs>,
     /// What the forces include ([`Prepared::with_force_options`]).
     forces: crate::sfforc::ForceOptions,
 }
 
 /// The bytes a [`Prepared`] holds in its matrices, which grow with the
 /// square of the vortex count ([`Prepared::memory`], T1062); everything else
-/// in it grows with the count itself. Setups moved to another reference
+/// in it is small beside them (it grows with the count itself, or with the
+/// square of the strip count). Setups moved to another reference
 /// point ([`Prepared::moved_to`]) share all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SetupMemory {
@@ -2634,6 +2637,7 @@ impl Prepared {
         };
         let lines = body_lines(mesh, beta, rv, planes.iysym);
         let trace = trefftz_trace(mesh, mach);
+        let wake_pairs = WakePairs::new(mesh, &trace, planes, core).into();
         Ok(Self {
             mach,
             xyz_ref,
@@ -2656,6 +2660,7 @@ impl Prepared {
             lines,
             lines_ref: body_ref,
             trace,
+            wake_pairs,
             forces: crate::sfforc::ForceOptions::default(),
         })
     }
@@ -2680,6 +2685,7 @@ impl Prepared {
         (self.g0, self.gd, self.gg) = (s.g0, s.gd, s.gg);
         self.unit_v = std::sync::OnceLock::new();
         self.trace = trefftz_trace(mesh, self.mach);
+        self.wake_pairs = WakePairs::new(mesh, &self.trace, self.planes, self.core).into();
         self.fingerprint = fingerprint;
     }
 
@@ -2927,6 +2933,7 @@ impl Prepared {
             lines,
             lines_ref: xyz_ref,
             trace: self.trace.clone(),
+            wake_pairs: self.wake_pairs.clone(),
             forces: self.forces,
         })
     }
@@ -3707,7 +3714,7 @@ impl Prepared {
         check_references(refs)?;
         let r = point.xyz_ref;
         let alpha = point.alpha;
-        let (beta, planes, core) = (self.beta, self.planes, self.core);
+        let (beta, planes) = (self.beta, self.planes);
         let (flow, forces, circ) = self.forces_at(mesh, point, deldes, fast);
         let hinges = hinge_moments(mesh, &forces, refs);
         let dcp: Vec<f64> = forces.iter().map(|f| f.dcp).collect();
@@ -3760,7 +3767,7 @@ impl Prepared {
         );
 
         let strip_circ = strip_circulations(mesh, &circ);
-        let trace_v = trace_velocities(mesh, &self.trace, &strip_circ, planes, core);
+        let trace_v = self.wake_pairs.velocities(&self.trace, &strip_circ);
         let far_field = far_field(mesh, &self.trace, &strip_circ, &trace_v, planes.iysym, refs);
 
         Ok(Solution {
