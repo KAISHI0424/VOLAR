@@ -38,7 +38,7 @@ fn scratch(tag: &str) -> PathBuf {
     let mut line = "re,mach,alpha,cl,cd,cm\n".to_string();
     for deg in -30..=60_i32 {
         let a = f64::from(if deg > 50 { 100 - deg } else { deg });
-        let cl = 2.0 * std::f64::consts::PI * a.to_radians();
+        let cl = 2.0 * std::f64::consts::PI * a.to_radians().sin();
         line += &format!("1e6,0,{deg},{cl},0,0\n");
     }
     std::fs::write(d.join("line.csv"), line).unwrap();
@@ -117,7 +117,7 @@ fn every_row_has_no_moment_left() {
         [&cells[..2], &cells[3..8]].concat(),
         ["26", "", "", "", "", "", ""]
     );
-    let why = "\"strip 5: effective alpha 38.06";
+    let why = "\"strip 5: effective alpha 37.67";
     assert!(cells[8].starts_with(why), "{unsolved}");
     // The lines on stderr: the largest lift with its deflection, and where
     // stall starts.
@@ -136,7 +136,7 @@ fn every_row_has_no_moment_left() {
         )
     );
     assert!(
-        err.contains("volar stall: stall starts at alpha 9.77"),
+        err.contains("volar stall: stall starts at alpha 9.80"),
         "{err}"
     );
     let (_, untrimmed, free) = volar(&dir, &[&STALL[..], &angles].concat());
@@ -206,7 +206,7 @@ fn stall_starts_at_the_trimmed_state() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// With polars of the lattice's own slope the strips have the lattice's lift,
+/// With polars of the lattice's own lift the strips have the lattice's lift,
 /// and the deflections are those `volar derivs` trims to at the same angle.
 /// (AVL's near-field moment has the wake along the x axis: the gap grows with
 /// the angle.)
@@ -290,7 +290,7 @@ fn what_no_deflection_holds_and_the_rolls_about_the_trim() {
     assert_eq!(code, Some(1), "{err}");
     let row = csv.lines().nth(1).unwrap();
     assert!(
-        row.contains(",,,,,,\"no deflection up to 60 deg holds the pitching moment at zero: Cm 0.1826 is left at "),
+        row.contains(",,,,,,\"no deflection up to 60 deg holds the pitching moment at zero: Cm 0.1833 is left at "),
         "{row}"
     );
     assert!(
@@ -585,7 +585,8 @@ fn a_flap_table_follows_the_deflection() {
         let args = ["stall", "plane.avl", "-q", "--polars", side];
         volar(&dir, &[&args[..], more].concat())
     };
-    let trim = ["--alpha", "0:20:11", "--cm-zero", "elevator"];
+    // Past 18.5 deg the wing needs more than the table's 20 deg.
+    let trim = ["--alpha", "0:16:9,17,18", "--cm-zero", "elevator"];
     let (code, csv, err) = stall("plane.polars", &trim);
     assert_eq!(code, Some(0), "{err}{csv}");
     let rows: Vec<Vec<f64>> = csv.lines().skip(1).map(numbers).collect();
@@ -600,7 +601,10 @@ fn a_flap_table_follows_the_deflection() {
         apart = apart.max((row[7] - other[7]).abs());
         // The rows before on the way there, for the branch past stall.
         let (alphas, set) = (
-            (0..=20).step_by(2).map(f64::from).filter(|a| *a <= row[0]),
+            [0, 2, 4, 6, 8, 10, 12, 14, 16, 17, 18]
+                .map(f64::from)
+                .into_iter()
+                .filter(|a| *a <= row[0]),
             format!("elevator={}", row[7]),
         );
         let alphas: Vec<String> = alphas.map(|a| a.to_string()).collect();

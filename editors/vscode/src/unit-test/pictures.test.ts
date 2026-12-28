@@ -103,7 +103,7 @@ test("T3468: --check lists the pictures that are out of date, and writes nothing
     assert.deepStrictEqual(check(), fine);
 
     // A label of the panel.
-    const label = 'it shows "largest CL 1.289 at 11 deg" where the plot now has "most CL 1.289 at 11 deg"';
+    const label = 'it shows "largest CL 1.291 at 12 deg" where the plot now has "most CL 1.291 at 12 deg"';
     changed("editors/vscode/media/stall.js", words("`largest CL ", "`most CL "), () => {
       assert.deepStrictEqual(check(), { status: 1, out: [`stall-curve: ${label}`], err: "" });
       assert.deepStrictEqual(check("yaw-damper"), fine);
@@ -180,7 +180,7 @@ test("the stall curve's picture shows what the README says of it", async () => {
   for (const text of [
     "test.avl, case 1, with test.polars",
     "elevator holds Cm at 0",
-    "largest CL 1.289 at 11 deg",
+    "largest CL 1.291 at 12 deg",
     "held: largest CL 1.222 at 10 deg",
     "a roll drives itself (Clp above 0)",
     "elevator (deg)",
@@ -188,13 +188,12 @@ test("the stall curve's picture shows what the README says of it", async () => {
     assert.ok(texts.includes(text), `${text}: ${texts.join(" | ")}`);
   }
   const words = readme().replace(/\s+/g, " ");
-  assert.ok(words.includes("allow a CL of 1.289, and with the elevator holding the moment 1.222 is left"));
-  assert.ok(words.includes("The blue curve ends at 17 degrees, past which no state was found"));
+  assert.ok(words.includes("allow a CL of 1.291, and with the elevator holding the moment 1.222 is left"));
   const fine = path.resolve(ROOT, "../../tests/data/plots/test/stall-fine.json");
   const { points } = JSON.parse(fs.readFileSync(fine, "utf8")) as { points: { alpha: number; CL: number | null }[] };
   assert.deepStrictEqual(
     points.filter((p) => p.CL === null).map((p) => p.alpha),
-    [18, 19, 20],
+    [],
   );
 });
 

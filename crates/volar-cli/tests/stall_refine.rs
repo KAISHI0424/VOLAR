@@ -99,7 +99,7 @@ fn the_step_of_the_angles_no_longer_counts() {
         .iter()
         .map(|r| format!("{:.2}", r.1))
         .collect();
-    assert_eq!(angles, ["17.25", "17.15", "16.40", "16.55", "15.50"]);
+    assert_eq!(angles, ["17.15", "17.00", "16.25", "15.95", "15.80"]);
     let _ = std::fs::remove_dir_all(d);
 }
 
@@ -202,7 +202,7 @@ fn the_first_peak_and_the_places() {
         let a: f64 = a.parse().unwrap();
         assert!((a - b).abs() <= within, "{a} {b}");
     };
-    let peaks = [(1.223394, 6.4), (1.191526, 3.6), (1.158989, 0.75)];
+    let peaks = [(1.222430, 6.3), (1.190569, 3.55), (1.157979, 0.7)];
     for count in [16, 31, 61] {
         let alphas = format!("--alpha=0:30:{count}");
         let table = rows(&[&alphas, "--control=flap=0,5,10"]);
@@ -222,9 +222,9 @@ fn the_first_peak_and_the_places() {
         let alphas = format!("--alpha=0:20:{count}");
         let table = rows(&[&alphas, "--cg=0.2,0.3", "--cm-zero=elevator"]);
         assert_eq!(table[0][3..5], ["refined", "alpha_refined"]);
-        for (row, cl) in table[1..].iter().zip([1.189434, 1.218657]) {
+        for (row, cl) in table[1..].iter().zip([1.189433, 1.218679]) {
             near(&row[3], cl, 5e-7);
-            near(&row[4], 5.65, 1e-9);
+            near(&row[4], 5.55, 1e-9);
         }
     }
     let _ = std::fs::remove_dir_all(d);
@@ -247,7 +247,7 @@ fn a_search_from_a_stalled_state_says_so() {
     let note = " deg (strips are stalled at the first of these already: give smaller angles too)";
     for (alphas, at, stalled) in [
         ("--alpha=0:30:16", 21.85, true),
-        ("--alpha=-6:18:13", 0.75, false),
+        ("--alpha=-6:18:13", 0.7, false),
         // No strip is stalled at the largest lift, the first angle: no note.
         ("--alpha=-8,-9,-10", f64::NAN, false),
     ] {

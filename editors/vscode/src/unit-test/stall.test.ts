@@ -93,7 +93,8 @@ test("T3009: the lines and circles are at the program's numbers, by the axes' la
     for (const p of points as { x: number; y: number; state: number }[]) {
       near(at.x(p.x), r.points[p.state].alpha, tx, "a point");
       near(at.y(p.y), r.points[p.state].CL ?? Number.NaN, ty, "a point");
-      assert.ok(svg.includes(`<circle class="state" cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}"`));
+      const cls = r.points[p.state].on_branch ? "state" : "state apart";
+      assert.ok(svg.includes(`<circle class="${cls}" cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}"`));
     }
     // The largest lift's ring and the line where stall starts.
     const ring = /<circle class="peak" cx="([^"]+)" cy="([^"]+)"/.exec(svg);
@@ -120,13 +121,13 @@ test("T3009: the labels, and the numbers beside the mouse", async () => {
   const { svg } = s.stallSvg(curve, SIZE);
   const text = (cls: string) => new RegExp(`<text class="${cls}"[^>]*>([^<]*)</text>`).exec(svg)?.[1];
   assert.strictEqual(text("peak-text"), "largest CL 1.282 at 10 deg");
-  assert.strictEqual(text("onset-text"), "stall starts at 9.746 deg, strip 6 (Wing, y 2.174)");
+  assert.strictEqual(text("onset-text"), "stall starts at 9.775 deg, strip 6 (Wing, y 2.174)");
   assert.deepStrictEqual(s.stallLines(curve.points[0]), [
     "alpha 0 deg",
-    "CL 0.81141",
+    "CL 0.81309",
     "the lattice's CL 0.87824",
-    "CDvis 0.019013",
-    "Cm 0.086695",
+    "CDvis 0.019067",
+    "Cm 0.087513",
     "no strip stalled",
   ]);
   assert.strictEqual(s.stallLines(curve.points[2])[5], "8 strips stalled");
@@ -144,14 +145,14 @@ test("T3009: the labels, and the numbers beside the mouse", async () => {
   assert.ok(Number(ly) - 12 > ring + 6, `${ly}, ${ring}`);
   // Without room for the strip it goes; in a narrow panel both are in fewer words (T3439), inside the plot.
   const less = s.stallSvg(curve, { width: 480, height: 300 }).svg as string;
-  assert.ok(less.includes(">stall starts at 9.746 deg<") && less.includes(">largest CL 1.282 at 10 deg<"));
+  assert.ok(less.includes(">stall starts at 9.775 deg<") && less.includes(">largest CL 1.282 at 10 deg<"));
   const thin = s.stallSvg(curve, { width: 320, height: 300 });
   const label = /<text class="peak-text" x="([^"]+)"[^>]* text-anchor="middle">([^<]*)</.exec(thin.svg);
   assert.ok(label && label[2] === "CL 1.282 at 10 deg");
   const half = 3.1 * label[2].length;
   assert.ok(Number(label[1]) - half >= thin.areas[0].box.left - 0.01, label[1]);
   assert.ok(Number(label[1]) + half <= thin.areas[0].box.right + 0.01, label[1]);
-  assert.match(thin.svg, />stall at 9\.746 deg</);
+  assert.match(thin.svg, />stall at 9\.775 deg</);
   // The label of a stall in the plot's right half is left of its line.
   const late = s.stallSvg({ ...curve, onset: { alpha: 19, at: "" } }, SIZE).svg as string;
   assert.match(late, /<text class="onset-text"[^>]* text-anchor="end">stall starts at 19 deg<\/text>/);
@@ -241,12 +242,13 @@ test("T3443: every text of the picture ends inside it, and the keys have a line 
     fs.readFileSync(path.resolve(ROOT, "../../tests/data/plots/dropped-wing/stall.json"), "utf8"),
   );
   // A wing whose roll drives itself in the middle has the shades' words too.
-  const driven = {
+  const damped = (at5: number) => ({
     ...answer,
-    points: answer.points.map((p: object, k: number) => ({ ...p, Clp: k === 5 ? 0.1 : -0.5 })),
-  };
+    points: answer.points.map((p: object, k: number) => ({ ...p, Clp: k === 5 ? at5 : -0.5 })),
+  });
+  const [calm, driven] = [damped(-0.5), damped(0.1)];
   const lines = new Set<number>();
-  for (const [name, from] of Object.entries({ answer, driven })) {
+  for (const [name, from] of Object.entries({ calm, driven })) {
     const curve = s.stallCurve(from);
     for (const roll of [null, ...(s.rolls(curve) as string[])]) {
       for (const width of [280, 320, 360, 480, 720, 1200]) {
@@ -374,7 +376,7 @@ test("T3009: nothing solved, nothing to mark, and answers that are no curve", as
 test("T3009: limits cut the plot, and the marks outside them go", async () => {
   const s = await media("stall.js");
   const curve = s.stallCurve(result());
-  const axes = { x: { min: 12, max: 20, step: 2 }, y: { min: 0.8, max: 1.2, step: 0.1 } };
+  const axes = { x: { min: 12, max: 20, step: 2 }, y: { min: 0.8, max: 1.3, step: 0.1 } };
   const { svg, points } = s.stallSvg(curve, SIZE, axes);
   assert.deepStrictEqual(
     points.map((p: { state: number }) => p.state),
@@ -387,6 +389,8 @@ test("T3009: limits cut the plot, and the marks outside them go", async () => {
 test("T3466: the part of a curve on polars carried on past their end is dashed, and a hover counts the strips", async () => {
   const s = await media("stall.js");
   const [plain, held] = [read("stall-on.json"), read("stall-held-on.json")];
+  // A state without a solution has no step on either side.
+  Object.assign(plain.points[1], { CL: null, stalled: [], made_up: null, message: "no solution" });
   const curve = s.stallCurve(plain, held);
   const axes = { ...s.stallAxes(curve), roll: s.rollAxis(curve, "trim(elevator)") };
   const { svg } = s.stallSvg(curve, SIZE, axes, "trim(elevator)");
@@ -409,7 +413,6 @@ test("T3466: the part of a curve on polars carried on past their end is dashed, 
   // The first path of a class is the key's line, but for the curve in trim's dashes, which have none.
   const [own, other] = [steps(plain), steps(held)];
   assert.ok(own[0] > 3 && own[1] > 0 && other[0] > 3 && other[1] > 0, String([own, other]));
-  assert.strictEqual(plain.points.at(-1)?.CL, null);
   assert.deepStrictEqual(drawn(["stall", 1], ["stall made-up", 1]), own);
   assert.deepStrictEqual(drawn(["held", 1], ["held made-up", 0]), other);
   assert.deepStrictEqual(drawn(["held", 2], ["held made-up", 1]), other);
@@ -441,7 +444,7 @@ test("T3473: the peak at the stall has a ring and a label where the lift climbs 
     [...svg.matchAll(/<circle class="peak" cx="([\d.]+)" cy="([\d.]+)"/g)].map(([, x, y]) => `${x} ${y}`);
   const curve = s.stallCurve(again(plain, own), again(held, other));
   const { svg, points } = s.stallSvg(curve, SIZE);
-  assert.deepStrictEqual(texts(svg), ["first peak 1.287 at 12 deg", "held: first peak 1.203 at 8 deg"]);
+  assert.deepStrictEqual(texts(svg), ["first peak 1.291 at 12 deg", "held: first peak 1.203 at 8 deg"]);
   const at = (state: number, held: boolean) => {
     type Drawn = { x: number; y: number; state: number; held?: boolean };
     const p = (points as Drawn[]).find((q) => q.state === state && (q.held === true) === held);
@@ -574,9 +577,9 @@ test("T3020: a roll drives itself between the zeros of the damping", async () =>
   // The program's own curve: the shaded angles in both plots, as wide as the range.
   const real = s.stallCurve(result());
   const [[from, to], ...more] = s.drivenRanges(real);
-  const [low, high] = [result().points[2], result().points[3]];
+  const [low, high] = [result().points[3], result().points[4]];
   assert.ok(low.Clp !== null && high.Clp !== null && low.Clp < 0 && high.Clp > 0 && more.length === 0);
-  near(from, 10 + (5 * low.Clp) / (low.Clp - high.Clp), 1e-12, "the zero");
+  near(from, 15 + (5 * low.Clp) / (low.Clp - high.Clp), 1e-12, "the zero");
   assert.strictEqual(to, 20);
   const {
     svg,
@@ -614,14 +617,14 @@ test("T3020: the lower axis, a missing number, the hover text and the file", asy
   assert.strictEqual(points.filter((p: { roll?: boolean }) => p.roll).length, 4);
   assert.strictEqual(svg.split('class="state roll apart"').length, 2);
   const at0 = s.stallLines(curve.points[0], "Cl_d(aileron)") as string[];
-  assert.ok(at0.includes("Clp -0.51433") && at0.includes("Cl_d(aileron) 0.0079832"), at0.join("; "));
+  assert.ok(at0.includes("Clp -0.51697") && at0.includes("Cl_d(aileron) 0.0080268"), at0.join("; "));
   assert.ok(!s.stallLines(curve.points[0]).some((l: string) => l.startsWith("Cl")));
   assert.ok(!s.stallLines(curve.points[1], "Clp").some((l: string) => l.startsWith("Cl")));
   assert.strictEqual(s.stallLines(curve.points[0], "Clp").filter((l: string) => l.startsWith("Clp")).length, 1);
   // Typed limits cut the lower plot too, and a file has both.
-  const axes = { ...s.stallAxes(curve), roll: { min: -1, max: 1, step: 0.5 } };
+  const axes = { ...s.stallAxes(curve), roll: { min: -1, max: 0.5, step: 0.5 } };
   const cut = s.stallSvg(curve, SIZE, axes, "Clp");
-  assert.strictEqual(cut.points.filter((p: { roll?: boolean }) => p.roll).length, 3, "13.6 at 20 deg is above");
+  assert.strictEqual(cut.points.filter((p: { roll?: boolean }) => p.roll).length, 3, "0.546 at 20 deg is above");
   const file = s.stallFile(curve, SIZE, axes, { heading: "h", notes: [], roll: "Clp" });
   assert.ok(file.includes('class="roll"') && file.includes(">Clp</text>"));
   // T3060: Cm is said once, whatever the lower plot has.
@@ -709,7 +712,7 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   }
   assert.strictEqual(s.stallCurve({ ...r, autorotation_from: undefined }).rollsFrom, null);
   const said = (k: number, name: string | null) => s.stallLines(curve.points[k], name) as string[];
-  assert.ok(said(7, right).includes("p'b/2V right 0.44796") && said(7, right).includes("driven from a p'b/2V of 0.07"));
+  assert.ok(said(7, right).includes("p'b/2V right 0.42703") && said(7, right).includes("driven from a p'b/2V of 0.04"));
   assert.ok(said(5, right).includes("the smallest roll drives itself"));
   assert.ok(said(0, right).includes("every roll dies out"));
   assert.ok(!said(7, "Clp").some((l) => /driven|dies out|p'b/.test(l)));
@@ -928,7 +931,11 @@ test("T3451: the curve held in trim, its deflections under it, and both largest 
       const kinds = points as { x: number; y: number; state: number; held?: boolean; roll?: boolean }[];
       const states = kinds.filter((p) => p.held === true).map((p) => p.state);
       assert.deepStrictEqual(states, [0, 1, 2, 3, 4], what);
-      assert.strictEqual((svg.match(/<circle class="state held"/g) ?? []).length, under === null ? 5 : 10, what);
+      assert.strictEqual(
+        (svg.match(/<circle class="state held( apart)?"/g) ?? []).length,
+        under === null ? 5 : 10,
+        what,
+      );
       assert.strictEqual(kinds.filter((p) => p.roll === true).length, under === null ? 0 : 5, what);
       // Both labels are in the plot, clear of the curves, the rings and each other.
       const labels = [
@@ -994,10 +1001,10 @@ test("T3451: the curve held in trim, its deflections under it, and both largest 
   // The mouse: a state in trim has its deflection and no moment, and the lower plot's states are those.
   const hover = [
     "alpha 10 deg",
-    "CL 1.2222",
+    "CL 1.2224",
     "the lattice's CL 1.7564",
-    "CDvis 0.050582",
-    "elevator 0.43567 deg holds Cm at 0",
+    "CDvis 0.050468",
+    "elevator 0.42918 deg holds Cm at 0",
     "6 strips stalled",
   ];
   assert.deepStrictEqual(s.stallLines(s.stateAt(curve, { state: 2, held: true })), hover);

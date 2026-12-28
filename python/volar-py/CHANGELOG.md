@@ -103,6 +103,11 @@ New options:
 
 Numbers that change:
 
+- `volar.stall_polar` and `Prepared.stall` read each section's polar at the
+  angle of the flow that it meets. Before, they read it at about the tangent of that angle, 0.7 degrees
+  too far at 20 degrees and 5 at 40. The lift below stall moves by less than half
+  a percent, past a sharp stall by several percent, and deep in a stall states are
+  found where there were none.
 - A section polar's measured `cm` takes the place of the moment that the
   lattice gives the airfoil's camber line. Before, the camber counted twice.
 - `volar.modes` for a model without a `.mass` file has no apparent mass of the

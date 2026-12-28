@@ -113,24 +113,24 @@ struct Strip<'a> {
 impl Strip<'_> {
     /// Row `k`'s angle, radians.
     fn row(&self, k: usize) -> f64 {
-        self.section.polar.alpha[k].to_radians()
+        self.section.turned().alpha[k].to_radians()
     }
 
     /// The polar's lift slope in the strip's interval, per radian.
     fn slope(&self) -> f64 {
-        let (cl, k) = (&self.section.polar.cl, self.piece);
+        let (cl, k) = (&self.section.turned().cl, self.piece);
         (cl[k + 1] - cl[k]) / (self.row(k + 1) - self.row(k))
     }
 
     /// The polar's lift at the strip's angle.
     fn lift(&self) -> f64 {
         let k = self.piece;
-        self.section.polar.cl[k] + self.slope() * (self.angle - self.row(k))
+        self.section.turned().cl[k] + self.slope() * (self.angle - self.row(k))
     }
 
     /// Whether the angle is one of the polar's (to round-off at its ends).
     fn inside(&self) -> bool {
-        let last = self.section.polar.alpha.len() - 1;
+        let last = self.section.turned().alpha.len() - 1;
         (self.row(0) - 1e-12..=self.row(last) + 1e-12).contains(&self.angle)
     }
 
@@ -195,8 +195,8 @@ pub fn nearest(
     if best.is_none() {
         let ends: [&From; 3] = [
             &|_, s| s.curve.zero_lift,
-            &|_, s| s.polar.alpha[s.polar.alpha.len() - 1].to_radians(),
-            &|_, s| s.polar.alpha[0].to_radians(),
+            &|_, s| s.turned().alpha[s.turned().alpha.len() - 1].to_radians(),
+            &|_, s| s.turned().alpha[0].to_radians(),
         ];
         for from in ends {
             pieces += walk(
@@ -224,8 +224,8 @@ fn walk(
     let mut strips: Vec<Strip> = Vec::new();
     for (index, section) in sections.iter().enumerate() {
         let Some(section) = section else { continue };
-        let rows = &section.polar.alpha;
-        if rows.len() < 2 || rows.len() != section.polar.cl.len() {
+        let rows = &section.turned().alpha;
+        if rows.len() < 2 || rows.len() != section.turned().cl.len() {
             return None;
         }
         let angle = from(index, section);
@@ -278,7 +278,7 @@ fn walk(
             }
             // Past the polar's ends its first and last pieces go on.
             let end = if v > 0.0 {
-                a.piece + 2 == a.section.polar.alpha.len()
+                a.piece + 2 == a.section.turned().alpha.len()
             } else {
                 a.piece == 0
             };

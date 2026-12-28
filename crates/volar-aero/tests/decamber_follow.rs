@@ -3,7 +3,7 @@
 //!
 //! - The rectangular wing of T1036 with its stalling polar, up to 30 deg in
 //!   1 deg steps, and T1039's sharp stall up to 25 deg and back in 0.5 deg
-//!   steps: every state solves (without the option 7 and 9 of them do not),
+//!   steps: every state solves (without the option 9 and 10 of them do not),
 //!   the solution meets every strip's polar to 1e-10, and the states that
 //!   solved without it are the same bit for bit, with the same branch and
 //!   warning. A state found on a path is marked, its warning says so, and
@@ -110,11 +110,7 @@ fn gaps_filled(section: &StripSection, plain: &StallSweep, followed: &StallSweep
         assert!(!b.on_branch, "{deg} deg");
         let past = (0..d.cl.len())
             .filter(|&i| {
-                section
-                    .curve
-                    .effective_alpha(d.cl[i], d.delta[i])
-                    .to_degrees()
-                    > stall_alpha(&section.polar)
+                section.sees(d.cl[i], d.delta[i]).to_degrees() > stall_alpha(&section.polar)
             })
             .count();
         let want = (past > 0).then(|| {
@@ -151,7 +147,10 @@ fn far_past_stall_every_state_solves() {
     let (plain, followed) = sweeps(&degrees, &section);
     let filled = gaps_filled(&section, &plain, &followed);
     if volar_testdata::GLIBC_MATH {
-        assert_eq!(filled, [19.0, 21.0, 22.0, 24.0, 25.0, 26.0, 28.0]);
+        assert_eq!(
+            filled,
+            [21.0, 22.0, 23.0, 25.0, 26.0, 27.0, 28.0, 29.0, 30.0]
+        );
     }
     assert!(filled.contains(&21.0), "{filled:?}");
     // Past stall the lift stays between the section's floor and the peak.
@@ -174,18 +173,18 @@ fn inside_a_sharp_stalls_jump_every_state_solves() {
     if volar_testdata::GLIBC_MATH {
         assert_eq!(
             filled,
-            [17.0, 17.5, 18.0, 16.0, 15.5, 15.0, 13.0, 12.5, 12.0]
+            [17.0, 17.5, 18.0, 16.0, 15.5, 15.0, 13.0, 12.5, 12.0, 11.5]
         );
     }
     assert!(filled.len() >= 3, "{filled:?}");
     assert_eq!(plain.clmax, followed.clmax);
 }
 
-/// One strip's equation `F(e) = P(e) - cl0 - s delta(e)` at the angle `e`
-/// (radians) of its polar's rows.
+/// One strip's equation `F(e) = P(e) - cl0 - s delta(e)` at the method's angle
+/// `e` (radians) of its polar's rows.
 fn equation(section: &StripSection, cl0: f64, s: f64) -> Vec<(f64, f64)> {
     let c = section.curve;
-    let rows = section.polar.alpha.iter().zip(&section.polar.cl);
+    let rows = section.turned().alpha.iter().zip(&section.polar.cl);
     rows.map(|(a, cl)| {
         let e = a.to_radians();
         (e, cl - cl0 - s * (cl / c.slope + c.zero_lift - e))
@@ -228,13 +227,11 @@ fn ragged(after: &[f64]) -> StripSection {
     for (k, cl) in (3..).zip(after) {
         rows.push((f64::from(k) * 4.0, *cl));
     }
-    StripSection {
-        curve: LiftCurve {
-            slope: two_pi,
-            zero_lift: 0.0,
-        },
-        polar: polar(&rows),
-    }
+    let curve = LiftCurve {
+        slope: two_pi,
+        zero_lift: 0.0,
+    };
+    StripSection::with_curve(polar(&rows), curve).unwrap()
 }
 
 /// Every solution of the strips by solving each combination of pieces with
@@ -253,10 +250,8 @@ fn every_solution(sections: &[StripSection], cl0: &[f64], s: &[Vec<f64>]) -> Vec
         for (sec, &count) in sections.iter().zip(&pieces) {
             let k = rest % count;
             rest /= count;
-            let (a, b) = (
-                sec.polar.alpha[k].to_radians(),
-                sec.polar.alpha[k + 1].to_radians(),
-            );
+            let rows = &sec.turned().alpha;
+            let (a, b) = (rows[k].to_radians(), rows[k + 1].to_radians());
             let p = (sec.polar.cl[k + 1] - sec.polar.cl[k]) / (b - a);
             let v = sec.polar.cl[k] - p * a;
             lift.push((v, p));
@@ -421,13 +416,12 @@ fn a_sweep_ends_where_it_is_told() {
 /// state; without the option the same.
 #[test]
 fn nothing_found_gives_newtons_error() {
-    let section = StripSection {
-        curve: LiftCurve {
-            slope: 6.0,
-            zero_lift: 0.0,
-        },
-        polar: polar(&[(-10.0, -1.0), (0.0, 0.0), (10.0, 1.0)]),
+    let curve = LiftCurve {
+        slope: 6.0,
+        zero_lift: 0.0,
     };
+    let polar = polar(&[(-10.0, -1.0), (0.0, 0.0), (10.0, 1.0)]);
+    let section = StripSection::with_curve(polar, curve).unwrap();
     for follow in [false, true] {
         let opts = DecamberOptions {
             follow,

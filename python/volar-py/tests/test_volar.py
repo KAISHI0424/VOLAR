@@ -7686,7 +7686,7 @@ def test_stall_with_the_polars_carried_on(tmp_path, monkeypatch):
     assert run.count("velocity  =   0.00000") >= 1
     (tmp_path / "test.run").write_text(run.replace("velocity  =   0.00000", "velocity  =   10.0000"))
     monkeypatch.chdir(tmp_path)
-    degrees = [0.0, 8.0, 16.0, 24.0, 32.0]
+    degrees = [0.0, 4.0, 8.0, 16.0, 24.0]
     alpha = "--alpha=" + ",".join(f"{a:g}" for a in degrees)
     made_up = "above 20 deg and below -20 deg the polars are made up"
     for more, given in [([], {}), (["--cm-zero=elevator"], {"cm_zero": "elevator"})]:
@@ -7712,8 +7712,8 @@ def test_stall_with_the_polars_carried_on(tmp_path, monkeypatch):
         whole = one.stall(radians, polars="deep.polars", extend_polars=True)
         assert whole["CL"] == pytest.approx(table["CL"], abs=1e-9)
         assert math.degrees(max(x for x in whole["alpha_eff"][-1] if x == x)) > 20
-        # T3473: the peak at the stall, which 24 deg passes again.
-        fine = one.stall([math.radians(2 * k) for k in range(13)], polars="deep.polars", extend_polars=True)
+        # T3473: the peak at the stall, which 30 deg passes again.
+        fine = one.stall([math.radians(2 * k) for k in range(16)], polars="deep.polars", extend_polars=True)
         assert math.degrees(fine["first_peak"]["alpha"]) == pytest.approx(6.0)
         assert fine["first_peak"]["CL"] == fine["CL"][3] < fine["CLmax"]["CL"]
         assert one.stall(radians[:2], polars="deep.polars")["first_peak"] is None
@@ -7729,12 +7729,12 @@ def test_stall_with_the_polars_carried_on(tmp_path, monkeypatch):
         assert points.sum(axis=1).tolist() == table["made_up"].tolist()
         assert "made_up" not in one.stall(radians, polars="deep.polars")
         # A state without a solution has none.
-        far = volar.stall_polar("test.avl", [0.0, 85.0], polars="deep.polars", extend_polars=True)
+        far = volar.stall_polar("test.avl", [0.0, 88.0], polars="deep.polars", extend_polars=True)
         assert far["made_up"][0] == 0 and math.isnan(far["made_up"][1])
         # Without it the wing's strips leave the table.
         plain = one.stall(radians, polars="deep.polars")
-        assert [m is None for m in plain["message"]] == [True, True, False, False, False]
-        assert plain["CL"][:2].tolist() == pytest.approx(whole["CL"][:2].tolist(), abs=1e-9)
+        assert [m is None for m in plain["message"]] == [True, True, True, False, False]
+        assert plain["CL"][:3].tolist() == pytest.approx(whole["CL"][:3].tolist(), abs=1e-9)
         # Each deflection's row too.
         flaps = volar.stall_polar(
             "test.avl", degrees, polars="deep.polars", extend_polars=True, controls={"flap": [0, 5]}

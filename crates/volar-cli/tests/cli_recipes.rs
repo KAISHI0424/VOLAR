@@ -1346,12 +1346,12 @@ fn dropped_wing(page: &str, dir: &Path, ran: &Ran) {
     let (rate, from) = (column("p'b/2V_right"), column("from_right"));
     let says = |text: String| assert!(page.contains(&text), "{text}");
 
-    // No row before 17 degrees has a rate, every one after it has.
+    // No row before 17.5 degrees has a rate, every one after it has.
     for (a, r) in alpha.iter().zip(&rate) {
-        assert_eq!(r.is_some(), *a > 16.75, "{a}");
+        assert_eq!(r.is_some(), *a > 17.25, "{a}");
     }
     let mut table = String::new();
-    for want in [17.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0] {
+    for want in [17.5, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0] {
         let k = alpha.iter().position(|a| (a - want).abs() < 1e-9).unwrap();
         let (p, from) = (rate[k].unwrap(), from[k].unwrap());
         let turn = (p * 2.0 * 15.0 / 8.0).to_degrees();
@@ -1366,9 +1366,9 @@ fn dropped_wing(page: &str, dir: &Path, ran: &Ran) {
     let v: serde_json::Value = serde_json::from_slice(&run(dir, line).stdout).unwrap();
     let start = v["onset"]["alpha"].as_f64().unwrap();
     // T3417: and the message on stderr.
-    says("They also name 17 degrees as".to_string());
+    says("They also name 17.5 degrees as".to_string());
     let said = String::from_utf8(ran[SLOW[1]].stderr.clone()).unwrap();
-    let words = " deg, and at every angle given from alpha 17.0000 deg on\n";
+    let words = " deg, and at every angle given from alpha 17.5000 deg on\n";
     assert!(said.contains(words), "{said}");
     says(format!("the first strip stalls at {start:.2} degrees"));
     let peak = (0..cl.len())
@@ -1381,7 +1381,7 @@ fn dropped_wing(page: &str, dir: &Path, ran: &Ran) {
     let part = (warned - cl[k - 1]) / (cl[k] - cl[k - 1]);
     let at = alpha[k - 1] + part * (alpha[k] - alpha[k - 1]);
     says(format!("which is {at:.1} degrees in the table"));
-    let (strip, roll) = (start - at, 17.0 - at);
+    let (strip, roll) = (start - at, 17.5 - at);
     says(format!(
         "That leaves {strip:.1}\ndegrees to the first stalled strip and {roll:.1} to"
     ));
@@ -1393,7 +1393,7 @@ fn dropped_wing(page: &str, dir: &Path, ran: &Ran) {
         let least = all.iter().copied().fold(f64::MAX, f64::min);
         (least, all.iter().copied().fold(0.0, f64::max))
     };
-    let (low, high) = (spread(16.9, 22.6), spread(24.9, 28.1));
+    let (low, high) = (spread(17.4, 25.6), spread(25.9, 28.1));
     says(format!("jump between {:.2} and {:.2} from", low.0, low.1));
     says(format!("stay between {:.2} and\n{:.2}.", high.0, high.1));
 }
@@ -1477,7 +1477,7 @@ fn far_past_the_stall(page: &str, dir: &Path, ran: &Ran) {
         of.max_by(|a, b| a.1[1].total_cmp(&b.1[1])).unwrap().0
     };
     let least = (6..31).min_by(|a, b| free[*a][1].total_cmp(&free[*b][1]));
-    assert_eq!((most(&free[..13]), least, most(&free)), (6, Some(11), 30));
+    assert_eq!((most(&free[..13]), least, most(&free)), (6, Some(12), 30));
     says(format!(
         "at 6 degrees, at a `CL` of {:.3}. Its lift falls",
         free[6][1]

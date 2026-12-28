@@ -139,7 +139,7 @@ fn each_state_names_its_branch_and_warns_past_clmax() {
         };
         let sec = sections[0].as_ref().unwrap();
         let past = (0..mesh.strips.len())
-            .filter(|&i| sec.curve.effective_alpha(d.cl[i], d.delta[i]).to_degrees() > stall)
+            .filter(|&i| sec.sees(d.cl[i], d.delta[i]).to_degrees() > stall)
             .count();
         let expected =
             (past > 0).then(|| branch_warning(p.alpha, past, mesh.strips.len(), last_solved));

@@ -175,18 +175,18 @@ suite("Stall curve panel", () => {
     panel.zoom(undefined, undefined, false, "Cl_d(aileron)");
     assert.strictEqual((await unzoomed).rolls.length, 7);
     // T3401: the roll that a dropped wing settles at, solved with `--autorotation`: none below
-    // stall, which the program's words say, and one at 9.5 degrees.
+    // stall, which the program's words say, and one at 10 degrees.
     const calm = drawn("the rolls that die out", (d) => d.note.includes("a dropped wing's roll dies out"));
     panel.type("angles", "0,4");
     panel.type("lower", "p'b/2V right");
     assert.deepStrictEqual([(await calm).roll, (await calm).rolls], ["", []]);
-    const spun = drawn("the dropped wing's roll", (d) => d.roll === "p'b/2V right" && d.alphas === "0,9.5");
-    panel.type("angles", "0,9.5");
+    const spun = drawn("the dropped wing's roll", (d) => d.roll === "p'b/2V right" && d.alphas === "0,10");
+    panel.type("angles", "0,10");
     const { rolls: settled, froms, rolling } = await spun;
-    assert.match(rolling, /^(keeps rolling|rolls) from 9\.5 deg$/);
-    assert.ok(settled.length === 1 && settled[0][0] === 9.5 && settled[0][1] > 0.1, String(settled));
+    assert.match(rolling, /^(keeps rolling|rolls) from 10 deg$/);
+    assert.ok(settled.length === 1 && settled[0][0] === 10 && settled[0][1] > 0.1, String(settled));
     // T3404: the rate it is driven from is under it.
-    assert.ok(froms.length === 1 && froms[0][0] === 9.5 && froms[0][1] < settled[0][1], String(froms));
+    assert.ok(froms.length === 1 && froms[0][0] === 10 && froms[0][1] < settled[0][1], String(froms));
     const undamped = drawn("the angles before", (d) => d.alphas === "0:12:4, 8:0:3" && d.states.length === 7);
     panel.type("lower", "");
     panel.type("angles", "0:12:4, 8:0:3");
@@ -276,11 +276,11 @@ suite("Stall curve panel", () => {
     assert.deepStrictEqual([under, words.includes("holding Cm"), stops], ["", false, ["", ""]]);
 
     // T3466: the polars carried on past their ends, the part of the curve there dashed.
-    const deep = drawn("the polars carried on", (d) => d.extendPolars && d.alphas === "0:24:7" && d.states.length > 0);
+    const deep = drawn("the polars carried on", (d) => d.extendPolars && d.alphas === "0:28:8" && d.states.length > 0);
     panel.type("extend", "on");
-    panel.type("angles", "0:24:7");
+    panel.type("angles", "0:28:8");
     const far = await deep;
-    assert.deepStrictEqual(far.states, volar("0:24:7", "--extend-polars"));
+    assert.deepStrictEqual(far.states, volar("0:28:8", "--extend-polars"));
     assert.deepStrictEqual([far.madeUp, far.note.includes("the polars are made up")], [true, true]);
     const ended = drawn("the polars as they are", (d) => !d.extendPolars && d.alphas === "0:12:4, 8:0:3");
     panel.type("extend", "");

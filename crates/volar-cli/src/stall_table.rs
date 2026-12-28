@@ -589,7 +589,7 @@ impl StallTable {
         let sections = self.sections_at(k).iter().zip(own).enumerate();
         let outside = sections.filter_map(|(i, (section, own))| {
             let (section, (first, last)) = (section.as_ref()?, (*own)?);
-            let angle = section.curve.effective_alpha(d.cl[i], d.delta[i]);
+            let angle = section.sees(d.cl[i], d.delta[i]);
             (!(first..=last).contains(&angle.to_degrees())).then_some(i + 1)
         });
         Some(outside.collect())

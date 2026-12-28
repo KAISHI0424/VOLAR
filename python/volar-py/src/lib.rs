@@ -1760,10 +1760,11 @@ fn stall_dict<'py>(
             }
             continue;
         };
-        let sees = table.sections_at(k).iter().enumerate().map(|(i, s)| {
-            s.as_ref()
-                .map_or(f64::NAN, |s| s.curve.effective_alpha(d.cl[i], d.delta[i]))
-        });
+        let sees = table
+            .sections_at(k)
+            .iter()
+            .enumerate()
+            .map(|(i, s)| s.as_ref().map_or(f64::NAN, |s| s.sees(d.cl[i], d.delta[i])));
         eff.push(sees.collect());
         cl.push(d.cl.clone());
         delta.push(d.delta.clone());

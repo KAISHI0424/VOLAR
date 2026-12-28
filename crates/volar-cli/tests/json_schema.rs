@@ -2789,7 +2789,7 @@ fn stall_output() {
         .unwrap()
         .current_dir(&dir)
         .args(["stall", "test.avl", "--polars", "stall.polars", "--json"])
-        .args(["--alpha", "0,24", "--damping"])
+        .args(["--alpha", "0,26", "--damping"])
         .output()
         .unwrap();
     let rolling: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -2805,7 +2805,7 @@ fn stall_output() {
         .unwrap()
         .current_dir(&dir)
         .args(["stall", "test.avl", "--polars", "stall.polars", "--json"])
-        .args(["--alpha", "0,10,24", "--autorotation"])
+        .args(["--alpha", "0,10,28", "--autorotation"])
         .output()
         .unwrap();
     let rolls: Value = serde_json::from_slice(&out.stdout).unwrap();

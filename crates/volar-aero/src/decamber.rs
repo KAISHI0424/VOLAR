@@ -20,6 +20,7 @@ use std::borrow::Cow;
 
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
+use volar_math::Portable as _;
 
 use crate::aic::Aic;
 use crate::linsolve::{Lu, LuError, solve_positive};
@@ -240,6 +241,12 @@ pub enum DecamberError {
     FlatLiftCurve,
     /// The lift crosses zero only while it falls with the angle.
     FallingLiftCurve,
+    /// The lift rises past `alpha` (degrees) so steeply that the method's
+    /// angles don't grow with the polar's ([`StripSection::new`], T3464).
+    SteepLift {
+        /// The row before the rise.
+        alpha: f64,
+    },
     /// The Newton iteration did not bring the largest residual below the
     /// tolerance within the iteration limit (T1036).
     NotConverged {
@@ -310,6 +317,10 @@ impl std::fmt::Display for DecamberError {
             Self::FallingLiftCurve => {
                 write!(f, "the polar's lift falls where it crosses zero")
             }
+            Self::SteepLift { alpha } => write!(
+                f,
+                "the polar's lift rises too steeply past alpha {alpha} deg"
+            ),
             Self::NoZeroLift => write!(f, "the polar's lift does not cross zero between two rows"),
             Self::FlatLiftCurve => write!(f, "the polar's lift curve is flat at zero lift"),
             Self::NotConverged {
@@ -421,20 +432,40 @@ impl LiftCurve {
     /// coefficient is `cl_lattice` with decambering `delta` (radians):
     /// `cl_lattice / slope + zero_lift - delta` (Mukherjee and
     /// Gopalarathnam: the angle the section sees once the decambering is
-    /// taken off the lattice's camber).
+    /// taken off the lattice's camber). It is the flow's own for small angles
+    /// only; [`StripSection::sees`] has that (T3464).
     #[must_use]
     pub fn effective_alpha(&self, cl_lattice: f64, delta: f64) -> f64 {
         cl_lattice / self.slope + self.zero_lift - delta
     }
 }
 
+/// How far (degrees) from its zero-lift angle a section's polar is used: the
+/// method's angle grows as the tangent and has no end at 90 degrees (T3464).
+pub const ANGLE_LIMIT: f64 = 86.0;
+/// Past this angle (degrees) from zero lift, where the method's angle runs off
+/// ever faster, a polar's rows stand a degree apart or less.
+const FINE_PAST: f64 = 60.0;
+
 /// One strip's decambering data (T1035): its lift curve and its polar.
+///
+/// The method's angle ([`LiftCurve::effective_alpha`]) is not the flow's at
+/// the section (T3463). The lattice's lift is `a0 (sin e + delta cos e)` with
+/// the flow's angle `e` from zero lift, not `a0 (e + delta)`, so that a section
+/// that meets the flow at `e` has the method's angle
+/// `tan e + cl / a0 (1 - 1 / cos e)`. The polar's rows are turned to that
+/// angle once, in `turned`, which the equations are solved on, and
+/// [`Self::sees`] turns a solution's back (T3464).
 #[derive(Debug, Clone, PartialEq)]
 pub struct StripSection {
     /// The linear range's lift curve.
     pub curve: LiftCurve,
-    /// The section's polar (alpha in degrees).
+    /// The section's polar (alpha in degrees), to [`ANGLE_LIMIT`] from its
+    /// zero-lift angle; past 60 degrees from there it has a row at least every
+    /// degree, on the straight lines between its own.
     pub polar: volar_io::polar::PolarSet,
+    /// The same rows at the method's angles (degrees).
+    turned: volar_io::polar::PolarSet,
 }
 
 impl StripSection {
@@ -442,12 +473,127 @@ impl StripSection {
     /// ([`LiftCurve::from_set`]).
     ///
     /// # Errors
-    /// As [`LiftCurve::from_set`].
+    /// As [`LiftCurve::from_set`], and [`DecamberError::SteepLift`] for a jump
+    /// of the lift that leaves no order to the method's angles.
     pub fn new(polar: volar_io::polar::PolarSet) -> Result<Self, DecamberError> {
+        let curve = LiftCurve::from_set(&polar)?;
+        Self::with_curve(polar, curve)
+    }
+
+    /// As [`Self::new`], with `curve` instead of the polar's own.
+    ///
+    /// # Errors
+    /// [`DecamberError::SteepLift`], as [`Self::new`].
+    pub fn with_curve(
+        polar: volar_io::polar::PolarSet,
+        curve: LiftCurve,
+    ) -> Result<Self, DecamberError> {
+        let zero = curve.zero_lift.to_degrees();
+        let polar = finer(within(polar, zero - ANGLE_LIMIT, zero + ANGLE_LIMIT), zero);
+        let mut turned = polar.clone();
+        for (alpha, cl) in turned.alpha.iter_mut().zip(&polar.cl) {
+            let e = alpha.to_radians() - curve.zero_lift;
+            let method = e.ptan() + cl / curve.slope * (1.0 - 1.0 / e.pcos());
+            *alpha = (curve.zero_lift + method).to_degrees();
+        }
+        if let Some(k) = turned.alpha.windows(2).position(|w| w[1] <= w[0]) {
+            let alpha = polar.alpha[k];
+            return Err(DecamberError::SteepLift { alpha });
+        }
         Ok(Self {
-            curve: LiftCurve::from_set(&polar)?,
+            curve,
             polar,
+            turned,
         })
+    }
+
+    /// The polar at the method's angles (degrees), row by row that of
+    /// [`Self::polar`].
+    #[must_use]
+    pub fn turned(&self) -> &volar_io::polar::PolarSet {
+        &self.turned
+    }
+
+    /// The angle (radians) at which the section meets the flow, on a strip
+    /// whose lattice lift coefficient is `cl_lattice` with decambering `delta`
+    /// (radians). Between two rows of the polar it goes with the method's
+    /// angle, so that the polar read there has the turned one's lift.
+    #[must_use]
+    pub fn sees(&self, cl_lattice: f64, delta: f64) -> f64 {
+        self.flow_angle(self.curve.effective_alpha(cl_lattice, delta))
+    }
+
+    /// The flow's angle of the method's angle `method` (radians both).
+    fn flow_angle(&self, method: f64) -> f64 {
+        let (of, to) = (&self.turned.alpha, &self.polar.alpha);
+        let at = method.to_degrees();
+        let last = of.len() - 1;
+        if (of[0]..=of[last]).contains(&at) {
+            let k = of.partition_point(|a| *a < at);
+            if of[k] == at {
+                return to[k].to_radians();
+            }
+            let t = (at - of[k - 1]) / (of[k] - of[k - 1]);
+            return (to[k - 1] + t * (to[k] - to[k - 1])).to_radians();
+        }
+        // Past the polar with the lift of its end: `sin e - c cos e = k`.
+        let k = self.polar.cl[if at > of[last] { last } else { 0 }] / self.curve.slope;
+        let c = method - self.curve.zero_lift - k;
+        let sine = (k / (1.0 + c * c).sqrt()).clamp(-1.0, 1.0);
+        let e = c.patan() + std::f64::consts::FRAC_PI_2 - sine.pacos();
+        self.curve.zero_lift + e
+    }
+}
+
+/// `set` from `low` to `high` degrees: rows past them give way to one at the
+/// limit, on the line between its neighbours.
+fn within(mut set: volar_io::polar::PolarSet, low: f64, high: f64) -> volar_io::polar::PolarSet {
+    let (first, last) = (set.alpha[0], set.alpha[set.alpha.len() - 1]);
+    if first >= low && last <= high {
+        return set;
+    }
+    let ends = [(first < low).then_some(low), (last > high).then_some(high)];
+    let [start, end] = ends.map(|at| at.and_then(|a| Some((a, set.at_alpha(a).ok()?))));
+    let kept = |a: f64| start.is_none_or(|(at, _)| a > at) && end.is_none_or(|(at, _)| a < at);
+    let keep: Vec<bool> = set.alpha.iter().map(|&a| kept(a)).collect();
+    let cut = |rows: &mut Vec<f64>, value: &dyn Fn((f64, volar_io::polar::PolarPoint)) -> f64| {
+        let inner = rows.iter().zip(&keep).filter(|(_, keep)| **keep);
+        let inner: Vec<f64> = inner.map(|(v, _)| *v).collect();
+        *rows = (start.map(value).into_iter().chain(inner))
+            .chain(end.map(value))
+            .collect();
+    };
+    cut(&mut set.alpha, &|(a, _)| a);
+    cut(&mut set.cl, &|(_, p)| p.cl);
+    cut(&mut set.cd, &|(_, p)| p.cd);
+    cut(&mut set.cm, &|(_, p)| p.cm);
+    set
+}
+
+/// `set` with rows between those that reach past [`FINE_PAST`] degrees from
+/// `zero`, a degree apart at most.
+fn finer(set: volar_io::polar::PolarSet, zero: f64) -> volar_io::polar::PolarSet {
+    let far = |a: f64| (a - zero).abs() > FINE_PAST;
+    let mut alpha = vec![set.alpha[0]];
+    for ends in set.alpha.windows(2) {
+        let (a, b) = (ends[0], ends[1]);
+        if far(a) || far(b) {
+            let parts = (b - a).ceil();
+            let between = (1..parts as usize).map(|k| a + (b - a) * k as f64 / parts);
+            alpha.extend(between);
+        }
+        alpha.push(b);
+    }
+    if alpha.len() == set.alpha.len() {
+        return set;
+    }
+    let rows: Vec<_> = alpha.iter().filter_map(|&a| set.at_alpha(a).ok()).collect();
+    volar_io::polar::PolarSet {
+        cl: rows.iter().map(|p| p.cl).collect(),
+        cd: rows.iter().map(|p| p.cd).collect(),
+        cm: rows.iter().map(|p| p.cm).collect(),
+        alpha,
+        ..set
     }
 }
 
@@ -478,13 +624,14 @@ pub fn residuals(
         .map(|(strip, ((&cl, &d), s))| {
             let Some(s) = s else { return Ok(0.0) };
             let alpha = s.curve.effective_alpha(cl, d).to_degrees();
+            let rows = &s.polar.alpha;
             let p = s
-                .polar
+                .turned
                 .at_alpha(alpha)
-                .map_err(|e| DecamberError::OutsidePolar {
+                .map_err(|_| DecamberError::OutsidePolar {
                     strip,
-                    alpha,
-                    range: (e.first, e.last),
+                    alpha: s.sees(cl, d).to_degrees(),
+                    range: (rows[0], rows[rows.len() - 1]),
                 })?;
             Ok(cl - p.cl)
         })
@@ -831,7 +978,7 @@ fn newton(
         for (a, &i) in active.iter().enumerate() {
             let sec = sections[i].as_ref().expect("active strips have a section");
             let alpha = sec.curve.effective_alpha(cl[i], delta[i]).to_degrees();
-            let dp = polar_slope(&sec.polar, alpha);
+            let dp = polar_slope(&sec.turned, alpha);
             let row = &mut jac[a * m..(a + 1) * m];
             for (x, &j) in row.iter_mut().zip(&active) {
                 *x = s[i][j];
@@ -1053,8 +1200,7 @@ impl PastStall {
         let mut count = 0;
         for (i, sec) in sections.iter().enumerate() {
             let Some(sec) = sec else { continue };
-            let past = sec.curve.effective_alpha(d.cl[i], d.delta[i]).to_degrees()
-                - stall_alpha(&sec.polar);
+            let past = sec.sees(d.cl[i], d.delta[i]).to_degrees() - stall_alpha(&sec.polar);
             if past > 0.0 {
                 count += 1;
                 if worst.is_none_or(|(w, _)| past > w + AS_FAR) {
@@ -1747,7 +1893,7 @@ pub fn state_derivative(
             .curve
             .effective_alpha(solution.cl[i], delta[i])
             .to_degrees();
-        let dp = polar_slope(&sec.polar, alpha);
+        let dp = polar_slope(&sec.turned, alpha);
         for (b, &j) in active.iter().enumerate() {
             let eye = if i == j { 1.0 } else { 0.0 };
             jac[a * m + b] = s[i][j] - dp * (s[i][j] / sec.curve.slope - eye);
@@ -1792,11 +1938,7 @@ pub fn stall_margins(sections: &[Option<StripSection>], solution: &Decambered) -
         .enumerate()
         .map(|(i, sec)| {
             sec.as_ref().map(|sec| {
-                stall_alpha(&sec.polar)
-                    - sec
-                        .curve
-                        .effective_alpha(solution.cl[i], solution.delta[i])
-                        .to_degrees()
+                stall_alpha(&sec.polar) - sec.sees(solution.cl[i], solution.delta[i]).to_degrees()
             })
         })
         .collect()
@@ -1836,10 +1978,7 @@ pub fn stall_listing(
         let _ = write!(out, " {:5} {:9.4} {cl:9.5}", i + 1, s.le.y);
         match (&sections[i], margins[i]) {
             (Some(sec), Some(m)) => {
-                let eff = sec
-                    .curve
-                    .effective_alpha(solution.cl[i], solution.delta[i])
-                    .to_degrees();
+                let eff = sec.sees(solution.cl[i], solution.delta[i]).to_degrees();
                 let _ = write!(
                     out,
                     " {:12.4} {:12.4} {:9.4}",

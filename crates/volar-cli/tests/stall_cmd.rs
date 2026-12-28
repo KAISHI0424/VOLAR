@@ -186,7 +186,7 @@ impl Want {
         let mut sum = 0.0;
         for (i, strip) in self.mesh.strips.iter().enumerate() {
             if let Some(s) = &self.sections[i] {
-                let sees = s.curve.effective_alpha(d.cl[i], d.delta[i]).to_degrees();
+                let sees = s.sees(d.cl[i], d.delta[i]).to_degrees();
                 sum += s.polar.at_alpha(sees).unwrap().cd * strip.chord * strip.width;
             }
         }
@@ -204,7 +204,7 @@ impl Want {
         for (i, strip) in self.mesh.strips.iter().enumerate() {
             let (mut cd, mut cm) = (self.induced(&d.cl, i), 0.0);
             if let Some(s) = &self.sections[i] {
-                let sees = s.curve.effective_alpha(d.cl[i], d.delta[i]).to_degrees();
+                let sees = s.sees(d.cl[i], d.delta[i]).to_degrees();
                 let at = s.polar.at_alpha(sees).unwrap();
                 (cd, cm) = (cd + at.cd, at.cm);
             }
@@ -713,26 +713,26 @@ fn the_options_set_the_state() {
 #[test]
 fn a_state_without_a_solution_keeps_its_row() {
     let dir = scratch("unsolved");
-    let (code, csv, err) = run(&dir, &["test.avl", "--alpha", "0,10,24,0"]);
+    let (code, csv, err) = run(&dir, &["test.avl", "--alpha", "0,10,28,0"]);
     assert_eq!(code, Some(1));
-    let want = library(&dir, &[0.0, 10.0, 24.0, 0.0], 0.0, 0.0, 0.0);
+    let want = library(&dir, &[0.0, 10.0, 28.0, 0.0], 0.0, 0.0, 0.0);
     let e = want.sweep.points[2].solution.as_ref().unwrap_err();
     let rows: Vec<&str> = csv.lines().skip(1).collect();
     assert_eq!(rows.len(), 4);
     let lattice = want.lift(&want.lattice[2]);
-    assert_eq!(rows[2], format!("24,,{lattice},,,,,\"{e}\""));
+    assert_eq!(rows[2], format!("28,,{lattice},,,,,\"{e}\""));
     assert!(rows[3].ends_with(",0,yes,"), "{}", rows[3]);
     assert!(
         err.ends_with("volar stall: 1 of 4 states did not solve\n"),
         "{err}"
     );
-    let (code, text, _) = run(&dir, &["test.avl", "--alpha", "0,10,24,0", "--json"]);
+    let (code, text, _) = run(&dir, &["test.avl", "--alpha", "0,10,28,0", "--json"]);
     assert_eq!(code, Some(1));
     let v: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
         v["points"][2],
         json!({
-            "alpha": 24.0,
+            "alpha": 28.0,
             "CL": null,
             "CL_lattice": lattice,
             "CDvis": null,
@@ -898,7 +898,7 @@ fn cells_from(csv: &str, name: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// T3010: with polars of the lattice sections' own slope, and none past stall,
+/// T3010: with polars of the lattice sections' own lift, and none past stall,
 /// `--damping`'s columns are `volar derivs`' `Clp` and controls' `Cl` within
 /// 0.1% at 0 deg, and 0.3% in sideslip with the controls at an angle. Past that
 /// AVL's near field has the downwash at a right angle to its wake along the x
@@ -909,9 +909,9 @@ fn the_damping_below_stall_is_the_derivatives() {
     let dir = scratch("damping");
     let mut line = "re,mach,alpha,cl,cd,cm\n".to_string();
     for deg in -30..=60_i32 {
-        // 2 pi a radian up to 50 deg, then a fall.
+        // A flat plate's 2 pi sin(alpha) up to 50 deg, then a fall.
         let a = f64::from(if deg > 50 { 100 - deg } else { deg });
-        let cl = 2.0 * std::f64::consts::PI * a.to_radians();
+        let cl = 2.0 * std::f64::consts::PI * a.to_radians().sin();
         line += &format!("1e6,0,{deg},{cl},0.01,0\n");
     }
     std::fs::write(dir.join("line.csv"), line).unwrap();
@@ -1081,13 +1081,13 @@ fn the_damping_past_stall_is_the_differences() {
 #[test]
 fn the_dampings_edges() {
     let dir = scratch("damping-edges");
-    let args = ["test.avl", "--alpha", "0,24,0", "--damping"];
+    let args = ["test.avl", "--alpha", "0,28,0", "--damping"];
     let (code, csv, _) = run(&dir, &args);
     assert_eq!(code, Some(1));
     let row = csv.lines().nth(2).unwrap();
     let start = row.find(",\"").unwrap();
     assert!(
-        row.starts_with("24,,") && row[..start].ends_with(",,,,,,,,"),
+        row.starts_with("28,,") && row[..start].ends_with(",,,,,,,,"),
         "{row}"
     );
     assert_eq!(row[..start].matches(',').count(), 11);
@@ -1174,7 +1174,7 @@ fn the_pitching_moment_below_stall_is_the_lattices() {
         let mut line = "re,mach,alpha,cl,cd,cm\n".to_string();
         for deg in -30..=60_i32 {
             let a = f64::from(if deg > 50 { 100 - deg } else { deg });
-            let cl = 2.0 * std::f64::consts::PI * a.to_radians();
+            let cl = 2.0 * std::f64::consts::PI * a.to_radians().sin();
             line += &format!("1e6,0,{deg},{cl},0,{cm}\n");
         }
         std::fs::write(dir.join(format!("{name}.csv")), line).unwrap();

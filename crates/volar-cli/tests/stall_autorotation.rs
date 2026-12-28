@@ -135,7 +135,7 @@ fn the_rates_are_the_functions() {
         // At 22 deg, reached in steps of a degree, the moment jumps.
         let alphas = match aileron {
             "0" => (14..=28).map(f64::from).collect(),
-            _ => vec![0.0, 8.0, 14.0, 17.0, 20.0, 23.0, 25.0, 28.0],
+            _ => vec![0.0, 8.0, 14.0, 17.0, 20.0, 23.0, 25.0, 28.0, 40.0],
         };
         let list: Vec<String> = alphas.iter().map(f64::to_string).collect();
         let list = list.join(",");
@@ -191,13 +191,17 @@ fn the_rates_are_the_functions() {
             })
             .map(|k| alphas[k])
             .fold(f64::MIN, f64::max);
-        // The aileron alone rolls the wing at any angle, but at 28 deg the
-        // roll has no end within the polar's range.
+        // The aileron alone rolls the wing at any angle.
         let from = alphas.iter().copied().find(|a| *a > calm);
-        assert_eq!(from.is_some(), aileron == "0");
+        let least = if aileron == "0" {
+            14.0..=20.0
+        } else {
+            0.0..=0.0
+        };
+        assert!(from.is_some());
         assert_eq!(v["autorotation_from"], json!(from));
         let on = from.map_or(String::new(), |a| {
-            assert!((14.0..=20.0).contains(&a), "{a}");
+            assert!(least.contains(&a), "{a}");
             format!(", and at every angle given from alpha {a:.4} deg on")
         });
         let line = format!(
@@ -263,28 +267,32 @@ fn the_empty_cells() {
     let kept: Vec<&str> = csv.lines().filter(|l| !l.contains(",0,60,")).collect();
     assert_eq!(kept.len() + 1, csv.lines().count());
     std::fs::write(dir.join("polar.csv"), kept.join("\n") + "\n").unwrap();
-    let args = ["wing.avl", "--alpha", "20,60,20", "--autorotation"];
+    let args = ["wing.avl", "--alpha", "22,60,22", "--autorotation"];
     let (code, csv, err) = stall(&dir, &args);
     assert_eq!(code, Some(1));
     let rows = cells(&csv, &COLUMNS);
     assert_eq!(rows[1], [""; 4], "{csv}");
-    assert_eq!([rows[0][0], rows[0][1], rows[2][2]], ["", "0", ""], "{csv}");
+    assert_eq!(
+        [rows[0][0], rows[0][1], rows[2][2]],
+        ["", "0.06", ""],
+        "{csv}"
+    );
     let v = json_of(&dir, &args);
     let points = &v["points"];
     assert_eq!(points[1]["autorotation"], Value::Null);
     let right = &points[0]["autorotation"]["right"];
     assert!(right["rate"].is_null() && right["Clp"].is_null() && right["moment"].is_null());
-    assert_eq!(right["from"], json!(0.0));
+    assert_eq!(right["from"], json!(0.06));
     let (to, why) = (
         right["to"].as_f64().unwrap(),
         right["message"].as_str().unwrap(),
     );
     assert!(
-        to > 0.0 && why.contains("outside its polar's range"),
+        to > 0.06 && why.contains("outside its polar's range"),
         "{why}"
     );
     let note = format!(
-        "volar stall: warning: no steady roll found at alpha 20 deg and at 1 more angle, where \
+        "volar stall: warning: no steady roll found at alpha 22 deg and at 1 more angle, where \
          the roll still drives itself at the search's end: past p'b/2V {to:.2}, {why}\n"
     );
     assert!(err.contains(&note), "{note}{err}");
