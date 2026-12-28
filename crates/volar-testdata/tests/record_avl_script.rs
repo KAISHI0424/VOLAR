@@ -3,11 +3,10 @@
 //! recordings are.
 #![cfg(target_os = "linux")]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
-use volar_testdata::{test_id, workspace_root};
+use volar_testdata::{test_id, workspace_root, write_program};
 
 /// Stands in for AVL: tells its process id, what it was started with and each
 /// line it reads, quits at `quit`, stops with code 2 at `fail`, and at the end
@@ -22,20 +21,15 @@ done
 while :; do sleep 0.05; done
 "#;
 
-fn program(path: &Path, text: &str) {
-    std::fs::write(path, text).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
 /// A folder with the stand-ins and `keys`.
 fn folder(name: &str, keys: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("volar-record-{}-{name}", test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("bin")).unwrap();
-    program(&dir.join("avl"), AVL);
+    write_program(&dir.join("avl"), AVL);
     // Like the real one, it stays beside the program it starts.
     let display = "#!/bin/sh\n[ \"$1\" = -a ] || exit 9\nshift\nDISPLAY=:77 \"$@\"\n";
-    program(&dir.join("bin/xvfb-run"), display);
+    write_program(&dir.join("bin/xvfb-run"), display);
     std::fs::write(dir.join("a.keys"), keys).unwrap();
     dir
 }

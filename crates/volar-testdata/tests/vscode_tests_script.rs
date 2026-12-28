@@ -3,10 +3,9 @@
 //! xvfb-run's place. Linux only, as the other tests that need python3.
 #![cfg(target_os = "linux")]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use volar_testdata::{doc_text, test_id, workspace_root};
+use volar_testdata::{doc_text, test_id, workspace_root, write_program};
 
 /// What the stand-in for `npx vscode-test` does: it notes its arguments and
 /// what it finds, and answers as mocha does. The set "main" has three tests,
@@ -32,8 +31,7 @@ fn folder(name: &str) -> PathBuf {
     let write = |path: &str, text: &str| {
         let path = dir.join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, text).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&path, text);
     };
     let script = std::fs::read_to_string(workspace_root().join("tools/vscode_tests.py")).unwrap();
     write("repo/tools/vscode_tests.py", &script);

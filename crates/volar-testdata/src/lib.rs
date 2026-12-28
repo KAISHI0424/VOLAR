@@ -141,6 +141,32 @@ pub fn test_id() -> String {
     LEFTOVERS.with(|l| l.id.clone())
 }
 
+/// Writes the script `text` to `path` as a program that can be started at once
+/// (T3479). `std::fs::write` can't: a program that another thread starts just
+/// then holds the open file until it runs, and "Text file busy" is the answer
+/// to whoever starts the script meanwhile. Here a shell of its own writes it,
+/// so this process never has the file open.
+///
+/// # Panics
+/// If the file can't be written.
+#[cfg(unix)]
+pub fn write_program(path: &std::path::Path, text: &str) {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut shell = Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("a shell");
+    // Taken out of the shell: its end closes the pipe.
+    let mut pipe = shell.stdin.take().expect("its input");
+    pipe.write_all(text.as_bytes()).expect("the script");
+    drop(pipe);
+    let status = shell.wait().expect("the shell's end");
+    assert!(status.success(), "{} can't be written", path.display());
+}
+
 thread_local! {
     static LEFTOVERS: Leftovers = Leftovers::new();
 }

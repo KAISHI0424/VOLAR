@@ -3,10 +3,9 @@
 //! only, as the other tests that need python3.
 #![cfg(target_os = "linux")]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use volar_testdata::{test_id, workspace_root};
+use volar_testdata::{test_id, workspace_root, write_program};
 
 /// A folder with a crate per program: `(name, shell commands)`.
 fn folder(name: &str, programs: &[(&str, &str)]) -> PathBuf {
@@ -16,8 +15,7 @@ fn folder(name: &str, programs: &[(&str, &str)]) -> PathBuf {
         let home = dir.join(test);
         std::fs::create_dir_all(&home).unwrap();
         let program = home.join("program");
-        std::fs::write(&program, format!("#!/bin/sh\n{commands}\n")).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&program, &format!("#!/bin/sh\n{commands}\n"));
         messages += &artifact(&home, "test", true, Some(&program));
         // Cargo names libraries and examples too: neither is a test.
         messages += &artifact(&home, "example", false, Some(&program));

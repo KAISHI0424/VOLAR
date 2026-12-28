@@ -110,7 +110,6 @@ fn the_requests_that_run_the_program_are_known() {
 #[cfg(unix)]
 mod with_scripts {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 
@@ -120,8 +119,7 @@ mod with_scripts {
     /// `body` as a shell script `volar.sh` in `dir`.
     fn script(dir: &Path, body: &str) -> PathBuf {
         let file = dir.join("volar.sh");
-        std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        volar_testdata::write_program(&file, &format!("#!/bin/sh\n{body}\n"));
         file
     }
 
