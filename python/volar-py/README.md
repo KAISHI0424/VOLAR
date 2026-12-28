@@ -98,7 +98,10 @@ angles in radians: `CL`, the lattice's own `CL_lattice` and the profile drag
 stall starts. An angle without a solution has NaN and its reason in `message`.
 `karman_tsien=True` and `kappa=` are for polars measured at Mach 0, and
 `damping=True` adds the roll damping `Clp` and each control's rolling moment
-per degree, `Cl_d(NAME)`, per angle.
+per degree, `Cl_d(NAME)`, per angle. `autorotation=True` adds the steady roll
+rate p'b/2V that a dropped wing settles at past stall, `p'b/2V_right` and
+`p'b/2V_left`, and the rate from which such a roll drives itself, `from_right`
+and `from_left`, NaN where every roll dies out.
 
 When a run case can't be trimmed, AVL's reason (`Cannot trim.  Alpha too
 large.  a = ...` or `Trim convergence failed`) comes back like this:
@@ -342,7 +345,8 @@ coefficient `CL` of the strips held to their polars, the lattice's own
 controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's,
 and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
 `trim_with_polars=True` trims the run case with the polars here as well, and
-`damping=True` adds `volar stall --damping`'s columns `Clp` and `Cl_d(NAME)`.
+`damping=True` adds `volar stall --damping`'s columns `Clp` and `Cl_d(NAME)`,
+`autorotation=True` those of `--autorotation`.
 With several deflections of one control, `controls={"flap": [0, 10, 20]}`, each
 row is a deflection: the largest lift `CLmax` and its angle `alpha_CLmax`, the
 angle `alpha_stall` where stall starts and the `strip` it starts on, as `volar

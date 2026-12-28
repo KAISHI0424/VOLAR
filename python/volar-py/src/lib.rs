@@ -26,6 +26,7 @@ use volar_aero::exec::{
 };
 use volar_aero::polar::{PolarSolveError, StripClamps, solve_with_span_polars_clamps};
 use volar_aero::{ForceOptions, NearField};
+use volar_cli::stall_table::RollWanted;
 use volar_cli::strip_polars::{
     PolarTrimError, Polars, ReRange, add_drag_sources_json, add_state_json, case_reynolds,
     clamp_note, exec_with_side_polars, polar_loads, read_polars, read_polars_with_flaps,
@@ -898,7 +899,13 @@ impl Prepared {
     /// stability axis and each control's rolling moment per degree,
     /// `Cl_d(NAME)`, NaN without a solution; a control with a flap table has
     /// none, and a UserWarning says so.
-    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false))]
+    /// `autorotation=True` adds the steady roll rate p'b/2V that a dropped
+    /// wing settles at, quasi-steady, with the right wing dropped,
+    /// `p'b/2V_right`, and the left, `p'b/2V_left`, and the rates from which
+    /// the roll drives itself, `from_right` and `from_left`; NaN where every
+    /// roll dies out. A roll whose steady rate was not found has only the
+    /// second, and a UserWarning says why.
+    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false, autorotation = false))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
         &self,
@@ -911,6 +918,7 @@ impl Prepared {
         karman_tsien: bool,
         kappa: Option<f64>,
         damping: bool,
+        autorotation: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
         let args = SideArgs::new(Some(polars.clone()), karman_tsien, (kappa, None), None)?;
         if self.prepared.force_options() != ForceOptions::default() {
@@ -930,8 +938,12 @@ impl Prepared {
             twisted = RustPrepared::clone(&self.prepared).twisted(&self.deldes);
             &twisted
         };
+        let wanted = RollWanted {
+            damping,
+            autorotation,
+        };
         let (table, critical) = stall_table(
-            py, m, prep, self.case, &point, &alphas, &polars, &args, damping,
+            py, m, prep, self.case, &point, &alphas, &polars, &args, wanted,
         )?;
         let d = stall_dict(py, &table)?;
         roll_items(py, &d, &table)?;
@@ -1351,7 +1363,7 @@ fn stall_table(
     alphas: &[f64],
     side: &std::path::Path,
     args: &SideArgs,
-    damping: bool,
+    wanted: RollWanted,
 ) -> PyResult<(
     volar_cli::stall_table::StallTable,
     Option<serde_json::Value>,
@@ -1371,17 +1383,17 @@ fn stall_table(
                 &reynolds,
                 point,
                 alphas,
-                volar_cli::stall_table::RollWanted {
-                    damping,
-                    autorotation: false,
-                },
+                wanted,
             )
         })
         .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
-    for note in [table.clamp_note(), table.roll_note()]
-        .into_iter()
-        .flatten()
-    {
+    let degrees: Vec<f64> = alphas.iter().map(|a| a.to_degrees()).collect();
+    let notes = [
+        table.clamp_note(),
+        table.roll_note(),
+        table.spin_note(&degrees),
+    ];
+    for note in notes.into_iter().flatten() {
         warn(py, format!("{head}: {note}"))?;
     }
     if !args.karman_tsien {
@@ -1440,7 +1452,7 @@ fn stall_deflections<'py>(
                 &reynolds,
                 &point,
                 &radians,
-                volar_cli::stall_table::RollWanted::default(),
+                RollWanted::default(),
             )
         })
     });
@@ -1474,25 +1486,38 @@ fn stall_deflections<'py>(
     Ok(d)
 }
 
-/// With `damping`, the arrays `Clp` and `Cl_d(NAME)` per control in `d`: NaN
-/// for a state without them.
+/// With `damping`, the arrays `Clp` and `Cl_d(NAME)` per control in `d`, and
+/// with `autorotation` the rates of [`AUTOROTATION`]: NaN for a state without
+/// them.
 fn roll_items(
     py: Python<'_>,
     d: &Bound<'_, PyDict>,
     table: &volar_cli::stall_table::StallTable,
 ) -> PyResult<()> {
     use numpy::PyArray1;
-    use volar_cli::stall_table::{DAMPING, RollDerivatives, control_column};
-    let Some(roll) = &table.roll else {
-        return Ok(());
-    };
-    let column = |of: &dyn Fn(&RollDerivatives) -> f64| {
-        let cell = |s: &Option<RollDerivatives>| s.as_ref().map_or(f64::NAN, of);
-        PyArray1::from_vec(py, roll.states.iter().map(cell).collect())
-    };
-    d.set_item(DAMPING, column(&|s| s.clp))?;
-    for (i, name) in roll.names.iter().enumerate() {
-        d.set_item(control_column(name), column(&|s| s.controls[i]))?;
+    use volar_cli::stall_table::{AUTOROTATION, DAMPING, RollDerivatives, control_column};
+    if let Some(roll) = &table.roll {
+        let column = |of: &dyn Fn(&RollDerivatives) -> f64| {
+            let cell = |s: &Option<RollDerivatives>| s.as_ref().map_or(f64::NAN, of);
+            PyArray1::from_vec(py, roll.states.iter().map(cell).collect())
+        };
+        d.set_item(DAMPING, column(&|s| s.clp))?;
+        for (i, name) in roll.names.iter().enumerate() {
+            d.set_item(control_column(name), column(&|s| s.controls[i]))?;
+        }
+    }
+    if let Some(spins) = &table.spins {
+        for (i, name) in AUTOROTATION.split(',').enumerate() {
+            let cells = spins.iter().map(|sides| {
+                let search = &sides.as_ref()?[i / 2];
+                match i % 2 {
+                    0 => search.found.as_ref().map(|a| a.rate),
+                    _ => search.driven_from,
+                }
+            });
+            let cells: Vec<f64> = cells.map(|x| x.unwrap_or(f64::NAN)).collect();
+            d.set_item(name, PyArray1::from_vec(py, cells))?;
+        }
     }
     Ok(())
 }
@@ -3061,7 +3086,10 @@ fn strip_polars<'py>(
 /// their critical Mach number are named in a UserWarning only, as those read
 /// past a table's edge are. `damping=True` adds `volar stall --damping`'s
 /// columns: the roll damping `Clp` and each control's rolling moment per
-/// degree, `Cl_d(NAME)`. With a list of deflections for one of `controls`,
+/// degree, `Cl_d(NAME)`, and `autorotation=True` those of `volar stall
+/// --autorotation`: the steady roll rate that a dropped wing settles at,
+/// `p'b/2V_right` and `p'b/2V_left`, and the one from which the roll drives
+/// itself, `from_right` and `from_left`. With a list of deflections for one of `controls`,
 /// the dict has a row per deflection instead, as `volar stall --control
 /// NAME=A,B,...` prints it: the deflections under the control's name,
 /// `CLmax` and its angle `alpha_CLmax`, the angle `alpha_stall` where stall
@@ -3072,7 +3100,7 @@ fn strip_polars<'py>(
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, damping = false))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, damping = false, autorotation = false))]
 fn stall_polar<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -3087,6 +3115,7 @@ fn stall_polar<'py>(
     kappa: Option<f64>,
     trim_with_polars: bool,
     damping: bool,
+    autorotation: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::strip_polars::{no_side_file, session, stall_state};
@@ -3106,9 +3135,10 @@ fn stall_polar<'py>(
             "{other}: only one control may have several deflections, and {first} has them"
         )));
     }
-    if let (Some((name, list)), true) = (varied, damping) {
+    if let (Some((name, list)), true) = (varied, damping || autorotation) {
+        let what = if damping { "damping" } else { "autorotation" };
         return Err(PyValueError::new_err(format!(
-            "damping needs one deflection of {name}: the table over {} has no column for it",
+            "{what} needs one deflection of {name}: the table over {} has no column for it",
             list.len()
         )));
     }
@@ -3208,8 +3238,12 @@ fn stall_polar<'py>(
         );
     }
     let radians: Vec<f64> = degrees.iter().map(|a| a.to_radians()).collect();
+    let wanted = RollWanted {
+        damping,
+        autorotation,
+    };
     let (table, _) = stall_table(
-        py, m, &prepared, case, &point, &radians, &side, &args, damping,
+        py, m, &prepared, case, &point, &radians, &side, &args, wanted,
     )?;
     let points = &table.sweep.points;
     let d = PyDict::new(py);

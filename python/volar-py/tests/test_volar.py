@@ -7043,6 +7043,62 @@ def test_roll_damping_past_stall(tmp_path, monkeypatch):
     assert "no Cl_d(flap) column" in said[-1] and "Cl_d(flap)" not in got and "Clp" in got
 
 
+def test_autorotation_past_stall(tmp_path, monkeypatch):
+    """T3402: `autorotation=True` of `volar.stall_polar` and `Prepared.stall`:
+    every cell of `volar stall --autorotation`'s columns and the JSON's rates,
+    NaN where there is none, no key without it, the command's warning and its
+    refusals."""
+    import numpy as np
+
+    monkeypatch.chdir(ROOT / "tests/data/dropped-wing")
+    names = ["p'b/2V_right", "from_right", "p'b/2V_left", "from_left"]
+    degrees = [0.0, 20.0, 25.0, 28.0]
+    args = ["wing.avl", "--alpha=0,20,25,28", "--autorotation"]
+    rows, _, _ = stall_csv(*args)
+    printed = subprocess.check_output([VOLAR, "stall", *args, "--json", "-q"], text=True)
+    points = json.loads(printed)["points"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = volar.stall_polar("wing.avl", degrees, autorotation=True)
+        plain = volar.stall_polar("wing.avl", degrees)
+        both = volar.stall_polar("wing.avl", 25, damping=True, autorotation=True)
+        setup = volar.load("wing.avl").prepare(1)
+        radians = [math.radians(a) for a in degrees]
+        whole = setup.stall(radians, polars="wing.polars", autorotation=True)
+        without = setup.stall(radians, polars="wing.polars")
+    assert list(got) == list(rows[0]) and list(got)[7:11] == names
+    assert list(both)[7:13] == ["Clp", "Cl_d(aileron)", *names]
+    assert [n for n in got if n not in names] == list(plain)
+    assert [n for n in whole if n not in names] == list(without)
+    for i, name in enumerate(names):
+        want = [float(r[name] or "nan") for r in rows]
+        side, key = ["right", "left"][i // 2], ["rate", "from"][i % 2]
+        wanted = [p["autorotation"][side][key] for p in points]
+        assert [None if math.isnan(x) else x for x in want] == wanted, name
+        assert np.array_equal(got[name], want, equal_nan=True), name
+        assert np.array_equal(whole[name], want, equal_nan=True), name
+        assert np.isnan(want).tolist() == [True, False, False, False], name
+    assert got[names[0]][3] > 0.3 and got[names[2]][3] < -0.3
+
+    for name in ["wing.avl", "wing.run", "wing.polars"]:
+        shutil.copy(name, tmp_path)
+    kept = pathlib.Path("polar.csv").read_text().splitlines()
+    (tmp_path / "polar.csv").write_text("\n".join(l for l in kept if ",0,60," not in l) + "\n")
+    monkeypatch.chdir(tmp_path)
+    rows, notes, _ = stall_csv("wing.avl", "--alpha=20", "--autorotation")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        got = volar.stall_polar("wing.avl", 20, autorotation=True)
+    said = [str(w.message) for w in caught]
+    assert said == [f"run case 1 of wing.avl: {n}" for n in notes]
+    assert "no steady roll found at alpha 20 deg" in said[-1]
+    assert np.isnan(got[names[0]][0]) and got["from_right"][0] == 0
+    with pytest.raises(ValueError) as e:
+        volar.stall_polar("wing.avl", 20, controls={"aileron": [0, 1]}, autorotation=True)
+    want = "autorotation needs one deflection of aileron: the table over 2 has no column for it"
+    assert str(e.value) == want
+
+
 def test_design_variables_of_stall_and_strip_polars(tmp_path, monkeypatch):
     """T2984: `designs=` of `volar.stall_polar` and `volar.strip_polars` is the
     programs' `--design`, in the trim and at every angle; a name the model
