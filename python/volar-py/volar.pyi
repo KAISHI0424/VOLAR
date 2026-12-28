@@ -2192,6 +2192,25 @@ def stall_polar(
     cg: Optional[float] = None,
     extend_polars: bool = False,
 ) -> dict[str, Any]: ...
+# With several places of the center of gravity: a row for each, under `X_cg`.
+@overload
+def stall_polar(
+    path: _Path,
+    alpha: Union[float, Sequence[float], _Floats],
+    case: int = 1,
+    *,
+    polars: Optional[_Path] = None,
+    mach: Optional[float] = None,
+    beta: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+    trim_with_polars: bool = False,
+    cm_zero: Optional[str] = None,
+    cg: Union[Sequence[float], _Floats],
+    extend_polars: bool = False,
+) -> dict[str, Any]: ...
 @overload
 def modes(
     path: _Path,

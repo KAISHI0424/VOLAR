@@ -7433,6 +7433,62 @@ def test_stall_with_the_moment_held_by_a_flap_table(tmp_path, monkeypatch):
     assert none["message"][0].startswith("no deflection of its flap table, 0 to 20 deg, holds the")
 
 
+def test_stall_over_places_of_the_center_of_gravity(tmp_path, monkeypatch):
+    """T3465: `volar.stall_polar(cg=[...])` gives every cell of `volar stall
+    --cg LIST`, and each row the numbers at that place alone."""
+    import numpy as np
+
+    polars = ROOT / "tests" / "data" / "polars"
+    for f in [*RUNS.glob("*.dat"), RUNS / "test.avl", *polars.iterdir()]:
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    monkeypatch.chdir(tmp_path)
+    degrees, places = [0.0, 6.0, 9.0, 12.0, 15.0], [0.2, 0.35, 0.5]
+    alpha = "--alpha=" + ",".join(f"{a:g}" for a in degrees)
+    names = ["X_cg", "CLmax", "alpha_CLmax", "alpha_stall", "strip", "failed"]
+
+    def cells(rows):
+        return [[float(r[n] or "nan") for n in names] for r in rows]
+
+    for more, given in [
+        ([], {}),
+        (["--cm-zero=elevator", "--mach=0.2"], {"cm_zero": "elevator", "mach": 0.2}),
+        (["--control=flap=5", "--beta=2"], {"controls": {"flap": 5}, "beta": 2.0}),
+    ]:
+        rows, _, _ = stall_csv(
+            "test.avl", alpha, "--polars=stall.polars", "--cg=0.2,0.35,0.5", *more
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            kw = {"polars": "stall.polars", **given}
+            got = volar.stall_polar("test.avl", degrees, cg=np.array(places), **kw)
+            alone = [volar.stall_polar("test.avl", degrees, cg=x, **kw) for x in places]
+        assert list(got) == [*names, "message"]
+        assert np.array([got[n] for n in names]).T.tolist() == cells(rows)
+        assert got["message"] == [None] * 3 == [r["message"] or None for r in rows]
+        assert got["CLmax"].tolist() == [a["CL"].max() for a in alone]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        # No finite deflection balances the weight that far away.
+        far = volar.stall_polar("test.avl", degrees, polars="stall.polars", cg=[1e160, 0.35])
+        assert np.isnan(far["CLmax"][0]) and np.isnan(far["failed"][0])
+        assert far["message"] == ["run case 1 of test.run: Trim convergence failed", None]
+        near = volar.stall_polar("test.avl", degrees, polars="stall.polars", cg=0.35)
+        assert far["CLmax"][1] == near["CL"].max()
+    for given, why in [
+        ({"cg": [1e160, 1e161]}, "run case 1 of test.run: Trim convergence failed"),
+        ({"cg": []}, "the list of places cg is empty"),
+        ({"cg": [0.2, math.nan]}, "cg must be finite"),
+        ({"cg": places, "damping": True}, "damping needs one cg: the table over 3 places has no column for it"),
+        ({"cg": places, "autorotation": True}, "autorotation needs one cg: the table over 3 places has no column for it"),
+        (
+            {"cg": places, "controls": {"flap": [0, 5]}},
+            "only one of cg and controls may have several values: cg has 3, and flap has 2",
+        ),
+    ]:
+        with pytest.raises(ValueError, match=f"^{re.escape(why)}$"):
+            volar.stall_polar("test.avl", degrees, polars="stall.polars", **given)
+
+
 def test_stall_with_the_polars_carried_on(tmp_path, monkeypatch):
     """T3462: `extend_polars=True` gives the cells of `volar stall
     --extend-polars`, says what is made up, and refuses polars that all end

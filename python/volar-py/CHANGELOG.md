@@ -56,7 +56,8 @@ New options:
   the angle from which on there is one (`autorotation_from`).
 - `volar.stall_polar` and `Prepared.stall`: `cm_zero="elevator"` holds the
   pitching moment at zero at every angle and gives the control's deflections;
-  `cg=` of `volar.stall_polar` puts the center of gravity at another x.
+  `cg=` of `volar.stall_polar` puts the center of gravity at another x, and
+  a list of places gives a row for each.
 - `volar.stall_polar` and `Prepared.stall`: `extend_polars=True` carries polars
   that end past stall on to 90 degrees, for angles past their last row.
 - `volar.stall_polar`: the pitching moment past stall, and the largest lift at
