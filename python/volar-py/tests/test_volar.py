@@ -2573,8 +2573,10 @@ def test_check_stub_follows_the_schema():
     lists = {"controls", "designs_used", "airfoils", "limits"}
     assert req == {"file", "status"}
     assert req | opt == (set(loaded["properties"]) - lists) | set(error["properties"])
+    warning = defs["warning"]
+    assert dicts["_CheckWarning"][:2] == (set(warning["required"]), {"likely"})
+    assert set(warning["properties"]) == set(warning["required"]) | {"likely"}
     for item, stub in [
-        (defs["warning"], "_FileWarning"),
         (error["properties"]["error"], "_FileError"),
         (loaded["properties"]["wake_cores"]["items"], "_WakeCore"),
         (loaded["properties"]["no_wake_lag"], "_NoWakeLagPairs"),
@@ -2586,6 +2588,48 @@ def test_check_stub_follows_the_schema():
     run = loaded["properties"]["run"]
     assert dicts["_CheckRun"][:2] == (set(run["required"]), {"error"})
     assert set(run["properties"]) == set(run["required"]) | {"error"}
+
+
+def test_check_names_the_likely_files(tmp_path, monkeypatch):
+    """A script mends a model copied without its folder: each missing file that
+    is there in another one has the name to write as `likely`, as the program's
+    `--json` has it; one that is nowhere has none."""
+    monkeypatch.chdir(tmp_path)
+    shapes = tmp_path / "my shapes"
+    shapes.mkdir()
+    text = (RUNS / "supra.avl").read_text()
+    names = {"ag40d.dat", "ag41d.dat", "ag42d.dat", "fuseSupra.dat"}
+    for name in names:
+        shutil.copy(RUNS / name, shapes / name)
+    model = tmp_path / "supra.avl"
+    model.write_text(text)
+
+    def cli(name):
+        return json.loads(subprocess.run([VOLAR, "check", "--json", name], capture_output=True).stdout)
+
+    got = volar.check("supra.avl")
+    assert got == cli("supra.avl")
+    missing = [w for w in got["warnings"] if "; tried " in w["message"]]
+    likely = [w["likely"] for w in missing if "likely" in w]
+    assert set(likely) == {f"my shapes/{name}" for name in names} and len(likely) == 6
+    # ag43d.dat is nowhere.
+    left = [w["message"] for w in missing if "likely" not in w]
+    assert len(left) == 2 and all("ag43d.dat" in m for m in left), left
+
+    lines = text.splitlines()
+    for line, name in ((k, n.strip()) for k, n in enumerate(lines)):
+        if f"my shapes/{name}" in likely:
+            lines[line] = f'"my shapes/{name}"'
+    model.write_text("\n".join(lines) + "\n")
+    mended = volar.check("supra.avl")["warnings"]
+    assert [w["message"] for w in mended if "; tried " in w["message"]] == left
+
+    pathlib.Path("s.toml").write_text(
+        '[sweep]\nmodel = "x/supra.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n[output]\ncolumns = ["CL"]\n'
+    )
+    sweep = volar.check_sweep("s.toml")
+    assert sweep["error"]["likely"] == "supra.avl" and sweep["errors"] == [sweep["error"]]
+    assert sweep["error"] == cli("s.toml")["error"]
 
 
 def test_mass_equals_the_cli(tmp_path, monkeypatch):
@@ -2891,7 +2935,9 @@ def test_check_sweep_stub_keys(tmp_path):
     bad.write_text("[sweep]\nnope = 1\n")
     refused = volar.check_sweep(bad)
     assert set(refused) == keys("_CheckSweepBase")
-    assert set(refused["error"]) == keys("_CheckError")
+    assert set(refused["error"]) == keys("_CheckErrorBase")
+    # Only with a missing file that is there in another folder.
+    assert keys("_CheckError") == {"likely"}
 
 
 def test_sweep_points_stub_keys(tmp_path):
@@ -4591,7 +4637,9 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     ]:
         item = one_object(schema["properties"][key])
         req, opt, _ = dicts[stub]
-        assert req == set(item["required"]) == set(item["properties"]) and not opt, (key, stub)
+        # Only a refusal has a key that is not always there: a missing file's.
+        assert opt == ({"likely"} if stub == "_CheckError" else set()), (key, stub)
+        assert req == set(item["required"]) == set(item["properties"]) - opt, (key, stub)
 
     def fits(value, stub):
         req, opt, _ = dicts[stub]

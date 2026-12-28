@@ -95,6 +95,8 @@ New options:
 - `volar.check_sweep` and `volar.sweep_points` have `left_out` when the base run
   case has no line for a value that the `.avl` file gives, such as `X_cg`, and
   `idle_fast` when `fast = true` changes nothing in the sweep.
+- `volar.check` and `volar.check_sweep` give `likely` with a missing file that is
+  there in another folder: the name to write instead.
 - `volar.check_sweep` tells every line that a sweep refuses, not only the
   first, and which files, run case and modes it uses.
 - Sweep files take the center of gravity as parameters: `X_cg`, `Y_cg` and

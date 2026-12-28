@@ -654,9 +654,13 @@ class _DroppedTrim(TypedDict):
     path: str
     message: str
 
-class _CheckError(TypedDict):
+class _CheckErrorBase(TypedDict):
     line: Optional[int]
     message: str
+
+class _CheckError(_CheckErrorBase, total=False):
+    # The file that is likely meant, where the one named is missing.
+    likely: str
 
 class _MachWarning(TypedDict):
     point: int
@@ -669,6 +673,10 @@ class _Columns(Protocol):
 class _FileWarning(TypedDict):
     line: int
     message: str
+
+class _CheckWarning(_FileWarning, total=False):
+    # The file that is likely meant, where the one named is missing.
+    likely: str
 
 class _FileError(TypedDict):
     line: Optional[int]
@@ -699,12 +707,12 @@ class _LeftOut(TypedDict):
 class _CheckRunBase(TypedDict):
     file: str
     cases: int
-    warnings: list[_FileWarning]
+    warnings: list[_CheckWarning]
     left_out: list[_LeftOut]
 
 class _CheckRun(_CheckRunBase, total=False):
     # Only when AVL reads no run case from the file.
-    error: _FileWarning
+    error: _CheckWarning
 
 class _CheckBase(TypedDict):
     file: str
@@ -715,7 +723,7 @@ class _Check(_CheckBase, total=False):
     error: _FileError
     # For every file that loads.
     latin1: bool
-    warnings: list[_FileWarning]
+    warnings: list[_CheckWarning]
     surfaces: int
     bodies: int
     summary: dict[str, Optional[float]]

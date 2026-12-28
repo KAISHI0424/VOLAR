@@ -3782,7 +3782,8 @@ fn left_out_item(
 /// prints them: a dict with `file` (the path as given), `status` ("loaded",
 /// or "error" with `error`, a dict with `line`, `column` and `message`), and
 /// for a file that loads `latin1`, `warnings` (a dict with `line` and
-/// `message` each), the counts `surfaces` and `bodies` (images included) and
+/// `message` each, and with `likely`, the file that is likely meant, for an
+/// airfoil or body file that is missing but there in another folder), the counts `surfaces` and `bodies` (images included) and
 /// `summary` (AVL's own after LOAD). Only when they apply: `empty_surfaces`
 /// (the names of the surfaces without vortex elements, whose loads are all
 /// 0), `idle_controls` (the names of the controls on such surfaces alone,
@@ -3842,7 +3843,8 @@ fn mass<'py>(
 /// prints them: a dict with `file` (the path as given), `status` ("ok" or
 /// "error"), `points` (the point count; None when refused), `error`
 /// (None, or a dict with `line`, from the message's "line N: " or None,
-/// and `message`, the rest), `errors` (`error`, and then every other
+/// and `message`, the rest, and with `likely`, the file that is likely meant,
+/// where a missing one is there in another folder), `errors` (`error`, and then every other
 /// refused parameter and derived table, in the same form; empty when the
 /// checks pass), `mach_warnings` (a dict with `point` and
 /// `message` for each point whose Mach value lies outside 0 <= Mach < 1)
@@ -3881,6 +3883,9 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
                 e.set_item("line", py.None())?;
                 e.set_item("message", &message)?;
             }
+        }
+        if let Some(likely) = volar_io::text::likely_in(&message) {
+            e.set_item("likely", likely)?;
         }
         Ok(e)
     };

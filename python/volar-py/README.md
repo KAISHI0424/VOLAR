@@ -460,6 +460,8 @@ the wing's wake, where the downwash depends on the mesh. Each item names the two
 surfaces (`upstream`, `downstream`) and the numbers of the `CORE` line that
 keeps them apart (`core`). `run` tells of the `.run` file beside the model,
 such as a run case without an `X_cg` line, which flies about x = 0 (`left_out`).
+A warning about a missing airfoil or body file has `likely` where the file is there
+in another folder: its name from the model's folder, such as `foils/sd7037.dat`.
 
 The functions that solve don't repeat what it says of the file: a line AVL
 ignores, or a surface that has no vortex elements (`Nchordwise` below 1) and so
