@@ -7,11 +7,12 @@ use std::path::{Component, Path, PathBuf};
 use lsp_types::Range;
 use serde_json::{Value, json};
 use volar_io::avl::AvlFile;
+use volar_io::case::companion_path;
 
 use crate::document::offset;
 use crate::links::avl_names;
 use crate::same_path;
-use crate::side_file::side_names;
+use crate::side_file::{TITLE, side_names};
 
 /// The request's name.
 pub const METHOD: &str = "volar/renamedNames";
@@ -88,6 +89,23 @@ fn names_in(dir: &Path) -> usize {
     dir.components().filter(name).count()
 }
 
+/// The edit of the first line of the `.polars` file `file` where it still is
+/// as [`start_text`](crate::side_file::start_text) began it, with the name of
+/// its model that is one of the renamed `files` (T3516).
+fn title(text: &str, file: &Path, files: &[(PathBuf, PathBuf)]) -> Option<Value> {
+    let head = text.lines().next()?.strip_prefix(TITLE)?;
+    let new = files.iter().find_map(|(from, to)| {
+        let old = from.file_name()?.to_str()?;
+        let own = same_path(&companion_path(from, "polars"), file);
+        (own && head.starts_with(&format!("{old}, "))).then_some((old, to.file_name()?))
+    });
+    let (old, new) = new?;
+    let units = |s: &str| s.encode_utf16().count();
+    let from = units(TITLE);
+    let new = new.to_str().filter(|n| *n != old)?;
+    Some(json!({"line": 0, "from": from, "to": from + units(old), "text": new}))
+}
+
 /// What the document `names` of the file `file` says once the `files`
 /// (`from`, `to`; files or folders) are renamed: `edits`, each a `line`, its
 /// characters `from` and `to` (UTF-16) and the new name's `text`, and `kept`,
@@ -101,6 +119,9 @@ pub fn renamed_names(names: &Names, file: &Path, files: &[(PathBuf, PathBuf)]) -
     let (dir, later) = (dir.unwrap_or(Path::new("")), later.parent());
     let later = later.unwrap_or(Path::new(""));
     let (mut edits, mut kept) = (Vec::new(), Vec::new());
+    if let Names::Polars(text, _) = names {
+        edits.extend(title(text, file, files));
+    }
     for (i, (name, range)) in names.of(text).into_iter().enumerate() {
         let old = plain(&dir.join(&name));
         let new = now(&old, files);

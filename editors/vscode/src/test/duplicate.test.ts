@@ -72,6 +72,15 @@ suite("Duplicate Model", () => {
       assert.deepStrictEqual(states[1], states[0]);
     }
 
+    // T3516: the title of a started polars file is the copy's own; the rest stays.
+    if (api?.client !== undefined) {
+      const title = (name: string) => `# Section polars of ${name}, a line per section: SURFACE, SECTION, POLAR\r\n`;
+      const rest = bytes("test.polars").toString("utf8");
+      fs.writeFileSync(path.join(dir, "test.polars"), title("test.avl") + rest);
+      await duplicate("titled");
+      assert.strictEqual(bytes("titled.polars").toString("utf8"), title("titled.avl") + rest);
+    }
+
     // A name that is taken, and one that is taken while the box is open: nothing is left behind.
     const after = files();
     assert.strictEqual(await duplicate("wing"), undefined);

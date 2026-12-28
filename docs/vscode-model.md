@@ -216,7 +216,8 @@ folders: `[{"from": URI, "to": URI}]`. It answers how the document names its
 airfoil, body or polar files afterwards, also when it moves itself:
 `{"edits": [{"line", "from", "to", "text"}], "kept": [{"line", "name", "now"}]}`,
 lines and characters from 0, with `kept` the names that stay because `now` would
-be read as another name on that line. Nothing is written.
+be read as another name on that line. The model's name in the first line of a
+`.polars` file that `volar/polarsFile` started is among the edits (T3516). Nothing is written.
 
 `volar/stlFacts` (T2970) takes `textDocument` (an `.avl` file on disk) and
 optionally `flatThickness` (the setting `volar.stlFlatThickness`; 0 leaves

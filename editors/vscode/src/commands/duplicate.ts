@@ -6,12 +6,16 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
-import { duplicates, proposedName } from "./duplicate-names";
+import type { LanguageClient } from "vscode-languageclient/node";
+
+import { titled } from "./renamed-names";
+import type { RenamedNames } from "./renamed-names";
+import { duplicates, proposedName, type Copy } from "./duplicate-names";
 
 export const DUPLICATE_COMMAND = "volar.duplicateModel";
 
 /** Asks for the copy's name, writes it with its files (never over one) and opens it; the copy, or undefined when there is none. */
-export async function duplicateModel(avl: vscode.Uri): Promise<vscode.Uri | undefined> {
+export async function duplicateModel(avl: vscode.Uri, client?: LanguageClient): Promise<vscode.Uri | undefined> {
   const windows = process.platform === "win32";
   const namesNow = () => fs.readdirSync(path.dirname(avl.fsPath));
   const same = (d: vscode.TextDocument) => d.uri.toString() === avl.toString();
@@ -48,6 +52,30 @@ export async function duplicateModel(avl: vscode.Uri): Promise<vscode.Uri | unde
     return undefined;
   }
   const copy = vscode.Uri.file(copies[0].to);
+  const polars = copies.find(({ to }) => to.endsWith(".polars"));
+  if (polars !== undefined) {
+    await nameTitle(client, copies[0], polars);
+  }
   await vscode.window.showTextDocument(copy);
   return copy;
+}
+
+/** T3516: the first line that "New Section Polars File" wrote names the model: the copy's `polars` file gets the name of the copied `model`. */
+async function nameTitle(client: LanguageClient | undefined, model: Copy, polars: Copy): Promise<void> {
+  const uri = (file: string) => vscode.Uri.file(file).toString();
+  try {
+    const text = await fs.promises.readFile(polars.to, "utf8");
+    const asked = {
+      textDocument: { uri: uri(polars.from) },
+      text,
+      files: [{ from: uri(model.from), to: uri(model.to) }],
+    };
+    const got = await client?.sendRequest<RenamedNames>("volar/renamedNames", asked);
+    const now = titled(text, got?.edits ?? []);
+    if (now !== text && !text.includes("\uFFFD")) {
+      await fs.promises.writeFile(polars.to, now);
+    }
+  } catch {
+    // The copy is whole without it.
+  }
 }

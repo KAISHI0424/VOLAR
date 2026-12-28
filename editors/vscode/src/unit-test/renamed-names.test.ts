@@ -2,7 +2,7 @@ import * as assert from "node:assert";
 import { test } from "node:test";
 import * as path from "node:path";
 
-import { keptLine, keptText, mayName } from "../commands/renamed-names";
+import { keptLine, keptText, mayName, titled } from "../commands/renamed-names";
 
 test("T3507: only a file that moves or has a renamed file's name is looked at", () => {
   const at = (...name: string[]) => path.join(path.sep, "w", ...name);
@@ -26,4 +26,14 @@ test("T3507: the message names the first three names that stay", () => {
   assert.strictEqual(keptText([line]), `VOLAR: ${line}`);
   assert.strictEqual(keptText(["a.", "b.", "c."]), "VOLAR: a. b. c.");
   assert.strictEqual(keptText(["a.", "b.", "c.", "d.", "e."]), "VOLAR: a. b. c. And 2 more.");
+});
+
+test("T3516: only the first line's names change in a copy", () => {
+  const edits = [
+    { line: 0, from: 5, to: 10, text: "new.avl" },
+    { line: 1, from: 0, to: 1, text: "x" },
+    { line: 0, from: 12, to: 13, text: "" },
+  ];
+  assert.strictEqual(titled("# of w.avl, a\nw.avl\n", edits), "# of new.avl, \nw.avl\n");
+  assert.strictEqual(titled("# of w.avl", []), "# of w.avl");
 });

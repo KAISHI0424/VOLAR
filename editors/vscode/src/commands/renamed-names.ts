@@ -47,3 +47,9 @@ export function keptText(kept: readonly string[]): string {
   const more = kept.length - 3;
   return `VOLAR: ${kept.slice(0, 3).join(" ")}${more > 0 ? ` And ${more} more.` : ""}`;
 }
+
+/** T3516: `text` with those of `edits` that are in its first line. */
+export function titled(text: string, edits: readonly RenamedName[]): string {
+  const first = edits.filter(({ line }) => line === 0).sort((a, b) => b.from - a.from);
+  return first.reduce((t, { from, to, text: name }) => t.slice(0, from) + name + t.slice(to), text);
+}

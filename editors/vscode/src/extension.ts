@@ -602,7 +602,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         void vscode.window.showWarningMessage(MESSAGES.noAvl);
         return undefined;
       }
-      return duplicateModel(avl);
+      return duplicateModel(avl, client);
     }),
     vscode.commands.registerCommand(NEW_POLARS_COMMAND, async (uri?: vscode.Uri) => {
       // T3059: beside the .avl file, never over a file.

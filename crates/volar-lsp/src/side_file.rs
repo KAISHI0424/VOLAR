@@ -64,12 +64,15 @@ fn unnamed(file: &AvlFile, k: usize) -> Option<&'static str> {
     }
 }
 
+/// How [`start_text`] begins, before the model's name.
+pub const TITLE: &str = "# Section polars of ";
+
 /// The side file started for `file`, the model `model`: what a line holds,
 /// then a commented line for each section with a name for its airfoil's
 /// polar. It reads as a side file without a polar.
 pub fn start_text(file: &AvlFile, model: &str) -> String {
     let mut out = format!(
-        "# Section polars of {model}, a line per section: SURFACE, SECTION, POLAR\n\
+        "{TITLE}{model}, a line per section: SURFACE, SECTION, POLAR\n\
          # POLAR is a CSV file with the columns re,mach,alpha,cl,cd,cm, or an XFOIL polar\n\
          # file, by its path from this folder; several (one per Re) are joined with \";\".\n\
          # For the stall curve its angles go past the largest cl.\n\

@@ -290,6 +290,41 @@ fn polars_files() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3516: the first line that "New Section Polars File" wrote has the model's
+/// name, and gets the new one with it; no other line does, and no other file.
+#[test]
+fn the_title_of_a_started_polars_file() {
+    let dir = scratch("title");
+    let file = volar_io::avl::parse_avl(&format!(
+        "{HEAD}SURFACE\nWing\n1 1\nSECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n"
+    ));
+    let start = |model: &str| volar_lsp::side_file::start_text(file.as_ref().unwrap(), model);
+    let more = "# made for \u{1F6E9} w.avl, mine\n";
+    let text = start("w.avl") + more;
+    let side = dir.join("w.polars");
+    let rename = |from: &str, to: &str| [(dir.join(from), dir.join(to))];
+    for to in ["\u{1F6E9}w.avl", "sub/new.wing.avl"] {
+        let answer = ask(&side, &text, &rename("w.avl", to));
+        let name = to.trim_start_matches("sub/");
+        assert_eq!(edited(&text, &answer), start(name) + more);
+        assert_eq!(answer["edits"].as_array().unwrap().len(), 1);
+    }
+    let calm = json!({"edits": [], "kept": []});
+    let other = "# Section polars of old.avl, a line per section\n";
+    for (file, text, renames) in [
+        (&side, &*text, rename("w.avl", "sub/w.avl")),
+        (&side, &*text, rename("v.avl", "u.avl")),
+        (&side, &*text, rename("w.polars", "u.polars")),
+        (&side, other, rename("w.avl", "u.avl")),
+        (&side, more, rename("w.avl", "u.avl")),
+        (&side, "", rename("w.avl", "u.avl")),
+        (&dir.join("v.polars"), &*text, rename("w.avl", "u.avl")),
+    ] {
+        assert_eq!(ask(file, text, &renames), calm, "{text} {renames:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn what_is_no_question() {
     let file = json!({"uri": uri(&runs_dir().join("w.avl"))});
