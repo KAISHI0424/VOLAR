@@ -130,6 +130,51 @@ fn check(name: &str) {
     }
 }
 
+/// T3410: the circulations summed unit by unit, without the units the state
+/// has nothing of, are GAMSUM's sums bit for bit (but for the sign of a
+/// zero), and the matrix is their strips' lift, on one thread (plane) and on
+/// several (bd).
+#[test]
+fn the_unit_sums_are_gamsums() {
+    for name in ["plane.avl", "bd.avl"] {
+        let (file, mesh) = load(name);
+        let skewed = point(&file, &mesh);
+        let level = OperatingPoint {
+            beta: 0.0,
+            wrot: Vec3::ZERO,
+            ..skewed.clone()
+        };
+        let rolling = OperatingPoint {
+            wrot: Vec3::new(0.02, 0.0, 0.0),
+            ..level.clone()
+        };
+        let xyz = skewed.xyz_ref;
+        let prep = Prepared::new(&file, &mesh, skewed.mach, xyz, xyz).unwrap();
+        let camber = prep.strip_camber(&mesh).unwrap();
+        // Adding 0.0 makes -0.0 a plain zero.
+        let bits = |v: &[f64]| -> Vec<u64> { v.iter().map(|x| (x + 0.0).to_bits()).collect() };
+        for p in [&skewed, &level, &rolling] {
+            let vinf = volar_aero::vinfab(p.alpha, p.beta).v;
+            let matrix = camber.matrix(&mesh, vinf, p.wrot);
+            assert_eq!(matrix.len(), mesh.strips.len());
+            for j in 0..mesh.strips.len() {
+                let want = gamma(camber.unit_gamma(j), p);
+                assert_eq!(
+                    bits(&camber.gamma(j, vinf, p.wrot)),
+                    bits(&want),
+                    "{name} {j}"
+                );
+                let column: Vec<f64> = matrix.iter().map(|row| row[j]).collect();
+                assert_eq!(
+                    bits(&column),
+                    bits(&strip_cl_gamma(&mesh, &want)),
+                    "{name} {j}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn plane_matrix_equals_a_full_resolve() {
     check("plane.avl");

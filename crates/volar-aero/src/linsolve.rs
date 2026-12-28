@@ -294,10 +294,12 @@ impl Lu {
 }
 
 /// `a` column by column, as it is factored, and the sum of the magnitudes in
-/// each column. The columns are read some at a time on every core: a matrix
-/// stored by rows is slow to read along them.
+/// each column. The columns are read some at a time, on every core but for a
+/// matrix with at most `ALONE` of them, which is read before another thread
+/// wakes (T3410): a matrix stored by rows is slow to read along them.
 fn copied(a: MatRef<'_, f64>) -> Result<(Mat<f64>, Vec<f64>), LuError> {
     const COLS: usize = 32;
+    const ALONE: usize = 160;
     let (n, cols) = a.shape();
     let mut out = Mat::<f64>::zeros(n, cols);
     let mut parts = Vec::with_capacity(cols.div_ceil(COLS));
@@ -308,27 +310,28 @@ fn copied(a: MatRef<'_, f64>) -> Result<(Mat<f64>, Vec<f64>), LuError> {
         parts.push(part);
         rest = more;
     }
-    let sums: Vec<Vec<f64>> = parts
-        .into_par_iter()
-        .enumerate()
-        .map(|(k, mut part)| {
-            let from = a.subcols(k * COLS, part.ncols());
+    let one = |(k, mut part): (usize, MatMut<'_, f64>)| {
+        let from = a.subcols(k * COLS, part.ncols());
+        for i in 0..n {
+            for j in 0..from.ncols() {
+                part[(i, j)] = from[(i, j)];
+            }
+        }
+        let mut sums = Vec::with_capacity(part.ncols());
+        for j in 0..part.ncols() {
+            let mut sum = 0.0;
             for i in 0..n {
-                for j in 0..from.ncols() {
-                    part[(i, j)] = from[(i, j)];
-                }
+                sum += part[(i, j)].abs();
             }
-            let mut sums = Vec::with_capacity(part.ncols());
-            for j in 0..part.ncols() {
-                let mut sum = 0.0;
-                for i in 0..n {
-                    sum += part[(i, j)].abs();
-                }
-                sums.push(sum);
-            }
-            sums
-        })
-        .collect();
+            sums.push(sum);
+        }
+        sums
+    };
+    let sums: Vec<Vec<f64>> = if cols <= ALONE {
+        parts.into_iter().enumerate().map(one).collect()
+    } else {
+        parts.into_par_iter().enumerate().map(one).collect()
+    };
     let sums = sums.concat();
     // A sum over finite numbers may still overflow, so look at the entries.
     for (col, _) in sums.iter().enumerate().filter(|(_, s)| !s.is_finite()) {
