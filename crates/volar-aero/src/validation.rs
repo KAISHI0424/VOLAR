@@ -192,8 +192,8 @@ pub fn page(results: &[CaseResult]) -> String {
          the results with the case's published values. This page is generated \
          by `volar_aero::validation` (T1048); a test checks that it equals a fresh run.\n\n\
          ## In short\n\n\
-         Each case is a wing with a known answer: a formula (analytic) or wind-tunnel \
-         data (measured). VOLAR computes the same quantity and the table says how far \
+         Each case is a wing with a known answer: a formula (analytic), \
+         the converged numbers of another method (computed) or wind-tunnel data (measured). VOLAR computes the same quantity and the table says how far \
          apart the two are and whether that is inside the band the case allows.\n\n\
          ## Theory\n\n\
          `CLa` and `Cma` are per radian, from the first two angles of attack \
@@ -222,6 +222,7 @@ pub fn page(results: &[CaseResult]) -> String {
     for r in results {
         let kind = match r.case.kind {
             Kind::Analytic => "analytic",
+            Kind::Computed => "computed",
             Kind::Measured => "measured",
         };
         refs.push(r.case.source.clone());

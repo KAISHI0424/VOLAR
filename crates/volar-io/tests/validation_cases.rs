@@ -46,6 +46,41 @@ fn every_case_file_reads_and_names_its_source() {
     assert!((helmbold - 4.9058).abs() < 5e-5);
 }
 
+/// T1599: the Warren-12 wing's file holds the report's numbers: its edges at
+/// the tip, and the areas, moment slope and span efficiency that follow.
+#[test]
+fn the_warren_wing_is_the_reports() {
+    let dir = workspace_root().join("reference/theory/validation");
+    let read = |f: &str| {
+        std::fs::read_to_string(dir.join(f))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    let c = parse_case(&read("warren-12.toml")).unwrap();
+    assert_eq!(
+        (c.kind, c.model.as_str()),
+        (Kind::Computed, "warren-12.avl")
+    );
+    let avl = volar_io::avl::parse_avl(&read("warren-12.avl")).unwrap();
+    let [root, tip] = &avl.surfaces[0].sections[..] else {
+        panic!("two sections")
+    };
+    let (lead, trail, y) = (1.27614, 1.60947, 0.94281);
+    assert_eq!((root.xle, root.chord), ([0.0; 3], 1.0));
+    assert_eq!(tip.xle, [lead, y, 0.0]);
+    assert!((tip.chord - (trail - lead)).abs() < 1e-12);
+    let mean = (1.0 + tip.chord) / 2.0;
+    let h = &avl.header;
+    assert!((h.sref - 2.0 * y * mean).abs() < 1e-6 && (h.cref - mean).abs() < 1e-6);
+    assert_eq!((h.bref, h.xyz_ref), (2.0 * y, [0.0; 3]));
+    // "This gives a taper ratio of 1/3 and an aspect ratio of 2.8284."
+    assert!((h.bref * h.bref / h.sref - 2.8284).abs() < 5e-5);
+    let value = |q: &str| c.expect.iter().find(|e| e.quantity == q).unwrap().value;
+    assert_eq!((value("CLa"), value("Xnp")), (2.74, 0.751));
+    assert!((value("Cma") + 2.74 * 0.751 / mean).abs() < 5e-4);
+    assert!((value("e") - 1.0 / 1.008).abs() < 5e-4);
+}
+
 const GOOD: &str = "[case]\nname = \"W\"\nmodel = \"w.avl\"\nkind = \"measured\"\n\
                     source = \"S\"\nalpha = [0, 4]\n\n[[expect]]\nquantity = \"Cma\"\n\
                     value = -1\nband = 0.1\n";
@@ -124,7 +159,7 @@ fn refusals() {
         err(&GOOD.replace("\"measured\"", "\"guess\"")),
         e(
             4,
-            "`kind` must be \"analytic\" or \"measured\", not \"guess\""
+            "`kind` must be \"analytic\", \"computed\" or \"measured\", not \"guess\""
         )
     );
     assert_eq!(

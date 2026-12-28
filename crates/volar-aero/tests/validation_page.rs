@@ -46,6 +46,21 @@ fn the_elliptic_wing_is_inside_its_bands() {
     assert!(e.avl_mode < 1.0 && e.avl_mode > 0.995);
 }
 
+/// T1599: the Warren-12 wing agrees with the report to its own digits: CLa
+/// 2.748 for 2.74, Xnp 0.751 for 0.751 (recorded 2026-12-28).
+#[test]
+fn the_warren_wing_is_inside_its_bands() {
+    let file = workspace_root().join("reference/theory/validation/warren-12.toml");
+    let r = run_case(&file).unwrap();
+    let off: Vec<(&str, f64)> = (r.outcomes.iter())
+        .map(|o| (o.quantity.as_str(), o.deviation().abs()))
+        .collect();
+    assert_eq!(off.len(), 4);
+    for (q, d) in off {
+        assert!(d < 0.005, "{q}: {d}");
+    }
+}
+
 /// T1600: a wing and a tail behind it, in components of their own.
 const WING_TAIL: &str = "Wing and tail\n0.0\n0 0 0.0\n8.0 1.0 8.0\n0.25 0.0 0.0\n0.0\n\
     SURFACE\nWing\n6 1.0 10 1.0\nCOMPONENT\n1\nYDUPLICATE\n0.0\n\

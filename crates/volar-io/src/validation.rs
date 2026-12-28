@@ -6,7 +6,7 @@
 //! [case]
 //! name = "Elliptic wing, aspect ratio 8"
 //! model = "elliptic-ar8.avl"      # next to the file
-//! kind = "analytic"               # "analytic" or "measured"
+//! kind = "analytic"               # "analytic", "computed" or "measured"
 //! source = "..."                  # required
 //! alpha = [0, 2]                  # degrees; at least two angles
 //! options = ["alpha_dot"]         # optional: VOLAR's improved models (T1600)
@@ -57,7 +57,7 @@ pub struct ValidationCase {
     pub name: String,
     /// The `.avl` file, relative to the case file's folder.
     pub model: String,
-    /// Whether the expected values come from theory or from measurement.
+    /// Whether the expected values come from a formula, another method or measurement.
     pub kind: Kind,
     /// Where the case comes from.
     pub source: String,
@@ -74,6 +74,8 @@ pub struct ValidationCase {
 pub enum Kind {
     /// A formula.
     Analytic,
+    /// Another method's converged numbers (T1599).
+    Computed,
     /// Wind-tunnel or flight data.
     Measured,
 }
@@ -236,11 +238,12 @@ pub fn parse_case(text: &str) -> Result<ValidationCase, CaseError> {
             "kind" => {
                 kind = Some(match cx.string(k, v)?.as_str() {
                     "analytic" => Kind::Analytic,
+                    "computed" => Kind::Computed,
                     "measured" => Kind::Measured,
                     other => {
                         return cx.err(
                             v.span().start,
-                            format!("`kind` must be \"analytic\" or \"measured\", not \"{other}\""),
+                            format!("`kind` must be \"analytic\", \"computed\" or \"measured\", not \"{other}\""),
                         );
                     }
                 });

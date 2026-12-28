@@ -4,7 +4,7 @@ VOLAR solves every case of `reference/theory/validation/` and compares the resul
 
 ## In short
 
-Each case is a wing with a known answer: a formula (analytic) or wind-tunnel data (measured). VOLAR computes the same quantity and the table says how far apart the two are and whether that is inside the band the case allows.
+Each case is a wing with a known answer: a formula (analytic), the converged numbers of another method (computed) or wind-tunnel data (measured). VOLAR computes the same quantity and the table says how far apart the two are and whether that is inside the band the case allows.
 
 ## Theory
 
@@ -33,7 +33,22 @@ crates/volar-aero/tests/validation_page.rs checks that this page equals a fresh 
 
 CLa: source [2].
 
-2 of 2 quantities lie within their bands.
+### Warren-12 wing: aspect ratio 2.83, swept 53.5 degrees, taper 1 to 3
+
+`warren-12.toml` (computed, model `warren-12.avl`, alpha 0, 2 deg). Source: [3].
+
+| Quantity | Expected | Band | AVL mode | Deviation | Improved mode | Within band |
+| --- | --- | --- | --- | --- | --- | --- |
+| CLa | 2.7400 | 1.0 % | 2.7466 | +0.24 % | as AVL mode | yes |
+| Xnp | 0.7510 | 1.0 % | 0.7508 | -0.03 % | as AVL mode | yes |
+| Cma | -3.0870 | 1.0 % | -3.0931 | -0.20 % | as AVL mode | yes |
+| e | 0.9920 | 1.0 % | 0.9923 | +0.03 % | as AVL mode | yes |
+
+Cma: source [4].
+
+e: source [5].
+
+6 of 6 quantities lie within their bands.
 
 ## Differences found
 
@@ -43,3 +58,6 @@ None found.
 
 1. Prandtl's lifting-line theory: an untwisted elliptic planform has an elliptic load, span efficiency 1 (L. Prandtl, Tragflügeltheorie, Nachrichten der Gesellschaft der Wissenschaften zu Göttingen, 1918; public domain)
 2. Helmbold's equation for an elliptic wing, CLa = 2 pi A / (2 + sqrt(A^2 + 4)) at A = 8 (H. B. Helmbold, Der unverwundene Ellipsenflügel als tragende Wirbelfläche, Jahrbuch 1942 der deutschen Luftfahrtforschung, pp. I 111-113)
+3. G. R. Hough, Lattice Arrangements for Rapid Convergence, in Vortex-Lattice Utilization, NASA SP-405, 1976 (NTRS 19760021093, public use permitted), section Swept Tapered Planforms: tip edges at x 1.27614 and 1.60947, y 0.94281; estimated converged values CLa 2.74, xcp 0.751 and K 1.008
+4. From the report's own numbers: -CLa xcp / Cref with Cref = (1 + 0.33333) / 2 root chords
+5. The report's K = pi A CDi / CL^2, whose inverse is e
