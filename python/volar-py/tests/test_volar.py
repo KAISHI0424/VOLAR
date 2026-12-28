@@ -7338,6 +7338,49 @@ def test_where_the_control_holds_the_moment(tmp_path, monkeypatch):
     assert seen[1][0].startswith(begin + "from alpha 9.8000 to 10.0000 deg; at 9.7000 deg: no deflection")
 
 
+def test_stall_without_a_velocity(tmp_path, monkeypatch):
+    """T3537: a run case with velocity 0 stalls as in `volar stall`: the same rows,
+    each polar read at its lowest Reynolds number, and the same warning; `solve` and
+    a negative velocity are refused as before."""
+    import numpy as np
+
+    stall_folder(tmp_path)
+    still = (RUNS / "test.run").read_bytes()
+    assert still.count(b"velocity  =   0.00000") == 1
+    (tmp_path / "test.run").write_bytes(still)
+    monkeypatch.chdir(tmp_path)
+    # A second set at ten times the Reynolds number, with less lift: not read.
+    head, *lines = (tmp_path / "stall.csv").read_text().splitlines()
+    names = head.split(",")
+    rows = [dict(zip(names, line.split(","))) for line in lines]
+    more = [{**r, "re": f"{10 * float(r['re'])}", "cl": f"{0.5 * float(r['cl'])}"} for r in rows]
+    written = [",".join(r[n] for n in names) for r in rows + more]
+    (tmp_path / "stall.csv").write_text("\n".join([head, *written]) + "\n")
+    degrees = [0.0, 8.0, 14.0]
+    side = {"polars": "stall.polars"}
+    want, notes, _ = stall_csv("test.avl", "--alpha=0,8,14", "--polars=stall.polars")
+    (note,) = notes
+    assert note.endswith("; the run case's velocity is 0, so each table is read at its lowest Reynolds number")
+    with pytest.warns(UserWarning) as told:
+        got = volar.stall_polar("test.avl", degrees, **side)
+    assert [str(w.message) for w in told] == [f"run case 1 of test.avl: {note}"]
+    for key in ["CL", "CDvis", "Cm"]:
+        assert got[key].tolist() == [float(r[key]) for r in want], key
+    setup = volar.load("test.avl").prepare(1)
+    with pytest.warns(UserWarning, match="velocity is 0"):
+        whole = setup.stall([math.radians(a) for a in degrees], **side)
+    assert np.allclose(whole["CL"], got["CL"], rtol=1e-8, atol=0)
+    with pytest.warns(UserWarning, match="velocity is 0"):
+        flaps = volar.stall_polar("test.avl", degrees, controls={"flap": [0, 10]}, **side)
+    assert flaps["CLmax"][0] == max(got["CL"])
+    needs = "polars needs a positive velocity for the strips' Reynolds numbers"
+    with pytest.raises(ValueError, match=needs):
+        volar.solve("test.avl", polars="stall.polars")
+    (tmp_path / "test.run").write_bytes(still.replace(b"velocity  =   0.00000", b"velocity  =   -1.0000"))
+    with pytest.raises(ValueError, match=needs):
+        volar.stall_polar("test.avl", degrees, **side)
+
+
 def test_the_stops_of_the_control_that_holds_the_moment(tmp_path, monkeypatch):
     """T3482: `cm_zero=("elevator", LEAST, MOST)`: `stops` is the JSON of `volar
     stall --cm-zero elevator=LEAST:MOST`, some of the angles, all, one and none

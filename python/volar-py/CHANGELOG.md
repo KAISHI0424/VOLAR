@@ -74,6 +74,9 @@ New options:
   between the angles given, in steps of 0.05 degrees (`refined`), and with the
   stops of `cm_zero` the largest one between them (`refined` in `stops`, in the tables
   `refined_stops`).
+- `volar.stall_polar` and `Prepared.stall`: a run case with velocity 0 reads
+  each polar at its lowest Reynolds number, with a UserWarning, as `volar stall`
+  does.
 - `volar.stall_polar`: the pitching moment past stall, and the largest lift at
   each of several deflections of a control
   (`controls={"flap": [0, 10, 20]}`).

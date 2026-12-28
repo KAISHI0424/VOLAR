@@ -181,6 +181,21 @@ fn side_reynolds(m: &Loaded, case: usize, polars: &Polars) -> PyResult<Vec<f64>>
     })
 }
 
+/// [`side_reynolds`] for the stall functions, which take a run case with
+/// velocity 0 as `volar stall` does (T3537): every Reynolds number is then 0,
+/// each table is read at its lowest, and the table's note says so.
+fn stall_reynolds(m: &Loaded, case: usize, polars: &Polars) -> PyResult<Vec<f64>> {
+    let velocity = volar_io::run::tables::Parameter::Velocity as usize;
+    let still = match &m.case.run {
+        RunFile::Read { tables, .. } => tables.parval[case - 1][velocity] == 0.0,
+        _ => false,
+    };
+    if still {
+        return Ok(vec![0.0; m.mesh.strips.len()]);
+    }
+    side_reynolds(m, case, polars)
+}
+
 /// The range of `reynolds` over the strips with a polar and whose tables
 /// its ends read, for `re_range` and `re_range_at`.
 fn re_range(file: &AvlFile, polars: &Polars, reynolds: &[f64]) -> PyResult<ReRange> {
@@ -893,7 +908,8 @@ impl Prepared {
     /// starts: `alpha`, `below` (the largest angle found with no strip
     /// stalled), `strip` (from 1) and `message`; None when no state is
     /// solved or stalled. Strips outside a polar table's Reynolds or Mach
-    /// numbers give a UserWarning. `karman_tsien=True` takes polars measured
+    /// numbers give a UserWarning; with the run case's velocity 0 each table is
+    /// read at its lowest Reynolds number. `karman_tsien=True` takes polars measured
     /// at Mach 0 to the setup's Mach number by the Karman-Tsien rule; the
     /// dict then has `karman_tsien`, and at the largest `CL` the strips (from
     /// 1) past their Korn critical Mach number, `critical_mach_strips`, and
@@ -1424,7 +1440,7 @@ fn stall_table(
     let polars = read_polars_with_flaps(side, &m.case.avl, &m.case.avl_path);
     let mut polars = on_mesh(m, polars)?;
     polars.span.karman_tsien = args.karman_tsien;
-    let reynolds = side_reynolds(m, case, &polars)?;
+    let reynolds = stall_reynolds(m, case, &polars)?;
     let head = format!("run case {case} of {}", m.case.avl_path.display());
     let own = args.extended.then(|| polars.clone());
     args.extend(py, &mut polars, &head)?;
@@ -1519,7 +1535,7 @@ fn stall_deflections<'py>(
     let polars = read_polars_with_flaps(side, &m.case.avl, &m.case.avl_path);
     let mut polars = on_mesh(m, polars)?;
     polars.span.karman_tsien = args.karman_tsien;
-    let reynolds = side_reynolds(m, case, &polars)?;
+    let reynolds = stall_reynolds(m, case, &polars)?;
     let head = format!("run case {case} of {name}");
     args.extend(py, &mut polars, &head)?;
     let radians: Vec<f64> = alphas.iter().map(|a| a.to_radians()).collect();
