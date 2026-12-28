@@ -34,7 +34,12 @@ What the table shows:
   VELSUM is 22 times faster, and VOLAR's fast path skips it for a state on a stored setup
   (`Prepared`, about 1 ms per state; tools/bench/budget.txt).
 - **LU**: VOLAR's factoring (faer, blocked) is 6 times faster than AVL's
-  LUDCMP.
+  LUDCMP. The table's is on one core: since T3399 (2026-12-28) the products
+  in it are split over all of them (`lu_factor.rs`), the factors bit for bit
+  those of one core whatever the number of threads. On four cores a matrix of
+  1505 rows takes 24 ms instead of 46 and one of 6020 rows (b737 at twice its
+  counts) 0.9 s instead of 2.5; the b737's `volar solve` 0.27 s instead of
+  0.33.
 - **Unit solutions**: VOLAR's separate functions (`unit_solutions`,
   `control_unit_solutions`) each factor the matrix again (360 ms, the
   serial column, benchmark `unit_solutions/separate`). A setup
@@ -123,9 +128,9 @@ What the table shows:
   budget); exact, 3.6 s against 6.2 s. A trimmed sweep does the same
   (T2831): 12 places of the fin in 3.7 s and 209 MB, 4.6 s and 727 MB
   before.
-- **Memory** (T1062, `Prepared::memory`): b737's setup holds 163 MB, 72
+- **Memory** (T1062, `Prepared::memory`): b737's setup holds 145 MB, 64
   bytes per pair of vortices: 109 MB of velocity matrices, 18 MB of AIC
-  and 36 MB of LU factors (faer stores L and U each in full). A setup
+  and 18 MB of LU factors (L and U in one matrix since T3399). A setup
   moved to another reference point shares all of them, so a fast grid
   over many reference points holds one setup's matrices per Mach number,
   at most a thread's worth of Mach numbers at a time (eight reference

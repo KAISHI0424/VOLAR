@@ -4,7 +4,8 @@
 //! AVL factors the influence matrix once with `LUDCMP` (Crout LU with partial
 //! pivoting and implicit row scaling, from Numerical Recipes) and then solves
 //! one right-hand side at a time with `BAKSUB`. VOLAR uses `faer`'s partially
-//! pivoted LU instead, which is much faster on large lattices. The pivot order
+//! pivoted LU instead, which is much faster on large lattices, on every core
+//! (`lu_factor.rs`, T3399: the same bits as on one). The pivot order
 //! can differ from AVL's, so solutions agree to rounding (about 1e-12 relative
 //! on well-conditioned systems), not bit for bit.
 //!
@@ -13,8 +14,11 @@
 
 use std::fmt;
 
-use faer::linalg::solvers::{PartialPivLu, Solve};
+use faer::linalg::solvers::Solve;
 use faer::{Mat, MatMut, MatRef};
+use rayon::prelude::*;
+
+use crate::lu_factor::Factors;
 
 /// Why a matrix could not be factored or a system not solved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,7 +65,7 @@ impl std::error::Error for LuError {}
 /// right-hand sides (AVL's `LUDCMP` result).
 #[derive(Debug, Clone)]
 pub struct Lu {
-    lu: PartialPivLu<f64>,
+    lu: Factors,
     n: usize,
     /// Estimate of the 1-norm condition number (see [`Lu::condition_estimate`]).
     cond: f64,
@@ -92,20 +96,17 @@ impl fmt::Display for ConditionWarning {
 }
 
 impl Lu {
-    /// The bytes the factors hold: L and U, each stored in full.
+    /// The bytes the factors hold: L and U in one matrix.
     #[must_use]
     pub fn bytes(&self) -> usize {
-        2 * self.n * self.n * std::mem::size_of::<f64>()
+        self.n * self.n * std::mem::size_of::<f64>()
     }
 
     /// Factor the square matrix `a` (and estimate its condition number, see
     /// [`Lu::condition_estimate`]).
     // Replaces AVL 3.52 matrix-lapackdp.f: LUDCMP (and the original matrix.f one)
     pub fn new(a: MatRef<'_, f64>) -> Result<Self, LuError> {
-        let mut out = Self::factors(a)?;
-        let norm1 = (0..out.n)
-            .map(|j| (0..out.n).map(|i| a[(i, j)].abs()).sum::<f64>())
-            .fold(0.0, f64::max);
+        let (mut out, norm1) = Self::factors(a)?;
         let (inv, solves) = out.inverse_norm1_estimate();
         out.cond = norm1 * inv;
         out.cond_solves = solves;
@@ -121,33 +122,28 @@ impl Lu {
     pub fn solve_once(rows: &[f64], b: &[f64]) -> Result<Vec<f64>, LuError> {
         let n = b.len();
         assert_eq!(rows.len(), n * n, "solve_once needs n * n values");
-        Self::factors(MatRef::from_row_major_slice(rows, n, n))?.solve(b)
+        let (lu, _) = Self::factors(MatRef::from_row_major_slice(rows, n, n))?;
+        lu.solve(b)
     }
 
-    /// The factors, with no condition estimate yet.
-    fn factors(a: MatRef<'_, f64>) -> Result<Self, LuError> {
+    /// The factors, with no condition estimate yet, and the 1-norm of `a`.
+    fn factors(a: MatRef<'_, f64>) -> Result<(Self, f64), LuError> {
         let (rows, cols) = (a.nrows(), a.ncols());
         if rows != cols {
             return Err(LuError::NotSquare { rows, cols });
         }
-        for col in 0..cols {
-            for row in 0..rows {
-                if !a[(row, col)].is_finite() {
-                    return Err(LuError::NonFinite { row, col });
-                }
-            }
-        }
-        let lu = a.partial_piv_lu();
-        let u = lu.U();
-        if let Some(column) = (0..rows).find(|&j| u[(j, j)] == 0.0) {
+        let (copy, sums) = copied(a)?;
+        let lu = Factors::new(copy);
+        if let Some(column) = (0..rows).find(|&j| lu.pivot(j) == 0.0) {
             return Err(LuError::Singular { column });
         }
-        Ok(Self {
+        let lu = Self {
             lu,
             n: rows,
             cond: 0.0,
             cond_solves: 0,
-        })
+        };
+        Ok((lu, sums.into_iter().fold(0.0, f64::max)))
     }
 
     /// Factor the `n` x `n` matrix stored row by row in `rows`
@@ -157,8 +153,7 @@ impl Lu {
     /// If `rows.len()` is not `n * n`.
     pub fn from_rows(n: usize, rows: &[f64]) -> Result<Self, LuError> {
         assert_eq!(rows.len(), n * n, "from_rows needs n * n values");
-        let a = Mat::from_fn(n, n, |i, j| rows[i * n + j]);
-        Self::new(a.as_ref())
+        Self::new(MatRef::from_row_major_slice(rows, n, n))
     }
 
     /// Number of rows (and columns) of the factored matrix.
@@ -296,6 +291,52 @@ impl Lu {
             })
         }
     }
+}
+
+/// `a` column by column, as it is factored, and the sum of the magnitudes in
+/// each column. The columns are read some at a time on every core: a matrix
+/// stored by rows is slow to read along them.
+fn copied(a: MatRef<'_, f64>) -> Result<(Mat<f64>, Vec<f64>), LuError> {
+    const COLS: usize = 32;
+    let (n, cols) = a.shape();
+    let mut out = Mat::<f64>::zeros(n, cols);
+    let mut parts = Vec::with_capacity(cols.div_ceil(COLS));
+    let mut rest = out.as_mut();
+    while rest.ncols() > 0 {
+        let width = rest.ncols().min(COLS);
+        let (part, more) = rest.split_at_col_mut(width);
+        parts.push(part);
+        rest = more;
+    }
+    let sums: Vec<Vec<f64>> = parts
+        .into_par_iter()
+        .enumerate()
+        .map(|(k, mut part)| {
+            let from = a.subcols(k * COLS, part.ncols());
+            for i in 0..n {
+                for j in 0..from.ncols() {
+                    part[(i, j)] = from[(i, j)];
+                }
+            }
+            let mut sums = Vec::with_capacity(part.ncols());
+            for j in 0..part.ncols() {
+                let mut sum = 0.0;
+                for i in 0..n {
+                    sum += part[(i, j)].abs();
+                }
+                sums.push(sum);
+            }
+            sums
+        })
+        .collect();
+    let sums = sums.concat();
+    // A sum over finite numbers may still overflow, so look at the entries.
+    for (col, _) in sums.iter().enumerate().filter(|(_, s)| !s.is_finite()) {
+        if let Some(row) = (0..n).find(|&row| !out[(row, col)].is_finite()) {
+            return Err(LuError::NonFinite { row, col });
+        }
+    }
+    Ok((out, sums))
 }
 
 #[cfg(test)]

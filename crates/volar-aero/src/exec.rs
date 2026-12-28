@@ -2767,10 +2767,14 @@ impl Prepared {
     /// full on first use and its AIC matrix is singular (its unit
     /// solutions were solved, so this does not happen in practice).
     pub fn lu(&self) -> &crate::linsolve::Lu {
-        self.lu.get_or_init(|| {
-            crate::linsolve::Lu::from_rows(self.aic.n, &self.aic.matrix)
-                .expect("the moved AIC matrix factors")
-        })
+        if self.lu.get().is_none() {
+            // Not inside the lock: a thread that waits for the others in the
+            // factorization may take up work that asks for this one (T3399).
+            let lu = crate::linsolve::Lu::from_rows(self.aic.n, &self.aic.matrix)
+                .expect("the moved AIC matrix factors");
+            let _ = self.lu.set(lu);
+        }
+        self.lu.get().expect("just set")
     }
 
     /// The unit solution of flow unit `u` (`GAM_U`: 0, 1, 2 the
