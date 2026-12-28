@@ -98,7 +98,11 @@ angles in radians: `CL`, the lattice's own `CL_lattice` and the profile drag
 stall starts. An angle without a solution has NaN and its reason in `message`.
 `karman_tsien=True` and `kappa=` are for polars measured at Mach 0, and
 `damping=True` adds the roll damping `Clp` and each control's rolling moment
-per degree, `Cl_d(NAME)`, per angle.
+per degree, `Cl_d(NAME)`, per angle. `autorotation=True` adds the steady roll
+rate p'b/2V that a dropped wing settles at past stall, `p'b/2V_right` and
+`p'b/2V_left`, and the rate from which such a roll drives itself, `from_right`
+and `from_left`, NaN where every roll dies out, and `autorotation_from`, the
+least angle from which on every angle given has such a rate (or None).
 
 When a run case can't be trimmed, AVL's reason (`Cannot trim.  Alpha too
 large.  a = ...` or `Trim convergence failed`) comes back like this:
@@ -342,7 +346,8 @@ coefficient `CL` of the strips held to their polars, the lattice's own
 controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's,
 and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
 `trim_with_polars=True` trims the run case with the polars here as well, and
-`damping=True` adds `volar stall --damping`'s columns `Clp` and `Cl_d(NAME)`.
+`damping=True` adds `volar stall --damping`'s columns `Clp` and `Cl_d(NAME)`,
+`autorotation=True` those of `--autorotation`.
 With several deflections of one control, `controls={"flap": [0, 10, 20]}`, each
 row is a deflection: the largest lift `CLmax` and its angle `alpha_CLmax`, the
 angle `alpha_stall` where stall starts and the `strip` it starts on, as `volar
@@ -393,13 +398,19 @@ rest is taken from; `derivatives=True`, `printed_moments=True`,
 options, `polars="test.polars"` solves each state with a side
 file's section polars (with `karman_tsien=True` and `wave_drag=0.87` as the
 program's options), and `states="table.csv"` solves the states of a table `volar grid`
-wrote instead; `progress=callable` is `volar.sweep`'s.
+wrote instead; `progress=callable` is `volar.sweep`'s. When a control or a
+design variable varies and `alpha` does not, a warning says that every state
+keeps the case's one trimmed `alpha`; `volar.sweep` trims each state.
 `volar.sensitivities("sweep.toml", "all", sort="CD", top=5)` returns
 the dict `volar sweep FILE --sensitivities PATH,... --json` prints: how the
 outputs of the sweep file's base run case change with model paths (one, a
 list, `"all"`, or `"shape"` for those that change the airplane's shape),
 each derivative with an error bound (docs/sweep.md, "Sensitivities"). `tol`, `columns`, `sort` and `top` are the options of
-those names, and `fast=False` is `--exact`.
+those names, and `fast=False` is `--exact`. `doubled=True` adds to each path
+`doubled`, the same numbers at twice the model's vortex counts: where the two
+differ much, they are the mesh's more than the airplane's, and `mesh_decides`
+counts them (of `numbers`, `signs` change sign, `apart` more move by over a
+tenth).
 For example, the plane sample's short period with its MIL-F-8785C level:
 
 ```python
@@ -498,7 +509,9 @@ for d in points["dropped_trims"]:
 ```
 
 Both have `left_out` (`line` and `message`) when the base run case has no line
-for a value that the `.avl` file gives, such as `X_cg`: AVL takes 0 there.
+for a value that the `.avl` file gives, such as `X_cg`: AVL takes 0 there. Both
+have `idle_fast`, a sentence, when the sweep file's `fast = true` changes
+nothing, because every point is trimmed and there are no sensitivities.
 
 `outputs`' moments are in geometry axes, as `volar grid` writes them (AVL's
 listings and `volar solve --json` print Cl and Cn with the opposite sign,

@@ -21,7 +21,7 @@ const PAGE = {
   script: "stall-panel.js",
   body: `<div id="note" role="status" hidden></div>
 <div id="start" hidden><button id="polars" title="Writes the file with a line for each section, for you to fill in"></button></div>
-<div id="toolbar" role="toolbar" aria-label="Stall curve plot"><div id="solved" role="group" aria-label="Angles"><label>angles <input id="angles" title="The angles of attack (deg) in the order solved: numbers and ranges FROM:TO:COUNT, apart by commas, such as 0:20:21, or 0:20:41,20:0:41 for up and back down. Start below stall."></label><label>under it <select id="lower" title="A second plot over the same angles: the roll damping Clp per p'b/2V, or a control's rolling moment Cl_d per degree, both about the stability axis, or the pitching moment Cm about the run case's reference point. Above zero, Clp drives a roll on by itself."></select></label></div><div id="limits" role="group" aria-label="Limits"><label>alpha limits <input id="x"></label><label>CL limits <input id="y"></label><label id="roll-limits">lower limits <input id="roll"></label></div><div id="options" role="group" aria-label="Options"></div></div>`,
+<div id="toolbar" role="toolbar" aria-label="Stall curve plot"><div id="solved" role="group" aria-label="Angles"><label>angles <input id="angles" title="The angles of attack (deg) in the order solved: numbers and ranges FROM:TO:COUNT, apart by commas, such as 0:20:21, or 0:20:41,20:0:41 for up and back down. Start below stall."></label><label>under it <select id="lower" title="A second plot over the same angles: the roll damping Clp per p'b/2V, or a control's rolling moment Cl_d per degree, both about the stability axis, the roll rate p'b/2V that a dropped wing settles at past stall, or the pitching moment Cm about the run case's reference point. Above zero, Clp drives a roll on by itself."></select></label></div><div id="limits" role="group" aria-label="Limits"><label>alpha limits <input id="x"></label><label>CL limits <input id="y"></label><label id="roll-limits">lower limits <input id="roll"></label></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
   #note { white-space: pre-line; }
   #angles { width: 12em; }
@@ -30,8 +30,11 @@ const PAGE = {
   .state { fill: var(--vscode-charts-blue); stroke: var(--vscode-charts-blue); stroke-width: 1.5; }
   .peak { fill: none; stroke: var(--vscode-foreground); stroke-width: 1.5; }
   .onset { fill: none; stroke: var(--vscode-charts-red); stroke-width: 1.5; stroke-dasharray: 2 3; }
-  svg .peak-text, svg .onset-text { font-size: 12px; }
+  .rolls-from { fill: none; stroke: var(--vscode-charts-green); stroke-width: 1.5; stroke-dasharray: 2 3; }
+  svg .peak-text, svg .onset-text, svg .rolls-text { font-size: 12px; }
   path.roll { fill: none; stroke: var(--vscode-charts-green); stroke-width: 2; stroke-linejoin: round; }
+  path.from { fill: none; stroke: var(--vscode-charts-green); stroke-width: 1.5; stroke-dasharray: 5 3; }
+  circle.from { fill: var(--vscode-charts-green); stroke: var(--vscode-charts-green); stroke-width: 1; }
   circle.roll { fill: var(--vscode-charts-green); stroke: var(--vscode-charts-green); }
   circle.apart { fill: var(--vscode-editor-background); }
   .drives { fill: var(--vscode-charts-red); fill-opacity: 0.16; }
@@ -47,6 +50,8 @@ export interface StallDrawn {
   /** T3020: what is drawn under it ("" nothing), its states, what there is to pick, and the shaded ranges with their key. */
   readonly roll: string;
   readonly rolls: readonly (readonly [number, number])[];
+  /** T3404: the states of the rate from which a dropped wing's roll is driven. */
+  readonly froms: readonly (readonly [number, number])[];
   readonly choices: readonly string[];
   readonly drives: number;
   /** Those that don't continue the state before them. */
@@ -54,6 +59,8 @@ export interface StallDrawn {
   /** The labels of the largest lift and of where stall starts; "" without one. */
   readonly peak: string;
   readonly onset: string;
+  /** T3430: the label of the angle from which a dropped wing keeps rolling. */
+  readonly rolling: string;
   readonly title: string;
   /** The program's messages; "" without one. */
   readonly note: string;
@@ -75,6 +82,8 @@ export class StallPanel extends PlotPanel {
   private alphas = STALL_ALPHAS;
   /** T3020: whether the next curve has the roll damping (`--damping`): the page draws it. */
   private damping = false;
+  /** T3401: whether it has the roll rates that a dropped wing settles at (`--autorotation`). */
+  private autorotation = false;
 
   constructor(
     extensionUri: vscode.Uri,
@@ -112,6 +121,7 @@ export class StallPanel extends PlotPanel {
       alphas,
       ...(this.sectionPolars() ? { sectionPolars: true } : {}),
       ...(this.damping ? { damping: true } : {}),
+      ...(this.autorotation ? { autorotation: true } : {}),
     };
     const work = async (token: vscode.CancellationToken) => {
       await openForServer(uri);
@@ -185,17 +195,20 @@ export class StallPanel extends PlotPanel {
         this.shown = { uri: m.uri, case: Number(m.case) };
         this.alphas = String(m.alphas);
         this.damping = m.damping === true;
+        this.autorotation = m.autorotation === true;
       }
       this.drawn.fire({
         alphas: String(m.alphas ?? ""),
         states: Array.isArray(m.states) ? (m.states as [number, number][]) : [],
         roll: String(m.roll ?? ""),
         rolls: Array.isArray(m.rolls) ? (m.rolls as [number, number][]) : [],
+        froms: Array.isArray(m.froms) ? (m.froms as [number, number][]) : [],
         choices: Array.isArray(m.choices) ? m.choices.map(String) : [],
         drives: Number(m.drives),
         apart: Number(m.apart),
         peak: String(m.peak ?? ""),
         onset: String(m.onset ?? ""),
+        rolling: String(m.rolling ?? ""),
         title: String(m.title ?? ""),
         note: String(m.note ?? ""),
         start: String(m.start ?? ""),
@@ -209,6 +222,7 @@ export class StallPanel extends PlotPanel {
     } else if (m.type === "again" && this.shown !== undefined) {
       this.alphas = String(m.alphas).trim() || STALL_ALPHAS;
       this.damping = m.damping === true;
+      this.autorotation = m.autorotation === true;
       void this.show(vscode.Uri.parse(this.shown.uri), this.shown.case);
     }
   }

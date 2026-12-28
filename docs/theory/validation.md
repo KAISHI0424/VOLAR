@@ -4,19 +4,19 @@ VOLAR solves every case of `reference/theory/validation/` and compares the resul
 
 ## In short
 
-Each case is a wing with a known answer: a formula (analytic) or wind-tunnel data (measured). VOLAR computes the same quantity and the table says how far apart the two are and whether that is inside the band the case allows.
+Each case is a wing with a known answer: a formula (analytic), the converged numbers of another method (computed) or wind-tunnel data (measured). VOLAR computes the same quantity and the table says how far apart the two are and whether that is inside the band the case allows.
 
 ## Theory
 
-`CLa` and `Cma` are per radian, from the first two angles of attack (finite difference of the solves); `Xnp = Xref - Cref Cma / CLa`; `e` is the Trefftz-plane span efficiency at the last angle. Each case names the source of its expected values.
+`CLa` and `Cma` are per radian, from the first two angles of attack (finite difference of the solves); `Xnp = Xref - Cref Cma / CLa`; `e` is the Trefftz-plane span efficiency at the last angle; `Cmq+Cmad` is the pitch damping per `q c/2V` that a model oscillating in a tunnel shows, at the first angle. Each case names the source of its expected values.
 
 ## How AVL does it
 
-AVL has no validation set; its `ST` command gives `CLa`, `Cma` and `Xnp` from the unit solutions (`aoutput.f` OUTDERIV) and `FT` gives `e` (`atpforc.f` TPFORC).
+AVL has no validation set; its `ST` command gives `CLa`, `Cma` and `Xnp` from the unit solutions (`aoutput.f` OUTDERIV) and `FT` gives `e` (`atpforc.f` TPFORC). It has no `Cmad`, so in AVL mode `Cmq+Cmad` is `ST`'s `Cmq` alone.
 
 ## In VOLAR
 
-`volar_io::validation::parse_case` reads a case file; `volar_aero::validation::{run_case, run_all, page}` solves the cases and writes this page. "AVL mode" is the default solve; "improved mode" adds the improved-model options a case asks for. No case asks for one yet, so it equals AVL mode.
+`volar_io::validation::parse_case` reads a case file; `volar_aero::validation::{run_case, run_all, page}` solves the cases and writes this page. "AVL mode" is the default solve; "improved mode" adds the improved models that a case's `options` name (T1600): `alpha_dot` (the wake's lag, `volar_aero::lag::alpha_dot_derivatives`) and `body_velocity` (the bodies' velocity at the wing's vortices, `volar_aero::ForceOptions`). The band is then for the improved mode. A case without options has only AVL mode. A computed case is also solved at half and twice its vortex counts (T3431), which shows how far its numbers still move with the mesh.
 
 ## Checks
 
@@ -33,13 +33,78 @@ crates/volar-aero/tests/validation_page.rs checks that this page equals a fresh 
 
 CLa: source [2].
 
-2 of 2 quantities lie within their bands.
+### Rectangular wing, aspect ratio 2
+
+`rectangular-ar2.toml` (computed, model `rectangular-ar2.avl`, alpha 0, 0.1 deg). Source: [3].
+
+| Quantity | Expected | Band | AVL mode | Deviation | Improved mode | Within band |
+| --- | --- | --- | --- | --- | --- | --- |
+| CLa | 2.4744 | 0.1 % | 2.4743 | -0.00 % | as AVL mode | yes |
+| Xnp | 0.2094 | 0.1 % | 0.2094 | +0.01 % | as AVL mode | yes |
+| Cma | -0.5181 | 0.1 % | -0.5181 | -0.01 % | as AVL mode | yes |
+| e | 0.9990 | 0.5 % | 0.9993 | +0.03 % | as AVL mode | yes |
+
+Cma: source [4].
+
+e: source [5].
+
+With a finer mesh (deviations in brackets):
+
+| Vortices | CLa | Xnp | Cma | e |
+| --- | --- | --- | --- | --- |
+| 80 | 2.47355 (-0.034 %) | 0.20960 (+0.101 %) | -0.51846 (-0.067 %) | 0.99935 (+0.035 %) |
+| 320 | 2.47428 (-0.005 %) | 0.20941 (+0.009 %) | -0.51814 (-0.005 %) | 0.99934 (+0.034 %) |
+| 1280 | 2.47439 (-0.000 %) | 0.20938 (-0.003 %) | -0.51810 (+0.002 %) | 0.99934 (+0.034 %) |
+
+### Swept wing in the tunnel: aspect ratio 4, swept 46.7 degrees, taper 0.6
+
+`swept-46.toml` (measured, model `swept-46.avl`, alpha 0, 2 deg). Source: [6].
+
+| Quantity | Expected | Band | AVL mode | Deviation | Improved mode | Within band |
+| --- | --- | --- | --- | --- | --- | --- |
+| CLa | 3.0940 | 2.0 % | 3.0935 | -0.02 % | as AVL mode | yes |
+| Xnp | 0.9792 | 0.8 % | 0.9600 | -1.96 % | as AVL mode | no |
+
+Xnp: source [7].
+
+### Warren-12 wing: aspect ratio 2.83, swept 53.5 degrees, taper 1 to 3
+
+`warren-12.toml` (computed, model `warren-12.avl`, alpha 0, 2 deg). Source: [8].
+
+| Quantity | Expected | Band | AVL mode | Deviation | Improved mode | Within band |
+| --- | --- | --- | --- | --- | --- | --- |
+| CLa | 2.7400 | 1.0 % | 2.7466 | +0.24 % | as AVL mode | yes |
+| Xnp | 0.7510 | 1.0 % | 0.7508 | -0.03 % | as AVL mode | yes |
+| Cma | -3.0870 | 1.0 % | -3.0931 | -0.20 % | as AVL mode | yes |
+| e | 0.9920 | 1.0 % | 0.9923 | +0.03 % | as AVL mode | yes |
+
+Cma: source [9].
+
+e: source [10].
+
+With a finer mesh (deviations in brackets):
+
+| Vortices | CLa | Xnp | Cma | e |
+| --- | --- | --- | --- | --- |
+| 80 | 2.74751 (+0.274 %) | 0.74922 (-0.238 %) | -3.08773 (-0.024 %) | 0.99313 (+0.113 %) |
+| 320 | 2.74661 (+0.241 %) | 0.75076 (-0.031 %) | -3.09309 (-0.197 %) | 0.99231 (+0.032 %) |
+| 1280 | 2.74718 (+0.262 %) | 0.75192 (+0.122 %) | -3.09848 (-0.372 %) | 0.99188 (-0.012 %) |
+
+11 of 12 quantities lie within their bands.
 
 ## Differences found
 
-None found.
+- Swept wing in the tunnel: aspect ratio 4, swept 46.7 degrees, taper 0.6: Xnp is -2.0 % from the expected value, past its band of 0.8 %.
 
 ## References
 
 1. Prandtl's lifting-line theory: an untwisted elliptic planform has an elliptic load, span efficiency 1 (L. Prandtl, Tragflügeltheorie, Nachrichten der Gesellschaft der Wissenschaften zu Göttingen, 1918; public domain)
 2. Helmbold's equation for an elliptic wing, CLa = 2 pi A / (2 + sqrt(A^2 + 4)) at A = 8 (H. B. Helmbold, Der unverwundene Ellipsenflügel als tragende Wirbelfläche, Jahrbuch 1942 der deutschen Luftfahrtforschung, pp. I 111-113)
+3. G. R. Hough, Lattice Arrangements for Rapid Convergence, in Vortex-Lattice Utilization, NASA SP-405, 1976 (NTRS 19760021093, public use permitted), the uncambered rectangular wing of A = 2: CLa 2.4744 and xcp 0.20939 of the kernel-function approach, and K 1.001, the lattice's estimated converged value
+4. From the report's own numbers: -CLa xcp, Cref being the chord
+5. The report's K = pi A CDi / CL^2, whose inverse is e
+6. W. Letko and W. D. Wolhart, Effect of Sweepback on the Low-Speed Static and Rolling Stability Derivatives of Thin Tapered Wings of Aspect Ratio 4, NACA RM L9F14, 1949 (NTRS 19930085889, public), figure 2 and the section Straight-Flow Characteristics: NACA 65A006 section, Mach 0.13, Reynolds number 720000; the wing alone has a lift slope of 0.054 per degree near zero lift (the report's theory: 0.052)
+7. The same report, conclusion 2: the aerodynamic center at 27.0 percent of the mean aerodynamic chord, with the fuselage, which the report says has almost no effect on this wing's
+8. G. R. Hough, Lattice Arrangements for Rapid Convergence, in Vortex-Lattice Utilization, NASA SP-405, 1976 (NTRS 19760021093, public use permitted), section Swept Tapered Planforms: tip edges at x 1.27614 and 1.60947, y 0.94281; estimated converged values CLa 2.74, xcp 0.751 and K 1.008
+9. From the report's own numbers: -CLa xcp / Cref with Cref = (1 + 0.33333) / 2 root chords
+10. The report's K = pi A CDi / CL^2, whose inverse is e

@@ -365,6 +365,11 @@
         "additionalProperties": false
       }
     },
+    "idle_fast": {
+      "type": "string",
+      "minLength": 1,
+      "description": "T3406: only when the sweep has fast = true and nothing to use it for (every point is trimmed or solved exactly, and there are no sensitivities): the note the text output gives."
+    },
     "left_out": {
       "type": "object",
       "description": "T3324: only when the base run case is one without a line for a value that the .avl file gives (X_cg, Y_cg, Z_cg, Mach or CDo) and that the sweep does not set: AVL takes 0 there.",

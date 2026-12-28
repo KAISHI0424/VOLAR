@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, PLOT, allMarks, bestMarks, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
@@ -280,9 +280,10 @@ function showPreview(points) {
 }
 
 // T2643, T3378: the last answer on the sensitivities, kept across redraws, the
-// output it is sorted by, the paths asked for as typed, whether all the rows
-// are listed, and whether an answer is being worked out.
-let strongest = { shown: false, column: null, paths: "", all: false, reply: null, busy: false };
+// output it is sorted by, the paths asked for as typed, whether at twice the
+// vortex counts too (T3408), whether all the rows are listed, and whether an
+// answer is being worked out.
+let strongest = { shown: false, column: null, paths: "", doubled: false, all: false, reply: null, busy: false };
 
 /** How many of the sensitivities show before "Show all". */
 const STRONGEST_ROWS = 10;
@@ -292,7 +293,8 @@ function reportStrongest() {
   if (strongest.reply !== null) {
     const { caption, columns, rows, failed } = strongestRows(strongest.reply, answer, strongest.column);
     const listed = document.querySelectorAll("#strongest tr.dimension").length;
-    vscode.postMessage({ type: "strongest-shown", caption, columns, dimensions: rows, failed, listed });
+    const mesh = document.querySelector("#strongest .strongest-mesh")?.textContent ?? "";
+    vscode.postMessage({ type: "strongest-shown", caption, mesh, columns, dimensions: rows, failed, listed });
   }
 }
 
@@ -337,15 +339,27 @@ function showStrongest() {
     title: "volar sweep FILE --sensitivities: solves the run case again for each path, minutes for a large model",
   }, "Find");
   find.disabled = strongest.busy;
+  const doubled = el("input", {
+    class: "strongest-doubled",
+    type: "checkbox",
+    onchange: (e) => {
+      strongest.doubled = e.target.checked;
+    },
+  });
+  doubled.checked = strongest.doubled;
+  const twice = el("label", {
+    title: "volar sweep --doubled: solves a mesh of twice the vortex counts too, many times the work, to tell the numbers that are the mesh's more than the airplane's",
+  }, doubled, " also at twice the mesh ");
   box.replaceChildren(el("form", {
     class: "strongest-of",
     onsubmit: (e) => {
       e.preventDefault();
       strongest = { ...strongest, all: false, reply: null, busy: true };
-      vscode.postMessage({ type: "strongest", column: strongest.column, paths: sensitivityPaths(strongest.paths) });
+      const { column, paths, doubled } = strongest;
+      vscode.postMessage({ type: "strongest", column, paths: sensitivityPaths(paths), doubled });
       showStrongest();
     },
-  }, "What changes ", pick, " the most, of ", paths, suggested, "? ", find));
+  }, "What changes ", pick, " the most, of ", paths, suggested, "? ", twice, find));
   if (strongest.busy) {
     box.append(el("p", { role: "status" }, "Working it out. ", el("button", {
       class: "cancel-strongest",
@@ -358,6 +372,10 @@ function showStrongest() {
   const { caption, columns, rows, failed } = strongestRows(strongest.reply, answer, strongest.column);
   const line = el("p", { class: "strongest-caption", role: "status" }, caption);
   box.append(line);
+  const mesh = meshLine(strongest.reply);
+  if (mesh !== "") {
+    box.append(el("p", { class: "strongest-mesh" }, mesh));
+  }
   if (rows.length > 0) {
     // T3384: every row, listed or not, with the derivatives themselves.
     const whole = strongestTable({ columns, rows, failed });
@@ -382,7 +400,12 @@ function showStrongest() {
       }, "Sweep this");
       button.disabled = !r.sweep;
       // Three digits: more would be the step's error in some of them.
-      const changes = r.changes.map((c) => el("td", {}, c === null ? "" : shortNumber(Number(c.toPrecision(3)))));
+      const short = (c) => shortNumber(Number(c.toPrecision(3)));
+      const changes = r.changes.map((c, k) =>
+        r.apart[k]
+          ? el("td", { class: "apart", title: "The mesh's more than the airplane's: at twice the vortex counts it is the second number" },
+              `${short(c)} \u2192 ${short(0.01 * r.value * r.twice[k] || 0)}`)
+          : el("td", {}, c === null ? "" : short(c)));
       table.append(el("tr", { class: "dimension" }, el("td", {}, r.path), el("td", {}, button), el("td", {}, shortNumber(r.value)), ...changes));
     }
     box.append(wide(table));
@@ -929,6 +952,10 @@ window.addEventListener("message", (e) => {
       const paths = document.querySelector(".strongest-paths");
       paths.value = m.paths;
       paths.dispatchEvent(new Event("input"));
+    }
+    const doubled = document.querySelector(".strongest-doubled");
+    if (doubled.checked !== (m.doubled === true)) {
+      doubled.click();
     }
     const pick = document.querySelector(".strongest-column");
     pick.value = m.column;

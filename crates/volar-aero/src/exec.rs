@@ -32,9 +32,9 @@ use crate::sfforc::{
     strips_viscous, surfaces_derivs, surfaces_loads, vortex_forces_with,
 };
 use crate::totals::{Totals, aero_totals, surface_viscous_drag};
-use crate::tpforc::{FarField, far_field, strip_circulations, trace_velocities, trefftz_trace};
+use crate::tpforc::{FarField, WakePairs, far_field, strip_circulations, trefftz_trace};
 use crate::unit::all_unit_solutions_with_lu;
-use crate::velsum::{velocity_matrices, velsum};
+use crate::velsum::velocity_matrices;
 
 /// The two axis options of AVL's OPER menu that change what a run case's
 /// rates mean.
@@ -2167,13 +2167,16 @@ pub struct Prepared {
     /// off-body survey's ([`Session::survey_bodies`]).
     lines_ref: [f64; 3],
     trace: Vec<crate::tpforc::TraceStrip>,
+    /// What the wakes of `trace` do to one another at unit circulation.
+    wake_pairs: std::sync::Arc<WakePairs>,
     /// What the forces include ([`Prepared::with_force_options`]).
     forces: crate::sfforc::ForceOptions,
 }
 
 /// The bytes a [`Prepared`] holds in its matrices, which grow with the
 /// square of the vortex count ([`Prepared::memory`], T1062); everything else
-/// in it grows with the count itself. Setups moved to another reference
+/// in it is small beside them (it grows with the count itself, or with the
+/// square of the strip count). Setups moved to another reference
 /// point ([`Prepared::moved_to`]) share all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SetupMemory {
@@ -2322,7 +2325,7 @@ impl Prepared {
         });
         p.lu = std::sync::Arc::default();
         let options = (p.beta, &p.planes, &p.core);
-        let v = crate::velsum::unit_velocities_once(mesh, options, &p.unit_solutions());
+        let v = crate::velsum::unit_velocities_once_bound(mesh, options, &p.unit_solutions());
         p.unit_v = std::sync::OnceLock::from(v);
         Ok(p)
     }
@@ -2634,6 +2637,7 @@ impl Prepared {
         };
         let lines = body_lines(mesh, beta, rv, planes.iysym);
         let trace = trefftz_trace(mesh, mach);
+        let wake_pairs = WakePairs::new(mesh, &trace, planes, core).into();
         Ok(Self {
             mach,
             xyz_ref,
@@ -2656,6 +2660,7 @@ impl Prepared {
             lines,
             lines_ref: body_ref,
             trace,
+            wake_pairs,
             forces: crate::sfforc::ForceOptions::default(),
         })
     }
@@ -2680,6 +2685,7 @@ impl Prepared {
         (self.g0, self.gd, self.gg) = (s.g0, s.gd, s.gg);
         self.unit_v = std::sync::OnceLock::new();
         self.trace = trefftz_trace(mesh, self.mach);
+        self.wake_pairs = WakePairs::new(mesh, &self.trace, self.planes, self.core).into();
         self.fingerprint = fingerprint;
     }
 
@@ -2927,6 +2933,7 @@ impl Prepared {
             lines,
             lines_ref: xyz_ref,
             trace: self.trace.clone(),
+            wake_pairs: self.wake_pairs.clone(),
             forces: self.forces,
         })
     }
@@ -3126,16 +3133,18 @@ impl Prepared {
         self.warning
     }
 
-    /// The unit solutions' velocities, built on the first call.
+    /// The unit solutions' velocities at the bound legs, built on the first
+    /// call (none at the control points, T3396).
     #[must_use]
     pub fn unit_velocities(&self) -> &crate::velsum::UnitVelocities {
-        self.unit_v
-            .get_or_init(|| crate::velsum::unit_velocities(&self.mats, &self.unit_solutions()))
+        self.unit_v.get_or_init(|| {
+            crate::velsum::unit_velocities_bound(&self.mats, &self.unit_solutions())
+        })
     }
 
     /// [`Prepared::unit_velocities`] built now, through the matrix library's
-    /// products (T3387) and at the bound legs only: the loads are equal to
-    /// rounding, for the sides of a sensitivity.
+    /// products (T3387): the loads are equal to rounding, for the sides of a
+    /// sensitivity.
     pub(crate) fn build_unit_velocities_blocked(&self) {
         let build = || crate::velsum::unit_velocities_blocked(&self.mats, &self.unit_solutions());
         self.unit_v.get_or_init(build);
@@ -3559,7 +3568,7 @@ impl Prepared {
             wrot: point.wrot,
         };
         let circ = gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow);
-        let vel = velsum(&self.mats, &circ, self.body_v.as_ref(), &flow);
+        let vel = crate::velsum::velsum_bound(&self.mats, &circ, self.body_v.as_ref(), &flow);
         let near = match self.forces.near_field {
             crate::sfforc::NearField::Horseshoes => &vel.horseshoes.bound,
             crate::sfforc::NearField::Total => &vel.total.bound,
@@ -3671,10 +3680,10 @@ impl Prepared {
                 &flow,
             )
         } else if self.mats.n == mesh.vortices.len() {
-            velsum(&self.mats, &circ, self.body_v.as_ref(), &flow)
+            crate::velsum::velsum_bound(&self.mats, &circ, self.body_v.as_ref(), &flow)
         } else {
             // T2826: `for_one_state`.
-            crate::velsum::velsum_once(
+            crate::velsum::velsum_once_bound(
                 mesh,
                 (self.beta, &self.planes, &self.core),
                 &circ,
@@ -3705,7 +3714,7 @@ impl Prepared {
         check_references(refs)?;
         let r = point.xyz_ref;
         let alpha = point.alpha;
-        let (beta, planes, core) = (self.beta, self.planes, self.core);
+        let (beta, planes) = (self.beta, self.planes);
         let (flow, forces, circ) = self.forces_at(mesh, point, deldes, fast);
         let hinges = hinge_moments(mesh, &forces, refs);
         let dcp: Vec<f64> = forces.iter().map(|f| f.dcp).collect();
@@ -3758,7 +3767,7 @@ impl Prepared {
         );
 
         let strip_circ = strip_circulations(mesh, &circ);
-        let trace_v = trace_velocities(mesh, &self.trace, &strip_circ, planes, core);
+        let trace_v = self.wake_pairs.velocities(&self.trace, &strip_circ);
         let far_field = far_field(mesh, &self.trace, &strip_circ, &trace_v, planes.iysym, refs);
 
         Ok(Solution {

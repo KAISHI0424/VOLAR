@@ -29,6 +29,17 @@ fn over(line: usize, what: &str, n: i32) -> Warning {
     )
 }
 
+/// T3409: the warning beside it for a surface built with 500 strips.
+fn full(line: usize, name: &str) -> Warning {
+    Warning::new(
+        line,
+        format!(
+            "surface '{name}': with 500 strips AVL 3.52 and VOLAR put the first one's control point \
+             at the other end, which spoils the loads; use 499 or fewer"
+        ),
+    )
+}
+
 #[test]
 fn limits_and_messages() {
     assert_eq!((CHORD_VORTEX_LIMIT, SPAN_VORTEX_LIMIT), (50, 500));
@@ -48,28 +59,61 @@ fn only_over_the_limits() {
         "50 1.0",
         "0 1.0",
         "-60 1.0",
-        "50 1 500 1",
+        "50 1 499 1",
+        "50 1 499.9989 1",
         "1 1 0 1",
         "1 1 -900 1",
         "50.9989 1",
-        "1 1 500.9989 1",
+        // No vortices at all.
+        "0 1 500 1",
     ];
     for p in none {
         assert_eq!(warnings(&format!("SURFACE\nW\n{p}\n{SECS}")), vec![], "{p}");
     }
-    let cases: [(&str, Vec<(&str, i32)>); 6] = [
-        ("51 1.0", vec![("Nchordwise", 51)]),
-        ("50.999 1.0", vec![("Nchordwise", 51)]),
-        ("1 1 501 1", vec![("Nspanwise", 501)]),
-        ("60 1 600 1", vec![("Nchordwise", 60), ("Nspanwise", 600)]),
+    // The counts over a limit, and whether the surface gets 500 strips.
+    type Case = (&'static str, Vec<(&'static str, i32)>, bool);
+    let cases: [Case; 9] = [
+        ("50 1 500 1", vec![], true),
+        ("1 1 500.9989 1", vec![], true),
+        ("51 1.0", vec![("Nchordwise", 51)], false),
+        ("50.999 1.0", vec![("Nchordwise", 51)], false),
+        ("1 1 501 1", vec![("Nspanwise", 501)], true),
+        (
+            "60 1 600 1",
+            vec![("Nchordwise", 60), ("Nspanwise", 600)],
+            true,
+        ),
+        ("0 1 600 1", vec![("Nspanwise", 600)], false),
         // Three numbers: AVL reads no Nspanwise (NINPUT < 4).
-        ("60 1 600", vec![("Nchordwise", 60)]),
-        ("1 1 2147483647 1", vec![("Nspanwise", 2_147_483_647)]),
+        ("60 1 600", vec![("Nchordwise", 60)], false),
+        ("1 1 2147483647 1", vec![("Nspanwise", 2_147_483_647)], true),
     ];
-    for (p, want) in cases {
+    for (p, want, strips) in cases {
         let w = warnings(&format!("SURFACE\nW\n{p}\n{SECS}"));
-        let want: Vec<Warning> = want.iter().map(|(what, n)| over(8, what, *n)).collect();
+        let mut want: Vec<Warning> = want.iter().map(|(what, n)| over(8, what, *n)).collect();
+        want.extend(strips.then(|| full(8, "W")));
         assert_eq!(w, want, "{p}");
+    }
+}
+
+/// T3409: without a surface's `Nspanwise` its sections' counts, but for the
+/// last one's, are its strips.
+#[test]
+fn five_hundred_strips_by_section() {
+    for (surface, spans, strips) in [
+        ("", [250, 250, 0], true),
+        ("", [249, 250, 0], false),
+        ("", [249, 250, 300], false),
+        (" 0 1", [300, 200, 7], true),
+        (" 499 1", [250, 250, 0], false),
+        (" 500 1", [1, 1, 0], true),
+    ] {
+        let sections: String = (0..3)
+            .map(|k| format!("SECTION\n0 {k} 0 1 0 {} 1\n", spans[k]))
+            .collect();
+        let w = warnings(&format!("SURFACE\nW\n4 1{surface}\n{sections}"));
+        let want: Vec<Warning> = strips.then(|| full(8, "W")).into_iter().collect();
+        assert_eq!(w, want, "{surface} {spans:?}");
     }
 }
 
@@ -96,6 +140,7 @@ fn once_per_surface_in_line_order_with_bodies() {
             Warning::new(11, "line ignored: FOO"),
             klmax(18, 150),
             over(21, "Nspanwise", 510),
+            full(21, "Tail"),
         ]
     );
 }
@@ -119,6 +164,9 @@ proptest! {
             }
             if let Some(ns) = ns && *ns > 500 {
                 want.push(over(line + 2, "Nspanwise", *ns));
+            }
+            if *nc > 0 && ns.is_some_and(|ns| ns >= 500) {
+                want.push(full(line + 2, &format!("S{i}")));
             }
             line += 7;
         }

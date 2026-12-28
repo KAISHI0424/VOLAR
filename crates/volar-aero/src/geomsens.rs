@@ -86,8 +86,47 @@ pub fn outputs(
     fast: bool,
 ) -> Result<[f64; COLUMNS], String> {
     outputs_near(
-        None, &mut None, file, model_dir, latin1, base, deldes, axes, fast,
+        None,
+        &mut None,
+        file,
+        Meshing::new(model_dir, latin1),
+        base,
+        deldes,
+        axes,
+        fast,
     )
+}
+
+/// How the models are meshed.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Meshing<'a> {
+    /// The folder airfoil files are read from.
+    pub dir: &'a std::path::Path,
+    /// Whether the file's names are Latin-1.
+    pub latin1: bool,
+    /// Also a model AVL's arrays are too small for (T3398:
+    /// [`Mesh::from_avl_past_limits`]).
+    pub past_limits: bool,
+}
+
+impl<'a> Meshing<'a> {
+    /// As AVL does, within its limits.
+    fn new(dir: &'a std::path::Path, latin1: bool) -> Self {
+        Self {
+            dir,
+            latin1,
+            past_limits: false,
+        }
+    }
+
+    fn mesh(self, file: &volar_io::avl::AvlFile) -> Result<Mesh, String> {
+        let build = if self.past_limits {
+            Mesh::from_avl_past_limits
+        } else {
+            Mesh::from_avl
+        };
+        build(file, self.dir, self.latin1).map_err(|e| format!("geometry: {e}"))
+    }
 }
 
 /// The unedited model's mesh and setup, which the edited ones take what
@@ -112,8 +151,7 @@ impl Near {
     /// meshed or set up.
     fn new(
         file: &volar_io::avl::AvlFile,
-        model_dir: &std::path::Path,
-        latin1: bool,
+        meshing: Meshing<'_>,
         (mach, xyz_ref): (f64, [f64; 3]),
         paths: usize,
         fast: bool,
@@ -121,7 +159,7 @@ impl Near {
         if paths == 0 || (paths == 1 && !fast) {
             return None;
         }
-        let mesh = Mesh::from_avl(file, model_dir, latin1).ok()?;
+        let mesh = meshing.mesh(file).ok()?;
         let setup = Prepared::new(file, &mesh, mach, xyz_ref, xyz_ref).ok()?;
         let borders = fast.then(Mutex::default);
         Some(Self {
@@ -196,14 +234,13 @@ fn outputs_near(
     near: Option<&Near>,
     work: &mut Work,
     file: &volar_io::avl::AvlFile,
-    model_dir: &std::path::Path,
-    latin1: bool,
+    meshing: Meshing<'_>,
     base: &CaseValues,
     deldes: &[f64],
     axes: AxisOptions,
     fast: bool,
 ) -> Result<[f64; COLUMNS], String> {
-    let mesh = Mesh::from_avl(file, model_dir, latin1).map_err(|e| format!("geometry: {e}"))?;
+    let mesh = meshing.mesh(file)?;
     let p = base.point(&file.header, axes);
     let r = match near {
         // One state: the unit velocities of `solve_fast` don't pay.
@@ -274,10 +311,27 @@ fn side(
     eval(&f, work)
 }
 
-/// Central differences of `eval` over `paths`, in parallel.
+/// The fewest vortices with which the paths are solved one after another
+/// (T3398): setting up such a lattice keeps every thread busy by itself, and
+/// a setup for each thread would take many gigabytes (b737 at twice its
+/// counts, 6020 vortices: 2 GB each).
+pub const PATH_ALONE_MIN: usize = 4000;
+
+/// How many of `paths` paths a thread takes at least: all of them from
+/// [`PATH_ALONE_MIN`] vortices on, else one.
+fn per_thread(near: Option<&Near>, paths: usize) -> usize {
+    match near {
+        Some(n) if n.mesh.vortices.len() >= PATH_ALONE_MIN => paths,
+        _ => 1,
+    }
+}
+
+/// Central differences of `eval` over `paths`, in parallel, each thread
+/// taking at least `per_thread`.
 fn differences(
     file: &volar_io::avl::AvlFile,
     paths: &[(String, Option<f64>)],
+    per_thread: usize,
     eval: Evaluate<'_>,
 ) -> Result<Vec<Differences>, String> {
     use rayon::prelude::*;
@@ -285,6 +339,7 @@ fn differences(
     Ok(paths
         .par_iter()
         .zip(starts)
+        .with_min_len(per_thread)
         .map(|((path, _), (x, h))| {
             // The values actually set, so the divisor is their exact
             // difference.
@@ -316,6 +371,7 @@ fn estimated_differences(
     file: &volar_io::avl::AvlFile,
     paths: &[(String, Option<f64>)],
     tol: f64,
+    per_thread: usize,
     eval: Evaluate<'_>,
 ) -> Result<Vec<Differences>, String> {
     use rayon::prelude::*;
@@ -327,6 +383,7 @@ fn estimated_differences(
     Ok(paths
         .par_iter()
         .zip(starts)
+        .with_min_len(per_thread)
         .map(|((path, _), (x, h0))| {
             let mut work = None;
             let mut diff = |h: f64| -> Result<(Vec<f64>, f64), String> {
@@ -442,25 +499,16 @@ pub fn sensitivities(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<Vec<Sensitivity>, String> {
+    let meshing = Meshing::new(model_dir, latin1);
     let state = (base.mach, base.xyz_ref);
-    let near = Near::new(file, model_dir, latin1, state, paths.len(), fast);
+    let near = Near::new(file, meshing, state, paths.len(), fast);
+    let per_thread = per_thread(near.as_ref(), paths.len());
     let eval = |f: &volar_io::avl::AvlFile, work: &mut Work| {
         let mut base = base.clone();
         follow(file, f, &mut base.mach, &mut base.xyz_ref, &mut base.cdo);
-        outputs_near(
-            near.as_ref(),
-            work,
-            f,
-            model_dir,
-            latin1,
-            &base,
-            deldes,
-            axes,
-            fast,
-        )
-        .map(|v| v.to_vec())
+        outputs_near(near.as_ref(), work, f, meshing, &base, deldes, axes, fast).map(|v| v.to_vec())
     };
-    let d = differences(file, paths, &eval)?;
+    let d = differences(file, paths, per_thread, &eval)?;
     Ok(d.into_iter().map(Sensitivity::from).collect())
 }
 
@@ -506,25 +554,31 @@ pub fn estimated_sensitivities(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<Vec<Estimated>, String> {
+    let meshing = Meshing::new(model_dir, latin1);
+    estimated_with(file, meshing, base, deldes, paths, tol, axes, fast)
+}
+
+/// [`estimated_sensitivities`], meshed as `meshing` says.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn estimated_with(
+    file: &volar_io::avl::AvlFile,
+    meshing: Meshing<'_>,
+    base: &CaseValues,
+    deldes: &[f64],
+    paths: &[(String, Option<f64>)],
+    tol: f64,
+    axes: AxisOptions,
+    fast: bool,
+) -> Result<Vec<Estimated>, String> {
     let state = (base.mach, base.xyz_ref);
-    let near = Near::new(file, model_dir, latin1, state, paths.len(), fast);
+    let near = Near::new(file, meshing, state, paths.len(), fast);
+    let per_thread = per_thread(near.as_ref(), paths.len());
     let eval = |f: &volar_io::avl::AvlFile, work: &mut Work| {
         let mut base = base.clone();
         follow(file, f, &mut base.mach, &mut base.xyz_ref, &mut base.cdo);
-        outputs_near(
-            near.as_ref(),
-            work,
-            f,
-            model_dir,
-            latin1,
-            &base,
-            deldes,
-            axes,
-            fast,
-        )
-        .map(|v| v.to_vec())
+        outputs_near(near.as_ref(), work, f, meshing, &base, deldes, axes, fast).map(|v| v.to_vec())
     };
-    let d = estimated_differences(file, paths, tol, &eval)?;
+    let d = estimated_differences(file, paths, tol, per_thread, &eval)?;
     Ok(d.into_iter()
         .map(|d| Estimated {
             error: if d.error.is_empty() {
@@ -596,7 +650,14 @@ pub fn trimmed_outputs(
     axes: AxisOptions,
 ) -> Result<Vec<f64>, String> {
     trimmed_outputs_near(
-        None, &mut None, file, model_dir, latin1, base, deldes, axes, false,
+        None,
+        &mut None,
+        file,
+        Meshing::new(model_dir, latin1),
+        base,
+        deldes,
+        axes,
+        false,
     )
 }
 
@@ -608,14 +669,13 @@ fn trimmed_outputs_near(
     near: Option<&Near>,
     work: &mut Work,
     file: &volar_io::avl::AvlFile,
-    model_dir: &std::path::Path,
-    latin1: bool,
+    meshing: Meshing<'_>,
     base: &RunConstraints,
     deldes: &[f64],
     axes: AxisOptions,
     fast: bool,
 ) -> Result<Vec<f64>, String> {
-    let mesh = Mesh::from_avl(file, model_dir, latin1).map_err(|e| format!("geometry: {e}"))?;
+    let mesh = meshing.mesh(file)?;
     let start = crate::exec::Session::new().start(base, file.control_names().len());
     let (icon, conval, niter) = (&base.icon, &base.conval, crate::exec::TRIM_ITERATIONS);
     // A setup that can't be built is `exec`'s to refuse, in its own order.
@@ -683,26 +743,33 @@ pub fn trimmed_sensitivities(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<Vec<TrimmedSensitivity>, String> {
+    let meshing = Meshing::new(model_dir, latin1);
+    trimmed_with(file, meshing, base, deldes, paths, tol, axes, fast)
+}
+
+/// [`trimmed_sensitivities`], meshed as `meshing` says.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn trimmed_with(
+    file: &volar_io::avl::AvlFile,
+    meshing: Meshing<'_>,
+    base: &RunConstraints,
+    deldes: &[f64],
+    paths: &[(String, Option<f64>)],
+    tol: Option<f64>,
+    axes: AxisOptions,
+    fast: bool,
+) -> Result<Vec<TrimmedSensitivity>, String> {
     let state = (base.mach, base.xyz_ref);
-    let near = Near::new(file, model_dir, latin1, state, paths.len(), fast);
+    let near = Near::new(file, meshing, state, paths.len(), fast);
+    let per_thread = per_thread(near.as_ref(), paths.len());
     let eval = |f: &volar_io::avl::AvlFile, work: &mut Work| {
         let mut base = base.clone();
         follow(file, f, &mut base.mach, &mut base.xyz_ref, &mut base.cdref);
-        trimmed_outputs_near(
-            near.as_ref(),
-            work,
-            f,
-            model_dir,
-            latin1,
-            &base,
-            deldes,
-            axes,
-            fast,
-        )
+        trimmed_outputs_near(near.as_ref(), work, f, meshing, &base, deldes, axes, fast)
     };
     let d = match tol {
-        Some(tol) => estimated_differences(file, paths, tol, &eval)?,
-        None => differences(file, paths, &eval)?,
+        Some(tol) => estimated_differences(file, paths, tol, per_thread, &eval)?,
+        None => differences(file, paths, per_thread, &eval)?,
     };
     Ok(d.into_iter()
         .map(|d| TrimmedSensitivity {

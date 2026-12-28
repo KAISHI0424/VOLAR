@@ -1,0 +1,15 @@
+Rectangular wing of aspect ratio 2 (T3420)
+0.0
+0 0 0.0
+2.0 1.0 2.0
+0.0 0.0 0.0
+0.0
+SURFACE
+Wing
+8 1.0 20 -2.0
+YDUPLICATE
+0.0
+SECTION
+0.0 0.0 0.0 1.0 0.0
+SECTION
+0.0 1.0 0.0 1.0 0.0

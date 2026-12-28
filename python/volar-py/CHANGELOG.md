@@ -51,6 +51,9 @@ New options:
   runs' tables side by side.
 - `volar.derivatives`: `by_surface=True` splits every derivative into what each
   surface and body adds, and every answer has the `static_margin`.
+- `volar.stall_polar` and `Prepared.stall`: `autorotation=True` gives the
+  steady roll rate that a dropped wing settles at past stall, and the second
+  the angle from which on there is one (`autorotation_from`).
 - `volar.stall_polar`: the pitching moment past stall, and the largest lift at
   each of several deflections of a control
   (`controls={"flap": [0, 10, 20]}`).
@@ -60,14 +63,19 @@ New options:
   mode before its terms (`without_rate_terms`).
 - `volar.grid`: a design variable among the `vary` values, such as
   `{"twist": [-2, 0, 2]}`, each state solved from the one setup; its column is
-  `g1` for the file's first.
+  `g1` for the file's first. A warning says that the states keep the run
+  case's one trimmed `alpha`, so that `CL` and the moments change with a control
+  or a design variable; a sweep file trims each state.
 - `volar.sensitivities`: a large airplane's many dimensions take a quarter of
   the time or less, equal to round-off; `fast=False` solves each exactly, and
-  the dict's `fast` says which.
+  the dict's `fast` says which. `doubled=True` gives each one also at twice the
+  vortex counts, which tells the mesh's part from the shape's, and
+  `mesh_decides`, how many of the numbers change sign or by over a tenth.
 - `volar.sweep_best`: `between=True` also gives the point between the rows, on
   the parabola through the best one and the two beside it.
 - `volar.check_sweep` and `volar.sweep_points` have `left_out` when the base run
-  case has no line for a value that the `.avl` file gives, such as `X_cg`.
+  case has no line for a value that the `.avl` file gives, such as `X_cg`, and
+  `idle_fast` when `fast = true` changes nothing in the sweep.
 - `volar.check_sweep` tells every line that a sweep refuses, not only the
   first, and which files, run case and modes it uses.
 - Sweep files take the center of gravity as parameters: `X_cg`, `Y_cg` and

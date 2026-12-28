@@ -164,7 +164,10 @@ one, the path `ALL_PATHS` means every one but the header values a run case
 holds its own of, `sensitivity_header.rs`, and `SHAPE_PATHS` those that
 change the airplane's shape, and
 `pick_sensitivity_columns` keeps some columns and `sort_sensitivities`
-puts the strongest paths first, `sensitivity_sort.rs`). A base case that needs trim
+puts the strongest paths first, `sensitivity_sort.rs`).
+`doubled_sensitivities` gives the same table for the model at twice its
+vortex counts (`convergence::doubled`), and `doubled_sensitivities_csv` the
+text with both (`--doubled`, T3398). A base case that needs trim
 (`alpha -> CL`) gives `sweep_file_csv_trimmed`'s text instead (T1553):
 each point sets its parameters as `volar trim` sets its options (a
 run-case variable or control parameter becomes direct at the value) and
@@ -202,7 +205,10 @@ numbers need, and the table gets `WAVE_DRAG_COLUMN` (`cdw`) and
 names an unreadable file by its resolved path and a run case that does
 not exist. A sweep with more points than its `max_points`
 is refused before anything is loaded. Its `fast` argument (`Option<bool>`) picks the
-solve path; `None` takes the file's `fast` key (default `false`). `run_sweep_file_to` also writes the text to
+solve path; `None` takes the file's `fast` key (default `false`). `exact_column` (T3406)
+names the first output column that sends every point through AVL's trim loop, where the
+fast path is for the sensitivities alone. `trimmed_names` (T3416) names the variables that a
+run case trims, as its file does. `run_sweep_file_to` also writes the text to
 the `[output]` `csv` file (resolved from the sweep file's folder) and
 returns a `SweepOutput`: `SweepOutput::Written` with its path, or `SweepOutput::Text` when
 no `csv` is named; nothing is written when the sweep fails.

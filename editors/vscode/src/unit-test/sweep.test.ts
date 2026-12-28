@@ -37,6 +37,8 @@ interface SensitivityRow {
   slopes: (number | null)[];
   changes: (number | null)[];
   sweep: boolean;
+  twice?: (number | null)[] | null;
+  apart?: boolean[];
 }
 
 interface Field {
@@ -113,6 +115,7 @@ interface FormModule {
     rows: SensitivityRow[];
     failed: { path: string; error: string }[];
   };
+  meshLine(r: unknown): string;
   strongestTable(t: { columns: string[]; rows: SensitivityRow[]; failed: { path: string; error: string }[] }): {
     header: string[];
     rows: string[][];
@@ -1449,6 +1452,21 @@ test("T2365: a dropped trim is the parameter path's information, not (T2834) an 
   assert.strictEqual(f.fieldsOf(full).fields.find((g) => g.id === "parameter.0.path")?.info, undefined);
 });
 
+test("T3397: the fast path's field says when the points are trimmed exactly", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { exact_points: string | null };
+  assert.strictEqual(full.exact_points, null);
+  const field = (a: unknown) => f.fieldsOf(a).fields.find((g) => g.id === "sweep.fast");
+  assert.deepStrictEqual([field(full)?.info, field(full)?.hint], [undefined, f.FIELD_HINTS.fast]);
+  const exact_points =
+    "Run case 2 trims, so every point is trimmed exactly: only the sensitivities take the fast path here.";
+  const trimmed = f.fieldsOf({ ...full, exact_points }).fields;
+  assert.deepStrictEqual(
+    trimmed.filter((g) => g.info !== undefined).map((g) => [g.id, g.info, g.note]),
+    [["sweep.fast", exact_points, undefined]],
+  );
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries volar sweep's note.
 test("T1913: the Levels for field", async () => {
@@ -2739,6 +2757,95 @@ test("T2643: the sensitivities sorted by an output, and the parameter each becom
     caption: "No path was solved.",
   });
   assert.deepStrictEqual(f.strongestRows({ error: "Cancelled." }, null, "CL"), { ...none, caption: "Cancelled." });
+});
+
+test("T3408: numbers that twice the vortex counts change", async () => {
+  const f = await form();
+  const at = (CL: number | null, Cm: number) => ({
+    derivatives: { CL, Cm },
+    bounds: { CL: 1e-6, Cm: 1e-6 },
+    error: null,
+  });
+  const failed = (error: string) => ({ derivatives: null, bounds: null, error });
+  const path = (name: string, value: number, own: object, doubled: object) => ({ path: name, value, ...own, doubled });
+  const json = {
+    case: 1,
+    fast: true,
+    columns: ["CL", "Cm"],
+    paths: [
+      // A tenth of the larger one, and just over it; another sign.
+      path("A", 100, at(-1, 1), at(-0.9, 0.899)),
+      path("B", 100, at(0.5, -0.003), at(0.5, 0.05)),
+      // Round-off is zero on either side; undefined; failed at twice the counts.
+      path("C", 100, at(1e-7, 0.4), at(-1e-7, 1e-7)),
+      path("D", 100, at(null, 0.1), at(3, 0.1)),
+      path("E", 100, at(0.01, 0.02), failed("no")),
+      path("F", 100, failed("never"), failed("nor here")),
+    ],
+  };
+  const got = f.strongestRows({ json }, null, "CL");
+  assert.strictEqual(
+    got.caption,
+    "CL in run case 1 changes most with these (solved fast, equal to round-off; an arrow leads to the number at twice the vortex counts where that differs by over a tenth):",
+  );
+  assert.deepStrictEqual(
+    got.rows.map((r) => [r.path, r.slopes, r.twice, r.apart]),
+    [
+      ["A", [-1, 1], [-0.9, 0.899], [false, true]],
+      ["B", [0.5, -0.003], [0.5, 0.05], [false, true]],
+      ["E", [0.01, 0.02], [null, null], [false, false]],
+      ["C", [0, 0.4], [0, 0], [false, true]],
+      ["D", [null, 0.1], [3, 0.1], [false, false]],
+    ],
+  );
+  assert.deepStrictEqual(got.failed, [
+    { path: "E", error: "at twice the vortex counts: no" },
+    { path: "F", error: "never" },
+  ]);
+  // The copy has every one of them.
+  const table = f.strongestTable({ ...got, columns: ["CL"], rows: [got.rows[1], got.rows[2]] });
+  const rest = got.columns.slice(1).length;
+  assert.strictEqual(rest, 1);
+  assert.deepStrictEqual(table.header, ["Dimension", "Value", "CL for +1%", "d(CL)", "doubled(CL)", "Error"]);
+  const cells = table.rows.map((r: unknown[]) => [r[0], ...r.slice(-2)]);
+  assert.deepStrictEqual(cells.slice(2), [
+    ["E", "", "at twice the vortex counts: no"],
+    ["F", "", "never"],
+  ]);
+  assert.ok(table.rows.slice(2).every((r) => r.length === table.header.length));
+  const both = f.strongestTable({ ...got, failed: [] });
+  assert.deepStrictEqual(both.header.slice(2), [
+    "CL for +1%",
+    "d(CL)",
+    "doubled(CL)",
+    "Cm for +1%",
+    "d(Cm)",
+    "doubled(Cm)",
+  ]);
+  assert.deepStrictEqual(both.rows[1], ["B", 100, 0.5, 0.5, 0.5, -0.003, -0.003, 0.05]);
+  assert.deepStrictEqual(both.rows[4], ["D", 100, "", "", 3, 0.1, 0.1, 0.1]);
+  // Without it no row has them, and nothing is said of an arrow.
+  const alone = { ...json, paths: json.paths.map((p) => ({ ...p, doubled: undefined })) };
+  const plain = f.strongestRows({ json: alone }, null, "CL");
+  assert.ok(!plain.caption.includes("arrow"), plain.caption);
+  assert.ok(plain.rows.every((r) => r.twice === null && r.apart?.every((a) => !a)));
+});
+
+test("T3429: the counts of what the mesh decides, in the program's words", async () => {
+  const f = await form();
+  const said = (numbers: number, signs: number, apart: number) =>
+    f.meshLine({ json: { mesh_decides: { numbers, signs, apart } } });
+  // The texts of the test `the_mesh_decides_counts` (volar-cli's sweep_sensitivities.rs).
+  const head = "At twice the vortex counts";
+  const tail = "those are the mesh's more than the airplane's.";
+  assert.strictEqual(said(8, 0, 0), `${head} all 8 numbers keep their sign and stay within a tenth.`);
+  assert.strictEqual(said(1, 0, 0), `${head} the number keeps its sign and stays within a tenth.`);
+  assert.strictEqual(said(1, 1, 0), `${head} 1 of 1 number changes sign and 0 more move by over a tenth; ${tail}`);
+  assert.strictEqual(said(9, 2, 1), `${head} 2 of 9 numbers change sign and 1 more moves by over a tenth; ${tail}`);
+  assert.strictEqual(said(9, 0, 3), `${head} 0 of 9 numbers change sign and 3 more move by over a tenth; ${tail}`);
+  for (const reply of [null, { error: "Cancelled." }, { json: { case: 1, columns: ["CL"], paths: [] } }]) {
+    assert.strictEqual(f.meshLine(reply), "");
+  }
 });
 
 test("T3378: the server's answer, as the program's JSON or why there is none", () => {

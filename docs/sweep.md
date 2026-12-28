@@ -473,6 +473,18 @@ line and the message:
 bd.run:20: note: run case 3 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 3.4
 ```
 
+`fast = true` (or `--fast`) changes nothing where every point goes through
+AVL's trim loop and the sweep asks for no sensitivities. That is so when the
+base run case trims, with section polars, and with an output column that needs
+the loop: a mode column, `past_mcr`, a mesh error, a column about one surface
+or a derivative such as `Cnd(rudder)`. A run, a dry run and `volar check
+FILE.toml` say so on stderr (T3406), and the `--json` of the last two and
+Python's `volar.sweep_points` and `volar.check_sweep` have it as `idle_fast`:
+
+```text
+volar sweep: note: fast changes nothing here: run case 2 trims, so every point is trimmed exactly, and the sweep asks for no sensitivities
+```
+
 ### Section polars and wave drag
 
 With `polars` in `[sweep]` (T2992) every point is trimmed with section
@@ -987,6 +999,21 @@ holds its own of them, which AVL takes instead, so there the sweep file's
 path first whose value, changed by the same fraction, changes CD most (the
 size of the derivative times the value; a path at zero, then one that
 failed, come last), and `--top 5` prints only the first five (T2613).
+`--doubled` (T3398) puts beside each `d(CL)` and `bound(CL)` the same two at
+twice the model's vortex counts, `doubled(CL)` and `doubled_bound(CL)`
+(`sweep::doubled_sensitivities`, bit for bit a file's with twice the
+counts). The bounds only say how well the difference stands for the
+derivative of the mesh at hand; where the two derivatives differ much, the
+number is the mesh's, not the airplane's. On AVL's b737 the fin's place along
+the fuselage changes CYb by -0.0033 per foot at the file's counts and by
++0.0500 at twice them: not even its sign can be used. A note on stderr (T3415,
+not with `-q` or `--json`) counts the table's numbers that change sign and the
+others that move by over a tenth; a number within its bound counts as 0. The
+JSON has the counts as `mesh_decides` (T3423). A surface that AVL
+would not build at twice its counts (more than 25 vortices along the chord,
+or 250 strips) is refused; a lattice of 4000 vortices or more solves its
+paths one after another, because each setup takes gigabytes (b737's 6020
+vortices: 30 s a path and 6 GB).
 `--json` prints the table as one JSON object (docs/cli-json.md).
 
 On the sub sample (as the sampling examples above), CL and Cn with their

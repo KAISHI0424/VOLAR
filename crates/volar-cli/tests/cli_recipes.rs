@@ -178,12 +178,22 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
         .unwrap()
 }
 
+/// T3426: the page's two slowest commands, which read the samples alone and
+/// whose files no other command reads: they run beside the others.
+const SLOW: [&str; 2] = [
+    "volar locus b737.avl --cg 64:72:5 --crossings",
+    "volar stall dropped-wing/wing.avl --alpha 0:28:57 --autorotation -o dropped-wing.csv",
+];
+
+/// What each of the page's commands gave, by its line.
+type Ran = std::collections::HashMap<String, std::process::Output>;
+
 #[test]
 fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 163);
+    assert_eq!(list.len(), 168);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -257,6 +267,12 @@ fn every_recipe_runs() {
         dir.join("b737-wing.polars"),
     )
     .unwrap();
+    // T3403: the wing that keeps rolling past its stall.
+    let from = workspace_root().join("tests/data/dropped-wing");
+    std::fs::create_dir(dir.join("dropped-wing")).unwrap();
+    for f in ["wing.avl", "wing.run", "wing.polars", "polar.csv"] {
+        std::fs::copy(from.join(f), dir.join("dropped-wing").join(f)).unwrap();
+    }
     // T2591: the trimmed polar's sweep file, the one the page shows.
     let sweep =
         std::fs::read_to_string(workspace_root().join("tests/data/recipes/trimmed-polar.toml"))
@@ -292,6 +308,9 @@ fn every_recipe_runs() {
         ("fin-height.toml", "toml"),
         // T3312: the static margin.
         ("static-margin.toml", "toml"),
+        // T3394: a design variable, and its angles.
+        ("tip-twist.toml", "toml"),
+        ("tip-angles.toml", "toml"),
     ] {
         let text = std::fs::read_to_string(workspace_root().join("tests/data/recipes").join(f))
             .unwrap()
@@ -316,8 +335,21 @@ fn every_recipe_runs() {
     let mut shown = 0;
     let mut quiet = 0;
     let mut checked = 0;
+    // T3426: the commands in the page's order, but the slow ones on threads.
+    let mut ran = Ran::new();
+    std::thread::scope(|s| {
+        let slow = SLOW.map(|line| (line, s.spawn(|| run(&dir, line))));
+        let others = list.iter().filter(|(l, _)| !SLOW.contains(&&**l));
+        for (line, _) in others {
+            ran.insert(line.clone(), run(&dir, line));
+        }
+        for (line, out) in slow {
+            assert!(list.iter().any(|(l, _)| l == line), "{line}");
+            ran.insert(line.to_string(), out.join().unwrap());
+        }
+    });
     for (line, want) in &list {
-        let out = run(&dir, line);
+        let out = &ran[line];
         assert_eq!(
             out.status.code(),
             Some(0),
@@ -392,7 +424,9 @@ fn every_recipe_runs() {
     strongest_dimension(&page, &dir);
     least_sweep_angle(&page, &dir);
     fin_height(&page, &dir);
-    aft_center_of_gravity(&page, &dir);
+    tip_twist(&page, &dir);
+    dropped_wing(&page, &dir, &ran);
+    aft_center_of_gravity(&page, &dir, &ran);
     yaw_damper(&page, &dir);
     beam_loads(&dir);
     build_job(&page, &dir);
@@ -948,7 +982,7 @@ fn swept_wing(dir: &Path, name: &str, xle: f64) {
 /// T3307: the most aft center of gravity of the b737 by its modes is the
 /// neutral point of the airplane trimmed there, and the page's numbers are
 /// those that the two commands print.
-fn aft_center_of_gravity(page: &str, dir: &Path) {
+fn aft_center_of_gravity(page: &str, dir: &Path, ran: &Ran) {
     let said = |line: &str| {
         let out = run(dir, line);
         assert!(out.status.success(), "{out:?}");
@@ -966,7 +1000,8 @@ fn aft_center_of_gravity(page: &str, dir: &Path) {
     };
     let (own, line) = number(&said("volar derivs b737.avl"), "Xnp =");
     assert!(page.contains(&line), "{line}");
-    let locus = said("volar locus b737.avl --cg 64:72:5 --crossings");
+    let locus = &ran["volar locus b737.avl --cg 64:72:5 --crossings"].stdout;
+    let locus = String::from_utf8(locus.clone()).unwrap();
     let (last, line) = number(&locus, "turns unstable at X_cg");
     assert!(page.contains(&line), "{line}");
     let rows = (locus.lines().filter(|l| !l.starts_with('#')))
@@ -1232,6 +1267,132 @@ fn fin_height(page: &str, dir: &Path) {
     }
 }
 
+/// T3394: what the page says of the outer wing's twist: the lift that a grid's
+/// twist adds, the drag at equal lift, the best twists and how near the turned
+/// sections come.
+fn tip_twist(page: &str, dir: &Path) {
+    let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+    let grid = read("tip-twist-grid.csv");
+    let mut lines = grid.lines();
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let at = |name: &str| head.iter().position(|h| *h == name).unwrap();
+    let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
+    let column = |name: &str| -> Vec<f64> {
+        let k = at(name);
+        rows.iter().map(|r| r[k].parse().unwrap()).collect()
+    };
+    assert_eq!(column("g1"), [-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0]);
+    let (cl, drag, e) = (column("CL"), column("CDff"), column("e"));
+    let lifts = format!("from {:.3} to {:.3}", cl[0], cl[6]);
+    assert!(page.contains(&lifts), "{lifts}");
+    assert!(drag.windows(2).all(|d| d[0] < d[1]), "{drag:?}");
+    assert!(e[2] < e[3] && e[3] > e[4], "{e:?}");
+
+    let swept = |file: &str| -> Vec<f64> {
+        let t = volar_aero::sweep::read_sweep_file_csv(&read(file)).unwrap();
+        let k = t.outputs.iter().position(|o| o == "CDff").unwrap();
+        (t.rows.iter())
+            .map(|r| r.result.as_ref().unwrap()[k])
+            .collect()
+    };
+    let (twist, angles) = (swept("tip-twist.csv"), swept("tip-angles.csv"));
+    assert_eq!((twist.len(), angles.len()), (21, 21));
+    let mut table = String::new();
+    for (k, row) in twist.chunks(3).enumerate() {
+        let percent = |j: usize| {
+            // "-0.0" reads as "0.0" on the page.
+            let text = format!("{:.1}", 100.0 * (row[j] / twist[9 + j] - 1.0));
+            if text == "-0.0" { "0.0".into() } else { text }
+        };
+        let cells = [percent(0), percent(1), percent(2)].join(" | ");
+        table += &format!("| {} | {cells} |\n", k as i32 - 3);
+    }
+    assert!(page.contains(&format!("-|\n{table}\n")), "{table}");
+    let apart = twist.iter().zip(&angles).map(|(t, a)| (a / t - 1.0).abs());
+    let apart = apart.fold(0.0, f64::max);
+    assert!(apart < 0.003 && apart > 0.002, "{apart}");
+
+    let line = "volar sweep --summary tip-twist.csv --best CDff --per CL --between";
+    let text = String::from_utf8(run(dir, line).stdout).unwrap();
+    let best: Vec<String> = (text.lines().skip(1))
+        .map(|l| l.split(',').nth(1).unwrap().parse::<f64>().unwrap())
+        .map(|t| format!("{t:.2}"))
+        .collect();
+    let said = format!(
+        "at {}, {} and {} degrees of twist",
+        best[0], best[1], best[2]
+    );
+    assert!(page.contains(&said), "{said}");
+}
+
+/// T3403: the page's angles, table, warning margins and spread of rates of
+/// the dropped wing, from its command's table and messages.
+fn dropped_wing(page: &str, dir: &Path, ran: &Ran) {
+    let csv = std::fs::read_to_string(dir.join("dropped-wing.csv")).unwrap();
+    let mut lines = csv.lines();
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
+    let column = |name: &str| -> Vec<Option<f64>> {
+        let k = head.iter().position(|h| *h == name).unwrap();
+        rows.iter().map(|r| r[k].parse().ok()).collect()
+    };
+    let all = |name| -> Vec<f64> { column(name).into_iter().map(Option::unwrap).collect() };
+    let (alpha, cl) = (all("alpha"), all("CL"));
+    let (rate, from) = (column("p'b/2V_right"), column("from_right"));
+    let says = |text: String| assert!(page.contains(&text), "{text}");
+
+    // No row before 17 degrees has a rate, every one after it has.
+    for (a, r) in alpha.iter().zip(&rate) {
+        assert_eq!(r.is_some(), *a > 16.75, "{a}");
+    }
+    let mut table = String::new();
+    for want in [17.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0] {
+        let k = alpha.iter().position(|a| (a - want).abs() < 1e-9).unwrap();
+        let (p, from) = (rate[k].unwrap(), from[k].unwrap());
+        let turn = (p * 2.0 * 15.0 / 8.0).to_degrees();
+        table += &format!(
+            "| {want} | {:.2} | {p:.2} | {from:.2} | {turn:.0} |\n",
+            cl[k]
+        );
+    }
+    says(format!("-|\n{table}\n"));
+
+    let line = "volar stall dropped-wing/wing.avl --alpha 0:28:57 --json";
+    let v: serde_json::Value = serde_json::from_slice(&run(dir, line).stdout).unwrap();
+    let start = v["onset"]["alpha"].as_f64().unwrap();
+    // T3417: and the message on stderr.
+    says("They also name 17 degrees as".to_string());
+    let said = String::from_utf8(ran[SLOW[1]].stderr.clone()).unwrap();
+    let words = " deg, and at every angle given from alpha 17.0000 deg on\n";
+    assert!(said.contains(words), "{said}");
+    says(format!("the first strip stalls at {start:.2} degrees"));
+    let peak = (0..cl.len())
+        .max_by(|a, b| cl[*a].total_cmp(&cl[*b]))
+        .unwrap();
+    says(format!("`CL`, {:.3}, comes at {}.", cl[peak], alpha[peak]));
+    let warned = cl[peak] / (1.05 * 1.05);
+    says(format!("{:.3} / 1.05² = {warned:.3}", cl[peak]));
+    let k = cl.iter().position(|c| *c > warned).unwrap();
+    let part = (warned - cl[k - 1]) / (cl[k] - cl[k - 1]);
+    let at = alpha[k - 1] + part * (alpha[k] - alpha[k - 1]);
+    says(format!("which is {at:.1} degrees in the table"));
+    let (strip, roll) = (start - at, 17.0 - at);
+    says(format!(
+        "That leaves {strip:.1}\ndegrees to the first stalled strip and {roll:.1} to"
+    ));
+
+    let spread = |from: f64, to: f64| {
+        let of = alpha.iter().zip(&rate);
+        let of = of.filter(|(a, _)| (from..to).contains(*a));
+        let all: Vec<f64> = of.map(|(_, r)| r.unwrap()).collect();
+        let least = all.iter().copied().fold(f64::MAX, f64::min);
+        (least, all.iter().copied().fold(0.0, f64::max))
+    };
+    let (low, high) = (spread(16.9, 22.6), spread(24.9, 28.1));
+    says(format!("jump between {:.2} and {:.2} from", low.0, low.1));
+    says(format!("stay between {:.2} and\n{:.2}.", high.0, high.1));
+}
+
 /// T2688: the least sweep angle the page names is the first row of the sweep
 /// with no strip past, for good; `volar solve --critical-mach` on the edited
 /// wing agrees on both sides of it, and says which strips are last.
@@ -1419,6 +1580,79 @@ fn mesh_check_recipe() {
             edge(2.55),
             stops("Inner_Wing: its shortest edge is 10.2 cells long, give --chord-points more\n")
         );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3411: which sensitivities the mesh decides: the page's lines from its own
+/// command and script, and the script's words at the edges of its rules.
+#[test]
+fn mesh_decides_recipe() {
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
+    let part = page
+        .split("\n## ")
+        .find(|s| s.starts_with("Which of those numbers does the mesh decide?"))
+        .unwrap();
+    let block = |start: &str| -> &str {
+        let b = part.split(start).nth(1).unwrap();
+        &b[..b.find("```").unwrap()]
+    };
+    let dir = sample_copy();
+    let sweep = workspace_root().join("tests/data/recipes/wing-span.toml");
+    std::fs::copy(sweep, dir.join("wing-span.toml")).unwrap();
+    std::fs::write(dir.join("mesh_decides.py"), block("```python\n")).unwrap();
+    let (volar, script) = block("```sh\n").trim().split_once(" | python3 ").unwrap();
+    assert_eq!(script, "mesh_decides.py");
+    let out = run(&dir, volar);
+    assert!(out.status.success(), "{volar}");
+    // T3415: the note of the same command without the JSON.
+    let note = part.split("```text\n").nth(2).unwrap();
+    let note = &note[..note.find("```").unwrap()];
+    let table = run(&dir, volar.strip_suffix(" --json").unwrap());
+    assert_eq!(String::from_utf8_lossy(&table.stderr), note);
+    let python = python();
+    assert!(python.is_some() || std::env::var_os("CI").is_none());
+    if let Some(python) = python {
+        let said = |json: &[u8]| {
+            let out = Command::new(python)
+                .current_dir(&dir)
+                .arg("mesh_decides.py")
+                .write_stdin(json)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n")
+        };
+        let lines = said(&out.stdout);
+        assert_eq!(lines, block("```text\n"));
+        // T3415: the note counts what the script says.
+        let count = |what: &str| lines.lines().filter(|l| l.ends_with(what)).count();
+        let counts = format!(
+            " {} of {} numbers changes sign and {} more ",
+            count("the sign is the mesh's"),
+            lines.lines().count(),
+            count(" apart")
+        );
+        assert!(note.contains(&counts), "{counts}");
+        let verdict = |own: f64, twice: f64| {
+            let path = serde_json::json!({
+                "path": "W.angle",
+                "derivatives": { "CL": own },
+                "doubled": { "derivatives": { "CL": twice } },
+            });
+            let line = said(
+                serde_json::json!({ "paths": [path] })
+                    .to_string()
+                    .as_bytes(),
+            );
+            line.trim_end().rsplit("  ").next().unwrap().to_string()
+        };
+        assert_eq!(verdict(1.0, 0.9), "holds");
+        assert_eq!(verdict(-1.0, -0.89), "11 % apart");
+        assert_eq!(verdict(0.89, 1.0), "11 % apart");
+        assert_eq!(verdict(1.0, -1.0), "the sign is the mesh's");
+        assert_eq!(verdict(0.0, 1.0), "100 % apart");
+        assert_eq!(verdict(0.0, 0.0), "holds");
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

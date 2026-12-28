@@ -627,9 +627,11 @@ suite("model tree", () => {
     assert.deepStrictEqual(forces.command?.arguments, ["Forces and moments (FT)"]);
     // Selecting a strip outlines it in the 3D panel.
     const drawn = new Promise<void>((resolve) => {
-      const d = geometry.onDidDraw(() => {
-        d.dispose();
-        resolve();
+      const d = geometry.onDidDraw((r) => {
+        if (r.uri === uri.toString()) {
+          d.dispose();
+          resolve();
+        }
       });
     });
     await vscode.commands.executeCommand("volar.showGeometry");

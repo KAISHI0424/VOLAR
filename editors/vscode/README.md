@@ -248,7 +248,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   other for each value it takes. A base run case with no line for a value that
   the model gives, such as `X_cg`, gets a note (in the sweep editor under "Run
   case", in the Sweeps view in the file's tooltip): AVL takes 0 there. The note's quick fix writes those lines into the
-  run file, for you to save. Inside `lag = "`, completion offers the two
+  run file, for you to save. A `fast = true` that changes nothing, because every
+  point is solved exactly, gets a note and a quick fix that removes it. Inside `lag = "`, completion offers the two
   ways `volar modes --lag` takes the wake lag. The Outline view lists the file's tables,
   each parameter and derived value by its path; each table folds, and the
   model, mass, run and CSV names open their files with Ctrl+click; the
@@ -495,9 +496,18 @@ says so when any is on. A change of `volar.sectionPolars` solves it again.
 **under it** adds a second plot over the same angles: the roll damping `Clp`
 of `volar stall --damping`, or the rolling moment `Cl_d` that a control gives
 per degree. The angles where `Clp` is above zero, so that a roll drives itself,
-are shaded in both plots. A half airplane (`iYsym`) has neither. Every model has
-the third choice, the pitching moment `Cm` about the run case's reference point:
-where it rises with alpha past stall, the airplane pitches up.
+are shaded in both plots. A half airplane (`iYsym`) has neither, nor the next
+choice. Every model has the pitching moment `Cm` about the run case's reference
+point: where it rises with alpha past stall, the airplane pitches up.
+
+**dropped wing's roll** under it draws the roll rate p'b/2V that a wing dropped
+into a stall settles at, as `volar stall --autorotation` works it out: with the
+right wing down, and with the left as a choice of its own where that is not the
+mirror image. The dashed line is the rate from which a roll drives itself; it is
+also there where the search ended before a steady rate, and an angle where every
+roll dies out has neither. A dotted line marks the angle from which it keeps
+rolling at every angle given. This choice solves the angles again, which takes
+longer.
 
 **Frequency response:** **VOLAR: Show Frequency Response** (also in a run case's
 menu) draws how the trimmed case answers a sine of a control or of a gust, as
@@ -881,6 +891,10 @@ its buttons:
   other outputs change for one percent more of each. Picking another output
   sorts them again at once; name some model paths, or `all`, to ask for those.
   **Copy** and **MD** copy every row, with the derivatives themselves.
+  With **also at twice the mesh** it solves a mesh of twice the vortex counts
+  too and writes a number that changes by more than a tenth as the first, an
+  arrow and the second: it is the mesh's more than the airplane's. A line above
+  the table counts those numbers, and the ones that change sign.
   **Sweep this** adds one as a parameter, one percent either way. It solves the
   run case again for every path (`volar sweep --sensitivities`), as the form
   stands, saved or not: seconds for a small model, many minutes for one with

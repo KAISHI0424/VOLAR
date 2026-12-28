@@ -626,6 +626,8 @@ class _SweepPoints(_SweepPointsBase, total=False):
     no_wake_lag: _NoWakeLag
     # Only when the base run case leaves out what the model gives.
     left_out: _SweepLeftOut
+    # Only when fast = true changes nothing in the sweep.
+    idle_fast: str
 
 # models: each point's .avl file, by its name in the folder.
 class _SweepModels(TypedDict):
@@ -826,8 +828,21 @@ class _CheckSweep(_CheckSweepBase, total=False):
     no_wake_lag: _NoWakeLag
     # Only when a passing sweep's base run case leaves out what the model gives.
     left_out: _SweepLeftOut
+    # Only when fast = true changes nothing in a passing sweep.
+    idle_fast: str
 
-class _PathSensitivity(TypedDict):
+class _DoubledSensitivity(TypedDict):
+    step: float
+    derivatives: Optional[dict[str, Optional[float]]]
+    bounds: Optional[dict[str, Optional[float]]]
+    relative_error: Optional[float]
+    error: Optional[str]
+
+class _DoubledKey(TypedDict, total=False):
+    # Only with doubled=True.
+    doubled: _DoubledSensitivity
+
+class _PathSensitivity(_DoubledKey):
     path: str
     value: float
     step: float
@@ -836,7 +851,16 @@ class _PathSensitivity(TypedDict):
     relative_error: Optional[float]
     error: Optional[str]
 
-class _Sensitivities(TypedDict):
+class _MeshDecides(TypedDict):
+    numbers: int
+    signs: int
+    apart: int
+
+class _MeshDecidesKey(TypedDict, total=False):
+    # Only with doubled=True and a path solved at both counts.
+    mesh_decides: _MeshDecides
+
+class _Sensitivities(_MeshDecidesKey):
     case: int
     columns: list[str]
     fast: bool
@@ -1267,6 +1291,7 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         damping: Literal[False] = False,
+        autorotation: Literal[False] = False,
     ) -> _Stall: ...
     @overload
     def stall(
@@ -1280,6 +1305,21 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         damping: bool,
+        autorotation: bool = False,
+    ) -> dict[str, Any]: ...
+    @overload
+    def stall(
+        self,
+        alpha: Union[float, Sequence[float], _Floats],
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
+        damping: bool = False,
+        autorotation: bool,
     ) -> dict[str, Any]: ...
     @overload
     def trim(
@@ -2016,6 +2056,7 @@ def sensitivities(
     sort: Optional[str] = None,
     top: Optional[int] = None,
     fast: Optional[bool] = None,
+    doubled: bool = False,
 ) -> _Sensitivities: ...
 def strip_polars(
     path: _Path,
@@ -2045,6 +2086,7 @@ def stall_polar(
     kappa: Optional[float] = None,
     trim_with_polars: bool = False,
     damping: Literal[False] = False,
+    autorotation: Literal[False] = False,
 ) -> _StallPolar: ...
 @overload
 def stall_polar(
@@ -2061,6 +2103,24 @@ def stall_polar(
     kappa: Optional[float] = None,
     trim_with_polars: bool = False,
     damping: bool,
+    autorotation: bool = False,
+) -> dict[str, Any]: ...
+@overload
+def stall_polar(
+    path: _Path,
+    alpha: Union[float, Sequence[float], _Floats],
+    case: int = 1,
+    *,
+    polars: Optional[_Path] = None,
+    mach: Optional[float] = None,
+    beta: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+    trim_with_polars: bool = False,
+    damping: bool = False,
+    autorotation: bool,
 ) -> dict[str, Any]: ...
 # With several deflections of one control: a row for each, under its name.
 @overload

@@ -74,6 +74,17 @@
     "onset": {
       "$ref": "#/$defs/onset"
     },
+    "autorotation_from": {
+      "description": "Only with --autorotation (T3417): the least angle given from which on a dropped wing settles at a steady roll at every angle given, to one side or the other; null when the largest angle given has no such roll",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "control": {
       "description": "Only with several deflections of one control (--control NAME=LIST, T3049): its name; points, CLmax and onset are then in each of the deflections",
       "type": "string",

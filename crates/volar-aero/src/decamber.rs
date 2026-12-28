@@ -111,6 +111,11 @@ pub struct StripCamber {
     units: Vec<[Vec<f64>; UNITS]>,
 }
 
+/// The most strips times vortices of a lattice whose
+/// [`StripCamber::matrix`] one thread works out (plane has 56 times 56,
+/// b737 137 times 1505).
+const MATRIX_ALONE: usize = 50_000;
+
 impl StripCamber {
     /// Solve the six unit right-hand sides of every strip's camber change
     /// with the factors `lu` of `aic`, in blocks solved in parallel. The
@@ -179,16 +184,17 @@ impl StripCamber {
     #[must_use]
     pub fn gamma(&self, j: usize, vinf: Vec3, wrot: Vec3) -> Vec<f64> {
         let w = [vinf.x, vinf.y, vinf.z, wrot.x, wrot.y, wrot.z];
-        let g = &self.units[j];
-        (0..g[0].len())
-            .map(|i| {
-                let mut s = g[0][i] * w[0];
-                for u in 1..UNITS {
-                    s += g[u][i] * w[u];
-                }
-                s
-            })
-            .collect()
+        let (first, rest) = self.units[j].split_first().expect("six units");
+        let mut sum: Vec<f64> = first.iter().map(|g| g * w[0]).collect();
+        // Unit by unit, so many vortices' sums go on at once, and none for a
+        // unit the state has nothing of, as most have no sideslip or rates
+        // (T3410).
+        for (g, w) in rest.iter().zip(&w[1..]).filter(|(_, w)| **w != 0.0) {
+            for (s, g) in sum.iter_mut().zip(g) {
+                *s += g * w;
+            }
+        }
+        sum
     }
 
     /// The sensitivity matrix at the state (`vinf`, `wrot`): entry
@@ -197,10 +203,14 @@ impl StripCamber {
     #[must_use]
     pub fn matrix(&self, mesh: &Mesh, vinf: Vec3, wrot: Vec3) -> Vec<Vec<f64>> {
         use rayon::prelude::*;
-        let cols: Vec<Vec<f64>> = (0..self.units.len())
-            .into_par_iter()
-            .map(|j| strip_cl_gamma(mesh, &self.gamma(j, vinf, wrot)))
-            .collect();
+        let strips = 0..self.units.len();
+        let column = |j: usize| strip_cl_gamma(mesh, &self.gamma(j, vinf, wrot));
+        // A small lattice's is done before another thread wakes (T3410).
+        let cols: Vec<Vec<f64>> = if strips.len() * mesh.vortices.len() <= MATRIX_ALONE {
+            strips.map(column).collect()
+        } else {
+            strips.into_par_iter().map(column).collect()
+        };
         (0..cols.len())
             .map(|i| cols.iter().map(|c| c[i]).collect())
             .collect()
@@ -690,10 +700,15 @@ fn newton(
             let sec = sections[i].as_ref().expect("active strips have a section");
             let alpha = sec.curve.effective_alpha(cl[i], delta[i]).to_degrees();
             let dp = polar_slope(&sec.polar, alpha);
-            for (b, &j) in active.iter().enumerate() {
-                let eye = if i == j { 1.0 } else { 0.0 };
-                jac[a * m + b] = s[i][j] - dp * (s[i][j] / sec.curve.slope - eye);
+            let row = &mut jac[a * m..(a + 1) * m];
+            for (x, &j) in row.iter_mut().zip(&active) {
+                *x = s[i][j];
             }
+            let own = row[a] - dp * (row[a] / sec.curve.slope - 1.0);
+            for x in row.iter_mut() {
+                *x -= dp * (*x / sec.curve.slope);
+            }
+            row[a] = own;
         }
         // Newton's step first (scaled to `max_step`, then halved while it
         // does not lower the residuals' sum of squares); when halving

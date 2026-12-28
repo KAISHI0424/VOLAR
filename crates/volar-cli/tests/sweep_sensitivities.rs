@@ -545,3 +545,360 @@ fn refusals_and_failed_paths() {
     assert_eq!(String::from_utf8(out).unwrap().lines().count(), 2);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// T3398: `--doubled` puts beside each number the one of the same file at
+/// twice its vortex counts: bit for bit both files' own tables, for a direct
+/// case and one that trims, whichever columns and rows are kept.
+#[test]
+fn doubled_is_the_refined_files_own_table() {
+    let d = folder("doubled");
+    for (file, model, paths) in [
+        (
+            "sweep.toml",
+            "sub.avl",
+            "Sref,Horizontal tail.section2.chord",
+        ),
+        ("plane.toml", "plane.avl", "WING.angle,STAB.section2.chord"),
+    ] {
+        // Read again, the refined file is the refined model.
+        let case = volar_io::case::load(&d.join(model)).unwrap();
+        let twice = volar_aero::convergence::refined(&case.avl, 2);
+        let text = volar_io::avl::write_avl(&twice).unwrap();
+        assert_eq!(
+            volar_io::avl::parse_avl(&text).unwrap().surfaces.len(),
+            twice.surfaces.len()
+        );
+        std::fs::write(d.join(format!("twice-{model}")), text).unwrap();
+        let stem = model.strip_suffix(".avl").unwrap();
+        let sweep = std::fs::read_to_string(d.join(file))
+            .unwrap()
+            .replace("\r\n", "\n");
+        let named = format!("model = \"{model}\"\n");
+        assert!(sweep.contains(&named));
+        let mut to = format!("model = \"twice-{model}\"\n");
+        if !sweep.contains("\nrun = ") {
+            to += &format!("run = \"{stem}.run\"\n");
+        }
+        if d.join(format!("{stem}.mass")).exists() && !sweep.contains("\nmass = ") {
+            to += &format!("mass = \"{stem}.mass\"\n");
+        }
+        std::fs::write(
+            d.join(format!("twice-{file}")),
+            sweep.replacen(&named, &to, 1),
+        )
+        .unwrap();
+        let columns = "--columns=CD,CL,Cma";
+        for extra in [
+            &[][..],
+            &[columns],
+            &[columns, "--sort=CD", "--top=1"],
+            &["--exact", "--tol=1e-3"],
+        ] {
+            let run = |file: &str, more: &[&str]| {
+                let mut args = vec!["sweep", file, "-q", "--sensitivities", paths];
+                args.extend(extra);
+                args.extend(more);
+                let out = volar(&d, &args);
+                assert_eq!(
+                    (out.status.code(), &out.stderr[..]),
+                    (Some(0), &b""[..]),
+                    "{args:?}"
+                );
+                table(&out)
+            };
+            let own = run(file, &[]);
+            let fine = run(&format!("twice-{file}"), &[]);
+            let both = run(file, &["--doubled"]);
+            assert_eq!(both.1.len(), own.1.len());
+            // `path,value,step`, then four cells for each output.
+            let n = (own.0.len() - 4) / 2;
+            assert_eq!(both.0.len(), 4 + 4 * n);
+            let merged = |own: &[String], fine: &[String]| {
+                let mut row = own[..3].to_vec();
+                for k in 0..n {
+                    let at = 3 + 2 * k..5 + 2 * k;
+                    row.extend_from_slice(&own[at.clone()]);
+                    row.extend_from_slice(&fine[at]);
+                }
+                row.push(String::new());
+                row
+            };
+            for row in &both.1 {
+                let of = |t: &[Vec<String>]| t.iter().find(|r| r[0] == row[0]).unwrap().clone();
+                // The strongest path of the finer model may be another one.
+                let fine = if extra.contains(&"--top=1") {
+                    let args = [
+                        "sweep",
+                        &format!("twice-{file}"),
+                        "-q",
+                        "--sensitivities",
+                        paths,
+                        columns,
+                    ];
+                    of(&table(&volar(&d, &args)).1)
+                } else {
+                    of(&fine.1)
+                };
+                assert_eq!(*row, merged(&of(&own.1), &fine), "{extra:?}");
+                assert_ne!(row[3..5], row[5..7], "{}", row[0]);
+            }
+            let mut head: Vec<String> = ["path", "value", "step"].map(str::to_string).to_vec();
+            for c in own.0[3..own.0.len() - 1].iter().step_by(2) {
+                let c = c.strip_prefix("d(").unwrap().strip_suffix(')').unwrap();
+                let names = ["d", "bound", "doubled", "doubled_bound"];
+                head.extend(names.map(|w| format!("{w}({c})")));
+            }
+            head.push("error".to_string());
+            assert_eq!(both.0, head);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T3415: the counts of the numbers that the mesh decides, at the edges of the
+/// rule, and their words.
+#[test]
+fn the_mesh_decides_counts() {
+    use volar_cli::sensitivities::{MeshDecides, Table, mesh_decides};
+    let row = |numbers: &[(f64, f64)], failed: bool| {
+        let (d, error): (Vec<f64>, Vec<f64>) = numbers.iter().copied().unzip();
+        volar_aero::geomsens::TrimmedSensitivity {
+            path: "Sref".to_string(),
+            value: 2.0,
+            step: 0.5,
+            derivatives: if failed { Err("no".to_string()) } else { Ok(d) },
+            error,
+            relative_error: f64::NAN,
+            halvings: 0,
+        }
+    };
+    let of = |rows: Vec<_>, doubled: Option<Vec<_>>| {
+        let table = Table {
+            columns: vec!["CL".to_string()],
+            rows,
+            doubled,
+            failed: 0,
+            total: 1,
+            fast: true,
+        };
+        mesh_decides(&table).map(|m| (m.numbers, m.signs, m.apart))
+    };
+    let one = |own: (f64, f64), twice: (f64, f64)| {
+        of(vec![row(&[own], false)], Some(vec![row(&[twice], false)])).unwrap()
+    };
+    // A tenth of the larger one, and just over it, either way round.
+    assert_eq!(one((1.0, 0.0), (0.9, 0.0)), (1, 0, 0));
+    assert_eq!(one((1.0, 0.0), (0.89, 0.0)), (1, 0, 1));
+    assert_eq!(one((-0.89, 0.0), (-1.0, 0.0)), (1, 0, 1));
+    assert_eq!(one((1.0, 0.0), (-1.0, 0.0)), (1, 1, 0));
+    // Within its bound a number is 0: round-off has no sign.
+    assert_eq!(one((1e-17, 1e-15), (-3e-17, 1e-15)), (1, 0, 0));
+    assert_eq!(one((1e-17, 1e-15), (-3e-17, 1e-18)), (1, 0, 1));
+    assert_eq!(one((0.0, 0.0), (0.0, 0.0)), (1, 0, 0));
+    assert_eq!(one((1.0, 0.0), (0.0, 0.0)), (1, 0, 1));
+    // Not without the doubled counts, nor for what is not there in both.
+    assert_eq!(of(vec![row(&[(1.0, 0.0)], false)], None), None);
+    let bad = || row(&[(1.0, 0.0)], true);
+    assert_eq!(of(vec![bad()], Some(vec![bad()])), None);
+    let own = vec![bad(), row(&[(1.0, 0.0), (2.0, 0.0)], false), bad()];
+    let twice = vec![
+        row(&[(1.0, 0.0), (2.0, 0.0)], false),
+        row(&[(f64::NAN, 0.0), (-2.0, 0.0)], false),
+        bad(),
+    ];
+    assert_eq!(of(own, Some(twice)), Some((1, 1, 0)));
+
+    let said = |numbers, signs, apart| {
+        let found = MeshDecides {
+            numbers,
+            signs,
+            apart,
+        };
+        found.to_string()
+    };
+    let head = "at twice the vortex counts";
+    let tail = "those are the mesh's more than the airplane's";
+    assert_eq!(
+        said(8, 0, 0),
+        format!("{head} all 8 numbers keep their sign and stay within a tenth")
+    );
+    assert_eq!(
+        said(1, 0, 0),
+        format!("{head} the number keeps its sign and stays within a tenth")
+    );
+    assert_eq!(
+        said(1, 1, 0),
+        format!("{head} 1 of 1 number changes sign and 0 more move by over a tenth; {tail}")
+    );
+    assert_eq!(
+        said(9, 2, 1),
+        format!("{head} 2 of 9 numbers change sign and 1 more moves by over a tenth; {tail}")
+    );
+}
+
+/// T3415: the note on stderr has the counts of the table on stdout, and is
+/// not there with `-q`, `--json` or without `--doubled`.
+#[test]
+fn the_mesh_decides_note() {
+    let d = folder("decides");
+    let args = [
+        "sweep",
+        "sweep.toml",
+        "--sensitivities",
+        "Sref,Horizontal tail.section2.chord",
+    ];
+    let run = |more: &[&str]| {
+        let out = volar(&d, &[&args[..], more].concat());
+        assert_eq!(out.status.code(), Some(0), "{more:?}");
+        let err = String::from_utf8(out.stderr.clone()).unwrap();
+        let notes: Vec<String> = (err.lines())
+            .filter(|l| l.contains("vortex counts"))
+            .map(str::to_string)
+            .collect();
+        (table(&out).1, notes)
+    };
+    let (rows, notes) = run(&["--doubled"]);
+    let (mut numbers, mut signs, mut apart) = (0, 0, 0);
+    for row in &rows {
+        for cell in row[3..row.len() - 1].chunks(4) {
+            let [a, e, b, f] = [0, 1, 2, 3].map(|k| cell[k].parse::<f64>().unwrap());
+            let a = if a.abs() <= e { 0.0 } else { a };
+            let b = if b.abs() <= f { 0.0 } else { b };
+            numbers += 1;
+            signs += usize::from(a * b < 0.0);
+            apart += usize::from(a * b >= 0.0 && (a - b).abs() > 0.1 * a.abs().max(b.abs()));
+        }
+    }
+    assert!(numbers > 20 && signs + apart > 0, "{signs} {apart}");
+    let found = volar_cli::sensitivities::MeshDecides {
+        numbers,
+        signs,
+        apart,
+    };
+    assert_eq!(notes, [format!("volar sweep: note: {found}")]);
+    assert!(run(&["--doubled", "-q"]).1.is_empty());
+    assert!(run(&[]).1.is_empty());
+    let out = volar(&d, &[&args[..], &["--doubled", "--json"]].concat());
+    assert!(out.status.success() && out.stderr.is_empty());
+    // T3423: the JSON has the counts, whose numbers the CSV's are.
+    let json = |out: &[u8]| -> serde_json::Value { serde_json::from_slice(out).unwrap() };
+    assert_eq!(
+        json(&out.stdout)["mesh_decides"],
+        serde_json::json!({"numbers": numbers, "signs": signs, "apart": apart})
+    );
+    let out = volar(&d, &[&args[..], &["--json"]].concat());
+    assert!(json(&out.stdout).get("mesh_decides").is_none());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T3398: a path that fails at only one of the counts keeps the other's
+/// numbers, and says which failed.
+#[test]
+fn a_path_that_fails_at_one_of_the_counts() {
+    let row = |derivatives: Result<Vec<f64>, String>| volar_aero::geomsens::TrimmedSensitivity {
+        path: "Sref".to_string(),
+        value: 2.0,
+        step: 0.5,
+        error: derivatives.as_ref().map_or(Vec::new(), |d| d.clone()),
+        derivatives,
+        relative_error: f64::NAN,
+        halvings: 0,
+    };
+    let columns = ["CL".to_string(), "CD".to_string()];
+    let ok = || row(Ok(vec![1.5, -0.25]));
+    let bad = || row(Err("geometry: too\nfine, here".to_string()));
+    let line = |own, twice| {
+        let text = volar_aero::sweep::doubled_sensitivities_csv(&columns, &[own], &[twice]);
+        text.lines().nth(1).unwrap().to_string()
+    };
+    assert_eq!(
+        line(ok(), ok()),
+        "Sref,2,0.5,1.5,1.5,1.5,1.5,-0.25,-0.25,-0.25,-0.25,"
+    );
+    let why = "geometry: too fine; here";
+    assert_eq!(
+        line(ok(), bad()),
+        format!("Sref,2,0.5,1.5,1.5,,,-0.25,-0.25,,,doubled: {why}")
+    );
+    assert_eq!(
+        line(bad(), ok()),
+        format!("Sref,2,0.5,,,1.5,1.5,,,-0.25,-0.25,{why}")
+    );
+    assert_eq!(line(bad(), bad()), format!("Sref,2,0.5,,,,,,,,,{why}"));
+}
+
+/// T3398: a model AVL would not build at twice its counts is refused before
+/// anything is solved; one whose strips are only too many for AVL's arrays
+/// is solved.
+#[test]
+fn doubled_past_avls_limits() {
+    let d = folder("doubled-limits");
+    std::fs::write(
+        d.join("w.toml"),
+        "[sweep]\nmodel = \"w.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n",
+    )
+    .unwrap();
+    let run = |counts: &str, args: &[&str]| {
+        let wing = |name: &str, x: f64| {
+            format!(
+                "SURFACE\n{name}\n{counts}\nYDUPLICATE\n0\nSECTION\n{x} 0 0 1 2\nSECTION\n{x} 4 0 1 2\n"
+            )
+        };
+        let text = format!(
+            "W\n0.0\n0 0 0\n4 1 4\n0 0 0\n{}{}",
+            wing("W", 0.0),
+            wing("T", 6.0)
+        );
+        std::fs::write(d.join("w.avl"), text).unwrap();
+        let mut all = vec!["sweep", "w.toml", "--sensitivities=Sref", "--columns=CL"];
+        all.extend(args);
+        let out = volar(&d, &all);
+        let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+        (out.status.code(), text(out.stdout), text(out.stderr))
+    };
+    for (counts, why) in [
+        ("26 1.0 4 0.0", "twice its Nchordwise is 52, over AVL's 50"),
+        (
+            "1 1.0 250 0.0",
+            "twice its Nspanwise is 500, over AVL's 499",
+        ),
+    ] {
+        for json in [&["--doubled"][..], &["--doubled", "--json"]] {
+            let want = format!("volar sweep: w.avl: surface 'W': {why}\n");
+            assert_eq!(
+                run(counts, json),
+                (Some(1), String::new(), want),
+                "{counts}"
+            );
+        }
+    }
+    // 4 x 130 strips at twice the counts, over AVL's 500.
+    let (code, out, err) = run("1 1.0 65 0.0", &["--doubled"]);
+    // T3415's note alone: 0.02 apart at most, below.
+    let note = "volar sweep: note: at twice the vortex counts the number keeps its sign and stays \
+                within a tenth\n";
+    assert_eq!((code, err.as_str()), (Some(0), note));
+    let cells: Vec<f64> = (out.lines().nth(1).unwrap().split(','))
+        .skip(1)
+        .take(6)
+        .map(|c| c.parse().unwrap())
+        .collect();
+    let (own, twice) = (cells[2], cells[4]);
+    assert!(
+        own < 0.0 && own != twice && (own - twice).abs() < 0.02 * own.abs(),
+        "{out}"
+    );
+    let (code, _, err) = {
+        let out = volar(&d, &["sweep", "w.toml", "--doubled"]);
+        (
+            out.status.code(),
+            (),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    assert!(
+        code == Some(2) && err.contains("--sensitivities <PATH,...>"),
+        "{err}"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}

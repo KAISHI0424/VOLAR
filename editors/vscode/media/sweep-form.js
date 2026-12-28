@@ -582,21 +582,24 @@ export function previewMarkdown(title, preview) {
 /**
  * T3384: `strongestRows`' whole table for a copy (`{header, rows}`): each
  * output's change for one percent and its derivative beside it, in all their
- * digits, an undefined one empty; the paths that failed come last, their
+ * digits, an undefined one empty, and after it the one at twice the vortex
+ * counts if that was asked for (T3408); the paths that failed come last, their
  * reasons in a column that is only there with one.
  */
 export function strongestTable({ columns, rows, failed }) {
   const error = failed.length > 0 ? ["Error"] : [];
+  const doubled = rows.some((r) => r.twice);
+  const names = (c) => [`${c} for +1%`, `d(${c})`, ...(doubled ? [`doubled(${c})`] : [])];
   return {
-    header: ["Dimension", "Value", ...columns.flatMap((c) => [`${c} for +1%`, `d(${c})`]), ...error],
+    header: ["Dimension", "Value", ...columns.flatMap(names), ...error],
     rows: [
       ...rows.map((r) => [
         r.path,
         r.value,
-        ...r.changes.flatMap((c, k) => [c ?? "", r.slopes[k] ?? ""]),
+        ...r.changes.flatMap((c, k) => [c ?? "", r.slopes[k] ?? "", ...(doubled ? [r.twice?.[k] ?? ""] : [])]),
         ...error.map(() => ""),
       ]),
-      ...failed.map((f) => [f.path, "", ...columns.flatMap(() => ["", ""]), f.error]),
+      ...failed.map((f) => [f.path, "", ...columns.flatMap((c) => names(c).map(() => "")), f.error]),
     ],
   };
 }
@@ -890,7 +893,11 @@ export function fieldsOf(answer) {
     hint: maxPointsHint(answer),
     ...(over === "" ? {} : { note: over }),
   });
-  add("sweep.fast", "Fast path", "bool", s.fast === null ? "" : String(s.fast), 0, { hint: FIELD_HINTS.fast });
+  // T3397: where the points are trimmed, what is left for it.
+  add("sweep.fast", "Fast path", "bool", s.fast === null ? "" : String(s.fast), 0, {
+    hint: FIELD_HINTS.fast,
+    ...(typeof answer.exact_points === "string" ? { info: answer.exact_points } : {}),
+  });
   return { error: null, fields: f };
 }
 
@@ -1388,6 +1395,30 @@ export function sensitivityPaths(text) {
 }
 
 /**
+ * T3429: how many of the numbers of an answer at twice the vortex counts the
+ * mesh decides (`mesh_decides`), in the words of `volar sweep`'s note
+ * (`MeshDecides` in crates/volar-cli/src/sensitivities.rs); "" for an answer
+ * without them.
+ */
+export function meshLine(reply) {
+  const found = reply?.json?.mesh_decides;
+  if (!found) {
+    return "";
+  }
+  const { numbers, signs, apart } = found;
+  // The verb's ending: one thing `stays`, several `stay`.
+  const s = (n) => (n === 1 ? "s" : "");
+  if (signs + apart === 0) {
+    const kept = numbers === 1 ? "the number keeps its" : `all ${numbers} numbers keep their`;
+    return `At twice the vortex counts ${kept} sign and stay${s(numbers)} within a tenth.`;
+  }
+  return (
+    `At twice the vortex counts ${signs} of ${numbers} number${numbers === 1 ? "" : "s"} change${s(signs)} sign and ` +
+    `${apart} more move${s(apart)} by over a tenth; those are the mesh's more than the airplane's.`
+  );
+}
+
+/**
  * T2643, T3378: the answer to "Sensitivities" (`{json}`, what `volar sweep
  * FILE --sensitivities PATH,... --json` prints, or `{error}`) as a caption and
  * rows, sorted by the output `column` as `--sort COLUMN` does: each path, its
@@ -1396,21 +1427,28 @@ export function sensitivityPaths(text) {
  * error bound, the round-off of a symmetric airplane's CY), the derivatives
  * themselves (`slopes`), and whether it can be swept (its
  * value is not zero and the sweep doesn't have it yet); then the paths that
- * failed, each with why.
+ * failed, each with why. T3408: with an answer at twice the vortex counts too,
+ * `twice` has the derivatives there (null: none asked for) and `apart` whether
+ * the two differ by more than a tenth of the larger one, so that the number
+ * is the mesh's more than the airplane's.
  */
 export function strongestRows(reply, answer, column) {
   if (typeof reply?.error === "string") {
     return { caption: reply.error, columns: [], rows: [], failed: [] };
   }
   const { json } = reply;
-  const failed = json.paths.filter((p) => p.error !== null).map(({ path, error }) => ({ path, error }));
+  const failed = json.paths.flatMap(({ path, error, doubled }) =>
+    typeof (error ?? doubled?.error) === "string"
+      ? [{ path, error: error ?? `at twice the vortex counts: ${doubled.error}` }]
+      : [],
+  );
   if (!json.columns.includes(column)) {
     return { caption: `This answer does not have ${column}: press Find again.`, columns: [], rows: [], failed };
   }
   const others = strongestOutputs(answer).filter((c) => c !== column && json.columns.includes(c));
   const columns = [column, ...others];
   const slope = (p, c) => {
-    const d = p.derivatives[c];
+    const d = p.derivatives?.[c];
     if (typeof d !== "number") {
       return null;
     }
@@ -1421,6 +1459,7 @@ export function strongestRows(reply, answer, column) {
     .filter((p) => p.error === null)
     .map((p) => {
       const slopes = columns.map((c) => slope(p, c));
+      const twice = p.doubled ? columns.map((c) => slope(p.doubled, c)) : null;
       return {
         path: p.path,
         value: p.value,
@@ -1428,6 +1467,11 @@ export function strongestRows(reply, answer, column) {
         // Never -0.
         changes: slopes.map((d) => (d === null ? null : 0.01 * p.value * d || 0)),
         sweep: p.value !== 0 && !swept.has(p.path),
+        twice,
+        apart: slopes.map((d, k) => {
+          const t = twice?.[k] ?? null;
+          return d !== null && t !== null && Math.abs(d - t) > 0.1 * Math.max(Math.abs(d), Math.abs(t));
+        }),
       };
     });
   const size = (r) => (r.changes[0] === null ? -1 : Math.abs(r.changes[0]));
@@ -1437,6 +1481,9 @@ export function strongestRows(reply, answer, column) {
     return { caption, columns, rows, failed };
   }
   // T3387: how the program solved them.
-  const how = json.fast ? "solved fast, equal to round-off" : "each solved exactly";
+  const arrow = "; an arrow leads to the number at twice the vortex counts where that differs by over a tenth";
+  const how =
+    (json.fast ? "solved fast, equal to round-off" : "each solved exactly") +
+    (rows.some((r) => r.twice !== null) ? arrow : "");
   return { caption: `${column} in run case ${json.case} changes most with these (${how}):`, columns, rows, failed };
 }

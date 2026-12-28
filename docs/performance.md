@@ -109,6 +109,10 @@ What the table shows:
   variable) eight at a time too, in AVL's order: 45 ms before and 15 ms
   after on b737, where a 25-alpha sweep with section polars takes 0.34 s
   instead of 1.15 s; the two b737 dimensions above 1.6 s.
+- **No velocities where no force needs them** (T3396, 2026-12-28): the
+  forces take the velocities at the bound legs only, so a solve no longer
+  sums those at the control points, bit for bit the numbers before: a b737
+  state 13 ms before and 6.7 ms after, a 25-alpha sweep 0.26 s and 0.12 s.
 - **Bordered LU** (T1607): `BorderedLu` factors the AIC's fixed block
   once; after a move it solves through the Schur complement of the
   moved vortices (`m` fixed-block solves and an `m` x `m` factorization

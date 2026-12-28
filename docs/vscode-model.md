@@ -161,7 +161,11 @@ otherwise), `"left_out"` (T3329: `{"line", "message"}` when the base run case
 has no line for a value, such as `X_cg`, that the model gives and the sweep
 doesn't set: the case's line in the run file and the words of `volar sweep`,
 which the form shows under "Run case" and the Sweeps view in its tooltip;
-`null` otherwise), and `S` is:
+`null` otherwise), `"exact_points"` (T3397: that `fast` is for the
+sensitivities alone, because the base run case trims, the sweep has section
+polars or (T3421) an output column has every point go through AVL's trim loop,
+such as a mode's, which the form shows under "Fast path"; `null` otherwise),
+and `S` is:
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -247,7 +251,8 @@ list of model paths (`all` and `shape` as on the command line; every path
 without one), and answers `{"sensitivities", "error"}`: what `volar sweep FILE
 --sensitivities PATH,... --json` prints for the file as it stands in the editor,
 saved or not, in which a path that failed is a row with its message; or `null`
-and why there is none.
+and why there is none. With `doubled` true (T3408) it is that of `--doubled`:
+each path has its numbers at twice the model's vortex counts too.
 
 While the program works for one of these requests the server answers the others
 (T3383): a hover comes at once. `volar/sweepSensitivities` can take minutes and
@@ -307,6 +312,9 @@ one, with every wrong word of the path changed at once. T1950: a mode column wit
 line for each `.mass` file beside the sweep file (at most 3, by name).
 T1951: a level column without `hq_category`/`hq_class` offers both keys
 after `[output]` for category A, B or C with class IIL.
+T3425: `fast = true` where it changes nothing, because every point is solved
+exactly (`exact_points` above) and the sweep has no sensitivities, is marked as
+information in the words of `volar sweep`, and its fix removes the line.
 
 # `volar/sweepEdit`: form changes as text edits (T1615)
 
@@ -544,7 +552,8 @@ time and each state.
 
 The stall curve plot's numbers. Parameters: `{"textDocument": {"uri": ...},
 "case": N, "alphas": TEXT}`, and optionally `"sectionPolars"`, as `volar/run`
-takes it, and `"damping": true` for `--damping`'s numbers (T3020). Without a
+takes it, `"damping": true` for `--damping`'s numbers (T3020) and
+`"autorotation": true` for `--autorotation`'s (T3401). Without a
 `NAME.polars` the answer's `needsPolars` is the name of the one missing, which
 `volar/polarsFile` starts (T3059). `alphas` is `volar stall --alpha`'s text, with spaces allowed around
 its commas. The server runs `volar stall FILE --case N --alpha ALPHAS --json

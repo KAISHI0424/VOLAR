@@ -156,6 +156,49 @@ pub fn shared_names(
         .collect()
 }
 
+/// That a grid over a control or a design variable of `file` keeps the alpha
+/// of run case `case`'s one trim (T3416), so that `CL` changes along it:
+/// `icon` is the constraint of each variable, `axes` what `--vary` gives. The
+/// note names every trimmed variable that no axis sets. `None` when the case
+/// does not trim alpha, `--vary` sets it, or no such axis is given.
+#[must_use]
+pub fn one_trim_note(
+    file: &AvlFile,
+    case: usize,
+    icon: &[usize],
+    axes: &[(String, Vec<f64>)],
+) -> Option<String> {
+    let (controls, designs) = (file.control_names(), file.design_names());
+    let varied: Vec<&str> = axes.iter().map(|(name, _)| name.as_str()).collect();
+    let turned: Vec<&str> = (varied.iter().copied())
+        .filter(|name| controls.contains(name) || designs.contains(name))
+        .collect();
+    // A rotation rate's axis has a name of its own here.
+    let sets = |name: &str| match name {
+        "pb/2V" => varied.contains(&"wx"),
+        "qc/2V" => varied.contains(&"wy"),
+        "rb/2V" => varied.contains(&"wz"),
+        _ => varied.contains(&name),
+    };
+    let held: Vec<&str> = volar_aero::sweep::trimmed_names(icon, &controls)
+        .into_iter()
+        .filter(|name| !sets(name))
+        .collect();
+    if turned.is_empty() || !held.contains(&"alpha") {
+        return None;
+    }
+    let list = |names: &[&str]| match names {
+        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+        _ => names.join(""),
+    };
+    Some(format!(
+        "run case {case} is trimmed once, so every state keeps its {}, and CL and the \
+         moments change with {}; a sweep file trims each state (volar sweep)",
+        list(&held),
+        list(&turned)
+    ))
+}
+
 /// `volar grid --states TABLE` (T957): the states a sweep table lists
 /// (alpha, beta, the rotation rate and the deflections, the Mach number
 /// where the table has a `mach` column, T1368, and the design variables where

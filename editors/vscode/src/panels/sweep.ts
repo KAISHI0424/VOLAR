@@ -75,8 +75,17 @@ export type SweepReport =
       readonly type: "strongest-shown";
       readonly uri: string;
       readonly caption: string;
+      /** The line about twice the vortex counts, "" without one. */
+      readonly mesh: string;
       readonly columns: readonly string[];
-      readonly dimensions: readonly { path: string; value: number; changes: (number | null)[]; sweep: boolean }[];
+      readonly dimensions: readonly {
+        path: string;
+        value: number;
+        changes: (number | null)[];
+        sweep: boolean;
+        apart: boolean[];
+        twice: (number | null)[] | null;
+      }[];
       readonly failed: readonly { path: string; error: string }[];
       /** How many of the dimensions are listed. */
       readonly listed: number;
@@ -369,7 +378,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         } else if (m.type === "strongest") {
           stop?.dispose();
           stop = new vscode.CancellationTokenSource();
-          const reply = await this.sensitivities(document, (m.paths as unknown[]).map(String), stop);
+          const paths = (m.paths as unknown[]).map(String);
+          const reply = await this.sensitivities(document, paths, m.doubled === true, stop);
           void panel.webview.postMessage({ type: "strongest", reply });
         } else if (m.type === "cancel-strongest") {
           stop?.cancel();
@@ -378,6 +388,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             type: "strongest-shown",
             uri,
             caption: String(m.caption),
+            mesh: String(m.mesh),
             columns: m.columns as [],
             dimensions: m.dimensions as [],
             failed: m.failed as [],
@@ -594,12 +605,14 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
 
   /**
    * T2643, T3378: how the outputs of `document`'s base run case change with
-   * the model's `paths`, as the text stands in the editor; the server runs
-   * the program, which `stop` or the notification ends.
+   * the model's `paths`, as the text stands in the editor, with `doubled` also
+   * at twice the vortex counts (T3408); the server runs the program, which
+   * `stop` or the notification ends.
    */
   private async sensitivities(
     document: vscode.TextDocument,
     paths: readonly string[],
+    doubled: boolean,
     stop: vscode.CancellationTokenSource,
   ): Promise<{ readonly json: unknown } | { readonly error: string }> {
     if (!vscode.workspace.isTrusted) {
@@ -613,7 +626,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     return vscode.window.withProgress(options, async (_progress, cancel) => {
       cancel.onCancellationRequested(() => stop.cancel());
       try {
-        const params = { textDocument: { uri: document.uri.toString() }, paths };
+        const params = { textDocument: { uri: document.uri.toString() }, paths, doubled };
         const a = await this.client.sendRequest<{ sensitivities?: unknown; error?: unknown } | null>(
           "volar/sweepSensitivities",
           params,
@@ -631,14 +644,14 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
 
   /**
    * T2643, T3378, for the tests: in `document`'s sweep editor, press
-   * "Sensitivities", pick `column` and, with `paths`, type them and press
-   * "Find"; or press the button of a class under it; or "Sweep this" of `row`
+   * "Sensitivities", pick `column` and, with `paths`, type them, tick
+   * "also at twice the mesh" if `doubled`, and press "Find"; or press the button of a class under it; or "Sweep this" of `row`
    * (from 0).
    */
   pressStrongest(
     document: vscode.TextDocument,
     press:
-      | { readonly column: string; readonly paths?: string }
+      | { readonly column: string; readonly paths?: string; readonly doubled?: boolean }
       | { readonly press: "all-strongest" | "cancel-strongest" | "copy-strongest" | "markdown-strongest" }
       | { readonly row: number },
   ): void {
@@ -935,6 +948,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   .wide :is(th, td):first-child { position: sticky; left: -1px; z-index: 1; background: linear-gradient(to left, var(--vscode-descriptionForeground) 1px, transparent 1px), var(--vscode-editor-background); }
   table.results td { white-space: nowrap; }
   table.strongest td { white-space: nowrap; }
+  /* T3408: a number that twice the vortex counts change. */
+  table.strongest td.apart { color: var(--vscode-editorWarning-foreground); }
   table.results td:last-child, table.results th:last-child { text-align: left; }
   table.results tfoot td { border-top-width: 2px; color: var(--vscode-descriptionForeground); }
   button.sort.range { font-weight: inherit; }

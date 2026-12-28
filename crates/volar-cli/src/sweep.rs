@@ -11,7 +11,7 @@ use volar_aero::sweep::{
     SweepFileTable, SweepSummary, best_between, best_rows, between_rows, read_sweep_file_csv,
     run_sweep_file_with, sweep_summary,
 };
-use volar_cli::sensitivities::{Options, Refused, table, table_json};
+use volar_cli::sensitivities::{Options, Refused, mesh_decides, table, table_json};
 use volar_cli::sweep_best::{
     add_between_json, add_vertex_json, best_json, between_csv, first_found, first_json,
     unreached_lines, vertex_csv,
@@ -21,8 +21,9 @@ use volar_cli::sweep_best::{
 /// sensitivities (`volar_cli::sensitivities::table`), only the
 /// columns `wanted` when there are any (T2609), the `top` strongest rows by
 /// the column `sort` when it is given (T2613), solved as `fast` says
-/// (T3387, [`Options::fast`]), as CSV to
-/// `output` (an existing file refused unless `force`) or stdout; with
+/// (T3387, [`Options::fast`]), with `doubled` also at twice the vortex
+/// counts (T3398; a note on stderr counts the numbers that differ much
+/// there, T3415), as CSV to `output` (an existing file refused unless `force`) or stdout; with
 /// `json` (T2604) as one JSON object, and nothing on stderr for a file and
 /// paths that are not refused. Exit
 /// code 1 when the file or a path is refused, and when a path's sides
@@ -31,7 +32,7 @@ pub fn sensitivities(
     path: &Path,
     (paths, wanted): (&[String], &[String]),
     (sort, top): (Option<&str>, Option<usize>),
-    (tol, fast): (Option<f64>, Option<bool>),
+    (tol, fast, doubled): (Option<f64>, Option<bool>, bool),
     (output, force): (Option<&Path>, bool),
     (quiet, json): (bool, bool),
 ) -> ExitCode {
@@ -54,6 +55,7 @@ pub fn sensitivities(
         sort: sort.map(str::to_string),
         top,
         fast,
+        doubled,
     };
     let table = match table(path, paths, &wanted) {
         Ok(t) => t,
@@ -65,7 +67,11 @@ pub fn sensitivities(
     let text = if json {
         format!("{}\n", table_json(path, &table))
     } else {
-        volar_aero::sweep::base_sensitivities_csv(&table.columns, &table.rows)
+        use volar_aero::sweep::{base_sensitivities_csv, doubled_sensitivities_csv};
+        match &table.doubled {
+            Some(d) => doubled_sensitivities_csv(&table.columns, &table.rows, d),
+            None => base_sensitivities_csv(&table.columns, &table.rows),
+        }
     };
     let written = match output {
         Some(o) => std::fs::write(o, text).map_err(|e| format!("can't write {}: {e}", o.display())),
@@ -79,6 +85,12 @@ pub fn sensitivities(
     }
     if table.failed > 0 && json {
         return ExitCode::FAILURE;
+    }
+    if !quiet
+        && !json
+        && let Some(found) = mesh_decides(&table)
+    {
+        eprintln!("volar sweep: note: {found}");
     }
     if table.failed > 0 {
         return fail(format!("{} of {} paths failed", table.failed, table.total));
@@ -134,6 +146,10 @@ pub fn run(
         }
         // T2765: rate terms that find no wake lag in the model.
         if let Some(note) = volar_geom::mesh::sweep_lag_note(&s, &model) {
+            eprintln!("volar sweep: note: {note}");
+        }
+        // T3406: a fast path that this sweep has no use for.
+        if let Some(note) = volar_cli::sweep_trims::idle_fast(&s, fast, &model, &run) {
             eprintln!("volar sweep: note: {note}");
         }
     }
@@ -396,6 +412,10 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     if let Some(note) = volar_geom::mesh::sweep_lag_note(&sweep, &model) {
         eprintln!("volar check: note: {note}");
     }
+    // T3406: a `fast` key that the sweep has no use for.
+    if let Some(note) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
+        eprintln!("volar check: note: {note}");
+    }
     ExitCode::SUCCESS
 }
 
@@ -453,6 +473,9 @@ pub fn check_json(path: &Path) -> (String, bool) {
     }
     if let Some(n) = volar_cli::sweep_trims::left_out_json(&sweep, &model, &run) {
         v["left_out"] = n;
+    }
+    if let Some(n) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
+        v["idle_fast"] = n.into();
     }
     (format!("{v}\n"), true)
 }
@@ -609,6 +632,9 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         if let Some(n) = volar_cli::sweep_trims::left_out_json(&sweep, &model, &run) {
             v["left_out"] = n;
         }
+        if let Some(n) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
+            v["idle_fast"] = n.into();
+        }
         println!("{v}");
         return ExitCode::SUCCESS;
     }
@@ -655,6 +681,10 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     }
     // T2765: rate terms that find no wake lag in the model.
     if let Some(note) = volar_geom::mesh::sweep_lag_note(&sweep, &model) {
+        eprintln!("volar sweep: note: {note}");
+    }
+    // T3406: a `fast` key that the sweep has no use for.
+    if let Some(note) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
         eprintln!("volar sweep: note: {note}");
     }
     if let Some(g) = groups {

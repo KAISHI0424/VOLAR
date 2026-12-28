@@ -237,6 +237,39 @@ fn check_section_count(surfaces: &[Surface], active: Active) -> Result<(), LexEr
     Ok(())
 }
 
+/// The strips that a surface asks for: its own `Nspanwise`, or without one
+/// (none, or 0) its sections' `Nspan` but the last one's.
+#[must_use]
+pub fn asked_strips(s: &Surface) -> i64 {
+    let of = |p: &Option<SpanSpacing>| p.as_ref().map_or(0, |p| i64::from(p.n_span));
+    match of(&s.span) {
+        0 => {
+            let intervals = s.sections.len().saturating_sub(1);
+            s.sections[..intervals].iter().map(|c| of(&c.span)).sum()
+        }
+        n => n,
+    }
+}
+
+/// The warning for a surface built with [`SPAN_VORTEX_LIMIT`] strips (T3409):
+/// AVL's edges and control points lie one after the other in its memory, and
+/// with that many the last edge overwrites the first control point.
+// Ported from AVL 3.52 amake.f: MAKESURF (YPT(KSMAX), YCP(KSMAX))
+fn misplaced_strip_warning(s: &Surface) -> Option<Warning> {
+    let full = s.n_chord > 0 && asked_strips(s) >= i64::from(SPAN_VORTEX_LIMIT);
+    full.then(|| {
+        Warning::new(
+            s.line,
+            format!(
+                "surface '{}': with {SPAN_VORTEX_LIMIT} strips AVL 3.52 and VOLAR put the first \
+                 one's control point at the other end, which spoils the loads; use {} or fewer",
+                s.name,
+                SPAN_VORTEX_LIMIT - 1
+            ),
+        )
+    })
+}
+
 /// AVL stops when it builds a surface that has no surface-level
 /// `Nspanwise` (none, or 0) and whose sections' `Nspan` (all but the last
 /// section's) add up to more than [`SPAN_VORTEX_LIMIT`]. It builds the
@@ -251,11 +284,7 @@ fn check_section_spans(surfaces: &[Surface], active: Active) -> Result<(), LexEr
     if s.span.as_ref().map_or(0, |p| p.n_span) != 0 {
         return Ok(());
     }
-    let n = s.sections.len();
-    let total: i64 = s.sections[..n.saturating_sub(1)]
-        .iter()
-        .map(|c| i64::from(c.span.as_ref().map_or(0, |p| p.n_span)))
-        .sum();
+    let total = asked_strips(s);
     if total > i64::from(SPAN_VORTEX_LIMIT) {
         return Err(LexError {
             line: s.line,
@@ -1500,7 +1529,8 @@ fn parse(
         }
     }
     for sf in &surfaces {
-        for w in surface_limit_warnings(sf, sf.line) {
+        let limits = surface_limit_warnings(sf, sf.line);
+        for w in limits.into_iter().chain(misplaced_strip_warning(sf)) {
             crate::warning::insert_in_line_order(&mut warnings, w);
         }
     }

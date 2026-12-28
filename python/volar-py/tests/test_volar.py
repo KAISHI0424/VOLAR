@@ -2769,6 +2769,25 @@ def test_sweeps_without_a_wake_lag_say_so(tmp_path):
         assert "no_wake_lag" not in volar.sweep_points(f)
 
 
+def test_sweeps_say_when_fast_changes_nothing(tmp_path):
+    """T3406: `idle_fast` of `sweep_points` and `check_sweep` is the CLI's, for
+    `fast = true` where the case trims, and gone with a sensitivity."""
+    for f in ["sub.avl", "sub.run", "sub.dat"]:
+        shutil.copy(ROOT / "tests" / "data" / "sweepfile" / f, tmp_path / f)
+    path = tmp_path / "s.toml"
+    text = '[sweep]\nmodel = "sub.avl"\ncase = 2\nfast = true\n[[parameter]]\npath = "beta"\nvalues = [0]\n[output]\ncolumns = ["CL"]\n'
+    path.write_text(text)
+    got, points = volar.check_sweep(path), volar.sweep_points(path)
+    out = subprocess.run([VOLAR, "check", "--json", str(path)], check=True, capture_output=True, text=True).stdout
+    assert got == json.loads(out)
+    assert got["idle_fast"] == points["idle_fast"]
+    assert got["idle_fast"].startswith("fast changes nothing here: run case 2 trims")
+    for other in [text.replace("case = 2", "case = 1"), text + 'sensitivities = ["Vertical tail.translate_x"]\n', text.replace("fast = true\n", "")]:
+        path.write_text(other)
+        got, points = volar.check_sweep(path), volar.sweep_points(path)
+        assert got["status"] == "ok" and "idle_fast" not in got and "idle_fast" not in points
+
+
 def test_sweeps_say_what_the_base_case_leaves_out(tmp_path):
     """T3324: without the run file's `X_cg` line `sweep_points` and
     `check_sweep` have the CLI's `left_out`, unless `X_cg` is swept."""
@@ -2863,7 +2882,7 @@ def test_check_sweep_stub_keys(tmp_path):
     mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
     ok = volar.check_sweep(mach)
     assert set(ok) == keys("_CheckSweepBase") | {"uses"}
-    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out"}
+    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast"}
     assert set(ok["uses"]) == keys("_SweepUses")
     assert set(ok["uses"]["mode_system"]) == keys("_SweepModeSystem")
     assert ok["status"] == "ok"
@@ -2889,7 +2908,7 @@ def test_sweep_points_stub_keys(tmp_path):
     keys = fields["_SweepPointsBase"]
     path = sweep_folder(tmp_path)
     assert list(volar.sweep_points(path).keys()) == keys
-    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out"]
+    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out", "idle_fast"]
     hq = path.parent / "hq.toml"
     hq.write_text(
         f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n'
@@ -3202,6 +3221,8 @@ def test_a_place_of_the_weight_equals_the_programs(sample, places, tmp_path):
             getattr(volar, function)(avl, 1, cg=math.nan)
 
 
+# T3422: this grid warns, which its own test checks.
+@pytest.mark.filterwarnings("ignore:run case 1 is trimmed once, so every state keeps its")
 @pytest.mark.parametrize("sample", ["plane", "b737"])
 def test_trim_targets_of_the_flow_and_grid(sample, tmp_path):
     """T3197: `survey`, `pressures` and `grid` at the trim targets are those of
@@ -4543,12 +4564,12 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
     dry_levels = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))["properties"]["levels"]
     req, opt, lits = dicts["_CheckSweep"]
-    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out"} == set(check["properties"]) - req
+    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast"} == set(check["properties"]) - req
     assert check["properties"]["levels"]["properties"] == dry_levels["properties"]
     assert lits["status"] == check["properties"]["status"]["enum"]
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
     req, opt, _ = dicts["_SweepPoints"]
-    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out"}
+    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out", "idle_fast"}
     # Both are a ValueError in Python (T1934, T2781), never a key.
     assert set(dry["properties"]) - req - opt == {"derived_error", "refusal", "refusals"}
     for schema, key, stub in [
@@ -4700,6 +4721,48 @@ def test_sensitivities_equal_the_programs_json(tmp_path):
     assert volar.sensitivities(direct, "Sref") == volar.sensitivities(direct, ["Sref"])
 
 
+def test_sensitivities_at_twice_the_vortex_counts(tmp_path):
+    direct = ROOT / "tests" / "data" / "sweepfile" / "sweep.toml"
+    trimmed = plane_sweep(tmp_path)
+    for sweep, paths, more, args in [
+        (direct, ["Sref", "Horizontal tail.angle"], {}, []),
+        (trimmed, ["WING.angle"], {"columns": ["CD"], "fast": False}, ["--columns=CD", "--exact"]),
+    ]:
+        both = volar.sensitivities(sweep, paths, doubled=True, **more)
+        assert both == cli_sensitivities(sweep, ",".join(paths), "--doubled", *args)
+        own = volar.sensitivities(sweep, paths, doubled=False, **more)
+        assert own == volar.sensitivities(sweep, paths, **more)
+        for a, b in zip(own["paths"], both["paths"]):
+            finer = b.pop("doubled")
+            assert a == b
+            assert set(finer["derivatives"]) == set(both["columns"])
+            assert finer["derivatives"] != a["derivatives"] and finer["error"] is None
+        # T3423: the counts of the program's note, in the program's words.
+        found = both["mesh_decides"]
+        assert set(found) == {"numbers", "signs", "apart"} and "mesh_decides" not in own
+        r = subprocess.run(
+            [VOLAR, "sweep", str(sweep), "--sensitivities", ",".join(paths), "--doubled", *args],
+            capture_output=True, text=True, check=True,
+        )
+        (note,) = [t for t in r.stderr.splitlines() if t.startswith("volar sweep: note: at twice")]
+        counts = [int(n) for n in re.findall("[0-9]+", note)]
+        if found["signs"] + found["apart"] == 0:
+            assert counts == ([] if found["numbers"] == 1 else [found["numbers"]]), note
+        else:
+            assert counts == [found["signs"], found["numbers"], found["apart"]], note
+    # Too many vortices along the chord to double: the program's message.
+    model = tmp_path / "w.avl"
+    model.write_text(
+        "W\n0\n0 0 0\n4 1 4\n0 0 0\nSURFACE\nW\n26 1 4 0\nSECTION\n0 0 0 1 0\nSECTION\n0 4 0 1 0\n"
+    )
+    sweep = tmp_path / "w.toml"
+    sweep.write_text('[sweep]\nmodel = "w.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n')
+    assert volar.sensitivities(sweep, "Sref")["paths"][0]["error"] is None
+    why = "surface 'W': twice its Nchordwise is 52, over AVL's 50$"
+    with pytest.raises(ValueError, match=why):
+        volar.sensitivities(sweep, "Sref", doubled=True)
+
+
 def test_sensitivities_of_a_path_that_fails(tmp_path):
     for name in ["sub.avl", "sub.run", "sub.dat", "sweep.toml"]:
         (tmp_path / name).write_bytes((ROOT / "tests" / "data" / "sweepfile" / name).read_bytes())
@@ -4750,9 +4813,16 @@ def test_sensitivities_stubs_follow_the_schema(tmp_path):
     )
     dicts = _stub_dicts()
     row = schema["properties"]["paths"]["items"]
-    for part, name in [(schema, "_Sensitivities"), (row, "_PathSensitivity")]:
+    finer = row["properties"]["doubled"]
+    for part, name, more in [
+        (schema, "_Sensitivities", {"mesh_decides"}),
+        (schema["properties"]["mesh_decides"], "_MeshDecides", set()),
+        (row, "_PathSensitivity", {"doubled"}),
+        (finer, "_DoubledSensitivity", set()),
+    ]:
         req, opt, _ = dicts[name]
-        assert req == set(part["required"]) == set(part["properties"]) and not opt, name
+        assert req == set(part["required"]), name
+        assert opt == set(part["properties"]) - req == more, name
     got = volar.sensitivities(plane_sweep(tmp_path), "Sref")
     assert set(got) == dicts["_Sensitivities"][0]
     assert set(got["paths"][0]) == dicts["_PathSensitivity"][0]
@@ -5935,6 +6005,44 @@ def test_grid_varies_a_design_variable(tmp_path):
     assert table["d1"].tolist() == [0, 1] and "g1" not in table
 
 
+def test_grid_warns_that_its_states_keep_one_trim():
+    """T3422: the program's note where a control or design variable varies."""
+    path = RUNS / "supra.avl"
+
+    def said(vary, **options):
+        with warnings.catch_warnings(record=True) as got:
+            warnings.simplefilter("always")
+            table = volar.grid(path, vary, **options)
+        return [str(w.message) for w in got], table
+
+    for axis, vary, case, options, flags in [
+        ("twist=-2:2:2", {"twist": [-2, 2]}, 2, {}, []),
+        ("elevator=-1:1:2", {"elevator": [-1, 1]}, 2, {}, []),
+        ("twist=-2:2:2", {"twist": [-2, 2]}, 1, {"cl": 0.4}, ["--cl", "0.4"]),
+    ]:
+        r = subprocess.run(
+            [VOLAR, "grid", path, "--case", str(case), "--vary", axis, *flags],
+            capture_output=True, text=True, check=True,
+        )
+        head = "volar grid: note: "
+        want = [t[len(head):] for t in r.stderr.splitlines() if t.startswith(head)]
+        assert len(want) == 1 and "trimmed once" in want[0], r.stderr
+        got, table = said(vary, case=case, **options)
+        assert got == want
+        assert table["alpha"][0] == table["alpha"][1] and table["CL"][0] != table["CL"][1]
+    # Alpha varies too, nothing moves a surface, or the case trims no alpha.
+    for vary, case in [
+        ({"twist": [0, 1], "alpha": [0, 4]}, 2),
+        ({"mach": [0, 0.1]}, 2),
+        ({"twist": [0, 1]}, 1),
+    ]:
+        assert said(vary, case=case)[0] == []
+    # Nor does the table that one of them gave.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        volar.grid(path, {"twist": [0, 1]}, case=2)
+
+
 @pytest.mark.parametrize("sample", ["plane", "supra"])
 @pytest.mark.parametrize("fast", [False, True])
 def test_grid_equals_the_cli_bit_for_bit(sample, fast):
@@ -7041,6 +7149,67 @@ def test_roll_damping_past_stall(tmp_path, monkeypatch):
     said = [str(w.message) for w in caught]
     assert said == [f"run case 1 of wing.avl: {n}" for n in notes]
     assert "no Cl_d(flap) column" in said[-1] and "Cl_d(flap)" not in got and "Clp" in got
+
+
+def test_autorotation_past_stall(tmp_path, monkeypatch):
+    """T3402: `autorotation=True` of `volar.stall_polar` and `Prepared.stall`:
+    every cell of `volar stall --autorotation`'s columns and the JSON's rates,
+    NaN where there is none, no key without it, the command's warning and its
+    refusals."""
+    import numpy as np
+
+    monkeypatch.chdir(ROOT / "tests/data/dropped-wing")
+    names = ["p'b/2V_right", "from_right", "p'b/2V_left", "from_left"]
+    degrees = [0.0, 20.0, 25.0, 28.0]
+    args = ["wing.avl", "--alpha=0,20,25,28", "--autorotation"]
+    rows, _, _ = stall_csv(*args)
+    printed = subprocess.check_output([VOLAR, "stall", *args, "--json", "-q"], text=True)
+    points = json.loads(printed)["points"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = volar.stall_polar("wing.avl", degrees, autorotation=True)
+        plain = volar.stall_polar("wing.avl", degrees)
+        both = volar.stall_polar("wing.avl", 25, damping=True, autorotation=True)
+        setup = volar.load("wing.avl").prepare(1)
+        radians = [math.radians(a) for a in degrees]
+        whole = setup.stall(radians, polars="wing.polars", autorotation=True)
+        without = setup.stall(radians, polars="wing.polars")
+        calm = setup.stall(radians[:1], polars="wing.polars", autorotation=True)
+    assert list(got) == list(rows[0]) and list(got)[7:11] == names
+    assert list(both)[7:13] == ["Clp", "Cl_d(aileron)", *names]
+    assert [n for n in got if n not in names] == list(plain)
+    # T3417: the least angle from which on every angle has a rate.
+    assert [n for n in whole if n not in names] == [*without, "autorotation_from"]
+    assert whole["autorotation_from"] == radians[1]
+    assert json.loads(printed)["autorotation_from"] == 20
+    assert calm["autorotation_from"] is None
+    for i, name in enumerate(names):
+        want = [float(r[name] or "nan") for r in rows]
+        side, key = ["right", "left"][i // 2], ["rate", "from"][i % 2]
+        wanted = [p["autorotation"][side][key] for p in points]
+        assert [None if math.isnan(x) else x for x in want] == wanted, name
+        assert np.array_equal(got[name], want, equal_nan=True), name
+        assert np.array_equal(whole[name], want, equal_nan=True), name
+        assert np.isnan(want).tolist() == [True, False, False, False], name
+    assert got[names[0]][3] > 0.3 and got[names[2]][3] < -0.3
+
+    for name in ["wing.avl", "wing.run", "wing.polars"]:
+        shutil.copy(name, tmp_path)
+    kept = pathlib.Path("polar.csv").read_text().splitlines()
+    (tmp_path / "polar.csv").write_text("\n".join(l for l in kept if ",0,60," not in l) + "\n")
+    monkeypatch.chdir(tmp_path)
+    rows, notes, _ = stall_csv("wing.avl", "--alpha=20", "--autorotation")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        got = volar.stall_polar("wing.avl", 20, autorotation=True)
+    said = [str(w.message) for w in caught]
+    assert said == [f"run case 1 of wing.avl: {n}" for n in notes]
+    assert "no steady roll found at alpha 20 deg" in said[-1]
+    assert np.isnan(got[names[0]][0]) and got["from_right"][0] == 0
+    with pytest.raises(ValueError) as e:
+        volar.stall_polar("wing.avl", 20, controls={"aileron": [0, 1]}, autorotation=True)
+    want = "autorotation needs one deflection of aileron: the table over 2 has no column for it"
+    assert str(e.value) == want
 
 
 def test_design_variables_of_stall_and_strip_polars(tmp_path, monkeypatch):

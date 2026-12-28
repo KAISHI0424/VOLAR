@@ -168,6 +168,20 @@ fn the_curve_is_volar_stall_json() {
     );
     assert!(damped["result"]["points"][0]["Clp"].is_number(), "{damped}");
     assert_eq!(got_clp(&ask(&mut s, "0:4:2", false)), None);
+    // T3401: the steady rolls, with the damping or alone.
+    for (damping, args) in [
+        (true, &["--damping", "--autorotation"][..]),
+        (false, &["--autorotation"][..]),
+    ] {
+        let params = json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0:10:2",
+            "damping": damping, "autorotation": true});
+        let got = request(&mut s, params).unwrap();
+        let want = m.cli(&[&["--alpha=0:10:2"][..], args].concat()).0;
+        assert_eq!(named(got["result"].clone()), want);
+        let sides = &got["result"]["points"][1]["autorotation"];
+        assert!(sides["right"]["from"].is_number(), "{got}");
+        assert_eq!(got_clp(&got).is_some(), damping);
+    }
 
     // An unsaved .run editor is read in place of the file.
     m.open(&mut s, "test.run", "avl-run", &run);
@@ -207,6 +221,7 @@ fn without_a_curve_the_error_says_why() {
         json!({"textDocument": {"uri": uri}, "case": 1}),
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "sectionPolars": 1}),
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "damping": "yes"}),
+        json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "autorotation": 1}),
     ] {
         assert_eq!(
             request(&mut s, bad).unwrap_err(),
@@ -297,13 +312,26 @@ fn the_plots_input_is_what_volar_gives() {
             v => v,
         }
     }
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data");
+    let kept = |got: Value, name: &str, states: usize| {
+        let file = data.join("plots").join(name).join("stall.json");
+        if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
+            std::fs::write(&file, format!("{got}\n")).unwrap();
+        }
+        let want: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        same(name, &got, &want);
+        assert_eq!(got["points"].as_array().unwrap().len(), states);
+    };
     let m = Model::new("fixture");
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--damping"]).0);
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/plots/test/stall.json");
-    if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
-        std::fs::write(&file, format!("{got}\n")).unwrap();
-    }
-    let want: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    same("stall", &got, &want);
-    assert_eq!(got["points"].as_array().unwrap().len(), 5);
+    kept(got, "test", 5);
+    // T3401: the rates that a dropped wing settles at.
+    let out = Command::new(VOLAR)
+        .current_dir(data.join("dropped-wing"))
+        .args(["stall", "wing.avl", "--json", "--quiet"])
+        .args(["--alpha=0:28:8", "--damping", "--autorotation"])
+        .output()
+        .unwrap();
+    let got = rounded(serde_json::from_slice(&out.stdout).unwrap());
+    kept(got, "dropped-wing", 8);
 }

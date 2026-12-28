@@ -121,6 +121,29 @@ fn the_answer_is_the_programs_json() {
             "{listed}"
         );
     }
+    // T3408: at twice the vortex counts too.
+    let asked = |doubled: Value| {
+        let mut s = Server::new();
+        s.set_cli(Some(VOLAR.into()));
+        s.handle_notification(open(&path, &text));
+        let mut r = request(1, &path, Some(&["Cref", "Sref"]));
+        r.params["doubled"] = doubled;
+        s.handle_request(r).response_result
+    };
+    let out = Command::new(VOLAR)
+        .current_dir(&d)
+        .args(["sweep", "sweep.toml", "--sensitivities=Cref,Sref", "--json"])
+        .arg("--doubled")
+        .output()
+        .unwrap();
+    let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(want["paths"][1]["doubled"]["derivatives"]["CL"].is_number());
+    let answer = asked(json!(true)).unwrap();
+    assert_eq!(answer, json!({"sensitivities": want, "error": null}));
+    let own = ask(&path, &text, Some(&["Cref", "Sref"]));
+    assert_eq!(asked(json!(false)).unwrap(), own);
+    assert_ne!(own, answer);
+    assert!(asked(json!("yes")).is_err());
     assert_eq!(names(&d), before);
     std::fs::remove_dir_all(&d).unwrap();
 }

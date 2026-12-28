@@ -1,0 +1,30 @@
+# T1599: the wing that lifting-surface methods are compared on. Lengths are in
+# root chords, the moment is about the apex and Cref is the mean of the chords.
+[case]
+name = "Warren-12 wing: aspect ratio 2.83, swept 53.5 degrees, taper 1 to 3"
+model = "warren-12.avl"
+kind = "computed"
+source = "G. R. Hough, Lattice Arrangements for Rapid Convergence, in Vortex-Lattice Utilization, NASA SP-405, 1976 (NTRS 19760021093, public use permitted), section Swept Tapered Planforms: tip edges at x 1.27614 and 1.60947, y 0.94281; estimated converged values CLa 2.74, xcp 0.751 and K 1.008"
+alpha = [0, 2]
+
+[[expect]]
+quantity = "CLa"
+value = 2.74
+band = 0.01
+
+[[expect]]
+quantity = "Xnp"
+value = 0.751
+band = 0.01
+
+[[expect]]
+quantity = "Cma"
+value = -3.087
+band = 0.01
+source = "From the report's own numbers: -CLa xcp / Cref with Cref = (1 + 0.33333) / 2 root chords"
+
+[[expect]]
+quantity = "e"
+value = 0.992
+band = 0.01
+source = "The report's K = pi A CDi / CL^2, whose inverse is e"

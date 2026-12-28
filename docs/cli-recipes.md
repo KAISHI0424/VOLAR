@@ -1101,6 +1101,173 @@ One percent of span does what the slope says to within 2 percent. Ten percent
 gives 87 percent of it, because each further inch helps less. The two rows
 beside 1 give the slope back: half their difference is 223.9 too.
 
+## Which of those numbers does the mesh decide?
+
+A sensitivity has an error bound, but the bound only says how well it was worked
+out on the mesh of the file. `--doubled` works each one out a second time with
+twice the vortices along the chord and twice the strips, and so shows which
+numbers belong to the airplane and which to its mesh. For the chords of the
+Bubble Dancer's wing and its two strongest dimensions, with the sweep file
+above:
+
+```sh
+volar sweep wing-span.toml --sensitivities WING.section1.chord,WING.section2.chord,WING.section3.chord,WING.section4.chord,WING.section5.chord,WING.section6.chord,WING.section6.yle,WING.scale_y --doubled --columns CD --json | python3 mesh_decides.py
+```
+
+`mesh_decides.py` holds the two numbers against each other:
+
+```python
+"""The JSON of `volar sweep --sensitivities ... --doubled --json` on stdin."""
+import json
+import sys
+
+for path in json.load(sys.stdin)["paths"]:
+    for output, own in path["derivatives"].items():
+        twice = path["doubled"]["derivatives"][output]
+        apart = abs(twice - own) / (max(abs(own), abs(twice)) or 1)
+        if own * twice < 0:
+            verdict = "the sign is the mesh's"
+        elif apart > 0.1:
+            verdict = f"{100 * apart:.0f} % apart"
+        else:
+            verdict = "holds"
+        print(f"{path['path']:<20} {output}  {1e6 * own:8.2f}  {1e6 * twice:8.2f}  {verdict}")
+```
+
+It prints both in millionths of `CD` for one unit more of the dimension, on the
+file's mesh first:
+
+```text
+WING.section1.chord  CD      8.37     -1.45  the sign is the mesh's
+WING.section2.chord  CD     21.60     10.37  52 % apart
+WING.section3.chord  CD    -67.98    -59.57  12 % apart
+WING.section4.chord  CD      8.63     17.88  52 % apart
+WING.section5.chord  CD      1.79      6.39  72 % apart
+WING.section6.chord  CD     -5.86     -3.38  42 % apart
+WING.section6.yle    CD   -289.67   -319.26  holds
+WING.scale_y         CD  -22390.43  -22474.29  holds
+```
+
+The span's numbers hold. The chords' do not: with 6 vortices along the chord
+and 30 strips a wing, an inch more chord at the root seems to add drag, and with
+twice as many it seems to save some. So don't pick a chord by these numbers.
+Raise `Nchordwise` and `Nspanwise` in the `.avl` file first, until the two
+columns agree. A small number is the first to go wrong, because it is what is
+left of larger ones that cancel. `--sensitivities shape --doubled` checks every
+dimension like this, and takes about half a minute here.
+
+For the first look you don't need the script. Without `--json` the command
+prints both columns as a table, and counts on stderr:
+
+```text
+volar sweep: note: at twice the vortex counts 1 of 8 numbers changes sign and 5 more move by over a tenth; those are the mesh's more than the airplane's
+```
+
+## How much twist should the wing tips have?
+
+The `DESIGN` lines of a model name the angles that are open to change.
+In supra.avl they are one design variable, `twist`, which turns the four
+outboard sections of the outer wing (`volar check supra.avl --designs` lists
+them). A `--vary` of `volar grid` tries values of it at the angles and
+controls of a run case:
+
+```console
+$ volar grid supra.avl --case 3 --vary twist=-3:3:7 -o tip-twist-grid.csv
+```
+
+Look at `e` there, not at `CDff`. As the command notes, alpha stays the same,
+so each degree of twist also adds lift: `CL` goes from 0.279 to 0.421. The
+least `CDff` is at -3 degrees, and only because the wing lifts least there. To
+compare twists at the same lift, let the run case trim at each of them. A sweep
+file does that, for several lift coefficients:
+
+```toml
+# The Supra's induced drag against the twist of its outer wing, by the
+# model's design variable `twist` (degrees), trimmed at three CL.
+[sweep]
+model = "supra.avl"
+case = 2
+
+[[parameter]]
+path = "twist"
+values = [-3, -2, -1, 0, 1, 2, 3]
+
+[[parameter]]
+path = "CL"
+values = [0.3, 0.7, 1.1]
+
+[output]
+columns = ["CDff", "e"]
+```
+
+```console
+$ volar sweep tip-twist.toml -o tip-twist.csv
+```
+
+The induced drag against that of the wing as it is, in percent:
+
+| Twist, degrees | CL 0.3 | CL 0.7 | CL 1.1 |
+|----------------|--------|--------|--------|
+| -3 | 26.0 | 3.9 | 1.2 |
+| -2 | 11.9 | 1.6 | 0.4 |
+| -1 | 3.2 | 0.3 | 0.0 |
+| 0 | 0.0 | 0.0 | 0.0 |
+| 1 | 2.2 | 0.7 | 0.4 |
+| 2 | 9.9 | 2.4 | 1.2 |
+| 3 | 22.9 | 5.1 | 2.4 |
+
+```console
+$ volar sweep --summary tip-twist.csv --best CDff --per CL --between
+```
+
+This puts the least drag at 0.09, -0.20 and -0.53 degrees of twist: the wing is
+already right to about half a degree at every speed. Twist matters most when
+the wing flies fast, at a low `CL`: the load that it moves along the span is
+the same at any lift, and so a larger part of a small one.
+
+A design variable is AVL's straight-line answer: the angles add a slope times
+their value. To build the twist into the wing, sweep the angles
+themselves. Here `[[derived]]` gives the other three sections the first one's:
+
+```toml
+# The same twist built into the wing: the angles of the outer wing's four
+# outboard sections, -0.5 degrees in the file, turned together.
+[sweep]
+model = "supra.avl"
+case = 2
+
+[[parameter]]
+path = "Outer Wing.section2.ainc"
+values = [-3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5]
+
+[[parameter]]
+path = "CL"
+values = [0.3, 0.7, 1.1]
+
+[[derived]]
+path = "Outer Wing.section3.ainc"
+expr = "Outer Wing.section2.ainc"
+
+[[derived]]
+path = "Outer Wing.section4.ainc"
+expr = "Outer Wing.section2.ainc"
+
+[[derived]]
+path = "Outer Wing.section5.ainc"
+expr = "Outer Wing.section2.ainc"
+
+[output]
+columns = ["CDff", "e"]
+```
+
+```console
+$ volar sweep tip-angles.toml -o tip-angles.csv
+```
+
+The two agree to within 0.3 percent of the induced drag up to 3 degrees. Use
+the design variable to look around, for it is quicker, and the angles for a
+large twist, for a dimension that is no angle, and for the last check.
+
 ## How tall must the fin be?
 
 An airplane turns its nose into the wind when `Cnb`, the yawing moment by
@@ -1935,6 +2102,52 @@ the wave drag's share of CD there, the rise above without the second grid:
 ```console
 $ volar grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 --json -o b737-drag-rise.json
 ```
+
+## Does a dropped wing keep rolling?
+
+Past the stall a wing can drive its own roll. When something drops one side,
+the strips there go to a higher angle, and past the peak of their polar that
+gives them less lift, so the side drops on. `--autorotation` finds the steady
+roll rate this comes to at each angle of attack. The wing here is a plain
+rectangle of aspect ratio 8, with a made-up polar that peaks at 14 degrees
+(`tests/data/dropped-wing`):
+
+```console
+$ volar stall dropped-wing/wing.avl --alpha 0:28:57 --autorotation -o dropped-wing.csv
+```
+
+Its messages say that the first strip stalls at 15.84 degrees and that the largest
+`CL`, 1.138, comes at 16.5. They also name 17 degrees as the angle from which on
+every row has a rate: there a dropped wing keeps rolling. Below, every roll dies out. Some of the
+rows after it, with the last column for this wing's span of 8 m at 15 m/s
+(p = p'b/2V · 2V/b):
+
+| Alpha | CL | Steady p'b/2V | Driven from | Degrees a second |
+|-------|----|---------------|-------------|------------------|
+| 17 | 1.13 | 0.06 | 0.02 | 12 |
+| 18 | 1.09 | 0.03 | 0.00 | 6 |
+| 20 | 1.01 | 0.10 | 0.01 | 22 |
+| 22 | 0.94 | 0.03 | 0.00 | 6 |
+| 24 | 0.91 | 0.11 | 0.02 | 23 |
+| 26 | 0.85 | 0.30 | 0.00 | 64 |
+| 28 | 0.82 | 0.43 | 0.00 | 92 |
+
+"Driven from" is how fast the wing must already roll before it goes on by itself.
+At 0.00 it needs no push at all.
+
+A stall warning has to come well before 17 degrees. Say it comes at a speed 5
+percent above the least one of level flight. The wing then flies at `CL`
+1.138 / 1.05² = 1.033, which is 13.3 degrees in the table. That leaves 2.6
+degrees to the first stalled strip and 3.7 to the roll that keeps going.
+
+Take the first angle and the size of the rates from this, not each rate by
+itself. Up to 22.5 degrees the strips stall one after the other and the rates
+jump between 0.03 and 0.17 from row to row; from 25 on they stay between 0.30 and
+0.44. They also depend on the angles before them, since each state starts from
+the last, so another step can move the first angle by half a degree. And the roll is
+quasi-steady: it is steady at a constant angle, without the lag of a real
+section's stall, without yaw and so without a spin
+([decambering.md](decambering.md#the-rate-a-dropped-wing-settles-at)).
 
 ## The same from Python
 

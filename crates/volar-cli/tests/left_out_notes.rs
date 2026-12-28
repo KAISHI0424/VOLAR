@@ -260,7 +260,7 @@ fn the_sweep_files_say_nothing() {
             seen += 1;
         }
     }
-    assert_eq!(seen, 8);
+    assert_eq!(seen, 10);
 }
 
 /// None of AVL's samples gains a line.

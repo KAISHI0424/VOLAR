@@ -1,0 +1,28 @@
+# The same twist built into the wing: the angles of the outer wing's four
+# outboard sections, -0.5 degrees in the file, turned together.
+[sweep]
+model = "supra.avl"
+case = 2
+
+[[parameter]]
+path = "Outer Wing.section2.ainc"
+values = [-3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5]
+
+[[parameter]]
+path = "CL"
+values = [0.3, 0.7, 1.1]
+
+[[derived]]
+path = "Outer Wing.section3.ainc"
+expr = "Outer Wing.section2.ainc"
+
+[[derived]]
+path = "Outer Wing.section4.ainc"
+expr = "Outer Wing.section2.ainc"
+
+[[derived]]
+path = "Outer Wing.section5.ainc"
+expr = "Outer Wing.section2.ainc"
+
+[output]
+columns = ["CDff", "e"]

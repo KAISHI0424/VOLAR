@@ -218,6 +218,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `levels` | object | Only when a sweep that passes has `hq_category` and `hq_class` (T2437): `{category, class}`, as `volar sweep --dry-run --json` gives them |
 | `no_wake_lag` | object | Only when a sweep that passes has `rate_terms = true` without `lag_pairs` and its model's surfaces all share one `COMPONENT` though one lies behind another (T2766), so the rate terms find no wake lag: `component`, how many `surfaces` share it, the `lag_pairs` (`[upstream, downstream]` names) to give instead, and the text's note as `message` |
 | `left_out` | object | Only when a sweep that passes has a base run case without a line for a value that the `.avl` file gives and the sweep does not set (T3324): the case's `line` in the run file and the text's note as `message` |
+| `idle_fast` | string | Only when a sweep that passes has `fast = true` and nothing to use it for (T3406): the text's note |
 
 ## `volar mass --json <file.mass>` (T296)
 
@@ -1034,7 +1035,10 @@ through zero; `Clp`, the roll damping there, null at such a jump; `to`, the
 largest p'b/2V whose state was solved, 0.5 at most; and `message`, why the
 search ended before that, else null. A state without a solution has its
 reason in `message` and null for the others but `alpha` and `CL_lattice`; the
-exit code is then 1, with the object still written.
+exit code is then 1, with the object still written. Beside `points`,
+`--autorotation` also gives `autorotation_from` (T3417), the least angle from
+which on a dropped wing settles at a steady roll at every angle given, to one
+side or the other; null when the largest angle has no such roll.
 
 With several deflections of one control (`--control flap=0:20:5`, T3049) the
 object has no `points`, `CLmax` and `onset` of its own but two other keys:
@@ -1209,7 +1213,8 @@ notes it on stderr, and the VS Code editor marks the path's line); it is
 always there, empty when none is. `no_wake_lag` (T2766) is there only when
 `rate_terms = true` finds no wake lag in the model, as in `volar check
 --json` above (the text `--dry-run` notes it on stderr), and so is `left_out`
-(T3324), for a base run case without what the `.avl` file gives. A
+(T3324), for a base run case without what the `.avl` file gives, and
+`idle_fast` (T3406), the text's note where `fast = true` changes nothing. A
 sweep the checks refuse (since T1921 also a level column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.
@@ -1238,7 +1243,12 @@ Each path has `path`, its `value` in the model and the `step` used, then
 largest bound as a fraction of its output, which `--tol` limits) and
 `error`. A path whose sides can't be solved has its message in `error` and
 `null` in the other three, and the exit code is 1 with nothing on standard
-error.
+error. With `--doubled` (T3398) each path also has `doubled`, an object with
+the same path's `step`, `derivatives`, `bounds`, `relative_error` and `error`
+at twice the model's vortex counts, and `mesh_decides` (T3423) counts what
+changed: of `numbers` derivatives that both counts gave, `signs` have another
+sign and `apart` more differ by over a tenth of the larger one (one within its
+own bound counts as 0). Without a path solved at both, the key is not there.
 
 ## `volar sweep FILE --rerun-failed <file.csv> --json` (T1792)
 

@@ -175,9 +175,27 @@ fn the_rates_are_the_functions() {
                 }
             }
         }
+        // T3417: the least angle from which on every row has a rate.
+        let calm = (0..alphas.len())
+            .filter(|&k| {
+                want[k]
+                    .as_ref()
+                    .is_none_or(|s| s.iter().all(|s| s.found.is_none()))
+            })
+            .map(|k| alphas[k])
+            .fold(f64::MIN, f64::max);
+        // The aileron alone rolls the wing at any angle, but at 28 deg the
+        // roll has no end within the polar's range.
+        let from = alphas.iter().copied().find(|a| *a > calm);
+        assert_eq!(from.is_some(), aileron == "0");
+        assert_eq!(v["autorotation_from"], json!(from));
+        let on = from.map_or(String::new(), |a| {
+            assert!((14.0..=20.0).contains(&a), "{a}");
+            format!(", and at every angle given from alpha {a:.4} deg on")
+        });
         let line = format!(
             "volar stall: a dropped wing keeps rolling at a p'b/2V of up to {:.4}, at alpha \
-             {:.4} deg\n",
+             {:.4} deg{on}\n",
             fastest.0, fastest.1
         );
         assert!(err.ends_with(&line), "{line}{err}");
@@ -204,6 +222,8 @@ fn the_other_columns_stay() {
     }
     let v = json_of(&wing(), &[&args[..], &["--autorotation"]].concat());
     let mut bare = v.clone();
+    let from = bare.as_object_mut().unwrap().remove("autorotation_from");
+    assert_eq!(from, Some(json!(20.0)));
     for p in bare["points"].as_array_mut().unwrap() {
         p.as_object_mut().unwrap().remove("autorotation").unwrap();
     }
@@ -228,6 +248,7 @@ fn the_empty_cells() {
     let v = json_of(&wing(), &args);
     let left = &v["points"][1]["autorotation"]["left"];
     assert_eq!((&left["rate"], &left["from"]), (&Value::Null, &Value::Null));
+    assert_eq!(v.get("autorotation_from"), Some(&Value::Null));
 
     let dir = scratch("spin", &["wing.avl", "wing.run", "wing.polars"]);
     // The polar's rows to 30 deg only.
@@ -264,6 +285,39 @@ fn the_empty_cells() {
                 found\nvolar stall: 1 of 3 states did not solve\n";
     assert!(err.ends_with(line), "{err}");
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3417: the angle from which on every state has a rate, whatever the order of
+/// the angles: a state without a rate, or without a solution, moves it past
+/// its own, and with none after it there is no such angle.
+#[test]
+fn the_angle_from_which_every_state_rolls() {
+    let of = |alphas: &str| {
+        let args = ["wing.avl", "--alpha", alphas, "--autorotation"];
+        let (_, _, err) = stall(&wing(), &args);
+        let v = json_of(&wing(), &args);
+        let said = err
+            .lines()
+            .find_map(|l| l.split_once(", and at every angle given from alpha "))
+            .map(|(_, a)| a.strip_suffix(" deg on").unwrap().parse::<f64>().unwrap());
+        assert_eq!(v["autorotation_from"].as_f64(), said, "{alphas}");
+        said
+    };
+    assert_eq!(of("0,8,20,25,28"), Some(20.0));
+    assert_eq!(of("28,25,8,0"), Some(25.0));
+    // From the first one on, and twice at one angle.
+    assert_eq!(of("25"), Some(25.0));
+    assert_eq!(of("0,25,28,25"), Some(25.0));
+    // The last angle has none: 88 degrees are past the search's reach.
+    assert_eq!(of("0,8"), None);
+    let last = json_of(
+        &wing(),
+        &["wing.avl", "--alpha", "0,25,88", "--autorotation"],
+    );
+    let end = &last["points"][2]["autorotation"];
+    let rate = |side: &str| end[side]["rate"].is_number();
+    assert!(!rate("right") && !rate("left"), "{end}");
+    assert_eq!(of("0,25,88"), None);
 }
 
 /// Half an airplane and a table over several deflections are refused.

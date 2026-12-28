@@ -1,0 +1,31 @@
+# T3420: the plain wing on which the kernel-function and the lattice methods agree
+# to four digits. Lengths are in chords, the moment is about the leading edge.
+[case]
+name = "Rectangular wing, aspect ratio 2"
+model = "rectangular-ar2.avl"
+kind = "computed"
+source = "G. R. Hough, Lattice Arrangements for Rapid Convergence, in Vortex-Lattice Utilization, NASA SP-405, 1976 (NTRS 19760021093, public use permitted), the uncambered rectangular wing of A = 2: CLa 2.4744 and xcp 0.20939 of the kernel-function approach, and K 1.001, the lattice's estimated converged value"
+# The slope at zero lift: from 0 to 2 degrees the lift bends by 0.07 %.
+alpha = [0, 0.1]
+
+[[expect]]
+quantity = "CLa"
+value = 2.4744
+band = 0.001
+
+[[expect]]
+quantity = "Xnp"
+value = 0.20939
+band = 0.001
+
+[[expect]]
+quantity = "Cma"
+value = -0.51811
+band = 0.001
+source = "From the report's own numbers: -CLa xcp, Cref being the chord"
+
+[[expect]]
+quantity = "e"
+value = 0.999
+band = 0.005
+source = "The report's K = pi A CDi / CL^2, whose inverse is e"

@@ -1,0 +1,15 @@
+Warren-12 wing: aspect ratio 2.83, taper 1 to 3 (T1599)
+0.0
+0 0 0.0
+1.257077 0.666665 1.88562
+0.0 0.0 0.0
+0.0
+SURFACE
+Wing
+8 1.0 20 -2.0
+YDUPLICATE
+0.0
+SECTION
+0.0 0.0 0.0 1.0 0.0
+SECTION
+1.27614 0.94281 0.0 0.33333 0.0

@@ -388,3 +388,117 @@ test("T3020: the lower axis, a missing number, the hover text and the file", asy
   const older = bare.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== "Cm")));
   assert.deepStrictEqual(s.rolls(s.stallCurve({ ...r, points: older })), []);
 });
+
+test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps where every roll dies out", async () => {
+  const s = await media("stall.js");
+  const file = path.resolve(ROOT, "../../tests/data/plots/dropped-wing/stall.json");
+  type Side = { rate: number | null; from: number | null };
+  type Spun = Point & { autorotation: { right: Side; left: Side } | null };
+  const read = () => JSON.parse(fs.readFileSync(file, "utf8")) as Omit<Result, "points"> & { points: Spun[] };
+  const r = read();
+  const curve = s.stallCurve(r);
+  const right = s.SPINS.right as string;
+  // The left wing's is the mirror image: no choice of its own.
+  assert.deepStrictEqual(s.rolls(curve), ["Clp", "Cl_d(aileron)", right, "Cm"]);
+  const rates = r.points.map((p) => p.autorotation?.right.rate ?? null);
+  assert.deepStrictEqual(
+    rates.map((v) => v === null),
+    [true, true, true, true, true, false, false, false],
+  );
+  const own = s.rollAxis(curve, right);
+  const { svg, points, areas } = s.stallSvg(curve, SIZE, s.stallAxes(curve), right);
+  const lower = (points as { x: number; y: number; state: number; roll?: boolean }[]).filter((p) => p.roll);
+  assert.deepStrictEqual(
+    lower.map((p) => p.state),
+    [5, 6, 7],
+  );
+  const { box } = areas[1];
+  for (const p of lower) {
+    const v = own.min + ((box.bottom - p.y) / (box.bottom - box.top)) * (own.max - own.min);
+    near(v, rates[p.state] ?? Number.NaN, 1e-9, `state ${p.state}`);
+  }
+  assert.deepStrictEqual(
+    pieces(svg, "roll").map((p) => p.length),
+    [3],
+  );
+  // T3404: the rate it is driven from is the dashed line, on the same axis.
+  const starts = (points as { y: number; state: number; from?: boolean }[]).filter((p) => p.from);
+  const [dashed, ...none] = pieces(svg, "from");
+  assert.deepStrictEqual([starts.map((p) => p.state), dashed.length, none], [[5, 6, 7], 3, []]);
+  starts.forEach((p, k) => {
+    const v = own.min + ((box.bottom - p.y) / (box.bottom - box.top)) * (own.max - own.min);
+    near(v, r.points[p.state].autorotation?.right.from ?? Number.NaN, 1e-9, `driven at state ${p.state}`);
+    near(dashed[k][1], p.y, 0.01, "the line");
+  });
+  assert.ok(svg.includes(">settles at</text>") && svg.includes(">driven from</text>"));
+  const damped = s.stallSvg(curve, SIZE, s.stallAxes(curve), "Clp");
+  assert.ok(!/class="[^"]*from|settles at|rolls-/.test(damped.svg));
+  // T3430: the angle from which every one rolls, over both plots, with its words in the upper one.
+  const marks = (text: string) =>
+    [...text.matchAll(/<path class="rolls-from" d="M ([\d.]+) ([\d.]+) V ([\d.]+)"/g)].map((m) =>
+      m.slice(1).map(Number),
+    );
+  const [above, under, ...others] = marks(svg);
+  assert.deepStrictEqual([curve.rollsFrom, others], [20, []]);
+  assert.strictEqual(
+    rates.findIndex((v) => v !== null),
+    r.points.findIndex((p) => p.alpha === curve.rollsFrom),
+  );
+  for (const [k, mark] of [above, under].entries()) {
+    const b = areas[k].box;
+    const x = areas[k].x;
+    near(mark[0], b.left + ((20 - x.min) / (x.max - x.min)) * (b.right - b.left), 0.01, `mark ${k}`);
+    assert.ok(Math.abs(mark[1] - b.top) < 0.01 && Math.abs(mark[2] - b.bottom) < 0.01, String(mark));
+  }
+  const words = (text: string) => /<text class="rolls-text" x="([\d.]+)"([^>]*)>([^<]*)</.exec(text)?.slice(1);
+  const [wx, anchor, said20] = words(svg) ?? [];
+  assert.deepStrictEqual([Number(wx) > above[0], said20], [true, "keeps rolling from 20 deg"]);
+  assert.doesNotMatch(anchor, /anchor/);
+  // Left of its line where the plot ends; none past the axis or where every roll dies out.
+  const late = s.stallSvg({ ...curve, rollsFrom: 28 }, SIZE, s.stallAxes(curve), right).svg as string;
+  assert.ok(Number(words(late)?.[0]) < marks(late)[0][0] && words(late)?.[1].includes('text-anchor="end"'));
+  for (const rollsFrom of [null, 40]) {
+    assert.doesNotMatch(s.stallSvg({ ...curve, rollsFrom }, SIZE, s.stallAxes(curve), right).svg, /rolls-/);
+  }
+  assert.strictEqual(s.stallCurve({ ...r, autorotation_from: undefined }).rollsFrom, null);
+  const said = (k: number, name: string | null) => s.stallLines(curve.points[k], name) as string[];
+  assert.ok(said(7, right).includes("p'b/2V right 0.44796") && said(7, right).includes("driven from a p'b/2V of 0.07"));
+  assert.ok(said(5, right).includes("the smallest roll drives itself"));
+  assert.ok(said(0, right).includes("every roll dies out"));
+  assert.ok(!said(7, "Clp").some((l) => /driven|dies out|p'b/.test(l)));
+
+  // A roll without a steady rate, a state without a solution, and a left wing of its own.
+  const other = read();
+  const [a, b] = [other.points[5].autorotation, other.points[6].autorotation];
+  assert.ok(a !== null && b !== null);
+  a.right.rate = null;
+  b.left.rate = -0.2;
+  other.points[7].autorotation = null;
+  other.points[7].CL = null;
+  const two = s.stallCurve(other);
+  assert.deepStrictEqual(s.rolls(two), ["Clp", "Cl_d(aileron)", right, s.SPINS.left, "Cm"]);
+  const lines = s.stallLines(two.points[5], right) as string[];
+  assert.ok(lines.includes("no steady roll found") && lines.includes("the smallest roll drives itself"));
+  // T3404: the state without a rate is on the dashed line alone, and is drawn with no other too.
+  const drawnTwo = s.stallSvg(two, SIZE, s.stallAxes(two), right);
+  const kinds = (drawnTwo.points as { state: number; roll?: boolean; from?: boolean }[]).filter((p) => p.state >= 5);
+  assert.deepStrictEqual(
+    kinds.filter((p) => p.roll || p.from).map((p) => [p.state, p.roll === true]),
+    [
+      [6, true],
+      [5, false],
+      [6, false],
+    ],
+  );
+  const only = s.stallCurve({ ...other, points: other.points.slice(0, 6) });
+  assert.strictEqual(s.hasRoll(only, right), true);
+  assert.ok((s.stallLines(two.points[6], s.SPINS.left) as string[]).includes("p'b/2V left -0.2"));
+  assert.ok(!(s.stallLines(two.points[7], right) as string[]).some((l) => /driven|dies out|steady/.test(l)));
+
+  // Below stall there is nothing to draw, and without the option nothing to pick.
+  assert.strictEqual(s.hasRoll(curve, right), true);
+  const calm = s.stallCurve({ ...r, points: r.points.slice(0, 5) });
+  assert.ok(s.rolls(calm).includes(right));
+  assert.strictEqual(s.hasRoll(calm, right), false);
+  assert.ok(!s.rolls(s.stallCurve(result())).includes(right));
+});
