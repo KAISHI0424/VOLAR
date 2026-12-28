@@ -225,7 +225,11 @@ its flying-qualities level (below; T3299): the short period is worse than Level 
 from 70 on. With both options it says at which place a mode changes its level
 (T3338): the short period goes from Level 1 to worse than Level 3 at 68.31, and not
 at the 68.09 at which the airplane turns unstable, because up to there the unstable
-real root has the phugoid's name.
+real root has the phugoid's name. The systems solved for one mode's place show the other
+modes too, so that a level left and taken again between two rows is found as well
+(T3393): `volar locus b737.avl --loop p=0:1:2 --control aileron --degrees
+--levels C,III --crossings` names the same ten changes from its two rows as from 2001,
+in 148 systems. What none of them falls on needs more rows.
 
 ### Flying-qualities levels
 
