@@ -1093,6 +1093,7 @@ class _Stall(_KarmanKeys, _MadeUpStrips):
     message: list[Optional[str]]
     warning: list[Optional[str]]
     CLmax: Optional[_ClMax]
+    first_peak: Optional[_ClMax]
     onset: Optional[_StallOnset]
 
 # `volar.stall_polar`'s columns, one entry per angle.

@@ -935,7 +935,7 @@ fn newton(
 
 /// A section has stalled once its lift is this much of the largest so far
 /// below it (T3459). Less is a wiggle on the way up.
-const STALL_DROP: f64 = 0.05;
+pub const STALL_DROP: f64 = 0.05;
 
 /// The angle (degrees) of a polar set's largest lift: where the section
 /// stalls (T1037). The first such row when several share the largest. In a

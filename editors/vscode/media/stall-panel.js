@@ -273,6 +273,7 @@ function draw() {
     apart: plot.querySelectorAll(".apart").length,
     peak: texts(".peak-text").join(""),
     held: texts(".held-text").join(""),
+    first: texts(".first-text").join("; "),
     onset: texts(".onset-text").join(""),
     rolling: texts(".rolls-text").join(""),
     title: heading.textContent,

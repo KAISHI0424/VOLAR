@@ -7529,6 +7529,11 @@ def test_stall_with_the_polars_carried_on(tmp_path, monkeypatch):
         whole = one.stall(radians, polars="deep.polars", extend_polars=True)
         assert whole["CL"] == pytest.approx(table["CL"], abs=1e-9)
         assert math.degrees(max(x for x in whole["alpha_eff"][-1] if x == x)) > 20
+        # T3473: the peak at the stall, which 24 deg passes again.
+        fine = one.stall([math.radians(2 * k) for k in range(13)], polars="deep.polars", extend_polars=True)
+        assert math.degrees(fine["first_peak"]["alpha"]) == pytest.approx(6.0)
+        assert fine["first_peak"]["CL"] == fine["CL"][3] < fine["CLmax"]["CL"]
+        assert one.stall(radians[:2], polars="deep.polars")["first_peak"] is None
         points = whole["made_up"]
         assert points.dtype == bool and points.shape == whole["alpha_eff"].shape
         # The polar's own angles are -20 to 20 deg.

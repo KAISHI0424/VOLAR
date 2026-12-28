@@ -282,6 +282,74 @@ fn a_flap_table_goes_on_whole_or_not_at_all() {
     let _ = std::fs::remove_dir_all(d);
 }
 
+/// T3473: the peak at the stall of a lift that climbs past it again.
+#[test]
+fn the_first_peak_is_the_stall_s() {
+    use volar_cli::stall_table::first_peak;
+    let of = |cls: &[f64]| {
+        let states = cls.iter().enumerate();
+        // NaN stands for a state without a solution.
+        let states = states.map(|(k, &cl)| (k as f64, (!cl.is_nan()).then_some(cl)));
+        first_peak(&states.collect::<Vec<_>>())
+    };
+    // Up, a fall over 5 %, and up past the peak: at once or after a second one.
+    assert_eq!(of(&[0.5, 1.0, 0.9, 1.1]), Some((1.0, 1.0)));
+    assert_eq!(of(&[0.5, 1.0, 0.9, 0.95, 0.7, 1.01, 1.2]), Some((1.0, 1.0)));
+    // The first of two equal ones, and a dent under 5 % on the way up to it.
+    assert_eq!(of(&[0.5, 0.48, 1.0, 1.0, 0.9, 1.1]), Some((1.0, 2.0)));
+    // A state without a solution in the fall.
+    assert_eq!(of(&[0.5, 1.0, f64::NAN, 0.9, 1.1]), Some((1.0, 1.0)));
+    // No fall, one of just 5 %, a fall that is not made good, no more than the
+    // peak again, a lift below zero, and nothing solved.
+    for none in [
+        &[0.5, 1.0, 1.1][..],
+        &[0.5, 1.0, 0.95, 1.1],
+        &[0.5, 1.0, 0.9, 0.99],
+        &[0.5, 1.0, 0.9, 1.0],
+        &[-1.0, -1.2, -0.5],
+        &[f64::NAN, f64::NAN],
+        &[],
+    ] {
+        assert_eq!(of(none), None, "{none:?}");
+    }
+    // Back down again the lift may be larger than on the way up.
+    let (up, down) = ([0.0, 1.0, 2.0], [1.0, 0.0]);
+    let there_and_back: Vec<_> = (up.into_iter().chain(down))
+        .zip([0.5, 1.0, 0.9, 1.1, 0.5].map(Some))
+        .collect();
+    assert_eq!(first_peak(&there_and_back), None);
+
+    let d = scratch("peaks");
+    let table = |alphas: &str| -> (Value, String) {
+        let args = [
+            "test.avl",
+            "--polars=deep.polars",
+            "--json",
+            "--extend-polars",
+            alphas,
+        ];
+        let (_, out, err) = run(&d, &args);
+        (serde_json::from_str(&out).unwrap(), err)
+    };
+    let (v, err) = table("--alpha=0:24:13");
+    let (cl, alpha) = (&v["first_peak"]["CL"], v["first_peak"]["alpha"].as_f64());
+    assert_eq!(cl, &v["points"][3]["CL"]);
+    assert!((alpha.unwrap() - 6.0).abs() < 1e-9);
+    let (first, most) = (cl.as_f64().unwrap(), v["CLmax"]["CL"].as_f64().unwrap());
+    let line = format!(
+        "volar stall: largest CL {most:.5} at alpha 24.0000 deg, after a first peak of {first:.5} \
+         at 6.0000 deg"
+    );
+    assert!(first < most && err.lines().any(|l| l == line), "{err}");
+    // The angles that end before it climbs again: as before.
+    let (v, err) = table("--alpha=0:20:11");
+    assert!(
+        v.get("first_peak").is_none() && !err.contains("first peak"),
+        "{err}"
+    );
+    let _ = std::fs::remove_dir_all(d);
+}
+
 /// T3472: the summary says which states rest on made-up polars, by the JSON's
 /// `made_up`: none, some, up and back down, one, and the largest lift among
 /// them; each deflection has its own, and there is none without the option.

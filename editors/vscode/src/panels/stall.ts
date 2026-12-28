@@ -35,7 +35,7 @@ const PAGE = {
   .peak { fill: none; stroke: var(--vscode-foreground); stroke-width: 1.5; }
   .onset { fill: none; stroke: var(--vscode-charts-red); stroke-width: 1.5; stroke-dasharray: 2 3; }
   .rolls-from { fill: none; stroke: var(--vscode-charts-green); stroke-width: 1.5; stroke-dasharray: 2 3; }
-  svg .peak-text, svg .held-text, svg .onset-text, svg .rolls-text { font-size: 12px; }
+  svg .peak-text, svg .held-text, svg .first-text, svg .onset-text, svg .rolls-text { font-size: 12px; }
   path.roll { fill: none; stroke: var(--vscode-charts-green); stroke-width: 2; stroke-linejoin: round; }
   path.from { fill: none; stroke: var(--vscode-charts-green); stroke-width: 1.5; stroke-dasharray: 5 3; }
   circle.from { fill: var(--vscode-charts-green); stroke: var(--vscode-charts-green); stroke-width: 1; }
@@ -61,6 +61,8 @@ export interface StallDrawn {
   readonly cmZero: string;
   readonly trimmed: readonly (readonly [number, number, number])[];
   readonly held: string;
+  /** T3473: the labels of the peaks at the stall, where the lift climbs past them again. */
+  readonly first: string;
   /** T3456: the center of gravity's x typed, "" for the run case's. */
   readonly cg: string;
   /** T3466: whether the polars are carried on past their last angles, and whether a curve has a dashed part that rests on that. */
@@ -246,6 +248,7 @@ export class StallPanel extends PlotPanel {
         cmZero: String(m.cmZero ?? ""),
         trimmed: Array.isArray(m.trimmed) ? (m.trimmed as [number, number, number][]) : [],
         held: String(m.held ?? ""),
+        first: String(m.first ?? ""),
         cg: String(m.cg ?? ""),
         extendPolars: m.extendPolars === true,
         madeUp: m.madeUp === true,

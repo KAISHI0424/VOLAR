@@ -885,7 +885,8 @@ impl Prepared {
     /// angle without a solution has NaN and False, and its reason in the
     /// list `message` (None otherwise). The list `warning` says past stall
     /// which of several possible solutions a state is. `CLmax` is a dict of
-    /// the largest `CL` and its `alpha`, and `onset` one of where stall
+    /// the largest `CL` and its `alpha`, `first_peak` one of the peak at the
+    /// stall where the lift climbs past that again (None elsewhere), and `onset` one of where stall
     /// starts: `alpha`, `below` (the largest angle found with no strip
     /// stalled), `strip` (from 1) and `message`; None when no state is
     /// solved or stalled. Strips outside a polar table's Reynolds or Mach
@@ -1691,13 +1692,15 @@ fn stall_dict<'py>(
     d.set_item("message", points.iter().map(why).collect::<Vec<_>>())?;
     let warnings: Vec<_> = points.iter().map(|p| p.warning.clone()).collect();
     d.set_item("warning", warnings)?;
-    let clmax = table.clmax.map(|(cl, alpha)| {
-        let d = PyDict::new(py);
-        d.set_item("CL", cl)?;
-        d.set_item("alpha", alpha)?;
-        PyResult::Ok(d)
-    });
-    d.set_item("CLmax", clmax.transpose()?)?;
+    for (key, peak) in [("CLmax", table.clmax), ("first_peak", table.first_peak)] {
+        let peak = peak.map(|(cl, alpha)| {
+            let d = PyDict::new(py);
+            d.set_item("CL", cl)?;
+            d.set_item("alpha", alpha)?;
+            PyResult::Ok(d)
+        });
+        d.set_item(key, peak.transpose()?)?;
+    }
     let onset = match (&table.onset, table.sweep.onset) {
         (Ok(Some(o)), _) => Some((o.alpha, o.below, o.strip, None)),
         (Err(e), Some((alpha, strip))) => Some((alpha, None, strip, Some(e))),

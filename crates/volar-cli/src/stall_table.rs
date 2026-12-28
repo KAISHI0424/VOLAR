@@ -13,8 +13,9 @@ use volar_aero::autorotation::{AutorotationSearch, autorotation, roll_damping};
 use volar_aero::camber::{camber_moment, control_moment};
 use volar_aero::compress::{StripCritical, strip_critical_rows};
 use volar_aero::decamber::{
-    DecamberOptions, Decambered, HeldMoment, StallOnset, StallSweep, StateVariable, StripCamber,
-    StripSection, stall_margins, stall_onset, stall_sweep, stall_sweep_held, state_derivative,
+    DecamberOptions, Decambered, HeldMoment, STALL_DROP, StallOnset, StallSweep, StateVariable,
+    StripCamber, StripSection, stall_margins, stall_onset, stall_sweep, stall_sweep_held,
+    state_derivative,
 };
 use volar_aero::polar::{SpanPolars, strip_weights};
 use volar_aero::side_flaps::SideFlap;
@@ -133,6 +134,9 @@ pub struct StallTable {
     /// The largest of them and its angle (radians); `None` when no state
     /// solved.
     pub clmax: Option<(f64, f64)>,
+    /// The peak before it, where the wing stalls and its lift climbs again far
+    /// past that ([`first_peak`], T3473).
+    pub first_peak: Option<(f64, f64)>,
     /// The lattice's own lift coefficient at each angle, as `cl`: the
     /// solve's `CLff`. With `trimmed` at its deflection, or at the state's
     /// own where it did not solve.
@@ -381,6 +385,9 @@ pub fn stall_table(
             clmax = Some((cl, p.alpha));
         }
     }
+    let lift: Vec<_> = (sweep.points.iter().zip(&cl))
+        .map(|(p, cl)| (p.alpha, *cl))
+        .collect();
     let roll = wanted.damping.then(|| {
         let names = file.control_names();
         let flapped = |k: &usize| polars.1.iter().any(|f| f.control == *k);
@@ -421,6 +428,7 @@ pub fn stall_table(
         sweep,
         cl,
         clmax,
+        first_peak: first_peak(&lift),
         lattice,
         strip_cd,
         cdvis,
@@ -431,6 +439,27 @@ pub fn stall_table(
         trimmed,
         own_ends: None,
     })
+}
+
+/// The peak of the lift at the stall itself (T3473), its `CL` and angle, where
+/// the lift climbs past it again: the largest of `states` (angle and `CL`) on
+/// the first way up before a fall of [`STALL_DROP`], as a section's stall is
+/// told from a wiggle. `None` where the lift falls no such way or never gets
+/// as high again, so that the largest lift is the stall's.
+#[must_use]
+pub fn first_peak(states: &[(f64, Option<f64>)]) -> Option<(f64, f64)> {
+    let up = (1..states.len()).find(|&k| states[k].0 <= states[k - 1].0);
+    let up = &states[..up.unwrap_or(states.len())];
+    let mut solved = up.iter().filter_map(|&(alpha, cl)| Some((cl?, alpha)));
+    let mut top = solved.next()?;
+    let falls = solved.any(|(cl, alpha)| {
+        if cl > top.0 {
+            top = (cl, alpha);
+        }
+        top.0 > 0.0 && cl < top.0 * (1.0 - STALL_DROP)
+    });
+    // What `any` left are the states after the fall.
+    (falls && solved.any(|(cl, _)| cl > top.0)).then_some(top)
 }
 
 /// The sections of the strips at state `k` ([`StallTable::sections_at`]).
@@ -740,8 +769,12 @@ impl StallTable {
                 let trim = self.trim_at(a).map_or(String::new(), |(name, deflection)| {
                     format!(", held by {name} {deflection:.4} deg")
                 });
+                let first = self.first_peak.map_or(String::new(), |(cl, a)| {
+                    let a = a.to_degrees();
+                    format!(", after a first peak of {cl:.5} at {a:.4} deg")
+                });
                 format!(
-                    "largest CL {cl:.5} at alpha {:.4} deg{trim}",
+                    "largest CL {cl:.5} at alpha {:.4} deg{trim}{first}",
                     a.to_degrees()
                 )
             }
@@ -882,6 +915,9 @@ impl StallTable {
                 })
             }),
         });
+        if let Some((cl, a)) = self.first_peak {
+            v["first_peak"] = json!({"CL": number(cl), "alpha": number(a.to_degrees())});
+        }
         if self.spins.is_some() {
             v["autorotation_from"] = json!(self.rolls_from().map(|k| number(alphas[k])));
         }

@@ -2908,6 +2908,19 @@ fn stall_output() {
             }
         }
     }
+    // T3473: the peak at the stall, in each kind of table.
+    for mut v in [
+        trimmed(&[]),
+        trimmed(&["--control=flap=0,5"]),
+        trimmed(&["--cg=0.2,0.3"]),
+    ] {
+        let at = ["/deflections/0", "/places/0", ""];
+        let at = at.into_iter().find(|at| v.pointer(at).is_some()).unwrap();
+        v.pointer_mut(at).unwrap()["first_peak"] = json!({"CL": 1.2, "alpha": 6.0});
+        assert_eq!(check_against(&v, &s), None, "{at}");
+        v.pointer_mut(at).unwrap()["first_peak"] = json!({"CL": 1.2});
+        assert!(check_against(&v, &s).is_some(), "{at}");
+    }
     // T3049: several deflections of a control, one of them outside its flap
     // table.
     let wing = workspace_root().join("tests/data/flap-tables");

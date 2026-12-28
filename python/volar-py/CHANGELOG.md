@@ -60,7 +60,8 @@ New options:
   a list of places gives a row for each.
 - `volar.stall_polar` and `Prepared.stall`: `extend_polars=True` carries polars
   that end past stall on to 90 degrees, for angles past their last row, and
-  `made_up` tells the strips that see one.
+  `made_up` tells the strips that see one. `Prepared.stall` has the `first_peak`
+  of a lift that climbs again far past the stall.
 - `volar.stall_polar`: the pitching moment past stall, and the largest lift at
   each of several deflections of a control
   (`controls={"flap": [0, 10, 20]}`).

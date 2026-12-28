@@ -426,6 +426,34 @@ test("T3466: the part of a curve on polars carried on past their end is dashed, 
   assert.ok(!without.includes("made-up") && !without.includes("past the polars"));
 });
 
+test("T3473: the peak at the stall has a ring and a label where the lift climbs past it again", async () => {
+  const s = await media("stall.js");
+  const [plain, held] = [read("stall-on.json"), read("stall-held-on.json")];
+  // Two states far past the stall that lift more, as those of a plate do.
+  const again = (r: Result, first: { CL: number; alpha: number }) => {
+    const points = r.points.map((p, k) => (k < 6 ? p : { ...p, CL: 2 + k / 100, message: null }));
+    return { ...r, points, CLmax: { alpha: 28, CL: 2.07 }, first_peak: first };
+  };
+  const own = { alpha: 12, CL: plain.points[3].CL ?? 0 };
+  const other = { alpha: 8, CL: held.points[2].CL ?? 0 };
+  const texts = (svg: string) => [...svg.matchAll(/<text class="first-text"[^>]*>([^<]*)</g)].map(([, t]) => t);
+  const rings = (svg: string) =>
+    [...svg.matchAll(/<circle class="peak" cx="([\d.]+)" cy="([\d.]+)"/g)].map(([, x, y]) => `${x} ${y}`);
+  const curve = s.stallCurve(again(plain, own), again(held, other));
+  const { svg, points } = s.stallSvg(curve, SIZE);
+  assert.deepStrictEqual(texts(svg), ["first peak 1.287 at 12 deg", "held: first peak 1.203 at 8 deg"]);
+  const at = (state: number, held: boolean) => {
+    type Drawn = { x: number; y: number; state: number; held?: boolean };
+    const p = (points as Drawn[]).find((q) => q.state === state && (q.held === true) === held);
+    return p === undefined ? "" : `${p.x.toFixed(2)} ${p.y.toFixed(2)}`;
+  };
+  assert.deepStrictEqual(rings(svg), [at(7, false), at(7, true), at(3, false), at(2, true)]);
+  // The plot as it was without one.
+  const before = s.stallSvg(s.stallCurve(plain, held), SIZE).svg as string;
+  assert.deepStrictEqual([texts(before), rings(before).length], [[], 2]);
+  assert.ok((s.stallStyles(() => "") as string[]).some((rule) => rule.includes(".first-text")));
+});
+
 test("T3009: the saved file has the heading, the notes and its own styles", async () => {
   const s = await media("stall.js");
   const curve = s.stallCurve(result());

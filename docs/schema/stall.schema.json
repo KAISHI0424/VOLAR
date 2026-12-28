@@ -71,6 +71,9 @@
     "CLmax": {
       "$ref": "#/$defs/CLmax"
     },
+    "first_peak": {
+      "$ref": "#/$defs/first_peak"
+    },
     "onset": {
       "$ref": "#/$defs/onset"
     },
@@ -484,6 +487,23 @@
         "$ref": "#/$defs/point"
       }
     },
+    "first_peak": {
+      "description": "Only where the lift climbs past its peak at the stall again (T3473): that peak, the largest CL before the first fall of a twentieth as alpha grows",
+      "type": "object",
+      "properties": {
+        "CL": {
+          "$ref": "#/$defs/number"
+        },
+        "alpha": {
+          "$ref": "#/$defs/number"
+        }
+      },
+      "required": [
+        "CL",
+        "alpha"
+      ],
+      "additionalProperties": false
+    },
     "CLmax": {
       "description": "The largest CL of the solved states and its angle; null when none solved",
       "oneOf": [
@@ -595,6 +615,9 @@
         "CLmax": {
           "$ref": "#/$defs/CLmax"
         },
+        "first_peak": {
+          "$ref": "#/$defs/first_peak"
+        },
         "onset": {
           "$ref": "#/$defs/onset"
         },
@@ -652,6 +675,9 @@
         },
         "CLmax": {
           "$ref": "#/$defs/CLmax"
+        },
+        "first_peak": {
+          "$ref": "#/$defs/first_peak"
         },
         "onset": {
           "$ref": "#/$defs/onset"
