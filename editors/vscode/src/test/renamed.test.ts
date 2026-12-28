@@ -225,4 +225,35 @@ suite("Renamed models", () => {
     assert.deepStrictEqual(names(), [...before, "other.run"].sort());
     assert.strictEqual(fs.readFileSync(path.join(dir, "test.run"), "utf8"), "mine");
   });
+
+  test("T3506: the sweep files name a renamed model's new files", async () => {
+    const at = (...name: string[]) => vscode.Uri.file(path.join(dir, ...name));
+    const sweep = (model: string, run: string) =>
+      `# mine\n[sweep]\nmodel = "${model}" # the wing\nrun = '${run}'\n\n[[parameter]]\npath = "alpha"\nvalues = [0]\n`;
+    fs.writeFileSync(at("a.sweep.toml").fsPath, sweep("test.avl", "./test.run"));
+    fs.mkdirSync(at("sub").fsPath);
+    fs.writeFileSync(at("sub", "b.sweep.toml").fsPath, sweep("../test.avl", "../test.run"));
+    const inside = await vscode.workspace.openTextDocument(at("sub", "b.sweep.toml"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(at("test.avl")));
+    const edit = new vscode.WorkspaceEdit();
+    edit.renameFile(at("test.avl"), at("other.avl"));
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    const beside = await vscode.workspace.openTextDocument(at("a.sweep.toml"));
+    assert.strictEqual(beside.getText(), sweep("other.avl", "./other.run"));
+    assert.strictEqual(inside.getText(), sweep("../other.avl", "../other.run"));
+    const wait = async (what: string, ok: () => boolean) => {
+      for (const end = Date.now() + 10_000; !ok(); await new Promise((r) => setTimeout(r, 20))) {
+        assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+      }
+    };
+    await wait("the saved sweep files", () => !beside.isDirty && !inside.isDirty);
+    assert.strictEqual(fs.readFileSync(at("a.sweep.toml").fsPath, "utf8"), sweep("other.avl", "./other.run"));
+    assert.strictEqual(fs.readFileSync(at("sub", "b.sweep.toml").fsPath, "utf8"), inside.getText());
+    // One Undo takes the names back with the files.
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(at("other.avl")));
+    await vscode.commands.executeCommand("undo");
+    await wait("the old names", () => beside.getText() === sweep("test.avl", "./test.run"));
+    assert.strictEqual(inside.getText(), sweep("../test.avl", "../test.run"));
+    assert.ok(fs.existsSync(at("test.avl").fsPath) && fs.existsSync(at("test.run").fsPath));
+  });
 });

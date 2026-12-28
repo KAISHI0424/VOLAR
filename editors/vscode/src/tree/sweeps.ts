@@ -28,6 +28,74 @@ export function sweepModel(text: string): string | undefined {
   return undefined;
 }
 
+/** T3506: a name in a sweep file to change: its line and characters (from 0, inside its quotes) and the new text. */
+export interface RenamedName {
+  readonly line: number;
+  readonly from: number;
+  readonly to: number;
+  readonly text: string;
+}
+
+/**
+ * T3506: the names of the `[sweep]` table's files (`model`, `mass`, `run` and
+ * `polars`) in the sweep file `sweepFile` holding `text` that the renames
+ * `files` (paths of files or folders) change: to the file's new path from the
+ * folder that the sweep file is in then, with `/`, or whole where it was so.
+ */
+export function sweepRenames(
+  sweepFile: string,
+  text: string,
+  files: readonly { readonly from: string; readonly to: string }[],
+  windows: boolean = process.platform === "win32",
+): RenamedName[] {
+  const p = windows ? path.win32 : path.posix;
+  const same = (a: string, b: string) => (windows ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const now = (file: string): string => {
+    for (const { from, to } of files) {
+      const old = p.resolve(from);
+      if (same(file, old) || same(file.slice(0, old.length + 1), old + p.sep)) {
+        return p.resolve(to) + file.slice(old.length);
+      }
+    }
+    return file;
+  };
+  const folder = p.dirname(p.resolve(sweepFile));
+  const later = p.dirname(now(p.resolve(sweepFile)));
+  const out: RenamedName[] = [];
+  let table = "";
+  text.split(/\r?\n/).forEach((line, row) => {
+    const header = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?/.exec(line);
+    table = header === null ? table : header[1];
+    // A name with a backslash in "..." has TOML's escapes: only a Windows path, whole or not, has one.
+    const m = /^(\s*(?:model|mass|run|polars)\s*=\s*)(?:"((?:[^"\\]|\\.)+)"|'([^']+)')/.exec(line);
+    if (table !== "sweep" || header !== null || m === null) {
+      return;
+    }
+    const basic = m[2] as string | undefined;
+    const written = basic ?? m[3];
+    let name: string;
+    try {
+      name = basic === undefined ? written : (JSON.parse(`"${basic}"`) as string);
+    } catch {
+      return;
+    }
+    const whole = p.isAbsolute(name);
+    const file = now(p.resolve(folder, name));
+    // Still found by the name it has.
+    if (same(p.resolve(whole ? "" : later, name), file)) {
+      return;
+    }
+    const relative = p.relative(later, file);
+    // Another drive has no way there but the whole path.
+    const next = (whole || p.isAbsolute(relative) ? file : relative).split(p.sep).join("/");
+    const dotted = !whole && /^\.[\\/]/.test(name) && !next.startsWith("../") ? `./${next}` : next;
+    const quoted = basic === undefined ? dotted : JSON.stringify(dotted).slice(1, -1);
+    const from = m[1].length + 1;
+    out.push({ line: row, from, to: from + written.length, text: quoted });
+  });
+  return out;
+}
+
 /**
  * Whether the sweep file at `sweepFile` holding `text` sweeps the model at
  * `avlFile`: its model key, resolved against the sweep file's folder

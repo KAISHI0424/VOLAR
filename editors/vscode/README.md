@@ -433,7 +433,7 @@ at when the limits change, and hides while they are off the plot. A model rename
 VS Code (or its folder) keeps these plots, with their limits and notes, its results
 and the 3D view, under its new name. VS Code asks whether to rename its `.run`,
 `.mass` and `.polars` files along with it (not one that another model reads as well);
-Undo takes all of them back.
+Undo takes all of them back. The sweep files that name any of them get the new names.
 
 **Root locus plot:** **VOLAR: Show Root Locus** (also in the Run cases menu)
 draws AVL's root map: every run case's eigenvalues in the case's colour, with
