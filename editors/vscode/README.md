@@ -402,6 +402,13 @@ run. While the results panel compares the run with another run case or file (its
 **Compare...** button) or with a pinned run, that run's curves are drawn thin behind
 its own, and the heading names it.
 
+![The Trefftz plane plot of the vanilla sample: loading, lift coefficients and induced angle over the span](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/trefftz-plane.png)
+
+This is `vanilla.avl` in case 1: green is c cl / Cref, orange and red are the two
+cl, and the dotted blue line, with its scale at the right, is `ai`. The wing's cl
+stays near 1.3 out to three fifths of the half span and falls toward the tip.
+The short curves in the middle are the tail's.
+
 **Plot options:** **Surface numbers** names the curves, the limits boxes take
 `auto` or a minimum and a maximum (and a step) such as `-4 6 2`, and **Save
 plot** saves the plot with its numbers, as an SVG file or, by the file type, as
@@ -535,6 +542,13 @@ its phase, both against the frequency. **of** picks the control or the gust,
 **frequencies** takes numbers and ranges `FROM:TO:COUNT`, and a button per state
 draws it or leaves it out; a state that the input does not move has a grey one.
 A hover shows a point's numbers, and **Save CSV** writes every state's.
+
+![The frequency response of the Bubble Dancer to its elevator: gain and phase of the speed and the pitch rate](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/frequency-response.png)
+
+Both the speed `u` and the pitch rate `q` of `bd.avl` answer most near 1.1 rad/s,
+the phugoid's own frequency, where their phases fall by 140 to 180 degrees.
+Above it the speed soon stops following the elevator; the pitch rate does up to
+about 10 rad/s.
 
 **A damper's margins:** with a **gain** in the frequency response's boxes, a
 damper moves the control by minus the gain times the state picked, with a
@@ -918,6 +932,13 @@ its buttons:
   run case again for every path (`volar sweep --sensitivities`), as the form
   stands, saved or not: seconds for a small model, many minutes for one with
   hundreds of dimensions, and **Cancel** ends it.
+
+![The sweep results' plot of the Supra sailplane's span efficiency against the lift coefficient, a line for each flap setting](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/flap-polars.png)
+
+That is **Show results** after the sweep "Trimmed drag polars" of
+`docs/cli-recipes.md` in the VOLAR repository, with `e` picked against
+`target(CL)`. A lowered flap spoils the Supra's span efficiency at low lift (0.711
+at a CL of 0.2 with 6 degrees) and costs next to nothing at a CL of 1.
 
 A run case the run file does not have gets a note under **Run case** in
 the words of `volar sweep` and of the text editor's error on the `case`

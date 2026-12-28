@@ -15,17 +15,22 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32 } from "node:zlib";
+import { bodeData, bodeFile } from "../media/bode.js";
 import { pictureFile } from "../media/plot-frame.js";
 import { rootCases, sweepCurves } from "../media/roots.js";
 import { rootsStyles, rootsSvg } from "../media/roots-view.js";
 import { rollAxis, stallAxes, stallCurve, stallFile } from "../media/stall.js";
+import { inputColumns, plotFile, plotLines, readResults } from "../media/sweep-results.js";
+import { CURVES, headingNumbers, trefftzData } from "../media/trefftz.js";
+import { trefftzFile } from "../media/trefftz-view.js";
 
 const REPOSITORY = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 /** Where the pictures lie. */
 export const FOLDER = join(REPOSITORY, "docs", "pictures");
 /** The width and the height that an SVG file starts with. */
 const SIZE = /<svg [^>]*?width="([\d.]+)" height="([\d.]+)"/;
-const plotData = (name) => JSON.parse(readFileSync(join(REPOSITORY, "tests", "data", "plots", name), "utf8"));
+const plotText = (name) => readFileSync(join(REPOSITORY, "tests", "data", "plots", name), "utf8");
+const plotData = (name) => JSON.parse(plotText(name));
 
 /** The stall curve panel's plot with the elevator that holds the moment under it. */
 function stallPicture() {
@@ -70,8 +75,39 @@ function yawDamperPicture() {
   return beside([plot("damper", "empty"), plot("damper-servo", "0.5")]);
 }
 
+/** The Trefftz plane panel's plot over y with every curve (T3467). */
+function trefftzPicture() {
+  const { geometry, case: run } = plotData("vanilla/case-1.json");
+  const curves = CURVES.map((c) => c.key);
+  const size = { width: 900, height: 560 };
+  const heading = "vanilla.avl, case 1";
+  return trefftzFile(trefftzData(geometry, run), "y", curves, size, { notes: [] }, heading, headingNumbers(run));
+}
+
+/** The frequency response panel's plots of the elevator (T3467). */
+function bodePicture() {
+  const data = bodeData(plotData("bd/bode-elevator.json"));
+  const heading = "bd.avl, case 1";
+  return bodeFile(data, ["u", "q"], { width: 900, height: 620 }, { heading, notes: [] });
+}
+
+/** The sweep results' plot of "Trimmed drag polars" of docs/cli-recipes.md (T3467). */
+function sweepPicture() {
+  const table = readResults(plotText("supra/flap-polars.csv"));
+  const columns = inputColumns(table.header, { sweep: { parameters: [{ path: "flap" }, { path: "CL" }] } });
+  const [x, y] = ["target(CL)", "e"];
+  const lines = plotLines(table, columns, table.header.indexOf(x), table.header.indexOf(y));
+  return plotFile(lines, x, y, `flap-polars.csv: ${y} against ${x}`);
+}
+
 /** Each picture's name and what gives it as an SVG file. */
-export const PICTURES = { "stall-curve": stallPicture, "yaw-damper": yawDamperPicture };
+export const PICTURES = {
+  "flap-polars": sweepPicture,
+  "frequency-response": bodePicture,
+  "stall-curve": stallPicture,
+  "trefftz-plane": trefftzPicture,
+  "yaw-damper": yawDamperPicture,
+};
 
 const UNESCAPED = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&amp;": "&" };
 /** The texts that the SVG file `svg` draws, in its order, one a line. */

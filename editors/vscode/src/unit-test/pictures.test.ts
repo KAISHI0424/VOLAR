@@ -50,7 +50,7 @@ test("a drawn picture shows the texts that the panel draws today", async () => {
 });
 
 test("T3468: --check lists the pictures that are out of date, and writes nothing", async () => {
-  const { textsIn, withTexts } = await script();
+  const { PICTURES, textsIn, withTexts } = await script();
   const top = fs.mkdtempSync(path.join(os.tmpdir(), "volar-pictures-check-"));
   try {
     // The script, the panels' code, the numbers and the pictures as they lie in the repository.
@@ -145,7 +145,7 @@ test("T3468: --check lists the pictures that are out of date, and writes nothing
 
     const { status, out, err } = check("stall-curve", "other");
     assert.deepStrictEqual([status, out], [2, [""]]);
-    assert.ok(err.includes("node scripts/pictures.mjs --check [stall-curve yaw-damper]"), err);
+    assert.ok(err.includes(`node scripts/pictures.mjs --check [${Object.keys(PICTURES).join(" ")}]`), err);
   } finally {
     fs.rmSync(top, { recursive: true, force: true });
   }
@@ -173,6 +173,61 @@ test("the stall curve's picture shows what the README says of it", async () => {
     points.filter((p) => p.CL === null).map((p) => p.alpha),
     [18, 19, 20],
   );
+});
+
+test("T3467: the Trefftz plane, frequency response and sweep pictures show what the README says of them", async () => {
+  const { PICTURES, textsOf } = await script();
+  const words = readme().replace(/\s+/g, " ");
+  const texts = (name: string, ...some: string[]) => {
+    const all = textsOf(PICTURES[name]()).split("\n");
+    for (const text of some) {
+      assert.ok(all.includes(text), `${name}, ${text}: ${all.join(" | ")}`);
+    }
+  };
+  const says = (text: string) => assert.ok(words.includes(text), text);
+  const data = (name: string) => fs.readFileSync(path.resolve(ROOT, "../../tests/data/plots", name), "utf8");
+
+  texts("trefftz-plane", "vanilla.avl, case 1", "alpha = 8.2536", "CL = 1.1665", "cl, c cl / Cref", "ai (rad)");
+  says("green is c cl / Cref, orange and red are the two cl, and the dotted blue line");
+  const { CURVES } = (await import(pathToFileURL(path.join(ROOT, "media", "trefftz.js")).href)) as {
+    CURVES: { key: string; colour: string }[];
+  };
+  const colours = Object.fromEntries(CURVES.map((c) => [c.key, c.colour]));
+  assert.deepStrictEqual(colours, { cl: "orange", cl_norm: "red", cnc: "green", ai: "blue" });
+  // The right half of the wing: cl near 1.3 to three fifths of the half span, less outside.
+  type Surface = { strips: { Yle: number; cl: number }[] };
+  const { case: run } = JSON.parse(data("vanilla/case-1.json")) as { case: { surfaces: Surface[] } };
+  const half = run.surfaces[0].strips.map(({ Yle, cl }) => ({ y: Math.abs(Yle) / 5, cl }));
+  for (const { y, cl } of half) {
+    assert.ok(y < 0.6 ? Math.abs(cl - 1.3) < 0.05 : cl < 1.3, `${y}: ${cl}`);
+  }
+  says("The wing's cl stays near 1.3 out to three fifths of the half span and falls toward the tip");
+
+  texts("frequency-response", "bd.avl, case 1", "gain", "gain (dB)", "phase (degrees)", "frequency (rad/s)", "u", "q");
+  const { series } = JSON.parse(data("bd/bode-elevator.json")) as { series: Record<string, number[]> };
+  const of = (name: string, frequency: number) =>
+    series[name][series.frequency.findIndex((f) => Math.abs(f / frequency - 1) < 0.05)];
+  for (const name of ["u", "q_deg"]) {
+    const gain = series[`${name}_gain`];
+    const most = series.frequency[gain.indexOf(Math.max(...gain))];
+    assert.ok(most >= 1 && most <= 1.3, `${name}: ${most}`);
+    const fall = of(`${name}_phase`, 0.4) - of(`${name}_phase`, 2.5);
+    assert.ok(fall > 136 && fall < 182, `${name}: ${fall}`);
+  }
+  assert.ok(of("u_gain", 10) < 0.01 * of("u_gain", 0.1) && of("q_deg_gain", 10) > 0.6 * of("q_deg_gain", 2.5));
+  says("answer most near 1.1 rad/s, the phugoid's own frequency, where their phases fall by 140 to 180 degrees");
+  says("the pitch rate does up to about 10 rad/s");
+
+  const lines = ["flap -3", "flap 0", "flap 3", "flap 6"].map((l) => `● ${l}`);
+  texts("flap-polars", "flap-polars.csv: e against target(CL)", ...lines);
+  const rows = data("supra/flap-polars.csv")
+    .trimEnd()
+    .split("\n")
+    .map((l) => l.split(","));
+  const e = (flap: string, cl: string) => Number(rows.find((r) => r[0] === flap && r[1] === cl)?.[5]);
+  assert.strictEqual(e("6", "0.2").toFixed(3), "0.711");
+  assert.ok(e("0", "0.2") > 0.94 && e("0", "1") - e("6", "1") < 0.005);
+  says("(0.711 at a CL of 0.2 with 6 degrees) and costs next to nothing at a CL of 1");
 });
 
 test("the yaw damper's picture has the gains of the README's walk in its titles", async () => {
