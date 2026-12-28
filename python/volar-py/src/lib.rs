@@ -1578,6 +1578,13 @@ fn stall_deflections<'py>(
         d.set_item("refined", column(&|r| r.refined.map(|c| c.0)))?;
         d.set_item("alpha_refined", column(&|r| r.refined.map(|c| c.1)))?;
     }
+    if stops.is_some() {
+        d.set_item("CLmax_stops", column(&|r| r.within_stops.map(|c| c.0)))?;
+        d.set_item(
+            "alpha_CLmax_stops",
+            column(&|r| r.within_stops.map(|c| c.1)),
+        )?;
+    }
     d.set_item("alpha_stall", column(&|r| r.start.map(|s| s.0)))?;
     d.set_item("strip", column(&|r| r.start.map(|s| s.1 as f64)))?;
     d.set_item("failed", column(&|r| r.failed.map(|n| n as f64)))?;
@@ -3373,7 +3380,8 @@ fn strip_polars<'py>(
 /// with them, `min` and `max`, the largest lift that it holds between them and
 /// its angle, `CLmax`, and the angles about that one, `from` and `to`, where it
 /// stays between them; None where it does at no angle, and a list with one per
-/// row in the tables over deflections and places below. `cg=0.2` puts
+/// row in the tables over deflections and places below, with that lift also in
+/// the columns `CLmax_stops` and `alpha_CLmax_stops`. `cg=0.2` puts
 /// the center of gravity at that x, in the file's lengths, as `volar stall
 /// --cg` does. `extend_polars=True` is `volar stall --extend-polars`: every
 /// polar that ends past stall goes on to 90 degrees, and a UserWarning says

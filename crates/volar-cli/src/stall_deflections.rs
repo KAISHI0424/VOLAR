@@ -14,11 +14,13 @@ use crate::modes_json::number;
 use crate::stall_table::{StallTable, csv_cell};
 
 /// The columns after the control's, those between them only where a row has a
-/// first peak (T3474) or with `--refine` (T3487).
-const HEADER: [&str; 4] = [
+/// first peak (T3474), with `--refine` (T3487) or with a control's stops
+/// (T3483).
+const HEADER: [&str; 5] = [
     "CLmax,alpha_CLmax,",
     "first_peak,alpha_first_peak,",
     "refined,alpha_refined,",
+    "CLmax_stops,alpha_CLmax_stops,",
     "alpha_stall,strip,failed,message",
 ];
 
@@ -52,6 +54,10 @@ pub struct DeflectionRow {
     /// The first of these peaks in steps of 0.05 degrees (T3487), with its
     /// angle (degrees); `None` without `--refine`.
     pub refined: Option<(f64, f64)>,
+    /// The largest lift that the control of `--cm-zero` holds between its
+    /// stops (T3483), with its angle (degrees); `None` without stops, or where
+    /// it holds the moment between them at no angle.
+    pub within_stops: Option<(f64, f64)>,
     /// The angle (degrees) where stall starts and its strip, from 1.
     pub start: Option<(f64, usize)>,
     /// How many states did not solve; `None` for a deflection outside a flap
@@ -113,6 +119,8 @@ impl StallDeflections {
                 clmax: t.clmax.map(|(cl, a)| (cl, a.to_degrees())),
                 first_peak: t.first_peak.map(|(cl, a)| (cl, a.to_degrees())),
                 refined: t.refined.map(|r| (r.clmax.0, r.clmax.1.to_degrees())),
+                within_stops: (t.within_stops().flatten())
+                    .map(|w| (w.clmax.0, w.clmax.1.to_degrees())),
                 start: t.start().map(|(a, i)| (a.to_degrees(), i + 1)),
                 failed: Some(t.failed()),
                 message: unsolved(t, alphas),
@@ -121,6 +129,7 @@ impl StallDeflections {
                 clmax: None,
                 first_peak: None,
                 refined: None,
+                within_stops: None,
                 start: None,
                 failed: None,
                 message: Some(e.clone()),
@@ -143,17 +152,22 @@ impl StallDeflections {
     /// deflection outside a flap table has only its message. Where the lift of
     /// some row climbs again past its peak at the stall, that peak and its
     /// angle come after the largest lift's (T3474), and the refined one after
-    /// these where some row has one (T3487).
+    /// these where some row has one (T3487). With the stops of the control that
+    /// holds the moment, the largest lift that it holds between them is next
+    /// (T3483).
     #[must_use]
     pub fn csv(&self, alphas: &[f64]) -> String {
         let rows = self.rows(alphas);
         let peaks = rows.iter().any(|r| r.first_peak.is_some());
         let refine = rows.iter().any(|r| r.refined.is_some());
-        let [largest, first, refined, rest] = HEADER;
+        let mut tables = self.tables.iter().flatten();
+        let stopped = tables.any(|t| t.within_stops().is_some());
+        let [largest, first, refined, stops, rest] = HEADER;
         let first = if peaks { first } else { "" };
         let refined = if refine { refined } else { "" };
+        let stops = if stopped { stops } else { "" };
         let name = csv_cell(&self.control);
-        let mut out = format!("{name},{largest}{first}{refined}{rest}\n");
+        let mut out = format!("{name},{largest}{first}{refined}{stops}{rest}\n");
         for (deflection, row) in self.deflections.iter().zip(rows) {
             let cells = |(cl, at): (f64, f64)| (cl.to_string(), at.to_string());
             let (cl, at) = row.clmax.map(cells).unwrap_or_default();
@@ -162,7 +176,9 @@ impl StallDeflections {
                 Some((cl, at)) => format!("{cl},{at},"),
                 None => ",,".to_string(),
             };
-            let first = two(peaks, row.first_peak) + &two(refine, row.refined);
+            let first = two(peaks, row.first_peak)
+                + &two(refine, row.refined)
+                + &two(stopped, row.within_stops);
             let cells = |(at, strip): (f64, usize)| (at.to_string(), strip.to_string());
             let (start, strip) = row.start.map(cells).unwrap_or_default();
             let failed = row.failed.map(|n| n.to_string()).unwrap_or_default();

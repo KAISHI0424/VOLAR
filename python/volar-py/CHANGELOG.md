@@ -57,7 +57,8 @@ New options:
 - `volar.stall_polar` and `Prepared.stall`: `cm_zero="elevator"` holds the
   pitching moment at zero at every angle and gives the control's deflections,
   and with its stops, `cm_zero=("elevator", -25, 15)`, the largest lift that it
-  holds between them (`stops`);
+  holds between them (`stops`, and in the tables over deflections and places
+  `CLmax_stops`);
   `cg=` of `volar.stall_polar` puts the center of gravity at another x, and
   a list of places gives a row for each.
 - `volar.stall_polar` and `Prepared.stall`: `extend_polars=True` carries polars

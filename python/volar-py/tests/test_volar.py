@@ -7312,6 +7312,14 @@ def test_the_stops_of_the_control_that_holds_the_moment(tmp_path, monkeypatch):
         flaps = polar(controls={"flap": [0, 10]}, **held)
         want = [row["stops"] for row in printed("-10:15", "--control=flap=0,10")["deflections"]]
         assert flaps["stops"] == want and want[0] != want[1]
+        # T3483: the same as columns, NaN where no angle is between the stops.
+        for table in (places, flaps):
+            columns = [table["CLmax_stops"].tolist(), table["alpha_CLmax_stops"].tolist()]
+            most = [stops["CLmax"] for stops in table["stops"]]
+            assert columns == [[m["CL"] for m in most], [m["alpha"] for m in most]]
+        none = polar(cg=[0.2, 0.5], cm_zero=("elevator", 40, 50))
+        assert np.isnan([none["CLmax_stops"], none["alpha_CLmax_stops"]]).all()
+        assert "CLmax_stops" not in polar(cg=[0.2, 0.5], cm_zero="elevator") and "CLmax_stops" not in polar(**held)
 
     name = '("elevator", -25, 15)'
     order = f"cm_zero: the stops must be two deflections in degrees, the lower one first, as in {name}"

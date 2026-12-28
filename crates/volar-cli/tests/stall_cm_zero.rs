@@ -471,6 +471,58 @@ fn the_stops_of_the_control() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3483: a table over places or deflections has each row's largest lift
+/// within the stops, the JSON's to the last bit, and empty cells where the
+/// control holds the moment between them at no angle; every other cell is that
+/// of the table without stops, which has no such column.
+#[test]
+fn the_tables_have_the_lift_within_the_stops() {
+    let dir = scratch("stop-columns");
+    let angles = ["--alpha", "0:20:11"];
+    let (mut full, mut empty) = (0, 0);
+    for (list, key, refined) in [
+        ("--cg=0.2,0.5", "places", false),
+        ("--control=flap=0,10", "deflections", false),
+        ("--cg=0.2,0.5", "places", true),
+    ] {
+        let more: &[&str] = if refined { &["--refine"] } else { &[] };
+        let of = |given: &str, more: &[&str]| {
+            let trim = ["--cm-zero", given, list];
+            volar(&dir, &[&STALL[..], &angles, &trim, more].concat()).1
+        };
+        let table = |csv: &str| -> Vec<Vec<String>> {
+            let row = |l: &str| l.split(',').map(String::from).collect();
+            csv.lines().map(row).collect()
+        };
+        let plain = table(&of("elevator", more));
+        assert!(plain[0].iter().all(|c| !c.contains("stops")), "{plain:?}");
+        let at = plain[0].iter().position(|c| c == "alpha_stall").unwrap();
+        assert_eq!(at, if refined { 5 } else { 3 });
+        // The last two leave some of the lift, and none of it.
+        for given in ["elevator=-40:40", "elevator=-10:15", "elevator=40:50"] {
+            let rows = table(&of(given, more));
+            assert_eq!(rows.len(), 3);
+            assert_eq!(rows[0][at..at + 2], ["CLmax_stops", "alpha_CLmax_stops"]);
+            let json: Value = serde_json::from_str(&of(given, &["--json"])).unwrap();
+            for (k, (row, without)) in rows.iter().zip(&plain).enumerate() {
+                assert_eq!([&row[..at], &row[at + 2..]].concat(), *without, "{given}");
+                let Some(k) = k.checked_sub(1) else { continue };
+                let most = &json[key][k]["stops"]["CLmax"];
+                for (cell, name) in row[at..at + 2].iter().zip(["CL", "alpha"]) {
+                    assert_eq!(cell.parse().ok(), most[name].as_f64(), "{given} {name}");
+                    *(if cell.is_empty() {
+                        &mut empty
+                    } else {
+                        &mut full
+                    }) += 1;
+                }
+            }
+        }
+    }
+    assert_eq!((full, empty), (24, 12));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn the_refusals() {
     let dir = scratch("refusals");
