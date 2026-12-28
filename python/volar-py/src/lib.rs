@@ -904,7 +904,8 @@ impl Prepared {
     /// `p'b/2V_right`, and the left, `p'b/2V_left`, and the rates from which
     /// the roll drives itself, `from_right` and `from_left`; NaN where every
     /// roll dies out. A roll whose steady rate was not found has only the
-    /// second, and a UserWarning says why.
+    /// second, and a UserWarning says why. `autorotation_from` is then the least
+    /// angle from which on every angle given has such a rate, or None.
     #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false, autorotation = false))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
@@ -947,6 +948,10 @@ impl Prepared {
         )?;
         let d = stall_dict(py, &table)?;
         roll_items(py, &d, &table)?;
+        // T3417: the least angle with a steady roll from there on.
+        if table.spins.is_some() {
+            d.set_item("autorotation_from", table.rolls_from().map(|k| alphas[k]))?;
+        }
         if let Some(v) = critical {
             for (key, v) in v.as_object().into_iter().flatten() {
                 d.set_item(key, json_loads(py, v)?)?;

@@ -101,7 +101,8 @@ stall starts. An angle without a solution has NaN and its reason in `message`.
 per degree, `Cl_d(NAME)`, per angle. `autorotation=True` adds the steady roll
 rate p'b/2V that a dropped wing settles at past stall, `p'b/2V_right` and
 `p'b/2V_left`, and the rate from which such a roll drives itself, `from_right`
-and `from_left`, NaN where every roll dies out.
+and `from_left`, NaN where every roll dies out, and `autorotation_from`, the
+least angle from which on every angle given has such a rate (or None).
 
 When a run case can't be trimmed, AVL's reason (`Cannot trim.  Alpha too
 large.  a = ...` or `Trim convergence failed`) comes back like this:

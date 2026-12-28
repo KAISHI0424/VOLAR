@@ -545,8 +545,33 @@ impl StallTable {
         ))
     }
 
-    /// The fastest steady roll of [`Self::spins`] and its angle, a line for
-    /// stderr, `None` when not asked for or no state solved.
+    /// The state (from 0) of the least angle of the sweep from which on a
+    /// dropped wing settles at a steady roll at every angle, to one side or the
+    /// other (T3417). A state without such a rate, or without a solution, moves it
+    /// past that state's angle; `None` when that leaves no angle, or the rolls
+    /// were not asked for.
+    #[must_use]
+    pub fn rolls_from(&self) -> Option<usize> {
+        let settles = |s: &Option<[AutorotationSearch; 2]>| {
+            s.as_ref()
+                .is_some_and(|sides| sides.iter().any(|side| side.found.is_some()))
+        };
+        let states = || self.spins.iter().flatten().zip(&self.sweep.points);
+        let last = states()
+            .filter(|(s, _)| !settles(s))
+            .map(|(_, p)| p.alpha)
+            .fold(f64::NEG_INFINITY, f64::max);
+        states()
+            .map(|(_, p)| p.alpha)
+            .enumerate()
+            .filter(|(_, a)| *a > last)
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(k, _)| k)
+    }
+
+    /// The fastest steady roll of [`Self::spins`] and its angle, and
+    /// [`Self::rolls_from`], a line for stderr, `None` when not asked for or
+    /// no state solved.
     #[must_use]
     pub fn spin_summary(&self) -> Option<String> {
         let spins = self.spins.as_ref()?;
@@ -564,10 +589,19 @@ impl StallTable {
             }
         }
         Some(match fastest {
-            Some((rate, alpha)) => format!(
-                "a dropped wing keeps rolling at a p'b/2V of up to {rate:.4}, at alpha {:.4} deg",
-                alpha.to_degrees()
-            ),
+            Some((rate, alpha)) => {
+                let from = self.rolls_from().map_or(String::new(), |k| {
+                    format!(
+                        ", and at every angle given from alpha {:.4} deg on",
+                        self.sweep.points[k].alpha.to_degrees()
+                    )
+                });
+                format!(
+                    "a dropped wing keeps rolling at a p'b/2V of up to {rate:.4}, at alpha \
+                     {:.4} deg{from}",
+                    alpha.to_degrees()
+                )
+            }
             None if driven => {
                 "a dropped wing drives its roll on, but no rate where it settles was found"
                     .to_string()
@@ -606,8 +640,9 @@ impl StallTable {
         out
     }
 
-    /// The table's parts of the JSON: `points`, `CLmax` and `onset`; angles
-    /// in degrees, `alphas` as swept.
+    /// The table's parts of the JSON: `points`, `CLmax` and `onset`, and with
+    /// the steady rolls `autorotation_from` ([`Self::rolls_from`]); angles in
+    /// degrees, `alphas` as swept.
     #[must_use]
     pub fn json(&self, mesh: &Mesh, alphas: &[f64]) -> Value {
         let points: Vec<Value> = self
@@ -660,7 +695,7 @@ impl StallTable {
             (Err(e), Some((a, i))) => Some((a, None, i, Some(e))),
             _ => None,
         };
-        json!({
+        let mut v = json!({
             "points": points,
             "CLmax": self.clmax.map(|(cl, a)| {
                 json!({"CL": number(cl), "alpha": number(a.to_degrees())})
@@ -673,6 +708,10 @@ impl StallTable {
                     "message": message,
                 })
             }),
-        })
+        });
+        if self.spins.is_some() {
+            v["autorotation_from"] = json!(self.rolls_from().map(|k| number(alphas[k])));
+        }
+        v
     }
 }

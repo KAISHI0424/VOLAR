@@ -2821,6 +2821,17 @@ fn stall_output() {
         bad["points"][1]["autorotation"]["left"][key] = json!(true);
         assert!(check_against(&bad, &s).is_some(), "{key}");
     }
+    // T3417: 24 degrees have no solution there.
+    assert_eq!(rolls.get("autorotation_from"), Some(&Value::Null));
+    for (from, valid) in [
+        (json!(17.5), true),
+        (json!("17"), false),
+        (json!([1]), false),
+    ] {
+        let mut other = rolls.clone();
+        other["autorotation_from"] = from;
+        assert_eq!(check_against(&other, &s).is_none(), valid);
+    }
     let mut bad = rolls.clone();
     let sides = bad["points"][1]["autorotation"].as_object_mut().unwrap();
     sides.remove("right").unwrap();

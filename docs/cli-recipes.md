@@ -2117,8 +2117,8 @@ $ volar stall dropped-wing/wing.avl --alpha 0:28:57 --autorotation -o dropped-wi
 ```
 
 Its messages say that the first strip stalls at 15.84 degrees and that the largest
-`CL`, 1.138, comes at 16.5. The first row with a rate is the one at 17 degrees: from
-there on a dropped wing keeps rolling. Below, every roll dies out. Some of the
+`CL`, 1.138, comes at 16.5. They also name 17 degrees as the angle from which on
+every row has a rate: there a dropped wing keeps rolling. Below, every roll dies out. Some of the
 rows after it, with the last column for this wing's span of 8 m at 15 m/s
 (p = p'b/2V · 2V/b):
 

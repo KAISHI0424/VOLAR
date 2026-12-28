@@ -7120,10 +7120,15 @@ def test_autorotation_past_stall(tmp_path, monkeypatch):
         radians = [math.radians(a) for a in degrees]
         whole = setup.stall(radians, polars="wing.polars", autorotation=True)
         without = setup.stall(radians, polars="wing.polars")
+        calm = setup.stall(radians[:1], polars="wing.polars", autorotation=True)
     assert list(got) == list(rows[0]) and list(got)[7:11] == names
     assert list(both)[7:13] == ["Clp", "Cl_d(aileron)", *names]
     assert [n for n in got if n not in names] == list(plain)
-    assert [n for n in whole if n not in names] == list(without)
+    # T3417: the least angle from which on every angle has a rate.
+    assert [n for n in whole if n not in names] == [*without, "autorotation_from"]
+    assert whole["autorotation_from"] == radians[1]
+    assert json.loads(printed)["autorotation_from"] == 20
+    assert calm["autorotation_from"] is None
     for i, name in enumerate(names):
         want = [float(r[name] or "nan") for r in rows]
         side, key = ["right", "left"][i // 2], ["rate", "from"][i % 2]

@@ -1336,6 +1336,16 @@ fn dropped_wing(page: &str, dir: &Path) {
     let line = "volar stall dropped-wing/wing.avl --alpha 0:28:57 --json";
     let v: serde_json::Value = serde_json::from_slice(&run(dir, line).stdout).unwrap();
     let start = v["onset"]["alpha"].as_f64().unwrap();
+    // T3417: and the message on stderr.
+    assert!(page.contains(" --alpha 0:28:57 --autorotation -o dropped-wing.csv\n"));
+    says("They also name 17 degrees as".to_string());
+    let rolls = "volar stall dropped-wing/wing.avl --alpha 0:28:57 --autorotation --json";
+    let rolls = run(dir, rolls);
+    let v2: serde_json::Value = serde_json::from_slice(&rolls.stdout).unwrap();
+    assert_eq!(v2["autorotation_from"], 17.0);
+    let said = String::from_utf8(rolls.stderr).unwrap();
+    let words = " deg, and at every angle given from alpha 17.0000 deg on\n";
+    assert!(said.contains(words), "{said}");
     says(format!("the first strip stalls at {start:.2} degrees"));
     let peak = (0..cl.len())
         .max_by(|a, b| cl[*a].total_cmp(&cl[*b]))
