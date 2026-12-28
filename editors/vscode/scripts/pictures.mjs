@@ -5,7 +5,7 @@
 //
 // Each is a plot's own "Save plot" file (media/) of numbers the program gave
 // (tests/data/plots/), turned into a PNG by a Chrome or Chromium without a
-// window. The PNG keeps the texts drawn on it, so that a unit test
+// window. The PNG keeps the texts and the lines drawn on it, so that a unit test
 // (src/unit-test/pictures.test.ts) can tell a picture that no longer shows what
 // the panel draws without one. So does --check (T3468), which names those
 // pictures, draws nothing, and ends with 1 if there is one.
@@ -116,8 +116,21 @@ export const textsOf = (svg) =>
     .map(([, t]) => t.replace(/<[^>]*>/g, "").replace(/&(?:lt|gt|quot|amp);/g, (e) => UNESCAPED[e]))
     .join("\n");
 
+const NUMBER = /-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/g;
+/** The lines, dots and boxes that the SVG file `svg` draws, one a line, in tenths of a pixel (T3475). */
+export const linesOf = (svg) =>
+  [...svg.matchAll(/<(?:path|circle|line|rect|g|svg)\b[^>]*>/g)]
+    .map(([tag]) => tag.replace(/\s+/g, " ").replace(NUMBER, (n) => String(Math.round(10 * Number(n)) / 10 + 0)))
+    .join("\n");
+/** Whether two lines of linesOf are the same but for a rounding: every number within two tenths. */
+function sameLine(a, b) {
+  const [x, y] = [a, b].map((s) => (s.match(NUMBER) ?? []).map(Number));
+  return a.replace(NUMBER, "0") === b.replace(NUMBER, "0") && x.every((v, k) => Math.abs(v - y[k]) < 0.25);
+}
+
 const SIGNATURE = Buffer.from("\x89PNG\r\n\x1a\n", "latin1");
-const KEY = Buffer.from("Texts\0\0\0\0\0", "latin1");
+/** How the chunk with the keyword `name` begins. */
+const keyOf = (name) => Buffer.from(`${name}\0\0\0\0\0`, "latin1");
 
 /** A PNG's chunks: each one's type and data. */
 function* chunks(png) {
@@ -130,9 +143,9 @@ function* chunks(png) {
   }
 }
 
-/** The file `png` with `texts` in an iTXt chunk before its end. */
-export function withTexts(png, texts) {
-  const body = Buffer.concat([Buffer.from("iTXt", "latin1"), KEY, Buffer.from(texts, "utf8")]);
+/** The file `png` with `texts` in an iTXt chunk `name` before its end. */
+export function withTexts(png, texts, name = "Texts") {
+  const body = Buffer.concat([Buffer.from("iTXt", "latin1"), keyOf(name), Buffer.from(texts, "utf8")]);
   const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
   size.writeUInt32BE(body.length - 4);
   sum.writeUInt32BE(crc32(body));
@@ -140,11 +153,12 @@ export function withTexts(png, texts) {
   return Buffer.concat([png.subarray(0, end), size, body, sum, png.subarray(end)]);
 }
 
-/** The texts that withTexts gave the file `png`, or null. */
-export function textsIn(png) {
+/** The texts that withTexts gave the file `png` in its chunk `name`, or null. */
+export function textsIn(png, name = "Texts") {
+  const key = keyOf(name);
   for (const { type, data } of chunks(png)) {
-    if (type === "iTXt" && data.subarray(0, KEY.length).equals(KEY)) {
-      return data.toString("utf8", KEY.length);
+    if (type === "iTXt" && data.subarray(0, key.length).equals(key)) {
+      return data.toString("utf8", key.length);
     }
   }
   return null;
@@ -156,14 +170,18 @@ export function outOfDate(name) {
   if (!existsSync(file)) {
     return "there is no such file";
   }
-  const kept = textsIn(readFileSync(file));
-  if (kept === null) {
+  const png = readFileSync(file);
+  const [kept, lines] = [textsIn(png), textsIn(png, "Lines")];
+  if (kept === null || lines === null) {
     return "it keeps no texts";
   }
-  const [before, now] = [kept, textsOf(PICTURES[name]())].map((texts) => texts.split("\n"));
+  const svg = PICTURES[name]();
+  const [before, now] = [kept, textsOf(svg)].map((texts) => texts.split("\n"));
   const at = now.findIndex((text, k) => text !== before[k]);
   if (at === -1 && before.length === now.length) {
-    return null;
+    const [old, drawn] = [lines, linesOf(svg)].map((l) => l.split("\n"));
+    const same = old.length === drawn.length && drawn.every((line, k) => sameLine(line, old[k]));
+    return same ? null : "its texts are the plot's, but a line or a dot has moved";
   }
   const k = at === -1 ? now.length : at;
   const said = (texts) => (k < texts.length ? `"${texts[k]}"` : "nothing more");
@@ -214,7 +232,8 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
   for (const name of names) {
     const svg = PICTURES[name]();
     const file = join(FOLDER, `${name}.png`);
-    writeFileSync(file, withTexts(drawn(svg.replace(/^<\?xml[^>]*>\s*/, ""), chrome), textsOf(svg)));
+    const png = withTexts(drawn(svg.replace(/^<\?xml[^>]*>\s*/, ""), chrome), textsOf(svg));
+    writeFileSync(file, withTexts(png, linesOf(svg), "Lines"));
     console.log(file);
   }
 }

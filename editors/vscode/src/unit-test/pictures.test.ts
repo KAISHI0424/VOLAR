@@ -15,9 +15,11 @@ const script = async () =>
   (await import(pathToFileURL(path.join(ROOT, "scripts", "pictures.mjs")).href)) as {
     FOLDER: string;
     PICTURES: Record<string, () => string>;
+    outOfDate: (name: string) => string | null;
+    linesOf: (svg: string) => string;
     textsOf: (svg: string) => string;
-    textsIn: (png: Buffer) => string | null;
-    withTexts: (png: Buffer, texts: string) => Buffer;
+    textsIn: (png: Buffer, name?: string) => string | null;
+    withTexts: (png: Buffer, texts: string, name?: string) => Buffer;
   };
 const readme = () => fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
 const REDRAW =
@@ -38,11 +40,15 @@ test("the README shows every picture of docs/pictures, and no other", async () =
   }
 });
 
-test("a drawn picture shows the texts that the panel draws today", async () => {
-  const { FOLDER, PICTURES, textsIn, textsOf } = await script();
+test("a drawn picture shows the texts and lines that the panel draws today", async () => {
+  const { FOLDER, PICTURES, linesOf, outOfDate, textsIn, textsOf } = await script();
   for (const [name, svg] of Object.entries(PICTURES)) {
     const png = fs.readFileSync(path.join(FOLDER, `${name}.png`));
     assert.strictEqual(textsIn(png), textsOf(svg()), `${name}.png: ${REDRAW}`);
+    // T3475: the lines, but for a rounding.
+    assert.strictEqual(outOfDate(name), null, `${name}.png: ${REDRAW}`);
+    const kept = textsIn(png, "Lines")?.split("\n") ?? [];
+    assert.ok(kept.length === linesOf(svg()).split("\n").length && kept.some((l) => l.startsWith("<path")), name);
     // Two pixels to each of the drawing's own, all of it.
     const [, width, height] = /<svg [^>]*?width="(\d+)" height="(\d+)"/.exec(svg()) ?? [];
     assert.deepStrictEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [2 * Number(width), 2 * Number(height)], name);
@@ -115,6 +121,23 @@ test("T3468: --check lists the pictures that are out of date, and writes nothing
       const [from, to] = ["-0.0934", "-0.0500"].map((g) => `"servo (s) 0.5: Level 1 from ${g}"`);
       const line = `yaw-damper: it shows ${from} where the plot now has ${to}`;
       assert.deepStrictEqual(check(), { status: 1, out: [line], err: "" });
+    });
+    // T3475: one point of a curve moved by a pixel, and by a rounding error. Its texts stay.
+    const moved = (by: number) => (bytes: Buffer) => {
+      const r = JSON.parse(bytes.toString("utf8")) as { points: { alpha: number; CL: number }[] };
+      r.points[4].CL += by;
+      return Buffer.from(JSON.stringify(r));
+    };
+    const fineJson = "tests/data/plots/test/stall-fine.json";
+    const [, high] = /<svg [^>]*? height="(\d+)"/.exec(PICTURES["stall-curve"]()) ?? [];
+    // At most a pixel: the plot's whole height is of more than a CL of 1.4.
+    const pixel = 1.4 / Number(high);
+    changed(fineJson, moved(pixel), () => {
+      const line = "stall-curve: its texts are the plot's, but a line or a dot has moved";
+      assert.deepStrictEqual(check(), { status: 1, out: [line], err: "" });
+    });
+    changed(fineJson, moved(1e-9), () => {
+      assert.deepStrictEqual(check(), fine);
     });
     // A text more or less at the end.
     const png = "docs/pictures/stall-curve.png";
