@@ -31,19 +31,26 @@ fn name_span(text: &str) -> Option<(usize, usize)> {
     Some((start, start + name.chars().count()))
 }
 
+/// The file names of the AFILE and BFILE lines of `text`, and where they are
+/// (inside the quotes when there are any).
+pub fn avl_names(text: &str) -> Vec<(String, Range)> {
+    let raw = lsp_lines(text);
+    let files = roles(text).into_iter().filter(|r| r.role == Role::FileName);
+    let named = files.filter_map(|r| {
+        let (s, e) = name_span(r.line.text)?;
+        let line = r.line.number - 1;
+        let base = r.line.column - 1;
+        let at = |k: usize| Position::new(line as u32, utf16_column(raw[line], base + k));
+        Some((file_name(r.line.text)?, Range::new(at(s), at(e))))
+    });
+    named.collect()
+}
+
 /// Links for the AFILE and BFILE names of `text` whose files exist under
 /// `dir` (the `.avl` file's folder).
 pub fn avl_links(text: &str, dir: &Path) -> Vec<DocumentLink> {
-    let raw = lsp_lines(text);
     let mut out = Vec::new();
-    for r in roles(text) {
-        if r.role != Role::FileName {
-            continue;
-        }
-        let Some((s, e)) = name_span(r.line.text) else {
-            continue;
-        };
-        let name = file_name(r.line.text).unwrap_or_default();
+    for (name, range) in avl_names(text) {
         let path = dir.join(&name);
         if !path.is_file() {
             continue;
@@ -51,9 +58,6 @@ pub fn avl_links(text: &str, dir: &Path) -> Vec<DocumentLink> {
         let Some(target) = path_to_uri(&path) else {
             continue;
         };
-        let line = r.line.number - 1;
-        let raw_line = raw[line];
-        let base = r.line.column - 1;
         // T2405: the shape's name and point count, as the hover gives.
         let tooltip = match crate::hover::shape_file_summary(&path) {
             Some((first, points)) => format!(
@@ -63,10 +67,7 @@ pub fn avl_links(text: &str, dir: &Path) -> Vec<DocumentLink> {
             None => name,
         };
         out.push(DocumentLink {
-            range: Range::new(
-                Position::new(line as u32, utf16_column(raw_line, base + s)),
-                Position::new(line as u32, utf16_column(raw_line, base + e)),
-            ),
+            range,
             target: Some(target),
             tooltip: Some(tooltip),
             data: None,

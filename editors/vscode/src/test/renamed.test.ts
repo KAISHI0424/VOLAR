@@ -256,4 +256,67 @@ suite("Renamed models", () => {
     assert.strictEqual(inside.getText(), sweep("../test.avl", "../test.run"));
     assert.ok(fs.existsSync(at("test.avl").fsPath) && fs.existsSync(at("test.run").fsPath));
   });
+
+  test("T3507: the models and polars files name a renamed airfoil or polar file", async () => {
+    const at = (...name: string[]) => vscode.Uri.file(path.join(dir, ...name));
+    const read = (...name: string[]) => fs.readFileSync(at(...name).fsPath, "utf8");
+    const [avl, polars] = [read("test.avl"), read("test.polars")];
+    const uses = (text: string, name: string) => text.split(name).length - 1;
+    assert.ok(uses(avl, "sd7037.dat") > 1 && uses(polars, "stall.csv") > 1);
+    // A model in a folder below, and one beside it with another airfoil that no editor has open.
+    fs.mkdirSync(at("sub").fsPath);
+    const below = avl.replaceAll("sd7037.dat", '"../sd7037.dat"');
+    fs.writeFileSync(at("sub", "low.avl").fsPath, below);
+    // The files here are in no folder that VS Code has open: it finds this one by its document.
+    await vscode.workspace.openTextDocument(at("sub", "low.avl"));
+    const plain = avl.replaceAll("sd7037.dat", "none.dat");
+    fs.writeFileSync(at("plain.avl").fsPath, plain);
+    // One in Latin-1 keeps its bytes.
+    const old = `Fl\u00fcgel\n${avl.slice(avl.indexOf("\n") + 1)}`;
+    fs.writeFileSync(at("old.avl").fsPath, Buffer.from(old, "latin1"));
+    const model = await vscode.workspace.openTextDocument(at("test.avl"));
+    await vscode.window.showTextDocument(model);
+    const rename = async (from: vscode.Uri, to: vscode.Uri) => {
+      const edit = new vscode.WorkspaceEdit();
+      edit.renameFile(from, to);
+      assert.ok(await vscode.workspace.applyEdit(edit));
+    };
+    const wait = async (what: string, ok: () => boolean) => {
+      for (const end = Date.now() + 10_000; !ok(); await new Promise((r) => setTimeout(r, 20))) {
+        assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+      }
+    };
+    await rename(at("sd7037.dat"), at("foils", "my wing.dat"));
+    const named = avl.replaceAll("sd7037.dat", "foils/my wing.dat");
+    assert.strictEqual(model.getText(), named);
+    await wait("the saved models", () => read("test.avl") === named && read("sub", "low.avl") !== below);
+    assert.strictEqual(read("sub", "low.avl"), avl.replaceAll("sd7037.dat", '"../foils/my wing.dat"'));
+    assert.strictEqual(read("plain.avl"), plain);
+    const latin = () => fs.readFileSync(at("old.avl").fsPath).toString("latin1");
+    await wait("the saved Latin-1 file", () => latin() !== old);
+    assert.strictEqual(latin(), old.replaceAll("sd7037.dat", "foils/my wing.dat"));
+    await rename(at("stall.csv"), at("deep.csv"));
+    await wait("the saved polars file", () => read("test.polars") === polars.replaceAll("stall.csv", "deep.csv"));
+
+    // The renamed files' model solves as before.
+    const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    const run = await api?.runner?.run(at("test.avl"), 1);
+    assert.strictEqual(run?.ok, true, run?.error ?? "");
+    const marks = () => vscode.languages.getDiagnostics(at("test.avl")).map((d) => d.message);
+    await wait("the marks without it", () => !marks().some((m) => m.includes(".dat")));
+
+    // One Undo takes the airfoil and its names back: the last step of the model's editor.
+    await vscode.window.showTextDocument(model);
+    await vscode.commands.executeCommand("undo");
+    await wait("the old names", () => model.getText() === avl && fs.existsSync(at("sd7037.dat").fsPath));
+
+    // The model in another folder still finds its airfoil, and its polars file its polars.
+    await model.save();
+    await rename(at("test.avl"), at("sub", "moved.avl"));
+    await wait("the moved files", () => fs.existsSync(at("sub", "moved.polars").fsPath));
+    const moved = await vscode.workspace.openTextDocument(at("sub", "moved.avl"));
+    assert.strictEqual(moved.getText(), avl.replaceAll("sd7037.dat", "../sd7037.dat"));
+    const side = await vscode.workspace.openTextDocument(at("sub", "moved.polars"));
+    assert.strictEqual(side.getText(), polars.replaceAll("stall.csv", "../deep.csv"));
+  });
 });

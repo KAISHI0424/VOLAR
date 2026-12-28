@@ -396,6 +396,13 @@ fn polar_file(path: &Path) -> Result<Vec<PolarSet>, String> {
     read_table_text(&text)
 }
 
+/// The polar files that the side file `text` names, and where.
+pub fn side_names(text: &str, model: Option<&AvlFile>) -> Vec<(String, Range)> {
+    let lines = crate::layout::lsp_lines(text).into_iter().zip(0..);
+    let named = lines.flat_map(|(raw, line)| named_files(raw, line, model));
+    named.map(|(name, at)| (name.to_string(), at)).collect()
+}
+
 /// T3067: links for the polar files that the side file `text` in `dir`
 /// names, those that exist.
 pub fn side_links(text: &str, dir: &Path, model: Option<&AvlFile>) -> Vec<DocumentLink> {

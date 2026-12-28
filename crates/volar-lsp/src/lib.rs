@@ -30,6 +30,7 @@ pub mod mass;
 pub mod model;
 pub mod outline;
 pub mod program;
+pub mod renames;
 pub mod run;
 pub mod sensitivities;
 pub mod side_file;
@@ -367,6 +368,32 @@ impl Server {
             side.parent().unwrap_or(std::path::Path::new("")),
             model.as_ref(),
         )
+    }
+
+    /// The answer to `volar/renamedNames` (T3507); `None` for parameters that
+    /// are not its own.
+    fn renamed_names(&self, params: &serde_json::Value) -> Option<serde_json::Value> {
+        let path = |v: &serde_json::Value| {
+            let uri: Uri = serde_json::from_value(v.clone()).ok()?;
+            diagnostics::uri_to_path(&uri)
+        };
+        let file = path(&params["textDocument"]["uri"])?;
+        let text = params["text"].as_str()?;
+        let files = params["files"].as_array()?.iter();
+        let files = files.map(|f| Some((path(&f["from"])?, path(&f["to"])?)));
+        let files = files.collect::<Option<Vec<_>>>()?;
+        let kind = file.extension()?.to_str()?.to_ascii_lowercase();
+        match kind.as_str() {
+            "avl" => {
+                let names = renames::Names::Avl(text);
+                Some(renames::renamed_names(&names, &file, &files))
+            }
+            "polars" => Some(self.with_side_model(&file, |_, model| {
+                let names = renames::Names::Polars(text, model);
+                renames::renamed_names(&names, &file, &files)
+            })),
+            _ => None,
+        }
     }
 
     /// T3066: the open documents of `languages` again.
@@ -1920,6 +1947,15 @@ impl Server {
             let path = diagnostics::uri_to_path(&p.uri);
             let answer = path.map(|path| airfoil::airfoil(&path, input));
             return Response::new_ok(r.id, answer.unwrap_or_default());
+        }
+        // T3507: what a document says of files that get other names.
+        if r.method == renames::METHOD {
+            let answer = self.renamed_names(&r.params);
+            let bad = "bad volar/renamedNames parameters";
+            return match answer {
+                Some(answer) => Response::new_ok(r.id, answer),
+                None => Response::new_err(r.id, ErrorCode::InvalidParams as i32, bad.to_string()),
+            };
         }
         // T3059: the NAME.polars started for a model.
         if r.method == side_file::METHOD {

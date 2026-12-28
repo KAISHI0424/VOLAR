@@ -435,6 +435,11 @@ and the 3D view, under its new name. VS Code asks whether to rename its `.run`,
 `.mass` and `.polars` files along with it (not one that another model reads as well);
 Undo takes all of them back. The sweep files that name any of them get the new names.
 
+An airfoil, body or polar file renamed or moved in VS Code gets its new name in the
+models and `.polars` files that read it, and a model moved to another folder still
+finds its own. A name that AVL would read as another one, such as one with a `!`, is
+left as it was, and a message says where.
+
 **Root locus plot:** **VOLAR: Show Root Locus** (also in the Run cases menu)
 draws AVL's root map: every run case's eigenvalues in the case's colour, with
 the frequency in cycles at the right and the cases' parameters above it. A

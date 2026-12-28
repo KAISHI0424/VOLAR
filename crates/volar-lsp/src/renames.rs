@@ -1,0 +1,139 @@
+//! The names of renamed files (T3507): what the `AFILE` and `BFILE` lines of
+//! an `.avl` file and the polar files of a `.polars` file say once files have
+//! new names or places, so that the document reads the same files as before.
+
+use std::path::{Component, Path, PathBuf};
+
+use lsp_types::Range;
+use serde_json::{Value, json};
+use volar_io::avl::AvlFile;
+
+use crate::document::offset;
+use crate::links::avl_names;
+use crate::same_path;
+use crate::side_file::side_names;
+
+/// The request's name.
+pub const METHOD: &str = "volar/renamedNames";
+
+/// A document whose names may change: its text, as its editor has it, and
+/// what it is.
+#[derive(Debug)]
+pub enum Names<'a> {
+    /// An `.avl` file.
+    Avl(&'a str),
+    /// A `.polars` file, and its model where there is one.
+    Polars(&'a str, Option<&'a AvlFile>),
+}
+
+impl Names<'_> {
+    /// The files that `text`, a document as this one, names and where.
+    fn of(&self, text: &str) -> Vec<(String, Range)> {
+        match self {
+            Self::Avl(_) => avl_names(text),
+            Self::Polars(_, model) => side_names(text, *model),
+        }
+    }
+}
+
+/// `path` without `.` and `..`, by its letters alone.
+fn plain(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// `path` after the renames `files` (`from`, `to`), of files or of folders.
+fn now(path: &Path, files: &[(PathBuf, PathBuf)]) -> PathBuf {
+    for (from, to) in files {
+        let n = plain(from).components().count();
+        let head: PathBuf = path.components().take(n).collect();
+        if same_path(&head, &plain(from)) {
+            return plain(to)
+                .components()
+                .chain(path.components().skip(n))
+                .collect();
+        }
+    }
+    path.to_path_buf()
+}
+
+/// `path` as a name in the folder `dir`, with `/`; whole where no other way
+/// leads there (another drive).
+fn name_in(dir: &Path, path: &Path) -> String {
+    let same = |a: &Component, b: &Component| same_path(a.as_ref(), b.as_ref());
+    let shared = dir.components().zip(path.components());
+    let shared = shared.take_while(|(a, b)| same(a, b)).count();
+    let up = dir.components().skip(shared).map(|_| "..".to_string());
+    let down = path.components().skip(shared);
+    let down = down.map(|c| c.as_os_str().to_string_lossy().into_owned());
+    // The drive and the root are the first two parts of a path on Windows.
+    if shared < dir.components().count() - names_in(dir) {
+        return path.to_string_lossy().replace('\\', "/");
+    }
+    up.chain(down).collect::<Vec<_>>().join("/")
+}
+
+/// How many parts of `dir` are names, not its drive or root.
+fn names_in(dir: &Path) -> usize {
+    let name = |c: &Component| matches!(c, Component::Normal(_));
+    dir.components().filter(name).count()
+}
+
+/// What the document `names` of the file `file` says once the `files`
+/// (`from`, `to`; files or folders) are renamed: `edits`, each a `line`, its
+/// characters `from` and `to` (UTF-16) and the new name's `text`, and `kept`,
+/// the `name`s on a `line` that stay because their new one, `now`, would be
+/// read as another there. Only files that exist count, and a name that leads
+/// to its file as it is stays.
+#[must_use]
+pub fn renamed_names(names: &Names, file: &Path, files: &[(PathBuf, PathBuf)]) -> Value {
+    let (Names::Avl(text) | Names::Polars(text, _)) = names;
+    let (dir, later) = (file.parent(), now(&plain(file), files));
+    let (dir, later) = (dir.unwrap_or(Path::new("")), later.parent());
+    let later = later.unwrap_or(Path::new(""));
+    let (mut edits, mut kept) = (Vec::new(), Vec::new());
+    for (i, (name, range)) in names.of(text).into_iter().enumerate() {
+        let old = plain(&dir.join(&name));
+        let new = now(&old, files);
+        if same_path(&plain(&later.join(&name)), &new) || !old.is_file() {
+            continue;
+        }
+        let mut next = if Path::new(&name).is_absolute() {
+            new.to_string_lossy().replace('\\', "/")
+        } else {
+            name_in(later, &new)
+        };
+        if name.starts_with("./") && !next.starts_with("../") {
+            next = format!("./{next}");
+        }
+        // As it stands, or in quotes where the line has none yet.
+        let reads = |written: &str| {
+            let at = [range.start, range.end].map(|p| offset(text, p));
+            let [Ok(start), Ok(end)] = at else {
+                return false;
+            };
+            let again = names.of(&[&text[..start], written, &text[end..]].concat());
+            again.get(i).is_some_and(|(read, _)| *read == next)
+        };
+        let written = [next.clone(), format!("\"{next}\"")];
+        match written.into_iter().find(|w| reads(w)) {
+            Some(text) => edits.push(json!({
+                "line": range.start.line,
+                "from": range.start.character,
+                "to": range.end.character,
+                "text": text,
+            })),
+            None => kept.push(json!({"line": range.start.line, "name": name, "now": next})),
+        }
+    }
+    json!({"edits": edits, "kept": kept})
+}
