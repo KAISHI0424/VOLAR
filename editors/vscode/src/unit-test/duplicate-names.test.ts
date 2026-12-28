@@ -1,7 +1,7 @@
 import * as assert from "node:assert";
 import { test } from "node:test";
 
-import { duplicates, proposedName, type Copy } from "../commands/duplicate-names";
+import { duplicates, proposedName, sweepCopy, type Copy } from "../commands/duplicate-names";
 
 const files = ["bd.avl", "bd.run", "bd.mass", "bd.polars", "bd.txt", "fuseBD.dat", "b737.avl", "b737.old.avl", "x.run"];
 
@@ -50,4 +50,39 @@ test("T3510: the box starts with the next free number", () => {
   assert.strictEqual(proposedName("/w/bd.avl", [...files, "bd-2.avl", "bd-3.mass"], false), "bd-4.avl");
   assert.strictEqual(proposedName("/w/bd-2.avl", [...files, "bd-2.avl"], false), "bd-3.avl");
   assert.strictEqual(proposedName("/w/b737.old.avl", files, false), "b737-2.avl");
+});
+
+test("T3517: a sweep file's copy runs the copied model and writes a CSV of its own", () => {
+  const sweep = (model: string, csv: string, run = "bd.run") =>
+    `# bd.avl\r\n[sweep]\r\nmodel = "${model}" # bd.avl\r\nrun = '${run}'\r\nmass = "other.mass"\r\n[output]\r\ncsv = "${csv}"\r\n`;
+  const pairs = [
+    { from: "/w/bd.avl", to: "/w/bd-2.avl" },
+    { from: "/w/bd.run", to: "/w/bd-2.run" },
+  ];
+  const copy = (name: string, csv: string, there: string[] = []) => {
+    const { from, to, text } = sweepCopy(`/w/${name}`, sweep("bd.avl", csv), pairs, (f) => there.includes(f), false);
+    assert.strictEqual(from, `/w/${name}`);
+    const written = /csv = "(.*)"/.exec(text)?.[1] ?? "";
+    assert.strictEqual(text, sweep("bd-2.avl", written, "bd-2.run"));
+    return [to, written];
+  };
+  assert.deepStrictEqual(copy("bd-span.sweep.toml", "bd.csv"), ["/w/bd-2-span.sweep.toml", "bd-2.csv"]);
+  assert.deepStrictEqual(copy("span.sweep.toml", "out/a.b.csv"), ["/w/span-bd-2.sweep.toml", "out/a-bd-2.b.csv"]);
+  // "bdx" is another word than "bd".
+  assert.deepStrictEqual(copy("bdx.sweep.toml", "BD.csv"), ["/w/bdx-bd-2.sweep.toml", "BD-bd-2.csv"]);
+  assert.deepStrictEqual(
+    copy("bd.sweep.toml", "../bd.csv", ["/w/bd-2.sweep.toml", "/bd-2.csv", "/bd-2-2.csv", "/w/bd-2-3.csv"]),
+    ["/w/bd-2-2.sweep.toml", "../bd-2-3.csv"],
+  );
+  // Without the key it writes no file, and none is added.
+  const none = '[sweep]\nmodel = "BD.avl"\n';
+  const windows = [{ from: "C:\\w\\bd.avl", to: "C:\\w\\n$&.avl" }];
+  assert.deepStrictEqual(
+    sweepCopy("C:\\w\\Bd s.sweep.toml", none, windows, () => false, true),
+    {
+      from: "C:\\w\\Bd s.sweep.toml",
+      to: "C:\\w\\n$& s.sweep.toml",
+      text: '[sweep]\nmodel = "n$&.avl"\n',
+    },
+  );
 });

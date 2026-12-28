@@ -10,7 +10,8 @@ import type { LanguageClient } from "vscode-languageclient/node";
 
 import { titled } from "./renamed-names";
 import type { RenamedNames } from "./renamed-names";
-import { duplicates, proposedName, type Copy } from "./duplicate-names";
+import { sweepsModel } from "../tree/sweeps";
+import { duplicates, proposedName, sweepCopy, type Copy } from "./duplicate-names";
 
 export const DUPLICATE_COMMAND = "volar.duplicateModel";
 
@@ -39,10 +40,18 @@ export async function duplicateModel(avl: vscode.Uri, client?: LanguageClient): 
     void vscode.window.showErrorMessage(`VOLAR: ${copies.error}`);
     return undefined;
   }
+  const sweeps = await pickedSweeps(avl.fsPath, copies, windows);
+  if (sweeps === undefined) {
+    return undefined;
+  }
   const done: string[] = [];
   try {
     for (const { from, to } of copies) {
       await fs.promises.copyFile(from, to, fs.constants.COPYFILE_EXCL);
+      done.push(to);
+    }
+    for (const { to, text } of sweeps) {
+      await fs.promises.writeFile(to, text, { flag: "wx" });
       done.push(to);
     }
   } catch (e) {
@@ -58,6 +67,38 @@ export async function duplicateModel(avl: vscode.Uri, client?: LanguageClient): 
   }
   await vscode.window.showTextDocument(copy);
   return copy;
+}
+
+/** T3517: the copies of the sweep files beside the model that run it, for those picked of them; undefined when that is cancelled. */
+async function pickedSweeps(
+  avl: string,
+  copies: readonly Copy[],
+  windows: boolean,
+): Promise<(Copy & { readonly text: string })[] | undefined> {
+  const folder = path.dirname(avl);
+  const found = (await fs.promises.readdir(folder))
+    .filter((n) => /\.sweep\.toml$/i.test(n))
+    .sort()
+    .map((n) => ({ file: path.join(folder, n), text: fs.readFileSync(path.join(folder, n), "utf8") }))
+    .filter(({ file, text }) => sweepsModel(file, text, avl, windows))
+    .map(({ file, text }) => sweepCopy(file, text, copies, fs.existsSync, windows));
+  if (found.length === 0) {
+    return [];
+  }
+  const picked = await vscode.window.showQuickPick(
+    found.map((sweep) => ({
+      label: path.basename(sweep.from),
+      description: `copied as ${path.basename(sweep.to)}`,
+      sweep,
+    })),
+    {
+      title: `VOLAR: Duplicate Model: sweep files to copy for ${path.basename(copies[0].to)}`,
+      placeHolder: "Tick those that the copy gets too; none is fine",
+      canPickMany: true,
+      ignoreFocusOut: true,
+    },
+  );
+  return picked?.map(({ sweep }) => sweep);
 }
 
 /** T3516: the first line that "New Section Polars File" wrote names the model: the copy's `polars` file gets the name of the copied `model`. */

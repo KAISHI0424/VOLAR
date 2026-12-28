@@ -437,8 +437,9 @@ Undo takes all of them back. The sweep files that name any of them get the new n
 
 **VOLAR: Duplicate Model...** writes a copy of a model under another name, with its
 `.run`, `.mass` and `.polars` files, and opens it, to try a change beside the first
-one: **Compare...** on the table of all cases shows the two side by side. It never
-writes over a file.
+one: **Compare...** on the table of all cases shows the two side by side. The sweep
+files beside the model that run it are listed to tick those that the copy gets too,
+each with the copy's names and a CSV of its own. It never writes over a file.
 
 An airfoil, body or polar file renamed or moved in VS Code gets its new name in the
 models and `.polars` files that read it, and a model moved to another folder still

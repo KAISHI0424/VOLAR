@@ -2,6 +2,7 @@
 // last byte and solve the same case, and it writes all of them or none.
 
 import * as assert from "node:assert";
+import * as cp from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -90,5 +91,64 @@ suite("Duplicate Model", () => {
     assert.deepStrictEqual(files(), [...after, "late.run"].sort());
     assert.strictEqual(fs.readFileSync(late, "utf8"), "mine");
     assert.strictEqual(said[1], "VOLAR: There is a late.run already, which late.avl would read.");
+  });
+
+  test("T3517: the sweep files picked for the copy run it", async () => {
+    const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    const avl = vscode.Uri.file(path.join(dir, "test.avl"));
+    const files = () => fs.readdirSync(dir).sort();
+    const read = (name: string) => fs.readFileSync(path.join(dir, name), "utf8");
+    const sweep = (model: string, csv: string) =>
+      `[sweep]\nmodel = "${model}"\n\n[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n\n[output]\ncolumns = ["CL"]\ncsv = "${csv}"\n`;
+    fs.writeFileSync(path.join(dir, "test-a.sweep.toml"), sweep("test.avl", "test-a.csv"));
+    fs.writeFileSync(path.join(dir, "b.sweep.toml"), sweep("./test.avl", "b.csv"));
+    fs.writeFileSync(path.join(dir, "c.sweep.toml"), sweep("other.avl", "c.csv"));
+    const before = files();
+    type Item = vscode.QuickPickItem & { sweep: unknown };
+    const { showInputBox, showQuickPick } = vscode.window;
+    let shown: string[] = [];
+    /** The command for the copy `name` with the sweep files that `pick` gives of those shown. */
+    const duplicate = async (name: string, pick: (items: readonly Item[]) => Item[] | undefined) => {
+      Object.assign(vscode.window, {
+        showInputBox: () => Promise.resolve(name),
+        showQuickPick: (items: readonly Item[], options: vscode.QuickPickOptions) => {
+          assert.strictEqual(options.canPickMany, true);
+          shown = items.map((i) => `${i.label}, ${i.description}, ${i.picked === true}`);
+          return Promise.resolve(pick(items));
+        },
+      });
+      try {
+        return await vscode.commands.executeCommand<vscode.Uri | undefined>("volar.duplicateModel", avl);
+      } finally {
+        Object.assign(vscode.window, { showInputBox, showQuickPick });
+      }
+    };
+    // Cancel at the second question writes nothing either.
+    assert.strictEqual(await duplicate("wing", () => undefined), undefined);
+    assert.deepStrictEqual(files(), before);
+    assert.deepStrictEqual(shown, [
+      "b.sweep.toml, copied as b-wing.sweep.toml, false",
+      "test-a.sweep.toml, copied as wing-a.sweep.toml, false",
+    ]);
+    assert.ok((await duplicate("none", () => [])) !== undefined);
+    const none = [...before, "none.avl", "none.polars", "none.run"].sort();
+    assert.deepStrictEqual(files(), none);
+
+    assert.ok((await duplicate("wing", (items) => [...items])) !== undefined);
+    const own = ["b-wing.sweep.toml", "wing-a.sweep.toml", "wing.avl", "wing.polars", "wing.run"];
+    assert.deepStrictEqual(files(), [...none, ...own].sort());
+    assert.strictEqual(read("b-wing.sweep.toml"), sweep("./wing.avl", "b-wing.csv"));
+    assert.strictEqual(read("wing-a.sweep.toml"), sweep("wing.avl", "wing-a.csv"));
+    assert.strictEqual(read("test-a.sweep.toml"), sweep("test.avl", "test-a.csv"));
+    const program = path.join(
+      path.dirname(api?.serverPath ?? ""),
+      process.platform === "win32" ? "volar.exe" : "volar",
+    );
+    if (api?.serverPath !== undefined && fs.existsSync(program)) {
+      for (const name of ["test-a", "wing-a"]) {
+        cp.execFileSync(program, ["sweep", "-q", path.join(dir, `${name}.sweep.toml`)]);
+      }
+      assert.strictEqual(read("wing-a.csv"), read("test-a.csv"));
+    }
   });
 });

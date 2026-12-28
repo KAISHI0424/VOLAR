@@ -3,6 +3,7 @@
 
 import * as path from "node:path";
 
+import { sweepNames, sweepRenames } from "../tree/sweeps";
 import { COMPANIONS, companionPath, samePath } from "./autorun";
 
 /** A copy to make, of whole paths. */
@@ -64,4 +65,41 @@ export function proposedName(avl: string, names: readonly string[], windows: boo
       return name;
     }
   }
+}
+
+/**
+ * T3517: the copy of the sweep file `file`, which holds `text`, for the copied
+ * model `copies` (the model first): beside it, with the copies' names in its
+ * `[sweep]` table and a CSV of its own. A name that starts with the model's
+ * starts with the copy's (`bd-span` is `bd-2-span`), another one gets it
+ * behind (`span-bd-2`), and a number where `taken` says that it is there.
+ */
+export function sweepCopy(
+  file: string,
+  text: string,
+  copies: readonly Copy[],
+  taken: (file: string) => boolean,
+  windows: boolean,
+): Copy & { readonly text: string } {
+  const p = windows ? path.win32 : path.posix;
+  const [old, stem] = [copies[0].from, copies[0].to].map((f) => p.basename(companionPath(f, "run"), ".run"));
+  const copied = (whole: string): string => {
+    const name = p.basename(whole);
+    const own = samePath(name.slice(0, old.length), old, windows) && !/^[\p{L}\p{N}]/u.test(name.slice(old.length));
+    const head = name.split(".")[0];
+    const next = own ? stem + head.slice(old.length) : `${head}-${stem}`;
+    for (let n = 1; ; n += 1) {
+      const to = whole.slice(0, whole.length - name.length) + next + (n === 1 ? "" : `-${n}`) + name.slice(head.length);
+      if (!taken(p.resolve(p.dirname(file), to))) {
+        return to;
+      }
+    }
+  };
+  const edits = [...sweepRenames(file, text, copies, windows), ...sweepNames(text, "output", ["csv"], copied)];
+  // No line has two of them.
+  const lines = text.split("\n");
+  for (const { line, from, to, text: name } of edits) {
+    lines[line] = lines[line].slice(0, from) + name + lines[line].slice(to);
+  }
+  return { from: file, to: copied(file), text: lines.join("\n") };
 }
