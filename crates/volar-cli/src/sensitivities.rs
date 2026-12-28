@@ -248,5 +248,11 @@ pub fn table_json(path: &Path, table: &Table) -> Value {
             row
         })
         .collect();
-    json!({"case": case, "columns": table.columns, "fast": table.fast, "paths": paths})
+    let mut all =
+        json!({"case": case, "columns": table.columns, "fast": table.fast, "paths": paths});
+    // T3423: what the note on stderr says without `--json`.
+    if let Some(m) = mesh_decides(table) {
+        all["mesh_decides"] = json!({"numbers": m.numbers, "signs": m.signs, "apart": m.apart});
+    }
+    all
 }

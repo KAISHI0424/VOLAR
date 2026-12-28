@@ -851,7 +851,16 @@ class _PathSensitivity(_DoubledKey):
     relative_error: Optional[float]
     error: Optional[str]
 
-class _Sensitivities(TypedDict):
+class _MeshDecides(TypedDict):
+    numbers: int
+    signs: int
+    apart: int
+
+class _MeshDecidesKey(TypedDict, total=False):
+    # Only with doubled=True and a path solved at both counts.
+    mesh_decides: _MeshDecides
+
+class _Sensitivities(_MeshDecidesKey):
     case: int
     columns: list[str]
     fast: bool

@@ -1245,7 +1245,10 @@ largest bound as a fraction of its output, which `--tol` limits) and
 `null` in the other three, and the exit code is 1 with nothing on standard
 error. With `--doubled` (T3398) each path also has `doubled`, an object with
 the same path's `step`, `derivatives`, `bounds`, `relative_error` and `error`
-at twice the model's vortex counts.
+at twice the model's vortex counts, and `mesh_decides` (T3423) counts what
+changed: of `numbers` derivatives that both counts gave, `signs` have another
+sign and `apart` more differ by over a tenth of the larger one (one within its
+own bound counts as 0). Without a path solved at both, the key is not there.
 
 ## `volar sweep FILE --rerun-failed <file.csv> --json` (T1792)
 

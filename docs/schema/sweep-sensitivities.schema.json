@@ -155,6 +155,33 @@
         "additionalProperties": false
       },
       "minItems": 1
+    },
+    "mesh_decides": {
+      "type": "object",
+      "description": "How much of the numbers the mesh decides (T3423): those of all paths, with `--doubled` and at least one path solved at both vortex counts. A number within its own bound counts as 0.",
+      "properties": {
+        "numbers": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The derivatives that both counts gave."
+        },
+        "signs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Those with another sign at twice the counts."
+        },
+        "apart": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The others that differ by over a tenth of the larger one."
+        }
+      },
+      "required": [
+        "numbers",
+        "signs",
+        "apart"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

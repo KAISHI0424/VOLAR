@@ -408,7 +408,9 @@ list, `"all"`, or `"shape"` for those that change the airplane's shape),
 each derivative with an error bound (docs/sweep.md, "Sensitivities"). `tol`, `columns`, `sort` and `top` are the options of
 those names, and `fast=False` is `--exact`. `doubled=True` adds to each path
 `doubled`, the same numbers at twice the model's vortex counts: where the two
-differ much, they are the mesh's more than the airplane's.
+differ much, they are the mesh's more than the airplane's, and `mesh_decides`
+counts them (of `numbers`, `signs` change sign, `apart` more move by over a
+tenth).
 For example, the plane sample's short period with its MIL-F-8785C level:
 
 ```python

@@ -780,6 +780,14 @@ fn the_mesh_decides_note() {
     assert!(run(&[]).1.is_empty());
     let out = volar(&d, &[&args[..], &["--doubled", "--json"]].concat());
     assert!(out.status.success() && out.stderr.is_empty());
+    // T3423: the JSON has the counts, whose numbers the CSV's are.
+    let json = |out: &[u8]| -> serde_json::Value { serde_json::from_slice(out).unwrap() };
+    assert_eq!(
+        json(&out.stdout)["mesh_decides"],
+        serde_json::json!({"numbers": numbers, "signs": signs, "apart": apart})
+    );
+    let out = volar(&d, &[&args[..], &["--json"]].concat());
+    assert!(json(&out.stdout).get("mesh_decides").is_none());
     let _ = std::fs::remove_dir_all(&d);
 }
 

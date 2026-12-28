@@ -4737,6 +4737,19 @@ def test_sensitivities_at_twice_the_vortex_counts(tmp_path):
             assert a == b
             assert set(finer["derivatives"]) == set(both["columns"])
             assert finer["derivatives"] != a["derivatives"] and finer["error"] is None
+        # T3423: the counts of the program's note, in the program's words.
+        found = both["mesh_decides"]
+        assert set(found) == {"numbers", "signs", "apart"} and "mesh_decides" not in own
+        r = subprocess.run(
+            [VOLAR, "sweep", str(sweep), "--sensitivities", ",".join(paths), "--doubled", *args],
+            capture_output=True, text=True, check=True,
+        )
+        (note,) = [t for t in r.stderr.splitlines() if t.startswith("volar sweep: note: at twice")]
+        counts = [int(n) for n in re.findall("[0-9]+", note)]
+        if found["signs"] + found["apart"] == 0:
+            assert counts == ([] if found["numbers"] == 1 else [found["numbers"]]), note
+        else:
+            assert counts == [found["signs"], found["numbers"], found["apart"]], note
     # Too many vortices along the chord to double: the program's message.
     model = tmp_path / "w.avl"
     model.write_text(
@@ -4802,7 +4815,8 @@ def test_sensitivities_stubs_follow_the_schema(tmp_path):
     row = schema["properties"]["paths"]["items"]
     finer = row["properties"]["doubled"]
     for part, name, more in [
-        (schema, "_Sensitivities", set()),
+        (schema, "_Sensitivities", {"mesh_decides"}),
+        (schema["properties"]["mesh_decides"], "_MeshDecides", set()),
         (row, "_PathSensitivity", {"doubled"}),
         (finer, "_DoubledSensitivity", set()),
     ]:

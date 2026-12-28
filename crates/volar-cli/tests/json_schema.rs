@@ -357,6 +357,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "apparent",
             "no_apparent_mass",
             "force_options",
+            "mesh_decides",
         ];
         if !optional.contains(&k.as_str()) {
             assert!(e.is_some(), "{what}: without {k} still valid");
@@ -6167,6 +6168,8 @@ fn sweep_sensitivities_output() {
         let v: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(check_against(&v, &s), None, "{file}");
         assert_mutations_fail(&v, &s, file);
+        let decides = &s["properties"]["mesh_decides"];
+        assert_mutations_fail(&v["mesh_decides"], decides, file);
         let part = &s["properties"]["paths"]["items"]["properties"]["doubled"];
         let csv = String::from_utf8(volar(&args).stdout).unwrap();
         let rows = v["paths"].as_array().unwrap();

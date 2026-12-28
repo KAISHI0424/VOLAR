@@ -2880,7 +2880,9 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Paths {
 /// round-off; without `fast` the file's own key counts); the dict's `fast`
 /// says which. `doubled=True` adds to each path `doubled`, its numbers at
 /// twice the model's vortex counts: where the two differ much, they are the
-/// mesh's more than the airplane's. Raises ValueError when the file, a path or
+/// mesh's more than the airplane's. The dict's `mesh_decides` then counts
+/// them: of `numbers`, `signs` have another sign at twice the counts and
+/// `apart` more differ by over a tenth. Raises ValueError when the file, a path or
 /// an output's name is refused (the message `volar sweep` prints).
 #[pyfunction]
 #[pyo3(signature = (path, paths, *, tol = None, columns = None, sort = None, top = None, fast = None, doubled = false))]

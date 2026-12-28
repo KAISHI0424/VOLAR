@@ -88,6 +88,9 @@ def main(folder: pathlib.Path) -> None:
     finer = volar.sensitivities(sweep_file, "Sref", doubled=True)["paths"][0].get("doubled")
     if finer is not None and finer["derivatives"] is not None:
         print(finer["step"], finer["derivatives"]["CL"], finer["error"])
+    counts = volar.sensitivities(sweep_file, "Sref", doubled=True).get("mesh_decides")
+    if counts is not None:
+        print(counts["signs"] + counts["apart"], counts["numbers"])
     for dim in strongest["paths"]:
         if dim["derivatives"] is not None:
             slope: Optional[float] = dim["derivatives"]["CD"]
