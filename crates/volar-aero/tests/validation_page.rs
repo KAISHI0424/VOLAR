@@ -172,6 +172,54 @@ fn a_computed_case_has_three_meshes() {
     assert!(r.meshes.is_empty());
 }
 
+/// T3435: the swept wing by its vortices along the chord: up to eight of them
+/// move the neutral point aft, by less each time, and leave the gap to the
+/// tunnel's. Its own count gives its own numbers.
+#[test]
+fn the_swept_wing_by_its_chordwise_vortices() {
+    let dir = workspace_root().join("reference/theory/validation");
+    let r = run_case(&dir.join("swept-46.toml")).unwrap();
+    let counts: Vec<usize> = r.chordwise.iter().map(|m| m.0).collect();
+    assert_eq!(counts, [1, 2, 4, 8, 16]);
+    let k = r.outcomes.iter().position(|o| o.quantity == "Xnp").unwrap();
+    for (o, v) in r.outcomes.iter().zip(&r.chordwise[3].1) {
+        assert_eq!(v.to_bits(), o.avl_mode.to_bits(), "{}", o.quantity);
+    }
+    // Of the mean chord, behind its leading edge.
+    let of_chord = |x: f64| (x - 0.772_526) / 0.765_625;
+    let xnp: Vec<f64> = r.chordwise.iter().map(|m| of_chord(m.1[k])).collect();
+    let steps: Vec<f64> = xnp.windows(2).map(|w| w[1] - w[0]).collect();
+    assert!(steps[..3].iter().all(|&s| s > 0.0), "{xnp:?}");
+    assert!(steps[1] < 0.5 * steps[0] && steps[2] < 0.5 * steps[1]);
+    // Past eight it stands still: the mesh explains none of the 2.5 % of the
+    // chord to the measured 27 %. One vortex along the chord is 2.6 % ahead of
+    // the report's own one-vortex theory (26 %).
+    assert!(steps[3].abs() < 2e-4, "{xnp:?}");
+    assert!((xnp[4] - 0.245).abs() < 5e-4, "{xnp:?}");
+    assert!((xnp[0] - 0.234).abs() < 5e-4, "{xnp:?}");
+    // The table is the file's with its count changed by hand.
+    let text = std::fs::read_to_string(dir.join("swept-46.avl")).unwrap();
+    assert_eq!(text.matches("8 1.0 20 -2.0").count(), 1);
+    let file = volar_io::avl::parse_avl(&text.replace("8 1.0 20 -2.0", "2 1.0 20 -2.0")).unwrap();
+    let mesh = Mesh::from_avl(&file, &dir, false).unwrap();
+    let cl = |a: f64| {
+        let point = OperatingPoint {
+            mach: 0.13,
+            ..at(a, &file, &mesh)
+        };
+        let s = solve(&file, &mesh, &point, &[]).unwrap();
+        s.totals.loads.cl
+    };
+    assert_eq!(r.outcomes[0].quantity, "CLa");
+    close(
+        r.chordwise[1].1[0],
+        (cl(2.0) - cl(0.0)) / f64::to_radians(2.0),
+        "CLa",
+    );
+    let r = run_case(&dir.join("elliptic-ar8.toml")).unwrap();
+    assert!(r.chordwise.is_empty());
+}
+
 /// T3431: a computed case that has no half, or no double that AVL would build.
 #[test]
 fn a_computed_case_without_a_mesh() {

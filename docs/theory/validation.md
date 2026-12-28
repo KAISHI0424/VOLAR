@@ -16,7 +16,7 @@ AVL has no validation set; its `ST` command gives `CLa`, `Cma` and `Xnp` from th
 
 ## In VOLAR
 
-`volar_io::validation::parse_case` reads a case file; `volar_aero::validation::{run_case, run_all, page}` solves the cases and writes this page. "AVL mode" is the default solve; "improved mode" adds the improved models that a case's `options` name (T1600): `alpha_dot` (the wake's lag, `volar_aero::lag::alpha_dot_derivatives`) and `body_velocity` (the bodies' velocity at the wing's vortices, `volar_aero::ForceOptions`). The band is then for the improved mode. A case without options has only AVL mode. A computed case is also solved at half and twice its vortex counts (T3431), which shows how far its numbers still move with the mesh.
+`volar_io::validation::parse_case` reads a case file; `volar_aero::validation::{run_case, run_all, page}` solves the cases and writes this page. "AVL mode" is the default solve; "improved mode" adds the improved models that a case's `options` name (T1600): `alpha_dot` (the wake's lag, `volar_aero::lag::alpha_dot_derivatives`) and `body_velocity` (the bodies' velocity at the wing's vortices, `volar_aero::ForceOptions`). The band is then for the improved mode. A case without options has only AVL mode. A computed case is also solved at half and twice its vortex counts (T3431), which shows how far its numbers still move with the mesh; a case's `chordwise` counts give it again with those numbers of vortices along the chord (T3435).
 
 ## Checks
 
@@ -67,6 +67,16 @@ With a finer mesh (deviations in brackets):
 
 Xnp: source [7].
 
+By the number of vortices along the chord (deviations in brackets):
+
+| Along the chord | CLa | Xnp |
+| --- | --- | --- |
+| 1 | 3.07051 (-0.759 %) | 0.95179 (-2.799 %) |
+| 2 | 3.08365 (-0.335 %) | 0.95780 (-2.186 %) |
+| 4 | 3.08928 (-0.152 %) | 0.95964 (-1.997 %) |
+| 8 | 3.09353 (-0.015 %) | 0.96005 (-1.956 %) |
+| 16 | 3.09502 (+0.033 %) | 0.95993 (-1.967 %) |
+
 ### Warren-12 wing: aspect ratio 2.83, swept 53.5 degrees, taper 1 to 3
 
 `warren-12.toml` (computed, model `warren-12.avl`, alpha 0, 2 deg). Source: [8].
@@ -104,7 +114,7 @@ With a finer mesh (deviations in brackets):
 4. From the report's own numbers: -CLa xcp, Cref being the chord
 5. The report's K = pi A CDi / CL^2, whose inverse is e
 6. W. Letko and W. D. Wolhart, Effect of Sweepback on the Low-Speed Static and Rolling Stability Derivatives of Thin Tapered Wings of Aspect Ratio 4, NACA RM L9F14, 1949 (NTRS 19930085889, public), figure 2 and the section Straight-Flow Characteristics: NACA 65A006 section, Mach 0.13, Reynolds number 720000; the wing alone has a lift slope of 0.054 per degree near zero lift (the report's theory: 0.052)
-7. The same report, conclusion 2: the aerodynamic center at 27.0 percent of the mean aerodynamic chord, with the fuselage, which the report says has almost no effect on this wing's
+7. The same report, conclusion 2: the aerodynamic center at 27.0 percent of the mean aerodynamic chord, with the fuselage, which the report says has almost no effect on this wing's; its theory (Weissinger, one vortex along the chord) gives 26 percent, 0.9716 ft
 8. G. R. Hough, Lattice Arrangements for Rapid Convergence, in Vortex-Lattice Utilization, NASA SP-405, 1976 (NTRS 19760021093, public use permitted), section Swept Tapered Planforms: tip edges at x 1.27614 and 1.60947, y 0.94281; estimated converged values CLa 2.74, xcp 0.751 and K 1.008
 9. From the report's own numbers: -CLa xcp / Cref with Cref = (1 + 0.33333) / 2 root chords
 10. The report's K = pi A CDi / CL^2, whose inverse is e

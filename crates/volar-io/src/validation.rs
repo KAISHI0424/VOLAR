@@ -10,6 +10,7 @@
 //! source = "..."                  # required
 //! alpha = [0, 2]                  # degrees; at least two angles
 //! options = ["alpha_dot"]         # optional: VOLAR's improved models (T1600)
+//! chordwise = [1, 2, 4]           # optional: vortices along the chord to compare (T3435)
 //!
 //! [[expect]]
 //! quantity = "CLa"                # "CLa", "Cma", "e", "Xnp" or "Cmq+Cmad"
@@ -18,6 +19,7 @@
 //! source = "..."                  # optional, the value's own source
 //! ```
 
+use crate::avl::CHORD_VORTEX_LIMIT;
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
@@ -65,6 +67,9 @@ pub struct ValidationCase {
     pub alpha: Vec<f64>,
     /// The improved models of the page's second column, in file order (T1600).
     pub options: Vec<Improvement>,
+    /// Counts of vortices along the chord of every surface, at which the page
+    /// gives the quantities again, in file order (T3435).
+    pub chordwise: Vec<i32>,
     /// The checked quantities, in file order.
     pub expect: Vec<Expect>,
 }
@@ -203,6 +208,28 @@ fn improvements(cx: &Ctx<'_>, v: &Spanned<DeValue<'_>>) -> Result<Vec<Improvemen
     Ok(out)
 }
 
+/// The `chordwise` list `v`: rising counts that a surface may have.
+fn counts(cx: &Ctx<'_>, v: &Spanned<DeValue<'_>>) -> Result<Vec<i32>, CaseError> {
+    let DeValue::Array(list) = v.get_ref() else {
+        return cx.err(v.span().start, "`chordwise` must be a list of numbers");
+    };
+    let mut out: Vec<i32> = Vec::new();
+    for x in list {
+        let n = cx.number("chordwise", x)?;
+        if n.fract() != 0.0 || !(1.0..=f64::from(CHORD_VORTEX_LIMIT)).contains(&n) {
+            let message =
+                format!("`chordwise` must be whole numbers from 1 to {CHORD_VORTEX_LIMIT}");
+            return cx.err(x.span().start, message);
+        }
+        let n = n as i32;
+        if out.last().is_some_and(|&last| last >= n) {
+            return cx.err(x.span().start, "`chordwise` must rise");
+        }
+        out.push(n);
+    }
+    Ok(out)
+}
+
 /// Parses a validation case file.
 ///
 /// # Errors
@@ -228,8 +255,16 @@ pub fn parse_case(text: &str) -> Result<ValidationCase, CaseError> {
         return cx.err(*at, "`case` must be a table");
     };
     let (mut name, mut model, mut kind, mut source, mut alpha) = (None, None, None, None, None);
-    let mut options = Vec::new();
-    let known = ["name", "model", "kind", "source", "alpha", "options"];
+    let (mut options, mut chordwise) = (Vec::new(), Vec::new());
+    let known = [
+        "name",
+        "model",
+        "kind",
+        "source",
+        "alpha",
+        "options",
+        "chordwise",
+    ];
     for (k, v, _) in cx.entries(ct, "[case]", &known)? {
         match k {
             "name" => name = Some(cx.string(k, v)?),
@@ -249,6 +284,7 @@ pub fn parse_case(text: &str) -> Result<ValidationCase, CaseError> {
                 });
             }
             "options" => options = improvements(&cx, v)?,
+            "chordwise" => chordwise = counts(&cx, v)?,
             _ => {
                 let DeValue::Array(a) = v.get_ref() else {
                     return cx.err(v.span().start, "`alpha` must be a list of numbers");
@@ -338,6 +374,7 @@ pub fn parse_case(text: &str) -> Result<ValidationCase, CaseError> {
         source,
         alpha,
         options,
+        chordwise,
         expect,
     })
 }

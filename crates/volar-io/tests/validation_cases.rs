@@ -217,6 +217,38 @@ fn options() {
     );
 }
 
+/// T3435: the counts of vortices along the chord, and each refusal.
+#[test]
+fn chordwise() {
+    let with = |list: &str| {
+        GOOD.replace(
+            "alpha = [0, 4]\n",
+            &format!("chordwise = {list}\nalpha = [0, 4]\n"),
+        )
+    };
+    assert_eq!(parse_case(GOOD).unwrap().chordwise, []);
+    for (list, counts) in [
+        ("[]", vec![]),
+        ("[3]", vec![3]),
+        ("[1, 2, 40]", vec![1, 2, 40]),
+    ] {
+        assert_eq!(parse_case(&with(list)).unwrap().chordwise, counts, "{list}");
+    }
+    let whole = "`chordwise` must be whole numbers from 1 to 50";
+    for (list, line, message) in [
+        ("4", 6, "`chordwise` must be a list of numbers"),
+        ("[1, \"a\"]", 6, "`chordwise` must be a finite number"),
+        ("[0, 1]", 6, whole),
+        ("[-2]", 6, whole),
+        ("[1.5]", 6, whole),
+        ("[1,\n  51]", 7, whole),
+        ("[1,\n  4,\n  4]", 8, "`chordwise` must rise"),
+        ("[4, 2]", 6, "`chordwise` must rise"),
+    ] {
+        assert_eq!(err(&with(list)), e(line, message), "{list}");
+    }
+}
+
 #[test]
 fn refusals() {
     assert_eq!(err("x = 1\n"), e(1, "unknown key `x` in the file"));
