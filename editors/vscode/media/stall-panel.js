@@ -38,6 +38,8 @@ const [heading, note, plot, angles] = ["heading", "note", "plot", "angles"].map(
 const lower = element("lower");
 /** T3451: the control that holds the pitching moment at zero in a second curve ("" none). */
 const holder = element("held");
+/** T3481: its stops in degrees; an empty box is none, and the program takes both or neither. */
+const stops = [element("least"), element("most")];
 /** T3456: the center of gravity's x ("" the run case's). */
 const cg = element("cg");
 
@@ -70,6 +72,7 @@ const again = () =>
     damping: damped(),
     autorotation: spun(),
     cmZero: holder.value,
+    stops: stops.map((box) => box.value),
     cg: cg.value,
     extendPolars: extend.checked,
   });
@@ -77,7 +80,10 @@ add("options", "again", "Run again", "Solve the angles again, after an edit", ag
 angles.addEventListener("change", again);
 cg.addEventListener("change", again);
 extend.addEventListener("change", again);
+stops.forEach((box) => box.addEventListener("change", again));
 holder.addEventListener("change", () => {
+  // Another control has stops of its own.
+  stops.forEach((box) => (box.value = ""));
   // The lower plot goes with the curve whose deflections it draws.
   if (roll.startsWith("trim(")) {
     roll = holder.value === "" ? "" : trimName(holder.value);
@@ -92,6 +98,8 @@ function chooseHolder() {
   holder.replaceChildren(
     ...["", ...names].map((name) => new Option(name === "" ? "nothing" : name, name, false, name === control)),
   );
+  element("stops").hidden = control === "";
+  stops.forEach((box, k) => (box.value = message?.held?.stops?.[k] ?? ""));
 }
 /** T3451: what the program says of the curve in trim alone, by its control. */
 function heldLines(plain) {
@@ -250,6 +258,9 @@ function draw() {
     damping: damped(),
     autorotation: spun(),
     cmZero: holder.value,
+    stops: stops.map((box) => box.value),
+    stopLines: Math.max(0, plot.querySelectorAll("path.stop").length - 1),
+    within: texts(".stops-text").join(""),
     cg: cg.value,
     extendPolars: extend.checked,
     madeUp: plot.querySelectorAll("path.stall.made-up[d], path.held.made-up[d]").length > 0,

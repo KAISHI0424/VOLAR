@@ -750,6 +750,76 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   assert.ok(!s.rolls(s.stallCurve(result())).includes(right));
 });
 
+test("T3481: the control's stops as lines in the plot of its deflections, and a ring where they take some of its lift", async () => {
+  const s = await media("stall.js");
+  const [plain, held] = [result(), read("stall-held-stops.json") as ReturnType<typeof inTrim> & { stops: object }];
+  const roll = "trim(elevator)";
+  const lines = (svg: string) => [...svg.matchAll(/<path class="stop" d="M [^ ]+ ([^ ]+) H/g)].map((m) => Number(m[1]));
+  const texts = (svg: string, cls: string) =>
+    [...svg.matchAll(new RegExp(`class="${cls}"[^>]*>([^<]*)</text>`, "g"))].map((m) => m[1]);
+  const rings = (svg: string) =>
+    [...svg.matchAll(/<circle class="peak" cx="([^"]+)" cy="([^"]+)"/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  const curve = s.stallCurve(plain, held);
+  // At 5 degrees it is turned by 7.8, at the largest lift of all, 10 degrees, by 0.4.
+  const least = { CL: held.points[1].CL, alpha: 5 };
+  assert.deepStrictEqual(curve.held.stops, { min: 5, max: 15, peak: least });
+  for (const width of [320, 480, 720, 1200]) {
+    const size = { width, height: 500 };
+    const drawn = s.stallSvg(curve, size, undefined, roll);
+    const svg = drawn.svg as string;
+    const { box, y } = drawn.areas[1];
+    const at = (deg: number) => box.bottom - ((deg - y.min) / (y.max - y.min)) * (box.bottom - box.top);
+    assert.strictEqual(lines(svg).length, 2);
+    [5, 15].forEach((deg, k) => near(lines(svg)[k] as number, at(deg), 0.006, `${width}: ${deg}`));
+    assert.ok(texts(svg, "name").includes("its stops at 5 and 15 deg"));
+    const [said] = texts(svg, "stops-text");
+    const words = `CL ${least.CL?.toPrecision(4)} at 5 deg`;
+    assert.ok(
+      said === `within the stops: largest ${words}` || (width < 720 && said === `stops: ${words}`),
+      `${width}: ${said}`,
+    );
+    // Its ring is about the curve's own state there.
+    const state = (drawn.points as { held?: boolean; state: number; x: number; y: number }[]).find(
+      (p) => p.held === true && p.state === 1,
+    );
+    const ring = rings(svg).at(-1) as [number, number];
+    assert.strictEqual(rings(svg).length, 3);
+    near(ring[0], state?.x ?? Number.NaN, 0.006, "ring x");
+    near(ring[1], state?.y ?? Number.NaN, 0.006, "ring y");
+    // Without the lower plot, or with another one, only the ring; without stops neither.
+    for (const other of [null, "Cm"]) {
+      const { svg } = s.stallSvg(curve, size, undefined, other);
+      assert.deepStrictEqual([lines(svg).length, rings(svg).length], [0, 3]);
+    }
+    const free = s.stallSvg(s.stallCurve(plain, inTrim()), size, undefined, roll).svg;
+    assert.deepStrictEqual([lines(free).length, rings(free).length, texts(free, "stops-text")], [0, 2, []]);
+    assert.ok(!free.includes('class="stop"'));
+  }
+  // A plot too low for all the labels leaves out that of the stops, not its ring.
+  const low = s.stallSvg(curve, { width: 380, height: 260 }, undefined, roll).svg;
+  assert.deepStrictEqual([texts(low, "stops-text"), rings(low).length], [[], 3]);
+  assert.strictEqual(texts(low, "held-text").length, 1);
+  // Stops that leave the largest lift have no ring of their own, and none without a state between them;
+  // the axis holds them, unless typed limits don't.
+  const given = (stops: object) => s.stallCurve(plain, { ...held, stops });
+  const wide = given({ min: -40, max: 60, CLmax: held.CLmax, from: 0, to: 20 });
+  const none = given({ min: 40, max: 50, CLmax: null, from: null, to: null });
+  for (const [c, low, high] of [
+    [wide, -40, 60],
+    [none, -20, 50],
+  ]) {
+    const { svg } = s.stallSvg(c, SIZE, undefined, roll);
+    assert.deepStrictEqual([lines(svg).length, rings(svg).length], [2, 2]);
+    const axis = s.rollAxis(c, roll);
+    assert.ok(axis.min <= low && axis.max >= high, JSON.stringify(axis));
+  }
+  const axes = { ...s.stallAxes(curve), roll: { min: -20, max: 10, step: 5 } };
+  assert.strictEqual(lines(s.stallSvg(curve, SIZE, axes, roll).svg).length, 1);
+  // The saved picture has their look too.
+  const file = s.stallFile(curve, SIZE, undefined, { heading: "test", notes: [], roll }, { orange: "#654321" });
+  assert.match(file, /\.stop \{ fill: none; stroke: #654321;/);
+});
+
 test("T3451: the curve held in trim, its deflections under it, and both largest lifts named, in wide and narrow panels", async () => {
   const s = await media("stall.js");
   const [plain, trimmed] = [result(), inTrim()];

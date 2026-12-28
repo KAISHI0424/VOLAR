@@ -198,6 +198,19 @@ fn the_curve_is_volar_stall_json() {
         m.cli(&[alphas, "--cm-zero=elevator"]).0
     );
     assert!(got["result"]["points"][1]["trim"].is_number(), "{got}");
+    // T3481: with its stops, and ones that are none.
+    let got = held(&mut s, "elevator=-25:15");
+    let want = m.cli(&[alphas, "--cm-zero=elevator=-25:15"]);
+    assert_eq!(named(got["result"].clone()), want.0);
+    assert_eq!(got["result"]["stops"]["min"], json!(-25.0));
+    assert_eq!(got["error"], json!(want.1));
+    let got = held(&mut s, "elevator=up:15");
+    assert_eq!((&got["ok"], &got["result"]), (&json!(false), &Value::Null));
+    let error = got["error"].as_str().unwrap();
+    assert!(
+        error.contains("--cm-zero elevator=up:15: the stops must be MIN:MAX"),
+        "{error}"
+    );
     let got = held(&mut s, "elevatr");
     assert_eq!((&got["ok"], &got["result"]), (&json!(false), &Value::Null));
     let error = got["error"].as_str().unwrap();
@@ -399,6 +412,9 @@ fn the_plots_input_is_what_volar_gives() {
     // T3451: the same angles with the elevator holding the moment.
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--cm-zero=elevator"]).0);
     kept(got, "test", "stall-held.json", 5);
+    // T3481: with stops that take some of that lift.
+    let got = rounded(m.cli(&["--alpha", "0:20:5", "--cm-zero=elevator=5:15"]).0);
+    kept(got, "test", "stall-held-stops.json", 5);
     // T3457: both at 21 angles, for the picture in the extension's guide.
     let fine = |more: &str| rounded(m.cli(&["--alpha", "0:20:21", more]).0);
     kept(fine("--damping"), "test", "stall-fine.json", 21);

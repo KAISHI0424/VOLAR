@@ -215,15 +215,41 @@ suite("Stall curve panel", () => {
       (await deflections).rolls,
       trim.trimmed.map(([alpha, , deg]) => [alpha, deg]),
     );
+    // T3481: its stops, as lines in that plot and in the program's words; one alone is none.
+    assert.deepStrictEqual([trim.stops, trim.stopLines, trim.within], [["", ""], 0, ""]);
+    const alone1 = drawn("one stop typed", (d) => d.stops[0] === "4" && d.trimmed.length > 0);
+    panel.type("least", " 4 ");
+    const one = await alone1;
+    assert.deepStrictEqual([one.stops, one.stopLines, one.note], [["4", ""], 0, trim.note]);
+    const both2 = drawn("both stops", (d) => d.stopLines === 2);
+    panel.type("most", "20");
+    const kept = await both2;
+    assert.deepStrictEqual([kept.stops, kept.trimmed], [["4", "20"], trim.trimmed]);
+    assert.match(
+      kept.note,
+      /elevator stays within its stops at 4 and 20 deg .*; the largest CL that it holds there is/,
+    );
+    const inside = trim.trimmed.filter(([, , deg]) => deg >= 4 && deg <= 20);
+    const best = inside.reduce((a, b) => (b[1] > a[1] ? b : a));
+    assert.ok(inside.length < trim.trimmed.length && kept.within.endsWith(`at ${best[0]} deg`), kept.within);
+    const refusal = drawn("stops that are none", (d) => d.stops[1] === "up");
+    panel.type("most", "up");
+    const bad = await refusal;
+    assert.match(bad.note, /^elevator holding Cm at 0: --cm-zero elevator=4:up: the stops must be MIN:MAX/m);
+    assert.deepStrictEqual([bad.trimmed, bad.states], [[], both.states]);
+    const again = drawn("both stops again", (d) => d.stopLines === 2 && d.trimmed.length > 0);
+    panel.type("most", "20");
+    await again;
     // A page restored after a reload tells the panel of it: the next curve has it again.
     panel["shown"] = undefined;
     panel["cmZero"] = "";
+    panel["stops"] = ["", ""];
     const limited = drawn("the page's own word", (d) => d.limits.x === "0 12 4");
     panel.type("x", "0 12 4");
     await limited;
     const restored = drawn("both curves again", (d) => d.trimmed.length > 0);
     await panel.resolve();
-    assert.deepStrictEqual((await restored).trimmed, trim.trimmed);
+    assert.deepStrictEqual([(await restored).trimmed, (await restored).stops], [trim.trimmed, ["4", "20"]]);
     // T3456: a forward center of gravity takes a part of that lift, and an empty box is the run case's.
     const forward = drawn("the forward place", (d) => d.cg === "0.2");
     panel.type("cg", " 0.2 ");
@@ -243,8 +269,8 @@ suite("Stall curve panel", () => {
     const nothing = drawn("one curve again", (d) => d.trimmed.length === 0 && d.cmZero === "");
     panel.type("x", "auto");
     panel.type("held", "");
-    const { roll: under, note: words } = await nothing;
-    assert.deepStrictEqual([under, words.includes("holding Cm")], ["", false]);
+    const { roll: under, note: words, stops } = await nothing;
+    assert.deepStrictEqual([under, words.includes("holding Cm"), stops], ["", false, ["", ""]]);
 
     // T3466: the polars carried on past their ends, the part of the curve there dashed.
     const deep = drawn("the polars carried on", (d) => d.extendPolars && d.alphas === "0:24:7" && d.states.length > 0);

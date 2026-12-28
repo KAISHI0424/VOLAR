@@ -510,8 +510,10 @@ point: where it rises with alpha past stall, the airplane pitches up.
 turned at each angle until the pitching moment is zero, as `volar stall
 --cm-zero` works it out. That is the lift the airplane can hold in steady flight,
 and its largest value has a label of its own. **under it** then has the control's
-deflections too, to compare with its stops. **center of gravity x** moves the
-point that the moment is about: the foremost loading gives the least lift.
+deflections too. Type its **stops** in degrees, `-25` to `15`, and they are lines
+in that plot, with a ring at the largest lift that it holds between them where
+they take some of it. **center of gravity x** moves the point that the moment is
+about: the foremost loading gives the least lift.
 
 **carry the polars on** goes past the last angle of polars that end past stall,
 to a flat plate's lift and drag at 90 degrees, as `volar stall --extend-polars`
