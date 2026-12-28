@@ -2106,6 +2106,7 @@ def stall_polar(
     damping: Literal[False] = False,
     autorotation: Literal[False] = False,
     cm_zero: None = None,
+    cg: Optional[float] = None,
 ) -> _StallPolar: ...
 @overload
 def stall_polar(
@@ -2124,6 +2125,7 @@ def stall_polar(
     damping: bool,
     autorotation: bool = False,
     cm_zero: Optional[str] = None,
+    cg: Optional[float] = None,
 ) -> dict[str, Any]: ...
 @overload
 def stall_polar(
@@ -2142,6 +2144,7 @@ def stall_polar(
     damping: bool = False,
     autorotation: bool,
     cm_zero: Optional[str] = None,
+    cg: Optional[float] = None,
 ) -> dict[str, Any]: ...
 @overload
 def stall_polar(
@@ -2160,6 +2163,7 @@ def stall_polar(
     damping: bool = False,
     autorotation: bool = False,
     cm_zero: str,
+    cg: Optional[float] = None,
 ) -> dict[str, Any]: ...
 # With several deflections of one control: a row for each, under its name.
 @overload
@@ -2177,6 +2181,7 @@ def stall_polar(
     kappa: Optional[float] = None,
     trim_with_polars: bool = False,
     cm_zero: Optional[str] = None,
+    cg: Optional[float] = None,
 ) -> dict[str, Any]: ...
 @overload
 def modes(

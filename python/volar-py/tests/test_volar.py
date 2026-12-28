@@ -7151,6 +7151,42 @@ def test_roll_damping_past_stall(tmp_path, monkeypatch):
     assert "no Cl_d(flap) column" in said[-1] and "Cl_d(flap)" not in got and "Clp" in got
 
 
+def test_stall_with_the_center_of_gravity_moved(tmp_path, monkeypatch):
+    """T3454: `cg=` of `volar.stall_polar`: every cell of `volar stall --cg`'s
+    table, with the moment held and without, also with several deflections of a
+    control; the setup of `prepare` at that reference point gives the same; and
+    a `cg` that is no number is refused."""
+    import numpy as np
+
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    side = {"polars": "stall.polars"}
+    args = ["test.avl", "--alpha=0,8,12", "--polars=stall.polars"]
+    setup = volar.load("test.avl").prepare(1, xyz_ref=(0.2, 0.0, 0.0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for more, option in [({}, []), ({"cm_zero": "elevator"}, ["--cm-zero=elevator"])]:
+            rows, _, _ = stall_csv(*args, *option, "--cg=0.2")
+            got = volar.stall_polar("test.avl", [0, 8, 12], cg=0.2, **side, **more)
+            stays = volar.stall_polar("test.avl", [0, 8, 12], **side, **more)
+            assert list(got) == list(rows[0]) == list(stays)
+            for key in got:
+                if key != "message" and key != "on_branch":
+                    assert got[key].tolist() == [float(r[key]) for r in rows], key
+            if not more:
+                assert np.abs(got["Cm"] - stays["Cm"]).max() > 0.1
+            else:
+                whole = setup.stall([math.radians(a) for a in [0, 8, 12]], **side, **more)
+                assert whole["CL"] == pytest.approx(got["CL"], abs=1e-8)
+                assert got["CL"].max() < stays["CL"].max() - 0.05
+        rows, _, _ = stall_csv(*args, "--cm-zero=elevator", "--cg=0.2", "--control=flap=0,10")
+        flaps = {"controls": {"flap": [0, 10]}, "cm_zero": "elevator"}
+        got = volar.stall_polar("test.avl", [0, 8, 12], cg=0.2, **side, **flaps)
+        assert got["CLmax"].tolist() == [float(r["CLmax"]) for r in rows]
+    with pytest.raises(ValueError, match="^cg"):
+        volar.stall_polar("test.avl", 0, cg=math.nan, **side)
+
+
 def test_stall_with_the_moment_held(tmp_path, monkeypatch):
     """T3450: `cm_zero=` of `volar.stall_polar` and `Prepared.stall`: every cell
     of `volar stall --cm-zero`'s table and the JSON's largest lift, NaN for the

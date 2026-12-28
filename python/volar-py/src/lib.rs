@@ -3129,8 +3129,9 @@ fn strip_polars<'py>(
 /// `p'b/2V_right` and `p'b/2V_left`, and the one from which the roll drives
 /// itself, `from_right` and `from_left`. `cm_zero="elevator"` is `volar stall
 /// --cm-zero elevator`: that control holds `Cm` at zero at every angle, and
-/// `trim(elevator)` is its deflection, NaN without a solution. With a list of deflections for one of `controls`,
-/// the dict has a row per deflection instead, as `volar stall --control
+/// `trim(elevator)` is its deflection, NaN without a solution. `cg=0.2` puts
+/// the center of gravity at that x, in the file's lengths, as `volar stall
+/// --cg` does. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
 /// NAME=A,B,...` prints it: the deflections under the control's name,
 /// `CLmax` and its angle `alpha_CLmax`, the angle `alpha_stall` where stall
 /// starts and the `strip` (from 1) it starts on, how many angles `failed`,
@@ -3140,7 +3141,7 @@ fn strip_polars<'py>(
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, damping = false, autorotation = false, cm_zero = None))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, damping = false, autorotation = false, cm_zero = None, cg = None))]
 fn stall_polar<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -3157,6 +3158,7 @@ fn stall_polar<'py>(
     damping: bool,
     autorotation: bool,
     cm_zero: Option<String>,
+    cg: Option<f64>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::strip_polars::{no_side_file, session, stall_state};
@@ -3166,7 +3168,7 @@ fn stall_polar<'py>(
         .map(|(name, d)| d.list(&name).map(|list| (name, list)))
         .collect::<PyResult<Vec<_>>>()?;
     let designs: Vec<(String, f64)> = designs.unwrap_or_default().into_iter().collect();
-    let numbers = [("mach", mach), ("beta", beta)];
+    let numbers = [("mach", mach), ("beta", beta), ("cg", cg)];
     all_finite(numbers.iter().filter_map(|(n, v)| Some((*n, (*v)?))))?;
     // T3052: the control with several deflections.
     let mut several = controls.iter().filter(|(_, list)| list.len() > 1);
@@ -3239,8 +3241,13 @@ fn stall_polar<'py>(
             names[i]
         )));
     }
-    if let (Some(mach), RunFile::Read { tables, .. }) = (mach, &mut m.case.run) {
-        tables.parval[case - 1][volar_io::run::tables::Parameter::Mach as usize] = mach;
+    if let RunFile::Read { tables, .. } = &mut m.case.run {
+        use volar_io::run::tables::Parameter;
+        for (parameter, value) in [(Parameter::Mach, mach), (Parameter::XCg, cg)] {
+            if let Some(value) = value {
+                tables.parval[case - 1][parameter as usize] = value;
+            }
+        }
     }
     let with = if trim_with_polars {
         side_opens(&side)?;

@@ -27,7 +27,7 @@ def main(folder: pathlib.Path) -> None:
     print(rolling["Clp"], prepared.stall(0.1, polars="stall.polars", damping=True)["Cl_d(aileron)"], past["CDvis"])
     spins = volar.stall_polar("test.avl", [0.0, 25.0], autorotation=True)
     print(spins["p'b/2V_right"], prepared.stall(0.4, polars="stall.polars", autorotation=True)["from_left"])
-    held = volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", cm_zero="elevator")
+    held = volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", cm_zero="elevator", cg=0.2)
     print(held["trim(elevator)"], prepared.stall(0.1, polars="stall.polars", cm_zero="elevator")["CLmax"])
     print(volar.solve("supra.avl", designs={"twist": 1.5})["totals"], volar.grid("supra.avl", {"alpha": [0.0]}, designs={}))
     print(past["CL"].max(), past["stalled"][past["on_branch"]], past["message"][0])
