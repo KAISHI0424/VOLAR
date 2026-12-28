@@ -14,8 +14,8 @@ use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 
 use crate::decamber::{
-    DecamberError, DecamberOptions, Decambered, StateVariable, StripCamber, StripSection, decamber,
-    state_derivative,
+    DecamberError, DecamberOptions, Decambered, StateVariable, StripCamber, StripSection,
+    decamber_tightly, state_derivative,
 };
 use crate::exec::{OperatingPoint, Prepared};
 
@@ -28,6 +28,8 @@ const NO_MOMENT: f64 = 1e-11;
 /// Two rates this close are one: a moment that changes sign between them
 /// jumps.
 const SAME_RATE: f64 = 1e-13;
+/// The strips' residuals are solved to this where they can be.
+const TIGHT: f64 = 1e-13;
 
 /// The rolling moment coefficient of the strips' lift coefficients `cl` about
 /// the stability axis at the angle of attack `alpha` (radians) through
@@ -175,11 +177,6 @@ pub fn autorotation(
 ) -> AutorotationSearch {
     let side = if right { 1.0 } else { -1.0 };
     let bref = file.header.bref_used();
-    let tight = DecamberOptions {
-        tolerance: options.tolerance.min(1e-13),
-        follow: false,
-        ..options
-    };
     let designs = vec![0.0; mesh.n_designs];
     let vinf = crate::vinfab(point.alpha, point.beta).v;
     let push =
@@ -189,11 +186,7 @@ pub fn autorotation(
         let cl0 = prepared.strip_cl0(mesh, &p, &designs);
         let s = camber.matrix(mesh, vinf, p.wrot);
         // Right where a strip's branch ends the residuals may stay above it.
-        let solve = |options| decamber(&cl0, &s, sections, start, options);
-        let follow = options.follow;
-        let strips = solve(tight)
-            .or_else(|_| solve(DecamberOptions { follow, ..tight }))
-            .or_else(|_| solve(options))?;
+        let strips = decamber_tightly(&cl0, &s, sections, start, TIGHT, options)?;
         Ok(Rolling {
             rate,
             push: push(&strips),

@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
+use rayon::prelude::*;
 use serde_json::{Value, json};
 use volar_aero::autorotation::{AutorotationSearch, autorotation};
 use volar_aero::decamber::{DecamberOptions, stall_sweep};
@@ -46,10 +47,15 @@ fn stall(dir: &Path, args: &[&str]) -> (Option<i32>, String, String) {
     (out.status.code(), text(out.stdout), text(out.stderr))
 }
 
-/// [`stall`] with `--json`.
-fn json_of(dir: &Path, args: &[&str]) -> Value {
+/// [`stall`] with `--json`: the output and stderr.
+fn json_and_lines(dir: &Path, args: &[&str]) -> (Value, String) {
     let (_, text, err) = stall(dir, &[args, &["--json"]].concat());
-    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {err}"))
+    let v = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {err}"));
+    (v, err)
+}
+
+fn json_of(dir: &Path, args: &[&str]) -> Value {
+    json_and_lines(dir, args).0
 }
 
 /// The searches at `alphas` (degrees), right and left, with the aileron at
@@ -103,7 +109,7 @@ fn library(alphas: &[f64], aileron: f64) -> Vec<Option<[AutorotationSearch; 2]>>
             )
         }))
     };
-    sweep.points.iter().map(search).collect()
+    sweep.points.par_iter().map(search).collect()
 }
 
 /// The cells of `columns` in every row, by the header's names.
@@ -137,7 +143,8 @@ fn the_rates_are_the_functions() {
         let args = ["wing.avl", "--alpha", &list, &control, "--autorotation"];
         let (code, csv, err) = stall(&wing(), &args);
         assert_eq!(code, Some(0), "{err}");
-        let v = json_of(&wing(), &args);
+        let (v, lines) = json_and_lines(&wing(), &args);
+        assert_eq!(lines, err);
         let want = library(&alphas, aileron.parse().unwrap());
         let mut fastest = (0.0, 0.0);
         for (k, row) in cells(&csv, &COLUMNS).iter().enumerate() {
@@ -294,8 +301,7 @@ fn the_empty_cells() {
 fn the_angle_from_which_every_state_rolls() {
     let of = |alphas: &str| {
         let args = ["wing.avl", "--alpha", alphas, "--autorotation"];
-        let (_, _, err) = stall(&wing(), &args);
-        let v = json_of(&wing(), &args);
+        let (v, err) = json_and_lines(&wing(), &args);
         let said = err
             .lines()
             .find_map(|l| l.split_once(", and at every angle given from alpha "))
@@ -310,14 +316,13 @@ fn the_angle_from_which_every_state_rolls() {
     assert_eq!(of("0,25,28,25"), Some(25.0));
     // The last angle has none: 88 degrees are past the search's reach.
     assert_eq!(of("0,8"), None);
-    let last = json_of(
-        &wing(),
-        &["wing.avl", "--alpha", "0,25,88", "--autorotation"],
-    );
+    let args = ["wing.avl", "--alpha", "0,25,88", "--autorotation"];
+    let (last, err) = json_and_lines(&wing(), &args);
     let end = &last["points"][2]["autorotation"];
     let rate = |side: &str| end[side]["rate"].is_number();
     assert!(!rate("right") && !rate("left"), "{end}");
-    assert_eq!(of("0,25,88"), None);
+    assert_eq!(last["autorotation_from"], Value::Null);
+    assert!(err.contains("keeps rolling") && !err.contains("every angle"));
 }
 
 /// Half an airplane and a table over several deflections are refused.

@@ -341,9 +341,9 @@ pub fn stall_table(
                 ..point.clone()
             };
             let model = (file, mesh);
-            Some([true, false].map(|right| {
-                autorotation(prep, model, &camber, &at, &sections, solution, opts, right)
-            }))
+            let to =
+                |right| autorotation(prep, model, &camber, &at, &sections, solution, opts, right);
+            Some(rayon::join(|| to(true), || to(false)).into())
         });
         states.collect()
     });

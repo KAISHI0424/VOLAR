@@ -526,15 +526,66 @@ fn newton_or_nearest(
     start: &[f64],
     opts: DecamberOptions,
 ) -> Result<(Decambered, bool), DecamberError> {
-    let error = match newton(cl0, s, sections, start, opts) {
-        Err(e @ DecamberError::NotConverged { .. }) if opts.follow => e,
-        found => return found.map(|d| (d, false)),
-    };
+    match newton(cl0, s, sections, start, opts) {
+        Err(e @ DecamberError::NotConverged { .. }) if opts.follow => {
+            let path = crate::decamber_path::nearest(cl0, s, sections, start);
+            let found = beyond_newton(cl0, s, sections, start, opts, path.as_ref(), e)?;
+            Ok((found, true))
+        }
+        found => found.map(|d| (d, false)),
+    }
+}
+
+/// [`decamber`] to `tight` or, where that has no solution, to the looser
+/// `opts.tolerance`: `decamber` with the first, then with the second, each to
+/// the last bit, but the paths of [`DecamberOptions::follow`], which are the
+/// same for both, are followed once.
+pub(crate) fn decamber_tightly(
+    cl0: &[f64],
+    s: &[Vec<f64>],
+    sections: &[Option<StripSection>],
+    start: &[f64],
+    tight: f64,
+    opts: DecamberOptions,
+) -> Result<Decambered, DecamberError> {
+    let mut path = None;
+    let mut last = None;
+    for tolerance in [tight.min(opts.tolerance), opts.tolerance] {
+        let opts = DecamberOptions { tolerance, ..opts };
+        let error = match newton(cl0, s, sections, start, opts) {
+            Err(e @ DecamberError::NotConverged { .. }) => e,
+            found => return found,
+        };
+        if !opts.follow {
+            last = Some(error);
+            continue;
+        }
+        let path =
+            path.get_or_insert_with(|| crate::decamber_path::nearest(cl0, s, sections, start));
+        match beyond_newton(cl0, s, sections, start, opts, path.as_ref(), error) {
+            Err(e) => last = Some(e),
+            found => return found,
+        }
+    }
+    Err(last.expect("two tolerances"))
+}
+
+/// [`decamber`] where Newton's steps stopped with `error` and `path` is what
+/// [`crate::decamber_path::nearest`] found from `start`.
+fn beyond_newton(
+    cl0: &[f64],
+    s: &[Vec<f64>],
+    sections: &[Option<StripSection>],
+    start: &[f64],
+    opts: DecamberOptions,
+    path: Option<&(Vec<f64>, usize)>,
+    error: DecamberError,
+) -> Result<Decambered, DecamberError> {
     let DecamberError::NotConverged { iterations, .. } = error else {
         return Err(error);
     };
     let far = |d: &Decambered| crate::decamber_path::apart(&d.delta, start, cl0);
-    let mut found = on_path(cl0, s, sections, start, opts);
+    let mut found = path.and_then(|path| end_of(cl0, s, sections, path, opts));
     if (found.as_ref()).is_none_or(|d| !far(d).within(FAR, sections))
         && let Some(beside) = around(cl0, s, sections, start, opts)
         && found.as_ref().is_none_or(|d| far(&beside) < far(d))
@@ -543,7 +594,7 @@ fn newton_or_nearest(
     }
     let mut found = found.ok_or(error)?;
     found.iterations += iterations;
-    Ok((found, true))
+    Ok(found)
 }
 
 /// The solution nearest the decambering `from` on the paths from it
@@ -556,9 +607,20 @@ fn on_path(
     from: &[f64],
     opts: DecamberOptions,
 ) -> Option<Decambered> {
-    let (delta, pieces) = crate::decamber_path::nearest(cl0, s, sections, from)?;
-    // The path's solution is one but for round-off.
-    let mut found = newton(cl0, s, sections, &delta, opts).ok()?;
+    let path = crate::decamber_path::nearest(cl0, s, sections, from)?;
+    end_of(cl0, s, sections, &path, opts)
+}
+
+/// The solution that a path's `delta`, after its `pieces`, is but for
+/// round-off.
+fn end_of(
+    cl0: &[f64],
+    s: &[Vec<f64>],
+    sections: &[Option<StripSection>],
+    (delta, pieces): &(Vec<f64>, usize),
+    opts: DecamberOptions,
+) -> Option<Decambered> {
+    let mut found = newton(cl0, s, sections, delta, opts).ok()?;
     found.iterations += pieces;
     Some(found)
 }

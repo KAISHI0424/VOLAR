@@ -22,8 +22,8 @@ const SERVOS: [f64; 4] = [0.003, 0.05, 0.4, 20.0];
 
 #[test]
 fn the_eigenvalues_are_the_zeros_of_the_determinant() {
-    let (mut seen, mut still, mut worst) = (0, 0, 0.0_f64);
-    each_loop(|name, system, at, k| {
+    let [seen, still] = each_loop(|name, system, at, k| {
+        let (mut seen, mut still) = (0, 0);
         for servo in SERVOS {
             for t in [f64::INFINITY, 1.3] {
                 let lagged = lagged_loop(&system.a, &system.b, at, k, (t, servo));
@@ -52,15 +52,15 @@ fn the_eigenvalues_are_the_zeros_of_the_determinant() {
                     let lag = one / (s * servo + one);
                     let own = (h * lag, slope * lag - h * lag * lag * servo);
                     let off = newton_step(system, at, k, own, s) / e.re.hypot(e.im);
-                    worst = worst.max(off);
                     let what = format!("{name} {at:?} k {k} T {t} S {servo}");
                     assert!(off <= 1e-8, "{what}: {e:?} off {off:e}");
                     seen += 1;
                 }
             }
         }
+        [seen, still]
     });
-    println!("{seen} eigenvalues, worst {worst:e}, {still} without a loop");
+    println!("{seen} eigenvalues, {still} without a loop");
     assert!(seen > 5_000 && still > 100, "{seen} {still}");
 }
 
@@ -68,8 +68,7 @@ fn the_eigenvalues_are_the_zeros_of_the_determinant() {
 /// time constant.
 #[test]
 fn a_fast_servo_is_the_loop_without_one() {
-    let mut seen = 0;
-    each_loop(|name, system, at, k| {
+    let [seen] = each_loop(|name, system, at, k| {
         for t in [f64::INFINITY, 1.3] {
             let without = every(&washed_loop(&system.a, &system.b, at, k, t));
             let far = [1e-4, 1e-6].map(|servo| {
@@ -80,7 +79,7 @@ fn a_fast_servo_is_the_loop_without_one() {
             let bound = far[0] / 50.0 + 1e-8;
             assert!(far[1] <= bound, "{name} {at:?} {k} {t}: {far:?}");
         }
-        seen += 1;
+        [1]
     });
     assert!(seen > 200, "{seen}");
 }
@@ -141,11 +140,11 @@ fn one_state_by_hand() {
 /// straight lines, which errs as the step squared.
 #[test]
 fn the_answer_is_the_plain_airplane_with_its_control_moved() {
-    let mut seen = 0;
-    each_loop(|name, system, at, k| {
+    let [seen] = each_loop(|name, system, at, k| {
         if ![je::P, je::R].contains(&at.0) || k * system.b[at.0][at.1] < 0.49 {
-            return;
+            return [0];
         }
+        let mut seen = 0;
         let gust = gust_inputs(&system.a);
         let air = [0.0, 1.0, 0.0];
         for (t, servo) in [(None, 0.2), (Some(1.3), 0.2), (None, 3.0)] {
@@ -197,6 +196,7 @@ fn the_answer_is_the_plain_airplane_with_its_control_moved() {
             }
             seen += 1;
         }
+        [seen]
     });
     println!("{seen} answers");
     assert!(seen > 50, "{seen}");
@@ -235,8 +235,8 @@ fn the_servo_needs_a_time_above_zero() {
 #[test]
 fn margins_with_the_servo() {
     let list = log_frequencies(0.01, 100.0, 41);
-    let (mut gains, mut phases, mut moved) = (0, 0, 0);
-    each_loop(|name, system, at, k| {
+    let [gains, phases, moved] = each_loop(|name, system, at, k| {
+        let (mut gains, mut phases, mut moved) = (0, 0, 0);
         let (a, b) = (&system.a, &system.b);
         let k = 2.0 * k;
         for (t, servo) in [(f64::INFINITY, 0.05), (f64::INFINITY, 0.6), (4.0, 0.2)] {
@@ -289,6 +289,7 @@ fn margins_with_the_servo() {
                 .is_none();
             assert!(still || m.phase.len() >= passes, "{what}: {passes} {m:?}");
         }
+        [gains, phases, moved]
     });
     println!("{gains} gain margins, {phases} phase margins, {moved} loops that differ");
     assert!(
@@ -322,15 +323,15 @@ fn a_margin_by_hand() {
 #[test]
 fn the_least_damped_mode_with_the_servo() {
     let units = (1.0, 1.0, 1.0);
-    let mut seen = 0;
-    each_loop(|name, system, at, k| {
+    let [seen] = each_loop(|name, system, at, k| {
+        let mut seen = 0;
         let (a, b) = (&system.a, &system.b);
         let list = log_frequencies(0.01, 100.0, 21);
         if bode_summary(a, b, at.1, &list)[at.0]
             .peak_frequency
             .is_none()
         {
-            return;
+            return [0];
         }
         let own = every(a);
         for t in [f64::INFINITY, 1.3] {
@@ -353,6 +354,7 @@ fn the_least_damped_mode_with_the_servo() {
             let without = washed_loop_mode(a, b, at, (k, t), units).unwrap().unwrap();
             assert!(furthest(&[fast], &[without]) <= 1e-4, "{name} {at:?} {t}");
         }
+        [seen]
     });
     assert!(seen > 500, "{seen}");
 }
