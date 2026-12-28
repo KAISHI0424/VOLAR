@@ -3,8 +3,25 @@
 Work with AVL files (`.avl`, `.mass`, `.run`) in VS Code, powered by VOLAR, a
 GPL-3.0 Rust port of MIT's AVL 3.52 (Mark Drela and Harold Youngren).
 
-Status: early development (Phase 7a in `TASKS.md`). The first milestone adds
-syntax colours, error checks and a model tree of the airplane.
+Status: early development; what is planned is in `TASKS.md` of the VOLAR repository.
+
+- [Editing model files](#editing-model-files)
+- [Sweep files](#sweep-files)
+- [Runs and results](#runs-and-results)
+- [Plots](#plots)
+- [The 3D view after a run](#the-3d-view-after-a-run)
+- [What the commands do, and settings](#what-the-commands-do-and-settings)
+- [Commands](#commands)
+- [Results panel](#results-panel)
+- [Sweep editor](#sweep-editor)
+- [Files of a model](#files-of-a-model)
+- [Running cases](#running-cases)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Install a build from CI](#install-a-build-from-ci)
+- [Try it from source](#try-it-from-source)
+- [Checks](#checks)
+
+## Editing model files
 
 **3D view:** click the globe button at the top right of an open `.avl` file
 (or on the VOLAR Model tree, or run **VOLAR: Show 3D Geometry**) to draw the open `.avl` file's surfaces, panels and bodies beside
@@ -183,6 +200,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   every `path` of the sweep file. On a `Run case N:` title it renames
   that title, refusing one longer than the 40 bytes AVL reads.
 
+## Sweep files
+
 **Sweep editor:**
 
 - **VOLAR: New Sweep File** (on an `.avl` file) writes a starter
@@ -300,6 +319,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   and **Preview points** lists the first 20 of them (**Copy** puts them on
   the clipboard for a spreadsheet, **MD** as a Markdown table).
 
+## Runs and results
+
 **Run cases and results:**
 
 - The VOLAR Model tree lists the run cases of the `.run` file beside the
@@ -386,6 +407,8 @@ them, and the headings name them; the mesh convergence doesn't.
 
 **CG margin:** the line under the Modes table says how far aft the CG can move
 before another mode turns unstable, as `volar modes --cg-margin` finds it.
+
+## Plots
 
 **AVL's plots:** `docs/avl-plots.md` in the VOLAR repository lists every plot
 and plot option of AVL, and where it is here.
@@ -592,6 +615,8 @@ the speed shown (at most 200), for a video or a report, and beside them an
 animated PNG (`...-animated.png`), which a browser or a slide plays over and
 over. **Stop** puts the model back at rest.
 
+## The 3D view after a run
+
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
 panel by its strip's lift coefficient (Strip cl; or, picked beside the view
 buttons, Strip cl (normal), Strip c cl / Cref, Delta Cp, or M - Mcr), with a colour
@@ -670,6 +695,8 @@ either way as the strip furthest past it, at least 0.05.
   case runs again or is compared), and a click on a chart's dot opens
   its strip's row and outlines the strip. The mouse on a dot marks its cell in
   the table and outlines its panel in the 3D view.
+
+## What the commands do, and settings
 
 **Commands:**
 
