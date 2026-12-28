@@ -131,7 +131,7 @@ Past stall a rate belongs to the angles that lead to it, as the lift does: in st
 Mukherjee and Gopalarathnam's decambering, one variable per strip:
 
 1. Each strip gets a small change of camber `delta`, which turns the normals of its control points. The lattice's lift is linear in it, so one matrix gives every strip's change (`Prepared::strip_camber`, `StripCamber::matrix`).
-2. A strip's effective angle is `cl / a0 + alpha0 - delta`, with the slope `a0` and zero-lift angle `alpha0` of its polar.
+2. A strip's effective angle is `cl / a0 + alpha0 - delta`, with the slope `a0` and zero-lift angle `alpha0` of its polar. A polar that goes far past stall has zero lift again near 90 and 180 degrees: the angle nearest to 0 where the lift rises through zero counts.
 3. Newton's method finds the `delta` of every strip that puts its lattice lift on its polar at that angle (`decamber`).
 
 A strip's polar is read at its own Reynolds and Mach numbers and blended from the two sections beside it (`strip_sections`). A strip with a polar on one side only takes that one whole. With the side file's `swept` line, simple sweep theory turns the polar into the streamwise strip's: angles times the cosine of the sweep, coefficients times its square. With `--karman-tsien`, whose tables are measured at Mach 0, each table's lift and moment are taken to the strip's Mach number at the same angle (`karman_tsien_polar`), a flap table's too.

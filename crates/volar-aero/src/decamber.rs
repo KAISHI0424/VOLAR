@@ -238,6 +238,8 @@ pub enum DecamberError {
     NoZeroLift,
     /// The two rows around zero lift have the same lift (no slope).
     FlatLiftCurve,
+    /// The lift crosses zero only while it falls with the angle.
+    FallingLiftCurve,
     /// The Newton iteration did not bring the largest residual below the
     /// tolerance within the iteration limit (T1036).
     NotConverged {
@@ -289,6 +291,9 @@ pub enum DecamberError {
 impl std::fmt::Display for DecamberError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::FallingLiftCurve => {
+                write!(f, "the polar's lift falls where it crosses zero")
+            }
             Self::NoZeroLift => write!(f, "the polar's lift does not cross zero between two rows"),
             Self::FlatLiftCurve => write!(f, "the polar's lift curve is flat at zero lift"),
             Self::NotConverged {
@@ -354,27 +359,44 @@ pub use volar_io::polar_side::FlapTableProblem;
 
 impl LiftCurve {
     /// The lift curve of a polar set (alpha in degrees, as polar files
-    /// hold it): the slope of the first pair of neighbouring rows whose
-    /// lift changes sign (or touches zero), per radian, and the angle where
-    /// the straight line between them gives zero lift.
+    /// hold it): the slope of a pair of neighbouring rows whose lift rises
+    /// through zero (or touches it), per radian, and the angle where the
+    /// straight line between them gives zero lift. A polar far past stall
+    /// has more than one such pair, as the lift is zero again near 90 and
+    /// 180 degrees: the one nearest to 0 degrees is taken (T3458).
     ///
     /// # Errors
-    /// [`DecamberError::NoZeroLift`] when no such pair exists,
-    /// [`DecamberError::FlatLiftCurve`] when the pair's lifts are equal.
+    /// [`DecamberError::NoZeroLift`] when the lift never reaches zero
+    /// between two rows. Where it does without a rise:
+    /// [`DecamberError::FlatLiftCurve`] when the first such pair's lifts are
+    /// equal, else [`DecamberError::FallingLiftCurve`].
     pub fn from_set(set: &volar_io::polar::PolarSet) -> Result<Self, DecamberError> {
-        let k = (1..set.cl.len())
-            .find(|&k| set.cl[k - 1] * set.cl[k] <= 0.0)
-            .ok_or(DecamberError::NoZeroLift)?;
-        let (a0, a1) = (set.alpha[k - 1].to_radians(), set.alpha[k].to_radians());
-        let (c0, c1) = (set.cl[k - 1], set.cl[k]);
-        if c1 == c0 {
-            return Err(DecamberError::FlatLiftCurve);
+        let mut nearest: Option<Self> = None;
+        let mut other = None;
+        for (cl, alpha) in set.cl.windows(2).zip(set.alpha.windows(2)) {
+            let (c0, c1) = (cl[0], cl[1]);
+            if c0 * c1 > 0.0 {
+                continue;
+            }
+            if c1 <= c0 {
+                other.get_or_insert(if c1 < c0 {
+                    DecamberError::FallingLiftCurve
+                } else {
+                    DecamberError::FlatLiftCurve
+                });
+                continue;
+            }
+            let (a0, a1) = (alpha[0].to_radians(), alpha[1].to_radians());
+            let slope = (c1 - c0) / (a1 - a0);
+            let zero_lift = a0 - c0 / slope;
+            // A row at zero lift ends one pair and starts the next, which
+            // has the same angle but for its rounding: the first stays.
+            let same = |n: &Self| c0 == 0.0 && (n.zero_lift - a0).abs() < 1e-9;
+            if nearest.is_none_or(|n| !same(&n) && zero_lift.abs() < n.zero_lift.abs()) {
+                nearest = Some(Self { slope, zero_lift });
+            }
         }
-        let slope = (c1 - c0) / (a1 - a0);
-        Ok(Self {
-            slope,
-            zero_lift: a0 - c0 / slope,
-        })
+        nearest.ok_or_else(|| other.unwrap_or(DecamberError::NoZeroLift))
     }
 
     /// The effective angle (radians) of a strip whose lattice lift
