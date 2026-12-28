@@ -136,3 +136,82 @@ fn relative_folder_and_absolute_names() {
     // A file that is there reads.
     assert!(volar_io::text::read_shape_file(&folder(), "my foils/pod.dat").is_ok());
 }
+
+/// T3520: the message names the file that is likely meant: the same name, or
+/// one with other capitals, in the folders around, the nearest first.
+#[test]
+fn a_missing_file_names_the_likely_one() {
+    let top = std::env::temp_dir().join(format!("volar-likely-{}", volar_testdata::test_id()));
+    let dir = top.join("w");
+    std::fs::create_dir_all(dir.join("a/b/c")).unwrap();
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    std::fs::create_dir_all(dir.join("z")).unwrap();
+    let ask = |name: &str| {
+        let path = dir.join(name);
+        let error = std::fs::read(&path).unwrap_err();
+        let message = volar_io::text::missing(&dir, &path, &error);
+        // The shape files' message ends with the same words.
+        let shape = volar_io::text::read_shape_file(&dir, name).unwrap_err();
+        let likely = message.strip_prefix(&error.to_string()).unwrap();
+        assert!(shape.ends_with(&format!("{}{likely}", path_in(&path))));
+        likely
+            .strip_prefix("; there is ")
+            .unwrap_or(likely)
+            .to_string()
+    };
+    let put = |name: &str| std::fs::write(dir.join(name), "x").unwrap();
+    // Too deep, hidden, a folder of the name, or another name.
+    for name in ["a/b/c/foil.dat", ".git/foil.dat", "foil.dat2", "sfoil.dat"] {
+        put(name);
+    }
+    std::fs::create_dir_all(dir.join("y/foil.dat")).unwrap();
+    assert_eq!(ask("foil.dat"), "");
+    // Each is nearer than the one before. Only Linux tells names apart by
+    // their capitals; elsewhere the second is the file that is there.
+    let linux = cfg!(target_os = "linux");
+    for (new, likely) in [
+        ("../Foil.dat", if linux { "" } else { "../foil.dat" }),
+        ("../foil.dat", "../foil.dat"),
+        ("a/b/FOIL.dat", "a/b/FOIL.dat"),
+        (
+            "a/b/foil.dat",
+            if linux {
+                "a/b/foil.dat"
+            } else {
+                "a/b/FOIL.dat"
+            },
+        ),
+        ("z/Foil.DAT", "z/Foil.DAT"),
+        ("a/foil.dat", "a/foil.dat"),
+    ] {
+        put(new);
+        assert_eq!(ask("foil.dat"), likely, "{new}");
+    }
+    assert_eq!(ask("foils/foil.dat"), "a/foil.dat");
+    // Beside the file that a name with a folder means.
+    std::fs::create_dir(dir.join("foils")).unwrap();
+    put("near.dat");
+    put("foils/NEAR.DAT2");
+    assert_eq!(ask("foils/near.dat"), "near.dat");
+    if linux {
+        put("Foil.dat");
+        assert_eq!(ask("foil.dat"), "Foil.dat");
+        put("foils/NEAR.dat");
+        assert_eq!(ask("foils/near.dat"), "foils/NEAR.dat");
+    }
+    // Only a missing file has a likely one: this one is a folder.
+    let folder = dir.join("y/foil.dat");
+    let error = std::fs::read(&folder).unwrap_err();
+    if error.kind() != std::io::ErrorKind::NotFound {
+        let message = volar_io::text::missing(&dir, &folder, &error);
+        assert_eq!(message, error.to_string());
+    }
+    std::fs::remove_dir_all(&top).unwrap();
+}
+
+/// How `read_shape_file` names the folder of `path`.
+fn path_in(path: &Path) -> String {
+    let path: std::path::PathBuf = path.components().collect();
+    let folder = path.parent().unwrap().display().to_string();
+    format!("tried {}, in folder {folder}", path.display())
+}

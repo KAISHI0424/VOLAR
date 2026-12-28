@@ -176,3 +176,62 @@ fn what_several_files_do_not_take() {
     assert_eq!(String::from_utf8(out.stderr).unwrap(), only);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T3520: a model, a side file and a sweep file whose named file is missing
+/// say which one is likely meant, in the text and in the JSON.
+#[test]
+fn a_missing_file_has_its_likely_one() {
+    let dir =
+        std::env::temp_dir().join(format!("volar-check-likely-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(dir.join("foils")).unwrap();
+    let put = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let head = "T\n0\n0 0 0\n1 1 1\n0 0 0\n";
+    let wing = "SURFACE\nWing\n1 1 1 1\nSECTION\n0 0 0 1 0\nAFILE\nfoil.dat\nSECTION\n0 1 0 1 0\n";
+    let body = "BODY\nPod\n4 1\nBFILE\npod.dat\n";
+    put("w.avl", &format!("{head}{wing}{body}"));
+    put("w.polars", "Wing, 1, wing.csv\n");
+    let sweep = |model: &str| {
+        format!(
+            "[sweep]\nmodel = \"{model}\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+             [output]\ncolumns = [\"CL\"]\n"
+        )
+    };
+    put("w.sweep.toml", &sweep("foils/w.avl"));
+    let volar = |args: &[&str]| {
+        let mut c = assert_cmd::Command::cargo_bin("volar").unwrap();
+        let out = c.current_dir(&dir).args(args).output().unwrap();
+        String::from_utf8([out.stdout, out.stderr].concat()).unwrap()
+    };
+    let runs: [&[&str]; 5] = [
+        &["check", "w.avl"],
+        &["check", "w.avl", "--json"],
+        &["check", "w.avl", "--polars", "w.polars"],
+        &["check", "w.avl", "--polars", "w.polars", "--json"],
+        &["check", "w.sweep.toml", "--json"],
+    ];
+    let said = |args: &[&str]| -> Vec<String> {
+        let out = volar(args);
+        let words = out.split("; there is ").skip(1);
+        let end = |c: char| c.is_whitespace() || c == ')' || c == '"' || c == '\\';
+        let words: std::collections::BTreeSet<&str> =
+            words.map(|w| w.split(end).next().unwrap()).collect();
+        words.into_iter().map(str::to_string).collect()
+    };
+    // The sweep file names the model in a folder it is not in.
+    assert_eq!(said(runs[4]), ["w.avl"]);
+    for args in &runs[..4] {
+        assert_eq!(said(args), [""; 0], "{args:?}");
+    }
+    for name in ["foil.dat", "pod.dat", "wing.csv"] {
+        put(&format!("foils/{name}"), "");
+    }
+    // The side file is read with or without its option.
+    let all = ["foils/foil.dat", "foils/pod.dat", "foils/wing.csv"];
+    for (args, likely) in runs.iter().zip([&all[..], &all, &all, &all, &["w.avl"]]) {
+        assert_eq!(said(args), likely, "{args:?}: {}", volar(args));
+    }
+    // The name it gives is one that reads.
+    put("w.sweep.toml", &sweep("w.avl"));
+    assert_eq!(said(runs[4]), [""; 0]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
