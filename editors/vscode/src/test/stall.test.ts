@@ -231,7 +231,10 @@ suite("Stall curve panel", () => {
     );
     const inside = trim.trimmed.filter(([, , deg]) => deg >= 4 && deg <= 20);
     const best = inside.reduce((a, b) => (b[1] > a[1] ? b : a));
-    assert.ok(inside.length < trim.trimmed.length && kept.within.endsWith(`at ${best[0]} deg`), kept.within);
+    assert.ok(inside.length < trim.trimmed.length);
+    // A panel too low for the label has the ring alone.
+    assert.strictEqual(kept.rings, trim.rings + 1);
+    assert.ok(kept.within === "" || kept.within.endsWith(`at ${best[0]} deg`), kept.within);
     const refusal = drawn("stops that are none", (d) => d.stops[1] === "up");
     panel.type("most", "up");
     const bad = await refusal;

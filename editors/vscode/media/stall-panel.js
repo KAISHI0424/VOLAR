@@ -260,6 +260,7 @@ function draw() {
     cmZero: holder.value,
     stops: stops.map((box) => box.value),
     stopLines: Math.max(0, plot.querySelectorAll("path.stop").length - 1),
+    rings: plot.querySelectorAll("circle.peak").length,
     within: texts(".stops-text").join(""),
     cg: cg.value,
     extendPolars: extend.checked,

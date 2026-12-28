@@ -67,9 +67,10 @@ export interface StallDrawn {
   readonly cmZero: string;
   readonly trimmed: readonly (readonly [number, number, number])[];
   readonly held: string;
-  /** T3481: that control's stops as typed ("" none), their lines in the plot of its deflections, and the label of the largest lift between them where they take some of it. */
+  /** T3481: that control's stops as typed ("" none), their lines in the plot of its deflections, the rings about the largest lifts, and the label of the one between them, where they take some of it and there is room. */
   readonly stops: readonly string[];
   readonly stopLines: number;
+  readonly rings: number;
   readonly within: string;
   /** T3473: the labels of the peaks at the stall, where the lift climbs past them again. */
   readonly first: string;
@@ -268,6 +269,7 @@ export class StallPanel extends PlotPanel {
         cmZero: String(m.cmZero ?? ""),
         stops: stopsTyped(m.stops),
         stopLines: Number(m.stopLines),
+        rings: Number(m.rings),
         within: String(m.within ?? ""),
         trimmed: Array.isArray(m.trimmed) ? (m.trimmed as [number, number, number][]) : [],
         held: String(m.held ?? ""),
