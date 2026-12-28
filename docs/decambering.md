@@ -84,6 +84,22 @@ From Python, `setup.stall(alphas, polars=FILE)` gives the same curve and every s
 
 `volar_aero::autorotation::autorotation` (T3381) finds the steady roll that a stalled wing gets into once something has dropped one side: from rate zero it follows the strips through steps of 0.01 in p'b/2V, each state decambered from the last, to the first rate where their rolling moment stops driving the roll on. It gives that rate, the roll damping there, which is negative, and the rate from which the roll is driven at all: past stall `Clp` at rate zero can still be negative while a larger push, a gust or a wing drop, sets the roll off. On a rectangular wing of aspect ratio 8 with the rounded polar of `crates/volar-aero/tests/autorotation.rs` there is no such rate up to 16 deg, and at 25 deg the wing settles at a p'b/2V of 0.33 to either side. In between, while its strips stall one after the other, the first rate that holds is often a small one, 0.03 to 0.1, and a harder push would take the wing past it to a faster one.
 
+`volar stall --autorotation` prints it for the right wing dropped and for the left, in the columns `p'b/2V_right`, `from_right`, `p'b/2V_left` and `from_left` before `message`. On the same wing (`tests/data/dropped-wing`), `volar stall wing.avl --alpha 12:28:9 --autorotation` finds, for the right:
+
+| alpha | steady p'b/2V | driven from |
+|------:|--------------:|------------:|
+| 12 | none | none |
+| 14 | none | none |
+| 16 | none | none |
+| 18 | 0.04 | 0.01 |
+| 20 | 0.05 | 0.00 |
+| 22 | 0.15 | 0.05 |
+| 24 | 0.07 | 0.06 |
+| 26 | 0.39 | 0.08 |
+| 28 | 0.43 | 0.00 |
+
+Past stall a rate belongs to the angles that lead to it, as the lift does: in steps of 1 deg the wing settles at 0.33 at 25 deg, as above, and the numbers between 17 and 24 deg are others too. The left wing's rates are these with a minus sign, as long as the wing flies without sideslip and with its ailerons at zero. Empty cells (null with `--json`) mean that every roll dies out. With only the rate empty, the roll drives itself but no steady one was found, and a line on stderr says why. `--json` also has the damping at the rate and how far each search came. With several deflections of one control, or a model with `iYsym`, the option is refused.
+
 - It is quasi-steady: a steady roll about the stability axis at a constant angle of attack. A real section stalls and recovers with a lag, and a spin also yaws.
 - The strips' drag is left out, as in `Clp`.
 - A tip that goes down sees a much larger angle: at a p'b/2V of 0.4 about 22 deg more. The polars must reach that far, and to negative angles for the other tip; the search says where it stopped if they do not.

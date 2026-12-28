@@ -4,7 +4,7 @@
 .SH NAME
 volar\-stall \- The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip\*(Aqs lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice\*(Aqs own CL, the profile drag, the pitching moment and the count of stalled strips
 .SH SYNOPSIS
-\fBvolar stall\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-polars\fR] [\fB\-\-trim\-with\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-kappa\fR] [\fB\-\-mach\fR] [\fB\-\-beta\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-damping\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-alpha\fR> <\fIFILE\fR> 
+\fBvolar stall\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-polars\fR] [\fB\-\-trim\-with\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-kappa\fR] [\fB\-\-mach\fR] [\fB\-\-beta\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-damping\fR] [\fB\-\-autorotation\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-alpha\fR> <\fIFILE\fR> 
 .SH DESCRIPTION
 The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip\*(Aqs lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice\*(Aqs own CL, the profile drag, the pitching moment and the count of stalled strips
 .PP
@@ -49,6 +49,9 @@ Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines s
 .TP
 \fB\-\-damping\fR
 Add the roll damping Clp and each control\*(Aqs rolling moment per degree, Cl_d(NAME), at every angle, in the stability axes of volar derivs: past stall both fall as strips stall. For a whole airplane (iYsym 0)
+.TP
+\fB\-\-autorotation\fR
+Add the steady roll rate p\*(Aqb/2V that a dropped wing settles at (autorotation), at every angle, for the right wing dropped and for the left, and the rate from which the roll drives itself; no value where every roll dies out. Quasi\-steady: a steady roll at a constant angle, without a section\*(Aqs stall lag or a yaw rate. For a whole airplane (iYsym 0)
 .TP
 \fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
 Write the table (or the JSON) into this file instead of standard output

@@ -227,6 +227,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar polars design.avl --alpha 0 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar polars polar.avl --alpha 0 --design twist` | `--design` needs NAME=VAL | 2 |
 | `volar stall polar.avl --polars stall.polars --alpha 0:12:3` | Writes the lift curve past stall as CSV | 0 |
+| `volar stall polar.avl --polars stall.polars --alpha 0 --autorotation` | Adds the steady roll rates of a dropped wing; none at an angle is no failure | 0 |
 | `volar stall polar.avl --polars stall.polars --alpha 0,24` | At alpha 24 a strip is past its polar's last row; the table is written | 1 |
 | `volar stall polar.avl --polars stall.polars --alpha 0,4 --control flap=0:10:3` | Writes a row per deflection of the flap | 0 |
 | `volar stall polar.avl --polars stall.polars --alpha 0 --trim-with-polars` | Trims the case with the polars before the sweep | 0 |

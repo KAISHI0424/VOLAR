@@ -2235,6 +2235,14 @@ pub enum Command {
         /// airplane (iYsym 0)
         #[arg(long)]
         damping: bool,
+        /// Add the steady roll rate p'b/2V that a dropped wing settles at
+        /// (autorotation), at every angle, for the right wing dropped and for
+        /// the left, and the rate from which the roll drives itself; no
+        /// value where every roll dies out. Quasi-steady: a steady roll at a
+        /// constant angle, without a section's stall lag or a yaw rate. For
+        /// a whole airplane (iYsym 0)
+        #[arg(long)]
+        autorotation: bool,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE")]

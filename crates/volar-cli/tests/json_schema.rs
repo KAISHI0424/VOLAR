@@ -2799,6 +2799,32 @@ fn stall_output() {
         bad["points"][0][key] = wrong;
         assert!(check_against(&bad, &s).is_some(), "{key}");
     }
+    // T3382: the steady rolls of --autorotation.
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["stall", "test.avl", "--polars", "stall.polars", "--json"])
+        .args(["--alpha", "0,10,24", "--autorotation"])
+        .output()
+        .unwrap();
+    let rolls: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&rolls, &s), None);
+    let side = rolls["points"][1]["autorotation"]["left"].as_object();
+    assert!(side.is_some_and(|s| s["rate"].is_number() && s.len() == 6));
+    assert!(rolls["points"][2]["autorotation"].is_null());
+    for key in side.unwrap().keys() {
+        let mut bad = rolls.clone();
+        let left = &mut bad["points"][1]["autorotation"]["left"];
+        left.as_object_mut().unwrap().remove(key).unwrap();
+        assert!(check_against(&bad, &s).is_some(), "{key}");
+        let mut bad = rolls.clone();
+        bad["points"][1]["autorotation"]["left"][key] = json!(true);
+        assert!(check_against(&bad, &s).is_some(), "{key}");
+    }
+    let mut bad = rolls.clone();
+    let sides = bad["points"][1]["autorotation"].as_object_mut().unwrap();
+    sides.remove("right").unwrap();
+    assert!(check_against(&bad, &s).is_some());
     // T3049: several deflections of a control, one of them outside its flap
     // table.
     let wing = workspace_root().join("tests/data/flap-tables");

@@ -1371,7 +1371,10 @@ fn stall_table(
                 &reynolds,
                 point,
                 alphas,
-                damping,
+                volar_cli::stall_table::RollWanted {
+                    damping,
+                    autorotation: false,
+                },
             )
         })
         .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
@@ -1437,7 +1440,7 @@ fn stall_deflections<'py>(
                 &reynolds,
                 &point,
                 &radians,
-                false,
+                volar_cli::stall_table::RollWanted::default(),
             )
         })
     });

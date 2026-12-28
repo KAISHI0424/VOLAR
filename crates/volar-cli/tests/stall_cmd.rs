@@ -18,6 +18,7 @@ use volar_aero::decamber::{
 use volar_aero::polar::strip_weights;
 use volar_aero::strip_sections::strip_sections;
 use volar_cli::decambered::{airplane_drag, strip_induced_drag};
+use volar_cli::stall_table::RollWanted;
 use volar_geom::mesh::Mesh;
 use volar_testdata::{GLIBC_MATH, runs_dir, workspace_root};
 
@@ -1324,7 +1325,11 @@ fn the_force_options_do_not_apply() {
     let tables = [&plain, &other].map(|prep| {
         let (of, polars) = ((&file, &mesh), (&read.span, &read.flaps[..]));
         let alphas = [0.0, 0.1, 0.3];
-        let t = volar_cli::stall_table::stall_table(prep, of, polars, &re, &point, &alphas, true)
+        let all = RollWanted {
+            damping: true,
+            autorotation: true,
+        };
+        let t = volar_cli::stall_table::stall_table(prep, of, polars, &re, &point, &alphas, all)
             .unwrap();
         t.csv(&alphas)
     });
@@ -1392,8 +1397,16 @@ fn a_flaps_moment_counts_once() {
         (&bare, &[]),
     ] {
         let of = (&file, &mesh);
-        let table =
-            stall_table(&prep, of, (span, flaps), &reynolds, &point, &alphas, false).unwrap();
+        let table = stall_table(
+            &prep,
+            of,
+            (span, flaps),
+            &reynolds,
+            &point,
+            &alphas,
+            RollWanted::default(),
+        )
+        .unwrap();
         for (k, alpha) in alphas.iter().enumerate() {
             let d = table.sweep.points[k].solution.as_ref().unwrap();
             let induced = strip_induced_drag(of, &d.cl, mach);

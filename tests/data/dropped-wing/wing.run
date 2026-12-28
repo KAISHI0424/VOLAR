@@ -1,0 +1,15 @@
+ ---------------------------------------------
+ Run case  1:  drop
+
+ alpha        ->  alpha       =   0.00000
+ beta         ->  beta        =   0.00000
+ pb/2V        ->  pb/2V       =   0.00000
+ qc/2V        ->  qc/2V       =   0.00000
+ rb/2V        ->  rb/2V       =   0.00000
+ aileron      ->  aileron     =   0.00000
+
+ Mach      =   0.00000
+ velocity  =   15.0000     m/s
+ density   =   1.22500     kg/m^3
+ grav.acc. =   9.81000     m/s^2
+ X_cg      =  0.250000

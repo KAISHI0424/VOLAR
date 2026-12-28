@@ -1,0 +1,3 @@
+# A rectangular wing of aspect ratio 8 (T3382): a made-up polar with the thin airfoil's slope to 10 deg, a rounded peak at 14 and flat past 30
+Wing, 1, polar.csv
+Wing, 2, polar.csv

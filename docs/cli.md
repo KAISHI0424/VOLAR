@@ -824,6 +824,7 @@ Usage: `volar stall [OPTIONS] --alpha <LIST> <FILE>`
 | `--control` | `<NAME=LIST>` |  | Set a control's deflection (degrees) instead of the run case's; may be given once per control. One control may have several, as --alpha takes them, such as flap=0:20:5 or flap=0,10,25: the table then has a row per deflection with the largest CL, its angle and the angle where stall starts |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale) on every state and in the trim; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--damping` |  |  | Add the roll damping Clp and each control's rolling moment per degree, Cl_d(NAME), at every angle, in the stability axes of volar derivs: past stall both fall as strips stall. For a whole airplane (iYsym 0) |
+| `--autorotation` |  |  | Add the steady roll rate p'b/2V that a dropped wing settles at (autorotation), at every angle, for the right wing dropped and for the left, and the rate from which the roll drives itself; no value where every roll dies out. Quasi-steady: a steady roll at a constant angle, without a section's stall lag or a yaw rate. For a whole airplane (iYsym 0) |
 | `-o`, `--output` | `<FILE>` |  | Write the table (or the JSON) into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
 | `--json` |  |  | Write JSON instead of CSV, with each state's stalled strips, the largest CL and the start of stall (docs/schema/stall.schema.json) |
