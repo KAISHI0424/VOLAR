@@ -43,7 +43,7 @@ pub fn run(
             volar_cli::say!("{}", parts.join("\n"));
         }
         Err(e) => {
-            eprintln!("volar compare: {e}");
+            volar_cli::tell_line!("volar compare: {e}");
             return ExitCode::FAILURE;
         }
     }

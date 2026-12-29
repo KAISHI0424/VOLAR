@@ -3,6 +3,10 @@
 //! Each subcommand is one job on AVL's files. Subcommands whose task is not
 //! done yet are listed so `--help` shows the plan, and say so when run.
 
+// T3591, T3595: what is printed goes through `output`, which these macros of
+// the standard library end the program at when nobody can read it.
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+
 mod airfoil;
 mod compare_cmd;
 mod diff_mrf;
@@ -30,14 +34,14 @@ use volar_cli::{check, input, mass};
 
 fn run(cli: Cli) -> ExitCode {
     if let Some((name, task)) = cli.command.pending_task() {
-        eprintln!("volar {name}: not implemented yet (task {task})");
+        volar_cli::tell_line!("volar {name}: not implemented yet (task {task})");
         return ExitCode::FAILURE;
     }
     // T1671: `--mass FILE` instead of the .mass file beside the .avl file
     // (it must exist), for every place the command reads one.
     if let Some(m) = cli.command.mass_file() {
         if let Err(e) = std::fs::read(m) {
-            eprintln!("can't read {}: {e}", m.display());
+            volar_cli::tell_line!("can't read {}: {e}", m.display());
             return ExitCode::FAILURE;
         }
         volar_cli::mass_file::set(m.clone());
@@ -63,7 +67,7 @@ fn run(cli: Cli) -> ExitCode {
                 let is = file.extension().is_some_and(|e| e == "toml");
                 is.then(|| {
                     if of_models {
-                        eprintln!(
+                        volar_cli::tell_line!(
                             "volar check: {} is a sweep file: its check takes only --json",
                             file.display()
                         );
@@ -109,7 +113,7 @@ fn run(cli: Cli) -> ExitCode {
             }
             // T3097: several files, each as alone.
             if let Some(why) = check::not_for_several(&files, polars.is_some(), avl_text) {
-                eprintln!("volar check: {why}");
+                volar_cli::tell_line!("volar check: {why}");
                 return ExitCode::from(2);
             }
             let mut worst = ExitCode::SUCCESS;
@@ -313,7 +317,7 @@ fn run(cli: Cli) -> ExitCode {
                 Some(path) => match state_from::read(path, &case) {
                     Ok(s) => (Some(s.alpha), Some(s.beta), s.rates, s.controls),
                     Err(msg) => {
-                        eprintln!("volar derivs: {msg}");
+                        volar_cli::tell_line!("volar derivs: {msg}");
                         return ExitCode::FAILURE;
                     }
                 },
@@ -687,7 +691,7 @@ fn run(cli: Cli) -> ExitCode {
                 Some(path) => match state_from::read(path, &case) {
                     Ok(s) => (Some(s.alpha), Some(s.beta), s.rates, s.controls),
                     Err(msg) => {
-                        eprintln!("volar survey: {msg}");
+                        volar_cli::tell_line!("volar survey: {msg}");
                         return ExitCode::FAILURE;
                     }
                 },
@@ -700,7 +704,7 @@ fn run(cli: Cli) -> ExitCode {
                         at.extend(p);
                     }
                     Err(e) => {
-                        eprintln!("volar survey: {e}");
+                        volar_cli::tell_line!("volar survey: {e}");
                         return ExitCode::FAILURE;
                     }
                 }
@@ -1324,7 +1328,7 @@ fn main() -> ExitCode {
     // instead of clap's "unexpected argument".
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if let Some(why) = volar_cli::cli::refused_mass(&args) {
-        eprintln!("{why}");
+        volar_cli::tell_line!("{why}");
         return ExitCode::from(2);
     }
     std::thread::Builder::new()

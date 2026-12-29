@@ -68,14 +68,14 @@ pub(crate) fn run_file(run: &Path, controls: &[&[u8]], quiet: bool) -> Result<Ru
     let report = read_run_bytes(&bytes, &RunNames::new(controls), &mut tables);
     if !quiet {
         for w in &report.warnings {
-            eprintln!("{name}:{}: warning: {}", w.line, w.message());
+            volar_cli::tell_line!("{name}:{}: warning: {}", w.line, w.message());
         }
     }
     match report.error {
         None => Ok(RunFile::Read { tables, report }),
         Some(RunGetError::ReadError { line, ref text }) => {
             if !quiet {
-                eprintln!(
+                volar_cli::tell_line!(
                     "{name}:{line}: warning: not a number: {text}; AVL 3.52 reads no run \
                      cases from the file and uses its default one"
                 );
@@ -117,7 +117,7 @@ pub(crate) fn left_out_notes(
         };
         c.parameters.retain(|(p, _)| !given.contains(p));
         if asked && !c.parameters.is_empty() {
-            eprintln!("{}:{}: note: {}", run.display(), c.line, c.message());
+            volar_cli::tell_line!("{}:{}: note: {}", run.display(), c.line, c.message());
         }
     }
 }
@@ -152,7 +152,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     };
     let name = path.display().to_string();
     let fail = |msg: String| {
-        eprintln!("volar {command}: {msg}");
+        volar_cli::tell_line!("volar {command}: {msg}");
         ExitCode::FAILURE
     };
     if !listings.json && listings.elements.is_some_and(|e| e.needs_json()) {
@@ -225,7 +225,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     let run = match run_file(&run_path, &file.control_name_bytes(), listings.quiet) {
         Ok(r) => r,
         Err(msg) => {
-            eprintln!("{msg}");
+            volar_cli::tell_line!("{msg}");
             return ExitCode::FAILURE;
         }
     };
@@ -473,7 +473,7 @@ impl Model<'_> {
                             model.emit(&text);
                         }
                         Err(Stop::TrimFailed(why)) => {
-                            eprintln!("volar {command}: skipped {why}");
+                            volar_cli::tell_line!("volar {command}: skipped {why}");
                             skipped += 1;
                         }
                         Err(Stop::Error(msg)) => return fail(msg),
@@ -778,7 +778,7 @@ pub(crate) fn warn_symmetry_plane(
     file: &AvlFile,
 ) {
     for w in volar_aero::polar::symmetry_plane_warnings(span, file) {
-        eprintln!("{command}: warning: {}: {w}", side.display());
+        volar_cli::tell_line!("{command}: warning: {}: {w}", side.display());
     }
 }
 
@@ -977,7 +977,7 @@ pub(crate) fn print_critical_lines(
     critical: &[f64],
 ) {
     for note in volar_cli::critical::critical_notes(critical, mach) {
-        eprintln!("{command}: warning: run case {case} of {name}: {note}");
+        volar_cli::tell_line!("{command}: warning: run case {case} of {name}: {note}");
     }
 }
 
@@ -1253,7 +1253,7 @@ impl Model<'_> {
     /// went past a table's edge (none in `check --solve`).
     fn warn_clamps(&self, case: usize, clamps: &volar_aero::polar::StripClamps) {
         if !clamps.is_empty() && !self.listings.check_solve {
-            eprintln!(
+            volar_cli::tell_line!(
                 "{}: warning: run case {case} of {}: {}",
                 self.command(),
                 self.name,
@@ -1307,7 +1307,7 @@ impl Model<'_> {
             return;
         };
         let at = StripTables::ends_text(re.ends);
-        eprintln!(
+        volar_cli::tell_line!(
             "{}: note: run case {case} of {}: re_range: Re {lo} to Re {hi} over the strips \
              with a polar{at}",
             self.command(),
@@ -1406,7 +1406,7 @@ impl Model<'_> {
         )
         .map_err(fail)?;
         if let Some(w) = &state.warning {
-            eprintln!("{}: warning: {run}: --decamber: {w}", self.command());
+            volar_cli::tell_line!("{}: warning: {run}: --decamber: {w}", self.command());
         }
         Ok(state)
     }
@@ -1690,7 +1690,7 @@ impl Model<'_> {
         near.sort_unstable();
         near.dedup();
         if !past.is_empty() {
-            eprintln!(
+            volar_cli::tell_line!(
                 "{}: warning: run case {case} of {}: states of the grid pass Korn's critical Mach on {} (the Karman-Tsien rule no longer holds there)",
                 self.command(),
                 self.name,
@@ -1698,7 +1698,7 @@ impl Model<'_> {
             );
         }
         if !near.is_empty() {
-            eprintln!(
+            volar_cli::tell_line!(
                 "{}: warning: run case {case} of {}: states of the grid are within {CRITICAL_BAND} of Korn's critical Mach on {} (drag rise is near)",
                 self.command(),
                 self.name,
@@ -1916,7 +1916,7 @@ impl Model<'_> {
                     _ => 1,
                 };
                 if n == 0 {
-                    eprintln!(
+                    volar_cli::tell_line!(
                         "{}: {}",
                         self.command(),
                         no_run_cases(&self.run_path.display().to_string())
@@ -1984,7 +1984,7 @@ impl Model<'_> {
                     skipped.push(json!({"case": k, "message": why}));
                 }
                 Err(Stop::Error(msg)) => {
-                    eprintln!("{}: {msg}", self.command());
+                    volar_cli::tell_line!("{}: {msg}", self.command());
                     return ExitCode::FAILURE;
                 }
             }
@@ -2333,7 +2333,7 @@ impl Model<'_> {
             .iter()
             .filter(|_| !self.listings.check_solve)
         {
-            eprintln!(
+            volar_cli::tell_line!(
                 "{}: warning: run case {case} of {}: {w}",
                 self.command(),
                 self.name
@@ -2433,8 +2433,8 @@ impl Model<'_> {
             )
         });
         if let (Some(r), Some(c)) = (&res, &coefficients) {
-            eprint!("{}", resultant_text(case, r));
-            eprint!("{}", coefficients_text(case, c));
+            volar_cli::tell!("{}", resultant_text(case, r));
+            volar_cli::tell!("{}", coefficients_text(case, c));
         }
         let loads: Vec<Load> = if self.listings.loads_couples {
             loads
@@ -2688,12 +2688,12 @@ impl Model<'_> {
         // T3379: a name that is a control's and a design variable's.
         if !self.listings.quiet {
             for text in shared_names(model, "--vary", &g.axes) {
-                eprintln!("volar grid: warning: {text}");
+                volar_cli::tell_line!("volar grid: warning: {text}");
             }
             // T3416: a grid of the one trimmed alpha.
             let icon = self.constraints(case)?.icon;
             if let Some(note) = one_trim_note(file, case, &icon, &g.axes) {
-                eprintln!("volar grid: note: {note}");
+                volar_cli::tell_line!("volar grid: note: {note}");
             }
         }
         // T2806: `--quiet` leaves the lines out.
@@ -2704,7 +2704,7 @@ impl Model<'_> {
                 && !self.listings.quiet
                 && let Some(line) = lines.next(done, total)
             {
-                eprintln!("volar grid: {line}");
+                volar_cli::tell_line!("volar grid: {line}");
             }
         };
         // T3178: OPER's force options, at every state.
@@ -2754,7 +2754,7 @@ impl Model<'_> {
         };
         if self.listings.timing {
             let plural = |n: usize| if n == 1 { "" } else { "s" };
-            eprintln!(
+            volar_cli::tell_line!(
                 "volar grid: case {case}: {} state{}, {setups} factorized setup{}",
                 points.len(),
                 plural(points.len()),
@@ -2944,7 +2944,7 @@ impl Model<'_> {
             let text = match self.listing(k) {
                 Ok(t) => t,
                 Err(Stop::TrimFailed(why)) => {
-                    eprintln!("{command}: skipped {why}");
+                    volar_cli::tell_line!("{command}: skipped {why}");
                     skipped += 1;
                     continue;
                 }

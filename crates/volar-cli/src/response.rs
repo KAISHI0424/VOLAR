@@ -124,7 +124,7 @@ pub fn run(
     let name = path.display().to_string();
     let command = format!("volar {}", asked.command());
     let fail = |msg: String| {
-        eprintln!("{command}: {msg}");
+        volar_cli::tell_line!("{command}: {msg}");
         ExitCode::FAILURE
     };
     // T1523: an existing --output file is refused before any work.
@@ -249,7 +249,7 @@ pub fn run(
                 None
             };
             if let (Some(note), false) = (cs.zero_note(), quiet) {
-                eprintln!("{command}: run case {case} of {}: {note}", loaded.run_name);
+                volar_cli::tell_line!("{command}: run case {case} of {}: {note}", loaded.run_name);
             }
             let vee = cs.parval[ip::VEE];
             zero = cs.zero();
@@ -262,7 +262,7 @@ pub fn run(
         }
         Some((_, Outcome::Skipped(lines))) => {
             for l in &lines {
-                eprintln!("{command}: {l}");
+                volar_cli::tell_line!("{command}: {l}");
             }
             return ExitCode::FAILURE;
         }
@@ -271,7 +271,7 @@ pub fn run(
     // T3138: as `volar modes` says it.
     let no_apparent_mass = loaded.no_apparent_mass(approximate);
     if no_apparent_mass && !quiet {
-        eprintln!("{command}: {name}: {NO_APPARENT_MASS}");
+        volar_cli::tell_line!("{command}: {name}: {NO_APPARENT_MASS}");
     }
     // The part of the JSON that is `volar bode --summary`'s or `--loop`'s own.
     let mut summed = None;

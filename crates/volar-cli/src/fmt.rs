@@ -55,13 +55,13 @@ pub fn run(path: &Path, mode: Mode, quiet: bool) -> ExitCode {
     let name = path.display().to_string();
     // T3589: `-` is standard input, which has no file to rewrite.
     if mode == Mode::Write && crate::input::is_stdin(path) {
-        eprintln!("volar fmt: --write needs a file, not standard input (-)");
+        volar_cli::tell_line!("volar fmt: --write needs a file, not standard input (-)");
         return ExitCode::from(2);
     }
     let bytes = match crate::input::read(path) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("volar fmt: can't read {name}: {e}");
+            volar_cli::tell_line!("volar fmt: can't read {name}: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -84,7 +84,7 @@ pub fn run(path: &Path, mode: Mode, quiet: bool) -> ExitCode {
     let out = match formatted(&file, latin1) {
         Ok(out) => out,
         Err(e) => {
-            eprintln!("volar fmt: can't write {name} in VOLAR's layout: {e}");
+            volar_cli::tell_line!("volar fmt: can't write {name} in VOLAR's layout: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -102,7 +102,7 @@ pub fn run(path: &Path, mode: Mode, quiet: bool) -> ExitCode {
         }
         Mode::Check if out == bytes => ExitCode::SUCCESS,
         Mode::Check => {
-            eprintln!("volar fmt: {name} would change");
+            volar_cli::tell_line!("volar fmt: {name} would change");
             ExitCode::FAILURE
         }
         Mode::Write if out == bytes => ExitCode::SUCCESS,
@@ -119,9 +119,9 @@ fn write_in_place(path: &Path, name: &str, old: &[u8], new: &[u8]) -> ExitCode {
         .and_then(|()| std::fs::File::open(&bak)?.sync_all());
     if let Err(e) = saved {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
-            eprintln!("volar fmt: {bak_name} exists; move it away to rewrite {name}");
+            volar_cli::tell_line!("volar fmt: {bak_name} exists; move it away to rewrite {name}");
         } else {
-            eprintln!("volar fmt: can't save {bak_name}: {e}");
+            volar_cli::tell_line!("volar fmt: can't save {bak_name}: {e}");
         }
         return ExitCode::FAILURE;
     }
@@ -131,9 +131,9 @@ fn write_in_place(path: &Path, name: &str, old: &[u8], new: &[u8]) -> ExitCode {
             Ok(()) => "it is as it was".to_string(),
             Err(_) => format!("the original is in {bak_name}"),
         };
-        eprintln!("volar fmt: can't write {name}: {e} ({original})");
+        volar_cli::tell_line!("volar fmt: can't write {name}: {e} ({original})");
         return ExitCode::FAILURE;
     }
-    eprintln!("volar fmt: rewrote {name} (the original is in {bak_name})");
+    volar_cli::tell_line!("volar fmt: rewrote {name} (the original is in {bak_name})");
     ExitCode::SUCCESS
 }

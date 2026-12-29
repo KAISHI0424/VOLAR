@@ -352,7 +352,7 @@ pub fn run(
         if json {
             crate::say!("{}", json_error(&name, &msg));
         } else {
-            eprintln!("volar mass: {msg}");
+            crate::tell_line!("volar mass: {msg}");
         }
         ExitCode::FAILURE
     };
@@ -372,13 +372,13 @@ pub fn run(
         ..
     } = &summary;
     if avl.is_none() {
-        eprintln!("{name}: note: no .avl file, so the reference point is 0 0 0");
+        crate::tell_line!("{name}: note: no .avl file, so the reference point is 0 0 0");
     }
     for w in &file.warnings {
-        eprintln!("{name}:{}: warning: {}", w.line, w.message);
+        crate::tell_line!("{name}:{}: warning: {}", w.line, w.message);
     }
     if file.latin1 {
-        eprintln!("{name}: note: {}", crate::check::LATIN1_NOTE);
+        crate::tell_line!("{name}: note: {}", crate::check::LATIN1_NOTE);
     }
     let mut report = file.report(*xyz_ref);
     // T842: with --apparent, AVL's start-up block after the summary

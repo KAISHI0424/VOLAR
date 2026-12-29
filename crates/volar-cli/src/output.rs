@@ -25,7 +25,7 @@ fn told<T>(done: std::io::Result<T>, whole: T) -> T {
         Ok(v) => v,
         Err(e) if e.kind() == ErrorKind::BrokenPipe => whole,
         Err(e) => {
-            eprintln!("volar: can't write the output: {e}");
+            crate::tell_line!("volar: can't write the output: {e}");
             std::process::exit(1)
         }
     }
@@ -102,5 +102,25 @@ macro_rules! say_line {
         use std::io::Write as _;
         // As in `say!`.
         let _ = writeln!($crate::output::out(), $($text)*);
+    }};
+}
+
+/// `eprint!` for a command's messages (T3595): one that can't be written,
+/// as standard error is closed or its disk is full, is dropped, and the
+/// command goes on with its work. `eprint!` itself would end the program.
+#[macro_export]
+macro_rules! tell {
+    ($($text:tt)*) => {{
+        use std::io::Write as _;
+        let _ = write!(std::io::stderr(), $($text)*);
+    }};
+}
+
+/// `eprintln!` as [`tell!`](crate::tell).
+#[macro_export]
+macro_rules! tell_line {
+    ($($text:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($text)*);
     }};
 }

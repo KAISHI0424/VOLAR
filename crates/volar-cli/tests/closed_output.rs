@@ -1,7 +1,7 @@
 //! T3591: a command whose output nobody reads to its end (`| head -3`) ends
 //! quietly with the exit code of its work; one whose output can't be written
 //! (a full disk) says so and ends with exit code 1. Every command that prints
-//! has a line here.
+//! has a line here. T3595: messages that nobody can read end nothing.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -59,6 +59,24 @@ const LINES: [&str; 46] = [
     "completions bash",
 ];
 
+/// Command lines with messages, for the tests of standard error.
+const TOLD: [&str; 14] = [
+    "runcases bd.run --needs-trim",
+    "stl vanilla.avl --info",
+    "stl plane.avl",
+    "solve missing.avl",
+    "loads missing.avl",
+    "fmt --check vanilla.avl",
+    "sweep a.toml --progress",
+    "sweep missing.toml",
+    "grid plane.avl --vary alpha=0:4:3 --progress",
+    "replay plane.avl oper.keys --progress",
+    "polars polar.avl --alpha=0,30",
+    "check refused.avl",
+    "diff-mrf fs.txt missing.txt",
+    "airfoil 24012 -o n.dat --force",
+];
+
 /// A folder with what the command lines read.
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("volar-{name}-{}", volar_testdata::test_id()));
@@ -112,6 +130,8 @@ fn folder(name: &str) -> PathBuf {
         assert!(out.status.success(), "{line}");
         std::fs::write(dir.join(file), out.stdout).unwrap();
     }
+    // Its JSON says whether it replaced a file, as it does from now on.
+    assert!(volar(&dir, "stl vanilla.avl").status().unwrap().success());
     dir
 }
 
@@ -185,6 +205,94 @@ fn output_that_cannot_be_written_is_an_error() {
             "{line}: {err}"
         );
         assert_eq!(err.matches("No space left").count(), 1, "{line}: {err}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3595: standard error closed, alone and with standard output, as after
+/// `2>&1 | head -1`: the exit code stays, standard output is whole and so are
+/// the files.
+#[test]
+fn a_reader_of_the_messages_that_leaves_changes_nothing_else() {
+    let dir = folder("closed-err");
+    for line in LINES.iter().chain(&TOLD) {
+        let whole = volar(&dir, line).output().unwrap();
+        assert!(!TOLD.contains(line) || !whole.stderr.is_empty(), "{line}");
+        for both in [false, true] {
+            let mut child = volar(&dir, line)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            drop(child.stderr.take());
+            if both {
+                drop(child.stdout.take());
+            }
+            let left = child.wait_with_output().unwrap();
+            assert_eq!(
+                left.status.code(),
+                whole.status.code(),
+                "{line}, both {both}"
+            );
+            assert!(both || left.stdout == whole.stdout, "{line}");
+        }
+    }
+    for (line, file) in [
+        ("polars polar.avl --alpha=0,2 -o a.polars", "a.polars"),
+        (
+            "sweep a.toml -o all.csv --parquet all.parquet",
+            "all.parquet",
+        ),
+        ("stl vanilla.avl -o a.stl", "a.stl"),
+        ("fmt plane.avl --write", "plane.avl"),
+    ] {
+        let original = std::fs::read(dir.join("plane.avl")).unwrap();
+        let mut texts = Vec::new();
+        for closed in [false, true] {
+            let mut child = volar(&dir, line).stderr(Stdio::piped()).spawn().unwrap();
+            if closed {
+                drop(child.stderr.take());
+            }
+            let out = child.wait_with_output().unwrap();
+            assert_eq!(out.status.code(), Some(0), "{line}, closed {closed}");
+            texts.push(std::fs::read(dir.join(file)).unwrap());
+            std::fs::write(dir.join("plane.avl"), &original).unwrap();
+            for made in [file, "all.csv", "plane.avl.bak"] {
+                if made != "plane.avl" && dir.join(made).exists() {
+                    std::fs::remove_file(dir.join(made)).unwrap();
+                }
+            }
+        }
+        assert!(texts[0] == texts[1] && !texts[0].is_empty(), "{line}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `> log 2>&1` on a full disk: exit code 1, not a program that breaks off.
+#[cfg(target_os = "linux")]
+#[test]
+fn messages_that_cannot_be_written_end_nothing() {
+    let dir = folder("full-err");
+    let full = || {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).open("/dev/full").unwrap()
+    };
+    for line in LINES.iter().chain(&TOLD) {
+        let whole = volar(&dir, line).output().unwrap();
+        let told = volar(&dir, line).stderr(full()).output().unwrap();
+        assert_eq!(told.status.code(), whole.status.code(), "{line}");
+        assert!(told.stdout == whole.stdout, "{line}");
+        let status = volar(&dir, line)
+            .stdout(full())
+            .stderr(full())
+            .status()
+            .unwrap();
+        let code = if whole.stdout.is_empty() {
+            whole.status.code()
+        } else {
+            Some(1)
+        };
+        assert_eq!(status.code(), code, "{line}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

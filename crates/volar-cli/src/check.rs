@@ -623,7 +623,7 @@ pub fn avl_text(path: &Path) -> ExitCode {
     let bytes = match crate::input::read(path) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("volar check: can't read {name}: {e}");
+            crate::tell_line!("volar check: can't read {name}: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -719,7 +719,7 @@ pub fn run(
     let bytes = match crate::input::read(path) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("volar check: can't read {name}: {e}");
+            crate::tell_line!("volar check: can't read {name}: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -808,7 +808,7 @@ pub fn run(
                         failed
                     }
                     Err(msg) => {
-                        eprintln!("volar check: {msg}");
+                        crate::tell_line!("volar check: {msg}");
                         true
                     }
                 },

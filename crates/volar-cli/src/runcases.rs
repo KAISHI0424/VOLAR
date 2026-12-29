@@ -62,9 +62,9 @@ pub fn run(
         if json {
             volar_cli::say_line!("{}", json_error(&name, line, &message));
         } else if let Some(line) = line {
-            eprintln!("{name}:{line}: error: {message}");
+            volar_cli::tell_line!("{name}:{line}: error: {message}");
         } else {
-            eprintln!("volar runcases: {message}");
+            volar_cli::tell_line!("volar runcases: {message}");
         }
         ExitCode::FAILURE
     };
@@ -107,7 +107,7 @@ pub fn run(
     let warnings = volar_cli::check::run_warnings(&file, &bytes, &report, &tables);
     if !json {
         for (line, message) in &warnings {
-            eprintln!("{name}:{line}: warning: {message}");
+            volar_cli::tell_line!("{name}:{line}: warning: {message}");
         }
     }
     match &report.error {
@@ -177,7 +177,7 @@ pub fn run(
             .collect();
     }
     if tables.nrun == 0 {
-        eprintln!("{name}: note: no run cases");
+        volar_cli::tell_line!("{name}: note: no run cases");
     }
     let mut stdout = volar_cli::output::out();
     if stdout
@@ -201,7 +201,7 @@ pub fn run(
                     format!("{} -> {}", names.variable(k + 1), names.constraint(ic))
                 })
                 .collect();
-            eprintln!(
+            volar_cli::tell_line!(
                 "{name}: note: run case {} needs trim: {}",
                 ir + 1,
                 list.join(", ")

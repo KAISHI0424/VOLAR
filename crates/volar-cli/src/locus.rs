@@ -70,7 +70,7 @@ pub fn run(
     eig: Option<(&Path, bool)>,
 ) -> ExitCode {
     let fail = |msg: String| {
-        eprintln!("volar locus: {msg}");
+        volar_cli::tell_line!("volar locus: {msg}");
         ExitCode::FAILURE
     };
     // T1523: an existing --output file is refused before any work; T3141:
@@ -209,7 +209,7 @@ pub fn run(
         }
         Some((_, Outcome::Skipped(lines))) => {
             for l in &lines {
-                eprintln!("volar locus: {l}");
+                volar_cli::tell_line!("volar locus: {l}");
             }
             return ExitCode::FAILURE;
         }
@@ -218,10 +218,10 @@ pub fn run(
     // T3138: as `volar modes` says it.
     let no_apparent_mass = loaded.no_apparent_mass(approximate);
     if no_apparent_mass && !quiet {
-        eprintln!("volar locus: {}: {NO_APPARENT_MASS}", path.display());
+        volar_cli::tell_line!("volar locus: {}: {NO_APPARENT_MASS}", path.display());
     }
     if let (Some(note), false) = (cs.zero_note(), quiet) {
-        eprintln!(
+        volar_cli::tell_line!(
             "volar locus: run case {case} of {}: {note}",
             loaded.run_name
         );
@@ -282,7 +282,7 @@ pub fn run(
             return fail(format!("can't write {}: {e}", eig.display()));
         }
         if rows.len() > NRMAX && !quiet {
-            eprintln!(
+            volar_cli::tell_line!(
                 "volar locus: {}: {} rows, and AVL reads the first {NRMAX} run cases of an \
                  eigenvalue file",
                 eig.display(),

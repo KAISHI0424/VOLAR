@@ -12,7 +12,7 @@ use volar_cli::mrf_diff::{Mismatch, compare};
 pub fn run(a: &Path, b: &Path, tol: f64) -> ExitCode {
     let read = |p: &Path| {
         volar_io::text::read_text(p)
-            .map_err(|e| eprintln!("volar diff-mrf: can't read {}: {e}", p.display()))
+            .map_err(|e| volar_cli::tell_line!("volar diff-mrf: can't read {}: {e}", p.display()))
     };
     let (Ok(ta), Ok(tb)) = (read(a), read(b)) else {
         return ExitCode::FAILURE;

@@ -37,7 +37,7 @@ pub fn sensitivities(
     (quiet, json): (bool, bool),
 ) -> ExitCode {
     let fail = |msg: String| {
-        eprintln!("volar sweep: {msg}");
+        volar_cli::tell_line!("volar sweep: {msg}");
         ExitCode::FAILURE
     };
     if !quiet && !json {
@@ -90,7 +90,7 @@ pub fn sensitivities(
         && !json
         && let Some(found) = mesh_decides(&table)
     {
-        eprintln!("volar sweep: note: {found}");
+        volar_cli::tell_line!("volar sweep: note: {found}");
     }
     if table.failed > 0 {
         return fail(format!("{} of {} paths failed", table.failed, table.total));
@@ -116,7 +116,7 @@ pub fn run(
     (rerun, json): (Option<&Path>, bool),
 ) -> ExitCode {
     let fail = |msg: String| {
-        eprintln!("volar sweep: {msg}");
+        volar_cli::tell_line!("volar sweep: {msg}");
         ExitCode::FAILURE
     };
     // T1555: the model's .avl and .run warnings, as `volar solve` prints
@@ -142,15 +142,15 @@ pub fn run(
         && let Ok((s, model, _, run)) = volar_aero::sweep::checked_sweep_file(path)
     {
         for (_, note) in volar_cli::sweep_trims::dropped_trims(&s, &model, &run) {
-            eprintln!("volar sweep: note: {note}");
+            volar_cli::tell_line!("volar sweep: note: {note}");
         }
         // T2765: rate terms that find no wake lag in the model.
         if let Some(note) = volar_geom::mesh::sweep_lag_note(&s, &model) {
-            eprintln!("volar sweep: note: {note}");
+            volar_cli::tell_line!("volar sweep: note: {note}");
         }
         // T3406: a fast path that this sweep has no use for.
         if let Some(note) = volar_cli::sweep_trims::idle_fast(&s, fast, &model, &run) {
-            eprintln!("volar sweep: note: {note}");
+            volar_cli::tell_line!("volar sweep: note: {note}");
         }
     }
     // The csv key (beside the sweep file) when no --output is given.
@@ -176,7 +176,7 @@ pub fn run(
     let mut lines = volar_cli::progress::Lines::default();
     let mut report = |done: usize, total: usize| {
         if progress && let Some(line) = lines.next(done, total) {
-            eprintln!("volar sweep: {line}");
+            volar_cli::tell_line!("volar sweep: {line}");
         }
     };
     // T1790: with a rerun, the failed rows before it.
@@ -264,9 +264,9 @@ pub fn run(
         match sweep_summary(&text) {
             Ok(s) => {
                 if let Some(before) = failed_before {
-                    eprintln!("{}", rerun_line(before, s.failed));
+                    volar_cli::tell_line!("{}", rerun_line(before, s.failed));
                 }
-                eprint!("{}", summary_text(&s, written.map(PathBuf::as_path)))
+                volar_cli::tell!("{}", summary_text(&s, written.map(PathBuf::as_path)))
             }
             Err(e) => return fail(format!("the CSV does not read back: {e}")),
         }
@@ -301,7 +301,7 @@ fn model_warnings(path: &Path) {
 /// stderr as `volar solve` prints it.
 fn print_left_out(sweep: &volar_io::sweep::SweepFile, model: &Path, run: &Path) {
     if let Some((line, note)) = volar_geom::input::sweep_left_out(sweep, model, run) {
-        eprintln!("{}:{line}: note: {note}", run.display());
+        volar_cli::tell_line!("{}:{line}: note: {note}", run.display());
     }
 }
 
@@ -390,7 +390,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         Ok(c) => c,
         Err(all) => {
             for message in volar_cli::sweep_trims::refusal_lines(all) {
-                eprintln!("volar check: {message}");
+                volar_cli::tell_line!("volar check: {message}");
             }
             return ExitCode::FAILURE;
         }
@@ -407,14 +407,14 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     print_left_out(&sweep, &model, &run);
     // T2364: the base case's trims the sweep drops (T2354).
     for (_, note) in &volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {
-        eprintln!("volar check: note: {note}");
+        volar_cli::tell_line!("volar check: note: {note}");
     }
     if let Some(note) = volar_geom::mesh::sweep_lag_note(&sweep, &model) {
-        eprintln!("volar check: note: {note}");
+        volar_cli::tell_line!("volar check: note: {note}");
     }
     // T3406: a `fast` key that the sweep has no use for.
     if let Some(note) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
-        eprintln!("volar check: note: {note}");
+        volar_cli::tell_line!("volar check: note: {note}");
     }
     ExitCode::SUCCESS
 }
@@ -509,10 +509,10 @@ const MACH_WARNING_LINES: usize = 10;
 fn print_mach_warnings(who: &str, sweep: &volar_io::sweep::SweepFile, points: &[Vec<f64>]) {
     let all = mach_warnings(sweep, points);
     for (n, e) in all.iter().take(MACH_WARNING_LINES) {
-        eprintln!("{who}: warning: point {n}: {e}");
+        volar_cli::tell_line!("{who}: warning: point {n}: {e}");
     }
     if all.len() > MACH_WARNING_LINES {
-        eprintln!(
+        volar_cli::tell_line!(
             "{who}: warning: {} of {} points are outside the subsonic range 0 <= Mach < 1 \
              (the first {MACH_WARNING_LINES} shown)",
             all.len(),
@@ -560,7 +560,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     let refused = |first: String| {
         let all = volar_cli::sweep_trims::every_refusal(path, first);
         for message in volar_cli::sweep_trims::refusal_lines(all) {
-            eprintln!("volar sweep: {message}");
+            volar_cli::tell_line!("volar sweep: {message}");
         }
         ExitCode::FAILURE
     };
@@ -659,11 +659,11 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         out.push('\n');
     }
     if let Err(e) = volar_cli::output::out().write_all(out.as_bytes()) {
-        eprintln!("volar sweep: can't write the output: {e}");
+        volar_cli::tell_line!("volar sweep: can't write the output: {e}");
         return ExitCode::FAILURE;
     }
     let n = points.len();
-    eprintln!(
+    volar_cli::tell_line!(
         "volar sweep: {n} point{}; {}",
         if n == 1 { "" } else { "s" },
         volar_io::sweep::files_line(
@@ -678,28 +678,28 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     print_left_out(&sweep, &model, &run);
     // T2354: the base case's trims the sweep drops.
     for (_, note) in volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {
-        eprintln!("volar sweep: note: {note}");
+        volar_cli::tell_line!("volar sweep: note: {note}");
     }
     // T2765: rate terms that find no wake lag in the model.
     if let Some(note) = volar_geom::mesh::sweep_lag_note(&sweep, &model) {
-        eprintln!("volar sweep: note: {note}");
+        volar_cli::tell_line!("volar sweep: note: {note}");
     }
     // T3406: a `fast` key that the sweep has no use for.
     if let Some(note) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
-        eprintln!("volar sweep: note: {note}");
+        volar_cli::tell_line!("volar sweep: note: {note}");
     }
     if let Some(g) = groups {
         let plural =
             |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         if !g.model_paths.is_empty() {
-            eprintln!(
+            volar_cli::tell_line!(
                 "volar sweep: {} from {}",
                 plural(g.geometries, "geometry", "geometries"),
                 g.model_paths.join(", ")
             );
         }
         if !g.designs.is_empty() {
-            eprintln!(
+            volar_cli::tell_line!(
                 "volar sweep: {} from {}",
                 plural(g.design_sets, "design set", "design sets"),
                 g.designs.join(", ")
@@ -716,7 +716,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
 /// when the file can't be read or is not a sweep CSV.
 pub fn summary(csv: &Path, json: bool) -> ExitCode {
     let fail = |msg: String| {
-        eprintln!("volar sweep: {msg}");
+        volar_cli::tell_line!("volar sweep: {msg}");
         ExitCode::FAILURE
     };
     let text = match crate::input::read(csv) {
@@ -746,7 +746,7 @@ pub fn summary(csv: &Path, json: bool) -> ExitCode {
 /// included). Exit code 1 as for [`summary`].
 pub fn failed_rows(csv: &Path) -> ExitCode {
     let fail = |msg: String| {
-        eprintln!("volar sweep: {msg}");
+        volar_cli::tell_line!("volar sweep: {msg}");
         ExitCode::FAILURE
     };
     let text = match crate::input::read(csv) {
@@ -799,7 +799,7 @@ pub fn best(
             Some(b) => {
                 let (text, alone) = vertex_csv(table, (column, greatest), &found, &b);
                 for l in alone {
-                    eprintln!("volar sweep: note: {l}");
+                    volar_cli::tell_line!("volar sweep: note: {l}");
                 }
                 Picked::Text(text)
             }
@@ -834,7 +834,7 @@ pub fn first(
             return Ok(Picked::Json(v));
         }
         for l in unreached_lines(column, value, &found) {
-            eprintln!("volar sweep: note: {l}");
+            volar_cli::tell_line!("volar sweep: note: {l}");
         }
         Ok(match line {
             Some(b) => Picked::Text(between_csv(table, column, value, &found, &b)),
@@ -856,7 +856,7 @@ enum Picked {
 /// Reads `csv` and prints what `pick` finds in it.
 fn picked(csv: &Path, pick: impl Fn(&SweepFileTable) -> Result<Picked, String>) -> ExitCode {
     let fail = |msg: String| {
-        eprintln!("volar sweep: {msg}");
+        volar_cli::tell_line!("volar sweep: {msg}");
         ExitCode::FAILURE
     };
     let text = match crate::input::read(csv) {
@@ -892,7 +892,7 @@ fn picked(csv: &Path, pick: impl Fn(&SweepFileTable) -> Result<Picked, String>) 
 /// Exit code 1 with the `--rerun-failed` refusals.
 pub fn failed_parameters(file: &Path, csv: &Path) -> ExitCode {
     let fail = |msg: String| {
-        eprintln!("volar sweep: {msg}");
+        volar_cli::tell_line!("volar sweep: {msg}");
         ExitCode::FAILURE
     };
     let text = match crate::input::read(csv) {

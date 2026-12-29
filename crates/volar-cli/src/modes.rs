@@ -47,7 +47,7 @@ pub(crate) fn load_with_run(
     let name = path.display().to_string();
     let run_path = run.map_or_else(|| companion_path(path, "run"), Path::to_path_buf);
     let fail = |msg: String| {
-        eprintln!("volar {command}: {msg}");
+        volar_cli::tell_line!("volar {command}: {msg}");
         ExitCode::FAILURE
     };
     let bytes = std::fs::read(path).map_err(|e| fail(format!("can't read {name}: {e}")))?;
@@ -83,7 +83,7 @@ pub(crate) fn load_with_run(
     let run = match run_file(&run_path, &file.control_name_bytes(), quiet) {
         Ok(r) => r,
         Err(msg) => {
-            eprintln!("{msg}");
+            volar_cli::tell_line!("{msg}");
             return Err(ExitCode::FAILURE);
         }
     };
@@ -239,7 +239,7 @@ pub fn run(
 ) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
-        eprintln!("volar modes: {msg}");
+        volar_cli::tell_line!("volar modes: {msg}");
         ExitCode::FAILURE
     };
     // T1523: an existing --output file is refused before any work; T1524:
@@ -339,13 +339,13 @@ pub fn run(
     };
     let solved = |o: &(usize, Outcome)| matches!(o.1, Outcome::System(_));
     if no_apparent_mass && !quiet && outcomes.iter().any(solved) {
-        eprintln!("volar modes: {name}: {NO_APPARENT_MASS}");
+        volar_cli::tell_line!("volar modes: {name}: {NO_APPARENT_MASS}");
     }
     for (k, outcome) in &outcomes {
         if let Outcome::System(cs) = outcome
             && let (Some(note), false) = (cs.zero_note(), quiet)
         {
-            eprintln!("volar modes: run case {k} of {run_name}: {note}");
+            volar_cli::tell_line!("volar modes: run case {k} of {run_name}: {note}");
         }
     }
     let refs = references(&loaded.file.header);
@@ -748,12 +748,12 @@ pub fn run(
 fn print_skipped(skipped: &[(usize, Vec<String>)], system: Option<&Path>) {
     for (k, lines) in skipped {
         for l in lines {
-            eprintln!("volar modes: {l}");
+            volar_cli::tell_line!("volar modes: {l}");
         }
         if let Some(file) = system
             && lines[0].contains("Trim convergence failed")
         {
-            eprintln!(
+            volar_cli::tell_line!(
                 "volar modes: {} has no matrices of run case {k} (AVL's S command writes those of the state the failed trim left)",
                 file.display()
             );
@@ -1023,7 +1023,7 @@ pub fn animate(
     (dt_frame, movie_time): (f64, f64),
 ) -> ExitCode {
     let fail = |msg: String| {
-        eprintln!("volar modes: {msg}");
+        volar_cli::tell_line!("volar modes: {msg}");
         ExitCode::FAILURE
     };
     let mut session = volar_dyn::modemenu::ModeSession::default();

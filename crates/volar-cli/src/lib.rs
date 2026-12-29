@@ -18,6 +18,10 @@
 //! the states and rows of `volar grid`'s table ([`grid_table`]), and
 //! `volar check`'s report ([`check`]) with the `.mass` file's ([`mass`]).
 
+// T3591, T3595: what is printed goes through `output`, which these macros of
+// the standard library end the program at when nobody can read it.
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+
 pub mod by_surface;
 pub mod check;
 pub mod cli;

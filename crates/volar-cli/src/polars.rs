@@ -88,7 +88,7 @@ pub fn run(
         kappa,
     } = state;
     let fail = |msg: String| {
-        eprintln!("volar polars: {msg}");
+        volar_cli::tell_line!("volar polars: {msg}");
         ExitCode::FAILURE
     };
     let several = !matches!(case, CaseArg::One(_));
@@ -355,9 +355,9 @@ impl Sweep<'_> {
         if self.timing {
             let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
             for (name, d) in &stages {
-                eprintln!("volar polars: case {k}: {name} {:.3} ms", ms(*d));
+                volar_cli::tell_line!("volar polars: case {k}: {name} {:.3} ms", ms(*d));
             }
-            eprintln!(
+            volar_cli::tell_line!(
                 "volar polars: case {k}: total {:.3} ms",
                 ms(begun.elapsed())
             );
@@ -367,7 +367,7 @@ impl Sweep<'_> {
         use volar_cli::strip_polars::{clamp_warnings, clamps};
         let clamps = clamps(&session, &prep, file, mesh, &points, deldes);
         for w in clamp_warnings(path, k, self.alphas, &clamps) {
-            eprintln!("volar polars: warning: {w}");
+            volar_cli::tell_line!("volar polars: warning: {w}");
         }
         // T1348: each row's Korn critical Mach number.
         let csv = if self.critical_mach {
@@ -417,7 +417,7 @@ impl Sweep<'_> {
                 StripTables::of(file, &session.polars, &session.weights, strip)
             };
             let at = StripTables::ends_text(end(lo).zip(end(hi)).map(|(l, h)| [l, h]));
-            eprintln!(
+            volar_cli::tell_line!(
                 "volar polars: note: run case {k} of {}: re_range: Re {lo} to Re {hi} \
                  over the strips with a polar{at}",
                 path.display()

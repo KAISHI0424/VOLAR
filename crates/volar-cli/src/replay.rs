@@ -141,11 +141,11 @@ pub fn run(
     (json, start_up, progress): (bool, bool, bool),
 ) -> ExitCode {
     let fail = |msg: String| {
-        eprintln!("volar replay: {msg}");
+        volar_cli::tell_line!("volar replay: {msg}");
         ExitCode::FAILURE
     };
     if crate::input::is_stdin(path) {
-        eprintln!(
+        volar_cli::tell_line!(
             "volar replay: FILE.avl can't be standard input (-): the replay reads the .run \
              and .mass files beside it; give the keystrokes as - instead"
         );
@@ -284,7 +284,7 @@ pub fn run(
     let mut lines = both.map(|(k, (as_text, as_bytes))| {
         at.set(k + 1);
         if progress && let Some(n) = told.next_of(k + 1, count, "commands") {
-            eprintln!("volar replay: {n}");
+            volar_cli::tell_line!("volar replay: {n}");
         }
         if of_bytes.get() { as_bytes } else { as_text }
     });
@@ -299,7 +299,7 @@ pub fn run(
             Ok(text) => Some(text),
             Err(why) => {
                 drop(stdout);
-                eprintln!(
+                volar_cli::tell_line!(
                     "volar replay: {name}: AVL's start-up text is not printed by VOLAR here: {why}"
                 );
                 return ExitCode::from(2);
@@ -749,7 +749,7 @@ pub fn run(
     drop(stdout);
     if keys_marked {
         // T3211: AVL has no command that starts with the mark.
-        eprintln!(
+        volar_cli::tell_line!(
             "volar replay: note: {keys_name} starts with a UTF-8 byte order mark, which AVL reads \
              as part of the first command; save it without one"
         );
@@ -760,7 +760,7 @@ pub fn run(
         } else {
             format!(" (the first of {n} such lines)")
         };
-        eprintln!(
+        volar_cli::tell_line!(
             "volar replay: note: {keys_name}: line {k}: the main menu has no command {line:?}{all}; \
              a blank line too many leaves OPER or MODE early"
         );
@@ -775,7 +775,7 @@ pub fn run(
             2 => format!(" (and line {rest})"),
             _ => format!(" (and lines {rest})"),
         };
-        eprintln!(
+        volar_cli::tell_line!(
             "volar replay: note: {}{}: line {first}: {what}{rest}",
             file.path.display(),
             if file.saved {
@@ -821,7 +821,7 @@ pub fn run(
                 } else {
                     String::new()
                 };
-                eprintln!(
+                volar_cli::tell_line!(
                     "volar replay: --check {log_name}: the text matches AVL's log ({} top-level \
                      command{}{apart})",
                     segments.len(),
@@ -838,7 +838,7 @@ pub fn run(
     }
     match stop {
         Some((msg, code)) => {
-            eprintln!("volar replay: {msg}");
+            volar_cli::tell_line!("volar replay: {msg}");
             ExitCode::from(code)
         }
         None if flushed => ExitCode::SUCCESS,

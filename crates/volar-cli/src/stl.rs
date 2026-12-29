@@ -412,7 +412,7 @@ pub fn summary(out_name: &str, c: &CaseSolids, replaced: bool) -> String {
 /// be read or is refused, or when nothing in it can be meshed.
 pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
     if options.ascii && options.format != Format::Stl {
-        eprintln!(
+        volar_cli::tell_line!(
             "error: --ascii is for STL output only, not --format {}\n\n\
              For more information, try '--help'.",
             options.format.extension()
@@ -423,7 +423,7 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("volar stl: can't read {name}: {e}");
+            volar_cli::tell_line!("volar stl: can't read {name}: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -444,34 +444,34 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
             .write_all(&warning_lines(&name, &file, latin1));
     }
     if let Some(e) = unknown_skip(&file, &options.skip) {
-        eprintln!("volar stl: {name}: {e}");
+        volar_cli::tell_line!("volar stl: {name}: {e}");
         return ExitCode::FAILURE;
     }
     let c = match solids(&file, dir, latin1, options) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("volar stl: can't mesh {name}: {e}");
+            volar_cli::tell_line!("volar stl: can't mesh {name}: {e}");
             return ExitCode::FAILURE;
         }
     };
     let (c, factor) = match apply_scale(c, path, options.scale) {
         Ok((c, factor, note)) => {
             if !options.json {
-                eprint!("{note}");
+                volar_cli::tell!("{note}");
             }
             (c, factor)
         }
         Err(e) => {
-            eprintln!("volar stl: can't scale {name}: {e}");
+            volar_cli::tell_line!("volar stl: can't scale {name}: {e}");
             return ExitCode::FAILURE;
         }
     };
     let label = options.format.label();
     if !options.json || c.solids.is_empty() {
-        eprint!("{}", notes(&c, options.format == Format::Stl));
+        volar_cli::tell!("{}", notes(&c, options.format == Format::Stl));
     }
     if c.solids.is_empty() {
-        eprintln!("volar stl: nothing in {name} can be meshed; no {label} written");
+        volar_cli::tell_line!("volar stl: nothing in {name} can be meshed; no {label} written");
         return ExitCode::FAILURE;
     }
     let bytes = match options.format {
@@ -483,7 +483,7 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
     let stl = match bytes {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("volar stl: can't write the {label} of {name}: {e}");
+            volar_cli::tell_line!("volar stl: can't write the {label} of {name}: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -492,7 +492,7 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
     // T2695: an existing file is replaced without asking; the summary says so.
     let replaced = std::fs::metadata(&out).is_ok_and(|m| m.is_file());
     if let Err(e) = volar_cli::output::write_file(&out, &stl, true) {
-        eprintln!("volar stl: can't write {out_name}: {e}");
+        volar_cli::tell_line!("volar stl: can't write {out_name}: {e}");
         return ExitCode::FAILURE;
     }
     let thin = if options.info {
@@ -511,10 +511,10 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
         volar_cli::say_line!("{}", json_info(about, &c, &thin, &file, dir, options));
         return ExitCode::SUCCESS;
     }
-    eprint!("{}", summary(&out_name, &c, replaced));
+    volar_cli::tell!("{}", summary(&out_name, &c, replaced));
     if options.info {
         let airfoils = airfoil_lines(&file, dir, &options.skip);
-        eprint!("{}{airfoils}{}", info_lines(&c, &thin), overlap_lines(&c));
+        volar_cli::tell!("{}{airfoils}{}", info_lines(&c, &thin), overlap_lines(&c));
     }
     ExitCode::SUCCESS
 }

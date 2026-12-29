@@ -22,7 +22,7 @@ pub fn run(path: &Path, dir: &Path, force: bool) -> ExitCode {
     match write(path, dir, force) {
         Ok(w) => {
             let count = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-            eprintln!(
+            crate::tell_line!(
                 "volar sweep: {} for {} in {}",
                 count(w.models, "model"),
                 count(w.points.len(), "point"),
@@ -31,7 +31,7 @@ pub fn run(path: &Path, dir: &Path, force: bool) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(message) => {
-            eprintln!("volar sweep: {message}");
+            crate::tell_line!("volar sweep: {message}");
             ExitCode::FAILURE
         }
     }
