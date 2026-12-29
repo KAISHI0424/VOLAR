@@ -143,7 +143,7 @@ fn errors_are_exact() {
     assert!(matches!(err, CasePolarSolveError::Direct(_)), "{err:?}");
     assert_eq!(
         err.to_string(),
-        "variable 1 is driven by constraint 6: the case needs trim"
+        "alpha is driven by constraint 6: the case needs trim"
     );
     let err = solve_case_with_polars(&p, &case, &mesh, 3, axes, &[]).unwrap_err();
     assert_eq!(err.to_string(), "run case 4 does not exist (1 read)");

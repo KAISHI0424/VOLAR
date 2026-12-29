@@ -659,6 +659,14 @@ pub fn modes_value(
     Ok(v)
 }
 
+/// The key `zero` of a run case without density or gravity
+/// ([`CaseSystem::zero`]), in `v`; none where it has both (T3568).
+pub fn add_zero_json(v: &mut Value, zero: &[&str]) {
+    if !zero.is_empty() {
+        v["zero"] = zero.into();
+    }
+}
+
 /// One case of `volar modes --json`'s `cases` from its trimmed system
 /// (`case`, `state`, `eigenvalues` and `modes`; the binary adds the keys
 /// of its polar options), for the reference span `bref` and the mass
@@ -713,6 +721,7 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
         "eigenvalues": eig,
         "modes": modes,
     });
+    add_zero_json(&mut out, &cs.zero());
     if o.cg_margin {
         out["cg_margin"] = cg_margin_json(cs, cg_margin(cs)?);
     }
@@ -769,11 +778,46 @@ pub fn motion_json(cs: &CaseSystem) -> Value {
     })
 }
 
+/// The page that tells how to write a run file, for the messages that a
+/// first model meets (T3553).
+pub const RUN_PAGE: &str = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/run-files.md";
+
+/// What `volar COMMAND` says of a run file beside the model that can't be
+/// read, with [`RUN_PAGE`].
+#[must_use]
+pub fn no_run_file(run_name: &str, command: &str) -> String {
+    let need = run_need(command);
+    format!("{run_name}: can't be read; {need}; how to write one: {RUN_PAGE}")
+}
+
+/// What a command says of a run file without a run case, with [`RUN_PAGE`].
+#[must_use]
+pub fn no_run_cases(run_name: &str) -> String {
+    format!("{run_name} holds no run cases; how to write one: {RUN_PAGE}")
+}
+
+/// [`volar_geom::input::IdleControl::trim_reason`], with [`RUN_PAGE`] for a
+/// run case that lacks a line (T3564).
+#[must_use]
+pub fn trim_reason(file: &volar_io::avl::AvlFile, icon: &[usize]) -> String {
+    let mut why = volar_geom::input::IdleControl::trim_reason(file, icon);
+    if icon.contains(&0) {
+        why += &format!("; see {RUN_PAGE}");
+    }
+    why
+}
+
+/// [`volar_geom::input::held_twice`], with [`RUN_PAGE`]: what a command that
+/// trims says of such a run case in place of a solution (T3570).
+#[must_use]
+pub fn held_twice(file: &volar_io::avl::AvlFile, icon: &[usize]) -> Option<String> {
+    volar_geom::input::held_twice(file, icon).map(|why| format!("{why}; see {RUN_PAGE}"))
+}
+
 /// What `volar COMMAND` needs a run file for, as its message about one that
 /// can't be read says it (T2728): the section polars' commands less than
 /// the modes'.
-#[must_use]
-pub fn run_need(command: &str) -> &'static str {
+fn run_need(command: &str) -> &'static str {
     match command {
         "polars" | "stall" => "the strips' Reynolds numbers need its run cases (velocity, density)",
         _ => "the eigenvalues need its run cases (mass, inertia, velocity)",
@@ -800,8 +844,7 @@ pub fn load_quiet(
         .map_err(|e| format!("{name}: {}", e.message))?;
     let run_path = companion_path(path, "run");
     let run_name = run_path.display().to_string();
-    let run_bytes = std::fs::read(&run_path)
-        .map_err(|_| format!("{run_name}: can't be read; {}", run_need(command)))?;
+    let run_bytes = std::fs::read(&run_path).map_err(|_| no_run_file(&run_name, command))?;
     let controls = file.control_name_bytes();
     let mut tables = RunTables::zeroed(controls.len());
     let report = read_run_bytes(
@@ -815,7 +858,7 @@ pub fn load_quiet(
         ));
     }
     if tables.nrun == 0 || report.error.is_some() {
-        return Err(format!("{run_name} holds no run cases"));
+        return Err(no_run_cases(&run_name));
     }
     let mesh = volar_geom::mesh::Mesh::from_avl(&file, dir, latin1)
         .map_err(|e| format!("can't build the vortex lattice of {name}: {e}"))?;
@@ -967,8 +1010,8 @@ pub fn file_cases_json_with(
                 if setup.matrices {
                     v["matrices"] = matrices_json(&cs.system, &loaded.file.control_names());
                 }
-                let notes = files.add_polars_json(path, &cs, setup, &mut v)?;
-                Ok((v, notes))
+                let polars = files.add_polars_json(path, &cs, setup, &mut v)?;
+                Ok((v, cs.zero_note().into_iter().chain(polars).collect()))
             }
             crate::dynamics::Outcome::Skipped(lines) => Err(lines.join("\n")),
         })
@@ -1093,7 +1136,11 @@ fn file_case(
         Some((_, crate::dynamics::Outcome::System(cs))) => {
             let names = files.loaded.file.control_names();
             let built = FileCase {
-                notes: files.add_polars_json(path, &cs, setup, &mut serde_json::json!({}))?,
+                notes: {
+                    let polars =
+                        files.add_polars_json(path, &cs, setup, &mut serde_json::json!({}))?;
+                    cs.zero_note().into_iter().chain(polars).collect()
+                },
                 case: cs,
                 controls: names.iter().map(ToString::to_string).collect(),
                 run_name: files.loaded.run_name.clone(),

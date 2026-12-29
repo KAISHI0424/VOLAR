@@ -9,7 +9,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
-import { assertCopied, assertPictureOf } from "./png";
+import { assertCopied, assertPictureOf, unlike } from "./png";
 import { solved } from "./bundled";
 import { removeFolder } from "./folders";
 import { AUTORUN_DELAY_MS } from "../commands/autorun";
@@ -1013,6 +1013,10 @@ suite("results panel", () => {
     assert.strictEqual(results.saveChart(pngFile), true);
     assert.deepStrictEqual(await savedPicture, { type: "exported", path: pngFile.fsPath });
     assertPictureOf(fs.readFileSync(pngFile.fsPath), svg);
+    // T3563: which is what the panel shows, pixel by pixel; its buttons stay when it is drawn again.
+    const onShow = next("shown");
+    results.askShown();
+    assert.strictEqual(unlike(fs.readFileSync(pngFile.fsPath), await onShow), 0);
     // T2884: the same picture for the clipboard.
     const copiedPicture = next("picture-copied");
     results.press("chart-copy-picture");

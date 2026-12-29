@@ -10,9 +10,10 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
-import { assertCopied, assertPictureOf } from "./png";
+import { assertCopied, assertPictureOf, unlike } from "./png";
 import { removeFolder } from "./folders";
-import type { SweepReport } from "../panels/sweep";
+import type { ShownPlot } from "../panels/save-plot";
+import type { SweepEditorProvider, SweepReport } from "../panels/sweep";
 
 const TEXT = `# a sweep (this comment stays)
 [sweep]
@@ -48,6 +49,28 @@ function next(
       }
     });
   });
+}
+
+/** T3563: the plot that the editor of `doc` shows. */
+async function plotOnShow(editor: SweepEditorProvider, doc: vscode.TextDocument): Promise<ShownPlot> {
+  const uri = doc.uri.toString();
+  const shown = next(editor.onDidReport, (r) => r.type === "shown" && r.uri === uri, 30_000, "the plot on show");
+  editor.askShown(doc);
+  const show = await shown;
+  assert.ok(show.type === "shown");
+  return show;
+}
+
+/** T3563: checks that the picture that "Save plot" writes is the plot that the editor of `doc` shows, pixel by pixel. */
+async function assertAsShown(editor: SweepEditorProvider, doc: vscode.TextDocument): Promise<void> {
+  const uri = doc.uri.toString();
+  const file = vscode.Uri.file(path.join(os.tmpdir(), `volar-sweep-shown-${process.pid}.png`));
+  const saved = next(editor.onDidReport, (r) => r.type === "plot-saved" && r.uri === uri, 30_000, "the picture");
+  assert.strictEqual(editor.savePlot(doc, file), true);
+  await saved;
+  const picture = fs.readFileSync(file.fsPath);
+  fs.rmSync(file.fsPath);
+  assert.strictEqual(unlike(picture, await plotOnShow(editor, doc)), 0);
 }
 
 suite("sweep editor", () => {
@@ -590,6 +613,7 @@ suite("sweep editor", () => {
       assert.ok(both.includes(part), `${part}: ${both}`);
     }
     assert.strictEqual((both.match(/<circle /g) ?? []).length, 6);
+    await assertAsShown(editor, doc);
     assert.strictEqual(await table(), differences("0.5"));
     assert.strictEqual(await plotted(), svg);
     // T3542: the differences as a file, the one that the program writes.
@@ -689,6 +713,7 @@ suite("sweep editor", () => {
     assert.strictEqual(editor.savePlot(doc, picture), true);
     await drawnTo;
     assertPictureOf(fs.readFileSync(picture.fsPath), plot.svg);
+    await assertAsShown(editor, doc);
     // T2884: the same picture for the clipboard.
     const copiedTo = next(editor.onDidReport, (r) => r.type === "picture-copied", 30_000, "the picture copied");
     editor.copyPicture(doc);
@@ -722,6 +747,8 @@ suite("sweep editor", () => {
     assert.deepStrictEqual(await marked(3), none);
     // And back in the file's order.
     assert.deepStrictEqual(await marked(3), all);
+    // T3577: and in an editor that was narrow and is wide again.
+    assert.strictEqual((await plotOnShow(editor, doc)).sized, "");
     assert.deepStrictEqual(await marked(), none);
     // T2744: each table's MD button copies it as Markdown, the results with every digit of the CSV.
     const markdown = async (table: "preview" | "summary" | "results") => {
@@ -824,6 +851,7 @@ suite("sweep editor", () => {
     const bestSvg = await bestPlot;
     assert.ok(bestSvg.type === "plot-saved");
     assert.deepStrictEqual(found(bestSvg.svg), [1, 2]);
+    await assertAsShown(editor, doc);
     const rings = [...bestSvg.svg.matchAll(/ class="reached best" [^>]*data-row="(\d+)"/g)].map((m) => Number(m[1]));
     const wanted = ["0", "0.3"].map((mach) => (byCl.filter((i) => lines[i][1] === mach).pop() as number) + 1);
     assert.deepStrictEqual(rings, wanted);

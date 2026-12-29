@@ -104,6 +104,11 @@ fn expected_report_read(name: &str, f: &AvlFile, latin1: bool) -> Vec<u8> {
         out.push(b'\n');
     }
     let mut tail = String::new();
+    // T3573: the controls that a run file can't name (misread_controls.rs).
+    let misread = volar_geom::input::MisreadControl::of(f);
+    let misread: String = (misread.iter())
+        .map(|c| format!("{name}: note: {c}\n"))
+        .collect();
     if latin1 {
         tail += &format!("{name}: note: read as Latin-1: the file is not UTF-8\n");
     }
@@ -132,6 +137,7 @@ fn expected_report_read(name: &str, f: &AvlFile, latin1: bool) -> Vec<u8> {
         }
     }
     out.extend(tail.bytes());
+    out.extend(file_bytes(&misread, latin1));
     out
 }
 
@@ -244,8 +250,9 @@ fn every_scenario_file() {
 }
 
 /// Scenario files whose `volar check` output (report or error) holds bytes
-/// of a Latin-1 file that are not UTF-8.
-const LATIN1_BYTES_OUT: usize = 28;
+/// of a Latin-1 file that are not UTF-8, six of them in T3573's note on a
+/// control's name.
+const LATIN1_BYTES_OUT: usize = 34;
 
 /// The first number on the AVL log line that ends with `label`, if AVL
 /// printed it once.

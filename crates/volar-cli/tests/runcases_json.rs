@@ -74,7 +74,7 @@ fn check_one(dir: &Path, name: &str) -> usize {
     assert_eq!(v["file"], run.as_str());
     assert_eq!(v["avl"], format!("{name}.avl").as_str());
     assert_eq!(v["latin1"], report.latin1);
-    let warnings: Vec<(u64, String)> = v["warnings"]
+    let all: Vec<(u64, String)> = v["warnings"]
         .as_array()
         .unwrap()
         .iter()
@@ -90,7 +90,16 @@ fn check_one(dir: &Path, name: &str) -> usize {
         .iter()
         .map(|w| (w.line as u64, w.message()))
         .collect();
+    // T3571: and, where a case lacks a constraint or has one twice, VOLAR's
+    // own on its header: as many as the tables have such cases.
+    let (trims, warnings): (Vec<_>, Vec<_>) = all
+        .into_iter()
+        .partition(|(_, m)| m.starts_with("run case ") && m.contains(" can't be trimmed: "));
     assert_eq!(warnings, want, "{name}");
+    let ill = tables.icon[..tables.nrun].iter().filter(|icon| {
+        icon.contains(&0) || !volar_geom::input::shared_constraints(icon).is_empty()
+    });
+    assert_eq!(trims.len(), ill.count(), "{name}");
 
     // The text output, split into cases of lines; fields are byte columns
     // (RUNSAV writes fixed-width byte fields).

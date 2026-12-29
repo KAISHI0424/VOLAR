@@ -293,6 +293,32 @@ pub fn likely(dir: &Path, path: &Path) -> Option<String> {
     (dir.join("..").join(wanted).is_file()).then(|| format!("../{wanted}"))
 }
 
+/// A number as VOLAR's CSV files have it: the shortest text that reads back to
+/// the same bits, below 1e-5 in size with an exponent (`4.14e-17`, as JSON
+/// has it, not `0.0000000000000000414`; T3562).
+#[must_use]
+pub fn csv_number(x: f64) -> String {
+    if x != 0.0 && x.abs() < 1e-5 {
+        format!("{x:e}")
+    } else {
+        x.to_string()
+    }
+}
+
+/// A CSV cell with [`csv_number`]'s text where it is a number of
+/// `f64`'s own `to_string`; any other as it is.
+#[must_use]
+pub fn csv_shortened(cell: String) -> String {
+    let digits = cell.strip_prefix('-').unwrap_or(&cell);
+    if !digits.starts_with("0.00000") {
+        return cell;
+    }
+    match cell.parse::<f64>() {
+        Ok(x) if x.to_string() == cell => csv_number(x),
+        _ => cell,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -560,13 +560,14 @@ impl IdleControl {
     }
 
     /// Why a run case with the constraints `icon` (AVL's `ICON`) has no
-    /// solution when it sets such a control by a force or a moment: the text
-    /// that goes after the solver's own message, from its blank on. Empty
-    /// for any other run case.
+    /// solution when it sets such a control by a force or a moment, or has
+    /// no constraint for a variable ([`missing_lines`]): the text that goes
+    /// after the solver's own message, from its blank on. Empty for any
+    /// other run case.
     #[must_use]
     pub fn trim_reason(file: &AvlFile, icon: &[usize]) -> String {
         use volar_io::run::tables::{Constraint, IVTOT};
-        let mut out = String::new();
+        let mut out = missing_lines(file, icon).map_or_else(String::new, |why| format!(" ({why})"));
         for c in Self::of(file) {
             let constraint = icon.get(IVTOT + c.number - 1);
             if let Some(held) = constraint.and_then(|&ic| Constraint::ALL.get(ic.wrapping_sub(1))) {
@@ -593,6 +594,101 @@ impl std::fmt::Display for IdleControl {
             self.name,
             names.join(", ")
         )
+    }
+}
+
+/// A control that a `.run` file can't name: AVL looks a name up as a part of
+/// each of its names in turn, and finds this one's in an earlier one (T3573),
+/// or it splits the line inside the name (T3574).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MisreadControl {
+    /// Its number, from 1 in AVL's order.
+    pub number: usize,
+    /// Its name.
+    pub name: String,
+    /// The variable that AVL takes its lines for, when not its own.
+    pub variable: Option<String>,
+    /// The constraint that AVL takes its value for, when not its own.
+    pub constraint: Option<String>,
+    /// What in the name splits its line: `:` (a run case's header), `=` (a
+    /// value) or `->`. The two names above are `None` then.
+    pub splits_at: Option<&'static str>,
+}
+
+impl MisreadControl {
+    /// Those of a file that loads.
+    #[must_use]
+    pub fn of(file: &AvlFile) -> Vec<Self> {
+        let names = volar_io::run::names::RunNames::new(&file.control_name_bytes());
+        let controls = file.control_names().into_iter().enumerate();
+        controls
+            .filter_map(|(n, name)| {
+                // RUNGET looks for the three in this order, and a name has 12
+                // characters there.
+                let written: String = name.chars().take(12).collect();
+                let splits_at = [":", "=", "->"].into_iter().find(|s| written.contains(s));
+                let (variable, constraint) = match splits_at {
+                    Some(_) => (None, None),
+                    None => names.control_read_as(n),
+                };
+                let misread = splits_at.is_some() || variable.is_some() || constraint.is_some();
+                misread.then(|| Self {
+                    number: n + 1,
+                    name: name.to_owned(),
+                    variable: variable.map(|iv| variable_name(file, iv)),
+                    constraint: constraint.map(|ic| constraint_name(file, ic + 1)),
+                    splits_at,
+                })
+            })
+            .collect()
+    }
+}
+
+impl std::fmt::Display for MisreadControl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = &self.name;
+        let own: String = name.chars().take(12).collect();
+        // The same name is one of AVL's own, or a long name that AVL cuts
+        // into a second control (T1163).
+        let avls = |other: &str| {
+            use volar_io::run::tables::{Constraint, Variable};
+            let is = |n: [u8; 12]| String::from_utf8_lossy(&n).trim_end() == other;
+            Variable::ALL.iter().any(|v| is(v.name()))
+                || Constraint::ALL.iter().any(|c| is(c.name()))
+        };
+        let why = |other: &str| {
+            if other == name && avls(other) {
+                format!("its own `{other}`, which has the same name")
+            } else if other == name {
+                format!("the first control `{other}`")
+            } else if other.contains(name.as_str()) {
+                format!("`{other}`, which has `{name}` in it")
+            } else {
+                format!("`{other}`, the first with `{own}` in its name")
+            }
+        };
+        if let Some(at) = self.splits_at {
+            return write!(
+                f,
+                "control `{name}` can't be set in a run file: AVL 3.52 splits its line at the \
+                 `{at}`; another name avoids it"
+            );
+        }
+        match (&self.variable, &self.constraint) {
+            (Some(v), _) => write!(
+                f,
+                "control `{name}` can't be set in a run file: AVL 3.52 takes its line for that of \
+                 {}; another name avoids it",
+                why(v)
+            ),
+            (None, Some(c)) => write!(
+                f,
+                "control `{name}` can't be given a value in a run file: AVL 3.52 takes `{own} -> \
+                 {own}` for one that holds {}; another name avoids it",
+                why(c)
+            ),
+            (None, None) => Ok(()),
+        }
     }
 }
 
@@ -994,8 +1090,8 @@ const FIXED_NAMES: [&str; ICTOT] = [
 const IVTOT: usize = 5;
 const ICTOT: usize = 10;
 
-/// A constraint index that names no constraint of the file (`ICON` 0, a
-/// run case that never set the variable, or past the controls).
+/// A constraint index that names no constraint of the file (`ICON` past the
+/// controls).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NoConstraint {
     /// The variable (from 1) and its `ICON`.
@@ -1009,9 +1105,13 @@ pub struct NoConstraint {
 /// where two variables share a constraint. `icon` holds `ICON(IV)` (from
 /// 1) for every variable, `conval` every constraint's `CONVAL`.
 ///
+/// AVL quirk: a variable that no line of the run file reached has `ICON` 0,
+/// so AVL prints what lies before its names and values: twelve NUL bytes and
+/// `0.000` (recorded in tests/data/names-in-names, T3573).
+///
 /// # Errors
-/// [`NoConstraint`] for an `ICON` outside 1 to `ICTOT + NCONTROL` (AVL
-/// would read past its names).
+/// [`NoConstraint`] for an `ICON` past `ICTOT + NCONTROL` (AVL would read
+/// past its names).
 ///
 /// # Panics
 /// If `icon` does not hold one entry per variable or `conval` one per
@@ -1044,11 +1144,12 @@ pub fn constraint_table(
         .map(|k| pad(k.as_bytes()))
         .chain(rows.iter().map(|r| pad(&r.constraint)))
         .collect();
+    let none = vec![0; 12];
     let mut out = Vec::new();
     out.extend_from_slice(b"  variable          constraint              \n");
     out.extend_from_slice(b"  ------------      ------------------------\n");
     for (iv, (&ic, key)) in icon.iter().zip(&keys).enumerate() {
-        if ic == 0 || ic > names.len() {
+        if ic > names.len() {
             return Err(NoConstraint {
                 variable: iv + 1,
                 icon: ic,
@@ -1063,9 +1164,13 @@ pub fn constraint_table(
         out.extend_from_slice(b"  ");
         out.extend_from_slice(key);
         out.extend_from_slice(b"  ->  ");
-        out.extend_from_slice(&names[ic - 1]);
+        let (name, value) = match ic {
+            0 => (&none, 0.0),
+            _ => (&names[ic - 1], conval[ic - 1]),
+        };
+        out.extend_from_slice(name);
         out.push(b'=');
-        out.extend_from_slice(volar_io::fortran_fmt::fortran_g(conval[ic - 1], 12, 4).as_bytes());
+        out.extend_from_slice(volar_io::fortran_fmt::fortran_g(value, 12, 4).as_bytes());
         out.push(b' ');
         out.extend_from_slice(if shared { b"**  " } else { b"    " });
         out.push(b'\n');
@@ -1094,6 +1199,210 @@ pub fn shared_constraints(icon: &[usize]) -> Vec<usize> {
         })
         .map(|(iv, _)| iv + 1)
         .collect()
+}
+
+/// What the run file calls variable `iv` (from 0) of `file`: `pb/2V`, or a
+/// control's name in the `.avl` file.
+fn variable_name(file: &AvlFile, iv: usize) -> String {
+    use volar_io::run::tables::{IVTOT, Variable};
+    match Variable::ALL.get(iv) {
+        Some(v) => String::from_utf8_lossy(&v.name()).trim_end().to_owned(),
+        None => match file.control_names().get(iv - IVTOT) {
+            Some(name) => (*name).to_owned(),
+            None => format!("control {}", iv + 1 - IVTOT),
+        },
+    }
+}
+
+/// What the run file calls constraint `ic` (from 1) of `file`: `Cl roll mom`,
+/// or a control's name in the `.avl` file.
+fn constraint_name(file: &AvlFile, ic: usize) -> String {
+    use volar_io::run::tables::{Constraint, ICTOT, IVTOT};
+    match Constraint::ALL.get(ic - 1) {
+        Some(c) => String::from_utf8_lossy(&c.name()).trim_end().to_owned(),
+        None => variable_name(file, IVTOT + ic - ICTOT - 1),
+    }
+}
+
+/// The lines that a run case needs for its variables without a constraint
+/// (`icon` 0, as [`constraint_table`] has it), as a message says them:
+/// ``add `pb/2V -> pb/2V = 0` to the run case``; `None` when each has one
+/// (T3564). A control that no line can name ([`MisreadControl`], T3573) needs
+/// another name.
+#[must_use]
+pub fn missing_lines(file: &AvlFile, icon: &[usize]) -> Option<String> {
+    use volar_io::run::tables::IVTOT;
+    if !icon.contains(&0) {
+        return None;
+    }
+    let misread = MisreadControl::of(file);
+    let (mut lines, mut renamed) = (Vec::new(), Vec::new());
+    for iv in (0..icon.len()).filter(|&iv| icon[iv] == 0) {
+        let name = variable_name(file, iv);
+        let own = misread.iter().find(|c| c.number + IVTOT == iv + 1);
+        if let Some(at) = own.and_then(|c| c.splits_at) {
+            renamed.push(format!(
+                "give control `{name}` another name, as AVL splits its line at the `{at}`"
+            ));
+            continue;
+        }
+        match own.map(|c| (&c.variable, &c.constraint)) {
+            Some((Some(other), _)) => renamed.push(format!(
+                "give control `{name}` another name, as AVL takes its line for that of `{other}`"
+            )),
+            Some((None, Some(other))) => renamed.push(format!(
+                "give control `{name}` another name, as AVL takes a value for it for `{other}`"
+            )),
+            _ => lines.push(format!("`{name} -> {name} = 0`")),
+        }
+    }
+    let lines = (!lines.is_empty()).then(|| format!("add {} to the run case", lines.join(", ")));
+    Some(
+        lines
+            .into_iter()
+            .chain(renamed)
+            .collect::<Vec<_>>()
+            .join("; "),
+    )
+}
+
+/// Why MODE skips a run case with the constraints `icon` as ill-posed
+/// (`RUNCHK`): its [`missing_lines`], or the first two variables that hold
+/// the same thing; `None` for one that it runs (T3564).
+#[must_use]
+pub fn ill_posed_reason(file: &AvlFile, icon: &[usize]) -> Option<String> {
+    let shared = shared_constraints(icon);
+    let first = shared.first()? - 1;
+    missing_lines(file, icon).or_else(|| {
+        let ic = icon[first];
+        let other = first + 1 + icon[first + 1..].iter().position(|&j| j == ic)?;
+        let held = constraint_name(file, ic);
+        let name = |iv| variable_name(file, iv);
+        Some(format!(
+            "`{}` and `{}` both hold `{held}`",
+            name(first),
+            name(other)
+        ))
+    })
+}
+
+/// The first two variables that hold the same thing in a run case with the
+/// constraints `icon` that lacks none, as [`ill_posed_reason`] says them
+/// (T3570). AVL's `XX` refuses such a case; its `X`
+/// divides by a pivot that is zero but for round-off, which leaves NaN or a
+/// state that means nothing.
+#[must_use]
+pub fn held_twice(file: &AvlFile, icon: &[usize]) -> Option<String> {
+    if icon.contains(&0) {
+        return None;
+    }
+    ill_posed_reason(file, icon)
+}
+
+/// A run case of a `.run` file that no command can trim (T3566).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IllPosedCase {
+    /// The line of the case's (first) header, from 1; for a case without one
+    /// (the file jumps from case 1 to case 3), of the first header past it.
+    pub line: usize,
+    /// The run case, from 1.
+    pub case: usize,
+    /// [`missing_lines`]' or [`ill_posed_reason`]'s; or, where AVL ignores a constraint line of the
+    /// case for a name that it does not know, what those lines leave without
+    /// a constraint.
+    pub reason: String,
+    /// The variables (from 0) that lack a line, where that is the reason:
+    /// none where AVL ignores one, or two hold the same thing (T3572).
+    pub missing: Vec<usize>,
+}
+
+impl IllPosedCase {
+    /// The warning, without its line number: ``run case 1 can't be trimmed:
+    /// add `pb/2V -> pb/2V = 0` to the run case``.
+    #[must_use]
+    pub fn message(&self) -> String {
+        format!("run case {} can't be trimmed: {}", self.case, self.reason)
+    }
+
+    /// Those of the `.run` file `bytes`, in the order of their headers;
+    /// `report` and `tables` are what
+    /// [`read_run_bytes`](volar_io::run::read::read_run_bytes) gives for it
+    /// with the controls of `file`. None when AVL stops on the file or takes
+    /// its default case instead.
+    #[must_use]
+    pub fn all(
+        file: &AvlFile,
+        bytes: &[u8],
+        report: &volar_io::run::read::RunGetReport,
+        tables: &volar_io::run::read::RunTables,
+    ) -> Vec<Self> {
+        if report.error.is_some() {
+            return Vec::new();
+        }
+        let headers = volar_io::run::read::case_headers(bytes, report.latin1);
+        // The constraint lines that AVL ignores for a name it does not know.
+        let ignored: Vec<usize> = report
+            .warnings
+            .iter()
+            .filter(|w| {
+                matches!(&w.kind, volar_io::run::read::RunWarningKind::Unrecognized(m)
+                    if !m.starts_with("Ignoring unrecognized parameter"))
+            })
+            .map(|w| w.line)
+            .collect();
+        let mut out: Vec<Self> = Vec::new();
+        for &(case, line) in &headers {
+            if out.iter().any(|c| c.case == case) {
+                continue;
+            }
+            let icon = &tables.icon[case - 1];
+            let why = missing_lines(file, icon).or_else(|| ill_posed_reason(file, icon));
+            let Some(mut reason) = why else {
+                continue;
+            };
+            let lines: Vec<String> = ignored
+                .iter()
+                .filter(|&&n| headers.iter().rfind(|(_, h)| *h < n).map(|(c, _)| *c) == Some(case))
+                .map(ToString::to_string)
+                .collect();
+            let mut missing: Vec<usize> = (0..icon.len()).filter(|&iv| icon[iv] == 0).collect();
+            if !lines.is_empty() && !missing.is_empty() {
+                let bare: Vec<String> = std::mem::take(&mut missing)
+                    .into_iter()
+                    .map(|iv| format!("`{}`", variable_name(file, iv)))
+                    .collect();
+                let several = |n: usize| if n == 1 { "" } else { "s" };
+                reason = format!(
+                    "without the ignored line{} {}, {} {} no constraint",
+                    several(lines.len()),
+                    volar_io::run::read::listed(lines.iter().cloned()),
+                    volar_io::run::read::listed(bare.iter().cloned()),
+                    if bare.len() == 1 { "has" } else { "have" },
+                );
+            }
+            out.push(Self {
+                line,
+                case,
+                reason,
+                missing,
+            });
+        }
+        // AVL's NRUN is the largest number read: those it jumps over are all zeros.
+        for case in 1..tables.nrun {
+            let next = headers.iter().find(|(c, _)| *c > case);
+            if let Some(&(_, line)) = next.filter(|_| headers.iter().all(|(c, _)| *c != case)) {
+                let reason = "the file has no header for it".to_string();
+                out.push(Self {
+                    line,
+                    case,
+                    reason,
+                    missing: Vec::new(),
+                });
+            }
+        }
+        out.sort_by_key(|c| (c.line, c.case));
+        out
+    }
 }
 
 /// What `XX` prints for run case `ir` (from 1) when

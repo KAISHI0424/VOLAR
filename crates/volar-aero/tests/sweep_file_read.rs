@@ -36,15 +36,16 @@ fn base_of(name: &str) -> (volar_io::case::Case, volar_geom::mesh::Mesh, CaseVal
 
 /// The table written as `sweep_file_csv` writes it.
 fn write(t: &SweepFileTable) -> String {
+    use volar_io::text::csv_number;
     let mut head: Vec<String> = t.parameters.clone();
     head.extend(t.outputs.iter().cloned());
     head.push("error".into());
     let mut s = head.join(",") + "\n";
     for r in &t.rows {
-        let mut cells: Vec<String> = r.values.iter().map(f64::to_string).collect();
+        let mut cells: Vec<String> = r.values.iter().map(|&x| csv_number(x)).collect();
         match &r.result {
             Ok(v) => {
-                cells.extend(v.iter().map(f64::to_string));
+                cells.extend(v.iter().map(|&x| csv_number(x)));
                 cells.push(String::new());
             }
             Err(e) => {
@@ -88,6 +89,23 @@ fn the_sweepfile_sweep_reads_back() {
     assert_eq!(t.rows.len(), 6);
     assert!(t.rows.iter().all(|r| r.result.is_ok()));
     assert_eq!(t.rows[5].values, [4.0, 3.0]);
+    // T3562: a Cn that is zero but for the round-off has an exponent; the
+    // digits that VOLAR wrote before read as the same numbers.
+    let tiny = |c: &&str| c.contains('e') && c.parse::<f64>().is_ok();
+    let cells: Vec<&str> = text.split([',', '\n']).filter(tiny).collect();
+    assert_eq!(cells.len(), 3, "{cells:?}");
+    let mut before = text.clone();
+    for c in cells {
+        let digits = c.parse::<f64>().unwrap().to_string();
+        assert!(
+            digits
+                .trim_start_matches('-')
+                .starts_with("0.000000000000000")
+        );
+        before = before.replace(c, &digits);
+    }
+    assert_ne!(before, text);
+    assert_eq!(read_sweep_file_csv(&before).unwrap(), t);
 }
 
 #[test]

@@ -113,7 +113,11 @@ suite("sweep quick fixes", () => {
     }
     assert.deepStrictEqual(
       marks.map((d) => [d.range.start.line, d.message]),
-      [[row, "Ignoring unrecognized variable: rudderr"]],
+      [
+        [row, "Ignoring unrecognized variable: rudderr"],
+        // T3566: on the case's header, what comes of it.
+        [2, `run case 1 can't be trimmed: without the ignored line ${row + 1}, \`rudder\` has no constraint`],
+      ],
     );
     const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
       "vscode.executeCodeActionProvider",

@@ -4446,10 +4446,86 @@ def test_modes_without_a_run_file(tmp_path):
     want = cli.stderr.splitlines()[0]
     assert want.startswith(lead)
     want = want[len(lead) :]
-    assert want.endswith("can't be read; the eigenvalues need its run cases (mass, inertia, velocity)")
+    assert want.endswith(
+        "can't be read; the eigenvalues need its run cases (mass, inertia, velocity); "
+        "how to write one: https://github.com/KAISHI0424/VOLAR/blob/main/docs/run-files.md"
+    )
     with pytest.raises(ValueError) as e:
         volar.modes(path)
     assert str(e.value) == want
+
+
+def test_a_variable_without_a_line_is_named(tmp_path):
+    """T3564: a run case without a constraint for a variable: the error names
+    it, and is the one that `volar trim` prints."""
+    path = tmp_path / "plane.avl"
+    path.write_bytes((RUNS / "plane.avl").read_bytes())
+    lines = (RUNS / "plane.run").read_text().splitlines(keepends=True)
+    second = [k for k, line in enumerate(lines) if "Run case  2" in line]
+    first = lines[: second[0] if second else None]
+    for name, said in [("alpha", "alpha"), ("rudder", "control 3")]:
+        kept = [line for line in first if not line.startswith(f" {name} ") or "->" not in line]
+        assert len(kept) == len(first) - 1
+        (tmp_path / "plane.run").write_text("".join(kept))
+        cli = subprocess.run([VOLAR, "trim", str(path), "-q"], capture_output=True, text=True)
+        assert cli.returncode == 1
+        want = cli.stderr.strip().replace("volar trim: ", "", 1)
+        assert f"? {said} has no constraint (add `{name} -> {name} = 0` to the run case); see https://" in want
+        for ask in [volar.solve, volar.modes]:
+            with pytest.raises(ValueError) as e:
+                ask(path, 1)
+            assert str(e.value) == want, ask
+
+
+def test_two_variables_that_hold_the_same_thing_are_named(tmp_path):
+    """T3570: a run case where two variables hold the same thing is refused
+    before the trim, in the words of `volar trim`."""
+    path = tmp_path / "plane.avl"
+    path.write_bytes((RUNS / "plane.avl").read_bytes())
+    lines = (RUNS / "plane.run").read_text().splitlines(keepends=True)
+    twice = [" rudder       ->  Cl roll mom =   0.00000\n" if line.startswith(" rudder ") else line for line in lines]
+    assert twice != lines
+    (tmp_path / "plane.run").write_text("".join(twice))
+    cli = subprocess.run([VOLAR, "trim", str(path), "-q"], capture_output=True, text=True)
+    assert cli.returncode == 1
+    want = cli.stderr.strip().replace("volar trim: ", "", 1)
+    assert ": `aileron` and `rudder` both hold `Cl roll mom`; see https://" in want
+    with pytest.raises(ValueError) as e:
+        volar.solve(path, 1)
+    assert str(e.value) == want
+    prepared = volar.load(path).prepare()
+    for ask in [prepared.trim, lambda: prepared.trim(cl=0.4)]:
+        with pytest.raises(ValueError) as e:
+            ask()
+        assert str(e.value) == want.replace(f" of {tmp_path / 'plane.run'}", "")
+    with pytest.raises(ValueError, match="`aileron` and `rudder` both hold `Cl roll mom`"):
+        volar.modes(path, 1)
+
+
+def test_a_run_case_without_gravity(tmp_path):
+    """T3565: a run case whose density or gravity is zero gives modes with a
+    UserWarning in the words of `volar modes`."""
+    path = tmp_path / "plane.avl"
+    path.write_bytes((RUNS / "plane.avl").read_bytes())
+    (tmp_path / "plane.mass").write_bytes((RUNS / "plane.mass").read_bytes())
+    lines = (RUNS / "plane.run").read_text().splitlines(keepends=True)
+    (tmp_path / "plane.run").write_text("".join(line for line in lines if not line.startswith(" grav.acc.")))
+    cli = subprocess.run([VOLAR, "modes", str(path)], capture_output=True, text=True)
+    note = cli.stderr.strip().split(f"{tmp_path / 'plane.run'}: ")[1]
+    assert note.startswith("its gravity is zero, so this is not how the airplane flies; see https://")
+    for ask in [
+        lambda: volar.modes(path),
+        lambda: volar.response(path, step=1, control="elevator"),
+        lambda: volar.locus(path, speed=[20.0, 30.0]),
+    ]:
+        with warnings.catch_warnings(record=True) as said:
+            warnings.simplefilter("always")
+            assert ask()
+        assert [str(w.message) for w in said] == [f"run case 1 of {path}: {note}"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        assert volar.modes(path)["zero"] == ["gravity"]
+    assert "zero" not in volar.modes(RUNS / "plane.avl")
 
 
 def test_modes_of_a_missing_file(tmp_path):
@@ -4544,7 +4620,8 @@ def test_modes_stubs_follow_the_schema():
     # The library's case objects: the schema's required keys only (the
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
-    assert req == set(defs["case"]["required"]) and opt == {"matrices", "cg_margin", "margins", "designs", "force_options"}
+    own = {"matrices", "cg_margin", "margins", "designs", "force_options", "zero"}
+    assert req == set(defs["case"]["required"]) and opt == own
     options = defs["case"]["properties"]["force_options"]
     assert dicts["_ForceOptions"][0] == set(options["required"]) == set(options["properties"])
     row = defs["case"]["properties"]["margins"]["items"]
@@ -8812,3 +8889,15 @@ def test_compare_tables_stubs_follow_the_schema():
         req, opt, _ = dicts[name]
         assert req | more == set(part["required"]) == set(part["properties"]), name
         assert opt == set(), name
+
+
+def test_check_names_the_controls_that_a_run_file_can_not_name(monkeypatch):
+    """`misread_controls` is there only for such a file."""
+    monkeypatch.chdir(ROOT / "tests/data/names-in-names")
+    got = volar.check("wing.avl")
+    assert got["misread_controls"] == [
+        {"control": "flap", "variable": "yawflap", "constraint": "yawflap", "splits_at": None},
+        {"control": "roll", "variable": None, "constraint": "Cl roll mom", "splits_at": None},
+    ]
+    assert [w["line"] for w in got["run"]["warnings"]] == [2, 10, 11]
+    assert "misread_controls" not in volar.check(RUNS / "plane.avl")

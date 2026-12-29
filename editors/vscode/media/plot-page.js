@@ -28,6 +28,9 @@ export function themeColours() {
     magenta: of("terminal-ansiMagenta"),
     background: of("editor-background"),
     text: of("foreground"),
+    // T3563: the sweep editor's and the results chart's lines and texts.
+    border: of("panel-border"),
+    faint: of("descriptionForeground"),
   };
 }
 
@@ -57,17 +60,26 @@ export async function decoded(src, wait = 2000) {
   }
 }
 
+/** T3588: how far down the last picture written has its plot, under the heading. */
+let plotTop = 0;
+
 /** T2883: the SVG file `svg` as a PNG picture of twice its size, in base 64 ("" for no plot). */
 export async function pngOf(svg) {
   if (svg === "") {
     return "";
   }
+  plotTop = Number(/<svg y="(\d+)"/.exec(svg)?.[1] ?? 0);
+  return (await canvasOf(svg)).toDataURL("image/png").split(",")[1];
+}
+
+/** The SVG file `svg` drawn at twice its size. */
+async function canvasOf(svg) {
   const image = await decoded(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
   const canvas = document.createElement("canvas");
   canvas.width = 2 * image.naturalWidth;
   canvas.height = 2 * image.naturalHeight;
   canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/png").split(",")[1];
+  return canvas;
 }
 
 /**
@@ -93,6 +105,95 @@ export async function copyPicture(png, button) {
     }, 1500);
   }
   return { type: "picture-copied", width, height, error };
+}
+
+/** The style of a shape or a text that a saved file has to give it as the page does (its font is the file's own). */
+const DRAWN = [
+  ...["fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-linejoin"],
+  ...["stroke-linecap", "opacity", "font-size", "font-weight", "font-style", "text-anchor", "dominant-baseline"],
+  ...["display", "visibility"],
+];
+
+/**
+ * T2870, for tests: the plot as the page draws it, as a picture that
+ * assertDrawnAs (src/test/png.ts) compares with the saved one: each part of
+ * its drawing with the style the page's own rules give it. T3588: it is drawn
+ * as far down as the last picture written has it, and cut out: the browser
+ * smooths an edge now and then otherwise at another height.
+ */
+export async function shownPicture(plot) {
+  const drawing = plot.querySelector("svg");
+  if (drawing === null) {
+    return "";
+  }
+  const copy = drawing.cloneNode(true);
+  const [parts, copies] = [drawing, copy].map((of) => [...of.querySelectorAll("*")]);
+  parts.forEach((part, k) => {
+    const css = getComputedStyle(part);
+    copies[k].setAttribute("style", DRAWN.map((name) => `${name}: ${css.getPropertyValue(name)}`).join("; "));
+  });
+  // The marks under the mouse and of a click are the page's alone.
+  copy.querySelectorAll(".mark, .chosen").forEach((mark) => mark.remove());
+  const { background } = themeColours();
+  copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  copy.setAttribute("y", String(plotTop));
+  const [width, height] = ["width", "height"].map((name) => Number(copy.getAttribute(name)));
+  const size = `width="${width}" height="${height + plotTop}"`;
+  const style = `font-family: sans-serif; background: ${background}`;
+  const inner = new XMLSerializer().serializeToString(copy);
+  const whole = await canvasOf(`<svg xmlns="http://www.w3.org/2000/svg" ${size} style="${style}">${inner}</svg>`);
+  const cut = document.createElement("canvas");
+  [cut.width, cut.height] = [2 * width, 2 * height];
+  cut.getContext("2d").drawImage(whole, 0, -2 * plotTop);
+  return cut.toDataURL("image/png").split(",")[1];
+}
+
+/**
+ * T3577, for tests: makes the page narrow and wide again, as a panel beside
+ * it does, and gives where it is not what it was before ("" when it is),
+ * but for the mark and the numbers under the mouse.
+ */
+export function sizedAgain() {
+  const state = () => {
+    const fields = [...document.querySelectorAll("input, select, textarea")].map((f) => [f.value, f.checked === true]);
+    const focused = document.activeElement;
+    const at = [focused?.tagName, focused?.id, focused?.className, window.scrollX, window.scrollY];
+    const page = document.body.cloneNode(true);
+    page.querySelectorAll(".mark, #tip").forEach((part) => part.remove());
+    return `${page.innerHTML}\n${JSON.stringify([fields, at])}`;
+  };
+  const { style } = document.body;
+  const sized = (width) => {
+    style.maxWidth = width;
+    window.dispatchEvent(new Event("resize"));
+  };
+  // T3588: the page as tall as the panel and a little more, so that a plot that a scroll bar made narrower needs none.
+  const spare = window.innerHeight - document.body.getBoundingClientRect().bottom - window.scrollY;
+  const padding = parseFloat(getComputedStyle(document.body).paddingBottom);
+  style.paddingBottom = `${padding + Math.max(0, spare) + 4}px`;
+  sized("");
+  const before = state();
+  sized("300px");
+  sized("");
+  const after = state();
+  style.paddingBottom = "";
+  sized("");
+  if (after === before) {
+    return "";
+  }
+  const at = [...before].findIndex((c, k) => c !== after[k]);
+  const part = (text) => text.slice(Math.max(0, at - 100), Math.max(0, at) + 200);
+  return `before:\n${part(before)}\nafter:\n${part(after)}`;
+}
+
+/** T2870, for tests: answers the message "shown" with {@link shownPicture} and {@link sizedAgain}, through `send`. */
+export function answerShown(plot, send) {
+  window.addEventListener("message", async ({ data: m }) => {
+    if (m.type === "shown") {
+      const sized = sizedAgain();
+      send({ type: "shown", png: await shownPicture(plot), sized });
+    }
+  });
 }
 
 /** T2884: the Copy picture button's hover text. */

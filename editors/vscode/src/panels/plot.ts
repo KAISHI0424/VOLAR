@@ -8,7 +8,15 @@ import { NOTE_STYLE } from "./note-style";
 import { keptTab, scriptMissing, takeBack } from "./kept-tab";
 import { newNames } from "./rename-order";
 import { loadPage, pageScript } from "./page-load";
-import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
+import {
+  pictureCopied,
+  plotOf,
+  shownPlot,
+  writePlot,
+  type CopiedPicture,
+  type PlotFile,
+  type ShownPlot,
+} from "./save-plot";
 import { Latest } from "./latest";
 
 /** What a plot panel's page is made of. */
@@ -28,6 +36,8 @@ const ZOOM_STYLE = `  svg .zoom-box { fill: var(--vscode-editor-selectionBackgro
   .zooming { cursor: crosshair; }`;
 
 const STYLE = `
+  /* T3588: the scroll bar keeps its place while there is none: a plot as wide as the page would else come out in one of two sizes. */
+  html { scrollbar-gutter: stable; }
   body { margin: 0; padding: 8px 12px; color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: 13px; }
   h1 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
   [hidden] { display: none !important; }
@@ -127,6 +137,9 @@ export abstract class PlotPanel implements vscode.Disposable {
   private readonly acted = new vscode.EventEmitter<boolean>();
   /** For tests: whether the page has the keys, after what `note` or `zoom` did. */
   readonly onDidAct = this.acted.event;
+  private readonly pictured = new vscode.EventEmitter<ShownPlot>();
+  /** T2870, for tests: the plot as its page draws it, after {@link askShown}. */
+  readonly onDidPicture = this.pictured.event;
   /** For tests: where the next Save plot writes, without asking. */
   private target: vscode.Uri | undefined;
   /** T3503: a model that is renamed keeps its plot. */
@@ -166,6 +179,11 @@ export abstract class PlotPanel implements vscode.Disposable {
     this.press("options/svg");
   }
 
+  /** T2870, for tests: asks the page for a picture of what it shows ({@link onDidPicture} follows). */
+  askShown(): void {
+    this.post({ type: "shown" });
+  }
+
   /** T2887, for tests: work on the plot's notes with the mouse and the keys. */
   note(act: NoteAct): void {
     this.post({ type: "note", ...act });
@@ -184,6 +202,7 @@ export abstract class PlotPanel implements vscode.Disposable {
     this.copied.dispose();
     this.hovered.dispose();
     this.saved.dispose();
+    this.pictured.dispose();
   }
 
   /** T3388: what `work` gives for `at`, with `progress` shown, ending the one before it; undefined once a later one has ended this one. */
@@ -294,6 +313,8 @@ export abstract class PlotPanel implements vscode.Disposable {
         this.noted.fire(m.notes as PlotNote[]);
       } else if (m.type === "picture-copied") {
         this.copied.fire(pictureCopied(m));
+      } else if (m.type === "shown") {
+        this.pictured.fire(shownPlot(m));
       } else if (m.type === "acted") {
         this.acted.fire(m.keys === true);
       } else if (m.type === "save") {

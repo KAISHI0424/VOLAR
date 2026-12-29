@@ -112,8 +112,19 @@ fn compare(dir: &Path, name: &str) -> bool {
     let idle = v.get("idle_controls").unwrap_or(none).as_array().unwrap();
     let start = format!("{name}: note: control `");
     let noted = all.lines().filter_map(|l| l.strip_prefix(&start));
-    let noted: Vec<&str> = noted.map(|l| l.split('`').next().unwrap()).collect();
-    assert_eq!(noted, *idle, "{name}");
+    let (idles, misread): (Vec<&str>, Vec<&str>) = noted.partition(|l| l.contains("` moves "));
+    let named = |l: Vec<&str>| -> Vec<String> {
+        let name = |l: &str| l.split('`').next().unwrap().to_string();
+        l.into_iter().map(name).collect()
+    };
+    assert_eq!(named(idles), *idle, "{name}");
+    // T3573: a line for each of `misread_controls`.
+    let all_misread = v.get("misread_controls").unwrap_or(none);
+    let all_misread = all_misread.as_array().unwrap().iter();
+    let names: Vec<&str> = all_misread
+        .map(|c| c["control"].as_str().unwrap())
+        .collect();
+    assert_eq!(named(misread), names, "{name}");
     // T3129: a line that names `slopes_off`.
     let off = v.get("slopes_off").map(|s| {
         let names = s.as_array().unwrap().iter().map(|n| n.as_str().unwrap());
@@ -158,6 +169,7 @@ fn compare(dir: &Path, name: &str) -> bool {
                 "wake_cores",
                 "empty_surfaces",
                 "idle_controls",
+                "misread_controls",
                 "slopes_off",
                 "run",
             ];
@@ -216,7 +228,11 @@ fn compare(dir: &Path, name: &str) -> bool {
             assert_eq!(got, want, "{name}");
             let note = txt.contains(&format!("{name}: note: read as Latin-1"));
             assert_eq!(v["latin1"].as_bool(), Some(note), "{name}");
-            let last = txt.lines().last().unwrap();
+            // T3573: the notes on the controls come after it.
+            let after = v
+                .get("misread_controls")
+                .map_or(0, |c| c.as_array().unwrap().len());
+            let last = txt.lines().nth_back(after).unwrap();
             assert!(last.starts_with(&format!("{name}: loaded, ")), "{name}");
             assert_eq!(
                 v["surfaces"].as_u64(),

@@ -6,6 +6,7 @@
 import { nearest } from "./plot-frame.js";
 import { Notes } from "./plot-notes.js";
 import {
+  answerShown,
   copyPicture,
   COPY_TITLE,
   follow,
@@ -327,4 +328,5 @@ window.addEventListener("keydown", (e) => {
   }
 });
 draw();
+answerShown(plot, (m) => vscode.postMessage(m));
 vscode.postMessage({ type: "ready" });

@@ -493,17 +493,63 @@ fn run_file_marks() {
     // A misspelt constraint: AVL's message, on its line, to the line's end.
     let bad = t.replacen("Cm pitchmom", "Zz bogusnam", 1);
     let got = marks(&bad, Some(&bd));
-    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got.len(), 2, "{got:?}");
     assert_eq!(got[0].0, elev);
     assert_eq!(got[0].1 as usize, lines[elev as usize].len());
     assert_eq!(got[0].2, "Warning");
     // AVL's own message keeps 10 characters of the name.
     assert_eq!(got[0].3, "Ignoring unrecognized constraint: Zz bogusna");
+    // T3566: and what it means, on the case's header.
+    let header = lines.iter().position(|l| l.contains("Run case  1:"));
+    let header = header.unwrap() as u32;
+    assert_eq!((got[1].0, got[1].2.as_str()), (header, "Warning"));
+    assert_eq!(
+        got[1].3,
+        format!(
+            "run case 1 can't be trimmed: without the ignored line {}, `elevator` has no constraint",
+            elev + 1
+        )
+    );
     // A misspelt variable (a control the model lacks).
     let bad = t.replacen(" rudder       ->", " rudderr      ->", 1);
     let got = marks(&bad, Some(&bd));
-    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got.len(), 2, "{got:?}");
     assert_eq!(got[0].3, "Ignoring unrecognized variable: rudderr");
+    assert!(
+        got[1].3.ends_with(", `rudder` has no constraint"),
+        "{got:?}"
+    );
+    // T3566: a line left out, in the second case; the same thing held twice, in the third.
+    let mut cut = lines.clone();
+    let at = |what: &str, n: usize| {
+        let at = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.starts_with(what));
+        at.map(|(k, _)| k).nth(n).unwrap()
+    };
+    let held = lines[at(" elevator     ->", 2)].replacen(" elevator", " rudder  ", 1);
+    cut[at(" rudder       ->", 2)] = &held;
+    cut.remove(at(" pb/2V        ->", 1));
+    assert_eq!(
+        marks(&cut.join("\n"), Some(&bd))
+            .into_iter()
+            .map(|(row, _, kind, message)| (row as usize, kind, message))
+            .collect::<Vec<_>>(),
+        [
+            (
+                at(" Run case", 1),
+                "Warning".to_string(),
+                "run case 2 can't be trimmed: add `pb/2V -> pb/2V = 0` to the run case".to_string()
+            ),
+            (
+                at(" Run case", 2) - 1,
+                "Warning".to_string(),
+                "run case 3 can't be trimmed: `elevator` and `rudder` both hold `Cm pitchmom`"
+                    .to_string()
+            ),
+        ]
+    );
     // A value that is not a number: AVL reads no run cases.
     let bad = t.replacen("0.700000", "0.7x", 1);
     let got = marks(&bad, Some(&bd));
@@ -2691,6 +2737,14 @@ fn what_a_case_leaves_out_is_filled_in() {
         std::fs::write(dir.join("m.avl"), text).unwrap();
     };
     let (path, uri) = (dir.join("m.run"), "file:///m.run".parse().unwrap());
+    // Nothing is told but (T3566) what these short cases need for a trim.
+    let filled = |t: &str| {
+        let marks = run_diagnostics(t, Some(&path));
+        !marks.is_empty()
+            && marks
+                .iter()
+                .all(|d| d.message.contains(" can't be trimmed: "))
+    };
     // The text with the fix of `row`, and the fix's title.
     let fixed = |t: &str, row: u32| -> (String, String) {
         let a = run_fill_left_out(t, &uri, Some(&path), row).unwrap();
@@ -2718,7 +2772,7 @@ fn what_a_case_leaves_out_is_filled_in() {
             "30.0000\n X_cg      =0.08333333333333333 Lunit\n"
         )
     );
-    assert!(run_diagnostics(&t, Some(&path)).is_empty());
+    assert!(filled(&t));
     // Only the marked case's header has it.
     for row in [1, 2, 4, 6, 7, 99] {
         assert!(
@@ -2750,7 +2804,7 @@ fn what_a_case_leaves_out_is_filled_in() {
             .replace("\r\n", "\n")
             .replace('\n', "\r\n")
     );
-    assert!(run_diagnostics(&both, Some(&path)).is_empty());
+    assert!(filled(&both));
     let model = std::fs::read_to_string(dir.join("m.avl")).unwrap();
     let cases = run_cases(&dir.join("m.avl"), &model, Some(&both));
     for k in 0..2 {
@@ -2767,5 +2821,157 @@ fn what_a_case_leaves_out_is_filled_in() {
     std::fs::remove_file(dir.join("m.avl")).unwrap();
     assert!(run_fill_left_out(alone, &uri, Some(&path), 0).is_none());
     assert!(run_fill_left_out(alone, &uri, None, 0).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3572: the fix on a case that lacks constraint lines adds them, each
+/// variable held at 0, in AVL's columns and order: for every choice of
+/// vanilla's nine lines in its second case, with both line ends.
+#[test]
+fn the_constraint_lines_that_a_case_lacks_are_added() {
+    use volar_lsp::run::{run_add_constraints, run_diagnostics};
+    let path = runs().join("vanilla.run");
+    let uri: lsp_types::Uri = "file:///vanilla.run".parse().unwrap();
+    let whole = read(&path).replace("\r\n", "\n");
+    let lines: Vec<&str> = whole.lines().collect();
+    let header = |lines: &[&str], n: usize| {
+        let mut at = (0..lines.len()).filter(|&k| lines[k].starts_with(" Run case"));
+        at.nth(n).unwrap()
+    };
+    let first = header(&lines, 1) + 2;
+    let own = &lines[first..first + 9];
+    assert!(own.iter().all(|l| l.contains("->")) && !lines[first + 9].contains("->"));
+    let names: Vec<&str> = own.iter().map(|l| l[..14].trim()).collect();
+    assert_eq!(names[..3], ["alpha", "beta", "pb/2V"]);
+    let zero = |name: &str| format!(" {name:<12} ->  {name:<12}=   0.00000");
+    let asked = |text: &str, row: usize| run_add_constraints(text, &uri, Some(&path), row as u32);
+    let fixed = |text: &str, row: usize| -> (String, String) {
+        let a = asked(text, row).unwrap();
+        let mut edits = a.edit.unwrap().changes.unwrap().remove(&uri).unwrap();
+        // From the last to the first, so that no row moves.
+        edits.sort_by_key(|e| std::cmp::Reverse(e.range.start.line));
+        let mut out: Vec<String> = text.split_inclusive('\n').map(str::to_string).collect();
+        for e in &edits {
+            assert_eq!(e.range.start, e.range.end);
+            out[e.range.start.line as usize]
+                .insert_str(e.range.start.character as usize, &e.new_text);
+        }
+        (out.concat(), a.title)
+    };
+    let trims = |text: &str| {
+        let marks = run_diagnostics(text, Some(&path));
+        !marks.iter().any(|d| d.message.contains("can't be trimmed"))
+    };
+    for eol in ["\n", "\r\n"] {
+        for gone in 0..1_usize << 9 {
+            let lacks = |k: usize| gone >> k & 1 == 1;
+            let mut cut: Vec<&str> = lines[..first].to_vec();
+            cut.extend((0..9).filter(|&k| !lacks(k)).map(|k| own[k]));
+            cut.extend(&lines[first + 9..]);
+            let row = header(&cut, 1);
+            let text = cut.join(eol) + eol;
+            if gone == 0 {
+                assert!(asked(&text, row).is_none() && trims(&text));
+                continue;
+            }
+            assert!(!trims(&text));
+            let (new, title) = fixed(&text, row);
+            let added: Vec<String> = (0..9)
+                .filter(|&k| lacks(k))
+                .map(|k| format!("{} = 0", names[k]))
+                .collect();
+            let listed = volar_io::run::read::listed(added.into_iter());
+            assert_eq!(title, format!("Add {listed}"));
+            let mut want: Vec<String> = lines[..first].iter().map(ToString::to_string).collect();
+            want.extend((0..9).map(|k| {
+                if lacks(k) {
+                    zero(names[k])
+                } else {
+                    own[k].to_string()
+                }
+            }));
+            want.extend(lines[first + 9..].iter().map(ToString::to_string));
+            if gone == 511 {
+                // Without any, they stand under the header, after a blank
+                // line: the two that were there follow them.
+                want.insert(first + 9, String::new());
+            }
+            assert_eq!(new, want.join(eol) + eol, "{gone:b}");
+            assert!(trims(&new), "{gone:b}");
+            assert!(asked(&new, row).is_none(), "{gone:b}");
+            // The other cases' headers have none.
+            assert!(asked(&text, header(&cut, 0)).is_none());
+            assert!(asked(&text, row + 1).is_none());
+        }
+    }
+    // A line that AVL ignores is the thing to correct; two that hold the
+    // same thing are no missing line; without a path nothing is known.
+    let bad = whole.replacen(" rudder       ->", " ruder        ->", 1);
+    let twice = whole.replacen("Cn yaw  mom", "Cl roll mom", 1);
+    for text in [&bad, &twice] {
+        assert!(!trims(text));
+        assert!(asked(text, header(&lines, 0)).is_none());
+    }
+    let cut = whole.replacen(&format!("{}\n", lines[header(&lines, 0) + 2]), "", 1);
+    assert!(asked(&cut, header(&lines, 0)).is_some());
+    assert!(run_add_constraints(&cut, &uri, None, header(&lines, 0) as u32).is_none());
+}
+
+/// T3572: a control's name of more than 12 characters is written as AVL
+/// writes it; one that an earlier name contains, which AVL would read as
+/// that one's, gets no fix.
+#[test]
+fn added_lines_name_the_controls_as_avl_reads_them() {
+    use volar_lsp::run::{run_add_constraints, run_diagnostics};
+    let dir = std::env::temp_dir().join(format!("volar-add-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (path, uri) = (dir.join("m.run"), "file:///m.run".parse().unwrap());
+    let model = |names: [&str; 2]| {
+        let control = |n: &str| format!("CONTROL\n{n} 1 0.7 0 1 0 1\n");
+        let both = names.map(control).concat();
+        let text = format!(
+            "t\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n1 0 2 0\n\
+             SECTION\n0 0 0 1 0\n{both}SECTION\n0 1 0 1 0\n{both}"
+        );
+        std::fs::write(dir.join("m.avl"), text).unwrap();
+    };
+    let run = " Run case  1:  a\n";
+    model(["long_elevator_1", "flap"]);
+    let a = run_add_constraints(run, &uri, Some(&path), 0).unwrap();
+    assert_eq!(
+        a.title,
+        "Add alpha = 0, beta = 0, pb/2V = 0, qc/2V = 0, rb/2V = 0, long_elevato = 0 and flap = 0"
+    );
+    let edits = a.edit.unwrap().changes.unwrap().remove(&uri).unwrap();
+    let text = format!(" Run case  1:  a{}\n", edits[0].new_text);
+    assert_eq!(
+        text,
+        " Run case  1:  a\n\n \
+         alpha        ->  alpha       =   0.00000\n \
+         beta         ->  beta        =   0.00000\n \
+         pb/2V        ->  pb/2V       =   0.00000\n \
+         qc/2V        ->  qc/2V       =   0.00000\n \
+         rb/2V        ->  rb/2V       =   0.00000\n \
+         long_elevato ->  long_elevato=   0.00000\n \
+         flap         ->  flap        =   0.00000\n"
+    );
+    assert!(run_diagnostics(&text, Some(&path)).is_empty());
+    model(["yawflap", "flap"]);
+    assert!(run_add_constraints(run, &uri, Some(&path), 0).is_none());
+    // T3573: `roll -> roll = 0` would hold the rolling moment at 0.
+    model(["flap", "roll"]);
+    let text = text.replace("long_elevato", "flap        ");
+    let rows: Vec<&str> = text.lines().take(8).collect();
+    let text = rows.join("\n") + "\n";
+    let marks = run_diagnostics(&text, Some(&path));
+    let [mark] = &marks[..] else {
+        panic!("{marks:?}");
+    };
+    assert_eq!(
+        mark.message,
+        "run case 1 can't be trimmed: give control `roll` another name, as AVL takes a value for \
+         it for `Cl roll mom`"
+    );
+    assert!(run_add_constraints(&text, &uri, Some(&path), 0).is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }

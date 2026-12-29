@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use volar_geom::input::{BothPlanes, EmptySurfaces, IdleControl};
+use volar_geom::input::{BothPlanes, EmptySurfaces, IdleControl, MisreadControl};
 use volar_geom::mesh::NoWakeLag;
 use volar_io::avl::AvlFile;
 use volar_io::polar_side::{FlapLines, refused_lines};
@@ -484,6 +484,11 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             if !idle.is_empty() {
                 v["idle_controls"] = idle.iter().map(|c| c.name.as_str()).collect();
             }
+            let misread = MisreadControl::of(file);
+            if !misread.is_empty() {
+                let of = |c: &MisreadControl| json!({"control": c.name, "variable": c.variable, "constraint": c.constraint, "splits_at": c.splits_at});
+                v["misread_controls"] = misread.iter().map(of).collect();
+            }
             if let Some(n) = BothPlanes::of(file) {
                 v["slopes_off"] = n.slopes().into();
             }
@@ -760,6 +765,9 @@ pub fn run(
             let empty = empty
                 .into_iter()
                 .chain(idle.iter().map(ToString::to_string));
+            // T3573: controls that a run file can't name.
+            let misread = MisreadControl::of(&file);
+            let empty = empty.chain(misread.iter().map(ToString::to_string));
             let planes = BothPlanes::of(&file).map(|n| n.to_string());
             let wakes = wake_notes(&file, dir, latin1);
             let lag = wakes.lag.map(|n| n.to_string());
@@ -1246,8 +1254,32 @@ struct RunFile {
     /// How many run cases it has: 0 with an `error`.
     cases: usize,
     report: volar_io::run::read::RunGetReport,
+    /// Its warnings, each with its line: `report`'s and (T3566) the cases
+    /// that no command can trim.
+    warnings: Vec<(usize, String)>,
     /// T3319: the cases that leave out what the `.avl` file gives.
     left_out: Vec<volar_io::run::read::LeftOut>,
+}
+
+/// The warnings of a `.run` file, each with its line, in the order of those
+/// lines: AVL's own and the ones on lines it skips or cuts
+/// ([`volar_io::run::read::RunWarning`]), and each run case that no command
+/// can trim ([`volar_geom::input::IllPosedCase`], T3566).
+pub fn run_warnings(
+    file: &AvlFile,
+    bytes: &[u8],
+    report: &volar_io::run::read::RunGetReport,
+    tables: &volar_io::run::read::RunTables,
+) -> Vec<(usize, String)> {
+    let ill_posed = volar_geom::input::IllPosedCase::all(file, bytes, report, tables);
+    let mut warnings: Vec<_> = report
+        .warnings
+        .iter()
+        .map(|w| (w.line, w.message()))
+        .chain(ill_posed.iter().map(|c| (c.line, c.message())))
+        .collect();
+    warnings.sort_by_key(|(line, _)| *line);
+    warnings
 }
 
 impl RunFile {
@@ -1264,6 +1296,7 @@ impl RunFile {
         let names = volar_io::run::names::RunNames::new(&controls);
         let report = volar_io::run::read::read_run_bytes(&bytes, &names, &mut tables);
         Some(Self {
+            warnings: run_warnings(file, &bytes, &report, &tables),
             name: run.display().to_string(),
             cases: if report.error.is_none() {
                 tables.nrun
@@ -1306,7 +1339,8 @@ impl RunFile {
 /// What `volar check` prints after the report about the run-case file AVL's
 /// start-up reads beside `path` (`<name>.run`, task T628), and whether AVL
 /// would stop on it: nothing when there is no such file; else its
-/// warnings (`<run>:<line>: warning: ...`) and one summary line, the run
+/// warnings (`<run>:<line>: warning: ...`; T3566: also the cases that no
+/// command can trim) and one summary line, the run
 /// cases read (`<run>: 2 run cases, 1 warning`) with a note under it for
 /// each that leaves out what the `.avl` file gives (T3319), or the error
 /// that makes AVL use its default run cases or stop.
@@ -1316,8 +1350,8 @@ pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
     };
     let name = &run.name;
     let mut text = String::new();
-    for w in &run.report.warnings {
-        text.push_str(&format!("{name}:{}: warning: {}\n", w.line, w.message()));
+    for (line, message) in &run.warnings {
+        text.push_str(&format!("{name}:{line}: warning: {message}\n"));
     }
     let plural =
         |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
@@ -1327,7 +1361,7 @@ pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
         text.push_str(&format!(
             "{name}: {}, {}\n",
             plural(run.cases, "run case", "run cases"),
-            plural(run.report.warnings.len(), "warning", "warnings")
+            plural(run.warnings.len(), "warning", "warnings")
         ));
         for c in &run.left_out {
             text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message()));
@@ -1355,11 +1389,11 @@ fn json_run(run: &RunFile) -> serde_json::Value {
             "parameters": values.collect::<serde_json::Map<_, _>>(),
         })
     });
-    let warnings = run.report.warnings.iter();
+    let warnings = run.warnings.iter().cloned();
     let mut v = json!({
         "file": run.name,
         "cases": run.cases,
-        "warnings": warnings.map(|w| line(w.line, w.message())).collect::<Vec<_>>(),
+        "warnings": warnings.map(|(n, w)| line(n, w)).collect::<Vec<_>>(),
         "left_out": left_out.collect::<Vec<_>>(),
     });
     if let Some((n, message)) = run.error() {

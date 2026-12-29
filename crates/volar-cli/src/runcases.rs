@@ -24,7 +24,7 @@ use std::process::ExitCode;
 
 use volar_io::case::companion_path;
 use volar_io::run::names::RunNames;
-use volar_io::run::read::{RunGetError, RunGetReport, RunTables, read_run_bytes};
+use volar_io::run::read::{RunGetError, RunTables, read_run_bytes};
 use volar_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, UnitNames, Variable};
 use volar_io::run::write::write_run;
 
@@ -96,9 +96,11 @@ pub fn run(
     let controls = file.control_name_bytes();
     let mut tables = RunTables::zeroed(controls.len());
     let report = read_run_bytes(&bytes, &RunNames::new(&controls), &mut tables);
+    // T3571: with the cases that no command can trim, as `volar check` has them.
+    let warnings = volar_cli::check::run_warnings(&file, &bytes, &report, &tables);
     if !json {
-        for w in &report.warnings {
-            eprintln!("{name}:{}: warning: {}", w.line, w.message());
+        for (line, message) in &warnings {
+            eprintln!("{name}:{line}: warning: {message}");
         }
     }
     match &report.error {
@@ -136,7 +138,13 @@ pub fn run(
     let units = volar_io::mass::read_mass_file(&companion_path(&avl_path, "mass"))
         .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m));
     if json {
-        let mut v = json_report(&name, &avl_name, &tables, &report, &controls, &units);
+        let mut v = json_report(
+            (&name, &avl_name),
+            &tables,
+            (report.latin1, &warnings),
+            &controls,
+            &units,
+        );
         if !matches!(case, CaseArg::All) {
             let all = v["cases"].as_array().cloned().unwrap_or_default();
             v["cases"] = wanted.iter().map(|&ir| all[ir].clone()).collect();
@@ -267,16 +275,15 @@ pub fn json_error(file: &str, line: Option<usize>, message: &str) -> serde_json:
     })
 }
 
-/// The `--json` object of a `.run` file read without an error.
+/// The `--json` object of a `.run` file read without an error, whose
+/// `warnings` have their lines.
 pub fn json_report(
-    file: &str,
-    avl: &str,
+    (file, avl): (&str, &str),
     tables: &RunTables,
-    report: &RunGetReport,
+    (latin1, warnings): (bool, &[(usize, String)]),
     controls: &[&[u8]],
     units: &UnitNames,
 ) -> serde_json::Value {
-    let latin1 = report.latin1;
     // A control's name as AVL keeps it: 16 bytes, then cut to 12 in the
     // tables' names, as RUNSAV writes it.
     let names = Names::new(controls, latin1);
@@ -323,10 +330,9 @@ pub fn json_report(
             })
         })
         .collect();
-    let warnings: Vec<serde_json::Value> = report
-        .warnings
+    let warnings: Vec<serde_json::Value> = warnings
         .iter()
-        .map(|w| serde_json::json!({"line": w.line, "message": w.message()}))
+        .map(|(line, message)| serde_json::json!({"line": line, "message": message}))
         .collect();
     serde_json::json!({
         "avl": avl,

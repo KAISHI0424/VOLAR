@@ -113,7 +113,17 @@ fn scenarios() {
             Some(want) => {
                 assert_eq!(out.status.code(), Some(0), "{name}");
                 assert!(out.stdout == want, "{name}");
-                assert_eq!(text(&out.stderr), warnings(&dir, &name), "{name}");
+                // T3571: these files, for the reader alone, have cases that
+                // no command can trim (`check_run` pins which): VOLAR's own
+                // warning, beside AVL's.
+                let (trims, said): (Vec<_>, Vec<_>) = text(&out.stderr)
+                    .split_inclusive('\n')
+                    .map(str::to_string)
+                    .partition(|l| {
+                        l.contains(": warning: run case ") && l.contains(" can't be trimmed: ")
+                    });
+                assert!(!trims.is_empty(), "{name}");
+                assert_eq!(said.concat(), warnings(&dir, &name), "{name}");
                 equal += 1;
             }
             None => {

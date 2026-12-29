@@ -188,7 +188,7 @@ test("modes table with condition numbers", () => {
 // bd case 1 names both, so its table has none.
 // T1911: a table's caption goes with Copy, MD and the report, after the rows;
 // bd case 1's modes table has none, so its copies end with the last row.
-test("a caption goes with the copies and the report", () => {
+test("a caption goes with the copies and the report", async () => {
   const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
   const note = 'no mode named spiral (see docs/dynamics.md, "Names in a banked turn")';
   const answer = (drop: string) =>
@@ -215,6 +215,31 @@ test("a caption goes with the copies and the report", () => {
   massless.modes.no_apparent_mass = false;
   const not = resultTables(massless as unknown as RunAnswer, 1).tables.find((x) => x.title === MODES_TABLE);
   assert.strictEqual(not?.caption, note);
+  // T3568: a run case without gravity, or without density either; the plots' pages say the same.
+  const { zeroNote: onPlots, zeroNotes } = (await import(pathToFileURL(path.resolve(__dirname, "../../media/numbers.js")).href)) as {
+    zeroNote: (run: unknown, zero: unknown) => string;
+    zeroNotes: (cases: { case: number; zero?: string[] }[]) => string;
+  };
+  const page = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/run-files.md";
+  for (const [zero, what] of [
+    [["gravity"], "gravity is"],
+    [["density"], "density is"],
+    [["density", "gravity"], "density and its gravity are"],
+  ] as const) {
+    const still = answer("spiral") as unknown as { modes: { cases: Record<string, unknown>[] } };
+    still.modes.cases[0].zero = zero;
+    const said = resultTables(still as unknown as RunAnswer, 1).tables.find((x) => x.title === MODES_TABLE)?.caption;
+    const want = `run case 1: its ${what} zero, so this is not how the airplane flies; see ${page}`;
+    assert.strictEqual(said, `${note}\n${want}`);
+    assert.strictEqual(onPlots(1, zero), want);
+  }
+  assert.deepStrictEqual([onPlots(1, undefined), onPlots(1, [])], ["", ""]);
+  // The root locus has every case: the first that lacks one, and how many more do.
+  const g = (run: number) => ({ case: run, zero: ["gravity"] });
+  assert.strictEqual(zeroNotes([{ case: 1 }]), "");
+  assert.strictEqual(zeroNotes([{ case: 1 }, g(2)]), onPlots(2, ["gravity"]));
+  assert.strictEqual(zeroNotes([g(1), g(2)]), `${onPlots(1, ["gravity"])} (1 more case too)`);
+  assert.strictEqual(zeroNotes([g(1), g(2), g(3)]), `${onPlots(1, ["gravity"])} (2 more cases too)`);
   // Two caption lines, each its own line (text) or paragraph (Markdown).
   const two = { ...t, caption: "first\nsecond" };
   assert.ok(tableText(two).endsWith("\nfirst\nsecond\n"));

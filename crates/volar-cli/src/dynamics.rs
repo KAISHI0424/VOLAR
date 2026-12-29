@@ -91,6 +91,53 @@ impl Loaded {
 /// `NO_APPARENT_MASS` holds the same words.
 pub const NO_APPARENT_MASS: &str = "no .mass file was read, so the air's apparent mass is left out, as in AVL (any mass file adds it: see docs/dynamics.md)";
 
+impl CaseSystem {
+    /// Which of the run case's `density` and `gravity` are zero, the key
+    /// `zero` of the JSON (T3568).
+    #[must_use]
+    pub fn zero(&self) -> Vec<&'static str> {
+        [(ip::RHO, "density"), (ip::GEE, "gravity")]
+            .into_iter()
+            .filter(|&(p, _)| self.parval[p] == 0.0)
+            .map(|(_, name)| name)
+            .collect()
+    }
+
+    /// What `volar modes`, `response`, `bode` and `locus` say on stderr after
+    /// the run case's name where it has no density or no gravity, which AVL
+    /// takes as zero without a word (T3565); `None` where it has both.
+    #[must_use]
+    pub fn zero_note(&self) -> Option<String> {
+        let what = match self.zero()[..] {
+            [] => return None,
+            [one] => format!("{one} is"),
+            [one, other, ..] => format!("{one} and its {other} are"),
+        };
+        let page = crate::modes_json::RUN_PAGE;
+        Some(format!(
+            "its {what} zero, so this is not how the airplane flies; see {page}"
+        ))
+    }
+}
+
+/// The last line of a run case without modes: what the lines before it name
+/// must be in the run file (T3553).
+fn not_computed(k: usize) -> String {
+    format!(
+        "eigenmodes not computed for run case {k}; what it needs: {}",
+        crate::modes_json::RUN_PAGE
+    )
+}
+
+/// What the commands say of a run case that MODE skips (`RUNCHK`).
+fn ill_posed(k: usize, run_name: &str, file: &AvlFile, icon: &[usize]) -> String {
+    let why = volar_geom::input::ill_posed_reason(file, icon).unwrap_or_default();
+    format!(
+        "skipped ill-posed run case {k} of {run_name}: {why}; see {}",
+        crate::modes_json::RUN_PAGE
+    )
+}
+
 /// One run case's system: the trimmed state and SYSMAT's matrices.
 #[derive(Debug, Clone)]
 pub struct CaseSystem {
@@ -366,9 +413,7 @@ fn polar_systems_of(
         let c = case_constraints(run, &file.header, n, k - 1)
             .map_err(|e| format!("{run_name}: {e}"))?;
         if !run_check(&c.icon) {
-            out.push(skip(format!(
-                "skipped ill-posed run case {k} of {run_name}"
-            )));
+            out.push(skip(ill_posed(k, run_name, file, &c.icon)));
             continue;
         }
         let parval = &tables.parval[k - 1];
@@ -411,7 +456,7 @@ fn polar_systems_of(
                     &moment,
                 )
                 .map_err(|e| {
-                    let why = volar_geom::input::IdleControl::trim_reason(file, &c.icon);
+                    let why = crate::modes_json::trim_reason(file, &c.icon);
                     format!("{}{why}", e.to_string().trim_end())
                 })
             });
@@ -502,7 +547,7 @@ fn polar_systems_of(
                     .iter()
                     .map(|m| format!("run case {k} of {run_name}: {}", m.message()))
                     .collect();
-                lines.push(format!("eigenmodes not computed for run case {k}"));
+                lines.push(not_computed(k));
                 out.push((k, Outcome::Skipped(lines)));
             }
         }
@@ -695,7 +740,7 @@ fn one_session(
                     "run case {} of {run_name}: {}{}",
                     ir + 1,
                     e.to_string().trim_end(),
-                    volar_geom::input::IdleControl::trim_reason(file, &c.icon)
+                    crate::modes_json::trim_reason(file, &c.icon)
                 )
             })
     };
@@ -752,9 +797,7 @@ fn one_session(
             if asked {
                 out.push((
                     k,
-                    Outcome::Skipped(vec![format!(
-                        "skipped ill-posed run case {k} of {run_name}"
-                    )]),
+                    Outcome::Skipped(vec![ill_posed(k, run_name, file, &c.icon)]),
                 ));
             }
             continue;
@@ -826,7 +869,7 @@ fn one_session(
                     .iter()
                     .map(|m| format!("run case {k} of {run_name}: {}", m.message()))
                     .collect();
-                lines.push(format!("eigenmodes not computed for run case {k}"));
+                lines.push(not_computed(k));
                 out.push((k, Outcome::Skipped(lines)));
             }
         }

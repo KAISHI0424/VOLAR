@@ -136,9 +136,13 @@ Numbers that change:
   `ValueError` with the name to sweep when there is one.
 - `volar.sensitivities` by the Mach number, `Xref`, `Yref`, `Zref` or `CDp`
   were 0. They are the derivatives now.
+- The CSVs of a sweep write a number below 1e-5 as `4.14e-17`, not as
+  `0.0000000000000000414`. It is the same number.
 
 Messages:
 
+- `volar.check` names a control that a run file can't set, such as `flap`
+  after `yawflap` or `roll`, as `misread_controls`.
 - A trim that stops because its control is only on surfaces without vortex
   elements names the control in its `ValueError`, and in a sweep's `error`.
 

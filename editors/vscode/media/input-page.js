@@ -5,9 +5,11 @@
 
 import { BODE_STATES } from "./bode.js";
 import { nearest } from "./plot-frame.js";
+import { zeroNote } from "./numbers.js";
 import { Notes } from "./plot-notes.js";
 import { areaAt, boxRange, Zoom } from "./plot-zoom.js";
 import {
+  answerShown,
   copyPicture,
   COPY_TITLE,
   follow,
@@ -146,6 +148,7 @@ export function inputPage(vscode, page) {
     note.textContent = [
       ...(message?.error ?? "").split("\n").map((line) => line.replace(`volar ${page.command}: `, "")),
       message?.stale === true ? "The file has unsaved changes: the response is the saved file's." : "",
+      zeroNote(message?.case, message?.result?.zero),
       data !== null && drawnStates.length === 0 ? "No state is picked that this input moves." : "",
     ]
       .filter((s) => s !== "")
@@ -201,6 +204,7 @@ export function inputPage(vscode, page) {
       p && points.filter((q) => q.state === p.state && q.k === p.k),
     );
   }
+  answerShown(plot, (m) => vscode.postMessage(m));
   follow(
     plot,
     (x, y) => nearest(points, x, y),

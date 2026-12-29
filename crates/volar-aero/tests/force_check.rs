@@ -513,7 +513,7 @@ fn run_cases_that_are_not_direct_are_refused_with_the_reason() {
     );
     assert_eq!(
         e.to_string(),
-        "variable 1 is driven by constraint 6: the case needs trim"
+        "alpha is driven by constraint 6: the case needs trim"
     );
     // With alpha set directly, the next trimmed variable is named: the
     // aileron (control 2, variable 7) is driven by the rolling moment.
@@ -534,7 +534,29 @@ fn run_cases_that_are_not_direct_are_refused_with_the_reason() {
     t.icon[0][1] = 0;
     let e = point(&t, mesh.n_controls, 0).unwrap_err();
     assert_eq!(e, DirectError::Unset { variable: 1 });
-    assert_eq!(e.to_string(), "variable 2 has no constraint");
+    assert_eq!(e.to_string(), "beta has no constraint");
+    // T3564: each by its name in the run file, a control by its place.
+    let names: Vec<String> = (0..7)
+        .map(|variable| DirectError::Unset { variable }.to_string())
+        .collect();
+    let want = [
+        "alpha",
+        "beta",
+        "pb/2V",
+        "qc/2V",
+        "rb/2V",
+        "control 1",
+        "control 2",
+    ];
+    assert_eq!(names, want.map(|n| format!("{n} has no constraint")));
+    let trimmed = DirectError::Trimmed {
+        variable: 6,
+        constraint: Constraint::RollMoment.index(),
+    };
+    assert_eq!(
+        trimmed.to_string(),
+        "control 2 is driven by constraint 8: the case needs trim"
+    );
     // A case past the end, with and without a run file.
     let e = point_of(&case, &mesh, 5).unwrap_err();
     assert_eq!(e, DirectError::NoSuchCase { case: 5, nrun: 5 });

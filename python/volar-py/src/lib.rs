@@ -793,6 +793,9 @@ impl Prepared {
             run.icon[Variable::Alpha as usize] = constraint.index();
             run.conval[constraint.index() - 1] = value;
         }
+        if let Some(why) = volar_cli::modes_json::held_twice(&m.case.avl, &run.icon) {
+            return Err(PyValueError::new_err(format!("run case {case}: {why}")));
+        }
         let stopped = |e: TrimError| {
             let why = trim_why(&e, m, &run);
             PyValueError::new_err(format!("run case {case}: {why}"))
@@ -3872,7 +3875,8 @@ fn left_out_item(
 /// `summary` (AVL's own after LOAD). Only when they apply: `empty_surfaces`
 /// (the names of the surfaces without vortex elements, whose loads are all
 /// 0), `idle_controls` (the names of the controls on such surfaces alone,
-/// which move nothing), `mass` (the
+/// which move nothing), `misread_controls` (the controls that a run file
+/// can't name, as AVL finds their names inside others' or splits their lines), `mass` (the
 /// .mass file beside it), `run` (the .run file beside it: `file`, `cases`,
 /// `warnings`, `left_out`, the cases that leave out the center of gravity or
 /// the Mach number the model gives, where AVL takes 0, and `error` when AVL
@@ -4795,7 +4799,7 @@ fn columns_text(columns: &Bound<'_, PyAny>) -> PyResult<String> {
     let grid = head.starts_with("alpha,beta,wx,wy,wz,");
     let cell = |k: usize, x: f64| match grid && names[k] != volar_aero::sweep::PAST_MCR {
         true => format!("{x:?}"),
-        false => x.to_string(),
+        false => volar_io::text::csv_number(x),
     };
     let mut text = format!("{head},error\n");
     for (row, error) in errors.iter().enumerate() {
@@ -4984,7 +4988,7 @@ fn check_wave_drag(wave_drag: Option<f64>, kappa: Option<f64>) -> PyResult<()> {
 /// Why the trim of `run` stopped, as the command line says it: the trim's
 /// own message and any control that moves nothing.
 fn trim_why(e: &TrimError, m: &Loaded, run: &RunConstraints) -> String {
-    let idle = volar_geom::input::IdleControl::trim_reason(&m.case.avl, &run.icon);
+    let idle = volar_cli::modes_json::trim_reason(&m.case.avl, &run.icon);
     format!("{}{idle}", e.to_string().trim_end())
 }
 
@@ -5126,6 +5130,11 @@ fn solved_case(
             edit_default_point(p, targets);
         }
     }
+    if let Some(why) = volar_cli::modes_json::held_twice(&model.inner.case.avl, &run.icon) {
+        return Err(PyValueError::new_err(format!(
+            "run case {case} of {run_name}: {why}"
+        )));
+    }
     let same = |s: &&Prepared| {
         s.mach.to_bits() == run.mach.to_bits()
             && s.xyz_ref.map(f64::to_bits) == run.xyz_ref.map(f64::to_bits)
@@ -5169,7 +5178,7 @@ fn solved_case(
                     clamps,
                 )
             }
-            Err(DirectError::Trimmed { .. }) => {
+            Err(DirectError::Trimmed { .. } | DirectError::Unset { .. }) => {
                 let t = setup
                     .trimmed_with_polars(py, &run, polars, &reynolds)
                     .map_err(|e| match e {
@@ -5204,7 +5213,9 @@ fn solved_case(
                 steps: Vec::new(),
             }
         }
-        Err(DirectError::Trimmed { .. }) => setup.trimmed(py, &run).map_err(not_trimmed)?,
+        Err(DirectError::Trimmed { .. } | DirectError::Unset { .. }) => {
+            setup.trimmed(py, &run).map_err(not_trimmed)?
+        }
         Err(e) => return Err(PyValueError::new_err(format!("{run_name}: {e}"))),
     };
     Ok(SolvedRun {
@@ -5460,7 +5471,7 @@ fn of_cases<'py>(
             };
             if n == 0 {
                 let run = volar_io::case::companion_path(path, "run");
-                let message = format!("{} holds no run cases", run.display());
+                let message = volar_cli::modes_json::no_run_cases(&run.display().to_string());
                 return Err(PyValueError::new_err(message));
             }
             (1..=n).collect()

@@ -39,6 +39,7 @@ use volar_cli::by_surface;
 use volar_cli::cli::CaseArg;
 use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
 use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
+use volar_cli::modes_json::no_run_cases;
 use volar_cli::names::no_design;
 use volar_cli::shear_json::shear_json;
 use volar_cli::solve_json::{SolvedCase, add_elements_json, run_title, solve_json};
@@ -468,7 +469,7 @@ impl Model<'_> {
             CaseArg::All | CaseArg::List(_) => {
                 let cases = case_numbers(&case, run);
                 if cases.is_empty() {
-                    return fail(format!("{} holds no run cases", model.run_path.display()));
+                    return fail(no_run_cases(&model.run_path.display().to_string()));
                 }
                 let n = cases.len();
                 let mut skipped = 0;
@@ -1839,6 +1840,12 @@ impl Model<'_> {
         let (file, mesh) = (self.file, self.mesh);
         let n = file.control_names().len();
         let c = self.constraints(case)?;
+        if let Some(why) = volar_cli::modes_json::held_twice(file, &c.icon) {
+            let name = self.run_name();
+            return Err(Stop::TrimFailed(format!(
+                "run case {case} of {name}: {why}"
+            )));
+        }
         let start = Session::new().start(&c, n);
         let niter = self.listings.max_iterations.unwrap_or(TRIM_ITERATIONS);
         let r = match &self.polars {
@@ -1902,7 +1909,7 @@ impl Model<'_> {
                 "run case {case} of {}: {}{}",
                 self.run_name(),
                 e.to_string().trim_end(),
-                volar_geom::input::IdleControl::trim_reason(file, &c.icon)
+                volar_cli::modes_json::trim_reason(file, &c.icon)
             ))
         })
     }
@@ -1925,9 +1932,9 @@ impl Model<'_> {
                 };
                 if n == 0 {
                     eprintln!(
-                        "{}: {} holds no run cases",
+                        "{}: {}",
                         self.command(),
-                        self.run_path.display()
+                        no_run_cases(&self.run_path.display().to_string())
                     );
                     return ExitCode::FAILURE;
                 }
@@ -2310,7 +2317,11 @@ impl Model<'_> {
                     };
                     (p, solution, Vec::new())
                 }
-                Err(volar_aero::DirectError::Trimmed { .. }) => {
+                Err(
+                    volar_aero::DirectError::Trimmed { .. } | volar_aero::DirectError::Unset { .. },
+                ) => {
+                    // A case that lacks a constraint gets the message of the
+                    // same EXEC (T3564).
                     // T759: EXEC's Newton loop from a fresh session's state
                     // (zero angles, rates and deflections), the bodies set
                     // up about the case's own reference point (T396).

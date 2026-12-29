@@ -414,6 +414,50 @@ fn run_cases_from_the_files() {
     assert_ne!(other, rest);
     std::fs::write(d.join("v.run"), format!("{first}{other}")).unwrap();
     assert_eq!(apart(&cases(&mut s, uri.as_str())), [none.clone(), none]);
+    // T3571: the cases that no command can trim say why; the others have no such key.
+    assert!(got["cases"][0].get("cantTrim").is_none());
+    let ill: Vec<&str> = run
+        .lines()
+        .enumerate()
+        .filter(|(k, l)| *k > 40 || !l.starts_with(" pb/2V        ->"))
+        .map(|(_, l)| l)
+        .collect();
+    let ill = ill.join("\n");
+    let at = ill.find("Run case  2:").unwrap();
+    let ill = ill[..at].to_string()
+        + &ill[at..]
+            .replacen("Cm pitchmom", "Cl roll mom", 1)
+            .replacen(" rudder       ->", " ruder        ->", 2);
+    std::fs::write(d.join("v.run"), &ill).unwrap();
+    let why: Vec<Value> = cases(&mut s, uri.as_str())["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["cantTrim"].clone())
+        .collect();
+    let row = |n: usize| {
+        let ignored = ill
+            .lines()
+            .enumerate()
+            .filter(|(_, l)| l.starts_with(" ruder "));
+        ignored.map(|(k, _)| k + 1).nth(n).unwrap()
+    };
+    let without = |n: usize| {
+        let row = row(n);
+        json!(format!(
+            "without the ignored line {row}, `rudder` has no constraint"
+        ))
+    };
+    assert_eq!(
+        why,
+        [
+            json!("add `pb/2V -> pb/2V = 0` to the run case"),
+            without(0),
+            without(1),
+            Value::Null,
+            Value::Null
+        ]
+    );
     // A value that is not a number: AVL reads no case and uses its default.
     let bad = run.replacen("=   8.24035", "=   abc", 1);
     assert_ne!(bad, run);

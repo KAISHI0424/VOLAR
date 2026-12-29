@@ -567,7 +567,12 @@ class _MatricesKey(TypedDict, total=False):
     force_options: _ForceOptions
 
 # The polar keys (`clamped`, ...) are _PolarModesCase's.
-class _ModesCase(_MatricesKey):
+# Only for a run case whose density or gravity is zero, as it is without its
+# line in the run file.
+class _ZeroKey(TypedDict, total=False):
+    zero: list[Literal["density", "gravity"]]
+
+class _ModesCase(_MatricesKey, _ZeroKey):
     case: int
     state: _ModeState
     parameters: _ModeParameters
@@ -683,6 +688,15 @@ class _FileError(TypedDict):
     column: Optional[int]
     message: str
 
+# What AVL takes for the control's line and for its value; None where it is
+# the control itself. splits_at: ":", "=" or "->" where the name has it, which
+# splits its line.
+class _MisreadControl(TypedDict):
+    control: str
+    variable: Optional[str]
+    constraint: Optional[str]
+    splits_at: Optional[str]
+
 # core: the numbers of the CORE line that keeps the two apart.
 class _WakeCore(TypedDict):
     upstream: str
@@ -733,6 +747,7 @@ class _Check(_CheckBase, total=False):
     polars: dict[str, object]
     empty_surfaces: list[str]
     idle_controls: list[str]
+    misread_controls: list[_MisreadControl]
     slopes_off: list[Literal["CDffd", "ed", "CDffg", "eg"]]
     no_wake_lag: _NoWakeLagPairs
     wake_cores: list[_WakeCore]

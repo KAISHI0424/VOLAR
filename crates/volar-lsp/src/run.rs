@@ -2918,6 +2918,123 @@ fn model_beside(path: &Path) -> Option<volar_io::avl::AvlFile> {
     volar_geom::input::load_avl_bytes(&std::fs::read(&avl).ok()?, dir).ok()
 }
 
+/// T3572: a quick fix on the header of a run case that no command can trim
+/// for want of constraint lines (T3566): add each, the variable held at 0
+/// (`pb/2V -> pb/2V = 0`), in AVL's columns and after the line of the
+/// variable before it in AVL's order. None where the lines are there and
+/// AVL ignores one, or where the added ones would not be read as theirs (a
+/// control whose name an earlier one contains).
+pub fn run_add_constraints(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    use volar_geom::input::{IllPosedCase, MisreadControl};
+    use volar_io::run::lines::{RunLine, RunLines};
+    use volar_io::run::names::RunNames;
+    use volar_io::run::read::{RunTables, read_run_bytes};
+    use volar_io::run::tables::{IVTOT, Slot, Variable};
+    let path = path?;
+    let file = model_beside(path)?;
+    let controls = file.control_name_bytes();
+    let names = RunNames::new(&controls);
+    let ill_posed = |text: &str| {
+        let bytes = crate::diagnostics::load_bytes(text, Some(path));
+        let mut tables = RunTables::zeroed(controls.len());
+        let report = read_run_bytes(&bytes, &names, &mut tables);
+        let cases = IllPosedCase::all(&file, &bytes, &report, &tables);
+        (cases, report.latin1)
+    };
+    let (cases, latin1) = ill_posed(text);
+    let header = line as usize;
+    let case = cases
+        .into_iter()
+        .find(|c| c.line == header + 1 && !c.missing.is_empty())?;
+    // T3573: a control whose name AVL finds inside another's needs another
+    // name, not a line.
+    let misread = MisreadControl::of(&file);
+    if (misread.iter()).any(|c| case.missing.contains(&(IVTOT + c.number - 1))) {
+        return None;
+    }
+    let name = |iv: usize| {
+        let bytes = match Variable::ALL.get(iv) {
+            Some(v) => v.name().to_vec(),
+            None => controls[iv - IVTOT][..controls[iv - IVTOT].len().min(12)].to_vec(),
+        };
+        let end = bytes.iter().rposition(|&b| b != b' ').map_or(0, |e| e + 1);
+        volar_io::run::lines::text_of(&bytes[..end], latin1)
+    };
+    // The row of each variable's constraint line, as far as the case has them.
+    let lines = crate::layout::lsp_lines(text);
+    let names_read = names.clone().with_latin1(latin1);
+    let mut state = RunLines::new();
+    let mut rows: Vec<(usize, usize)> = Vec::new();
+    for (row, l) in lines.iter().enumerate().skip(header) {
+        match state.next_line(l) {
+            RunLine::Constraint { variable, .. } => {
+                let iv = match names_read.variable(&variable) {
+                    Ok(Slot::Fixed(v)) => v as usize,
+                    Ok(Slot::Control(n)) => IVTOT + n - 1,
+                    Err(_) => continue,
+                };
+                rows.push((iv, row));
+            }
+            RunLine::Parameter { .. } | RunLine::Other => {}
+            _ if row == header => {}
+            _ => break,
+        }
+    }
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let end =
+        |row: usize| lsp_types::Position::new(row as u32, lines[row].encode_utf16().count() as u32);
+    // The text to put at the end of each row.
+    let mut added: Vec<(usize, String)> = Vec::new();
+    for &iv in &case.missing {
+        let before = rows.iter().filter(|(k, _)| *k < iv).map(|(_, row)| *row);
+        let first = rows.iter().map(|(_, row)| *row).min();
+        // The first of a case goes before the lines that it has, else under
+        // the header, a blank line between.
+        let (row, blank) = match (before.max(), first) {
+            (Some(row), _) => (row, false),
+            (None, Some(first)) => (first - 1, false),
+            (None, None) => (header, true),
+        };
+        let name = name(iv);
+        let new = format!("{eol} {name:<12} ->  {name:<12}=   0.00000");
+        match added.iter_mut().find(|(at, _)| *at == row) {
+            Some((_, text)) => text.push_str(&new),
+            None => added.push((row, if blank { format!("{eol}{new}") } else { new })),
+        }
+    }
+    let mut fixed = String::new();
+    for (row, l) in lines.iter().enumerate() {
+        fixed.push_str(l);
+        for (_, new) in added.iter().filter(|(at, _)| *at == row) {
+            fixed.push_str(new);
+        }
+        fixed.push_str(eol);
+    }
+    if ill_posed(&fixed).0.iter().any(|c| c.case == case.case) {
+        return None;
+    }
+    let several = case.missing.iter().map(|&iv| format!("{} = 0", name(iv)));
+    let title = format!("Add {}", volar_io::run::read::listed(several));
+    let edits = added
+        .into_iter()
+        .map(|(row, new)| lsp_types::TextEdit::new(lsp_types::Range::new(end(row), end(row)), new))
+        .collect();
+    Some(lsp_types::CodeAction {
+        title,
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), edits)).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
 /// T3320: a quick fix on the header of a run case that leaves out what the
 /// `.avl` file gives (T3319): write the missing parameter lines after the
 /// case's last one (or its last constraint line, a blank line between), in
@@ -3023,8 +3140,9 @@ pub(crate) fn fill_left_out(
 
 /// T2424: the marks of a `.run` editor `text` at `path`, as `volar check
 /// FILE.run` gives them: a warning on each line RUNGET warns about or
-/// skips, read with the controls of the `.avl` file beside it, and an
-/// error where AVL stops or reads no run case. None without a path, or
+/// skips and (T3566) on the header of a case that no command can trim, read
+/// with the controls of the `.avl` file beside it, and an error where AVL
+/// stops or reads no run case. None without a path, or
 /// when that model does not load (its control names are then unknown).
 pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagnostic> {
     use lsp_types::DiagnosticSeverity as S;
@@ -3046,6 +3164,12 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
         .iter()
         .map(|w| crate::diagnostics::line_diagnostic(text, w.line, S::WARNING, &w.message()))
         .collect();
+    let ill_posed = volar_geom::input::IllPosedCase::all(&file, &bytes, &report, &tables);
+    out.extend(
+        ill_posed
+            .iter()
+            .map(|c| crate::diagnostics::line_diagnostic(text, c.line, S::WARNING, &c.message())),
+    );
     match &report.error {
         Some(RunGetError::ReadError { line, text: l }) => out.push(crate::diagnostics::line_diagnostic(
             text,
@@ -3426,7 +3550,7 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
     let controls = file.control_name_bytes();
     let mut tables = RunTables::zeroed(controls.len());
     let report = read_run_bytes(&run_bytes, &RunNames::new(&controls), &mut tables);
-    match report.error {
+    match &report.error {
         Some(RunGetError::AvlCrash { line }) => {
             return answer(
                 run_name.clone().into(),
@@ -3481,6 +3605,8 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
         let ic = tables.icon[ir][k];
         (ic, (ic > 0).then(|| tables.conval[ir][ic - 1]))
     };
+    // T3571: why no command can trim a case, where none can.
+    let ill_posed = volar_geom::input::IllPosedCase::all(&file, &run_bytes, &report, &tables);
     // The same constraint and value (a NaN is the same as a NaN).
     let same = |a: (usize, Option<f64>), b: (usize, Option<f64>)| {
         let nan = |v: Option<f64>| v.is_some_and(f64::is_nan);
@@ -3527,10 +3653,14 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
             let level = json!({"CL": p[Parameter::Cl as usize], "velocity": p[Parameter::Velocity as usize],
                                "velocityUnit": Parameter::Velocity.unit(&units),
                                "lengthUnit": units.length, "timeUnit": time});
-            json!({"number": ir + 1, "title": title(ir), "trim": trim, "constraints": constraints,
+            let mut case = json!({"number": ir + 1, "title": title(ir), "trim": trim, "constraints": constraints,
                    "apart": apart, "level": level,
                    // T3316: the center of gravity's x, for Trim's question.
-                   "xCg": p[Parameter::XCg as usize]})
+                   "xCg": p[Parameter::XCg as usize]});
+            if let Some(c) = ill_posed.iter().find(|c| c.case == ir + 1) {
+                case["cantTrim"] = c.reason.clone().into();
+            }
+            case
         })
         .collect();
     answer(run_name.into(), cases, None)

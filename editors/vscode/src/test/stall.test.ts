@@ -11,7 +11,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import type { StallDrawn } from "../panels/stall";
-import { assertPictureOf } from "./png";
+import { assertPictureOf, unlike } from "./png";
 import { removeFolder } from "./folders";
 
 function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
@@ -141,7 +141,12 @@ suite("Stall curve panel", () => {
     const svg = (await save("test.svg")).toString("utf8");
     assert.ok(svg.includes(">test.avl, case 1, with test.polars</text>") && svg.includes(">comes back later</text>"));
     assert.strictEqual((svg.match(/<circle class="state/g) ?? []).length, 7);
-    assertPictureOf(await save("test.png"), svg);
+    const saved = await save("test.png");
+    assertPictureOf(saved, svg);
+    // T2870: which is what the panel shows, pixel by pixel.
+    const shown = next(panel.onDidPicture, "the plot on show");
+    panel.askShown();
+    assert.strictEqual(unlike(saved, await shown), 0);
 
     // T3060: the pitching moment under it, from the numbers on show.
     const pitching = drawn("the pitching moment", (d) => d.roll === "Cm");

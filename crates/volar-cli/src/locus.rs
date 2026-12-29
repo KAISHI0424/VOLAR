@@ -220,6 +220,12 @@ pub fn run(
     if no_apparent_mass && !quiet {
         eprintln!("volar locus: {}: {NO_APPARENT_MASS}", path.display());
     }
+    if let (Some(note), false) = (cs.zero_note(), quiet) {
+        eprintln!(
+            "volar locus: run case {case} of {}: {note}",
+            loaded.run_name
+        );
+    }
     if let Some(Swept::Gain(s)) = swept
         && !s.is_loop(&cs.system)
     {
@@ -305,6 +311,7 @@ pub fn run(
             v["designs"] = loaded.designs_json();
         }
         volar_cli::force_options::add_json(&mut v, forces);
+        volar_cli::modes_json::add_zero_json(&mut v, &cs.zero());
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }

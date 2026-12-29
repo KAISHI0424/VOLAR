@@ -474,6 +474,21 @@ export const NO_APPARENT_MASS =
   "no .mass file was read, so the air's apparent mass is left out, as in AVL (any mass file adds it: see docs/dynamics.md)";
 
 /**
+ * T3568: the note `volar modes` prints for a run case whose density or gravity
+ * is zero (`zero` in its JSON), or null.
+ */
+export function zeroNote(run: unknown, zero: unknown): string | null {
+  if (!Array.isArray(zero) || zero.length === 0) {
+    return null;
+  }
+  const what = zero.length === 1 ? `${String(zero[0])} is` : `${zero.join(" and its ")} are`;
+  return `run case ${String(run)}: its ${what} zero, so this is not how the airplane flies; see ${RUN_PAGE}`;
+}
+
+/** The page on run files, as the program's messages name it. */
+const RUN_PAGE = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/run-files.md";
+
+/**
  * T2821: a case's `cg_margin` (`volar modes --cg-margin`) in the words of
  * `volar modes --table`: how far aft the CG can move before the number of
  * unstable modes changes, or that it doesn't (null); null for no line when
@@ -1259,6 +1274,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const notes = [
       missingModesNote(m.modes as Json[]),
       obj((a as unknown as Json).modes).no_apparent_mass === true ? NO_APPARENT_MASS : null,
+      zeroNote(m.case, m.zero),
       cgMarginNote(m.cg_margin, (x) => said(x, 4)),
       typeof lv.category === "string" && typeof lv.class === "string"
         ? `MIL-F-8785C levels, category ${lv.category}, class ${named(lv.class)}`

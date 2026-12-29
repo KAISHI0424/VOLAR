@@ -30,7 +30,7 @@ use volar_io::case::{RunFile, companion_path};
 
 use crate::check::{error_text, solve_lines, warning_lines};
 use crate::solve::{left_out_notes, number, run_file};
-use volar_cli::modes_json::{Hq, order, rg_ordered};
+use volar_cli::modes_json::{Hq, add_zero_json, no_run_cases, no_run_file, order, rg_ordered};
 use volar_cli::strip_polars::{ReRange, add_side_json, add_state_json, side_swept};
 
 /// Loads the configuration at `path` for `volar <command>` (modes,
@@ -89,11 +89,10 @@ pub(crate) fn load_with_run(
     };
     let run_name = run_path.display().to_string();
     let RunFile::Read { tables, .. } = &run else {
-        let need = volar_cli::modes_json::run_need(command);
-        return Err(fail(format!("{run_name}: can't be read; {need}")));
+        return Err(fail(no_run_file(&run_name, command)));
     };
     if tables.nrun == 0 {
-        return Err(fail(format!("{run_name} holds no run cases")));
+        return Err(fail(no_run_cases(&run_name)));
     }
     let mesh = Mesh::from_avl(&file, dir, latin1)
         .map_err(|e| fail(format!("can't build the vortex lattice of {name}: {e}")))?;
@@ -342,11 +341,18 @@ pub fn run(
     if no_apparent_mass && !quiet && outcomes.iter().any(solved) {
         eprintln!("volar modes: {name}: {NO_APPARENT_MASS}");
     }
+    for (k, outcome) in &outcomes {
+        if let Outcome::System(cs) = outcome
+            && let (Some(note), false) = (cs.zero_note(), quiet)
+        {
+            eprintln!("volar modes: run case {k} of {run_name}: {note}");
+        }
+    }
     let refs = references(&loaded.file.header);
     let mut runs: Vec<(usize, Vec<Eigenvalue>)> = Vec::new();
     // The state of each case in `runs` (alpha and beta in degrees, the
     // velocity and mass parameters), for `--json`.
-    let mut states: Vec<[serde_json::Value; 3]> = Vec::new();
+    let mut states: Vec<([serde_json::Value; 3], Vec<&str>)> = Vec::new();
     // Each case's modes with their unit-norm eigenvectors (T857), for
     // `--json`.
     let mut vectors: Vec<serde_json::Value> = Vec::new();
@@ -559,11 +565,12 @@ pub fn run(
                 // T1485: with the trimmed case's Reynolds number range.
                 clamps.push(cs.clamped.clone().map(|c| (c, cs.re_range.clone())));
                 cdws.push(cs.cdw);
-                states.push([
+                let state = [
                     volar_cli::modes_json::state_json(&cs),
                     volar_cli::modes_json::parameters_json(&cs),
                     volar_cli::modes_json::motion_json(&cs),
-                ]);
+                ];
+                states.push((state, cs.zero()));
                 systems.push(cs.system);
                 critical.push(past_near);
             }
@@ -614,7 +621,7 @@ pub fn run(
             .zip(&systems)
             .map(
                 |(
-                    (((((((k, values), [state, parameters, motion]), modes), clamped), critical), cdw), margin_keys),
+                    (((((((k, values), ([state, parameters, motion], zero)), modes), clamped), critical), cdw), margin_keys),
                     matrices,
                 )| {
                     let eig: Vec<serde_json::Value> = values
@@ -624,6 +631,7 @@ pub fn run(
                     let mut c = serde_json::json!(
                         {"case": k, "state": state, "parameters": parameters, "motion": motion, "eigenvalues": eig, "modes": modes}
                     );
+                    add_zero_json(&mut c, &zero);
                     if let Some((clamps, re_range)) = clamped {
                         add_state_json(&mut c, &clamps, &re_range);
                     }
@@ -779,6 +787,7 @@ fn locus_csv(
     runs: &[(usize, Vec<Eigenvalue>)],
     (approximate, rate_terms, about_cg): (bool, bool, bool),
 ) -> String {
+    use volar_io::text::csv_number;
     let (mut head, mut system) = ("", String::new());
     if approximate || rate_terms || about_cg {
         head = ",system";
@@ -793,7 +802,11 @@ fn locus_csv(
     let mut s = format!("case,sigma,omega{head}\n");
     for (k, values) in runs {
         for v in values.iter().filter(|v| v.im >= -1.0e-4) {
-            s.push_str(&format!("{k},{},{}{system}\n", v.re, v.im));
+            s.push_str(&format!(
+                "{k},{},{}{system}\n",
+                csv_number(v.re),
+                csv_number(v.im)
+            ));
         }
     }
     s
@@ -1040,6 +1053,13 @@ pub fn animate(
         Ok(d) => d,
         Err(msg) => return fail(msg),
     };
+    let (run, header) = (&loaded.run, &loaded.file.header);
+    let c = volar_aero::exec::case_constraints(run, header, loaded.mesh.n_controls, k - 1);
+    if let Ok(c) = &c
+        && let Some(why) = volar_cli::modes_json::held_twice(&loaded.file, &c.icon)
+    {
+        return fail(format!("run case {k} of {run_name}: {why}"));
+    }
     let anim = match volar_aero::mode_animation(
         &mut volar_aero::Session::new(),
         &loaded.file,
@@ -1051,11 +1071,9 @@ pub fn animate(
     ) {
         Ok(a) => a,
         Err(e) => {
-            let (run, header) = (&loaded.run, &loaded.file.header);
-            let c = volar_aero::exec::case_constraints(run, header, loaded.mesh.n_controls, k - 1);
             let why = c.map_or_else(
                 |_| String::new(),
-                |c| volar_geom::input::IdleControl::trim_reason(&loaded.file, &c.icon),
+                |c| volar_cli::modes_json::trim_reason(&loaded.file, &c.icon),
             );
             let e = e.to_string();
             return fail(format!("run case {k} of {run_name}: {}{why}", e.trim_end()));

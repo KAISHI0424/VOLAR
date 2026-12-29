@@ -220,6 +220,17 @@
           "description": "The steady motion the modes are about",
           "$ref": "#/$defs/motion"
         },
+        "zero": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": [
+              "density",
+              "gravity"
+            ]
+          },
+          "description": "Only for a run case whose density or gravity is zero, as it is without its line in the run file (T3568): which of them. Its motion is not that of flight."
+        },
         "eigenvalues": {
           "description": "The eigenvalues of the modes, by real part, then by imaginary part from the largest; without those AVL's tolerance drops as zero",
           "type": "array",

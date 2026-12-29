@@ -486,6 +486,11 @@ fn a_control_that_moves_nothing() {
             &[
                 "`a-name-of-20-let` moves nothing: its surface `B` has no vortex elements",
                 "`a-name-of-20-let` moves nothing: its surface `B` has no vortex elements",
+                // T3573: a run file's line reaches the first one.
+                "`a-name-of-20-let` can't be set in a run file: AVL 3.52 takes its line for \
+                 that of the first control `a-name-of-20-let`; another name avoids it",
+                "`a-name-of-20-let` can't be set in a run file: AVL 3.52 takes its line for \
+                 that of the first control `a-name-of-20-let`; another name avoids it",
             ],
             Some(serde_json::json!(["a-name-of-20-let", "a-name-of-20-let"])),
         ),

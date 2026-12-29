@@ -36,10 +36,11 @@ The file loads (exit code 0):
 | `warnings` | array | One `{"line": n, "message": text}` per warning, in the order AVL meets them (the text output's `file:n: warning: text` lines; with `--json` they are here and not on stderr, which stays empty, so `volar check` needs no `-q`). For a missing airfoil or body file also `likely`, the file that is likely meant (`foils/sd7037.dat`, T3529), as a name from the `.avl` file's folder, where there is one; so in the errors of a `.polars` file and of a sweep file |
 | `surfaces` | number | Surfaces AVL builds, `YDUPLICATE` images included |
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
-| `run` | object | Only with a run-case file beside the `.avl` file (T3321): its `file`, how many `cases` it has, its `warnings` (as above), and `left_out`, the cases without a line for a parameter that the `.avl` file gives (T3319), where AVL takes 0: each one's `line`, `case`, `message` (the text output's note) and `parameters`, the `.avl` file's values by name (`{"X_cg": 0.5}`). An `error` (`line` and `message`), and 0 cases, when AVL reads no run case from it; when AVL stops on it with a Fortran error the exit code is 1 |
+| `run` | object | Only with a run-case file beside the `.avl` file (T3321): its `file`, how many `cases` it has, its `warnings` (as above; since T3566 also, at its header, each run case that no command can trim, and why), and `left_out`, the cases without a line for a parameter that the `.avl` file gives (T3319), where AVL takes 0: each one's `line`, `case`, `message` (the text output's note) and `parameters`, the `.avl` file's values by name (`{"X_cg": 0.5}`). An `error` (`line` and `message`), and 0 cases, when AVL reads no run case from it; when AVL stops on it with a Fortran error the exit code is 1 |
 | `summary` | object | AVL's own summary after `LOAD` (the text output's ` Mach =` ... lines; T271), below |
 | `empty_surfaces` | array | Only when a surface has no vortex elements (`Nchordwise` below 1, T3085): the names of all that have none, which carry no load (the text output's `note: surface ... has no vortex elements` lines) |
 | `idle_controls` | array | Only when a control is on surfaces without vortex elements alone while others have some (T3215): the names of all such controls, which move nothing (the text output's `note: control ... moves nothing` lines) |
+| `misread_controls` | array | Only when a control's name stands inside an earlier one's or inside one of AVL's own (T3573), or has a `:`, `=` or `->` in it (T3574), so that a run file can't name it: for each such control `control`, its name, `variable`, the one that AVL takes its line for, `constraint`, what AVL takes `-> NAME` for, each null where it is the control itself, and `splits_at`, which of the three characters splits its line, or null (the text output's `note: control ... can't be ... in a run file` lines) |
 | `slopes_off` | array | Only when `iYsym` and `iZsym` are both on and the file has controls or design variables (T3129): the listed slopes that are off then, as in AVL (`CDffd`, `ed` for controls, `CDffg`, `eg` for design variables; [ground-effect.md](ground-effect.md)) (the text output's `note: iYsym and iZsym are both on` line) |
 | `no_wake_lag` | object | Only when every surface shares one `COMPONENT` though one lies behind another (T2761), so that `volar modes --rate-terms` finds no wake lag: `component`, `surfaces` (how many share it, images included) and `lag_pairs`, the `[upstream, downstream]` names `--lag-pairs` can lag instead (the text output's `note: all 11 surfaces share COMPONENT 1` line) |
 | `wake_cores` | array | Only when a surface's wake passes a surface of another component inside its vortex cores (T2675): per pair `upstream`, `downstream`, `height` (the surface's least height over the wake), `radius` (the largest core there), `strip_width` (the strips of `upstream` that would clear it, or null) and `core`, a `CORE` line's three numbers that do (the text output's `note: the wake of ...` line) |
@@ -289,7 +290,7 @@ For `b737.run`, shortened (`...`) to its first variable and parameter:
 | `avl` | string | The `.avl` file whose controls the cases name: `--avl`, or `<name>.avl` |
 | `status` | `"read"` | AVL reads the file to its end |
 | `latin1` | bool | The `.run` file is not UTF-8 and was read as Latin-1 |
-| `warnings` | array | One `{"line": n, "message": text}` per line AVL skips or reads only in part (the text output's `file:n: warning: text` lines) |
+| `warnings` | array | One `{"line": n, "message": text}` per line AVL skips or reads only in part and, at its header, per run case that no command can trim, and why (T3571) (the text output's `file:n: warning: text` lines) |
 | `cases` | array | Run cases 1 to `NRUN`, in order, below |
 
 Each case is `{"number", "title", "variables", "parameters", "trim"}`:
@@ -663,6 +664,10 @@ those of `--polars FILE` and the object's `swept` (T2672). For `supra.avl` with
 | `cases` | array | The cases with eigenvalues, in order, below |
 | `skipped` | array | One `{"case", "message"}` per case asked for that got none: its trim failed, it is ill-posed, or its mass or inertia is zero (the text output's first stderr line for it, without `volar modes: `); exit code 1 when not empty |
 
+A case whose density or gravity is zero, as it is without its line in the
+run file, also holds `zero`, an array with `"density"`, `"gravity"` or both
+(T3568): see [run-files.md](run-files.md).
+
 Each case holds `case` (from 1), `eigenvalues` (each `{"re", "im"}`: 1/s
 and rad/s, in the text output's order: by real part, then by imaginary
 part from the largest), `modes` (T857: the same modes in the same order,
@@ -778,7 +783,8 @@ With `--damper` (T3355), `damper` holds its `control`, its `state` (a name of
 its control, in the control's units (T3359).
 `no_apparent_mass` is `true`, and there, only when no mass file was read (not
 with `--approximate`): the system leaves out the air's apparent mass, as
-AVL's does (T3138).
+AVL's does (T3138). `zero` names the run case's `"density"` or `"gravity"`
+that is zero, only where one is (T3568).
 With `--polars FILE`,
 `polars` names the side file and `clamped` the strips whose polar lookups
 went past a table's edge at the trimmed state, as `volar modes --json`

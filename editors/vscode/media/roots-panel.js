@@ -4,8 +4,10 @@
 // click that selects a root.
 
 import { nearest } from "./plot-frame.js";
+import { zeroNotes } from "./numbers.js";
 import { Notes } from "./plot-notes.js";
 import {
+  answerShown,
   copyPicture,
   COPY_TITLE,
   follow,
@@ -367,6 +369,7 @@ function draw() {
     message?.error ?? "",
     message !== null && !ready && !message.error ? "No run case of this file has eigenvalues." : "",
     message?.stale === true ? "The file has unsaved changes: the roots are the saved file's." : "",
+    zeroNotes(message?.result?.cases ?? []),
     overlay === null
       ? ""
       : `Over the plot (+): ${overlay.name}${outside === 0 ? "" : `, ${outside} of its roots outside the axes`}`,
@@ -541,4 +544,5 @@ window.addEventListener("message", ({ data: m }) => {
 });
 window.addEventListener("resize", draw);
 draw();
+answerShown(plot, (m) => vscode.postMessage(m));
 vscode.postMessage({ type: "ready" });

@@ -1874,6 +1874,12 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             copy(data.join("modeoverlay/bad.eig"), up.join("bad.eig"));
             runs_dir().join(format!("{sample}.avl"))
         }
+        "names-in-names/wing" => {
+            for f in ["wing.avl", "wing.run"] {
+                copy(data.join("names-in-names").join(f), files.join(f));
+            }
+            files.join("wing.avl")
+        }
         "runchk/supra-shared" => {
             // Its `W` writes /tmp/runchk.eig, which AVL found absent when
             // the log was recorded; an old copy would add VOLAR's
@@ -1973,7 +1979,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (198, 166));
+        assert_eq!((sessions.len(), without_avl), (199, 167));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.

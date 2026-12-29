@@ -44,7 +44,7 @@ import {
   notedLines,
 } from "./results-state.js";
 import { addedLine, chartAxes, chartFile, chartSize, chartText, chartTitle, dotColumn, dotTarget, linesSvg, redrawnLines, rowLine } from "./chart.js";
-import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
+import { copyPicture, COPY_TITLE, pngOf, shownPicture, sizedAgain, themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -897,6 +897,9 @@ function comparedRun() {
 /** T3449: draws the chart on show again when the panel's width changed. */
 let drawChart = () => {};
 
+/** T3563, for tests: the chart as the page draws it, at a saved file's size. */
+let shownChart = async () => "";
+
 /** T1699, T1700: draw `chartLines` in the chart row of `table` (made if missing, spanning `columns`). */
 function renderChart(table, columns) {
   let tr = table.querySelector("tr.chart");
@@ -930,13 +933,25 @@ function renderChart(table, columns) {
   // T2927: in a box that stays in view when the page scrolls sideways.
   const box = el("div");
   box.className = "view";
+  // T3563: under its buttons, which stay when it is drawn again.
+  const plot = el("div");
+  const drawAt = (size) => {
+    plot.innerHTML = linesSvg(drawnLines, title, size, flipped);
+  };
   drawChart = () => {
     // Beside the body's and the row's paddings.
     const size = chartSize(document.documentElement.clientWidth - 52);
-    if (box.firstElementChild?.getAttribute("width") !== String(size.width)) {
-      box.innerHTML = linesSvg(drawnLines, title, size, flipped);
+    if (plot.firstElementChild?.getAttribute("width") !== String(size.width)) {
+      drawAt(size);
     }
   };
+  shownChart = async () => {
+    drawAt(undefined);
+    const png = shownPicture(plot);
+    drawChart();
+    return png;
+  };
+  box.append(plot);
   drawChart();
   tr.firstChild.replaceChildren(box);
   // T1701: the charted numbers to the clipboard.
@@ -987,7 +1002,7 @@ function renderChart(table, columns) {
   copySvg.className = "chart-copy-svg";
   copySvg.title = "Copy the chart as SVG text, for pasting into Inkscape or a document";
   copySvg.addEventListener("click", () => vscode.postMessage({ type: "copy-chart-svg", svg: svg() }));
-  box.prepend(copy, flip, save, copyPng, copySvg, el("br"));
+  box.prepend(copy, flip, save, copyPng, copySvg);
   noteHidden();
 }
 
@@ -1212,6 +1227,9 @@ window.addEventListener("message", (e) => {
     draw(e.data.results);
     // T1724: a run picked in the All cases table can go back to it.
     document.getElementById("back").hidden = e.data.back !== true;
+  } else if (e.data?.type === "shown") {
+    const sized = sizedAgain();
+    void shownChart().then((png) => vscode.postMessage({ type: "shown", png, sized }));
   } else if (e.data?.type === "press") {
     // T1620: the extension's tests press a button the way a click does.
     const b = [

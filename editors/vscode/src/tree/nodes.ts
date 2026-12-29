@@ -210,7 +210,7 @@ export function runCasesNode(rc: RunCases, runs: ReadonlyMap<number, RunSummary>
       description: caseDescription(c),
       tooltip: caseTooltip(c, runs.get(c.number)),
       // T1720: a case whose last run failed shows an error icon (and no results).
-      icon: runs.get(c.number)?.failed !== undefined ? "error" : c.trim.length === 0 ? "play" : "debug-alt",
+      icon: caseIcon(c, runs.get(c.number)),
       runCase: c.number,
       children:
         runs.has(c.number) && runs.get(c.number)?.failed === undefined
@@ -218,6 +218,22 @@ export function runCasesNode(rc: RunCases, runs: ReadonlyMap<number, RunSummary>
           : [],
     })),
   };
+}
+
+/** A run case node's icon: its last run failed (T1720), no command can trim it (T3571), it needs no trim, or it does. */
+function caseIcon(c: RunCases["cases"][number], run?: RunSummary): string {
+  return run?.failed !== undefined
+    ? "error"
+    : c.cantTrim !== undefined
+      ? "warning"
+      : c.trim.length === 0
+        ? "play"
+        : "debug-alt";
+}
+
+/** T3571: what the lists of run cases say of one that no command can trim; undefined of any other. */
+export function cantTrim(c: Pick<RunCases["cases"][number], "cantTrim">): string | undefined {
+  return c.cantTrim === undefined ? undefined : `can't be trimmed: ${c.cantTrim}`;
 }
 
 /**
@@ -252,11 +268,16 @@ export function titleApart(title: string, apart: string): string {
  * A run case node's description: "untrimmed", or "trims " and the trimmed
  * variables, T1678: a CL target after its variable ("trims alpha (CL 0.7),
  * elevator, rudder"); T2835: after what tells the case apart ("beta 5,
- * trims alpha (CL 1.16647), aileron").
+ * trims alpha (CL 1.16647), aileron"). T3571: or why it can't be trimmed.
  */
 export function caseDescription(c: RunCases["cases"][number]): string {
   const apart = caseApart(c, "CL");
   const lead = apart === "" ? "" : `${apart}, `;
+  // T3571.
+  const cant = cantTrim(c);
+  if (cant !== undefined) {
+    return `${lead}${cant}`;
+  }
   if (c.trim.length === 0) {
     return `${lead}untrimmed`;
   }
@@ -293,6 +314,11 @@ export function caseTooltip(c: RunCases["cases"][number], run?: RunSummary): str
       : [];
   // T1720: or the failure of the last run.
   const failed = run?.failed !== undefined ? [`last run failed: ${run.failed}`] : [];
+  // T3571: why it can't be trimmed, before what it trims.
+  const cant = cantTrim(c);
+  if (cant !== undefined) {
+    lines.unshift(cant);
+  }
   return [`Run case ${c.number}`, ...lines, ...place, ...level, ...last, ...failed].join("\n");
 }
 

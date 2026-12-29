@@ -264,19 +264,24 @@ fn names_that_split_lines() {
 }
 
 /// A control name found inside a fixed name or an earlier control's name
-/// (RUNGET's `INDEX` match, T181) reads back as that entry, with no
-/// warning: RUNSAV's file silently moves the value, as in AVL.
+/// (RUNGET's `INDEX` match, T181) reads back as that entry: RUNSAV's file
+/// moves the value, as in AVL. AVL says nothing; VOLAR names the line
+/// (T3573).
 #[test]
 fn names_inside_other_names() {
     // (controls, the variable slot the last control's line sets)
-    let cases: [(&[&str], usize); 5] = [
-        (&["h"], 0),  // in "alpha"
-        (&["2V"], 2), // in "pb/2V"
-        (&["et"], 1), // in "beta"
-        (&["flap", "la"], IVTOT),
-        (&["flap", "flap2"], IVTOT + 1), // "flap2" is not inside "flap": fine
+    let cases: [(&[&str], usize, Option<&str>); 5] = [
+        (&["h"], 0, Some("`h -> CL` is read as `alpha -> CL`")),
+        (&["2V"], 2, Some("`2V -> CL` is read as `pb/2V -> CL`")),
+        (&["et"], 1, Some("`et -> CL` is read as `beta -> CL`")),
+        (
+            &["flap", "la"],
+            IVTOT,
+            Some("`la -> CL` is read as `flap -> CL`"),
+        ),
+        (&["flap", "flap2"], IVTOT + 1, None), // "flap2" is not inside "flap": fine
     ];
-    for (names, slot) in cases {
+    for (names, slot, read_as) in cases {
         let controls: Vec<&[u8]> = names.iter().map(|n| n.as_bytes()).collect();
         let nc = controls.len();
         let mut t = RunTables::zeroed(nc);
@@ -297,7 +302,14 @@ fn names_inside_other_names() {
         let mut b = RunTables::zeroed(nc);
         let r = read_run_bytes(&w, &RunNames::new(&controls), &mut b);
         assert_eq!(r.error, None, "{names:?}");
-        assert_eq!(r.warnings, [], "{names:?}");
+        assert_eq!(r.messages, Vec::<String>::new(), "{names:?}");
+        let why = "AVL 3.52 takes the first of its names that has the text in it";
+        let warning = |m: &str| RunWarning {
+            line: 4 + IVTOT + nc,
+            kind: RunWarningKind::ReadAs(format!("{m}: {why}")),
+        };
+        let want: Vec<RunWarning> = read_as.into_iter().map(warning).collect();
+        assert_eq!(r.warnings, want, "{names:?}");
         let mut want = t.icon[0].clone();
         if slot != IVTOT + nc - 1 {
             want[slot] = cl;

@@ -13,6 +13,7 @@ Start with [VOLAR from Python, step by step](python.md) or the command line's [r
 | [JSON output](cli-json.md) | the keys of every `--json`, for scripts |
 | [Sweep files](sweep.md) | a parametric study written down in one TOML file |
 | [Parametric sweeps](sweeps.md) | many states of one geometry fast, with `volar grid` or the library |
+| [Run files](run-files.md) | the speed, trim and masses of a run case: write one by hand or from a mass file |
 | [Trim](trim.md) | how a run case's constraints are met |
 | [Design variables](designs.md) | twisting sections with `DESIGN` lines |
 | [Section polars](polars.md) | drag and moments from XFOIL's or measured polars |

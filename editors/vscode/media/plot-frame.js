@@ -166,6 +166,8 @@ const FILE_COLOURS = {
   cyan: "#0598bc",
   purple: "#652d90",
   magenta: "#bc05bc",
+  border: "rgba(128, 128, 128, 0.35)",
+  faint: "#717171",
 };
 
 /**
@@ -188,6 +190,7 @@ export function pictureFile({ svg, size, heading, texts, styles, colours = {}, n
     `svg { font: 11px sans-serif; fill: ${colour.text}; color: ${colour.text}; }`,
     `.grid { stroke: ${colour.text}; stroke-opacity: 0.14; fill: none; }`,
     `.axis { stroke: ${colour.text}; stroke-opacity: 0.6; fill: none; }`,
+    ".name { font-size: 12px; }",
     ...(notes.length === 0 ? [] : [".note { font-size: 12px; }"]),
     ...styles(colour),
   ].join("\n");

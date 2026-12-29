@@ -457,7 +457,7 @@ pub fn session(
     // The given side file with the run case's strip conditions, as
     // `PolarSession::for_case` builds them for NAME.polars.
     let RunFile::Read { tables, .. } = &case.run else {
-        return Err(format!("{run_name} holds no run cases"));
+        return Err(crate::modes_json::no_run_cases(run_name));
     };
     let conditions =
         volar_aero::polar::strip_conditions_in_units(mesh, &tables.parval[k - 1], p.scales)
@@ -520,9 +520,12 @@ pub fn trimmed_state(
     let axes = AxisOptions::default();
     match operating_point(run, &file.header, mesh.n_controls, k - 1, axes) {
         Ok(p) => Ok((p, None)),
-        Err(DirectError::Trimmed { .. }) => {
+        Err(DirectError::Trimmed { .. } | DirectError::Unset { .. }) => {
             let c = case_constraints(run, &file.header, mesh.n_controls, k - 1)
                 .map_err(|e| format!("{run_name}: {e}"))?;
+            if let Some(why) = crate::modes_json::held_twice(file, &c.icon) {
+                return Err(format!("run case {k} of {run_name}: {why}"));
+            }
             let start = Instant::now();
             let trimmed = match polars {
                 None => Session::new()
@@ -553,8 +556,10 @@ pub fn trimmed_state(
                 }
             };
             let took = start.elapsed();
-            let trimmed =
-                trimmed.map_err(|e| format!("run case {k} of {run_name}: {}", e.trim_end()))?;
+            let trimmed = trimmed.map_err(|e| {
+                let why = crate::modes_json::trim_reason(file, &c.icon);
+                format!("run case {k} of {run_name}: {}{why}", e.trim_end())
+            })?;
             Ok((trimmed.point, Some(took)))
         }
         Err(e) => Err(format!("{run_name}: {e}")),
@@ -718,6 +723,7 @@ pub fn with_critical_mach(
     use volar_aero::compress::{critical_mach, quarter_chord_sweep, strip_thickness_ratios};
     let dir = path.parent().unwrap_or(Path::new(""));
     let t = strip_thickness_ratios(file, dir).map_err(|e| format!("{}: {e}", path.display()))?;
+    use volar_io::text::csv_number;
     let mut lines = csv.lines();
     let cdw = if wave.is_some() { ",cdw" } else { "" };
     let mut out = format!("{},mcr{cdw}\n", lines.next().unwrap_or_default());
@@ -732,11 +738,12 @@ pub fn with_critical_mach(
             // T1362, T1378: the wave drag's kappa, else --kappa's.
             kappa,
         );
+        let mcr = csv_number(mcr);
         match wave {
             None => out.push_str(&format!("{row},{mcr}\n")),
             Some(w) => {
                 let mach = f[2].parse::<f64>().expect("the CSV's Mach number");
-                let (cdw, _) = w.at(j, cl, mach);
+                let cdw = csv_number(w.at(j, cl, mach).0);
                 out.push_str(&format!("{row},{mcr},{cdw}\n"));
             }
         }
@@ -787,9 +794,8 @@ pub fn file_case_csv(
     }
     let loaded = crate::modes_json::load_quiet(path, "polars").map_err(Refused::Case)?;
     let RunFile::Read { tables, .. } = &loaded.run else {
-        return Err(Refused::Case(format!(
-            "{} holds no run cases",
-            loaded.run_name
+        return Err(Refused::Case(crate::modes_json::no_run_cases(
+            &loaded.run_name,
         )));
     };
     if k == 0 {

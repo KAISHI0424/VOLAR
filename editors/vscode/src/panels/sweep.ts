@@ -18,7 +18,7 @@ import { scriptMissing } from "./kept-tab";
 import { NOTE_STYLE } from "./note-style";
 import { loadPage, pageScript } from "./page-load";
 import { type NoteAct, type PlotNote } from "./plot";
-import { pictureCopied, plotOf, writePlot, type CopiedPicture } from "./save-plot";
+import { pictureCopied, plotOf, shownPlot, writePlot, type CopiedPicture, type ShownPlot } from "./save-plot";
 import {
   PICKED_FILES,
   RERUN_CHOICES,
@@ -110,6 +110,8 @@ export type SweepReport =
       readonly dots: readonly number[];
     }
   | { readonly type: "plot-saved"; readonly uri: string; readonly file: string; readonly svg: string }
+  /** T3563: the plot at a saved file's size. */
+  | ({ readonly type: "shown"; readonly uri: string } & ShownPlot)
   | { readonly type: "differences-saved"; readonly uri: string; readonly file: string }
   | ({ readonly type: "picture-copied"; readonly uri: string } & CopiedPicture)
   | { readonly type: "notes"; readonly uri: string; readonly notes: readonly PlotNote[] }
@@ -496,6 +498,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             await vscode.workspace.fs.writeFile(file, Buffer.from(String(m.text), "utf8"));
             this.reports.fire({ type: "differences-saved", uri, file: file.toString() });
           }
+        } else if (m.type === "shown") {
+          this.reports.fire({ type: "shown", uri, ...shownPlot(m) });
         } else if (m.type === "picture-copied") {
           this.reports.fire({ type: "picture-copied", uri, ...pictureCopied(m) });
         } else if (m.type === "notes") {
@@ -967,6 +971,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     this.resultShowers.get(document.uri.toString())?.post({ type: "press-copy-picture" });
   }
 
+  /** T3563, for tests: asks the open sweep editor of `document` for a picture of its plot (a report "shown" follows). */
+  askShown(document: vscode.TextDocument): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "shown" });
+  }
+
   /** T2832, for tests: press "Save plot" in the open sweep editor of `document`, saving at `target` without asking. */
   savePlot(document: vscode.TextDocument, target: vscode.Uri): boolean {
     const show = this.resultShowers.get(document.uri.toString());
@@ -1015,6 +1024,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>VOLAR Sweep Editor</title>
 <style>
+  /* T3588: the scroll bar keeps its place while there is none: a plot as wide as the page would else come out in one of two sizes. */
+  html { scrollbar-gutter: stable; }
   body { color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 8px 16px; }
   h2 { font-size: 1.1em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; }
   .row { display: grid; grid-template-columns: 10em 1fr; gap: 8px; align-items: center; margin: 3px 0; max-width: 40em; }

@@ -191,6 +191,7 @@ fn check(name: &str, lines: &[String], controls: &[String]) -> usize {
         let l = &lines[w.line - 1];
         match &w.kind {
             RunWarningKind::Unrecognized(_)
+            | RunWarningKind::ReadAs(_)
             | RunWarningKind::BeforeFirstCase
             | RunWarningKind::AfterOutOfRange(_) => {
                 assert!(

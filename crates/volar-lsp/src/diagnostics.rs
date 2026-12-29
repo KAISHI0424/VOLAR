@@ -70,7 +70,7 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
                 .chain(both_planes(text, &file))
                 .chain(mesh.and_then(|m| wake_lag_hint(text, m)))
                 .chain(empty_surfaces(text, &file))
-                .chain(idle_controls(text, &file))
+                .chain(control_notes(text, &file))
                 // T3014: the wakes whose vortex cores reach a tail.
                 .chain(mesh.map_or(Vec::new(), |m| {
                     let cores = m.wake_cores(file.header.core_used());
@@ -149,12 +149,19 @@ fn empty_surfaces(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> 
     empty.surfaces.iter().map(of).collect()
 }
 
-/// T3215: `volar check`'s note on a control that moves nothing, on the name
-/// in each of its `CONTROL` lines.
-fn idle_controls(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> {
+/// `volar check`'s notes on a control that moves nothing (T3215) and on one
+/// that a run file can't name (T3573), on the name in each of its `CONTROL`
+/// lines.
+fn control_notes(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> {
     use crate::layout::{Data, Role, roles};
-    let idle = volar_geom::input::IdleControl::of(file);
-    if idle.is_empty() {
+    use volar_geom::input::{IdleControl, MisreadControl};
+    let idle = IdleControl::of(file).into_iter();
+    let misread = MisreadControl::of(file).into_iter();
+    let notes: Vec<(String, String)> = idle
+        .map(|c| (c.to_string(), c.name))
+        .chain(misread.map(|c| (c.to_string(), c.name)))
+        .collect();
+    if notes.is_empty() {
         return Vec::new();
     }
     let info = DiagnosticSeverity::INFORMATION;
@@ -166,12 +173,10 @@ fn idle_controls(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> {
         let line = row.line.text;
         let blank = line.len() - line.trim_start_matches(' ').len();
         let name = line[blank..].split(' ').next().unwrap_or_default();
-        let is = |c: &&volar_geom::input::IdleControl| {
-            c.name == name || c.name.len() > 12 && name.starts_with(&c.name)
-        };
-        if let Some(c) = idle.iter().find(is) {
+        let is = |own: &str| own == name || own.len() > 12 && name.starts_with(own);
+        for (note, _) in notes.iter().filter(|(_, own)| is(own)) {
             let (at, column) = (row.line.number, row.line.column + blank);
-            let mut d = diagnostic(text, at, column, info, &c.to_string());
+            let mut d = diagnostic(text, at, column, info, note);
             let width = name.encode_utf16().count() as u32;
             d.range.end.character = d.range.start.character + width;
             out.push(d);

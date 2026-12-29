@@ -185,6 +185,9 @@ pub enum RunWarningKind {
     /// The file starts with a byte order mark (T3213). In UTF-16 text this is
     /// the only warning.
     Mark(crate::text::Mark),
+    /// A constraint line whose names AVL finds inside others' (T3573): the
+    /// message of [`RunNames::read_as`]. AVL sets those without a message.
+    ReadAs(String),
     /// Text past column 80: AVL reads only `LINE`'s 80 columns and drops
     /// the rest without a message.
     PastColumn80,
@@ -208,7 +211,7 @@ impl RunWarning {
     /// The message without its line number (T649).
     pub fn message(&self) -> String {
         match &self.kind {
-            RunWarningKind::Unrecognized(m) => m.clone(),
+            RunWarningKind::Unrecognized(m) | RunWarningKind::ReadAs(m) => m.clone(),
             RunWarningKind::OutOfRange(i) => format!(
                 "run case index {i} is outside 1..{NRMAX}; the lines up to the next run case are ignored"
             ),
@@ -393,6 +396,20 @@ pub fn left_out(
     out
 }
 
+/// The run cases that the headers of a `.run` file start (from 1), each with
+/// its header's line (T3566): a case with two headers is there twice;
+/// `latin1` is [`read_run_bytes`]'s.
+pub fn case_headers(bytes: &[u8], latin1: bool) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    let mut state = RunLines::new();
+    for (k, line) in byte_lines(bytes).enumerate() {
+        if let RunLine::Case { index, .. } = state.next_line_bytes(line, latin1) {
+            out.push((index, k + 1));
+        }
+    }
+    out
+}
+
 fn read_lines(
     bytes: &[u8],
     latin1: bool,
@@ -490,6 +507,12 @@ fn read_lines(
                         };
                         if let Some(x) = f[0].value {
                             conv = x;
+                        }
+                        if let Some(m) = names.read_as(&variable, &constraint) {
+                            warnings.push(RunWarning {
+                                line: number,
+                                kind: RunWarningKind::ReadAs(m),
+                            });
                         }
                         tables.icon[ir - 1][iv - 1] = ic;
                         tables.conval[ir - 1][ic - 1] = conv;

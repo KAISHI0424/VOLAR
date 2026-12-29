@@ -117,9 +117,9 @@ export const textsOf = (svg) =>
     .join("\n");
 
 const NUMBER = /-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/g;
-/** The lines, dots and boxes that the SVG file `svg` draws, one a line, in tenths of a pixel (T3475). */
+/** The lines, dots and boxes that the SVG file `svg` draws, one a line, in tenths of a pixel (T3475), after its rules of style (T2870). */
 export const linesOf = (svg) =>
-  [...svg.matchAll(/<(?:path|circle|line|rect|g|svg)\b[^>]*>/g)]
+  [...svg.matchAll(/(?<=<style>[^<]*)[^\n<>]+(?=[^<]*<\/style>)|<(?:path|circle|line|rect|g|svg)\b[^>]*>/g)]
     .map(([tag]) => tag.replace(/\s+/g, " ").replace(NUMBER, (n) => String(Math.round(10 * Number(n)) / 10 + 0)))
     .join("\n");
 /** Whether two lines of linesOf are the same but for a rounding: every number within two tenths. */
@@ -181,7 +181,7 @@ export function outOfDate(name) {
   if (at === -1 && before.length === now.length) {
     const [old, drawn] = [lines, linesOf(svg)].map((l) => l.split("\n"));
     const same = old.length === drawn.length && drawn.every((line, k) => sameLine(line, old[k]));
-    return same ? null : "its texts are the plot's, but a line or a dot has moved";
+    return same ? null : "its texts are the plot's, but a line, a dot or its style is another";
   }
   const k = at === -1 ? now.length : at;
   const said = (texts) => (k < texts.length ? `"${texts[k]}"` : "nothing more");

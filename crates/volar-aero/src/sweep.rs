@@ -2637,6 +2637,9 @@ fn trimmed_csv(
         let (bref, cref) = (edited.header.bref_used(), edited.header.cref_used());
         let (c, deldes) = row_case(i);
         let start = Session::new().start(&c, n_controls);
+        if let Some(why) = volar_geom::input::held_twice(edited, &c.icon) {
+            return (start, Err(why), refs, empty.clone());
+        }
         let mesh = match mesh {
             Ok(m) => m.as_ref(),
             Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
@@ -3091,6 +3094,14 @@ fn solve_bound(
     (points, results)
 }
 
+/// A row of the CSV: numbers below 1e-5 in size with an exponent (T3562), the
+/// error text, its last cell, as it is.
+fn csv_row(mut cells: Vec<String>) -> String {
+    let error = cells.pop().unwrap_or_default();
+    let numbers = cells.into_iter().map(volar_io::text::csv_shortened);
+    numbers.map(|c| c + ",").collect::<String>() + &error
+}
+
 /// [`sweep_file_csv`]'s text from each row's parameter values, operating
 /// point, result (or the row's whole error text) and reference
 /// quantities, and its cells after the outputs (sensitivities, then the
@@ -3135,7 +3146,7 @@ fn csv_text<'a>(
                 cells.extend(pick.iter().map(|_| String::new()));
                 cells.extend(sens.iter().cloned());
                 cells.push(message.to_string());
-                text.push_str(&cells.join(","));
+                text.push_str(&csv_row(cells));
                 text.push('\n');
                 continue;
             }
@@ -3168,7 +3179,7 @@ fn csv_text<'a>(
                 cells.push(e.clone());
             }
         }
-        text.push_str(&cells.join(","));
+        text.push_str(&csv_row(cells));
         text.push('\n');
     }
     text
@@ -4756,7 +4767,7 @@ fn sensitivities_csv(
             (Ok(_), _) => String::new(),
         };
         cells.push(why.replace(',', ";").replace(['\n', '\r'], " "));
-        out.push_str(&cells.join(","));
+        out.push_str(&csv_row(cells));
         out.push('\n');
     }
     out

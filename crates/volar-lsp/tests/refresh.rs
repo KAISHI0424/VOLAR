@@ -236,12 +236,22 @@ fn watched_model_change_republishes_run_files() {
     assert_eq!(before.len(), 1);
     let marked = before[0].as_array().unwrap();
     assert!(!marked.is_empty());
-    assert!(
-        marked
-            .iter()
-            .all(|d| d["message"] == "Ignoring unrecognized variable: rudder"),
-        "{marked:?}"
-    );
+    // T3566: and, on each case's header, what the ignored line leaves open.
+    let (ignored, cases): (Vec<_>, Vec<_>) = marked
+        .iter()
+        .partition(|d| d["message"] == "Ignoring unrecognized variable: rudder");
+    assert_eq!((ignored.len(), cases.len()), (7, 7), "{marked:?}");
+    for (k, (line, case)) in ignored.iter().zip(&cases).enumerate() {
+        let row = line["range"]["start"]["line"].as_u64().unwrap() + 1;
+        assert_eq!(
+            case["message"],
+            format!(
+                "run case {} can't be trimmed: without the ignored line {row}, `yawflap` has no \
+                 constraint",
+                k + 1
+            )
+        );
+    }
     std::fs::write(dir.join("bd.avl"), &model).unwrap();
     s.handle_notification(Notification::new(
         "workspace/didChangeWatchedFiles".to_string(),

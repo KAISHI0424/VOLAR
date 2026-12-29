@@ -11,7 +11,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import type { BodeDrawn } from "../panels/bode";
-import { assertPictureOf } from "./png";
+import { assertPictureOf, unlike } from "./png";
 import { removeFolder } from "./folders";
 
 function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
@@ -135,7 +135,12 @@ suite("Frequency response panel", () => {
     const svg = (await save("bd.svg")).toString("utf8");
     assert.ok(svg.includes(": the response to rudder</text>"));
     assert.strictEqual([...svg.matchAll(/<path class="bode /g)].length, 8);
-    assertPictureOf(await save("bd.png"), svg);
+    const saved = await save("bd.png");
+    assertPictureOf(saved, svg);
+    // T2870: which is what the panel shows, pixel by pixel.
+    const shown = next(panel.onDidPicture, "the plot on show");
+    panel.askShown();
+    assert.strictEqual(unlike(saved, await shown), 0);
     const tabled = next(panel.onDidSaveCsv, "the table");
     panel.saveTable(vscode.Uri.file(path.join(dir, "bd.csv")));
     await tabled;

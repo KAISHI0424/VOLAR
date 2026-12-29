@@ -920,6 +920,7 @@ impl StallTable {
     /// roll was not found only the rate from which it is driven.
     #[must_use]
     pub fn csv(&self, alphas: &[f64]) -> String {
+        use volar_io::text::csv_number;
         let names = self.roll.iter().flat_map(|r| {
             let controls = r.names.iter().map(|n| csv_cell(&control_column(n)));
             std::iter::once(DAMPING.to_string()).chain(controls)
@@ -939,8 +940,8 @@ impl StallTable {
         };
         let mut out = format!("{start}{more}{message}\n");
         for (k, (p, alpha)) in self.sweep.points.iter().zip(alphas).enumerate() {
-            let cell = |x: Option<f64>| x.map_or(String::new(), |x| x.to_string());
-            let lattice = self.lattice[k];
+            let cell = |x: Option<f64>| x.map_or(String::new(), csv_number);
+            let (alpha, lattice) = (csv_number(*alpha), csv_number(self.lattice[k]));
             let trim = self.trimmed.iter();
             let trim: String = trim.map(|t| cell(t.deflections[k]) + ",").collect();
             let mut more: String =
@@ -949,7 +950,7 @@ impl StallTable {
                     .fold(String::new(), |_, r| match &r.states[k] {
                         Some(d) => std::iter::once(&d.clp)
                             .chain(&d.controls)
-                            .map(|x| format!("{x},"))
+                            .map(|&x| csv_number(x) + ",")
                             .collect(),
                         None => ",".repeat(1 + r.controls.len()),
                     });
@@ -959,13 +960,14 @@ impl StallTable {
                     let rate = search.and_then(|s| s.found.as_ref()).map(|a| a.rate);
                     let from = search.and_then(|s| s.driven_from);
                     for x in [rate, from] {
-                        more += &x.map_or_else(|| ",".to_string(), |x| format!("{x},"));
+                        more += &(cell(x) + ",");
                     }
                 }
             }
             let solved = self.cl[k].zip(self.cdvis[k]).zip(self.cm[k]);
             let _ = match (&p.solution, solved, self.stalled(k)) {
                 (Ok(_), Some(((cl, cd), cm)), Some(stalled)) => {
+                    let [cl, cd, cm] = [cl, cd, cm].map(csv_number);
                     let on = if p.on_branch { "yes" } else { "no" };
                     let below = self.stalled_down(k).filter(|_| down);
                     let below = below.map_or(String::new(), |s| format!("{},", s.len()));
