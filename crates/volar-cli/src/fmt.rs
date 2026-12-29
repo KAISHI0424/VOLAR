@@ -115,8 +115,12 @@ pub fn run(path: &Path, mode: Mode, quiet: bool) -> ExitCode {
 fn write_in_place(path: &Path, name: &str, old: &[u8], new: &[u8]) -> ExitCode {
     let bak = backup_path(path);
     let bak_name = bak.display().to_string();
-    let saved = volar_cli::output::write_file(&bak, old, false)
-        .and_then(|()| std::fs::File::open(&bak)?.sync_all());
+    // Windows writes a file through to the disk only for who may write it.
+    let on_disk = || {
+        let file = std::fs::OpenOptions::new().write(true).open(&bak)?;
+        file.sync_all()
+    };
+    let saved = volar_cli::output::write_file(&bak, old, false).and_then(|()| on_disk());
     if let Err(e) = saved {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
             volar_cli::tell_line!("volar fmt: {bak_name} exists; move it away to rewrite {name}");

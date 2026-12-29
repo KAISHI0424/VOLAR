@@ -36,6 +36,8 @@ const ZOOM_STYLE = `  svg .zoom-box { fill: var(--vscode-editor-selectionBackgro
   .zooming { cursor: crosshair; }`;
 
 const STYLE = `
+  /* T3588: the scroll bar keeps its place while there is none: a plot as wide as the page would else come out in one of two sizes. */
+  html { scrollbar-gutter: stable; }
   body { margin: 0; padding: 8px 12px; color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: 13px; }
   h1 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
   [hidden] { display: none !important; }
