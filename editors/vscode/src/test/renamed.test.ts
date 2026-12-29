@@ -106,6 +106,42 @@ suite("Renamed models", () => {
     });
   }
 
+  test("T3569: the tree keeps the runs when the new name's editor is on show before the rename is told of", async () => {
+    const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(api?.tree && api.runner);
+    const { tree, runner } = api;
+    const at = (name: string) => vscode.Uri.file(path.join(dir, `${name}.avl`));
+    const shows = async (name: string) => {
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(at(name)));
+      await tree.refresh();
+      assert.strictEqual(tree.document?.toString(), at(name).toString());
+    };
+    const nodes = () => JSON.stringify(tree.getChildren());
+    const names = (from: string, to: string) => (uri: string) =>
+      uri === at(from).toString() ? at(to).toString() : uri;
+    for (const ending of ["avl", "run", "polars"]) {
+      fs.copyFileSync(path.join(dir, `test.${ending}`), path.join(dir, `late.${ending}`));
+    }
+    await shows("test");
+    assert.strictEqual((await runner.run(at("test"), 1))?.ok, true);
+    const ran = nodes();
+    assert.ok(ran.includes('"results"'), ran);
+
+    // Another file has no results, also when a third one is renamed.
+    await shows("late");
+    assert.ok(!nodes().includes('"results"'), nodes());
+    tree.renamed(names("third", "late"));
+    tree.renamed(names("test", "third"));
+    assert.ok(!nodes().includes('"results"'), nodes());
+    // It is the first one's new name: the results come back at once, and once only.
+    tree.renamed(names("test", "late"));
+    assert.ok(nodes().includes('"results"'), nodes());
+    await tree.refresh();
+    assert.ok(nodes().includes('"results"'), nodes());
+    await shows("test");
+    assert.ok(!nodes().includes('"results"'), nodes());
+  });
+
   test("T3504: the results panel, the 3D view and the model tree follow their model", async () => {
     const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
     assert.ok(api?.results && api.geometry && api.tree && api.runner);
