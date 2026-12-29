@@ -6,14 +6,19 @@
 //! matrices, and `exec::solve`, which uses it for its one state, against
 //! `velsum` and a kept setup, bit for bit, with bodies, controls, design
 //! variables, image planes and cores.
+//!
+//! T3581: `velsum::velsum_once_states`, several states in one pass, against
+//! `velsum_once` of each, bit for bit.
 
 mod common;
 
+use volar_aero::body_setup::BodyVelocities;
 use volar_aero::exec::{Session, solve};
 use volar_aero::gamsum::{Flow, gamsum};
 use volar_aero::sweep::solve_grid;
 use volar_aero::velsum::{
     unit_velocities, unit_velocities_once, velocity_matrices, velsum, velsum_once,
+    velsum_once_states,
 };
 use volar_aero::{
     OperatingPoint, Prepared, all_unit_solutions, core_size, image_planes, normalwash_aic,
@@ -70,6 +75,57 @@ fn velsum_row_by_row() {
             let sol = all_unit_solutions(&mesh, &aic, p.xyz_ref, None).unwrap();
             let once = unit_velocities_once(&mesh, options, &sol);
             assert_eq!(unit_velocities(&m, &sol), once, "{name} izsym {izsym}");
+        }
+    }
+}
+
+/// None, one, two and eight states of a setup, with bodies, designs, image
+/// planes and cores: each is what it is alone, whatever stands beside it.
+#[test]
+fn states_in_one_pass_are_each_alone() {
+    for name in SAMPLES {
+        let (case, mesh) = common::load_case(name);
+        for izsym in [0, 1] {
+            let mut avl = case.avl.clone();
+            avl.header.izsym = izsym;
+            avl.header.zsym = -20.0 * avl.header.cref;
+            let beta = prandtl_glauert(0.3).unwrap();
+            let (planes, core) = (image_planes(&avl.header), core_size(&avl.header));
+            let options = (beta, &planes, &core);
+            let aic = normalwash_aic(&mesh, beta, &planes, &core);
+            let sol = all_unit_solutions(&mesh, &aic, avl.header.xyz_ref, None).unwrap();
+            // Bodies' velocities of any numbers: 6 per vortex and kind.
+            let some = |k: usize| Vec3::new(0.01 * k as f64, -0.003, 1.0 / (k + 1) as f64);
+            let at: Vec<Vec3> = (0..6 * mesh.vortices.len()).map(some).collect();
+            let bodies = BodyVelocities {
+                at_control: at.iter().rev().copied().collect(),
+                at_bound: at,
+            };
+            let states: Vec<_> = (0..8)
+                .map(|k| {
+                    let x = f64::from(k);
+                    let flow = Flow {
+                        vinf: Vec3::new(1.0 - 0.01 * x, 0.02 * x, 0.1 - 0.05 * x),
+                        wrot: Vec3::new(0.01 * x, 0.002, -0.004 * x),
+                    };
+                    let delcon: Vec<f64> = (0..mesh.n_controls).map(|n| x - n as f64).collect();
+                    let deldes: Vec<f64> =
+                        (0..mesh.n_designs).map(|n| 0.5 * x + n as f64).collect();
+                    let circ = gamsum(&sol.g0, &sol.gd, &sol.gg, &delcon, &deldes, &flow);
+                    (circ, flow)
+                })
+                .collect();
+            for bodies in [None, Some(&bodies)] {
+                let alone: Vec<_> = (states.iter())
+                    .map(|(c, f)| velsum_once(&mesh, options, c, bodies, f))
+                    .collect();
+                assert_ne!(alone[0], alone[1], "{name}");
+                for some in [0..0, 0..1, 3..5, 0..8] {
+                    let set: Vec<_> = states[some.clone()].iter().map(|(c, f)| (c, f)).collect();
+                    let once = velsum_once_states(&mesh, options, &set, bodies);
+                    assert!(once == alone[some.clone()], "{name} izsym {izsym} {some:?}");
+                }
+            }
         }
     }
 }
