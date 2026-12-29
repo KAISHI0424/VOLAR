@@ -162,7 +162,9 @@ gives the points' edited models themselves (`SweepModels`), for
 (`sensitivity_column` names them, and `sensitivity_error_column` the
 error column that `sensitivity_tol` adds per path), each cell `geomsens::sensitivities`
 of the row's edited file at the row's state
-(`sweep_sensitivity_columns.rs`). `base_sensitivities` gives the base
+(`sweep_sensitivity_columns.rs`); the rows of one geometry, Mach number and
+reference point share its setups (`geomsens::sensitivities_at` and
+`estimated_sensitivities_at`, T1611, `sweep_sensitivity_count.rs`). `base_sensitivities` gives the base
 run case's own sensitivities with error bounds, and
 `base_sensitivities_csv` their text (`volar sweep --sensitivities`,
 T1558; the tolerance is `DEFAULT_SENSITIVITY_TOL` when nobody gives

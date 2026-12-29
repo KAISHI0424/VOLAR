@@ -944,7 +944,9 @@ that row's state; a failed row leaves them empty.
 `sweep::sensitivity_column` names them. They need the model's folder, so
 `sweep_file_csv` refuses them; `run_sweep_file` and `volar sweep` take
 them (`crates/volar-aero/tests/sweep_sensitivity_columns.rs`,
-tests/data/sweepsens).
+tests/data/sweepsens). Points that differ only in the run case (angles, rates,
+deflections) cost little more than one: they share the matrices of each path's
+two sides (T1611).
 
 When the base case trims, each side is trimmed again (T2602,
 `geomsens::trimmed_sensitivities`), so a column's derivative is that of

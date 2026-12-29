@@ -1199,49 +1199,61 @@ fn models_csv(
             }
         };
         // T804: each solved row's sensitivity cells (empty for a failed
-        // row or a failed side), d(column)/d(path) per path.
-        let sens: Vec<Vec<String>> = bound
-            .iter()
-            .enumerate()
-            .map(|(j, (v, d))| {
-                let n = sens_paths.len() * per_path(sweep, &pick);
-                if n == 0 || !matches!(&results, Ok(r) if r[j].is_ok()) {
-                    return vec![String::new(); n];
-                }
-                // T1559: with a tolerance, estimated steps and each
-                // path's largest relative error bound.
-                let all: Vec<_> = match sweep.sensitivity_control.tol {
-                    Some(tol) => crate::geomsens::estimated_sensitivities(
-                        &edited,
-                        model_dir,
-                        latin1,
-                        v,
-                        d,
-                        &sens_paths,
-                        tol,
-                        axes,
-                        fast,
-                    )
-                    .expect("checked above")
-                    .into_iter()
-                    .map(|e| (e.sensitivity.derivatives, Some(e.relative_error)))
-                    .collect(),
-                    None => crate::geomsens::sensitivities(
-                        &edited,
-                        model_dir,
-                        latin1,
-                        v,
-                        d,
-                        &sens_paths,
-                        axes,
-                        fast,
-                    )
-                    .expect("checked above")
-                    .into_iter()
-                    .map(|s| (s.derivatives, None))
-                    .collect(),
-                };
-                all.iter()
+        // row or a failed side), d(column)/d(path) per path. T1611: the
+        // rows with the same design changes share the setups.
+        let n = sens_paths.len() * per_path(sweep, &pick);
+        let mut sens: Vec<Vec<String>> = vec![vec![String::new(); n]; bound.len()];
+        let mut left: Vec<usize> = match &results {
+            Ok(r) if n > 0 => (0..bound.len()).filter(|&j| r[j].is_ok()).collect(),
+            _ => Vec::new(),
+        };
+        while let Some(&first) = left.first() {
+            let changes = |j: usize| bound[j].1.iter().map(|x| x.to_bits());
+            let (set, others): (Vec<usize>, Vec<usize>) =
+                (left.iter()).partition(|&&j| changes(j).eq(changes(first)));
+            left = others;
+            let states: Vec<crate::exec::CaseValues> =
+                set.iter().map(|&j| bound[j].0.clone()).collect();
+            let d = &bound[first].1;
+            // T1559: with a tolerance, estimated steps and each path's
+            // largest relative error bound.
+            let each: Vec<Vec<_>> = match sweep.sensitivity_control.tol {
+                Some(tol) => crate::geomsens::estimated_sensitivities_at(
+                    &edited,
+                    model_dir,
+                    latin1,
+                    &states,
+                    d,
+                    &sens_paths,
+                    tol,
+                    axes,
+                    fast,
+                )
+                .expect("checked above")
+                .into_iter()
+                .map(|row| {
+                    (row.into_iter())
+                        .map(|e| (e.sensitivity.derivatives, Some(e.relative_error)))
+                        .collect()
+                })
+                .collect(),
+                None => crate::geomsens::sensitivities_at(
+                    &edited,
+                    model_dir,
+                    latin1,
+                    &states,
+                    d,
+                    &sens_paths,
+                    axes,
+                    fast,
+                )
+                .expect("checked above")
+                .into_iter()
+                .map(|row| row.into_iter().map(|s| (s.derivatives, None)).collect())
+                .collect(),
+            };
+            for (j, all) in set.into_iter().zip(each) {
+                sens[j] = (all.iter())
                     .flat_map(|(derivatives, error)| {
                         let points = &points;
                         let cells = pick.iter().map(move |&p| match derivatives {
@@ -1267,9 +1279,9 @@ fn models_csv(
                         });
                         cells.chain(error.map(|e| error_cell(derivatives.is_ok(), e)))
                     })
-                    .collect()
-            })
-            .collect();
+                    .collect();
+            }
+        }
         (members.clone(), points, results, refs, sens)
     };
     // T1606/T1609, T1610: every geometry meshed: for each Mach number and
