@@ -1345,16 +1345,28 @@ suite("results panel", () => {
       assert.strictEqual((await scrolled).found, true);
       return view();
     };
-    const v = await toLast();
+    let v = await toLast();
     assert.strictEqual(v.lastTitle, last);
     assert.ok(Math.abs(v.lastTop ?? NaN) <= 1, `the last table's top is at ${v.lastTop}`);
     assert.ok(v.further >= 0 && v.further <= 1, `${v.further} more pixels to scroll`);
     assert.ok(v.down > 100, `${v.down}`);
     // The same file again: the table stays.
-    const same = await show("bd.avl", answer);
-    assert.strictEqual(same.keptTop, last);
-    assert.strictEqual(same.topTitle, last);
-    assert.ok(Math.abs((await view()).down - v.down) <= 1);
+    const again = async () => {
+      const same = await show("bd.avl", answer);
+      assert.strictEqual(same.keptTop, last);
+      assert.strictEqual(same.topTitle, last);
+      return view();
+    };
+    let w = await again();
+    // The test before this one opened the panel anew: while its page still gets
+    // its width, the lines above the table wrap otherwise and the table is
+    // elsewhere down the page.
+    for (let i = 0; i < 20 && w.width !== v.width; i++) {
+      v = w;
+      w = await again();
+    }
+    assert.strictEqual(w.width, v.width);
+    assert.ok(Math.abs(w.down - v.down) <= 1, `${w.down} after ${v.down}, both ${w.width} wide`);
     // Another file, with the same tables: the start.
     const other = await show("vanilla.avl", answer);
     assert.strictEqual(other.keptTop, null);
