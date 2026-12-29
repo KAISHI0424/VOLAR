@@ -1,6 +1,6 @@
-//! T3118: the peak memory of an exact grid with one state per setup, whose
-//! setups hold no velocity matrices. In a file of its own, as solve_memory.rs
-//! is; the fast grid's is in setup_memory.rs.
+//! T3118, T3583: the peak memory of an exact grid with one state per setup,
+//! or a few, whose setups hold no velocity matrices. In a file of its own, as
+//! solve_memory.rs is; the fast grid's is in setup_memory.rs.
 
 use volar_aero::OperatingPoint;
 use volar_aero::sweep::solve_grid;
@@ -59,6 +59,27 @@ fn an_exact_grid_holds_no_velocity_matrices() {
     // The rest is the results, too much beside the setups of few threads.
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let all = threads.min(8) * 72 * mesh.vortices.len().pow(2);
+    assert!(
+        threads < 4 || held.is_none_or(|[_, peak]| 4 * peak < 3 * all),
+        "{held:?} {threads}"
+    );
+    drop(results);
+
+    // T3583: three states each.
+    let points: Vec<_> = (points.iter())
+        .flat_map(|p| {
+            let at = |k: i32| OperatingPoint {
+                alpha: 0.02 * f64::from(k),
+                ..p.clone()
+            };
+            [at(0), at(1), at(2)]
+        })
+        .collect();
+    let (held, (results, setups)) =
+        measured(|| solve_grid(&case.avl, &mesh, &points, &deldes, false));
+    assert!(results.iter().all(Result::is_ok));
+    assert_eq!((results.len(), setups), (24, 8));
+    eprintln!("with three states each: {held:?}");
     assert!(
         threads < 4 || held.is_none_or(|[_, peak]| 4 * peak < 3 * all),
         "{held:?} {threads}"

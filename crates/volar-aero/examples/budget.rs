@@ -17,7 +17,9 @@
 //! - a setup after a hinge line moves (T3039: `Prepared::with_moved` with the
 //!   first setup's matrices and factors) against a fresh one;
 //! - the sensitivities to 16 dimensions of the tail (T3387:
-//!   `geomsens::trimmed_sensitivities` fast) against the exact ones.
+//!   `geomsens::trimmed_sensitivities` fast) against the exact ones;
+//! - the velocities of eight states in one pass over the pairs of vortices
+//!   (T3581: `velsum::velsum_once_states`) against one state's.
 //!
 //! It prints the timings and the ratios, and exits with status 1 when a
 //! ratio passes its limit in `tools/bench/budget.txt`. Ratios of timings
@@ -449,6 +451,40 @@ mod run {
             );
             ratios.insert(format!("{name}.hinge_setup_vs_fresh"), shared / setup_off);
         }
+        // T3586: the velocities of eight states in one pass (T3581) against
+        // one state's. Eight passes would show as a ratio of 8.
+        if name == "b737" {
+            use volar_aero::velsum::velsum_once_states;
+            let units: [Vec<f64>; 6] = std::array::from_fn(|u| prep.unit_gamma(u).to_vec());
+            let controls: Vec<_> = (0..mesh.n_controls)
+                .map(|k| prep.control_gammas(k).clone())
+                .collect();
+            let none = vec![0.0; mesh.n_controls];
+            let at = |k: u8| {
+                let flow = volar_aero::gamsum::Flow {
+                    vinf: volar_geom::Vec3::new(1.0, 0.0, 0.01 * f64::from(k)),
+                    wrot: volar_geom::Vec3::ZERO,
+                };
+                let circ = volar_aero::gamsum::gamsum(&units, &controls, &[], &none, &[], &flow);
+                (circ, flow)
+            };
+            let states: Vec<_> = (0..8).map(at).collect();
+            let states: Vec<_> = states.iter().map(|(c, f)| (c, f)).collect();
+            let options = (beta, &planes, &core);
+            let [one, eight] = [1, 8].map(|n| {
+                best(5, || {
+                    let some = &states[..n];
+                    std::hint::black_box(velsum_once_states(&mesh, options, some, None));
+                    std::thread::sleep(slowdown);
+                })
+            });
+            println!(
+                "{name}: velocities of eight states in a pass {:.1} ms, of one {:.1} ms",
+                eight * 1e3,
+                one * 1e3
+            );
+            ratios.insert(format!("{name}.eight_states_vs_one"), eight / one);
+        }
         // T1561: every unit, control and design right-hand side solved with
         // the stored factors (T1292) against building the factors. A
         // second factorization in there would show as a ratio past 1.
@@ -621,10 +657,11 @@ mod tests {
         )
         .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 21);
+        assert_eq!(b.len(), 22);
         assert!(b.contains_key("bd.grid_vs_fresh"));
         assert!(b.contains_key("b737.moved_sweep_vs_fresh"));
         assert!(b.contains_key("b737.sensitivities_vs_exact"));
+        assert!(b.contains_key("b737.eight_states_vs_one"));
         assert!(b.contains_key("b737.unit_solutions_vs_lu"));
         assert!(b.contains_key("b737.strip_camber_vs_setup"));
         assert!(b.contains_key("b737.follow_vs_exact"));

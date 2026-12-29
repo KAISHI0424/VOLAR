@@ -19,6 +19,7 @@ import { keptTab, scriptMissing, takeBack } from "./kept-tab";
 import { fileName, type NoteAct, type PlotNote } from "./plot";
 import { loadPage } from "./page-load";
 import { pictureCopied, type CopiedPicture } from "./save-plot";
+import { saveFile } from "../save-file";
 import { RanFiles } from "./ran-files";
 import { runNotes } from "./run-notes";
 import { selectionOf, type Selection } from "./selection";
@@ -642,8 +643,7 @@ export class GeometryPanel implements vscode.Disposable {
         filters: { PNG: ["png"] },
         title: "Save the 3D view as PNG",
       }));
-    if (uri !== undefined) {
-      await vscode.workspace.fs.writeFile(uri, Buffer.from(data, "base64"));
+    if (uri !== undefined && (await saveFile(uri, Buffer.from(data, "base64")))) {
       this.picture.fire({ uri, width, height });
     }
   }
@@ -693,7 +693,13 @@ export class GeometryPanel implements vscode.Disposable {
     const files = names.map((name) => vscode.Uri.joinPath(frames.first, "..", name));
     const pictures = frames.data.map((d) => Buffer.from(d, "base64"));
     pictures.push(animatedPng(pictures, FRAMES_A_SECOND));
-    await Promise.all(files.map((f, k) => vscode.workspace.fs.writeFile(f, pictures[k])));
+    // One after the other: the first that can't be written ends them, with one message.
+    for (const [k, file] of files.entries()) {
+      if (!(await saveFile(file, pictures[k]))) {
+        this.framesSaved.fire(files.slice(0, k));
+        return;
+      }
+    }
     const said = `VOLAR: ${frames.data.length} frames saved, and ${names[names.length - 1]}, which plays them`;
     void vscode.window.setStatusBarMessage(said, 8000);
     this.framesSaved.fire(files);

@@ -22,7 +22,7 @@ use volar_io::run::lines::NRMAX;
 use volar_io::run::names::RunNames;
 use volar_io::run::read::{RunGetError, RunTables, RunWarning, RunWarningKind, read_run_bytes};
 use volar_io::run::tables::{Constraint, ICTOT, IPTOT, IVTOT, Parameter, UnitNames, Variable};
-use volar_io::run::write::write_run;
+use volar_io::run::write::{read_otherwise, write_run};
 
 fn value() -> impl Strategy<Value = f64> {
     prop_oneof![
@@ -147,6 +147,8 @@ proptest! {
         let mut b = RunTables::zeroed(nc);
         let r = read_run_bytes(&w, &RunNames::new(&controls), &mut b);
         prop_assert_eq!(&r.error, &None);
+        // T3575: nothing to say of such a file.
+        prop_assert_eq!(read_otherwise(&w, &t, &controls), vec![]);
         // Case ir's lines: blank, dashes, header, blank, then the variables.
         let per_case = 5 + IVTOT + nc + IPTOT;
         let mut want_warnings = Vec::new();
@@ -250,6 +252,22 @@ fn names_that_split_lines() {
         let r = read_run_bytes(&w, &RunNames::new(&controls), &mut b);
         assert_eq!(r.error, error, "{name:?}");
         assert_eq!(r.warnings, warnings, "{name:?}");
+        // T3575: each of them is told, the silent one too.
+        let told = read_otherwise(&w, &t, &controls);
+        let lost = "AVL 3.52 takes the line for another variable or constraint";
+        let want = match (&error, &warnings[..]) {
+            (Some(RunGetError::ReadError { text, .. }), _) => vec![(
+                line,
+                format!("AVL 3.52 can't read `{text}`, and takes no run case of the file"),
+            )],
+            (Some(RunGetError::AvlCrash { .. }), _) => {
+                vec![(line, "AVL 3.52 stops as it reads the line".to_string())]
+            }
+            (None, [w]) => vec![(line, w.message())],
+            // The control's line sets alpha.
+            (None, _) => vec![(5, lost.to_string()), (line, lost.to_string())],
+        };
+        assert_eq!(told, want, "{name:?}");
         if name == "->" {
             // The control's line ` ->           ->  CL  = 0` splits at its
             // first `->`: an empty variable name (the first variable,
@@ -316,5 +334,46 @@ fn names_inside_other_names() {
             want[IVTOT + nc - 1] = 0;
         }
         assert_eq!(b.icon[0], want, "{names:?}");
+        let told = read_otherwise(&w, &t, &controls);
+        let same: Vec<(usize, String)> = r.warnings.iter().map(|w| (w.line, w.message())).collect();
+        assert_eq!(told, same, "{names:?}");
+        // Without a constraint of its own, the line sets nothing.
+        t.icon[0][IVTOT + nc - 1] = 0;
+        let w = write_run(&t, &controls, &UnitNames::default(), false);
+        assert_eq!(read_otherwise(&w, &t, &controls), vec![], "{names:?}");
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2_000))]
+    /// T3575: whatever the controls are called, a file with nothing to say
+    /// of it gives every variable its constraint back.
+    #[test]
+    fn a_silent_file_reads_back(
+        (names, icons) in proptest::collection::btree_set("[ab:=>-]{1,4}|[abhpl2V/]{1,3}", 1..=3)
+            .prop_flat_map(|names| {
+                let n = names.len();
+                let icon = proptest::collection::vec(0..=ICTOT + n, IVTOT + n);
+                (Just(names), proptest::collection::vec(icon, 1..=3))
+            }),
+    ) {
+        let controls: Vec<&[u8]> = names.iter().map(|n| n.as_bytes()).collect();
+        let mut t = RunTables::zeroed(controls.len());
+        t.nrun = icons.len();
+        for (ir, icon) in icons.iter().enumerate() {
+            t.titles[ir] = Some("t".into());
+            t.icon[ir].clone_from(icon);
+        }
+        let w = write_run(&t, &controls, &UnitNames::default(), false);
+        let mut b = RunTables::zeroed(controls.len());
+        let r = read_run_bytes(&w, &RunNames::new(&controls), &mut b);
+        let told = read_otherwise(&w, &t, &controls);
+        if told.is_empty() {
+            prop_assert_eq!(&r.error, &None);
+            prop_assert_eq!(b.nrun, t.nrun);
+            prop_assert_eq!(&b.icon[..t.nrun], &t.icon[..t.nrun]);
+        }
+        let lines = w.split(|&c| c == b'\n').count();
+        prop_assert!(told.iter().all(|(n, m)| (1..=lines).contains(n) && !m.is_empty()));
     }
 }

@@ -196,7 +196,7 @@ pub enum Command {
         /// with --json, a polars
         /// object; for one .avl file
         /// [default: NAME.polars beside the .avl file, if any]
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         polars: Option<PathBuf>,
         /// Print the text AVL 3.52 prints while it loads the file, byte for
         /// byte, instead of the report, to compare with AVL's screen (exit
@@ -215,7 +215,7 @@ pub enum Command {
         file: PathBuf,
         /// The .avl file whose reference point (Xref Yref Zref) the summary
         /// prints [default: NAME.avl beside the mass file NAME.mass, if any]
-        #[arg(long)]
+        #[arg(long, value_parser = named_file())]
         avl: Option<PathBuf>,
         /// Print the summary as one JSON object (see docs/cli-json.md)
         #[arg(long)]
@@ -234,7 +234,8 @@ pub enum Command {
     /// Print a configuration (.avl) rewritten in VOLAR's layout (every value
     /// AVL reads is kept; comments and spacing are not)
     Fmt {
-        /// The .avl file
+        /// The .avl file, or - to read it from standard input (AFILE and
+        /// BFILE files are then found from the current folder)
         file: PathBuf,
         /// Print nothing but whether the file would change; exit code 1 if
         /// it would
@@ -253,11 +254,12 @@ pub enum Command {
     /// List the run cases of a run-case file (.run) as AVL reads them, in
     /// the layout AVL saves them in (OPER, S)
     Runcases {
-        /// The .run file
+        /// The .run file, or - to read it from standard input (which needs
+        /// --avl)
         file: PathBuf,
         /// The .avl file whose controls the run cases name [default:
         /// NAME.avl for the run-case file NAME.run]
-        #[arg(long)]
+        #[arg(long, value_parser = named_file())]
         avl: Option<PathBuf>,
         /// Print the run cases as one JSON object (see docs/cli-json.md)
         #[arg(long)]
@@ -275,9 +277,10 @@ pub enum Command {
     /// configuration (.avl) as one STL, OBJ or VTK file, a named solid each
     Stl {
         /// The .avl file
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The file to write [default: FILE with the format's extension]
-        #[arg(short, long, value_name = "OUT")]
+        #[arg(short, long, value_name = "OUT", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// The file format: stl, obj (Wavefront OBJ, a group per solid) or
         /// vtk (VTK legacy PolyData for ParaView, a solid_id per cell)
@@ -335,8 +338,10 @@ pub enum Command {
     /// do: equal text and layout, numbers within a tolerance
     DiffMrf {
         /// The MRF file to check
+        #[arg(value_parser = named_file())]
         a: PathBuf,
         /// The reference MRF file (AVL's, for instance)
+        #[arg(value_parser = named_file())]
         b: PathBuf,
         /// The largest difference allowed between two numbers, relative to
         /// the largest number on B's line (at least 1)
@@ -349,8 +354,10 @@ pub enum Command {
     /// output's largest change and its row
     Compare {
         /// The file whose changes are shown
+        #[arg(value_parser = named_file())]
         first: PathBuf,
         /// The file it is compared with
+        #[arg(value_parser = named_file())]
         second: PathBuf,
         /// Compare this run case only (without it, every case that both files
         /// have; two files of one case each are compared whatever its
@@ -370,7 +377,7 @@ pub enum Command {
         /// Write two tables' differences to this CSV file too: the inputs,
         /// then for every output of both the first's number minus the second's
         /// in each row; an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -381,6 +388,7 @@ pub enum Command {
     #[command(after_help = SOLVE_EXAMPLES, group(clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true)), group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Solve {
         /// The .avl file
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
@@ -390,11 +398,11 @@ pub enum Command {
         case: CaseArg,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         run: Option<PathBuf>,
         /// Read the mass, inertia, gravity, density and units from this
         /// .mass file instead of the one beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees), as a .run file's
         /// `alpha -> alpha = DEG` line does
@@ -424,7 +432,7 @@ pub enum Command {
         /// numbers come from the run case's velocity and its density's ISA
         /// altitude. Strips read past a table's edge are named on stderr.
         /// Run cases that need trim are trimmed with the polars
-        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag", value_parser = named_file())]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -496,7 +504,7 @@ pub enum Command {
         /// Also write AVL's machine-readable files of each solved case
         /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
         /// fs-N.txt for run case N) into this folder, made if missing
-        #[arg(long, value_name = "DIR", conflicts_with = "json")]
+        #[arg(long, value_name = "DIR", conflicts_with = "json", value_parser = file_to_write())]
         mrf: Option<PathBuf>,
         /// Before the totals of a run case that needs trim, print AVL's
         /// listing of its Newton steps (iteration, the change of each
@@ -522,7 +530,7 @@ pub enum Command {
         listing: Vec<volar_aero::Listing>,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace existing --output and --mrf files
         #[arg(long, requires = "files")]
@@ -538,6 +546,7 @@ pub enum Command {
     #[command(after_help = DERIVS_EXAMPLES, group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Derivs {
         /// The .avl file
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
@@ -547,11 +556,11 @@ pub enum Command {
         case: CaseArg,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         run: Option<PathBuf>,
         /// Read the mass, inertia, gravity, density and units from this
         /// .mass file instead of the one beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
@@ -581,7 +590,7 @@ pub enum Command {
         /// Run at the state that `volar trim --json` wrote to this file for
         /// the --case (one case): its alpha, beta, nonzero rates p'b/2V,
         /// qc/2V, r'b/2V and every control deflection, as the options of
-        /// those names set them
+        /// those names set them; - reads it from standard input
         #[arg(
             long = "state-from",
             value_name = "FILE",
@@ -638,12 +647,12 @@ pub enum Command {
         /// Also write AVL's machine-readable file of the listing printed
         /// (ST, SB or SM) into this file (with --case all, every case's in
         /// order)
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         mrf: Option<PathBuf>,
         /// Solve (and trim) with each strip's profile drag and section
         /// moment from section polar tables instead of the .avl file's
         /// CDCL (VOLAR's own), as volar solve --polars reads them
-        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag", value_parser = named_file())]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -657,7 +666,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace existing --output and --mrf files
         #[arg(long, requires = "files")]
@@ -672,6 +681,7 @@ pub enum Command {
     #[command(after_help = HINGE_EXAMPLES, group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Hinge {
         /// The .avl file
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
@@ -681,11 +691,11 @@ pub enum Command {
         case: CaseArg,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         run: Option<PathBuf>,
         /// Read the mass, inertia, gravity, density and units from this
         /// .mass file instead of the one beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
@@ -711,12 +721,12 @@ pub enum Command {
         designs: Vec<(String, f64)>,
         /// Also write AVL's machine-readable HM file into this file (with
         /// --case all, every case's in order)
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         mrf: Option<PathBuf>,
         /// Solve (and trim) with each strip's profile drag and section
         /// moment from section polar tables instead of the .avl file's
         /// CDCL (VOLAR's own), as volar solve --polars reads them
-        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag", value_parser = named_file())]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -730,7 +740,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace existing --output and --mrf files
         #[arg(long, requires = "files")]
@@ -748,6 +758,7 @@ pub enum Command {
     Modes {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit, beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case to print, from 1, or all (the default), or a list
         /// of cases and ranges such as 1,3 or 2-4; every case is still
@@ -756,11 +767,11 @@ pub enum Command {
         case: CaseArg,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         run: Option<PathBuf>,
         /// Read the mass, inertia, gravity, density and units from this
         /// .mass file instead of the one beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Print each case's eigenvalues and state as one JSON object
         /// instead (see docs/cli-json.md)
@@ -769,21 +780,21 @@ pub enum Command {
         /// Also write AVL's eigenvalue file (what the MODE menu's W
         /// command writes; the text output) into this file; with swept
         /// --polars its blank second line names them, which AVL still reads
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         eig: Option<PathBuf>,
         /// Also write the root-locus points the MODE menu's plot draws
         /// after N into this file, as CSV (case, sigma, omega): each case's
         /// eigenvalues with omega >= -1e-4, in the listing's order (a VOLAR
         /// addition, for plotting elsewhere); with --approximate or
         /// --rate-terms a fourth column, system, names whose roots they are
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         locus: Option<PathBuf>,
         /// Also write each case's state-space matrices A and B into this
         /// file, as the MODE menu's S command prints them (its SC command
         /// with --approximate), after a "Run case N..." line when there are
         /// several cases; with --json each case holds them at full
         /// precision too (matrices)
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         system: Option<PathBuf>,
         /// Print each case's modes as a table instead: name, eigenvalue,
         /// natural frequency, damping ratio, period and time to half or
@@ -873,7 +884,7 @@ pub enum Command {
         /// Trim each run case with section polar tables (as volar trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, so the polars' drag and moments shape the modes
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"])]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"], value_parser = named_file())]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -926,7 +937,7 @@ pub enum Command {
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a VOLAR addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero", "x_cg", "apparent_about_cg", "fresh"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero", "x_cg", "apparent_about_cg", "fresh"], value_parser = file_to_write())]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)
@@ -954,7 +965,7 @@ pub enum Command {
         quiet: bool,
         /// Write the output (text or JSON) into this file instead of
         /// standard output; an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output, --eig, --locus or --system file, or
         /// --animate's files (AVL's W and S commands ask before they
@@ -968,6 +979,7 @@ pub enum Command {
     #[command(after_help = TRIM_EXAMPLES, group(clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true)), group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Trim {
         /// The .avl file
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case to trim, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
@@ -977,11 +989,11 @@ pub enum Command {
         case: CaseArg,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         run: Option<PathBuf>,
         /// Read the mass, inertia, gravity, density and units from this
         /// .mass file instead of the one beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
@@ -1010,7 +1022,7 @@ pub enum Command {
         /// Trim with each strip's profile drag and section moment from
         /// section polar tables instead of the .avl file's CDCL (VOLAR's
         /// own), as volar solve --polars reads them
-        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag", value_parser = named_file())]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1063,7 +1075,7 @@ pub enum Command {
         /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
         /// fs-N.txt for run case N) into this folder, made if missing, as
         /// `volar solve --mrf` does
-        #[arg(long, value_name = "DIR")]
+        #[arg(long, value_name = "DIR", value_parser = file_to_write())]
         mrf: Option<PathBuf>,
         /// Print each trimmed case (its state, Newton steps, totals and
         /// forces) as one JSON object instead, as `volar solve --json`
@@ -1072,7 +1084,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace existing --output and --mrf files
         #[arg(long, requires = "files")]
@@ -1087,6 +1099,7 @@ pub enum Command {
     #[command(after_help = SHEAR_EXAMPLES, group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Shear {
         /// The .avl file
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
@@ -1096,11 +1109,11 @@ pub enum Command {
         case: CaseArg,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         run: Option<PathBuf>,
         /// Read the mass, inertia, gravity, density and units from this
         /// .mass file instead of the one beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
@@ -1126,12 +1139,12 @@ pub enum Command {
         designs: Vec<(String, f64)>,
         /// Also write AVL's machine-readable VM file into this file (with
         /// --case all, every case's in order)
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         mrf: Option<PathBuf>,
         /// Solve (and trim) with each strip's profile drag and section
         /// moment from section polar tables instead of the .avl file's
         /// CDCL (VOLAR's own), as volar solve --polars reads them
-        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag", value_parser = named_file())]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1160,7 +1173,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace existing --output and --mrf files
         #[arg(long, requires = "files")]
@@ -1175,10 +1188,11 @@ pub enum Command {
     /// all --run FILE` does (cases whose trim fails are named on stderr)
     Run {
         /// The .run file
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The configuration [default: NAME.avl for the run-case file
         /// NAME.run]
-        #[arg(long)]
+        #[arg(long, value_parser = named_file())]
         avl: Option<PathBuf>,
         /// Print the run cases' forces as one JSON object instead (as
         /// `volar solve --json`; see docs/cli-json.md)
@@ -1186,7 +1200,7 @@ pub enum Command {
         json: bool,
         /// Solve (and trim) each run case with section polar tables, as
         /// volar solve --polars reads them
-        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag", value_parser = named_file())]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1202,7 +1216,7 @@ pub enum Command {
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
         /// Write the output into this file instead of standard output
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -1217,6 +1231,7 @@ pub enum Command {
     /// a structural model (see docs/loads.md)
     Loads {
         /// The .avl file (with the .run file beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; or all, or a list of cases and ranges such
         /// as 1,3 or 2-4, each written as NAME_caseK.csv (K the case) into the folder
@@ -1225,11 +1240,11 @@ pub enum Command {
         case: CaseArg,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         run: Option<PathBuf>,
         /// Read the mass, inertia, gravity, density and units from this
         /// .mass file instead of the one beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
@@ -1260,7 +1275,7 @@ pub enum Command {
         /// Solve (and trim) with section polar tables (as volar solve
         /// --polars reads them): the viscous loads then hold each strip's
         /// polar drag
-        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag")]
+        #[arg(long, value_name = "FILE", conflicts_with = "no_profile_drag", value_parser = named_file())]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1310,7 +1325,7 @@ pub enum Command {
         at: Option<f64>,
         /// Write the CSV into this file instead of standard output; with
         /// several run cases, the folder for their files (made if missing)
-        #[arg(short, long, value_name = "FILE|DIR")]
+        #[arg(short, long, value_name = "FILE|DIR", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file (or case files in the folder)
         #[arg(long, requires = "output")]
@@ -1327,6 +1342,7 @@ pub enum Command {
     #[command(group(clap::ArgGroup::new("asked").args(["points", "line", "grid"]).required(true).multiple(true)))]
     Survey {
         /// The .avl file (with the .run file beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; or all, or a list of cases and ranges such
         /// as 1,3 or 2-4, each written as NAME_caseK.EXT (K the case) into
@@ -1335,8 +1351,8 @@ pub enum Command {
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
         /// Read the points from this file: x y z on each line, apart by
-        /// blanks or commas (`!` and `#` start a comment); may be given
-        /// more than once
+        /// blanks or commas (`!` and `#` start a comment), or - to read
+        /// them from standard input; may be given more than once
         #[arg(long, value_name = "FILE")]
         points: Vec<PathBuf>,
         /// COUNT points evenly from one point to another; may be given
@@ -1360,11 +1376,11 @@ pub enum Command {
         grid: Vec<crate::survey::Patch>,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         run: Option<PathBuf>,
         /// Read the mass, inertia, gravity, density and units from this
         /// .mass file instead of the one beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
@@ -1381,7 +1397,8 @@ pub enum Command {
         controls: Vec<(String, f64)>,
         /// Run at the state that `volar trim --json` or `volar solve --json`
         /// wrote to this file for the --case: its alpha, beta, nonzero
-        /// rates p'b/2V, qc/2V, r'b/2V and every control deflection
+        /// rates p'b/2V, qc/2V, r'b/2V and every control deflection; -
+        /// reads it from standard input
         #[arg(
             long = "state-from",
             value_name = "FILE",
@@ -1412,7 +1429,7 @@ pub enum Command {
         vtk: bool,
         /// Write the listing (CSV, JSON or VTK) to this file instead of stdout; an
         /// existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -1428,6 +1445,7 @@ pub enum Command {
     /// pressure from the airfoil's thickness
     Pressures {
         /// The .avl file (with the .run file beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; or all, or a list of cases and ranges such
         /// as 1,3 or 2-4, each written as NAME_caseK.EXT (K the case) into
@@ -1437,11 +1455,11 @@ pub enum Command {
         case: CaseArg,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         run: Option<PathBuf>,
         /// Read the mass, inertia, gravity, density and units from this
         /// .mass file instead of the one beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
@@ -1477,7 +1495,7 @@ pub enum Command {
         json: bool,
         /// Write the pressures to this file instead of stdout; an existing
         /// file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -1497,6 +1515,7 @@ pub enum Command {
     )]
     Grid {
         /// The .avl file (with the .run file beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case whose state (trimmed when the case needs it) the
         /// grid varies, from 1
@@ -1504,11 +1523,11 @@ pub enum Command {
         case: usize,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         run: Option<PathBuf>,
         /// Read the mass, inertia, gravity, density and units from this
         /// .mass file instead of the one beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set a design variable (AVL's DELDES) for the case's state and
         /// every state of the grid; may be given once per design variable
@@ -1547,7 +1566,7 @@ pub enum Command {
         /// their drag and moments at each strip's Reynolds number; with
         /// --json each row also holds clamped, critical_mach_strips,
         /// near_critical_strips and, with --wave-drag, cdw
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["fast", "no_profile_drag"])]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["fast", "no_profile_drag"], value_parser = named_file())]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1586,11 +1605,11 @@ pub enum Command {
         #[arg(long)]
         timing: bool,
         /// Write the table into this file instead of standard output
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Also write the table as a Parquet file (one column per CSV
         /// column, null outputs in failed rows, an error column)
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         parquet: Option<PathBuf>,
         /// Replace an existing --output or --parquet file
         #[arg(long, requires = "grid_files")]
@@ -1611,6 +1630,7 @@ pub enum Command {
     Response {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; every case before it is still trimmed
         /// in order, as the session does
@@ -1618,11 +1638,11 @@ pub enum Command {
         case: usize,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         run: Option<PathBuf>,
         /// Read the mass, inertia, gravity, density and units from this
         /// .mass file instead of the one beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Deflect this control (its name in the .avl file)
         #[arg(long, value_name = "NAME")]
@@ -1703,7 +1723,7 @@ pub enum Command {
         /// Trim the run case with section polar tables (as volar trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, as volar modes --polars does
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"])]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"], value_parser = named_file())]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1730,7 +1750,7 @@ pub enum Command {
         quiet: bool,
         /// Write the output (text or JSON) into this file instead of
         /// standard output; an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -1751,6 +1771,7 @@ pub enum Command {
     Bode {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; every case before it is still trimmed
         /// in order, as the session does
@@ -1758,11 +1779,11 @@ pub enum Command {
         case: usize,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         run: Option<PathBuf>,
         /// Read the mass, inertia, gravity, density and units from this
         /// .mass file instead of the one beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Move this control in a sine (its name in the .avl file)
         #[arg(long, value_name = "NAME")]
@@ -1852,7 +1873,7 @@ pub enum Command {
         /// Trim the run case with section polar tables (as volar trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, as volar modes --polars does
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"])]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"], value_parser = named_file())]
         polars: Option<PathBuf>,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
@@ -1880,7 +1901,7 @@ pub enum Command {
         quiet: bool,
         /// Write the output (text or JSON) into this file instead of
         /// standard output; an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -1899,6 +1920,7 @@ pub enum Command {
     Locus {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; every case before it is still trimmed
         /// in order, as the session does
@@ -1906,12 +1928,12 @@ pub enum Command {
         case: usize,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         run: Option<PathBuf>,
         /// Read the mass, inertia, gravity, density and units from this
         /// .mass file instead of the one beside the .avl file (--mass is
         /// the sweep of the mass here)
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass_file: Option<PathBuf>,
         /// Sweep the flight speed (the run case's velocity units) at the
         /// case's density, or in level flight with --level; the trimmed
@@ -1994,7 +2016,7 @@ pub enum Command {
         /// Trim the run case with section polar tables (as volar trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, as volar modes --polars does
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"])]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["no_profile_drag", "approximate", "rate_terms"], value_parser = named_file())]
         polars: Option<PathBuf>,
         /// With --polars and --speed: trim each row again with the polars at
         /// its own speed and density, whose Reynolds numbers they read,
@@ -2041,13 +2063,13 @@ pub enum Command {
         quiet: bool,
         /// Write the output (text or JSON) into this file instead of
         /// standard output; an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Also write the rows as AVL's eigenvalue file, each row a run
         /// case of its own, into this file: the MODE menu's D command draws
         /// them over its root-locus plot, the first 25 as AVL has no more
         /// run cases
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         eig: Option<PathBuf>,
         /// Replace an existing --output or --eig file
         #[arg(long, requires = "locus_files")]
@@ -2062,6 +2084,7 @@ pub enum Command {
     Polars {
         /// The .avl file (with NAME.polars, the .run file, and the .mass
         /// file for the units, beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; its other variables stay at its state
         /// (trimmed from a fresh session when it needs trim). Or all, or a
@@ -2072,15 +2095,15 @@ pub enum Command {
         case: CaseArg,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         run: Option<PathBuf>,
         /// Read the mass, inertia, gravity, density and units from this
         /// .mass file instead of the one beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Read the section polars from this side file instead of
         /// NAME.polars beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         polars: Option<PathBuf>,
         /// Trim a run case that needs it with the section polars, as volar
         /// trim --polars does, so that the sweep is about that state;
@@ -2150,11 +2173,11 @@ pub enum Command {
         /// Write the CSV (or the JSON) into this file instead of standard
         /// output; with several run cases, the folder for their files
         /// (made if missing)
-        #[arg(short, long, value_name = "FILE|DIR")]
+        #[arg(short, long, value_name = "FILE|DIR", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Also write one run case's CSV as a Parquet file (one column per
         /// CSV column, null where its cell is empty)
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         parquet: Option<PathBuf>,
         /// Replace an existing --output or --parquet file (or case files in
         /// the folder)
@@ -2181,6 +2204,7 @@ pub enum Command {
     Stall {
         /// The .avl file (with NAME.polars, the .run file, and the .mass
         /// file for the units, beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; its other variables stay at its state
         /// (trimmed from a fresh session when it needs trim)
@@ -2188,15 +2212,15 @@ pub enum Command {
         case: usize,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         run: Option<PathBuf>,
         /// Read the mass, inertia, gravity, density and units from this
         /// .mass file instead of the one beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Read the section polars from this side file instead of
         /// NAME.polars beside the .avl file
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = named_file())]
         polars: Option<PathBuf>,
         /// Trim a run case that needs it with the section polars, as volar
         /// trim --polars does, so that the curve is about that state;
@@ -2285,7 +2309,7 @@ pub enum Command {
         refine: bool,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -2316,11 +2340,11 @@ pub enum Command {
     Sweep {
         /// The sweep file (TOML); its model, mass and run files are read
         /// relative to its folder
-        #[arg(required_unless_present = "summary")]
+        #[arg(required_unless_present = "summary", value_parser = named_file())]
         file: Option<PathBuf>,
         /// Instead of running a sweep, print the summary of a CSV it or
         /// volar grid wrote (points solved and failed, each column's range) on standard
-        /// output, without solving again
+        /// output, without solving again; - reads the CSV from standard input
         #[arg(long, value_name = "CSV", conflicts_with_all = ["file", "fast", "exact", "progress", "output", "parquet", "force", "no_summary"])]
         summary: Option<PathBuf>,
         /// With --summary, --dry-run, --sensitivities or --rerun-failed
@@ -2384,11 +2408,11 @@ pub enum Command {
         progress: bool,
         /// Write the CSV into this file instead of the sweep file's csv
         /// key or standard output
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Also write the results as a Parquet file (one column per CSV
         /// column, null outputs in failed rows, an error column)
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         parquet: Option<PathBuf>,
         /// Replace an existing output file
         #[arg(long)]
@@ -2408,16 +2432,17 @@ pub enum Command {
         /// ...) into this folder, with its airfoil, mass and run files, so
         /// that AVL opens it, and models.csv naming every point's model,
         /// without solving
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["summary", "dry_run", "rerun_failed", "failed_parameters", "sensitivities", "fast", "exact", "progress", "output", "parquet", "no_summary", "json", "quiet"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["summary", "dry_run", "rerun_failed", "failed_parameters", "sensitivities", "fast", "exact", "progress", "output", "parquet", "no_summary", "json", "quiet"], value_parser = file_to_write())]
         models: Option<PathBuf>,
         /// Solve again only the failed rows of a CSV this sweep file wrote
         /// and write the whole table with those rows replaced (to --output,
-        /// the csv key with --force, or standard output)
+        /// the csv key with --force, or standard output); - reads the CSV
+        /// from standard input
         #[arg(long, value_name = "CSV", conflicts_with_all = ["summary", "dry_run"])]
         rerun_failed: Option<PathBuf>,
         /// Print the failed points of a CSV this sweep file wrote as
         /// `[[parameter]]` tables (zip value lists) to paste into a sweep
-        /// file, without solving
+        /// file, without solving; - reads the CSV from standard input
         #[arg(long, value_name = "CSV", conflicts_with_all = ["summary", "dry_run", "rerun_failed", "fast", "exact", "progress", "output", "parquet", "force", "no_summary", "json"])]
         failed_parameters: Option<PathBuf>,
         /// Instead of running the sweep, print how the base run case's
@@ -2532,7 +2557,7 @@ pub enum Command {
         #[arg(long, value_name = "PERCENT", value_parser = finite, allow_negative_numbers = true)]
         thickness: Option<f64>,
         /// Write the coordinates into this file instead of standard output
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Points on each of the upper and lower surfaces, cosine-spaced
         /// (2 to 150: AVL reads at most 300 in all)
@@ -2585,6 +2610,32 @@ fn finite(s: &str) -> Result<f64, String> {
         Ok(v) if v.is_finite() => Ok(v),
         _ => Err("must be a finite number".into()),
     }
+}
+
+/// T3589: a file that a command reads by its name. `-` alone is refused: only
+/// the commands that need nothing beside one file read standard input.
+fn named_file() -> impl clap::builder::TypedValueParser<Value = PathBuf> {
+    clap::builder::TypedValueParser::try_map(clap::builder::PathBufValueParser::new(), |path| {
+        if crate::input::is_stdin(&path) {
+            Err("this needs a file's name (./- is a file named -); \
+                 volar check, fmt, mass, replay and runcases read standard input")
+        } else {
+            Ok(path)
+        }
+    })
+}
+
+/// T3584: a file or a folder that an option writes. `-` alone is refused:
+/// other programs mean standard output with it, and it would become a file
+/// of that name, which `./-` still names.
+fn file_to_write() -> impl clap::builder::TypedValueParser<Value = PathBuf> {
+    clap::builder::TypedValueParser::try_map(clap::builder::PathBufValueParser::new(), |path| {
+        if crate::input::is_stdin(&path) {
+            Err("this option writes a file, never standard output (./- is a file named -)")
+        } else {
+            Ok(path)
+        }
+    })
 }
 
 /// `FROM:TO:COUNT`: `COUNT` evenly spaced values from `FROM` to `TO`

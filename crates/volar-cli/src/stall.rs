@@ -107,7 +107,7 @@ pub fn run(
     match table(path, (run, given), state, (output, force), (json, quiet)) {
         Ok(code) => code,
         Err(Some(msg)) => {
-            eprintln!("volar stall: {msg}");
+            volar_cli::tell_line!("volar stall: {msg}");
             ExitCode::FAILURE
         }
         Err(None) => ExitCode::FAILURE,
@@ -416,15 +416,15 @@ fn table(
         };
         emit(&text, output)?;
         if let Some(extended) = &extended {
-            eprintln!("volar stall: {}", extended.note());
+            volar_cli::tell_line!("volar stall: {}", extended.note());
         }
         let mut notes = all.notes(StallTable::clamp_note);
         notes.extend(all.notes_at_clmax(critical_notes_of));
         for note in notes {
-            eprintln!("volar stall: warning: {note}");
+            volar_cli::tell_line!("volar stall: warning: {note}");
         }
         for line in all.summary(mesh, state.alphas) {
-            eprintln!("volar stall: {line}");
+            volar_cli::tell_line!("volar stall: {line}");
         }
         return Ok(if all.solved() {
             ExitCode::SUCCESS
@@ -443,22 +443,22 @@ fn table(
     };
     emit(&text, output)?;
     if let Some(extended) = &extended {
-        eprintln!("volar stall: {}", extended.note());
+        volar_cli::tell_line!("volar stall: {}", extended.note());
     }
     if let Some(note) = table.clamp_note() {
-        eprintln!("volar stall: warning: {note}");
+        volar_cli::tell_line!("volar stall: warning: {note}");
     }
     if let Some(note) = table.roll_note() {
-        eprintln!("volar stall: warning: {note}");
+        volar_cli::tell_line!("volar stall: warning: {note}");
     }
     if let Some(note) = table.spin_note(state.alphas) {
-        eprintln!("volar stall: warning: {note}");
+        volar_cli::tell_line!("volar stall: warning: {note}");
     }
     for note in critical_notes_of(&table) {
-        eprintln!("volar stall: warning: at the largest CL, {note}");
+        volar_cli::tell_line!("volar stall: warning: at the largest CL, {note}");
     }
     for line in table.summary(mesh).into_iter().chain(table.spin_summary()) {
-        eprintln!("volar stall: {line}");
+        volar_cli::tell_line!("volar stall: {line}");
     }
     Ok(match table.failed() {
         0 => ExitCode::SUCCESS,
@@ -466,7 +466,7 @@ fn table(
             let total = state.alphas.len();
             let more = table.past_polars().then(|| format!("; {PAST_THE_END}"));
             let more = more.unwrap_or_default();
-            eprintln!("volar stall: {failed} of {total} states did not solve{more}");
+            volar_cli::tell_line!("volar stall: {failed} of {total} states did not solve{more}");
             ExitCode::FAILURE
         }
     })

@@ -110,6 +110,21 @@ What the table shows:
   forces need them. b737's 350 shape dimensions at its trimmed first run
   case, 4 cores: 57 s, and 3 min 39 s with `--exact`
   (`sensitivities_vs_exact` in the budget).
+- **Sensitivity columns of a sweep** (T1611, 2026-12-29, the same file byte
+  for byte): the points of one geometry, Mach number and reference point share
+  the setups of the model and of each path's two sides, which each point built
+  anew. 8 angles of b737 with three paths, 4 cores: 5.4 s before and 1.1 s
+  after, with `--fast` 4.1 and 1.0, with `sensitivity_tol = 1e-4` 8.3 and 1.7.
+  Points that trim do so too (T3601): 8 lift coefficients of b737 with three
+  paths, each side trimmed again, 10.6 s before and 4.0 s after, with
+  `--fast` 6.5 and 1.9 (both ways beside other work on the machine). They
+  start from the setup that solved the points (T3602), a tenth faster again,
+  and a sweep holds the setup of one Mach number and reference point at a time
+  (T3603, `sweep_sensitivity_memory.rs`). An airplane of 4016 vortices (b737
+  with finer panels) with two paths and `--fast`: 4 angles in 12 s (34 s
+  before T1611), three Mach numbers with two angles each in 25 s (66 s), both
+  with 2.2 GB as before; 4 lift coefficients that trim in 11 s and 2.2 GB
+  (28 s and 9.5 GB).
 - **An exact state** (T3040, 2026-12-25): `velsum` sums the velocities of the
   state's circulation and its slopes (seven and one per control and design
   variable) eight at a time too, in AVL's order: 45 ms before and 15 ms
@@ -153,7 +168,12 @@ What the table shows:
   the velocity ones (T2814): eight Mach numbers on 4 threads peak at 367 MB
   instead of 780 MB, the results among them, in the same time. An exact grid
   with one state per setup doesn't hold the velocity matrices either (T3118):
-  312 MB instead of 746 MB (`crates/volar-aero/tests/grid_memory.rs`). A single solve
+  312 MB instead of 746 MB (`crates/volar-aero/tests/grid_memory.rs`). Nor does
+  one with up to 16 states per setup, whose velocities are summed in one pass
+  over the pairs of vortices (`velsum_once_states`, T3583): `volar grid` over
+  eight Mach numbers with three angles each takes 1.3 s and 382 MB instead of
+  1.4 s and 584 MB, over two with 16 angles each 158 MB instead of 307 MB; with more
+  angles the kept matrices are faster. A single solve
   (`exec::solve`, T2826) sums the velocity matrices row by row instead of
   holding them, bit for bit the same (`solve_memory.rs`): at b737's counts doubled (6020
   vortices, `volar solve --convergence`) the program peaks at 1.1 GB

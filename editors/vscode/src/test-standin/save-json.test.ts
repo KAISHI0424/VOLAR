@@ -32,6 +32,19 @@ async function until<T>(what: string, get: () => T | undefined | Promise<T | und
   }
 }
 
+/** `act`, and then the page shows what it put in the panel: a button pressed before then does nothing. */
+async function onPage(rp: NonNullable<VolarApi["results"]>, act: () => Thenable<unknown>): Promise<void> {
+  const drawn: string[] = [];
+  const sub = rp.onDidReport((r) => r.type === "drawn" && drawn.push(r.heading));
+  try {
+    await act();
+    await until("the page", () => (drawn.at(-1) === rp.current?.heading ? true : undefined));
+  } finally {
+    sub.dispose();
+  }
+}
+
+// T3598: each test passes alone too (`--grep`), so that one failure looks like one.
 suite("stand-in volar", () => {
   test("Save JSON: the All cases table and a single run of bd", async () => {
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
@@ -335,7 +348,7 @@ suite("stand-in volar", () => {
       return doc;
     };
     const want = (stem: string) => JSON.parse(JSON.stringify(fixture(stem).result)) as unknown;
-    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    await onPage(rp, () => vscode.commands.executeCommand("volar.runCase", uri, 1));
     const first = await open();
     assert.ok(first.isUntitled);
     assert.strictEqual(first.uri.fsPath, named("bd-case-1.volar-solve.json"));
@@ -361,7 +374,7 @@ suite("stand-in volar", () => {
     assert.strictEqual(second.uri.fsPath, named("bd-case-1-2.volar-solve.json"));
     assert.ok(second.isUntitled && /^\r?\n/.test(first.getText()));
     // Another case, saved: its file, and an unsaved editor once the file is gone.
-    await vscode.commands.executeCommand("volar.runCase", uri, 2);
+    await onPage(rp, () => vscode.commands.executeCommand("volar.runCase", uri, 2));
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-standin-"));
     const saved = vscode.Uri.file(path.join(dir, "mine.volar-solve.json"));
     assert.ok(await rp.saveJson(saved));
@@ -527,8 +540,10 @@ suite("stand-in volar", () => {
       }
     });
     try {
-      await vscode.commands.executeCommand<string>("volar.runAllCases", node);
-      assert.strictEqual((await queued)?.ok, true);
+      await onPage(rp, async () => {
+        await vscode.commands.executeCommand<string>("volar.runAllCases", node);
+        assert.strictEqual((await queued)?.ok, true);
+      });
     } finally {
       sub.dispose();
     }
@@ -565,9 +580,9 @@ suite("stand-in volar", () => {
     const rp = a.results;
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    // After the Run All Cases of the tests above (the panel shows its
-    // table): cases 3-7 failed. The table's own file (drive letters on
-    // Windows as the tree gave them).
+    // Cases 3-7 failed. The table's own file (drive letters on Windows as
+    // the tree gave them).
+    await vscode.commands.executeCommand("volar.runAllCases", vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl")));
     const of = rp.current?.allCasesOf;
     assert.ok(of !== undefined && of.endsWith("bd.avl"), String(of));
     const ran: number[] = [];

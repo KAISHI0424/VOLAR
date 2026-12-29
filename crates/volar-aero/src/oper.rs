@@ -22,9 +22,12 @@ use volar_dyn::parmod::{ParmodState, ParmodStop, parmod};
 use volar_io::run::flight::FlightReferences;
 use volar_io::run::mass::MassValues;
 use volar_io::run::names::RunNames;
-use volar_io::run::read::{RunGetError, RunTables, read_error_message, read_run_bytes};
+use volar_io::run::read::{
+    RunGetError, RunGetReport, RunTables, RunWarning, RunWarningKind, read_error_message,
+    read_run_bytes,
+};
 use volar_io::run::tables::{Constraint, UnitNames, Variable, control_constraint_key};
-use volar_io::run::write::write_run;
+use volar_io::run::write::{read_otherwise, write_run};
 use volar_io::text::{byte_field, typed_file_name};
 use volar_io::userio::{Item, askc_split, getflt_fields, read_items};
 
@@ -130,6 +133,44 @@ pub struct RunFiles {
     /// `FRNDEF`: the default run-case file name (AVL starts with the
     /// `.run` file next to the `.avl` file).
     pub default_name: String,
+    /// The run files of the session that AVL takes for something else than
+    /// they say, each as it was written or read last. AVL says nothing of
+    /// them.
+    pub misread: Vec<MisreadRunFile>,
+}
+
+/// A run file with lines that AVL takes for something else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MisreadRunFile {
+    pub path: PathBuf,
+    /// Whether `S` wrote it (T3575); otherwise the session read it (T3580).
+    pub saved: bool,
+    /// Those lines, from 1, and what AVL does with each:
+    /// [`read_otherwise`]'s of a saved file, the [`RunWarningKind::ReadAs`]
+    /// ones of a file that was read.
+    pub lines: Vec<(usize, String)>,
+}
+
+impl RunFiles {
+    /// Keeps the lines of `path` that AVL takes for something else (none:
+    /// forgets the file), instead of those told of it before.
+    pub fn keep_misread(&mut self, path: PathBuf, saved: bool, lines: Vec<(usize, String)>) {
+        let plain = |p: &std::path::Path| p.strip_prefix(".").unwrap_or(p).to_path_buf();
+        let path = plain(&path);
+        self.misread.retain(|m| m.path != path);
+        if !lines.is_empty() {
+            self.misread.push(MisreadRunFile { path, saved, lines });
+        }
+    }
+}
+
+/// The lines of a run file that `RUNGET` read as something else than they
+/// say, without a word (T3573).
+#[must_use]
+pub fn misread_lines(report: &RunGetReport) -> Vec<(usize, String)> {
+    let read_as = |w: &&RunWarning| matches!(w.kind, RunWarningKind::ReadAs(_));
+    let misread = report.warnings.iter().filter(read_as);
+    misread.map(|w| (w.line, w.message())).collect()
 }
 
 /// Why [`oper_session`] stopped before the blank line that leaves OPER.
@@ -150,7 +191,8 @@ pub enum OperStop {
     /// `F` read a file with a blank value or run-case index, where AVL
     /// stops with "Fortran runtime error: End of file" (1-based line).
     RunCrash { line: usize },
-    /// `S` could not write its file (AVL stops on the failed `OPEN`).
+    /// `S` could not open its file, or an opened file could not be written
+    /// whole (AVL ends in both cases): the file and why.
     WriteFailed(String),
     /// `M`'s `MN` with an out-of-range Mach number on its own line, which
     /// AVL refuses forever ([`volar_dyn::parmod::ParmodStop::MachLoop`]).
@@ -519,7 +561,7 @@ fn run<'i>(
                         .map_err(|e| OperStop::WriteFailed(format!("{}: {e}", path.display())))?;
                     forces = Some((name.to_string(), file));
                 }
-                let Some((_, file)) = forces.as_mut() else {
+                let Some((name, file)) = forces.as_mut() else {
                     say(out, "No action taken.");
                     continue;
                 };
@@ -553,8 +595,9 @@ fn run<'i>(
                         mrftot_note(l, use_mrf)
                     };
                     out.extend_from_slice(note.as_bytes());
-                    std::io::Write::write_all(file, &text_bytes(&text, cx.latin1))
-                        .map_err(|e| OperStop::WriteFailed(e.to_string()))?;
+                    std::io::Write::write_all(file, &text_bytes(&text, cx.latin1)).map_err(
+                        |e| OperStop::WriteFailed(format!("{}: {e}", name.trim_matches(' '))),
+                    )?;
                 }
             }
             "MRF " => {
@@ -835,10 +878,12 @@ pub(crate) fn write_listing<'l>(
             }
             _ => out.extend_from_slice(b" * Data not written\n"),
         }
-    } else if std::fs::write(path, bytes).is_err() {
-        out.extend_from_slice(b" * Filename error *\n");
-    } else {
+    } else if let Ok(mut f) = std::fs::File::create(path) {
         out.extend_from_slice(note.as_bytes());
+        // A full disk ends AVL here.
+        f.write_all(bytes).map_err(failed)?;
+    } else {
+        out.extend_from_slice(b" * Filename error *\n");
     }
     Ok(())
 }
@@ -903,8 +948,10 @@ fn save_or_fetch<'i>(
             }
         }
         let bytes = write_run(cx.tables, &controls, cx.units, cx.latin1);
+        let lines = read_otherwise(&bytes, cx.tables, &controls);
         std::fs::write(&path, bytes)
             .map_err(|e| OperStop::WriteFailed(format!("{}: {e}", path.display())))?;
+        files.keep_misread(path, true, lines);
         return Ok(true);
     }
     fetch(cx, &name, &path, out, false)
@@ -920,7 +967,10 @@ fn fetch(
     out: &mut Vec<u8>,
     top: bool,
 ) -> Result<bool, OperStop> {
-    let read = run_file(cx.file, cx.tables, cx.latin1, (name, path), out, top)?;
+    let (read, misread) = run_file(cx.file, cx.tables, cx.latin1, (name, path), out, top)?;
+    if let Some(files) = cx.files.as_deref_mut() {
+        files.keep_misread(path.to_path_buf(), false, misread);
+    }
     if read && !top {
         *cx.irun = (*cx.irun).min(cx.tables.nrun);
     }
@@ -941,11 +991,12 @@ pub fn start_up_run_file(
 ) -> Result<(Vec<u8>, bool), OperStop> {
     let mut tables = RunTables::zeroed(file.control_name_bytes().len());
     let mut out = Vec::new();
-    let read = run_file(file, &mut tables, latin1, (name, path), &mut out, true)?;
+    let (read, _) = run_file(file, &mut tables, latin1, (name, path), &mut out, true)?;
     Ok((out, read))
 }
 
-/// RUNGET and the list of titles, for [`fetch`] and [`start_up_run_file`].
+/// RUNGET and the list of titles, for [`fetch`] and [`start_up_run_file`]:
+/// whether the file was read, and its [`misread_lines`].
 fn run_file(
     file: &AvlFile,
     tables: &mut RunTables,
@@ -953,16 +1004,17 @@ fn run_file(
     (name, path): (&str, &std::path::Path),
     out: &mut Vec<u8>,
     top: bool,
-) -> Result<bool, OperStop> {
+) -> Result<(bool, Vec<(usize, String)>), OperStop> {
     let controls = file.control_name_bytes();
     let shown = stripped(name).to_string();
     let Ok(bytes) = std::fs::read(path) else {
         out.extend_from_slice(b"\n Run case file  ");
         out.extend(text_bytes(&shown, latin1));
         out.extend_from_slice(b"  open error\n");
-        return Ok(false);
+        return Ok((false, Vec::new()));
     };
     let report = read_run_bytes(&bytes, &RunNames::new(&controls), tables);
+    let misread = misread_lines(&report);
     for m in &report.messages {
         out.extend(text_bytes(m, report.latin1));
         out.push(b'\n');
@@ -975,7 +1027,7 @@ fn run_file(
                 report.latin1,
             ));
             out.push(b'\n');
-            Ok(false)
+            Ok((false, misread))
         }
         None => {
             // Format 2055: the list of titles (CHARACTER*40), and the
@@ -994,7 +1046,7 @@ fn run_file(
                 out.push(b'\n');
             }
             out.push(b'\n');
-            Ok(true)
+            Ok((true, misread))
         }
     }
 }

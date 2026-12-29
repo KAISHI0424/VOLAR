@@ -136,7 +136,7 @@ impl Patch {
 /// no points.
 pub fn read_points(path: &Path) -> Result<Vec<Vec3>, String> {
     let name = path.display();
-    let bytes = std::fs::read(path).map_err(|e| format!("can't read {name}: {e}"))?;
+    let bytes = crate::input::read(path).map_err(|e| format!("can't read {name}: {e}"))?;
     let text = volar_io::text::decode(&bytes).text;
     let mut out = Vec::new();
     let mut first = true;

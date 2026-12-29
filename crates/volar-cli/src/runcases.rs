@@ -60,14 +60,21 @@ pub fn run(
     // file's name in front.
     let fail = |line: Option<usize>, message: String| {
         if json {
-            println!("{}", json_error(&name, line, &message));
+            volar_cli::say_line!("{}", json_error(&name, line, &message));
         } else if let Some(line) = line {
-            eprintln!("{name}:{line}: error: {message}");
+            volar_cli::tell_line!("{name}:{line}: error: {message}");
         } else {
-            eprintln!("volar runcases: {message}");
+            volar_cli::tell_line!("volar runcases: {message}");
         }
         ExitCode::FAILURE
     };
+    // T3589: `-` is standard input, without a name to pair with the .avl file's.
+    if avl.is_none() && crate::input::is_stdin(path) {
+        return fail(
+            None,
+            "standard input (-) needs --avl FILE, whose controls the run cases name".to_string(),
+        );
+    }
     let avl_bytes = match std::fs::read(&avl_path) {
         Ok(b) => b,
         Err(e) => return fail(None, format!("can't read {avl_name}: {e}")),
@@ -89,7 +96,7 @@ pub fn run(
             return ExitCode::FAILURE;
         }
     };
-    let bytes = match std::fs::read(path) {
+    let bytes = match crate::input::read(path) {
         Ok(b) => b,
         Err(e) => return fail(None, format!("can't read {name}: {e}")),
     };
@@ -100,7 +107,7 @@ pub fn run(
     let warnings = volar_cli::check::run_warnings(&file, &bytes, &report, &tables);
     if !json {
         for (line, message) in &warnings {
-            eprintln!("{name}:{line}: warning: {message}");
+            volar_cli::tell_line!("{name}:{line}: warning: {message}");
         }
     }
     match &report.error {
@@ -149,7 +156,7 @@ pub fn run(
             let all = v["cases"].as_array().cloned().unwrap_or_default();
             v["cases"] = wanted.iter().map(|&ir| all[ir].clone()).collect();
         }
-        println!("{v}");
+        volar_cli::say_line!("{v}");
         return ExitCode::SUCCESS;
     }
     let mut out = write_run(&tables, &controls, &units, report.latin1);
@@ -170,9 +177,9 @@ pub fn run(
             .collect();
     }
     if tables.nrun == 0 {
-        eprintln!("{name}: note: no run cases");
+        volar_cli::tell_line!("{name}: note: no run cases");
     }
-    let mut stdout = std::io::stdout().lock();
+    let mut stdout = volar_cli::output::out();
     if stdout
         .write_all(&out)
         .and_then(|()| stdout.flush())
@@ -194,7 +201,7 @@ pub fn run(
                     format!("{} -> {}", names.variable(k + 1), names.constraint(ic))
                 })
                 .collect();
-            eprintln!(
+            volar_cli::tell_line!(
                 "{name}: note: run case {} needs trim: {}",
                 ir + 1,
                 list.join(", ")

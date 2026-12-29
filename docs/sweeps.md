@@ -137,7 +137,11 @@ design-change set of at least `CHAIN_BATCH_MIN` states takes the fast
 path, a smaller one exact solves. A long fast chain goes on in several strands
 side by side (T3438), one for each thread, three links or more to each, and at
 most 512 MB of matrices for all of them: the same rows, byte for byte. A move
-of more than half the lattice gets fresh setups. `run_sweep_file_points` runs the same file at
+of more than half the lattice gets fresh setups. So does, on the exact path, a
+move of a quarter of it with up to 16 states to a geometry (T3585): setups
+without velocity matrices, one for each thread and at most 512 MB for all of
+them, the same rows byte for byte (b737's wing at 6 scales and 5 alphas: 0.92 s
+instead of 1.14; vanilla's at 60 scales and 3 alphas: 0.32 s instead of 0.52). `run_sweep_file_points` runs the same file at
 given points only (one value per axis, in the axes' order; `volar sweep
 --rerun-failed`, tested in volar-cli);
 `rerun_failed_csv` reruns a CSV's failed rows that way and returns the
@@ -158,7 +162,11 @@ gives the points' edited models themselves (`SweepModels`), for
 (`sensitivity_column` names them, and `sensitivity_error_column` the
 error column that `sensitivity_tol` adds per path), each cell `geomsens::sensitivities`
 of the row's edited file at the row's state
-(`sweep_sensitivity_columns.rs`). `base_sensitivities` gives the base
+(`sweep_sensitivity_columns.rs`); the rows of one geometry, Mach number and
+reference point share its setups (`geomsens::sensitivities_at` and
+`estimated_sensitivities_at`, T1611, and of trimmed rows
+`trimmed_sensitivities_at`, T3601, both from the setup that solved the rows,
+T3602, `sweep_sensitivity_count.rs`). `base_sensitivities` gives the base
 run case's own sensitivities with error bounds, and
 `base_sensitivities_csv` their text (`volar sweep --sensitivities`,
 T1558; the tolerance is `DEFAULT_SENSITIVITY_TOL` when nobody gives
@@ -193,7 +201,7 @@ unit) builds each point's system as `volar modes` does (docs/sweep.md,
 without their category and class, and `LEVEL_WORDS` says what each number 1 to 4
 means, as `volar sweep --summary` and Python's `volar.LEVELS` give it
 (T1987). `PAST_MCR` and the `MESH_ERRORS` columns (`CL_mesh_error`,
-`CDind_mesh_error`; T2828, `convergence::Doubled`, set up once for the points that share a setup, T2829, and moved with it from geometry to geometry, T3390) go this
+`CDind_mesh_error`; T2828, `convergence::Doubled`, set up once for the points that share a setup, T2829, and moved with it from geometry to geometry, T3390; the states of a setup in one pass, T3582) go this
 way too (docs/sweep.md), as do the `PART_COLUMNS` about one surface, body or control: `part_column` gives the name
 in one and its `PartValue`, the flow the surface gets from the others (T3259,
 `lag::NormalwashParts::from_others`) or its part of one of the

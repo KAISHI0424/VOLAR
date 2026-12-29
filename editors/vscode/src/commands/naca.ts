@@ -4,9 +4,10 @@
 // the model and makes AFILE lines of the NACA ones. T2581: "New Airfoil
 // File" writes such a file for digits the user types.
 
-import * as fs from "fs";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
+
+import { writeNew } from "../save-file";
 
 /** The command volar-lsp's action names. */
 export const NACA_AIRFOIL_COMMAND = "volar.useNacaAirfoil";
@@ -22,18 +23,6 @@ export interface NacaFix {
   /** What to write; null when the file is there already. */
   readonly text: string | null;
   readonly edits: TextEdits;
-}
-
-/** Writes a file that is not there yet; says why when it can't. */
-export async function writeNew(path: string, name: string, text: string): Promise<boolean> {
-  try {
-    await fs.promises.writeFile(path, text, { flag: "wx" });
-    return true;
-  } catch (e) {
-    const why = e instanceof Error ? e.message : String(e);
-    void vscode.window.showErrorMessage(`VOLAR: can't write ${name}: ${why}`);
-    return false;
-  }
 }
 
 /** Writes the file (never over another one) and edits the model; whether both worked. */

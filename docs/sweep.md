@@ -542,7 +542,8 @@ point's geometry and state. They show where in a sweep the vortex counts are
 too coarse, such as at high wing sweep. Every point is solved again with twice
 the vortices along the chord and the span, which takes several times the
 first solve and its memory; the points of one geometry, Mach number and
-reference point share that mesh's setup (T2829). A
+reference point share that mesh's setup (T2829) and the sum of its velocities
+(T3582), so eight angles of b737 take about half the time that they would one by one. A
 point whose counts AVL can't double fails with `mesh error: ...` naming the
 surface. They stand after `past_mcr` in the file's order, the table also has
 the `iterations` column, and they have no sensitivity columns.
@@ -943,7 +944,9 @@ that row's state; a failed row leaves them empty.
 `sweep::sensitivity_column` names them. They need the model's folder, so
 `sweep_file_csv` refuses them; `run_sweep_file` and `volar sweep` take
 them (`crates/volar-aero/tests/sweep_sensitivity_columns.rs`,
-tests/data/sweepsens).
+tests/data/sweepsens). Points that differ only in the run case (angles, rates,
+deflections) cost little more than one: they share the matrices of each path's
+two sides (T1611).
 
 When the base case trims, each side is trimmed again (T2602,
 `geomsens::trimmed_sensitivities`), so a column's derivative is that of
@@ -951,7 +954,8 @@ the balanced airplane, and the trimmed variables get columns of their own,
 `d(trim(alpha))/d(PATH)`, after the last ones and before `error`
 (`crates/volar-aero/tests/sweep_trimmed.rs`). The points themselves are
 always trimmed exactly; the sweep's `fast` gives the sensitivities alone the
-fast sides (T3395).
+fast sides (T3395). The points of one geometry, Mach number and reference point
+share the sides' matrices here too (T3601).
 
 Two more keys choose the steps (T1559). `sensitivity_steps` lists one
 positive step per path, in the paths' order and units, instead of the

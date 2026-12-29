@@ -51,6 +51,9 @@
 #                   dimensions of the tail from the base setup's factors
 #                   (T3387) over the exact ones (b737 only: 3.5-3.7
 #                   of 10.4-11.2 s)                                        0.31-0.35
+#   eight_states_vs_one  the velocities of eight states summed in one pass
+#                   over the pairs of vortices, without kept matrices (T3581),
+#                   over one state's (b737 only: 118-123 of 64-73 ms) 1.6-1.9
 # Limits leave about 3x room (plane's setup is ~1 ms, so it is noisy) on four
 # cores; on one or two, plane.batch_vs_exact, plane.grid_vs_fresh and
 # b737.unit_solutions_vs_lu pass theirs, and the run's last line says so (T3047).
@@ -77,3 +80,5 @@ b737.strip_camber_vs_setup = 0.4
 b737.follow_vs_exact = 40
 b737.hinge_setup_vs_fresh = 0.5
 b737.sensitivities_vs_exact = 0.7
+# Eight passes would be 8.
+b737.eight_states_vs_one = 4

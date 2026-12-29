@@ -18,6 +18,8 @@ import { scriptMissing } from "./kept-tab";
 import { NOTE_STYLE } from "./note-style";
 import { loadPage, pageScript } from "./page-load";
 import { type NoteAct, type PlotNote } from "./plot";
+import { saveFile } from "../save-file";
+import { reason, writeNewFile } from "../whole-files";
 import { pictureCopied, plotOf, shownPlot, writePlot, type CopiedPicture, type ShownPlot } from "./save-plot";
 import {
   PICKED_FILES,
@@ -494,8 +496,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
               filters: { CSV: ["csv"] },
               title: "Save the differences",
             }));
-          if (file !== undefined) {
-            await vscode.workspace.fs.writeFile(file, Buffer.from(String(m.text), "utf8"));
+          if (file !== undefined && (await saveFile(file, String(m.text)))) {
             this.reports.fire({ type: "differences-saved", uri, file: file.toString() });
           }
         } else if (m.type === "shown") {
@@ -774,7 +775,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     const stem = base.replace(/(\.sweep)?\.toml$/i, "");
     const name = freeSweepName(`${stem}-failed`, (n) => fs.existsSync(path.join(dir, n)));
     const target = vscode.Uri.file(path.join(dir, name));
-    fs.writeFileSync(target.fsPath, rerunSweepText(sweep, points, base));
+    try {
+      await writeNewFile(target.fsPath, rerunSweepText(sweep, points, base));
+    } catch (e) {
+      return `can't write ${name}: ${reason(e)}`;
+    }
     await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
     return target;
   }

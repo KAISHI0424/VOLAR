@@ -10,10 +10,10 @@
 //! too ([`crate::Prepared::with_moved_fast`], T3386). A VOLAR addition; the
 //! adjoint is left for later (plan B6).
 
-use crate::Prepared;
 use crate::exec::{AxisOptions, CaseValues, RunConstraints, SolveError};
 use crate::linsolve::BorderedLu;
 use crate::sweep::{DERIVATIVES, OUTPUTS, PRINTED_MOMENTS, row_with_derivatives, solve_grid};
+use crate::{OperatingPoint, Prepared};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use volar_geom::mesh::Mesh;
@@ -85,16 +85,18 @@ pub fn outputs(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<[f64; COLUMNS], String> {
-    outputs_near(
+    let meshing = Meshing::new(model_dir, latin1);
+    let mut at = outputs_near(
         None,
         &mut None,
         file,
-        Meshing::new(model_dir, latin1),
-        base,
+        meshing,
+        std::slice::from_ref(base),
         deldes,
         axes,
         fast,
-    )
+    );
+    at.pop().expect("one state").map(|v| array(&v))
 }
 
 /// How the models are meshed.
@@ -111,7 +113,7 @@ pub(crate) struct Meshing<'a> {
 
 impl<'a> Meshing<'a> {
     /// As AVL does, within its limits.
-    fn new(dir: &'a std::path::Path, latin1: bool) -> Self {
+    pub(crate) fn new(dir: &'a std::path::Path, latin1: bool) -> Self {
         Self {
             dir,
             latin1,
@@ -131,9 +133,9 @@ impl<'a> Meshing<'a> {
 
 /// The unedited model's mesh and setup, which the edited ones take what
 /// they leave unchanged from (T3039).
-struct Near {
-    mesh: Mesh,
-    setup: Prepared,
+struct Near<'a> {
+    mesh: &'a Mesh,
+    setup: &'a Prepared,
     /// `Some` with the fast setups (T3386): the unedited matrix's factors
     /// without the vortices that a path moves, the last used first.
     borders: Option<Mutex<VecDeque<Arc<BorderedLu>>>>,
@@ -144,28 +146,51 @@ struct Near {
 /// airplane's cost as much as the changes.
 type Work = Option<(Mesh, Prepared)>;
 
-impl Near {
-    /// `file`'s setup at the Mach number and reference point of the state
-    /// to solve, for `paths` paths: `None` for one path without `fast`,
-    /// whose two solves would not pay for it, or when `file` can't be
-    /// meshed or set up.
+/// Setups of the unedited model that the caller has already, each with its
+/// mesh (T3602).
+pub(crate) type Lent<'a> = &'a [(&'a Mesh, &'a Prepared)];
+
+/// `file`'s mesh and setup at the Mach number and reference point of the
+/// states to solve, for `paths` paths, when `lent` holds none: `None` for one
+/// path without `fast`, whose two solves would not pay for it, or when `file`
+/// can't be meshed or set up.
+fn own_setup(
+    file: &volar_io::avl::AvlFile,
+    meshing: Meshing<'_>,
+    (mach, xyz_ref): (f64, [f64; 3]),
+    paths: usize,
+    fast: bool,
+) -> Option<(Mesh, Prepared)> {
+    if paths == 0 || (paths == 1 && !fast) {
+        return None;
+    }
+    let mesh = meshing.mesh(file).ok()?;
+    let setup = Prepared::new(file, &mesh, mach, xyz_ref, xyz_ref).ok()?;
+    Some((mesh, setup))
+}
+
+impl<'a> Near<'a> {
+    /// From the setup in `lent` for this Mach number and reference point, or
+    /// from `own`, which [`own_setup`] fills when there is none.
     fn new(
-        file: &volar_io::avl::AvlFile,
-        meshing: Meshing<'_>,
-        (mach, xyz_ref): (f64, [f64; 3]),
+        lent: Lent<'a>,
+        own: &'a mut Option<(Mesh, Prepared)>,
+        (file, meshing): (&volar_io::avl::AvlFile, Meshing<'_>),
+        flight: (f64, [f64; 3]),
         paths: usize,
         fast: bool,
     ) -> Option<Self> {
-        if paths == 0 || (paths == 1 && !fast) {
-            return None;
-        }
-        let mesh = meshing.mesh(file).ok()?;
-        let setup = Prepared::new(file, &mesh, mach, xyz_ref, xyz_ref).ok()?;
-        let borders = fast.then(Mutex::default);
+        let (mesh, setup) = match lent.iter().find(|(_, s)| s.is_at(flight.0, flight.1)) {
+            Some(&hit) => hit,
+            None => {
+                *own = own_setup(file, meshing, flight, paths, fast);
+                own.as_ref().map(|(m, s)| (m, s))?
+            }
+        };
         Some(Self {
             mesh,
             setup,
-            borders,
+            borders: fast.then(Mutex::default),
         })
     }
 
@@ -181,9 +206,9 @@ impl Near {
         let border = self.border(mesh, last.as_ref().map(|(old, _)| old));
         match (border, last) {
             (Some(b), Some((old, s))) => s.into_moved_fast(&b, &old, file, mesh),
-            (Some(b), None) => self.setup.with_moved_fast(&b, &self.mesh, file, mesh),
+            (Some(b), None) => self.setup.with_moved_fast(&b, self.mesh, file, mesh),
             (None, Some((old, s))) => s.into_moved(&old, file, mesh),
-            (None, None) => self.setup.with_moved(&self.mesh, file, mesh),
+            (None, None) => self.setup.with_moved(self.mesh, file, mesh),
         }
     }
 
@@ -195,9 +220,9 @@ impl Near {
     /// factors its own matrix for no more time.
     fn border(&self, mesh: &Mesh, last: Option<&Mesh>) -> Option<Arc<BorderedLu>> {
         let borders = self.borders.as_ref()?;
-        let mut moved = crate::aic::changed_vortices(&self.mesh, mesh)?;
+        let mut moved = crate::aic::changed_vortices(self.mesh, mesh)?;
         if let Some(last) = last {
-            moved.extend(crate::aic::changed_vortices(&self.mesh, last)?);
+            moved.extend(crate::aic::changed_vortices(self.mesh, last)?);
             moved.sort_unstable();
             moved.dedup();
         }
@@ -227,46 +252,57 @@ impl Near {
     }
 }
 
-/// [`outputs`], from `near`'s setup when given; `work` is the path's last
-/// side, replaced by this one.
+/// [`outputs`] at each of the states `bases`, from `near`'s setup when given;
+/// `work` is the path's last side, replaced by this one. The file's setup
+/// serves every state with the Mach number and reference point of the first
+/// (T1611).
 #[allow(clippy::too_many_arguments)]
 fn outputs_near(
-    near: Option<&Near>,
+    near: Option<&Near<'_>>,
     work: &mut Work,
     file: &volar_io::avl::AvlFile,
     meshing: Meshing<'_>,
-    base: &CaseValues,
+    bases: &[CaseValues],
     deldes: &[f64],
     axes: AxisOptions,
     fast: bool,
-) -> Result<[f64; COLUMNS], String> {
-    let mesh = meshing.mesh(file)?;
-    let p = base.point(&file.header, axes);
-    let r = match near {
-        // One state: the unit velocities of `solve_fast` don't pay.
-        Some(n) if n.setup.serves(&p) => n.setup(work.take(), file, &mesh).and_then(|s| {
-            let r = s.solve(file, &mesh, &p, deldes);
-            *work = Some((mesh, s));
-            r
-        }),
-        _ => {
-            let (mut r, _) = solve_grid(file, &mesh, std::slice::from_ref(&p), deldes, fast);
-            r.pop().expect("one state")
-        }
+) -> Vec<Result<Vec<f64>, String>> {
+    use rayon::prelude::*;
+    let mesh = match meshing.mesh(file) {
+        Ok(m) => m,
+        Err(e) => return vec![Err(e); bases.len()],
     };
+    let points: Vec<OperatingPoint> = bases.iter().map(|b| b.point(&file.header, axes)).collect();
     let refs = crate::exec::references(&file.header);
-    let row = row_with_derivatives(&p, &r, refs, axes);
-    let v = row.result?;
-    let d = row.derivatives.unwrap_or([f64::NAN; 6]);
-    let mut out = [0.0; COLUMNS];
-    out[..OUTPUTS.len()].copy_from_slice(&v);
-    out[OUTPUTS.len()..].copy_from_slice(&d);
-    Ok(out)
+    let solved = match near {
+        // One state: the unit velocities of `solve_fast` don't pay.
+        Some(n) if points.iter().all(|p| n.setup.serves(p)) => {
+            match n.setup(work.take(), file, &mesh) {
+                Ok(s) => {
+                    let r = (points.par_iter())
+                        .map(|p| s.solve(file, &mesh, p, deldes))
+                        .collect();
+                    *work = Some((mesh, s));
+                    r
+                }
+                Err(e) => vec![Err(e); points.len()],
+            }
+        }
+        _ => solve_grid(file, &mesh, &points, deldes, fast).0,
+    };
+    (points.iter().zip(&solved))
+        .map(|(p, r)| {
+            let row = row_with_derivatives(p, r, refs, axes);
+            let mut out = row.result?.to_vec();
+            out.extend(row.derivatives.unwrap_or([f64::NAN; 6]));
+            Ok(out)
+        })
+        .collect()
 }
 
 /// One path's central differences of any outputs: [`Sensitivity`] and
 /// [`Estimated`] for as many columns as the evaluation gives.
-struct Differences {
+pub(crate) struct Differences {
     path: String,
     value: f64,
     step: f64,
@@ -293,22 +329,43 @@ fn starts(
     Ok(starts)
 }
 
-/// Evaluates an edited `.avl` file: its outputs or why there are none. One
-/// path's sides share the [`Work`].
-type Evaluate<'a> =
-    &'a (dyn Fn(&volar_io::avl::AvlFile, &mut Work) -> Result<Vec<f64>, String> + Sync);
+/// Evaluates an edited `.avl` file at the states of these numbers: each
+/// one's outputs or why there are none. One path's sides share the [`Work`].
+type Evaluate<'a> = &'a (
+        dyn Fn(&volar_io::avl::AvlFile, &mut Work, &[usize]) -> Vec<Result<Vec<f64>, String>> + Sync
+    );
 
-/// `eval` of `file` with `path` at `v`.
-fn side(
+/// The outputs of a path's two sides.
+type Sides = (Vec<f64>, Vec<f64>);
+
+/// `eval` of `file` with `path` at `up` and at `down`, at each of `states`:
+/// both sides' outputs, or the first side's message.
+fn sides(
     file: &volar_io::avl::AvlFile,
     path: &str,
-    v: f64,
+    (up, down): (f64, f64),
+    states: &[usize],
     eval: Evaluate<'_>,
     work: &mut Work,
-) -> Result<Vec<f64>, String> {
-    let mut f = file.clone();
-    volar_io::avl::set_model_value(&mut f, path, v).expect("checked by starts");
-    eval(&f, work)
+) -> Vec<Result<Sides, String>> {
+    let mut side = |v: f64, states: &[usize]| {
+        let mut f = file.clone();
+        volar_io::avl::set_model_value(&mut f, path, v).expect("checked by starts");
+        eval(&f, work, states)
+    };
+    let plus = side(up, states);
+    let good: Vec<usize> = (states.iter().zip(&plus))
+        .filter(|(_, p)| p.is_ok())
+        .map(|(&k, _)| k)
+        .collect();
+    let mut minus = match &good[..] {
+        [] => Vec::new(),
+        good => side(down, good),
+    }
+    .into_iter();
+    (plus.into_iter())
+        .map(|p| p.and_then(|p| Ok((p, minus.next().expect("one per good state")?))))
+        .collect()
 }
 
 /// The fewest vortices with which the paths are solved one after another
@@ -319,22 +376,25 @@ pub const PATH_ALONE_MIN: usize = 4000;
 
 /// How many of `paths` paths a thread takes at least: all of them from
 /// [`PATH_ALONE_MIN`] vortices on, else one.
-fn per_thread(near: Option<&Near>, paths: usize) -> usize {
+fn per_thread(near: Option<&Near<'_>>, paths: usize) -> usize {
     match near {
         Some(n) if n.mesh.vortices.len() >= PATH_ALONE_MIN => paths,
         _ => 1,
     }
 }
 
-/// Central differences of `eval` over `paths`, in parallel, each thread
-/// taking at least `per_thread`.
+/// Central differences of `eval` over `paths` at each of `states` states, in
+/// parallel, each thread taking at least `per_thread` paths: for each path,
+/// one [`Differences`] a state.
 fn differences(
     file: &volar_io::avl::AvlFile,
     paths: &[(String, Option<f64>)],
+    states: usize,
     per_thread: usize,
     eval: Evaluate<'_>,
-) -> Result<Vec<Differences>, String> {
+) -> Result<Vec<Vec<Differences>>, String> {
     use rayon::prelude::*;
+    let all: Vec<usize> = (0..states).collect();
     let starts = starts(file, paths)?;
     Ok(paths
         .par_iter()
@@ -344,26 +404,31 @@ fn differences(
             // The values actually set, so the divisor is their exact
             // difference.
             let (up, down) = (x + h, x - h);
-            let work = &mut None;
-            let derivatives = side(file, path, up, eval, work).and_then(|plus| {
-                let minus = side(file, path, down, eval, work)?;
-                Ok(plus
-                    .iter()
-                    .zip(&minus)
-                    .map(|(p, m)| (p - m) / (up - down))
-                    .collect())
-            });
-            Differences {
-                path: path.clone(),
-                value: x,
-                step: h,
-                derivatives,
-                error: Vec::new(),
-                relative_error: f64::NAN,
-                halvings: 0,
-            }
+            (sides(file, path, (up, down), &all, eval, &mut None).into_iter())
+                .map(|both| Differences {
+                    path: path.clone(),
+                    value: x,
+                    step: h,
+                    derivatives: both.map(|(plus, minus)| {
+                        (plus.iter().zip(&minus))
+                            .map(|(p, m)| (p - m) / (up - down))
+                            .collect()
+                    }),
+                    error: Vec::new(),
+                    relative_error: f64::NAN,
+                    halvings: 0,
+                })
+                .collect()
         })
         .collect())
+}
+
+/// A state's step control in [`estimated_differences`]: its difference at
+/// the last step and the largest output of the two sides, and the best step
+/// so far with its largest relative error.
+struct Control {
+    wide: (Vec<f64>, f64),
+    best: Option<(f64, Differences)>,
 }
 
 /// [`differences`] with [`estimated_sensitivities`]' step control.
@@ -371,35 +436,40 @@ fn estimated_differences(
     file: &volar_io::avl::AvlFile,
     paths: &[(String, Option<f64>)],
     tol: f64,
+    states: usize,
     per_thread: usize,
     eval: Evaluate<'_>,
-) -> Result<Vec<Differences>, String> {
+) -> Result<Vec<Vec<Differences>>, String> {
     use rayon::prelude::*;
     if !(tol.is_finite() && tol > 0.0) {
         return Err(format!("the tolerance must be positive, not {tol}"));
     }
     let starts = starts(file, paths)?;
-    let center = eval(file, &mut None);
+    let all: Vec<usize> = (0..states).collect();
+    let centers = eval(file, &mut None, &all);
     Ok(paths
         .par_iter()
         .zip(starts)
         .with_min_len(per_thread)
         .map(|((path, _), (x, h0))| {
             let mut work = None;
-            let mut diff = |h: f64| -> Result<(Vec<f64>, f64), String> {
+            let mut diff = |h: f64, states: &[usize]| -> Vec<Result<(Vec<f64>, f64), String>> {
                 let (up, down) = (x + h, x - h);
-                let plus = side(file, path, up, eval, &mut work)?;
-                let minus = side(file, path, down, eval, &mut work)?;
-                let big = plus
-                    .iter()
-                    .zip(&minus)
-                    .fold(0.0f64, |m, (p, q)| m.max(p.abs()).max(q.abs()));
-                let d = plus
-                    .iter()
-                    .zip(&minus)
-                    .map(|(p, q)| (p - q) / (up - down))
-                    .collect();
-                Ok((d, big))
+                (sides(file, path, (up, down), states, eval, &mut work).into_iter())
+                    .map(|both| {
+                        let (plus, minus) = both?;
+                        let big = plus
+                            .iter()
+                            .zip(&minus)
+                            .fold(0.0f64, |m, (p, q)| m.max(p.abs()).max(q.abs()));
+                        let d = plus
+                            .iter()
+                            .zip(&minus)
+                            .map(|(p, q)| (p - q) / (up - down))
+                            .collect();
+                        Ok((d, big))
+                    })
+                    .collect()
             };
             let fail = |e: String, h: f64| Differences {
                 path: path.clone(),
@@ -410,53 +480,99 @@ fn estimated_differences(
                 relative_error: f64::NAN,
                 halvings: 0,
             };
-            let center = match &center {
-                Ok(c) => c,
-                Err(e) => return fail(e.clone(), h0),
+            // The states done, and the steps of the others: the same for
+            // all of them, so one setup of each side serves them (T1611).
+            let mut done: Vec<Option<Differences>> = (centers.iter())
+                .map(|c| c.as_ref().err().map(|e| fail(e.clone(), h0)))
+                .collect();
+            let open = |done: &[Option<Differences>]| -> Vec<usize> {
+                (0..done.len()).filter(|&k| done[k].is_none()).collect()
             };
-            let mut wide = match diff(2.0 * h0) {
-                Ok(d) => d,
-                Err(e) => return fail(e, h0),
-            };
-            let mut best: Option<(f64, Differences)> = None;
+            let mut controls: Vec<Option<Control>> = done.iter().map(|_| None).collect();
+            let at = open(&done);
+            for (&k, wide) in at.iter().zip(diff(2.0 * h0, &at)) {
+                match wide {
+                    Ok(wide) => controls[k] = Some(Control { wide, best: None }),
+                    Err(e) => done[k] = Some(fail(e, h0)),
+                }
+            }
             let mut h = h0;
             for halvings in 0..=MAX_HALVINGS {
-                let narrow = match diff(h) {
-                    Ok(d) => d,
-                    Err(e) => return best.map_or_else(|| fail(e, h), |(_, b)| b),
-                };
-                let big = wide.1.max(narrow.1);
-                let error: Vec<f64> = wide
-                    .0
-                    .iter()
-                    .zip(&narrow.0)
-                    .map(|(w, n)| (w - n).abs() / 3.0 + 4.0 * f64::EPSILON * big / h)
-                    .collect();
-                let worst = (0..error.len()).fold(0.0f64, |m, k| {
-                    let scale = center[k].abs().max(narrow.0[k].abs()).max(1e-3);
-                    m.max(error[k] / scale)
-                });
-                if best.as_ref().is_none_or(|(w, _)| worst < *w) {
-                    let this = Differences {
-                        path: path.clone(),
-                        value: x,
-                        step: h,
-                        derivatives: Ok(narrow.0.clone()),
-                        error,
-                        relative_error: worst,
-                        halvings,
-                    };
-                    best = Some((worst, this));
-                }
-                if worst <= tol {
+                let at = open(&done);
+                if at.is_empty() {
                     break;
                 }
-                wide = narrow;
+                for (&k, narrow) in at.iter().zip(diff(h, &at)) {
+                    let control = controls[k].as_mut().expect("an open state has one");
+                    let narrow = match narrow {
+                        Ok(d) => d,
+                        Err(e) => {
+                            let best = control.best.take();
+                            done[k] = Some(best.map_or_else(|| fail(e, h), |(_, b)| b));
+                            continue;
+                        }
+                    };
+                    let (wide, center) = (&control.wide, centers[k].as_ref().expect("open"));
+                    let big = wide.1.max(narrow.1);
+                    let error: Vec<f64> = wide
+                        .0
+                        .iter()
+                        .zip(&narrow.0)
+                        .map(|(w, n)| (w - n).abs() / 3.0 + 4.0 * f64::EPSILON * big / h)
+                        .collect();
+                    let worst = (0..error.len()).fold(0.0f64, |m, k| {
+                        let scale = center[k].abs().max(narrow.0[k].abs()).max(1e-3);
+                        m.max(error[k] / scale)
+                    });
+                    if control.best.as_ref().is_none_or(|(w, _)| worst < *w) {
+                        let this = Differences {
+                            path: path.clone(),
+                            value: x,
+                            step: h,
+                            derivatives: Ok(narrow.0.clone()),
+                            error,
+                            relative_error: worst,
+                            halvings,
+                        };
+                        control.best = Some((worst, this));
+                    }
+                    if worst <= tol || halvings == MAX_HALVINGS {
+                        done[k] = Some(control.best.take().expect("one step tried").1);
+                    }
+                    control.wide = narrow;
+                }
                 h /= 2.0;
             }
-            best.expect("one step tried").1
+            (done.into_iter())
+                .map(|d| d.expect("every state done"))
+                .collect()
         })
         .collect())
+}
+
+/// `by_path[path][state]` as `[state][path]`, each made `T`.
+fn by_state<T: From<Differences>>(by_path: Vec<Vec<Differences>>, states: usize) -> Vec<Vec<T>> {
+    let mut out: Vec<Vec<T>> = (0..states).map(|_| Vec::new()).collect();
+    for path in by_path {
+        for (state, d) in out.iter_mut().zip(path) {
+            state.push(d.into());
+        }
+    }
+    out
+}
+
+/// The states that one setup serves, of those with these Mach numbers and
+/// reference points: the numbers of the equal ones, in order.
+fn alike(flights: &[(f64, [f64; 3])]) -> Vec<Vec<usize>> {
+    let key = |k: usize| (flights[k].0.to_bits(), flights[k].1.map(f64::to_bits));
+    let mut sets: Vec<Vec<usize>> = Vec::new();
+    for k in 0..flights.len() {
+        match sets.iter_mut().find(|s| key(s[0]) == key(k)) {
+            Some(set) => set.push(k),
+            None => sets.push(vec![k]),
+        }
+    }
+    sets
 }
 
 /// The outputs' array from as many values.
@@ -499,17 +615,71 @@ pub fn sensitivities(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<Vec<Sensitivity>, String> {
+    let one = std::slice::from_ref(base);
+    let mut at = sensitivities_at(file, model_dir, latin1, one, deldes, paths, axes, fast)?;
+    Ok(at.pop().expect("one state"))
+}
+
+/// [`sensitivities`] at each of the states `bases`, bit for bit as state by
+/// state (T1611): those with the same Mach number and reference point share
+/// the setup of `file` and of each path's sides.
+///
+/// # Errors
+/// As [`sensitivities`].
+#[allow(clippy::too_many_arguments)]
+pub fn sensitivities_at(
+    file: &volar_io::avl::AvlFile,
+    model_dir: &std::path::Path,
+    latin1: bool,
+    bases: &[CaseValues],
+    deldes: &[f64],
+    paths: &[(String, Option<f64>)],
+    axes: AxisOptions,
+    fast: bool,
+) -> Result<Vec<Vec<Sensitivity>>, String> {
     let meshing = Meshing::new(model_dir, latin1);
-    let state = (base.mach, base.xyz_ref);
-    let near = Near::new(file, meshing, state, paths.len(), fast);
-    let per_thread = per_thread(near.as_ref(), paths.len());
-    let eval = |f: &volar_io::avl::AvlFile, work: &mut Work| {
-        let mut base = base.clone();
-        follow(file, f, &mut base.mach, &mut base.xyz_ref, &mut base.cdo);
-        outputs_near(near.as_ref(), work, f, meshing, &base, deldes, axes, fast).map(|v| v.to_vec())
-    };
-    let d = differences(file, paths, per_thread, &eval)?;
-    Ok(d.into_iter().map(Sensitivity::from).collect())
+    at_states(file, meshing, &[], bases, deldes, paths, None, axes, fast)
+}
+
+/// [`sensitivities_at`], or with `tol` [`estimated_sensitivities_at`], from
+/// the setups `lent` where one serves.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn at_states<T: From<Differences>>(
+    file: &volar_io::avl::AvlFile,
+    meshing: Meshing<'_>,
+    lent: Lent<'_>,
+    bases: &[CaseValues],
+    deldes: &[f64],
+    paths: &[(String, Option<f64>)],
+    tol: Option<f64>,
+    axes: AxisOptions,
+    fast: bool,
+) -> Result<Vec<Vec<T>>, String> {
+    let mut out: Vec<Vec<T>> = bases.iter().map(|_| Vec::new()).collect();
+    let flights: Vec<_> = bases.iter().map(|b| (b.mach, b.xyz_ref)).collect();
+    for set in alike(&flights) {
+        let (mut own, model) = (None, (file, meshing));
+        let near = Near::new(lent, &mut own, model, flights[set[0]], paths.len(), fast);
+        let per_thread = per_thread(near.as_ref(), paths.len());
+        let eval = |f: &volar_io::avl::AvlFile, work: &mut Work, states: &[usize]| {
+            let moved: Vec<CaseValues> = (states.iter())
+                .map(|&k| {
+                    let mut b = bases[set[k]].clone();
+                    follow(file, f, &mut b.mach, &mut b.xyz_ref, &mut b.cdo);
+                    b
+                })
+                .collect();
+            outputs_near(near.as_ref(), work, f, meshing, &moved, deldes, axes, fast)
+        };
+        let d = match tol {
+            Some(tol) => estimated_differences(file, paths, tol, set.len(), per_thread, &eval)?,
+            None => differences(file, paths, set.len(), per_thread, &eval)?,
+        };
+        for (&k, state) in set.iter().zip(by_state(d, set.len())) {
+            out[k] = state;
+        }
+    }
+    Ok(out)
 }
 
 /// A sensitivity with its error estimate (T803, plan B6b).
@@ -570,17 +740,47 @@ pub(crate) fn estimated_with(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<Vec<Estimated>, String> {
-    let state = (base.mach, base.xyz_ref);
-    let near = Near::new(file, meshing, state, paths.len(), fast);
-    let per_thread = per_thread(near.as_ref(), paths.len());
-    let eval = |f: &volar_io::avl::AvlFile, work: &mut Work| {
-        let mut base = base.clone();
-        follow(file, f, &mut base.mach, &mut base.xyz_ref, &mut base.cdo);
-        outputs_near(near.as_ref(), work, f, meshing, &base, deldes, axes, fast).map(|v| v.to_vec())
-    };
-    let d = estimated_differences(file, paths, tol, per_thread, &eval)?;
-    Ok(d.into_iter()
-        .map(|d| Estimated {
+    let one = std::slice::from_ref(base);
+    let mut at = at_states(
+        file,
+        meshing,
+        &[],
+        one,
+        deldes,
+        paths,
+        Some(tol),
+        axes,
+        fast,
+    )?;
+    Ok(at.pop().expect("one state"))
+}
+
+/// [`estimated_sensitivities`] at each of the states `bases`, bit for bit as
+/// state by state; the setups are shared as [`sensitivities_at`] says, also
+/// at the halved steps.
+///
+/// # Errors
+/// As [`estimated_sensitivities`].
+#[allow(clippy::too_many_arguments)]
+pub fn estimated_sensitivities_at(
+    file: &volar_io::avl::AvlFile,
+    model_dir: &std::path::Path,
+    latin1: bool,
+    bases: &[CaseValues],
+    deldes: &[f64],
+    paths: &[(String, Option<f64>)],
+    tol: f64,
+    axes: AxisOptions,
+    fast: bool,
+) -> Result<Vec<Vec<Estimated>>, String> {
+    let meshing = Meshing::new(model_dir, latin1);
+    let tol = Some(tol);
+    at_states(file, meshing, &[], bases, deldes, paths, tol, axes, fast)
+}
+
+impl From<Differences> for Estimated {
+    fn from(d: Differences) -> Self {
+        Self {
             error: if d.error.is_empty() {
                 [f64::NAN; COLUMNS]
             } else {
@@ -589,8 +789,8 @@ pub(crate) fn estimated_with(
             relative_error: d.relative_error,
             halvings: d.halvings,
             sensitivity: d.into(),
-        })
-        .collect())
+        }
+    }
 }
 
 /// The sensitivity of a trimmed state's columns ([`trimmed_columns`]) to
@@ -649,64 +849,86 @@ pub fn trimmed_outputs(
     deldes: &[f64],
     axes: AxisOptions,
 ) -> Result<Vec<f64>, String> {
-    trimmed_outputs_near(
-        None,
-        &mut None,
-        file,
-        Meshing::new(model_dir, latin1),
-        base,
-        deldes,
-        axes,
-        false,
-    )
+    let one = [(base.clone(), deldes)];
+    let meshing = Meshing::new(model_dir, latin1);
+    let mut out = trimmed_outputs_near(None, &mut None, file, meshing, &one, axes, false);
+    out.pop().expect("one state")
 }
 
-/// [`trimmed_outputs`], from `near`'s setup when given (`work` as in
-/// [`outputs_near`]); with `fast`, trimmed as
+/// A state to trim: its constraints and its design changes.
+pub(crate) type ToTrim<'a> = (RunConstraints, &'a [f64]);
+
+/// [`trimmed_outputs`] of each of the states `bases`, which have the same Mach
+/// number and reference point, on one setup of the file (T3601): `near`'s when
+/// given (`work` as in [`outputs_near`]); with `fast`, trimmed as
 /// [`crate::exec::exec_fast_with_setup`] does.
 #[allow(clippy::too_many_arguments)]
 fn trimmed_outputs_near(
-    near: Option<&Near>,
+    near: Option<&Near<'_>>,
     work: &mut Work,
     file: &volar_io::avl::AvlFile,
     meshing: Meshing<'_>,
-    base: &RunConstraints,
-    deldes: &[f64],
+    bases: &[ToTrim<'_>],
     axes: AxisOptions,
     fast: bool,
-) -> Result<Vec<f64>, String> {
-    let mesh = meshing.mesh(file)?;
-    let start = crate::exec::Session::new().start(base, file.control_names().len());
-    let (icon, conval, niter) = (&base.icon, &base.conval, crate::exec::TRIM_ITERATIONS);
+) -> Vec<Result<Vec<f64>, String>> {
+    use rayon::prelude::*;
+    let mesh = match meshing.mesh(file) {
+        Ok(m) => m,
+        Err(e) => return vec![Err(e); bases.len()],
+    };
+    let n_controls = file.control_names().len();
+    let starts: Vec<OperatingPoint> = (bases.iter())
+        .map(|(b, _)| crate::exec::Session::new().start(b, n_controls))
+        .collect();
+    let niter = crate::exec::TRIM_ITERATIONS;
     // A setup that can't be built is `exec`'s to refuse, in its own order.
-    let setup = near
-        .filter(|n| n.setup.serves(&start))
+    let shared = near
+        .filter(|n| starts.iter().all(|s| n.setup.serves(s)))
         .and_then(|n| n.setup(work.take(), file, &mesh).ok());
-    let t = match &setup {
-        Some(s) => {
-            let trim = if fast {
-                s.build_unit_velocities_blocked();
-                crate::exec::exec_fast_with_setup
-            } else {
-                crate::exec::exec_with_setup
-            };
-            trim(s, file, &mesh, icon, conval, &start, deldes, niter, axes)
-        }
-        None => crate::exec::exec(
-            file,
-            &mesh,
-            icon,
-            conval,
-            &start,
-            deldes,
-            niter,
-            axes,
-            base.xyz_ref,
-        ),
+    let fast = fast && shared.is_some();
+    // Several states without `near`'s: a setup of the file's own, `exec`'s.
+    let own = match (&shared, bases) {
+        (None, [(b, _), _, ..]) => Prepared::new(file, &mesh, b.mach, b.xyz_ref, b.xyz_ref).ok(),
+        _ => None,
+    };
+    if let Some(s) = shared.as_ref().filter(|_| fast) {
+        s.build_unit_velocities_blocked();
     }
-    .map_err(|e| e.to_string().trim_end().to_string());
-    *work = setup.map(|s| (mesh, s));
-    let t = t?;
+    let setup = shared.as_ref().or(own.as_ref());
+    let trim = |(b, deldes): &ToTrim<'_>, start: &OperatingPoint| {
+        let (icon, conval) = (&b.icon, &b.conval);
+        match setup {
+            Some(s) if s.serves(start) => {
+                let trim = if fast {
+                    crate::exec::exec_fast_with_setup
+                } else {
+                    crate::exec::exec_with_setup
+                };
+                trim(s, file, &mesh, icon, conval, start, deldes, niter, axes)
+            }
+            _ => {
+                let at = b.xyz_ref;
+                crate::exec::exec(file, &mesh, icon, conval, start, deldes, niter, axes, at)
+            }
+        }
+        .map_err(|e| e.to_string().trim_end().to_string())
+        .and_then(|t| trimmed_values(file, b, t, axes))
+    };
+    let out = (bases.par_iter().zip(&starts))
+        .map(|(b, start)| trim(b, start))
+        .collect();
+    *work = shared.map(|s| (mesh, s));
+    out
+}
+
+/// [`trimmed_columns`]' values of a trimmed state.
+fn trimmed_values(
+    file: &volar_io::avl::AvlFile,
+    base: &RunConstraints,
+    t: crate::exec::Trimmed,
+    axes: AxisOptions,
+) -> Result<Vec<f64>, String> {
     let refs = crate::exec::references(&file.header);
     let moments = crate::sweep::printed_moments(&t.point, &t.solution, refs, axes);
     let row = row_with_derivatives(&t.point, &Ok(t.solution), refs, axes);
@@ -747,6 +969,28 @@ pub fn trimmed_sensitivities(
     trimmed_with(file, meshing, base, deldes, paths, tol, axes, fast)
 }
 
+/// [`trimmed_sensitivities`] of each of these states, given by its constraints
+/// and its design changes, bit for bit as state by state (T3601): the setups
+/// are shared as [`sensitivities_at`] says.
+///
+/// # Errors
+/// As [`trimmed_sensitivities`].
+#[allow(clippy::too_many_arguments)]
+pub fn trimmed_sensitivities_at(
+    file: &volar_io::avl::AvlFile,
+    model_dir: &std::path::Path,
+    latin1: bool,
+    states: &[(RunConstraints, Vec<f64>)],
+    paths: &[(String, Option<f64>)],
+    tol: Option<f64>,
+    axes: AxisOptions,
+    fast: bool,
+) -> Result<Vec<Vec<TrimmedSensitivity>>, String> {
+    let meshing = Meshing::new(model_dir, latin1);
+    let states: Vec<ToTrim<'_>> = (states.iter()).map(|(b, d)| (b.clone(), &d[..])).collect();
+    trimmed_at(file, meshing, &[], &states, paths, tol, axes, fast)
+}
+
 /// [`trimmed_sensitivities`], meshed as `meshing` says.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn trimmed_with(
@@ -759,20 +1003,54 @@ pub(crate) fn trimmed_with(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<Vec<TrimmedSensitivity>, String> {
-    let state = (base.mach, base.xyz_ref);
-    let near = Near::new(file, meshing, state, paths.len(), fast);
-    let per_thread = per_thread(near.as_ref(), paths.len());
-    let eval = |f: &volar_io::avl::AvlFile, work: &mut Work| {
-        let mut base = base.clone();
-        follow(file, f, &mut base.mach, &mut base.xyz_ref, &mut base.cdref);
-        trimmed_outputs_near(near.as_ref(), work, f, meshing, &base, deldes, axes, fast)
-    };
-    let d = match tol {
-        Some(tol) => estimated_differences(file, paths, tol, per_thread, &eval)?,
-        None => differences(file, paths, per_thread, &eval)?,
-    };
-    Ok(d.into_iter()
-        .map(|d| TrimmedSensitivity {
+    let one = [(base.clone(), deldes)];
+    let mut at = trimmed_at(file, meshing, &[], &one, paths, tol, axes, fast)?;
+    Ok(at.pop().expect("one state"))
+}
+
+/// [`trimmed_sensitivities_at`], meshed as `meshing` says, from the setups
+/// `lent` where one serves.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn trimmed_at(
+    file: &volar_io::avl::AvlFile,
+    meshing: Meshing<'_>,
+    lent: Lent<'_>,
+    states: &[ToTrim<'_>],
+    paths: &[(String, Option<f64>)],
+    tol: Option<f64>,
+    axes: AxisOptions,
+    fast: bool,
+) -> Result<Vec<Vec<TrimmedSensitivity>>, String> {
+    let mut out: Vec<Vec<TrimmedSensitivity>> = states.iter().map(|_| Vec::new()).collect();
+    let flights: Vec<_> = states.iter().map(|(b, _)| (b.mach, b.xyz_ref)).collect();
+    for set in alike(&flights) {
+        let (mut own, model) = (None, (file, meshing));
+        let near = Near::new(lent, &mut own, model, flights[set[0]], paths.len(), fast);
+        let per_thread = per_thread(near.as_ref(), paths.len());
+        let eval = |f: &volar_io::avl::AvlFile, work: &mut Work, some: &[usize]| {
+            let moved: Vec<ToTrim<'_>> = (some.iter())
+                .map(|&k| {
+                    let (mut b, deldes) = states[set[k]].clone();
+                    follow(file, f, &mut b.mach, &mut b.xyz_ref, &mut b.cdref);
+                    (b, deldes)
+                })
+                .collect();
+            trimmed_outputs_near(near.as_ref(), work, f, meshing, &moved, axes, fast)
+        };
+        let d = match tol {
+            Some(tol) => estimated_differences(file, paths, tol, set.len(), per_thread, &eval)?,
+            None => differences(file, paths, set.len(), per_thread, &eval)?,
+        };
+        for (&k, state) in set.iter().zip(by_state(d, set.len())) {
+            out[k] = state;
+        }
+    }
+    Ok(out)
+}
+
+impl From<Differences> for TrimmedSensitivity {
+    fn from(d: Differences) -> Self {
+        Self {
             path: d.path,
             value: d.value,
             step: d.step,
@@ -780,6 +1058,6 @@ pub(crate) fn trimmed_with(
             error: d.error,
             relative_error: d.relative_error,
             halvings: d.halvings,
-        })
-        .collect())
+        }
+    }
 }

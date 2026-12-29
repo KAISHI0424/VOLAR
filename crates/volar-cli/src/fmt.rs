@@ -53,10 +53,15 @@ pub fn backup_path(path: &Path) -> PathBuf {
 /// change.
 pub fn run(path: &Path, mode: Mode, quiet: bool) -> ExitCode {
     let name = path.display().to_string();
-    let bytes = match std::fs::read(path) {
+    // T3589: `-` is standard input, which has no file to rewrite.
+    if mode == Mode::Write && crate::input::is_stdin(path) {
+        volar_cli::tell_line!("volar fmt: --write needs a file, not standard input (-)");
+        return ExitCode::from(2);
+    }
+    let bytes = match crate::input::read(path) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("volar fmt: can't read {name}: {e}");
+            volar_cli::tell_line!("volar fmt: can't read {name}: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -79,13 +84,13 @@ pub fn run(path: &Path, mode: Mode, quiet: bool) -> ExitCode {
     let out = match formatted(&file, latin1) {
         Ok(out) => out,
         Err(e) => {
-            eprintln!("volar fmt: can't write {name} in VOLAR's layout: {e}");
+            volar_cli::tell_line!("volar fmt: can't write {name} in VOLAR's layout: {e}");
             return ExitCode::FAILURE;
         }
     };
     match mode {
         Mode::Print => {
-            let mut stdout = std::io::stdout().lock();
+            let mut stdout = volar_cli::output::out();
             if stdout
                 .write_all(&out)
                 .and_then(|()| stdout.flush())
@@ -97,7 +102,7 @@ pub fn run(path: &Path, mode: Mode, quiet: bool) -> ExitCode {
         }
         Mode::Check if out == bytes => ExitCode::SUCCESS,
         Mode::Check => {
-            eprintln!("volar fmt: {name} would change");
+            volar_cli::tell_line!("volar fmt: {name} would change");
             ExitCode::FAILURE
         }
         Mode::Write if out == bytes => ExitCode::SUCCESS,
@@ -110,23 +115,29 @@ pub fn run(path: &Path, mode: Mode, quiet: bool) -> ExitCode {
 fn write_in_place(path: &Path, name: &str, old: &[u8], new: &[u8]) -> ExitCode {
     let bak = backup_path(path);
     let bak_name = bak.display().to_string();
-    let saved = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&bak)
-        .and_then(|mut f| f.write_all(old).and_then(|()| f.sync_all()));
+    // Windows writes a file through to the disk only for who may write it.
+    let on_disk = || {
+        let file = std::fs::OpenOptions::new().write(true).open(&bak)?;
+        file.sync_all()
+    };
+    let saved = volar_cli::output::write_file(&bak, old, false).and_then(|()| on_disk());
     if let Err(e) = saved {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
-            eprintln!("volar fmt: {bak_name} exists; move it away to rewrite {name}");
+            volar_cli::tell_line!("volar fmt: {bak_name} exists; move it away to rewrite {name}");
         } else {
-            eprintln!("volar fmt: can't save {bak_name}: {e}");
+            volar_cli::tell_line!("volar fmt: can't save {bak_name}: {e}");
         }
         return ExitCode::FAILURE;
     }
-    if let Err(e) = std::fs::write(path, new) {
-        eprintln!("volar fmt: can't write {name}: {e} (the original is in {bak_name})");
+    if let Err(e) = volar_cli::output::write_file(path, new, true) {
+        // T3593: the original goes back, which needs no room.
+        let original = match std::fs::rename(&bak, path) {
+            Ok(()) => "it is as it was".to_string(),
+            Err(_) => format!("the original is in {bak_name}"),
+        };
+        volar_cli::tell_line!("volar fmt: can't write {name}: {e} ({original})");
         return ExitCode::FAILURE;
     }
-    eprintln!("volar fmt: rewrote {name} (the original is in {bak_name})");
+    volar_cli::tell_line!("volar fmt: rewrote {name} (the original is in {bak_name})");
     ExitCode::SUCCESS
 }

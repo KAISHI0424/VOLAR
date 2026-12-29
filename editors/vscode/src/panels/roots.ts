@@ -10,6 +10,7 @@ import { saveEigenvalues, type SavedEigenvalues } from "./eigenvalue-file";
 import type { AnimationWanted, ModesCase } from "./geometry";
 import { PlotPanel, beside, fileName, type PlotPlace } from "./plot";
 import { casesApart } from "./ran-files";
+import { saveFile } from "../save-file";
 import { movedRoots, type Move } from "./results-tables";
 
 export const SHOW_ROOTS_COMMAND = "volar.showRootLocus";
@@ -267,8 +268,7 @@ export class RootsPanel extends PlotPanel {
         title: "Save the curves of the root locus as CSV",
       }));
     this.csvTarget = undefined;
-    if (target !== undefined) {
-      await vscode.workspace.fs.writeFile(target, Buffer.from(text, "utf8"));
+    if (target !== undefined && (await saveFile(target, text))) {
       this.tabled.fire(target);
     }
   }

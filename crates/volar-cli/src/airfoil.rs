@@ -20,7 +20,7 @@ pub fn run(
     force: bool,
 ) -> ExitCode {
     let fail = |message: String| {
-        eprintln!("volar airfoil: {message}");
+        volar_cli::tell_line!("volar airfoil: {message}");
         ExitCode::FAILURE
     };
     let naca = match Naca::parse(designation).and_then(|s| match thickness {
@@ -37,7 +37,7 @@ pub fn run(
     };
     let text = naca.file_text(n, te);
     let Some(out) = output else {
-        return match std::io::stdout().lock().write_all(text.as_bytes()) {
+        return match volar_cli::output::out().write_all(text.as_bytes()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(_) => ExitCode::FAILURE,
         };
@@ -46,10 +46,10 @@ pub fn run(
     if !force && std::fs::symlink_metadata(out).is_ok() {
         return fail(format!("{name} exists; add --force to replace it"));
     }
-    if let Err(e) = std::fs::write(out, &text) {
+    if let Err(e) = volar_cli::output::write_file(out, &text, true) {
         return fail(format!("can't write {name}: {e}"));
     }
-    eprintln!(
+    volar_cli::tell_line!(
         "volar airfoil: wrote {name}: {}, {} points",
         naca.name(),
         2 * n - 1

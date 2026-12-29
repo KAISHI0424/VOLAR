@@ -22,7 +22,7 @@ pub fn run(path: &Path, dir: &Path, force: bool) -> ExitCode {
     match write(path, dir, force) {
         Ok(w) => {
             let count = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-            eprintln!(
+            crate::tell_line!(
                 "volar sweep: {} for {} in {}",
                 count(w.models, "model"),
                 count(w.points.len(), "point"),
@@ -31,7 +31,7 @@ pub fn run(path: &Path, dir: &Path, force: bool) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(message) => {
-            eprintln!("volar sweep: {message}");
+            crate::tell_line!("volar sweep: {message}");
             ExitCode::FAILURE
         }
     }
@@ -125,7 +125,7 @@ pub fn write(path: &Path, dir: &Path, force: bool) -> Result<Written, WriteError
     for (p, bytes) in &changed {
         let parent = p.parent().unwrap_or(dir);
         std::fs::create_dir_all(parent)
-            .and_then(|()| std::fs::write(p, bytes))
+            .and_then(|()| crate::output::write_file(p, bytes, true))
             .map_err(|e| WriteError::System(p.clone(), e.to_string()))?;
     }
     Ok(Written {

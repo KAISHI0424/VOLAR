@@ -12,6 +12,16 @@ Every `volar` subcommand ends with one of three exit codes:
 and exit with 0; `volar` with no command prints the help on standard error
 and exits with 2.
 
+## Output that is not read, or can't be written
+
+When the program that reads a command's output ends first
+(`volar grid wing.avl --vary alpha=0:8:9 | head -3`), the rest of the output
+is dropped without a message, and the exit code is the one the command has for
+its work. Output that can't be written, such as to a full disk, is an error on
+standard error, `volar: can't write the output: ...`, and exit code 1. The
+same holds for a file that an option writes, whose name the message has; a
+part of it that was written is removed, so that it can't pass for the whole.
+
 ## Every case
 
 Each row below is run by a test (`crates/volar-cli/tests/exit_codes.rs`),

@@ -84,6 +84,12 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
     }
 }
 
+/// Why a file of a menu's command stops the replay (T3593), as it ends AVL:
+/// the file and the error.
+fn not_whole(why: &str) -> String {
+    format!("can't write {why} (AVL ends there with an error too)")
+}
+
 /// T3211: why the keystroke file or log `name` is refused.
 fn utf16_message(name: &str) -> String {
     format!("{name} is {}", volar_io::text::UTF16_TEXT)
@@ -135,11 +141,11 @@ pub fn run(
     (json, start_up, progress): (bool, bool, bool),
 ) -> ExitCode {
     let fail = |msg: String| {
-        eprintln!("volar replay: {msg}");
+        volar_cli::tell_line!("volar replay: {msg}");
         ExitCode::FAILURE
     };
     if crate::input::is_stdin(path) {
-        eprintln!(
+        volar_cli::tell_line!(
             "volar replay: FILE.avl can't be standard input (-): the replay reads the .run \
              and .mass files beside it; give the keystrokes as - instead"
         );
@@ -239,9 +245,14 @@ pub fn run(
         return fail(format!("can't make {}: {e}", d.display()));
     }
     let mut files = RunFiles {
+        misread: Vec::new(),
         dir: files_dir.clone(),
         default_name: format!("{fildef}.run"),
     };
+    if let RunFile::Read { report, .. } = &case.run {
+        let run = volar_io::case::companion_path(path, "run");
+        files.keep_misread(run, false, volar_aero::oper::misread_lines(report));
+    }
     let mut avl = case.avl.clone();
     // T1544: MSHO's text, from the configuration as loaded.
     let mut msho = match case.mass.as_ref() {
@@ -273,11 +284,11 @@ pub fn run(
     let mut lines = both.map(|(k, (as_text, as_bytes))| {
         at.set(k + 1);
         if progress && let Some(n) = told.next_of(k + 1, count, "commands") {
-            eprintln!("volar replay: {n}");
+            volar_cli::tell_line!("volar replay: {n}");
         }
         if of_bytes.get() { as_bytes } else { as_text }
     });
-    let mut stdout = std::io::stdout().lock();
+    let mut stdout = volar_cli::output::out();
     let mut stop: Option<(String, u8)> = None;
     // The text of each top-level command before `quit` (empty for a blank
     // line), for `--check`.
@@ -288,7 +299,7 @@ pub fn run(
             Ok(text) => Some(text),
             Err(why) => {
                 drop(stdout);
-                eprintln!(
+                volar_cli::tell_line!(
                     "volar replay: {name}: AVL's start-up text is not printed by VOLAR here: {why}"
                 );
                 return ExitCode::from(2);
@@ -651,6 +662,7 @@ pub fn run(
                     };
                     let why = match &e {
                         OperStop::InputEnded => ENDED.to_string(),
+                        OperStop::WriteFailed(why) => not_whole(why),
                         e => format!("{e:?}"),
                     };
                     stop = Some(stop_message(&keys_name, "OPER", unsupported, why));
@@ -695,6 +707,7 @@ pub fn run(
                     };
                     let why = match &e {
                         ModeStop::InputEnded => ENDED.to_string(),
+                        ModeStop::WriteFailed(why) => not_whole(why),
                         e => format!("{e:?}"),
                     };
                     stop = Some(stop_message(&keys_name, "MODE", unsupported, why));
@@ -736,7 +749,7 @@ pub fn run(
     drop(stdout);
     if keys_marked {
         // T3211: AVL has no command that starts with the mark.
-        eprintln!(
+        volar_cli::tell_line!(
             "volar replay: note: {keys_name} starts with a UTF-8 byte order mark, which AVL reads \
              as part of the first command; save it without one"
         );
@@ -747,9 +760,29 @@ pub fn run(
         } else {
             format!(" (the first of {n} such lines)")
         };
-        eprintln!(
+        volar_cli::tell_line!(
             "volar replay: note: {keys_name}: line {k}: the main menu has no command {line:?}{all}; \
              a blank line too many leaves OPER or MODE early"
+        );
+    }
+    // T3575, T3580: AVL writes and reads such a file without a word.
+    for file in &files.misread {
+        let lines = &file.lines;
+        let (first, what) = &lines[0];
+        let rest = volar_io::run::read::listed(lines[1..].iter().map(|(n, _)| n.to_string()));
+        let rest = match lines.len() {
+            1 => String::new(),
+            2 => format!(" (and line {rest})"),
+            _ => format!(" (and lines {rest})"),
+        };
+        volar_cli::tell_line!(
+            "volar replay: note: {}{}: line {first}: {what}{rest}",
+            file.path.display(),
+            if file.saved {
+                " does not read back as it was saved"
+            } else {
+                ""
+            }
         );
     }
     if let (None, Some(log_path)) = (&stop, check) {
@@ -767,7 +800,7 @@ pub fn run(
             volar_cli::logcheck::check_log_from_start(log, start_up.as_deref(), &segments, rules);
         if json {
             let v = volar_cli::logcheck::verdict_json(segments.len(), rules, &verdict);
-            let mut out = std::io::stdout().lock();
+            let mut out = volar_cli::output::out();
             if writeln!(out, "{v}").and_then(|()| out.flush()).is_err() {
                 return ExitCode::FAILURE;
             }
@@ -788,7 +821,7 @@ pub fn run(
                 } else {
                     String::new()
                 };
-                eprintln!(
+                volar_cli::tell_line!(
                     "volar replay: --check {log_name}: the text matches AVL's log ({} top-level \
                      command{}{apart})",
                     segments.len(),
@@ -805,7 +838,7 @@ pub fn run(
     }
     match stop {
         Some((msg, code)) => {
-            eprintln!("volar replay: {msg}");
+            volar_cli::tell_line!("volar replay: {msg}");
             ExitCode::from(code)
         }
         None if flushed => ExitCode::SUCCESS,

@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use volar_dyn::eigen::{Complex, Eigenvalue, Mode, eig_file};
-use volar_dyn::modemenu::{EigFiles, EigFolder, EigSave, ModeSession, NameMissing, save_command};
+use volar_dyn::modemenu::{EigFiles, EigFolder, EigSave, ModeSession, ModeStop, save_command};
 use volar_dyn::sysmat::NSYS;
 
 /// Files in memory; a name starting with `bad/` cannot be written.
@@ -42,7 +42,7 @@ fn w(
     files: &mut Memory,
     nrun: usize,
     input: &[&str],
-) -> (String, Result<(), NameMissing>) {
+) -> (String, Result<(), ModeStop>) {
     let mut save = EigSave {
         title: "Test title",
         files,
@@ -189,11 +189,11 @@ fn run_cases_and_missing_input() {
         (text.as_str(), r),
         (
             " Enter eigenvalue save filename: three.eig\n",
-            Err(NameMissing)
+            Err(ModeStop::InputEnded)
         )
     );
     let (text, r) = w(&mut s, &mut files, 4, &[""]);
-    assert_eq!(r, Err(NameMissing));
+    assert_eq!(r, Err(ModeStop::InputEnded));
     assert!(
         text.ends_with(" File  three.eig  exists.  Overwrite?  Y\n"),
         "{text}"

@@ -45,6 +45,7 @@ fn replay_case(sample: &str, case: Case, mesh: Mesh, keys: &str, dir: PathBuf) -
     let units = UnitNames::default();
     let mut options = OperOptions::new(&case.avl);
     let mut files = RunFiles {
+        misread: Vec::new(),
         dir,
         default_name: format!("{sample}.run"),
     };

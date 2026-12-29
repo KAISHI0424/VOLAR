@@ -7,7 +7,7 @@
 //! can't cost the run file.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use volar_testdata::{doc_text, runs_dir, workspace_root};
@@ -70,9 +70,9 @@ fn contents(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     all
 }
 
-#[test]
-fn every_row_does_what_it_says() {
-    let dir = std::env::temp_dir().join(format!("volar-existing-{}", volar_testdata::test_id()));
+/// A folder with what the table's rows read.
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("volar-{name}-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("models")).unwrap();
     for f in ["vanilla.avl", "vanilla.run", "sd7037.dat"] {
@@ -96,7 +96,12 @@ fn every_row_does_what_it_says() {
     let sweep = "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"alpha\"\n\
                  values = [0, 2]\n\n[output]\ncolumns = [\"CL\"]\n";
     std::fs::write(dir.join("plane.sweep.toml"), sweep).unwrap();
+    dir
+}
 
+#[test]
+fn every_row_does_what_it_says() {
+    let dir = folder("existing");
     let rows = rows();
     let (mut replaced_rows, mut refused_rows) = (0, 0);
     for (args, name, replaced) in &rows {
@@ -137,6 +142,95 @@ fn every_row_does_what_it_says() {
         );
     }
     assert_eq!((replaced_rows, refused_rows), (1, 36));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3584: `-` as the value of every option that writes (the table's, which
+/// has them all) is refused before the command does anything, and the message
+/// names the option; `./-` and `./-/` name a file and a folder.
+#[test]
+fn a_dash_is_not_a_file_to_write() {
+    let dir = std::env::temp_dir().join(format!("volar-dash-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.run", "plane.mass"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let before = contents(&dir);
+    let mut options = BTreeSet::new();
+    for (args, _, _) in rows() {
+        let line = args.join(" ");
+        let at = args.iter().rposition(|w| w.starts_with('-')).unwrap();
+        let long = if args[at] == "-o" {
+            "--output"
+        } else {
+            &args[at]
+        };
+        let joined = if args[at] == "-o" {
+            "-o-".to_string()
+        } else {
+            format!("{long}=-")
+        };
+        let mut apart = args.clone();
+        apart[at + 1] = "-".to_string();
+        let mut together = args.clone();
+        together.splice(at..at + 2, [joined]);
+        for dash in [apart, together] {
+            let out = volar(&dir, &dash);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.code(), Some(2), "{line}: {err}");
+            let start = format!("error: invalid value '-' for '{long} <");
+            assert!(err.starts_with(&start), "{line}: {err}");
+            let why =
+                ">': this option writes a file, never standard output (./- is a file named -)\n";
+            assert!(err.contains(why), "{line}: {err}");
+            assert!(out.stdout.is_empty(), "{line}");
+        }
+        options.insert((args[0].clone(), long.to_string()));
+    }
+    assert_eq!(options.len(), 34);
+    assert!(contents(&dir) == before, "a refused run wrote a file");
+
+    let words = |l: &str| l.split(' ').map(str::to_string).collect::<Vec<_>>();
+    let printed = volar(&dir, &words("solve plane.avl"));
+    let written = volar(&dir, &words("solve plane.avl -o ./-"));
+    assert_eq!(written.status.code(), Some(0));
+    assert_eq!(std::fs::read(dir.join("-")).unwrap(), printed.stdout);
+    std::fs::remove_file(dir.join("-")).unwrap();
+    let cases = volar(&dir, &words("solve plane.avl --mrf ./-/"));
+    assert_eq!(cases.status.code(), Some(0));
+    assert!(dir.join("-").join("ft-1.txt").is_file());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3592: with no room for a byte (a limit on the size of a file, which Linux
+/// answers as a full disk is), every row's command names its file, ends with
+/// exit code 1, and leaves nothing behind that could pass for its output.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_cannot_be_written_leaves_no_part_of_it() {
+    let dir = folder("full-disk");
+    for (args, name, _) in rows() {
+        let line = args.join(" ");
+        let before = contents(&dir);
+        let out = std::process::Command::new("sh")
+            .current_dir(&dir)
+            .args(["-c", "trap '' XFSZ; ulimit -f 0; exec \"$0\" \"$@\""])
+            .arg(env!("CARGO_BIN_EXE_volar"))
+            .args(&args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{line}: {err}");
+        // The first of its files (the row may name a later one of its folder).
+        let given = args.iter().find(|w| name.starts_with(*w)).unwrap();
+        let why = err.split("can't write ").nth(1).unwrap_or_default();
+        assert!(why.starts_with(given.as_str()), "{line}: {err}");
+        assert!(why.contains(": File too large"), "{line}: {err}");
+        assert!(contents(&dir) == before, "{line}: a part is left");
+        // A later row may read this one's file.
+        assert_eq!(volar(&dir, &args).status.code(), Some(0), "{line}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

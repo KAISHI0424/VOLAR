@@ -95,6 +95,7 @@ fn replay(
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut files = RunFiles {
+        misread: Vec::new(),
         dir: dir.clone(),
         default_name: format!("{file}.run"),
     };

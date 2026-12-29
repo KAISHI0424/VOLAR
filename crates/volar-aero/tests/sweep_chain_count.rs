@@ -70,6 +70,26 @@ fn a_chained_sweep_assembles_once() {
     // Two Mach numbers: a chain of the 4 fin positions for each.
     assert_eq!(count("0.2, 0.3", false), 2);
     assert_eq!(count("0.2, 0.3", true), 2);
+    // T3585: the wing is two fifths of the lattice: exact, with up to 16 states
+    // to a geometry, it has setups of its own; with more, or fast, a chain.
+    let wings = |states: i32, fast: bool| {
+        let alphas: Vec<String> = (0..states).map(|k| format!("{}", k - 8)).collect();
+        let s = parse_sweep(&format!(
+            "[sweep]\nmodel = \"b737.avl\"\n[[parameter]]\npath = \"Wing.scale_x\"\n\
+             values = [1, 1.05, 1.1]\n[[parameter]]\npath = \"alpha\"\nvalues = [{}]\n",
+            alphas.join(", ")
+        ))
+        .unwrap();
+        let before = full_assemblies();
+        let csv = run(&s, fast);
+        assert!(csv.lines().skip(1).all(|r| r.ends_with(',')), "{csv}");
+        full_assemblies() - before
+    };
+    assert_eq!(
+        [wings(1, false), wings(16, false), wings(17, false)],
+        [3, 3, 1]
+    );
+    assert_eq!([wings(1, true), wings(16, true)], [1, 1]);
     // A Mach number for each fin position: nothing to chain.
     let zip = parse_sweep(&format!(
         "[sweep]\nmodel = \"b737.avl\"\nsampling = \"zip\"\n[[parameter]]\npath = \"Fin.translate_x\"\n\

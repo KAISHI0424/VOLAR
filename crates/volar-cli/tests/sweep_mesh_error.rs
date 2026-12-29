@@ -211,3 +211,65 @@ fn a_mesh_that_cant_be_doubled_is_named() {
             .all(String::is_empty)
     );
 }
+
+/// T3582: the points of a setup get their mesh errors in one pass, more of
+/// them than are solved at once here, of several geometries and Mach numbers
+/// and with ones that fail between them: each row is the one of a sweep of
+/// that point alone, byte for byte.
+#[test]
+fn every_row_is_its_points_own() {
+    let d = scratch("rows");
+    copy_runs(&d);
+    let run = |name: &str, scale: &[&str], mach: &[&str], cl: &[&str]| -> Vec<String> {
+        let file = format!("{name}.toml");
+        let value = |path: &str, v: &[&str]| {
+            format!(
+                "[[parameter]]\npath = \"{path}\"\nvalues = [{}]\n\n",
+                v.join(", ")
+            )
+        };
+        std::fs::write(
+            d.join(&file),
+            format!(
+                "[sweep]\nmodel = \"plane.avl\"\nsampling = \"factorial\"\n\n{}{}{}[output]\n\
+                 columns = [\"CL\", \"CDind_mesh_error\", \"CL_mesh_error\", \"Cma\"]\n",
+                value("WING.scale_x", scale),
+                value("Mach", mach),
+                value("CL", cl)
+            ),
+        )
+        .unwrap();
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&d)
+            .args(["sweep", &file, "-q"])
+            .output()
+            .unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            text.starts_with("WING.scale_x,Mach,target(CL),CL,"),
+            "{text}"
+        );
+        text.lines().skip(1).map(str::to_string).collect()
+    };
+    let scale = ["0.9", "1.0", "1.1"];
+    let mach = ["0.0", "0.4", "1.2"];
+    let cl: Vec<String> = (0..20)
+        .map(|k| format!("{:.1}", f64::from(k) * 0.1))
+        .collect();
+    let mut cl: Vec<&str> = cl.iter().map(String::as_str).collect();
+    cl.insert(3, "1e9");
+    let all = run("all", &scale, &mach, &cl);
+    assert_eq!(all.len(), 9 * cl.len());
+    let failed = |row: &String| row.ends_with(",\"\"") || !row.ends_with(',');
+    // Mach 1.2 has no setup.
+    assert!(all.iter().filter(|r| failed(r)).count() >= 3 * cl.len());
+    assert!(all.iter().filter(|r| !failed(r)).count() >= 6 * 20);
+    for (k, row) in all.iter().enumerate().step_by(5) {
+        let (s, rest) = (k / (3 * cl.len()), k % (3 * cl.len()));
+        let (m, c) = (rest / cl.len(), rest % cl.len());
+        let one = run("one", &scale[s..=s], &mach[m..=m], &cl[c..=c]);
+        assert_eq!(one, std::slice::from_ref(row), "{k}");
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}

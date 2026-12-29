@@ -26,7 +26,7 @@ pub fn words(forces: ForceOptions) -> Vec<&'static str> {
 pub fn note(command: &str, forces: ForceOptions) {
     let words = words(forces);
     if !words.is_empty() {
-        eprintln!("{command}: note: with {}", words.join(", "));
+        crate::tell_line!("{command}: note: with {}", words.join(", "));
     }
 }
 
