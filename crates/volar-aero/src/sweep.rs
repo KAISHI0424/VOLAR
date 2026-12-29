@@ -1489,7 +1489,7 @@ fn models_csv(
             if !sweep.sensitivities.is_empty() && groups.len() > 1 {
                 // T3604.
                 let n = volar_geom::mesh::Mesh::from_avl(file, model_dir, latin1);
-                batch = with_sides(n.map_or(0, |m| m.vortices.len()), batch);
+                batch = with_sides(n.map_or(0, |m| m.vortices.len()), false, batch);
             }
             let mut solved: Vec<Solved> = Vec::with_capacity(groups.len());
             let mut n_done = 0;
@@ -1813,9 +1813,11 @@ const SIDES_MEMORY: u64 = 4 << 30;
 /// How many geometries of `n` vortices a sweep with sensitivity columns
 /// solves side by side (T3604): one for each of the `threads`, as many as
 /// [`SIDES_MEMORY`] holds. Each has the setup of its points and one of a side
-/// in work, 64 bytes per pair of vortices each (b737: 145 MB).
-fn with_sides(n: usize, threads: usize) -> usize {
-    let one = 2 * 64 * (n as u64).pow(2);
+/// in work, 64 bytes per pair of vortices each (b737: 145 MB), and for mesh
+/// errors (`doubled`) the doubled mesh's, half as much for each pair of its
+/// four times as many vortices (b737: 1.2 GB).
+fn with_sides(n: usize, doubled: bool, threads: usize) -> usize {
+    let one = (2 * 64 + if doubled { 16 * 32 } else { 0 }) * (n as u64).pow(2);
     let most = usize::try_from(SIDES_MEMORY / one.max(1)).unwrap_or(usize::MAX);
     threads.min(most).max(1)
 }
@@ -3005,6 +3007,12 @@ fn trimmed_csv(
     };
     let total = rows.len();
     let batch = rayon::current_num_threads().max(1);
+    // T3607: how many geometries at a time, each with its setups.
+    let places = if sens_paths.is_empty() {
+        batch
+    } else {
+        with_sides(mesh.vortices.len(), !mesh_errors.is_empty(), batch)
+    };
     // T3582, T3601: more rows at a time where they share the doubled mesh's
     // pass or the setups of the sensitivities' sides.
     let at_once = batch
@@ -3039,23 +3047,37 @@ fn trimmed_csv(
     // With fewer moves than full setups the geometries are better solved
     // apart. A small lattice needs a move for each thread, too.
     let large = mesh.vortices.len() >= CHAIN_ALONE_MIN;
-    let threads = if large { 1 } else { batch };
+    let threads = match (large, sens_paths.is_empty()) {
+        (true, true) => 1,
+        // T3607: a chain for each thread, too, as the sides' solves leave
+        // threads idle.
+        (true, false) => places,
+        (false, _) => batch,
+    };
     let chained = links >= 2 * threads * chains.len();
     if chained {
         let shared: Vec<Shared<'_>> = groups.par_iter().map(|(_, m)| share(m)).collect();
         // The rows of `links`, each geometry's setup moved from the previous
         // one's; `after` sees them geometry by geometry.
-        let chain = |key: &[u64; 4],
-                     links: &[(usize, Vec<usize>)],
-                     after: &mut dyn FnMut(Vec<(usize, Trimmed)>)| {
-            let mut last: Option<(&volar_geom::mesh::Mesh, crate::Prepared)> = None;
-            let mut last_doubled = None;
+        // What the next geometry's setups are moved from: the last one's
+        // number and setup, and the doubled mesh's.
+        type Before = (
+            Option<(usize, crate::Prepared)>,
+            Option<crate::convergence::Doubled>,
+        );
+        let follow = |key: &[u64; 4],
+                      links: &[(usize, Vec<usize>)],
+                      (last, last_doubled): &mut Before,
+                      after: &mut dyn FnMut(Vec<(usize, Trimmed)>)| {
             for (g, here) in links {
                 let s = &shared[*g];
                 let setup: Option<Setup> = s.mesh.as_ref().ok().map(|mesh| {
                     let (c, _) = row_case(here[0]);
                     let made = match last.take() {
-                        Some((old, p)) => p.into_moved(old, &s.edited, mesh),
+                        Some((old, p)) => {
+                            let old = shared[old].mesh.as_ref().expect("it had a setup");
+                            p.into_moved(old, &s.edited, mesh)
+                        }
                         None => crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref),
                     };
                     let finer = doubled(last_doubled.take(), &s.edited, &c);
@@ -3064,11 +3086,16 @@ fn trimmed_csv(
                 for some in here.chunks(at_once) {
                     after(solve_rows(s, setup.as_ref(), some));
                 }
-                if let (Ok(mesh), Some((_, made, finer))) = (&s.mesh, setup) {
-                    last = made.ok().map(|p| (mesh.as_ref(), p));
-                    last_doubled = finer.and_then(Result::ok);
+                if let Some((_, made, finer)) = setup {
+                    *last = made.ok().map(|p| (*g, p));
+                    *last_doubled = finer.and_then(Result::ok);
                 }
             }
+        };
+        let chain = |key: &[u64; 4],
+                     links: &[(usize, Vec<usize>)],
+                     after: &mut dyn FnMut(Vec<(usize, Trimmed)>)| {
+            follow(key, links, &mut (None, None), after);
         };
         for (key, links) in &chains {
             let mut keep = |rows: Vec<(usize, Trimmed)>| {
@@ -3080,6 +3107,23 @@ fn trimmed_csv(
             };
             if threads == 1 {
                 chain(key, links, &mut keep);
+                continue;
+            }
+            if !sens_paths.is_empty() {
+                // T3607: each place moves its own setup and the progress is
+                // told after a geometry of each, as T3605 does.
+                let mut before: Vec<Before> = (0..threads).map(|_| (None, None)).collect();
+                for some in links.chunks(threads) {
+                    let parts: Vec<Vec<(usize, Trimmed)>> = (some.par_iter().zip(&mut before))
+                        .map(|(link, before)| {
+                            let mut rows = Vec::new();
+                            let one = std::slice::from_ref(link);
+                            follow(key, one, before, &mut |r| rows.extend(r));
+                            rows
+                        })
+                        .collect();
+                    keep(parts.into_iter().flatten().collect());
+                }
                 continue;
             }
             // A small lattice's setup leaves threads idle: a chain for each,
@@ -3102,7 +3146,7 @@ fn trimmed_csv(
     // Otherwise the geometries a thread's worth at a time, their rows in
     // parallel.
     let apart = if chained { &groups[..0] } else { &groups[..] };
-    for chunk in apart.chunks(batch) {
+    for chunk in apart.chunks(places) {
         let shared: Vec<Shared<'_>> = chunk
             .par_iter()
             .map(|(_, m)| {
@@ -5206,24 +5250,28 @@ mod tests {
 
     #[test]
     fn geometries_with_sides_need_threads_and_memory() {
-        for (n, threads, count) in [
-            (1505, 4, 4),
-            (1505, 64, 14),
-            (3000, 64, 3),
-            (4016, 64, 2),
-            (4016, 1, 1),
-            (4096, 64, 2),
-            (4097, 64, 1),
-            (6020, 64, 1),
-            (100_000, 64, 1),
-            (100, 64, 64),
-            (0, 3, 3),
-            (100, 0, 1),
+        for (n, doubled, threads, count) in [
+            (1505, false, 4, 4),
+            (1505, false, 64, 14),
+            (3000, false, 64, 3),
+            (4016, false, 64, 2),
+            (4016, false, 1, 1),
+            (4096, false, 64, 2),
+            (4097, false, 64, 1),
+            (6020, false, 64, 1),
+            (100_000, false, 64, 1),
+            (100, false, 64, 64),
+            (0, false, 3, 3),
+            (100, false, 0, 1),
+            (1505, true, 4, 2),
+            (1505, true, 1, 1),
+            (2600, true, 64, 1),
+            (300, true, 64, 64),
         ] {
             assert_eq!(
-                with_sides(n, threads),
+                with_sides(n, doubled, threads),
                 count,
-                "{n} vortices, {threads} threads"
+                "{n} vortices, {doubled}, {threads} threads"
             );
         }
     }

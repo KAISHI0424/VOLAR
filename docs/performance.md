@@ -129,7 +129,10 @@ What the table shows:
   4.3 GB, 14 s and 8.4 GB before; b737's own fit all. Each place among them moves the
   setup of the geometry it solved last (T3605): 12 angles of the tail with one
   path 2.3 s instead of 2.9 s, with `--fast` 1.8 s instead of 2.4 s; 12 wing
-  chords 3.1 s instead of 3.6 s, 2.6 s instead of 3.0 s.
+  chords 3.1 s instead of 3.6 s, 2.6 s instead of 3.0 s. Geometries that trim
+  are taken the same way since T3607: 12 tail angles 3.0 s instead of 4.1 s,
+  1.9 s instead of 3.3 s with `--fast`; 12 wing chords with three paths 7.1 s
+  instead of 7.9 s, 3.7 s instead of 5.2 s.
 - **An exact state** (T3040, 2026-12-25): `velsum` sums the velocities of the
   state's circulation and its slopes (seven and one per control and design
   variable) eight at a time too, in AVL's order: 45 ms before and 15 ms

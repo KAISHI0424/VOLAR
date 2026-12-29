@@ -10,7 +10,7 @@ use volar_aero::geomsens::{
     estimated_sensitivities, estimated_sensitivities_at, sensitivities, sensitivities_at,
     trimmed_sensitivities, trimmed_sensitivities_at,
 };
-use volar_aero::sweep::run_sweep_file;
+use volar_aero::sweep::{run_sweep_file, run_sweep_file_with};
 use volar_testdata::{runs_dir, test_id};
 
 fn bits(d: &Result<[f64; volar_aero::geomsens::COLUMNS], String>) -> Result<Vec<u64>, String> {
@@ -186,6 +186,7 @@ fn the_states_of_a_geometry_share_its_setups() {
     }
     assert_eq!(count(alphas, "\"STAB.angle\""), (1, 8));
     trimmed_states_share_them_too(&dir);
+    trimmed_geometries_of_a_large_lattice_move_their_setups(&dir);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -292,5 +293,43 @@ fn trimmed_states_share_them_too(dir: &std::path::Path) {
         }
         // Before T3601, 10, and 18 for the one path.
         assert_eq!(n, 2, "{paths} {more}");
+    }
+}
+
+/// T3607, called by the one test above: b737's geometries are solved one in
+/// each thread, and each place moves the setup of its last one.
+fn trimmed_geometries_of_a_large_lattice_move_their_setups(dir: &std::path::Path) {
+    for f in ["b737.avl", "b737.run", "b737.mass", "a1.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let sweep = |angles: &[f64]| {
+        let text = format!(
+            "[sweep]\nmodel = \"b737.avl\"\ncase = 1\nfast = true\n\
+             [[parameter]]\npath = \"Stab.section2.ainc\"\nvalues = {angles:?}\n\
+             [output]\ncolumns = [\"CD\"]\nsensitivities = [\"Stab.angle\"]\n"
+        );
+        std::fs::write(dir.join("u.toml"), text).unwrap();
+        let (before, mut told) = (full_assemblies(), Vec::new());
+        let (path, mut progress) = (dir.join("u.toml"), |done, _| told.push(done));
+        let csv = run_sweep_file_with(&path, AxisOptions::default(), None, &mut progress);
+        let rows: Vec<String> = (csv.unwrap().lines().skip(1)).map(str::to_string).collect();
+        assert_eq!(rows.len(), angles.len());
+        assert!(rows.iter().all(|r| r.ends_with(',')), "{rows:?}");
+        (full_assemblies() - before, rows, told)
+    };
+    let angles: Vec<f64> = (0..8).map(|k| 0.25 * f64::from(k)).collect();
+    let (n, rows, told) = sweep(&angles);
+    // 14 of them fit the 4 GB.
+    let places = rayon::current_num_threads().min(14);
+    if places <= 4 {
+        assert_eq!(n, places);
+        // The progress is told after a geometry of each place.
+        let steps: Vec<usize> = (1..=8usize.div_ceil(places))
+            .map(|k| (k * places).min(8))
+            .collect();
+        assert_eq!(told, steps);
+    }
+    for k in [0, 5, 7] {
+        assert_eq!(rows[k], sweep(&angles[k..=k]).1[0]);
     }
 }
