@@ -153,7 +153,7 @@ What the table shows:
   a fresh setup takes 289 ms, `with_moved` 197 ms (bit for bit) and
   `with_moved_fast` 130 ms (to 1e-10).
 - **Geometry sweeps** (T1606, T1609, T1610): a sweep of model paths chains the
-  setups of each Mach number and reference point
+  setups of each Mach number (until T3633 also of each reference point)
   (`Prepared::into_moved`, `into_moved_fast`, no copies of the
   matrices), and `BorderedSolve` solves all right-hand sides as one
   block: a 20-point fast sweep of b737's fin position takes 2.3 s
@@ -166,7 +166,9 @@ What the table shows:
   0.44 s. A trimmed sweep does the same
   (T2831): 12 places of the fin in 3.7 s and 209 MB, 4.6 s and 727 MB
   before; in strands of its own (T3611) 12 fin or wing angles take 1.1 s and 304 MB
-  instead of 1.6 s and 174 MB. The mesh error columns need the doubled mesh's setup of every
+  instead of 1.6 s and 174 MB. Eight fin angles at three centers of gravity
+  with derivatives take 1.3 s and 284 MB instead of 1.9 s and 336 MB since one chain
+  serves the three (T3633), trimmed 1.6 s instead of 2.3 s. The mesh error columns need the doubled mesh's setup of every
   geometry, 6020 vortices on b737, half of whose time was its factors; with
   `fast` they come from the first geometry's without the vortices that move
   (T3609, `convergence::Doubled::into_moved_fast`, `doubled_moved_fast.rs`):

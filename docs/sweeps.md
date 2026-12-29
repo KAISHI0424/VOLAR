@@ -124,11 +124,11 @@ folder; the `.avl` file's companions when not named), takes run case
 paths (`WING.section2.chord`, `Sref`, ...; docs/sweep.md) the geometry
 swept too, one mesh per geometry group, the groups in parallel, each row
 equal to the edited file's own sweep bit for bit (`sweep_geometry.rs`).
-The groups' setups at each Mach number and reference point form a chain
+The groups' setups at each Mach number form a chain
 instead (T1606, T1609, T1610; not when sensitivities are asked for, nor when
 the chains would save less than half the setups), each moved from the previous one: `Prepared::into_moved`
 updates the AIC's moved rows and columns (rows byte for byte the
-edited file's own sweep, one full assembly for each Mach number and reference point:
+edited file's own sweep, one full assembly for each Mach number, whatever the reference points (T3633):
 `volar_aero::full_assemblies`, `sweep_chain_count.rs`); with `fast`,
 `Prepared::into_moved_fast` solves through its chain's first setup's bordered
 factors (rows to 1e-10 of each column's peak, `sweep_chain.rs`), and a
@@ -183,8 +183,8 @@ each point sets its parameters as `volar trim` sets its options (a
 run-case variable or control parameter becomes direct at the value) and
 is trimmed with EXEC from a fresh session's state, bit for bit what
 `volar_aero::exec::exec` gives (`sweep_trimmed.rs`), points of one
-geometry, Mach number and reference point sharing their setup, which moves
-on to the next geometry (T2831, `sweep_chain_trimmed.rs`), each thread moving a
+geometry, Mach number and reference point sharing their setup, whose matrices serve
+the other reference points (T3633) and which moves on to the next geometry (T2831, `sweep_chain_trimmed.rs`), each thread moving a
 copy of the first geometry's (T3611), as many as 512 MB hold, or 4 GB with
 the mesh error or sensitivity columns; below `CHAIN_ALONE_MIN` vortices the
 progress is told after about 32 rows of each thread; after the outputs come `ITERATIONS_COLUMN` (`iterations`, the Newton steps) and a

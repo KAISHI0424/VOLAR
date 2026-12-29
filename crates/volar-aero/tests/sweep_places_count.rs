@@ -11,6 +11,35 @@ use volar_testdata::{runs_dir, test_id, workspace_root};
 
 const PLACES: [&str; 3] = ["3.2", "3.45", "3.7"];
 
+/// Rows in an order of their own: the parameters come first in each.
+fn sorted(rows: &[String]) -> Vec<String> {
+    let mut rows = rows.to_vec();
+    rows.sort();
+    rows
+}
+
+/// The same rows to 1e-9 of each column's peak, or 1e-12 where that is more: a
+/// symmetric airplane's side force is rounding.
+fn close(rows: &[String], want: &[String]) {
+    let numbers = |rows: &[String]| -> Vec<Vec<f64>> {
+        let row = |r: &String| r.split(',').map(|c| c.parse().unwrap_or(0.0)).collect();
+        rows.iter().map(row).collect()
+    };
+    let (rows, want) = (numbers(rows), numbers(want));
+    assert_eq!(rows.len(), want.len());
+    for k in 0..want[0].len() {
+        let peak = want.iter().fold(1e-3, |m: f64, r| m.max(r[k].abs()));
+        for (a, b) in rows.iter().zip(&want) {
+            assert!(
+                (a[k] - b[k]).abs() <= 1e-9 * peak,
+                "column {k}: {} {}",
+                a[k],
+                b[k]
+            );
+        }
+    }
+}
+
 #[test]
 fn places_share_the_matrix() {
     let dir = std::env::temp_dir().join(format!("volar-sweep-places-{}", test_id()));
@@ -66,5 +95,60 @@ fn places_share_the_matrix() {
         assert_eq!(rows, apart, "{what:?}");
         assert_eq!(built, expected, "{what:?}");
     }
+
+    // T3633: with geometries too: one matrix of the first one per Mach number,
+    // moved from geometry to geometry, whatever the threads.
+    let fin = |head: &str| {
+        let path = "[[parameter]]\npath = \"Vertical tail.translate_x\"\nvalues = [0.0, 0.1, 0.2]";
+        format!("{head}\n{path}")
+    };
+    for (head, machs, output, expected) in [
+        ("", one, "", 1),
+        ("", both, forces, 2),
+        ("", one, errors, 2),
+        (trims, one, "", 1),
+        (trims, both, forces, 2),
+        (trims, one, errors, 2),
+        (polars, one, forces, 1),
+    ] {
+        let what = (&*fin(head), machs, output);
+        let apart: Vec<Vec<String>> = PLACES.iter().map(|p| sweep(p, what).0).collect();
+        for threads in [1, 4] {
+            if threads == 1 && output == errors {
+                continue; // Four seconds each.
+            }
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
+            let pool = pool.build().unwrap();
+            let (rows, built) = pool.install(|| sweep(&PLACES.join(", "), what));
+            assert_eq!(sorted(&rows), sorted(&apart.concat()), "{what:?}");
+            assert_eq!(built, expected, "{what:?}, {threads} threads");
+        }
+        // The fast path, to rounding.
+        let fast = fin(&format!("{head}\nfast = true"));
+        let (rows, built) = sweep(&PLACES.join(", "), (&fast, machs, output));
+        assert!(built <= expected, "{what:?}: {built}");
+        close(&sorted(&rows), &sorted(&apart.concat()));
+    }
+
+    // A place of its own for each geometry.
+    let zip = |shapes: &str, places: &str| {
+        let text = format!(
+            "[sweep]\nmodel = \"bd.avl\"\nsampling = \"zip\"\n\
+             [[parameter]]\npath = \"WING.translate_x\"\nvalues = [{shapes}]\n\
+             [[parameter]]\npath = \"X_cg\"\nvalues = [{places}]\n\
+             [output]\n{forces}\n"
+        );
+        std::fs::write(dir.join("s.toml"), text).unwrap();
+        let before = full_assemblies();
+        let csv = run_sweep_file(&dir.join("s.toml"), AxisOptions::default(), None).unwrap();
+        let rows: Vec<String> = csv.lines().skip(1).map(str::to_string).collect();
+        (rows, full_assemblies() - before)
+    };
+    let shapes = ["0.0", "0.1", "0.2"];
+    let (rows, built) = zip(&shapes.join(", "), &PLACES.join(", "));
+    let apart: Vec<String> = (shapes.iter().zip(PLACES))
+        .flat_map(|(s, p)| zip(s, p).0)
+        .collect();
+    assert_eq!((rows, built), (apart, 1));
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -1305,11 +1305,12 @@ fn models_csv(
         };
         (members.clone(), points, results, refs, sens)
     };
-    // T1606/T1609, T1610: every geometry meshed: for each Mach number and
-    // reference point, the setups of the groups that have rows there as a
-    // chain of moves, each from the previous one (`Prepared::into_moved`,
-    // bit for bit a fresh setup; with `fast`, `into_moved_fast` through the
-    // chain's first setup's bordered factors), side by side (`strands`).
+    // T1606/T1609, T1610: every geometry meshed: for each Mach number, the
+    // setups of the groups that have rows there as a chain of moves, each from
+    // the previous one (`Prepared::into_moved`, bit for bit a fresh setup; with
+    // `fast`, `into_moved_fast` through the chain's first setup's bordered
+    // factors), side by side (`strands`). A group's other reference points
+    // take the matrices of its setup (T3633).
     let chained = |progress: &mut dyn FnMut(usize, usize)| -> Option<Vec<Solved>> {
         if !sweep.sensitivities.is_empty() || groups.len() < 2 {
             return None;
@@ -1338,32 +1339,32 @@ fn models_csv(
                 .collect();
             parts.push((edited, m, bound, points));
         }
-        let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
-        // Each chain's key, a point there and its links: a group and its
-        // rows at the key, in order.
+        // Each chain's first point and its links: a group and its rows at the
+        // point's Mach number, in order.
         type Link = (usize, Vec<usize>);
         // The group a setup is at, and the setup.
         type Strand = Option<(usize, crate::Prepared)>;
-        type Chain<'a> = ((u64, [u64; 3]), &'a OperatingPoint, Vec<Link>);
+        type Chain<'a> = (&'a OperatingPoint, Vec<Link>);
         let mut chains: Vec<Chain> = Vec::new();
         for (g, (_, _, _, points)) in parts.iter().enumerate() {
             for (j, p) in points.iter().enumerate() {
-                let c = match chains.iter().position(|c| c.0 == key(p)) {
+                let here = |c: &Chain| c.0.mach.to_bits() == p.mach.to_bits();
+                let c = match chains.iter().position(here) {
                     Some(c) => &mut chains[c],
                     None => {
-                        chains.push((key(p), p, Vec::new()));
+                        chains.push((p, Vec::new()));
                         chains.last_mut().expect("just pushed")
                     }
                 };
-                match c.2.last_mut() {
+                match c.1.last_mut() {
                     Some((last, rows)) if *last == g => rows.push(j),
-                    _ => c.2.push((g, vec![j])),
+                    _ => c.1.push((g, vec![j])),
                 }
             }
         }
         // With fewer moves than full setups the groups are better solved
         // apart, in parallel.
-        let links: usize = chains.iter().map(|c| c.2.len()).sum();
+        let links: usize = chains.iter().map(|c| c.1.len()).sum();
         if links < 2 * chains.len() {
             return None;
         }
@@ -1384,7 +1385,7 @@ fn models_csv(
         let mut results: Vec<Vec<Option<Result<Solution, SolveError>>>> =
             parts.iter().map(|p| vec![None; p.3.len()]).collect();
         let mut n_done = 0;
-        for (_, at, links) in &chains {
+        for (at, links) in &chains {
             let base = &parts[links[0].0];
             let prep =
                 crate::Prepared::new(&base.0, &base.1, at.mach, at.xyz_ref, at.xyz_ref).ok()?;
@@ -1393,9 +1394,9 @@ fn models_csv(
             } else {
                 None
             };
-            // One link's rows on its setup.
-            let solve_link = |prep: &crate::Prepared, (g, here): &Link| {
-                let (edited, m, bound, points) = &parts[*g];
+            // Some of a group's rows, all at the reference point of `prep`.
+            let solve_place = |prep: &crate::Prepared, g: usize, here: &[usize]| {
+                let (edited, m, bound, points) = &parts[g];
                 let changes = |j: usize| bound[j].1.iter().map(|x| x.to_bits());
                 let mut done: Vec<(usize, Result<Solution, SolveError>)> = Vec::new();
                 // One solve per design-change set: `solve_batch` takes one.
@@ -1421,6 +1422,32 @@ fn models_csv(
                 }
                 done
             };
+            // One link's rows on its setup, taken to each reference point.
+            let solve_link = |prep: &crate::Prepared, (g, here): &Link| {
+                let (edited, m, _, points) = &parts[*g];
+                let mut places: Vec<([f64; 3], Vec<usize>)> = Vec::new();
+                for &j in here {
+                    let at = points[j].xyz_ref;
+                    let same = |x: &[f64; 3]| x.map(f64::to_bits) == at.map(f64::to_bits);
+                    match places.iter_mut().find(|(x, _)| same(x)) {
+                        Some((_, rows)) => rows.push(j),
+                        None => places.push((at, vec![j])),
+                    }
+                }
+                let of_place = |(x, rows): &([f64; 3], Vec<usize>)| {
+                    if prep.is_at(prep.mach(), *x) {
+                        return Some(solve_place(prep, *g, rows));
+                    }
+                    let there = if fast {
+                        prep.moved_to(edited, m, *x)
+                    } else {
+                        prep.about(edited, m, *x, *x)
+                    };
+                    Some(solve_place(&there.ok()?, *g, rows))
+                };
+                let done: Option<Vec<Vec<_>>> = places.par_iter().map(of_place).collect();
+                Some(done?.concat())
+            };
             let mut keep = |(g, here): &Link, done: Vec<(usize, _)>| {
                 for (j, r) in done {
                     results[*g][j] = Some(r);
@@ -1429,7 +1456,7 @@ fn models_csv(
                 progress(n_done, total);
             };
             let (first, rest) = links.split_first().expect("a chain has links");
-            keep(first, solve_link(&prep, first));
+            keep(first, solve_link(&prep, first)?);
             // T3438, T3594: the chain goes on in several strands side by side,
             // each moving a setup of its own, as most of a move runs on one
             // thread. A setup's numbers do not depend on the one it was moved
@@ -1448,7 +1475,7 @@ fn models_csv(
                             None => prep.into_moved(old, edited, m),
                         }
                         .ok()?;
-                        let done = solve_link(&prep, link);
+                        let done = solve_link(&prep, link)?;
                         *strand = Some((link.0, prep));
                         Some(done)
                     })
@@ -2728,6 +2755,18 @@ fn trimmed_csv(
         let r = c.xyz_ref;
         [c.mach, r[0], r[1], r[2]].map(f64::to_bits)
     };
+    // Some rows by their setup.
+    let by_setup = |some: &[usize]| {
+        let mut sets: Vec<([u64; 4], Vec<usize>)> = Vec::new();
+        for &i in some {
+            let key = setup_key(&row_case(i).0);
+            match sets.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, rows)) => rows.push(i),
+                None => sets.push((key, vec![i])),
+            }
+        }
+        sets
+    };
     // `set_up` makes its setups when the geometries are solved apart.
     let share = |members: &Vec<usize>| -> Shared<'_> {
         let i = members[0];
@@ -2760,14 +2799,17 @@ fn trimmed_csv(
     // when there is one.
     let doubled = |last: Option<crate::convergence::Doubled>,
                    edited: &volar_io::avl::AvlFile,
-                   c: &crate::exec::RunConstraints|
+                   key: &[u64; 4]|
      -> Option<Finer> {
         let dir = (model_dir, latin1);
         (!mesh_errors.is_empty()).then(|| {
             match last {
                 Some(d) if fast => d.into_moved_fast(edited, dir),
                 Some(d) => d.into_moved(edited, dir),
-                None => crate::convergence::Doubled::new(edited, dir, c.mach, c.xyz_ref),
+                None => {
+                    let [mach, x, y, z] = key.map(f64::from_bits);
+                    crate::convergence::Doubled::new(edited, dir, mach, [x, y, z])
+                }
             }
             .and_then(|d| match polars {
                 Some(p) => d.with_polars(p, model_dir),
@@ -2791,7 +2833,7 @@ fn trimmed_csv(
                     };
                     let finer = match near {
                         Some((_, _, Some(Ok(d)))) => Some(d.about(c.xyz_ref).map_err(mesh_error)),
-                        _ => doubled(None, &s.edited, &c),
+                        _ => doubled(None, &s.edited, &key),
                     };
                     setups.push((key, p.map_err(|e| e.to_string()), finer));
                 }
@@ -3084,13 +3126,13 @@ fn trimmed_csv(
         };
     let mut solved: Vec<Option<Trimmed>> = (0..total).map(|_| None).collect();
     let mut n_done = 0;
-    // T2831: for each Mach number and reference point, the geometries with
-    // rows there (`(group, its rows)`).
+    // T2831: for each Mach number, the geometries with rows there
+    // (`(group, its rows)`).
     type Links = Vec<(usize, Vec<usize>)>;
-    let mut chains: Vec<([u64; 4], Links)> = Vec::new();
+    let mut chains: Vec<(u64, Links)> = Vec::new();
     for (g, (_, members)) in groups.iter().enumerate() {
         for &i in members {
-            let key = setup_key(&row_case(i).0);
+            let key = row_case(i).0.mach.to_bits();
             let c = match chains.iter().position(|c| c.0 == key) {
                 Some(c) => &mut chains[c].1,
                 None => {
@@ -3115,37 +3157,55 @@ fn trimmed_csv(
         // What the next geometry's setups are moved from: the last one's
         // number and setup, and the doubled mesh's.
         type Before = (
-            Option<(usize, crate::Prepared)>,
+            Option<(usize, [u64; 4], crate::Prepared)>,
             Option<crate::convergence::Doubled>,
         );
-        let follow = |key: &[u64; 4],
-                      links: &[(usize, Vec<usize>)],
+        let follow = |links: &[(usize, Vec<usize>)],
                       (last, last_doubled): &mut Before,
                       after: &mut dyn FnMut(Vec<(usize, Trimmed)>)| {
             for (g, here) in links {
                 let s = &shared[*g];
                 let setup: Option<Setup> = s.mesh.as_ref().ok().map(|mesh| {
                     let (c, _) = row_case(here[0]);
-                    let made = match last.take() {
-                        Some((old, p)) => {
+                    let (key, made) = match last.take() {
+                        Some((old, key, p)) => {
                             let old = shared[old].mesh.as_ref().expect("it had a setup");
-                            p.into_moved(old, &s.edited, mesh)
+                            (key, p.into_moved(old, &s.edited, mesh))
                         }
-                        None => crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref),
+                        None => (
+                            setup_key(&c),
+                            crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref),
+                        ),
                     };
-                    let finer = doubled(last_doubled.take(), &s.edited, &c);
-                    (*key, made.map_err(|e| e.to_string()), finer)
+                    let finer = doubled(last_doubled.take(), &s.edited, &key);
+                    (key, made.map_err(|e| e.to_string()), finer)
                 });
-                for some in here.chunks(at_once) {
-                    after(solve_rows(s, setup.as_ref(), some));
+                for (key, rows) in by_setup(here) {
+                    // T3633: the other reference points take its matrices.
+                    let there = setup.as_ref().filter(|s| s.0 != key).map(|(_, p, finer)| {
+                        let at = row_case(rows[0]).0.xyz_ref;
+                        let mesh = s.mesh.as_ref().expect("it has a setup");
+                        let p = (p.as_ref().map_err(Clone::clone)).and_then(|p| {
+                            let p = p.about(&s.edited, mesh, at, at);
+                            p.map_err(|e| e.to_string())
+                        });
+                        let finer = (finer.as_ref()).map(|d| match d {
+                            Ok(d) => d.about(at).map_err(mesh_error),
+                            Err(e) => Err(e.clone()),
+                        });
+                        (key, p, finer)
+                    });
+                    for some in rows.chunks(at_once) {
+                        after(solve_rows(s, there.as_ref().or(setup.as_ref()), some));
+                    }
                 }
-                if let Some((_, made, finer)) = setup {
-                    *last = made.ok().map(|p| (*g, p));
+                if let Some((key, made, finer)) = setup {
+                    *last = made.ok().map(|p| (*g, key, p));
                     *last_doubled = finer.and_then(Result::ok);
                 }
             }
         };
-        for (key, links) in &chains {
+        for (_, links) in &chains {
             let mut keep = |rows: Vec<(usize, Trimmed)>| {
                 n_done += rows.len();
                 for (i, t) in rows {
@@ -3160,17 +3220,17 @@ fn trimmed_csv(
             let mut one: Before = (None, None);
             let mut rest = &links[..];
             while let (None, Some((first, after))) = (&one.0, rest.split_first()) {
-                follow(key, std::slice::from_ref(first), &mut one, &mut keep);
+                follow(std::slice::from_ref(first), &mut one, &mut keep);
                 rest = after;
             }
             let count = match &one.0 {
-                Some((_, p)) if sens_paths.is_empty() && mesh_errors.is_empty() => {
+                Some((_, _, p)) if sens_paths.is_empty() && mesh_errors.is_empty() => {
                     strands(rest.len(), p.memory(), batch)
                 }
                 _ => places.min(rest.len()).max(1),
             };
             if count == 1 {
-                follow(key, rest, &mut one, &mut keep);
+                follow(rest, &mut one, &mut keep);
                 continue;
             }
             let rows: usize = rest.iter().map(|(_, here)| here.len()).sum();
@@ -3185,7 +3245,7 @@ fn trimmed_csv(
                     .zip(&mut before)
                     .map(|(links, before)| {
                         let mut rows = Vec::new();
-                        follow(key, links, before, &mut |r| rows.extend(r));
+                        follow(links, before, &mut |r| rows.extend(r));
                         rows
                     })
                     .collect();
