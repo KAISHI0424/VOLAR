@@ -21,14 +21,17 @@ pub fn run(a: &Path, b: &Path, tol: f64) -> ExitCode {
     match compare(&ta, &tb) {
         Ok(s) => {
             match s.worst {
-                Some(w) => println!(
+                Some(w) => volar_cli::say_line!(
                     "line {}: {:e} vs {:e}, {:.2e} of the line's largest",
-                    w.line, w.a, w.b, w.err
+                    w.line,
+                    w.a,
+                    w.b,
+                    w.err
                 ),
-                None => println!("every number is equal"),
+                None => volar_cli::say_line!("every number is equal"),
             }
             let over = s.worst.is_some_and(|w| w.err > tol);
-            println!(
+            volar_cli::say_line!(
                 "{na} and {nb} {} {tol:e}: {} lines, {} numbers",
                 if over {
                     "differ by more than"
@@ -48,7 +51,7 @@ pub fn run(a: &Path, b: &Path, tol: f64) -> ExitCode {
             let line_of = |t: &str, l: usize| t.lines().nth(l - 1).unwrap_or("").to_string();
             match m {
                 Mismatch::Lines { a: la, b: lb } => {
-                    println!("{na} has {la} lines, {nb} has {lb}");
+                    volar_cli::say_line!("{na} has {la} lines, {nb} has {lb}");
                 }
                 Mismatch::Layout { line } | Mismatch::Text { line } => {
                     let what = if matches!(m, Mismatch::Layout { .. }) {
@@ -56,7 +59,7 @@ pub fn run(a: &Path, b: &Path, tol: f64) -> ExitCode {
                     } else {
                         "the text differs"
                     };
-                    println!(
+                    volar_cli::say_line!(
                         "line {line}: {what}\n< {}\n> {}",
                         line_of(&ta, line),
                         line_of(&tb, line)

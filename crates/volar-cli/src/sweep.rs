@@ -74,9 +74,9 @@ pub fn sensitivities(
         }
     };
     let written = match output {
-        Some(o) => std::fs::write(o, text).map_err(|e| format!("can't write {}: {e}", o.display())),
-        None => std::io::stdout()
-            .lock()
+        Some(o) => volar_cli::output::write_file(o, text, true)
+            .map_err(|e| format!("can't write {}: {e}", o.display())),
+        None => volar_cli::output::out()
             .write_all(text.as_bytes())
             .map_err(|e| format!("can't write the output: {e}")),
     };
@@ -201,7 +201,7 @@ pub fn run(
             .and_then(|table| volar_cli::sweep_parquet::to_parquet(&table));
         match bytes {
             Ok(b) => {
-                if let Err(e) = std::fs::write(p, b) {
+                if let Err(e) = volar_cli::output::write_file(p, b, true) {
                     return fail(format!("can't write {}: {e}", p.display()));
                 }
             }
@@ -210,13 +210,13 @@ pub fn run(
     }
     let written = match &target {
         Some(t) => {
-            if let Err(e) = std::fs::write(t, text.as_bytes()) {
+            if let Err(e) = volar_cli::output::write_file(t, text.as_bytes(), true) {
                 return fail(format!("can't write {}: {e}", t.display()));
             }
             Some(t)
         }
         None => {
-            if let Err(e) = std::io::stdout().lock().write_all(text.as_bytes()) {
+            if let Err(e) = volar_cli::output::out().write_all(text.as_bytes()) {
                 return fail(format!("can't write the output: {e}"));
             }
             None
@@ -254,7 +254,7 @@ pub fn run(
                 }) {
                     v["left_out"] = n;
                 }
-                println!("{v}");
+                volar_cli::say_line!("{v}");
                 ExitCode::SUCCESS
             }
             Err(e) => fail(format!("the CSV does not read back: {e}")),
@@ -379,7 +379,7 @@ fn mach_warnings(sweep: &volar_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec
 pub fn check(path: &Path, json: bool) -> ExitCode {
     if json {
         let (text, passed) = check_json(path);
-        print!("{text}");
+        volar_cli::say!("{text}");
         return if passed {
             ExitCode::SUCCESS
         } else {
@@ -397,12 +397,12 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     };
     let points = sweep.points();
     let n = points.len();
-    println!(
+    volar_cli::say_line!(
         "{}: sweep file OK, {n} point{}",
         path.display(),
         if n == 1 { "" } else { "s" }
     );
-    print!("{}", used_lines(&sweep, (&model, &mass, &run)));
+    volar_cli::say!("{}", used_lines(&sweep, (&model, &mass, &run)));
     print_mach_warnings("volar check", &sweep, &points);
     print_left_out(&sweep, &model, &run);
     // T2364: the base case's trims the sweep drops (T2354).
@@ -636,7 +636,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         if let Some(n) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
             v["idle_fast"] = n.into();
         }
-        println!("{v}");
+        volar_cli::say_line!("{v}");
         return ExitCode::SUCCESS;
     }
     // T1933, T2781: without --json whatever the run refuses before its first
@@ -658,7 +658,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         out.push_str(&row.join(","));
         out.push('\n');
     }
-    if let Err(e) = std::io::stdout().lock().write_all(out.as_bytes()) {
+    if let Err(e) = volar_cli::output::out().write_all(out.as_bytes()) {
         eprintln!("volar sweep: can't write the output: {e}");
         return ExitCode::FAILURE;
     }
@@ -735,7 +735,7 @@ pub fn summary(csv: &Path, json: bool) -> ExitCode {
     } else {
         summary_text(&s, None)
     };
-    if let Err(e) = std::io::stdout().lock().write_all(out.as_bytes()) {
+    if let Err(e) = volar_cli::output::out().write_all(out.as_bytes()) {
         return fail(format!("can't write the output: {e}"));
     }
     ExitCode::SUCCESS
@@ -764,7 +764,7 @@ pub fn failed_rows(csv: &Path) -> ExitCode {
     for &r in &s.failed_rows {
         out.push_str(lines.get(r).copied().unwrap_or(""));
     }
-    if let Err(e) = std::io::stdout().lock().write_all(out.as_bytes()) {
+    if let Err(e) = volar_cli::output::out().write_all(out.as_bytes()) {
         return fail(format!("can't write the output: {e}"));
     }
     ExitCode::SUCCESS
@@ -880,7 +880,7 @@ fn picked(csv: &Path, pick: impl Fn(&SweepFileTable) -> Result<Picked, String>) 
         }
         Err(e) => return fail(format!("{}: {e}", csv.display())),
     };
-    if let Err(e) = std::io::stdout().lock().write_all(out.as_bytes()) {
+    if let Err(e) = volar_cli::output::out().write_all(out.as_bytes()) {
         return fail(format!("can't write the output: {e}"));
     }
     ExitCode::SUCCESS
@@ -901,7 +901,7 @@ pub fn failed_parameters(file: &Path, csv: &Path) -> ExitCode {
     };
     match volar_aero::sweep::failed_parameters(file, &text) {
         Ok(tables) => {
-            if let Err(e) = std::io::stdout().lock().write_all(tables.as_bytes()) {
+            if let Err(e) = volar_cli::output::out().write_all(tables.as_bytes()) {
                 return fail(format!("can't write the output: {e}"));
             }
             ExitCode::SUCCESS

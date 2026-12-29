@@ -278,7 +278,7 @@ pub fn run(
     if let Some((eig, _)) = eig {
         let swept_polars = polars.filter(|p| volar_cli::strip_polars::side_swept(p));
         let bytes = eig_file(path, &loaded.file.header.title, label, &rows, swept_polars);
-        if let Err(e) = std::fs::write(eig, bytes) {
+        if let Err(e) = volar_cli::output::write_file(eig, bytes, true) {
             return fail(format!("can't write {}: {e}", eig.display()));
         }
         if rows.len() > NRMAX && !quiet {

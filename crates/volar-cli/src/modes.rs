@@ -587,12 +587,17 @@ pub fn run(
         swept_eig_text(&eig_file(&loaded.file.header.title, &runs), swept)
     });
     if let Some(eig) = eig
-        && let Err(e) = std::fs::write(eig, crate::check::file_text(&eig_text, latin1))
+        && let Err(e) =
+            volar_cli::output::write_file(eig, crate::check::file_text(&eig_text, latin1), true)
     {
         return fail(format!("can't write {}: {e}", eig.display()));
     }
     if let Some(locus) = locus
-        && let Err(e) = std::fs::write(locus, locus_csv(&runs, (approximate, rate_terms, about_cg)))
+        && let Err(e) = volar_cli::output::write_file(
+            locus,
+            locus_csv(&runs, (approximate, rate_terms, about_cg)),
+            true,
+        )
     {
         return fail(format!("can't write {}: {e}", locus.display()));
     }
@@ -605,7 +610,7 @@ pub fn run(
                 crate::check::file_text(&text, latin1)
             })
             .collect();
-        if let Err(e) = std::fs::write(system, text) {
+        if let Err(e) = volar_cli::output::write_file(system, text, true) {
             return fail(format!("can't write {}: {e}", system.display()));
         }
     }
@@ -1096,12 +1101,14 @@ pub fn animate(
         return fail(format!("can't make {}: {e}", dir.display()));
     }
     for ((file, frames), info) in files.iter().zip(&anim.frames).zip(&anim.infos) {
-        if let Err(e) = std::fs::write(file, volar_dyn::animation::frames_csv(frames)) {
+        if let Err(e) =
+            volar_cli::output::write_file(file, volar_dyn::animation::frames_csv(frames), true)
+        {
             return fail(format!("can't write {}: {e}", file.display()));
         }
         listing.push_str(&format!("{}  {}\n", file.display(), info.name.label()));
     }
-    let _ = std::io::stdout().lock().write_all(listing.as_bytes());
+    let _ = volar_cli::output::out().write_all(listing.as_bytes());
     ExitCode::SUCCESS
 }
 

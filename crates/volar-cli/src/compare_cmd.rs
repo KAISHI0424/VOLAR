@@ -29,16 +29,18 @@ pub fn run(
     match compared {
         Ok(Comparison::Tables(mut c, _)) if as_json => {
             (c["first"], c["second"]) = (json!(names[0]), json!(names[1]));
-            println!("{c}");
+            volar_cli::say_line!("{c}");
         }
-        Ok(Comparison::Tables(c, _)) => print!("{}", compare_tables::text(&c, names, changed)),
+        Ok(Comparison::Tables(c, _)) => {
+            volar_cli::say!("{}", compare_tables::text(&c, names, changed))
+        }
         Ok(Comparison::Cases(cases)) if as_json => {
             let c = json!({ "first": names[0], "second": names[1], "cases": cases });
-            println!("{c}");
+            volar_cli::say_line!("{c}");
         }
         Ok(Comparison::Cases(cases)) => {
             let parts: Vec<String> = cases.iter().map(|c| text(c, changed)).collect();
-            print!("{}", parts.join("\n"));
+            volar_cli::say!("{}", parts.join("\n"));
         }
         Err(e) => {
             eprintln!("volar compare: {e}");
@@ -73,7 +75,8 @@ fn write_differences(c: &Comparison, output: Option<(&Path, bool)>) -> Result<()
         ));
     }
     let csv = csv.as_ref().map_err(String::clone)?;
-    std::fs::write(path, csv).map_err(|e| format!("can't write {}: {e}", path.display()))
+    volar_cli::output::write_file(path, csv, true)
+        .map_err(|e| format!("can't write {}: {e}", path.display()))
 }
 
 /// The comparison of the two tables, or of every pair of run cases.

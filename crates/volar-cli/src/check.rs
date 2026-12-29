@@ -639,7 +639,7 @@ pub fn avl_text(path: &Path) -> ExitCode {
                 ExitCode::from(2)
             }
             None => {
-                let mut out = std::io::stdout().lock();
+                let mut out = crate::output::out();
                 match out.write_all(&text.bytes).and_then(|()| out.flush()) {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(_) => ExitCode::FAILURE,
@@ -706,7 +706,7 @@ pub fn run(
             limits,
         };
         let (text, passed) = file_json(path, lists, polars);
-        print!("{text}");
+        crate::say!("{text}");
         return if passed {
             ExitCode::SUCCESS
         } else {
@@ -733,7 +733,7 @@ pub fn run(
         Ok(file) => {
             if names {
                 use std::io::Write;
-                let mut out = std::io::stdout().lock();
+                let mut out = crate::output::out();
                 // Names are the file's bytes (Latin-1 stays Latin-1).
                 if out
                     .write_all(&building_lines(&file, latin1))
@@ -745,7 +745,7 @@ pub fn run(
             }
             {
                 use std::io::Write;
-                let mut out = std::io::stdout().lock();
+                let mut out = crate::output::out();
                 if out
                     .write_all(&report(&name, &file, latin1))
                     .and_then(|()| out.flush())
@@ -756,7 +756,7 @@ pub fn run(
             }
             // T818: reference values AVL changes or keeps silently.
             let (refs_text, refs_error) = reference_lines(&name, &bytes, &file);
-            print!("{refs_text}");
+            crate::say!("{refs_text}");
             // T2777, T3085: surfaces without a vortex; T2761: surfaces
             // the rate terms can't lag; T2675: wakes whose cores reach a tail.
             // T3129: slopes AVL gets wrong with both symmetry planes.
@@ -775,7 +775,7 @@ pub fn run(
             for note in empty.chain(planes).chain(lag).chain(cores) {
                 use std::io::Write;
                 let text = file_text(&format!("{name}: note: {note}\n"), latin1);
-                let mut out = std::io::stdout().lock();
+                let mut out = crate::output::out();
                 if out.write_all(&text).and_then(|()| out.flush()).is_err() {
                     return ExitCode::FAILURE;
                 }
@@ -791,7 +791,7 @@ pub fn run(
                     Some(b) => b,
                     None => text.into_bytes(),
                 };
-                let mut out = std::io::stdout().lock();
+                let mut out = crate::output::out();
                 if out.write_all(&bytes).and_then(|()| out.flush()).is_err() {
                     return ExitCode::FAILURE;
                 }
@@ -799,12 +799,12 @@ pub fn run(
             // The .run file AVL's start-up reads beside the .avl file
             // (task T628).
             let (text, run_crashed) = run_file_text(path, &file);
-            print!("{text}");
+            crate::say!("{text}");
             // T1102: the section-polar side file.
             let polars_failed = match polars {
                 Some(side) => match polars_text(side, &file) {
                     Ok((text, failed)) => {
-                        print!("{text}");
+                        crate::say!("{text}");
                         failed
                     }
                     Err(msg) => {
@@ -815,17 +815,17 @@ pub fn run(
                 None => false,
             };
             if limits && let Some(uses) = volar_geom::input::limit_uses(&file, dir) {
-                print!("{}", volar_geom::input::limits_text(&name, &uses));
+                crate::say!("{}", volar_geom::input::limits_text(&name, &uses));
             }
             if designs {
-                print!("{}", designs_text(&name, &file));
+                crate::say!("{}", designs_text(&name, &file));
             }
             if airfoils {
-                print!("{}", airfoils_text(&name, &airfoil_uses(&file, dir)));
+                crate::say!("{}", airfoils_text(&name, &airfoil_uses(&file, dir)));
             }
             if controls {
                 use std::io::Write;
-                let mut out = std::io::stdout().lock();
+                let mut out = crate::output::out();
                 // Names are AVL's bytes, which may cut a UTF-8 character.
                 if out
                     .write_all(&volar_geom::input::variable_table(&file))

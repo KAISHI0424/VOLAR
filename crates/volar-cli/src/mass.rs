@@ -350,7 +350,7 @@ pub fn run(
     let name = path.display().to_string();
     let fail = |msg: String| {
         if json {
-            print!("{}", json_error(&name, &msg));
+            crate::say!("{}", json_error(&name, &msg));
         } else {
             eprintln!("volar mass: {msg}");
         }
@@ -361,7 +361,7 @@ pub fn run(
         Err(msg) => return fail(msg),
     };
     if json {
-        print!("{}", summary.json());
+        crate::say!("{}", summary.json());
         return ExitCode::SUCCESS;
     }
     let Summary {
@@ -396,7 +396,7 @@ pub fn run(
         None => report.into_bytes(),
     };
     use std::io::Write;
-    let mut out = std::io::stdout().lock();
+    let mut out = crate::output::out();
     if out.write_all(&bytes).and_then(|()| out.flush()).is_err() {
         return ExitCode::FAILURE;
     }

@@ -282,7 +282,7 @@ pub fn run(
         }
         if of_bytes.get() { as_bytes } else { as_text }
     });
-    let mut stdout = std::io::stdout().lock();
+    let mut stdout = volar_cli::output::out();
     let mut stop: Option<(String, u8)> = None;
     // The text of each top-level command before `quit` (empty for a blank
     // line), for `--check`.
@@ -792,7 +792,7 @@ pub fn run(
             volar_cli::logcheck::check_log_from_start(log, start_up.as_deref(), &segments, rules);
         if json {
             let v = volar_cli::logcheck::verdict_json(segments.len(), rules, &verdict);
-            let mut out = std::io::stdout().lock();
+            let mut out = volar_cli::output::out();
             if writeln!(out, "{v}").and_then(|()| out.flush()).is_err() {
                 return ExitCode::FAILURE;
             }

@@ -135,12 +135,12 @@ fn run(cli: Cli) -> ExitCode {
                         worst = ExitCode::FAILURE;
                     }
                 }
-                println!("[{}]", objects.join(","));
+                volar_cli::say_line!("[{}]", objects.join(","));
                 return worst;
             }
             for (k, file) in files.iter().enumerate() {
                 let blank = if k == 0 { "" } else { "\n" };
-                println!("{blank}==> {} <==", file.display());
+                volar_cli::say_line!("{blank}==> {} <==", file.display());
                 let code = one(file);
                 if code != ExitCode::SUCCESS {
                     worst = code;
@@ -1275,7 +1275,7 @@ fn run(cli: Cli) -> ExitCode {
             // T915: the script on stdout, as `volar-xtask assets` writes it.
             let cmd = <Cli as clap::CommandFactory>::command();
             let out = volar_cli::completions::script(shell, cmd);
-            if std::io::Write::write_all(&mut std::io::stdout().lock(), &out).is_err() {
+            if std::io::Write::write_all(&mut volar_cli::output::out(), &out).is_err() {
                 return ExitCode::FAILURE;
             }
             ExitCode::SUCCESS

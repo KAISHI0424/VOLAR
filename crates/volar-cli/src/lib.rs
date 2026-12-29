@@ -42,6 +42,7 @@ pub mod mass_file;
 pub mod modes_json;
 pub mod mrf_diff;
 pub mod names;
+pub mod output;
 pub mod progress;
 pub mod sensitivities;
 pub mod shear_json;

@@ -218,8 +218,10 @@ pub fn run(
             Err(msg) => return fail(msg),
         };
         if let Some(p) = parquet
-            && let Err(e) = volar_cli::sweep_parquet::strip_polars_to_parquet(&csv)
-                .and_then(|bytes| std::fs::write(p, bytes).map_err(|e| e.to_string()))
+            && let Err(e) =
+                volar_cli::sweep_parquet::strip_polars_to_parquet(&csv).and_then(|bytes| {
+                    volar_cli::output::write_file(p, bytes, true).map_err(|e| e.to_string())
+                })
         {
             return fail(format!("can't write {}: {e}", p.display()));
         }
@@ -245,7 +247,7 @@ pub fn run(
         if let Err(msg) = write(Some(&file), force, &text) {
             return fail(msg);
         }
-        println!("{}", file.display());
+        volar_cli::say_line!("{}", file.display());
     }
     ExitCode::SUCCESS
 }
@@ -254,16 +256,7 @@ pub fn run(
 /// onto stdout.
 fn write(out: Option<&Path>, force: bool, text: &str) -> Result<(), String> {
     match out {
-        Some(out) => if force {
-            std::fs::write(out, text.as_bytes())
-        } else {
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(out)
-                .and_then(|mut f| f.write_all(text.as_bytes()))
-        }
-        .map_err(|e| {
+        Some(out) => volar_cli::output::write_file(out, text.as_bytes(), force).map_err(|e| {
             let why = if e.kind() == std::io::ErrorKind::AlreadyExists {
                 "it exists; add --force to replace it".to_string()
             } else {
@@ -271,8 +264,7 @@ fn write(out: Option<&Path>, force: bool, text: &str) -> Result<(), String> {
             };
             format!("can't write {}: {why}", out.display())
         }),
-        None => std::io::stdout()
-            .lock()
+        None => volar_cli::output::out()
             .write_all(text.as_bytes())
             .map_err(|e| format!("can't write the output: {e}")),
     }

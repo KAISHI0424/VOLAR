@@ -491,7 +491,7 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
     let out_name = out.display().to_string();
     // T2695: an existing file is replaced without asking; the summary says so.
     let replaced = std::fs::metadata(&out).is_ok_and(|m| m.is_file());
-    if let Err(e) = std::fs::write(&out, &stl) {
+    if let Err(e) = volar_cli::output::write_file(&out, &stl, true) {
         eprintln!("volar stl: can't write {out_name}: {e}");
         return ExitCode::FAILURE;
     }
@@ -508,7 +508,7 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
             "replaced": replaced,
             "scale": factor,
         });
-        println!("{}", json_info(about, &c, &thin, &file, dir, options));
+        volar_cli::say_line!("{}", json_info(about, &c, &thin, &file, dir, options));
         return ExitCode::SUCCESS;
     }
     eprint!("{}", summary(&out_name, &c, replaced));

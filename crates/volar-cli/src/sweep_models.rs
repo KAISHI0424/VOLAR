@@ -125,7 +125,7 @@ pub fn write(path: &Path, dir: &Path, force: bool) -> Result<Written, WriteError
     for (p, bytes) in &changed {
         let parent = p.parent().unwrap_or(dir);
         std::fs::create_dir_all(parent)
-            .and_then(|()| std::fs::write(p, bytes))
+            .and_then(|()| crate::output::write_file(p, bytes, true))
             .map_err(|e| WriteError::System(p.clone(), e.to_string()))?;
     }
     Ok(Written {

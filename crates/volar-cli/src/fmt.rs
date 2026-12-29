@@ -90,7 +90,7 @@ pub fn run(path: &Path, mode: Mode, quiet: bool) -> ExitCode {
     };
     match mode {
         Mode::Print => {
-            let mut stdout = std::io::stdout().lock();
+            let mut stdout = volar_cli::output::out();
             if stdout
                 .write_all(&out)
                 .and_then(|()| stdout.flush())

@@ -387,15 +387,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             // `volar pressures --format avl` writes AVL's own cpoml.dat.
             let avls = model.listings.pressures == Some(Some(volar_cli::cli::PressureFormat::Avl));
             let bytes = crate::check::file_text(&text, avls && model.latin1);
-            let written = if model.listings.force {
-                std::fs::write(out, bytes)
-            } else {
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(out)
-                    .and_then(|mut f| f.write_all(&bytes))
-            };
+            let written = volar_cli::output::write_file(out, bytes, model.listings.force);
             if let Err(e) = written {
                 return fail(format!("can't write {}: {e}", out.display()));
             }
@@ -451,8 +443,10 @@ impl Model<'_> {
         // `volar shear --mrf FILE` (T734): the MRF text of every case solved,
         // written once they are all done.
         let write_mrf = || match &model.listings.mrf_file {
-            Some(out) => std::fs::write(out, model.avl_bytes(&model.mrf_text.borrow()))
-                .map_err(|e| format!("can't write {}: {e}", out.display())),
+            Some(out) => {
+                volar_cli::output::write_file(out, model.avl_bytes(&model.mrf_text.borrow()), true)
+                    .map_err(|e| format!("can't write {}: {e}", out.display()))
+            }
             None => Ok(()),
         };
         match case {
@@ -510,7 +504,7 @@ impl Model<'_> {
                 sink.borrow_mut().push_str(text);
                 true
             }
-            None => std::io::stdout().lock().write_all(text.as_bytes()).is_ok(),
+            None => volar_cli::output::out().write_all(text.as_bytes()).is_ok(),
         }
     }
 }
@@ -807,20 +801,11 @@ pub(crate) fn refuse_existing(output: Option<(&Path, bool)>) -> Option<String> {
 /// or is empty when stdout can't be written.
 pub(crate) fn emit(text: &str, output: Option<(&Path, bool)>) -> Result<(), String> {
     match output {
-        None => std::io::stdout()
-            .lock()
+        None => volar_cli::output::out()
             .write_all(text.as_bytes())
             .map_err(|_| String::new()),
         Some((out, force)) => {
-            let written = if force {
-                std::fs::write(out, text.as_bytes())
-            } else {
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(out)
-                    .and_then(|mut f| f.write_all(text.as_bytes()))
-            };
+            let written = volar_cli::output::write_file(out, text.as_bytes(), force);
             written.map_err(|e| format!("can't write {}: {e}", out.display()))
         }
     }
@@ -2791,7 +2776,9 @@ impl Model<'_> {
             volar_aero::sweep::read_sweep_file_csv(&csv)
                 .map_err(|e| e.to_string())
                 .and_then(|table| volar_cli::sweep_parquet::to_parquet(&table))
-                .and_then(|bytes| std::fs::write(p, bytes).map_err(|e| e.to_string()))
+                .and_then(|bytes| {
+                    volar_cli::output::write_file(p, bytes, true).map_err(|e| e.to_string())
+                })
                 .map_err(|e| Stop::Error(format!("can't write {}: {e}", p.display())))?;
         }
         if g.json {
@@ -2964,15 +2951,8 @@ impl Model<'_> {
                 Err(Stop::Error(msg)) => return fail(msg),
             };
             let file = dir.join(format!("{stem}_case{k}.{ext}"));
-            let written = if self.listings.force {
-                std::fs::write(&file, text.as_bytes())
-            } else {
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&file)
-                    .and_then(|mut f| f.write_all(text.as_bytes()))
-            };
+            let written =
+                volar_cli::output::write_file(&file, text.as_bytes(), self.listings.force);
             if let Err(e) = written {
                 let why = if e.kind() == std::io::ErrorKind::AlreadyExists {
                     "it exists; add --force to replace it".to_string()
@@ -2981,7 +2961,7 @@ impl Model<'_> {
                 };
                 return fail(format!("can't write {}: {why}", file.display()));
             }
-            println!("{}", file.display());
+            volar_cli::say_line!("{}", file.display());
         }
         if skipped > 0 {
             let n = cases.len();
@@ -3068,7 +3048,7 @@ impl Model<'_> {
             failed,
             plural(warned, "warning", "warnings")
         ));
-        let _ = std::io::stdout().lock().write_all(text.as_bytes());
+        let _ = volar_cli::output::out().write_all(text.as_bytes());
         if failed > 0 {
             ExitCode::FAILURE
         } else {
@@ -3252,7 +3232,7 @@ impl Model<'_> {
             })?;
             let texts = [tot("TOT"), st, sb, sm, fn_, fs_];
             for (path, text) in mrf_files(folder, case).iter().zip(texts) {
-                std::fs::write(path, self.avl_bytes(&text))
+                volar_cli::output::write_file(path, self.avl_bytes(&text), true)
                     .map_err(|e| Stop::Error(format!("can't write {}: {e}", path.display())))?;
             }
         }

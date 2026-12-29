@@ -60,7 +60,7 @@ pub fn run(
     // file's name in front.
     let fail = |line: Option<usize>, message: String| {
         if json {
-            println!("{}", json_error(&name, line, &message));
+            volar_cli::say_line!("{}", json_error(&name, line, &message));
         } else if let Some(line) = line {
             eprintln!("{name}:{line}: error: {message}");
         } else {
@@ -156,7 +156,7 @@ pub fn run(
             let all = v["cases"].as_array().cloned().unwrap_or_default();
             v["cases"] = wanted.iter().map(|&ir| all[ir].clone()).collect();
         }
-        println!("{v}");
+        volar_cli::say_line!("{v}");
         return ExitCode::SUCCESS;
     }
     let mut out = write_run(&tables, &controls, &units, report.latin1);
@@ -179,7 +179,7 @@ pub fn run(
     if tables.nrun == 0 {
         eprintln!("{name}: note: no run cases");
     }
-    let mut stdout = std::io::stdout().lock();
+    let mut stdout = volar_cli::output::out();
     if stdout
         .write_all(&out)
         .and_then(|()| stdout.flush())
