@@ -119,6 +119,11 @@ the second column counts the runs, not the jobs. These failed in two runs or mor
 | Save frames writes a period | 2 | 2 | the same, and frames drawn twice | 50bab4e |
 | editing the .run file updates the run cases | 2 | 2 | a slow start on Windows | found by the next push |
 
+On December 29 another of its kind was red on `main`'s Apple chips: a test waited
+until a saved file was no longer the old one and read it, which is empty for a
+moment while VS Code writes it (T3558). A test that waits for a file waits for its
+whole text.
+
 None was mended by a looser number. Most came from three things that Linux
 here can imitate before a push: a small screen, two slow cores
 (`taskset -c 0,1`) and Windows' line ends (`--crlf`, above). Since December 26

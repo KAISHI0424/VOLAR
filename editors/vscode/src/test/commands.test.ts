@@ -458,7 +458,7 @@ suite("commands", () => {
       fs.mkdirSync(models);
       await run(COMMANDS.writeModels, good, vscode.Uri.file(models));
       const list = path.join(models, "models.csv");
-      assert.ok(await until(() => ends(list, "\nmodel-1.avl,2")), "no list of models");
+      assert.ok(await until(() => ends(list, "\nmodel-1.avl,2\n")), "no list of models");
       assert.deepStrictEqual(fs.readdirSync(models).sort(), ["model-1.avl", "models.csv", "sd7037.dat"]);
       assert.strictEqual(fs.readFileSync(list, "utf8"), "model,alpha\nmodel-1.avl,0\nmodel-1.avl,2\n");
       // Over models that are there it asks first; "no" starts nothing.

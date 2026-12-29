@@ -289,14 +289,18 @@ suite("Renamed models", () => {
     await rename(at("sd7037.dat"), at("foils", "my wing.dat"));
     const named = avl.replaceAll("sd7037.dat", "foils/my wing.dat");
     assert.strictEqual(model.getText(), named);
-    await wait("the saved models", () => read("test.avl") === named && read("sub", "low.avl") !== below);
-    assert.strictEqual(read("sub", "low.avl"), avl.replaceAll("sd7037.dat", '"../foils/my wing.dat"'));
+    // T3558: the whole text, for a file is empty for a moment while VS Code writes it.
+    const saved = async (what: string, got: () => string, want: string) => {
+      await wait(what, () => got() === want).catch(() => assert.strictEqual(got(), want, what));
+    };
+    await saved("the saved model", () => read("test.avl"), named);
+    const lower = avl.replaceAll("sd7037.dat", '"../foils/my wing.dat"');
+    await saved("the model below", () => read("sub", "low.avl"), lower);
     assert.strictEqual(read("plain.avl"), plain);
     const latin = () => fs.readFileSync(at("old.avl").fsPath).toString("latin1");
-    await wait("the saved Latin-1 file", () => latin() !== old);
-    assert.strictEqual(latin(), old.replaceAll("sd7037.dat", "foils/my wing.dat"));
+    await saved("the saved Latin-1 file", latin, old.replaceAll("sd7037.dat", "foils/my wing.dat"));
     await rename(at("stall.csv"), at("deep.csv"));
-    await wait("the saved polars file", () => read("test.polars") === polars.replaceAll("stall.csv", "deep.csv"));
+    await saved("the saved polars file", () => read("test.polars"), polars.replaceAll("stall.csv", "deep.csv"));
 
     // The renamed files' model solves as before.
     const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
