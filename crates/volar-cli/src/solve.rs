@@ -1420,8 +1420,8 @@ impl Model<'_> {
         Ok(state)
     }
 
-    /// `volar solve --whole-angles --decamber` (T3627): [`Self::decambered`]'s
-    /// state with the controls turned by their whole angles.
+    /// `--whole-angles --decamber` (T3627): [`Self::decambered`]'s state with
+    /// the controls turned by their whole angles.
     fn whole_angles_decambered(
         &self,
         case: usize,
@@ -1724,6 +1724,12 @@ impl Model<'_> {
         let [a, b] = [a, b].map(|v| [v.cl, v.cy, v.cd, v.cdi, v.cl_roll, v.cm, v.cn]);
         for (name, (a, b)) in TOTAL_NAMES.iter().zip(a.into_iter().zip(b)) {
             row(name, a, b);
+        }
+        // T3641: and the strips that stall there.
+        if self.listings.decamber {
+            let state = self.whole_angles_decambered(case, &whole.point)?;
+            out += "\n";
+            out += &state.listing(self.mesh, whole.point.alpha);
         }
         Ok(out)
     }
@@ -2229,6 +2235,10 @@ impl Model<'_> {
             let t = self.whole_angle_trim(s.case, &s.point, &s.solution)?;
             case["whole_angle_trim"] =
                 volar_cli::solve_json::state_json(self.file, &t.point, &t.solution);
+            if self.listings.decamber {
+                case["whole_angle_trim"]["decambered"] =
+                    self.whole_angles_decambered(s.case, &t.point)?.json();
+            }
         }
         Ok(case)
     }

@@ -6090,7 +6090,18 @@ def test_solve_decamber_equals_the_cli(tmp_path):
     assert dicts["_Decambered"][0] == set(schema["required"])
     assert dicts["_DecamberedStrip"][0] == set(schema["properties"]["strips"]["items"]["required"])
 
+    # T3641: `volar trim`'s, and that of the case trimmed with whole angles.
     side = tmp_path / "plain.polars"
+    flags = ["--cl=1.2", "--cm-zero=elevator", "--whole-angles", f"--polars={side}", "--decamber"]
+    out, _ = volar_json("trim", str(tmp_path / "test.avl"), *flags)
+    args = {"cl": 1.2, "cm_zero": "elevator", "whole_angle_trim": True, "polars": side}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = volar.solve(tmp_path / "test.avl", **args, decamber=True)
+    assert got == {**out["cases"][0], "swept": out["swept"]}
+    whole = got["whole_angle_trim"]["decambered"]
+    assert whole != got["decambered"] and whole.keys() == got["decambered"].keys()
+
     with pytest.raises(ValueError, match="^decamber needs polars$"):
         volar.solve(tmp_path / "test.avl", decamber=True)
     for option in ["trailing_legs", "body_velocity"]:

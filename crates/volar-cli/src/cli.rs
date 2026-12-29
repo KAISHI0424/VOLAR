@@ -1040,6 +1040,12 @@ pub enum Command {
         /// with --json, each strip gains "t_c", "sweep" and "mcr"
         #[arg(long = "critical-mach")]
         critical_mach: bool,
+        /// Also print which strips stall at each trimmed state, as `volar
+        /// solve --decamber` does (VOLAR's own; see docs/decambering.md):
+        /// the trim itself stays the lattice's; with --json, each case's
+        /// `decambered`
+        #[arg(long, requires = "polars", conflicts_with_all = ["trailing_legs", "body_velocity"])]
+        decamber: bool,
         #[command(flatten)]
         targets: TrimArgs,
         /// Also print how far each trimmed case's CL and CDind are from
@@ -1055,7 +1061,8 @@ pub enum Command {
         /// deflection as a straight-line change (VOLAR's own; see
         /// docs/trim.md), and print the angles, deflections and totals
         /// beside AVL's; with --json, each case's `whole_angle_trim`; with
-        /// --polars, both trims take the polars
+        /// --polars, both trims take the polars, and with --decamber the
+        /// strips that stall come for both too
         #[arg(long = "whole-angles")]
         whole_angles: bool,
         /// Also print the vortex strengths and loads of each element (AVL's

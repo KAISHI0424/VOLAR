@@ -8,6 +8,8 @@ volar solve b737.avl --alpha 8 --mach 0.78 --control elevator=0 --strips --polar
 
 The side file is `volar solve --polars`' own ([polars.md](polars.md)): one `surface, section, polar.csv` line per section. Its CSVs need rows past the largest lift, 20 deg or more for a wing that stalls at 14.
 
+`volar trim --decamber` prints the block at each trimmed state, such as a lift or level flight at a speed: how close to stall the airplane flies there. The trim itself stays the lattice's.
+
 `volar stall` does this at one angle of attack after the other: [the lift curve past stall](stall.md), with [flaps](stall.md#flaps), trim and roll.
 
 ## Reading the block

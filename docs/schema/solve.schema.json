@@ -798,6 +798,10 @@
             "totals": {
               "description": "The totals at that state",
               "$ref": "#/$defs/totals"
+            },
+            "decambered": {
+              "description": "With --decamber too (T3641): the case's decambered at that state, with the normals turned",
+              "$ref": "#/$defs/decambered"
             }
           },
           "required": [

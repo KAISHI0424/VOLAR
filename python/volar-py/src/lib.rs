@@ -5123,7 +5123,7 @@ impl SolvedRun {
     }
 
     // T3640.
-    /// `decamber`: the solved state with its strips decambered onto the side
+    /// `decamber`: the state `point` with its strips decambered onto the side
     /// file's polars, as `volar solve --decamber --json` gives it, or with
     /// the controls turned by their `whole` angles (`--whole-angles` too).
     /// Past stall a UserWarning says which branch it follows.
@@ -5132,11 +5132,11 @@ impl SolvedRun {
         py: Python<'_>,
         m: &Loaded,
         case: usize,
-        whole: bool,
+        (point, whole): (&OperatingPoint, bool),
     ) -> PyResult<serde_json::Value> {
         use volar_cli::decambered::{decambered_state, decambered_whole_angles};
         let side = self.side.as_ref().expect("decamber needs polars");
-        let (point, deldes) = (&self.solved.point, self.setup.deldes());
+        let deldes = self.setup.deldes();
         let what = if whole {
             "whole_angles, decamber"
         } else {
@@ -5714,7 +5714,7 @@ impl ElementsArg {
 /// degrees `decambering`, `alpha_eff` (the angle the section sees),
 /// `alpha_stall` and the `margin` left (None without a polar). With
 /// `whole_angles=True` too, `whole_angles_decambered` has the same for that
-/// solve.
+/// solve, and `whole_angle_trim`'s dict a `decambered` of its own.
 /// `convergence=True` solves each case once more with twice the vortices
 /// along the chord and the span and adds `convergence`, as `volar solve
 /// --convergence` does: for `CL` and `CDind` the value on the file's `mesh`,
@@ -5832,7 +5832,7 @@ fn solve<'py>(
             value["kappa"] = kappa.into();
         }
         if decamber {
-            value["decambered"] = r.decambered(py, m, case, false)?;
+            value["decambered"] = r.decambered(py, m, case, (&r.solved.point, false))?;
         }
         if convergence {
             let (point, solution) = (&r.solved.point, &r.solved.solution);
@@ -5879,7 +5879,7 @@ fn solve<'py>(
             r.warn_turned(py, m, case, (point, &whole))?;
             value["whole_angles"] = totals_json(&m.case.avl, point, &whole);
             if decamber {
-                value["whole_angles_decambered"] = r.decambered(py, m, case, true)?;
+                value["whole_angles_decambered"] = r.decambered(py, m, case, (point, true))?;
             }
         }
         if whole_angle_trim {
@@ -5912,6 +5912,10 @@ fn solve<'py>(
                 })?;
             r.warn_turned(py, m, case, (&t.point, &t.solution))?;
             value["whole_angle_trim"] = state_json(&m.case.avl, &t.point, &t.solution);
+            if decamber {
+                value["whole_angle_trim"]["decambered"] =
+                    r.decambered(py, m, case, (&t.point, true))?;
+            }
         }
         json_loads(py, &value)
     })

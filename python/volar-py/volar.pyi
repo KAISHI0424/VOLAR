@@ -302,7 +302,11 @@ class _DecamberedKeys(TypedDict, total=False):
 class _WholeAnglesKey(TypedDict, total=False):
     whole_angles: dict[str, Optional[float]]
 
-class _WholeAngleTrim(TypedDict):
+# Only with `decamber=True` (T3641).
+class _WholeAngleTrimStall(TypedDict, total=False):
+    decambered: _Decambered
+
+class _WholeAngleTrim(_WholeAngleTrimStall):
     state: dict[str, float]
     controls: list[_Deflection]
     totals: dict[str, Optional[float]]
