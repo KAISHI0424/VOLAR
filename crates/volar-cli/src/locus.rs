@@ -220,6 +220,12 @@ pub fn run(
     if no_apparent_mass && !quiet {
         eprintln!("volar locus: {}: {NO_APPARENT_MASS}", path.display());
     }
+    if let (Some(note), false) = (cs.zero_note(), quiet) {
+        eprintln!(
+            "volar locus: run case {case} of {}: {note}",
+            loaded.run_name
+        );
+    }
     if let Some(Swept::Gain(s)) = swept
         && !s.is_loop(&cs.system)
     {

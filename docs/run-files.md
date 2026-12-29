@@ -38,7 +38,7 @@ This is a whole run file for the sample `plane.avl`. It flies level at a lift co
 
 - The first eight lines are the constraints: the variable on the left is turned until what stands on the right has its value. The five variables of the flight come first, then **each control of the `.avl` file** by its name. Every one needs a line, and no two may hold the same thing.
 - What a control can hold: itself (`rudder -> rudder = 0`), or `Cl roll mom`, `Cm pitchmom` and `Cn yaw  mom`, written as here. `alpha` can hold `alpha` or `CL`.
-- **A number you leave out is zero.** Without a speed, a mass or an inertia there are no modes, and the message says which is missing. Without the density or gravity there are modes, but wrong ones (without gravity the phugoid does not oscillate), and nothing warns you.
+- **A number you leave out is zero.** Without a speed, a mass or an inertia there are no modes, and the message says which is missing. Without the density or gravity there are modes, but not those of flight (without gravity the phugoid does not oscillate), and a note says so.
 - The speed, the density, the mass and the inertias are in the units of the [mass file](#the-mass-file) (here feet, slugs and seconds); `X_cg` and `Z_cg` are in the units of the `.avl` file. The inertias are about the center of gravity.
 
 ## Let VOLAR write it from a mass file
@@ -94,4 +94,5 @@ rho = 0.002378
 | `? pb/2V has no constraint` | the message names the line to add |
 | `skipped ill-posed run case 1` | the message names the lines to add, or the two variables that hold the same thing |
 | `** Zero Mass.  Specify with mass file or M menu` | the run case has no `mass` line; the mass file's number does not count until `mset 0` puts it there |
+| `its density is zero` or `its gravity is zero` | add the `density` or `grav.acc.` line; the modes are printed all the same |
 | `** Zero Velocity.  Specify with run file or M menu` | add the `velocity` line |

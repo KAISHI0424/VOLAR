@@ -994,8 +994,8 @@ pub fn file_cases_json_with(
                 if setup.matrices {
                     v["matrices"] = matrices_json(&cs.system, &loaded.file.control_names());
                 }
-                let notes = files.add_polars_json(path, &cs, setup, &mut v)?;
-                Ok((v, notes))
+                let polars = files.add_polars_json(path, &cs, setup, &mut v)?;
+                Ok((v, cs.zero_note().into_iter().chain(polars).collect()))
             }
             crate::dynamics::Outcome::Skipped(lines) => Err(lines.join("\n")),
         })
@@ -1120,7 +1120,11 @@ fn file_case(
         Some((_, crate::dynamics::Outcome::System(cs))) => {
             let names = files.loaded.file.control_names();
             let built = FileCase {
-                notes: files.add_polars_json(path, &cs, setup, &mut serde_json::json!({}))?,
+                notes: {
+                    let polars =
+                        files.add_polars_json(path, &cs, setup, &mut serde_json::json!({}))?;
+                    cs.zero_note().into_iter().chain(polars).collect()
+                },
                 case: cs,
                 controls: names.iter().map(ToString::to_string).collect(),
                 run_name: files.loaded.run_name.clone(),

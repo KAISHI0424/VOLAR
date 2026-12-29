@@ -195,6 +195,7 @@ fn each_message_of_the_page_is_printed() {
         Some(without(&["pb/2V"])),
         Some(without(&["pb/2V", "qc/2V"])),
         Some(without(&["mass"])),
+        Some(without(&["density"])),
         Some(without(&["velocity"])),
     ];
     let rows = table("| Message | What to do |");
@@ -206,8 +207,13 @@ fn each_message_of_the_page_is_printed() {
             None => assert!(!file.exists()),
         }
         let (code, _, err) = volar(&d, &["modes", "plane.avl"]);
-        assert_eq!(code, Some(1), "{message}: {err}");
-        assert!(err.contains(message.trim_matches('`')), "{message}: {err}");
+        // The other of the two is `a_run_case_without_density_or_gravity`'s.
+        let (said, solved) = match message.split_once("` or `") {
+            Some((density, _)) => (density, true),
+            None => (message.as_str(), false),
+        };
+        assert_eq!(code, Some(i32::from(!solved)), "{message}: {err}");
+        assert!(err.contains(said.trim_matches('`')), "{message}: {err}");
         assert_eq!(err.matches(ADDRESS).count(), 1, "{message}: {err}");
     }
     // Two variables that hold the same thing are the other ill-posed case.
@@ -226,22 +232,43 @@ fn each_message_of_the_page_is_printed() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
-/// The numbers that nothing warns about: the page says so of the density
-/// and of gravity.
+/// T3565: without the density or gravity AVL has modes without a word, but not
+/// those of flight; each command that builds them says so.
 #[test]
 fn a_run_case_without_density_or_gravity() {
     let d = plane("zero");
     let run = &doc_blocks(PAGE, "text")[0];
-    for name in ["density", "grav.acc."] {
+    let commands: [&[&str]; 4] = [
+        &["modes", "plane.avl"],
+        &["response", "plane.avl", "--control=elevator", "--step=1"],
+        &["bode", "plane.avl", "--control=elevator"],
+        &["locus", "plane.avl", "--speed=20:30:3"],
+    ];
+    for (name, more, what) in [
+        ("density", "density", "density is"),
+        ("grav.acc.", "grav.acc.", "gravity is"),
+        ("density", "grav.acc.", "density and its gravity are"),
+    ] {
         let text: String = run
             .lines()
-            .filter(|l| !l.trim_start().starts_with(name))
+            .filter(|l| ![name, more].iter().any(|n| l.trim_start().starts_with(n)))
             .map(|l| format!("{l}\n"))
             .collect();
         std::fs::write(d.join("plane.run"), text).unwrap();
-        let left = modes(&d, &[]);
+        let left = modes(&d, &["-q"]);
         let swings = left.iter().any(|m| m.0 == "phugoid" && m.2 != 0.0);
         assert!(!swings, "{name}: {left:?}");
+        for args in commands {
+            let (code, out, err) = volar(&d, args);
+            let note = format!(
+                "volar {}: run case 1 of plane.run: its {what} zero, so this is not how the \
+                 airplane flies; see {ADDRESS}\n",
+                args[0]
+            );
+            assert_eq!((code, err), (Some(0), note), "{args:?}");
+            let quiet = volar(&d, &[args, &["-q"]].concat());
+            assert_eq!(quiet, (Some(0), out, String::new()), "{args:?}");
+        }
     }
     std::fs::remove_dir_all(&d).unwrap();
 }

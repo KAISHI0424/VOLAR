@@ -4477,6 +4477,28 @@ def test_a_variable_without_a_line_is_named(tmp_path):
             assert str(e.value) == want, ask
 
 
+def test_a_run_case_without_gravity(tmp_path):
+    """T3565: a run case whose density or gravity is zero gives modes with a
+    UserWarning in the words of `volar modes`."""
+    path = tmp_path / "plane.avl"
+    path.write_bytes((RUNS / "plane.avl").read_bytes())
+    (tmp_path / "plane.mass").write_bytes((RUNS / "plane.mass").read_bytes())
+    lines = (RUNS / "plane.run").read_text().splitlines(keepends=True)
+    (tmp_path / "plane.run").write_text("".join(line for line in lines if not line.startswith(" grav.acc.")))
+    cli = subprocess.run([VOLAR, "modes", str(path)], capture_output=True, text=True)
+    note = cli.stderr.strip().split(f"{tmp_path / 'plane.run'}: ")[1]
+    assert note.startswith("its gravity is zero, so this is not how the airplane flies; see https://")
+    for ask in [
+        lambda: volar.modes(path),
+        lambda: volar.response(path, step=1, control="elevator"),
+        lambda: volar.locus(path, speed=[20.0, 30.0]),
+    ]:
+        with warnings.catch_warnings(record=True) as said:
+            warnings.simplefilter("always")
+            assert ask()
+        assert [str(w.message) for w in said] == [f"run case 1 of {path}: {note}"]
+
+
 def test_modes_of_a_missing_file(tmp_path):
     """A missing `.avl` file gives `volar modes`'s message."""
     path = tmp_path / "nope.avl"

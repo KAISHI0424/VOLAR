@@ -246,6 +246,9 @@ pub fn run(
             } else {
                 None
             };
+            if let (Some(note), false) = (cs.zero_note(), quiet) {
+                eprintln!("{command}: run case {case} of {}: {note}", loaded.run_name);
+            }
             let vee = cs.parval[ip::VEE];
             (
                 cs.system,

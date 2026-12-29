@@ -91,6 +91,26 @@ impl Loaded {
 /// `NO_APPARENT_MASS` holds the same words.
 pub const NO_APPARENT_MASS: &str = "no .mass file was read, so the air's apparent mass is left out, as in AVL (any mass file adds it: see docs/dynamics.md)";
 
+impl CaseSystem {
+    /// What `volar modes`, `response`, `bode` and `locus` say on stderr after
+    /// the run case's name where it has no density or no gravity, which AVL
+    /// takes as zero without a word (T3565); `None` where it has both.
+    #[must_use]
+    pub fn zero_note(&self) -> Option<String> {
+        let zero = |p: usize| self.parval[p] == 0.0;
+        let what = match (zero(ip::RHO), zero(ip::GEE)) {
+            (true, true) => "density and its gravity are",
+            (true, false) => "density is",
+            (false, true) => "gravity is",
+            (false, false) => return None,
+        };
+        let page = crate::modes_json::RUN_PAGE;
+        Some(format!(
+            "its {what} zero, so this is not how the airplane flies; see {page}"
+        ))
+    }
+}
+
 /// The last line of a run case without modes: what the lines before it name
 /// must be in the run file (T3553).
 fn not_computed(k: usize) -> String {

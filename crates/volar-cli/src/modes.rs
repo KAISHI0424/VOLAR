@@ -341,6 +341,13 @@ pub fn run(
     if no_apparent_mass && !quiet && outcomes.iter().any(solved) {
         eprintln!("volar modes: {name}: {NO_APPARENT_MASS}");
     }
+    for (k, outcome) in &outcomes {
+        if let Outcome::System(cs) = outcome
+            && let (Some(note), false) = (cs.zero_note(), quiet)
+        {
+            eprintln!("volar modes: run case {k} of {run_name}: {note}");
+        }
+    }
     let refs = references(&loaded.file.header);
     let mut runs: Vec<(usize, Vec<Eigenvalue>)> = Vec::new();
     // The state of each case in `runs` (alpha and beta in degrees, the
