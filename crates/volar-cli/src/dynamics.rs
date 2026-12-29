@@ -170,7 +170,7 @@ pub struct CaseSystem {
     pub strip_cl: Option<(Vec<f64>, f64)>,
     /// With section polars and Lock's wave drag (T1418), the wave drag's
     /// share of CD at the trimmed state
-    /// (`volar_aero::polar::wave_drag_share`); `None` otherwise.
+    /// (`volar_aero::polar::polar_reading`); `None` otherwise.
     pub cdw: Option<f64>,
     /// With section polars (T1485, T2660), the Reynolds number range of
     /// the strips that have a polar, as `volar solve --json`'s `re_range`
@@ -469,52 +469,20 @@ fn polar_systems_of(
         };
         // T1274: the clamped lookups at the trimmed state, as `volar trim
         // --polars` finds them.
-        let clamps = match volar_aero::Prepared::new(
-            file,
-            mesh,
-            trimmed.point.mach,
-            trimmed.point.xyz_ref,
-            trimmed.point.xyz_ref,
-        )
-        .map_err(|e| e.to_string())
-        .and_then(|prep| {
-            let (solution, c) = volar_aero::polar::solve_with_span_polars_clamps(
-                &prep,
-                file,
-                mesh,
-                &trimmed.point,
-                &deldes,
-                Some(span),
-                &reynolds,
-            )
-            .map_err(|e| e.to_string())?;
-            // T1418: the wave drag's share of CD there.
-            let cdw = match &span.wave_drag {
-                Some(_) => Some(
-                    volar_aero::polar::wave_drag_share(
-                        &prep,
-                        file,
-                        mesh,
-                        &trimmed.point,
-                        &deldes,
-                        Some(span),
-                        &reynolds,
-                    )
-                    .map_err(|e| e.to_string())?,
-                ),
-                None => None,
-            };
-            Ok((solution, c, cdw))
-        }) {
+        // T1418: and the wave drag's share of CD there.
+        let (point, solution) = (&trimmed.point, &trimmed.solution);
+        let reading = match volar_aero::polar::polar_reading(
+            l.forces, file, mesh, point, solution, span, &reynolds,
+        ) {
             Ok(r) => r,
             Err(e) => {
                 out.push(skip(format!("run case {k} of {run_name}: {e}")));
                 continue;
             }
         };
-        let (solution, clamps, cdw) = clamps;
+        let (clamps, cdw) = (reading.clamps, reading.wave_share);
         let strip_cl: Vec<f64> =
-            volar_aero::outsurf::spanload_rows(mesh, &solution, trimmed.point.xyz_ref)
+            volar_aero::outsurf::spanload_rows(mesh, solution, trimmed.point.xyz_ref)
                 .iter()
                 .map(|r| r.cl)
                 .collect();

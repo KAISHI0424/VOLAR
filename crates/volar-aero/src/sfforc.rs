@@ -1346,6 +1346,13 @@ pub fn strip_viscous(
     })
 }
 
+/// `CLV` of [`strip_viscous`]: the lift coefficient that a strip's polar is
+/// read at, from its force before any viscous drag.
+pub(crate) fn polar_lift(strip: &volar_geom::mesh::Strip, force: &StripForce, vinf: Vec3) -> f64 {
+    let (ul, cf) = (lift_direction(strip, vinf).0, force.cf);
+    ul.x * cf.x + ul.y * cf.y + ul.z * cf.z
+}
+
 /// A strip's arm from the reference point to its quarter chord, the flight
 /// speed it sees with the rotation (`VEFF`) and that speed's size.
 fn effective_velocity(

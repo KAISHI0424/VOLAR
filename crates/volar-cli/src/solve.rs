@@ -1721,6 +1721,7 @@ impl Model<'_> {
         &self,
         case: usize,
         point: &volar_aero::OperatingPoint,
+        solution: &Solution,
     ) -> Result<volar_aero::polar::StripClamps, Stop> {
         let Some(polars) = &self.polars else {
             return Ok(Vec::new());
@@ -1729,22 +1730,20 @@ impl Model<'_> {
         let reynolds = self.strip_reynolds(case, polars.scales)?;
         let fail =
             |e: String| Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name));
-        let prep = self
-            .prepared(point.mach, point.xyz_ref)
-            .map_err(|e| fail(e.to_string()))?;
-        let (solution, clamps) = volar_aero::polar::solve_with_span_polars_clamps(
-            &prep,
+        let clamps = volar_aero::polar::polar_reading(
+            self.listings.forces,
             file,
             mesh,
             point,
-            &self.deldes,
-            Some(&polars.span),
+            solution,
+            &polars.span,
             &reynolds,
         )
-        .map_err(|e| fail(e.to_string()))?;
+        .map_err(|e| fail(e.to_string()))?
+        .clamps;
         self.warn_clamps(case, &clamps);
         self.note_re_range(case, &clamps, &reynolds);
-        self.warn_critical_mach(case, point, &solution)?;
+        self.warn_critical_mach(case, point, solution)?;
         Ok(clamps)
     }
 
@@ -1944,7 +1943,7 @@ impl Model<'_> {
                     }
                     self.add_critical_json(s, &mut v)?;
                     // T1415: and the wave drag's share of CD (T1412).
-                    if let Some(cdw) = self.wave_drag_share(s.case, &s.point)? {
+                    if let Some(cdw) = self.wave_drag_share(s.case, &s.point, &s.solution)? {
                         v["cdw"] = number(cdw);
                     }
                     Ok(v)
@@ -2100,7 +2099,7 @@ impl Model<'_> {
         self.add_critical_json(s, &mut case)?;
         // T1412: with --wave-drag, Lock's wave drag's share of CD (as T1371
         // gives grid rows).
-        if let Some(cdw) = self.wave_drag_share(s.case, &s.point)? {
+        if let Some(cdw) = self.wave_drag_share(s.case, &s.point, &s.solution)? {
             case["cdw"] = number(cdw);
         }
         // T2714: the strips decambered onto their section polars.
@@ -2127,10 +2126,15 @@ impl Model<'_> {
     }
 
     /// `--polars --wave-drag` (T1412): the wave drag's share of CD at the
-    /// solved state (`volar_aero::polar::wave_drag_share`, the solve's own
+    /// solved state (`volar_aero::polar::polar_reading`, the solve's own
     /// lookups and projection) of run case `case` at `point`; `None`
     /// without the rule.
-    fn wave_drag_share(&self, case: usize, point: &OperatingPoint) -> Result<Option<f64>, Stop> {
+    fn wave_drag_share(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<Option<f64>, Stop> {
         let Some(polars) = &self.polars else {
             return Ok(None);
         };
@@ -2141,19 +2145,16 @@ impl Model<'_> {
         let fail =
             |e: String| Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name));
         let reynolds = self.strip_reynolds(case, polars.scales)?;
-        let prep = self
-            .prepared(p.mach, p.xyz_ref)
-            .map_err(|e| fail(e.to_string()))?;
-        volar_aero::polar::wave_drag_share(
-            &prep,
+        volar_aero::polar::polar_reading(
+            self.listings.forces,
             file,
             mesh,
             p,
-            &self.deldes,
-            Some(&polars.span),
+            solution,
+            &polars.span,
             &reynolds,
         )
-        .map(Some)
+        .map(|r| r.wave_share)
         .map_err(|e| fail(e.to_string()))
     }
 
@@ -2253,7 +2254,7 @@ impl Model<'_> {
                 // a lift drives alpha in AVL's default case (T3199).
                 Ok(_) if self.listings.trim || self.overrides.cl.is_some() => {
                     let t = self.timed(TRIM_STAGE, || self.exec_case(case))?;
-                    clamped = self.warn_trimmed_clamps(case, &t.point)?;
+                    clamped = self.warn_trimmed_clamps(case, &t.point, &t.solution)?;
                     (t.point, t.solution, t.steps)
                 }
                 Ok(p) => {
@@ -2316,7 +2317,7 @@ impl Model<'_> {
                     // (zero angles, rates and deflections), the bodies set
                     // up about the case's own reference point (T396).
                     let t = self.timed(TRIM_STAGE, || self.exec_case(case))?;
-                    clamped = self.warn_trimmed_clamps(case, &t.point)?;
+                    clamped = self.warn_trimmed_clamps(case, &t.point, &t.solution)?;
                     (t.point, t.solution, t.steps)
                 }
                 Err(e) => {
@@ -2464,7 +2465,7 @@ impl Model<'_> {
                 None
             };
             // T1417: with --wave-drag, its share of CD.
-            let cdw = self.wave_drag_share(case, point)?;
+            let cdw = self.wave_drag_share(case, point, solution)?;
             let res = res.as_deref().zip(coefficients);
             self.loads_json(case, q, &csv, clamps, res, (critical, cdw))?
         } else {

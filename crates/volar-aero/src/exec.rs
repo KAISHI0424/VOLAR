@@ -1423,6 +1423,11 @@ pub struct Solution {
     /// Each strip's viscous drag in wind axes (`CDV_LSTRP`, 0 without a
     /// polar), in strip order.
     pub strip_cdv: Vec<f64>,
+    /// The lift coefficient that each strip's polar is read at (SFFORC's
+    /// `CLV`, before the viscous drag), in strip order: what the strips read
+    /// can be asked again without another solve
+    /// ([`crate::polar::PolarSetup::reading`]).
+    pub strip_clv: Vec<f64>,
     /// Each strip's wake downwash at its Trefftz-plane trace (TPFORC's
     /// `DWWAKE`), in strip order.
     pub dwwake: Vec<f64>,
@@ -3835,6 +3840,9 @@ impl Prepared {
         let dcp: Vec<f64> = forces.iter().map(|f| f.dcp).collect();
         let mut strips = strip_forces(mesh, &forces, r);
         let mut strip_d = strips_derivs(mesh, &forces, r, alpha);
+        let strip_clv = (mesh.strips.iter().zip(&strips))
+            .map(|(s, f)| crate::sfforc::polar_lift(s, f, flow.vinf))
+            .collect();
         let lvisc = self.forces.viscous;
         let cdv = match polar {
             None => strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, lvisc)
@@ -3896,6 +3904,7 @@ impl Prepared {
             surface_derivs,
             surface_cdv,
             strip_cdv,
+            strip_clv,
             dwwake: trace_v.iter().map(|v| v.dwwake).collect(),
             dcp,
             warnings: self.warning.into_iter().collect(),

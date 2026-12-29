@@ -24,7 +24,9 @@ use volar_aero::exec::{
     Solution, SolveError, TRIM_ITERATIONS, TrimError, TrimStep, Trimmed, case_constraints,
     exec_with_setup, operating_point,
 };
-use volar_aero::polar::{PolarSolveError, StripClamps, solve_with_span_polars_clamps};
+use volar_aero::polar::{
+    PolarReading, PolarSolveError, StripClamps, polar_reading, solve_with_span_polars_clamps,
+};
 use volar_aero::{ForceOptions, NearField};
 use volar_cli::stall_table::StallWanted;
 use volar_cli::strip_polars::{
@@ -455,6 +457,21 @@ impl Prepared {
         })
     }
 
+    /// What the strips of `solution`, this setup's at `point` with these
+    /// polars, read from them.
+    fn reading(
+        &self,
+        point: &OperatingPoint,
+        solution: &Solution,
+        polars: &Polars,
+        reynolds: &[f64],
+    ) -> Result<PolarReading, PolarSolveError> {
+        let m = &self.model;
+        let forces = self.prepared.force_options();
+        let (file, mesh) = (&m.case.avl, &m.mesh);
+        polar_reading(forces, file, mesh, point, solution, &polars.span, reynolds)
+    }
+
     /// The side file of `args` read for this setup, at the Reynolds numbers
     /// of run case `case`; not with `fast`, which has no section polars
     /// (T2653).
@@ -505,14 +522,17 @@ struct StateSide {
 }
 
 impl StateSide {
-    /// With Lock's wave drag its share of CD at `point`, solved with `setup`
-    /// (T2988).
+    /// With Lock's wave drag its share of CD in `solution`, `setup`'s at
+    /// `point` (T2988).
     fn cdw(
         &self,
         setup: &Prepared,
         point: &OperatingPoint,
+        solution: &Solution,
     ) -> Result<Option<f64>, PolarSolveError> {
-        wave_drag_share(setup, point, &self.polars, &self.reynolds)
+        setup
+            .reading(point, solution, &self.polars, &self.reynolds)
+            .map(|r| r.wave_share)
     }
 
     /// Adds to a state's dict `d` its `clamped`, `re_range`, `re_range_at`
@@ -552,30 +572,6 @@ impl StateSide {
             .into_iter()
             .try_for_each(|note| warn(py, format!("{head}: {note}")))
     }
-}
-
-/// Lock's wave drag's share of CD at `point`, solved with `setup` and the
-/// strips' Reynolds numbers `reynolds`; None when `polars` are without it.
-fn wave_drag_share(
-    setup: &Prepared,
-    point: &OperatingPoint,
-    polars: &Polars,
-    reynolds: &[f64],
-) -> Result<Option<f64>, PolarSolveError> {
-    if polars.span.wave_drag.is_none() {
-        return Ok(None);
-    }
-    let m = &setup.model;
-    volar_aero::polar::wave_drag_share(
-        &setup.prepared,
-        &m.case.avl,
-        &m.mesh,
-        point,
-        &setup.deldes(),
-        Some(&polars.span),
-        reynolds,
-    )
-    .map(Some)
 }
 
 /// The share a state's dict gets, or the solve's error.
@@ -651,7 +647,7 @@ impl Prepared {
             let (s, clamps) = setup
                 .solve_with_polars(py, &p, &side.polars, &side.reynolds)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
-            let cdw = state_cdw(side.cdw(&setup, &p))?;
+            let cdw = state_cdw(side.cdw(&setup, &p, &s))?;
             let d = outputs(py, &s)?;
             side.add_to(py, &d, &setup.model, (&p, &s, cdw), &clamps, "state")?;
             return Ok(d);
@@ -727,7 +723,7 @@ impl Prepared {
         )?;
         d.set_item("outputs", outputs(py, &s)?)?;
         if let (Some(side), Some(clamps)) = (side, clamps) {
-            let cdw = state_cdw(side.cdw(&setup, &p))?;
+            let cdw = state_cdw(side.cdw(&setup, &p, &s))?;
             side.add_to(py, &d, &setup.model, (&p, &s, cdw), &clamps, "state")?;
         }
         Ok(d)
@@ -811,11 +807,12 @@ impl Prepared {
                         PolarTrimError::Trim(e) => stopped(e),
                         PolarTrimError::Spacing(e) => PyValueError::new_err(format!("{name}: {e}")),
                     })?;
-                let (_, clamps) = self
-                    .solve_with_polars(py, &t.point, &side.polars, &side.reynolds)
+                let clamps = self
+                    .reading(&t.point, &t.solution, &side.polars, &side.reynolds)
                     .map_err(|e| {
                         PyValueError::new_err(format!("can't solve run case {case} of {name}: {e}"))
-                    })?;
+                    })?
+                    .clamps;
                 (t, Some((side, clamps)))
             }
         };
@@ -831,7 +828,7 @@ impl Prepared {
         d.set_item("iterations", t.steps.len())?;
         if let Some((side, clamps)) = clamps {
             let head = format!("run case {case} of {name}");
-            let cdw = state_cdw(side.cdw(self, p))?;
+            let cdw = state_cdw(side.cdw(self, p, &t.solution))?;
             side.add_to(py, &d, m, (p, &t.solution, cdw), &clamps, &head)?;
         }
         Ok(d)
@@ -872,7 +869,7 @@ impl Prepared {
                 .solve_with_polars(py, &p, &side.polars, &side.reynolds)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             let v = json_loads(py, &derivs_json(&m.case.avl, kind, setup.case, &p, &s))?;
-            let cdw = state_cdw(side.cdw(&setup, &p))?;
+            let cdw = state_cdw(side.cdw(&setup, &p, &s))?;
             side.add_to(py, v.cast::<PyDict>()?, m, (&p, &s, cdw), &clamps, "state")?;
             return Ok(v);
         }
@@ -1395,7 +1392,8 @@ impl Prepared {
                         polars,
                         &side.reynolds,
                     )?;
-                    Ok((s, Some((clamps, side.cdw(setup, point)?))))
+                    let cdw = side.cdw(setup, point, &s)?;
+                    Ok((s, Some((clamps, cdw))))
                 };
                 let solve = |s| solve(s).map_err(|e: PolarSolveError| e.to_string());
                 return states.par_iter().map(solve).collect();
@@ -5038,13 +5036,11 @@ impl SolvedRun {
         let Some(side) = &self.side else {
             return Ok(None);
         };
-        wave_drag_share(
-            &self.setup,
-            &self.solved.point,
-            &side.polars,
-            &side.reynolds,
-        )
-        .map_err(|e| PyValueError::new_err(e.to_string()))
+        let (point, solution) = (&self.solved.point, &self.solved.solution);
+        (self.setup)
+            .reading(point, solution, &side.polars, &side.reynolds)
+            .map(|r| r.wave_share)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     /// What the section polars add to a case's JSON, as `volar solve
@@ -5185,8 +5181,10 @@ fn solved_case(
                         PolarTrimError::Trim(e) => not_trimmed(e),
                         PolarTrimError::Spacing(e) => PyValueError::new_err(format!("{name}: {e}")),
                     })?;
-                let (_, clamps) = at(&t.point)?;
-                (t, clamps)
+                let read = setup
+                    .reading(&t.point, &t.solution, polars, &reynolds)
+                    .map_err(|e| not_solved(e.to_string()))?;
+                (t, read.clamps)
             }
             Err(e) => return Err(PyValueError::new_err(format!("{run_name}: {e}"))),
         };

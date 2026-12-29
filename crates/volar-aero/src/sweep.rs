@@ -1880,7 +1880,7 @@ impl GeometryPolars {
     }
 
     /// [`crate::exec::exec_with_polars`] with these on the geometry's setup,
-    /// and what its last solve read ([`Read`]).
+    /// and what its last solve read ([`crate::polar::PolarSetup::reading`]).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn trim(
         &self,
@@ -1892,14 +1892,8 @@ impl GeometryPolars {
         deldes: &[f64],
         niter: usize,
         axes: AxisOptions,
-    ) -> Result<(crate::exec::Trimmed, Read), crate::exec::TrimError> {
+    ) -> Result<(crate::exec::Trimmed, crate::polar::PolarReading), crate::exec::TrimError> {
         let (drag, moment) = self.lookups(start.mach);
-        // Each solve asks for every strip's drag once; the last one stays.
-        let lifts = std::cell::RefCell::new(vec![0.0; mesh.strips.len()]);
-        let drag = |j: usize, cl: f64| {
-            lifts.borrow_mut()[j] = cl;
-            drag(j, cl)
-        };
         let t = crate::exec::exec_with_polars(
             prepared,
             file,
@@ -1914,34 +1908,25 @@ impl GeometryPolars {
             &drag,
             &moment,
         )?;
-        let (span, lifts) = (&self.span, lifts.into_inner());
-        let (weights, re) = (&self.weights, &self.reynolds);
-        let (clamped, waves) = crate::polar::read_at_lifts(span, weights, re, start.mach, &lifts);
-        let wave_share = span.wave_drag.as_ref().map(|_| {
-            let (flow, r) = (&t.solution.flow, t.point.xyz_ref);
-            let along = |(s, w): (_, &Option<f64>)| {
-                w.map_or(0.0, |cd| crate::sfforc::drag_along_flight(s, flow, r, cd))
-            };
-            let cdv: Vec<f64> = mesh.strips.iter().zip(&waves).map(along).collect();
-            let refs = crate::exec::references(&file.header);
-            (crate::totals::surface_viscous_drag(mesh, &cdv, refs).iter()).sum()
-        });
-        let read = Read {
-            clamped,
-            wave_share,
+        let setup = crate::polar::PolarSetup {
+            polars: &self.span,
+            weights: self.weights.clone(),
+            sweep_cos: None,
         };
+        let (point, re) = (&t.point, &self.reynolds);
+        let read = setup
+            .reading(
+                prepared.force_options(),
+                file,
+                mesh,
+                point,
+                &t.solution,
+                re,
+                None,
+            )
+            .expect("one weight and Reynolds number per strip");
         Ok((t, read))
     }
-}
-
-/// What a trimmed state's strips read from their polars (T3620): what
-/// [`crate::polar::solve_with_span_polars_clamps`] and
-/// [`crate::polar::wave_drag_share`] solve the state again for.
-pub(crate) struct Read {
-    /// How many strips read their table past an edge.
-    pub clamped: usize,
-    /// The wave drag's share of CD, with a wave drag.
-    pub wave_share: Option<f64>,
 }
 
 impl PolarBase {
@@ -2869,7 +2854,7 @@ fn trimmed_csv(
                 );
                 if let Some(read) = read {
                     cells.extend(read.wave_share.map(|s| s.to_string()));
-                    cells.push(read.clamped.to_string());
+                    cells.push(read.clamps.len().to_string());
                 }
                 match thickness {
                     Some(Ok(tc)) => {
