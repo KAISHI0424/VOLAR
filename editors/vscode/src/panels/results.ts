@@ -124,8 +124,6 @@ export type ResultsReport =
   | {
       readonly type: "view";
       readonly down: number;
-      /** The page's own width, which its lines wrap at: a panel just opened can still change it. */
-      readonly width: number;
       readonly left: number;
       /** T2927: how far the page goes to the right, and the left and right edges in the view of everything but the tables wider than it. */
       readonly right: number;
@@ -575,7 +573,6 @@ export class ResultsPanel implements vscode.Disposable {
         label?: string;
         kind?: string;
         down?: number;
-        width?: number;
         left?: number;
         right?: number;
         edges?: [number, number][];
@@ -630,7 +627,6 @@ export class ResultsPanel implements vscode.Disposable {
           this.reports.fire({
             type: "view",
             down: Number(m.down),
-            width: Number(m.width),
             left: Number(m.left),
             right: Number(m.right),
             edges: m.edges ?? [],
