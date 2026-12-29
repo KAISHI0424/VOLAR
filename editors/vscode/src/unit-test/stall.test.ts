@@ -157,6 +157,37 @@ test("T3009: the labels, and the numbers beside the mouse", async () => {
   const late = s.stallSvg({ ...curve, onset: { alpha: 19, at: "" } }, SIZE).svg as string;
   assert.match(late, /<text class="onset-text"[^>]* text-anchor="end">stall starts at 19 deg<\/text>/);
   assert.doesNotMatch(/<text class="onset-text"[^>]*>/.exec(svg)?.[0] ?? "", /anchor/);
+  // T3559: a sweep that is stalled from its first state on says so, as `volar stall` does, and one
+  // where no state nearer the start solved that it lies before; with `below` nothing changes.
+  const at = { strip: 6, surface: "Wing", y: 2.17368 };
+  const [starts, r] = [{ alpha: 9.7753, at }, read("stall.json")];
+  const words = (onset: object, key = "onset") => {
+    const c = s.stallCurve({ ...r, onset: null, [key]: onset });
+    const svg = s.stallSvg(c, { width: 1200, height: 500 }).svg as string;
+    return [...svg.matchAll(/<text class="onset-text"[^>]*>([^<]*)</g)].map((m) => m[1]).join("; ");
+  };
+  const strip = "strip 6 (Wing, y 2.174)";
+  const [first, before] = [
+    { ...starts, below: null, message: null },
+    { ...starts, below: null, message: "no" },
+  ];
+  assert.strictEqual(words({ ...starts, below: 9.7, message: null }), `stall starts at 9.775 deg, ${strip}`);
+  assert.strictEqual(words(first), `stalled from the first state on, 9.775 deg, most on ${strip}`);
+  assert.strictEqual(words(before), `stall starts before 9.775 deg, ${strip}`);
+  assert.strictEqual(
+    words(first, "onset_down"),
+    `stalled upside down from the first state on, 9.775 deg, most on ${strip}`,
+  );
+  assert.strictEqual(words(before, "onset_down"), `stall upside down starts before 9.775 deg, ${strip}`);
+  const kinds = [first, before, { ...starts, below: 9.7 }].map((o) => s.stallCurve({ ...r, onset: o }).onset);
+  assert.deepStrictEqual(
+    kinds.map((o) => [s.SHORT.onset(o), s.SHORT.down(o)]),
+    [
+      ["stalled from 9.775 deg", "upside down from 9.775 deg"],
+      ["stall before 9.775 deg", "upside down before 9.775 deg"],
+      ["stall at 9.775 deg", "upside down at 9.775 deg"],
+    ],
+  );
 });
 
 test("T3433, T3439: the three labels are clear of the lines and of one another, in wide and narrow panels", async () => {

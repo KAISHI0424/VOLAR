@@ -196,6 +196,8 @@ export function stallCurve(result, trimmed = null) {
             at.at === null || typeof at.at !== "object"
               ? ""
               : `strip ${at.at.strip} (${at.at.surface}, y ${short(at.at.y, 4)})`,
+          // T3559: stalled from the first state on, or no state nearer its start solved.
+          ...(number(at.below) !== null || at.below === undefined ? {} : { kind: at.message ? "before" : "first" }),
         };
   const [given, best] = [top(result.CLmax), top(result.refined)];
   const fine = between(result.refined);
@@ -232,8 +234,14 @@ export function stallAxes({ points, held, fine = null }) {
 
 /** The label of the largest lift, of the start of stall, and (T3430) of the angle from which a dropped wing keeps rolling. */
 export const peakText = (peak) => `largest CL ${short(peak.CL, 4)} at ${short(peak.alpha, 4)} deg`;
-export const onsetText = (onset) =>
-  `stall starts at ${short(onset.alpha, 4)} deg${onset.at === "" ? "" : `, ${onset.at}`}`;
+export const onsetText = (onset, upsideDown = "") => {
+  const [alpha, way] = [short(onset.alpha, 4), upsideDown === "" ? "" : ` ${upsideDown}`];
+  if (onset.kind === "first") {
+    return `stalled${way} from the first state on, ${alpha} deg${onset.at === "" ? "" : `, most on ${onset.at}`}`;
+  }
+  const where = onset.kind === "before" ? "before" : "at";
+  return `stall${way} starts ${where} ${alpha} deg${onset.at === "" ? "" : `, ${onset.at}`}`;
+};
 /** T3473: the peak at the stall of a lift that climbs past it again. */
 export const firstText = (peak) => `first peak ${short(peak.CL, 4)} at ${short(peak.alpha, 4)} deg`;
 /** T3451: the largest lift that the airplane can hold. */
@@ -241,8 +249,7 @@ export const heldText = (peak) => `held: ${peakText(peak)}`;
 /** T3481: the largest lift that it can hold with the control between its stops. */
 export const stopsText = (peak) => `within the stops: ${peakText(peak)}`;
 /** T3557: where strips start to stall upside down. */
-export const downText = (onset) =>
-  `stall upside down starts at ${short(onset.alpha, 4)} deg${onset.at === "" ? "" : `, ${onset.at}`}`;
+export const downText = (onset) => onsetText(onset, "upside down");
 /** T3551: the least lift of a wing that stalls upside down, and the angle from which on down it rolls. */
 export const leastText = (least) => `least CL ${short(least.CL, 4)} at ${short(least.alpha, 4)} deg`;
 export const rollsDownText = (alpha) => `keeps rolling from ${short(alpha, 4)} deg down`;
@@ -252,8 +259,10 @@ export const SHORT = {
   peak: (peak) => `CL ${short(peak.CL, 4)} at ${short(peak.alpha, 4)} deg`,
   held: (peak) => `held: ${SHORT.peak(peak)}`,
   stops: (peak) => `stops: ${SHORT.peak(peak)}`,
-  onset: (onset) => `stall at ${short(onset.alpha, 4)} deg`,
-  down: (onset) => `upside down at ${short(onset.alpha, 4)} deg`,
+  onset: (onset) =>
+    `${{ first: "stalled from", before: "stall before" }[onset.kind] ?? "stall at"} ${short(onset.alpha, 4)} deg`,
+  down: (onset) =>
+    `upside down ${{ first: "from", before: "before" }[onset.kind] ?? "at"} ${short(onset.alpha, 4)} deg`,
   rolls: (alpha) => `rolls from ${short(alpha, 4)} deg`,
   rollsDown: (alpha) => `rolls from ${short(alpha, 4)} deg down`,
 };
@@ -616,8 +625,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   if (sinks !== null) {
     // T3557: on its line's side with more room, below the curve, and above the words of the other stall.
     const end = sinks > (box.left + box.right) / 2;
-    const { alpha } = below1;
-    const texts = [downText(below1), downText({ alpha, at: "" }), SHORT.down(below1)];
+    const texts = [downText(below1), downText({ ...below1, at: "" }), SHORT.down(below1)];
     labels.push(beside("onset-text", texts, sinks, box.bottom - (start === null ? 8 : 40), end));
   }
   if (on !== null) {

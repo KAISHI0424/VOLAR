@@ -908,8 +908,9 @@ impl Prepared {
     /// that one of the angles given and may be larger beyond (None elsewhere),
     /// and `onset` one of where stall
     /// starts: `alpha`, `below` (the largest angle found with no strip
-    /// stalled), `strip` (from 1) and `message`; None when no state is
-    /// solved or stalled. `stalled_down` and `onset_down` are those of the
+    /// stalled; None where the first state is stalled already, or with a
+    /// `message` where no state nearer the start solves), `strip` (from 1) and
+    /// `message`; None when no state is solved or stalled. `stalled_down` and `onset_down` are those of the
     /// strips stalled upside down, past their polar's least lift, on a wing in
     /// inverted flight or a tail with a download. Strips outside a polar table's Reynolds or Mach
     /// numbers give a UserWarning; with the run case's velocity 0 each table is
