@@ -115,11 +115,8 @@ pub fn run(path: &Path, mode: Mode, quiet: bool) -> ExitCode {
 fn write_in_place(path: &Path, name: &str, old: &[u8], new: &[u8]) -> ExitCode {
     let bak = backup_path(path);
     let bak_name = bak.display().to_string();
-    let saved = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&bak)
-        .and_then(|mut f| f.write_all(old).and_then(|()| f.sync_all()));
+    let saved = volar_cli::output::write_file(&bak, old, false)
+        .and_then(|()| std::fs::File::open(&bak)?.sync_all());
     if let Err(e) = saved {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
             eprintln!("volar fmt: {bak_name} exists; move it away to rewrite {name}");
@@ -128,8 +125,13 @@ fn write_in_place(path: &Path, name: &str, old: &[u8], new: &[u8]) -> ExitCode {
         }
         return ExitCode::FAILURE;
     }
-    if let Err(e) = std::fs::write(path, new) {
-        eprintln!("volar fmt: can't write {name}: {e} (the original is in {bak_name})");
+    if let Err(e) = volar_cli::output::write_file(path, new, true) {
+        // T3593: the original goes back, which needs no room.
+        let original = match std::fs::rename(&bak, path) {
+            Ok(()) => "it is as it was".to_string(),
+            Err(_) => format!("the original is in {bak_name}"),
+        };
+        eprintln!("volar fmt: can't write {name}: {e} ({original})");
         return ExitCode::FAILURE;
     }
     eprintln!("volar fmt: rewrote {name} (the original is in {bak_name})");

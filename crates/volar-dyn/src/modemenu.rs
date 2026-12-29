@@ -301,6 +301,8 @@ enum SystemStop {
     NoFiles,
     /// The solver stopped.
     Solver(String),
+    /// See [`ModeStop::WriteFailed`].
+    WriteFailed(String),
 }
 
 /// MODE's `S` (`approximate` false) and `SC`: for `IRUNE`'s run case (all
@@ -366,10 +368,13 @@ fn system_command<'i>(
                 continue;
             }
         }
-        if save.files.write(name, &text).is_ok() {
-            return Ok(());
+        match save.files.write(name, &text) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == not_whole() => {
+                return Err(SystemStop::WriteFailed(e.to_string()));
+            }
+            Err(_) => out.push_str(" * File OPEN error\n"),
         }
-        out.push_str(" * File OPEN error\n");
     }
     Ok(())
 }
@@ -388,6 +393,9 @@ pub enum ModeStop {
     Unsupported(String),
     /// `N` or `C` stopped at what the [`ModeSolver`] does not replay.
     Solver(String),
+    /// `W`, `S` or `SC` opened its file and could not write it whole (a full
+    /// disk), which ends AVL: the file and why (T3593).
+    WriteFailed(String),
 }
 
 /// What [`mode_session`] works on besides its own state.
@@ -414,7 +422,9 @@ pub trait EigFiles {
     fn exists(&self, name: &str) -> bool;
 
     /// Writes the whole file, replacing any old one. An `Err` is
-    /// `EIGOUT`'s silent `OPEN` error (label 80). `text` stands for its
+    /// `EIGOUT`'s silent `OPEN` error (label 80), but for one of the kind
+    /// `WriteZero` (T3593): the file was opened and could not be written
+    /// whole, which ends AVL. `text` stands for its
     /// Latin-1 bytes inside [`volar_io::text::with_latin1_widths`].
     ///
     /// # Errors
@@ -440,8 +450,17 @@ impl EigFiles for EigFolder {
     }
 
     fn write(&mut self, name: &str, text: &str) -> std::io::Result<()> {
-        std::fs::write(self.path(name), volar_io::text::text_bytes(text))
+        use std::io::Write;
+        let path = self.path(name);
+        std::fs::File::create(&path)?
+            .write_all(&volar_io::text::text_bytes(text))
+            .map_err(|e| std::io::Error::new(not_whole(), format!("{}: {e}", path.display())))
     }
+}
+
+/// The kind of [`EigFiles::write`]'s error for a file that is not whole.
+const fn not_whole() -> std::io::ErrorKind {
+    std::io::ErrorKind::WriteZero
 }
 
 /// What MODE's `W` command needs: the configuration title (`TITLE`, the
@@ -476,7 +495,8 @@ impl std::fmt::Debug for EigSave<'_> {
 /// `FNAME(1:K)`, the whole name and one blank for a name without one).
 ///
 /// # Errors
-/// [`NameMissing`] when `input` has no line for the name or the answer.
+/// [`ModeStop::InputEnded`] when `input` has no line for the name or the
+/// answer, [`ModeStop::WriteFailed`] for a file that is not whole.
 // Ported from AVL 3.52 amode.f: MODE (W command)
 // Ported from AVL 3.52 amode.f: EIGOUT
 // Ported from AVL 3.52 avl.f: LOWRIT
@@ -487,7 +507,7 @@ pub fn save_command<'i>(
     save: &mut EigSave<'_>,
     input: &mut impl Iterator<Item = &'i str>,
     out: &mut String,
-) -> Result<(), NameMissing> {
+) -> Result<(), ModeStop> {
     let ov = &mut s.overlay;
     if ov.file.starts_with(' ') || ov.file.is_empty() {
         ov.file = default_eig_name(fildef);
@@ -495,7 +515,12 @@ pub fn save_command<'i>(
     let shown = ov.file.trim_end_matches(' ');
     let shown = if shown.is_empty() { " " } else { shown };
     out.push_str(&format!(" Enter eigenvalue save filename: {shown}\n"));
-    let answer: String = input.next().ok_or(NameMissing)?.chars().take(256).collect();
+    let answer: String = input
+        .next()
+        .ok_or(ModeStop::InputEnded)?
+        .chars()
+        .take(256)
+        .collect();
     if !answer.trim_matches(' ').is_empty() {
         ov.file = answer;
     }
@@ -504,7 +529,7 @@ pub fn save_command<'i>(
         let padded: String = format!("{:<256}", ov.file).chars().take(256).collect();
         let k = padded.find(' ').map_or(0, |k| k + 1);
         out.push_str(&format!(" File  {} exists.  Overwrite?  Y\n", &padded[..k]));
-        let ans = input.next().ok_or(NameMissing)?;
+        let ans = input.next().ok_or(ModeStop::InputEnded)?;
         if matches!(ans.chars().next(), Some('N' | 'n')) {
             out.push_str(" Eigenvalues not saved.\n");
             return Ok(());
@@ -525,8 +550,10 @@ pub fn save_command<'i>(
         })
         .collect();
     // EIGOUT's OPEN error (label 80) prints nothing.
-    let _ = save.files.write(&name, &eig_file(save.title, &runs));
-    Ok(())
+    match save.files.write(&name, &eig_file(save.title, &runs)) {
+        Err(e) if e.kind() == not_whole() => Err(ModeStop::WriteFailed(e.to_string())),
+        _ => Ok(()),
+    }
 }
 
 const UNSUPPORTED: [&str; 5] = ["N   ", "C   ", "S   ", "SC  ", "W   "];
@@ -727,14 +754,16 @@ pub fn mode_session_with_files<'i>(
             "X   " | "B   " | "Z   " | "A   " | "H   " => break Err(ModeStop::Unsupported(com)),
             "W   " if save.is_some() => {
                 let save = save.as_mut().expect("checked by the guard");
-                if save_command(s, cx.tables.nrun, cx.fildef, save, &mut lines, &mut out).is_err() {
-                    break Err(ModeStop::InputEnded);
+                let saved = save_command(s, cx.tables.nrun, cx.fildef, save, &mut lines, &mut out);
+                if let Err(stop) = saved {
+                    break Err(stop);
                 }
             }
             "S   " | "SC  " if cx.solver.is_some() => {
                 match system_command(s, cx, com == "SC  ", save.as_mut(), &mut lines, &mut out) {
                     Ok(()) => {}
                     Err(SystemStop::InputEnded) => break Err(ModeStop::InputEnded),
+                    Err(SystemStop::WriteFailed(why)) => break Err(ModeStop::WriteFailed(why)),
                     Err(SystemStop::NoFiles) => break Err(ModeStop::Unsupported(com)),
                     Err(SystemStop::Solver(e)) => break Err(ModeStop::Solver(e)),
                 }

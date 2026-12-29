@@ -84,6 +84,12 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
     }
 }
 
+/// Why a file of a menu's command stops the replay (T3593), as it ends AVL:
+/// the file and the error.
+fn not_whole(why: &str) -> String {
+    format!("can't write {why} (AVL ends there with an error too)")
+}
+
 /// T3211: why the keystroke file or log `name` is refused.
 fn utf16_message(name: &str) -> String {
     format!("{name} is {}", volar_io::text::UTF16_TEXT)
@@ -656,6 +662,7 @@ pub fn run(
                     };
                     let why = match &e {
                         OperStop::InputEnded => ENDED.to_string(),
+                        OperStop::WriteFailed(why) => not_whole(why),
                         e => format!("{e:?}"),
                     };
                     stop = Some(stop_message(&keys_name, "OPER", unsupported, why));
@@ -700,6 +707,7 @@ pub fn run(
                     };
                     let why = match &e {
                         ModeStop::InputEnded => ENDED.to_string(),
+                        ModeStop::WriteFailed(why) => not_whole(why),
                         e => format!("{e:?}"),
                     };
                     stop = Some(stop_message(&keys_name, "MODE", unsupported, why));

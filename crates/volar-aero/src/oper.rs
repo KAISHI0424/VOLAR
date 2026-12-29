@@ -191,7 +191,8 @@ pub enum OperStop {
     /// `F` read a file with a blank value or run-case index, where AVL
     /// stops with "Fortran runtime error: End of file" (1-based line).
     RunCrash { line: usize },
-    /// `S` could not write its file (AVL stops on the failed `OPEN`).
+    /// `S` could not open its file, or an opened file could not be written
+    /// whole (AVL ends in both cases): the file and why.
     WriteFailed(String),
     /// `M`'s `MN` with an out-of-range Mach number on its own line, which
     /// AVL refuses forever ([`volar_dyn::parmod::ParmodStop::MachLoop`]).
@@ -560,7 +561,7 @@ fn run<'i>(
                         .map_err(|e| OperStop::WriteFailed(format!("{}: {e}", path.display())))?;
                     forces = Some((name.to_string(), file));
                 }
-                let Some((_, file)) = forces.as_mut() else {
+                let Some((name, file)) = forces.as_mut() else {
                     say(out, "No action taken.");
                     continue;
                 };
@@ -594,8 +595,9 @@ fn run<'i>(
                         mrftot_note(l, use_mrf)
                     };
                     out.extend_from_slice(note.as_bytes());
-                    std::io::Write::write_all(file, &text_bytes(&text, cx.latin1))
-                        .map_err(|e| OperStop::WriteFailed(e.to_string()))?;
+                    std::io::Write::write_all(file, &text_bytes(&text, cx.latin1)).map_err(
+                        |e| OperStop::WriteFailed(format!("{}: {e}", name.trim_matches(' '))),
+                    )?;
                 }
             }
             "MRF " => {
@@ -876,10 +878,12 @@ pub(crate) fn write_listing<'l>(
             }
             _ => out.extend_from_slice(b" * Data not written\n"),
         }
-    } else if std::fs::write(path, bytes).is_err() {
-        out.extend_from_slice(b" * Filename error *\n");
-    } else {
+    } else if let Ok(mut f) = std::fs::File::create(path) {
         out.extend_from_slice(note.as_bytes());
+        // A full disk ends AVL here.
+        f.write_all(bytes).map_err(failed)?;
+    } else {
+        out.extend_from_slice(b" * Filename error *\n");
     }
     Ok(())
 }
