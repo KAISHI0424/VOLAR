@@ -44,6 +44,8 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   private watcher: { folder: string; watcher: vscode.FileSystemWatcher } | undefined;
   /** T136: the runs of the shown document's cases, by case number. */
   private runs = new Map<number, RunSummary>();
+  /** T3569: the document shown before this one, with its runs: it may turn out to be this one's old name. */
+  private before: { uri: string; runs: Map<number, RunSummary> } | undefined;
   view: vscode.TreeView<Node> | undefined;
 
   constructor(
@@ -95,10 +97,19 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
 
   /** T3504: files got the names that `now` gives: the document shown, with its runs, goes by its own. */
   renamed(now: (uri: string) => string): void {
-    const uri = this.uri && now(this.uri.toString());
-    if (uri !== undefined && uri !== this.uri?.toString()) {
+    const shown = this.uri?.toString();
+    if (shown === undefined) {
+      return;
+    }
+    const uri = now(shown);
+    if (uri !== shown) {
       this.uri = vscode.Uri.parse(uri);
       this.schedule();
+    } else if (this.before !== undefined && now(this.before.uri) === shown) {
+      // T3569: the new name's editor came on show, and the tree with it, before VS Code told of the rename.
+      this.runs = new Map([...this.before.runs, ...this.runs]);
+      this.before = undefined;
+      this.rebuild();
     }
   }
 
@@ -189,6 +200,7 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     const editor = vscode.window.activeTextEditor;
     if (editor !== undefined && editor.document.languageId === "avl") {
       if (editor.document.uri.toString() !== this.uri?.toString()) {
+        this.before = this.uri && { uri: this.uri.toString(), runs: this.runs };
         this.runs = new Map();
       }
       this.uri = editor.document.uri;
