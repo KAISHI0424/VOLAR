@@ -17,6 +17,7 @@ import type {
 } from "../panels/geometry";
 import * as fs from "fs";
 import { assertCopied, png, type Picture } from "./png";
+import { removeFolder } from "./folders";
 import { forcesParams } from "../commands/report";
 import { STRIPS_TABLE } from "../panels/results-tables";
 
@@ -382,7 +383,7 @@ suite("3D geometry panel", () => {
       assert.deepStrictEqual(await strip, { surface: 2, strip: 3, quantity: "cl" });
     } finally {
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await removeFolder(dir);
     }
   });
 

@@ -9,6 +9,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import type { PlotPanel } from "../panels/plot";
+import { removeFolder } from "./folders";
 
 /** What every page says of its drawing. */
 interface Drawn {
@@ -34,7 +35,7 @@ suite("Renamed models", () => {
   });
   teardown(async () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   /** Renames the model `from` to `to`, with its files. */

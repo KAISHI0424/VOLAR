@@ -7,6 +7,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { removeFolder } from "./folders";
 
 const TEXT = `[sweep]
 model = "vanilla.avl"
@@ -50,7 +51,7 @@ suite("sweep quick fixes", () => {
       await new Promise((r) => setTimeout(r, 250));
     }
     assert.deepStrictEqual(titles, ["Change to `Cm`", "Change to `Cmq`", "Change to `Cma`"]);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2315: a misspelt model name offers the file beside the sweep file (T2313).
@@ -82,7 +83,7 @@ suite("sweep quick fixes", () => {
       await new Promise((r) => setTimeout(r, 250));
     }
     assert.deepStrictEqual(titles, ["Change to `vanilla.avl`"]);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2428: a .run file's unknown control name is marked (T2424) and
@@ -133,7 +134,7 @@ suite("sweep quick fixes", () => {
     }
     assert.deepStrictEqual(vscode.languages.getDiagnostics(uri), []);
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T3014: vanilla's tail lies inside the cores of the wing's wake: the hint
@@ -177,7 +178,7 @@ suite("sweep quick fixes", () => {
     await until("no hint", () => hints().length === 0);
     await vscode.window.showTextDocument(doc);
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2577: NACA 23012, which AVL misreads (T2572), becomes an AFILE of the
@@ -230,7 +231,7 @@ suite("sweep quick fixes", () => {
     assert.ok(said.length === 1 && said[0].startsWith("VOLAR: can't write naca23012.dat: EEXIST"), said.join());
     assert.strictEqual(doc.getText(), wing("AFILE\nnaca23012.dat"));
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2581: New Airfoil File, with the box's answers typed by the test.
@@ -288,6 +289,6 @@ suite("sweep quick fixes", () => {
     assert.strictEqual(await run(undefined), undefined);
     assert.deepStrictEqual(files(), ["naca23012.dat", "naca2412-t11.5-2.dat", "naca2412-t11.5.dat", "w.avl"]);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 });

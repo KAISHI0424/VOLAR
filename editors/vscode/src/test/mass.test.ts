@@ -6,6 +6,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { removeFolder } from "./folders";
 
 suite("mass checks", () => {
   teardown(async () => {
@@ -174,7 +175,7 @@ suite("mass hover and hints", () => {
       .filter((i) => i.kind === vscode.CompletionItemKind.Property)
       .map((i) => (typeof i.label === "string" ? i.label : i.label.label));
     assert.deepStrictEqual(labels, ["Munit", "Tunit", "g"]);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2454: a parameter set twice: the fix removing the dropped line
@@ -219,7 +220,7 @@ suite("mass hover and hints", () => {
     assert.ok(edit);
     assert.ok(await vscode.workspace.applyEdit(edit));
     assert.strictEqual(doc.getText(), " 1 0 0 0\nLunit = 2 ft\n");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2461: on b737.mass: the * block folds (T2459) and the * and + lines
@@ -333,7 +334,7 @@ suite("mass hover and hints", () => {
     assert.ok(await vscode.workspace.applyEdit(edit));
     assert.ok(doc.lineAt(wing).text.endsWith("! main wing"), doc.lineAt(wing).text);
     assert.ok(!doc.getText().includes("! wing"));
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2515: SI hints after plane.mass's ft and slug lines (T2513).

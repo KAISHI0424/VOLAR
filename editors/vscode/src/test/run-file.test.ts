@@ -10,6 +10,7 @@ import * as vscode from "vscode";
 import { COMMANDS } from "../commands/messages";
 import type { VolarApi } from "../extension";
 import { nulRuns } from "../nul-bytes";
+import { removeFolder } from "./folders";
 
 suite("run cases from a .run file", () => {
   teardown(async () => {
@@ -79,7 +80,7 @@ suite("run cases from a .run file", () => {
       assert.deepStrictEqual(fs.readFileSync(file), Buffer.concat([Buffer.from([0xc4]), was]));
     } finally {
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await removeFolder(dir);
     }
   });
 

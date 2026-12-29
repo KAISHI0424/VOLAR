@@ -23,6 +23,7 @@ import type { BodeDrawn } from "../panels/bode";
 import type { ResponseDrawn } from "../panels/response";
 import type { RootsDrawn } from "../panels/roots";
 import { solved } from "./bundled";
+import { removeFolder } from "./folders";
 
 suite("commands", () => {
   teardown(async () => {
@@ -83,7 +84,7 @@ suite("commands", () => {
       assert.strictEqual(await saveModes(), undefined);
       assert.strictEqual(fs.readFileSync(mine, "utf8"), "old");
     }
-    fs.rmSync(dirEig, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dirEig);
     // T1912: Modes Options writes both settings and shows the modes again,
     // with their columns; the panel's Options... button asks for it.
     const optioned = (await vscode.commands.executeCommand(COMMANDS.modesOptions, vanilla, 1, {
@@ -537,7 +538,7 @@ suite("commands", () => {
       vscode.window.terminals.slice(before).forEach((t) => t.dispose());
       // Windows can't remove a folder a closing shell still stands in.
       if (!windows) {
-        fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+        await removeFolder(base);
       }
     }
   });
@@ -637,7 +638,7 @@ suite("commands", () => {
       vscode.window.terminals.slice(before).forEach((t) => t.dispose());
       // Windows can't remove a folder a closing shell still stands in.
       if (!windows) {
-        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+        await removeFolder(dir);
       }
     }
   });
