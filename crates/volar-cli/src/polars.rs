@@ -1,7 +1,7 @@
 //! `volar polars FILE.avl --alpha A,B,...` (task T1138, a VOLAR addition):
 //! each strip's polar over an alpha sweep about a run case's state, solved
 //! with the section polars beside the `.avl` file
-//! (`volar_aero::polar::PolarSession::strip_polars_csv_for_with`).
+//! (`volar_aero::polar::PolarSession::strip_polars_csv_of`).
 
 use std::io::Write;
 use std::path::Path;
@@ -348,8 +348,9 @@ impl Sweep<'_> {
             .map_err(|e| format!("can't solve run case {k}: {e}"))?;
         stages.push((SETUP_STAGE, start.elapsed()));
         let start = std::time::Instant::now();
-        let csv = session
-            .strip_polars_csv_for_with(&prep, file, mesh, &points, deldes)
+        let solved = session.solutions(&prep, file, mesh, &points, deldes);
+        let (csv, solutions) = solved
+            .and_then(|s| Ok((session.strip_polars_csv_of(mesh, &points, &s)?, s)))
             .map_err(|e| format!("run case {k} of {}: {e}", path.display()))?;
         stages.push((SWEEP_STAGE, start.elapsed()));
         if self.timing {
@@ -364,8 +365,10 @@ impl Sweep<'_> {
         }
         // T1169: the strips whose lookups went past a table's edge at each
         // alpha.
-        use volar_cli::strip_polars::{clamp_warnings, clamps};
-        let clamps = clamps(&session, &prep, file, mesh, &points, deldes);
+        use volar_cli::strip_polars::{clamp_warnings, readings};
+        let read = readings(&session, &prep, (file, mesh), &points, &solutions);
+        let shares: Vec<_> = read.iter().map(|r| r.wave_share).collect();
+        let clamps: Vec<_> = read.into_iter().map(|r| r.clamps).collect();
         for w in clamp_warnings(path, k, self.alphas, &clamps) {
             volar_cli::tell_line!("volar polars: warning: {w}");
         }
@@ -457,15 +460,8 @@ impl Sweep<'_> {
             // T1428: with --wave-drag, each alpha's wave drag share of CD
             // (the session's own lookups and projection).
             if self.wave.is_some() {
-                for (entry, p) in v["alphas"]
-                    .as_array_mut()
-                    .expect("alphas")
-                    .iter_mut()
-                    .zip(&points)
-                {
-                    let cdw = session
-                        .wave_drag_share(&prep, file, mesh, p, deldes)
-                        .map_err(|e| format!("run case {k} of {}: {e}", path.display()))?;
+                let entries = v["alphas"].as_array_mut().expect("alphas");
+                for (entry, cdw) in entries.iter_mut().zip(shares.into_iter().flatten()) {
                     entry["cdw"] = crate::solve::number(cdw);
                 }
             }

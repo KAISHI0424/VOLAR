@@ -2881,14 +2881,44 @@ impl PolarSession {
         points: &[crate::exec::OperatingPoint],
         deldes: &[f64],
     ) -> Result<String, StripPolarsForError> {
-        let solutions = self
-            .sweep(prepared, file, mesh, points, deldes)
+        let solutions = self.solutions(prepared, file, mesh, points, deldes)?;
+        self.strip_polars_csv_of(mesh, points, &solutions)
+    }
+
+    /// [`PolarSession::sweep`]'s solutions, or the first state's error: what
+    /// [`PolarSession::strip_polars_csv_of`] and [`PolarSession::reading`]
+    /// take (T3622).
+    ///
+    /// # Errors
+    /// [`StripPolarsForError::State`].
+    pub fn solutions(
+        &self,
+        prepared: &crate::exec::Prepared,
+        file: &volar_io::avl::AvlFile,
+        mesh: &volar_geom::mesh::Mesh,
+        points: &[crate::exec::OperatingPoint],
+        deldes: &[f64],
+    ) -> Result<Vec<crate::exec::Solution>, StripPolarsForError> {
+        self.sweep(prepared, file, mesh, points, deldes)
             .into_iter()
             .enumerate()
             .map(|(index, r)| r.map_err(|error| StripPolarsForError::State { index, error }))
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect()
+    }
+
+    /// [`PolarSession::strip_polars_csv_for_with`]'s CSV of the states
+    /// `points` that are solved already ([`PolarSession::solutions`]).
+    ///
+    /// # Errors
+    /// [`StripPolarsForError::Polars`].
+    pub fn strip_polars_csv_of(
+        &self,
+        mesh: &volar_geom::mesh::Mesh,
+        points: &[crate::exec::OperatingPoint],
+        solutions: &[crate::exec::Solution],
+    ) -> Result<String, StripPolarsForError> {
         let sets = self
-            .strip_polars(mesh, points, &solutions)
+            .strip_polars(mesh, points, solutions)
             .map_err(StripPolarsForError::Polars)?;
         let tables: Vec<_> = sets
             .iter()

@@ -662,34 +662,24 @@ pub fn strip_runs(strips: &[usize]) -> String {
     format!("strip{s} {}", runs.join(", "))
 }
 
-/// Each point's strips whose lookups went past a table's edge (T1169), as
-/// `volar solve --polars` notes them: the same solves as the sweep's, a
-/// swept session's lookups through the polars swept the same way
-/// (T1457, `SpanPolars::swept`), bit for bit. A state that fails has none.
-pub fn clamps(
+/// What each of the `solutions` that `prep` has at `points` with the `session`
+/// read from its polars, without another solve (T3622): the strips past a
+/// table's edge (T1169), as `volar solve --polars` notes them, and the wave
+/// drag's share of CD (T1428).
+///
+/// # Panics
+/// If the session is another mesh's.
+pub fn readings(
     session: &PolarSession,
     prep: &Prepared,
-    file: &AvlFile,
-    mesh: &Mesh,
+    (file, mesh): (&AvlFile, &Mesh),
     points: &[OperatingPoint],
-    deldes: &[f64],
-) -> Vec<StripClamps> {
-    let polars = match &session.sweep_cos {
-        Some(_) => session.polars.clone().swept(mesh),
-        None => session.polars.clone(),
-    };
-    volar_aero::polar::solve_batch_with_polars_clamps(
-        prep,
-        file,
-        mesh,
-        points,
-        deldes,
-        Some(&polars),
-        &session.conditions.reynolds,
-    )
-    .into_iter()
-    .map(|r| r.map(|(_, c)| c).unwrap_or_default())
-    .collect()
+    solutions: &[volar_aero::Solution],
+) -> Vec<volar_aero::polar::PolarReading> {
+    let read = |(p, s)| session.reading(prep.force_options(), file, mesh, p, s);
+    (points.iter().zip(solutions).map(read))
+        .collect::<Result<_, _>>()
+        .expect("one Reynolds and Mach number per strip")
 }
 
 /// `volar polars`' warning lines (after `volar polars: warning: `) for the
@@ -869,8 +859,9 @@ pub fn file_case_csv(
         .collect();
     let prep = Prepared::new(&case.avl, mesh, base.mach, base.xyz_ref, base.xyz_ref)
         .map_err(|e| Refused::Case(format!("can't solve run case {k}: {e}")))?;
-    let csv = session
-        .strip_polars_csv_for_with(&prep, &case.avl, mesh, &points, &deldes)
+    let solved = session.solutions(&prep, &case.avl, mesh, &points, &deldes);
+    let (csv, solutions) = solved
+        .and_then(|s| Ok((session.strip_polars_csv_of(mesh, &points, &s)?, s)))
         .map_err(|e| Refused::Case(format!("run case {k} of {}: {e}", path.display())))?;
     let csv = match critical_mach {
         Some(kappa) => {
@@ -880,6 +871,7 @@ pub fn file_case_csv(
         }
         None => csv,
     };
-    let clamps = clamps(&session, &prep, &case.avl, mesh, &points, &deldes);
+    let read = readings(&session, &prep, (&case.avl, mesh), &points, &solutions);
+    let clamps: Vec<_> = read.into_iter().map(|r| r.clamps).collect();
     Ok((csv, clamp_warnings(path, k, alphas, &clamps)))
 }
