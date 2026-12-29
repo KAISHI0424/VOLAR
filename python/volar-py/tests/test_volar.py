@@ -7655,6 +7655,17 @@ def test_a_wing_that_stalls_upside_down(tmp_path, monkeypatch):
             table = volar.stall_polar("wing.avl", [float(a) for a in given.split(",")])
             calm = volar.stall_polar("wing.avl", [0.0, -4.0])
             above = setup.stall([0.0, 0.1], polars="wing.polars")
+        # T3561: the tables over deflections, cell by cell.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            angles = [float(a) for a in given.split(",")]
+            rows = volar.stall_polar("wing.avl", angles, controls={"aileron": [0, 8]}, refine=True)
+        cells, _, _ = stall_csv("wing.avl", f"--alpha={given}", "--control=aileron=0,8", "--refine")
+        own = ["CLmin", "alpha_CLmin", "refined_least", "alpha_refined_least"]
+        assert [name in rows for name in own] == [least is not None] * 4 == [name in cells[0] for name in own]
+        for name in own if least is not None else []:
+            want = [float(r[name]) if r[name] else math.nan for r in cells]
+            assert list(rows[name]) == pytest.approx(want, rel=1e-15, abs=0, nan_ok=True), name
         assert list(table["stalled_down"]) == [len(row) for row in strips] and max(table["stalled_down"]) > 0
         assert "stalled_down" not in calm
         assert above["onset_down"] is None and not above["stalled_down"].any()

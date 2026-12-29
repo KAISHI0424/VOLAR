@@ -879,6 +879,9 @@
         "refined": {
           "$ref": "#/$defs/refined"
         },
+        "refined_least": {
+          "$ref": "#/$defs/refined"
+        },
         "CLmin": {
           "$ref": "#/$defs/CLmin"
         },
@@ -956,6 +959,9 @@
           "$ref": "#/$defs/CLmax"
         },
         "refined": {
+          "$ref": "#/$defs/refined"
+        },
+        "refined_least": {
           "$ref": "#/$defs/refined"
         },
         "CLmin": {

@@ -1615,6 +1615,18 @@ fn stall_deflections<'py>(
         d.set_item("refined", column(&|r| r.refined.map(|c| c.0)))?;
         d.set_item("alpha_refined", column(&|r| r.refined.map(|c| c.1)))?;
     }
+    // T3561: only with a row whose wing stalls upside down.
+    if rows.iter().any(|r| r.clmin.is_some()) {
+        d.set_item("CLmin", column(&|r| r.clmin.map(|c| c.0)))?;
+        d.set_item("alpha_CLmin", column(&|r| r.clmin.map(|c| c.1)))?;
+    }
+    if rows.iter().any(|r| r.refined_least.is_some()) {
+        d.set_item("refined_least", column(&|r| r.refined_least.map(|c| c.0)))?;
+        d.set_item(
+            "alpha_refined_least",
+            column(&|r| r.refined_least.map(|c| c.1)),
+        )?;
+    }
     if stops.is_some() {
         d.set_item("CLmax_stops", column(&|r| r.within_stops.map(|c| c.0)))?;
         d.set_item(
@@ -3507,7 +3519,9 @@ fn strip_polars<'py>(
 /// with `CL`, `alpha`, `from`, `to`, `of`, with `cm_zero` `trim`, and with
 /// strips stalled at `from` already `from_stalled`, with `refined_least` the
 /// same of the least lift of a wing that stalls upside down, and in the
-/// tables below as the columns `refined` and `alpha_refined`; with the stops also
+/// tables below as the columns `refined` and `alpha_refined` (with a row whose
+/// wing stalls upside down also `CLmin`, `alpha_CLmin`, `refined_least` and
+/// `alpha_refined_least`); with the stops also
 /// the largest lift between them, as `refined` in `stops` and the columns
 /// `refined_stops` and `alpha_refined_stops`. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
 /// NAME=A,B,...` prints it: the deflections under the control's name,

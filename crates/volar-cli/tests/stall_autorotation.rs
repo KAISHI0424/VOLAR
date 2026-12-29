@@ -357,6 +357,55 @@ fn the_angle_from_which_every_state_rolls() {
 /// one with their signs turned: its least lift, the angle it is at and the one
 /// from which on down it rolls. A sweep that ends at its least lift, or that
 /// stays above it, says nothing of it.
+/// T3561: a table over deflections has each one's least lift and the refined
+/// one, those of the sweep solved alone, and no cell of them where there is none;
+/// without such a row, or without `--refine`, not their columns.
+fn the_least_lifts_of_a_table(dir: &Path) {
+    let table = |controls: &str, more: &[&str]| {
+        let given = ["wing.avl", "--alpha=0,-12,-16,-20", controls];
+        let args = [&given[..], more].concat();
+        let (_, csv, _) = stall(dir, &args);
+        let rows: Vec<Vec<String>> = csv
+            .lines()
+            .map(|l| l.split(',').map(str::to_string).collect())
+            .collect();
+        (rows, json_of(dir, &args))
+    };
+    let (rows, all) = table("--control=aileron=0,3,8", &["--refine"]);
+    let own = [
+        "CLmin",
+        "alpha_CLmin",
+        "refined_least",
+        "alpha_refined_least",
+    ];
+    assert_eq!(rows[0][5..9], own);
+    let mut with = 0;
+    for (row, deg) in rows[1..].iter().zip(["0", "3", "8"]) {
+        let alone = table(&format!("--control=aileron={deg}"), &["--refine"]).1;
+        let of = &all["deflections"][with_index(deg)];
+        for (key, cells) in [("CLmin", &row[5..7]), ("refined_least", &row[7..9])] {
+            assert_eq!(of.get(key), alone.get(key), "{deg} {key}");
+            let want = alone.get(key).map(|v| {
+                let text = |k: &str| v[k].as_f64().unwrap().to_string();
+                [text("CL"), text("alpha")]
+            });
+            assert_eq!(cells, want.unwrap_or_default(), "{deg} {key}");
+        }
+        with += usize::from(alone.get("CLmin").is_some());
+    }
+    assert!((1..3).contains(&with), "{with}");
+    let (coarse, _) = table("--control=aileron=0,8", &[]);
+    assert_eq!(coarse[0][3..5], own[..2]);
+    assert!(!coarse[0].iter().any(|name| name.contains("refined")));
+    let (none, _) = table("--control=aileron=8,9", &["--refine"]);
+    assert_eq!(none[0][3..6], ["refined", "alpha_refined", "alpha_stall"]);
+}
+
+/// The place of the aileron's deflection `deg` in the table.
+fn with_index(deg: &str) -> usize {
+    ["0", "3", "8"].iter().position(|d| *d == deg).unwrap()
+}
+
 #[test]
 fn a_wing_that_stalls_upside_down() {
     let dir = scratch("upside-down", &["wing.avl", "wing.run", "wing.polars"]);
@@ -478,6 +527,8 @@ fn a_wing_that_stalls_upside_down() {
     assert_eq!(late["refined_least"]["from_stalled"], json!(true));
     let hint = "(strips are stalled at the first of these already: give larger angles too)\n";
     assert!(said.contains(hint), "{said}");
+
+    the_least_lifts_of_a_table(&dir);
 
     // Either way round, and with both stalls in one sweep.
     let (v, _) = sweep(&dir, "-28,-20,-16,0,8");

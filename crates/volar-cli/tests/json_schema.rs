@@ -2975,6 +2975,14 @@ fn stall_output() {
             v.pointer_mut(at).unwrap()["refined"]["from_stalled"] = json!(given);
             assert_eq!(check_against(&v, &s).is_none(), ok, "{at}");
         }
+        // T3560, T3561: the least one has the same keys, in each kind too.
+        let mut least = v.clone();
+        let of = least.pointer_mut(at).unwrap();
+        of["refined_least"] = of["refined"].clone();
+        of["refined_least"]["of"] = json!("CLmin");
+        assert_eq!(check_against(&least, &s), None, "{at}");
+        least.pointer_mut(at).unwrap()["refined_least"] = json!(-1.2);
+        assert!(check_against(&least, &s).is_some(), "{at}");
         v.pointer_mut(at).unwrap()["refined"]["of"] = json!("onset");
         assert!(check_against(&v, &s).is_some(), "{at}");
     }

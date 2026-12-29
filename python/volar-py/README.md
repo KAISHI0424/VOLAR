@@ -377,6 +377,8 @@ stall --control flap=0,10,20` writes them, with `refine=True` also `refined` and
 `alpha_refined`, with the stops of `cm_zero` `CLmax_stops` and
 `alpha_CLmax_stops`, and with both `refined_stops` and `alpha_refined_stops`; where the lift climbs again far past
 the stall, `first_peak` and `alpha_first_peak` are the peak at the stall itself.
+Where a row's wing stalls upside down, `CLmin` and `alpha_CLmin` are its least lift,
+and `refined_least` and `alpha_refined_least` with `refine=True`.
 
 A wing that drops past stall can have more than one steady roll rate at an
 angle. This lists all of them, to plot over the angle of attack:

@@ -73,7 +73,9 @@ New options:
 - `Prepared.stall`: `CLmin` is the least lift of a wing that stalls upside down,
   and `autorotation_down_from` the angle from which on down it keeps rolling;
   `stalled_down` and `onset_down` tell which strips are past their polar's least
-  lift, a tail's too, and where that starts (`volar.stall_polar` counts them).
+  lift, a tail's too, and where that starts (`volar.stall_polar` counts them, and
+  its tables over deflections and places have the columns `CLmin` and
+  `alpha_CLmin`, with `refine=True` `refined_least` and `alpha_refined_least`).
 - `volar.stall_polar` and `Prepared.stall`: `refine=True` finds the largest lift
   between the angles given, in steps of 0.05 degrees (`refined`), the least one of
   a wing that stalls upside down too (`refined_least`), and with the
