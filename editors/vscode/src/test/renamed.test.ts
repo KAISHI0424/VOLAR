@@ -272,7 +272,7 @@ suite("Renamed models", () => {
     const plain = avl.replaceAll("sd7037.dat", "none.dat");
     fs.writeFileSync(at("plain.avl").fsPath, plain);
     // One in Latin-1 keeps its bytes.
-    const old = `Fl\u00fcgel\n${avl.slice(avl.indexOf("\n") + 1)}`;
+    const old = avl.replace(/^[^\r\n]*/, "Fl\u00fcgel");
     fs.writeFileSync(at("old.avl").fsPath, Buffer.from(old, "latin1"));
     const model = await vscode.workspace.openTextDocument(at("test.avl"));
     await vscode.window.showTextDocument(model);
