@@ -1952,9 +1952,13 @@ fn every_recorded_session_matches_or_is_known() {
             name.starts_with("topunknown/") && name != "topunknown/plane-mark",
             "{name}"
         );
-        // T3575: every run file they save reads back.
-        assert!(
-            !String::from_utf8_lossy(&out.stderr).contains("does not read back"),
+        // T3575, T3580: every run file they save reads back, and only one
+        // session's says what AVL takes for something else.
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!err.contains("does not read back"), "{name}");
+        assert_eq!(
+            err.contains(" is read as "),
+            name == "names-in-names/wing",
             "{name}"
         );
         if out.stdout.is_empty() {

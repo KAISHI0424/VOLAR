@@ -126,6 +126,7 @@ fn replay_names_a_saved_file_that_reads_back_otherwise() {
     for f in ["wing.avl", "wing.run"] {
         std::fs::copy(data.join(f), dir.join(f)).unwrap();
     }
+    let flap = |rest: &str| format!("`flap -> flap` is read as `yawflap -> yawflap`: {WHY}{rest}");
     let replay = |keys: &str, more: &[&str]| {
         std::fs::write(dir.join("k.keys"), keys).unwrap();
         let out = Command::cargo_bin("volar")
@@ -136,11 +137,19 @@ fn replay_names_a_saved_file_that_reads_back_otherwise() {
             .output()
             .unwrap();
         assert_eq!(out.status.code(), Some(0), "{keys}");
-        (String::from_utf8(out.stderr).unwrap(), out.stdout)
+        // T3580: first of the file beside the model, which every session
+        // reads.
+        let err = String::from_utf8(out.stderr).unwrap();
+        let read = format!(
+            "volar replay: note: wing.run: line 10: {}\n",
+            flap(" (and line 11)")
+        );
+        let rest = err.strip_prefix(&read).unwrap_or_else(|| panic!("{err}"));
+        (rest.to_string(), out.stdout)
     };
     // As it was read, `flap` has no constraint, and none after it.
     assert_eq!(replay("oper\ns\nsame.run\n\nquit\n", &[]).0, "");
-    let first = format!("`flap -> flap` is read as `yawflap -> yawflap`: {WHY}");
+    let first = flap("");
     let note = |file: &str, line: usize, rest: &str| {
         format!(
             "volar replay: note: {file} does not read back as it was saved: line {line}: \
@@ -190,5 +199,35 @@ fn replay_names_a_saved_file_that_reads_back_otherwise() {
     std::fs::remove_file(dir.join("good.run")).unwrap();
     let good = "oper\n+\nd2 d2 3\ns\ngood.run\n-\ns\ngood.run\ny\n\nquit\n";
     assert_eq!(replay(good, &[]).0, "");
+    // T3580: `F` and `CASE` read a file; the note is of what happened last.
+    let named =
+        |line: usize| format!("volar replay: note: two.run: line {line}: {first} (and line 12)\n");
+    for keys in ["oper\nf\ntwo.run\n\nquit\n", "case two.run\n\nquit\n"] {
+        assert_eq!(replay(keys, &[]).0, named(11), "{keys}");
+    }
+    let both = "oper\nd2 d2 3\nd3 d3 1\ns\ntwo.run\ny\nf\ntwo.run\n\nquit\n";
+    assert_eq!(replay(both, &[]).0, named(11));
+    // A file that is not there, one without such lines, and one that AVL
+    // says something of itself.
+    std::fs::write(
+        dir.join("plain.run"),
+        "\n Run case  1:  t\n\n alpha -> alpha = 1\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("odd.run"),
+        "\n Run case  1:  t\n\n tail -> tail = 1\n",
+    )
+    .unwrap();
+    for f in ["none.run", "plain.run", "odd.run"] {
+        let (err, text) = replay(&format!("oper\nf\n{f}\n\nquit\n"), &[]);
+        assert_eq!(err, "", "{f}");
+        let text = String::from_utf8_lossy(&text).into_owned();
+        assert_eq!(
+            text.contains("Ignoring unrecognized"),
+            f == "odd.run",
+            "{text}"
+        );
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }

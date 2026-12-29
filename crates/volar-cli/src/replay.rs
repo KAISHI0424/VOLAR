@@ -243,6 +243,10 @@ pub fn run(
         dir: files_dir.clone(),
         default_name: format!("{fildef}.run"),
     };
+    if let RunFile::Read { report, .. } = &case.run {
+        let run = volar_io::case::companion_path(path, "run");
+        files.keep_misread(run, false, volar_aero::oper::misread_lines(report));
+    }
     let mut avl = case.avl.clone();
     // T1544: MSHO's text, from the configuration as loaded.
     let mut msho = match case.mass.as_ref() {
@@ -753,8 +757,9 @@ pub fn run(
              a blank line too many leaves OPER or MODE early"
         );
     }
-    // T3575: AVL writes such a file without a word.
-    for (saved, lines) in &files.misread {
+    // T3575, T3580: AVL writes and reads such a file without a word.
+    for file in &files.misread {
+        let lines = &file.lines;
         let (first, what) = &lines[0];
         let rest = volar_io::run::read::listed(lines[1..].iter().map(|(n, _)| n.to_string()));
         let rest = match lines.len() {
@@ -763,9 +768,13 @@ pub fn run(
             _ => format!(" (and lines {rest})"),
         };
         eprintln!(
-            "volar replay: note: {} does not read back as it was saved: line {first}: \
-             {what}{rest}",
-            saved.strip_prefix(".").unwrap_or(saved).display()
+            "volar replay: note: {}{}: line {first}: {what}{rest}",
+            file.path.display(),
+            if file.saved {
+                " does not read back as it was saved"
+            } else {
+                ""
+            }
         );
     }
     if let (None, Some(log_path)) = (&stop, check) {
