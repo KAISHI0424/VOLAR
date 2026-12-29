@@ -136,7 +136,7 @@ Every `volar` command that solves takes the side file with `--polars FILE`
   --polars` solves it, the sensitivities and mesh errors with the polars too (T3413;
   [sweep.md](sweep.md)). A point costs its trim and nothing
   more: the clamped strips and the wave drag's share come from the trim's last
-  solve (T3620, `crates/volar-aero/tests/sweep_polar_count.rs`).
+  solve (T3620, `sweep_polar_count.rs`).
 - `volar polars`: every strip's polar over an alpha sweep about a run
   case's state (its Reynolds and Mach number, cl, cd and cm, and its
   table's cd and cm at that cl; a case that needs trim is trimmed with the
