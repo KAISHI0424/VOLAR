@@ -1029,6 +1029,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>VOLAR Sweep Editor</title>
 <style>
+  /* T3588: the scroll bar keeps its place while there is none: a plot as wide as the page would else come out in one of two sizes. */
+  html { scrollbar-gutter: stable; }
   body { color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 8px 16px; }
   h2 { font-size: 1.1em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; }
   .row { display: grid; grid-template-columns: 10em 1fr; gap: 8px; align-items: center; margin: 3px 0; max-width: 40em; }
