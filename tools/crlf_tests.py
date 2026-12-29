@@ -10,8 +10,9 @@ AVL's samples byte by byte can fail there alone. This turns the same files to
 CR LF, runs `cargo test --release --no-fail-fast` with the arguments and puts
 the files back, also after a failed test or Ctrl-C. Its exit code is cargo's.
 
-Rust sources, scripts and Cargo's files stay as they are: the compiler takes
-both line ends, and a shell or Python script would not start on Linux. The
+Rust sources, scripts (also any file that begins with `#!`) and Cargo's files
+stay as they are: the compiler takes both line ends, and a script would not
+start on Linux. The
 working tree must have no change of its own, since git puts the files back.
 """
 
@@ -41,7 +42,9 @@ def windows_files():
         index, *_ = info.split() or [""]
         as_stored = "attr/-text" in info or "eol=lf" in info
         if index == "i/lf" and not as_stored and not path.endswith(KEPT):
-            found.append(path)
+            with open(os.path.join(ROOT, path), "rb") as file:
+                if file.read(2) != b"#!":
+                    found.append(path)
     return found
 
 

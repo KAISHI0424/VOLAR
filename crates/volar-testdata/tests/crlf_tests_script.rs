@@ -24,7 +24,7 @@ fn write(path: &Path, text: &[u8]) {
 }
 
 /// Each file as committed, and whether Windows checks it out with CR LF.
-const FILES: [(&str, &[u8], bool); 10] = [
+const FILES: [(&str, &[u8], bool); 11] = [
     (
         ".gitattributes",
         b"data/** -text\n*.snap text eol=lf\n",
@@ -38,6 +38,7 @@ const FILES: [(&str, &[u8], bool); 10] = [
     ("tests/a.snap", b"a\n", false),
     ("src/lib.rs", b"fn a() {}\n", false),
     ("run.sh", b"exit 0\n", false),
+    ("tool.mjs", b"#!/usr/bin/env node\n1;\n", false),
     ("picture.bin", b"\x00\x01\n\x00", false),
 ];
 
