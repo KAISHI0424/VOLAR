@@ -68,6 +68,13 @@ pub fn run(
         }
         ExitCode::FAILURE
     };
+    // T3589: `-` is standard input, without a name to pair with the .avl file's.
+    if avl.is_none() && crate::input::is_stdin(path) {
+        return fail(
+            None,
+            "standard input (-) needs --avl FILE, whose controls the run cases name".to_string(),
+        );
+    }
     let avl_bytes = match std::fs::read(&avl_path) {
         Ok(b) => b,
         Err(e) => return fail(None, format!("can't read {avl_name}: {e}")),
@@ -89,7 +96,7 @@ pub fn run(
             return ExitCode::FAILURE;
         }
     };
-    let bytes = match std::fs::read(path) {
+    let bytes = match crate::input::read(path) {
         Ok(b) => b,
         Err(e) => return fail(None, format!("can't read {name}: {e}")),
     };

@@ -92,7 +92,7 @@ Usage: `volar fmt [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
-| `<FILE>` | The .avl file |
+| `<FILE>` | The .avl file, or - to read it from standard input (AFILE and BFILE files are then found from the current folder) |
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
@@ -108,7 +108,7 @@ Usage: `volar runcases [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
-| `<FILE>` | The .run file |
+| `<FILE>` | The .run file, or - to read it from standard input (which needs --avl) |
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|

@@ -234,7 +234,8 @@ pub enum Command {
     /// Print a configuration (.avl) rewritten in VOLAR's layout (every value
     /// AVL reads is kept; comments and spacing are not)
     Fmt {
-        /// The .avl file
+        /// The .avl file, or - to read it from standard input (AFILE and
+        /// BFILE files are then found from the current folder)
         file: PathBuf,
         /// Print nothing but whether the file would change; exit code 1 if
         /// it would
@@ -253,7 +254,8 @@ pub enum Command {
     /// List the run cases of a run-case file (.run) as AVL reads them, in
     /// the layout AVL saves them in (OPER, S)
     Runcases {
-        /// The .run file
+        /// The .run file, or - to read it from standard input (which needs
+        /// --avl)
         file: PathBuf,
         /// The .avl file whose controls the run cases name [default:
         /// NAME.avl for the run-case file NAME.run]
@@ -275,6 +277,7 @@ pub enum Command {
     /// configuration (.avl) as one STL, OBJ or VTK file, a named solid each
     Stl {
         /// The .avl file
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The file to write [default: FILE with the format's extension]
         #[arg(short, long, value_name = "OUT", value_parser = file_to_write())]
@@ -335,8 +338,10 @@ pub enum Command {
     /// do: equal text and layout, numbers within a tolerance
     DiffMrf {
         /// The MRF file to check
+        #[arg(value_parser = named_file())]
         a: PathBuf,
         /// The reference MRF file (AVL's, for instance)
+        #[arg(value_parser = named_file())]
         b: PathBuf,
         /// The largest difference allowed between two numbers, relative to
         /// the largest number on B's line (at least 1)
@@ -349,8 +354,10 @@ pub enum Command {
     /// output's largest change and its row
     Compare {
         /// The file whose changes are shown
+        #[arg(value_parser = named_file())]
         first: PathBuf,
         /// The file it is compared with
+        #[arg(value_parser = named_file())]
         second: PathBuf,
         /// Compare this run case only (without it, every case that both files
         /// have; two files of one case each are compared whatever its
@@ -381,6 +388,7 @@ pub enum Command {
     #[command(after_help = SOLVE_EXAMPLES, group(clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true)), group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Solve {
         /// The .avl file
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
@@ -538,6 +546,7 @@ pub enum Command {
     #[command(after_help = DERIVS_EXAMPLES, group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Derivs {
         /// The .avl file
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
@@ -672,6 +681,7 @@ pub enum Command {
     #[command(after_help = HINGE_EXAMPLES, group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Hinge {
         /// The .avl file
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
@@ -748,6 +758,7 @@ pub enum Command {
     Modes {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit, beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case to print, from 1, or all (the default), or a list
         /// of cases and ranges such as 1,3 or 2-4; every case is still
@@ -968,6 +979,7 @@ pub enum Command {
     #[command(after_help = TRIM_EXAMPLES, group(clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true)), group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Trim {
         /// The .avl file
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case to trim, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
@@ -1087,6 +1099,7 @@ pub enum Command {
     #[command(after_help = SHEAR_EXAMPLES, group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Shear {
         /// The .avl file
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
@@ -1175,6 +1188,7 @@ pub enum Command {
     /// all --run FILE` does (cases whose trim fails are named on stderr)
     Run {
         /// The .run file
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The configuration [default: NAME.avl for the run-case file
         /// NAME.run]
@@ -1217,6 +1231,7 @@ pub enum Command {
     /// a structural model (see docs/loads.md)
     Loads {
         /// The .avl file (with the .run file beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; or all, or a list of cases and ranges such
         /// as 1,3 or 2-4, each written as NAME_caseK.csv (K the case) into the folder
@@ -1327,6 +1342,7 @@ pub enum Command {
     #[command(group(clap::ArgGroup::new("asked").args(["points", "line", "grid"]).required(true).multiple(true)))]
     Survey {
         /// The .avl file (with the .run file beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; or all, or a list of cases and ranges such
         /// as 1,3 or 2-4, each written as NAME_caseK.EXT (K the case) into
@@ -1428,6 +1444,7 @@ pub enum Command {
     /// pressure from the airfoil's thickness
     Pressures {
         /// The .avl file (with the .run file beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; or all, or a list of cases and ranges such
         /// as 1,3 or 2-4, each written as NAME_caseK.EXT (K the case) into
@@ -1497,6 +1514,7 @@ pub enum Command {
     )]
     Grid {
         /// The .avl file (with the .run file beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case whose state (trimmed when the case needs it) the
         /// grid varies, from 1
@@ -1611,6 +1629,7 @@ pub enum Command {
     Response {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; every case before it is still trimmed
         /// in order, as the session does
@@ -1751,6 +1770,7 @@ pub enum Command {
     Bode {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; every case before it is still trimmed
         /// in order, as the session does
@@ -1899,6 +1919,7 @@ pub enum Command {
     Locus {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; every case before it is still trimmed
         /// in order, as the session does
@@ -2062,6 +2083,7 @@ pub enum Command {
     Polars {
         /// The .avl file (with NAME.polars, the .run file, and the .mass
         /// file for the units, beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; its other variables stay at its state
         /// (trimmed from a fresh session when it needs trim). Or all, or a
@@ -2181,6 +2203,7 @@ pub enum Command {
     Stall {
         /// The .avl file (with NAME.polars, the .run file, and the .mass
         /// file for the units, beside it)
+        #[arg(value_parser = named_file())]
         file: PathBuf,
         /// The run case, from 1; its other variables stay at its state
         /// (trimmed from a fresh session when it needs trim)
@@ -2316,7 +2339,7 @@ pub enum Command {
     Sweep {
         /// The sweep file (TOML); its model, mass and run files are read
         /// relative to its folder
-        #[arg(required_unless_present = "summary")]
+        #[arg(required_unless_present = "summary", value_parser = named_file())]
         file: Option<PathBuf>,
         /// Instead of running a sweep, print the summary of a CSV it or
         /// volar grid wrote (points solved and failed, each column's range) on standard
@@ -2587,12 +2610,25 @@ fn finite(s: &str) -> Result<f64, String> {
     }
 }
 
+/// T3589: a file that a command reads by its name. `-` alone is refused: only
+/// the commands that need nothing beside one file read standard input.
+fn named_file() -> impl clap::builder::TypedValueParser<Value = PathBuf> {
+    clap::builder::TypedValueParser::try_map(clap::builder::PathBufValueParser::new(), |path| {
+        if crate::input::is_stdin(&path) {
+            Err("this needs a file's name (./- is a file named -); \
+                 volar check, fmt, mass, replay and runcases read standard input")
+        } else {
+            Ok(path)
+        }
+    })
+}
+
 /// T3584: a file or a folder that an option writes. `-` alone is refused:
 /// other programs mean standard output with it, and it would become a file
 /// of that name, which `./-` still names.
 fn file_to_write() -> impl clap::builder::TypedValueParser<Value = PathBuf> {
     clap::builder::TypedValueParser::try_map(clap::builder::PathBufValueParser::new(), |path| {
-        if path.as_os_str() == "-" {
+        if crate::input::is_stdin(&path) {
             Err("this option writes a file, never standard output (./- is a file named -)")
         } else {
             Ok(path)

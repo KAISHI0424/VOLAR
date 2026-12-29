@@ -9,13 +9,15 @@
 //! - `volar mass -` gives the file-path run's summary (with `--avl` for the
 //!   reference point, which stdin can't pair by name); without `--avl` it
 //!   notes the 0 0 0 reference point.
+//! - T3589: `volar fmt -` and `volar runcases -` do as with the file's path,
+//!   for every sample; every other command says that it needs a file's name.
 //! - Empty standard input is an exact error (exit 1), in text and JSON.
 
 use std::path::Path;
 use std::process::Output;
 
 use assert_cmd::Command;
-use volar_testdata::runs_dir;
+use volar_testdata::{doc_text, runs_dir};
 
 fn volar(dir: &Path, args: &[&str], stdin: Option<Vec<u8>>) -> Output {
     let mut c = Command::cargo_bin("volar").unwrap();
@@ -174,6 +176,134 @@ fn mass_from_stdin() {
     }
 }
 
+/// T3589: the samples whose names end in `ending`.
+fn samples(ending: &str) -> Vec<String> {
+    let names = std::fs::read_dir(runs_dir()).unwrap();
+    let mut names: Vec<String> = names
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(ending))
+        .collect();
+    names.sort();
+    assert!(names.len() > 5, "{names:?}");
+    names
+}
+
+#[test]
+fn fmt_from_stdin() {
+    let dir = runs_dir();
+    let mut formatted = 0;
+    for name in samples(".avl") {
+        let bytes = std::fs::read(dir.join(&name)).unwrap();
+        for extra in [&[][..], &["--quiet"][..], &["--check"][..]] {
+            let line = |file| [&["fmt"], extra, &[file]].concat();
+            let want = volar(&dir, &line(&name), None);
+            let got = volar(&dir, &line("-"), Some(bytes.clone()));
+            assert_eq!(got.status.code(), want.status.code(), "{name} {extra:?}");
+            assert!(got.stdout == want.stdout, "{name} {extra:?}");
+            let named = text(&want.stderr).replace(&name, "-");
+            assert_eq!(text(&got.stderr), named, "{name} {extra:?}");
+            formatted += usize::from(!got.stdout.is_empty());
+        }
+    }
+    assert!(formatted > 20, "{formatted}");
+    // There is no file to rewrite.
+    let out = volar(&dir, &["fmt", "--write", "-"], Some(b"x".to_vec()));
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        text(&out.stderr),
+        "volar fmt: --write needs a file, not standard input (-)\n"
+    );
+    assert!(!dir.join("-").exists() && !dir.join("-.bak").exists());
+}
+
+#[test]
+fn runcases_from_stdin() {
+    let dir = runs_dir();
+    let mut listed = 0;
+    for name in samples(".run") {
+        let avl = name.replace(".run", ".avl");
+        if !dir.join(&avl).is_file() {
+            continue;
+        }
+        let bytes = std::fs::read(dir.join(&name)).unwrap();
+        for extra in [&[][..], &["--json"][..], &["--needs-trim"][..]] {
+            let line = |file| [&["runcases", "--avl", &avl], extra, &[file]].concat();
+            let want = volar(&dir, &line(&name), None);
+            let got = volar(&dir, &line("-"), Some(bytes.clone()));
+            assert_eq!(got.status.code(), want.status.code(), "{name} {extra:?}");
+            let named = |b: &[u8]| text(b).replace(&name, "-");
+            assert_eq!(text(&got.stdout), named(&want.stdout), "{name} {extra:?}");
+            assert_eq!(text(&got.stderr), named(&want.stderr), "{name} {extra:?}");
+            listed += usize::from(got.status.success());
+        }
+    }
+    assert!(listed > 10, "{listed}");
+    let run = std::fs::read(dir.join("vanilla.run")).unwrap();
+    let out = volar(&dir, &["runcases", "-"], Some(run.clone()));
+    assert_eq!(out.status.code(), Some(1));
+    let why = "standard input (-) needs --avl FILE, whose controls the run cases name";
+    assert_eq!(text(&out.stderr), format!("volar runcases: {why}\n"));
+    let out = volar(&dir, &["runcases", "--json", "-"], Some(run));
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stdout).contains(why) && out.stderr.is_empty());
+}
+
+/// Every command of `docs/cli.md` with a file argument either says that it
+/// reads standard input, or refuses `-` for a file's name.
+#[test]
+fn the_other_commands_need_a_name() {
+    let page = doc_text("docs/cli.md");
+    let (mut read, mut refused) = (Vec::new(), 0);
+    for section in page.split("\n## `volar ").skip(1) {
+        let command = section.split('`').next().unwrap();
+        let files: Vec<&str> = section
+            .lines()
+            .filter(|l| l.starts_with("| `<"))
+            .filter(|l| {
+                ["FILE", "A", "B", "FIRST", "SECOND"]
+                    .iter()
+                    .any(|n| l.starts_with(&format!("| `<{n}>`")))
+            })
+            .collect();
+        if files.is_empty() {
+            assert!(["airfoil", "completions"].contains(&command), "{command}");
+            continue;
+        }
+        if files
+            .iter()
+            .any(|l| l.contains("- to read it from standard input"))
+        {
+            read.push(command);
+            continue;
+        }
+        // The replay's file is the model; its keystrokes come from standard input.
+        if command == "replay" {
+            continue;
+        }
+        for k in 0..files.len() {
+            let mut args = vec![command];
+            args.extend((0..=k).map(|j| if j == k { "-" } else { "a" }));
+            let out = volar(&runs_dir(), &args, Some(b"x".to_vec()));
+            let err = text(&out.stderr);
+            assert_eq!(out.status.code(), Some(2), "{args:?}: {err}");
+            assert!(
+                err.starts_with("error: invalid value '-' for '"),
+                "{args:?}: {err}"
+            );
+            let why = ">': this needs a file's name (./- is a file named -); \
+                       volar check, fmt, mass, replay and runcases read standard input\n";
+            assert!(
+                err.replace("...'", "'").replace("]'", ">'").contains(why),
+                "{args:?}: {err}"
+            );
+            refused += 1;
+        }
+    }
+    assert_eq!(read, ["check", "mass", "fmt", "runcases"]);
+    assert_eq!(refused, 22);
+}
+
 #[test]
 fn empty_stdin() {
     let dir = runs_dir();
@@ -192,6 +322,16 @@ fn empty_stdin() {
             &["mass", "-"][..],
             "",
             "volar mass: can't read -: standard input is empty\n",
+        ),
+        (
+            &["fmt", "-"][..],
+            "",
+            "volar fmt: can't read -: standard input is empty\n",
+        ),
+        (
+            &["runcases", "-", "--avl", "vanilla.avl"][..],
+            "",
+            "volar runcases: can't read -: standard input is empty\n",
         ),
     ] {
         let out = volar(&dir, args, None);

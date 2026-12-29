@@ -53,7 +53,12 @@ pub fn backup_path(path: &Path) -> PathBuf {
 /// change.
 pub fn run(path: &Path, mode: Mode, quiet: bool) -> ExitCode {
     let name = path.display().to_string();
-    let bytes = match std::fs::read(path) {
+    // T3589: `-` is standard input, which has no file to rewrite.
+    if mode == Mode::Write && crate::input::is_stdin(path) {
+        eprintln!("volar fmt: --write needs a file, not standard input (-)");
+        return ExitCode::from(2);
+    }
+    let bytes = match crate::input::read(path) {
         Ok(b) => b,
         Err(e) => {
             eprintln!("volar fmt: can't read {name}: {e}");
