@@ -734,3 +734,179 @@ fn a_flap_table_follows_the_deflection() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T3502: with the flap a degree beside the last deflection has no solution at
+/// 9.6 and 10 deg, where nearer ones have. The state at 10 deg is the one that
+/// the command finds with the flap set there.
+#[test]
+fn a_deflection_nearer_the_last_one_solves() {
+    let d = scratch("nearer");
+    for f in ["deep.polars", "deep.csv"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/polars").join(f),
+            d.join(f),
+        )
+        .unwrap();
+    }
+    let rows = |args: &[&str]| -> Vec<Vec<Option<f64>>> {
+        let mut c = Command::cargo_bin("volar").unwrap();
+        c.current_dir(&d)
+            .args(["stall", "test.avl", "-q", "--polars=deep.polars"]);
+        let out = c.args(args).output().unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let row = |l: &str| l.splitn(9, ',').map(|c| c.parse().ok()).collect();
+        text.lines().skip(1).map(row).collect()
+    };
+    let held = rows(&["--alpha=9:10:6", "--cm-zero=flap"]);
+    let flap: Vec<Option<f64>> = held.iter().map(|r| r[7]).collect();
+    assert!(flap[3].is_some() && flap[5].is_some(), "{held:?}");
+    for r in held.iter().filter(|r| r[7].is_some()) {
+        assert!(r[4].unwrap().abs() <= 1e-9, "{r:?}");
+    }
+    // T3527: at 9.7 deg no branch near the jump does, and the message says so.
+    let mut c = Command::cargo_bin("volar").unwrap();
+    c.current_dir(&d)
+        .args(["stall", "test.avl", "-q", "--polars=deep.polars"])
+        .args(["--alpha=9.6:9.7:2", "--cm-zero=flap"]);
+    let out = c.output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let text = String::from_utf8(out.stdout).unwrap();
+    let last = text.lines().last().unwrap();
+    let message =
+        "holds the pitching moment at zero: Cm jumps from 0.0074 to -0.0029 at -0.83 deg\"";
+    assert!(
+        last.starts_with("9.7,,") && last.ends_with(message),
+        "{last}"
+    );
+    // T3530: and where the flap holds the moment, and why not further.
+    let about = |alphas: &str| -> Vec<String> {
+        let mut c = Command::cargo_bin("volar").unwrap();
+        c.current_dir(&d)
+            .args(["stall", "test.avl", "-q", "--polars=deep.polars"])
+            .args([alphas, "--cm-zero=flap"]);
+        let err = String::from_utf8(c.output().unwrap().stderr).unwrap();
+        let lines = err.lines().filter(|l| l.contains(" holds the pitching "));
+        lines.map(str::to_string).collect()
+    };
+    let line = |held: &str, why: &str| {
+        [format!(
+            "volar stall: flap holds the pitching moment at zero {held}: {why}"
+        )]
+    };
+    let jumps = format!(
+        "no deflection up to 60 deg {}",
+        message.trim_end_matches('"')
+    );
+    assert_eq!(
+        about("--alpha=9.6:9.7:2"),
+        line("at alpha 9.6000 deg; at 9.7000 deg", &jumps)
+    );
+    // The angles about the largest lift, and the one before them where the
+    // sweep ends with them.
+    assert_eq!(
+        about("--alpha=9.5:10:6"),
+        line("from alpha 9.8000 to 10.0000 deg; at 9.7000 deg", &jumps)
+    );
+    assert_eq!(about("--alpha=0:6:4"), [""; 0]);
+    // T3538: the same in the JSON, and no key with stops or where it holds all.
+    let json = |alphas: &str, held: &str| -> Value {
+        let mut c = Command::cargo_bin("volar").unwrap();
+        c.current_dir(&d)
+            .args(["stall", "test.avl", "-q", "--polars=deep.polars", "--json"])
+            .args([alphas, held]);
+        serde_json::from_slice(&c.output().unwrap().stdout).unwrap()
+    };
+    let up = json("--alpha=9.5:10:6", "--cm-zero=flap");
+    assert_eq!(
+        up["held"],
+        serde_json::json!({"from": 9.8, "to": 10.0, "next": 9.7, "message": jumps})
+    );
+    assert_eq!(up["points"][2]["message"], up["held"]["message"]);
+    for (alphas, held) in [
+        ("--alpha=9.6:9.7:2", "--cm-zero=flap=-20:20"),
+        ("--alpha=0:6:4", "--cm-zero=flap"),
+    ] {
+        assert_eq!(json(alphas, held).get("held"), None, "{alphas} {held}");
+    }
+    // T3524: and at 9.8 deg, where the moment jumps over zero at -0.99 deg of
+    // flap, the branch below the jump holds it.
+    assert!(flap[4].unwrap() < -1.1, "{held:?}");
+    for (k, alphas) in [(5, "--alpha=0:10:6"), (4, "--alpha=0:9.8:50")] {
+        let set = format!("--control=flap={}", flap[k].unwrap());
+        let own = rows(&[alphas, &set]);
+        let own = own.last().unwrap();
+        for column in [0, 1, 2, 3, 5] {
+            let (a, b) = (held[k][column].unwrap(), own[column].unwrap());
+            assert!((a - b).abs() <= 1e-9 * b.abs(), "{column}: {a} {b}");
+        }
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// T3533: the page's table of the two flaps that hold the moment, swept up and
+/// down, its `Cm` between them, and the messages where the sweep up ends, with
+/// the tail's polar as it is and carried on.
+#[test]
+fn two_flaps_hold_the_moment() {
+    let dir = scratch("two-flaps");
+    let held = |alphas: &str, more: &[&str]| {
+        let args = ["--alpha", alphas, "--cm-zero", "flap"];
+        let (code, csv, err) = volar(&dir, &[&STALL[..], &args, more].concat());
+        assert_eq!(code, Some(1), "{err}");
+        csv
+    };
+    let of = |csv: &str, alpha: &str| -> String {
+        let row = |l: &&str| l.split(',').next() == Some(alpha);
+        csv.lines().find(row).unwrap().to_string()
+    };
+    let (up, down) = (held("0:12:13", &[]), held("12:1:12", &[]));
+    let page = volar_testdata::doc_text("docs/decambering.md");
+    let part = page.split("holds the moment at two deflections").nth(1);
+    let part = part.unwrap().split("\n### ").next().unwrap();
+    let mut seen = Vec::new();
+    for line in part.lines().filter(|l| l.starts_with("| ")).skip(1) {
+        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+        let (a, b) = (numbers(&of(&up, cells[1])), numbers(&of(&down, cells[1])));
+        let want = [
+            format!("{:.2}", a[7]),
+            format!("{:.3}", a[1]),
+            format!("{:.2}", b[7]),
+            format!("{:.3}", b[1]),
+        ];
+        assert_eq!(cells[2..6], want, "{line}");
+        assert!(a[4].abs().max(b[4].abs()) < 1e-7, "{line}");
+        seen.push(b[7] - a[7]);
+    }
+    assert_eq!(seen.len(), 5);
+    assert!(seen.windows(2).all(|w| w[1] < w[0]), "they meet: {seen:?}");
+
+    // Between the two flaps the nose goes up.
+    let (_, free, _) = volar(
+        &dir,
+        &[&STALL[..], &["--alpha=10", "--control=flap=-10"]].concat(),
+    );
+    let hump = numbers(free.lines().last().unwrap())[4];
+    assert!(
+        part.contains(&format!("{hump:.3} at -10 deg between")),
+        "{hump}"
+    );
+
+    // At 12 deg neither sweep holds it; the longer polars say why.
+    let quoted: Vec<&str> = part.split('`').skip(1).step_by(2).collect();
+    let end = |csv: &str| {
+        let row = of(csv, "12");
+        assert!(row.starts_with("12,,"), "{row}");
+        row.split('"').nth(1).unwrap().to_string()
+    };
+    assert!(quoted.contains(&end(&up).as_str()), "{}", end(&up));
+    let longer = end(&held("0:12:13", &["--extend-polars"]));
+    let why = longer.split(": ").last().unwrap();
+    assert!(quoted.contains(&why), "{longer}");
+    assert!(longer.starts_with("no deflection up to 60 deg"), "{longer}");
+    assert!(
+        end(&down).starts_with("strip 1: effective alpha "),
+        "{}",
+        end(&down)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

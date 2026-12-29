@@ -256,4 +256,134 @@ suite("Renamed models", () => {
     assert.strictEqual(inside.getText(), sweep("../test.avl", "../test.run"));
     assert.ok(fs.existsSync(at("test.avl").fsPath) && fs.existsSync(at("test.run").fsPath));
   });
+
+  test("T3507: the models and polars files name a renamed airfoil or polar file", async () => {
+    const at = (...name: string[]) => vscode.Uri.file(path.join(dir, ...name));
+    const read = (...name: string[]) => fs.readFileSync(at(...name).fsPath, "utf8");
+    const [avl, polars] = [read("test.avl"), read("test.polars")];
+    const uses = (text: string, name: string) => text.split(name).length - 1;
+    assert.ok(uses(avl, "sd7037.dat") > 1 && uses(polars, "stall.csv") > 1);
+    // A model in a folder below, and one beside it with another airfoil that no editor has open.
+    fs.mkdirSync(at("sub").fsPath);
+    const below = avl.replaceAll("sd7037.dat", '"../sd7037.dat"');
+    fs.writeFileSync(at("sub", "low.avl").fsPath, below);
+    // The files here are in no folder that VS Code has open: it finds this one by its document.
+    await vscode.workspace.openTextDocument(at("sub", "low.avl"));
+    const plain = avl.replaceAll("sd7037.dat", "none.dat");
+    fs.writeFileSync(at("plain.avl").fsPath, plain);
+    // One in Latin-1 keeps its bytes.
+    const old = avl.replace(/^[^\r\n]*/, "Fl\u00fcgel");
+    fs.writeFileSync(at("old.avl").fsPath, Buffer.from(old, "latin1"));
+    const model = await vscode.workspace.openTextDocument(at("test.avl"));
+    await vscode.window.showTextDocument(model);
+    const rename = async (from: vscode.Uri, to: vscode.Uri) => {
+      const edit = new vscode.WorkspaceEdit();
+      edit.renameFile(from, to);
+      assert.ok(await vscode.workspace.applyEdit(edit));
+    };
+    const wait = async (what: string, ok: () => boolean) => {
+      for (const end = Date.now() + 10_000; !ok(); await new Promise((r) => setTimeout(r, 20))) {
+        assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+      }
+    };
+    await rename(at("sd7037.dat"), at("foils", "my wing.dat"));
+    const named = avl.replaceAll("sd7037.dat", "foils/my wing.dat");
+    assert.strictEqual(model.getText(), named);
+    await wait("the saved models", () => read("test.avl") === named && read("sub", "low.avl") !== below);
+    assert.strictEqual(read("sub", "low.avl"), avl.replaceAll("sd7037.dat", '"../foils/my wing.dat"'));
+    assert.strictEqual(read("plain.avl"), plain);
+    const latin = () => fs.readFileSync(at("old.avl").fsPath).toString("latin1");
+    await wait("the saved Latin-1 file", () => latin() !== old);
+    assert.strictEqual(latin(), old.replaceAll("sd7037.dat", "foils/my wing.dat"));
+    await rename(at("stall.csv"), at("deep.csv"));
+    await wait("the saved polars file", () => read("test.polars") === polars.replaceAll("stall.csv", "deep.csv"));
+
+    // The renamed files' model solves as before.
+    const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    const run = await api?.runner?.run(at("test.avl"), 1);
+    assert.strictEqual(run?.ok, true, run?.error ?? "");
+    const marks = () => vscode.languages.getDiagnostics(at("test.avl")).map((d) => d.message);
+    await wait("the marks without it", () => !marks().some((m) => m.includes(".dat")));
+
+    // One Undo takes the airfoil and its names back: the last step of the model's editor.
+    await vscode.window.showTextDocument(model);
+    await vscode.commands.executeCommand("undo");
+    await wait("the old names", () => model.getText() === avl && fs.existsSync(at("sd7037.dat").fsPath));
+
+    // The model in another folder still finds its airfoil, and its polars file its polars.
+    await model.save();
+    await rename(at("test.avl"), at("sub", "moved.avl"));
+    await wait("the moved files", () => fs.existsSync(at("sub", "moved.polars").fsPath));
+    const moved = await vscode.workspace.openTextDocument(at("sub", "moved.avl"));
+    assert.strictEqual(moved.getText(), avl.replaceAll("sd7037.dat", "../sd7037.dat"));
+    const side = await vscode.workspace.openTextDocument(at("sub", "moved.polars"));
+    assert.strictEqual(side.getText(), polars.replaceAll("stall.csv", "../deep.csv"));
+  });
+
+  test("T3515: a message says what still names a deleted file", async () => {
+    const at = (name: string) => vscode.Uri.file(path.join(dir, name));
+    const read = (name: string) => fs.readFileSync(at(name).fsPath, "utf8");
+    await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    const lines = read("test.avl")
+      .split("\n")
+      .flatMap((l, k) => (/^\s*sd7037\.dat/.test(l) ? [k + 1] : []));
+
+    fs.writeFileSync(at("a.sweep.toml").fsPath, '[sweep]\n# test.avl\nmodel = "test.avl"\n');
+    fs.writeFileSync(at("free.dat").fsPath, "free\n1 0\n0 0\n1 0\n");
+    const kept = ["test.avl", "test.run", "test.polars", "a.sweep.toml"];
+    const texts = kept.map(read);
+    const { showWarningMessage } = vscode.window;
+    const said: string[] = [];
+    // T3519: how often "Show" is pressed before Escape, and the line shown at each message and after the last.
+    let presses = 0;
+    const cursor = () => {
+      const editor = vscode.window.activeTextEditor;
+      return editor?.document.uri.fsPath === at("test.avl").fsPath ? editor.selection.active.line + 1 : undefined;
+    };
+    const shown: (number | undefined)[] = [];
+    /** What is said when the files `names` are deleted in one step. */
+    const gone = async (...names: string[]) => {
+      said.length = 0;
+      Object.assign(vscode.window, {
+        showWarningMessage: (m: string, ...buttons: string[]) => {
+          const ours = m.startsWith("VOLAR: ");
+          said.push(m);
+          shown.push(...(ours ? [cursor()] : []));
+          return Promise.resolve(ours && presses-- > 0 ? buttons[0] : undefined);
+        },
+      });
+      try {
+        const edit = new vscode.WorkspaceEdit();
+        names.forEach((name) => edit.deleteFile(at(name)));
+        assert.ok(await vscode.workspace.applyEdit(edit));
+        assert.deepStrictEqual(
+          names.map((name) => fs.existsSync(at(name).fsPath)),
+          names.map(() => false),
+        );
+        for (const end = Date.now() + 10_000; presses > 0; await new Promise((r) => setTimeout(r, 20))) {
+          assert.ok(Date.now() < end, `${presses} presses left: ${said.join("; ")}`);
+        }
+      } finally {
+        Object.assign(vscode.window, { showWarningMessage });
+      }
+      return said.filter((m) => m.startsWith("VOLAR: "));
+    };
+    assert.deepStrictEqual(await gone("free.dat"), []);
+    const line = (n: number) => `test.avl, line ${n}, still names sd7037.dat, which is deleted.`;
+    assert.strictEqual(lines.length, 2);
+    const all = `VOLAR: ${lines.map(line).join(" ")}`;
+    presses = lines.length;
+    assert.deepStrictEqual(await gone("sd7037.dat"), [all, ...lines.slice(1).map((n) => `VOLAR: ${line(n)}`)]);
+    for (const end = Date.now() + 10_000; cursor() !== lines.at(-1); await new Promise((r) => setTimeout(r, 20))) {
+      assert.ok(Date.now() < end, `the last line is not shown: ${cursor()}`);
+    }
+    assert.deepStrictEqual(shown, [undefined, ...lines.slice(0, -1)]);
+    assert.deepStrictEqual(kept.map(read), texts);
+    // The polars file goes with its table: only the sweep file is left that names the model.
+    assert.deepStrictEqual(await gone("stall.csv", "test.polars", "test.avl"), [
+      "VOLAR: a.sweep.toml, line 3, still names test.avl, which is deleted.",
+    ]);
+    assert.notStrictEqual(vscode.window.activeTextEditor?.document.uri.fsPath, at("a.sweep.toml").fsPath);
+    assert.deepStrictEqual(await gone("a.sweep.toml", "test.run"), []);
+  });
 });

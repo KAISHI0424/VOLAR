@@ -80,6 +80,9 @@
     "first_peak": {
       "$ref": "#/$defs/first_peak"
     },
+    "held": {
+      "$ref": "#/$defs/held"
+    },
     "stops": {
       "$ref": "#/$defs/stops"
     },
@@ -539,6 +542,35 @@
         "$ref": "#/$defs/point"
       }
     },
+    "held": {
+      "description": "Only with --cm-zero without stops, where the control does not hold the moment at every angle given but at some (T3538): the angles about the largest CL, each beside the next, at which it does, in degrees",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "The first of them, in the order given",
+          "$ref": "#/$defs/number"
+        },
+        "to": {
+          "description": "The last of them",
+          "$ref": "#/$defs/number"
+        },
+        "next": {
+          "description": "The angle after the last or, where the sweep ends with it, the one before the first",
+          "$ref": "#/$defs/number"
+        },
+        "message": {
+          "description": "Why it does not at that angle, as its point's message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "next",
+        "message"
+      ],
+      "additionalProperties": false
+    },
     "stops": {
       "description": "Only with --cm-zero CONTROL=MIN:MAX (T3480): what the control that holds the moment does between its stops, in degrees",
       "type": "object",
@@ -776,6 +808,9 @@
         "first_peak": {
           "$ref": "#/$defs/first_peak"
         },
+        "held": {
+          "$ref": "#/$defs/held"
+        },
         "stops": {
           "$ref": "#/$defs/stops"
         },
@@ -845,6 +880,9 @@
         },
         "first_peak": {
           "$ref": "#/$defs/first_peak"
+        },
+        "held": {
+          "$ref": "#/$defs/held"
         },
         "stops": {
           "$ref": "#/$defs/stops"

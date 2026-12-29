@@ -1181,3 +1181,25 @@ test("T3366: README's walk to a yaw damper's gain names the panel's own boxes an
   const png = fs.readFileSync(path.join(repo, ...picture[1].split("/")));
   assert.equal(png.subarray(1, 4).toString("latin1"), "PNG");
 });
+
+test("T3525: README's contents list its sections, each with its link", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const heads = [...readme.matchAll(/^## (.*)$/gm)].map((m) => m[1]);
+  // The page's anchors: small letters, spaces as dashes, no other signs.
+  const anchor = (head: string) =>
+    head
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}_ -]/gu, "")
+      .replaceAll(" ", "-");
+  const listed = readme.slice(0, readme.indexOf("\n## ")).match(/^- \[.*$/gm);
+  assert.deepStrictEqual(
+    listed,
+    heads.map((head) => `- [${head}](#${anchor(head)})`),
+  );
+  assert.strictEqual(new Set(heads.map(anchor)).size, heads.length);
+  // Every other link into the page leads to a heading.
+  const all = [...readme.matchAll(/^#{1,3} (.*)$/gm)].map((m) => anchor(m[1]));
+  for (const [, to] of readme.matchAll(/\]\(#([^)]*)\)/g)) {
+    assert.ok(all.includes(to), to);
+  }
+});

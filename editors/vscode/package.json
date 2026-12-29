@@ -233,6 +233,11 @@
         "icon": "$(list-tree)"
       },
       {
+        "command": "volar.duplicateModel",
+        "title": "VOLAR: Duplicate Model...",
+        "icon": "$(files)"
+      },
+      {
         "command": "volar.newSweepFile",
         "title": "VOLAR: New Sweep File",
         "icon": "$(new-file)"
@@ -675,6 +680,11 @@
           "group": "1_volar"
         },
         {
+          "command": "volar.duplicateModel",
+          "when": "resourceLangId == avl",
+          "group": "1_volar"
+        },
+        {
           "command": "volar.newSweepFile",
           "when": "resourceLangId == avl",
           "group": "1_volar"
@@ -700,7 +710,18 @@
           "group": "1_volar"
         }
       ],
+      "explorer/context": [
+        {
+          "command": "volar.duplicateModel",
+          "when": "resourceLangId == avl",
+          "group": "5_cutcopypaste@9"
+        }
+      ],
       "commandPalette": [
+        {
+          "command": "volar.duplicateModel",
+          "when": "editorLangId == avl || view == volar.model"
+        },
         {
           "command": "volar.newSweepFile",
           "when": "editorLangId == avl"
@@ -960,6 +981,11 @@
           "command": "volar.exportStl",
           "when": "view == volar.model && viewItem == configuration",
           "group": "1_export"
+        },
+        {
+          "command": "volar.duplicateModel",
+          "when": "view == volar.model && viewItem == configuration",
+          "group": "2_copy"
         },
         {
           "command": "volar.showGeometry",

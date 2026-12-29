@@ -97,6 +97,8 @@ export type SweepReport =
       readonly rows: number;
       readonly lines: number;
       readonly caption: string;
+      /** T3518: why the results are not compared with the CSV picked for it. */
+      readonly refused?: string;
     }
   /** T2987: after a click in the results' range row: its column (null: the marks are gone), the CSV rows marked in the table and in the plot. */
   | {
@@ -130,6 +132,21 @@ const MAX_RESULTS_BYTES = 20e6;
 export const LINE_COLOURS = ["blue", "orange", "green", "purple", "red", "yellow"].map(
   (c) => `var(--vscode-charts-${c})`,
 );
+
+/** T1617: the CSV file `csv`, called `name`, as `volar sweep` wrote it. */
+async function readCsv(csv: string, name: string): Promise<SweepResults> {
+  try {
+    const { size } = await fs.promises.stat(csv);
+    if (size > MAX_RESULTS_BYTES) {
+      return { csv, text: null, error: `${name} is too large to show here (${Math.round(size / 1e6)} MB)` };
+    }
+    return { csv, text: await fs.promises.readFile(csv, "utf8"), error: null };
+  } catch (e) {
+    const missing = (e as NodeJS.ErrnoException).code === "ENOENT";
+    const why = missing ? "is not written yet: run the sweep" : `does not read: ${String(e)}`;
+    return { csv, text: null, error: `${name} ${why}` };
+  }
+}
 
 /** T1772, T1617: calls `again` whenever the CSV a reply names is written, replaced or deleted. */
 class CsvFollower implements vscode.Disposable {
@@ -214,7 +231,13 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   /** T1617: "Show results" of each open sweep editor, by document URI; `shown` once it was pressed. */
   private readonly resultShowers = new Map<
     string,
-    { send: () => Promise<void>; shown: boolean; savePlot: (target: vscode.Uri) => void; post: (m: object) => void }
+    {
+      send: () => Promise<void>;
+      shown: boolean;
+      savePlot: (target: vscode.Uri) => void;
+      compare: (other: string) => Promise<void>;
+      post: (m: object) => void;
+    }
   >();
 
   constructor(
@@ -256,6 +279,13 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     };
     this.summarisers.set(uri, sendSummary);
     const resultsFollow = new CsvFollower(() => void sendResults());
+    // T3518: the CSV that the results are compared with, followed as theirs is.
+    let compared: string | undefined;
+    const comparedFollows = new CsvFollower(() => void sendResults());
+    const compareWith = async (other: string | undefined): Promise<void> => {
+      compared = other;
+      await sendResults();
+    };
     let asked = 0;
     // T2832: where the tests save the plot instead of asking.
     let plotTarget: vscode.Uri | undefined;
@@ -266,16 +296,19 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         plotTarget = target;
         post({ type: "press-save-plot" });
       },
+      compare: compareWith,
       post,
     };
     const sendResults = async (): Promise<void> => {
       showResults.shown = true;
       const turn = ++asked;
       const reply = await this.sweepResults(document);
+      const other = compared === undefined ? null : await readCsv(compared, path.basename(compared));
       // An answer overtaken by a later one would show an older file.
       if (turn === asked) {
-        post({ type: "results", reply });
+        post({ type: "results", reply, other });
         resultsFollow.follow(reply);
+        comparedFollows.follow(other);
       }
     };
     this.resultShowers.set(uri, showResults);
@@ -301,6 +334,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       named,
       summaryFollows,
       resultsFollow,
+      comparedFollows,
       { dispose: () => this.summarisers.delete(uri) },
       { dispose: () => this.resultShowers.delete(uri) },
       vscode.workspace.onDidChangeTextDocument((e) => {
@@ -457,6 +491,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             rows: Number(m.rows),
             lines: Number(m.lines),
             caption: String(m.caption),
+            ...(typeof m.refused === "string" ? { refused: m.refused } : {}),
           });
         } else if (m.type === "range-marked") {
           this.reports.fire({
@@ -469,6 +504,13 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           });
         } else if (m.type === "results") {
           await sendResults();
+        } else if (m.type === "compare-results") {
+          const other = await this.pickCompared(document);
+          if (other !== undefined) {
+            await compareWith(other);
+          }
+        } else if (m.type === "stop-comparing") {
+          await compareWith(undefined);
         } else if (m.type === "run") {
           // T1617: the results show, and redraw when the run writes them.
           if (vscode.workspace.isTrusted) {
@@ -834,17 +876,27 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     if (typeof name !== "string" || name === "") {
       return { csv: null, text: null, error: NO_CSV };
     }
-    const csv = path.resolve(path.dirname(document.uri.fsPath), name);
-    try {
-      const { size } = await fs.promises.stat(csv);
-      if (size > MAX_RESULTS_BYTES) {
-        return { csv, text: null, error: `${name} is too large to show here (${Math.round(size / 1e6)} MB)` };
-      }
-      return { csv, text: await fs.promises.readFile(csv, "utf8"), error: null };
-    } catch (e) {
-      const missing = (e as NodeJS.ErrnoException).code === "ENOENT";
-      const why = missing ? "is not written yet: run the sweep" : `does not read: ${String(e)}`;
-      return { csv, text: null, error: `${name} ${why}` };
+    return readCsv(path.resolve(path.dirname(document.uri.fsPath), name), name);
+  }
+
+  /** T3518: ask for the CSV to compare the results of `document` with (undefined: none picked). */
+  private async pickCompared(document: vscode.TextDocument): Promise<string | undefined> {
+    const chosen = await vscode.window.showOpenDialog({
+      canSelectMany: false,
+      defaultUri: vscode.Uri.joinPath(document.uri, ".."),
+      filters: { "Results of a sweep": ["csv"] },
+      openLabel: "Compare",
+    });
+    return chosen?.[0]?.fsPath;
+  }
+
+  /** T3518, for tests: compare the results in the open sweep editor of `document` with the CSV `other`, or press "Stop comparing". */
+  async compareResults(document: vscode.TextDocument, other: vscode.Uri | null): Promise<void> {
+    const show = this.resultShowers.get(document.uri.toString());
+    if (other === null) {
+      show?.post({ type: "press-stop-comparing" });
+    } else {
+      await show?.compare(other.fsPath);
     }
   }
 
@@ -983,6 +1035,7 @@ ${LINE_COLOURS.map((c, k) => `  .plot .line-${k} path { stroke: ${c}; } .plot .l
   .plot-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 4px 0; padding: 0; }
   .plot-legend li::before { content: "●"; margin-right: 4px; }
   .plot-note { color: var(--vscode-descriptionForeground); }
+  .not-compared { color: var(--vscode-errorForeground); }
   table.preview th, table.preview td { border: 1px solid var(--vscode-panel-border); padding: 2px 8px; text-align: right; font-variant-numeric: tabular-nums; }
   .points { margin-left: 8px; color: var(--vscode-descriptionForeground); }
 </style>

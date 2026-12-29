@@ -61,16 +61,38 @@ export function sweepRenames(
   };
   const folder = p.dirname(p.resolve(sweepFile));
   const later = p.dirname(now(p.resolve(sweepFile)));
+  return sweepNames(text, "sweep", ["model", "mass", "run", "polars"], (name) => {
+    const whole = p.isAbsolute(name);
+    const file = now(p.resolve(folder, name));
+    // Still found by the name it has.
+    if (same(p.resolve(whole ? "" : later, name), file)) {
+      return name;
+    }
+    const relative = p.relative(later, file);
+    // Another drive has no way there but the whole path.
+    const next = (whole || p.isAbsolute(relative) ? file : relative).split(p.sep).join("/");
+    return !whole && /^\.[\\/]/.test(name) && !next.startsWith("../") ? `./${next}` : next;
+  });
+}
+
+/** The names behind the `keys` of a sweep file's `[table]` that `renamed` changes. */
+export function sweepNames(
+  text: string,
+  table: string,
+  keys: readonly string[],
+  renamed: (name: string) => string,
+): RenamedName[] {
+  const key = new RegExp(`^(\\s*(?:${keys.join("|")})\\s*=\\s*)(?:"((?:[^"\\\\]|\\\\.)+)"|'([^']+)')`);
   const out: RenamedName[] = [];
-  let table = "";
+  let now = "";
   text.split(/\r?\n/).forEach((line, row) => {
     const header = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?/.exec(line);
-    table = header === null ? table : header[1];
-    // A name with a backslash in "..." has TOML's escapes: only a Windows path, whole or not, has one.
-    const m = /^(\s*(?:model|mass|run|polars)\s*=\s*)(?:"((?:[^"\\]|\\.)+)"|'([^']+)')/.exec(line);
-    if (table !== "sweep" || header !== null || m === null) {
+    now = header === null ? now : header[1];
+    const m = key.exec(line);
+    if (now !== table || header !== null || m === null) {
       return;
     }
+    // A name with a backslash in "..." has TOML's escapes: only a Windows path, whole or not, has one.
     const basic = m[2] as string | undefined;
     const written = basic ?? m[3];
     let name: string;
@@ -79,19 +101,12 @@ export function sweepRenames(
     } catch {
       return;
     }
-    const whole = p.isAbsolute(name);
-    const file = now(p.resolve(folder, name));
-    // Still found by the name it has.
-    if (same(p.resolve(whole ? "" : later, name), file)) {
-      return;
+    const next = renamed(name);
+    if (next !== name) {
+      const from = m[1].length + 1;
+      const quoted = basic === undefined ? next : JSON.stringify(next).slice(1, -1);
+      out.push({ line: row, from, to: from + written.length, text: quoted });
     }
-    const relative = p.relative(later, file);
-    // Another drive has no way there but the whole path.
-    const next = (whole || p.isAbsolute(relative) ? file : relative).split(p.sep).join("/");
-    const dotted = !whole && /^\.[\\/]/.test(name) && !next.startsWith("../") ? `./${next}` : next;
-    const quoted = basic === undefined ? dotted : JSON.stringify(dotted).slice(1, -1);
-    const from = m[1].length + 1;
-    out.push({ line: row, from, to: from + written.length, text: quoted });
   });
   return out;
 }

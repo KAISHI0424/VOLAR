@@ -47,6 +47,7 @@ import {
 } from "./panels/sweep-files";
 import { SavedFiles, affects, companionRenames, polarFiles } from "./commands/autorun";
 import { COMMANDS, MESSAGES, SETTINGS_QUERY } from "./commands/messages";
+import { DUPLICATE_COMMAND, duplicateModel } from "./commands/duplicate";
 import { NEW_POLARS_COMMAND, newPolarsFile } from "./commands/polars";
 import { NACA_AIRFOIL_COMMAND, NEW_AIRFOIL_COMMAND, newAirfoilFile, useNacaAirfoil, type NacaFix } from "./commands/naca";
 import { avlTarget, registerCommands } from "./commands/palette";
@@ -60,6 +61,9 @@ import { LATIN1, REOPEN, latin1Note, latin1Unsaved, lostLetters } from "./latin1
 import { HIDDEN, nulRuns } from "./nul-bytes";
 import type { RunCases } from "./tree/model";
 import { runFileOf, sameFile } from "./tree/nodes";
+import { sayNamed, type NamedLine } from "./commands/deleted-names";
+import { keptLine, keptText, mayName, namedLines } from "./commands/renamed-names";
+import type { RenamedNames } from "./commands/renamed-names";
 import { sweepItemFile, sweepRenames } from "./tree/sweeps";
 
 /** Language ids contributed in `package.json`, one per AVL file kind. */
@@ -468,13 +472,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     const named = tree;
     // T3506: the sweep files to save once a rename has changed the names in them.
     const toSave = new Set<string>();
+    // T3507: the names that could not follow, said once the files are renamed.
+    const kept: string[] = [];
     context.subscriptions.push(
       // T3505: and its files, in the same step for Undo; VS Code asks before it takes them along.
       vscode.workspace.onWillRenameFiles((e) => {
         const files = e.files.filter(({ oldUri, newUri }) => [oldUri, newUri].every((u) => u.scheme === "file"));
         const paths = files.map(({ oldUri, newUri }) => ({ from: oldUri.fsPath, to: newUri.fsPath }));
         if (paths.length > 0) {
-          e.waitUntil(alongWith(paths, windows, toSave));
+          e.waitUntil(alongWith(paths, windows, client, toSave, kept));
         }
       }),
       vscode.workspace.onDidRenameFiles((e) => {
@@ -484,12 +490,34 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         named.renamed(now);
         panel.renamed(files, now);
         rp.renamed(now);
+        // T3507: the marks were made with the new names before the files had them; the server watches the workspace's folders only.
+        const changes = files.flatMap(({ from, to }) => [
+          { uri: from, type: 3 },
+          { uri: to, type: 1 },
+        ]);
+        void client?.sendNotification("workspace/didChangeWatchedFiles", { changes });
         const saved = [...toSave].map(now);
         toSave.clear();
         for (const d of vscode.workspace.textDocuments) {
           if (d.isDirty && saved.includes(d.uri.toString())) {
             void d.save();
           }
+        }
+        if (kept.length > 0) {
+          void vscode.window.showWarningMessage(keptText(kept.splice(0)));
+        }
+      }),
+    );
+    // T3515: asked while the files are there, said once they are gone; VS Code waits for no answer to a message.
+    const naming: NamedLine[] = [];
+    context.subscriptions.push(
+      vscode.workspace.onWillDeleteFiles((e) => {
+        const gone = e.files.filter((u) => u.scheme === "file").map((u) => u.fsPath);
+        e.waitUntil(stillNamed(gone, windows, client).then((lines) => naming.splice(0, naming.length, ...lines)));
+      }),
+      vscode.workspace.onDidDeleteFiles(() => {
+        if (naming.length > 0) {
+          void sayNamed(naming.splice(0));
         }
       }),
     );
@@ -581,6 +609,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     }),
   );
   context.subscriptions.push(
+    vscode.commands.registerCommand(DUPLICATE_COMMAND, async (arg?: unknown) => {
+      // T3510: from the Explorer or an editor its file, from the model tree the model shown there.
+      const avl = arg instanceof vscode.Uri || arg === undefined ? avlTarget(arg, tree) : tree?.document;
+      if (avl === undefined || avl.scheme !== "file" || !/\.avl$/i.test(avl.fsPath)) {
+        void vscode.window.showWarningMessage(MESSAGES.noAvl);
+        return undefined;
+      }
+      return duplicateModel(avl, client);
+    }),
     vscode.commands.registerCommand(NEW_POLARS_COMMAND, async (uri?: vscode.Uri) => {
       // T3059: beside the .avl file, never over a file.
       const avl = uri ?? vscode.window.activeTextEditor?.document.uri;
@@ -703,6 +740,15 @@ function hideNuls(context: vscode.ExtensionContext): (uri: vscode.Uri) => number
   return (uri) => drawn.get(uri.toString()) ?? 0;
 }
 
+/** The file at `uri` read as Latin-1, by VS Code from 1.100 on; the types are those of the oldest version. */
+function openLatin1(uri: vscode.Uri): Thenable<vscode.TextDocument> {
+  const open = vscode.workspace.openTextDocument as (
+    uri: vscode.Uri,
+    options: { encoding: string },
+  ) => Thenable<vscode.TextDocument>;
+  return open(uri, { encoding: LATIN1 });
+}
+
 /** T3194: says when an AVL file's accented letters are shown wrong, once per file, and offers to read it as Latin-1. */
 function noteLatin1(context: vscode.ExtensionContext): Latin1Notes {
   const noted = new Set<string>();
@@ -712,12 +758,7 @@ function noteLatin1(context: vscode.ExtensionContext): Latin1Notes {
       void vscode.window.showWarningMessage(latin1Unsaved(vscode.workspace.asRelativePath(document.uri)));
       return false;
     }
-    // VS Code 1.100 has the option; the types are those of the oldest version.
-    const open = vscode.workspace.openTextDocument as (
-      uri: vscode.Uri,
-      options: { encoding: string },
-    ) => Thenable<vscode.TextDocument>;
-    const read = await open(document.uri, { encoding: LATIN1 });
+    const read = await openLatin1(document.uri);
     if (lostLetters(read.getText(), await vscode.workspace.fs.readFile(read.uri))) {
       await vscode.window.showTextDocument(read);
       await vscode.commands.executeCommand("workbench.action.editor.changeEncoding");
@@ -765,6 +806,19 @@ async function polarCaseOf(client: LanguageClient, avl: vscode.Uri): Promise<num
 function textOf(path: string): string | undefined {
   try {
     return fs.readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+/** T3507: the file at `path` as AVL and VOLAR read it: in UTF-8, or else in Latin-1, for an editor to save it as it is; undefined: it can't be read. */
+function encodedText(path: string): { readonly text: string; readonly encoding: string } | undefined {
+  try {
+    const bytes = fs.readFileSync(path);
+    const text = bytes.toString("utf8");
+    return lostLetters(text, bytes)
+      ? { text: bytes.toString("latin1"), encoding: LATIN1 }
+      : { text, encoding: "utf8" };
   } catch {
     return undefined;
   }
@@ -823,39 +877,116 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
   return [save, rerun];
 }
 
-/** T3505: what goes with the renames `files` (paths): models' companion files, and (T3506) the names in the sweep files, of which `toSave` gets those without other changes; undefined: nothing. */
+/**
+ * T3505: what goes with the renames `files` (paths): models' companion files,
+ * and the names in the sweep files (T3506) and, as the server `c` reads them,
+ * in the models and polars files (T3507). `toSave` gets those of them without
+ * other changes, and `kept` a line for each name that can't be written there;
+ * undefined: nothing.
+ */
 async function alongWith(
   files: readonly { readonly from: string; readonly to: string }[],
   windows: boolean,
+  c: LanguageClient | undefined,
   toSave: Set<string>,
+  kept: string[],
 ): Promise<vscode.WorkspaceEdit | undefined> {
   const also = companionRenames(files, namesIn, windows);
   const edit = new vscode.WorkspaceEdit();
-  // The workspace's sweep files, those beside the files and those that are open.
-  const isSweep = (file: string) => file.toLowerCase().endsWith(".sweep.toml");
-  const beside = files.flatMap(({ from }) => namesIn(path.dirname(from)).map((n) => path.join(path.dirname(from), n)));
-  const found = await vscode.workspace.findFiles("**/*.sweep.toml");
-  const open = vscode.workspace.textDocuments.filter((d) => !d.isClosed && d.uri.scheme === "file");
-  const sweeps = [...found, ...open.map((d) => d.uri)].map((u) => u.fsPath).concat(beside);
-  for (const file of new Set(sweeps.filter(isSweep))) {
-    const editor = open.find((d) => d.uri.fsPath === file);
-    const names = (text: string) => sweepRenames(file, text, [...files, ...also], windows);
-    if (names(editor?.getText() ?? textOf(file) ?? "").length === 0) {
-      continue;
-    }
+  const all = [...files, ...also];
+  for await (const { file, editor, saved, names } of namings(files, all, windows, c)) {
     // Its editor's text: VS Code asks again for the companion files' renames, with the names below just changed.
-    const sweep = await vscode.workspace.openTextDocument(file);
-    for (const { line, from, to, text } of names(sweep.getText())) {
-      edit.replace(sweep.uri, new vscode.Range(line, from, line, to), text);
-      if (!sweep.isDirty) {
-        toSave.add(sweep.uri.toString());
+    const latin = editor === undefined && saved?.encoding === LATIN1;
+    const uri = vscode.Uri.file(file);
+    const document = await (latin ? openLatin1(uri) : vscode.workspace.openTextDocument(uri));
+    // An editor that shows a Latin-1 file as UTF-8 would lose its letters.
+    const whole = saved === undefined || !lostLetters(document.getText(), fs.readFileSync(file));
+    const now = await names(document.getText());
+    for (const { line, from, to, text } of now.edits) {
+      edit.replace(document.uri, new vscode.Range(line, from, line, to), text);
+      if (!document.isDirty && whole) {
+        toSave.add(document.uri.toString());
       }
     }
+    kept.push(...now.kept.map((k) => keptLine(path.basename(file), k)));
   }
   // After the names, for that.
   also.forEach(({ from, to }) => edit.renameFile(vscode.Uri.file(from), vscode.Uri.file(to)));
   // VS Code would ask about an empty edit too.
   return edit.size > 0 || also.length > 0 ? edit : undefined;
+}
+
+/** A file that names others, with its editor and what the disk has of it. */
+interface Naming {
+  readonly file: string;
+  readonly editor: vscode.TextDocument | undefined;
+  readonly saved: ReturnType<typeof encodedText>;
+  /** The names in `text` that change. */
+  readonly names: (text: string) => Promise<RenamedNames>;
+}
+
+/** The workspace's sweep files, models and polars files, those beside `files` and those that are open, in which the renames `all` change a name. */
+async function* namings(
+  files: readonly { readonly from: string }[],
+  all: readonly { readonly from: string; readonly to: string }[],
+  windows: boolean,
+  c: LanguageClient | undefined,
+): AsyncGenerator<Naming> {
+  const isSweep = (file: string) => file.toLowerCase().endsWith(".sweep.toml");
+  const isNaming = (file: string) => isSweep(file) || /\.(?:avl|polars)$/i.test(file);
+  const beside = files.flatMap(({ from }) => namesIn(path.dirname(from)).map((n) => path.join(path.dirname(from), n)));
+  const found = await vscode.workspace.findFiles("**/*.{sweep.toml,avl,polars}");
+  const open = vscode.workspace.textDocuments.filter((d) => !d.isClosed && d.uri.scheme === "file");
+  const naming = [...found, ...open.map((d) => d.uri)].map((u) => u.fsPath).concat(beside);
+  for (const file of new Set(naming.filter(isNaming))) {
+    const editor = open.find((d) => d.uri.fsPath === file);
+    const names = async (text: string): Promise<RenamedNames> =>
+      isSweep(file)
+        ? { edits: sweepRenames(file, text, all, windows), kept: [] }
+        : mayName(file, text, all)
+          ? await namesOf(c, file, text, all)
+          : { edits: [], kept: [] };
+    const saved = encodedText(file);
+    const before = await names(editor?.getText() ?? saved?.text ?? "");
+    if (before.edits.length + before.kept.length > 0) {
+      yield { file, editor, saved, names };
+    }
+  }
+}
+
+/** T3515: the lines that still name the files or folders `gone`, in files that stay. */
+async function stillNamed(
+  gone: readonly string[],
+  windows: boolean,
+  c: LanguageClient | undefined,
+): Promise<NamedLine[]> {
+  // What would change if they were renamed is what names them.
+  const files = gone.map((from) => ({ from, to: `${from}.deleted` }));
+  const lines: NamedLine[] = [];
+  for await (const { file, editor, saved, names } of namings(files, files, windows, c)) {
+    if (!gone.some((g) => file === g || file.startsWith(g + path.sep))) {
+      const text = editor?.getText() ?? saved?.text ?? "";
+      lines.push(...namedLines(path.basename(file), text, await names(text)).map((l) => ({ file, ...l })));
+    }
+  }
+  return lines;
+}
+
+/** T3507: what the server says of the names in the model or polars file `file` of `text`; none where it does not answer. */
+async function namesOf(
+  c: LanguageClient | undefined,
+  file: string,
+  text: string,
+  files: readonly { readonly from: string; readonly to: string }[],
+): Promise<RenamedNames> {
+  const uri = (name: string) => vscode.Uri.file(name).toString();
+  const renames = files.map(({ from, to }) => ({ from: uri(from), to: uri(to) }));
+  try {
+    const asked = { textDocument: { uri: uri(file) }, text, files: renames };
+    return (await c?.sendRequest<RenamedNames>("volar/renamedNames", asked)) ?? { edits: [], kept: [] };
+  } catch {
+    return { edits: [], kept: [] };
+  }
 }
 
 /** The names of the files in `folder`; none where it can't be read. */

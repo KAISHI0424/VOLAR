@@ -108,7 +108,8 @@ wing to, `faster_right` and `faster_left`, per angle as pairs of the rate to
 push past and the one it then settles at.
 `cm_zero="elevator"` has the elevator hold the pitching moment at zero at every
 angle, so that `CLmax` is a lift the airplane can hold; its deflections
-(degrees) are `trim(elevator)`. With its stops,
+(degrees) are `trim(elevator)`, and where it can't at some angle, a UserWarning
+says between which it does and why not further. With its stops,
 `cm_zero=("elevator", -25, 15)`, `stops` has the largest lift that it holds
 between them, `CLmax`, and the angles `from` and `to` where it stays there.
 
@@ -370,6 +371,20 @@ stall --control flap=0,10,20` writes them, with `refine=True` also `refined` and
 `alpha_refined`, with the stops of `cm_zero` `CLmax_stops` and
 `alpha_CLmax_stops`, and with both `refined_stops` and `alpha_refined_stops`; where the lift climbs again far past
 the stall, `first_peak` and `alpha_first_peak` are the peak at the stall itself.
+
+A wing that drops past stall can have more than one steady roll rate at an
+angle. This lists all of them, to plot over the angle of attack:
+
+```python
+curve = volar.stall_polar("wing.avl", range(10, 31), autorotation="all")
+rates = []  # (alpha, p'b/2V), NaN at an angle where every roll dies out
+for side in ["right", "left"]:
+    columns = [curve[c] for c in ["alpha", f"p'b/2V_{side}", f"faster_{side}"]]
+    for alpha, first, faster in zip(*columns):
+        rates.append((alpha, first))
+        rates.extend((alpha, settles) for past, settles in faster)
+# import matplotlib.pyplot as plt; plt.plot(*zip(*rates), "o")
+```
 With several places, `cg=[0.2, 0.35,
 0.5]`, each row is a place, under `X_cg`.
 `Prepared.stall`, above, also gives each strip's numbers.
@@ -446,6 +461,8 @@ the wing's wake, where the downwash depends on the mesh. Each item names the two
 surfaces (`upstream`, `downstream`) and the numbers of the `CORE` line that
 keeps them apart (`core`). `run` tells of the `.run` file beside the model,
 such as a run case without an `X_cg` line, which flies about x = 0 (`left_out`).
+A warning about a missing airfoil or body file has `likely` where the file is there
+in another folder: its name from the model's folder, such as `foils/sd7037.dat`.
 
 The functions that solve don't repeat what it says of the file: a line AVL
 ignores, or a surface that has no vortex elements (`Nchordwise` below 1) and so

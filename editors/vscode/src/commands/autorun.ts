@@ -19,7 +19,7 @@ export function companionPath(avl: string, ext: string): string {
 }
 
 /** T3505: the companion files, found by the model's name, that its runs read. */
-const COMPANIONS = ["run", "mass", "polars"];
+export const COMPANIONS = ["run", "mass", "polars"];
 
 /**
  * T3505: the files that go with the renames `files` (paths): a model's

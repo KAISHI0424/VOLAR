@@ -1006,6 +1006,12 @@ impl StallTable {
     #[must_use]
     pub fn within_stops(&self) -> Option<Option<WithinStops>> {
         self.trimmed.as_ref()?.stops?;
+        Some(self.held_about_the_largest())
+    }
+
+    /// The largest lift that the control holds ([`Self::held_lift`]) and the
+    /// states about it that it holds; `None` where it holds none.
+    fn held_about_the_largest(&self) -> Option<WithinStops> {
         let held = |k: usize| self.held_lift(k);
         let mut top: Option<(usize, f64)> = None;
         for k in 0..self.cl.len() {
@@ -1015,23 +1021,55 @@ impl StallTable {
                 top = Some((k, cl));
             }
         }
-        Some(top.map(|(k, cl)| {
-            let first = (0..=k).rev().take_while(|&i| held(i).is_some()).last();
-            let last = (k..self.cl.len()).take_while(|&i| held(i).is_some()).last();
-            WithinStops {
-                clmax: (cl, self.sweep.points[k].alpha),
-                states: (first.unwrap_or(k), last.unwrap_or(k)),
-            }
-        }))
+        let (k, cl) = top?;
+        let first = (0..=k).rev().take_while(|&i| held(i).is_some()).last();
+        let last = (k..self.cl.len()).take_while(|&i| held(i).is_some()).last();
+        Some(WithinStops {
+            clmax: (cl, self.sweep.points[k].alpha),
+            states: (first.unwrap_or(k), last.unwrap_or(k)),
+        })
     }
 
-    /// The lift coefficient of the state `k` (from 0) if the control holds it
-    /// between its stops.
+    /// Without stops, where the control holds the moment about the largest
+    /// lift, and why not at the next angle (T3530): the states (from 0) `(first,
+    /// last, next)` and the reason. The next one is what follows them or, where
+    /// the sweep ends with them, what comes before the first. `None` where it
+    /// holds every state, or none.
+    fn held_until(&self) -> Option<((usize, usize, usize), String)> {
+        self.trimmed.as_ref().filter(|t| t.stops.is_none())?;
+        let (first, last) = self.held_about_the_largest()?.states;
+        let next = [Some(last + 1), first.checked_sub(1)];
+        let next = next.into_iter().flatten().find(|k| *k < self.cl.len())?;
+        let why = self.sweep.points[next].solution.as_ref().err()?;
+        Some(((first, last, next), why.to_string()))
+    }
+
+    /// Where the control holds the moment and why not further, in words, for stderr
+    /// (T3530); `None` with stops, or where it holds every state, or none.
+    #[must_use]
+    pub fn held_line(&self) -> Option<String> {
+        let ((first, last, next), why) = self.held_until()?;
+        let trimmed = self.trimmed.as_ref()?;
+        let at = |k: usize| self.sweep.points[k].alpha.to_degrees();
+        let held = if first == last {
+            format!("at alpha {:.4} deg", at(first))
+        } else {
+            format!("from alpha {:.4} to {:.4} deg", at(first), at(last))
+        };
+        Some(format!(
+            "{} holds the pitching moment at zero {held}; at {:.4} deg: {why}",
+            trimmed.control,
+            at(next)
+        ))
+    }
+
+    /// The lift coefficient of the state `k` (from 0) if the control holds it,
+    /// between its stops where they are given.
     fn held_lift(&self, k: usize) -> Option<f64> {
         let trimmed = self.trimmed.as_ref()?;
-        let (least, most) = trimmed.stops?;
         let at = trimmed.deflections[k]?;
-        (least..=most).contains(&at).then_some(self.cl[k]?)
+        let held = (trimmed.stops).is_none_or(|(least, most)| (least..=most).contains(&at));
+        held.then_some(self.cl[k]?)
     }
 
     /// [`Self::within_stops`] in words, for stderr.
@@ -1216,6 +1254,7 @@ impl StallTable {
             _ => "no strip stalls at the angles given".to_string(),
         });
         out.extend(self.stops_line());
+        out.extend(self.held_line());
         out.extend(self.trimmed.as_ref().and_then(|t| {
             let r = t.refined?;
             let name = &t.control;
@@ -1357,6 +1396,11 @@ impl StallTable {
         }
         if let Some((cl, a)) = self.first_peak {
             v["first_peak"] = json!({"CL": number(cl), "alpha": number(a.to_degrees())});
+        }
+        if let Some(((first, last, next), why)) = self.held_until() {
+            let of = |k: usize| number(alphas[k]);
+            v["held"] =
+                json!({"from": of(first), "to": of(last), "next": of(next), "message": why});
         }
         if let (Some(within), Some((least, most))) = (
             self.within_stops(),

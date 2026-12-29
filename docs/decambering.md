@@ -74,11 +74,23 @@ The curve above keeps every control where the run case has it, so its largest li
 - Each deflection is found by the secant from the one before, every try decambered from the state before (`volar_aero::decamber::stall_sweep_held`). A row is the one that `--control` gives at that deflection on the same branch.
 - Where stall starts is looked for between the angles with the moment held there too.
 - With polars of the lattice's own lift the deflections are those of `volar derivs --cm-zero` within 0.1 deg at 0 deg and 0.22 deg at 6 deg, the gap of AVL's near field described below.
-- An angle where no deflection up to 60 deg does it, or where the moment jumps over zero as strips change their branch, has a message that names the least moment found, and the exit code is 1. Its `CL_lattice` is that of the control as the run case has it.
+- An angle where no deflection up to 60 deg does it, or where the moment jumps over zero as strips change their branch and no branch beside the jump goes through it (each is followed 0.27 deg past the jump), has a message that names the least moment found, or the jump (`Cm jumps from 0.0074 to -0.0029 at -0.83 deg`), and the exit code is 1. Without stops a line on stderr says between which angles about the largest lift the control holds the moment, and why not at the next one (`flap holds the pitching moment at zero from alpha 0.0000 to 11.0000 deg; at 12.0000 deg: strip 25: ...`). Its `CL_lattice` is that of the control as the run case has it.
 - `--cg X` (T3453) puts the center of gravity at another x, as the run case's `X_cg` does, with or without `--cm-zero`. On `test.avl` the largest held `CL` is 1.222 with it at 0.5 and 1.134 at 0.2 ([recipe](cli-recipes.md#what-does-a-forward-center-of-gravity-cost-in-lift)). Several places, `--cg 0.2:0.5:4` (T3455), give a table with a row for each: the largest `CL`, its angle and where stall starts.
 - `--cm-zero elevator=-10:15` (T3480) gives the control's stops, in degrees. The rows stay the same; a line on stderr and the `stops` of `--json` name the angles at which it stays within them and the largest `CL` that it holds there. On `test.avl` with the center of gravity at 0.2 the elevator reaches -10 between 8 and 10 degrees, so that the 1.134 above is out of reach and 1.116 is left. A table over several deflections or places of the center of gravity has it in the columns `CLmax_stops` and `alpha_CLmax_stops`, empty in a row where the control holds the moment between its stops at no angle (T3483).
 - With several deflections of another control (`--control flap=0,10,20`) each has its own trimmed curve.
 - A control with a `flap` table (T3452) takes its strips' polars along: each try reads the table at its own deflection. An angle that needs more than the table has gets a message with the table's first and last deflection.
+
+A control on the wing itself often holds the moment at two deflections (T3533), and a sweep finds the one its first angle leads to, so sweep down as well as up. The flap of `test.avl`, with `stall.polars`:
+
+| alpha | flap, sweeping up from 0 deg | its `CL` | flap, sweeping down from 12 deg | its `CL` |
+|------:|-----------------------------:|---------:|--------------------------------:|---------:|
+| 1 | -29.94 | -0.514 | 40.04 | 0.618 |
+| 4 | -28.36 | -0.153 | 28.43 | 0.872 |
+| 8 | -25.36 | 0.387 | 11.57 | 1.142 |
+| 10 | -21.78 | 0.723 | 1.53 | 1.219 |
+| 11 | -17.54 | 0.953 | -6.01 | 1.204 |
+
+At 10 deg `Cm` is zero at both flaps and 0.043 at -10 deg between them. That hump gets lower as alpha grows, the two deflections meet between 11 and 12 deg, and at 12 deg none is left. The sweep up says something else there: `strip 25: effective alpha -20.9737 deg is outside its polar's range -20 to 36 deg`. The tail, in the downwash of the wing, has left its polar while the search tried other flaps. When a tail's strip ends a sweep so, give the tail a polar that goes past its stall at negative angles too, or run it with `--extend-polars`, and the message tells whether the moment can be held: here `Cm -0.0235 is left at -16.54 deg`.
 
 ### Past the end of the polars
 

@@ -33,7 +33,7 @@ The file loads (exit code 0):
 | `file` | string | The file name as given on the command line |
 | `status` | `"loaded"` | The file loads as AVL loads it |
 | `latin1` | bool | The file is not UTF-8 and was read as Latin-1 (the text output's note) |
-| `warnings` | array | One `{"line": n, "message": text}` per warning, in the order AVL meets them (the text output's `file:n: warning: text` lines; with `--json` they are here and not on stderr, which stays empty, so `volar check` needs no `-q`) |
+| `warnings` | array | One `{"line": n, "message": text}` per warning, in the order AVL meets them (the text output's `file:n: warning: text` lines; with `--json` they are here and not on stderr, which stays empty, so `volar check` needs no `-q`). For a missing airfoil or body file also `likely`, the file that is likely meant (`foils/sd7037.dat`, T3529), as a name from the `.avl` file's folder, where there is one; so in the errors of a `.polars` file and of a sweep file |
 | `surfaces` | number | Surfaces AVL builds, `YDUPLICATE` images included |
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
 | `run` | object | Only with a run-case file beside the `.avl` file (T3321): its `file`, how many `cases` it has, its `warnings` (as above), and `left_out`, the cases without a line for a parameter that the `.avl` file gives (T3319), where AVL takes 0: each one's `line`, `case`, `message` (the text output's note) and `parameters`, the `.avl` file's values by name (`{"X_cg": 0.5}`). An `error` (`line` and `message`), and 0 cases, when AVL reads no run case from it; when AVL stops on it with a Fortran error the exit code is 1 |
@@ -1010,6 +1010,7 @@ shortened (`...`):
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T2734): `true`; the polar tables, measured at Mach 0, were taken to the case's Mach number with the Karman-Tsien rule |
 | `X_cg` | number | Only with `--cg` (T3453): the x of the center of gravity that the moments are about, in the `.avl` file's lengths |
 | `cm_zero` | string | Only with `--cm-zero` (T3448): the control that holds the pitching moment at zero at every angle |
+| `held` | object | Only with `--cm-zero` without stops, where the control holds the moment at some of the angles only (T3538): `from` and `to`, the angles about the largest `CL` at which it does, `next`, the angle after them (or before, where the sweep ends with them), and `message`, why it does not there |
 | `critical_mach_strips` | array | Only with `--karman-tsien` (T2734): the strips (from 1) past their Korn critical Mach number at the largest `CL`; empty when no state solved |
 | `near_critical_strips` | array | Only with `--karman-tsien` (T2734): the strips within 0.05 below their Korn critical Mach number at the largest `CL` |
 | `points` | array | One object per `--alpha` angle, in the order given |

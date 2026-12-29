@@ -4352,16 +4352,17 @@ pub fn checked_sweep_file(
     ),
     RunSweepError,
 > {
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
     let read_at = |what, line, p: &std::path::Path, e: std::io::Error| RunSweepError::Read {
         what,
         line,
         path: p.to_path_buf(),
-        message: e.to_string(),
+        // T3520: with the file that is likely meant.
+        message: volar_io::text::missing(dir, p, &e),
     };
     let read_err = |what, p: &std::path::Path, e: std::io::Error| read_at(what, 0, p, e);
     let bytes = std::fs::read(path).map_err(|e| read_err("sweep", path, e))?;
     let text = String::from_utf8_lossy(&bytes);
-    let dir = path.parent().unwrap_or(std::path::Path::new(""));
     let sweep = volar_io::sweep::parse_sweep_beside(&text, dir).map_err(RunSweepError::Parse)?;
     if let Some(max) = sweep.max_points {
         let count = sweep.point_count();

@@ -3,7 +3,7 @@
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
 import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
-import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows } from "./sweep-results.js";
+import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, comparedTable, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
 
@@ -656,7 +656,7 @@ sweepPlot.addEventListener("click", (e) => {
 function columnPicker(label, key, names, chosen) {
   const s = el("select", { class: `plot-${key}`, "aria-label": label, onchange: (e) => {
     plotted = { ...plotted, [key]: e.target.value };
-    showResults(results.reply);
+    showResults(results.reply, results.other);
     document.querySelector(`#results select.plot-${key}`)?.focus();
   } });
   for (const n of names) {
@@ -689,15 +689,20 @@ let replot = () => {};
 window.addEventListener("resize", () => replot());
 
 // T1617: the CSV the sweep wrote as a plot and a table.
-function showResults(reply) {
+function showResults(reply, other = null) {
   replot = () => {};
   const box = document.getElementById("results");
   if (box === null) {
     return;
   }
-  results = { csv: answer?.sweep?.csv ?? null, reply };
-  const table = typeof reply?.text === "string" ? readResults(reply.text) : {};
-  const caption = resultsCaption(reply, table);
+  results = { csv: answer?.sweep?.csv ?? null, reply, other };
+  const own = typeof reply?.text === "string" ? readResults(reply.text) : {};
+  const columns = Array.isArray(own.rows) ? inputColumns(own.header, answer) : null;
+  // T3518: with another CSV to compare with, the table and the plot show the differences.
+  const compared = other === null || columns === null ? null : comparedTable(own, columns.inputs, reply.csv, other);
+  const minus = compared === null || compared.error !== undefined ? null : compared.name;
+  const table = minus === null ? own : compared;
+  const caption = resultsCaption(reply, table, minus);
   const head = el("p", {}, caption);
   box.replaceChildren(head);
   if (!Array.isArray(table.rows) || table.rows.length === 0) {
@@ -714,7 +719,6 @@ function showResults(reply) {
       markRange(ranges[again], again + 1);
     }
   };
-  const columns = inputColumns(table.header, answer);
   const offered = columns === null ? null : plotColumns(table, columns);
   let lines = null;
   if (offered !== null && offered.across.length > 0 && offered.up.length > 0) {
@@ -723,12 +727,16 @@ function showResults(reply) {
     const [x, y] = [pick("across"), pick("up")];
     lines = plotLines(table, columns, x, y);
     const marks = () => {
+      // "Find" tells of the CSV's own numbers.
+      if (minus !== null) {
+        return null;
+      }
       const plot = [lines, table.header[x], table.header[y]];
       return allMarks(reachMarks(reach.reply, ...plot), bestMarks(best.reply, ...plot));
     };
     const svgNow = () => {
       const name = String(reply.csv).split(/[\\/]/).pop();
-      const heading = `${name}: ${table.header[y]} against ${table.header[x]}`;
+      const heading = `${minus === null ? name : `${name} minus ${minus}`}: ${table.header[y]} against ${table.header[x]}`;
       return plotFile(lines, table.header[x], table.header[y], heading, themeColours(), notes.list, marks());
     };
     box.append(el("p", { class: "plot-columns" },
@@ -740,7 +748,7 @@ function showResults(reply) {
         onclick: async () => {
           const svg = svgNow();
           const png = await pngOf(svg);
-          vscode.postMessage({ type: "save-plot", csv: reply.csv, column: table.header[y], svg, png });
+          vscode.postMessage({ type: "save-plot", csv: reply.csv, column: minus === null ? table.header[y] : `${table.header[y]}-difference`, svg, png });
         },
       }, "Save plot"), " ",
       el("button", {
@@ -753,7 +761,7 @@ function showResults(reply) {
       }, "Copy picture"), " ", noteButton));
     replot = () => {
       sweepPlot.innerHTML = plotSvg(lines, table.header[x], table.header[y], plotSize(document.documentElement.clientWidth - 32), marks());
-      notes.show(sweepPlot.firstElementChild === null ? null : JSON.stringify([reply.csv, table.header[x], table.header[y]]));
+      notes.show(sweepPlot.firstElementChild === null ? null : JSON.stringify([reply.csv, table.header[x], table.header[y], ...(minus === null ? [] : [minus])]));
       markAgain();
     };
     box.append(sweepPlot);
@@ -773,7 +781,24 @@ function showResults(reply) {
     class: "copy-results",
     title: "Copy every row as tab-separated text, in the table's order",
     onclick: () => vscode.postMessage({ type: "copy-text", text: previewText(every) }),
-  }, "Copy"), " ", markdownButton("results", "every row, in the table's order,", () => previewMarkdown(fileName(results.csv), every)));
+  }, "Copy"), " ", markdownButton("results", "every row, in the table's order,", () => previewMarkdown(minus === null ? fileName(results.csv) : `${fileName(results.csv)} minus ${minus}`, every)));
+  if (columns !== null) {
+    head.append(" ", el("button", {
+      class: "compare-results",
+      title: "Show this sweep's numbers minus those of another CSV with the same parameters, such as a copied model's",
+      onclick: () => vscode.postMessage({ type: "compare-results" }),
+    }, "Compare..."));
+  }
+  if (other !== null) {
+    head.append(" ", el("button", {
+      class: "stop-comparing",
+      title: "Show this sweep's own numbers again",
+      onclick: () => vscode.postMessage({ type: "stop-comparing" }),
+    }, "Stop comparing"));
+  }
+  if (compared?.error !== undefined) {
+    head.after(el("p", { class: "not-compared", role: "status" }, compared.error));
+  }
   const mark = (k) => (sort === null || sort.column !== k ? "" : sort.down ? " ▼" : " ▲");
   const headCell = (k, text) => {
     const order = sort === null || sort.column !== k ? "none" : sort.down ? "descending" : "ascending";
@@ -782,7 +807,7 @@ function showResults(reply) {
       title: `Sort by ${k < 0 ? "row" : text}`,
       onclick: () => {
         sort = nextSort(sort, k);
-        showResults(reply);
+        showResults(reply, other);
         document.querySelectorAll("#results button.sort")[k + 1]?.focus();
       },
     }, `${text}${mark(k)}`));
@@ -815,7 +840,7 @@ function showResults(reply) {
   }
   box.append(wide(t));
   markAgain();
-  vscode.postMessage({ type: "results-shown", rows: Math.min(rows.length, MAX_ROWS), lines: lines === null ? 0 : Math.min(lines.length, MAX_LINES), caption });
+  vscode.postMessage({ type: "results-shown", rows: Math.min(rows.length, MAX_ROWS), lines: lines === null ? 0 : Math.min(lines.length, MAX_LINES), caption, ...(compared?.error === undefined ? {} : { refused: compared.error }) });
 }
 
 function draw() {
@@ -908,7 +933,7 @@ function draw() {
   root.append(el("div", { id: "strongest" }));
   showStrongest();
   if (results !== null && results.csv !== null && results.csv === (answer?.sweep?.csv ?? null)) {
-    showResults(results.reply);
+    showResults(results.reply, results.other);
   } else {
     results = null;
   }
@@ -988,10 +1013,13 @@ window.addEventListener("message", (e) => {
     }
     document.querySelector("#summary .bests button").click();
   } else if (m.type === "results") {
-    showResults(m.reply);
+    showResults(m.reply, m.other ?? null);
   } else if (m.type === "press-fill") {
     // For the tests.
     document.querySelector("button.fill")?.click();
+  } else if (m.type === "press-stop-comparing") {
+    // For the tests.
+    document.querySelector("#results button.stop-comparing")?.click();
   } else if (m.type === "press-save-plot") {
     // For the tests.
     document.querySelector("#results button.save-plot")?.click();

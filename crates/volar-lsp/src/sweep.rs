@@ -127,6 +127,9 @@ pub fn sweep_fixes(
     out.extend(file_name_fixes(
         &s, &lines, path, uri, &published, &in_range,
     ));
+    // T3522: and all of them at once.
+    let every = file_name_fixes(&s, &lines, path, uri, &published, &|_| true);
+    out.extend(all_files_fix(every, uri, &published, &in_range));
     // T1950: mode columns without a mass file: add a `mass` key naming one
     // of the `.mass` files beside the sweep file.
     out.extend(mass_fixes(&s, path, uri, &published, &in_range));
@@ -1403,7 +1406,8 @@ pub(crate) fn files_of_kind(dir: &std::path::Path, ext: &str) -> Vec<String> {
 /// `first..=last` whose file does not read (the diagnostic of T1739), the
 /// nearest names (edit distance up to 2, at most three) among the files of
 /// that kind beside the sweep file ([`files_of_kind`]), each replacing the
-/// name inside its quotes; a lone candidate is the preferred fix.
+/// name inside its quotes; a lone candidate is the preferred fix, and the
+/// likely file that the diagnostic names (T3520) comes first.
 fn file_name_fixes(
     s: &SweepFile,
     lines: &[&str],
@@ -1433,6 +1437,11 @@ fn file_name_fixes(
             continue;
         }
         let known = files_of_kind(dir, ext);
+        let missing = !dir.join(name).exists();
+        let likely = (missing
+            .then(|| volar_io::text::likely(dir, &dir.join(name)))
+            .flatten())
+        .filter(|n| !n.contains(['"', '\\']));
         let fixed: Vec<Diagnostic> = published
             .iter()
             .filter(|d| d.range.start.line as usize == line - 1 && d.message == message)
@@ -1442,7 +1451,7 @@ fn file_name_fixes(
             lines,
             (line - 1, line - 1),
             name,
-            (&known, None),
+            (&known, likely),
             uri,
             published,
         ) {
@@ -1451,6 +1460,27 @@ fn file_name_fixes(
         }
     }
     out
+}
+
+/// T3522: one fix for all of the missing files that have a likely one (T3520),
+/// two or more, from the `fixes` of [`file_name_fixes`] of the whole file.
+fn all_files_fix(
+    fixes: Vec<lsp_types::CodeAction>,
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Option<lsp_types::CodeAction> {
+    let likely = |fix: &lsp_types::CodeAction| {
+        let mut own = fix.diagnostics.iter().flatten();
+        fix.is_preferred == Some(true) && own.any(|d| d.message.contains("; there is "))
+    };
+    let edits = (fixes.into_iter().filter(likely))
+        .filter_map(|fix| fix.edit?.changes?.remove(uri))
+        .flatten()
+        .collect();
+    let here = |range: &lsp_types::Range| in_range(range.start.line as usize);
+    let edits = crate::renames::all_at_once(edits, here);
+    crate::renames::likely_files_fix(uri, edits, published)
 }
 
 /// T2300: links on the file names of a sweep file in folder `dir`: the
@@ -4566,7 +4596,8 @@ fn file_errors(
         let message = dir.zip(name).and_then(|(dir, name)| {
             let p = dir.join(name);
             let e = std::fs::read(&p).err()?;
-            Some(format!("{what} file {}: {e}", p.display()))
+            let why = volar_io::text::missing(dir, &p, &e);
+            Some(format!("{what} file {}: {why}", p.display()))
         });
         (what, line, message)
     })

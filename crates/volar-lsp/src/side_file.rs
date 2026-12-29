@@ -64,12 +64,15 @@ fn unnamed(file: &AvlFile, k: usize) -> Option<&'static str> {
     }
 }
 
+/// How [`start_text`] begins, before the model's name.
+pub const TITLE: &str = "# Section polars of ";
+
 /// The side file started for `file`, the model `model`: what a line holds,
 /// then a commented line for each section with a name for its airfoil's
 /// polar. It reads as a side file without a polar.
 pub fn start_text(file: &AvlFile, model: &str) -> String {
     let mut out = format!(
-        "# Section polars of {model}, a line per section: SURFACE, SECTION, POLAR\n\
+        "{TITLE}{model}, a line per section: SURFACE, SECTION, POLAR\n\
          # POLAR is a CSV file with the columns re,mach,alpha,cl,cd,cm, or an XFOIL polar\n\
          # file, by its path from this folder; several (one per Re) are joined with \";\".\n\
          # For the stall curve its angles go past the largest cl.\n\
@@ -211,8 +214,10 @@ fn sorted_flap(raw: &str) -> Option<(std::ops::Range<usize>, String)> {
 
 /// T3070: the quick fixes of the marks on lines `first..=last` (from 0) of
 /// the side file `text` at `uri` in `dir`: a surface's or a control's name
-/// that is nearly right is changed to the one meant, and a flap table's
-/// deflections are put in order.
+/// that is nearly right is changed to the one meant, a flap table's
+/// deflections are put in order, and a missing polar file gets the name of
+/// the likely one that its mark gives (T3521); a last fix does that for all
+/// of them, where there are two or more (T3522).
 pub fn side_fixes(
     text: &str,
     uri: &Uri,
@@ -230,7 +235,7 @@ pub fn side_fixes(
             return None;
         }
         let raw = *lines.get(line as usize)?;
-        let (title, span, new) = match error {
+        let (title, range, new) = match error {
             SideFileError::UnknownSurface { hint, .. }
             | SideFileError::Flap {
                 problem: FlapLineProblem::UnknownControl(_, hint),
@@ -242,18 +247,31 @@ pub fn side_fixes(
                     return None;
                 }
                 let name = side_words(raw, model)?.name;
-                (format!("Change to `{meant}`"), name, meant.to_string())
+                let range = span_range(raw, line, &name);
+                (format!("Change to `{meant}`"), range, meant.to_string())
             }
             SideFileError::Flap {
                 problem: FlapLineProblem::Table(FlapTableProblem::NotIncreasing { .. }),
                 ..
             } => {
                 let (span, sorted) = sorted_flap(raw)?;
-                ("Put the deflections in order".to_string(), span, sorted)
+                let range = span_range(raw, line, &span);
+                ("Put the deflections in order".to_string(), range, sorted)
+            }
+            SideFileError::Csv { path, .. } if !path.exists() => {
+                let names = side_names(text, model);
+                let on_line =
+                    |(name, at): &(String, Range)| at.start.line == line && dir.join(name) == *path;
+                let i = names.iter().position(on_line)?;
+                let range = names[i].1;
+                let likely = volar_io::text::likely(dir, path)?;
+                let names = crate::renames::Names::Polars(text, model);
+                let written = names.written(i, range, &likely)?;
+                (format!("Change to `{likely}`"), range, written)
             }
             _ => return None,
         };
-        let edit = TextEdit::new(span_range(raw, line, &span), new);
+        let edit = TextEdit::new(range, new);
         Some(CodeAction {
             title,
             kind: Some(CodeActionKind::QUICKFIX),
@@ -267,7 +285,14 @@ pub fn side_fixes(
         })
     };
     let refused = refused_lines(text, file, dir, FlapLines::Read);
-    refused.iter().filter_map(fix).collect()
+    let names = crate::renames::Names::Polars(text, model);
+    let edits = crate::renames::likely_edits(&names, dir, (first, last));
+    let marks: Vec<_> = (refused.iter())
+        .map(|error| refused_mark(text, dir, error))
+        .collect();
+    (refused.iter().filter_map(fix))
+        .chain(crate::renames::likely_files_fix(uri, edits, &marks))
+        .collect()
 }
 
 /// T3071: the outline of the side file `text`: a surface with its sections'
@@ -394,6 +419,13 @@ fn named_files<'a>(raw: &'a str, line: u32, model: Option<&AvlFile>) -> Vec<(&'a
 fn polar_file(path: &Path) -> Result<Vec<PolarSet>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     read_table_text(&text)
+}
+
+/// The polar files that the side file `text` names, and where.
+pub fn side_names(text: &str, model: Option<&AvlFile>) -> Vec<(String, Range)> {
+    let lines = crate::layout::lsp_lines(text).into_iter().zip(0..);
+    let named = lines.flat_map(|(raw, line)| named_files(raw, line, model));
+    named.map(|(name, at)| (name.to_string(), at)).collect()
 }
 
 /// T3067: links for the polar files that the side file `text` in `dir`

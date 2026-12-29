@@ -181,6 +181,21 @@ fn side_reynolds(m: &Loaded, case: usize, polars: &Polars) -> PyResult<Vec<f64>>
     })
 }
 
+/// [`side_reynolds`] for the stall functions, which take a run case with
+/// velocity 0 as `volar stall` does (T3537): every Reynolds number is then 0,
+/// each table is read at its lowest, and the table's note says so.
+fn stall_reynolds(m: &Loaded, case: usize, polars: &Polars) -> PyResult<Vec<f64>> {
+    let velocity = volar_io::run::tables::Parameter::Velocity as usize;
+    let still = match &m.case.run {
+        RunFile::Read { tables, .. } => tables.parval[case - 1][velocity] == 0.0,
+        _ => false,
+    };
+    if still {
+        return Ok(vec![0.0; m.mesh.strips.len()]);
+    }
+    side_reynolds(m, case, polars)
+}
+
 /// The range of `reynolds` over the strips with a polar and whose tables
 /// its ends read, for `re_range` and `re_range_at`.
 fn re_range(file: &AvlFile, polars: &Polars, reynolds: &[f64]) -> PyResult<ReRange> {
@@ -893,7 +908,8 @@ impl Prepared {
     /// starts: `alpha`, `below` (the largest angle found with no strip
     /// stalled), `strip` (from 1) and `message`; None when no state is
     /// solved or stalled. Strips outside a polar table's Reynolds or Mach
-    /// numbers give a UserWarning. `karman_tsien=True` takes polars measured
+    /// numbers give a UserWarning; with the run case's velocity 0 each table is
+    /// read at its lowest Reynolds number. `karman_tsien=True` takes polars measured
     /// at Mach 0 to the setup's Mach number by the Karman-Tsien rule; the
     /// dict then has `karman_tsien`, and at the largest `CL` the strips (from
     /// 1) past their Korn critical Mach number, `critical_mach_strips`, and
@@ -916,7 +932,9 @@ impl Prepared {
     /// settles at.
     /// `cm_zero="elevator"` has that control hold the pitching moment at zero
     /// at every angle, from its deflection in `delcon` on, and adds its
-    /// deflection (degrees) as `trim(elevator)`, NaN without a solution. With
+    /// deflection (degrees) as `trim(elevator)`, NaN without a solution; a
+    /// UserWarning then says between which angles it holds the moment and why
+    /// not further. With
     /// a flap table for it a strip that it moves has another polar at each
     /// angle, and NaN in `alpha_stall`. `cm_zero=("elevator", -25, 15)` gives
     /// its stops too (degrees), and adds `stops`, a dict with them, `min` and
@@ -1422,7 +1440,7 @@ fn stall_table(
     let polars = read_polars_with_flaps(side, &m.case.avl, &m.case.avl_path);
     let mut polars = on_mesh(m, polars)?;
     polars.span.karman_tsien = args.karman_tsien;
-    let reynolds = side_reynolds(m, case, &polars)?;
+    let reynolds = stall_reynolds(m, case, &polars)?;
     let head = format!("run case {case} of {}", m.case.avl_path.display());
     let own = args.extended.then(|| polars.clone());
     args.extend(py, &mut polars, &head)?;
@@ -1452,6 +1470,7 @@ fn stall_table(
         table.clamp_note(),
         table.roll_note(),
         table.spin_note(&degrees),
+        table.held_line(),
     ];
     for note in notes.into_iter().flatten() {
         warn(py, format!("{head}: {note}"))?;
@@ -1516,7 +1535,7 @@ fn stall_deflections<'py>(
     let polars = read_polars_with_flaps(side, &m.case.avl, &m.case.avl_path);
     let mut polars = on_mesh(m, polars)?;
     polars.span.karman_tsien = args.karman_tsien;
-    let reynolds = side_reynolds(m, case, &polars)?;
+    let reynolds = stall_reynolds(m, case, &polars)?;
     let head = format!("run case {case} of {name}");
     args.extend(py, &mut polars, &head)?;
     let radians: Vec<f64> = alphas.iter().map(|a| a.to_radians()).collect();
@@ -3427,7 +3446,8 @@ fn strip_polars<'py>(
 /// list of pairs, the rate that the push has to pass and the one the wing then
 /// settles at. `cm_zero="elevator"` is `volar stall
 /// --cm-zero elevator`: that control holds `Cm` at zero at every angle, and
-/// `trim(elevator)` is its deflection, NaN without a solution. With its stops,
+/// `trim(elevator)` is its deflection, NaN without a solution (a UserWarning
+/// then says between which angles it does and why not further). With its stops,
 /// `cm_zero=("elevator", -25, 15)` (degrees), the dict also has `stops`: a dict
 /// with them, `min` and `max`, the largest lift that it holds between them and
 /// its angle, `CLmax`, and the angles about that one, `from` and `to`, where it
@@ -3782,7 +3802,8 @@ fn left_out_item(
 /// prints them: a dict with `file` (the path as given), `status` ("loaded",
 /// or "error" with `error`, a dict with `line`, `column` and `message`), and
 /// for a file that loads `latin1`, `warnings` (a dict with `line` and
-/// `message` each), the counts `surfaces` and `bodies` (images included) and
+/// `message` each, and with `likely`, the file that is likely meant, for an
+/// airfoil or body file that is missing but there in another folder), the counts `surfaces` and `bodies` (images included) and
 /// `summary` (AVL's own after LOAD). Only when they apply: `empty_surfaces`
 /// (the names of the surfaces without vortex elements, whose loads are all
 /// 0), `idle_controls` (the names of the controls on such surfaces alone,
@@ -3842,7 +3863,8 @@ fn mass<'py>(
 /// prints them: a dict with `file` (the path as given), `status` ("ok" or
 /// "error"), `points` (the point count; None when refused), `error`
 /// (None, or a dict with `line`, from the message's "line N: " or None,
-/// and `message`, the rest), `errors` (`error`, and then every other
+/// and `message`, the rest, and with `likely`, the file that is likely meant,
+/// where a missing one is there in another folder), `errors` (`error`, and then every other
 /// refused parameter and derived table, in the same form; empty when the
 /// checks pass), `mach_warnings` (a dict with `point` and
 /// `message` for each point whose Mach value lies outside 0 <= Mach < 1)
@@ -3881,6 +3903,9 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
                 e.set_item("line", py.None())?;
                 e.set_item("message", &message)?;
             }
+        }
+        if let Some(likely) = volar_io::text::likely_in(&message) {
+            e.set_item("likely", likely)?;
         }
         Ok(e)
     };

@@ -31,19 +31,26 @@ fn name_span(text: &str) -> Option<(usize, usize)> {
     Some((start, start + name.chars().count()))
 }
 
+/// The file names of the AFILE and BFILE lines of `text`, and where they are
+/// (inside the quotes when there are any).
+pub fn avl_names(text: &str) -> Vec<(String, Range)> {
+    let raw = lsp_lines(text);
+    let files = roles(text).into_iter().filter(|r| r.role == Role::FileName);
+    let named = files.filter_map(|r| {
+        let (s, e) = name_span(r.line.text)?;
+        let line = r.line.number - 1;
+        let base = r.line.column - 1;
+        let at = |k: usize| Position::new(line as u32, utf16_column(raw[line], base + k));
+        Some((file_name(r.line.text)?, Range::new(at(s), at(e))))
+    });
+    named.collect()
+}
+
 /// Links for the AFILE and BFILE names of `text` whose files exist under
 /// `dir` (the `.avl` file's folder).
 pub fn avl_links(text: &str, dir: &Path) -> Vec<DocumentLink> {
-    let raw = lsp_lines(text);
     let mut out = Vec::new();
-    for r in roles(text) {
-        if r.role != Role::FileName {
-            continue;
-        }
-        let Some((s, e)) = name_span(r.line.text) else {
-            continue;
-        };
-        let name = file_name(r.line.text).unwrap_or_default();
+    for (name, range) in avl_names(text) {
         let path = dir.join(&name);
         if !path.is_file() {
             continue;
@@ -51,9 +58,6 @@ pub fn avl_links(text: &str, dir: &Path) -> Vec<DocumentLink> {
         let Some(target) = path_to_uri(&path) else {
             continue;
         };
-        let line = r.line.number - 1;
-        let raw_line = raw[line];
-        let base = r.line.column - 1;
         // T2405: the shape's name and point count, as the hover gives.
         let tooltip = match crate::hover::shape_file_summary(&path) {
             Some((first, points)) => format!(
@@ -63,10 +67,7 @@ pub fn avl_links(text: &str, dir: &Path) -> Vec<DocumentLink> {
             None => name,
         };
         out.push(DocumentLink {
-            range: Range::new(
-                Position::new(line as u32, utf16_column(raw_line, base + s)),
-                Position::new(line as u32, utf16_column(raw_line, base + e)),
-            ),
+            range,
             target: Some(target),
             tooltip: Some(tooltip),
             data: None,
@@ -130,6 +131,9 @@ pub fn avl_folding(text: &str) -> Vec<FoldingRange> {
 /// "Change to `NAME`" for the `.dat` files beside it (and one folder down)
 /// at most 2 edits away, nearest first, at most three; each names the
 /// `published` diagnostics on its line, and a lone candidate is preferred.
+/// The likely file that the diagnostic names (T3520) is the first and the
+/// preferred one, wherever it is (T3521). With two such names or more in the
+/// file a last fix changes them all (T3522).
 pub fn avl_file_fixes(
     text: &str,
     uri: &lsp_types::Uri,
@@ -139,6 +143,7 @@ pub fn avl_file_fixes(
 ) -> Vec<lsp_types::CodeAction> {
     let raw = lsp_lines(text);
     let known = crate::sweep::files_of_kind(dir, "dat");
+    let all = avl_names(text);
     let mut out = Vec::new();
     for r in roles(text) {
         if r.role != Role::FileName {
@@ -174,11 +179,26 @@ pub fn avl_file_fixes(
             .filter(|d| d.range.start.line == line as u32)
             .cloned()
             .collect();
-        let preferred = near.len() == 1;
-        for (_, k) in near.into_iter().take(3) {
-            let edit = lsp_types::TextEdit::new(range, known[k].clone());
+        let mut new: Vec<(String, String)> = near
+            .into_iter()
+            .map(|(_, k)| (known[k].clone(), known[k].clone()))
+            .collect();
+        let likely = volar_io::text::likely(dir, &dir.join(&name));
+        if let Some(likely) = &likely {
+            new.retain(|(n, _)| n != likely);
+            // As the line needs it: in quotes, or not at all.
+            let at = all.iter().position(|(_, r)| *r == range);
+            let names = crate::renames::Names::Avl(text);
+            if let Some(w) = at.and_then(|i| names.written(i, range, likely)) {
+                new.insert(0, (likely.clone(), w));
+            }
+        }
+        let sure = new.len() == 1;
+        for (name, written) in new.into_iter().take(3) {
+            let edit = lsp_types::TextEdit::new(range, written);
+            let preferred = sure || likely.as_ref() == Some(&name);
             out.push(lsp_types::CodeAction {
-                title: format!("Change to `{}`", known[k]),
+                title: format!("Change to `{name}`"),
                 kind: Some(lsp_types::CodeActionKind::QUICKFIX),
                 edit: Some(lsp_types::WorkspaceEdit {
                     changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
@@ -190,6 +210,9 @@ pub fn avl_file_fixes(
             });
         }
     }
+    let names = crate::renames::Names::Avl(text);
+    let edits = crate::renames::likely_edits(&names, dir, (first, last));
+    out.extend(crate::renames::likely_files_fix(uri, edits, published));
     out
 }
 

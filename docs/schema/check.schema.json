@@ -50,6 +50,11 @@
         },
         "message": {
           "type": "string"
+        },
+        "likely": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The file that is likely meant where the one named is missing (T3529), as a name from the folder of the file checked"
         }
       },
       "required": [
@@ -461,6 +466,11 @@
                     "message": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "likely": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The file that is likely meant where the one named is missing (T3529), as a name from the folder of the file checked"
                     }
                   },
                   "required": [
@@ -483,6 +493,11 @@
                       "message": {
                         "type": "string",
                         "minLength": 1
+                      },
+                      "likely": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The file that is likely meant where the one named is missing (T3529), as a name from the folder of the file checked"
                       }
                     },
                     "required": [

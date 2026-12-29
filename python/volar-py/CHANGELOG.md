@@ -57,7 +57,8 @@ New options:
   `autorotation="all"` also the faster rates after a harder push
   (`faster_right`, `faster_left`).
 - `volar.stall_polar` and `Prepared.stall`: `cm_zero="elevator"` holds the
-  pitching moment at zero at every angle and gives the control's deflections,
+  pitching moment at zero at every angle and gives the control's deflections
+  (and a UserWarning where it can't: the angles between which it does),
   and with its stops, `cm_zero=("elevator", -25, 15)`, the largest lift that it
   holds between them (`stops`, and in the tables over deflections and places
   `CLmax_stops`);
@@ -73,6 +74,9 @@ New options:
   between the angles given, in steps of 0.05 degrees (`refined`), and with the
   stops of `cm_zero` the largest one between them (`refined` in `stops`, in the tables
   `refined_stops`).
+- `volar.stall_polar` and `Prepared.stall`: a run case with velocity 0 reads
+  each polar at its lowest Reynolds number, with a UserWarning, as `volar stall`
+  does.
 - `volar.stall_polar`: the pitching moment past stall, and the largest lift at
   each of several deflections of a control
   (`controls={"flap": [0, 10, 20]}`).
@@ -95,6 +99,8 @@ New options:
 - `volar.check_sweep` and `volar.sweep_points` have `left_out` when the base run
   case has no line for a value that the `.avl` file gives, such as `X_cg`, and
   `idle_fast` when `fast = true` changes nothing in the sweep.
+- `volar.check` and `volar.check_sweep` give `likely` with a missing file that is
+  there in another folder: the name to write instead.
 - `volar.check_sweep` tells every line that a sweep refuses, not only the
   first, and which files, run case and modes it uses.
 - Sweep files take the center of gravity as parameters: `X_cg`, `Y_cg` and

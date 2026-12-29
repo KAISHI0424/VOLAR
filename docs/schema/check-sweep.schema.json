@@ -350,6 +350,11 @@
           "type": "string",
           "minLength": 1,
           "description": "volar sweep's message, without its line prefix."
+        },
+        "likely": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The file that is likely meant where the one named is missing (T3529), as a name from the folder of the file checked"
         }
       },
       "required": [

@@ -506,6 +506,88 @@ suite("sweep editor", () => {
     const s = await redrawn;
     assert.ok(s.type === "summarised" && s.caption.length > 0, JSON.stringify(s));
   });
+  test("T3518: the results minus another sweep's", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-compare-")));
+    for (const f of ["vanilla.avl", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncolumns = ["CL", "CD"]\ncsv = "out.csv"\n`);
+    const csv = (rows: string[], first = "alpha") => [`${first},CL,CD,error`, ...rows, ""].join("\n");
+    fs.writeFileSync(path.join(dir, "out.csv"), csv(["0,0.5,0.25,", "2,0.75,0.5,", "4,1,0.75,"]));
+    // One cell apart, and a sweep of another parameter.
+    const copy = path.join(dir, "copy.csv");
+    fs.writeFileSync(copy, csv(["0,0.5,0.25,", "2,0.25,0.5,", "4,1,0.75,"]));
+    fs.writeFileSync(path.join(dir, "beta.csv"), csv(["0,0.5,0.25,", "2,0.25,0.5,", "4,1,0.75,"], "beta"));
+    const doc = await vscode.workspace.openTextDocument(file);
+    const uri = file.toString();
+    const shown = (what: string, ok: (caption: string, refused?: string) => boolean) =>
+      next(
+        editor.onDidReport,
+        (r) => r.type === "results-shown" && r.uri === uri && ok(r.caption, r.refused),
+        60_000,
+        what,
+      );
+    const drawn = next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === uri);
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await drawn;
+    const plain = "out.csv: 3 rows, 0 failed";
+    const own = shown("the sweep's own numbers", (c) => c === plain);
+    assert.strictEqual(await editor.showResults(doc), true);
+    await own;
+    const table = async () => {
+      const copied = next(editor.onDidReport, (r) => r.type === "copied" && r.uri === uri, 30_000, "the table copied");
+      editor.copyMarkdown(doc, "results");
+      const r = await copied;
+      assert.ok(r.type === "copied");
+      return r.text;
+    };
+    const before = await table();
+    const head = "| alpha | CL | CD | error |\n| --- | ---: | ---: | ---: |\n";
+    assert.strictEqual(
+      before,
+      `### out.csv\n\n${head}| 0 | 0.5 | 0.25 |  |\n| 2 | 0.75 | 0.5 |  |\n| 4 | 1 | 0.75 |  |\n`,
+    );
+    // Compared: the differences, in the table and in the plot.
+    const caption = "out.csv minus copy.csv: 3 rows, 0 failed";
+    const minus = shown("the differences", (c) => c === caption);
+    await editor.compareResults(doc, vscode.Uri.file(copy));
+    assert.deepStrictEqual(await minus, { type: "results-shown", uri, rows: 3, lines: 1, caption });
+    const differences = (cl: string) =>
+      `### out.csv minus copy.csv\n\n${head}| 0 | 0 | 0 |  |\n| 2 | ${cl} | 0 |  |\n| 4 | 0 | 0 |  |\n`;
+    assert.strictEqual(await table(), differences("0.5"));
+    const target = vscode.Uri.file(path.join(dir, "difference.svg"));
+    const saved = next(editor.onDidReport, (r) => r.type === "plot-saved", 30_000, "the saved plot");
+    assert.strictEqual(editor.savePlot(doc, target), true);
+    await saved;
+    const svg = fs.readFileSync(target.fsPath, "utf8");
+    assert.ok(svg.includes("out.csv minus copy.csv: CL against alpha"), svg.slice(0, 600));
+    assert.ok(svg.includes("alpha 2, CL 0.5 (row 2)"), svg);
+    // The other file as it is written again.
+    const again = shown("the differences to the new file", (c) => c === caption);
+    fs.writeFileSync(copy, csv(["0,0.5,0.25,", "2,0.5,0.5,", "4,1,0.75,"]));
+    await again;
+    let now = await table();
+    for (const end = Date.now() + 30_000; now !== differences("0.25") && Date.now() < end; now = await table()) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.strictEqual(now, differences("0.25"));
+    // Other parameters: the reason, and the sweep's own numbers.
+    const refused = shown("the refusal", (_, why) => why !== undefined);
+    await editor.compareResults(doc, vscode.Uri.file(path.join(dir, "beta.csv")));
+    const why = "Not compared: beta.csv has no input column alpha";
+    const kept = { type: "results-shown", uri, rows: 3, lines: 1, caption: plain };
+    assert.deepStrictEqual(await refused, { ...kept, refused: why });
+    assert.strictEqual(await table(), before);
+    const stopped = shown("the sweep alone", (_, reason) => reason === undefined);
+    await editor.compareResults(doc, null);
+    assert.deepStrictEqual(await stopped, kept);
+  });
   test("T1617: the results appear after a run", async function () {
     if (!vscode.workspace.isTrusted || process.env.VOLAR_EXPECT_BUNDLED !== "1") {
       this.skip();

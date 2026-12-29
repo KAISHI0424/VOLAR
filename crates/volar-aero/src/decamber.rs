@@ -292,6 +292,10 @@ pub enum DecamberError {
         /// The deflections looked at, from the control's flap table (T3452);
         /// `None` for those within the limit.
         table: Option<(f64, f64)>,
+        /// Where the moment jumps over zero (T3527): the deflection, degrees,
+        /// and the moment just below and just above it. `None` where it keeps
+        /// its sign.
+        jump: Option<(f64, [f64; 2])>,
     },
 }
 
@@ -365,6 +369,7 @@ impl std::fmt::Display for DecamberError {
                 moment,
                 deflection,
                 table,
+                jump,
             } => {
                 match table {
                     None => write!(f, "no deflection up to {TRIM_LIMIT} deg"),
@@ -372,11 +377,13 @@ impl std::fmt::Display for DecamberError {
                         write!(f, "no deflection of its flap table, {from} to {to} deg,")
                     }
                 }?;
-                write!(
-                    f,
-                    " holds the pitching moment at zero: Cm {moment:.4} is left at \
-                     {deflection:.2} deg"
-                )
+                write!(f, " holds the pitching moment at zero: Cm ")?;
+                match jump {
+                    None => write!(f, "{moment:.4} is left at {deflection:.2} deg"),
+                    Some((at, [below, above])) => {
+                        write!(f, "jumps from {below:.4} to {above:.4} at {at:.2} deg")
+                    }
+                }
             }
         }
     }
@@ -1503,6 +1510,20 @@ pub const TRIM_LIMIT: f64 = 60.0;
 /// [`DecamberOptions::tolerance`] leaves in the strips' lift.
 const HELD: f64 = 1e-9;
 
+/// How often in all [`zero_moment`] halves the way to a deflection that has no
+/// solution. Each try costs a walk along the paths, and beside a stretch of
+/// deflections without a solution there is no end to them.
+const NEARER: usize = 3;
+
+/// Where the moment jumps over zero, [`zero_moment`] comes back to the jump
+/// from this many steps of this size (degrees) on either side, and as far past
+/// it: a state so near the last one is found from it ([`BESIDE_DEGREES`]), so
+/// that the steps stay on their branch, which may go through zero. Of 574
+/// states of test.avl held by its flap 11 end at a jump, and this solves 3 of
+/// them; 8 steps solve no other.
+const OTHER_STEPS: u32 = 3;
+const OTHER_STEP: f64 = 0.09;
+
 /// A moment coefficient of a state from its decambered strips and their
 /// sections.
 pub type StripsMoment<'a> =
@@ -1552,7 +1573,9 @@ pub struct HeldSweep {
 /// the strips' moment is zero, so that the lift is one the airplane can
 /// hold. The first deflection tried is the last state's (`base`'s at the
 /// first angle), and every one of an angle starts from the decambering of the
-/// state before, as the states of [`stall_sweep`] do. The strips' polars are
+/// state before, as the states of [`stall_sweep`] do. From a deflection
+/// without a solution the search steps back towards the last one that has it,
+/// three times an angle at most (T3502). The strips' polars are
 /// those of `sections`, and with [`HeldMoment::table`] that table's at each
 /// deflection tried, none outside it.
 ///
@@ -1676,6 +1699,8 @@ fn held_range(mesh: &Mesh, control: usize, table: &FlapTable) -> (f64, f64) {
 /// zero ([`HELD`]), and that state: the secant from `guess` on, kept
 /// between two deflections with moments of either sign once it has them, by
 /// the Illinois rule. None is outside `table`, or [`TRIM_LIMIT`] without it.
+/// Where the moment jumps over zero, the branches on either side of the jump are
+/// followed past it ([`OTHER_STEPS`]).
 fn zero_moment<T>(
     mut at: impl FnMut(f64) -> Result<(f64, T), DecamberError>,
     guess: f64,
@@ -1689,25 +1714,100 @@ fn zero_moment<T>(
     };
     // The last deflection looked at (`b`) and the one before, or the other end
     // of the interval that the zero is in.
-    let (mut a, (mut fa, state)) = (guess, at(guess)?);
+    let (a, (fa, state)) = (guess, at(guess)?);
     if fa.abs() <= HELD {
         return Ok((a, state));
     }
+    // The state at `to`, or at a deflection nearer to `from` where it has none.
+    let mut left = NEARER;
+    let mut near = |from: f64, mut to: f64| {
+        let mut found = at(to);
+        while left > 0 && matches!(found, Err(DecamberError::NotConverged { .. })) {
+            left -= 1;
+            to = 0.5 * (from + to);
+            // Its own error says no more than the first.
+            found = at(to).or(found);
+        }
+        found.map(|f| (to, f))
+    };
     let mut least = (fa, a);
     let side = if a < 0.0 { 1.0 } else { -1.0 };
     let mut b = a + side;
     if table.is_some() && !(low..=high).contains(&b) {
         b = (a - side).max(low).min(high);
     }
-    let (mut fb, state) = at(b)?;
+    let (b, (fb, state)) = near(a, b)?;
     if fb.abs() <= HELD {
         return Ok((b, state));
     }
+    let end = secant(&mut near, (a, fa), (b, fb), (low, high), &mut least)?;
+    if let Secant::Zero(x, state) = end {
+        return Ok((x, state));
+    }
+    let mut jump = None;
+    // Another branch may have the zero that this one jumps over.
+    if let Secant::Jump(x, moments) = end {
+        jump = Some((x, moments));
+        for side in [-1.0, 1.0] {
+            let mut last: Option<(f64, f64)> = None;
+            for k in 0..=2 * OTHER_STEPS {
+                let to = x + side * OTHER_STEP * (f64::from(OTHER_STEPS) - f64::from(k));
+                if !(low..=high).contains(&to) {
+                    continue;
+                }
+                let Ok((to, (moment, state))) = near(to, to) else {
+                    last = None;
+                    continue;
+                };
+                if moment.abs() <= HELD {
+                    return Ok((to, state));
+                }
+                if let Some(from) = last.filter(|(_, m)| (*m < 0.0) != (moment < 0.0)) {
+                    let found = secant(&mut near, from, (to, moment), (low, high), &mut least);
+                    if let Ok(Secant::Zero(x, state)) = found {
+                        return Ok((x, state));
+                    }
+                }
+                last = Some((to, moment));
+            }
+        }
+    }
+    Err(DecamberError::MomentLeft {
+        moment: least.0,
+        deflection: least.1,
+        table,
+        jump,
+    })
+}
+
+/// What [`secant`] comes to.
+enum Secant<T> {
+    /// The deflection where the moment is zero, and its state.
+    Zero(f64, T),
+    /// The deflection where the moment jumps over zero, and the moments just
+    /// below and just above it.
+    Jump(f64, [f64; 2]),
+    /// The straight line leads past the limit, or comes to rest at a moment.
+    Limit,
+}
+
+/// The zero of the moment that `near` gives, by the secant through two
+/// deflections with their moments, `a` the first and `b` the last, within the
+/// limits; `least` is the least moment so far and its deflection.
+fn secant<T>(
+    near: &mut impl FnMut(f64, f64) -> Result<(f64, (f64, T)), DecamberError>,
+    (mut a, mut fa): (f64, f64),
+    (mut b, mut fb): (f64, f64),
+    (low, high): (f64, f64),
+    least: &mut (f64, f64),
+) -> Result<Secant<T>, DecamberError> {
+    // The moment at `a`, of which `fa` may be a part.
+    let mut far = fa;
     // A moment that jumps over zero leaves an interval this small.
     while (b - a).abs() > 1e-10 {
         // Of equal ones the last, which is beside a jump.
         if fb.abs() <= least.0.abs() {
-            least = (fb, b);
+            *least = (fb, b);
         }
         let between = (fa < 0.0) != (fb < 0.0);
         let mut next = b - fb * (b - a) / (fb - fa);
@@ -1718,27 +1818,26 @@ fn zero_moment<T>(
         } else if !(low..=high).contains(&next) {
             // The straight line leads past the limit: is there a zero before it?
             if next.is_nan() || b == low || b == high {
-                break;
+                return Ok(Secant::Limit);
             }
             next = next.max(low).min(high);
         }
-        let (moment, state) = at(next)?;
+        let (next, (moment, state)) = near(b, next)?;
         if moment.abs() <= HELD {
-            return Ok((next, state));
+            return Ok(Secant::Zero(next, state));
         }
         if between && (moment < 0.0) == (fb < 0.0) {
             // The far end stays: its moment counts half as much.
             fa *= 0.5;
         } else {
-            (a, fa) = (b, fb);
+            (a, fa, far) = (b, fb, fb);
         }
         (b, fb) = (next, moment);
     }
-    Err(DecamberError::MomentLeft {
-        moment: least.0,
-        deflection: least.1,
-        table,
-    })
+    if (far < 0.0) == (fb < 0.0) {
+        return Ok(Secant::Limit);
+    }
+    Ok(Secant::Jump(b, if a < b { [far, fb] } else { [fb, far] }))
 }
 
 /// The decambered lift's derivatives with respect to one variable of a
@@ -2251,31 +2350,55 @@ mod tests {
             assert!(state == x && moment(x).abs() <= HELD, "{k}: {x}");
             assert!(calls <= most, "{k}: {calls}");
         }
-        let left: [(Moment, f64, f64); 4] = [
-            // A jump over zero at 5.
+        type Left = (Moment, f64, f64, Option<[f64; 2]>);
+        let left: [Left; 7] = [
+            // A jump over zero at 5, from either side, and one the other way.
             (
                 |x| if x < 5.0 { 0.205 } else { -0.095 } - 0.001 * x,
                 -0.1,
                 5.0,
+                Some([0.2, -0.1]),
+            ),
+            (
+                |x| if x < -5.0 { 0.195 } else { -0.105 } - 0.001 * x,
+                -0.1,
+                -5.0,
+                Some([0.2, -0.1]),
+            ),
+            (
+                |x| if x < 5.0 { -0.105 } else { 0.195 } + 0.001 * x,
+                -0.1,
+                5.0,
+                Some([-0.1, 0.2]),
             ),
             // Never zero up to the limit, on one side or the other.
-            (|x| 1.0 + 0.001 * x, 0.94, -60.0),
-            (|x| 1.0 - 0.001 * x, 0.94, 60.0),
+            (|x| 1.0 + 0.001 * x, 0.94, -60.0, None),
+            (|x| 1.0 - 0.001 * x, 0.94, 60.0, None),
             // No change at all.
-            (|_| 0.5, 0.5, 60.0),
+            (|_| 0.5, 0.5, 60.0, None),
+            // Least at 0, where it stays above zero.
+            (|x| 0.1 + x * x, 0.1, 0.0, None),
         ];
-        for (moment, least, at) in left {
+        for (moment, least, at, sides) in left {
             let found = zero_moment(|x| Ok((moment(x), ())), 0.0, None);
             let Err(DecamberError::MomentLeft {
                 moment,
                 deflection,
                 table: None,
+                jump,
             }) = found
             else {
                 panic!("{found:?}");
             };
             assert!((moment - least).abs() < 1e-12, "{moment} {least}");
             assert!((deflection - at).abs() < 1e-9, "{deflection} {at}");
+            assert_eq!(jump.is_some(), sides.is_some(), "{jump:?}");
+            if let (Some((x, got)), Some(sides)) = (jump, sides) {
+                assert!((x - at).abs() < 1e-9, "{x} {at}");
+                for (a, b) in got.into_iter().zip(sides) {
+                    assert!((a - b).abs() < 1e-12, "{got:?} {sides:?}");
+                }
+            }
         }
         let failed = zero_moment(
             |x| {
@@ -2293,18 +2416,128 @@ mod tests {
             moment: -0.1132,
             deflection: 7.0,
             table: None,
+            jump: None,
         };
         assert_eq!(
             left.to_string(),
             "no deflection up to 60 deg holds the pitching moment at zero: Cm -0.1132 is left at \
              7.00 deg"
         );
+        let jumps = DecamberError::MomentLeft {
+            moment: 0.001,
+            deflection: 3.0,
+            table: Some((-10.0, 20.0)),
+            jump: Some((-0.99, [0.0037, -0.0107])),
+        };
+        assert_eq!(
+            jumps.to_string(),
+            "no deflection of its flap table, -10 to 20 deg, holds the pitching moment at zero: \
+             Cm jumps from 0.0037 to -0.0107 at -0.99 deg"
+        );
+    }
+
+    /// T3502: a deflection without a solution is stepped back from, to one
+    /// nearer the last that has one, three times in all; the error is then the
+    /// first one's, and another kind of error ends the search at once.
+    #[test]
+    fn zero_moments_are_looked_for_nearer() {
+        use super::{DecamberError, HELD, NEARER, zero_moment};
+        // Without a solution below `edge`; the moment is zero at -0.6.
+        let search = |edge: f64, other: bool| {
+            let mut tried = Vec::new();
+            let found = zero_moment(
+                |x| {
+                    tried.push(x);
+                    match x < edge {
+                        true if other => Err(DecamberError::FlatLiftCurve),
+                        true => Err(DecamberError::NotConverged {
+                            iterations: 1,
+                            residual: x,
+                        }),
+                        false => Ok((0.1 * (x + 0.6), x)),
+                    }
+                },
+                0.0,
+                None,
+            );
+            (found, tried)
+        };
+        let (found, tried) = search(-0.8, false);
+        let (x, state) = found.unwrap();
+        assert!((x + 0.6).abs() < 1e-7 && x == state && 0.1 * (x + 0.6).abs() <= HELD);
+        assert_eq!(tried[..3], [0.0, -1.0, -0.5]);
+        assert_eq!(tried.len(), 4);
+        // The zero itself has no solution: three steps back, then the error of
+        // the deflection that the line leads to.
+        let (found, tried) = search(-0.55, false);
+        let Err(DecamberError::NotConverged { residual, .. }) = found else {
+            panic!("{found:?}")
+        };
+        assert_eq!(tried[..3], [0.0, -1.0, -0.5]);
+        assert!((residual + 0.6).abs() < 1e-9, "{residual}");
+        let back = tried.windows(2).filter(|w| w[0] < -0.55).count();
+        assert_eq!((back, NEARER), (3, 3), "{tried:?}");
+        // Nothing solves but the first.
+        let (found, tried) = search(-1e-3, false);
+        assert_eq!(tried, [0.0, -1.0, -0.5, -0.25, -0.125]);
+        assert!(
+            matches!(found, Err(DecamberError::NotConverged { residual, .. }) if residual == -1.0)
+        );
+        let (found, tried) = search(-0.8, true);
+        assert_eq!(found, Err(DecamberError::FlatLiftCurve));
+        assert_eq!(tried, [0.0, -1.0]);
     }
 
     /// T3452: inside a flap table's range the zero is found from any guess,
     /// also one outside it, at an end of it and in a range narrower than the
     /// first step; without one the end nearest to it is named; and no
     /// deflection outside the range is ever tried.
+    /// T3524: a moment that jumps over zero, while the branch below the jump,
+    /// which only a small step stays on, goes through it.
+    #[test]
+    fn zero_moments_are_followed_past_a_jump() {
+        let search = |zero: f64| {
+            let (mut last, mut calls) = (None::<f64>, 0);
+            let found = zero_moment(
+                |x| {
+                    calls += 1;
+                    let follows = last.is_some_and(|l| (l - x).abs() < 0.1);
+                    let low = x < -1.19 || (follows && x < -0.85);
+                    last = low.then_some(x);
+                    let moment = if low {
+                        -0.04 * (x - zero)
+                    } else if x < -0.99 {
+                        0.004 - 0.01 * (x + 0.99)
+                    } else {
+                        -0.01 - 0.04 * (x + 0.99)
+                    };
+                    Ok((moment, x))
+                },
+                -0.6,
+                None,
+            );
+            (found, calls)
+        };
+        for zero in [-1.18, -1.15, -1.0, -0.9] {
+            let (found, calls) = search(zero);
+            let (x, state) = found.unwrap();
+            assert!((x - zero).abs() < 1e-7 && x == state, "{zero}: {x}");
+            assert!(calls < 100, "{zero}: {calls}");
+        }
+        // No branch near the jump has it: the least moment is named as before.
+        let (found, calls) = search(-0.2);
+        let error = found.unwrap_err();
+        let DecamberError::MomentLeft {
+            moment, deflection, ..
+        } = error
+        else {
+            panic!("{error:?}")
+        };
+        assert!((moment - 0.004).abs() < 1e-9, "{moment}");
+        assert!((deflection + 0.99).abs() < 1e-9, "{deflection}");
+        assert!(calls < 100, "{calls}");
+    }
+
     #[test]
     fn zero_moments_stay_in_the_flap_table() {
         let line = |zero: f64| move |x: f64| 0.1 * (zero - x);
@@ -2336,6 +2569,7 @@ mod tests {
                 moment: moment(near),
                 deflection: near,
                 table: Some(range),
+                jump: None,
             };
             assert_eq!(found.unwrap_err(), left);
         }
@@ -2343,6 +2577,7 @@ mod tests {
             moment: 0.25,
             deflection: 20.0,
             table: Some((-10.0, 20.0)),
+            jump: None,
         };
         assert_eq!(
             left.to_string(),

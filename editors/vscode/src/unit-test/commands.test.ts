@@ -50,6 +50,8 @@ test("the commands, their titles and codicons, exact", () => {
     // T2853: AVL's S for one surface or body.
     { command: "volar.toggleInGeometry", title: "VOLAR: Hide or Show in 3D View", icon: "$(eye)" },
     { command: "volar.openSweepEditor", title: "VOLAR: Open Sweep Editor", icon: "$(list-tree)" },
+    // T3510: the model with its run, mass and polars files under another name.
+    { command: "volar.duplicateModel", title: "VOLAR: Duplicate Model...", icon: "$(files)" },
     // T1762: a starter sweep file beside the .avl file.
     { command: "volar.newSweepFile", title: "VOLAR: New Sweep File", icon: "$(new-file)" },
     // T3059: the model's NAME.polars with a line per section to fill in.
@@ -156,6 +158,7 @@ test("menus and when clauses, exact", () => {
       when: "resourceLangId == avl || resourceLangId == avl-run",
       group: "1_volar",
     },
+    { command: "volar.duplicateModel", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.newSweepFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.newAirfoilFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.newPolarsFile", when: "resourceLangId == avl", group: "1_volar" },
@@ -203,6 +206,7 @@ test("menus and when clauses, exact", () => {
     { command: "volar.checkSweep", when: "view == volar.model && viewItem =~ /^sweepFile/", group: "1_run@4" },
     { command: "volar.writeModels", when: "view == volar.model && viewItem =~ /^sweepFile/", group: "1_run@5" },
     { command: "volar.exportStl", when: config, group: "1_export" },
+    { command: "volar.duplicateModel", when: config, group: "2_copy" },
     { command: "volar.showGeometry", when: config, group: "1_export" },
     { command: "volar.toggleInGeometry", when: "view == volar.model && viewItem == geometryPart", group: "inline" },
     { command: "volar.toggleInGeometry", when: "view == volar.model && viewItem == geometryPart", group: "1_show" },
@@ -210,7 +214,11 @@ test("menus and when clauses, exact", () => {
   const avl = "editorLangId == avl || view == volar.model";
   // T2554: the run-case commands also from the .run file itself.
   const run = "editorLangId == avl || editorLangId == avl-run || view == volar.model";
+  assert.deepStrictEqual(m["explorer/context"], [
+    { command: "volar.duplicateModel", when: "resourceLangId == avl", group: "5_cutcopypaste@9" },
+  ]);
   assert.deepStrictEqual(m.commandPalette, [
+    { command: "volar.duplicateModel", when: avl },
     { command: "volar.newSweepFile", when: "editorLangId == avl" },
     { command: "volar.newAirfoilFile", when: "editorLangId == avl" },
     { command: "volar.newPolarsFile", when: "editorLangId == avl" },

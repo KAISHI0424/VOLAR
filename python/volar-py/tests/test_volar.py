@@ -1945,7 +1945,7 @@ def readme_example(word):
     test here that runs it."""
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
     examples = [b.split("```")[0] for b in readme.replace("\r\n", "\n").split("```python\n")[1:]]
-    assert len(examples) == 8
+    assert len(examples) == 9
     [code] = [e for e in examples if word in e]
     return code
 
@@ -2573,8 +2573,10 @@ def test_check_stub_follows_the_schema():
     lists = {"controls", "designs_used", "airfoils", "limits"}
     assert req == {"file", "status"}
     assert req | opt == (set(loaded["properties"]) - lists) | set(error["properties"])
+    warning = defs["warning"]
+    assert dicts["_CheckWarning"][:2] == (set(warning["required"]), {"likely"})
+    assert set(warning["properties"]) == set(warning["required"]) | {"likely"}
     for item, stub in [
-        (defs["warning"], "_FileWarning"),
         (error["properties"]["error"], "_FileError"),
         (loaded["properties"]["wake_cores"]["items"], "_WakeCore"),
         (loaded["properties"]["no_wake_lag"], "_NoWakeLagPairs"),
@@ -2586,6 +2588,48 @@ def test_check_stub_follows_the_schema():
     run = loaded["properties"]["run"]
     assert dicts["_CheckRun"][:2] == (set(run["required"]), {"error"})
     assert set(run["properties"]) == set(run["required"]) | {"error"}
+
+
+def test_check_names_the_likely_files(tmp_path, monkeypatch):
+    """A script mends a model copied without its folder: each missing file that
+    is there in another one has the name to write as `likely`, as the program's
+    `--json` has it; one that is nowhere has none."""
+    monkeypatch.chdir(tmp_path)
+    shapes = tmp_path / "my shapes"
+    shapes.mkdir()
+    text = (RUNS / "supra.avl").read_text()
+    names = {"ag40d.dat", "ag41d.dat", "ag42d.dat", "fuseSupra.dat"}
+    for name in names:
+        shutil.copy(RUNS / name, shapes / name)
+    model = tmp_path / "supra.avl"
+    model.write_text(text)
+
+    def cli(name):
+        return json.loads(subprocess.run([VOLAR, "check", "--json", name], capture_output=True).stdout)
+
+    got = volar.check("supra.avl")
+    assert got == cli("supra.avl")
+    missing = [w for w in got["warnings"] if "; tried " in w["message"]]
+    likely = [w["likely"] for w in missing if "likely" in w]
+    assert set(likely) == {f"my shapes/{name}" for name in names} and len(likely) == 6
+    # ag43d.dat is nowhere.
+    left = [w["message"] for w in missing if "likely" not in w]
+    assert len(left) == 2 and all("ag43d.dat" in m for m in left), left
+
+    lines = text.splitlines()
+    for line, name in ((k, n.strip()) for k, n in enumerate(lines)):
+        if f"my shapes/{name}" in likely:
+            lines[line] = f'"my shapes/{name}"'
+    model.write_text("\n".join(lines) + "\n")
+    mended = volar.check("supra.avl")["warnings"]
+    assert [w["message"] for w in mended if "; tried " in w["message"]] == left
+
+    pathlib.Path("s.toml").write_text(
+        '[sweep]\nmodel = "x/supra.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n[output]\ncolumns = ["CL"]\n'
+    )
+    sweep = volar.check_sweep("s.toml")
+    assert sweep["error"]["likely"] == "supra.avl" and sweep["errors"] == [sweep["error"]]
+    assert sweep["error"] == cli("s.toml")["error"]
 
 
 def test_mass_equals_the_cli(tmp_path, monkeypatch):
@@ -2891,7 +2935,9 @@ def test_check_sweep_stub_keys(tmp_path):
     bad.write_text("[sweep]\nnope = 1\n")
     refused = volar.check_sweep(bad)
     assert set(refused) == keys("_CheckSweepBase")
-    assert set(refused["error"]) == keys("_CheckError")
+    assert set(refused["error"]) == keys("_CheckErrorBase")
+    # Only with a missing file that is there in another folder.
+    assert keys("_CheckError") == {"likely"}
 
 
 def test_sweep_points_stub_keys(tmp_path):
@@ -4591,7 +4637,9 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     ]:
         item = one_object(schema["properties"][key])
         req, opt, _ = dicts[stub]
-        assert req == set(item["required"]) == set(item["properties"]) and not opt, (key, stub)
+        # Only a refusal has a key that is not always there: a missing file's.
+        assert opt == ({"likely"} if stub == "_CheckError" else set()), (key, stub)
+        assert req == set(item["required"]) == set(item["properties"]) - opt, (key, stub)
 
     def fits(value, stub):
         req, opt, _ = dicts[stub]
@@ -7249,6 +7297,90 @@ def test_stall_with_the_moment_held(tmp_path, monkeypatch):
         assert said == "cm_zero: controls sets the deflection of elevator"
 
 
+def test_where_the_control_holds_the_moment(tmp_path, monkeypatch):
+    """T3534: a UserWarning of `volar.stall_polar` and `Prepared.stall` says between
+    which angles `cm_zero`'s control holds the moment and why not further, in the
+    words of `volar stall`; none where it holds it at every angle, or with stops."""
+    stall_folder(tmp_path)
+    for f in ["deep.polars", "deep.csv"]:
+        (tmp_path / f).write_bytes((ROOT / "tests" / "data" / "polars" / f).read_bytes())
+    # Every control at zero, as the setup has them.
+    run = (RUNS / "test.run").read_text()
+    assert run.count("velocity  =   0.00000") == 1
+    (tmp_path / "test.run").write_text(run.replace("velocity  =   0.00000", "velocity  =   30.0000"))
+    monkeypatch.chdir(tmp_path)
+    side = {"polars": "deep.polars"}
+    setup = volar.load("test.avl").prepare(1)
+
+    def told(call):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            call()
+        assert all(w.category is UserWarning for w in caught)
+        return [str(w.message) for w in caught if " holds the pitching moment " in str(w.message)]
+
+    seen = []
+    for degrees in [[9.6, 9.7], [9.5, 9.6, 9.7, 9.8, 9.9, 10.0], [0.0, 2.0, 4.0]]:
+        args = ["stall", "test.avl", "--polars=deep.polars", "--cm-zero=flap", "-q"]
+        args.append("--alpha=" + ",".join(f"{a:g}" for a in degrees))
+        err = subprocess.run([VOLAR, *args], capture_output=True, text=True).stderr
+        said = [line for line in err.splitlines() if " holds the pitching moment " in line]
+        want = [line.replace("volar stall: ", "run case 1 of test.avl: ") for line in said]
+        assert told(lambda: volar.stall_polar("test.avl", degrees, cm_zero="flap", **side)) == want
+        radians = [math.radians(a) for a in degrees]
+        assert told(lambda: setup.stall(radians, cm_zero="flap", **side)) == want
+        seen.append(want)
+    stops = {"cm_zero": ("flap", -20, 20), **side}
+    assert told(lambda: volar.stall_polar("test.avl", [9.6, 9.7], **stops)) == []
+    begin = "run case 1 of test.avl: flap holds the pitching moment at zero "
+    assert [len(w) for w in seen] == [1, 1, 0]
+    assert seen[0][0].startswith(begin + "at alpha 9.6000 deg; at 9.7000 deg: no deflection up to 60 deg holds")
+    assert seen[1][0].startswith(begin + "from alpha 9.8000 to 10.0000 deg; at 9.7000 deg: no deflection")
+
+
+def test_stall_without_a_velocity(tmp_path, monkeypatch):
+    """T3537: a run case with velocity 0 stalls as in `volar stall`: the same rows,
+    each polar read at its lowest Reynolds number, and the same warning; `solve` and
+    a negative velocity are refused as before."""
+    import numpy as np
+
+    stall_folder(tmp_path)
+    still = (RUNS / "test.run").read_bytes()
+    assert still.count(b"velocity  =   0.00000") == 1
+    (tmp_path / "test.run").write_bytes(still)
+    monkeypatch.chdir(tmp_path)
+    # A second set at ten times the Reynolds number, with less lift: not read.
+    head, *lines = (tmp_path / "stall.csv").read_text().splitlines()
+    names = head.split(",")
+    rows = [dict(zip(names, line.split(","))) for line in lines]
+    more = [{**r, "re": f"{10 * float(r['re'])}", "cl": f"{0.5 * float(r['cl'])}"} for r in rows]
+    written = [",".join(r[n] for n in names) for r in rows + more]
+    (tmp_path / "stall.csv").write_text("\n".join([head, *written]) + "\n")
+    degrees = [0.0, 8.0, 14.0]
+    side = {"polars": "stall.polars"}
+    want, notes, _ = stall_csv("test.avl", "--alpha=0,8,14", "--polars=stall.polars")
+    (note,) = notes
+    assert note.endswith("; the run case's velocity is 0, so each table is read at its lowest Reynolds number")
+    with pytest.warns(UserWarning) as told:
+        got = volar.stall_polar("test.avl", degrees, **side)
+    assert [str(w.message) for w in told] == [f"run case 1 of test.avl: {note}"]
+    for key in ["CL", "CDvis", "Cm"]:
+        assert got[key].tolist() == [float(r[key]) for r in want], key
+    setup = volar.load("test.avl").prepare(1)
+    with pytest.warns(UserWarning, match="velocity is 0"):
+        whole = setup.stall([math.radians(a) for a in degrees], **side)
+    assert np.allclose(whole["CL"], got["CL"], rtol=1e-8, atol=0)
+    with pytest.warns(UserWarning, match="velocity is 0"):
+        flaps = volar.stall_polar("test.avl", degrees, controls={"flap": [0, 10]}, **side)
+    assert flaps["CLmax"][0] == max(got["CL"])
+    needs = "polars needs a positive velocity for the strips' Reynolds numbers"
+    with pytest.raises(ValueError, match=needs):
+        volar.solve("test.avl", polars="stall.polars")
+    (tmp_path / "test.run").write_bytes(still.replace(b"velocity  =   0.00000", b"velocity  =   -1.0000"))
+    with pytest.raises(ValueError, match=needs):
+        volar.stall_polar("test.avl", degrees, **side)
+
+
 def test_the_stops_of_the_control_that_holds_the_moment(tmp_path, monkeypatch):
     """T3482: `cm_zero=("elevator", LEAST, MOST)`: `stops` is the JSON of `volar
     stall --cm-zero elevator=LEAST:MOST`, some of the angles, all, one and none
@@ -7554,6 +7686,32 @@ def test_every_rate_of_a_dropped_wing(tmp_path, monkeypatch):
     for more, what in [({"controls": {"aileron": [0, 1]}}, "one deflection of aileron"), ({"cg": [0.1, 0.2]}, "one cg")]:
         with pytest.raises(ValueError, match=f"autorotation needs {what}"):
             volar.stall_polar("wing.avl", 20, autorotation="all", **more)
+
+
+def test_readme_example_of_every_roll_rate(monkeypatch):
+    """T3514: the README's list of every steady roll rate holds those of `volar
+    stall --autorotation --json`, NaN at an angle without one."""
+    monkeypatch.chdir(ROOT / "tests/data/dropped-wing")
+    scope = {"volar": volar}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        exec(compile(readme_example("faster_"), "README.md", "exec"), scope)
+    alphas = ",".join(map(str, range(10, 31)))
+    args = ["stall", "wing.avl", f"--alpha={alphas}", "--autorotation", "--json", "-q"]
+    points = json.loads(subprocess.check_output([VOLAR, *args], text=True))["points"]
+    want = []
+    for side in ["right", "left"]:
+        for point in points:
+            found = point["autorotation"][side]
+            rates = [found["rate"], *(more["rate"] for more in found["faster"])]
+            want += [(point["alpha"], math.nan if r is None else r) for r in rates]
+    got = scope["rates"]
+    assert len(got) == len(want) > 2 * 21
+    for (a, r), (b, s) in zip(got, want):
+        assert a == b and (r == s or math.isnan(r) and math.isnan(s)), (a, r, s)
+    # Nothing turns the wing before it stalls, and it drops to either side after.
+    assert all(math.isnan(r) for a, r in got if a <= 14)
+    assert {math.copysign(1, r) for a, r in got if a == 20} == {1, -1}
 
 
 def test_design_variables_of_stall_and_strip_polars(tmp_path, monkeypatch):

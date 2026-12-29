@@ -8,6 +8,7 @@
 
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::path::Path;
 
 /// Text decoded from a file's bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,8 +204,93 @@ pub fn read_shape_file(dir: &std::path::Path, name: &str) -> Result<String, Stri
             Some(p) if !p.as_os_str().is_empty() => format!("folder {}", p.display()),
             _ => "the current folder".to_string(),
         };
-        format!("{e}; tried {}, in {folder}", path.display())
+        let why = missing(dir, &path, &e);
+        let there = &why[e.to_string().len()..];
+        format!("{e}; tried {}, in {folder}{there}", path.display())
     })
+}
+
+/// How many files and folders [`missing`] looks at.
+const LOOKED_AT: usize = 4000;
+
+/// Why the file `path`, which a file in the folder `dir` names, can't be
+/// read (`error`); where there is none, with the file that is likely meant
+/// (T3520), as a name from `dir`: `; there is foils/sd7037.dat`.
+///
+/// It has the same name, or one that differs in capitals alone, and is in
+/// the folder `path` is in, in `dir` or up to two folders below it, or it has
+/// the very name in the folder above `dir`; the first in this order, and one
+/// of the very name before the others.
+#[must_use]
+pub fn missing(dir: &Path, path: &Path, error: &std::io::Error) -> String {
+    let there = (error.kind() == std::io::ErrorKind::NotFound)
+        .then(|| likely(dir, path))
+        .flatten();
+    there.map_or_else(|| error.to_string(), |name| format!("{error}{THERE}{name}"))
+}
+
+const THERE: &str = "; there is ";
+
+/// The likely file that a `message` with [`missing`]'s words names (T3529),
+/// also where an airfoil's warning goes on after it.
+#[must_use]
+pub fn likely_in(message: &str) -> Option<&str> {
+    let (_, name) = message.split_once(THERE)?;
+    let end = name.find("); AVL 3.52 ").unwrap_or(name.len());
+    Some(&name[..end])
+}
+
+/// The file that [`missing`] names for `path`, whether that exists or not.
+#[must_use]
+pub fn likely(dir: &Path, path: &Path) -> Option<String> {
+    let wanted = path.file_name()?.to_str()?;
+    let lower = wanted.to_lowercase();
+    // The folders to look in, each with its name from `dir` and how many
+    // folders below it are looked in too.
+    let beside = path.parent()?.strip_prefix(dir).ok();
+    let own = beside.and_then(|p| p.to_str()).filter(|p| !p.is_empty());
+    let mut folders = std::collections::VecDeque::new();
+    folders.extend(own.map(|p| (format!("{}/", p.replace('\\', "/")), 0)));
+    folders.push_back((String::new(), 2));
+    let mut left = LOOKED_AT;
+    // Every folder that is no deeper is looked in before those below it.
+    while let Some((folder, below)) = folders.pop_front() {
+        let place = if folder.is_empty() && dir.as_os_str().is_empty() {
+            Path::new(".").to_path_buf()
+        } else {
+            dir.join(&folder)
+        };
+        let mut found: Vec<String> = Vec::new();
+        let mut inside: Vec<String> = Vec::new();
+        for entry in std::fs::read_dir(place)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if left == 0 {
+                break;
+            }
+            left -= 1;
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+            if is_dir && below > 0 && !name.starts_with('.') {
+                inside.push(name);
+            } else if !is_dir && name.to_lowercase() == lower {
+                found.push(name);
+            }
+        }
+        found.sort_by_key(|name| (name != wanted, name.clone()));
+        if let Some(name) = found.into_iter().next() {
+            return Some(folder + &name);
+        }
+        inside.sort();
+        folders.extend((inside.into_iter()).map(|name| (format!("{folder}{name}/"), below - 1)));
+    }
+    // The folder above may hold anything, so it is not listed.
+    (dir.join("..").join(wanted).is_file()).then(|| format!("../{wanted}"))
 }
 
 #[cfg(test)]

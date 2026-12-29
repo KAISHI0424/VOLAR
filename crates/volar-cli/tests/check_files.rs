@@ -176,3 +176,181 @@ fn what_several_files_do_not_take() {
     assert_eq!(String::from_utf8(out.stderr).unwrap(), only);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T3520: a model, a side file and a sweep file whose named file is missing
+/// say which one is likely meant, in the text and in the JSON.
+#[test]
+fn a_missing_file_has_its_likely_one() {
+    let dir =
+        std::env::temp_dir().join(format!("volar-check-likely-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(dir.join("foils")).unwrap();
+    let put = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let head = "T\n0\n0 0 0\n1 1 1\n0 0 0\n";
+    let wing = "SURFACE\nWing\n1 1 1 1\nSECTION\n0 0 0 1 0\nAFILE\nfoil.dat\nSECTION\n0 1 0 1 0\n";
+    let body = "BODY\nPod\n4 1\nBFILE\npod.dat\n";
+    put("w.avl", &format!("{head}{wing}{body}"));
+    put("w.polars", "Wing, 1, wing.csv\n");
+    let sweep = |model: &str| {
+        format!(
+            "[sweep]\nmodel = \"{model}\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+             [output]\ncolumns = [\"CL\"]\n"
+        )
+    };
+    put("w.sweep.toml", &sweep("foils/w.avl"));
+    let volar = |args: &[&str]| {
+        let mut c = assert_cmd::Command::cargo_bin("volar").unwrap();
+        let out = c.current_dir(&dir).args(args).output().unwrap();
+        String::from_utf8([out.stdout, out.stderr].concat()).unwrap()
+    };
+    let runs: [&[&str]; 5] = [
+        &["check", "w.avl"],
+        &["check", "w.avl", "--json"],
+        &["check", "w.avl", "--polars", "w.polars"],
+        &["check", "w.avl", "--polars", "w.polars", "--json"],
+        &["check", "w.sweep.toml", "--json"],
+    ];
+    let said = |args: &[&str]| -> Vec<String> {
+        let out = volar(args);
+        let words = out.split("; there is ").skip(1);
+        let end = |c: char| c.is_whitespace() || c == ')' || c == '"' || c == '\\';
+        let words: std::collections::BTreeSet<&str> =
+            words.map(|w| w.split(end).next().unwrap()).collect();
+        words.into_iter().map(str::to_string).collect()
+    };
+    // The sweep file names the model in a folder it is not in.
+    assert_eq!(said(runs[4]), ["w.avl"]);
+    for args in &runs[..4] {
+        assert_eq!(said(args), [""; 0], "{args:?}");
+    }
+    for name in ["foil.dat", "pod.dat", "wing.csv"] {
+        put(&format!("foils/{name}"), "");
+    }
+    // The side file is read with or without its option.
+    let all = ["foils/foil.dat", "foils/pod.dat", "foils/wing.csv"];
+    for (args, likely) in runs.iter().zip([&all[..], &all, &all, &all, &["w.avl"]]) {
+        assert_eq!(said(args), likely, "{args:?}: {}", volar(args));
+    }
+    // The name it gives is one that reads.
+    put("w.sweep.toml", &sweep("w.avl"));
+    assert_eq!(said(runs[4]), [""; 0]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3528: supra.avl without its folder, in which its airfoils and its body's
+/// shape are: one note at the end says so of all five, for one it takes none.
+#[test]
+fn missing_files_in_another_folder_have_one_note() {
+    let dir = std::env::temp_dir().join(format!("volar-check-moved-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(dir.join("my shapes/more")).unwrap();
+    let runs = volar_testdata::runs_dir();
+    std::fs::copy(runs.join("supra.avl"), dir.join("supra.avl")).unwrap();
+    let foils = ["ag40d.dat", "ag41d.dat", "ag42d.dat", "ag43d.dat"];
+    for name in foils {
+        std::fs::copy(runs.join(name), dir.join("my shapes").join(name)).unwrap();
+    }
+    let body = "fuseSupra.dat";
+    std::fs::copy(runs.join(body), dir.join("my shapes/more").join(body)).unwrap();
+    let notes = || -> Vec<String> {
+        let out = assert_cmd::Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["check", "supra.avl"])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let text = String::from_utf8(out.stdout).unwrap();
+        let lines = text.lines().filter(|l| l.contains("missing files"));
+        lines.map(str::to_owned).collect()
+    };
+    assert_eq!(
+        notes(),
+        [
+            "supra.avl: note: 5 missing files are in my shapes/ and my shapes/more/: copy them \
+             beside the .avl file, or write their names as the warnings do"
+        ]
+    );
+    for (k, name) in foils.iter().chain([&body]).enumerate() {
+        std::fs::copy(runs.join(name), dir.join(name)).unwrap();
+        let left = 4 - k;
+        let got = notes();
+        assert_eq!(got.len(), usize::from(left > 1), "{got:?}");
+        assert!(
+            got.iter()
+                .all(|l| l.contains(&format!(" {left} missing files are in "))),
+            "{got:?}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3529: the likely file of each missing one has a key of its own in the
+/// JSON, as the message names it, and only there.
+#[test]
+fn the_json_has_the_likely_files() {
+    let dir = std::env::temp_dir().join(format!("volar-check-key-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(dir.join("my foils (new)")).unwrap();
+    let put = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let section = |y: u32, name: &str| format!("SECTION\n0 {y} 0 1 0\nAFILE\n{name}\n");
+    put(
+        "w.avl",
+        &format!(
+            "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nWing\n1 1 2 1\n{}{}{}BODY\nPod\n4 1\nBFILE\npod.dat\n",
+            section(0, "a.dat"),
+            section(1, "none.dat"),
+            section(2, "a.dat"),
+        ),
+    );
+    put(
+        "w.polars",
+        "Wing, 1, a.csv\nWing, 2, none.csv\nWing, 3, a.csv\n",
+    );
+    put(
+        "w.sweep.toml",
+        "[sweep]\nmodel = \"x.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+         [output]\ncolumns = [\"CL\"]\n",
+    );
+    for name in ["a.dat", "pod.dat", "a.csv", "x.avl"] {
+        put(&format!("my foils (new)/{name}"), "");
+    }
+    let json = |file: &str| -> Value {
+        let out = check(&dir, &[file, "--json"]);
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let likely = |list: &Value| -> Vec<Value> {
+        let all = list.as_array().unwrap().iter();
+        all.map(|said| {
+            let message = said["message"].as_str().unwrap();
+            assert_eq!(
+                message.contains("; there is "),
+                said.get("likely").is_some(),
+                "{said}"
+            );
+            said["likely"].clone()
+        })
+        .collect()
+    };
+    let named = |name: &str| Value::from(format!("my foils (new)/{name}"));
+    let model = json("w.avl");
+    let mut foils = likely(&model["warnings"]);
+    foils.sort_by_key(ToString::to_string);
+    let none = Value::Null;
+    assert_eq!(
+        foils,
+        [
+            named("a.dat"),
+            named("a.dat"),
+            named("pod.dat"),
+            none.clone()
+        ]
+    );
+    let side = &model["polars"];
+    assert_eq!(
+        likely(&side["errors"]),
+        [named("a.csv"), none, named("a.csv")]
+    );
+    assert_eq!(side["error"], side["errors"][0]);
+    let sweep = json("w.sweep.toml");
+    assert_eq!(likely(&sweep["errors"]), [named("x.avl")]);
+    assert_eq!(sweep["error"], sweep["errors"][0]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
