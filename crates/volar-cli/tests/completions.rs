@@ -107,7 +107,7 @@ fn power_shell_offers_values() {
 
 /// T3418: Elvish's script without the lines after clap_complete's own.
 fn without_elvish_values(script: &str) -> &str {
-    &script[..script.find("\nvar volar-options~ = ").unwrap()]
+    &script[..script.find("\nuse str\nvar volar-options~ = ").unwrap()]
 }
 
 /// T3418: the values Elvish's script lists are the program's own, each
@@ -156,8 +156,7 @@ fn elvish_lists_the_values() {
 /// at a terminal, so the parts that the script uses stand in for it.
 #[test]
 fn elvish_offers_values() {
-    let dir = std::env::temp_dir().join(format!("volar-elvish-{}", volar_testdata::test_id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = models();
     let file = dir.join("complete.elv");
     let script = String::from_utf8(volar(&["completions", "elvish"]).stdout).unwrap();
     let ask = format!(
@@ -165,21 +164,51 @@ fn elvish_offers_values() {
          &complex-candidate~={{|text &display=''| put $text}}\n  &wcswidth~={{|t| count $t}}\n])\n\
          {script}\nfn offers {{|@w| echo ($edit:completion:arg-completer[volar] volar $@w) }}\n\
          offers stl --format ''\noffers stl plane.avl --format o\noffers modes --order ''\n\
-         offers stl --output ''\noffers solve --format ''\noffers st\n"
+         offers stl --output ''\noffers solve --format ''\noffers st\n\
+         offers trim plane.avl --cm-zero ''\noffers trim 'my plane.avl' --yaw-zero a\n\
+         offers trim supra.avl --control ''\noffers trim testdes.avl --design ''\n\
+         offers trim nofile.avl --cm-zero ''\noffers trim notes.avl --cm-zero ''\n\
+         offers trim --cm-zero ''\n"
     );
     std::fs::write(&file, ask).unwrap();
     let out = std::process::Command::new("elvish")
         .arg("-norc")
         .arg(&file)
+        .current_dir(&dir)
+        .env("PATH", path_with_volar())
         .output();
     std::fs::remove_dir_all(&dir).unwrap();
     let Ok(out) = out else { return };
     assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
     let text = String::from_utf8(out.stdout).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    let [stl, begun, order, output, solve, first] = lines[..] else {
+    let [
+        stl,
+        begun,
+        order,
+        output,
+        solve,
+        first,
+        ref names @ ..,
+        no_model,
+    ] = lines[..]
+    else {
         panic!("{text}")
     };
+    // T3634: the model's own controls and design variables, nothing for a
+    // missing file or one that is no model, and the options without one.
+    assert_eq!(
+        names,
+        [
+            "aileron elevator rudder",
+            "aileron elevator rudder",
+            "flap= aileron= elevator= rudder=",
+            "Des1= Des2= Des3= Des4= Des5=",
+            "",
+            ""
+        ]
+    );
+    assert!(no_model.contains(" --help "), "{no_model}");
     // Elvish itself keeps those that start with the word typed.
     assert_eq!(
         [stl, begun, order],
@@ -435,6 +464,7 @@ fn every_option_with_a_models_names_asks_for_them() {
     let script = |shell: &str| String::from_utf8(volar(&["completions", shell]).stdout).unwrap();
     let (bash, fish) = (script("bash"), script("fish"));
     let (zsh, power_shell) = (script("zsh"), script("powershell"));
+    let elvish = script("elvish");
     let mut wanted = 0;
     for sub in Cli::command().get_subcommands() {
         for arg in sub.get_arguments() {
@@ -469,6 +499,8 @@ fn every_option_with_a_models_names_asks_for_them() {
             );
             let line = format!("        '{name} --{long}' {{ '{kind}' }}\n");
             assert!(power_shell.contains(&line), "{line}");
+            let line = format!("\n    &'{name} --{long}'='{kind}'\n");
+            assert!(elvish.contains(&line), "{line}");
         }
     }
     assert!(wanted > 40, "{wanted}");
@@ -478,6 +510,8 @@ fn every_option_with_a_models_names_asks_for_them() {
     );
     assert_eq!(bash.matches("' '--").count(), wanted);
     assert_eq!(zsh.matches(":_volar_names ").count(), wanted);
+    let kinds = part(&elvish, "\nvar volar-kinds = [", "\n]\n");
+    assert_eq!(kinds.lines().count(), 1 + wanted);
     let kinds = part(&power_shell, "    $kind = switch", "\n    }\n");
     assert_eq!(kinds.matches("' { '").count(), wanted);
 }

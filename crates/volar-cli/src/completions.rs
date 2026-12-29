@@ -1,7 +1,7 @@
 //! `volar completions`: clap_complete's script for a shell. For PowerShell
 //! (T2623) and Elvish (T3418), whose scripts from clap_complete offer no
 //! values, a block that offers those of an option with a list of them. For
-//! bash and fish (T3432), zsh and PowerShell (T3629) lines that offer the
+//! every shell (T3432, T3629, T3634) lines that offer the
 //! controls and design variables of the model on the command line, which
 //! `volar __names` lists.
 
@@ -262,10 +262,12 @@ fn completion_values(cmd: &Command) -> Vec<(String, Vec<String>)> {
 /// an option with a list of them. Elvish calls a completer with every word of
 /// the command, the last being the one typed (perhaps empty), and keeps those
 /// of its answers that start as that does
-/// (<https://elv.sh/ref/edit.html#completion-api>).
+/// (<https://elv.sh/ref/edit.html#completion-api>). After an option that takes
+/// a control or a design variable it answers with the model's (T3634).
 fn elvish_values(cmd: &Command) -> String {
     let mut out = String::from(
         "
+use str
 var volar-options~ = $edit:completion:arg-completer[volar]
 var volar-values = [
 ",
@@ -273,14 +275,28 @@ var volar-values = [
     for (option, names) in completion_values(cmd) {
         let _ = writeln!(out, "    &'{option}'= [{}]", names.join(" "));
     }
+    out.push_str("]\nvar volar-kinds = [\n");
+    for (sub, long, kind) in model_names(cmd) {
+        let _ = writeln!(out, "    &'{sub} --{long}'='{kind}'");
+    }
     out + "]
 set edit:completion:arg-completer[volar] = {|@words|
     var option = ''
+    var file = ''
     if (> (count $words) 2) {
         set option = $words[1]' '$words[-2]
+        for word $words[2..] {
+            if (str:has-suffix $word .avl) {
+                set file = $word
+            }
+        }
     }
     if (has-key $volar-values $option) {
         all $volar-values[$option]
+    } elif (and (has-key $volar-kinds $option) (not-eq $file '')) {
+        try { e:volar "
+        + NAMES_COMMAND
+        + " $volar-kinds[$option] $file | from-lines } catch { }
     } else {
         volar-options $@words
     }
