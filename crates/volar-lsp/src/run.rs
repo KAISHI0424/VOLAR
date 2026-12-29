@@ -322,7 +322,12 @@ pub fn run_case_opts(
             solve_args.push(format!("--kappa={k}"));
         }
     }
-    let mut answer = solve_case(cli, avl, case, text, trim.as_deref(), &solve_args);
+    // T3596: not the saved file in the place of an editor that can't be copied.
+    let mut answer = if errors.is_empty() {
+        solve_case(cli, avl, case, text, trim.as_deref(), &solve_args)
+    } else {
+        failure(std::mem::take(&mut errors).join("\n"), false)
+    };
     if !unsaved.is_empty() {
         answer["stale"] = json!(true);
     }
@@ -332,12 +337,15 @@ pub fn run_case_opts(
     // The state the trim reached, for the derivatives (T1662: the trim's
     // JSON in a file of its own for `volar derivs --state-from`, removed
     // when this function returns).
+    let mut derivatives = opts.derivatives;
     let state = match trim {
         Some(_) if opts.derivatives && answer["ok"] == json!(true) => {
             match StateFile::new(&answer["result"]) {
                 Ok(f) => Some(f),
                 Err(e) => {
                     errors.push(format!("volar derivs: can't write the trimmed state: {e}"));
+                    // T3596: not those of the state before the trim.
+                    derivatives = false;
                     None
                 }
             }
@@ -372,6 +380,7 @@ pub fn run_case_opts(
         }
         let mut v = Value::Null;
         if answer["ok"] == json!(true)
+            && (command != "derivs" || derivatives)
             && let Some(cli) = cli
         {
             match volar_json(cli, command, avl, case, extra) {
@@ -492,8 +501,10 @@ impl Unsaved {
         let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = avl.parent().unwrap_or(Path::new("."));
         let path = dir.join(format!(".volar-unsaved-{}-{n}.{ext}", std::process::id()));
-        std::fs::write(&path, bytes)?;
-        Ok(Some(Unsaved { path, ext }))
+        // Dropped, and so removed, when it can't be written whole (T3596).
+        let copy = Unsaved { path, ext };
+        std::fs::write(&copy.path, bytes)?;
+        Ok(Some(copy))
     }
 
     /// The copy's path.
@@ -537,8 +548,10 @@ impl StateFile {
         let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path =
             std::env::temp_dir().join(format!("volar-lsp-trim-{}-{n}.json", std::process::id()));
-        std::fs::write(&path, text)?;
-        Ok(StateFile { path })
+        // As in [`Unsaved::of`].
+        let file = StateFile { path };
+        std::fs::write(&file.path, text)?;
+        Ok(file)
     }
 
     /// The file's path.
