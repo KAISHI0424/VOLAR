@@ -113,7 +113,7 @@ import {
 } from "./geometry-items.js";
 import { airplaneLines, endPoints } from "./animation.js";
 import { Player, PLAYER_KEYS } from "./player.js";
-import { copyPicture, COPY_TITLE, decoded } from "./plot-page.js";
+import { copyPicture, COPY_TITLE, decoded, pageState } from "./plot-page.js";
 import { Notes } from "./plot-notes.js";
 import { renamedMessage } from "./renamed.js";
 import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
@@ -1271,6 +1271,9 @@ window.addEventListener("message", (e) => {
     // T1644: the extension's tests hover a panel the way the mouse does.
     const label = showTip(Number(msg.surface), Number(msg.panel), window.innerWidth / 2, window.innerHeight / 2);
     vscode.postMessage({ type: "hovered", label });
+  } else if (msg.type === "page") {
+    // T3578: what the page shows, for the extension's tests.
+    vscode.postMessage({ type: "page", width: window.innerWidth, state: pageState() });
   }
 });
 
