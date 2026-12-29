@@ -15,7 +15,8 @@
 //!   `volar solve --polars` on the model edited to either side, bit for bit
 //!   (T3413), and `--sensitivities` solves with the polars too;
 //! - a mesh error is worked out from `volar trim --polars` on a copy of the
-//!   model at twice its vortex counts (T3414);
+//!   model at twice its vortex counts (T3414), and so is `--convergence` with
+//!   `--polars` (T3616);
 //! - the refusals name their lines, before anything is solved;
 //! - `--summary` and `--rerun-failed` read such a table.
 
@@ -471,6 +472,35 @@ fn mesh_errors_are_those_of_the_doubled_copy() {
             case(&d, &all)
         };
         let want = mesh_errors(&trim("g.avl"), &trim("fine.avl"));
+        // T3616: `volar trim --convergence` and `volar solve --convergence`
+        // with the polars, the second with the rules that need a Mach number.
+        let whole = "--run w.run --polars w.polars --json";
+        let fast_flight = "--run w.run --polars w.polars --json --mach 0.7 --karman-tsien \
+                           --wave-drag 0.87";
+        for (command, args) in [("trim", whole), ("solve", whole), ("solve", fast_flight)] {
+            let run = |file: &str, more: &[&str]| {
+                let mut all = vec![command, file];
+                all.extend(args.split_whitespace());
+                all.extend(more);
+                case(&d, &all)
+            };
+            let (c, fine) = (run("g.avl", &["--convergence"]), run("fine.avl", &[]));
+            let errors = mesh_errors(&c, &fine);
+            if command == "trim" {
+                assert_eq!(errors.map(f64::to_bits), want.map(f64::to_bits));
+            }
+            for (name, error) in ["CL", "CDind"].iter().zip(errors) {
+                let got = &c["convergence"][name];
+                for (key, want) in [
+                    ("mesh", c["totals"][name].as_f64().unwrap()),
+                    ("twice", fine["totals"][name].as_f64().unwrap()),
+                    ("error", error),
+                ] {
+                    let x = got[key].as_f64().unwrap();
+                    assert_eq!(x.to_bits(), want.to_bits(), "{args} {name} {key}");
+                }
+            }
+        }
         for (name, want) in MESH_ERRORS.iter().zip(want) {
             let got = t.at(row, name);
             assert_eq!(got.to_bits(), want.to_bits(), "{name} at chord {chord}");

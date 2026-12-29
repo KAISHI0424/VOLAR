@@ -439,7 +439,8 @@ Each case holds:
   (the state solved again with twice the vortices along the chord and the
   span), `extrapolated` (Richardson's estimate for an endlessly fine mesh,
   `twice + (twice - mesh)`, as the lattice converges about like 1/N) and
-  `error` (`mesh - extrapolated`);
+  `error` (`mesh - extrapolated`); with `--polars` (T3616) the finer mesh's
+  strips take the polars too;
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999

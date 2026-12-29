@@ -412,7 +412,7 @@ strip of `volar.solve` also says where its drag comes from: `drag_source` is
 `"polar"`, `"cdcl"` (its own `CDCL` line in the file) or `None`.
 `volar.solve("bd.avl", convergence=True)` solves the case again on a
 mesh of twice the counts and adds how far `CL` and `CDind` are from an
-endlessly fine mesh, as `volar solve --convergence` does.
+endlessly fine mesh, as `volar solve --convergence` does, with `polars=` too.
 `volar.solve("b737.avl", controls={"flap": 10}, whole_angles=True)` solves its
 state once more with the controls turned by their whole angles, where AVL takes
 a deflection as a straight-line change (5 % less lift from that flap), and adds

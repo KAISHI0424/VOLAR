@@ -34,6 +34,7 @@ New functions:
 
 New options:
 
+- `volar.solve(convergence=True)` goes with `polars=`.
 - `cl=`, `velocity=`, `cm_zero=`, `roll_zero=` and `yaw_zero=`: `volar
   trim`'s targets, in `volar.solve`, `volar.solve_table`, `volar.derivatives`,
   `volar.hinge_moments`, `volar.shear`, `volar.loads`, `volar.survey`,

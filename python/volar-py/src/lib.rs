@@ -5624,7 +5624,8 @@ impl ElementsArg {
 /// along the chord and the span and adds `convergence`, as `volar solve
 /// --convergence` does: for `CL` and `CDind` the value on the file's `mesh`,
 /// at `twice` its counts and `extrapolated` to an endlessly fine mesh, and
-/// the `error` of the file's own (not with `polars`).
+/// the `error` of the file's own (with `polars`, that mesh's strips take them
+/// too).
 /// `whole_angles=True` solves each case's state once more with the controls
 /// and design variables turned by their whole angles, where AVL takes a
 /// deflection as a straight-line change, and adds `whole_angles`, a dict with
@@ -5674,9 +5675,6 @@ fn solve<'py>(
     use volar_cli::solve_json::{
         SolvedCase, convergence_json, run_title, solve_json, state_json, totals_json,
     };
-    if convergence && polars.is_some() {
-        return Err(PyValueError::new_err("convergence can't go with polars"));
-    }
     if whole_angles && polars.is_some() {
         return Err(PyValueError::new_err("whole_angles can't go with polars"));
     }
@@ -5739,15 +5737,19 @@ fn solve<'py>(
         if convergence {
             let (point, solution) = (&r.solved.point, &r.solved.solution);
             let deldes = r.setup.deldes();
+            let base = r.side.as_ref().map(|s| s.polars.base(&m.case.run, case));
+            let base = base.transpose().map_err(|why| {
+                PyValueError::new_err(format!("run case {case}: polars needs {why}"))
+            })?;
             let c = py
                 .detach(|| {
-                    volar_aero::convergence::check_solved(
-                        &m.case.avl,
-                        (&dir, false),
-                        point,
-                        &deldes,
-                        &solution.totals,
-                    )
+                    use volar_aero::convergence::{check_solved, check_solved_with_polars};
+                    let (avl, dir, totals) =
+                        (&m.case.avl, (dir.as_path(), false), &solution.totals);
+                    match &base {
+                        Some(p) => check_solved_with_polars(avl, dir, point, &deldes, totals, p),
+                        None => check_solved(avl, dir, point, &deldes, totals),
+                    }
                 })
                 .map_err(|e| PyValueError::new_err(format!("run case {case}: convergence: {e}")))?;
             value["convergence"] = convergence_json(&c);

@@ -161,16 +161,10 @@ fn the_recipes_block() {
     );
 }
 
-/// Section polars are not solved again on the finer mesh, and a surface
-/// that AVL's 50 chordwise vortices would cut is refused by name.
+/// A surface that AVL's 50 chordwise vortices would cut is refused by name.
 #[test]
 fn refusals() {
     let dir = runs_dir();
-    let out = volar(
-        &dir,
-        &["plane.avl", "--convergence", "--polars", "p.polars"],
-    );
-    assert_eq!(out.status.code(), Some(2));
     let out = volar(&dir, &["d81.avl", "--convergence"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());

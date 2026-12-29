@@ -149,6 +149,26 @@ pub fn check_solved(
     Doubled::new(file, (dir, latin1), point.mach, point.xyz_ref)?.check(point, deldes, totals)
 }
 
+/// [`check_solved`] of a state solved with section polars (T3616): the mesh at
+/// twice the counts is solved with them too, each of its strips with the polar
+/// of its own place, chord and sweep, as a sweep's mesh error columns are.
+///
+/// # Errors
+/// As [`check`], and [`ConvergenceError::Mesh`] when the polars can't be used
+/// on that mesh.
+pub fn check_solved_with_polars(
+    file: &AvlFile,
+    (dir, latin1): (&Path, bool),
+    point: &OperatingPoint,
+    deldes: &[f64],
+    totals: &crate::totals::Totals,
+    polars: &crate::sweep::PolarBase,
+) -> Result<Convergence, ConvergenceError> {
+    Doubled::new(file, (dir, latin1), point.mach, point.xyz_ref)?
+        .with_polars(polars, dir)?
+        .check(point, deldes, totals)
+}
+
 /// A model at twice its vortex counts ([`refined`]), set up for one Mach
 /// number and reference point (T2829): each state there then costs a solve
 /// and no setup. It holds no velocity matrices, as [`solve`]'s setup doesn't,

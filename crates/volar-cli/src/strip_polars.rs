@@ -54,6 +54,28 @@ impl Polars {
         }
         self
     }
+
+    /// These polars for other meshes of the model at run case `case` of `run`
+    /// (from 1), whose velocity and density give the strips' Reynolds numbers:
+    /// what [`volar_aero::convergence::check_solved_with_polars`] takes
+    /// (T3616).
+    ///
+    /// # Errors
+    /// As [`case_reynolds`].
+    pub fn base(&self, run: &RunFile, case: usize) -> Result<volar_aero::sweep::PolarBase, String> {
+        Ok(volar_aero::sweep::PolarBase {
+            // What belongs to one mesh's strips is made anew on another.
+            span: SpanPolars {
+                sweep_cos: None,
+                wave_drag: None,
+                ..self.span.clone()
+            },
+            swept: self.swept,
+            wave_drag: self.span.wave_drag.as_ref().map(|w| w.kappa),
+            parval: case_parval(run, case)?,
+            scales: self.scales,
+        })
+    }
 }
 
 /// Reads `--polars FILE` (T1032) for the configuration `file` at
@@ -123,23 +145,25 @@ pub fn case_reynolds(
     case: usize,
     scales: UnitScales,
 ) -> Result<Vec<f64>, String> {
+    volar_aero::polar::strip_conditions_in_units(mesh, &case_parval(run, case)?, scales)
+        .map(|c| c.reynolds)
+        .map_err(|e| format!("an ISA density: {e}"))
+}
+
+/// Run case `case`'s `PARVAL`, which must have a positive velocity.
+fn case_parval(run: &RunFile, case: usize) -> Result<[f64; volar_dyn::sysmat::ip::TOT], String> {
     // Without a run file, RUNINI's velocity 0.
     let parval = match run {
         RunFile::Read { tables, .. } => Some(tables.parval[case - 1]),
         _ => None,
     };
     let velocity = parval.map_or(0.0, |p| p[Parameter::Velocity as usize]);
-    let parval = match parval {
-        Some(p) if velocity.is_finite() && velocity > 0.0 => p,
-        _ => {
-            return Err(format!(
-                "a positive velocity for the strips' Reynolds numbers (it is {velocity})"
-            ));
-        }
-    };
-    volar_aero::polar::strip_conditions_in_units(mesh, &parval, scales)
-        .map(|c| c.reynolds)
-        .map_err(|e| format!("an ISA density: {e}"))
+    match parval {
+        Some(p) if velocity.is_finite() && velocity > 0.0 => Ok(p),
+        _ => Err(format!(
+            "a positive velocity for the strips' Reynolds numbers (it is {velocity})"
+        )),
+    }
 }
 
 /// T1485: the smallest and largest of `reynolds` (each strip's) over the
