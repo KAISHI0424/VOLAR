@@ -689,11 +689,13 @@ class _FileError(TypedDict):
     message: str
 
 # What AVL takes for the control's line and for its value; None where it is
-# the control itself.
+# the control itself. splits_at: ":", "=" or "->" where the name has it, which
+# splits its line.
 class _MisreadControl(TypedDict):
     control: str
     variable: Optional[str]
     constraint: Optional[str]
+    splits_at: Optional[str]
 
 # core: the numbers of the CORE line that keeps the two apart.
 class _WakeCore(TypedDict):

@@ -3876,7 +3876,7 @@ fn left_out_item(
 /// (the names of the surfaces without vortex elements, whose loads are all
 /// 0), `idle_controls` (the names of the controls on such surfaces alone,
 /// which move nothing), `misread_controls` (the controls that a run file
-/// can't name, as AVL finds their names inside others'), `mass` (the
+/// can't name, as AVL finds their names inside others' or splits their lines), `mass` (the
 /// .mass file beside it), `run` (the .run file beside it: `file`, `cases`,
 /// `warnings`, `left_out`, the cases that leave out the center of gravity or
 /// the Mach number the model gives, where AVL takes 0, and `error` when AVL

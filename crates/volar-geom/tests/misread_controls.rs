@@ -194,6 +194,61 @@ fn the_names_that_can_not_be_set() {
     assert_eq!(warned(&["roll"], "roll -> Cl roll mom"), 0);
 }
 
+/// T3574: the line of each such control as RUNGET takes it (the reader's own
+/// tests hold these against AVL: runget_probe.rs, run_write_warnings.rs).
+#[test]
+fn a_name_that_splits_its_line() {
+    let read = |name: &str| {
+        let file = model(&[name]);
+        let own = file.control_names()[0].to_string();
+        let key: String = own.chars().take(12).collect();
+        let text = format!("\n Run case  1:  a\n {key:<12} ->  {key:<12}=   1.50000\n");
+        let mut t = RunTables::zeroed(1);
+        let r = read_run_bytes(
+            text.as_bytes(),
+            &RunNames::new(&file.control_name_bytes()),
+            &mut t,
+        );
+        let set = r.error.is_none() && t.icon[0][IVTOT] == ICTOT + 1 && t.conval[0][ICTOT] == 1.5;
+        let all = MisreadControl::of(&file);
+        assert_eq!(set, all.is_empty(), "{name}");
+        all.first().map(|c| {
+            assert_eq!((&c.variable, &c.constraint), (&None, &None), "{name}");
+            let mut icon = vec![1; IVTOT + 1];
+            icon[IVTOT] = 0;
+            let at = c.splits_at.unwrap();
+            let want =
+                format!("give control `{own}` another name, as AVL splits its line at the `{at}`");
+            assert_eq!(missing_lines(&file, &icon), Some(want));
+            c.to_string()
+        })
+    };
+    let note = |name: &str, at: &str| {
+        Some(format!(
+            "control `{name}` can't be set in a run file: AVL 3.52 splits its line at the `{at}`; \
+             another name avoids it"
+        ))
+    };
+    for (name, at) in [
+        (":", ":"),
+        ("ab:c", ":"),
+        ("a=b", "="),
+        ("=", "="),
+        ("x->y", "->"),
+        ("->", "->"),
+        // The colon is looked for first, then the equals sign.
+        ("a->b=c:d", ":"),
+        ("a->b=c", "="),
+        ("long-name->x", "->"),
+    ] {
+        assert_eq!(read(name), note(name, at));
+    }
+    // Neither half of an arrow does, nor what is past the 12 characters.
+    for name in ["x-", ">y", "a-b>c", "twelve-chars:", "long-names-->"] {
+        assert_eq!(read(name), None, "{name}");
+    }
+}
+
 proptest! {
     /// Setting each control to a value of its own reads back so exactly when
     /// no control is named, and the reader then warns of no line.

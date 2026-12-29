@@ -604,17 +604,25 @@
                   "null"
                 ],
                 "description": "What AVL takes the control's value there for, such as Cl roll mom for a control named roll; null when it is the value"
+              },
+              "splits_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What in the name splits its line in a run file: a colon, an equals sign or an arrow (->); null when nothing does"
               }
             },
             "required": [
               "control",
               "variable",
-              "constraint"
+              "constraint",
+              "splits_at"
             ],
             "additionalProperties": false
           },
           "minItems": 1,
-          "description": "Only when a control's name stands inside an earlier control's or inside one of AVL's own names (T3573), so that a run file can't name it: all such controls"
+          "description": "Only when a control's name stands inside an earlier control's or inside one of AVL's own names (T3573), or holds what splits a line there (T3574), so that a run file can't name it: all such controls"
         },
         "slopes_off": {
           "type": "array",

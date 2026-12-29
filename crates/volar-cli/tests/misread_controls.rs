@@ -48,8 +48,8 @@ fn check_names_the_controls_and_the_lines() {
     assert_eq!(
         v["misread_controls"],
         serde_json::json!([
-            {"control": "flap", "variable": "yawflap", "constraint": "yawflap"},
-            {"control": "roll", "variable": null, "constraint": "Cl roll mom"},
+            {"control": "flap", "variable": "yawflap", "constraint": "yawflap", "splits_at": null},
+            {"control": "roll", "variable": null, "constraint": "Cl roll mom", "splits_at": null},
         ])
     );
     assert!(v.get("idle_controls").is_none());
@@ -82,4 +82,36 @@ fn a_command_says_why_it_stops() {
         .filter(|l| l.contains(" is read as "));
     let page = doc_blocks("docs/run-files.md", "text");
     assert_eq!(read_as.collect::<String>(), page[4]);
+}
+
+/// T3574: a name that splits its line, in the text and in JSON.
+#[test]
+fn a_name_that_splits_its_line() {
+    let dir = std::env::temp_dir().join(format!("volar-splits-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wing = workspace_root().join("tests/data/names-in-names/wing.avl");
+    let wing = std::fs::read_to_string(wing).unwrap();
+    for (name, at) in [("a:b", ":"), ("a=b", "="), ("a->b", "->")] {
+        let file = dir.join("one.avl");
+        std::fs::write(&file, wing.replace("yawflap ", &format!("{name} "))).unwrap();
+        let file = file.to_str().unwrap();
+        let (code, out, _) = volar(&["check", file]);
+        assert_eq!(code, Some(0));
+        let want = format!(
+            "{file}: note: control `{name}` can't be set in a run file: AVL 3.52 splits its line \
+             at the `{at}`; another name avoids it"
+        );
+        assert!(out.lines().any(|l| l == want), "{out}");
+        let (_, out, _) = volar(&["check", "--json", file]);
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        // `flap` has no `yawflap` before it now.
+        assert_eq!(
+            v["misread_controls"],
+            serde_json::json!([
+                {"control": name, "variable": null, "constraint": null, "splits_at": at},
+                {"control": "roll", "variable": null, "constraint": "Cl roll mom", "splits_at": null},
+            ])
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }

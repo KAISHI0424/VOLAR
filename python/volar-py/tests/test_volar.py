@@ -8896,8 +8896,8 @@ def test_check_names_the_controls_that_a_run_file_can_not_name(monkeypatch):
     monkeypatch.chdir(ROOT / "tests/data/names-in-names")
     got = volar.check("wing.avl")
     assert got["misread_controls"] == [
-        {"control": "flap", "variable": "yawflap", "constraint": "yawflap"},
-        {"control": "roll", "variable": None, "constraint": "Cl roll mom"},
+        {"control": "flap", "variable": "yawflap", "constraint": "yawflap", "splits_at": None},
+        {"control": "roll", "variable": None, "constraint": "Cl roll mom", "splits_at": None},
     ]
     assert [w["line"] for w in got["run"]["warnings"]] == [2, 10, 11]
     assert "misread_controls" not in volar.check(RUNS / "plane.avl")

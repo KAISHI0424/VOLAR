@@ -597,8 +597,9 @@ impl std::fmt::Display for IdleControl {
     }
 }
 
-/// A control that a `.run` file can't name (T3573): AVL looks a name up as a
-/// part of each of its names in turn, and finds this one's in an earlier one.
+/// A control that a `.run` file can't name: AVL looks a name up as a part of
+/// each of its names in turn, and finds this one's in an earlier one (T3573),
+/// or it splits the line inside the name (T3574).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MisreadControl {
     /// Its number, from 1 in AVL's order.
@@ -609,6 +610,9 @@ pub struct MisreadControl {
     pub variable: Option<String>,
     /// The constraint that AVL takes its value for, when not its own.
     pub constraint: Option<String>,
+    /// What in the name splits its line: `:` (a run case's header), `=` (a
+    /// value) or `->`. The two names above are `None` then.
+    pub splits_at: Option<&'static str>,
 }
 
 impl MisreadControl {
@@ -619,12 +623,21 @@ impl MisreadControl {
         let controls = file.control_names().into_iter().enumerate();
         controls
             .filter_map(|(n, name)| {
-                let (variable, constraint) = names.control_read_as(n);
-                (variable.is_some() || constraint.is_some()).then(|| Self {
+                // RUNGET looks for the three in this order, and a name has 12
+                // characters there.
+                let written: String = name.chars().take(12).collect();
+                let splits_at = [":", "=", "->"].into_iter().find(|s| written.contains(s));
+                let (variable, constraint) = match splits_at {
+                    Some(_) => (None, None),
+                    None => names.control_read_as(n),
+                };
+                let misread = splits_at.is_some() || variable.is_some() || constraint.is_some();
+                misread.then(|| Self {
                     number: n + 1,
                     name: name.to_owned(),
                     variable: variable.map(|iv| variable_name(file, iv)),
                     constraint: constraint.map(|ic| constraint_name(file, ic + 1)),
+                    splits_at,
                 })
             })
             .collect()
@@ -654,6 +667,13 @@ impl std::fmt::Display for MisreadControl {
                 format!("`{other}`, the first with `{own}` in its name")
             }
         };
+        if let Some(at) = self.splits_at {
+            return write!(
+                f,
+                "control `{name}` can't be set in a run file: AVL 3.52 splits its line at the \
+                 `{at}`; another name avoids it"
+            );
+        }
         match (&self.variable, &self.constraint) {
             (Some(v), _) => write!(
                 f,
@@ -1211,6 +1231,12 @@ pub fn missing_lines(file: &AvlFile, icon: &[usize]) -> Option<String> {
     for iv in (0..icon.len()).filter(|&iv| icon[iv] == 0) {
         let name = variable_name(file, iv);
         let own = misread.iter().find(|c| c.number + IVTOT == iv + 1);
+        if let Some(at) = own.and_then(|c| c.splits_at) {
+            renamed.push(format!(
+                "give control `{name}` another name, as AVL splits its line at the `{at}`"
+            ));
+            continue;
+        }
         match own.map(|c| (&c.variable, &c.constraint)) {
             Some((Some(other), _)) => renamed.push(format!(
                 "give control `{name}` another name, as AVL takes its line for that of `{other}`"

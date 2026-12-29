@@ -486,7 +486,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             }
             let misread = MisreadControl::of(file);
             if !misread.is_empty() {
-                let of = |c: &MisreadControl| json!({"control": c.name, "variable": c.variable, "constraint": c.constraint});
+                let of = |c: &MisreadControl| json!({"control": c.name, "variable": c.variable, "constraint": c.constraint, "splits_at": c.splits_at});
                 v["misread_controls"] = misread.iter().map(of).collect();
             }
             if let Some(n) = BothPlanes::of(file) {
