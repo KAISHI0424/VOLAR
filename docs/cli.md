@@ -170,6 +170,8 @@ Usage: `volar compare [OPTIONS] <FIRST> <SECOND>`
 | `--strips` |  |  | Print each strip's coefficients too, strips matched by their place on the surface; not for tables |
 | `--changed` |  |  | Leave out every line whose two numbers are the same as printed |
 | `--json` |  |  | Print the comparison as JSON, at full precision |
+| `-o`, `--output` | `<FILE>` |  | Write two tables' differences to this CSV file too: the inputs, then for every output of both the first's number minus the second's in each row; an existing file is refused unless --force |
+| `--force` |  |  | Replace an existing --output file |
 
 ## `volar solve`
 

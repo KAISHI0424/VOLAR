@@ -206,7 +206,11 @@ $ volar grid testdes.avl --vary alpha=0:8:5 --output untwisted.csv
 $ volar grid testdes.avl --vary alpha=0:8:5 --design Des2=3 --output twisted.csv
 $ volar compare twisted.csv untwisted.csv
 $ volar compare twisted.csv untwisted.csv --json
+$ volar compare twisted.csv untwisted.csv --output change.csv
 ```
+
+`change.csv` has every row: the same angles, and for each output the twisted
+wing's number minus the other's, for a plot or a spreadsheet.
 
 ## Hinge moments, loads and eigenvalues
 

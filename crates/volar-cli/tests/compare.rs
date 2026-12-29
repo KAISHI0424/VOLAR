@@ -25,13 +25,15 @@
 //!   largest change is the two columns' largest difference, in its row;
 //!   failed rows, outputs of one table only and rows without a number; the
 //!   whole text of two small tables; tables at other inputs are refused with
-//!   the first input that differs.
+//!   the first input that differs;
+//! - T3541: `--output` writes the table of their differences.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use assert_cmd::Command;
 use serde_json::{Value, json};
+use volar_aero::sweep::read_sweep_file_csv;
 use volar_testdata::runs_dir;
 
 fn volar(dir: &Path, args: &[&str]) -> Output {
@@ -886,6 +888,75 @@ Only in the second: Cm
         text.ends_with("\nFailed in both: rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more\n"),
         "{text}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3541: `--output` writes every row's differences, the first minus the
+/// second, bit for bit the subtraction of the files' numbers, in the first's
+/// columns, as a table that `volar sweep`'s readers take; the text and the JSON
+/// stay as they are, an existing file needs `--force`, and what can't be
+/// written or compared leaves no file.
+#[test]
+fn the_differences_as_a_table() {
+    let dir = folder("differences");
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "a.csv",
+        "alpha,flap,CL,CD,CYb,error\n0.1,0,0.3,0.01,NaN,\n2,0,0.7,0.02,1,\n4,0,,,,stalled, it says\n6,0,1,1,1,\n8,0,,,,no\n",
+    );
+    write(
+        "b.csv",
+        "flap,alpha,CD,CL,Cm,CYb,error\n0,0.1000000000001,0.01,0.1,1,2,\n0,2,0.0125,0.9,1,-2,\n0,4,0.03,0.9,1,3,\n0,6,,,,,no, trim\n0,8,,,,,other\n",
+    );
+    let plain = compared(&dir, &["a.csv", "b.csv"]);
+    assert_eq!(
+        compared(&dir, &["a.csv", "b.csv", "--output", "d.csv"]),
+        plain
+    );
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    let want = format!(
+        "alpha,flap,CL,CD,CYb,error\n0.1,0,{},0,NaN,\n2,0,{},{},3,\n4,0,,,,stalled, it says\n6,0,,,,b.csv: no, trim\n8,0,,,,no\n",
+        0.3 - 0.1,
+        0.7 - 0.9,
+        0.02 - 0.0125
+    );
+    assert_eq!(read("d.csv"), want);
+    // The programs that read such a table read this one.
+    let table = read_sweep_file_csv(&read("d.csv")).unwrap();
+    assert_eq!((table.parameters.len(), table.outputs.len()), (2, 3));
+    assert!(compared(&dir, &["d.csv", "d.csv", "--changed"]).contains("No number differs."));
+    // A file that is there stays without --force.
+    write("d.csv", "mine");
+    let output = ["a.csv", "b.csv", "--output", "d.csv"];
+    refused(&dir, &output, "d.csv exists; add --force to replace it");
+    assert_eq!(read("d.csv"), "mine");
+    let forced: Value = serde_json::from_str(&compared(
+        &dir,
+        &[&output[..], &["--force", "--json"]].concat(),
+    ))
+    .unwrap();
+    assert_eq!(forced["rows"], 5);
+    assert_eq!(read("d.csv"), want);
+    // No output in both, other inputs, and solves: no file.
+    write(
+        "c.csv",
+        "alpha,flap,Cm,error\n0.1,0,1,\n2,0,1,\n4,0,1,\n6,0,1,\n8,0,1,\n",
+    );
+    write("e.csv", "alpha,flap,CL,error\n0.1,0,1,\n");
+    solved(&dir, "vanilla", "1");
+    for (other, why) in [
+        ("c.csv", "the files have no output in both"),
+        ("e.csv", "the first file has 5 rows and the second 1"),
+    ] {
+        refused(&dir, &["a.csv", other, "--output", "n.csv"], why);
+    }
+    let solves = "--output is for two tables, and these are `volar solve --json` files";
+    refused(
+        &dir,
+        &["vanilla.json", "vanilla.json", "--output", "n.csv"],
+        solves,
+    );
+    assert!(!dir.join("n.csv").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

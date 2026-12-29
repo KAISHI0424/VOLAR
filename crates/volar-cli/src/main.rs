@@ -176,7 +176,12 @@ fn run(cli: Cli) -> ExitCode {
             strips,
             changed,
             json,
-        } => compare_cmd::run(&first, &second, case, strips, (changed, json)),
+            output,
+            force,
+        } => {
+            let output = output.as_deref().map(|o| (o, force));
+            compare_cmd::run(&first, &second, (case, strips), (changed, json), output)
+        }
         Command::Solve {
             // T1671: read through volar_cli::mass_file.
             mass: _,

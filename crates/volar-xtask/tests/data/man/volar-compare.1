@@ -4,7 +4,7 @@
 .SH NAME
 volar\-compare \- Compare the results of two `volar solve \-\-json` files, such as two versions of an airplane\*(Aqs: each number of both and its change; or two tables of `volar grid` or `volar sweep` at the same inputs: each output\*(Aqs largest change and its row
 .SH SYNOPSIS
-\fBvolar compare\fR [\fB\-\-case\fR] [\fB\-\-strips\fR] [\fB\-\-changed\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFIRST\fR> <\fISECOND\fR> 
+\fBvolar compare\fR [\fB\-\-case\fR] [\fB\-\-strips\fR] [\fB\-\-changed\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFIRST\fR> <\fISECOND\fR> 
 .SH DESCRIPTION
 Compare the results of two `volar solve \-\-json` files, such as two versions of an airplane\*(Aqs: each number of both and its change; or two tables of `volar grid` or `volar sweep` at the same inputs: each output\*(Aqs largest change and its row
 .SH OPTIONS
@@ -20,6 +20,12 @@ Leave out every line whose two numbers are the same as printed
 .TP
 \fB\-\-json\fR
 Print the comparison as JSON, at full precision
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
+Write two tables\*(Aq differences to this CSV file too: the inputs, then for every output of both the first\*(Aqs number minus the second\*(Aqs in each row; an existing file is refused unless \-\-force
+.TP
+\fB\-\-force\fR
+Replace an existing \-\-output file
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

@@ -367,6 +367,14 @@ pub enum Command {
         /// Print the comparison as JSON, at full precision
         #[arg(long)]
         json: bool,
+        /// Write two tables' differences to this CSV file too: the inputs,
+        /// then for every output of both the first's number minus the second's
+        /// in each row; an existing file is refused unless --force
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
     },
     /// Run one run case of a configuration (.avl, with the .run file beside
     /// it) and print AVL's total forces (the FT listing)
