@@ -11,6 +11,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { assertCopied, assertPictureOf } from "./png";
+import { removeFolder } from "./folders";
 import type { SweepReport } from "../panels/sweep";
 
 const TEXT = `# a sweep (this comment stays)
@@ -226,7 +227,7 @@ suite("sweep editor", () => {
     await again;
     assert.strictEqual(doc.getText(), `${text}lag_pairs = ["Wing:Stab", "Wing:Fin"]\n`);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
   test("T1742: a CSV save target sets [output] csv to its relative name", async () => {
     const a = await api();
@@ -1174,6 +1175,6 @@ suite("sweep editor", () => {
     assert.deepStrictEqual(files[2], ["r.sweep.toml", 1]);
     assert.ok(await vscode.workspace.applyEdit(edit));
     assert.strictEqual(doc.lineAt(4).text, 'path = "yaw_flap"');
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 });

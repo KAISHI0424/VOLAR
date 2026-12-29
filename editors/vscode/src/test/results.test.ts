@@ -11,6 +11,7 @@ import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { assertCopied, assertPictureOf } from "./png";
 import { solved } from "./bundled";
+import { removeFolder } from "./folders";
 import { AUTORUN_DELAY_MS } from "../commands/autorun";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
@@ -1584,7 +1585,7 @@ suite("results panel", () => {
       await config().update("sectionPolars", undefined, vscode.ConfigurationTarget.Global);
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       // Windows may still hold a file of the folder for a moment: retry.
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await removeFolder(dir);
     }
   });
   // T3179: with volar.forceOptions a run takes AVL's force options, and the
@@ -1746,7 +1747,7 @@ suite("results panel", () => {
     assert.ok(results);
     const answer = await vscode.commands.executeCommand<RunAnswer | null>(COMMANDS.runCase, file("v1.avl"), 1);
     if (!solved(answer)) {
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await removeFolder(dir);
       this.skip();
     }
     const compared = (what: string, ok: (r: ResultsReport) => boolean) =>
@@ -1788,7 +1789,7 @@ suite("results panel", () => {
     assert.strictEqual(results.clearDifferences(), true);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     // Windows may still hold a file of the folder for a moment: retry.
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T3376: every run case of two versions of an airplane at once.
@@ -1829,7 +1830,7 @@ suite("results panel", () => {
       });
     const summary = await vscode.commands.executeCommand<string | undefined>(COMMANDS.runAllCases, uriOf("v1.avl"));
     if (results.current?.tables[0]?.rows.some((r) => r[1].startsWith("failed")) !== false) {
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await removeFolder(dir);
       this.skip();
     }
     assert.match(summary ?? "", /2/);
@@ -1879,7 +1880,7 @@ suite("results panel", () => {
     assert.strictEqual(results.clearDifferences(), false);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     // Windows may still hold a file of the folder for a moment: retry.
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2961: a version without a .run file flies the shown file's run case, so
@@ -1902,7 +1903,7 @@ suite("results panel", () => {
     assert.ok(results);
     const answer = await vscode.commands.executeCommand<RunAnswer | null>(COMMANDS.runCase, uri, 1);
     if (!solved(answer)) {
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await removeFolder(dir);
       this.skip();
     }
     const compared = () =>
@@ -1927,6 +1928,6 @@ suite("results panel", () => {
     assert.strictEqual(results.clearDifferences(), true);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     // Windows may still hold a file of the folder for a moment: retry.
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 });

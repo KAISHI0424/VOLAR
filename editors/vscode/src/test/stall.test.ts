@@ -12,6 +12,7 @@ import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import type { StallDrawn } from "../panels/stall";
 import { assertPictureOf } from "./png";
+import { removeFolder } from "./folders";
 
 function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -47,7 +48,7 @@ suite("Stall curve panel", () => {
   });
   teardown(async () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   test("T3009: test.avl's curve, other angles, limits, a hover and the saved file", async () => {

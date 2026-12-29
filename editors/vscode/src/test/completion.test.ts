@@ -6,6 +6,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { removeFolder } from "./folders";
 
 suite("completion", () => {
   teardown(async () => {
@@ -62,7 +63,7 @@ suite("completion", () => {
     }
     assert.ok(alpha, "alpha was not offered");
     assert.strictEqual(alpha.detail, "the angle of attack, in degrees");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2317: a sweep file's model name offers the .avl files beside it (T2302).
@@ -92,7 +93,7 @@ suite("completion", () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.deepStrictEqual(labels, ["a.avl", "b.avl"]);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2612: an accepted path takes the place of the whole value, spaces and
@@ -123,7 +124,7 @@ suite("completion", () => {
     }
     const text = doc.getText().replace(/\r\n/g, "\n");
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
     return text;
   };
 
@@ -167,6 +168,6 @@ suite("completion", () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.deepStrictEqual(names, ["[sweep]", "alpha", "[output]"]);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 });

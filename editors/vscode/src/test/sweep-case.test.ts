@@ -7,6 +7,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { removeFolder } from "./folders";
 
 suite("sweep run case error", () => {
   test("case 9 of bd.run (7 cases) is marked on its line", async () => {
@@ -35,6 +36,6 @@ suite("sweep run case error", () => {
     assert.strictEqual(found.range.start.line, 2);
     assert.strictEqual(found.severity, vscode.DiagnosticSeverity.Error);
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 });

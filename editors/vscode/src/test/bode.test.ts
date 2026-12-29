@@ -12,6 +12,7 @@ import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import type { BodeDrawn } from "../panels/bode";
 import { assertPictureOf } from "./png";
+import { removeFolder } from "./folders";
 
 function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -40,7 +41,7 @@ suite("Frequency response panel", () => {
   });
   teardown(async () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   test("T3350, T3351: bd.avl's response to a control and a gust, its states, a hover and the saved files", async () => {

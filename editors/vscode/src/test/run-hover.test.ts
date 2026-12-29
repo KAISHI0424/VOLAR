@@ -9,6 +9,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { removeFolder } from "./folders";
 
 // A hover's text as plain words: VS Code shows a plain-text hover as
 // escaped Markdown (spaces as &nbsp;, some marks after a backslash).
@@ -230,7 +231,7 @@ suite(".run file hovers", () => {
         .filter((l) => l.startsWith("yaw_flap ")).length,
       3,
     );
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2480: Find All References from bd.run's rudder line (T2479).
@@ -349,7 +350,7 @@ suite(".run file hovers", () => {
     assert.ok(await vscode.workspace.applyEdit(edit));
     assert.strictEqual(doc.lineAt(row).text.trimEnd(), " Run case  1:  cruise");
     assert.strictEqual(doc.lineAt(row).text.length, before);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2493: the copy-case action on a copy of bd.run (T2491).
@@ -392,7 +393,7 @@ suite(".run file hovers", () => {
       .filter((l) => l.trimStart().startsWith("Run case"));
     assert.strictEqual(headers.length, 8);
     assert.ok(headers[7].startsWith(" Run case  8:  0 deg. bank"), headers[7]);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2496: the remove-case action on a copy of bd.run (T2494).
@@ -439,7 +440,7 @@ suite(".run file hovers", () => {
     );
     // The old case 4 is now case 3, with its own title.
     assert.strictEqual(headers[2], fourth.replace("Run case  4:", "Run case  3:"));
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2498: the move-case action on a copy of bd.run (T2497).
@@ -485,7 +486,7 @@ suite(".run file hovers", () => {
     assert.ok(await vscode.workspace.applyEdit(move.edit));
     const after = titles();
     assert.deepStrictEqual(after, [before[0], before[2], before[1], ...before.slice(3)]);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2501: the reset-constraint action on a copy of bd.run (T2499).
@@ -526,7 +527,7 @@ suite(".run file hovers", () => {
     const after = doc.lineAt(row).text;
     assert.deepStrictEqual(after.trim().split(/\s+/), ["alpha", "->", "alpha", "=", "0.00000"]);
     assert.strictEqual(after.indexOf("="), before.indexOf("="));
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2506: the parameter reset action on a copy of bd.run (T2504).
@@ -565,7 +566,7 @@ suite(".run file hovers", () => {
     assert.ok(reset.edit);
     assert.ok(await vscode.workspace.applyEdit(reset.edit));
     assert.strictEqual(doc.lineAt(row).text, before.replace("2.68832", "0.00000"));
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2510: the missing-unit quick fix on a copy of bd.run (T2509).
@@ -603,7 +604,7 @@ suite(".run file hovers", () => {
     assert.ok(fix.edit);
     assert.ok(await vscode.workspace.applyEdit(fix.edit));
     assert.strictEqual(doc.lineAt(row).text, " X_cg      =   3.40000     Lunit".padEnd(59));
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2515: "Write all missing units" on a copy of bd.run (T2511).
@@ -646,7 +647,7 @@ suite(".run file hovers", () => {
     for (const l of cg) {
       assert.strictEqual(l.slice(27).trimEnd(), "Lunit", l);
     }
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2527: the parameter hover's SI value on plane.run (T2525).
@@ -738,7 +739,7 @@ suite(".run file hovers", () => {
     assert.ok(fix.edit);
     assert.ok(await vscode.workspace.applyEdit(fix.edit));
     assert.ok(doc.lineAt(row).text.startsWith(" density   =   1.22500     kg/m^3"), doc.lineAt(row).text);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2546: supergee.run's X_cg names m where AVL writes Lunit (T2544).
@@ -812,7 +813,7 @@ suite(".run file hovers", () => {
     assert.ok(doc.getText().includes(" X_cg      =           3.4 Lunit"));
     assert.deepStrictEqual(await marks(0), []);
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2550: vanilla.run holds NUL bytes where AVL writes the unit (T2548).
@@ -872,7 +873,7 @@ suite(".run file hovers", () => {
     }
     assert.deepStrictEqual(got, []);
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   // T2507: AVL's starting values, by the setting.

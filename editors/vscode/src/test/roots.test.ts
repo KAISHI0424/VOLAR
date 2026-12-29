@@ -11,6 +11,7 @@ import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { layout } from "./layout";
 import { assertCopied, assertPictureOf } from "./png";
+import { removeFolder } from "./folders";
 import { MODES_TABLE } from "../panels/results-tables";
 import type { RootsDrawn, RootsPanel } from "../panels/roots";
 
@@ -31,7 +32,7 @@ function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = (
 }
 
 /** The eigenvalue file that the program beside the server writes itself with `args`. */
-function ownFile(serverPath: string | undefined, args: string[]): Buffer {
+async function ownFile(serverPath: string | undefined, args: string[]): Promise<Buffer> {
   const volar = path.join(path.dirname(serverPath ?? ""), `volar${process.platform === "win32" ? ".exe" : ""}`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-eig-"));
   try {
@@ -39,7 +40,7 @@ function ownFile(serverPath: string | undefined, args: string[]): Buffer {
     execFileSync(volar, [...args, "--quiet", "--eig", file]);
     return fs.readFileSync(file);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   }
 }
 
@@ -203,7 +204,7 @@ suite("Root locus panel", () => {
     assert.strictEqual((await every).said, "VOLAR: wrote bd-cases.eig, with the modes of 7 run cases.");
     const seven = Buffer.from(await vscode.workspace.fs.readFile(cases));
     await vscode.workspace.fs.delete(cases);
-    assert.deepStrictEqual(seven, ownFile(serverPath, ["modes", uri.fsPath, "--case=all"]));
+    assert.deepStrictEqual(seven, await ownFile(serverPath, ["modes", uri.fsPath, "--case=all"]));
 
     // The first case over its speed, from half to one and a half times its own.
     let curves = drawn("the speed's curves", (d) => d.curves > 0);
@@ -272,7 +273,7 @@ suite("Root locus panel", () => {
     );
     const speeds = Buffer.from(await vscode.workspace.fs.readFile(many));
     await vscode.workspace.fs.delete(many);
-    assert.deepStrictEqual(speeds, ownFile(serverPath, ["locus", uri.fsPath, "--speed=3:8:26"]));
+    assert.deepStrictEqual(speeds, await ownFile(serverPath, ["locus", uri.fsPath, "--speed=3:8:26"]));
 
     // Another case and range; a refused one says why and draws no curve.
     curves = drawn("case 3's curves", (d) => d.dots > 0 && d.sweep.case === "3" && d.title.includes("case 3,"));
@@ -318,7 +319,14 @@ suite("Root locus panel", () => {
     await vscode.workspace.fs.delete(eig);
     assert.deepStrictEqual(
       own,
-      ownFile(serverPath, ["locus", uri.fsPath, "--case=3", "--loop=q=-0.1:0:3", "--control=elevator", "--degrees"]),
+      await ownFile(serverPath, [
+        "locus",
+        uri.fsPath,
+        "--case=3",
+        "--loop=q=-0.1:0:3",
+        "--control=elevator",
+        "--degrees",
+      ]),
     );
     // T3347: a washout filter in the loop has a mode of its own, and none with the box emptied.
     curves = drawn("the filter", (d) => d.filter > 0 && d.title.includes("(washout 0.5 s)"));
@@ -468,7 +476,7 @@ suite("Root locus panel", () => {
       const written = next(roots.onDidSaveEigenvalues, "the eigenvalue file");
       roots.saveEigenvalueFile(vscode.Uri.file(file));
       await written;
-      return [fs.readFileSync(file), ownFile(serverPath, ["locus", uri.fsPath, "--speed=20:40:3", ...args])];
+      return [fs.readFileSync(file), await ownFile(serverPath, ["locus", uri.fsPath, "--speed=20:40:3", ...args])];
     };
     const config = vscode.workspace.getConfiguration("volar");
     try {
@@ -508,7 +516,7 @@ suite("Root locus panel", () => {
     } finally {
       await config.update("sectionPolars", undefined, vscode.ConfigurationTarget.Global);
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await removeFolder(dir);
     }
   });
 
