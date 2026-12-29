@@ -128,8 +128,9 @@ fn the_states_of_a_geometry_share_its_setups() {
         .is_empty()
     );
 
-    // How often the matrix is worked out whole. Before, each point had a
-    // setup of its own: 1 for the points and 8 for their sensitivities.
+    // How often the matrix is worked out whole. Before T1611 each point had a
+    // setup of its own: 1 for the points and 8 for their sensitivities. Since
+    // T3602 the sensitivities start from the points' setup, also of one path.
     let count = |parameters: &str, paths: &str| {
         let text = format!(
             "[sweep]\nmodel = \"plane.avl\"\nsampling = \"factorial\"\n{parameters}\
@@ -145,11 +146,10 @@ fn the_states_of_a_geometry_share_its_setups() {
     let machs = "[[parameter]]\npath = \"Mach\"\nvalues = [0.1, 0.3]\n";
     let chords = "[[parameter]]\npath = \"WING.section2.chord\"\nvalues = [0.6, 0.7]\n";
     let two = "\"WING.section2.ainc\", \"STAB.angle\"";
-    assert_eq!(count(alphas, two), (2, 8));
-    assert_eq!(count(&format!("{machs}{alphas}"), two), (4, 16));
-    assert_eq!(count(&format!("{chords}{alphas}"), two), (4, 16));
-    // One path has two setups of its own, and no third to move them from.
-    assert_eq!(count(alphas, "\"STAB.angle\""), (3, 8));
+    assert_eq!(count(alphas, two), (1, 8));
+    assert_eq!(count(&format!("{machs}{alphas}"), two), (2, 16));
+    assert_eq!(count(&format!("{chords}{alphas}"), two), (2, 16));
+    assert_eq!(count(alphas, "\"STAB.angle\""), (1, 8));
     trimmed_states_share_them_too(&dir);
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -241,22 +241,21 @@ fn trimmed_states_share_them_too(dir: &std::path::Path) {
     };
     let two = "\"WING.section2.ainc\", \"STAB.angle\"";
     let lifts: Vec<f64> = (0..8).map(|k| 0.2 + 0.1 * f64::from(k)).collect();
-    // Two for the points (the mesh and the doubled one), and for the
-    // sensitivities of a batch of rows the model's, or one path's two sides.
-    for (paths, more, batch) in [
-        (two, "", 1),
-        (two, "sensitivity_tol = 1e-6\n", 1),
-        ("\"STAB.angle\"", "", 2),
+    // Two for the points (the mesh and the doubled one), and none for their
+    // sensitivities, which start from the points' setup (T3602).
+    for (paths, more) in [
+        (two, ""),
+        (two, "sensitivity_tol = 1e-6\n"),
+        ("\"STAB.angle\"", ""),
     ] {
         let (n, rows) = sweep(&lifts, paths, more);
         assert_eq!(rows.len(), 8);
         for (row, &cl) in rows.iter().zip(&lifts) {
             let (n, alone) = sweep(&[cl], paths, more);
             assert_eq!(*row, alone[0]);
-            assert_eq!(n, 2 + batch, "{paths} {more}");
+            assert_eq!(n, 2, "{paths} {more}");
         }
-        // Before, 2 + 8 * batch.
-        let batches = rows.len().div_ceil(4 * rayon::current_num_threads());
-        assert_eq!(n, 2 + batch * batches, "{paths} {more}");
+        // Before T3601, 10, and 18 for the one path.
+        assert_eq!(n, 2, "{paths} {more}");
     }
 }

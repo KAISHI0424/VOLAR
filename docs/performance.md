@@ -117,7 +117,8 @@ What the table shows:
   after, with `--fast` 4.1 and 1.0, with `sensitivity_tol = 1e-4` 8.3 and 1.7.
   Points that trim do so too (T3601): 8 lift coefficients of b737 with three
   paths, each side trimmed again, 10.6 s before and 4.0 s after, with
-  `--fast` 6.5 and 1.9 (both ways beside other work on the machine).
+  `--fast` 6.5 and 1.9 (both ways beside other work on the machine). They
+  start from the setup that solved the points (T3602), a tenth faster again.
 - **An exact state** (T3040, 2026-12-25): `velsum` sums the velocities of the
   state's circulation and its slopes (seven and one per control and design
   variable) eight at a time too, in AVL's order: 45 ms before and 15 ms

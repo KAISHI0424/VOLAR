@@ -113,7 +113,7 @@ pub(crate) struct Meshing<'a> {
 
 impl<'a> Meshing<'a> {
     /// As AVL does, within its limits.
-    fn new(dir: &'a std::path::Path, latin1: bool) -> Self {
+    pub(crate) fn new(dir: &'a std::path::Path, latin1: bool) -> Self {
         Self {
             dir,
             latin1,
@@ -133,9 +133,9 @@ impl<'a> Meshing<'a> {
 
 /// The unedited model's mesh and setup, which the edited ones take what
 /// they leave unchanged from (T3039).
-struct Near {
-    mesh: Mesh,
-    setup: Prepared,
+struct Near<'a> {
+    mesh: &'a Mesh,
+    setup: &'a Prepared,
     /// `Some` with the fast setups (T3386): the unedited matrix's factors
     /// without the vortices that a path moves, the last used first.
     borders: Option<Mutex<VecDeque<Arc<BorderedLu>>>>,
@@ -146,28 +146,51 @@ struct Near {
 /// airplane's cost as much as the changes.
 type Work = Option<(Mesh, Prepared)>;
 
-impl Near {
-    /// `file`'s setup at the Mach number and reference point of the state
-    /// to solve, for `paths` paths: `None` for one path without `fast`,
-    /// whose two solves would not pay for it, or when `file` can't be
-    /// meshed or set up.
+/// Setups of the unedited model that the caller has already, each with its
+/// mesh (T3602).
+pub(crate) type Lent<'a> = &'a [(&'a Mesh, &'a Prepared)];
+
+/// `file`'s mesh and setup at the Mach number and reference point of the
+/// states to solve, for `paths` paths, when `lent` holds none: `None` for one
+/// path without `fast`, whose two solves would not pay for it, or when `file`
+/// can't be meshed or set up.
+fn own_setup(
+    file: &volar_io::avl::AvlFile,
+    meshing: Meshing<'_>,
+    (mach, xyz_ref): (f64, [f64; 3]),
+    paths: usize,
+    fast: bool,
+) -> Option<(Mesh, Prepared)> {
+    if paths == 0 || (paths == 1 && !fast) {
+        return None;
+    }
+    let mesh = meshing.mesh(file).ok()?;
+    let setup = Prepared::new(file, &mesh, mach, xyz_ref, xyz_ref).ok()?;
+    Some((mesh, setup))
+}
+
+impl<'a> Near<'a> {
+    /// From the setup in `lent` for this Mach number and reference point, or
+    /// from `own`, which [`own_setup`] fills when there is none.
     fn new(
-        file: &volar_io::avl::AvlFile,
-        meshing: Meshing<'_>,
-        (mach, xyz_ref): (f64, [f64; 3]),
+        lent: Lent<'a>,
+        own: &'a mut Option<(Mesh, Prepared)>,
+        (file, meshing): (&volar_io::avl::AvlFile, Meshing<'_>),
+        flight: (f64, [f64; 3]),
         paths: usize,
         fast: bool,
     ) -> Option<Self> {
-        if paths == 0 || (paths == 1 && !fast) {
-            return None;
-        }
-        let mesh = meshing.mesh(file).ok()?;
-        let setup = Prepared::new(file, &mesh, mach, xyz_ref, xyz_ref).ok()?;
-        let borders = fast.then(Mutex::default);
+        let (mesh, setup) = match lent.iter().find(|(_, s)| s.is_at(flight.0, flight.1)) {
+            Some(&hit) => hit,
+            None => {
+                *own = own_setup(file, meshing, flight, paths, fast);
+                own.as_ref().map(|(m, s)| (m, s))?
+            }
+        };
         Some(Self {
             mesh,
             setup,
-            borders,
+            borders: fast.then(Mutex::default),
         })
     }
 
@@ -183,9 +206,9 @@ impl Near {
         let border = self.border(mesh, last.as_ref().map(|(old, _)| old));
         match (border, last) {
             (Some(b), Some((old, s))) => s.into_moved_fast(&b, &old, file, mesh),
-            (Some(b), None) => self.setup.with_moved_fast(&b, &self.mesh, file, mesh),
+            (Some(b), None) => self.setup.with_moved_fast(&b, self.mesh, file, mesh),
             (None, Some((old, s))) => s.into_moved(&old, file, mesh),
-            (None, None) => self.setup.with_moved(&self.mesh, file, mesh),
+            (None, None) => self.setup.with_moved(self.mesh, file, mesh),
         }
     }
 
@@ -197,9 +220,9 @@ impl Near {
     /// factors its own matrix for no more time.
     fn border(&self, mesh: &Mesh, last: Option<&Mesh>) -> Option<Arc<BorderedLu>> {
         let borders = self.borders.as_ref()?;
-        let mut moved = crate::aic::changed_vortices(&self.mesh, mesh)?;
+        let mut moved = crate::aic::changed_vortices(self.mesh, mesh)?;
         if let Some(last) = last {
-            moved.extend(crate::aic::changed_vortices(&self.mesh, last)?);
+            moved.extend(crate::aic::changed_vortices(self.mesh, last)?);
             moved.sort_unstable();
             moved.dedup();
         }
@@ -235,7 +258,7 @@ impl Near {
 /// (T1611).
 #[allow(clippy::too_many_arguments)]
 fn outputs_near(
-    near: Option<&Near>,
+    near: Option<&Near<'_>>,
     work: &mut Work,
     file: &volar_io::avl::AvlFile,
     meshing: Meshing<'_>,
@@ -279,7 +302,7 @@ fn outputs_near(
 
 /// One path's central differences of any outputs: [`Sensitivity`] and
 /// [`Estimated`] for as many columns as the evaluation gives.
-struct Differences {
+pub(crate) struct Differences {
     path: String,
     value: f64,
     step: f64,
@@ -353,7 +376,7 @@ pub const PATH_ALONE_MIN: usize = 4000;
 
 /// How many of `paths` paths a thread takes at least: all of them from
 /// [`PATH_ALONE_MIN`] vortices on, else one.
-fn per_thread(near: Option<&Near>, paths: usize) -> usize {
+fn per_thread(near: Option<&Near<'_>>, paths: usize) -> usize {
     match near {
         Some(n) if n.mesh.vortices.len() >= PATH_ALONE_MIN => paths,
         _ => 1,
@@ -615,14 +638,16 @@ pub fn sensitivities_at(
     fast: bool,
 ) -> Result<Vec<Vec<Sensitivity>>, String> {
     let meshing = Meshing::new(model_dir, latin1);
-    at_states(file, meshing, bases, deldes, paths, None, axes, fast)
+    at_states(file, meshing, &[], bases, deldes, paths, None, axes, fast)
 }
 
-/// [`sensitivities_at`], or with `tol` [`estimated_sensitivities_at`].
+/// [`sensitivities_at`], or with `tol` [`estimated_sensitivities_at`], from
+/// the setups `lent` where one serves.
 #[allow(clippy::too_many_arguments)]
-fn at_states<T: From<Differences>>(
+pub(crate) fn at_states<T: From<Differences>>(
     file: &volar_io::avl::AvlFile,
     meshing: Meshing<'_>,
+    lent: Lent<'_>,
     bases: &[CaseValues],
     deldes: &[f64],
     paths: &[(String, Option<f64>)],
@@ -633,7 +658,8 @@ fn at_states<T: From<Differences>>(
     let mut out: Vec<Vec<T>> = bases.iter().map(|_| Vec::new()).collect();
     let flights: Vec<_> = bases.iter().map(|b| (b.mach, b.xyz_ref)).collect();
     for set in alike(&flights) {
-        let near = Near::new(file, meshing, flights[set[0]], paths.len(), fast);
+        let (mut own, model) = (None, (file, meshing));
+        let near = Near::new(lent, &mut own, model, flights[set[0]], paths.len(), fast);
         let per_thread = per_thread(near.as_ref(), paths.len());
         let eval = |f: &volar_io::avl::AvlFile, work: &mut Work, states: &[usize]| {
             let moved: Vec<CaseValues> = (states.iter())
@@ -715,7 +741,17 @@ pub(crate) fn estimated_with(
     fast: bool,
 ) -> Result<Vec<Estimated>, String> {
     let one = std::slice::from_ref(base);
-    let mut at = at_states(file, meshing, one, deldes, paths, Some(tol), axes, fast)?;
+    let mut at = at_states(
+        file,
+        meshing,
+        &[],
+        one,
+        deldes,
+        paths,
+        Some(tol),
+        axes,
+        fast,
+    )?;
     Ok(at.pop().expect("one state"))
 }
 
@@ -738,7 +774,8 @@ pub fn estimated_sensitivities_at(
     fast: bool,
 ) -> Result<Vec<Vec<Estimated>>, String> {
     let meshing = Meshing::new(model_dir, latin1);
-    at_states(file, meshing, bases, deldes, paths, Some(tol), axes, fast)
+    let tol = Some(tol);
+    at_states(file, meshing, &[], bases, deldes, paths, tol, axes, fast)
 }
 
 impl From<Differences> for Estimated {
@@ -819,7 +856,7 @@ pub fn trimmed_outputs(
 }
 
 /// A state to trim: its constraints and its design changes.
-type ToTrim<'a> = (RunConstraints, &'a [f64]);
+pub(crate) type ToTrim<'a> = (RunConstraints, &'a [f64]);
 
 /// [`trimmed_outputs`] of each of the states `bases`, which have the same Mach
 /// number and reference point, on one setup of the file (T3601): `near`'s when
@@ -827,7 +864,7 @@ type ToTrim<'a> = (RunConstraints, &'a [f64]);
 /// [`crate::exec::exec_fast_with_setup`] does.
 #[allow(clippy::too_many_arguments)]
 fn trimmed_outputs_near(
-    near: Option<&Near>,
+    near: Option<&Near<'_>>,
     work: &mut Work,
     file: &volar_io::avl::AvlFile,
     meshing: Meshing<'_>,
@@ -951,7 +988,7 @@ pub fn trimmed_sensitivities_at(
 ) -> Result<Vec<Vec<TrimmedSensitivity>>, String> {
     let meshing = Meshing::new(model_dir, latin1);
     let states: Vec<ToTrim<'_>> = (states.iter()).map(|(b, d)| (b.clone(), &d[..])).collect();
-    trimmed_at(file, meshing, &states, paths, tol, axes, fast)
+    trimmed_at(file, meshing, &[], &states, paths, tol, axes, fast)
 }
 
 /// [`trimmed_sensitivities`], meshed as `meshing` says.
@@ -967,14 +1004,17 @@ pub(crate) fn trimmed_with(
     fast: bool,
 ) -> Result<Vec<TrimmedSensitivity>, String> {
     let one = [(base.clone(), deldes)];
-    let mut at = trimmed_at(file, meshing, &one, paths, tol, axes, fast)?;
+    let mut at = trimmed_at(file, meshing, &[], &one, paths, tol, axes, fast)?;
     Ok(at.pop().expect("one state"))
 }
 
-/// [`trimmed_sensitivities_at`], meshed as `meshing` says.
-fn trimmed_at(
+/// [`trimmed_sensitivities_at`], meshed as `meshing` says, from the setups
+/// `lent` where one serves.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn trimmed_at(
     file: &volar_io::avl::AvlFile,
     meshing: Meshing<'_>,
+    lent: Lent<'_>,
     states: &[ToTrim<'_>],
     paths: &[(String, Option<f64>)],
     tol: Option<f64>,
@@ -984,7 +1024,8 @@ fn trimmed_at(
     let mut out: Vec<Vec<TrimmedSensitivity>> = states.iter().map(|_| Vec::new()).collect();
     let flights: Vec<_> = states.iter().map(|(b, _)| (b.mach, b.xyz_ref)).collect();
     for set in alike(&flights) {
-        let near = Near::new(file, meshing, flights[set[0]], paths.len(), fast);
+        let (mut own, model) = (None, (file, meshing));
+        let near = Near::new(lent, &mut own, model, flights[set[0]], paths.len(), fast);
         let per_thread = per_thread(near.as_ref(), paths.len());
         let eval = |f: &volar_io::avl::AvlFile, work: &mut Work, some: &[usize]| {
             let moved: Vec<ToTrim<'_>> = (some.iter())
