@@ -61,7 +61,7 @@ Also print each strip\*(Aqs critical Mach number from Korn\*(Aqs equation (its c
 Also print which strips stall (VOLAR\*(Aqs own): each strip\*(Aqs lift by decambering onto its section polar, its effective angle, its section\*(Aqs stall angle and the margin left; the other listings stay the lattice\*(Aqs (see docs/decambering.md); with \-\-json, each case\*(Aqs `decambered`
 .TP
 \fB\-\-convergence\fR
-Also print how far CL and CDind are from their values on an endlessly fine mesh, estimated (Richardson) by solving each case\*(Aqs state once more with twice the vortices along the chord and the span (VOLAR\*(Aqs own; a setup of four times the vortices); with \-\-json, each case\*(Aqs `convergence`
+Also print how far CL and CDind are from their values on an endlessly fine mesh, estimated (Richardson) by solving each case\*(Aqs state once more with twice the vortices along the chord and the span (VOLAR\*(Aqs own; a setup of four times the vortices); with \-\-json, each case\*(Aqs `convergence`; with \-\-polars, that mesh\*(Aqs strips take the polars too
 .TP
 \fB\-\-whole\-angles\fR
 Also print each case\*(Aqs totals with its controls (and design variables) turned by their whole angles, beside AVL\*(Aqs, which takes each deflection as a straight\-line change (VOLAR\*(Aqs own; the state is held, so a trimmed case shows what is left of its moments, and `volar trim \-\-whole\-angles` trims it again; see docs/trim.md); with \-\-json, each case\*(Aqs `whole_angles`

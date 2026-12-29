@@ -806,18 +806,6 @@ fn polars_keys() {
             "line 9: `kappa` can't go with `wave_drag`, whose factor `past_mcr` takes",
         ),
         (
-            "columns = ['CD',\n'CL_mesh_error']",
-            "line 10: column `CL_mesh_error` can't go with [sweep] `polars`",
-        ),
-        (
-            "columns = ['CDind_mesh_error']",
-            "line 9: column `CDind_mesh_error` can't go with [sweep] `polars`",
-        ),
-        (
-            "columns = ['CD']\nsensitivities = ['Sref']",
-            "line 10: `sensitivities` can't go with [sweep] `polars`",
-        ),
-        (
             "columns = ['CD']\napproximate = true",
             "line 10: `approximate = true` can't go with [sweep] `polars`",
         ),
@@ -829,6 +817,11 @@ fn polars_keys() {
         assert_eq!(refused(with, output), want);
         assert!(parse_sweep(&text("", output)).is_ok(), "{output}");
     }
+    // T3413, T3414: sensitivities and mesh errors go with them.
+    let output = "columns = ['CD', 'CL_mesh_error', 'CDind_mesh_error']\nsensitivities = ['Sref']";
+    let f = parse_sweep(&text(with, output)).unwrap();
+    assert_eq!(f.columns.len(), 3);
+    assert_eq!(f.sensitivities, ["Sref"]);
     // Off, they are what the polars take anyway; `kappa` is without the
     // wave drag's.
     let off = "approximate = false\nrate_terms = false\nkappa = 0.95";

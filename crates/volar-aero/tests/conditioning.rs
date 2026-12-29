@@ -141,7 +141,7 @@ fn the_table_holds_every_dumped_sample() {
     let lines = table();
     assert_eq!(lines.len(), 48);
     assert_eq!(now.len(), 48);
-    assert!(lines.is_sorted_by(|a, b| a.numbers[0] >= b.numbers[0]));
+    assert!(lines.is_sorted_by(|a, b| in_order(a, b).is_lt()));
     for m in now {
         let line = lines.iter().find(|l| l.sample == m.sample).unwrap();
         assert_eq!(line.vortices, m.vortices, "{}", m.sample);
@@ -190,6 +190,13 @@ fn the_steepest_velocity_and_not_the_condition_bounds_the_movement() {
     assert_eq!(conditioned, ["d81t", "hers-gp10", "gap"]);
 }
 
+/// The table's order: the worst conditioned first, by the two digits printed,
+/// and two alike by name.
+fn in_order(a: &Line, b: &Line) -> std::cmp::Ordering {
+    let printed = |l: &Line| format!("{:.1e}", l.numbers[0]).parse::<f64>().unwrap();
+    (printed(b).total_cmp(&printed(a))).then_with(|| a.sample.cmp(&b.sample))
+}
+
 /// Writes the columns that this math library gives.
 fn write(now: &[Measured]) {
     let old = table();
@@ -210,7 +217,9 @@ fn write(now: &[Measured]) {
             }
         })
         .collect();
-    lines.sort_by(|a, b| b.numbers[0].total_cmp(&a.numbers[0]));
+    // By the number as printed, then by name (T3619): the digits left out
+    // depend on the processor.
+    lines.sort_by(in_order);
     let rows: String = (lines.iter())
         .map(|l| {
             let [c, s, a, b, v] = l.numbers;

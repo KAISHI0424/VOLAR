@@ -149,6 +149,26 @@ pub fn check_solved(
     Doubled::new(file, (dir, latin1), point.mach, point.xyz_ref)?.check(point, deldes, totals)
 }
 
+/// [`check_solved`] of a state solved with section polars (T3616): the mesh at
+/// twice the counts is solved with them too, each of its strips with the polar
+/// of its own place, chord and sweep, as a sweep's mesh error columns are.
+///
+/// # Errors
+/// As [`check`], and [`ConvergenceError::Mesh`] when the polars can't be used
+/// on that mesh.
+pub fn check_solved_with_polars(
+    file: &AvlFile,
+    (dir, latin1): (&Path, bool),
+    point: &OperatingPoint,
+    deldes: &[f64],
+    totals: &crate::totals::Totals,
+    polars: &crate::sweep::PolarBase,
+) -> Result<Convergence, ConvergenceError> {
+    Doubled::new(file, (dir, latin1), point.mach, point.xyz_ref)?
+        .with_polars(polars, dir)?
+        .check(point, deldes, totals)
+}
+
 /// A model at twice its vortex counts ([`refined`]), set up for one Mach
 /// number and reference point (T2829): each state there then costs a solve
 /// and no setup. It holds no velocity matrices, as [`solve`]'s setup doesn't,
@@ -158,6 +178,12 @@ pub struct Doubled {
     file: AvlFile,
     mesh: volar_geom::mesh::Mesh,
     prepared: crate::Prepared,
+    /// The factors of the matrix without the vortices that move
+    /// ([`Doubled::into_moved_fast`]).
+    border: Option<crate::linsolve::BorderedLu>,
+    /// The section polars its strips' drag comes from
+    /// ([`Doubled::with_polars`]).
+    polars: Option<crate::sweep::GeometryPolars>,
 }
 
 impl Doubled {
@@ -179,7 +205,26 @@ impl Doubled {
             file,
             mesh,
             prepared,
+            border: None,
+            polars: None,
         })
+    }
+
+    /// The same with section polars (T3414): the states are solved with them,
+    /// each strip of the doubled mesh with the polar of its own place, chord
+    /// and sweep. A setup of another geometry made from this one has none
+    /// until it is given them.
+    ///
+    /// # Errors
+    /// Why the polars can't be used on the doubled mesh.
+    pub(crate) fn with_polars(
+        mut self,
+        polars: &crate::sweep::PolarBase,
+        dir: &Path,
+    ) -> Result<Self, ConvergenceError> {
+        let on = polars.on(&self.file, &self.mesh, dir);
+        self.polars = Some(on.map_err(ConvergenceError::Mesh)?);
+        Ok(self)
     }
 
     /// The setup of another geometry, `file`, from this one, at its Mach
@@ -202,6 +247,49 @@ impl Doubled {
             file,
             mesh,
             prepared,
+            border: None,
+            polars: None,
+        })
+    }
+
+    /// [`Doubled::into_moved`] for the fast path (T3609): equal to rounding.
+    /// The unit solutions come from the factors of the matrix without the
+    /// vortices that moved ([`crate::Prepared::into_moved_fast`]), which are
+    /// kept for the next geometry; one that moves others makes new ones, and
+    /// one that moves none, or more than half of them, is
+    /// [`Doubled::into_moved`].
+    ///
+    /// # Errors
+    /// As [`check`].
+    pub fn into_moved_fast(
+        self,
+        file: &AvlFile,
+        (dir, latin1): (&Path, bool),
+    ) -> Result<Self, ConvergenceError> {
+        let (file, mesh) = Self::geometry(file, (dir, latin1))?;
+        let moved = crate::aic::changed_vortices(&self.mesh, &mesh)
+            .filter(|moved| !moved.is_empty() && 2 * moved.len() <= mesh.vortices.len());
+        let border = moved.and_then(|moved| {
+            let holds = |b: &crate::linsolve::BorderedLu| {
+                moved.iter().all(|k| b.moving().binary_search(k).is_ok())
+            };
+            // The old one's memory is free before a new one is made.
+            match self.border.filter(holds) {
+                Some(b) => Some(b),
+                None => self.prepared.bordered(&moved).ok(),
+            }
+        });
+        let prepared = match &border {
+            Some(b) => (self.prepared).into_moved_fast(b, &self.mesh, &file, &mesh),
+            None => self.prepared.into_moved(&self.mesh, &file, &mesh),
+        }
+        .map_err(ConvergenceError::Solve)?;
+        Ok(Self {
+            file,
+            mesh,
+            prepared,
+            border,
+            polars: None,
         })
     }
 
@@ -250,7 +338,14 @@ impl Doubled {
     ) -> Vec<Result<Convergence, ConvergenceError>> {
         let points: Vec<(&OperatingPoint, &[f64])> =
             states.iter().map(|&(p, d, _)| (p, d)).collect();
-        let fine = self.prepared.solve_states(&self.file, &self.mesh, &points);
+        let solve = |polar| (self.prepared).solve_states(&self.file, &self.mesh, &points, polar);
+        let fine = match (&self.polars, points.first()) {
+            (Some(p), Some((first, _))) => {
+                let (drag, moment) = p.lookups(first.mach);
+                solve(Some((&drag, &moment)))
+            }
+            _ => solve(None),
+        };
         let cdi = |t: &crate::totals::Totals| t.loads.cd - t.cdv;
         let both = fine.into_iter().zip(states);
         both.map(|(fine, (_, _, totals))| {

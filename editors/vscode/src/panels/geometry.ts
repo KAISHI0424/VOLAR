@@ -31,6 +31,12 @@ export const SHOW_GEOMETRY_COMMAND = "volar.showGeometry";
 export const TOGGLE_IN_GEOMETRY_COMMAND = "volar.toggleInGeometry";
 export const VIEW_TYPE = "volar.geometry";
 
+/** T3578, for tests: the view's width in pixels, and its page with its fields and focus as a text. */
+export interface PageReport {
+  readonly width: number;
+  readonly state: string;
+}
+
 /** The panel's report after drawing (see media/geometry-scene.js `summary`). */
 export interface DrawnReport {
   /** The document drawn. */
@@ -241,6 +247,9 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly noted = new vscode.EventEmitter<readonly PlotNote[]>();
   /** T2889: fires with the view's notes when they change. */
   readonly onDidChangeNotes = this.noted.event;
+  private readonly paged = new vscode.EventEmitter<PageReport>();
+  /** T3578: fires after {@link askPage}. */
+  readonly onDidShowPage = this.paged.event;
   private readonly animated = new vscode.EventEmitter<AnimatedReport | null>();
   /** T1640: fires with a mode's frame, five times a second while it plays, and with null when it stops. */
   readonly onDidAnimate = this.animated.event;
@@ -622,6 +631,11 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "press", button: "save" });
   }
 
+  /** T3578, for tests: ask what the page shows; {@link onDidShowPage} follows. */
+  askPage(): void {
+    this.post({ type: "page" });
+  }
+
   /** T2884, for tests: press Copy picture; {@link onDidCopyPicture} follows. */
   copyPicture(): void {
     this.post({ type: "press", button: "copy-picture" });
@@ -852,6 +866,8 @@ export class GeometryPanel implements vscode.Disposable {
         covers: m.covers === true,
         width: Number(m.width),
       });
+    } else if (m.type === "page") {
+      this.paged.fire({ width: Number(m.width), state: String(m.state) });
     } else if (m.type === "viewed") {
       this.viewed.fire(Array.isArray(m.target) ? m.target.map(Number) : []);
     } else if (m.type === "hovered") {
@@ -894,6 +910,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.coloured.dispose();
     this.items.dispose();
     this.noted.dispose();
+    this.paged.dispose();
     this.copied.dispose();
     this.picture.dispose();
     this.marked.dispose();

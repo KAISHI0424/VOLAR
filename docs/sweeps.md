@@ -134,14 +134,13 @@ edited file's own sweep, one full assembly for each Mach number and reference po
 `Prepared::into_moved_fast` solves through its chain's first setup's bordered
 factors (rows to 1e-10 of each column's peak, `sweep_chain.rs`), and a
 design-change set of at least `CHAIN_BATCH_MIN` states takes the fast
-path, a smaller one exact solves. A long fast chain goes on in several strands
-side by side (T3438), one for each thread, three links or more to each, and at
-most 512 MB of matrices for all of them: the same rows, byte for byte. A move
-of more than half the lattice gets fresh setups. So does, on the exact path, a
-move of a quarter of it with up to 16 states to a geometry (T3585): setups
-without velocity matrices, one for each thread and at most 512 MB for all of
-them, the same rows byte for byte (b737's wing at 6 scales and 5 alphas: 0.92 s
-instead of 1.14; vanilla's at 60 scales and 3 alphas: 0.32 s instead of 0.52). `run_sweep_file_points` runs the same file at
+path, a smaller one exact solves. A chain goes on in several strands
+side by side (T3438, T3594), one for each thread and geometry left, with at
+most 512 MB of matrices for all of them: the same rows, byte for byte. (Exact,
+on four threads: vanilla's fin at 60 angles 0.14 s instead of 0.31, b737's at
+12 angles 1.1 s instead of 1.4, and its wing the same; setups of their own,
+T3585, are slower than that at every share of the lattice and on every size
+measured.) With `fast` a move of more than half the lattice gets fresh setups. `run_sweep_file_points` runs the same file at
 given points only (one value per axis, in the axes' order; `volar sweep
 --rerun-failed`, tested in volar-cli);
 `rerun_failed_csv` reruns a CSV's failed rows that way and returns the
@@ -166,7 +165,8 @@ of the row's edited file at the row's state
 reference point share its setups (`geomsens::sensitivities_at` and
 `estimated_sensitivities_at`, T1611, and of trimmed rows
 `trimmed_sensitivities_at`, T3601, both from the setup that solved the rows,
-T3602, `sweep_sensitivity_count.rs`). `base_sensitivities` gives the base
+T3602, `sweep_sensitivity_count.rs`). With section polars both take the
+trimmed path, each side with the polars on its own mesh (T3413). `base_sensitivities` gives the base
 run case's own sensitivities with error bounds, and
 `base_sensitivities_csv` their text (`volar sweep --sensitivities`,
 T1558; the tolerance is `DEFAULT_SENSITIVITY_TOL` when nobody gives
@@ -184,9 +184,10 @@ run-case variable or control parameter becomes direct at the value) and
 is trimmed with EXEC from a fresh session's state, bit for bit what
 `volar_aero::exec::exec` gives (`sweep_trimmed.rs`), points of one
 geometry, Mach number and reference point sharing their setup, which moves
-on to the next geometry (T2831, `sweep_chain_trimmed.rs`: one chain from
-`CHAIN_ALONE_MIN` vortices on, below that one per thread; not with the mesh
-error columns); after the outputs come `ITERATIONS_COLUMN` (`iterations`, the Newton steps) and a
+on to the next geometry (T2831, `sweep_chain_trimmed.rs`), each thread moving a
+copy of the first geometry's (T3611), as many as 512 MB hold, or 4 GB with
+the mesh error or sensitivity columns; below `CHAIN_ALONE_MIN` vortices the
+progress is told after about 32 rows of each thread; after the outputs come `ITERATIONS_COLUMN` (`iterations`, the Newton steps) and a
 `trim_column` (`trim(alpha)`, `trim(elevator)`) per variable still
 trimmed, in the run file's units, a `TARGET_NAMES` parameter (`CL`, `CY`,
 `Cl`, `Cm`, `Cn`; T1560) sets the value its variable is trimmed to at each
@@ -201,7 +202,7 @@ unit) builds each point's system as `volar modes` does (docs/sweep.md,
 without their category and class, and `LEVEL_WORDS` says what each number 1 to 4
 means, as `volar sweep --summary` and Python's `volar.LEVELS` give it
 (T1987). `PAST_MCR` and the `MESH_ERRORS` columns (`CL_mesh_error`,
-`CDind_mesh_error`; T2828, `convergence::Doubled`, set up once for the points that share a setup, T2829, and moved with it from geometry to geometry, T3390; the states of a setup in one pass, T3582) go this
+`CDind_mesh_error`; T2828, `convergence::Doubled`, set up once for the points that share a setup, T2829, and moved with it from geometry to geometry, T3390, with `fast` without factoring it again, T3609; the states of a setup in one pass, T3582) go this
 way too (docs/sweep.md), as do the `PART_COLUMNS` about one surface, body or control: `part_column` gives the name
 in one and its `PartValue`, the flow the surface gets from the others (T3259,
 `lag::NormalwashParts::from_others`) or its part of one of the

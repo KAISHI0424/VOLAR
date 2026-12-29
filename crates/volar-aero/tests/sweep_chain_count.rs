@@ -70,8 +70,8 @@ fn a_chained_sweep_assembles_once() {
     // Two Mach numbers: a chain of the 4 fin positions for each.
     assert_eq!(count("0.2, 0.3", false), 2);
     assert_eq!(count("0.2, 0.3", true), 2);
-    // T3585: the wing is two fifths of the lattice: exact, with up to 16 states
-    // to a geometry, it has setups of its own; with more, or fast, a chain.
+    // T3594: the wing is two fifths of the lattice: a chain, too, with few states
+    // to a geometry and with many (T3585 gave each a setup of its own).
     let wings = |states: i32, fast: bool| {
         let alphas: Vec<String> = (0..states).map(|k| format!("{}", k - 8)).collect();
         let s = parse_sweep(&format!(
@@ -87,7 +87,7 @@ fn a_chained_sweep_assembles_once() {
     };
     assert_eq!(
         [wings(1, false), wings(16, false), wings(17, false)],
-        [3, 3, 1]
+        [1, 1, 1]
     );
     assert_eq!([wings(1, true), wings(16, true)], [1, 1]);
     // A Mach number for each fin position: nothing to chain.

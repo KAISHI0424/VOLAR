@@ -244,8 +244,8 @@ offers to remove the values, the Sweeps tree shows a warning, and Python's
   factor the column then takes.
 - `polars` (T2992) names a side file beside the sweep file, as
   `volar solve --polars` takes it. `karman_tsien` (`true` or `false`) and
-  `wave_drag` (a positive number) need it. It can't go with `sensitivities`,
-  the mesh error columns, `approximate = true` or `rate_terms = true`.
+  `wave_drag` (a positive number) need it. It can't go with
+  `approximate = true` or `rate_terms = true`.
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.
 
@@ -474,7 +474,8 @@ bd.run:20: note: run case 3 has no X_cg line; AVL 3.52 takes 0 there, not the .a
 ```
 
 `fast = true` (or `--fast`) changes nothing where every point goes through
-AVL's trim loop and the sweep asks for no sensitivities. That is so when the
+AVL's trim loop and the sweep asks for no sensitivities, nor for mesh errors
+over geometries (T3609, "Mesh errors" below). The trim loop is used when the
 base run case trims, with section polars, and with an output column that needs
 the loop: a mode column, `past_mcr`, a mesh error, a column about one surface
 or a derivative such as `Cnd(rudder)`. A run, a dry run and `volar check
@@ -519,7 +520,16 @@ trim` names them). Each strip's Reynolds number comes from the base run case's
 velocity and density and the strip's chord at that point, so a swept `Mach`
 leaves it as it is; the run case needs a positive velocity. The mode columns
 are `volar modes --polars`'. A base case that needs no trim goes through EXEC
-too, and `fast` counts for the sensitivities alone. Tests: `crates/volar-cli/tests/sweep_polars.rs`.
+too, and `fast` counts for the sensitivities alone.
+
+`sensitivities` (T3413), and `volar sweep FILE --sensitivities`, take the
+polars as well: the model edited to either side of each step is meshed, its
+strips get their own Reynolds numbers, sweep angles and places between the
+polar sections, and it is trimmed as `volar trim --polars` does (with
+`fast` on the fast sides below, equal to rounding). A
+drag sensitivity then holds the profile and wave drag as well as the induced
+drag. A path the polars alone depend on (a chord, through the Reynolds
+number) counts too. Tests: `crates/volar-cli/tests/sweep_polars.rs`.
 
 ### Strips past their critical Mach number
 
@@ -546,7 +556,18 @@ reference point share that mesh's setup (T2829) and the sum of its velocities
 (T3582), so eight angles of b737 take about half the time that they would one by one. A
 point whose counts AVL can't double fails with `mesh error: ...` naming the
 surface. They stand after `past_mcr` in the file's order, the table also has
-the `iterations` column, and they have no sensitivity columns.
+the `iterations` column, and they have no sensitivity columns. With section
+polars (T3414) the point's trimmed state is solved with them on the finer mesh
+too, each of its strips with the polar of its own place, chord and sweep: they
+count where the airplane turns, as a strip's drag then has a share in the lift.
+
+With `fast` a sweep over geometries does not factor the finer mesh's matrix
+again for each one (T3609): its solutions come from the factors of the part
+that no geometry moves, kept from the first one, as the fast geometry sweep's
+own do. The two columns then agree with the exact ones to rounding; the
+points themselves are trimmed exactly, so every other column is the same to the
+last bit. A sweep that moves more than half of the vortices, or has fewer than
+two geometries for each thread, factors each one all the same.
 
 ### A tail's downwash
 
@@ -953,7 +974,8 @@ When the base case trims, each side is trimmed again (T2602,
 the balanced airplane, and the trimmed variables get columns of their own,
 `d(trim(alpha))/d(PATH)`, after the last ones and before `error`
 (`crates/volar-aero/tests/sweep_trimmed.rs`). The points themselves are
-always trimmed exactly; the sweep's `fast` gives the sensitivities alone the
+always trimmed exactly; the sweep's `fast` gives the sensitivities (and the
+mesh errors of moved geometries, T3609) alone the
 fast sides (T3395). The points of one geometry, Mach number and reference point
 share the sides' matrices here too (T3601).
 

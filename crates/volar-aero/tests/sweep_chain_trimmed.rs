@@ -1,8 +1,8 @@
 //! T2831: a trimmed geometry sweep moves each geometry's setup from the
 //! previous one, at each Mach number and reference point: its rows are each
-//! geometry's own sweep, byte for byte, on a large lattice (b737, one setup
-//! through all geometries) and on a small one (three sections, a setup per thread),
-//! whatever the number of threads and with a geometry that can't be built
+//! geometry's own sweep, byte for byte, on a large lattice (b737) and on a small
+//! one (three sections), each thread moving its own copy of the first geometry's
+//! setup (T3611), whatever the number of threads and with a geometry that can't be built
 //! among them; with the mesh error columns the setup of the doubled mesh
 //! moves along with it (T3390). The full assemblies are counted in this binary's one test, as
 //! the count is per process.
@@ -135,9 +135,8 @@ fn each_geometrys_rows_are_its_own_sweeps() {
         })
         .collect();
     let beta = parameter("beta", &[0.0, 1.0, 2.0]);
-    // On three threads four, four and two geometries, each part from a full
-    // setup; on eight, too few geometries for two each: all set up apart.
-    for (threads, full) in [(1, 1), (3, 3), (8, 9)] {
+    // The first geometry alone is set up in full, whatever the threads.
+    for (threads, full) in [(1, 1), (3, 1), (8, 1)] {
         let (rows, assembled) = check(
             "w",
             "W.section2.yle",
@@ -158,15 +157,15 @@ fn each_geometrys_rows_are_its_own_sweeps() {
     }
 
     // T3390: bd's wing at three places and two Mach numbers with the mesh
-    // errors: on one thread a chain for each Mach number, of the mesh and of
-    // the doubled one; on four, too few places for two each, all apart.
+    // errors: a chain for each Mach number, of the mesh and of the doubled one,
+    // on one thread and on four.
     let columns = "\"CL\", \"CD\", \"CL_mesh_error\", \"CDind_mesh_error\"";
     let rest = format!(
         "{}{}",
         parameter("Mach", &[0.1, 0.3]),
         parameter("CL", &[0.4, 0.8])
     );
-    for (threads, full) in [(1, 4), (4, 12)] {
+    for (threads, full) in [(1, 4), (4, 4)] {
         let places = [0.0, 0.1, 0.25];
         let (rows, assembled) = check("bd", "WING.translate_x", &places, &rest, columns, threads);
         assert_eq!((rows.len(), assembled), (12, full), "{threads} threads");

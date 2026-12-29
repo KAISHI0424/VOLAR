@@ -912,6 +912,20 @@ struct Fault {
 }
 
 impl SweepFile {
+    /// T3609: whether `fast` reaches this sweep's [`MESH_ERRORS`] columns: a
+    /// parameter or a `[[derived]]` path moves the model's geometry, and the
+    /// doubled mesh of one shape then takes its solutions from the factors of
+    /// the last one's. (A header key, such as `Sref`, moves no vortex.)
+    #[must_use]
+    pub fn fast_mesh_errors(&self) -> bool {
+        let moves = |path: &str| path.contains('.') && crate::avl::is_model_path(path);
+        self.columns
+            .iter()
+            .any(|c| MESH_ERRORS.contains(&c.as_str()))
+            && (self.parameters.iter().any(|p| moves(&p.path))
+                || self.derived.iter().any(|d| moves(&d.path)))
+    }
+
     /// The paths of this sweep, over the base run case of `case`, that would
     /// change nothing beside the run case's own values (T3242, T3244), each at
     /// its line and in the order the commands refuse them: the sensitivities
@@ -1677,21 +1691,6 @@ fn parse(text: &str, mut faults: Option<&mut Faults>) -> Result<SweepFile, Sweep
                     if n == 1 { "" } else { "s" }
                 ),
             );
-        }
-        // T2992: what is solved without the section polars.
-        if file.polars.is_some() {
-            let errors = file.columns.iter().zip(&file.column_lines);
-            let error = errors
-                .filter(|(c, _)| MESH_ERRORS.contains(&c.as_str()))
-                .map(|(c, &line)| (line, format!("column `{c}` can't go with [sweep] `polars`")))
-                .next();
-            let sensitivity = file.sensitivity_lines.first().map(|&line| {
-                let m = "`sensitivities` can't go with [sweep] `polars`".to_string();
-                (line, m)
-            });
-            if let Some((line, message)) = error.or(sensitivity) {
-                return Err(SweepError { line, message });
-            }
         }
         Ok(())
     };

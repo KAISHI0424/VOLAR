@@ -220,6 +220,7 @@ The left wing's rates are these with a minus sign, as long as the wing flies wit
 
 - It is quasi-steady: a steady roll about the stability axis at a constant angle of attack. A real section stalls and recovers with a lag, and a spin also yaws.
 - The strips' drag is left out, as in `Clp`.
+- The lattice's wake runs straight back, while a rolling wing's is a helix that turns by p'b/2V radians in every half span. That matters little (T3405, `crates/volar-aero/tests/rolling_wake.rs`): at a p'b/2V of 0.5, the largest that the search looks at, the helix's downwash is 4% smaller for a rolling load and 2% larger for an elliptic one, at 0.2 it differs by about 1%, and no strip's by more than 8% of the largest. So no rate that the command prints is past what the wake can stand for, and it has no message for that; the section's lag and the steady angle count for more.
 - A tip that goes down sees a much larger angle: at a p'b/2V of 0.4 about 22 deg more. The polars must reach that far, and to negative angles for the other tip; the search says where it stopped if they do not.
 - Where a strip stalls or recovers right at the rate, the moment jumps through zero and the wing hangs at the jump, without a damping.
 - Below stall it is the rate that the ailerons hold, `-Cl/Clp`.

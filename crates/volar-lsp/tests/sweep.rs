@@ -4534,12 +4534,24 @@ fn the_form_says_when_fast_is_for_the_sensitivities_alone() {
                   fast path here.";
     let with_polars = |text: &str| text.replace("case = ", "polars = \"sub.polars\"\ncase = ");
     let two = base.replace("case = 1", "case = 2");
+    let both = "Run case 2 trims, so every point is trimmed exactly: only the sensitivities and the \
+                mesh errors take the fast path here.";
+    let column = "The column CL_mesh_error has every point solved exactly: only the sensitivities \
+                  and the mesh errors take the fast path here.";
+    let mesh_errors = |text: &str, path: &str| {
+        text.replace("\"rudder\"", &format!("\"{path}\""))
+            .replace("\"CYb\"", "\"CL_mesh_error\"")
+    };
     for (text, want) in [
         (base.clone(), None),
         (two.clone(), Some(trims)),
         (with_polars(&base), Some(polars)),
         (with_polars(&two), Some(trims)),
         (base.replace("case = 1", "case = 9"), None),
+        // T3609: and for the mesh errors, where a geometry moves.
+        (mesh_errors(&two, "rudder"), Some(trims)),
+        (mesh_errors(&two, "Vertical tail.angle"), Some(both)),
+        (mesh_errors(&base, "Vertical tail.angle"), Some(column)),
     ] {
         let form = volar_lsp::sweep::sweep_form_at(&text, Some(&here));
         assert_eq!(form["error"], serde_json::Value::Null, "{text}");

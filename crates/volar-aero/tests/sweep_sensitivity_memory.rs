@@ -1,8 +1,9 @@
 //! T3603: a sweep with sensitivity columns holds the setup of one Mach number
-//! at a time. In a file of its own, as solve_memory.rs is.
+//! at a time, T3604: and those of no more geometries than 4 GB hold. One test
+//! in a file of its own, as solve_memory.rs is.
 
 use volar_aero::exec::AxisOptions;
-use volar_aero::sweep::run_sweep_file;
+use volar_aero::sweep::{run_sweep_file, run_sweep_file_with};
 use volar_testdata::{runs_dir, test_id};
 
 /// The bytes in memory now and the most there were (`VmRSS`, `VmHWM`), or
@@ -66,5 +67,42 @@ fn the_setups_of_several_mach_numbers_are_not_held_together() {
         // Each Mach number's rows are those of a sweep of it alone.
         assert_eq!(rows[4..6], sweep(&machs[2..3], fast).1);
     }
+    a_large_lattice_solves_fewer_geometries_at_a_time(&dir);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3604: seen in the progress, which is told after each few geometries. No
+/// setup is built at this Mach number, so that costs nothing.
+fn a_large_lattice_solves_fewer_geometries_at_a_time(dir: &std::path::Path) {
+    let steps = |chordwise: usize, sensitivities: &str| {
+        let model = format!(
+            "Wing\n1.2\n0 0 0\n10 1 10\n0 0 0\n\
+             SURFACE\nWING\n{chordwise} 1.0 50 1.0\nYDUPLICATE\n0\n\
+             SECTION\n0 0 0 1 0\nSECTION\n0 5 0 1 0\n"
+        );
+        std::fs::write(dir.join("wing.avl"), model).unwrap();
+        let text = format!(
+            "[sweep]\nmodel = \"wing.avl\"\n\
+             [[parameter]]\npath = \"WING.section2.chord\"\n\
+             values = [0.5, 0.6, 0.7, 0.8, 0.9]\n\
+             [output]\ncolumns = [\"CL\"]\n{sensitivities}"
+        );
+        std::fs::write(dir.join("w.toml"), text).unwrap();
+        let mut told = Vec::new();
+        let path = dir.join("w.toml");
+        let mut progress = |done, _| told.push(done);
+        let csv = run_sweep_file_with(&path, AxisOptions::default(), None, &mut progress);
+        let csv = csv.unwrap();
+        let failed = |r: &str| r.contains("Mach 1.2 is outside the subsonic range");
+        assert!(csv.lines().skip(1).all(failed), "{csv}");
+        told
+    };
+    let threads = rayon::current_num_threads();
+    let of =
+        |n: usize| -> Vec<usize> { (1..=5usize.div_ceil(n)).map(|k| (k * n).min(5)).collect() };
+    // 4000 vortices, 2 GB a geometry.
+    let with = "sensitivities = [\"WING.section1.chord\"]\n";
+    assert_eq!(steps(40, with), of(threads.min(2)));
+    // 1000 vortices: 128 MB.
+    assert_eq!(steps(10, with), of(threads.min(33)));
 }

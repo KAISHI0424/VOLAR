@@ -366,8 +366,8 @@ for supercritical sections; the tables name a factor other than 0.87.
 **Section polars:** with the `volar.sectionPolars` setting on, a model
 `NAME.avl` that has a `NAME.polars` beside it (the airfoils' measured or
 computed lift, drag and moment, as `volar solve --polars` reads them) runs
-with them: its cases, trims, stability derivatives, modes, vortex forces and
-root locus plot. The results' and the plot's headings then name the file, and
+with them: its cases, trims, stability derivatives, modes, vortex forces, mesh
+convergence and root locus plot. The results' and the plot's headings then name the file, and
 a line above the results' tables lists the strips whose lift or Reynolds
 number is outside their airfoil's table. When not every strip's drag comes
 from a polar, the strip tables have a column `drag from`: `polar`, `CDCL` (the

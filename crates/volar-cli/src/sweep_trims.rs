@@ -150,7 +150,8 @@ pub fn left_out_json(sweep: &SweepFile, model: &Path, run: &Path) -> Option<serd
 /// (`--fast`, else the file's key) asks for it: every point goes through AVL's
 /// trim loop, since the base run case trims, or for section polars or an
 /// output column that needs it ([`volar_aero::sweep::exact_column`]), and
-/// there are no sensitivities, which alone would take the fast path. `None`
+/// there are no sensitivities and no mesh errors of moved geometries (T3609),
+/// which alone would take the fast path. `None`
 /// where it does change something or is not asked for.
 #[must_use]
 pub fn idle_fast(
@@ -160,6 +161,9 @@ pub fn idle_fast(
     run: &Path,
 ) -> Option<String> {
     if !fast.or(sweep.fast).unwrap_or(false) || !sweep.sensitivities.is_empty() {
+        return None;
+    }
+    if sweep.fast_mesh_errors() {
         return None;
     }
     let case = sweep.case.unwrap_or(1);

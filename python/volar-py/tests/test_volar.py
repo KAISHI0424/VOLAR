@@ -365,6 +365,7 @@ def test_polars_in_every_listing_equal_the_programs(tmp_path, direct):
         for name, command, kwargs, options in [
             ("solve", "solve", {}, []),
             ("solve", "solve", {"alpha": 3.0, "elements": True}, ["--alpha=3", "--elements"]),
+            ("solve", "solve", {"convergence": True}, ["--convergence"]),
             ("derivatives", "derivs", {}, []),
             ("derivatives", "derivs", {"axes": "body"}, ["--body"]),
             ("derivatives", "derivs", {"axes": "mixed"}, ["--mixed"]),
@@ -6015,8 +6016,6 @@ def test_solve_convergence_equals_the_cli():
     schema = json.loads((ROOT / "docs/schema/solve.schema.json").read_text())["$defs"]["case"]["properties"]["convergence"]
     assert dicts["_Convergence"][0] == set(schema["required"])
     assert dicts["_Estimate"][0] == set(schema["properties"]["CL"]["required"])
-    with pytest.raises(ValueError, match="^convergence can't go with polars$"):
-        volar.solve(path, convergence=True, polars="x.polars")
     with pytest.raises(ValueError, match="^run case 1: convergence: mesh: surface 'Fuselage': twice its Nchordwise is 64"):
         volar.solve(RUNS / "d81.avl", convergence=True)
 

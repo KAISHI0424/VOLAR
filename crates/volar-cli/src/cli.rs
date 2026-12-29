@@ -458,8 +458,9 @@ pub enum Command {
         /// endlessly fine mesh, estimated (Richardson) by solving each
         /// case's state once more with twice the vortices along the chord
         /// and the span (VOLAR's own; a setup of four times the vortices);
-        /// with --json, each case's `convergence`
-        #[arg(long, conflicts_with_all = ["polars", "trailing_legs", "no_profile_drag", "body_velocity"])]
+        /// with --json, each case's `convergence`; with --polars, that mesh's
+        /// strips take the polars too
+        #[arg(long, conflicts_with_all = ["trailing_legs", "no_profile_drag", "body_velocity"])]
         convergence: bool,
         /// Also print each case's totals with its controls (and design
         /// variables) turned by their whole angles, beside AVL's, which
@@ -1042,8 +1043,8 @@ pub enum Command {
         /// --convergence` does (VOLAR's own): the mesh with twice the
         /// vortices is solved at the trimmed state (the same angles, rates
         /// and deflections), not trimmed again; with --json, each case's
-        /// `convergence`
-        #[arg(long, conflicts_with_all = ["polars", "trailing_legs", "no_profile_drag", "body_velocity"])]
+        /// `convergence`; with --polars, that mesh's strips take the polars too
+        #[arg(long, conflicts_with_all = ["trailing_legs", "no_profile_drag", "body_velocity"])]
         convergence: bool,
         /// Also trim each case again with its controls (and design
         /// variables) turned by their whole angles, where AVL takes each

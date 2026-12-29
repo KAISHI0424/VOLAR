@@ -289,7 +289,8 @@ b737 (6020 against 5000): that takes about 8 seconds and 1.1 GB.
 `volar trim --convergence` does the same at a trimmed state, such as
 `volar trim bd.avl --cl 0.5 --convergence`. It keeps the trimmed angles and
 deflections on the finer mesh, so the block says how much CL there is off
-from the target, not how much more alpha the finer mesh would need.
+from the target, not how much more alpha the finer mesh would need. Both go
+with `--polars`, whose tables the finer mesh's strips then read too.
 
 ## Is a large deflection still a straight line?
 

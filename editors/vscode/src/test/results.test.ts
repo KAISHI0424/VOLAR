@@ -1351,10 +1351,22 @@ suite("results panel", () => {
     assert.ok(v.further >= 0 && v.further <= 1, `${v.further} more pixels to scroll`);
     assert.ok(v.down > 100, `${v.down}`);
     // The same file again: the table stays.
-    const same = await show("bd.avl", answer);
-    assert.strictEqual(same.keptTop, last);
-    assert.strictEqual(same.topTitle, last);
-    assert.ok(Math.abs((await view()).down - v.down) <= 1);
+    const again = async () => {
+      const same = await show("bd.avl", answer);
+      assert.strictEqual(same.keptTop, last);
+      assert.strictEqual(same.topTitle, last);
+      const w = await view();
+      assert.strictEqual(w.lastTitle, last);
+      assert.ok(Math.abs(w.lastTop ?? NaN) <= 1, `the last table's top is at ${w.lastTop}`);
+      return w.down;
+    };
+    // A first run again brings the buttons for differences, which can take the
+    // toolbar another line (23 pixels in Windows' fonts): the table stays at
+    // the top all the same. From then on nothing above it changes.
+    const first = await again();
+    assert.ok(first >= v.down - 1, `${first} after ${v.down}`);
+    const second = await again();
+    assert.ok(Math.abs(second - first) <= 1, `${second} after ${first}`);
     // Another file, with the same tables: the start.
     const other = await show("vanilla.avl", answer);
     assert.strictEqual(other.keptTop, null);

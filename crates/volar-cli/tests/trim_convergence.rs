@@ -177,8 +177,7 @@ fn refusals() {
          Nchordwise is 64, over AVL's 50\n"
     );
     for with in [
-        &["--polars", "p.polars"][..],
-        &["--trailing-legs"],
+        &["--trailing-legs"][..],
         &["--no-profile-drag"],
         &["--body-velocity"],
     ] {

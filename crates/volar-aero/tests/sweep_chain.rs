@@ -6,8 +6,8 @@
 //! edited file's own sweep byte for byte; the fast chain's rows equal each
 //! edited file's own fast sweep to 1e-10 of each column's peak, both with
 //! design-change sets solved exactly (fewer than `CHAIN_BATCH_MIN` states)
-//! and on the fast path. A long fast chain goes on in several strands side by
-//! side (T3438): its rows are the same bytes on one thread and on more, and
+//! and on the fast path. A chain goes on in several strands side by
+//! side (T3438, T3594): its rows are the same bytes on one thread and on more, and
 //! the progress counts them up in order.
 
 use volar_aero::exec::{AxisOptions, CaseValues, case_values};
@@ -171,8 +171,8 @@ fn the_exact_chain_is_each_files_own_sweep() {
     }
 }
 
-/// T3585: the whole wing scaled, two fifths of the lattice: setups of its own
-/// up to 16 states to a geometry (sweep_chain_count.rs), a chain past them.
+/// T3585, T3594: the whole wing scaled, two fifths of the lattice: a chain
+/// (sweep_chain_count.rs), in strands on more than one thread.
 /// Each time the rows are the edited file's own, byte for byte, on any count
 /// of threads, and the progress tells every row once.
 #[test]
@@ -180,7 +180,7 @@ fn a_scaled_wing_is_each_files_own_sweep() {
     let c = b737();
     let scales = ["1", "1.05", "1.1"].map(str::to_string);
     let wing = ("Wing.scale_x", &scales[..]);
-    for (n_alpha, all_told) in [(2, vec![6]), (17, vec![17, 34, 51])] {
+    for n_alpha in [2, 17] {
         let want = fresh_at(&c, wing, n_alpha, false);
         for threads in [1, 4] {
             let mut told = Vec::new();
@@ -191,12 +191,8 @@ fn a_scaled_wing_is_each_files_own_sweep() {
             });
             assert!(rows == want, "{n_alpha} alphas on {threads} threads");
             let total = 3 * n_alpha;
-            if (n_alpha, threads) == (2, 1) {
-                assert_eq!(told, [(2, total), (4, total), (6, total)]);
-            } else {
-                let all: Vec<_> = all_told.iter().map(|&k| (k, total)).collect();
-                assert_eq!(told, all, "{n_alpha} alphas on {threads} threads");
-            }
+            let all: Vec<_> = (1..=3).map(|k| (k * n_alpha, total)).collect();
+            assert_eq!(told, all, "{n_alpha} alphas on {threads} threads");
         }
     }
 }

@@ -12,12 +12,14 @@ import type {
   DrawnReport,
   GeometryPanel,
   ItemsReport,
+  PageReport,
   PictureReport,
   SelectedReport,
 } from "../panels/geometry";
 import * as fs from "fs";
 import { assertCopied, png, type Picture } from "./png";
 import { removeFolder } from "./folders";
+import { layout } from "./layout";
 import { forcesParams } from "../commands/report";
 import { STRIPS_TABLE } from "../panels/results-tables";
 
@@ -341,6 +343,89 @@ suite("3D geometry panel", () => {
       }
     }
     assert.ok(colours.size > 10, `${colours.size} colours`);
+  });
+
+  test("T3578: a view that was narrow and is wide again shows what it did", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await drawn;
+    await layout(0.3, 0.7);
+    // The colour scale, a line under it, numbers and axes on the model, a selected surface and the keys.
+    const fixture = path.resolve(__dirname, "../../../../tests/data/plots/vanilla/case-1.json");
+    const result = { cases: [JSON.parse(fs.readFileSync(fixture, "utf8")).case] };
+    const coloured = next<ColouredReport>(geometry.onDidColour, "the colours");
+    geometry.colour({
+      uri: uri.toString(),
+      case: 1,
+      answer: { schema: 1, ok: true, result, error: null, stale: false },
+    });
+    await coloured;
+    for (const item of ["axes", "surfaceNumbers", "stripNumbers"]) {
+      const shown = next<ItemsReport>(geometry.onDidShowItems, item, (r) => item in r.shown);
+      geometry.showItem(item, true);
+      await shown;
+    }
+    const turned = next(geometry.onDidShowSelection, "the selection's turn");
+    await selectAndWait(geometry, "surface:1");
+    await turned;
+    const keys = next(geometry.onDidShowKeys, "the keys");
+    geometry.pressKeys();
+    assert.strictEqual((await keys).shown, true);
+    // Turned and nearer than the whole model's view, which the panel would frame anew.
+    const seen = next(geometry.onDidView, "the camera");
+    geometry.setView({ azimuth: 0.7, elevation: 0.4, distance: 9, target: [1, 1, 0] });
+    await seen;
+
+    // Places to a millionth of a pixel: a view as near again comes from products that round.
+    const page = async () => {
+      const got = next<PageReport>(geometry.onDidShowPage, "the page");
+      geometry.askPage();
+      const { width, state } = await got;
+      return { width, state: state.replace(/-?\d+\.\d{7,}/g, (v) => Number(v).toFixed(6)) };
+    };
+    // The page once it is as `is` says and two looks at it are the same.
+    const settled = async (what: string, is: (width: number) => boolean) => {
+      let last = await page();
+      for (const end = Date.now() + 20_000; Date.now() < end; ) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const now = await page();
+        if (is(now.width) && now.width === last.width && now.state === last.state) {
+          return now;
+        }
+        last = now;
+      }
+      throw new Error(`${what}: ${last.width} pixels wide`);
+    };
+    const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-3d-sized-${process.pid}.png`));
+    const saved = async () => {
+      const done = next<PictureReport>(geometry.onDidSavePicture, "the picture");
+      geometry.savePicture(target);
+      await done;
+      const file = fs.readFileSync(target.fsPath);
+      fs.unlinkSync(target.fsPath);
+      return png(file);
+    };
+    const before = await settled("wide", () => true);
+    const picture = await saved();
+    await layout(0.7, 0.3);
+    const narrow = await settled("narrow", (w) => w < 0.7 * before.width);
+    assert.notStrictEqual(narrow.state, before.state);
+    await layout(0.3, 0.7);
+    const after = await settled("wide again", (w) => w === before.width);
+    const at = [...before.state].findIndex((c, k) => c !== after.state[k]);
+    const part = (r: PageReport) => r.state.slice(Math.max(0, at - 200), at + 300);
+    assert.ok(after.state === before.state, `before:\n${part(before)}\nafter:\n${part(after)}`);
+    for (const shown of ["Surface", "legend", "keys-help", "stroke"]) {
+      assert.ok(before.state.includes(shown), shown);
+    }
+    const again = await saved();
+    assert.deepStrictEqual([again.width, again.height], [picture.width, picture.height]);
+    assert.ok(again.pixels.equals(picture.pixels), "the picture that Save PNG writes");
   });
 
   test("T3087: a surface without vortex elements: grey in the tree and the view, with its note", async () => {

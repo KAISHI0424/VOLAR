@@ -739,7 +739,7 @@ pub fn solve_states<'a>(
                     let states = groups[g].1.iter().map(|&k| (&points[k], deldes(k)));
                     let states: Vec<_> = states.collect();
                     let prep = base.as_ref().ok()?;
-                    Some((g, prep.solve_states(file, mesh, &states)))
+                    Some((g, prep.solve_states(file, mesh, &states, None)))
                 })
                 .collect();
             for (g, solved) in passes {
@@ -1237,7 +1237,9 @@ fn models_csv(
         }
         out
     };
-    let solve_group = |members: &Vec<usize>| -> Solved {
+    // `last` is the setup of a geometry solved before, which this one's moves
+    // and leaves behind (T3605, `solve_bound_by_setup`).
+    let solve_group = |members: &Vec<usize>, last: &mut LastSetup| -> Solved {
         let i = members[0];
         let edited = edited_model(sweep, file, &model, &rows[i], &derived[i]);
         let values: Vec<Vec<f64>> = members
@@ -1265,7 +1267,9 @@ fn models_csv(
                         sens[j] = cells;
                     }
                 };
-                let (p, r) = solve_bound_by_setup(&edited, &m, &bound, axes, fast, &mut then);
+                let (p, r, setup) =
+                    solve_bound_by_setup(&edited, &m, &bound, axes, fast, last.take(), &mut then);
+                *last = setup.map(|s| (m, s));
                 (p, Ok(r))
             }
             Ok(m) => {
@@ -1289,9 +1293,7 @@ fn models_csv(
     // reference point, the setups of the groups that have rows there as a
     // chain of moves, each from the previous one (`Prepared::into_moved`,
     // bit for bit a fresh setup; with `fast`, `into_moved_fast` through the
-    // chain's first setup's bordered factors), one after another.
-    // How many groups are solved side by side without a chain.
-    let at_once = std::cell::Cell::new(rayon::current_num_threads().max(1));
+    // chain's first setup's bordered factors), side by side (`strands`).
     let chained = |progress: &mut dyn FnMut(usize, usize)| -> Option<Vec<Solved>> {
         if !sweep.sensitivities.is_empty() || groups.len() < 2 {
             return None;
@@ -1348,21 +1350,6 @@ fn models_csv(
         let links: usize = chains.iter().map(|c| c.2.len()).sum();
         if links < 2 * chains.len() {
             return None;
-        }
-        // T3585: with a few states to a group, a move of a quarter of the
-        // lattice gains nothing over a setup that has no velocity matrices to
-        // move (`solve_states`): such groups are solved side by side.
-        let few = |c: &Chain| c.2.iter().all(|(_, rows)| rows.len() <= PASS_STATES);
-        if !fast && chains.iter().all(few) {
-            let n = parts[0].1.vortices.len();
-            let mut moved = 0;
-            for p in parts.windows(2) {
-                moved += crate::aic::changed_vortices(&p[0].1, &p[1].1)?.len();
-            }
-            if moved * 4 >= n * (parts.len() - 1) {
-                at_once.set(apart(n, rayon::current_num_threads()));
-                return None;
-            }
         }
         let mut moving = Vec::new();
         if fast {
@@ -1427,14 +1414,11 @@ fn models_csv(
             };
             let (first, rest) = links.split_first().expect("a chain has links");
             keep(first, solve_link(&prep, first));
-            // T3438: with `fast` the chain goes on in several strands side by
-            // side, each moving a setup of its own, as most of a move runs on
-            // one thread. A setup's numbers do not depend on the one it was
-            // moved from, so neither do the rows on the count of strands.
-            let count = bordered.as_ref().map_or(1, |_| {
-                let threads = rayon::current_num_threads();
-                strands(rest.len(), prep.memory(), threads)
-            });
+            // T3438, T3594: the chain goes on in several strands side by side,
+            // each moving a setup of its own, as most of a move runs on one
+            // thread. A setup's numbers do not depend on the one it was moved
+            // from, so neither do the rows on the count of strands.
+            let count = strands(rest.len(), prep.memory(), rayon::current_num_threads());
             let mut strands: Vec<Strand> = vec![Some((first.0, prep)); count];
             for links in rest.chunks(count) {
                 let done: Vec<Option<Vec<_>>> = (strands.par_iter_mut())
@@ -1481,11 +1465,21 @@ fn models_csv(
     let solved: Vec<Solved> = match chain {
         Some(s) => s,
         None => {
-            let batch = at_once.get();
+            // How many groups are solved side by side without a chain.
+            let mut batch = rayon::current_num_threads().max(1);
+            if !sweep.sensitivities.is_empty() && groups.len() > 1 {
+                // T3604.
+                let n = volar_geom::mesh::Mesh::from_avl(file, model_dir, latin1);
+                batch = with_sides(n.map_or(0, |m| m.vortices.len()), false, batch);
+            }
             let mut solved: Vec<Solved> = Vec::with_capacity(groups.len());
             let mut n_done = 0;
+            // T3605: each place in the batch keeps its last setup.
+            let mut lasts: Vec<LastSetup> = (0..batch).map(|_| None).collect();
             for chunk in groups.chunks(batch) {
-                let part: Vec<Solved> = chunk.par_iter().map(|(_, m)| solve_group(m)).collect();
+                let part: Vec<Solved> = (chunk.par_iter().zip(&mut lasts))
+                    .map(|((_, m), last)| solve_group(m, last))
+                    .collect();
                 n_done += part.iter().map(|g| g.0.len()).sum::<usize>();
                 solved.extend(part);
                 progress(n_done, total);
@@ -1774,32 +1768,39 @@ pub const CHAIN_BATCH_MIN: usize = 4;
 /// one's ([`strands`]): b737's velocities and AIC matrix are 126 MB.
 const STRANDS_MEMORY: usize = 512 << 20;
 
-/// In how many strands a chained fast geometry sweep takes the `links` after
-/// its first setup, which holds `memory` (T3438): one for each thread, where
-/// each has a few links to earn the copy of its matrices, and as many as
-/// [`STRANDS_MEMORY`] holds.
+/// In how many strands a chained geometry sweep takes the `links` after its
+/// first setup, which holds `memory` (T3438, T3594): one for each thread and
+/// link, as many as [`STRANDS_MEMORY`] holds. The copy of a setup's matrices
+/// costs less than a link's move waiting for another's.
 fn strands(links: usize, memory: crate::exec::SetupMemory, threads: usize) -> usize {
     let copy = memory.velocities + memory.aic;
     let copies = STRANDS_MEMORY / copy.max(1);
-    threads.min(links / 3).min(copies.saturating_add(1)).max(1)
+    threads.min(links).min(copies.saturating_add(1)).max(1)
 }
 
-/// How many geometries of `n` vortices an exact sweep that moves much of the
-/// lattice solves side by side (T3585): one for each of the `threads`, as many
-/// as [`STRANDS_MEMORY`] holds. Each has its AIC matrix and its factors, three
-/// numbers per pair of vortices (b737: 54 MB), and no velocity matrices.
-fn apart(n: usize, threads: usize) -> usize {
-    let one = 3 * std::mem::size_of::<f64>() * n * n;
-    threads.min(STRANDS_MEMORY / one.max(1)).max(1)
+/// The memory that the geometries a sweep with sensitivity columns solves side
+/// by side may take (T3604).
+const SIDES_MEMORY: u64 = 4 << 30;
+
+/// How many geometries of `n` vortices a sweep with sensitivity columns
+/// solves side by side (T3604): one for each of the `threads`, as many as
+/// [`SIDES_MEMORY`] holds. Each has the setup of its points and one of a side
+/// in work, 64 bytes per pair of vortices each (b737: 145 MB), and for mesh
+/// errors (`doubled`) the doubled mesh's, half as much for each pair of its
+/// four times as many vortices (b737: 1.2 GB).
+fn with_sides(n: usize, doubled: bool, threads: usize) -> usize {
+    let one = (2 * 64 + if doubled { 16 * 32 } else { 0 }) * (n as u64).pow(2);
+    let most = usize::try_from(SIDES_MEMORY / one.max(1)).unwrap_or(usize::MAX);
+    threads.min(most).max(1)
 }
 
-/// The fewest vortices with which a trimmed geometry sweep (T2831) moves one
-/// setup through all its geometries: setting up such a lattice (b737: 1505)
-/// keeps every thread busy by itself. Smaller ones move a setup per thread.
+/// The fewest vortices with which a trimmed geometry sweep (T2831) tells its
+/// progress after a geometry of each thread. Those of a smaller lattice take
+/// milliseconds, and each thread goes through some 32 rows first.
 pub const CHAIN_ALONE_MIN: usize = 1000;
 
-/// About how many rows a thread's setup is moved through (T2831) before it
-/// starts from a full one again, and before the progress is told.
+/// About how many rows of a small lattice a thread's setup is moved through
+/// (T2831) before the progress is told.
 const CHAIN_ROWS: usize = 32;
 
 /// How many rows per thread are solved before their mesh errors come from one
@@ -1851,15 +1852,67 @@ pub struct PolarBase {
 /// A [`PolarBase`] on one geometry: the polars (swept, with that geometry's
 /// wave drag), each strip's weight between its sections and its Reynolds
 /// number.
-struct GeometryPolars {
+#[derive(Debug, Clone)]
+pub(crate) struct GeometryPolars {
     span: crate::polar::SpanPolars,
     weights: Vec<crate::polar::StripWeight>,
     reynolds: Vec<f64>,
 }
 
+/// What a strip's polar gives at a lift coefficient: its drag, or its moment,
+/// and the slope.
+type AtLift = Option<(f64, f64)>;
+
+impl GeometryPolars {
+    /// The strips' drag and section moments at the Mach number `mach`.
+    pub(crate) fn lookups(
+        &self,
+        mach: f64,
+    ) -> (
+        impl Fn(usize, f64) -> AtLift + Sync + '_,
+        impl Fn(usize, f64) -> AtLift + Sync + '_,
+    ) {
+        let (span, weights, re) = (&self.span, &self.weights[..], &self.reynolds[..]);
+        (
+            crate::polar::polar_drag(span, weights, re, mach),
+            crate::polar::polar_moment(span, weights, re, mach),
+        )
+    }
+
+    /// [`crate::exec::exec_with_polars`] with these on the geometry's setup.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn trim(
+        &self,
+        prepared: &crate::Prepared,
+        file: &volar_io::avl::AvlFile,
+        mesh: &volar_geom::mesh::Mesh,
+        (icon, conval): (&[usize], &[f64]),
+        start: &OperatingPoint,
+        deldes: &[f64],
+        niter: usize,
+        axes: AxisOptions,
+    ) -> Result<crate::exec::Trimmed, crate::exec::TrimError> {
+        let (drag, moment) = self.lookups(start.mach);
+        crate::exec::exec_with_polars(
+            prepared,
+            file,
+            mesh,
+            icon,
+            conval,
+            start,
+            deldes,
+            niter,
+            axes,
+            crate::TrimOptions::default(),
+            &drag,
+            &moment,
+        )
+    }
+}
+
 impl PolarBase {
     /// The polars on `file`'s `mesh`, its airfoils read from `dir`.
-    fn on(
+    pub(crate) fn on(
         &self,
         file: &volar_io::avl::AvlFile,
         mesh: &volar_geom::mesh::Mesh,
@@ -2673,9 +2726,14 @@ fn trimmed_csv(
         let dir = (model_dir, latin1);
         (!mesh_errors.is_empty()).then(|| {
             match last {
+                Some(d) if fast => d.into_moved_fast(edited, dir),
                 Some(d) => d.into_moved(edited, dir),
                 None => crate::convergence::Doubled::new(edited, dir, c.mach, c.xyz_ref),
             }
+            .and_then(|d| match polars {
+                Some(p) => d.with_polars(p, model_dir),
+                None => Ok(d),
+            })
             .map_err(mesh_error)
         })
     };
@@ -2736,19 +2794,15 @@ fn trimmed_csv(
         };
         let r = match polars {
             // T2992: as `volar trim --polars`.
-            Some(p) => crate::exec::exec_with_polars(
+            Some(p) => p.trim(
                 prepared,
                 edited,
                 mesh,
-                &c.icon,
-                &c.conval,
+                (&c.icon, &c.conval),
                 &start,
                 &deldes,
                 TRIM_ITERATIONS,
                 axes,
-                crate::TrimOptions::default(),
-                &crate::polar::polar_drag(&p.span, &p.weights, &p.reynolds, start.mach),
-                &crate::polar::polar_moment(&p.span, &p.weights, &p.reynolds, start.mach),
             ),
             None => exec_with_setup(
                 prepared,
@@ -2914,7 +2968,10 @@ fn trimmed_csv(
                 (states.iter()).map(|(c, d)| (c.clone(), &d[..])).collect();
             let sens = crate::geomsens::trimmed_at(
                 &shared.edited,
-                crate::geomsens::Meshing::new(model_dir, latin1),
+                crate::geomsens::Meshing {
+                    polars,
+                    ..crate::geomsens::Meshing::new(model_dir, latin1)
+                },
                 &lent,
                 &states,
                 &sens_paths,
@@ -2978,6 +3035,12 @@ fn trimmed_csv(
     };
     let total = rows.len();
     let batch = rayon::current_num_threads().max(1);
+    // T3607: how many geometries at a time, each with its setups.
+    let places = if sens_paths.is_empty() && mesh_errors.is_empty() {
+        batch
+    } else {
+        with_sides(mesh.vortices.len(), !mesh_errors.is_empty(), batch)
+    };
     // T3582, T3601: more rows at a time where they share the doubled mesh's
     // pass or the setups of the sensitivities' sides.
     let at_once = batch
@@ -3010,25 +3073,31 @@ fn trimmed_csv(
     }
     let links: usize = chains.iter().map(|c| c.1.len()).sum();
     // With fewer moves than full setups the geometries are better solved
-    // apart. A small lattice needs a move for each thread, too.
-    let large = mesh.vortices.len() >= CHAIN_ALONE_MIN;
-    let threads = if large { 1 } else { batch };
-    let chained = links >= 2 * threads * chains.len();
+    // apart.
+    let chained = links >= 2 * chains.len();
     if chained {
         let shared: Vec<Shared<'_>> = groups.par_iter().map(|(_, m)| share(m)).collect();
         // The rows of `links`, each geometry's setup moved from the previous
         // one's; `after` sees them geometry by geometry.
-        let chain = |key: &[u64; 4],
-                     links: &[(usize, Vec<usize>)],
-                     after: &mut dyn FnMut(Vec<(usize, Trimmed)>)| {
-            let mut last: Option<(&volar_geom::mesh::Mesh, crate::Prepared)> = None;
-            let mut last_doubled = None;
+        // What the next geometry's setups are moved from: the last one's
+        // number and setup, and the doubled mesh's.
+        type Before = (
+            Option<(usize, crate::Prepared)>,
+            Option<crate::convergence::Doubled>,
+        );
+        let follow = |key: &[u64; 4],
+                      links: &[(usize, Vec<usize>)],
+                      (last, last_doubled): &mut Before,
+                      after: &mut dyn FnMut(Vec<(usize, Trimmed)>)| {
             for (g, here) in links {
                 let s = &shared[*g];
                 let setup: Option<Setup> = s.mesh.as_ref().ok().map(|mesh| {
                     let (c, _) = row_case(here[0]);
                     let made = match last.take() {
-                        Some((old, p)) => p.into_moved(old, &s.edited, mesh),
+                        Some((old, p)) => {
+                            let old = shared[old].mesh.as_ref().expect("it had a setup");
+                            p.into_moved(old, &s.edited, mesh)
+                        }
                         None => crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref),
                     };
                     let finer = doubled(last_doubled.take(), &s.edited, &c);
@@ -3037,9 +3106,9 @@ fn trimmed_csv(
                 for some in here.chunks(at_once) {
                     after(solve_rows(s, setup.as_ref(), some));
                 }
-                if let (Ok(mesh), Some((_, made, finer))) = (&s.mesh, setup) {
-                    last = made.ok().map(|p| (mesh.as_ref(), p));
-                    last_doubled = finer.and_then(Result::ok);
+                if let Some((_, made, finer)) = setup {
+                    *last = made.ok().map(|p| (*g, p));
+                    *last_doubled = finer.and_then(Result::ok);
                 }
             }
         };
@@ -3051,20 +3120,39 @@ fn trimmed_csv(
                 }
                 progress(n_done, total);
             };
-            if threads == 1 {
-                chain(key, links, &mut keep);
+            // T3607, T3611: after the first geometry that has a setup several places go on side
+            // by side, each moving its own copy of the setups. The progress is
+            // told after a geometry of each, on a small lattice after some
+            // CHAIN_ROWS rows of each.
+            let mut one: Before = (None, None);
+            let mut rest = &links[..];
+            while let (None, Some((first, after))) = (&one.0, rest.split_first()) {
+                follow(key, std::slice::from_ref(first), &mut one, &mut keep);
+                rest = after;
+            }
+            let count = match &one.0 {
+                Some((_, p)) if sens_paths.is_empty() && mesh_errors.is_empty() => {
+                    strands(rest.len(), p.memory(), batch)
+                }
+                _ => places.min(rest.len()).max(1),
+            };
+            if count == 1 {
+                follow(key, rest, &mut one, &mut keep);
                 continue;
             }
-            // A small lattice's setup leaves threads idle: a chain for each,
-            // the progress told after some CHAIN_ROWS rows of each.
-            let rows: usize = links.iter().map(|(_, here)| here.len()).sum();
-            let round = (CHAIN_ROWS * links.len()).div_ceil(rows).max(2);
-            for some in links.chunks(threads * round) {
+            let rows: usize = rest.iter().map(|(_, here)| here.len()).sum();
+            let round = match mesh.vortices.len() < CHAIN_ALONE_MIN {
+                true => (CHAIN_ROWS * rest.len()).div_ceil(rows.max(1)).max(1),
+                false => 1,
+            };
+            let mut before = vec![one; count];
+            for some in rest.chunks(count * round) {
                 let parts: Vec<Vec<(usize, Trimmed)>> = some
-                    .par_chunks(some.len().div_ceil(threads))
-                    .map(|links| {
+                    .par_chunks(some.len().div_ceil(count))
+                    .zip(&mut before)
+                    .map(|(links, before)| {
                         let mut rows = Vec::new();
-                        chain(key, links, &mut |r| rows.extend(r));
+                        follow(key, links, before, &mut |r| rows.extend(r));
                         rows
                     })
                     .collect();
@@ -3075,7 +3163,7 @@ fn trimmed_csv(
     // Otherwise the geometries a thread's worth at a time, their rows in
     // parallel.
     let apart = if chained { &groups[..0] } else { &groups[..] };
-    for chunk in apart.chunks(batch) {
+    for chunk in apart.chunks(places) {
         let shared: Vec<Shared<'_>> = chunk
             .par_iter()
             .map(|(_, m)| {
@@ -3241,18 +3329,31 @@ fn solve_bound(
 /// Points with their places among the rows.
 type Placed = Vec<(usize, OperatingPoint)>;
 
+/// The mesh and the setup of a geometry solved before, if any.
+type LastSetup = Option<(volar_geom::mesh::Mesh, crate::Prepared)>;
+
 /// [`solve_bound`], bit for bit, one Mach number and reference point after
 /// another, each on a whole setup (T3602). `then` has that setup and the
 /// points solved on it (their places in `bound` and operating points), before
 /// the next one is built: a large airplane's takes gigabytes (T3603).
+///
+/// Points of a single Mach number and reference point take their setup from
+/// `last`'s when that has the same ones, bit for bit a new one, and theirs is
+/// returned for the next geometry (T3605).
+#[allow(clippy::too_many_arguments)]
 fn solve_bound_by_setup(
     file: &volar_io::avl::AvlFile,
     mesh: &volar_geom::mesh::Mesh,
     bound: &[Bound],
     axes: AxisOptions,
     fast: bool,
+    mut last: LastSetup,
     then: &mut dyn FnMut(&crate::Prepared, Placed),
-) -> (Vec<OperatingPoint>, Vec<Result<Solution, SolveError>>) {
+) -> (
+    Vec<OperatingPoint>,
+    Vec<Result<Solution, SolveError>>,
+    Option<crate::Prepared>,
+) {
     use rayon::prelude::*;
     let points: Vec<OperatingPoint> = bound
         .iter()
@@ -3260,12 +3361,18 @@ fn solve_bound_by_setup(
         .collect();
     let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
     let mut out: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
+    let mut kept = None;
     while let Some(first) = out.iter().position(Option::is_none) {
         let p = &points[first];
         let set: Vec<usize> = (first..points.len())
             .filter(|&k| key(&points[k]) == key(p))
             .collect();
-        let setup = crate::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref);
+        let one = set.len() == points.len();
+        let before = last.take().filter(|(_, s)| one && s.serves(p));
+        let setup = match before {
+            Some((old, s)) => s.into_moved(&old, file, mesh),
+            None => crate::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref),
+        };
         if let Some(s) = setup.as_ref().ok().filter(|_| fast) {
             let _ = s.unit_velocities();
         }
@@ -3287,9 +3394,10 @@ fn solve_bound_by_setup(
         for (k, r) in set.into_iter().zip(results) {
             out[k] = Some(r);
         }
+        kept = setup.ok().filter(|_| one);
     }
     let results = out.into_iter().map(|r| r.expect("every state solved"));
-    (points, results.collect())
+    (points, results.collect(), kept)
 }
 
 /// A row of the CSV: numbers below 1e-5 in size with an exponent (T3562), the
@@ -4670,6 +4778,24 @@ fn polar_base(
     })
 }
 
+/// Why the section polars `p` of a sweep file can't be used, at their line.
+fn polar_refusal(p: &volar_io::sweep::SweepPolars, message: String) -> RunSweepError {
+    let line = p.line;
+    RunSweepError::Sweep(SweepFileError::Bind(BindError { line, message }))
+}
+
+/// The [`polar_base`] of the sweep file at `path`, if it names section polars.
+fn sweep_polars(
+    sweep: &volar_io::sweep::SweepFile,
+    path: &std::path::Path,
+    case: &volar_io::case::Case,
+    ir: usize,
+) -> Result<Option<PolarBase>, RunSweepError> {
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let read = |p| polar_base(p, &dir.join(&p.file), case, ir).map_err(|e| polar_refusal(p, e));
+    sweep.polars.as_ref().map(read).transpose()
+}
+
 /// The tolerance [`base_sensitivities`] takes when neither its caller nor
 /// the sweep file (`sensitivity_tol`) gives one.
 pub const DEFAULT_SENSITIVITY_TOL: f64 = 1e-6;
@@ -4741,13 +4867,6 @@ fn case_sensitivities(
         Meshing, TrimmedSensitivity, estimated_with, trimmed_columns, trimmed_with,
     };
     let (sweep, model, mass, run) = checked_sweep_file(path)?;
-    // T2992: solved without section polars, so not for a sweep with them.
-    if let Some(p) = &sweep.polars {
-        return Err(RunSweepError::Sweep(SweepFileError::Bind(BindError {
-            line: p.line,
-            message: "sensitivities can't go with [sweep] `polars`".to_string(),
-        })));
-    }
     let (mut case, latin1) = load_model(&model, &mass, &run)?;
     if doubled {
         case.avl = crate::convergence::doubled(&case.avl).map_err(|message| {
@@ -4755,14 +4874,24 @@ fn case_sensitivities(
             RunSweepError::Mesh { path, message }
         })?;
     }
+    let ir = sweep.case.unwrap_or(1);
+    // T3413: with the sweep's section polars, as its points are solved.
+    let polars = sweep_polars(&sweep, path, &case, ir)?;
     let meshing = Meshing {
         dir: model.parent().unwrap_or(std::path::Path::new("")),
         latin1,
         past_limits: doubled,
+        polars: polars.as_ref(),
     };
+    // Refused at their line, as the sweep itself does, not once per path.
+    if let (Some(b), Some(p)) = (&polars, &sweep.polars)
+        && let Ok(mesh) = meshing.mesh(&case.avl)
+    {
+        b.on(&case.avl, &mesh, meshing.dir)
+            .map_err(|message| polar_refusal(p, message))?;
+    }
     let controls = case.avl.control_names();
     let deldes = vec![0.0; case.avl.design_names().len()];
-    let ir = sweep.case.unwrap_or(1);
     let base_err = |e: crate::exec::DirectError| RunSweepError::Base {
         case: ir,
         message: base_message(&e),
@@ -4796,7 +4925,7 @@ fn case_sensitivities(
     };
     let paths: Vec<(String, Option<f64>)> = paths.iter().map(|p| (p.clone(), step(p))).collect();
     match crate::exec::case_values(&case.run, &case.avl.header, controls.len(), ir - 1) {
-        Ok(base) => {
+        Ok(base) if polars.is_none() => {
             let all = estimated_with(&case.avl, meshing, &base, &deldes, &paths, tol, axes, fast)
                 .map_err(RunSweepError::Sensitivity)?;
             let columns = OUTPUTS.iter().chain(&DERIVATIVES);
@@ -4815,7 +4944,8 @@ fn case_sensitivities(
             });
             Ok((columns.map(|c| (*c).to_string()).collect(), rows.collect()))
         }
-        Err(crate::exec::DirectError::Trimmed { .. }) => {
+        // With section polars every state goes through the trim loop.
+        Ok(_) | Err(crate::exec::DirectError::Trimmed { .. }) => {
             let c =
                 crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
                     .map_err(base_err)?;
@@ -5043,18 +5173,11 @@ fn run_parsed(
         .iter()
         .any(|c| MODE_COLUMNS.contains(&c.as_str()));
     // T2992: with the base case's own velocity and density.
-    let polars = match &sweep.polars {
-        Some(p) => {
-            let dir = path.parent().unwrap_or(std::path::Path::new(""));
-            let read = polar_base(p, &dir.join(&p.file), &case, ir);
-            let read = read.and_then(|b| b.on(&case.avl, &mesh, model_dir).map(|_| b));
-            Some(read.map_err(|message| {
-                let line = p.line;
-                RunSweepError::Sweep(SweepFileError::Bind(BindError { line, message }))
-            })?)
-        }
-        None => None,
-    };
+    let polars = sweep_polars(&sweep, path, &case, ir)?;
+    if let (Some(b), Some(p)) = (&polars, &sweep.polars) {
+        b.on(&case.avl, &mesh, model_dir)
+            .map_err(|message| polar_refusal(p, message))?;
+    }
     // T2680, T2828, T3259, T3277, T3280: and so do the critical Mach count, the
     // mesh errors, the columns about one surface and the other derivatives.
     let with_exec = polars.is_some() || exact_column(&sweep).is_some();
@@ -5115,7 +5238,7 @@ fn run_parsed(
 
 #[cfg(test)]
 mod tests {
-    use super::{apart, strands};
+    use super::{strands, with_sides};
     use crate::exec::SetupMemory;
 
     /// The setup of a lattice of `n` vortices.
@@ -5130,7 +5253,7 @@ mod tests {
     #[test]
     fn strands_need_links_threads_and_memory() {
         // b737's 1505 vortices, on four threads.
-        for (links, count) in [(0, 1), (2, 1), (5, 1), (6, 2), (9, 3), (19, 4), (900, 4)] {
+        for (links, count) in [(0, 1), (1, 1), (2, 2), (3, 3), (4, 4), (19, 4), (900, 4)] {
             assert_eq!(strands(links, memory(1505), 4), count, "{links} links");
         }
         assert_eq!(strands(19, memory(1505), 1), 1);
@@ -5142,18 +5265,30 @@ mod tests {
     }
 
     #[test]
-    fn geometries_apart_need_threads_and_memory() {
-        for (n, threads, count) in [
-            (1505, 4, 4),
-            (1505, 64, 9),
-            (3000, 64, 2),
-            (4000, 64, 1),
-            (9000, 64, 1),
-            (100, 64, 64),
-            (0, 3, 3),
-            (100, 0, 1),
+    fn geometries_with_sides_need_threads_and_memory() {
+        for (n, doubled, threads, count) in [
+            (1505, false, 4, 4),
+            (1505, false, 64, 14),
+            (3000, false, 64, 3),
+            (4016, false, 64, 2),
+            (4016, false, 1, 1),
+            (4096, false, 64, 2),
+            (4097, false, 64, 1),
+            (6020, false, 64, 1),
+            (100_000, false, 64, 1),
+            (100, false, 64, 64),
+            (0, false, 3, 3),
+            (100, false, 0, 1),
+            (1505, true, 4, 2),
+            (1505, true, 1, 1),
+            (2600, true, 64, 1),
+            (300, true, 64, 64),
         ] {
-            assert_eq!(apart(n, threads), count, "{n} vortices, {threads} threads");
+            assert_eq!(
+                with_sides(n, doubled, threads),
+                count,
+                "{n} vortices, {doubled}, {threads} threads"
+            );
         }
     }
 }

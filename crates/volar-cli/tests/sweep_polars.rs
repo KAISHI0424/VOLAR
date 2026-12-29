@@ -11,6 +11,12 @@
 //! - a base case that needs no trim equals `volar solve --polars`;
 //! - the mode columns are `volar modes --polars`', the `past_mcr` count
 //!   `volar grid`'s with the wave drag's factor;
+//! - a sensitivity column is the central difference of `volar trim --polars` or
+//!   `volar solve --polars` on the model edited to either side, bit for bit
+//!   (T3413), and `--sensitivities` solves with the polars too;
+//! - a mesh error is worked out from `volar trim --polars` on a copy of the
+//!   model at twice its vortex counts (T3414), and so is `--convergence` with
+//!   `--polars` (T3616);
 //! - the refusals name their lines, before anything is solved;
 //! - `--summary` and `--rerun-failed` read such a table.
 
@@ -360,11 +366,6 @@ fn refusals_name_their_lines() {
         "line 3: polars file gone.polars: ",
     );
     refused(
-        &sweep_text("", "alpha", "1", "sensitivities = [\"Cref\"]\n"),
-        None,
-        "line 9: `sensitivities` can't go with [sweep] `polars`",
-    );
-    refused(
         &plain(""),
         Some("WING, 1, root.csv\nWING, 3, tip.csv\n"),
         "line 3: w.polars: line 2: ",
@@ -394,12 +395,316 @@ fn refusals_name_their_lines() {
         std::fs::write(d.join("w.run"), edited).unwrap();
         refused(&plain(""), None, want);
     }
-    // `--sensitivities` solves without them.
+    // `--sensitivities` refuses them at the same line.
     let (_, err) = volar(&d, &["sweep", "s.toml", "--sensitivities", "Cref"], 1);
-    assert!(
-        err.contains("line 3: sensitivities can't go with [sweep] `polars`"),
-        "{err}"
+    assert!(err.contains("line 3: polars: "), "{err}");
+}
+
+/// `file` of `dir` at twice its vortex counts, as `fine.avl`.
+fn doubled(dir: &Path, file: &str) {
+    let text = std::fs::read_to_string(dir.join(file)).unwrap();
+    let avl = volar_io::avl::parse_avl(&text).unwrap();
+    let fine = volar_aero::convergence::doubled(&avl).unwrap();
+    std::fs::write(
+        dir.join("fine.avl"),
+        volar_io::avl::write_avl(&fine).unwrap(),
+    )
+    .unwrap();
+}
+
+/// How far a `--json` case's lift and induced drag are from an endlessly fine
+/// mesh's, by the case at twice the counts.
+fn mesh_errors(coarse: &Value, fine: &Value) -> [f64; 2] {
+    let of = |c: &Value, name: &str| c["totals"][name].as_f64().unwrap();
+    ["CL", "CDind"].map(|name| {
+        let (c, f) = (of(coarse, name), of(fine, name));
+        c - (f + (f - c))
+    })
+}
+
+const MESH_ERRORS: [&str; 2] = ["CL_mesh_error", "CDind_mesh_error"];
+
+/// T3414: a wing that needs no trim, over its taper with a `swept` side file:
+/// the finer mesh's strips have their own chords, places and sweep angles. The
+/// wing rolls and pitches, so that a strip's drag is not all along the flight
+/// path and the polars count in the lift.
+#[test]
+fn mesh_errors_are_those_of_the_doubled_copy() {
+    let d = section("mesh", "swept\n");
+    let avl = std::fs::read_to_string(d.join("w.avl")).unwrap();
+    let run = std::fs::read_to_string(d.join("w.run")).unwrap();
+    let turning = run.replacen("pb/2V       =   0.00000", "pb/2V       =   0.05000", 1);
+    let turning = turning.replacen("qc/2V       =   0.00000", "qc/2V       =   0.02000", 1);
+    assert_eq!(
+        turning.matches("  0.05000").count() + turning.matches("  0.02000").count(),
+        2
     );
+    std::fs::write(d.join("w.run"), turning).unwrap();
+    let text = |keys: &str| {
+        let text = sweep_text(keys, "WING.section2.chord", "0.4, 0.708, 0.9", "");
+        text.replace(
+            "\"Cm\"]",
+            "\"Cm\", \"CL_mesh_error\", \"CDind_mesh_error\"]",
+        )
+    };
+    let sweep = |name: &str, text: String, more: &[&str]| {
+        std::fs::write(d.join(name), text).unwrap();
+        let args = [&["sweep", name, "--no-summary"], more].concat();
+        Table::read(&volar(&d, &args, 0).0)
+    };
+    let t = sweep("s.toml", text(""), &[]);
+    let fast = sweep("s.toml", text(""), &["--fast"]);
+    let plain = sweep(
+        "n.toml",
+        text("").replace("polars = \"w.polars\"\n", ""),
+        &[],
+    );
+    for (row, chord) in ["0.4", "0.708", "0.9"].iter().enumerate() {
+        let old = "1.000   2.75   0.000   0.708 ";
+        let edited = avl.replacen(old, &format!("1.000   2.75   0.000   {chord} "), 1);
+        assert_eq!(edited != avl, *chord != "0.708");
+        std::fs::write(d.join("g.avl"), edited).unwrap();
+        doubled(&d, "g.avl");
+        let trim = |file: &str| {
+            let args = "--run w.run --polars w.polars --json";
+            let mut all = vec!["trim", file];
+            all.extend(args.split_whitespace());
+            case(&d, &all)
+        };
+        let want = mesh_errors(&trim("g.avl"), &trim("fine.avl"));
+        // T3616: `volar trim --convergence` and `volar solve --convergence`
+        // with the polars, the second with the rules that need a Mach number.
+        let whole = "--run w.run --polars w.polars --json";
+        let fast_flight = "--run w.run --polars w.polars --json --mach 0.7 --karman-tsien \
+                           --wave-drag 0.87";
+        for (command, args) in [("trim", whole), ("solve", whole), ("solve", fast_flight)] {
+            let run = |file: &str, more: &[&str]| {
+                let mut all = vec![command, file];
+                all.extend(args.split_whitespace());
+                all.extend(more);
+                case(&d, &all)
+            };
+            let (c, fine) = (run("g.avl", &["--convergence"]), run("fine.avl", &[]));
+            let errors = mesh_errors(&c, &fine);
+            if command == "trim" {
+                assert_eq!(errors.map(f64::to_bits), want.map(f64::to_bits));
+            }
+            for (name, error) in ["CL", "CDind"].iter().zip(errors) {
+                let got = &c["convergence"][name];
+                for (key, want) in [
+                    ("mesh", c["totals"][name].as_f64().unwrap()),
+                    ("twice", fine["totals"][name].as_f64().unwrap()),
+                    ("error", error),
+                ] {
+                    let x = got[key].as_f64().unwrap();
+                    assert_eq!(x.to_bits(), want.to_bits(), "{args} {name} {key}");
+                }
+            }
+        }
+        for (name, want) in MESH_ERRORS.iter().zip(want) {
+            let got = t.at(row, name);
+            assert_eq!(got.to_bits(), want.to_bits(), "{name} at chord {chord}");
+            assert!(
+                got != 0.0 && (fast.at(row, name) - got).abs() < 1e-12,
+                "{name}"
+            );
+            // Without the polars they are others.
+            let without = plain.at(row, name);
+            assert!(
+                *name != "CL_mesh_error" || (got - without).abs() > 5e-7,
+                "{got} {without}"
+            );
+        }
+    }
+}
+
+/// T3414: the same wing trimmed to two lifts: the finer mesh is solved at the
+/// file's trimmed state.
+#[test]
+fn trimmed_mesh_errors_hold_the_trimmed_state() {
+    let d = section("fine", "swept\n");
+    let run = std::fs::read_to_string(d.join("w.run")).unwrap();
+    let to = run.replacen("alpha       =   5.72958", "CL          =   0.40000", 1);
+    assert_ne!(to, run);
+    std::fs::write(d.join("t.run"), to).unwrap();
+    let text = sweep_text("run = \"t.run\"\n", "CL", "0.3, 0.7", "");
+    let text = text.replace(
+        "\"Cm\"]",
+        "\"Cm\", \"CL_mesh_error\", \"CDind_mesh_error\"]",
+    );
+    std::fs::write(d.join("s.toml"), text).unwrap();
+    let t = Table::read(&volar(&d, &["sweep", "s.toml", "--no-summary"], 0).0);
+    doubled(&d, "w.avl");
+    for (row, cl) in ["0.3", "0.7"].iter().enumerate() {
+        let alpha = format!("--alpha={}", t.text(row, "trim(alpha)"));
+        let solve = |file: &str| {
+            let args = "--run w.run --polars w.polars --json";
+            let mut all = vec!["solve", file, &alpha];
+            all.extend(args.split_whitespace());
+            case(&d, &all)
+        };
+        let want = mesh_errors(&solve("w.avl"), &solve("fine.avl"));
+        for (name, want) in MESH_ERRORS.iter().zip(want) {
+            // The angle goes through degrees, which can cost its last bit.
+            let got = t.at(row, name);
+            assert!(
+                (got - want).abs() < 1e-14,
+                "{name} at CL {cl}: {got} {want}"
+            );
+            assert!(got.abs() > 1e-6, "{name} at CL {cl}: {got}");
+        }
+    }
+}
+
+/// The model `file` of `dir` with `path` moved to either side by the default
+/// step, as `up.avl` and `down.avl`, and the difference of the two values.
+fn two_sides(dir: &Path, file: &str, path: &str) -> f64 {
+    let text = std::fs::read_to_string(dir.join(file)).unwrap();
+    let avl = volar_io::avl::parse_avl(&text).unwrap();
+    let x = volar_io::avl::model_value(&avl, path).unwrap();
+    let h = volar_aero::geomsens::default_step(x);
+    let [up, down] = [("up", x + h), ("down", x - h)].map(|(name, value)| {
+        let mut edited = avl.clone();
+        volar_io::avl::set_model_value(&mut edited, path, value).unwrap();
+        let text = volar_io::avl::write_avl(&edited).unwrap();
+        let read = volar_io::avl::parse_avl(&text).unwrap();
+        let back = volar_io::avl::model_value(&read, path).unwrap();
+        assert_eq!(back.to_bits(), value.to_bits());
+        std::fs::write(dir.join(format!("{name}.avl")), text).unwrap();
+        value
+    });
+    up - down
+}
+
+/// Row `row`'s sensitivities to `path` are the central differences of the two
+/// `--json` cases, bit for bit.
+fn assert_sensitivities(t: &Table, row: usize, path: &str, [up, down]: [&Value; 2], by: f64) {
+    for column in ["CL", "CD", "CDff", "e", "Cm"] {
+        let of = |c: &Value| c["totals"][column].as_f64().unwrap();
+        let want = (of(up) - of(down)) / by;
+        let got = t.at(row, &format!("d({column})/d({path})"));
+        assert_eq!(got.to_bits(), want.to_bits(), "{column} by {path}");
+    }
+}
+
+/// T3413: b737 trimmed at two Mach numbers with its polars and Lock's wave drag.
+#[test]
+fn trimmed_sensitivities_are_differences_of_two_trims() {
+    let d = b737("sens");
+    let paths = ["Wing.section2.ainc", "Stab.angle"];
+    let text = |keys: &str, fast: bool| {
+        format!(
+            "[sweep]\nmodel = \"b737.avl\"\n{keys}fast = {fast}\n[[parameter]]\npath = \"Mach\"\n\
+             values = [0.7, 0.78]\n[[parameter]]\npath = \"CL\"\nvalues = [0.5]\n[output]\n\
+             columns = [\"CL\", \"CD\", \"CDff\", \"e\", \"Cm\"]\nsensitivities = [\"{}\", \"{}\"]\n",
+            paths[0], paths[1]
+        )
+    };
+    let polars = "polars = \"wing.polars\"\nwave_drag = 0.87\n";
+    let solve = |name: &str, keys: &str, fast: bool| {
+        std::fs::write(d.join(name), text(keys, fast)).unwrap();
+        Table::read(&volar(&d, &["sweep", name, "--no-summary"], 0).0)
+    };
+    let jobs: Vec<Box<dyn FnOnce() -> Table + Send + '_>> = vec![
+        Box::new(|| solve("s.toml", polars, false)),
+        Box::new(|| solve("f.toml", polars, true)),
+        Box::new(|| solve("n.toml", "", false)),
+    ];
+    let tables = together(jobs);
+    let [t, fast, without] = &tables[..] else {
+        panic!("three")
+    };
+    for path in paths {
+        let by = two_sides(&d, "b737.avl", path);
+        let trim = |(mach, file): (&str, &str)| {
+            let args = "--run b737.run --mass b737.mass --cl 0.5 \
+                        --polars wing.polars --wave-drag 0.87 --json";
+            let mut all = vec!["trim", file, "--mach", mach];
+            all.extend(args.split_whitespace());
+            case(&d, &all)
+        };
+        let trim = &trim;
+        let cases = together(
+            [
+                ("0.7", "up.avl"),
+                ("0.7", "down.avl"),
+                ("0.78", "up.avl"),
+                ("0.78", "down.avl"),
+            ]
+            .map(|f| Box::new(move || trim(f)) as Box<dyn FnOnce() -> Value + Send + '_>)
+            .into(),
+        );
+        for (row, sides) in cases.chunks(2).enumerate() {
+            assert_sensitivities(t, row, path, [&sides[0], &sides[1]], by);
+            // The trimmed variables' own.
+            let alpha = |c: &Value| c["state"]["alpha"].as_f64().unwrap();
+            let want = (alpha(&sides[0]) - alpha(&sides[1])) / by;
+            let name = format!("d(trim(alpha))/d({path})");
+            assert_eq!(t.at(row, &name).to_bits(), want.to_bits(), "{path}");
+            // The fast sides are the exact ones to rounding over the step.
+            let cd = format!("d(CD)/d({path})");
+            for name in [&name, &cd] {
+                let (x, y) = (t.at(row, name), fast.at(row, name));
+                assert!((x - y).abs() <= 1e-8 * x.abs(), "{name}: {x} {y}");
+            }
+            // The drag's sensitivity is not the lattice's.
+            let (with, lattice) = (t.at(row, &cd), without.at(row, &cd));
+            assert!(
+                (with - lattice).abs() > 1e-2 * with.abs(),
+                "{path} row {row}: {with} {lattice}"
+            );
+        }
+    }
+}
+
+/// T3413: a base case without a trim, a `swept` side file: the chord moves the
+/// Reynolds numbers, the place of a tip its sweep, and the header's `Cref`
+/// nothing of the strips.
+#[test]
+fn direct_sensitivities_are_differences_of_two_solves() {
+    let d = section("sens", "swept\n");
+    let paths = ["WING.section2.chord", "WING.section2.xle", "Cref"];
+    let list = format!("sensitivities = {paths:?}\n");
+    std::fs::write(d.join("s.toml"), sweep_text("", "beta", "0", &list)).unwrap();
+    let t = Table::read(&volar(&d, &["sweep", "s.toml", "--no-summary"], 0).0);
+    assert_eq!(t.text(0, "error"), "");
+    // The same place in a sweep over geometries.
+    let moved = sweep_text("", "WING.section2.xle", "0.5, 1", &list);
+    std::fs::write(d.join("g.toml"), moved).unwrap();
+    let g = Table::read(&volar(&d, &["sweep", "g.toml", "--no-summary"], 0).0);
+    for column in t.0.iter().filter(|c| c.starts_with("d(")) {
+        assert_eq!(g.text(1, column), t.text(0, column), "{column}");
+        if column != "d(CL)/d(Cref)" && t.at(0, column) != 0.0 {
+            assert_ne!(g.text(0, column), t.text(0, column), "{column}");
+        }
+    }
+    // The sweep file's own sensitivities, with their step control.
+    let args = ["sweep", "s.toml", "--json", "--sensitivities"];
+    let all = paths.join(",");
+    let (out, _) = volar(&d, &[&args[..], &[&all]].concat(), 0);
+    let own: Value = serde_json::from_str(&out).unwrap();
+    for (k, path) in paths.iter().enumerate() {
+        let by = two_sides(&d, "w.avl", path);
+        let solve = |file: &str| {
+            let args = "--run w.run --polars w.polars --json";
+            let mut all = vec!["solve", file];
+            all.extend(args.split_whitespace());
+            case(&d, &all)
+        };
+        let (up, down) = (solve("up.avl"), solve("down.avl"));
+        assert_sensitivities(&t, 0, path, [&up, &down], by);
+        for column in ["CL", "CD", "CDff", "e", "Cm"] {
+            let got = own["paths"][k]["derivatives"][column].as_f64().unwrap();
+            let want = t.at(0, &format!("d({column})/d({path})"));
+            assert!(
+                (got - want).abs() <= 1e-6 * want.abs().max(1.0),
+                "{column} by {path}: {got} {want}"
+            );
+        }
+    }
+    // The profile drag's share is in them.
+    let share = t.at(0, "d(CD)/d(WING.section2.chord)") - t.at(0, "d(CDff)/d(WING.section2.chord)");
+    assert!(share > 1e-3, "{share}");
 }
 
 #[test]

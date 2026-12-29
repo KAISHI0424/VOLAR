@@ -43,10 +43,9 @@ fn the_doubled_mesh_is_set_up_once() {
     assert_eq!(count(alphas, both), (2, 8));
     // Two for each Mach number.
     assert_eq!(count(&format!("{machs}{alphas}"), both), (4, 16));
-    // Two for each geometry set up apart (a small lattice's three geometries
-    // on more than one thread); on one thread they are a chain, both its
-    // setups moved from one geometry to the next (T3390).
-    for (threads, setups) in [(1, 2), (2, 6), (4, 6)] {
+    // Three geometries are a chain, both its setups moved from one to the next
+    // (T3390), whatever the threads (T3611).
+    for (threads, setups) in [(1, 2), (2, 2), (4, 2)] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
         let got = pool
             .build()

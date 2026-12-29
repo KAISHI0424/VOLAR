@@ -1428,15 +1428,20 @@ impl Model<'_> {
         point: &OperatingPoint,
         solution: &Solution,
     ) -> Result<volar_aero::convergence::Convergence, Stop> {
-        let dir = self.path.parent().unwrap_or(Path::new(""));
-        self.timed(CONVERGENCE_STAGE, || {
-            volar_aero::convergence::check_solved(
-                self.file,
-                (dir, self.latin1),
-                point,
-                &self.deldes,
-                &solution.totals,
-            )
+        use volar_aero::convergence::{check_solved, check_solved_with_polars};
+        let dir = (self.path.parent().unwrap_or(Path::new("")), self.latin1);
+        // T3616: with the section polars on the finer mesh too.
+        let edited = self.edited_run(case);
+        let run = edited.as_ref().unwrap_or(self.run);
+        let base = (self.polars.as_ref().map(|p| p.base(run, case))).transpose();
+        let base = base.map_err(|why| {
+            let name = &self.name;
+            Stop::Error(format!("run case {case} of {name}: --polars needs {why}"))
+        })?;
+        let (deldes, totals) = (&self.deldes, &solution.totals);
+        self.timed(CONVERGENCE_STAGE, || match &base {
+            Some(p) => check_solved_with_polars(self.file, dir, point, deldes, totals, p),
+            None => check_solved(self.file, dir, point, deldes, totals),
         })
         .map_err(|e| {
             Stop::Error(format!(

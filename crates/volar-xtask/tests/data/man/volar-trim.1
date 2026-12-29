@@ -79,7 +79,7 @@ Trim this control to zero yawing moment (Cn), as a .run line `NAME \-> Cn yaw mo
 Put the center of gravity at this x (in the .avl file\*(Aqs lengths), as the run case\*(Aqs X_cg does, and trim there; the mass and the inertia stay
 .TP
 \fB\-\-convergence\fR
-Also print how far each trimmed case\*(Aqs CL and CDind are from their values on an endlessly fine mesh, as `volar solve \-\-convergence` does (VOLAR\*(Aqs own): the mesh with twice the vortices is solved at the trimmed state (the same angles, rates and deflections), not trimmed again; with \-\-json, each case\*(Aqs `convergence`
+Also print how far each trimmed case\*(Aqs CL and CDind are from their values on an endlessly fine mesh, as `volar solve \-\-convergence` does (VOLAR\*(Aqs own): the mesh with twice the vortices is solved at the trimmed state (the same angles, rates and deflections), not trimmed again; with \-\-json, each case\*(Aqs `convergence`; with \-\-polars, that mesh\*(Aqs strips take the polars too
 .TP
 \fB\-\-whole\-angles\fR
 Also trim each case again with its controls (and design variables) turned by their whole angles, where AVL takes each deflection as a straight\-line change (VOLAR\*(Aqs own; see docs/trim.md), and print the angles, deflections and totals beside AVL\*(Aqs; with \-\-json, each case\*(Aqs `whole_angle_trim`

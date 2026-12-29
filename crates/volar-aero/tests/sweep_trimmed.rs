@@ -481,7 +481,8 @@ fn fast_sensitivities(sample: &str) {
 }
 
 /// T1583: a trimmed sweep reports its rows a thread's worth at a time, over
-/// two geometries of three rows each, and the text doesn't depend on how
+/// two geometries of three rows each, the second's after the first's as its
+/// setup is moved from there (T3611), and the text doesn't depend on how
 /// many threads there are.
 #[test]
 fn progress_row_by_row() {
@@ -511,10 +512,10 @@ fn progress_row_by_row() {
     assert_eq!(one, (1..=6).map(|k| (k, 6)).collect::<Vec<_>>());
     assert_eq!(text.lines().count(), 7);
     let (four, same) = run(4);
-    assert_eq!(four, [(4, 6), (6, 6)]);
+    assert_eq!(four, [(3, 6), (6, 6)]);
     assert_eq!(same, text);
     let (two, same) = run(2);
-    assert_eq!(two, [(2, 6), (4, 6), (6, 6)]);
+    assert_eq!(two, [(2, 6), (3, 6), (5, 6), (6, 6)]);
     assert_eq!(same, text);
     let _ = std::fs::remove_dir_all(&dir);
 }

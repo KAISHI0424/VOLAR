@@ -148,20 +148,22 @@ export async function shownPicture(plot) {
   return cut.toDataURL("image/png").split(",")[1];
 }
 
+/** T3577, for tests: the whole page, its fields and its focus as a text, but for the mark and the numbers under the mouse. */
+export function pageState() {
+  const fields = [...document.querySelectorAll("input, select, textarea")].map((f) => [f.value, f.checked === true]);
+  const focused = document.activeElement;
+  const at = [focused?.tagName, focused?.id, focused?.className, window.scrollX, window.scrollY];
+  const page = document.body.cloneNode(true);
+  page.querySelectorAll(".mark, #tip").forEach((part) => part.remove());
+  return `${page.innerHTML}\n${JSON.stringify([fields, at])}`;
+}
+
 /**
  * T3577, for tests: makes the page narrow and wide again, as a panel beside
- * it does, and gives where it is not what it was before ("" when it is),
- * but for the mark and the numbers under the mouse.
+ * it does, and gives where its {@link pageState} is not what it was before
+ * ("" when it is).
  */
 export function sizedAgain() {
-  const state = () => {
-    const fields = [...document.querySelectorAll("input, select, textarea")].map((f) => [f.value, f.checked === true]);
-    const focused = document.activeElement;
-    const at = [focused?.tagName, focused?.id, focused?.className, window.scrollX, window.scrollY];
-    const page = document.body.cloneNode(true);
-    page.querySelectorAll(".mark, #tip").forEach((part) => part.remove());
-    return `${page.innerHTML}\n${JSON.stringify([fields, at])}`;
-  };
   const { style } = document.body;
   const sized = (width) => {
     style.maxWidth = width;
@@ -172,10 +174,10 @@ export function sizedAgain() {
   const padding = parseFloat(getComputedStyle(document.body).paddingBottom);
   style.paddingBottom = `${padding + Math.max(0, spare) + 4}px`;
   sized("");
-  const before = state();
+  const before = pageState();
   sized("300px");
   sized("");
-  const after = state();
+  const after = pageState();
   style.paddingBottom = "";
   sized("");
   if (after === before) {
