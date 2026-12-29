@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/stall.schema.json",
   "title": "volar stall --json",
-  "description": "The lift curve past stall over a volar stall alpha sweep about a run case's state: every strip decambered onto its section polar at each angle in turn, the largest lift and where stall starts. Angles are degrees; a state without a solution has null numbers and a message. Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md and docs/decambering.md.",
+  "description": "The lift curve past stall over a volar stall alpha sweep about a run case's state: every strip decambered onto its section polar at each angle in turn, the largest lift and where stall starts. Angles are degrees; a state without a solution has null numbers and a message. Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md and docs/stall.md.",
   "type": "object",
   "properties": {
     "file": {

@@ -145,7 +145,7 @@ fn every_row_has_no_moment_left() {
     assert_eq!(free.split(',').nth(2), Some(cells[2]));
 
     // The page's table of both curves.
-    let page = volar_testdata::doc_text("docs/decambering.md");
+    let page = volar_testdata::doc_text("docs/stall.md");
     let table = page.split("| `CL`, held | elevator |").nth(1).unwrap();
     let mut seen = 0;
     for line in table.lines().skip(2).take_while(|l| l.starts_with('|')) {
@@ -883,7 +883,7 @@ fn the_other_flap_is_told() {
         assert_eq!((down.get("also_held"), &*line), (None, ""));
 
         // From a run case with that flap, at 10 deg as the page says.
-        let page = volar_testdata::doc_text("docs/decambering.md");
+        let page = volar_testdata::doc_text("docs/stall.md");
         let words = format!(
             "{:.4} deg with a `CL` of {other:.5}, and a sweep that begins at {last} deg",
             of("deflection")
@@ -946,9 +946,9 @@ fn two_flaps_hold_the_moment() {
         csv.lines().find(row).unwrap().to_string()
     };
     let (up, down) = (held("0:12:13", &[]), held("12:1:12", &[]));
-    let page = volar_testdata::doc_text("docs/decambering.md");
+    let page = volar_testdata::doc_text("docs/stall.md");
     let part = page.split("holds the moment at two deflections").nth(1);
-    let part = part.unwrap().split("\n### ").next().unwrap();
+    let part = part.unwrap().split("\n## ").next().unwrap();
     let mut seen = Vec::new();
     for line in part.lines().filter(|l| l.starts_with("| ")).skip(1) {
         let cells: Vec<&str> = line.split('|').map(str::trim).collect();

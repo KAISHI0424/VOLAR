@@ -56,13 +56,13 @@ fn fine(from: f64, to: f64) -> String {
     all.collect::<Vec<_>>().join(",")
 }
 
-/// The flapped wing of docs/decambering.md: steps of 5, 2, 1, 0.5, 0.2 and
+/// The flapped wing of docs/stall.md: steps of 5, 2, 1, 0.5, 0.2 and
 /// 0.05 deg find one largest lift, at one angle, for each deflection; it is
 /// the page's in the finest steps.
 #[test]
 fn the_step_of_the_angles_no_longer_counts() {
     let d = scratch("steps");
-    let page = volar_testdata::doc_text("docs/decambering.md");
+    let page = volar_testdata::doc_text("docs/stall.md");
     let table = page.split("| Flap, degrees |").nth(1).unwrap();
     let table: Vec<&str> = table.lines().skip(2).take(5).collect();
     let mut first: Option<Vec<(f64, f64)>> = None;
@@ -270,7 +270,7 @@ fn a_search_from_a_stalled_state_says_so() {
         assert_eq!(err.matches("already").count(), usize::from(stalled));
         // The page has both.
         if at.is_finite() {
-            let page = volar_testdata::doc_text("docs/decambering.md");
+            let page = volar_testdata::doc_text("docs/stall.md");
             let cl = number(&v, "/refined/CL");
             let shown = [format!("{cl:.4} at {at} deg"), format!("{cl:.4} at {at}.")];
             assert!(shown.iter().any(|s| page.contains(s)), "{shown:?}");

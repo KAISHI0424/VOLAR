@@ -1974,7 +1974,7 @@ $ volar polars test-polars.avl --alpha 0,4,8 --polars wing-stab.polars --json -o
 ```
 
 The lift curve past stall, with every strip's lift held to its section
-polar (VOLAR's own, see [decambering.md](decambering.md)). The polars need
+polar (VOLAR's own, see [stall.md](stall.md)). The polars need
 rows past their largest lift; `stall.polars` is a made-up one that stalls at
 19 degrees. The largest lift and the angle where stall starts are printed on
 stderr:
@@ -2151,7 +2151,7 @@ jump between 0.01 and 0.31 from row to row; from 26 on they stay between 0.38 an
 the last, so another step can move the first angle by half a degree. And the roll is
 quasi-steady: it is steady at a constant angle, without the lag of a real
 section's stall, without yaw and so without a spin
-([decambering.md](decambering.md#the-rate-a-dropped-wing-settles-at)).
+([stall.md](stall.md#the-rate-a-dropped-wing-settles-at)).
 
 ## What does a forward center of gravity cost in lift?
 

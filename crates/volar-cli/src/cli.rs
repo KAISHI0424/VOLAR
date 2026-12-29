@@ -2169,7 +2169,7 @@ pub enum Command {
         #[arg(short, long)]
         quiet: bool,
     },
-    /// The lift curve past stall (a VOLAR addition, docs/decambering.md):
+    /// The lift curve past stall (a VOLAR addition, docs/stall.md):
     /// every strip's lift held to its section polar by decambering, at each
     /// angle of attack in turn, as CSV: alpha, CL, the lattice's own CL, the
     /// profile drag, the pitching moment and the count of stalled strips

@@ -6,7 +6,7 @@ measured or computed polars (for example XFOIL's) instead of AVL's
 plan P1-P7). Nothing changes unless you ask for it: without polars every
 solve and trim is AVL's, bit for bit.
 The same polars can also make the wing stall:
-[decambering.md](decambering.md).
+[stall.md](stall.md).
 
 ## The two file formats (`volar_io::polar`)
 
@@ -106,7 +106,7 @@ per section, `none` for a section without a polar.
 
 A line `flap CONTROL, 0 = up.csv; 10 = ten.csv; 20 = twenty.csv` gives a
 control one polar per deflection (degrees, increasing), each with the same
-rows of alpha, for the stall model (T1594, [decambering.md](decambering.md)).
+rows of alpha, for the stall model (T1594, [stall.md](stall.md#flaps)).
 `volar_aero::side_flaps::read_side_file_with_flaps` reads them with the other
 lines, as a `FlapTable` per control, and `write_flap_line` writes one
 (`side_flaps.rs`).
@@ -354,7 +354,7 @@ Every `volar` command that solves takes the side file with `--polars FILE`
   as a Parquet file too (`strip` an integer, the rest doubles, null where
   the CSV's cell is empty).
 - `volar stall`: the lift curve past stall, every strip decambered onto its
-  polar (see [decambering.md](decambering.md)); it needs polars with rows
+  polar (see [stall.md](stall.md)); it needs polars with rows
   past their largest lift, such as `stall.polars` below.
 - `volar check`: the side file's sections and tables, the strips no section
   covers, and every line it refuses with its reason (T3068). The commands

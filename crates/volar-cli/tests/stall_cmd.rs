@@ -778,12 +778,12 @@ fn a_state_without_a_solution_keeps_its_row() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// docs/decambering.md's table and stderr lines are the command's on
+/// docs/stall.md's table and stderr lines are the command's on
 /// test.avl, and the page names every column.
 #[test]
 fn the_page_shows_the_commands_output() {
     let dir = scratch("page");
-    let page = volar_testdata::doc_text("docs/decambering.md");
+    let page = volar_testdata::doc_text("docs/stall.md");
     let page = page.replace("\r\n", "\n");
     assert!(page.contains("`volar stall test.avl --alpha 0:20:5`"));
     let (code, csv, err) = run(&dir, &["test.avl", "--alpha", "0:20:5"]);
@@ -1146,7 +1146,7 @@ fn the_dampings_edges() {
         );
     }
 
-    let page = volar_testdata::doc_text("docs/decambering.md");
+    let page = volar_testdata::doc_text("docs/stall.md");
     let args = ["test.avl", "--alpha", "0:20:5", "--damping"];
     let (_, csv, _) = run(&dir, &args);
     let mut table = String::new();
@@ -1280,7 +1280,7 @@ fn the_pitching_moment_below_stall_is_the_lattices() {
 }
 
 /// T3188: a setup's force options change nothing of the table, as
-/// docs/decambering.md says, though they change the solve at the same state;
+/// docs/stall.md says, though they change the solve at the same state;
 /// so `volar stall` takes none of them.
 #[test]
 fn the_force_options_do_not_apply() {

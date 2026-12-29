@@ -986,7 +986,7 @@ drag at that cl and Mach number, the part of `cd` the rule added (T1360).
 
 ## `volar stall --json <file.avl> --alpha ...` (T2712)
 
-The lift curve past stall of `volar stall` ([decambering.md](decambering.md))
+The lift curve past stall of `volar stall` ([stall.md](stall.md))
 as one object instead of the CSV, full precision, angles in degrees. The
 schema is `docs/schema/stall.schema.json`. For `test.avl`
 with a side file whose polar stalls at 19 degrees, `--alpha 0:20:3`,

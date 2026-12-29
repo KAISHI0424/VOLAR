@@ -394,7 +394,7 @@ fn the_page() {
         let (alpha, rate) = (p["alpha"].as_f64().unwrap(), cell("rate"));
         table += &format!("| {alpha:.0} | {rate} | {} |\n", cell("from"));
     }
-    let page = volar_testdata::doc_text("docs/decambering.md");
+    let page = volar_testdata::doc_text("docs/stall.md");
     assert!(page.contains(&table), "{table}");
     // T3511: every faster one is named, and there are no others.
     let mut pushes = Vec::new();

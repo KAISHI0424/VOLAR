@@ -293,12 +293,12 @@ fn refusals() {
     }
 }
 
-/// docs/decambering.md's table of the largest lift by the angles' step, and
+/// docs/stall.md's table of the largest lift by the angles' step, and
 /// what it says of it: within 0.015 in steps of 1 deg and 0.1 in steps of 2
 /// deg, and stall starts at the same angle whatever the step.
 #[test]
 fn the_page_shows_the_largest_lift_by_the_step() {
-    let page = volar_testdata::doc_text("docs/decambering.md");
+    let page = volar_testdata::doc_text("docs/stall.md");
     let table = page.split("| Flap, degrees |").nth(1).unwrap();
     let shown: Vec<&str> = table.lines().skip(2).take(5).collect();
     let of = |alpha: &str| -> Vec<(f64, f64)> {
@@ -326,10 +326,10 @@ fn the_page_shows_the_largest_lift_by_the_step() {
     }
 }
 
-/// docs/decambering.md's table is what the program prints.
+/// docs/stall.md's table is what the program prints.
 #[test]
 fn the_page_shows_the_table() {
-    let page = volar_testdata::doc_text("docs/decambering.md");
+    let page = volar_testdata::doc_text("docs/stall.md");
     let at = page.find("--control flap=0:20:5` ").unwrap();
     let block = page[at..].split("```text\n").nth(1).unwrap();
     let block = block.split("```").next().unwrap();

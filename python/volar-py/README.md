@@ -89,7 +89,7 @@ names the state's index. All four, and `volar.modes`, take
 
 `setup.stall(np.radians(np.linspace(0, 16, 17)), polars="stall.polars")`
 is the lift curve past stall, `volar stall`'s: every strip's lift held
-to its section polar by decambering (docs/decambering.md),
+to its section polar by decambering (docs/stall.md),
 at each angle in turn, so begin below stall. Its dict holds numpy arrays,
 angles in radians: `CL`, the lattice's own `CL_lattice` and the profile drag
 `CDvis` per angle; `cl`, `cd` (the polar's at the angle the section sees),
