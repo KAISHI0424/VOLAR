@@ -1094,7 +1094,7 @@ class _MadeUpCount(TypedDict, total=False):
 # cm_zero.
 _RefinedAt = TypedDict(
     "_RefinedAt",
-    {"of": Literal["CLmax", "first_peak"], "CL": float, "alpha": float, "from": float, "to": float},
+    {"of": Literal["CLmax", "first_peak", "CLmin"], "CL": float, "alpha": float, "from": float, "to": float},
 )
 
 class _RefinedLift(_RefinedAt, total=False):
@@ -1103,6 +1103,7 @@ class _RefinedLift(_RefinedAt, total=False):
 
 class _Refined(TypedDict, total=False):
     refined: Optional[_RefinedLift]
+    refined_least: Optional[_RefinedLift]
 
 class _Stall(_KarmanKeys, _MadeUpStrips, _Refined):
     alpha: _Floats

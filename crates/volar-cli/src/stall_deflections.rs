@@ -122,11 +122,11 @@ impl StallDeflections {
             Ok(t) => DeflectionRow {
                 clmax: t.clmax.map(|(cl, a)| (cl, a.to_degrees())),
                 first_peak: t.first_peak.map(|(cl, a)| (cl, a.to_degrees())),
-                refined: t.refined.map(|r| (r.clmax.0, r.clmax.1.to_degrees())),
+                refined: t.refined.map(|r| (r.cl.0, r.cl.1.to_degrees())),
                 within_stops: (t.within_stops().flatten())
                     .map(|w| (w.clmax.0, w.clmax.1.to_degrees())),
                 refined_stops: (t.trimmed.as_ref().and_then(|t| t.refined))
-                    .map(|r| (r.clmax.0, r.clmax.1.to_degrees())),
+                    .map(|r| (r.cl.0, r.cl.1.to_degrees())),
                 start: t.start().map(|(a, i)| (a.to_degrees(), i + 1)),
                 failed: Some(t.failed()),
                 message: unsolved(t, alphas),

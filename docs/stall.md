@@ -160,7 +160,7 @@ Steps of 1 degree come within 0.015 of the finest, and steps of 2 degrees within
 
 The second sweep starts at the last of your angles below the peak where no strip has stalled, because such a state has one solution, whatever came before it. It ends at the first of them a degree or more past the peak, and 5 degrees past it at most. So the angles need only tell where the peak is. Where strips are stalled at all of them, the search starts from such a state, and the line says so (`from_stalled` in `--json`, T3490): the flap at 10 deg above in steps of 2 deg gets 1.2527 at 21.85 deg that way, and from -6 deg on 1.1580 at 0.7. The rows stay those of your angles.
 
-The number is a line on stderr, `refined` in `--json` (with its angle and the sweep's ends `from` and `to`), and the columns `refined` and `alpha_refined` in a table over deflections or places of the center of gravity. Where the lift climbs again far past the stall, it is the first peak's.
+The number is a line on stderr, `refined` in `--json` (with its angle and the sweep's ends `from` and `to`), and the columns `refined` and `alpha_refined` in a table over deflections or places of the center of gravity. A wing that [stalls upside down](#the-rate-a-dropped-wing-settles-at) has its least lift looked for too: a line of its own, and `refined_least`. Where the lift climbs again far past the stall, it is the first peak's.
 
 With a control's stops as well (`--cm-zero elevator=-10:15`, T3491) a second number is the largest lift that the control holds between them, as `stops.refined` in `--json` and a line on stderr.
 

@@ -136,7 +136,7 @@ fn every_row_does_what_it_says() {
             "{line}: not as the first run wrote it"
         );
     }
-    assert_eq!((replaced_rows, refused_rows), (1, 35));
+    assert_eq!((replaced_rows, refused_rows), (1, 36));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

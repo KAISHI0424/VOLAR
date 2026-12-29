@@ -798,6 +798,17 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   assert.ok(n > 1 && hover.includes(`${n} strips stalled upside down`) && !hover.includes("no strip stalled"));
   assert.ok((s.stallLines(down.points[0], right) as string[]).includes("no strip stalled"));
   assert.strictEqual(curve.onsetDown, null);
+  // T3560: the least lift between the angles takes the ring, with a dot, and the axis has it.
+  assert.deepStrictEqual([down.fineLeast, curve.fineLeast], [null, null]);
+  const deeper = { CL: s.stallAxes(down).y.min - 0.01, alpha: turned.CLmin.alpha + 0.35 };
+  const finer = s.stallCurve({ ...turned, refined_least: { of: "CLmin", ...deeper, from: -14, to: -20 } });
+  assert.deepStrictEqual([finer.least, finer.fineLeast], [deeper, { ...deeper, trim: null }]);
+  assert.ok(s.stallAxes(finer).y.min <= deeper.CL && s.stallAxes(down).y.min > deeper.CL);
+  const fineDrawn = s.stallSvg(finer, SIZE, s.stallAxes(finer), right);
+  const dot = /<circle class="fine" cx="([\d.]+)" cy="([\d.]+)"/.exec(fineDrawn.svg)?.slice(1).map(Number);
+  assert.deepStrictEqual(dot, rings(fineDrawn.svg).at(-1));
+  near(dot?.[0] ?? 0, across(deeper.alpha), 0.01, "the finer least lift");
+  assert.ok(!drawn.svg.includes('class="fine"') && fineDrawn.svg.includes(s.leastText(deeper)));
   // The lift alone has no such line, and another curve nothing of either.
   const alone = s.stallSvg(down, SIZE, s.stallAxes(down)).svg as string;
   assert.ok(alone.includes("least-text") && !alone.includes("rolls-"));

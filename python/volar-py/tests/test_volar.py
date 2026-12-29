@@ -7647,6 +7647,11 @@ def test_a_wing_that_stalls_upside_down(tmp_path, monkeypatch):
         assert (start["strip"], start["message"]) == (said["at"]["strip"], None)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
+            # T3560: between the angles.
+            fine = json.loads(subprocess.check_output([*args[:-3], "--refine", "--json", "-q"], text=True))
+            finer = volar.stall_polar("wing.avl", [float(a) for a in given.split(",")], refine=True)
+            assert finer["refined_least"] == fine.get("refined_least") and finer["refined"] == fine.get("refined")
+            assert (finer["refined_least"] is None) is (least is None)
             table = volar.stall_polar("wing.avl", [float(a) for a in given.split(",")])
             calm = volar.stall_polar("wing.avl", [0.0, -4.0])
             above = setup.stall([0.0, 0.1], polars="wing.polars")

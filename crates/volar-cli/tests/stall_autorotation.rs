@@ -443,6 +443,42 @@ fn a_wing_that_stalls_upside_down() {
     };
     assert_eq!(traces(&up, &said_up), [false; 4]);
 
+    // T3560: between the angles the least lift is the largest one of the upright wing.
+    let refined = |dir: &Path, alphas: &str| {
+        let alphas = format!("--alpha={alphas}");
+        json_and_lines(dir, &["wing.avl", &alphas, "--refine"])
+    };
+    let ((up, _), (down, said)) = (refined(&wing(), "0:28:15"), refined(&dir, "0:-28:15"));
+    let (most, least) = (&up["refined"], &down["refined_least"]);
+    for key in ["CL", "alpha", "from", "to"] {
+        near(&least[key], &most[key]);
+    }
+    assert_eq!(
+        (&most["of"], &least["of"]),
+        (&json!("CLmax"), &json!("CLmin"))
+    );
+    assert!(least.get("from_stalled").is_none() && most.get("from_stalled").is_none());
+    let (cl, coarse) = (&least["CL"].as_f64().unwrap(), down["CLmin"]["CL"].as_f64());
+    assert!(*cl < coarse.unwrap() - 1e-4, "{least} {coarse:?}");
+    let of = |key: &str| least[key].as_f64().unwrap();
+    let line = format!(
+        "\nvolar stall: in steps of 0.05 deg from alpha {:.4} to {:.4} deg the least CL is \
+         {cl:.5} at {:.4} deg\n",
+        of("from"),
+        of("to"),
+        of("alpha")
+    );
+    assert!(said.contains(&line), "{line}{said}");
+    // Nothing of it where the least lift is the last, or the wing stalls upright only.
+    assert!(up.get("refined_least").is_none());
+    assert_eq!(down["refined"]["alpha"], json!(0.0));
+    assert!(refined(&dir, "8:-16:4").0.get("refined_least").is_none());
+    // Stalled from its first angle on: the line says so.
+    let (late, said) = refined(&dir, "-15.8,-16.65,-16.8");
+    assert_eq!(late["refined_least"]["from_stalled"], json!(true));
+    let hint = "(strips are stalled at the first of these already: give larger angles too)\n";
+    assert!(said.contains(hint), "{said}");
+
     // Either way round, and with both stalls in one sweep.
     let (v, _) = sweep(&dir, "-28,-20,-16,0,8");
     assert_eq!(traces(&v, ""), [true, true, false, false]);

@@ -74,6 +74,9 @@
     "refined": {
       "$ref": "#/$defs/refined"
     },
+    "refined_least": {
+      "$ref": "#/$defs/refined"
+    },
     "CLmin": {
       "$ref": "#/$defs/CLmin"
     },
@@ -673,14 +676,15 @@
       "additionalProperties": false
     },
     "refined": {
-      "description": "Only with --refine (T3487): the largest CL, or the first peak where there is a first_peak, of a second sweep in steps of 0.05 degrees about it",
+      "description": "Only with --refine (T3487): the largest CL, or the first peak where there is a first_peak, of a second sweep in steps of 0.05 degrees about it; as refined_least (T3560) the least CL about CLmin",
       "type": "object",
       "properties": {
         "of": {
-          "description": "Which of the two it is",
+          "description": "Which of them it is",
           "enum": [
             "CLmax",
-            "first_peak"
+            "first_peak",
+            "CLmin"
           ]
         },
         "CL": {

@@ -357,6 +357,7 @@ folder as above.
 | `volar sweep plane.sweep.toml --parquet sweep.parquet` | `sweep.parquet` | refused |
 | `volar sweep plane.sweep.toml --models models` | `models/model-1.avl` | refused |
 | `volar airfoil 2412 -o naca2412.dat` | `naca2412.dat` | refused |
+| `volar compare grid.csv grid.csv -o change.csv` | `change.csv` | refused |
 
 `volar sweep --models` needs the folder to be there, and leaves a model that
 has the same text already alone. `volar stl` says which it did ("wrote" or "replaced"). `volar fmt --write`

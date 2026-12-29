@@ -121,7 +121,8 @@ export function rollAxis(curve, name) {
  * stall where the lift climbs past that again, `onset`, where stall starts
  * `{alpha, at}` (`at` its strip in words), and T3430: `rollsFrom`, the angle
  * from which a dropped wing keeps rolling, each null without one. T3551:
- * `least`, the least lift `{alpha, CL}` of a wing that stalls upside down,
+ * `least`, the least lift `{alpha, CL}` of a wing that stalls upside down (T3560:
+ * with `--refine` that between the angles, which is `fineLeast` too, or null),
  * T3557: `onsetDown` where that stall starts, as `onset`, and
  * `rollsDown`, the angle from which on down it keeps rolling, or null. T3451:
  * `held` is the curve of `trimmed`, the same angles' `volar stall --cm-zero`,
@@ -200,7 +201,7 @@ export function stallCurve(result, trimmed = null) {
           ...(number(at.below) !== null || at.below === undefined ? {} : { kind: at.message ? "before" : "first" }),
         };
   const [given, best] = [top(result.CLmax), top(result.refined)];
-  const fine = between(result.refined);
+  const [fine, fineLeast] = [between(result.refined), between(result.refined_least)];
   const ofFirst = result.refined?.of === "first_peak";
   return {
     points,
@@ -211,20 +212,23 @@ export function stallCurve(result, trimmed = null) {
     onset: onset(result.onset),
     onsetDown: onset(result.onset_down),
     rollsFrom: number(result.autorotation_from),
-    least: top(result.CLmin),
+    least: top(result.refined_least) ?? top(result.CLmin),
+    fineLeast,
     rollsDown: number(result.autorotation_down_from),
     held,
   };
 }
 
 /** The plot's axes, round limits around every angle and lift: `x` (alpha) and `y` (CL, with 0), `{min, max, step}` each. */
-export function stallAxes({ points, held, fine = null }) {
+export function stallAxes({ points, held, fine = null, fineLeast = null }) {
   const alphas = points.map((p) => p.alpha);
   let [first, last] = [Math.min(...alphas), Math.max(...alphas)];
   if (first === last) {
     [first, last] = [first - 1, last + 1];
   }
-  const trimmed = [...(held?.points ?? []), ...[fine, held?.fine ?? null].filter((p) => p !== null)].map((p) => p.CL);
+  const trimmed = [...(held?.points ?? []), ...[fine, fineLeast, held?.fine ?? null].filter((p) => p !== null)].map(
+    (p) => p.CL,
+  );
   const lifts = [...points.flatMap((p) => [p.CL, p.lattice]), ...trimmed].filter((v) => v !== null);
   return {
     x: axisAdjust(first, last),
@@ -540,7 +544,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const rings = [top, most, stalled, eased, within, lowest].filter((at) => at !== null);
   // T3493: and that within the stops, where they take some of it.
   const between = eases ? reach.fine : null;
-  const fines = [curve.fine, held?.fine ?? null, between]
+  const fines = [curve.fine, held?.fine ?? null, between, curve.fineLeast ?? null]
     .map((fine) => summit(fine ?? null))
     .filter((at) => at !== null);
   const startOf = (at) => (at !== null && at.alpha >= x.min && at.alpha <= x.max ? across(at.alpha) : null);

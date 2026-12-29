@@ -2279,7 +2279,8 @@ pub enum Command {
         /// have it, so that it hardly depends on their step; the rows stay
         /// those of --alpha, and the number comes on stderr, in --json and in
         /// the tables over deflections or --cg. With the stops of --cm-zero
-        /// also the largest CL that the control holds between them
+        /// also the largest CL that the control holds between them, and with a
+        /// stall upside down the least CL
         #[arg(long)]
         refine: bool,
         /// Write the table (or the JSON) into this file instead of standard

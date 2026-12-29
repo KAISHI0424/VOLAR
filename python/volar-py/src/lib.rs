@@ -960,7 +960,8 @@ impl Prepared {
     /// "first_peak"), with `cm_zero` the control's deflection, `trim`, and
     /// `from_stalled`, True, where strips are stalled at `from` already, so that
     /// smaller angles may have more lift; None where there is no angle on both
-    /// sides.
+    /// sides. `refined_least` is the same for `CLmin`, from the larger angle to
+    /// the smaller, or None without one.
     #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
@@ -1018,7 +1019,7 @@ impl Prepared {
             d.set_item("stops", stops)?;
         }
         if refine {
-            d.set_item("refined", refined_dict(py, &table, |a| a)?)?;
+            refined_items(py, &d, &table, |a| a)?;
         }
         // T3417: the least angle with a steady roll from there on.
         if table.spins.is_some() {
@@ -1752,16 +1753,19 @@ fn stops_dict<'py>(
     Ok(Some(d))
 }
 
-/// The largest lift in fine steps, as `volar stall --json` has it (T3487), or
+/// In `d` the largest lift in fine steps, as `volar stall --json` has it
+/// (T3487), and the least one of a wing that stalls upside down (T3560), or
 /// `None` where nothing was searched. `angle` turns radians to the caller's
 /// unit.
-fn refined_dict<'py>(
-    py: Python<'py>,
+fn refined_items(
+    py: Python<'_>,
+    d: &Bound<'_, PyDict>,
     table: &volar_cli::stall_table::StallTable,
     angle: impl Fn(f64) -> f64,
-) -> PyResult<Option<Bound<'py, PyDict>>> {
+) -> PyResult<()> {
     let peak = |r| peak_dict(py, &r, &angle);
-    table.refined.map(peak).transpose()
+    d.set_item("refined", table.refined.map(peak).transpose()?)?;
+    d.set_item("refined_least", table.refined_least.map(peak).transpose()?)
 }
 
 /// `r` as `volar stall --json` has it.
@@ -1771,9 +1775,9 @@ fn peak_dict<'py>(
     angle: impl Fn(f64) -> f64,
 ) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
-    d.set_item("of", if r.first { "first_peak" } else { "CLmax" })?;
-    d.set_item("CL", r.clmax.0)?;
-    d.set_item("alpha", angle(r.clmax.1))?;
+    d.set_item("of", r.of)?;
+    d.set_item("CL", r.cl.0)?;
+    d.set_item("alpha", angle(r.cl.1))?;
     d.set_item("from", angle(r.range.0))?;
     d.set_item("to", angle(r.range.1))?;
     if let Some(trim) = r.trim {
@@ -3501,7 +3505,8 @@ fn strip_polars<'py>(
 /// the largest lift, or the first peak where the lift climbs again past it, in
 /// steps of 0.05 degrees about where the angles have it, as the dict `refined`
 /// with `CL`, `alpha`, `from`, `to`, `of`, with `cm_zero` `trim`, and with
-/// strips stalled at `from` already `from_stalled`, and in the
+/// strips stalled at `from` already `from_stalled`, with `refined_least` the
+/// same of the least lift of a wing that stalls upside down, and in the
 /// tables below as the columns `refined` and `alpha_refined`; with the stops also
 /// the largest lift between them, as `refined` in `stops` and the columns
 /// `refined_stops` and `alpha_refined_stops`. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
@@ -3764,7 +3769,7 @@ fn stall_polar<'py>(
         d.set_item("stops", stops)?;
     }
     if refine {
-        d.set_item("refined", refined_dict(py, &table, f64::to_degrees)?)?;
+        refined_items(py, &d, &table, f64::to_degrees)?;
     }
     Ok(d)
 }
