@@ -1090,8 +1090,8 @@ const FIXED_NAMES: [&str; ICTOT] = [
 const IVTOT: usize = 5;
 const ICTOT: usize = 10;
 
-/// A constraint index that names no constraint of the file (`ICON` 0, a
-/// run case that never set the variable, or past the controls).
+/// A constraint index that names no constraint of the file (`ICON` past the
+/// controls).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NoConstraint {
     /// The variable (from 1) and its `ICON`.
@@ -1105,9 +1105,13 @@ pub struct NoConstraint {
 /// where two variables share a constraint. `icon` holds `ICON(IV)` (from
 /// 1) for every variable, `conval` every constraint's `CONVAL`.
 ///
+/// AVL quirk: a variable that no line of the run file reached has `ICON` 0,
+/// so AVL prints what lies before its names and values: twelve NUL bytes and
+/// `0.000` (recorded in tests/data/names-in-names, T3573).
+///
 /// # Errors
-/// [`NoConstraint`] for an `ICON` outside 1 to `ICTOT + NCONTROL` (AVL
-/// would read past its names).
+/// [`NoConstraint`] for an `ICON` past `ICTOT + NCONTROL` (AVL would read
+/// past its names).
 ///
 /// # Panics
 /// If `icon` does not hold one entry per variable or `conval` one per
@@ -1140,11 +1144,12 @@ pub fn constraint_table(
         .map(|k| pad(k.as_bytes()))
         .chain(rows.iter().map(|r| pad(&r.constraint)))
         .collect();
+    let none = vec![0; 12];
     let mut out = Vec::new();
     out.extend_from_slice(b"  variable          constraint              \n");
     out.extend_from_slice(b"  ------------      ------------------------\n");
     for (iv, (&ic, key)) in icon.iter().zip(&keys).enumerate() {
-        if ic == 0 || ic > names.len() {
+        if ic > names.len() {
             return Err(NoConstraint {
                 variable: iv + 1,
                 icon: ic,
@@ -1159,9 +1164,13 @@ pub fn constraint_table(
         out.extend_from_slice(b"  ");
         out.extend_from_slice(key);
         out.extend_from_slice(b"  ->  ");
-        out.extend_from_slice(&names[ic - 1]);
+        let (name, value) = match ic {
+            0 => (&none, 0.0),
+            _ => (&names[ic - 1], conval[ic - 1]),
+        };
+        out.extend_from_slice(name);
         out.push(b'=');
-        out.extend_from_slice(volar_io::fortran_fmt::fortran_g(conval[ic - 1], 12, 4).as_bytes());
+        out.extend_from_slice(volar_io::fortran_fmt::fortran_g(value, 12, 4).as_bytes());
         out.push(b' ');
         out.extend_from_slice(if shared { b"**  " } else { b"    " });
         out.push(b'\n');

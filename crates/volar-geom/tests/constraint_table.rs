@@ -138,16 +138,24 @@ fn shared_constraints_are_marked_and_unknown_ones_refused() {
                 \x20 D2  elevator  ->  Cm pitchmom =  0.1235E+07     \n\
                 \x20 ------------      ------------------------\n";
     assert_eq!(got, want);
-    // ICON 0 (never set) and past the last control are refused.
+    // ICON 0 (never set) has twelve NUL bytes and 0, as AVL printed in
+    // tests/data/names-in-names/wing.log.
     let mut bad = icon;
     bad[2] = 0;
-    assert_eq!(
-        constraint_table(&file, &bad, &conval),
-        Err(NoConstraint {
-            variable: 3,
-            icon: 0
-        })
-    );
+    let got = String::from_utf8(constraint_table(&file, &bad, &conval).unwrap()).unwrap();
+    let held = "R oll  rate   ->  pb/2V       =   0.000";
+    let blank = "R oll  rate   ->  \0\0\0\0\0\0\0\0\0\0\0\0=   0.000";
+    assert_eq!(got, want.replace(held, blank));
+    assert_ne!(got, want);
+    // Two of them share it, for AVL's `**`.
+    bad[3] = 0;
+    let got = String::from_utf8(constraint_table(&file, &bad, &conval).unwrap()).unwrap();
+    for key in ["R oll  rate ", "P itch rate "] {
+        let line = format!("  {key}  ->  \0\0\0\0\0\0\0\0\0\0\0\0=   0.000     **  \n");
+        assert!(got.contains(&line), "{got}");
+    }
+    bad = icon;
+    // Past the last control is refused.
     bad[2] = 13;
     assert_eq!(
         constraint_table(&file, &bad, &conval),

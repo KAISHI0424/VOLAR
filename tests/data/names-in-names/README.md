@@ -9,7 +9,7 @@ of it, recorded with `tools/record_avl.sh wing wing.keys wing.log`:
 | Line of `wing.run` | What AVL shows |
 |---|---|
 | `yawflap -> yawflap = 1` | `D1 yawflap -> yawflap = 3.000`: the next line wrote over it |
-| `flap -> flap = 3` | `D2 flap ->`, without a constraint |
+| `flap -> flap = 3` | `D2 flap ->`, without a constraint (twelve NUL bytes for its name) |
 | `roll -> roll = 0.01` | `D3 roll -> Cl roll mom = 0.01` |
 
 AVL says nothing about any of them.
