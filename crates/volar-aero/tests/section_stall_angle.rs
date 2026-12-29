@@ -7,9 +7,11 @@
 //!   is, and without any the largest lift counts, the first of several.
 //! - Every polar table in `tests/data` keeps the angle of its largest lift.
 //! - Any polar: the same angle whatever rows follow a fall of a twentieth.
+//! - T3552: the angle of the stall upside down is that of the polar turned
+//!   upside down, with its sign turned, and none where the table ends before it.
 
 use proptest::prelude::*;
-use volar_aero::decamber::stall_alpha;
+use volar_aero::decamber::{stall_alpha, stall_alpha_down};
 use volar_io::polar::PolarSet;
 use volar_testdata::workspace_root;
 
@@ -46,6 +48,40 @@ fn low_reynolds(to: i32) -> PolarSet {
     let alpha: Vec<f64> = (-to..=to).map(f64::from).collect();
     let cl = alpha.iter().map(|&a| lift(a)).collect();
     set(alpha, cl)
+}
+
+/// The polar of the same section flying upside down.
+fn turned(set: &PolarSet) -> PolarSet {
+    let minus = |v: &[f64]| v.iter().rev().map(|x| -x).collect::<Vec<_>>();
+    PolarSet {
+        alpha: minus(&set.alpha),
+        cl: minus(&set.cl),
+        ..set.clone()
+    }
+}
+
+#[test]
+fn the_stall_upside_down_is_the_turned_polars() {
+    for to in [16, 45, 90, 180] {
+        let of = low_reynolds(to);
+        assert_eq!(stall_alpha_down(&of), Some(-12.0), "to {to} deg");
+        assert_eq!(stall_alpha_down(&turned(&of)), Some(-12.0), "to {to} deg");
+    }
+    let of = |cl: [f64; 7]| {
+        stall_alpha_down(&set(
+            vec![-20.0, -16.0, -12.0, -8.0, -4.0, 0.0, 4.0],
+            cl.to_vec(),
+        ))
+    };
+    // A wiggle of 4.9 %, and a rise of 5.1 %.
+    assert_eq!(of([-1.0, -1.2, -0.761, -0.8, -0.4, 0.0, 0.4]), Some(-16.0));
+    assert_eq!(of([-1.0, -1.2, -0.759, -0.8, -0.4, 0.0, 0.4]), Some(-8.0));
+    // The first of two equal ones on the way down.
+    assert_eq!(of([-1.0, -1.0, -1.0, -0.8, -0.4, 0.0, 0.4]), Some(-12.0));
+    // The table ends at its least lift, begins at zero lift or above, or is one row.
+    assert_eq!(of([-1.2, -1.1, -1.0, -0.8, -0.4, 0.0, 0.4]), None);
+    assert_eq!(of([0.0, 0.4, 0.8, 1.2, 1.1, 1.0, 0.4]), None);
+    assert_eq!(stall_alpha_down(&set(vec![3.0], vec![0.4])), None);
 }
 
 #[test]
@@ -105,6 +141,9 @@ fn every_polar_of_the_repository_keeps_its_stall_angle() {
         };
         for s in volar_io::polar::read_polar_csv(&text).unwrap_or_default() {
             assert_eq!(stall_alpha(&s), largest(&s), "{}", f.display());
+            let last = *s.alpha.last().unwrap();
+            let want = Some(-stall_alpha(&s)).filter(|a| *a != -last);
+            assert_eq!(stall_alpha_down(&turned(&s)), want, "{}", f.display());
             sets += 1;
         }
     }
@@ -130,6 +169,8 @@ proptest! {
         // Kept below 1 deg a row so that no later zero is nearer to 0 deg.
         let alpha: Vec<f64> = (0..cl.len()).map(|k| k as f64 - 1.0).collect();
         let want = alpha[peak];
-        prop_assert_eq!(stall_alpha(&set(alpha, cl)), want);
+        let polar = set(alpha, cl);
+        prop_assert_eq!(stall_alpha(&polar), want);
+        prop_assert_eq!(stall_alpha_down(&turned(&polar)), Some(-want));
     }
 }

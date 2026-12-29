@@ -113,6 +113,9 @@
     "stops": {
       "$ref": "#/$defs/stops"
     },
+    "onset_down": {
+      "$ref": "#/$defs/onset_down"
+    },
     "onset": {
       "$ref": "#/$defs/onset"
     },
@@ -218,6 +221,9 @@
         },
         "CLmax": {
           "$ref": "#/$defs/CLmax"
+        },
+        "onset_down": {
+          "$ref": "#/$defs/onset_down"
         },
         "onset": {
           "$ref": "#/$defs/onset"
@@ -424,6 +430,21 @@
           "oneOf": [
             {
               "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stalled_down": {
+          "description": "Only where a strip of the sweep is (T3552): the strips past their polar's least lift, stalled upside down, from 1; null without a solution",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              }
             },
             {
               "type": "null"
@@ -760,6 +781,10 @@
         }
       ]
     },
+    "onset_down": {
+      "description": "Only where a strip passes its polar's least lift (T3552): where that stall upside down starts, as onset; alpha is then the largest angle found with such a strip in a sweep that goes down",
+      "$ref": "#/$defs/onset"
+    },
     "onset": {
       "description": "Where stall starts; null when no strip is stalled at any angle",
       "oneOf": [
@@ -865,6 +890,9 @@
         "stops": {
           "$ref": "#/$defs/stops"
         },
+        "onset_down": {
+          "$ref": "#/$defs/onset_down"
+        },
         "onset": {
           "$ref": "#/$defs/onset"
         },
@@ -940,6 +968,9 @@
         },
         "stops": {
           "$ref": "#/$defs/stops"
+        },
+        "onset_down": {
+          "$ref": "#/$defs/onset_down"
         },
         "onset": {
           "$ref": "#/$defs/onset"

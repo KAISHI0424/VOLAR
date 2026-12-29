@@ -408,6 +408,29 @@ fn a_wing_that_stalls_upside_down() {
          volar stall: no strip passes its polar's largest lift at the angles given\n"
     );
     assert!(said.contains(&line), "{line}{said}");
+    // T3552: the same strips stall, and the stall starts where it does there.
+    for (down, up) in points(&down).iter().zip(&points(&up)) {
+        assert_eq!(down["stalled_down"], up["stalled"]);
+        assert_eq!(down["stalled"], json!([]));
+        assert!(up.get("stalled_down").is_none());
+    }
+    let (start, other) = (&down["onset_down"], &up["onset"]);
+    near(&start["alpha"], &other["alpha"]);
+    near(&start["below"], &other["below"]);
+    assert_eq!(start["at"], other["at"]);
+    assert_eq!(
+        (&start["message"], &down["onset"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert!(up.get("onset_down").is_none());
+    let (at, strip) = (other["alpha"].as_f64().unwrap(), &other["at"]);
+    let line = format!(
+        "\nvolar stall: a stall upside down starts at alpha -{at:.4} deg, on strip {} (Wing, y \
+         {:.4})\n",
+        strip["strip"],
+        strip["y"].as_f64().unwrap()
+    );
+    assert!(said.contains(&line), "{line}{said}");
     let line = ", at alpha -28.0000 deg, and at every angle given from alpha -18.0000 deg down\n";
     assert!(said.ends_with(line), "{said}");
     let traces = |v: &Value, said: &str| {
@@ -426,14 +449,21 @@ fn a_wing_that_stalls_upside_down() {
     assert_eq!(v["CLmin"]["alpha"], json!(-16.0));
     assert_eq!(v["autorotation_down_from"], json!(-20.0));
     // The least lift at the end, and lift that is the same all the way.
-    for alphas in ["8:-16:4", "0", "-20"] {
+    let from = "stalled upside down from the first state on, alpha -20.0000 deg, most on strip ";
+    for (alphas, says) in [
+        ("8:-16:4", "starts at alpha -15."),
+        ("0", ""),
+        ("-20", from),
+    ] {
         let (v, said) = sweep(&dir, alphas);
-        assert_eq!(traces(&v, &said), [false; 4], "{alphas}");
+        let (some, onset) = (!says.is_empty(), v.get("onset_down").is_some());
+        assert_eq!(traces(&v, &said), [false, false, some, false], "{alphas}");
+        assert_eq!((onset, said.contains(says)), (some, true), "{said}");
     }
     // Every angle rolls: `autorotation_from` tells of them all.
     let (v, said) = sweep(&dir, "-20,-26");
     assert_eq!(v["autorotation_from"], json!(-26.0));
-    assert_eq!(traces(&v, &said), [false; 4]);
+    assert_eq!(traces(&v, &said), [false, false, true, false]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

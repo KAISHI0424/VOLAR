@@ -1018,13 +1018,15 @@ shortened (`...`):
 | `CLmax` | object or null | The largest `CL` of the solved states and its `alpha`; null when none solved |
 | `CLmin` | object | Only for a wing that stalls upside down (T3424): the least `CL`, below zero, and its `alpha`, where the lift is up again at an angle smaller still |
 | `onset` | object or null | Where stall starts: `alpha`, the smallest angle found with a stalled strip; `below`, the largest found with none, 0.01 degrees away or less (null when the first solved state is stalled already); `at`, the strip furthest past its polar's largest lift there (`strip` from 1, its `surface`, and `y` of its leading edge); and `message`, null, or why no state nearer than the sweep's own solves (`alpha` is then the sweep's first stalled angle, and `below` null). Null when no strip is stalled at any angle |
+| `onset_down` | object | Only where a strip passes its polar's least lift (T3552), on a wing that flies upside down or a tail with a download: where that starts, with the keys of `onset` |
 
 Each point holds `alpha`, `CL` (the airplane's from the decambered strips, on
 the file's `Sref`, T2999), `CL_lattice` (the lattice's own, `volar solve`'s `CLff`), `CDvis` (the strips' profile drag, from their polars at
 the angle each section sees, T2736), `Cm` (the pitching moment about the run
 case's reference point, nose up, from the strips' lift, profile and induced
 drag at their quarter chords and their polars' `cm`, T3060), `stalled` (the strips past their polar's largest lift,
-from 1), `on_branch` (whether the state continues the one before it, or is
+from 1; where a strip of the sweep is past its polar's least lift, stalled upside down, also
+`stalled_down`, those strips, T3552), `on_branch` (whether the state continues the one before it, or is
 the nearest solution found), `warning` (past a strip's largest lift, which of
 several possible solutions this is, else null) and `message`. With `--cm-zero`
 (T3448) also `trim`, the control's deflection in degrees at which `Cm` is zero,

@@ -996,3 +996,58 @@ fn two_flaps_hold_the_moment() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T3552: a stall upside down with the moment held, and without: at the angle
+/// where it starts the strip named is past its polar's least lift, and at the
+/// one below none is, in sweeps of their own that go there.
+#[test]
+fn where_a_stall_upside_down_starts() {
+    let dir = scratch("down");
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["deep.csv", "deep.polars"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    // The first with its elevator at 0: there the tail stalls before the wing.
+    std::fs::copy(data.join("test.run"), dir.join("held.run")).unwrap();
+    let run = "--run=held.run";
+    for (held, range, surface, about) in [
+        (&["--run=test.run"][..], "-16:-22:7", "H-stab", -21.77),
+        (&[run], "-16:-27:12", "Wing", -24.30),
+        (&[run, "--cm-zero=elevator"], "-16:-27:12", "Wing", -24.31),
+    ] {
+        let sweep = |alphas: &str| {
+            let alphas = format!("--alpha={alphas}");
+            let base = ["stall", "test.avl", "-q", "--polars", "deep.polars"];
+            let args = [&base[..], &[&*alphas, "--json"], held].concat();
+            let (code, json, err) = volar(&dir, &args);
+            assert_eq!(code, Some(0), "{err}");
+            (serde_json::from_str::<Value>(&json).unwrap(), err)
+        };
+        let (v, err) = sweep(range);
+        let onset = &v["onset_down"];
+        let (at, below) = (&onset["alpha"], &onset["below"]);
+        let (alpha, clear) = (at.as_f64().unwrap(), below.as_f64().unwrap());
+        assert!(alpha < clear && clear - alpha <= 0.0201, "{onset}");
+        assert!((alpha - about).abs() < 0.02, "{onset}");
+        assert_eq!(onset["at"]["surface"], surface);
+        assert!(err.contains(&format!(
+            "a stall upside down starts at alpha {alpha:.4} deg, on "
+        )));
+        assert_eq!(v["onset"], Value::Null);
+        let count = |p: &Value| p["stalled_down"].as_array().unwrap().len();
+        let counts: Vec<usize> = v["points"].as_array().unwrap().iter().map(count).collect();
+        let first = (-16.0 - about).ceil() as usize;
+        assert!(counts[..first].iter().all(|n| *n == 0), "{counts:?}");
+        assert!(counts[first..].iter().all(|n| *n > 0), "{counts:?}");
+
+        let (near, _) = sweep(&format!("{},{below},{at}", about.ceil()));
+        let strips = |k: usize| near["points"][k]["stalled_down"].as_array().unwrap();
+        assert!(strips(0).is_empty() && strips(1).is_empty(), "{held:?}");
+        assert!(strips(2).contains(&onset["at"]["strip"]), "{held:?}");
+        // One that stays above says nothing of it.
+        let (calm, err) = sweep(&format!("-20,{below}"));
+        assert!(calm.get("onset_down").is_none() && !err.contains("upside down"));
+        assert!(calm["points"][0].get("stalled_down").is_none());
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

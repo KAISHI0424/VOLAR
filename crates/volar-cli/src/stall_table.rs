@@ -16,8 +16,8 @@ use volar_aero::camber::{camber_moment, control_moment};
 use volar_aero::compress::{StripCritical, strip_critical_rows};
 use volar_aero::decamber::{
     DecamberError, DecamberOptions, Decambered, HeldMoment, STALL_DROP, StallOnset, StallSweep,
-    StateVariable, StripCamber, StripSection, other_deflections, stall_margins, stall_onset,
-    stall_sweep, stall_sweep_held, state_derivative,
+    StateVariable, StripCamber, StripSection, other_deflections, stall_margins, stall_margins_down,
+    stall_onset, stall_onset_down, stall_sweep, stall_sweep_held, state_derivative,
 };
 use volar_aero::polar::{SpanPolars, strip_weights};
 use volar_aero::side_flaps::SideFlap;
@@ -266,6 +266,8 @@ pub struct StallTable {
     /// Where stall starts, `None` when no state is stalled; the message when
     /// no state between two of the sweep's solves.
     pub onset: Result<Option<StallOnset>, String>,
+    /// The same for a stall upside down, past a polar's least lift (T3552).
+    pub onset_down: Result<Option<StallOnset>, String>,
     /// The roll damping and the controls' rolling moments, when asked for.
     pub roll: Option<RollTable>,
     /// The steady roll at each state ([`autorotation`]) with the right wing
@@ -431,7 +433,7 @@ pub fn stall_table(
         moment: &moment,
         table: flaps.as_ref(),
     });
-    let (sweep, onset, trimmed) = if let Some(held) = &held {
+    let (sweep, onset, onset_down, trimmed) = if let Some(held) = &held {
         let (control, names) = (held.control, file.control_names());
         let found = stall_sweep_held(
             prep, mesh, &camber, point, alphas, &sections, opts, held, tolerance,
@@ -444,15 +446,20 @@ pub fn stall_table(
             other: None,
         };
         let own = found.sections;
-        (found.sweep, found.onset, Some((control, trimmed, own)))
+        let trimmed = Some((control, trimmed, own));
+        (found.sweep, found.onset, found.onset_down, trimmed)
     } else {
         let sweep = stall_sweep(prep, mesh, &camber, point, alphas, &sections, opts);
         let onset = stall_onset(
             prep, mesh, &camber, point, &sections, opts, &sweep, tolerance,
         );
-        (sweep, onset, None)
+        let down = stall_onset_down(
+            prep, mesh, &camber, point, &sections, opts, &sweep, tolerance,
+        );
+        (sweep, onset, down, None)
     };
     let onset = onset.map_err(|e| e.to_string());
+    let onset_down = onset_down.map_err(|e| e.to_string());
     // Each state with its own angle and trimmed deflection.
     let states: Vec<OperatingPoint> = (alphas.iter().enumerate())
         .map(|(k, &alpha)| {
@@ -583,6 +590,7 @@ pub fn stall_table(
         cdvis,
         cm,
         onset,
+        onset_down,
         roll,
         spins,
         faster_rolls,
@@ -780,6 +788,40 @@ impl StallTable {
         let margins = stall_margins(self.sections_at(k), solution);
         let past = |i: &usize| margins[*i].is_some_and(|m| m < 0.0);
         Some((0..margins.len()).filter(past).map(|i| i + 1).collect())
+    }
+
+    /// The strips (from 1) past their polar's least lift at state `k`, stalled
+    /// upside down (T3552); `None` for a state that did not solve.
+    #[must_use]
+    pub fn stalled_down(&self, k: usize) -> Option<Vec<usize>> {
+        let solution = self.sweep.points[k].solution.as_ref().ok()?;
+        let margins = stall_margins_down(self.sections_at(k), solution);
+        let past = |i: &usize| margins[*i].is_some_and(|m| m < 0.0);
+        Some((0..margins.len()).filter(past).map(|i| i + 1).collect())
+    }
+
+    /// Where a stall upside down starts, `None` without one: with the message
+    /// when no state between two of the sweep's solves, and then the first
+    /// stalled state's angle and strip.
+    fn starts_down(&self) -> Option<(StallOnset, Option<&str>)> {
+        let message = match &self.onset_down {
+            Ok(onset) => return onset.map(|o| (o, None)),
+            Err(message) => message,
+        };
+        let points = self.sweep.points.iter().enumerate();
+        let mut worsts = points.filter_map(|(k, p)| {
+            let margins = stall_margins_down(self.sections_at(k), p.solution.as_ref().ok()?);
+            let past = margins.iter().enumerate();
+            let past = past.filter_map(|(i, m)| m.filter(|m| *m < 0.0).map(|m| (i, m)));
+            let (strip, _) = past.reduce(|a, b| if b.1 < a.1 - 1e-7 { b } else { a })?;
+            let (alpha, below) = (p.alpha, None);
+            Some(StallOnset {
+                alpha,
+                below,
+                strip,
+            })
+        });
+        worsts.next().map(|first| (first, Some(&**message)))
     }
 
     /// The strips (from 1) whose section sees an angle outside
@@ -1363,6 +1405,7 @@ impl StallTable {
                 held.unwrap_or_default()
             )
         }));
+        let down = self.starts_down();
         out.push(match (&self.onset, self.sweep.onset) {
             (Ok(Some(o)), _) => {
                 let (alpha, strip) = (o.alpha.to_degrees(), self.strip(mesh, o.strip));
@@ -1380,11 +1423,27 @@ impl StallTable {
                 self.strip(mesh, i)
             ),
             _ if self.clmax.is_none() => return out,
-            _ if clmin.is_some() => {
+            _ if clmin.is_some() || down.is_some() => {
                 "no strip passes its polar's largest lift at the angles given".to_string()
             }
             _ => "no strip stalls at the angles given".to_string(),
         });
+        out.extend(down.map(|(o, message)| {
+            let (alpha, strip) = (o.alpha.to_degrees(), self.strip(mesh, o.strip));
+            match (message, o.below) {
+                (Some(e), _) => format!(
+                    "a stall upside down starts before alpha {alpha:.4} deg, on {strip}; no state \
+                     nearer solves: {e}"
+                ),
+                (None, Some(_)) => {
+                    format!("a stall upside down starts at alpha {alpha:.4} deg, on {strip}")
+                }
+                (None, None) => format!(
+                    "stalled upside down from the first state on, alpha {alpha:.4} deg, most on \
+                     {strip}"
+                ),
+            }
+        }));
         out.extend(self.stops_line());
         out.extend(self.held_line());
         out.extend(self.other_line());
@@ -1449,6 +1508,7 @@ impl StallTable {
     /// degrees, `alphas` as swept.
     #[must_use]
     pub fn json(&self, mesh: &Mesh, alphas: &[f64]) -> Value {
+        let down = self.starts_down();
         let points: Vec<Value> = self
             .sweep
             .points
@@ -1467,6 +1527,9 @@ impl StallTable {
                     "warning": p.warning,
                     "message": p.solution.as_ref().err().map(ToString::to_string),
                 });
+                if down.is_some() {
+                    point["stalled_down"] = json!(self.stalled_down(k));
+                }
                 if self.own_ends.is_some() {
                     point["made_up"] = json!(self.made_up(k));
                 }
@@ -1521,6 +1584,14 @@ impl StallTable {
                 })
             }),
         });
+        if let Some((o, message)) = down {
+            v["onset_down"] = json!({
+                "alpha": number(o.alpha.to_degrees()),
+                "below": o.below.map(|b| number(b.to_degrees())),
+                "at": strip(o.strip),
+                "message": message,
+            });
+        }
         if let Some(r) = self.refined {
             v["refined"] = r.json();
         }
