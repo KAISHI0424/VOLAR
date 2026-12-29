@@ -1237,7 +1237,9 @@ fn models_csv(
         }
         out
     };
-    let solve_group = |members: &Vec<usize>| -> Solved {
+    // `last` is the setup of a geometry solved before, which this one's moves
+    // and leaves behind (T3605, `solve_bound_by_setup`).
+    let solve_group = |members: &Vec<usize>, last: &mut LastSetup| -> Solved {
         let i = members[0];
         let edited = edited_model(sweep, file, &model, &rows[i], &derived[i]);
         let values: Vec<Vec<f64>> = members
@@ -1265,7 +1267,9 @@ fn models_csv(
                         sens[j] = cells;
                     }
                 };
-                let (p, r) = solve_bound_by_setup(&edited, &m, &bound, axes, fast, &mut then);
+                let (p, r, setup) =
+                    solve_bound_by_setup(&edited, &m, &bound, axes, fast, last.take(), &mut then);
+                *last = setup.map(|s| (m, s));
                 (p, Ok(r))
             }
             Ok(m) => {
@@ -1489,8 +1493,12 @@ fn models_csv(
             }
             let mut solved: Vec<Solved> = Vec::with_capacity(groups.len());
             let mut n_done = 0;
+            // T3605: each place in the batch keeps its last setup.
+            let mut lasts: Vec<LastSetup> = (0..batch).map(|_| None).collect();
             for chunk in groups.chunks(batch) {
-                let part: Vec<Solved> = chunk.par_iter().map(|(_, m)| solve_group(m)).collect();
+                let part: Vec<Solved> = (chunk.par_iter().zip(&mut lasts))
+                    .map(|((_, m), last)| solve_group(m, last))
+                    .collect();
                 n_done += part.iter().map(|g| g.0.len()).sum::<usize>();
                 solved.extend(part);
                 progress(n_done, total);
@@ -3260,18 +3268,31 @@ fn solve_bound(
 /// Points with their places among the rows.
 type Placed = Vec<(usize, OperatingPoint)>;
 
+/// The mesh and the setup of a geometry solved before, if any.
+type LastSetup = Option<(volar_geom::mesh::Mesh, crate::Prepared)>;
+
 /// [`solve_bound`], bit for bit, one Mach number and reference point after
 /// another, each on a whole setup (T3602). `then` has that setup and the
 /// points solved on it (their places in `bound` and operating points), before
 /// the next one is built: a large airplane's takes gigabytes (T3603).
+///
+/// Points of a single Mach number and reference point take their setup from
+/// `last`'s when that has the same ones, bit for bit a new one, and theirs is
+/// returned for the next geometry (T3605).
+#[allow(clippy::too_many_arguments)]
 fn solve_bound_by_setup(
     file: &volar_io::avl::AvlFile,
     mesh: &volar_geom::mesh::Mesh,
     bound: &[Bound],
     axes: AxisOptions,
     fast: bool,
+    mut last: LastSetup,
     then: &mut dyn FnMut(&crate::Prepared, Placed),
-) -> (Vec<OperatingPoint>, Vec<Result<Solution, SolveError>>) {
+) -> (
+    Vec<OperatingPoint>,
+    Vec<Result<Solution, SolveError>>,
+    Option<crate::Prepared>,
+) {
     use rayon::prelude::*;
     let points: Vec<OperatingPoint> = bound
         .iter()
@@ -3279,12 +3300,18 @@ fn solve_bound_by_setup(
         .collect();
     let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
     let mut out: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
+    let mut kept = None;
     while let Some(first) = out.iter().position(Option::is_none) {
         let p = &points[first];
         let set: Vec<usize> = (first..points.len())
             .filter(|&k| key(&points[k]) == key(p))
             .collect();
-        let setup = crate::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref);
+        let one = set.len() == points.len();
+        let before = last.take().filter(|(_, s)| one && s.serves(p));
+        let setup = match before {
+            Some((old, s)) => s.into_moved(&old, file, mesh),
+            None => crate::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref),
+        };
         if let Some(s) = setup.as_ref().ok().filter(|_| fast) {
             let _ = s.unit_velocities();
         }
@@ -3306,9 +3333,10 @@ fn solve_bound_by_setup(
         for (k, r) in set.into_iter().zip(results) {
             out[k] = Some(r);
         }
+        kept = setup.ok().filter(|_| one);
     }
     let results = out.into_iter().map(|r| r.expect("every state solved"));
-    (points, results.collect())
+    (points, results.collect(), kept)
 }
 
 /// A row of the CSV: numbers below 1e-5 in size with an exponent (T3562), the

@@ -126,7 +126,10 @@ What the table shows:
   with 2.2 GB as before; 4 lift coefficients that trim in 11 s and 2.2 GB
   (28 s and 9.5 GB). Several geometries are solved side by side as far as 4 GB
   hold them (T3604): 4 chords of that airplane with three paths take 18 s and
-  4.3 GB, 14 s and 8.4 GB before; b737's own fit all.
+  4.3 GB, 14 s and 8.4 GB before; b737's own fit all. Each place among them moves the
+  setup of the geometry it solved last (T3605): 12 angles of the tail with one
+  path 2.3 s instead of 2.9 s, with `--fast` 1.8 s instead of 2.4 s; 12 wing
+  chords 3.1 s instead of 3.6 s, 2.6 s instead of 3.0 s.
 - **An exact state** (T3040, 2026-12-25): `velsum` sums the velocities of the
   state's circulation and its slopes (seven and one per control and design
   variable) eight at a time too, in AVL's order: 45 ms before and 15 ms

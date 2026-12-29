@@ -148,7 +148,42 @@ fn the_states_of_a_geometry_share_its_setups() {
     let two = "\"WING.section2.ainc\", \"STAB.angle\"";
     assert_eq!(count(alphas, two), (1, 8));
     assert_eq!(count(&format!("{machs}{alphas}"), two), (2, 16));
-    assert_eq!(count(&format!("{chords}{alphas}"), two), (2, 16));
+    let threads = rayon::current_num_threads();
+    assert_eq!(
+        count(&format!("{chords}{alphas}"), two),
+        (threads.min(2), 16)
+    );
+    // T3605: each place among the geometries solved side by side moves its
+    // last setup, unless the next one flies at another Mach number, and the
+    // rows are those of each geometry alone.
+    let values: Vec<f64> = (0..11).map(|k| 0.6 + 0.01 * f64::from(k)).collect();
+    let many = format!("[[parameter]]\npath = \"WING.section2.chord\"\nvalues = {values:?}\n");
+    assert_eq!(count(&many, two), (threads.min(11), 11));
+    assert_eq!(count(&format!("{machs}{many}"), two), (22, 22));
+    let rows = |parameters: &str, fast: bool| {
+        let text = format!(
+            "[sweep]\nmodel = \"plane.avl\"\nsampling = \"zip\"\nfast = {fast}\n{parameters}[output]\n\
+             columns = [\"CL\", \"Cma\"]\nsensitivities = [{two}]\nsensitivity_tol = 1e-6\n"
+        );
+        std::fs::write(dir.join("s.toml"), text).unwrap();
+        let csv = run_sweep_file(&dir.join("s.toml"), axes, None).unwrap();
+        csv.lines().skip(1).map(str::to_string).collect::<Vec<_>>()
+    };
+    let machs: Vec<f64> = (0..11).map(|k| if k > 7 { 0.3 } else { 0.0 }).collect();
+    let at = |chord: &[f64], mach: &[f64]| {
+        format!(
+            "[[parameter]]\npath = \"WING.section2.chord\"\nvalues = {chord:?}\n\
+             [[parameter]]\npath = \"Mach\"\nvalues = {mach:?}\n"
+        )
+    };
+    for fast in [false, true] {
+        let all = rows(&at(&values, &machs), fast);
+        assert_eq!(all.len(), 11);
+        for (k, row) in all.iter().enumerate() {
+            assert!(row.ends_with(','), "{row}");
+            assert_eq!(*row, rows(&at(&values[k..=k], &machs[k..=k]), fast)[0]);
+        }
+    }
     assert_eq!(count(alphas, "\"STAB.angle\""), (1, 8));
     trimmed_states_share_them_too(&dir);
     std::fs::remove_dir_all(&dir).unwrap();
