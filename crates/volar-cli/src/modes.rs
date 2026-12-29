@@ -787,6 +787,7 @@ fn locus_csv(
     runs: &[(usize, Vec<Eigenvalue>)],
     (approximate, rate_terms, about_cg): (bool, bool, bool),
 ) -> String {
+    use volar_io::text::csv_number;
     let (mut head, mut system) = ("", String::new());
     if approximate || rate_terms || about_cg {
         head = ",system";
@@ -801,7 +802,11 @@ fn locus_csv(
     let mut s = format!("case,sigma,omega{head}\n");
     for (k, values) in runs {
         for v in values.iter().filter(|v| v.im >= -1.0e-4) {
-            s.push_str(&format!("{k},{},{}{system}\n", v.re, v.im));
+            s.push_str(&format!(
+                "{k},{},{}{system}\n",
+                csv_number(v.re),
+                csv_number(v.im)
+            ));
         }
     }
     s

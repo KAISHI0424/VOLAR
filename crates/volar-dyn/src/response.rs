@@ -448,14 +448,15 @@ pub const CSV_HEADER: [&str; NSYS + 1] = [
 /// When `times` and `states` differ in length.
 #[must_use]
 pub fn response_csv(times: &[f64], states: &[[f64; NSYS]]) -> String {
+    use volar_io::text::csv_number;
     assert_eq!(times.len(), states.len(), "one state per time");
     let mut out = CSV_HEADER.join(",");
     out.push('\n');
     for (t, x) in times.iter().zip(states) {
-        out.push_str(&t.to_string());
+        out.push_str(&csv_number(*t));
         for v in x {
             out.push(',');
-            out.push_str(&v.to_string());
+            out.push_str(&csv_number(*v));
         }
         out.push('\n');
     }

@@ -20,6 +20,7 @@ use volar_dyn::response::{
 };
 use volar_dyn::sysmat::{NSYS, ip};
 use volar_io::case::RunFile;
+use volar_io::text::csv_number;
 
 use crate::modes::{load_with_run, wanted_cases};
 
@@ -394,7 +395,8 @@ pub fn run(
                         Err(e) => return fail(format!("{name}: {}", e.0)),
                     };
                     if let Some(e) = mode {
-                        let _ = writeln!(csv, "closed_loop,{},{}", e.im, e.re);
+                        let _ =
+                            writeln!(csv, "closed_loop,{},{}", csv_number(e.im), csv_number(e.re));
                         own["closed_loop"] =
                             serde_json::json!({ "stable": e.re < 0.0, "re": e.re, "im": e.im });
                     }
@@ -493,17 +495,17 @@ fn bode_csv(
         .collect();
     let moves = bode_summary(a, b, column, list).map(|s| s.peak_frequency.is_some());
     for (k, w) in list.iter().enumerate() {
-        let _ = write!(out, "{w}");
+        let _ = write!(out, "{}", csv_number(*w));
         for (state, table) in tables.iter().enumerate() {
             let p = match degrees && ANGLE_STATES.contains(&state) {
                 true => table[k].to_degrees(),
                 false => table[k],
             };
             let gain = if db { p.magnitude_db } else { p.gain };
-            let _ = write!(out, ",{gain},");
+            let _ = write!(out, ",{},", csv_number(gain));
             // T3223, T3224: a state that doesn't move has no phase.
             if moves[state] && p.gain != 0.0 {
-                let _ = write!(out, "{}", p.phase_deg);
+                let _ = write!(out, "{}", csv_number(p.phase_deg));
             }
         }
         out.push('\n');
@@ -534,9 +536,10 @@ fn summary_table(
         };
         let gain = |g: f64| if db { decibels(g) } else { g };
         let (slowest, peak) = (gain(s.slowest_gain), gain(s.peak_gain));
-        let cell = |w: Option<f64>| w.map_or(String::new(), |w| w.to_string());
+        let cell = |w: Option<f64>| w.map_or(String::new(), csv_number);
         let (at, bandwidth) = (cell(s.peak_frequency), cell(s.bandwidth));
-        let _ = writeln!(out, "{name},{slowest},{peak},{at},{bandwidth}");
+        let gains = [slowest, peak].map(csv_number).join(",");
+        let _ = writeln!(out, "{name},{gains},{at},{bandwidth}");
         let mut row = serde_json::json!({
             "state": name,
             "peak_frequency": s.peak_frequency,
@@ -559,12 +562,12 @@ fn margins_table(margins: &LoopMargins, db: bool) -> (String, serde_json::Value)
     let mut gains = Vec::with_capacity(margins.gain.len());
     for m in &margins.gain {
         let value = if db { decibels(m.factor) } else { m.factor };
-        let _ = writeln!(out, "gain_{unit},{},{value}", m.w);
+        let _ = writeln!(out, "gain_{unit},{},{}", csv_number(m.w), csv_number(value));
         gains.push(serde_json::json!({ "frequency": m.w, unit: value }));
     }
     let mut phases = Vec::with_capacity(margins.phase.len());
     for m in &margins.phase {
-        let _ = writeln!(out, "phase,{},{}", m.w, m.degrees);
+        let _ = writeln!(out, "phase,{},{}", csv_number(m.w), csv_number(m.degrees));
         phases.push(serde_json::json!({ "frequency": m.w, "degrees": m.degrees }));
     }
     let own = serde_json::json!({ "gain_margins": gains, "phase_margins": phases });
@@ -577,7 +580,7 @@ fn with_damper(csv: &str, turned: &[f64]) -> String {
     let mut lines = csv.lines();
     let mut out = format!("{},damper\n", lines.next().unwrap_or(""));
     for (line, turned) in lines.zip(turned) {
-        let _ = writeln!(out, "{line},{turned}");
+        let _ = writeln!(out, "{line},{}", csv_number(*turned));
     }
     out
 }

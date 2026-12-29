@@ -2,7 +2,7 @@
 
 use volar_io::fortran_fmt::{fortran_f, fortran_g, fortran_i};
 use volar_io::run::tables::{IPTOT, Parameter, UnitNames};
-use volar_io::text::byte_field;
+use volar_io::text::{byte_field, csv_number};
 
 use crate::eigen::Mode;
 use crate::sysmat::{NSYS, je};
@@ -489,11 +489,14 @@ pub fn sensitivity_csv(
                 k + 1,
                 info.name.label(),
                 d.name(),
-                e.re,
-                e.im
+                csv_number(e.re),
+                csv_number(e.im)
             ));
             match crate::eigen::damping_change(m.value, e) {
-                Ok(c) => out.push_str(&format!(",{},{}\n", c.damping_ratio, c.natural_frequency)),
+                Ok(c) => {
+                    let [zeta, w] = [c.damping_ratio, c.natural_frequency].map(csv_number);
+                    out.push_str(&format!(",{zeta},{w}\n"));
+                }
                 Err(_) => out.push_str(",,\n"),
             }
         }
@@ -623,8 +626,8 @@ pub fn sweep_sensitivity_csv(
                     k + 1,
                     inf[j].name.label(),
                     d.name(),
-                    row[j].re,
-                    row[j].im
+                    csv_number(row[j].re),
+                    csv_number(row[j].im)
                 ));
             }
         }
@@ -797,9 +800,9 @@ pub fn margin_csv(
         let cells = match r.margin {
             Some(m) => format!(
                 "{},{},{},{}",
-                m.scale,
-                m.value,
-                m.frequency,
+                csv_number(m.scale),
+                csv_number(m.value),
+                csv_number(m.frequency),
                 if m.destabilizing {
                     "unstable"
                 } else {
@@ -809,7 +812,11 @@ pub fn margin_csv(
             None => ",,,".to_string(),
         };
         let stop = r.stop.map_or(String::new(), |s| s.to_string());
-        out.push_str(&format!("{},{},{cells},{stop}\n", r.derivative, r.value));
+        out.push_str(&format!(
+            "{},{},{cells},{stop}\n",
+            r.derivative,
+            csv_number(r.value)
+        ));
     }
     Ok(out)
 }

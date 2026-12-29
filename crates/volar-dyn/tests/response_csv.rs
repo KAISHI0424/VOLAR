@@ -3,7 +3,9 @@
 //! survives the trip, and broken files give their line and column.
 
 use proptest::prelude::*;
-use volar_dyn::response::{CSV_HEADER, CsvError, read_response_csv, response_csv, step_response};
+use volar_dyn::response::{
+    CSV_HEADER, CsvError, read_response_csv, response_csv, response_csv_degrees, step_response,
+};
 use volar_dyn::sysmat::{NSYS, SysInputs, je, sysmat};
 use volar_testdata::{SysState, sys_dump};
 
@@ -127,4 +129,29 @@ proptest! {
             prop_assert_eq!(a.map(f64::to_bits), b.map(f64::to_bits));
         }
     }
+}
+
+/// T3576: a state that is zero but for the round-off is written with an
+/// exponent, in degrees too, and reads back to the same bits.
+#[test]
+fn tiny_states_have_an_exponent() {
+    let mut x = [0.0; NSYS];
+    x[0] = -4.468918975865069e-17;
+    x[1] = 1e-5;
+    x[2] = 9.5e-6;
+    let text = response_csv(&[0.0], &[x]);
+    let row = text.lines().nth(1).unwrap();
+    assert!(
+        row.starts_with("0,-4.468918975865069e-17,0.00001,9.5e-6,0,"),
+        "{row}"
+    );
+    let deg = response_csv_degrees(&[0.0], &[x]);
+    let row = deg.lines().nth(1).unwrap();
+    let q = 9.5e-6_f64.to_degrees();
+    assert!(
+        row.starts_with(&format!("0,-4.468918975865069e-17,0.00001,{q},0,")),
+        "{row}"
+    );
+    let (t, back) = read_response_csv(&text).unwrap();
+    assert_eq!((t, back), (vec![0.0], vec![x]));
 }

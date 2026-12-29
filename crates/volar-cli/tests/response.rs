@@ -370,7 +370,7 @@ fn a_damper_at_work_matches_the_library() {
             // T3359: with a last column for the damper's own movement.
             let with = |csv: &str, moved: &[f64]| {
                 let last = std::iter::once("damper".to_string());
-                let last = last.chain(moved.iter().map(f64::to_string));
+                let last = last.chain(moved.iter().map(|&m| volar_io::text::csv_number(m)));
                 let lines = csv.lines().zip(last).map(|(l, m)| format!("{l},{m}\n"));
                 lines.collect::<String>()
             };
