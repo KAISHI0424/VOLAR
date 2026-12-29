@@ -62,7 +62,10 @@ Recorded in `tests/data/designoptions` (`testdes-axis`, alpha 5 degrees):
 | `O`, `S 0.7`, `X` | 0.37924 | 0.9425 |
 
 The first and the last rows are right. `volar replay` and VOLAR's OPER
-give all four, as AVL does. VOLAR's own commands (`--design`, sweeps, the
+give all four, as AVL does. The influence matrix stays that of the first
+normals meanwhile, also when `M` or `RE` moves the center of gravity
+(`testdes-points`); at a new Mach number it is built from the turned ones and
+the numbers change once more. VOLAR's own commands (`--design`, sweeps, the
 VS Code extension) count a design change once. In AVL, change the `O` menu's
 values before the design variables, or run one of the four items once more
 after `DE` is back at 0.

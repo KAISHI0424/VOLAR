@@ -310,6 +310,8 @@ pub fn exec_with_text(
     axes: AxisOptions,
     out: &mut Vec<u8>,
 ) -> Result<Trimmed, TrimError> {
+    // `RE`'s X, Y, Z clear LSRD, also when the point stays the same (T3628).
+    let bodies_again = s.session.body_reference().is_none();
     let r = s
         .session
         .exec(&s.case.avl, &s.mesh, run, &s.deldes, iterations, axes);
@@ -320,11 +322,12 @@ pub fn exec_with_text(
         matches!(r, Ok(_) | Err(TrimError::NotConverged { .. })),
     );
     let after = s.session.kept_setup();
-    let rebuilt = match (&s.last_setup, &after) {
+    let mut rebuilt = match (&s.last_setup, &after) {
         (Some(a), Some(b)) if Arc::ptr_eq(a, b) => [false; 3],
         (Some(a), Some(b)) => a.avl_rebuilds(b),
         _ => [true; 3],
     };
+    rebuilt[1] |= bodies_again;
     if after.is_some() {
         out.extend_from_slice(setup_messages(rebuilt).as_bytes());
         s.last_setup = after;
@@ -409,7 +412,7 @@ pub(crate) fn leave_options(s: &mut OperSolver, o: &mut OperOptions) {
         s.session.keep_setup_for(&s.mesh);
     }
     if std::mem::take(&mut o.setup_again) {
-        s.session.reset_body_setup();
+        s.session.reset_setup();
         s.last = None;
         s.last_setup = None;
     }

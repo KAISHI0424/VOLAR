@@ -1542,7 +1542,7 @@ pub fn body_setup_reference(
 /// a fresh setup. A file with other image planes or core sizes than the
 /// last case's resets the setup, as the `O` menu's `Z`, `CC`, `CW` and
 /// `CS` items do (T780). A session serves one geometry: after changing it,
-/// start a new one (or call [`Session::reset_body_setup`]).
+/// start a new one (or call [`Session::reset_setup`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Session {
     /// The Mach number and reference point of the current setup (AVL's
@@ -1595,16 +1595,23 @@ impl Session {
         self.held.map(|(_, r)| r)
     }
 
-    /// What OPER's `RE` menu's `X`, `Y` and `Z` items (and the `O` menu's
-    /// symmetry and core-size options, which [`Session::exec`] detects in
-    /// the file) do to the setup (`LSRD = .FALSE.`):
-    /// the next case builds it again about its own reference point. (The
-    /// `M` menu's `X`, `Y` and `Z` change only the run case: the setup is
-    /// kept, T777.)
+    /// What OPER's `RE` menu's `X`, `Y` and `Z` items do to the setup
+    /// (`LSRD = .FALSE.`): the next case builds the bodies' part again about
+    /// its own reference point, with the influence matrices as they are
+    /// (`LAIC` stands, T3628). (The `M` menu's `X`, `Y` and `Z` change only
+    /// the run case: the bodies' setup is kept too, T777.)
     pub fn reset_body_setup(&mut self) {
         self.held = None;
-        self.kept = KeptSetup::default();
         self.sources_ref = None;
+    }
+
+    /// What the `O` menu's symmetry and core-size options do to the setup
+    /// (`LAIC`, `LSRD`, `LVEL = .FALSE.`), also when they leave the value as it
+    /// is: the next case builds all of it again. [`Session::exec`] sees by
+    /// itself that the file has other ones.
+    pub fn reset_setup(&mut self) {
+        self.reset_body_setup();
+        self.kept = KeptSetup::default();
     }
 
     /// What building an off-body survey's matrices does to the session:
@@ -1649,13 +1656,13 @@ impl Session {
 
     /// The `O` menu's `Z`, `CC`, `CW` and `CS` items: a file whose image
     /// planes or core sizes differ from the last case's resets the setup
-    /// ([`Session::reset_body_setup`]), so it is built again about the
+    /// ([`Session::reset_setup`]), so it is built again about the
     /// case's own reference point.
     // Ported from AVL 3.52 aoper.f: OPTGET (LAIC, LSRD, LVEL = .FALSE.)
     fn check_options(&mut self, header: &Header) {
         let now = setup_options(header);
         if self.options.is_some_and(|o| o != now) {
-            self.reset_body_setup();
+            self.reset_setup();
         }
         self.options = Some(now);
     }
@@ -1683,9 +1690,11 @@ impl Session {
     /// [`Session::exec`] uses it when its Mach number, reference point and
     /// bodies' setup point are the setup's, and builds (and keeps) a new
     /// one otherwise; [`std::sync::Arc::ptr_eq`] tells which happened.
+    /// `None` after [`Session::reset_body_setup`], though its matrices serve
+    /// the next one.
     #[must_use]
     pub fn kept_setup(&self) -> Option<std::sync::Arc<Prepared>> {
-        self.kept.0.clone()
+        self.held.and(self.kept.0.clone())
     }
 
     /// OPER's `O` menu `S` item: AVL moves the strips' spanwise axis and
@@ -1803,16 +1812,23 @@ impl Session {
     ) -> Result<Trimmed, TrimError> {
         let start = self.start(case, mesh.n_controls);
         self.check_options(&file.header);
+        // After `RE` the bodies' part is built again, also about the same point.
+        let reset = self.held.is_none();
         let body_ref = self.enter(case.mach, case.xyz_ref);
         let r = exec_start(file, &case.icon, &case.conval, &start, niter).and_then(|p| {
             let kept = self
                 .kept
                 .0
                 .as_ref()
-                .filter(|k| k.is_for(file, mesh, p.mach, p.xyz_ref, body_ref));
-            let mut prepared = match kept {
-                Some(k) => std::sync::Arc::clone(k),
-                None => std::sync::Arc::new(
+                .filter(|k| !reset && k.is_for(file, mesh, p.mach, p.xyz_ref, body_ref));
+            let mut prepared = match (kept, &self.kept.0) {
+                (Some(k), _) => std::sync::Arc::clone(k),
+                // `LAIC` and `LVEL` still stand (T3628).
+                (None, Some(k)) if k.mach.to_bits() == p.mach.to_bits() => std::sync::Arc::new(
+                    k.about(file, mesh, p.xyz_ref, body_ref)
+                        .map_err(TrimError::Solve)?,
+                ),
+                _ => std::sync::Arc::new(
                     Prepared::new(file, mesh, p.mach, p.xyz_ref, body_ref)
                         .map_err(TrimError::Solve)?
                         .with_force_options(self.forces),
@@ -2365,6 +2381,12 @@ impl Prepared {
         self
     }
 
+    /// The Mach number it is for.
+    #[must_use]
+    pub fn mach(&self) -> f64 {
+        self.mach
+    }
+
     /// The force options of [`Prepared::with_force_options`].
     #[must_use]
     pub fn force_options(&self) -> crate::sfforc::ForceOptions {
@@ -2820,6 +2842,34 @@ impl Prepared {
         &self.gd[k]
     }
 
+    /// The setup of the same `mesh` at the same Mach number about other points
+    /// (T3628): bit for bit [`Prepared::new`]`(file, mesh, mach, xyz_ref,
+    /// body_ref)`, but with this setup's influence and velocity matrices and
+    /// factors, which hold no point; only the unit solutions (and with bodies
+    /// their velocities) are found again, as AVL's `EXEC` does while `LAIC`
+    /// and `LVEL` stand. A twist of [`Prepared::twisted`] is gone. For another
+    /// mesh or other image planes or cores, it is `new` itself.
+    ///
+    /// # Errors
+    /// As [`Prepared::new`].
+    // Ported from AVL 3.52 aoper.f: EXEC (SETUP, GUCALC, GDCALC with LAIC and LVEL set)
+    pub fn about(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        xyz_ref: [f64; 3],
+        body_ref: [f64; 3],
+    ) -> Result<Self, SolveError> {
+        if self.is_of(file, mesh) && self.lu.get().is_some() {
+            let factors = Factors::Kept(self.lu.clone());
+            let (aic, mats) = (self.aic.clone(), self.mats.clone());
+            Self::build(file, mesh, self.mach, xyz_ref, body_ref, aic, mats, factors)
+        } else {
+            Self::new(file, mesh, self.mach, xyz_ref, body_ref)
+        }
+        .map(|p| p.with_force_options(self.forces))
+    }
+
     /// This setup about another reference point `xyz_ref` (the bodies'
     /// setup point moving with it, as [`Prepared::new`]`(file, mesh, mach,
     /// xyz_ref, xyz_ref)` builds it). Without bodies no new factorization
@@ -3012,6 +3062,14 @@ impl Prepared {
         }
     }
 
+    /// Whether it was built for `mesh` (by its counts and its fingerprint) with
+    /// `file`'s image planes and core sizes.
+    fn is_of(&self, file: &AvlFile, mesh: &Mesh) -> bool {
+        self.shape == mesh_shape(mesh)
+            && self.options == setup_options(&file.header)
+            && self.fingerprint == mesh_fingerprint(mesh)
+    }
+
     /// Whether this setup is the one `Prepared::new(_, mesh, mach,
     /// xyz_ref, body_ref)` would build: the Mach number and the two points
     /// compared bit for bit, the mesh by its counts and its fingerprint.
@@ -3027,9 +3085,7 @@ impl Prepared {
         self.mach.to_bits() == mach.to_bits()
             && bits(self.xyz_ref) == bits(xyz_ref)
             && bits(self.body_ref) == bits(body_ref)
-            && self.shape == mesh_shape(mesh)
-            && self.fingerprint == mesh_fingerprint(mesh)
-            && self.options == setup_options(&file.header)
+            && self.is_of(file, mesh)
     }
 
     /// The solver chain at `point` from this setup.

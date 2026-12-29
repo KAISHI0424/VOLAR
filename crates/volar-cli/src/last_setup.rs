@@ -2,7 +2,8 @@
 //! run cases of a file are often at one Mach number and reference point, and
 //! the setup (influence matrices, factors, unit solutions) depends on nothing
 //! else of a case: a command that solves them one after the other builds it
-//! once, with the same numbers bit for bit.
+//! once, with the same numbers bit for bit. Of cases about different points
+//! only the unit solutions are found again (T3628).
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -18,7 +19,8 @@ pub struct LastSetup(RefCell<Option<Arc<Prepared>>>);
 
 impl LastSetup {
     /// The setup at `mach` and `xyz_ref`, and whether it is the last one again;
-    /// else it is built, the last one's matrices gone first.
+    /// else it is built, from the last one's matrices at the same Mach number
+    /// ([`Prepared::about`]) and with those gone first at another.
     ///
     /// # Errors
     /// As [`Prepared::new`]; the last setup is gone then too.
@@ -29,10 +31,11 @@ impl LastSetup {
         xyz_ref: [f64; 3],
     ) -> Result<(Arc<Prepared>, bool), SolveError> {
         let mut last = self.0.borrow_mut();
-        let there = last.take().filter(|p| p.is_at(mach, xyz_ref));
-        let shared = there.is_some();
+        let there = last.take().filter(|p| p.mach().to_bits() == mach.to_bits());
+        let shared = there.as_ref().is_some_and(|p| p.is_at(mach, xyz_ref));
         let p = match there {
-            Some(p) => p,
+            Some(p) if shared => p,
+            Some(p) => Arc::new(p.about(file, mesh, xyz_ref, xyz_ref)?),
             None => {
                 let new = Prepared::new(file, mesh, mach, xyz_ref, xyz_ref)?;
                 Arc::new(new.with_force_options(forces))
