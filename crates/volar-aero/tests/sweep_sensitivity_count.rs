@@ -297,7 +297,8 @@ fn trimmed_states_share_them_too(dir: &std::path::Path) {
 }
 
 /// T3607, called by the one test above: b737's geometries are solved one in
-/// each thread, and each place moves the setup of its last one.
+/// each thread, and each place moves the setup of its last one, the first
+/// geometry's to begin with (T3611).
 fn trimmed_geometries_of_a_large_lattice_move_their_setups(dir: &std::path::Path) {
     for f in ["b737.avl", "b737.run", "b737.mass", "a1.dat"] {
         std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
@@ -322,10 +323,11 @@ fn trimmed_geometries_of_a_large_lattice_move_their_setups(dir: &std::path::Path
     // 14 of them fit the 4 GB.
     let places = rayon::current_num_threads().min(14);
     if places <= 4 {
-        assert_eq!(n, places);
-        // The progress is told after a geometry of each place.
-        let steps: Vec<usize> = (1..=8usize.div_ceil(places))
-            .map(|k| (k * places).min(8))
+        assert_eq!(n, 1);
+        // The progress is told after the first one, and then after a geometry
+        // of each place.
+        let steps: Vec<usize> = (0..=7usize.div_ceil(places))
+            .map(|k| (1 + k * places).min(8))
             .collect();
         assert_eq!(told, steps);
     }

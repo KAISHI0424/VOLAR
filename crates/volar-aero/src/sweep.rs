@@ -1794,13 +1794,13 @@ fn with_sides(n: usize, doubled: bool, threads: usize) -> usize {
     threads.min(most).max(1)
 }
 
-/// The fewest vortices with which a trimmed geometry sweep (T2831) moves one
-/// setup through all its geometries: setting up such a lattice (b737: 1505)
-/// keeps every thread busy by itself. Smaller ones move a setup per thread.
+/// The fewest vortices with which a trimmed geometry sweep (T2831) tells its
+/// progress after a geometry of each thread. Those of a smaller lattice take
+/// milliseconds, and each thread goes through some 32 rows first.
 pub const CHAIN_ALONE_MIN: usize = 1000;
 
-/// About how many rows a thread's setup is moved through (T2831) before it
-/// starts from a full one again, and before the progress is told.
+/// About how many rows of a small lattice a thread's setup is moved through
+/// (T2831) before the progress is told.
 const CHAIN_ROWS: usize = 32;
 
 /// How many rows per thread are solved before their mesh errors come from one
@@ -2981,7 +2981,7 @@ fn trimmed_csv(
     let total = rows.len();
     let batch = rayon::current_num_threads().max(1);
     // T3607: how many geometries at a time, each with its setups.
-    let places = if sens_paths.is_empty() {
+    let places = if sens_paths.is_empty() && mesh_errors.is_empty() {
         batch
     } else {
         with_sides(mesh.vortices.len(), !mesh_errors.is_empty(), batch)
@@ -3018,16 +3018,8 @@ fn trimmed_csv(
     }
     let links: usize = chains.iter().map(|c| c.1.len()).sum();
     // With fewer moves than full setups the geometries are better solved
-    // apart. A small lattice needs a move for each thread, too.
-    let large = mesh.vortices.len() >= CHAIN_ALONE_MIN;
-    let threads = match (large, sens_paths.is_empty()) {
-        (true, true) => 1,
-        // T3607: a chain for each thread, too, as the sides' solves leave
-        // threads idle.
-        (true, false) => places,
-        (false, _) => batch,
-    };
-    let chained = links >= 2 * threads * chains.len();
+    // apart.
+    let chained = links >= 2 * chains.len();
     if chained {
         let shared: Vec<Shared<'_>> = groups.par_iter().map(|(_, m)| share(m)).collect();
         // The rows of `links`, each geometry's setup moved from the previous
@@ -3065,11 +3057,6 @@ fn trimmed_csv(
                 }
             }
         };
-        let chain = |key: &[u64; 4],
-                     links: &[(usize, Vec<usize>)],
-                     after: &mut dyn FnMut(Vec<(usize, Trimmed)>)| {
-            follow(key, links, &mut (None, None), after);
-        };
         for (key, links) in &chains {
             let mut keep = |rows: Vec<(usize, Trimmed)>| {
                 n_done += rows.len();
@@ -3078,37 +3065,39 @@ fn trimmed_csv(
                 }
                 progress(n_done, total);
             };
-            if threads == 1 {
-                chain(key, links, &mut keep);
-                continue;
+            // T3607, T3611: after the first geometry that has a setup several places go on side
+            // by side, each moving its own copy of the setups. The progress is
+            // told after a geometry of each, on a small lattice after some
+            // CHAIN_ROWS rows of each.
+            let mut one: Before = (None, None);
+            let mut rest = &links[..];
+            while let (None, Some((first, after))) = (&one.0, rest.split_first()) {
+                follow(key, std::slice::from_ref(first), &mut one, &mut keep);
+                rest = after;
             }
-            if !sens_paths.is_empty() {
-                // T3607: each place moves its own setup and the progress is
-                // told after a geometry of each, as T3605 does.
-                let mut before: Vec<Before> = (0..threads).map(|_| (None, None)).collect();
-                for some in links.chunks(threads) {
-                    let parts: Vec<Vec<(usize, Trimmed)>> = (some.par_iter().zip(&mut before))
-                        .map(|(link, before)| {
-                            let mut rows = Vec::new();
-                            let one = std::slice::from_ref(link);
-                            follow(key, one, before, &mut |r| rows.extend(r));
-                            rows
-                        })
-                        .collect();
-                    keep(parts.into_iter().flatten().collect());
+            let count = match &one.0 {
+                Some((_, p)) if sens_paths.is_empty() && mesh_errors.is_empty() => {
+                    strands(rest.len(), p.memory(), batch)
                 }
+                _ => places.min(rest.len()).max(1),
+            };
+            if count == 1 {
+                follow(key, rest, &mut one, &mut keep);
                 continue;
             }
-            // A small lattice's setup leaves threads idle: a chain for each,
-            // the progress told after some CHAIN_ROWS rows of each.
-            let rows: usize = links.iter().map(|(_, here)| here.len()).sum();
-            let round = (CHAIN_ROWS * links.len()).div_ceil(rows).max(2);
-            for some in links.chunks(threads * round) {
+            let rows: usize = rest.iter().map(|(_, here)| here.len()).sum();
+            let round = match mesh.vortices.len() < CHAIN_ALONE_MIN {
+                true => (CHAIN_ROWS * rest.len()).div_ceil(rows.max(1)).max(1),
+                false => 1,
+            };
+            let mut before = vec![one; count];
+            for some in rest.chunks(count * round) {
                 let parts: Vec<Vec<(usize, Trimmed)>> = some
-                    .par_chunks(some.len().div_ceil(threads))
-                    .map(|links| {
+                    .par_chunks(some.len().div_ceil(count))
+                    .zip(&mut before)
+                    .map(|(links, before)| {
                         let mut rows = Vec::new();
-                        chain(key, links, &mut |r| rows.extend(r));
+                        follow(key, links, before, &mut |r| rows.extend(r));
                         rows
                     })
                     .collect();

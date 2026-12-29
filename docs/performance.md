@@ -165,7 +165,8 @@ What the table shows:
   (294 MB instead of 245 at most), bd's wing at 40 angles 0.20 s instead of
   0.44 s. A trimmed sweep does the same
   (T2831): 12 places of the fin in 3.7 s and 209 MB, 4.6 s and 727 MB
-  before. The mesh error columns need the doubled mesh's setup of every
+  before; in strands of its own (T3611) 12 fin or wing angles take 1.1 s and 304 MB
+  instead of 1.6 s and 174 MB. The mesh error columns need the doubled mesh's setup of every
   geometry, 6020 vortices on b737, half of whose time was its factors; with
   `fast` they come from the first geometry's without the vortices that move
   (T3609, `convergence::Doubled::into_moved_fast`, `doubled_moved_fast.rs`):

@@ -183,9 +183,10 @@ run-case variable or control parameter becomes direct at the value) and
 is trimmed with EXEC from a fresh session's state, bit for bit what
 `volar_aero::exec::exec` gives (`sweep_trimmed.rs`), points of one
 geometry, Mach number and reference point sharing their setup, which moves
-on to the next geometry (T2831, `sweep_chain_trimmed.rs`: one chain from
-`CHAIN_ALONE_MIN` vortices on, below that one per thread; not with the mesh
-error columns); after the outputs come `ITERATIONS_COLUMN` (`iterations`, the Newton steps) and a
+on to the next geometry (T2831, `sweep_chain_trimmed.rs`), each thread moving a
+copy of the first geometry's (T3611), as many as 512 MB hold, or 4 GB with
+the mesh error or sensitivity columns; below `CHAIN_ALONE_MIN` vortices the
+progress is told after about 32 rows of each thread; after the outputs come `ITERATIONS_COLUMN` (`iterations`, the Newton steps) and a
 `trim_column` (`trim(alpha)`, `trim(elevator)`) per variable still
 trimmed, in the run file's units, a `TARGET_NAMES` parameter (`CL`, `CY`,
 `Cl`, `Cm`, `Cn`; T1560) sets the value its variable is trimmed to at each
