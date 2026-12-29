@@ -1171,7 +1171,8 @@ npm test        # runs the tests inside a real VS Code (build the server first:
                 # cargo build -p volar-lsp)
                 # ../../tools/vscode_tests.py: the same with a VS Code of
                 # your own (--code), one test (--grep), each test alone
-                # (--each) or a small screen (--screen 1024x768)
+                # (--each), a small screen (--screen 1024x768) or Windows'
+                # line ends (--crlf)
 npm run package # builds volar.vsix; the extension's code is one file in it,
                 # dist/extension.js (scripts/bundle.mjs)
 npm run watch   # rebuilds that file after every change

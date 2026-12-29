@@ -7,6 +7,7 @@
     tools/vscode_tests.py --screen 1024x768       on a screen as small as GitHub's Windows machines have
     tools/vscode_tests.py --each                  every test alone, after a run of the whole set
     tools/vscode_tests.py --cpus 2                on two processors, as slow as a busy machine
+    tools/vscode_tests.py --crlf                  with the text files as Windows checks them out
 
 The sets are those of editors/vscode/.vscode-test.mjs. `npm test` runs all of
 them; this adds what is needed where VS Code can't be downloaded or shown:
@@ -18,6 +19,9 @@ them; this adds what is needed where VS Code can't be downloaded or shown:
                    that folder is there already, which is then used as it is
   --logs DIR       where each set's log goes (else a new temporary folder)
 
+With --crlf the files get their own line ends back after the run (see
+tools/crlf_tests.py), so the working tree must have no change of its own.
+
 On Linux the window opens on a screen of its own (`xvfb-run`). Needs
 `npm install` in editors/vscode and `cargo build --release -p volar-lsp
 -p volar-cli`. Prints each set's counts and failures. Exit code: 0 when all
@@ -25,6 +29,7 @@ passed, 1 when a test failed or none ran, 2 when something is missing.
 """
 
 import argparse
+import contextlib
 import os
 import re
 import shutil
@@ -32,6 +37,8 @@ import signal
 import subprocess
 import sys
 import tempfile
+
+import crlf_tests
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTENSION = os.path.join(ROOT, "editors", "vscode")
@@ -49,6 +56,7 @@ def arguments(args):
     parser.add_argument("--each", action="store_true", help="then every test of the run alone")
     parser.add_argument("--screen", metavar="WxH", help="the screen's size, such as 1024x768 (Linux)")
     parser.add_argument("--cpus", metavar="N", type=int, help="on the first N processors only (Linux)")
+    parser.add_argument("--crlf", action="store_true", help="with the text files as Windows checks them out")
     parser.add_argument("--code", metavar="FILE", default=os.environ.get("VOLAR_TEST_CODE"), help="VS Code's program")
     parser.add_argument("--programs", metavar="DIR", default=os.path.join(ROOT, "target", "release"))
     parser.add_argument("--logs", metavar="DIR")
@@ -194,18 +202,22 @@ def main(args):
         for path in programs:
             if not os.path.isfile(path):
                 missing(f"no {path}: cargo build --release -p volar-lsp -p volar-cli")
+    if asked.crlf and crlf_tests.git("status", "--porcelain"):
+        missing("--crlf needs a working tree without changes")
     logs = asked.logs or tempfile.mkdtemp(prefix="volar-vscode-tests-")
     os.makedirs(logs, exist_ok=True)
+    line_ends = crlf_tests.windows_line_ends() if asked.crlf else contextlib.nullcontext()
     try:
         if own_server:
             os.mkdir(server)
             for path in programs:
                 shutil.copy2(path, server)
-        if subprocess.run([tool("npm"), "run", "-s", "compile"], cwd=EXTENSION).returncode != 0:
-            return 2
-        # Short, as VS Code's socket is in it and a socket's path has a limit.
-        with tempfile.TemporaryDirectory(prefix="vt-", ignore_cleanup_errors=True) as profile:
-            return run_sets(asked, logs, profile)
+        with line_ends:
+            if subprocess.run([tool("npm"), "run", "-s", "compile"], cwd=EXTENSION).returncode != 0:
+                return 2
+            # Short, as VS Code's socket is in it and a socket's path has a limit.
+            with tempfile.TemporaryDirectory(prefix="vt-", ignore_cleanup_errors=True) as profile:
+                return run_sets(asked, logs, profile)
     finally:
         for folder, own in ((server, own_server), (out, own_out)):
             if own:

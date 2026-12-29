@@ -33,8 +33,10 @@ fn folder(name: &str) -> PathBuf {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         write_program(&path, text);
     };
-    let script = std::fs::read_to_string(workspace_root().join("tools/vscode_tests.py")).unwrap();
-    write("repo/tools/vscode_tests.py", &script);
+    for name in ["tools/vscode_tests.py", "tools/crlf_tests.py"] {
+        let script = std::fs::read_to_string(workspace_root().join(name)).unwrap();
+        write(&format!("repo/{name}"), &script);
+    }
     write("repo/editors/vscode/node_modules/a", "");
     write("repo/target/release/volar", "v");
     write("repo/target/release/volar-lsp", "l");
@@ -163,6 +165,79 @@ fn a_run_that_hangs_is_stopped_with_what_it_started() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3543: with `--crlf` the tests see the files as Windows checks them out,
+/// and the files come back after a failed set and after one that is stopped.
+#[test]
+fn windows_line_ends_for_the_run_only() {
+    let dir = folder("crlf");
+    let repo = dir.join("repo");
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(&repo)
+            .args(["-c", "user.name=a", "-c", "user.email=a@b.invalid"])
+            .args(args)
+            .output()
+            .expect("run git");
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let page = repo.join("page.md");
+    std::fs::write(&page, "a\nb\n").unwrap();
+    std::fs::write(repo.join("kept.txt"), "a\n").unwrap();
+    std::fs::write(repo.join(".gitattributes"), "* -text\n*.md text=auto\n").unwrap();
+    // `out`, `server` and the test's own programs are no part of a commit.
+    std::fs::write(
+        repo.join(".gitignore"),
+        "out\nserver\ntarget\nnode_modules\n__pycache__\n",
+    )
+    .unwrap();
+    git(&["init", "-q"]);
+    git(&["config", "core.autocrlf", "false"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "first"]);
+    // Each run of the stand-in notes the two files' bytes first.
+    let npx = NPX.replacen(
+        "\n",
+        "\nod -An -c ../../page.md ../../kept.txt | tr -d ' \\n' >> \"$NOTES\"; echo >> \"$NOTES\"\n",
+        1,
+    );
+    write_program(&dir.join("bin/npx"), &npx);
+
+    for (set, options, rc, bytes) in [
+        ("main", vec!["--crlf"], 0, r"a\r\nb\r\na\n"),
+        ("main", vec![], 0, r"a\nb\na\n"),
+        ("stand-in", vec!["--crlf"], 1, r"a\r\nb\r\na\n"),
+        (
+            "no-program",
+            vec!["--crlf", "--timeout", "2"],
+            1,
+            r"a\r\nb\r\na\n",
+        ),
+    ] {
+        let mut args = vec![set];
+        args.extend(&options);
+        let (code, out, err, notes) = script(&dir, &args);
+        assert_eq!((code, err.as_str()), (rc, ""), "{args:?}: {out}");
+        let said = out.starts_with("1 files with CR LF line ends\n");
+        assert_eq!(said, options.contains(&"--crlf"), "{args:?}: {out}");
+        assert_eq!(notes.lines().nth(1), Some(bytes), "{args:?}: {notes}");
+        assert_eq!(std::fs::read_to_string(&page).unwrap(), "a\nb\n");
+        assert_eq!(git(&["status", "--porcelain"]), "");
+    }
+
+    // A change of one's own would be lost.
+    std::fs::write(&page, "mine\n").unwrap();
+    let (rc, out, err, notes) = script(&dir, &["main", "--crlf"]);
+    assert_eq!((rc, out.as_str(), notes.as_str()), (2, "", ""));
+    assert_eq!(
+        err,
+        "vscode_tests.py: --crlf needs a working tree without changes\n"
+    );
+    assert_eq!(std::fs::read_to_string(&page).unwrap(), "mine\n");
+    assert!(!repo.join("editors/vscode/server").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn what_is_missing_or_misspelt_is_named() {
     let dir = folder("missing");
@@ -218,7 +293,7 @@ fn the_sets_are_the_extensions_and_the_readme_names_the_script() {
     );
     let readme = doc_text("editors/vscode/README.md");
     assert!(readme.contains("tools/vscode_tests.py"));
-    for option in ["--code", "--grep", "--each", "--screen"] {
+    for option in ["--code", "--grep", "--each", "--screen", "--crlf"] {
         assert!(
             readme.contains(option) && script.contains(option),
             "{option}"

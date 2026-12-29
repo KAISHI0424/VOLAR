@@ -15,6 +15,7 @@ both line ends, and a shell or Python script would not start on Linux. The
 working tree must have no change of its own, since git puts the files back.
 """
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -44,11 +45,12 @@ def windows_files():
     return found
 
 
-def main(args):
-    if not args:
-        sys.exit("usage: crlf_tests.py CARGO TEST ARGUMENTS...")
-    if git("status", "--porcelain"):
-        sys.exit("needs a working tree without changes")
+@contextlib.contextmanager
+def windows_line_ends():
+    """The files as Windows checks them out, and back again at the end.
+
+    The working tree must be without changes.
+    """
     files = windows_files()
     # Ctrl-C or a stop from outside puts the files back too.
     for stop in (signal.SIGINT, signal.SIGTERM):
@@ -61,10 +63,19 @@ def main(args):
             with open(full, "wb") as file:
                 file.write(text.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
         print(f"{len(files)} files with CR LF line ends", flush=True)
-        tests = ["cargo", "test", "--release", "--no-fail-fast", *args]
-        code = subprocess.run(tests, cwd=ROOT).returncode
+        yield
     finally:
         git("checkout", "--", ".")
+
+
+def main(args):
+    if not args:
+        sys.exit("usage: crlf_tests.py CARGO TEST ARGUMENTS...")
+    if git("status", "--porcelain"):
+        sys.exit("needs a working tree without changes")
+    with windows_line_ends():
+        tests = ["cargo", "test", "--release", "--no-fail-fast", *args]
+        code = subprocess.run(tests, cwd=ROOT).returncode
     sys.exit(code)
 
 

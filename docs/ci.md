@@ -75,4 +75,5 @@ Git on Windows checks text files out with CR LF line ends, but for those
 AVL's samples byte by byte can fail there alone. On Linux,
 `tools/crlf_tests.py -p CRATE --test NAME` (T2810; any arguments of
 `cargo test`) gives the same files those line ends, runs the tests and puts the
-files back.
+files back. `tools/vscode_tests.py --crlf` (T3543) does it for the extension's
+tests in a real VS Code.
