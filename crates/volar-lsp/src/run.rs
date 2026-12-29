@@ -158,7 +158,7 @@ pub struct RunOptions {
     /// numbers (`--kappa`), positive and finite; `None`: the command's own.
     pub technology_factor: Option<f64>,
     /// T3002: with the section polars of NAME.polars beside the `.avl` file,
-    /// if there is one: every command but the `--convergence` solve (which
+    /// if there is one: every command but the `--whole-angles` trim (which
     /// takes none) gets `--polars`, the file as saved.
     pub section_polars: bool,
     /// T3179: AVL's force options of OPER's `O` menu, names of
@@ -285,9 +285,8 @@ pub fn run_case_opts(
             unsaved.push(u);
         }
     }
-    // T3002: `volar solve --convergence` refuses section polars, and T3179:
-    // the force options.
-    let mesh_args = run_args.clone();
+    // T3179: `volar solve --convergence` refuses the force options.
+    let mut mesh_args = run_args.clone();
     // T3245: the whole angles take the force options, but no polars.
     let mut whole_args = run_args.clone();
     whole_args.extend(force_args(&opts.force_options));
@@ -295,6 +294,8 @@ pub fn run_case_opts(
     whole_args.push("--whole-angles".to_string());
     let polars = opts.section_polars.then(|| polars_args(avl)).flatten();
     let with_polars = polars.is_some();
+    // T3617: the mesh check takes the polars too.
+    mesh_args.extend(polars.clone());
     run_args.extend(polars);
     run_args.extend(force_args(&opts.force_options));
     // T3201: the curves of the trimmed state, from the trim's targets.
@@ -303,7 +304,6 @@ pub fn run_case_opts(
     shear_args.push("--torsion".to_string());
     // T3205: and the mesh error at that state.
     let mesh_command = if trim.is_some() { "trim" } else { "solve" };
-    let mut mesh_args = mesh_args;
     mesh_args.extend(trim.clone().unwrap_or_default());
     mesh_args.push("--convergence".to_string());
     let mut solve_args = run_args.clone();

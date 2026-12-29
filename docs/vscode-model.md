@@ -401,8 +401,8 @@ tables. T2944: `"technologyFactor"`, a positive number, only with
 `volar.technologyFactor` setting). T3002: `"sectionPolars": true` (default
 `false`; the `volar.sectionPolars` setting) runs a file `NAME.avl` that has a
 `NAME.polars` beside it with those section polars: every command gets
-`--polars=NAME.polars`, the file as saved, but `volar solve --convergence`,
-which takes none; `result.polars` then names the file. Without the file it
+`--polars=NAME.polars`, the file as saved (`--convergence` too, T3617, but not
+`--whole-angles`); `result.polars` then names the file. Without the file it
 changes nothing. T3179: `"forceOptions"` (default `[]`; the
 `volar.forceOptions` setting) holds any of `"trailing-legs"`,
 `"no-profile-drag"` and `"body-velocity"`, each once: AVL's force options,

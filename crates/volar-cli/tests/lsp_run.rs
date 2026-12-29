@@ -2116,7 +2116,13 @@ fn section_polars_go_to_every_command() {
     assert_eq!(got["modes"], cli(&["modes", side, "--cg-margin"]));
     assert_eq!(got["shear"], cli(&["shear", side, "--torsion"]));
     assert!(!plain["convergence"].is_null(), "{plain}");
-    assert_eq!(got["convergence"], plain["convergence"]);
+    // T3617: the mesh check with them too, beside the panel's own totals.
+    let mesh = cli(&["solve", "--convergence", side]);
+    assert_eq!(got["convergence"], mesh["cases"][0]["convergence"]);
+    assert_eq!(
+        got["convergence"]["CL"]["mesh"],
+        got["result"]["cases"][0]["totals"]["CL"]
+    );
     // The clamped strips' warning, once, is the only message.
     let error = got["error"].as_str().unwrap();
     assert!(error.contains("read past their tables' edges"), "{error}");
@@ -2169,12 +2175,13 @@ fn section_polars_go_to_every_command() {
         let all = [&["shear", side, "--torsion"], targets].concat();
         assert_eq!(got["shear"], cli(&all), "{more}");
         assert_ne!(got["shear"], plain["shear"]);
-        // T3205: and the mesh error, whose command takes no polars.
+        // T3205, T3617: and the mesh error of that same trimmed state.
         let mut p = more.clone();
         p["convergence"] = json!(true);
+        p["sectionPolars"] = json!(true);
         let got_mesh = ask(p);
-        let want = cli(&[&["trim", "--convergence"], targets].concat());
-        assert_eq!(got_mesh["error"], Value::Null, "{more}");
+        let want = cli(&[&["trim", "--convergence", side], targets].concat());
+        assert_eq!(got_mesh["error"], got["error"], "{more}");
         let mesh = &got_mesh["convergence"];
         assert_eq!(*mesh, want["cases"][0]["convergence"], "{more}");
         assert_eq!(
