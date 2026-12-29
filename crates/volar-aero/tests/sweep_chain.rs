@@ -76,10 +76,22 @@ fn chained_along(
     fast: bool,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Vec<String> {
+    let fins = fins(c, n_fin);
+    swept(c, ("Fin.translate_x", &fins), n_alpha, fast, progress)
+}
+
+/// The sweep over the `values` of `path`, then over the alphas.
+fn swept(
+    c: &Case,
+    (path, values): (&str, &[String]),
+    n_alpha: usize,
+    fast: bool,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Vec<String> {
     let text = format!(
-        "[sweep]\nmodel = \"b737.avl\"\n[[parameter]]\npath = \"Fin.translate_x\"\n\
+        "[sweep]\nmodel = \"b737.avl\"\n[[parameter]]\npath = \"{path}\"\n\
          values = [{}]\n{}{OUTPUTS}",
-        fins(c, n_fin).join(", "),
+        values.join(", "),
         alphas(n_alpha)
     );
     let s = parse_sweep(&text).unwrap();
@@ -103,10 +115,20 @@ fn chained_along(
 /// Each fin position's own sweep of the alphas, on a fresh setup, with
 /// the fin's x put in front as the chained sweep writes it.
 fn fresh(c: &Case, n_alpha: usize, fast: bool) -> Vec<String> {
+    fresh_at(c, ("Fin.translate_x", &fins(c, 3)), n_alpha, fast)
+}
+
+/// [`fresh`] for the `values` of `path`.
+fn fresh_at(
+    c: &Case,
+    (path, values): (&str, &[String]),
+    n_alpha: usize,
+    fast: bool,
+) -> Vec<String> {
     let mut rows = Vec::new();
-    for x in fins(c, 3) {
+    for x in values {
         let mut avl = c.avl.clone();
-        set_model_value(&mut avl, "Fin.translate_x", x.parse().unwrap()).unwrap();
+        set_model_value(&mut avl, path, x.parse().unwrap()).unwrap();
         let mesh = Mesh::from_avl(&avl, &runs_dir(), false).unwrap();
         let s = parse_sweep(&format!(
             "[sweep]\nmodel = \"b737.avl\"\n{}{OUTPUTS}",
@@ -146,6 +168,36 @@ fn the_exact_chain_is_each_files_own_sweep() {
         let want = fresh(&c, n, false);
         assert_eq!(got.len(), 3 * n);
         assert_eq!(got, want, "{n} alphas");
+    }
+}
+
+/// T3585: the whole wing scaled, two fifths of the lattice: setups of its own
+/// up to 16 states to a geometry (sweep_chain_count.rs), a chain past them.
+/// Each time the rows are the edited file's own, byte for byte, on any count
+/// of threads, and the progress tells every row once.
+#[test]
+fn a_scaled_wing_is_each_files_own_sweep() {
+    let c = b737();
+    let scales = ["1", "1.05", "1.1"].map(str::to_string);
+    let wing = ("Wing.scale_x", &scales[..]);
+    for (n_alpha, all_told) in [(2, vec![6]), (17, vec![17, 34, 51])] {
+        let want = fresh_at(&c, wing, n_alpha, false);
+        for threads in [1, 4] {
+            let mut told = Vec::new();
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
+            let rows = pool.build().unwrap().install(|| {
+                let mut tell = |done: usize, total: usize| told.push((done, total));
+                swept(&c, wing, n_alpha, false, &mut tell)
+            });
+            assert!(rows == want, "{n_alpha} alphas on {threads} threads");
+            let total = 3 * n_alpha;
+            if (n_alpha, threads) == (2, 1) {
+                assert_eq!(told, [(2, total), (4, total), (6, total)]);
+            } else {
+                let all: Vec<_> = all_told.iter().map(|&k| (k, total)).collect();
+                assert_eq!(told, all, "{n_alpha} alphas on {threads} threads");
+            }
+        }
     }
 }
 

@@ -1277,6 +1277,8 @@ fn models_csv(
     // chain of moves, each from the previous one (`Prepared::into_moved`,
     // bit for bit a fresh setup; with `fast`, `into_moved_fast` through the
     // chain's first setup's bordered factors), one after another.
+    // How many groups are solved side by side without a chain.
+    let at_once = std::cell::Cell::new(rayon::current_num_threads().max(1));
     let chained = |progress: &mut dyn FnMut(usize, usize)| -> Option<Vec<Solved>> {
         if !sweep.sensitivities.is_empty() || groups.len() < 2 {
             return None;
@@ -1333,6 +1335,21 @@ fn models_csv(
         let links: usize = chains.iter().map(|c| c.2.len()).sum();
         if links < 2 * chains.len() {
             return None;
+        }
+        // T3585: with a few states to a group, a move of a quarter of the
+        // lattice gains nothing over a setup that has no velocity matrices to
+        // move (`solve_states`): such groups are solved side by side.
+        let few = |c: &Chain| c.2.iter().all(|(_, rows)| rows.len() <= PASS_STATES);
+        if !fast && chains.iter().all(few) {
+            let n = parts[0].1.vortices.len();
+            let mut moved = 0;
+            for p in parts.windows(2) {
+                moved += crate::aic::changed_vortices(&p[0].1, &p[1].1)?.len();
+            }
+            if moved * 4 >= n * (parts.len() - 1) {
+                at_once.set(apart(n, rayon::current_num_threads()));
+                return None;
+            }
         }
         let mut moving = Vec::new();
         if fast {
@@ -1451,7 +1468,7 @@ fn models_csv(
     let solved: Vec<Solved> = match chain {
         Some(s) => s,
         None => {
-            let batch = rayon::current_num_threads().max(1);
+            let batch = at_once.get();
             let mut solved: Vec<Solved> = Vec::with_capacity(groups.len());
             let mut n_done = 0;
             for chunk in groups.chunks(batch) {
@@ -1752,6 +1769,15 @@ fn strands(links: usize, memory: crate::exec::SetupMemory, threads: usize) -> us
     let copy = memory.velocities + memory.aic;
     let copies = STRANDS_MEMORY / copy.max(1);
     threads.min(links / 3).min(copies.saturating_add(1)).max(1)
+}
+
+/// How many geometries of `n` vortices an exact sweep that moves much of the
+/// lattice solves side by side (T3585): one for each of the `threads`, as many
+/// as [`STRANDS_MEMORY`] holds. Each has its AIC matrix and its factors, three
+/// numbers per pair of vortices (b737: 54 MB), and no velocity matrices.
+fn apart(n: usize, threads: usize) -> usize {
+    let one = 3 * std::mem::size_of::<f64>() * n * n;
+    threads.min(STRANDS_MEMORY / one.max(1)).max(1)
 }
 
 /// The fewest vortices with which a trimmed geometry sweep (T2831) moves one
@@ -5008,7 +5034,7 @@ fn run_parsed(
 
 #[cfg(test)]
 mod tests {
-    use super::strands;
+    use super::{apart, strands};
     use crate::exec::SetupMemory;
 
     /// The setup of a lattice of `n` vortices.
@@ -5032,5 +5058,21 @@ mod tests {
         assert_eq!(strands(900, memory(3000), 64), 2);
         assert_eq!(strands(900, memory(6020), 64), 1);
         assert_eq!(strands(900, memory(0), 64), 64);
+    }
+
+    #[test]
+    fn geometries_apart_need_threads_and_memory() {
+        for (n, threads, count) in [
+            (1505, 4, 4),
+            (1505, 64, 9),
+            (3000, 64, 2),
+            (4000, 64, 1),
+            (9000, 64, 1),
+            (100, 64, 64),
+            (0, 3, 3),
+            (100, 0, 1),
+        ] {
+            assert_eq!(apart(n, threads), count, "{n} vortices, {threads} threads");
+        }
     }
 }
