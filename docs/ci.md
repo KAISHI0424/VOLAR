@@ -95,6 +95,32 @@ downloads (T3546). Two ended so:
 No job failed in `npm ci`, `pip install`, `rustup` or cargo's downloads, which
 try again by themselves, so those steps stay as they are. Seven more jobs have no
 failed step and no log: three Macs lost GitHub's server while they ran, and four
-coverage jobs stopped with their disk, all but one of them saying so (it is what
-[Why it is slow](#why-it-is-slow) is about). The others failed in a
+coverage jobs stopped, three of them on a full disk (see
+[the times above](#measured-on-december-25-2026)). The others failed in a
 test, or in the speed limits.
+
+## Tests that failed twice or more
+
+The same 78 jobs (T3555): 68 failed in a test, 41 of them in the extension's tests
+in a real VS Code, 16 in Rust tests, 9 in the Python package's and 2 in the
+extension's unit tests. One wrong test is red on three to five machines at once, so
+the second column counts the runs, not the jobs. These failed in two runs or more:
+
+| Test | Runs | Jobs | What was wrong | Mended by |
+|------|-----:|-----:|----------------|-----------|
+| Run All Cases runs and marks vanilla's five cases | 3 | 7 | it held words that the same push had changed, once a time-out while the panel loaded | d95f695, 06f731c, 817c655 |
+| bd.avl's roots, limits, an overlay, a click and the SVG file | 4 | 6 | a screen of 1024 pixels, a box read before the drag had set it, a plot under the results | 71d8b59, 104c0c0, 4f3acdf |
+| the Parquet tests of the Python package | 3 | 6 | the release workflow did not install pyarrow | 8fe2163 |
+| Export STL, Run Sweep and Check Sweep File in a folder with an odd name | 3 | 5 | VS Code's own terminal ends without its exit code | f386fe2, 291a24d |
+| `test_sweep_progress` | 4 | 4 | Windows' line ends in the expected text | 8fe2163 |
+| saving the .avl file re-runs the shown case | 3 | 3 | a slow watcher sees two saves apart; the last one was an error of the extension | 0fb5479, cb30605 |
+| the strongest dimensions, one of them swept | 3 | 3 | the model was too large for the time allowed on Windows | 3e8990d |
+| a run of vanilla colours its panels by strip cl | 3 | 3 | a turn of 12 drawn frames on Intel Macs without a graphics card | 20bdeee, 5d8f8ea |
+| Save frames writes a period | 2 | 2 | the same, and frames drawn twice | 50bab4e |
+| editing the .run file updates the run cases | 2 | 2 | a slow start on Windows | found by the next push |
+
+None was mended by a looser number. Most came from three things that Linux
+here can imitate before a push: a small screen, two slow cores
+(`taskset -c 0,1`) and Windows' line ends (`--crlf`, above). Since December 26
+nine runs of the extension's workflow were red, three of them for one of the
+tests in this table.
