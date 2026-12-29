@@ -19,7 +19,10 @@
 //! - the sensitivities to 16 dimensions of the tail (T3387:
 //!   `geomsens::trimmed_sensitivities` fast) against the exact ones;
 //! - the velocities of eight states in one pass over the pairs of vortices
-//!   (T3581: `velsum::velsum_once_states`) against one state's.
+//!   (T3581: `velsum::velsum_once_states`) against one state's;
+//! - a sensitivity of eight states, and of eight that trim (T3606:
+//!   `geomsens::sensitivities_at`, `trimmed_sensitivities_at`), against one
+//!   state's.
 //!
 //! It prints the timings and the ratios, and exits with status 1 when a
 //! ratio passes its limit in `tools/bench/budget.txt`. Ratios of timings
@@ -595,6 +598,66 @@ mod run {
             let (quick, exact) = (time(true), time(false));
             println!("{name}: 16 sensitivities {quick:.2} s fast, {exact:.2} s exact");
             ratios.insert(format!("{name}.sensitivities_vs_exact"), quick / exact);
+            // T3606: the sensitivities of eight states share the setups of
+            // the path's sides (T1611, T3601); taken one after another they
+            // would be eight times one state's.
+            let path = [("Stab.angle".to_string(), None)];
+            let states: Vec<_> = (0..8)
+                .map(|k| {
+                    let mut c = base.clone();
+                    c.alpha = f64::from(k) - 2.0;
+                    c
+                })
+                .collect();
+            let to_trim: Vec<_> = (0..8)
+                .map(|k| {
+                    let mut c = trimmed.clone();
+                    // Alpha for a lift.
+                    (c.icon[0], c.conval[5]) = (6, 0.2 + 0.05 * f64::from(k));
+                    (c, d.clone())
+                })
+                .collect();
+            let [one, eight] = [1, 8].map(|n| {
+                let fixed = best(3, || {
+                    let s = volar_aero::geomsens::sensitivities_at(
+                        &case.avl,
+                        &dir,
+                        latin1,
+                        &states[..n],
+                        &d,
+                        &path,
+                        axes,
+                        true,
+                    );
+                    assert!(s.unwrap().iter().all(|s| s[0].derivatives.is_ok()));
+                    std::thread::sleep(slowdown * 16);
+                });
+                let trims = best(3, || {
+                    let s = volar_aero::geomsens::trimmed_sensitivities_at(
+                        &case.avl,
+                        &dir,
+                        latin1,
+                        &to_trim[..n],
+                        &path,
+                        None,
+                        axes,
+                        true,
+                    );
+                    assert!(s.unwrap().iter().all(|s| s[0].derivatives.is_ok()));
+                    std::thread::sleep(slowdown * 16);
+                });
+                [fixed, trims]
+            });
+            for (what, k) in [("state", 0), ("trim", 1)] {
+                println!(
+                    "{name}: a sensitivity of eight {what}s {:.2} s, of one {:.2} s",
+                    eight[k], one[k]
+                );
+                ratios.insert(
+                    format!("{name}.eight_{what}s_sensitivity_vs_one"),
+                    eight[k] / one[k],
+                );
+            }
         }
         ratios.insert(format!("{name}.fast_vs_exact"), fast / exact);
         ratios.insert(format!("{name}.setup_with_fast"), setup_on / setup_off);
@@ -657,11 +720,13 @@ mod tests {
         )
         .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 22);
+        assert_eq!(b.len(), 24);
         assert!(b.contains_key("bd.grid_vs_fresh"));
         assert!(b.contains_key("b737.moved_sweep_vs_fresh"));
         assert!(b.contains_key("b737.sensitivities_vs_exact"));
         assert!(b.contains_key("b737.eight_states_vs_one"));
+        assert!(b.contains_key("b737.eight_states_sensitivity_vs_one"));
+        assert!(b.contains_key("b737.eight_trims_sensitivity_vs_one"));
         assert!(b.contains_key("b737.unit_solutions_vs_lu"));
         assert!(b.contains_key("b737.strip_camber_vs_setup"));
         assert!(b.contains_key("b737.follow_vs_exact"));
