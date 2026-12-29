@@ -568,6 +568,28 @@ suite("sweep editor", () => {
     const svg = fs.readFileSync(target.fsPath, "utf8");
     assert.ok(svg.includes("out.csv minus copy.csv: CL against alpha"), svg.slice(0, 600));
     assert.ok(svg.includes("alpha 2, CL 0.5 (row 2)"), svg);
+    // T3536: both sweeps' own points in one plot, and the difference again.
+    const plotted = async () => {
+      const redrawn = shown("the other plot", (c) => c === caption);
+      editor.bothLines(doc);
+      await redrawn;
+      const written = next(editor.onDidReport, (r) => r.type === "plot-saved", 30_000, "the plot of both");
+      assert.strictEqual(editor.savePlot(doc, target), true);
+      await written;
+      return fs.readFileSync(target.fsPath, "utf8");
+    };
+    const both = await plotted();
+    for (const part of [
+      "out.csv and copy.csv: CL against alpha",
+      "○ dashed: copy.csv",
+      "<title>alpha 2, CL 0.75 (row 2)</title>",
+      "<title>copy.csv: alpha 2, CL 0.25 (row 2)</title>",
+    ]) {
+      assert.ok(both.includes(part), `${part}: ${both}`);
+    }
+    assert.strictEqual((both.match(/<circle /g) ?? []).length, 6);
+    assert.strictEqual(await table(), differences("0.5"));
+    assert.strictEqual(await plotted(), svg);
     // The other file as it is written again.
     const again = shown("the differences to the new file", (c) => c === caption);
     fs.writeFileSync(copy, csv(["0,0.5,0.25,", "2,0.5,0.5,", "4,1,0.75,"]));

@@ -861,8 +861,9 @@ Its buttons:
   CSV.
 - **Compare...**, beside **Copy**, picks the CSV of another sweep with the same
   parameters, such as a copied model's: the table and the plot then show this
-  sweep's numbers minus that one's, and follow both files. **Stop comparing**
-  shows this sweep's own numbers again.
+  sweep's numbers minus that one's, and follow both files. The box **both
+  sweeps' lines** plots the two side by side instead, the other one dashed.
+  **Stop comparing** shows this sweep's own numbers again.
 - **Show summary** reads the written CSV (`volar sweep --summary`): **Copy**
   copies the table, **Open CSV** opens the file, and when points failed,
   **Rerun failed** writes a sweep file of the failed points (or reruns them

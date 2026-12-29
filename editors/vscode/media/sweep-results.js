@@ -161,7 +161,8 @@ function otherName(csv, other) {
  * T3518: `table` minus the table of the results answer `other`, for "Compare...":
  * `table`'s first `inputs` columns as they are, then `table` minus `other` for
  * each output of both (empty where one has no number), and either row's error;
- * `name` is how the other CSV is called. `{name, error}` when there is no such
+ * `name` is how the other CSV is called, and `own` and `theirs` (T3536) are
+ * the two tables' own rows in the same columns. `{name, error}` when there is no such
  * table or its rows are not at the same inputs, as `volar compare` tells.
  */
 export function comparedTable(table, inputs, csv, other) {
@@ -207,7 +208,13 @@ export function comparedTable(table, inputs, csv, other) {
     const cells = outputs.map((j) => minus(valueOf(r.cells[j]), valueOf(s[place[j]])));
     return { row: r.row, cells: [...r.cells.slice(0, inputs), ...cells, error] };
   });
-  return { name, header: [...table.header.slice(0, inputs), ...outputs.map((j) => table.header[j]), "error"], rows };
+  const header = [...table.header.slice(0, inputs), ...outputs.map((j) => table.header[j]), "error"];
+  const kept = (cells, at, of) => [...cells, ...at.map((j) => of[j]), of[of.length - 1]];
+  const inputsOf = (r) => r.cells.slice(0, inputs);
+  const own = table.rows.map((r) => ({ row: r.row, cells: kept(inputsOf(r), outputs, r.cells) }));
+  const places = outputs.map((j) => place[j]);
+  const theirs = table.rows.map((r, i) => ({ row: r.row, cells: kept(inputsOf(r), places, b.rows[i].cells) }));
+  return { name, header, rows, own: { header, rows: own }, theirs: { header, rows: theirs } };
 }
 
 /**
@@ -341,10 +348,15 @@ export function allMarks(reached, best) {
  * The plot of `lines` (the first MAX_LINES of them) as SVG markup: a frame,
  * round values on both axes, a path and a dot for each point with its values
  * and row on hover, and T3027, T3163 `marks` (allMarks); "" when there is no point.
+ * T3536: `theirs` `{name, lines}` are another CSV's lines, dashed with hollow
+ * dots, each in the colour of the line of the same label.
  */
-export function plotSvg(lines, xName, yName, size = PLOT, marks = null) {
+export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs = null) {
   const drawn = lines.slice(0, MAX_LINES);
-  const points = drawn.flatMap((l) => l.points);
+  const others = (theirs?.lines ?? [])
+    .map((l) => ({ ...l, line: lines.findIndex((own) => own.label === l.label) }))
+    .filter((l) => l.line < MAX_LINES);
+  const points = [...drawn, ...others].flatMap((l) => l.points);
   if (points.length === 0) {
     return "";
   }
@@ -377,9 +389,23 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null) {
         `<text x="${size.left - 6}" y="${py(v) + 4}" text-anchor="end">${label}</text>`,
     )
     .join("");
+  const pathOf = (l) => l.points.map((p, i) => `${i === 0 ? "M" : "L"} ${px(p[0])} ${py(p[1])}`).join(" ");
+  const dashed = others
+    .map((l) => {
+      const name = [theirs.name, l.label].filter((n) => n !== "").join(", ");
+      const dots = l.points
+        .map((p) => {
+          const text = `${name}: ${xName} ${cellText(String(p[0]))}, ${yName} ${cellText(String(p[1]))} (row ${p[2]})`;
+          return `<circle cx="${px(p[0])}" cy="${py(p[1])}" r="3"><title>${escape(text)}</title></circle>`;
+        })
+        .join("");
+      const line = l.line < 0 ? "" : ` line-${l.line}`;
+      return `<g class="theirs${line}">${l.joined ? `<path stroke-dasharray="6 4" d="${pathOf(l)}"/>` : ""}${dots}</g>`;
+    })
+    .join("");
   const paths = drawn
     .map((l, k) => {
-      const d = l.points.map((p, i) => `${i === 0 ? "M" : "L"} ${px(p[0])} ${py(p[1])}`).join(" ");
+      const d = pathOf(l);
       const name = l.label === "" ? "" : `${l.label}: `;
       const dots = l.points
         .map((p) => {
@@ -404,6 +430,7 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null) {
     `<svg class="plot" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}" role="img" aria-label="${title}">` +
     `${across}${up}` +
     `<rect class="frame" x="${size.left}" y="${size.top}" width="${right - size.left}" height="${bottom - size.top}"/>` +
+    dashed +
     paths +
     reached +
     `<text x="${(size.left + right) / 2}" y="${size.height - 8}" text-anchor="middle">${escape(xName)}</text>` +
@@ -439,10 +466,10 @@ export const FILE_LINES = ["blue", "orange", "green", "purple", "red", "yellow"]
 /**
  * T2832: the plot as an SVG file that needs no style sheet: `heading`, the
  * lines' names in their colours, and what plotSvg draws with `notes`
- * (T2888) and `marks`, in the theme's `colours` (see pictureFile); "" when there is no point.
+ * (T2888), `marks` and `theirs`, in the theme's `colours` (see pictureFile); "" when there is no point.
  */
-export function plotFile(lines, xName, yName, heading, colours = {}, notes = [], marks = null) {
-  const svg = plotSvg(lines, xName, yName, PLOT, marks);
+export function plotFile(lines, xName, yName, heading, colours = {}, notes = [], marks = null, theirs = null) {
+  const svg = plotSvg(lines, xName, yName, PLOT, marks, theirs);
   if (svg === "") {
     return "";
   }
@@ -451,9 +478,12 @@ export function plotFile(lines, xName, yName, heading, colours = {}, notes = [],
     svg,
     size: PLOT,
     heading,
-    texts: names.every((n) => n === "")
-      ? []
-      : names.map((n, k) => ({ text: `● ${n}`, x: 12, line: k, colour: FILE_LINES[k] })),
+    texts: [
+      ...(names.every((n) => n === "")
+        ? []
+        : names.map((n, k) => ({ text: `● ${n}`, x: 12, line: k, colour: FILE_LINES[k] }))),
+      ...(theirs === null ? [] : [{ text: theirsKey(theirs), x: 12, line: names.every((n) => n === "") ? 0 : names.length }]),
+    ],
     styles: (colour) => [
       `.frame { fill: none; stroke: ${colour.text}; stroke-opacity: 0.6; }`,
       `.reach { stroke: ${colour.text}; stroke-dasharray: 5 4; } .reached { stroke: ${colour.text}; stroke-width: 1.5; }`,
@@ -462,11 +492,16 @@ export function plotFile(lines, xName, yName, heading, colours = {}, notes = [],
         (c, k) =>
           `.line-${k} path { fill: none; stroke: ${colour[c]}; stroke-width: 1.5; } .line-${k} circle { fill: ${colour[c]}; }`,
       ),
+      `.theirs path { fill: none; stroke-width: 1.5; } g.theirs circle { fill: ${colour.background}; stroke: ${colour.text}; }`,
+      ...FILE_LINES.map((c, k) => `g.theirs.line-${k} circle { stroke: ${colour[c]}; }`),
     ],
     colours,
     notes,
   });
 }
+
+/** T3536: the key of the dashed lines. */
+export const theirsKey = ({ name }) => `○ dashed: ${name}`;
 
 /** Why the plot leaves something out, "" when it does not. */
 export function plotNote(columns, lines) {

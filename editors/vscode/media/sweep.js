@@ -3,7 +3,7 @@
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
 import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
-import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, comparedTable, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows } from "./sweep-results.js";
+import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, comparedTable, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows, theirsKey } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
 
@@ -630,6 +630,8 @@ function markdownButton(table, what, text) {
 let results = null;
 let sort = null;
 let plotted = { across: null, up: null };
+/** T3536: whether a compared sweep's plot has both sweeps' own lines instead of their difference. */
+let both = false;
 // T2987: the column whose lowest and highest numbers are marked, by its name.
 let marked = null;
 
@@ -725,10 +727,12 @@ function showResults(reply, other = null) {
     const names = (ks) => ks.map((k) => table.header[k]);
     const pick = (key) => offered[key].find((k) => table.header[k] === plotted[key]) ?? offered[key][0];
     const [x, y] = [pick("across"), pick("up")];
-    lines = plotLines(table, columns, x, y);
+    const drawBoth = minus !== null && both;
+    lines = plotLines(drawBoth ? table.own : table, columns, x, y);
+    const theirs = drawBoth ? { name: minus, lines: plotLines(table.theirs, columns, x, y) } : null;
     const marks = () => {
       // "Find" tells of the CSV's own numbers.
-      if (minus !== null) {
+      if (minus !== null && !drawBoth) {
         return null;
       }
       const plot = [lines, table.header[x], table.header[y]];
@@ -736,8 +740,8 @@ function showResults(reply, other = null) {
     };
     const svgNow = () => {
       const name = String(reply.csv).split(/[\\/]/).pop();
-      const heading = `${minus === null ? name : `${name} minus ${minus}`}: ${table.header[y]} against ${table.header[x]}`;
-      return plotFile(lines, table.header[x], table.header[y], heading, themeColours(), notes.list, marks());
+      const heading = `${minus === null ? name : `${name} ${drawBoth ? "and" : "minus"} ${minus}`}: ${table.header[y]} against ${table.header[x]}`;
+      return plotFile(lines, table.header[x], table.header[y], heading, themeColours(), notes.list, marks(), theirs);
     };
     box.append(el("p", { class: "plot-columns" },
       columnPicker("Plot", "up", names(offered.up), table.header[y]), " ",
@@ -748,7 +752,7 @@ function showResults(reply, other = null) {
         onclick: async () => {
           const svg = svgNow();
           const png = await pngOf(svg);
-          vscode.postMessage({ type: "save-plot", csv: reply.csv, column: minus === null ? table.header[y] : `${table.header[y]}-difference`, svg, png });
+          vscode.postMessage({ type: "save-plot", csv: reply.csv, column: minus === null ? table.header[y] : `${table.header[y]}-${drawBoth ? "compared" : "difference"}`, svg, png });
         },
       }, "Save plot"), " ",
       el("button", {
@@ -758,17 +762,30 @@ function showResults(reply, other = null) {
           const button = e.currentTarget;
           vscode.postMessage(await copyPicture(await pngOf(svgNow()), button));
         },
-      }, "Copy picture"), " ", noteButton));
+      }, "Copy picture"), " ", noteButton,
+      ...(minus === null ? [] : [" ", el("label", { title: `The lines of both sweeps, ${minus}'s dashed, instead of their difference` },
+        el("input", {
+          type: "checkbox",
+          class: "both-lines",
+          ...(both ? { checked: "" } : {}),
+          onchange: (e) => {
+            both = e.currentTarget.checked;
+            showResults(reply, other);
+            document.querySelector("#results .both-lines")?.focus();
+          },
+        }), " both sweeps' lines")])));
     replot = () => {
-      sweepPlot.innerHTML = plotSvg(lines, table.header[x], table.header[y], plotSize(document.documentElement.clientWidth - 32), marks());
-      notes.show(sweepPlot.firstElementChild === null ? null : JSON.stringify([reply.csv, table.header[x], table.header[y], ...(minus === null ? [] : [minus])]));
+      sweepPlot.innerHTML = plotSvg(lines, table.header[x], table.header[y], plotSize(document.documentElement.clientWidth - 32), marks(), theirs);
+      notes.show(sweepPlot.firstElementChild === null ? null : JSON.stringify([reply.csv, table.header[x], table.header[y], ...(minus === null ? [] : [minus, drawBoth])]));
       markAgain();
     };
     box.append(sweepPlot);
     replot();
-    if (lines.some((l) => l.label !== "")) {
+    const named = lines.some((l) => l.label !== "") ? lines.slice(0, MAX_LINES) : [];
+    if (named.length > 0 || theirs !== null) {
       box.append(el("ul", { class: "plot-legend" },
-        ...lines.slice(0, MAX_LINES).map((l, k) => el("li", { class: `line-${k}` }, l.label))));
+        ...named.map((l, k) => el("li", { class: `line-${k}` }, l.label)),
+        ...(theirs === null ? [] : [el("li", { class: "theirs" }, theirsKey(theirs))])));
     }
   }
   const note = plotNote(columns, lines);
@@ -1017,6 +1034,9 @@ window.addEventListener("message", (e) => {
   } else if (m.type === "press-fill") {
     // For the tests.
     document.querySelector("button.fill")?.click();
+  } else if (m.type === "press-both-lines") {
+    // For the tests.
+    document.querySelector("#results .both-lines")?.click();
   } else if (m.type === "press-stop-comparing") {
     // For the tests.
     document.querySelector("#results button.stop-comparing")?.click();

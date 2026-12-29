@@ -890,6 +890,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     return chosen?.[0]?.fsPath;
   }
 
+  /** T3536, for tests: press the box "both sweeps' lines" of the compared results in the open sweep editor of `document`. */
+  bothLines(document: vscode.TextDocument): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "press-both-lines" });
+  }
+
   /** T3518, for tests: compare the results in the open sweep editor of `document` with the CSV `other`, or press "Stop comparing". */
   async compareResults(document: vscode.TextDocument, other: vscode.Uri | null): Promise<void> {
     const show = this.resultShowers.get(document.uri.toString());
@@ -1029,11 +1034,14 @@ ${NOTE_STYLE}
   .plot .reached { stroke: var(--vscode-foreground); stroke-width: 1.5; }
   .plot g circle.best { fill: none; }
 ${LINE_COLOURS.map((c, k) => `  .plot .line-${k} path { stroke: ${c}; } .plot .line-${k} circle { fill: ${c}; } .plot-legend .line-${k}::before { color: ${c}; }`).join("\n")}
+${LINE_COLOURS.map((c, k) => `  .plot g.theirs.line-${k} path { stroke: ${c}; } .plot g.theirs.line-${k} circle { fill: var(--vscode-editor-background); stroke: ${c}; }`).join("\n")}
   .reaches, .bests { margin-top: 8px; }
   .reach-value { width: 8em; }
   .reached p, .best-rows p { margin: 4px 0; white-space: pre-line; }
   .plot-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 4px 0; padding: 0; }
-  .plot-legend li::before { content: "●"; margin-right: 4px; }
+  .plot .theirs path { fill: none; stroke-width: 1.5; stroke: currentColor; }
+  .plot g.theirs circle { fill: var(--vscode-editor-background); stroke: currentColor; cursor: default; }
+  .plot-legend li:not(.theirs)::before { content: "●"; margin-right: 4px; }
   .plot-note { color: var(--vscode-descriptionForeground); }
   .not-compared { color: var(--vscode-errorForeground); }
   table.preview th, table.preview td { border: 1px solid var(--vscode-panel-border); padding: 2px 8px; text-align: right; font-variant-numeric: tabular-nums; }
