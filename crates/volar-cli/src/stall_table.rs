@@ -1031,17 +1031,26 @@ impl StallTable {
     }
 
     /// Without stops, where the control holds the moment about the largest
-    /// lift, and why not at the next angle (T3530), for stderr: what follows
-    /// that angle or, where the sweep ends with it, what comes before the
-    /// first. `None` where it holds every state, or none.
-    #[must_use]
-    pub fn held_line(&self) -> Option<String> {
-        let trimmed = self.trimmed.as_ref().filter(|t| t.stops.is_none())?;
+    /// lift, and why not at the next angle (T3530): the states (from 0) `(first,
+    /// last, next)` and the reason. The next one is what follows them or, where
+    /// the sweep ends with them, what comes before the first. `None` where it
+    /// holds every state, or none.
+    fn held_until(&self) -> Option<((usize, usize, usize), String)> {
+        self.trimmed.as_ref().filter(|t| t.stops.is_none())?;
         let (first, last) = self.held_about_the_largest()?.states;
         let next = [Some(last + 1), first.checked_sub(1)];
         let next = next.into_iter().flatten().find(|k| *k < self.cl.len())?;
-        let at = |k: usize| self.sweep.points[k].alpha.to_degrees();
         let why = self.sweep.points[next].solution.as_ref().err()?;
+        Some(((first, last, next), why.to_string()))
+    }
+
+    /// Where the control holds the moment and why not further, in words, for stderr
+    /// (T3530); `None` with stops, or where it holds every state, or none.
+    #[must_use]
+    pub fn held_line(&self) -> Option<String> {
+        let ((first, last, next), why) = self.held_until()?;
+        let trimmed = self.trimmed.as_ref()?;
+        let at = |k: usize| self.sweep.points[k].alpha.to_degrees();
         let held = if first == last {
             format!("at alpha {:.4} deg", at(first))
         } else {
@@ -1387,6 +1396,11 @@ impl StallTable {
         }
         if let Some((cl, a)) = self.first_peak {
             v["first_peak"] = json!({"CL": number(cl), "alpha": number(a.to_degrees())});
+        }
+        if let Some(((first, last, next), why)) = self.held_until() {
+            let of = |k: usize| number(alphas[k]);
+            v["held"] =
+                json!({"from": of(first), "to": of(last), "next": of(next), "message": why});
         }
         if let (Some(within), Some((least, most))) = (
             self.within_stops(),

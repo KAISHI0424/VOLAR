@@ -808,6 +808,26 @@ fn a_deflection_nearer_the_last_one_solves() {
         line("from alpha 9.8000 to 10.0000 deg; at 9.7000 deg", &jumps)
     );
     assert_eq!(about("--alpha=0:6:4"), [""; 0]);
+    // T3538: the same in the JSON, and no key with stops or where it holds all.
+    let json = |alphas: &str, held: &str| -> Value {
+        let mut c = Command::cargo_bin("volar").unwrap();
+        c.current_dir(&d)
+            .args(["stall", "test.avl", "-q", "--polars=deep.polars", "--json"])
+            .args([alphas, held]);
+        serde_json::from_slice(&c.output().unwrap().stdout).unwrap()
+    };
+    let up = json("--alpha=9.5:10:6", "--cm-zero=flap");
+    assert_eq!(
+        up["held"],
+        serde_json::json!({"from": 9.8, "to": 10.0, "next": 9.7, "message": jumps})
+    );
+    assert_eq!(up["points"][2]["message"], up["held"]["message"]);
+    for (alphas, held) in [
+        ("--alpha=9.6:9.7:2", "--cm-zero=flap=-20:20"),
+        ("--alpha=0:6:4", "--cm-zero=flap"),
+    ] {
+        assert_eq!(json(alphas, held).get("held"), None, "{alphas} {held}");
+    }
     // T3524: and at 9.8 deg, where the moment jumps over zero at -0.99 deg of
     // flap, the branch below the jump holds it.
     assert!(flap[4].unwrap() < -1.1, "{held:?}");

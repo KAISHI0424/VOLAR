@@ -2866,6 +2866,21 @@ fn stall_output() {
     assert!(check_against(&bad, &s).is_some());
     let held = trimmed(&["--control=flap=0,5"]);
     assert!(held["deflections"][1]["points"][0]["trim"].is_number());
+    // T3538: where it holds the moment and why not further, in both.
+    for (at, v) in [("/held", trimmed(&[])), ("/deflections/1/held", held)] {
+        let keys = v.pointer(at).and_then(Value::as_object).unwrap();
+        assert_eq!(keys.len(), 4, "{at}");
+        assert_eq!((&keys["from"], &keys["next"]), (&json!(0.0), &json!(60.0)));
+        for key in keys.keys() {
+            let mut bad = v.clone();
+            bad.pointer_mut(at).unwrap()[key] = json!(true);
+            assert!(check_against(&bad, &s).is_some(), "{at} {key}");
+            let mut bad = v.clone();
+            let of = bad.pointer_mut(at).unwrap().as_object_mut().unwrap();
+            of.remove(key).unwrap();
+            assert!(check_against(&bad, &s).is_some(), "{at} without {key}");
+        }
+    }
     // T3453: --cg's key is in the heading of both.
     for more in [&["--cg=0.3"][..], &["--cg=0.3", "--control=flap=0,5"]] {
         let mut held = trimmed(more);
