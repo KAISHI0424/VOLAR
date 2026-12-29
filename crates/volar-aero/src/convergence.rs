@@ -161,6 +161,9 @@ pub struct Doubled {
     /// The factors of the matrix without the vortices that move
     /// ([`Doubled::into_moved_fast`]).
     border: Option<crate::linsolve::BorderedLu>,
+    /// The section polars its strips' drag comes from
+    /// ([`Doubled::with_polars`]).
+    polars: Option<crate::sweep::GeometryPolars>,
 }
 
 impl Doubled {
@@ -183,7 +186,25 @@ impl Doubled {
             mesh,
             prepared,
             border: None,
+            polars: None,
         })
+    }
+
+    /// The same with section polars (T3414): the states are solved with them,
+    /// each strip of the doubled mesh with the polar of its own place, chord
+    /// and sweep. A setup of another geometry made from this one has none
+    /// until it is given them.
+    ///
+    /// # Errors
+    /// Why the polars can't be used on the doubled mesh.
+    pub(crate) fn with_polars(
+        mut self,
+        polars: &crate::sweep::PolarBase,
+        dir: &Path,
+    ) -> Result<Self, ConvergenceError> {
+        let on = polars.on(&self.file, &self.mesh, dir);
+        self.polars = Some(on.map_err(ConvergenceError::Mesh)?);
+        Ok(self)
     }
 
     /// The setup of another geometry, `file`, from this one, at its Mach
@@ -207,6 +228,7 @@ impl Doubled {
             mesh,
             prepared,
             border: None,
+            polars: None,
         })
     }
 
@@ -247,6 +269,7 @@ impl Doubled {
             mesh,
             prepared,
             border,
+            polars: None,
         })
     }
 
@@ -295,7 +318,14 @@ impl Doubled {
     ) -> Vec<Result<Convergence, ConvergenceError>> {
         let points: Vec<(&OperatingPoint, &[f64])> =
             states.iter().map(|&(p, d, _)| (p, d)).collect();
-        let fine = self.prepared.solve_states(&self.file, &self.mesh, &points);
+        let solve = |polar| (self.prepared).solve_states(&self.file, &self.mesh, &points, polar);
+        let fine = match (&self.polars, points.first()) {
+            (Some(p), Some((first, _))) => {
+                let (drag, moment) = p.lookups(first.mach);
+                solve(Some((&drag, &moment)))
+            }
+            _ => solve(None),
+        };
         let cdi = |t: &crate::totals::Totals| t.loads.cd - t.cdv;
         let both = fine.into_iter().zip(states);
         both.map(|(fine, (_, _, totals))| {

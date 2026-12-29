@@ -14,6 +14,8 @@
 //! - a sensitivity column is the central difference of `volar trim --polars` or
 //!   `volar solve --polars` on the model edited to either side, bit for bit
 //!   (T3413), and `--sensitivities` solves with the polars too;
+//! - a mesh error is worked out from `volar trim --polars` on a copy of the
+//!   model at twice its vortex counts (T3414);
 //! - the refusals name their lines, before anything is solved;
 //! - `--summary` and `--rerun-failed` read such a table.
 
@@ -395,6 +397,133 @@ fn refusals_name_their_lines() {
     // `--sensitivities` refuses them at the same line.
     let (_, err) = volar(&d, &["sweep", "s.toml", "--sensitivities", "Cref"], 1);
     assert!(err.contains("line 3: polars: "), "{err}");
+}
+
+/// `file` of `dir` at twice its vortex counts, as `fine.avl`.
+fn doubled(dir: &Path, file: &str) {
+    let text = std::fs::read_to_string(dir.join(file)).unwrap();
+    let avl = volar_io::avl::parse_avl(&text).unwrap();
+    let fine = volar_aero::convergence::doubled(&avl).unwrap();
+    std::fs::write(
+        dir.join("fine.avl"),
+        volar_io::avl::write_avl(&fine).unwrap(),
+    )
+    .unwrap();
+}
+
+/// How far a `--json` case's lift and induced drag are from an endlessly fine
+/// mesh's, by the case at twice the counts.
+fn mesh_errors(coarse: &Value, fine: &Value) -> [f64; 2] {
+    let of = |c: &Value, name: &str| c["totals"][name].as_f64().unwrap();
+    ["CL", "CDind"].map(|name| {
+        let (c, f) = (of(coarse, name), of(fine, name));
+        c - (f + (f - c))
+    })
+}
+
+const MESH_ERRORS: [&str; 2] = ["CL_mesh_error", "CDind_mesh_error"];
+
+/// T3414: a wing that needs no trim, over its taper with a `swept` side file:
+/// the finer mesh's strips have their own chords, places and sweep angles. The
+/// wing rolls and pitches, so that a strip's drag is not all along the flight
+/// path and the polars count in the lift.
+#[test]
+fn mesh_errors_are_those_of_the_doubled_copy() {
+    let d = section("mesh", "swept\n");
+    let avl = std::fs::read_to_string(d.join("w.avl")).unwrap();
+    let run = std::fs::read_to_string(d.join("w.run")).unwrap();
+    let turning = run.replacen("pb/2V       =   0.00000", "pb/2V       =   0.05000", 1);
+    let turning = turning.replacen("qc/2V       =   0.00000", "qc/2V       =   0.02000", 1);
+    assert_eq!(
+        turning.matches("  0.05000").count() + turning.matches("  0.02000").count(),
+        2
+    );
+    std::fs::write(d.join("w.run"), turning).unwrap();
+    let text = |keys: &str| {
+        let text = sweep_text(keys, "WING.section2.chord", "0.4, 0.708, 0.9", "");
+        text.replace(
+            "\"Cm\"]",
+            "\"Cm\", \"CL_mesh_error\", \"CDind_mesh_error\"]",
+        )
+    };
+    let sweep = |name: &str, text: String, more: &[&str]| {
+        std::fs::write(d.join(name), text).unwrap();
+        let args = [&["sweep", name, "--no-summary"], more].concat();
+        Table::read(&volar(&d, &args, 0).0)
+    };
+    let t = sweep("s.toml", text(""), &[]);
+    let fast = sweep("s.toml", text(""), &["--fast"]);
+    let plain = sweep(
+        "n.toml",
+        text("").replace("polars = \"w.polars\"\n", ""),
+        &[],
+    );
+    for (row, chord) in ["0.4", "0.708", "0.9"].iter().enumerate() {
+        let old = "1.000   2.75   0.000   0.708 ";
+        let edited = avl.replacen(old, &format!("1.000   2.75   0.000   {chord} "), 1);
+        assert_eq!(edited != avl, *chord != "0.708");
+        std::fs::write(d.join("g.avl"), edited).unwrap();
+        doubled(&d, "g.avl");
+        let trim = |file: &str| {
+            let args = "--run w.run --polars w.polars --json";
+            let mut all = vec!["trim", file];
+            all.extend(args.split_whitespace());
+            case(&d, &all)
+        };
+        let want = mesh_errors(&trim("g.avl"), &trim("fine.avl"));
+        for (name, want) in MESH_ERRORS.iter().zip(want) {
+            let got = t.at(row, name);
+            assert_eq!(got.to_bits(), want.to_bits(), "{name} at chord {chord}");
+            assert!(
+                got != 0.0 && (fast.at(row, name) - got).abs() < 1e-12,
+                "{name}"
+            );
+            // Without the polars they are others.
+            let without = plain.at(row, name);
+            assert!(
+                *name != "CL_mesh_error" || (got - without).abs() > 5e-7,
+                "{got} {without}"
+            );
+        }
+    }
+}
+
+/// T3414: the same wing trimmed to two lifts: the finer mesh is solved at the
+/// file's trimmed state.
+#[test]
+fn trimmed_mesh_errors_hold_the_trimmed_state() {
+    let d = section("fine", "swept\n");
+    let run = std::fs::read_to_string(d.join("w.run")).unwrap();
+    let to = run.replacen("alpha       =   5.72958", "CL          =   0.40000", 1);
+    assert_ne!(to, run);
+    std::fs::write(d.join("t.run"), to).unwrap();
+    let text = sweep_text("run = \"t.run\"\n", "CL", "0.3, 0.7", "");
+    let text = text.replace(
+        "\"Cm\"]",
+        "\"Cm\", \"CL_mesh_error\", \"CDind_mesh_error\"]",
+    );
+    std::fs::write(d.join("s.toml"), text).unwrap();
+    let t = Table::read(&volar(&d, &["sweep", "s.toml", "--no-summary"], 0).0);
+    doubled(&d, "w.avl");
+    for (row, cl) in ["0.3", "0.7"].iter().enumerate() {
+        let alpha = format!("--alpha={}", t.text(row, "trim(alpha)"));
+        let solve = |file: &str| {
+            let args = "--run w.run --polars w.polars --json";
+            let mut all = vec!["solve", file, &alpha];
+            all.extend(args.split_whitespace());
+            case(&d, &all)
+        };
+        let want = mesh_errors(&solve("w.avl"), &solve("fine.avl"));
+        for (name, want) in MESH_ERRORS.iter().zip(want) {
+            // The angle goes through degrees, which can cost its last bit.
+            let got = t.at(row, name);
+            assert!(
+                (got - want).abs() < 1e-14,
+                "{name} at CL {cl}: {got} {want}"
+            );
+            assert!(got.abs() > 1e-6, "{name} at CL {cl}: {got}");
+        }
+    }
 }
 
 /// The model `file` of `dir` with `path` moved to either side by the default

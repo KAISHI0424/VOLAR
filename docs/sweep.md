@@ -244,8 +244,8 @@ offers to remove the values, the Sweeps tree shows a warning, and Python's
   factor the column then takes.
 - `polars` (T2992) names a side file beside the sweep file, as
   `volar solve --polars` takes it. `karman_tsien` (`true` or `false`) and
-  `wave_drag` (a positive number) need it. It can't go with the mesh error
-  columns, `approximate = true` or `rate_terms = true`.
+  `wave_drag` (a positive number) need it. It can't go with
+  `approximate = true` or `rate_terms = true`.
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.
 
@@ -556,7 +556,10 @@ reference point share that mesh's setup (T2829) and the sum of its velocities
 (T3582), so eight angles of b737 take about half the time that they would one by one. A
 point whose counts AVL can't double fails with `mesh error: ...` naming the
 surface. They stand after `past_mcr` in the file's order, the table also has
-the `iterations` column, and they have no sensitivity columns.
+the `iterations` column, and they have no sensitivity columns. With section
+polars (T3414) the point's trimmed state is solved with them on the finer mesh
+too, each of its strips with the polar of its own place, chord and sweep: they
+count where the airplane turns, as a strip's drag then has a share in the lift.
 
 With `fast` a sweep over geometries does not factor the finer mesh's matrix
 again for each one (T3609): its solutions come from the factors of the part

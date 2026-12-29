@@ -1692,17 +1692,6 @@ fn parse(text: &str, mut faults: Option<&mut Faults>) -> Result<SweepFile, Sweep
                 ),
             );
         }
-        // T2992: what is solved without the section polars.
-        if file.polars.is_some() {
-            let errors = file.columns.iter().zip(&file.column_lines);
-            let error = errors
-                .filter(|(c, _)| MESH_ERRORS.contains(&c.as_str()))
-                .map(|(c, &line)| (line, format!("column `{c}` can't go with [sweep] `polars`")))
-                .next();
-            if let Some((line, message)) = error {
-                return Err(SweepError { line, message });
-            }
-        }
         Ok(())
     };
     match (read(&mut file), faults) {

@@ -3744,7 +3744,9 @@ impl Prepared {
     /// [`Prepared::solve`] at each of `states` (a point and its design
     /// deflections) of a setup without velocity matrices
     /// ([`Prepared::for_one_state`]): each bit for bit as alone, but every
-    /// pair of vortices is computed once for all of them (T3582).
+    /// pair of vortices is computed once for all of them (T3582). With
+    /// `polar`, the strips' drag and section moments, each is
+    /// [`Prepared::solve_with_polar_moments`]'s (T3414).
     ///
     /// # Panics
     /// As [`Prepared::solve`].
@@ -3753,6 +3755,7 @@ impl Prepared {
         file: &AvlFile,
         mesh: &Mesh,
         states: &[(&OperatingPoint, &[f64])],
+        polar: Option<(&SharedPolarFn<'_>, &SharedPolarFn<'_>)>,
     ) -> Vec<Result<Solution, SolveError>> {
         use rayon::prelude::*;
         let checked: Vec<Result<(), SolveError>> = states
@@ -3781,7 +3784,11 @@ impl Prepared {
             .into_par_iter())
         .map(|((point, (flow, circ)), vel)| {
             let forces = self.forces_from(mesh, point.xyz_ref, &flow, &circ, &vel);
-            self.solve_from(file, mesh, point, (flow, forces, circ), None)
+            let polar = polar.map(|(drag, moment)| {
+                let (drag, moment): (&StripPolarFn<'_>, &StripPolarFn<'_>) = (drag, moment);
+                (drag, Some(moment))
+            });
+            self.solve_from(file, mesh, point, (flow, forces, circ), polar)
         })
         .collect();
         let mut solved = solved.into_iter();
@@ -3896,6 +3903,9 @@ impl Prepared {
 }
 
 pub use crate::sfforc::StripPolarFn;
+
+/// A [`StripPolarFn`] that several states are solved with side by side.
+pub(crate) type SharedPolarFn<'a> = dyn Fn(usize, f64) -> Option<(f64, f64)> + Sync + 'a;
 
 #[cfg(test)]
 mod tests {

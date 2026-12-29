@@ -739,7 +739,7 @@ pub fn solve_states<'a>(
                     let states = groups[g].1.iter().map(|&k| (&points[k], deldes(k)));
                     let states: Vec<_> = states.collect();
                     let prep = base.as_ref().ok()?;
-                    Some((g, prep.solve_states(file, mesh, &states)))
+                    Some((g, prep.solve_states(file, mesh, &states, None)))
                 })
                 .collect();
             for (g, solved) in passes {
@@ -1852,13 +1852,33 @@ pub struct PolarBase {
 /// A [`PolarBase`] on one geometry: the polars (swept, with that geometry's
 /// wave drag), each strip's weight between its sections and its Reynolds
 /// number.
+#[derive(Debug, Clone)]
 pub(crate) struct GeometryPolars {
     span: crate::polar::SpanPolars,
     weights: Vec<crate::polar::StripWeight>,
     reynolds: Vec<f64>,
 }
 
+/// What a strip's polar gives at a lift coefficient: its drag, or its moment,
+/// and the slope.
+type AtLift = Option<(f64, f64)>;
+
 impl GeometryPolars {
+    /// The strips' drag and section moments at the Mach number `mach`.
+    pub(crate) fn lookups(
+        &self,
+        mach: f64,
+    ) -> (
+        impl Fn(usize, f64) -> AtLift + Sync + '_,
+        impl Fn(usize, f64) -> AtLift + Sync + '_,
+    ) {
+        let (span, weights, re) = (&self.span, &self.weights[..], &self.reynolds[..]);
+        (
+            crate::polar::polar_drag(span, weights, re, mach),
+            crate::polar::polar_moment(span, weights, re, mach),
+        )
+    }
+
     /// [`crate::exec::exec_with_polars`] with these on the geometry's setup.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn trim(
@@ -1872,6 +1892,7 @@ impl GeometryPolars {
         niter: usize,
         axes: AxisOptions,
     ) -> Result<crate::exec::Trimmed, crate::exec::TrimError> {
+        let (drag, moment) = self.lookups(start.mach);
         crate::exec::exec_with_polars(
             prepared,
             file,
@@ -1883,8 +1904,8 @@ impl GeometryPolars {
             niter,
             axes,
             crate::TrimOptions::default(),
-            &crate::polar::polar_drag(&self.span, &self.weights, &self.reynolds, start.mach),
-            &crate::polar::polar_moment(&self.span, &self.weights, &self.reynolds, start.mach),
+            &drag,
+            &moment,
         )
     }
 }
@@ -2709,6 +2730,10 @@ fn trimmed_csv(
                 Some(d) => d.into_moved(edited, dir),
                 None => crate::convergence::Doubled::new(edited, dir, c.mach, c.xyz_ref),
             }
+            .and_then(|d| match polars {
+                Some(p) => d.with_polars(p, model_dir),
+                None => Ok(d),
+            })
             .map_err(mesh_error)
         })
     };
