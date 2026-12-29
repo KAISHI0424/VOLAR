@@ -84,6 +84,9 @@ jobs:
       - run: npm run lint
       - run: npm run compile
       - run: npm run test:unit
+      - name: Download VS Code
+        if: matrix.arch == runner.arch
+        run: node scripts/get-vscode.mjs
       - name: Test (Linux, virtual display)
         if: matrix.arch == runner.arch && runner.os == 'Linux'
         run: xvfb-run -a npm test
