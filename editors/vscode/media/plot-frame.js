@@ -166,6 +166,8 @@ const FILE_COLOURS = {
   cyan: "#0598bc",
   purple: "#652d90",
   magenta: "#bc05bc",
+  border: "rgba(128, 128, 128, 0.35)",
+  faint: "#717171",
 };
 
 /**

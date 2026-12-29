@@ -294,8 +294,9 @@ export function chartFile(lines, heading, title, colours = {}, size = CHART, fli
     heading,
     texts: [],
     styles: (colour) => [
-      `.frame { fill: none; stroke: ${colour.text}; stroke-opacity: 0.6; }`,
-      `.zero { stroke: ${colour.text}; stroke-dasharray: 3 3; }`,
+      `.chart { font-size: 10px; fill: ${colour.faint}; }`,
+      `.frame { fill: none; stroke: ${colour.border}; }`,
+      `.zero { stroke: ${colour.faint}; stroke-dasharray: 3 3; }`,
       `.line { fill: none; stroke-width: 1.5; }`,
       ...CHART_LINES.map(
         (c, k) => `.line-${k} .line { stroke: ${colour[c]}; } .line-${k} .dots, text.line-${k} { fill: ${colour[c]}; }`,

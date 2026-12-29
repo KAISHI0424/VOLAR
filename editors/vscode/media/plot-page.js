@@ -28,6 +28,9 @@ export function themeColours() {
     magenta: of("terminal-ansiMagenta"),
     background: of("editor-background"),
     text: of("foreground"),
+    // T3563: the sweep editor's and the results chart's lines and texts.
+    border: of("panel-border"),
+    faint: of("descriptionForeground"),
   };
 }
 
@@ -107,7 +110,7 @@ const DRAWN = [
  * assertDrawnAs (src/test/png.ts) compares with the saved one: each part of
  * its drawing with the style the page's own rules give it.
  */
-function shownPicture(plot) {
+export function shownPicture(plot) {
   const drawing = plot.querySelector("svg");
   if (drawing === null) {
     return "";

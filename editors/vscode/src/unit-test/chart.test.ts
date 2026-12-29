@@ -379,6 +379,8 @@ test("T1736, T2872: the chart as an SVG file, exact", async () => {
     orange: "#d18616",
     green: "#89d185",
     purple: "rgb(177 128 215 / 50%)",
+    border: "#2b2b2b",
+    faint: "#9d9d9d",
   };
   const want = [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -388,8 +390,9 @@ test("T1736, T2872: the chart as an SVG file, exact", async () => {
     ".grid { stroke: rgba(204, 204, 204, 0.7); stroke-opacity: 0.14; fill: none; }",
     ".axis { stroke: rgba(204, 204, 204, 0.7); stroke-opacity: 0.6; fill: none; }",
     ".name { font-size: 12px; }",
-    ".frame { fill: none; stroke: rgba(204, 204, 204, 0.7); stroke-opacity: 0.6; }",
-    ".zero { stroke: rgba(204, 204, 204, 0.7); stroke-dasharray: 3 3; }",
+    ".chart { font-size: 10px; fill: #9d9d9d; }",
+    ".frame { fill: none; stroke: #2b2b2b; }",
+    ".zero { stroke: #9d9d9d; stroke-dasharray: 3 3; }",
     ".line { fill: none; stroke-width: 1.5; }",
     ".line-0 .line { stroke: #3794ff; } .line-0 .dots, text.line-0 { fill: #3794ff; }",
     ".line-1 .line { stroke: #d18616; } .line-1 .dots, text.line-1 { fill: #d18616; }",

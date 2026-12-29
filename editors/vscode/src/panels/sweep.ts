@@ -110,6 +110,8 @@ export type SweepReport =
       readonly dots: readonly number[];
     }
   | { readonly type: "plot-saved"; readonly uri: string; readonly file: string; readonly svg: string }
+  /** T3563: the plot as the page draws it, at a saved file's size (a PNG file). */
+  | { readonly type: "shown"; readonly uri: string; readonly png: Buffer }
   | { readonly type: "differences-saved"; readonly uri: string; readonly file: string }
   | ({ readonly type: "picture-copied"; readonly uri: string } & CopiedPicture)
   | { readonly type: "notes"; readonly uri: string; readonly notes: readonly PlotNote[] }
@@ -496,6 +498,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             await vscode.workspace.fs.writeFile(file, Buffer.from(String(m.text), "utf8"));
             this.reports.fire({ type: "differences-saved", uri, file: file.toString() });
           }
+        } else if (m.type === "shown") {
+          this.reports.fire({ type: "shown", uri, png: Buffer.from(String(m.png), "base64") });
         } else if (m.type === "picture-copied") {
           this.reports.fire({ type: "picture-copied", uri, ...pictureCopied(m) });
         } else if (m.type === "notes") {
@@ -965,6 +969,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   /** T2884, for tests: press "Copy picture" in the open sweep editor of `document`. */
   copyPicture(document: vscode.TextDocument): void {
     this.resultShowers.get(document.uri.toString())?.post({ type: "press-copy-picture" });
+  }
+
+  /** T3563, for tests: asks the open sweep editor of `document` for a picture of its plot (a report "shown" follows). */
+  askShown(document: vscode.TextDocument): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "shown" });
   }
 
   /** T2832, for tests: press "Save plot" in the open sweep editor of `document`, saving at `target` without asking. */

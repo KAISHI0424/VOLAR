@@ -5,7 +5,7 @@
 import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, comparedTable, differencesCsv, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows, theirsKey } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
-import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
+import { copyPicture, COPY_TITLE, pngOf, shownPicture, themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -687,6 +687,9 @@ function markRange(range, column) {
 
 /** T3027, T3163: draws the plot on show again, with what the questions under the summary found on it. */
 let replot = () => {};
+
+/** T3563, for tests: the plot as the editor draws it, at a saved file's size. */
+let shownPlot = async () => "";
 // T3449: the plot takes the editor's width.
 window.addEventListener("resize", () => replot());
 
@@ -774,8 +777,17 @@ function showResults(reply, other = null) {
             document.querySelector("#results .both-lines")?.focus();
           },
         }), " both sweeps' lines")])));
+    const drawAt = (size) => {
+      sweepPlot.innerHTML = plotSvg(lines, table.header[x], table.header[y], size, marks(), theirs);
+    };
+    shownPlot = async () => {
+      drawAt(undefined);
+      const png = shownPicture(sweepPlot);
+      replot();
+      return png;
+    };
     replot = () => {
-      sweepPlot.innerHTML = plotSvg(lines, table.header[x], table.header[y], plotSize(document.documentElement.clientWidth - 32), marks(), theirs);
+      drawAt(plotSize(document.documentElement.clientWidth - 32));
       notes.show(sweepPlot.firstElementChild === null ? null : JSON.stringify([reply.csv, table.header[x], table.header[y], ...(minus === null ? [] : [minus, drawBoth])]));
       markAgain();
     };
@@ -1053,6 +1065,9 @@ window.addEventListener("message", (e) => {
   } else if (m.type === "press-save-plot") {
     // For the tests.
     document.querySelector("#results button.save-plot")?.click();
+  } else if (m.type === "shown") {
+    // For the tests.
+    void shownPlot().then((png) => vscode.postMessage({ type: "shown", png }));
   } else if (m.type === "press-markdown") {
     // For the tests.
     document.querySelector(`button.markdown-${m.table}`)?.click();
