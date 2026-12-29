@@ -110,6 +110,8 @@ New options:
   there in another folder: the name to write instead.
 - `volar.check_sweep` tells every line that a sweep refuses, not only the
   first, and which files, run case and modes it uses.
+- Sweep files with section polars take `sensitivities` too, with the profile
+  and wave drag in them.
 - Sweep files take the center of gravity as parameters: `X_cg`, `Y_cg` and
   `Z_cg` (also in `volar.RUN_CASE_NAMES`).
 - Sweep files take every stability derivative as a column (`Cnb`), what a

@@ -1699,11 +1699,7 @@ fn parse(text: &str, mut faults: Option<&mut Faults>) -> Result<SweepFile, Sweep
                 .filter(|(c, _)| MESH_ERRORS.contains(&c.as_str()))
                 .map(|(c, &line)| (line, format!("column `{c}` can't go with [sweep] `polars`")))
                 .next();
-            let sensitivity = file.sensitivity_lines.first().map(|&line| {
-                let m = "`sensitivities` can't go with [sweep] `polars`".to_string();
-                (line, m)
-            });
-            if let Some((line, message)) = error.or(sensitivity) {
+            if let Some((line, message)) = error {
                 return Err(SweepError { line, message });
             }
         }

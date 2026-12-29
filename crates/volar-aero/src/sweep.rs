@@ -1852,15 +1852,46 @@ pub struct PolarBase {
 /// A [`PolarBase`] on one geometry: the polars (swept, with that geometry's
 /// wave drag), each strip's weight between its sections and its Reynolds
 /// number.
-struct GeometryPolars {
+pub(crate) struct GeometryPolars {
     span: crate::polar::SpanPolars,
     weights: Vec<crate::polar::StripWeight>,
     reynolds: Vec<f64>,
 }
 
+impl GeometryPolars {
+    /// [`crate::exec::exec_with_polars`] with these on the geometry's setup.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn trim(
+        &self,
+        prepared: &crate::Prepared,
+        file: &volar_io::avl::AvlFile,
+        mesh: &volar_geom::mesh::Mesh,
+        (icon, conval): (&[usize], &[f64]),
+        start: &OperatingPoint,
+        deldes: &[f64],
+        niter: usize,
+        axes: AxisOptions,
+    ) -> Result<crate::exec::Trimmed, crate::exec::TrimError> {
+        crate::exec::exec_with_polars(
+            prepared,
+            file,
+            mesh,
+            icon,
+            conval,
+            start,
+            deldes,
+            niter,
+            axes,
+            crate::TrimOptions::default(),
+            &crate::polar::polar_drag(&self.span, &self.weights, &self.reynolds, start.mach),
+            &crate::polar::polar_moment(&self.span, &self.weights, &self.reynolds, start.mach),
+        )
+    }
+}
+
 impl PolarBase {
     /// The polars on `file`'s `mesh`, its airfoils read from `dir`.
-    fn on(
+    pub(crate) fn on(
         &self,
         file: &volar_io::avl::AvlFile,
         mesh: &volar_geom::mesh::Mesh,
@@ -2738,19 +2769,15 @@ fn trimmed_csv(
         };
         let r = match polars {
             // T2992: as `volar trim --polars`.
-            Some(p) => crate::exec::exec_with_polars(
+            Some(p) => p.trim(
                 prepared,
                 edited,
                 mesh,
-                &c.icon,
-                &c.conval,
+                (&c.icon, &c.conval),
                 &start,
                 &deldes,
                 TRIM_ITERATIONS,
                 axes,
-                crate::TrimOptions::default(),
-                &crate::polar::polar_drag(&p.span, &p.weights, &p.reynolds, start.mach),
-                &crate::polar::polar_moment(&p.span, &p.weights, &p.reynolds, start.mach),
             ),
             None => exec_with_setup(
                 prepared,
@@ -2916,7 +2943,10 @@ fn trimmed_csv(
                 (states.iter()).map(|(c, d)| (c.clone(), &d[..])).collect();
             let sens = crate::geomsens::trimmed_at(
                 &shared.edited,
-                crate::geomsens::Meshing::new(model_dir, latin1),
+                crate::geomsens::Meshing {
+                    polars,
+                    ..crate::geomsens::Meshing::new(model_dir, latin1)
+                },
                 &lent,
                 &states,
                 &sens_paths,
@@ -4723,6 +4753,24 @@ fn polar_base(
     })
 }
 
+/// Why the section polars `p` of a sweep file can't be used, at their line.
+fn polar_refusal(p: &volar_io::sweep::SweepPolars, message: String) -> RunSweepError {
+    let line = p.line;
+    RunSweepError::Sweep(SweepFileError::Bind(BindError { line, message }))
+}
+
+/// The [`polar_base`] of the sweep file at `path`, if it names section polars.
+fn sweep_polars(
+    sweep: &volar_io::sweep::SweepFile,
+    path: &std::path::Path,
+    case: &volar_io::case::Case,
+    ir: usize,
+) -> Result<Option<PolarBase>, RunSweepError> {
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let read = |p| polar_base(p, &dir.join(&p.file), case, ir).map_err(|e| polar_refusal(p, e));
+    sweep.polars.as_ref().map(read).transpose()
+}
+
 /// The tolerance [`base_sensitivities`] takes when neither its caller nor
 /// the sweep file (`sensitivity_tol`) gives one.
 pub const DEFAULT_SENSITIVITY_TOL: f64 = 1e-6;
@@ -4794,13 +4842,6 @@ fn case_sensitivities(
         Meshing, TrimmedSensitivity, estimated_with, trimmed_columns, trimmed_with,
     };
     let (sweep, model, mass, run) = checked_sweep_file(path)?;
-    // T2992: solved without section polars, so not for a sweep with them.
-    if let Some(p) = &sweep.polars {
-        return Err(RunSweepError::Sweep(SweepFileError::Bind(BindError {
-            line: p.line,
-            message: "sensitivities can't go with [sweep] `polars`".to_string(),
-        })));
-    }
     let (mut case, latin1) = load_model(&model, &mass, &run)?;
     if doubled {
         case.avl = crate::convergence::doubled(&case.avl).map_err(|message| {
@@ -4808,14 +4849,24 @@ fn case_sensitivities(
             RunSweepError::Mesh { path, message }
         })?;
     }
+    let ir = sweep.case.unwrap_or(1);
+    // T3413: with the sweep's section polars, as its points are solved.
+    let polars = sweep_polars(&sweep, path, &case, ir)?;
     let meshing = Meshing {
         dir: model.parent().unwrap_or(std::path::Path::new("")),
         latin1,
         past_limits: doubled,
+        polars: polars.as_ref(),
     };
+    // Refused at their line, as the sweep itself does, not once per path.
+    if let (Some(b), Some(p)) = (&polars, &sweep.polars)
+        && let Ok(mesh) = meshing.mesh(&case.avl)
+    {
+        b.on(&case.avl, &mesh, meshing.dir)
+            .map_err(|message| polar_refusal(p, message))?;
+    }
     let controls = case.avl.control_names();
     let deldes = vec![0.0; case.avl.design_names().len()];
-    let ir = sweep.case.unwrap_or(1);
     let base_err = |e: crate::exec::DirectError| RunSweepError::Base {
         case: ir,
         message: base_message(&e),
@@ -4849,7 +4900,7 @@ fn case_sensitivities(
     };
     let paths: Vec<(String, Option<f64>)> = paths.iter().map(|p| (p.clone(), step(p))).collect();
     match crate::exec::case_values(&case.run, &case.avl.header, controls.len(), ir - 1) {
-        Ok(base) => {
+        Ok(base) if polars.is_none() => {
             let all = estimated_with(&case.avl, meshing, &base, &deldes, &paths, tol, axes, fast)
                 .map_err(RunSweepError::Sensitivity)?;
             let columns = OUTPUTS.iter().chain(&DERIVATIVES);
@@ -4868,7 +4919,8 @@ fn case_sensitivities(
             });
             Ok((columns.map(|c| (*c).to_string()).collect(), rows.collect()))
         }
-        Err(crate::exec::DirectError::Trimmed { .. }) => {
+        // With section polars every state goes through the trim loop.
+        Ok(_) | Err(crate::exec::DirectError::Trimmed { .. }) => {
             let c =
                 crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
                     .map_err(base_err)?;
@@ -5096,18 +5148,11 @@ fn run_parsed(
         .iter()
         .any(|c| MODE_COLUMNS.contains(&c.as_str()));
     // T2992: with the base case's own velocity and density.
-    let polars = match &sweep.polars {
-        Some(p) => {
-            let dir = path.parent().unwrap_or(std::path::Path::new(""));
-            let read = polar_base(p, &dir.join(&p.file), &case, ir);
-            let read = read.and_then(|b| b.on(&case.avl, &mesh, model_dir).map(|_| b));
-            Some(read.map_err(|message| {
-                let line = p.line;
-                RunSweepError::Sweep(SweepFileError::Bind(BindError { line, message }))
-            })?)
-        }
-        None => None,
-    };
+    let polars = sweep_polars(&sweep, path, &case, ir)?;
+    if let (Some(b), Some(p)) = (&polars, &sweep.polars) {
+        b.on(&case.avl, &mesh, model_dir)
+            .map_err(|message| polar_refusal(p, message))?;
+    }
     // T2680, T2828, T3259, T3277, T3280: and so do the critical Mach count, the
     // mesh errors, the columns about one surface and the other derivatives.
     let with_exec = polars.is_some() || exact_column(&sweep).is_some();

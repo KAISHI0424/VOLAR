@@ -814,10 +814,6 @@ fn polars_keys() {
             "line 9: column `CDind_mesh_error` can't go with [sweep] `polars`",
         ),
         (
-            "columns = ['CD']\nsensitivities = ['Sref']",
-            "line 10: `sensitivities` can't go with [sweep] `polars`",
-        ),
-        (
             "columns = ['CD']\napproximate = true",
             "line 10: `approximate = true` can't go with [sweep] `polars`",
         ),
@@ -829,6 +825,9 @@ fn polars_keys() {
         assert_eq!(refused(with, output), want);
         assert!(parse_sweep(&text("", output)).is_ok(), "{output}");
     }
+    // T3413: sensitivities go with them.
+    let f = parse_sweep(&text(with, "columns = ['CD']\nsensitivities = ['Sref']")).unwrap();
+    assert_eq!(f.sensitivities, ["Sref"]);
     // Off, they are what the polars take anyway; `kappa` is without the
     // wave drag's.
     let off = "approximate = false\nrate_terms = false\nkappa = 0.95";

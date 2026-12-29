@@ -244,8 +244,8 @@ offers to remove the values, the Sweeps tree shows a warning, and Python's
   factor the column then takes.
 - `polars` (T2992) names a side file beside the sweep file, as
   `volar solve --polars` takes it. `karman_tsien` (`true` or `false`) and
-  `wave_drag` (a positive number) need it. It can't go with `sensitivities`,
-  the mesh error columns, `approximate = true` or `rate_terms = true`.
+  `wave_drag` (a positive number) need it. It can't go with the mesh error
+  columns, `approximate = true` or `rate_terms = true`.
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.
 
@@ -520,7 +520,16 @@ trim` names them). Each strip's Reynolds number comes from the base run case's
 velocity and density and the strip's chord at that point, so a swept `Mach`
 leaves it as it is; the run case needs a positive velocity. The mode columns
 are `volar modes --polars`'. A base case that needs no trim goes through EXEC
-too, and `fast` counts for the sensitivities alone. Tests: `crates/volar-cli/tests/sweep_polars.rs`.
+too, and `fast` counts for the sensitivities alone.
+
+`sensitivities` (T3413), and `volar sweep FILE --sensitivities`, take the
+polars as well: the model edited to either side of each step is meshed, its
+strips get their own Reynolds numbers, sweep angles and places between the
+polar sections, and it is trimmed as `volar trim --polars` does (with
+`fast` on the fast sides below, equal to rounding). A
+drag sensitivity then holds the profile and wave drag as well as the induced
+drag. A path the polars alone depend on (a chord, through the Reynolds
+number) counts too. Tests: `crates/volar-cli/tests/sweep_polars.rs`.
 
 ### Strips past their critical Mach number
 

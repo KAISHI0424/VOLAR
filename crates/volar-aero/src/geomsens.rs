@@ -99,7 +99,7 @@ pub fn outputs(
     at.pop().expect("one state").map(|v| array(&v))
 }
 
-/// How the models are meshed.
+/// How the models are meshed, and what their strips' drag comes from.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Meshing<'a> {
     /// The folder airfoil files are read from.
@@ -109,6 +109,9 @@ pub(crate) struct Meshing<'a> {
     /// Also a model AVL's arrays are too small for (T3398:
     /// [`Mesh::from_avl_past_limits`]).
     pub past_limits: bool,
+    /// T3413: section polars, which every state is trimmed with, each side's
+    /// strips by its own mesh. Only the trimmed sensitivities take them.
+    pub polars: Option<&'a crate::sweep::PolarBase>,
 }
 
 impl<'a> Meshing<'a> {
@@ -118,10 +121,11 @@ impl<'a> Meshing<'a> {
             dir,
             latin1,
             past_limits: false,
+            polars: None,
         }
     }
 
-    fn mesh(self, file: &volar_io::avl::AvlFile) -> Result<Mesh, String> {
+    pub(crate) fn mesh(self, file: &volar_io::avl::AvlFile) -> Result<Mesh, String> {
         let build = if self.past_limits {
             Mesh::from_avl_past_limits
         } else {
@@ -877,6 +881,10 @@ fn trimmed_outputs_near(
         Ok(m) => m,
         Err(e) => return vec![Err(e); bases.len()],
     };
+    let polars = match (meshing.polars.map(|p| p.on(file, &mesh, meshing.dir))).transpose() {
+        Ok(p) => p,
+        Err(e) => return vec![Err(e); bases.len()],
+    };
     let n_controls = file.control_names().len();
     let starts: Vec<OperatingPoint> = (bases.iter())
         .map(|(b, _)| crate::exec::Session::new().start(b, n_controls))
@@ -886,10 +894,18 @@ fn trimmed_outputs_near(
     let shared = near
         .filter(|n| starts.iter().all(|s| n.setup.serves(s)))
         .and_then(|n| n.setup(work.take(), file, &mesh).ok());
-    let fast = fast && shared.is_some();
-    // Several states without `near`'s: a setup of the file's own, `exec`'s.
+    // `exec_with_polars` has no fast solves; `near`'s setup can be a fast one.
+    let fast = fast && shared.is_some() && polars.is_none();
+    // Several states without `near`'s, or one with polars: a setup of the
+    // file's own, `exec`'s.
     let own = match (&shared, bases) {
-        (None, [(b, _), _, ..]) => Prepared::new(file, &mesh, b.mach, b.xyz_ref, b.xyz_ref).ok(),
+        (None, [(b, _), rest @ ..]) if polars.is_some() || !rest.is_empty() => {
+            match Prepared::new(file, &mesh, b.mach, b.xyz_ref, b.xyz_ref) {
+                Ok(p) => Some(p),
+                Err(e) if polars.is_some() => return vec![Err(e.to_string()); bases.len()],
+                Err(_) => None,
+            }
+        }
         _ => None,
     };
     if let Some(s) = shared.as_ref().filter(|_| fast) {
@@ -898,8 +914,12 @@ fn trimmed_outputs_near(
     let setup = shared.as_ref().or(own.as_ref());
     let trim = |(b, deldes): &ToTrim<'_>, start: &OperatingPoint| {
         let (icon, conval) = (&b.icon, &b.conval);
-        match setup {
-            Some(s) if s.serves(start) => {
+        match (setup, &polars) {
+            // T3413: as `volar trim --polars`.
+            (Some(s), Some(p)) => {
+                p.trim(s, file, &mesh, (icon, conval), start, deldes, niter, axes)
+            }
+            (Some(s), None) if s.serves(start) => {
                 let trim = if fast {
                     crate::exec::exec_fast_with_setup
                 } else {

@@ -165,7 +165,8 @@ of the row's edited file at the row's state
 reference point share its setups (`geomsens::sensitivities_at` and
 `estimated_sensitivities_at`, T1611, and of trimmed rows
 `trimmed_sensitivities_at`, T3601, both from the setup that solved the rows,
-T3602, `sweep_sensitivity_count.rs`). `base_sensitivities` gives the base
+T3602, `sweep_sensitivity_count.rs`). With section polars both take the
+trimmed path, each side with the polars on its own mesh (T3413). `base_sensitivities` gives the base
 run case's own sensitivities with error bounds, and
 `base_sensitivities_csv` their text (`volar sweep --sensitivities`,
 T1558; the tolerance is `DEFAULT_SENSITIVITY_TOL` when nobody gives
