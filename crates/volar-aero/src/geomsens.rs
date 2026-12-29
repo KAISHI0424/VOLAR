@@ -110,7 +110,9 @@ pub(crate) struct Meshing<'a> {
     /// [`Mesh::from_avl_past_limits`]).
     pub past_limits: bool,
     /// T3413: section polars, which every state is trimmed with, each side's
-    /// strips by its own mesh. Only the trimmed sensitivities take them.
+    /// strips by its own mesh. Only the trimmed sensitivities take them. With
+    /// a wave drag its share of CD comes after [`trimmed_columns`]' values
+    /// (T3615).
     pub polars: Option<&'a crate::sweep::PolarBase>,
 }
 
@@ -933,7 +935,16 @@ fn trimmed_outputs_near(
             }
         }
         .map_err(|e| e.to_string().trim_end().to_string())
-        .and_then(|t| trimmed_values(file, b, t, axes))
+        .and_then(|t| {
+            let wave = setup.zip(polars.as_ref()).map(|(s, p)| {
+                p.wave_drag_share(s, file, &mesh, &t.point, deldes)
+                    .map_err(|e| format!("polars: {e}"))
+            });
+            let wave = wave.transpose()?.flatten();
+            let mut values = trimmed_values(file, b, t, axes)?;
+            values.extend(wave);
+            Ok(values)
+        })
     };
     let out = (bases.par_iter().zip(&starts))
         .map(|(b, start)| trim(b, start))

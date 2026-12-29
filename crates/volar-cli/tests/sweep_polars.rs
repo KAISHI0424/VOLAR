@@ -641,6 +641,12 @@ fn trimmed_sensitivities_are_differences_of_two_trims() {
             let want = (alpha(&sides[0]) - alpha(&sides[1])) / by;
             let name = format!("d(trim(alpha))/d({path})");
             assert_eq!(t.at(row, &name).to_bits(), want.to_bits(), "{path}");
+            // T3615: and the wave drag's, which grows with the Mach number.
+            let cdw = |c: &Value| c["cdw"].as_f64().unwrap();
+            let want = (cdw(&sides[0]) - cdw(&sides[1])) / by;
+            let name = format!("d(cdw)/d({path})");
+            assert_eq!(t.at(row, &name).to_bits(), want.to_bits(), "{path}");
+            assert!(want != 0.0 && !without.0.contains(&name), "{path}");
             // The fast sides are the exact ones to rounding over the step.
             let cd = format!("d(CD)/d({path})");
             for name in [&name, &cd] {
@@ -702,6 +708,41 @@ fn direct_sensitivities_are_differences_of_two_solves() {
             );
         }
     }
+    // T3615: with a wave drag, its own; the wing gets a Mach number.
+    let run = std::fs::read_to_string(d.join("w.run")).unwrap();
+    let to = run.replacen("Mach      =   0.00000", "Mach      =   0.80000", 1);
+    assert_ne!(to, run);
+    std::fs::write(d.join("w.run"), to).unwrap();
+    let path = "WING.section2.xle";
+    let text = sweep_text(
+        "wave_drag = 0.87\n",
+        "beta",
+        "0",
+        &format!("sensitivities = [\"{path}\"]\n"),
+    );
+    std::fs::write(d.join("m.toml"), text).unwrap();
+    let m = Table::read(&volar(&d, &["sweep", "m.toml", "--no-summary"], 0).0);
+    assert_eq!(
+        m.0.iter().rev().nth(1).unwrap(),
+        &format!("d(cdw)/d({path})")
+    );
+    let args = [
+        "sweep",
+        "m.toml",
+        "--json",
+        "--columns",
+        "cdw",
+        "--sensitivities",
+        path,
+    ];
+    let own: Value = serde_json::from_str(&volar(&d, &args, 0).0).unwrap();
+    assert_eq!(own["columns"], serde_json::json!(["cdw"]));
+    let got = own["paths"][0]["derivatives"]["cdw"].as_f64().unwrap();
+    let want = m.at(0, &format!("d(cdw)/d({path})"));
+    assert!(
+        want < -1e-6 && (got - want).abs() <= 1e-5 * want.abs(),
+        "{got} {want}"
+    );
     // The profile drag's share is in them.
     let share = t.at(0, "d(CD)/d(WING.section2.chord)") - t.at(0, "d(CDff)/d(WING.section2.chord)");
     assert!(share > 1e-3, "{share}");

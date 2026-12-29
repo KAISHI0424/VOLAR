@@ -973,7 +973,10 @@ When the base case trims, each side is trimmed again (T2602,
 `geomsens::trimmed_sensitivities`), so a column's derivative is that of
 the balanced airplane, and the trimmed variables get columns of their own,
 `d(trim(alpha))/d(PATH)`, after the last ones and before `error`
-(`crates/volar-aero/tests/sweep_trimmed.rs`). The points themselves are
+(`crates/volar-aero/tests/sweep_trimmed.rs`). With `wave_drag` each path also
+has `d(cdw)/d(PATH)` behind them (T3615), the wave drag's part of its
+`d(CD)/d(PATH)`: how much of the drag's change with sweepback or thickness
+comes from the wave drag alone. The points themselves are
 always trimmed exactly; the sweep's `fast` gives the sensitivities (and the
 mesh errors of moved geometries, T3609) alone the
 fast sides (T3395). The points of one geometry, Mach number and reference point
