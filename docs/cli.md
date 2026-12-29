@@ -41,7 +41,9 @@ Usage: `volar <COMMAND>`
 
 These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `volar polars`, `volar fmt` and `volar stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `volar fmt`, `volar stl`, `volar solve`, `volar derivs`, `volar hinge`, `volar modes`, `volar trim`, `volar shear`, `volar run`, `volar loads`, `volar survey`, `volar pressures`, `volar grid`, `volar response`, `volar bode`, `volar locus`, `volar polars`, `volar stall`, `volar sweep`. Those that solve also note each surface without vortex elements (`Nchordwise` below 1), whose loads are all 0 (T3114), and those that fly a run case the lines it leaves out though the `.avl` file gives the value, such as `X_cg` (T3322). Their `-q, --quiet` leaves out only those lines. Errors, the solve's own warnings (such as polar lookups past a table's edges) and other notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
 
-## Options that write a file
+## Files to read and to write
+
+`-` is standard input where the tables below say so: for a file that needs no other beside it, and for a table, a list of points or a state that another command prints (`volar grid wing.avl --vary alpha=0:8:9 | volar sweep --summary -`). Every other file to read needs a name (T3589, T3590).
 
 What a command prints goes to standard output unless `-o, --output` names a file (`volar stl` always writes a file). `-` is not a name for standard output there: every option that writes a file or a folder refuses it, and `./-` names a file `-` (T3584). What each does with a file that is there already is in [the exit codes' page](cli-exit-codes.md#files-that-exist-already).
 
@@ -243,7 +245,7 @@ Usage: `volar derivs [OPTIONS] <FILE>`
 | `--pitch-rate` | `<Q>` |  | Set the pitch rate qc/2V directly, as a .run file's `qc/2V -> qc/2V = Q` line does (a run case of a .run file) |
 | `--yaw-rate` | `<R>` |  | Set the yaw rate r'b/2V (stability axes) directly, as a .run file's `rb/2V -> rb/2V = R` line does (a run case of a .run file) |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
-| `--state-from` | `<FILE>` |  | Run at the state that `volar trim --json` wrote to this file for the --case (one case): its alpha, beta, nonzero rates p'b/2V, qc/2V, r'b/2V and every control deflection, as the options of those names set them |
+| `--state-from` | `<FILE>` |  | Run at the state that `volar trim --json` wrote to this file for the --case (one case): its alpha, beta, nonzero rates p'b/2V, qc/2V, r'b/2V and every control deflection, as the options of those names set them; - reads it from standard input |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--velocity` | `<V>` |  | Trim for level flight at this velocity (in the .mass file's units), as OPER's C1 menu does after V: the CL from the run case's mass, gravity and density, the rates zero (a run case of a .run file) |
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
@@ -530,7 +532,7 @@ Usage: `volar survey [OPTIONS] <--points <FILE>|--line <X,Y,Z:X,Y,Z:COUNT>|--gri
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case, from 1; or all, or a list of cases and ranges such as 1,3 or 2-4, each written as NAME_caseK.EXT (K the case) into the folder --output names (cases whose trim fails are named on stderr) |
-| `--points` | `<FILE>` |  | Read the points from this file: x y z on each line, apart by blanks or commas (`!` and `#` start a comment); may be given more than once |
+| `--points` | `<FILE>` |  | Read the points from this file: x y z on each line, apart by blanks or commas (`!` and `#` start a comment), or - to read them from standard input; may be given more than once |
 | `--line` | `<X,Y,Z:X,Y,Z:COUNT>` |  | COUNT points evenly from one point to another; may be given more than once |
 | `--grid` | `<P1:P2:P3:P4:N:M>` |  | A patch of points with these four corners, in order around it: N from corner 1 to 2 by M from corner 2 to 3; may be given more than once |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
@@ -539,7 +541,7 @@ Usage: `volar survey [OPTIONS] <--points <FILE>|--line <X,Y,Z:X,Y,Z:COUNT>|--gri
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
-| `--state-from` | `<FILE>` |  | Run at the state that `volar trim --json` or `volar solve --json` wrote to this file for the --case: its alpha, beta, nonzero rates p'b/2V, qc/2V, r'b/2V and every control deflection |
+| `--state-from` | `<FILE>` |  | Run at the state that `volar trim --json` or `volar solve --json` wrote to this file for the --case: its alpha, beta, nonzero rates p'b/2V, qc/2V, r'b/2V and every control deflection; - reads it from standard input |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--velocity` | `<V>` |  | Trim for level flight at this velocity (in the .mass file's units), as OPER's C1 menu does after V: the CL from the run case's mass, gravity and density, the rates zero (a run case of a .run file) |
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
@@ -854,7 +856,7 @@ Usage: `volar sweep [OPTIONS] [FILE]`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--summary` | `<CSV>` |  | Instead of running a sweep, print the summary of a CSV it or volar grid wrote (points solved and failed, each column's range) on standard output, without solving again |
+| `--summary` | `<CSV>` |  | Instead of running a sweep, print the summary of a CSV it or volar grid wrote (points solved and failed, each column's range) on standard output, without solving again; - reads the CSV from standard input |
 | `--json` |  |  | With --summary, --dry-run, --sensitivities or --rerun-failed (whose CSV then goes to a file): print it as one JSON object (see docs/cli-json.md) |
 | `--failed` |  |  | With --summary: print only the CSV's failed rows (its header line and those lines, as in the file) instead of the summary |
 | `--best` | `<COLUMN>` |  | With --summary: print only the row with this output's least value (the CSV's header line and that line, as in the file) instead of the summary; the first of equal rows |
@@ -872,8 +874,8 @@ Usage: `volar sweep [OPTIONS] [FILE]`
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `--dry-run` |  |  | Check the sweep file and print its points (a CSV of the parameters) and the files it reads, without solving |
 | `--models` | `<DIR>` |  | Write each geometry of the points as an .avl file (model-1.avl, ...) into this folder, with its airfoil, mass and run files, so that AVL opens it, and models.csv naming every point's model, without solving |
-| `--rerun-failed` | `<CSV>` |  | Solve again only the failed rows of a CSV this sweep file wrote and write the whole table with those rows replaced (to --output, the csv key with --force, or standard output) |
-| `--failed-parameters` | `<CSV>` |  | Print the failed points of a CSV this sweep file wrote as `[[parameter]]` tables (zip value lists) to paste into a sweep file, without solving |
+| `--rerun-failed` | `<CSV>` |  | Solve again only the failed rows of a CSV this sweep file wrote and write the whole table with those rows replaced (to --output, the csv key with --force, or standard output); - reads the CSV from standard input |
+| `--failed-parameters` | `<CSV>` |  | Print the failed points of a CSV this sweep file wrote as `[[parameter]]` tables (zip value lists) to paste into a sweep file, without solving; - reads the CSV from standard input |
 | `--sensitivities` | `<PATH,...>` |  | Instead of running the sweep, print how the base run case's outputs change with these model paths (WING.section2.chord), as CSV: each path's value and step, then every output's derivative and its error bound. A case that trims is trimmed again on each side, and its trimmed variables follow. The word all takes every path of the model, and shape those that change the airplane's shape (not the references, spacings or gains). A path that moves few of the vortices is solved from the unedited model's factors, equal to round-off; --exact, or fast = false in the file, solves every one anew |
 | `--tol` | `<TOL>` |  | With --sensitivities: halve each path's step until every error bound is within this fraction of its output (at most 8 times); without it the file's sensitivity_tol, or 1e-6 |
 | `--columns` | `<NAME,...>` |  | With --sensitivities: print only these outputs' derivatives and bounds, in this order |

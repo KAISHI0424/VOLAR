@@ -728,7 +728,12 @@ pub fn cli_markdown_of(mut cmd: clap::Command) -> String {
         quiet.join(", ")
     ));
     md.push_str(
-        "\n## Options that write a file\n\n\
+        "\n## Files to read and to write\n\n\
+         `-` is standard input where the tables below say so: for a file that \
+         needs no other beside it, and for a table, a list of points or a \
+         state that another command prints (`volar grid wing.avl --vary \
+         alpha=0:8:9 | volar sweep --summary -`). Every other file to read \
+         needs a name (T3589, T3590).\n\n\
          What a command prints goes to standard output unless `-o, --output` \
          names a file (`volar stl` always writes a file). `-` is not a name for \
          standard output there: every option that writes a file or a folder \

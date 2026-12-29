@@ -32,7 +32,9 @@ pub fn read(path: &Path, case: &CaseArg) -> Result<TrimmedState, String> {
         );
     };
     let shown = path.display();
-    let text = std::fs::read_to_string(path).map_err(|e| format!("can't read {shown}: {e}"))?;
+    let bytes = crate::input::read(path).map_err(|e| format!("can't read {shown}: {e}"))?;
+    let text = String::from_utf8(bytes)
+        .map_err(|_| format!("can't read {shown}: stream did not contain valid UTF-8"))?;
     let json: Value =
         serde_json::from_str(&text).map_err(|e| format!("{shown} is not JSON: {e}"))?;
     let Some(cases) = json["cases"].as_array() else {

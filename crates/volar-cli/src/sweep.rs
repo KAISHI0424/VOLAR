@@ -314,7 +314,7 @@ fn rerun_failed(
     fast: Option<bool>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<(String, usize), String> {
-    let text = std::fs::read(csv)
+    let text = crate::input::read(csv)
         .map(|b| String::from_utf8_lossy(&b).into_owned())
         .map_err(|e| format!("can't read {}: {e}", csv.display()))?;
     let merged =
@@ -719,7 +719,7 @@ pub fn summary(csv: &Path, json: bool) -> ExitCode {
         eprintln!("volar sweep: {msg}");
         ExitCode::FAILURE
     };
-    let text = match std::fs::read(csv) {
+    let text = match crate::input::read(csv) {
         Ok(b) => String::from_utf8_lossy(&b).into_owned(),
         Err(e) => return fail(format!("can't read {}: {e}", csv.display())),
     };
@@ -749,7 +749,7 @@ pub fn failed_rows(csv: &Path) -> ExitCode {
         eprintln!("volar sweep: {msg}");
         ExitCode::FAILURE
     };
-    let text = match std::fs::read(csv) {
+    let text = match crate::input::read(csv) {
         Ok(b) => String::from_utf8_lossy(&b).into_owned(),
         Err(e) => return fail(format!("can't read {}: {e}", csv.display())),
     };
@@ -859,7 +859,7 @@ fn picked(csv: &Path, pick: impl Fn(&SweepFileTable) -> Result<Picked, String>) 
         eprintln!("volar sweep: {msg}");
         ExitCode::FAILURE
     };
-    let text = match std::fs::read(csv) {
+    let text = match crate::input::read(csv) {
         Ok(b) => String::from_utf8_lossy(&b).into_owned(),
         Err(e) => return fail(format!("can't read {}: {e}", csv.display())),
     };
@@ -895,7 +895,7 @@ pub fn failed_parameters(file: &Path, csv: &Path) -> ExitCode {
         eprintln!("volar sweep: {msg}");
         ExitCode::FAILURE
     };
-    let text = match std::fs::read(csv) {
+    let text = match crate::input::read(csv) {
         Ok(b) => String::from_utf8_lossy(&b).into_owned(),
         Err(e) => return fail(format!("can't read {}: {e}", csv.display())),
     };

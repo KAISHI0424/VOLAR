@@ -13,7 +13,7 @@ Print the flow\*(Aqs velocity at points off the configuration for a run case\*(A
 The run case, from 1; or all, or a list of cases and ranges such as 1,3 or 2\-4, each written as NAME_caseK.EXT (K the case) into the folder \-\-output names (cases whose trim fails are named on stderr)
 .TP
 \fB\-\-points\fR \fI<FILE>\fR
-Read the points from this file: x y z on each line, apart by blanks or commas (`!` and `#` start a comment); may be given more than once
+Read the points from this file: x y z on each line, apart by blanks or commas (`!` and `#` start a comment), or \- to read them from standard input; may be given more than once
 .TP
 \fB\-\-line\fR \fI<X,Y,Z:X,Y,Z:COUNT>\fR
 COUNT points evenly from one point to another; may be given more than once
@@ -40,7 +40,7 @@ Use this Mach number instead of the run case\*(Aqs
 Set a control\*(Aqs deflection directly (degrees); may be given once per control
 .TP
 \fB\-\-state\-from\fR \fI<FILE>\fR
-Run at the state that `volar trim \-\-json` or `volar solve \-\-json` wrote to this file for the \-\-case: its alpha, beta, nonzero rates p\*(Aqb/2V, qc/2V, r\*(Aqb/2V and every control deflection
+Run at the state that `volar trim \-\-json` or `volar solve \-\-json` wrote to this file for the \-\-case: its alpha, beta, nonzero rates p\*(Aqb/2V, qc/2V, r\*(Aqb/2V and every control deflection; \- reads it from standard input
 .TP
 \fB\-\-cl\fR \fI<X>\fR
 Trim alpha to this lift coefficient (CL) instead of the run case\*(Aqs alpha constraint

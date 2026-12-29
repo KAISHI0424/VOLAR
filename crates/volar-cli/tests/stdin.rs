@@ -13,6 +13,7 @@
 //!   for every sample; every other command says that it needs a file's name.
 //! - Empty standard input is an exact error (exit 1), in text and JSON.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Output;
 
@@ -302,6 +303,123 @@ fn the_other_commands_need_a_name() {
     }
     assert_eq!(read, ["check", "mass", "fmt", "runcases"]);
     assert_eq!(refused, 22);
+}
+
+/// T3590: every option of `docs/cli.md` that reads a file either says that
+/// `-` is standard input, or refuses it for a file's name.
+#[test]
+fn the_options_that_read_a_file() {
+    let page = doc_text("docs/cli.md");
+    let (mut read, mut refused) = (Vec::new(), BTreeMap::new());
+    for section in page.split("\n## `volar ").skip(1) {
+        let command = section.split('`').next().unwrap();
+        for row in section.lines().filter(|l| l.starts_with("| `-")) {
+            let long = row.split('`').find(|w| w.starts_with("--")).unwrap();
+            let reads = [
+                "--run",
+                "--mass",
+                "--mass-file",
+                "--polars",
+                "--avl",
+                "--points",
+                "--state-from",
+                "--summary",
+                "--rerun-failed",
+                "--failed-parameters",
+            ];
+            // `volar locus --mass` is a sweep of the mass; `--summary` alone is
+            // a flag of other commands.
+            if !reads.contains(&long)
+                || !(row.contains("<FILE>") || row.contains("<CSV>") || row.contains("<AVL>"))
+            {
+                continue;
+            }
+            if row.contains("- reads ") || row.contains("- to read them from standard input") {
+                read.push(format!("{command} {long}"));
+                continue;
+            }
+            let out = volar(&runs_dir(), &[command, "a", long, "-"], Some(b"x".to_vec()));
+            let err = text(&out.stderr);
+            assert_eq!(out.status.code(), Some(2), "{command} {long}: {err}");
+            let start = format!("error: invalid value '-' for '{long} <");
+            assert!(err.starts_with(&start), "{command} {long}: {err}");
+            let why = ">': this needs a file's name (./- is a file named -); ";
+            assert!(err.contains(why), "{command} {long}: {err}");
+            *refused.entry(long).or_insert(0) += 1;
+        }
+    }
+    let sweep = ["summary", "rerun-failed", "failed-parameters"].map(|o| format!("sweep --{o}"));
+    let others = [
+        "derivs --state-from",
+        "survey --points",
+        "survey --state-from",
+    ];
+    let want: Vec<String> = others
+        .iter()
+        .map(ToString::to_string)
+        .chain(sweep)
+        .collect();
+    assert_eq!(read, want);
+    assert_eq!(refused.values().sum::<usize>(), 48, "{refused:?}");
+}
+
+/// T3590: the options that read standard input print what they print of the
+/// same text in a file.
+#[test]
+fn options_from_stdin() {
+    let dir = std::env::temp_dir().join(format!("volar-stdin-o-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.run", "plane.mass"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    // Mach 1.5 is refused, so two of its four points fail.
+    let sweep = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n\n\
+                 [[parameter]]\npath = \"Mach\"\nvalues = [0.1, 1.5]\n\n[output]\ncolumns = [\"CL\"]\n";
+    std::fs::write(dir.join("a.toml"), sweep).unwrap();
+    let words = |l: &'static str| l.split(' ').collect::<Vec<_>>();
+    let made = |l: &'static str| volar(&dir, &words(l), None).stdout;
+    let csv = made("sweep a.toml --quiet");
+    let trimmed = made("trim plane.avl --json");
+    let points = b"0 0 1\n0.5, 1, -2 ! above\n# none\n".to_vec();
+    for (line, input) in [
+        ("sweep --summary F", &csv),
+        ("sweep --summary F --json", &csv),
+        ("sweep --summary F --failed", &csv),
+        ("sweep --summary F --best CL", &csv),
+        ("sweep a.toml --rerun-failed F", &csv),
+        ("sweep a.toml --failed-parameters F", &csv),
+        ("derivs plane.avl --state-from F", &trimmed),
+        (
+            "survey plane.avl --line 0,0,1:1,0,1:3 --state-from F",
+            &trimmed,
+        ),
+        ("survey plane.avl --points F", &points),
+    ] {
+        assert!(!input.is_empty(), "{line}");
+        std::fs::write(dir.join("F"), input).unwrap();
+        let args = words(line);
+        let want = volar(&dir, &args, None);
+        let dash: Vec<&str> = args
+            .iter()
+            .map(|a| if *a == "F" { "-" } else { a })
+            .collect();
+        let got = volar(&dir, &dash, Some(input.clone()));
+        assert!(!want.stdout.is_empty(), "{line}: {}", text(&want.stderr));
+        assert_eq!(got.status.code(), want.status.code(), "{line}");
+        assert_eq!(text(&got.stdout), text(&want.stdout), "{line}");
+        assert_eq!(text(&got.stderr), text(&want.stderr), "{line}");
+        // Nothing to read.
+        let none = volar(&dir, &dash, None);
+        assert_eq!(none.status.code(), Some(1), "{line}");
+        let why = "can't read -: standard input is empty\n";
+        assert!(
+            text(&none.stderr).ends_with(why),
+            "{line}: {}",
+            text(&none.stderr)
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
