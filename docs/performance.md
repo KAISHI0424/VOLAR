@@ -124,7 +124,9 @@ What the table shows:
   with finer panels) with two paths and `--fast`: 4 angles in 12 s (34 s
   before T1611), three Mach numbers with two angles each in 25 s (66 s), both
   with 2.2 GB as before; 4 lift coefficients that trim in 11 s and 2.2 GB
-  (28 s and 9.5 GB).
+  (28 s and 9.5 GB). Several geometries are solved side by side as far as 4 GB
+  hold them (T3604): 4 chords of that airplane with three paths take 18 s and
+  4.3 GB, 14 s and 8.4 GB before; b737's own fit all.
 - **An exact state** (T3040, 2026-12-25): `velsum` sums the velocities of the
   state's circulation and its slopes (seven and one per control and design
   variable) eight at a time too, in AVL's order: 45 ms before and 15 ms

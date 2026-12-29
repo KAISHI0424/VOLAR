@@ -1481,7 +1481,12 @@ fn models_csv(
     let solved: Vec<Solved> = match chain {
         Some(s) => s,
         None => {
-            let batch = at_once.get();
+            let mut batch = at_once.get();
+            if !sweep.sensitivities.is_empty() && groups.len() > 1 {
+                // T3604.
+                let n = volar_geom::mesh::Mesh::from_avl(file, model_dir, latin1);
+                batch = with_sides(n.map_or(0, |m| m.vortices.len()), batch);
+            }
             let mut solved: Vec<Solved> = Vec::with_capacity(groups.len());
             let mut n_done = 0;
             for chunk in groups.chunks(batch) {
@@ -1791,6 +1796,20 @@ fn strands(links: usize, memory: crate::exec::SetupMemory, threads: usize) -> us
 fn apart(n: usize, threads: usize) -> usize {
     let one = 3 * std::mem::size_of::<f64>() * n * n;
     threads.min(STRANDS_MEMORY / one.max(1)).max(1)
+}
+
+/// The memory that the geometries a sweep with sensitivity columns solves side
+/// by side may take (T3604).
+const SIDES_MEMORY: u64 = 4 << 30;
+
+/// How many geometries of `n` vortices a sweep with sensitivity columns
+/// solves side by side (T3604): one for each of the `threads`, as many as
+/// [`SIDES_MEMORY`] holds. Each has the setup of its points and one of a side
+/// in work, 64 bytes per pair of vortices each (b737: 145 MB).
+fn with_sides(n: usize, threads: usize) -> usize {
+    let one = 2 * 64 * (n as u64).pow(2);
+    let most = usize::try_from(SIDES_MEMORY / one.max(1)).unwrap_or(usize::MAX);
+    threads.min(most).max(1)
 }
 
 /// The fewest vortices with which a trimmed geometry sweep (T2831) moves one
@@ -5115,7 +5134,7 @@ fn run_parsed(
 
 #[cfg(test)]
 mod tests {
-    use super::{apart, strands};
+    use super::{apart, strands, with_sides};
     use crate::exec::SetupMemory;
 
     /// The setup of a lattice of `n` vortices.
@@ -5154,6 +5173,30 @@ mod tests {
             (100, 0, 1),
         ] {
             assert_eq!(apart(n, threads), count, "{n} vortices, {threads} threads");
+        }
+    }
+
+    #[test]
+    fn geometries_with_sides_need_threads_and_memory() {
+        for (n, threads, count) in [
+            (1505, 4, 4),
+            (1505, 64, 14),
+            (3000, 64, 3),
+            (4016, 64, 2),
+            (4016, 1, 1),
+            (4096, 64, 2),
+            (4097, 64, 1),
+            (6020, 64, 1),
+            (100_000, 64, 1),
+            (100, 64, 64),
+            (0, 3, 3),
+            (100, 0, 1),
+        ] {
+            assert_eq!(
+                with_sides(n, threads),
+                count,
+                "{n} vortices, {threads} threads"
+            );
         }
     }
 }
