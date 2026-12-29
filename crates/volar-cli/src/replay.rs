@@ -239,6 +239,7 @@ pub fn run(
         return fail(format!("can't make {}: {e}", d.display()));
     }
     let mut files = RunFiles {
+        misread: Vec::new(),
         dir: files_dir.clone(),
         default_name: format!("{fildef}.run"),
     };
@@ -750,6 +751,21 @@ pub fn run(
         eprintln!(
             "volar replay: note: {keys_name}: line {k}: the main menu has no command {line:?}{all}; \
              a blank line too many leaves OPER or MODE early"
+        );
+    }
+    // T3575: AVL writes such a file without a word.
+    for (saved, lines) in &files.misread {
+        let (first, what) = &lines[0];
+        let rest = volar_io::run::read::listed(lines[1..].iter().map(|(n, _)| n.to_string()));
+        let rest = match lines.len() {
+            1 => String::new(),
+            2 => format!(" (and line {rest})"),
+            _ => format!(" (and lines {rest})"),
+        };
+        eprintln!(
+            "volar replay: note: {} does not read back as it was saved: line {first}: \
+             {what}{rest}",
+            saved.strip_prefix(".").unwrap_or(saved).display()
         );
     }
     if let (None, Some(log_path)) = (&stop, check) {

@@ -39,6 +39,7 @@ fn supra_save_and_fetch() {
     let units = UnitNames::from_mass(case.mass.as_ref().unwrap());
     let dir = scratch("supra");
     let mut files = RunFiles {
+        misread: Vec::new(),
         dir: dir.clone(),
         default_name: "supra.run".into(),
     };
@@ -116,6 +117,7 @@ fn edges() {
     )
     .unwrap();
     let mut files = RunFiles {
+        misread: Vec::new(),
         dir: dir.clone(),
         default_name: "  plane.run  ".into(),
     };

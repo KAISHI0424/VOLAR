@@ -40,6 +40,7 @@ fn replay(keys: &str, dir: PathBuf, solve: bool) -> (Vec<u8>, Result<(), OperSto
     let mass = MassValues::from_file(case.mass.as_ref());
     let mut options = OperOptions::new(&case.avl);
     let mut files = RunFiles {
+        misread: Vec::new(),
         dir,
         default_name: "plane.run".into(),
     };

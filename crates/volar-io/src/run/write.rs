@@ -21,7 +21,8 @@
 //!   `CONVAL(0, IR)` lie outside AVL's arrays; that build printed 12 zero
 //!   bytes and `0.00000`.
 
-use super::read::RunTables;
+use super::names::RunNames;
+use super::read::{RunGetError, RunTables, read_run_bytes};
 use super::tables::{Constraint, ICTOT, IPTOT, IVTOT, Parameter, UnitNames, Variable};
 use crate::fortran_fmt::fortran_g;
 
@@ -111,4 +112,53 @@ pub fn write_run(
         }
     }
     out
+}
+
+/// The lines of a run file that AVL reads as something else than `written`,
+/// the tables it was made from ([`write_run`]), with their numbers (from 1)
+/// and what happens there (T3575): controls whose names AVL finds inside
+/// others' or splits its lines at. Empty for a file that reads back as it
+/// was. A variable without a constraint has none after it either, so its line
+/// is not one of them.
+pub fn read_otherwise(
+    bytes: &[u8],
+    written: &RunTables,
+    controls: &[&[u8]],
+) -> Vec<(usize, String)> {
+    let mut back = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(bytes, &RunNames::new(controls), &mut back);
+    let line_of = |n: usize| bytes.split(|&b| b == b'\n').nth(n - 1).unwrap_or_default();
+    let mut lines: Vec<(usize, String)> = report
+        .warnings
+        .iter()
+        .filter(|w| !line_of(w.line).contains(&0))
+        .map(|w| (w.line, w.message()))
+        .collect();
+    match report.error {
+        Some(RunGetError::ReadError { line, text }) => lines.push((
+            line,
+            format!("AVL 3.52 can't read `{text}`, and takes no run case of the file"),
+        )),
+        Some(RunGetError::AvlCrash { line }) => {
+            lines.push((line, "AVL 3.52 stops as it reads the line".to_string()));
+        }
+        None => {}
+    }
+    if !lines.is_empty() {
+        return lines;
+    }
+    // What passes without a word: a control named `->`.
+    let variables = IVTOT + controls.len();
+    let case_lines = 5 + variables + IPTOT;
+    for ir in 0..written.nrun {
+        for iv in 0..variables {
+            if written.icon[ir][iv] != back.icon[ir][iv] {
+                lines.push((
+                    ir * case_lines + 5 + iv,
+                    "AVL 3.52 takes the line for another variable or constraint".to_string(),
+                ));
+            }
+        }
+    }
+    lines
 }

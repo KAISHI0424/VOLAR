@@ -100,6 +100,7 @@ fn check(name: &str, commands: &[Vec<&str>]) -> Result<(), TestCaseError> {
     }
     input.extend(["s", "round.run", "f", "round.run", "s", "again.run", ""]);
     let mut files = RunFiles {
+        misread: Vec::new(),
         dir: dir.clone(),
         default_name: format!("{name}.run"),
     };

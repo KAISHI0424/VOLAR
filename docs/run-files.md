@@ -113,4 +113,4 @@ wing.run:10: warning: `flap -> flap` is read as `yawflap -> yawflap`: AVL 3.52 t
 wing.run:11: warning: `roll -> roll` is read as `roll -> Cl roll mom`: AVL 3.52 takes the first of its names that has the text in it
 ```
 
-The VS Code extension marks the same lines in the editor.
+The VS Code extension marks the same lines in the editor. AVL's own `S` writes such lines too, without a word; `volar replay` names them after a session that saved some.

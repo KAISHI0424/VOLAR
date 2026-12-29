@@ -35,6 +35,7 @@ fn plane_mach_changes() {
     let mass = MassValues::from_file(case.mass.as_ref());
     let mut options = OperOptions::new(&case.avl);
     let mut files = RunFiles {
+        misread: Vec::new(),
         dir: dir.clone(),
         default_name: "plane.run".into(),
     };

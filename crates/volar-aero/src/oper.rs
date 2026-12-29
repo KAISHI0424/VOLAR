@@ -24,7 +24,7 @@ use volar_io::run::mass::MassValues;
 use volar_io::run::names::RunNames;
 use volar_io::run::read::{RunGetError, RunTables, read_error_message, read_run_bytes};
 use volar_io::run::tables::{Constraint, UnitNames, Variable, control_constraint_key};
-use volar_io::run::write::write_run;
+use volar_io::run::write::{read_otherwise, write_run};
 use volar_io::text::{byte_field, typed_file_name};
 use volar_io::userio::{Item, askc_split, getflt_fields, read_items};
 
@@ -130,6 +130,9 @@ pub struct RunFiles {
     /// `FRNDEF`: the default run-case file name (AVL starts with the
     /// `.run` file next to the `.avl` file).
     pub default_name: String,
+    /// The files `S` wrote that AVL reads back as something else, with those
+    /// lines ([`read_otherwise`], T3575). AVL says nothing of them.
+    pub misread: Vec<(PathBuf, Vec<(usize, String)>)>,
 }
 
 /// Why [`oper_session`] stopped before the blank line that leaves OPER.
@@ -903,8 +906,13 @@ fn save_or_fetch<'i>(
             }
         }
         let bytes = write_run(cx.tables, &controls, cx.units, cx.latin1);
+        let lines = read_otherwise(&bytes, cx.tables, &controls);
         std::fs::write(&path, bytes)
             .map_err(|e| OperStop::WriteFailed(format!("{}: {e}", path.display())))?;
+        files.misread.retain(|(p, _)| *p != path);
+        if !lines.is_empty() {
+            files.misread.push((path, lines));
+        }
         return Ok(true);
     }
     fetch(cx, &name, &path, out, false)

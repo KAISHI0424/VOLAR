@@ -163,6 +163,7 @@ fn library_text_in(name: &str, keys: &str, dir: &Path) -> Vec<u8> {
     let mut options = OperOptions::new(&case.avl);
     let mut references = References::new(&case.avl);
     let mut files = RunFiles {
+        misread: Vec::new(),
         dir: dir.to_path_buf(),
         default_name: format!("{name}.run"),
     };
@@ -1949,6 +1950,11 @@ fn every_recorded_session_matches_or_is_known() {
         assert_eq!(
             String::from_utf8_lossy(&out.stderr).contains(": the main menu has no command"),
             name.starts_with("topunknown/") && name != "topunknown/plane-mark",
+            "{name}"
+        );
+        // T3575: every run file they save reads back.
+        assert!(
+            !String::from_utf8_lossy(&out.stderr).contains("does not read back"),
             "{name}"
         );
         if out.stdout.is_empty() {

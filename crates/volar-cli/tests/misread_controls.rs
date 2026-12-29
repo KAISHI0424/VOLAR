@@ -115,3 +115,80 @@ fn a_name_that_splits_its_line() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T3575: OPER's `S` writes such a file without a word, as AVL does; the
+/// replay names its lines, once for each file as it was saved last.
+#[test]
+fn replay_names_a_saved_file_that_reads_back_otherwise() {
+    let dir = std::env::temp_dir().join(format!("volar-saved-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data/names-in-names");
+    for f in ["wing.avl", "wing.run"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let replay = |keys: &str, more: &[&str]| {
+        std::fs::write(dir.join("k.keys"), keys).unwrap();
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["replay", "wing.avl", "k.keys"])
+            .args(more)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{keys}");
+        (String::from_utf8(out.stderr).unwrap(), out.stdout)
+    };
+    // As it was read, `flap` has no constraint, and none after it.
+    assert_eq!(replay("oper\ns\nsame.run\n\nquit\n", &[]).0, "");
+    let first = format!("`flap -> flap` is read as `yawflap -> yawflap`: {WHY}");
+    let note = |file: &str, line: usize, rest: &str| {
+        format!(
+            "volar replay: note: {file} does not read back as it was saved: line {line}: \
+             {first}{rest}\n"
+        )
+    };
+    let one = "oper\nd2 d2 3\ns\none.run\n\nquit\n";
+    assert_eq!(replay(one, &[]).0, note("one.run", 11, ""));
+    let two = "oper\nd2 d2 3\nd3 d3 1\ns\ntwo.run\n\nquit\n";
+    let (err, text) = replay(two, &[]);
+    assert_eq!(err, note("two.run", 11, " (and line 12)"));
+    // The menus' text is AVL's alone.
+    assert!(!String::from_utf8_lossy(&text).contains("read back"));
+    // `volar check` says the same of the same lines.
+    std::fs::copy(dir.join("two.run"), dir.join("wing.run")).unwrap();
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["check", "wing.avl"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8(out.stdout).unwrap();
+    for line in [
+        format!("wing.run:11: warning: {first}\n"),
+        "wing.run:12: warning: `roll -> roll` is read as".to_string(),
+    ] {
+        assert!(said.contains(&line), "{said}");
+    }
+    std::fs::copy(data.join("wing.run"), dir.join("wing.run")).unwrap();
+    // Two cases, then files that are saved again otherwise or without them.
+    let cases = "oper\nd2 d2 3\nd3 d3 1\n+\ns\ncases.run\n\nquit\n";
+    let (err, _) = replay(cases, &[]);
+    let block = 5 + 8 + 30;
+    let (a, b) = (11 + block, 12 + block);
+    assert_eq!(
+        err,
+        note("cases.run", 11, &format!(" (and lines 12, {a} and {b})"))
+    );
+    let again = "oper\nd2 d2 3\ns\nagain.run\nd2 a 0\ns\nagain.run\ny\n\nquit\n";
+    let err = replay(again, &[]).0;
+    // Held by alpha, the line is still the first control's.
+    let held = "`flap -> alpha` is read as `yawflap -> alpha`";
+    assert_eq!(err.matches("does not read back").count(), 1, "{err}");
+    assert!(err.contains(held), "{err}");
+    let bad = "oper\n+\nd2 d2 3\ns\ngood.run\n\nquit\n";
+    assert_eq!(replay(bad, &[]).0, note("good.run", 11 + block, ""));
+    std::fs::remove_file(dir.join("good.run")).unwrap();
+    let good = "oper\n+\nd2 d2 3\ns\ngood.run\n-\ns\ngood.run\ny\n\nquit\n";
+    assert_eq!(replay(good, &[]).0, "");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

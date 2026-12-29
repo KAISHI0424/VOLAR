@@ -57,6 +57,7 @@ fn replay(sample: &str) -> (usize, usize) {
     let mut options = OperOptions::new(&case.avl);
     let out = scratch(sample);
     let mut files = RunFiles {
+        misread: Vec::new(),
         dir: out.clone(),
         default_name: format!("{sample}.run"),
     };

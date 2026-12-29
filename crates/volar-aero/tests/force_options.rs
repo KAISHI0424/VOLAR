@@ -77,6 +77,7 @@ fn replay(name: &str) -> usize {
     let units = UnitNames::default();
     let mut options = OperOptions::new(&case.avl);
     let mut files = RunFiles {
+        misread: Vec::new(),
         dir: dir.clone(),
         default_name: format!("{sample}.run"),
     };
