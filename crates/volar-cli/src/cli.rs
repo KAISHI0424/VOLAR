@@ -468,7 +468,8 @@ pub enum Command {
         /// state is held, so a trimmed case shows what is left of its
         /// moments, and `volar trim --whole-angles` trims it again; see
         /// docs/trim.md); with --json, each case's `whole_angles`; with
-        /// --polars, both take the polars
+        /// --polars, both take the polars, and with --decamber the strips
+        /// that stall come for both too
         #[arg(long = "whole-angles")]
         whole_angles: bool,
         /// Also print the forces of each surface (AVL's FN listing)

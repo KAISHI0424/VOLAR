@@ -430,6 +430,9 @@ Each case holds:
   turned by their whole angles instead of AVL's straight-line change
   ([trim.md](trim.md#how-exact-are-the-control-derivatives)); with `--polars`
   both solves take the polars (T3618);
+- `whole_angles_decambered` (T3627), only with `--whole-angles` and
+  `--decamber`: `decambered`'s keys for the state with the controls turned
+  that way;
 - `whole_angle_trim` (T3246), only with `volar trim --whole-angles`: `state`,
   `controls` and `totals` of the case trimmed again that way, each as the case
   has it for AVL's trim;

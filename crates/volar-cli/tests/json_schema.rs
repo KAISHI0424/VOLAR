@@ -2628,7 +2628,8 @@ fn trim_whole_angles() {
 /// T2714: `volar solve --json --polars --decamber` gives each case
 /// `decambered`, with a polar on every section of plane.avl but its
 /// first surface's: before stall and past it (alpha 22) against the schema,
-/// which refuses each number, key and strip that is wrong.
+/// which refuses each number, key and strip that is wrong. T3627: with
+/// `--whole-angles` also `whole_angles_decambered`, of the same shape.
 #[test]
 fn solve_decambered() {
     let s = schema("solve.schema.json");
@@ -2677,6 +2678,7 @@ fn solve_decambered() {
                 "--json",
                 "plane.avl",
                 "--decamber",
+                "--whole-angles",
                 "--control=elevator=0",
             ])
             .args(["--polars", polars, "--alpha", alpha])
@@ -2690,14 +2692,16 @@ fn solve_decambered() {
     let past = solve("all.polars", "22");
     for v in [&calm, &past] {
         assert_eq!(check_against(v, &s), None);
-        for key in ["CL", "CDvis", "stalled", "warning", "strips"] {
+        for of in ["decambered", "whole_angles_decambered"] {
+            for key in ["CL", "CDvis", "stalled", "warning", "strips"] {
+                let mut bad = v.clone();
+                let d = bad["cases"][0][of].as_object_mut().unwrap();
+                d.remove(key).unwrap();
+                assert!(check_against(&bad, &s).is_some(), "{of} without {key}");
+            }
             let mut bad = v.clone();
-            let d = bad.pointer_mut("/cases/0/decambered").unwrap();
-            d.as_object_mut().unwrap().remove(key).unwrap();
-            assert!(check_against(&bad, &s).is_some(), "without {key}");
-            bad = v.clone();
-            bad["cases"][0]["decambered"]["more"] = json!(1);
-            assert!(check_against(&bad, &s).is_some(), "an extra key");
+            bad["cases"][0][of]["more"] = json!(1);
+            assert!(check_against(&bad, &s).is_some(), "{of} with an extra key");
         }
     }
     let strips = |v: &Value| {

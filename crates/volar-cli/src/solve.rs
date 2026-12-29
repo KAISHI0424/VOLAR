@@ -1420,6 +1420,31 @@ impl Model<'_> {
         Ok(state)
     }
 
+    /// `volar solve --whole-angles --decamber` (T3627): [`Self::decambered`]'s
+    /// state with the controls turned by their whole angles.
+    fn whole_angles_decambered(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+    ) -> Result<volar_cli::decambered::DecamberedState, Stop> {
+        let run = format!("run case {case} of {}", self.name);
+        let both = "--whole-angles --decamber";
+        let polars = self.polars.as_ref().expect("clap: --polars");
+        let reynolds = self.strip_reynolds(case, polars.scales)?;
+        let state = volar_cli::decambered::decambered_whole_angles(
+            (self.file, self.mesh),
+            (&polars.span, &polars.flaps),
+            &reynolds,
+            point,
+            &self.deldes,
+        )
+        .map_err(|e| Stop::Error(format!("{run}: {both}: {e}")))?;
+        if let Some(w) = &state.warning {
+            volar_cli::tell_line!("{}: warning: {run}: {both}: {w}", self.command());
+        }
+        Ok(state)
+    }
+
     /// The stall block of [`Self::decambered`]'s state, a line of dashes
     /// above it.
     fn decambered_text(&self, case: usize, point: &OperatingPoint) -> Result<String, Stop> {
@@ -1609,6 +1634,12 @@ impl Model<'_> {
         out += "               AVL's   whole angles     difference\n";
         for (name, (a, b)) in TOTAL_NAMES.iter().zip(a.into_iter().zip(b)) {
             out += &beside(&format!("  {name}"), a, b);
+        }
+        // T3627: and the strips that stall that way.
+        if self.listings.decamber {
+            let state = self.whole_angles_decambered(case, point)?;
+            out += "\n";
+            out += &state.listing(self.mesh, point.alpha);
         }
         Ok(out)
     }
@@ -2188,6 +2219,10 @@ impl Model<'_> {
         if self.listings.whole_angles {
             let whole = self.whole_angles(s.case, &s.point, &s.solution)?;
             case["whole_angles"] = volar_cli::solve_json::totals_json(self.file, &s.point, &whole);
+            if self.listings.decamber {
+                case["whole_angles_decambered"] =
+                    self.whole_angles_decambered(s.case, &s.point)?.json();
+            }
         }
         // T3246: and trimmed that way.
         if self.listings.whole_angle_trim {
