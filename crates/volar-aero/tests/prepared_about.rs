@@ -70,7 +70,9 @@ fn check(name: &str, mach: f64) {
     let got = with.about(&file, &mesh, one, one).unwrap();
     assert_eq!(got.force_options(), forces);
     let mut other = file.clone();
-    other.header.iysym = 1;
+    // The ground far below: at a symmetry plane the fins, which lie in it,
+    // make the matrix singular.
+    (other.header.izsym, other.header.zsym) = (1, -100.0);
     let (got, built) = counted(|| with.about(&other, &mesh, one, one).unwrap());
     assert_eq!((built, got.force_options()), (1, forces));
     assert_ne!(got.aic(), base.aic());
