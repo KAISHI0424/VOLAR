@@ -178,7 +178,9 @@ fn no_sample_has_one() {
         }
         let bytes = std::fs::read(&path).unwrap();
         let text = volar_io::text::decode(&bytes).text.into_owned();
-        assert_eq!(notes(&text, Some(&path)), [], "{}", path.display());
+        let mut found = notes(&text, Some(&path));
+        found.retain(|d| !d.message.contains("no airfoil")); // T3631, three have one
+        assert_eq!(found, [], "{}", path.display());
         let none = marked(&text, Some(&path)).concat();
         assert!(none.iter().all(Option::is_none), "{}", path.display());
         files += 1;
@@ -270,4 +272,49 @@ fn a_control_that_a_run_file_can_not_name() {
             mark("roll", 1, roll),
         ]
     );
+}
+
+/// T3631: the numbers of each section without an airfoil among cambered ones
+/// are marked, with `volar check`'s note.
+#[test]
+fn a_section_without_an_airfoil() {
+    let path = volar_testdata::runs_dir().join("h.avl");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let bare = |text: &str| -> Vec<(u32, u32, u32, String)> {
+        (notes(text, Some(&path)).into_iter())
+            .filter(|d| d.message.contains("no airfoil"))
+            .map(|d| {
+                let r = d.range;
+                assert_eq!(r.start.line, r.end.line);
+                (r.start.line, r.start.character, r.end.character, d.message)
+            })
+            .collect()
+    };
+    let width = |line: u32| text.lines().nth(line as usize).unwrap().len() as u32;
+    let note = |sections: &str| {
+        format!(
+            "surface `Wing`: the {sections} no airfoil, though the surface has cambered ones: \
+             AVL takes a flat plate there, and the camber fades away towards it (is an AFILE or \
+             NACA line missing?)"
+        )
+    };
+    assert_eq!(
+        bare(&text),
+        [(43, 0, width(43), note("section at line 44 has"))]
+    );
+    // As it is typed: an airfoil there, and one more section without.
+    let marked: Vec<&str> = text.lines().collect();
+    let mut given = marked.clone();
+    given.insert(44, "NACA\n2412");
+    assert_eq!(bare(&(given.join("\n") + "\n")), []);
+    let mut more = marked;
+    more.extend(["SECTION", "0 1.5 1 1 0"]);
+    let last = more.len() as u32;
+    let sections = format!("sections at lines 44 and {last} have");
+    let got = bare(&(more.join("\n") + "\n"));
+    let want = [
+        (43, 0, width(43), note(&sections)),
+        (last - 1, 0, 11, note(&sections)),
+    ];
+    assert_eq!(got, want);
 }

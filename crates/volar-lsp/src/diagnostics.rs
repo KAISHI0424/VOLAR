@@ -71,6 +71,7 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
                 .chain(mesh.and_then(|m| wake_lag_hint(text, m)))
                 .chain(empty_surfaces(text, &file))
                 .chain(control_notes(text, &file))
+                .chain(bare_sections(text, &file, dir))
                 // T3014: the wakes whose vortex cores reach a tail.
                 .chain(mesh.map_or(Vec::new(), |m| {
                     let cores = m.wake_cores(file.header.core_used());
@@ -147,6 +148,21 @@ fn empty_surfaces(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> 
         d
     };
     empty.surfaces.iter().map(of).collect()
+}
+
+/// T3631: `volar check`'s note on the sections without an airfoil among
+/// cambered ones ([`volar_geom::bare_sections::BareSections`]), on the numbers
+/// of each.
+fn bare_sections(text: &str, file: &volar_io::avl::AvlFile, dir: &Path) -> Vec<Diagnostic> {
+    let info = DiagnosticSeverity::INFORMATION;
+    let all = volar_geom::bare_sections::BareSections::of(file, dir);
+    let of = |b: &volar_geom::bare_sections::BareSections| -> Vec<Diagnostic> {
+        let note = b.to_string();
+        (b.lines.iter())
+            .map(|&line| diagnostic(text, line, 1, info, &note))
+            .collect()
+    };
+    all.iter().flat_map(of).collect()
 }
 
 /// `volar check`'s notes on a control that moves nothing (T3215) and on one

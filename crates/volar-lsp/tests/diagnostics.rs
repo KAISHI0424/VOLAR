@@ -157,6 +157,20 @@ fn misread_notes(text: &str, f: &volar_io::avl::AvlFile) -> Vec<Key> {
     notes
 }
 
+/// T3631: `volar check`'s note on the sections without an airfoil among
+/// cambered ones, on the numbers of each.
+fn bare_notes(f: &volar_io::avl::AvlFile, dir: &Path) -> Vec<Key> {
+    let info = DiagnosticSeverity::INFORMATION;
+    let all = volar_geom::bare_sections::BareSections::of(f, dir);
+    (all.iter())
+        .flat_map(|b| {
+            b.lines
+                .iter()
+                .map(|&l| (l as u32 - 1, 0, info, b.to_string()))
+        })
+        .collect()
+}
+
 /// T3129: `volar check`'s note on both symmetry planes, on the two flags.
 fn planes_note(text: &str, f: &volar_io::avl::AvlFile) -> Option<Key> {
     let note = volar_geom::input::BothPlanes::of(f)?.to_string();
@@ -200,6 +214,7 @@ fn expected(path: &Path) -> Vec<Key> {
             ))
             .chain(empty_notes(&f))
             .chain(misread_notes(&text, &f))
+            .chain(bare_notes(&f, path.parent().unwrap()))
             .chain(wake_hints(
                 path,
                 &text,

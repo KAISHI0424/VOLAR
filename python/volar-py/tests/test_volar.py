@@ -8920,6 +8920,13 @@ def test_compare_tables_stubs_follow_the_schema():
         assert opt == set(), name
 
 
+def test_check_names_the_sections_without_an_airfoil():
+    """`bare_sections` is there only where others of the surface have camber."""
+    got = volar.check(RUNS / "h.avl")
+    assert got["bare_sections"] == [{"surface": "Wing", "lines": [44]}]
+    assert "bare_sections" not in volar.check(RUNS / "vanilla.avl")
+
+
 def test_check_names_the_controls_that_a_run_file_can_not_name(monkeypatch):
     """`misread_controls` is there only for such a file."""
     monkeypatch.chdir(ROOT / "tests/data/names-in-names")

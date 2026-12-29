@@ -3875,7 +3875,9 @@ fn left_out_item(
 /// `summary` (AVL's own after LOAD). Only when they apply: `empty_surfaces`
 /// (the names of the surfaces without vortex elements, whose loads are all
 /// 0), `idle_controls` (the names of the controls on such surfaces alone,
-/// which move nothing), `misread_controls` (the controls that a run file
+/// which move nothing), `bare_sections` (the surfaces with cambered sections
+/// that have others without an airfoil, where AVL takes a flat plate:
+/// `surface` and `lines`), `misread_controls` (the controls that a run file
 /// can't name, as AVL finds their names inside others' or splits their lines), `mass` (the
 /// .mass file beside it), `run` (the .run file beside it: `file`, `cases`,
 /// `warnings`, `left_out`, the cases that leave out the center of gravity or

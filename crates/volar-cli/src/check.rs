@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use volar_geom::bare_sections::BareSections;
 use volar_geom::input::{BothPlanes, EmptySurfaces, IdleControl, MisreadControl};
 use volar_geom::mesh::NoWakeLag;
 use volar_io::avl::AvlFile;
@@ -207,6 +208,8 @@ pub enum Outcome<'a> {
         polars: Option<serde_json::Value>,
         /// T2761, T2675.
         wakes: Box<WakeNotes>,
+        /// The sections without an airfoil among cambered ones (T3631).
+        bare: Vec<BareSections>,
     },
     /// AVL would refuse the file, or stop while building it.
     Refused(&'a volar_io::lexer::LexError),
@@ -443,6 +446,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             run,
             polars,
             wakes,
+            bare,
         } => {
             let (surfaces, bodies) = counts(file);
             let warnings = json_warnings(file);
@@ -488,6 +492,10 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             if !misread.is_empty() {
                 let of = |c: &MisreadControl| json!({"control": c.name, "variable": c.variable, "constraint": c.constraint, "splits_at": c.splits_at});
                 v["misread_controls"] = misread.iter().map(of).collect();
+            }
+            if !bare.is_empty() {
+                let of = |b: &BareSections| json!({"surface": b.name, "lines": b.lines});
+                v["bare_sections"] = bare.iter().map(of).collect();
             }
             if let Some(n) = BothPlanes::of(file) {
                 v["slopes_off"] = n.slopes().into();
@@ -582,6 +590,7 @@ pub fn file_json(path: &Path, lists: JsonLists, polars: Option<&Path>) -> (Strin
         polars: side.map(|(v, _)| v),
         run: run.as_ref().map(json_run),
         wakes: Box::new(wake_notes(&file, dir, latin1)),
+        bare: BareSections::of(&file, dir),
         file: &file,
         latin1,
         controls: lists.controls,
@@ -768,6 +777,9 @@ pub fn run(
             // T3573: controls that a run file can't name.
             let misread = MisreadControl::of(&file);
             let empty = empty.chain(misread.iter().map(ToString::to_string));
+            // T3631: sections without an airfoil among cambered ones.
+            let bare = BareSections::of(&file, dir);
+            let empty = empty.chain(bare.iter().map(ToString::to_string));
             let planes = BothPlanes::of(&file).map(|n| n.to_string());
             let wakes = wake_notes(&file, dir, latin1);
             let lag = wakes.lag.map(|n| n.to_string());
@@ -1524,6 +1536,7 @@ mod tests {
                     run: None,
                     polars: None,
                     wakes: Box::default(),
+                    bare: Vec::new(),
                 }
             ),
             "{\"bodies\":0,\"file\":\"w.avl\",\"latin1\":false,\"status\":\"loaded\",\
@@ -1634,7 +1647,7 @@ mod tests {
                 dropped_bodies: Vec::new(),
                 warnings: ws.iter().map(|(l, m)| volar_io::Warning::new(*l, m.clone())).collect(),
             };
-            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, airfoils: None, limits: None, mass: None, run: None, polars: None, wakes: Box::default() });
+            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, airfoils: None, limits: None, mass: None, run: None, polars: None, wakes: Box::default(), bare: Vec::new() });
             proptest::prop_assert!(out.ends_with('\n'));
             proptest::prop_assert_eq!(out.matches('\n').count(), 1);
             let v: serde_json::Value = serde_json::from_str(&out).unwrap();
