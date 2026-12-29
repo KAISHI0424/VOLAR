@@ -324,7 +324,8 @@ fn refusals() {
     assert_eq!(text(&out.stdout), "");
     assert_eq!(
         text(&out.stderr),
-        "volar polars: vanilla.avl has no side file vanilla.polars beside it\n"
+        "volar polars: vanilla.avl has no side file vanilla.polars beside it; how to write one: \
+         https://github.com/KAISHI0424/VOLAR/blob/main/docs/polars.md\n"
     );
     let out = volar(&d, &["polars", "testcdcl-section.avl"]);
     assert_eq!(out.status.code(), Some(2));

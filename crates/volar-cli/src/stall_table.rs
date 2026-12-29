@@ -15,9 +15,9 @@ use volar_aero::autorotation::{
 use volar_aero::camber::{camber_moment, control_moment};
 use volar_aero::compress::{StripCritical, strip_critical_rows};
 use volar_aero::decamber::{
-    DecamberOptions, Decambered, HeldMoment, STALL_DROP, StallOnset, StallSweep, StateVariable,
-    StripCamber, StripSection, other_deflections, stall_margins, stall_onset, stall_sweep,
-    stall_sweep_held, state_derivative,
+    DecamberError, DecamberOptions, Decambered, HeldMoment, STALL_DROP, StallOnset, StallSweep,
+    StateVariable, StripCamber, StripSection, other_deflections, stall_margins, stall_onset,
+    stall_sweep, stall_sweep_held, state_derivative,
 };
 use volar_aero::polar::{SpanPolars, strip_weights};
 use volar_aero::side_flaps::SideFlap;
@@ -741,6 +741,11 @@ pub fn first_peak(states: &[(f64, Option<f64>)]) -> Option<(f64, f64)> {
     None
 }
 
+/// What helps where a state needs a polar past its end, for the summary's last
+/// line (T3550).
+pub const PAST_THE_END: &str = "for angles past a polar's end see \
+    https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md#past-the-end-of-the-polars";
+
 /// Whether a dropped wing settles at a steady roll, to one side or the other.
 fn settles(rolls: &Option<[AutorotationSearch; 2]>) -> bool {
     let sides = rolls.iter().flatten();
@@ -809,6 +814,16 @@ impl StallTable {
     pub fn failed(&self) -> usize {
         let points = &self.sweep.points;
         points.iter().filter(|p| p.solution.is_err()).count()
+    }
+
+    /// Whether a state did not solve because a strip saw an angle past its
+    /// polar's end, which carrying the polars on would mend (T3550).
+    #[must_use]
+    pub fn past_polars(&self) -> bool {
+        let points = &self.sweep.points;
+        let outside = |e: &DecamberError| matches!(e, DecamberError::OutsidePolar { .. });
+        let mut errors = points.iter().filter_map(|p| p.solution.as_ref().err());
+        self.own_ends.is_none() && errors.any(outside)
     }
 
     /// Every strip's critical Mach number at the largest lift (T2734), from

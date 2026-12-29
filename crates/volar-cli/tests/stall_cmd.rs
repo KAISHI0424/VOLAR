@@ -753,7 +753,9 @@ fn a_state_without_a_solution_keeps_its_row() {
         last,
         [
             "volar stall: no state solved",
-            "volar stall: 2 of 2 states did not solve"
+            "volar stall: 2 of 2 states did not solve; for angles past a \
+             polar's end see https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md\
+             #past-the-end-of-the-polars"
         ]
     );
     let (_, text, _) = run(&dir, &[&none[..], &["--json"]].concat());
@@ -829,7 +831,8 @@ fn refusals() {
     for (args, want) in [
         (
             &["bare.avl", "--alpha", "1"][..],
-            "volar stall: bare.avl has no side file bare.polars beside it\n",
+            "volar stall: bare.avl has no side file bare.polars beside it; how to write \
+             one: https://github.com/KAISHI0424/VOLAR/blob/main/docs/polars.md\n",
         ),
         (
             &["test.avl", "--alpha", "1", "--control", "slat=1"],

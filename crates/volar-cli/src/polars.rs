@@ -13,7 +13,7 @@ use volar_io::run::tables::Parameter;
 
 use volar_cli::cli::CaseArg;
 use volar_cli::names::no_control;
-use volar_cli::strip_polars::StripTables;
+use volar_cli::strip_polars::{StripTables, no_side_file};
 use volar_geom::mesh::Mesh;
 
 use crate::modes::{load_with_run, wanted_cases};
@@ -112,11 +112,7 @@ pub fn run(
     // T1178: `--polars FILE`, or NAME.polars beside the .avl file.
     let side = given.map_or_else(|| companion_path(path, "polars"), Path::to_path_buf);
     if given.is_none() && !side.is_file() {
-        return fail(format!(
-            "{} has no side file {} beside it",
-            path.display(),
-            side.display()
-        ));
+        return fail(no_side_file(path));
     }
     let loaded = match load_with_run(path, run, quiet, "polars") {
         Ok(l) => l,

@@ -359,7 +359,7 @@ fn without_a_curve_the_error_says_why() {
         got["error"],
         "The stall curve needs the airfoils' polars. Write test.polars beside test.avl, with a line \
          \"SURFACE, SECTION, POLAR.csv\" for each section, and the polar files it names (alpha, cl, \
-         cd and cm past the largest cl; docs/polars.md in the VOLAR repository has both formats)."
+         cd and cm past the largest cl). Both formats: https://github.com/KAISHI0424/VOLAR/blob/main/docs/polars.md"
     );
     // T3059: the page offers to start it.
     assert_eq!(got["needsPolars"], "test.polars");

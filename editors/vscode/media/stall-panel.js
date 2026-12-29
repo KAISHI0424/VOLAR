@@ -113,6 +113,16 @@ function heldLines(plain) {
     .filter((line) => !plain.includes(line))
     .map((line) => `${control} holding Cm at 0: ${line}`);
 }
+/** T3550: the text and, for each address of a page in it, a link that opens it. */
+const linked = (text) =>
+  text.split(/(https:\/\/[^\s)]*[^\s).,;:])/).map((part, k) => {
+    if (k % 2 === 0) {
+      return part;
+    }
+    const link = document.createElement("a");
+    [link.href, link.textContent] = [part, part];
+    return link;
+  });
 const programLines = (error) =>
   (error ?? "")
     .split("\n")
@@ -227,7 +237,7 @@ function draw() {
   element("limits").hidden = !ready;
   // Above the plot, for the text's height is part of what the plot leaves.
   const plain = programLines(message?.error);
-  note.textContent = [
+  const words = [
     ...plain,
     ...heldLines(plain),
     message?.stale === true ? "The file has unsaved changes: the curve is the saved file's." : "",
@@ -235,7 +245,8 @@ function draw() {
   ]
     .filter((s) => s !== "")
     .join("\n");
-  note.hidden = note.textContent === "";
+  note.replaceChildren(...linked(words));
+  note.hidden = words === "";
   // T3059: the side file that the model misses.
   const missing = message?.needsPolars ?? "";
   element("start").hidden = missing === "";
@@ -299,6 +310,7 @@ function draw() {
     rolling: texts(".rolls-text").join("; "),
     title: heading.textContent,
     note: note.textContent,
+    links: [...note.querySelectorAll("a")].map((a) => a.href),
     start: element("polars").textContent,
     limits,
     errors,

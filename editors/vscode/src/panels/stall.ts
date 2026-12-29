@@ -96,11 +96,15 @@ export interface StallDrawn {
   /** The labels of the largest lift and of where stall starts; "" without one. */
   readonly peak: string;
   readonly onset: string;
+  /** T3551: the label of the least lift of a wing that stalls upside down. */
+  readonly least: string;
   /** T3430: the label of the angle from which a dropped wing keeps rolling. */
   readonly rolling: string;
   readonly title: string;
   /** The program's messages; "" without one. */
   readonly note: string;
+  /** T3550: the addresses in it that are links. */
+  readonly links: readonly string[];
   /** T3059: the words of the button that starts the missing side file; "" without it. */
   readonly start: string;
   readonly limits: Readonly<Record<string, string>>;
@@ -301,9 +305,11 @@ export class StallPanel extends PlotPanel {
         apart: Number(m.apart),
         peak: String(m.peak ?? ""),
         onset: String(m.onset ?? ""),
+        least: String(m.least ?? ""),
         rolling: String(m.rolling ?? ""),
         title: String(m.title ?? ""),
         note: String(m.note ?? ""),
+        links: Array.isArray(m.links) ? m.links.map(String) : [],
         start: String(m.start ?? ""),
         limits: (m.limits as Record<string, string> | undefined) ?? {},
         errors: Array.isArray(m.errors) ? m.errors.map(String) : [],

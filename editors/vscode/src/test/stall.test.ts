@@ -503,9 +503,12 @@ suite("Stall curve panel", () => {
     const uri = vscode.Uri.file(path.join(dir, "test.avl"));
     const said = next(api.stall.onDidDraw, "the words", (d) => d.note !== "");
     assert.strictEqual(await vscode.commands.executeCommand("volar.showStallCurve", uri, 1), false);
-    const { note, states, title, start } = await said;
+    const { note, states, title, start, links } = await said;
     assert.deepStrictEqual([states, title], [[], "test.avl, case 1"]);
     assert.match(note, /^The stall curve needs the airfoils' polars\. Write test\.polars beside test\.avl, /);
+    // T3550: the page that tells how, a link in the message.
+    const page = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/polars.md";
+    assert.deepStrictEqual([links, note.includes(page)], [[page], true]);
 
     // T3059: its button starts the file, once.
     assert.strictEqual(start, "New polars file");

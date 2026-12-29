@@ -472,10 +472,15 @@ pub fn session(
     })
 }
 
-/// What `volar polars` says of a configuration without a side file.
+/// The page on polar files and side files, for the messages that a first model
+/// meets (T3550).
+pub const POLARS_PAGE: &str = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/polars.md";
+
+/// What `volar polars` and `volar stall` say of a configuration without a side
+/// file, with the page that tells how to write one.
 pub fn no_side_file(avl: &Path) -> String {
     format!(
-        "{} has no side file {} beside it",
+        "{} has no side file {} beside it; how to write one: {POLARS_PAGE}",
         avl.display(),
         companion_path(avl, "polars").display()
     )

@@ -269,7 +269,8 @@ fn every_anchor_names_a_heading() {
 /// T1869: every `docs/...` page, plot or picture that a source file or a
 /// test names (in code or comments) exists, so a renamed page can't leave
 /// stale pointers (one did: second_load.rs named docs/avl-quirks.md for
-/// what docs/avl-session-state.md holds).
+/// what docs/avl-session-state.md holds). T3550: so does the heading that a
+/// `#` after it names, for the messages with a page's address.
 #[test]
 fn every_docs_path_named_in_the_code_exists() {
     let root = workspace_root();
@@ -291,6 +292,7 @@ fn every_docs_path_named_in_the_code_exists() {
     }
     rs_files(&root.join("crates"), &mut files);
     let (mut named, mut missing) = (0, Vec::new());
+    let mut headings = 0;
     for f in &files {
         let text = std::fs::read_to_string(f).unwrap_or_default();
         let mut rest = text.as_str();
@@ -311,6 +313,16 @@ fn every_docs_path_named_in_the_code_exists() {
                 continue;
             }
             named += 1;
+            let heading = tail[end..].strip_prefix('#').map(|t| {
+                let word = |c: char| !(c.is_alphanumeric() || "_-".contains(c));
+                &t[..t.find(word).unwrap_or(t.len())]
+            });
+            let heading = heading.filter(|h| !h.is_empty() && path.ends_with(".md"));
+            headings += usize::from(heading.is_some());
+            let page = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+            if let Some(h) = heading.filter(|h| !anchors(&page).iter().any(|a| a == h)) {
+                missing.push(format!("{}: {path}#{h}", f.display()));
+            }
             if !root.join(path).exists() {
                 missing.push(format!(
                     "{}: {path}",
@@ -326,8 +338,8 @@ fn every_docs_path_named_in_the_code_exists() {
         "missing docs paths:\n{}",
         missing.join("\n")
     );
-    assert!(named >= 200, "{named}");
-    eprintln!("{named} docs paths");
+    assert!(named >= 200 && headings >= 1, "{named} {headings}");
+    eprintln!("{named} docs paths, {headings} with a heading");
 }
 
 /// Whether `path` names something under `base`: the file or folder

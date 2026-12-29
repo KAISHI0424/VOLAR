@@ -315,7 +315,9 @@ fn the_empty_cells() {
     );
     assert!(err.contains(&note), "{note}{err}");
     let line = "volar stall: a dropped wing drives its roll on, but no rate where it settles was \
-                found\nvolar stall: 1 of 3 states did not solve\n";
+                found\nvolar stall: 1 of 3 states did not solve; for angles past a \
+                polar's end see https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md\
+                #past-the-end-of-the-polars\n";
     assert!(err.ends_with(line), "{err}");
     std::fs::remove_dir_all(&dir).unwrap();
 }

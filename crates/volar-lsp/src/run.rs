@@ -1030,8 +1030,8 @@ pub fn stall(
             format!(
                 "The stall curve needs the airfoils' polars. Write {side} beside {}, with a line \
                  \"SURFACE, SECTION, POLAR.csv\" for each section, and the polar files it names \
-                 (alpha, cl, cd and cm past the largest cl; docs/polars.md in the VOLAR \
-                 repository has both formats).",
+                 (alpha, cl, cd and cm past the largest cl). Both formats: \
+                 https://github.com/KAISHI0424/VOLAR/blob/main/docs/polars.md",
                 name(avl)
             ),
             stale,
