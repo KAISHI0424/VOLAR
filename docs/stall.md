@@ -212,6 +212,8 @@ Where no step finds one, a roll that drives itself from rate zero but settles wi
 
 Past stall a rate belongs to the angles that lead to it, as the lift does: in steps of 1 deg the wing settles at 0.31 at 25 deg, as above, and the numbers between 19 and 24 deg are others too.
 
+A sweep down past a stall upside down (`--alpha=0:-28:15`, T3424) ends its summary with that side's numbers: `the wing stalls upside down: least CL` and its angle (`CLmin` in `--json`), and the angle `from` which on `down` every row rolls (`autorotation_down_from`). It takes a polar that stalls at negative angles too, and an angle past the least lift. The column `stalled` and the angle where stall starts stay those of the largest lift.
+
 The left wing's rates are these with a minus sign, as long as the wing flies without sideslip and with its ailerons at zero. Empty cells (null with `--json`) mean that every roll dies out. With only the rate empty, the roll drives itself but no steady one was found, and a line on stderr says why.
 
 `--json` also has the damping at the rate, how far each search came and, as `faster`, every steady rate past the first one with what sets it off. In the table a push past 0.07 at 18 deg makes the wing settle at 0.09, one past 0.10 at 20 deg at 0.13 and one past 0.14 there at 0.19, and one past 0.09 at 24 deg at 0.28. With several deflections of one control, or a model with `iYsym`, the option is refused.

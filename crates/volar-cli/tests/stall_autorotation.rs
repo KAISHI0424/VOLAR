@@ -351,6 +351,90 @@ fn the_angle_from_which_every_state_rolls() {
     assert!(err.contains("keeps rolling") && !err.contains("every angle"));
 }
 
+/// T3424: a wing with the polar turned upside down has the numbers of the other
+/// one with their signs turned: its least lift, the angle it is at and the one
+/// from which on down it rolls. A sweep that ends at its least lift, or that
+/// stays above it, says nothing of it.
+#[test]
+fn a_wing_that_stalls_upside_down() {
+    let dir = scratch("upside-down", &["wing.avl", "wing.run", "wing.polars"]);
+    let csv = std::fs::read_to_string(wing().join("polar.csv")).unwrap();
+    let (head, rows) = csv.split_once('\n').unwrap();
+    let turned = |row: &str| {
+        let mut cells: Vec<String> = row.split(',').map(str::to_string).collect();
+        for cell in &mut cells[2..4] {
+            *cell = (-cell.parse::<f64>().unwrap()).to_string();
+        }
+        cells.join(",") + "\n"
+    };
+    let rows: String = rows.lines().rev().map(turned).collect();
+    std::fs::write(dir.join("polar.csv"), format!("{head}\n{rows}")).unwrap();
+
+    let sweep = |dir: &Path, alphas: &str| {
+        let alphas = format!("--alpha={alphas}");
+        json_and_lines(dir, &["wing.avl", &alphas, "--autorotation"])
+    };
+    let near = |a: &Value, b: &Value| {
+        let (a, b) = (a.as_f64().unwrap(), -b.as_f64().unwrap());
+        assert!((a - b).abs() <= 1e-12, "{a} {b}");
+    };
+    let ((up, said_up), (down, said)) = (sweep(&wing(), "0:28:15"), sweep(&dir, "0:-28:15"));
+    near(&down["CLmin"]["CL"], &up["CLmax"]["CL"]);
+    assert_eq!(down["CLmin"]["alpha"], json!(-16.0));
+    assert_eq!(up["CLmax"]["alpha"], json!(16.0));
+    assert_eq!(down["autorotation_down_from"], json!(-18.0));
+    assert_eq!(up["autorotation_from"], json!(18.0));
+    assert_eq!(down["autorotation_from"], Value::Null);
+    let points = |v: &Value| v["points"].as_array().unwrap().clone();
+    let mut rolls = 0;
+    for (down, up) in points(&down).iter().zip(&points(&up)) {
+        near(&down["CL"], &up["CL"]);
+        // What drops the right wing upside down drops the left one here.
+        let rate = |v: &Value, side: &str| v["autorotation"][side]["rate"].clone();
+        for (side, other) in [("right", "left"), ("left", "right")] {
+            assert_eq!(rate(down, side).is_null(), rate(up, other).is_null());
+            if !rate(down, side).is_null() {
+                near(&rate(down, side), &rate(up, other));
+                rolls += 1;
+            }
+        }
+    }
+    assert_eq!(rolls, 12);
+    let cl = up["CLmax"]["CL"].as_f64().unwrap();
+    let line = format!(
+        "\nvolar stall: the wing stalls upside down: least CL -{cl:.5} at alpha -16.0000 deg\n\
+         volar stall: no strip passes its polar's largest lift at the angles given\n"
+    );
+    assert!(said.contains(&line), "{line}{said}");
+    let line = ", at alpha -28.0000 deg, and at every angle given from alpha -18.0000 deg down\n";
+    assert!(said.ends_with(line), "{said}");
+    let traces = |v: &Value, said: &str| {
+        [
+            v.get("CLmin").is_some(),
+            v.get("autorotation_down_from").is_some(),
+            said.contains("upside down"),
+            said.contains("deg down"),
+        ]
+    };
+    assert_eq!(traces(&up, &said_up), [false; 4]);
+
+    // Either way round, and with both stalls in one sweep.
+    let (v, _) = sweep(&dir, "-28,-20,-16,0,8");
+    assert_eq!(traces(&v, ""), [true, true, false, false]);
+    assert_eq!(v["CLmin"]["alpha"], json!(-16.0));
+    assert_eq!(v["autorotation_down_from"], json!(-20.0));
+    // The least lift at the end, and lift that is the same all the way.
+    for alphas in ["8:-16:4", "0", "-20"] {
+        let (v, said) = sweep(&dir, alphas);
+        assert_eq!(traces(&v, &said), [false; 4], "{alphas}");
+    }
+    // Every angle rolls: `autorotation_from` tells of them all.
+    let (v, said) = sweep(&dir, "-20,-26");
+    assert_eq!(v["autorotation_from"], json!(-26.0));
+    assert_eq!(traces(&v, &said), [false; 4]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Half an airplane and a table over several deflections are refused.
 #[test]
 fn the_refusals() {

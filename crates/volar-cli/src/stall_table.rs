@@ -741,6 +741,12 @@ pub fn first_peak(states: &[(f64, Option<f64>)]) -> Option<(f64, f64)> {
     None
 }
 
+/// Whether a dropped wing settles at a steady roll, to one side or the other.
+fn settles(rolls: &Option<[AutorotationSearch; 2]>) -> bool {
+    let sides = rolls.iter().flatten();
+    sides.into_iter().any(|side| side.found.is_some())
+}
+
 /// The sections of the strips at state `k` ([`StallTable::sections_at`]).
 fn sections_of<'a>(
     sections: &'a [Option<StripSection>],
@@ -971,10 +977,6 @@ impl StallTable {
     /// were not asked for.
     #[must_use]
     pub fn rolls_from(&self) -> Option<usize> {
-        let settles = |s: &Option<[AutorotationSearch; 2]>| {
-            s.as_ref()
-                .is_some_and(|sides| sides.iter().any(|side| side.found.is_some()))
-        };
         let states = || self.spins.iter().flatten().zip(&self.sweep.points);
         let last = states()
             .filter(|(s, _)| !settles(s))
@@ -988,8 +990,25 @@ impl StallTable {
             .map(|(k, _)| k)
     }
 
-    /// The fastest steady roll of [`Self::spins`] and its angle, and
-    /// [`Self::rolls_from`], a line for stderr, `None` when not asked for or
+    /// The same going down, for a wing that stalls upside down (T3424): the
+    /// state of the largest angle of the sweep from which on down every angle
+    /// has a steady roll. `None` too where its lift is up, and where no larger
+    /// angle is without a roll, as [`Self::rolls_from`] tells of them all.
+    #[must_use]
+    pub fn rolls_down_from(&self) -> Option<usize> {
+        let states = || self.spins.iter().flatten().zip(&self.sweep.points);
+        let calm = states().filter(|(s, _)| !settles(s)).map(|(_, p)| p.alpha);
+        let first = calm.reduce(f64::min)?;
+        states()
+            .map(|(_, p)| p.alpha)
+            .enumerate()
+            .filter(|(k, a)| *a < first && self.cl[*k].is_some_and(|cl| cl < 0.0))
+            .max_by(|(j, a), (k, b)| a.total_cmp(b).then(k.cmp(j)))
+            .map(|(k, _)| k)
+    }
+
+    /// The fastest steady roll of [`Self::spins`] and its angle,
+    /// [`Self::rolls_from`] and [`Self::rolls_down_from`], a line for stderr, `None` when not asked for or
     /// no state solved.
     #[must_use]
     pub fn spin_summary(&self) -> Option<String> {
@@ -1009,12 +1028,16 @@ impl StallTable {
         }
         Some(match fastest {
             Some((rate, alpha)) => {
-                let from = self.rolls_from().map_or(String::new(), |k| {
-                    format!(
-                        ", and at every angle given from alpha {:.4} deg on",
-                        self.sweep.points[k].alpha.to_degrees()
-                    )
-                });
+                let at = |k: usize| self.sweep.points[k].alpha.to_degrees();
+                let on = self.rolls_from();
+                let on = on.map(|k| format!("from alpha {:.4} deg on", at(k)));
+                let down = self.rolls_down_from();
+                let down = down.map(|k| format!("from alpha {:.4} deg down", at(k)));
+                let ways: Vec<String> = on.into_iter().chain(down).collect();
+                let from = match ways[..] {
+                    [] => String::new(),
+                    _ => format!(", and at every angle given {}", ways.join(" and ")),
+                };
                 format!(
                     "a dropped wing keeps rolling at a p'b/2V of up to {rate:.4}, at alpha \
                      {:.4} deg{from}",
@@ -1235,6 +1258,22 @@ impl StallTable {
         Some([from].into_iter().chain(between).chain([to]).collect())
     }
 
+    /// The state of the least lift of a wing that stalls upside down (T3424):
+    /// below zero, at a smaller angle than the largest lift, and with a solved
+    /// state at an angle smaller still, where the lift is up again. `None` for
+    /// a sweep that goes no further than to its least lift.
+    #[must_use]
+    pub fn clmin(&self) -> Option<usize> {
+        let (_, top) = self.clmax?;
+        let solved = || {
+            let states = self.cl.iter().zip(&self.sweep.points).enumerate();
+            states.filter_map(|(k, (cl, p))| Some((k, (*cl)?, p.alpha)))
+        };
+        let (k, cl, at) = solved().reduce(|a, b| if b.1 < a.1 { b } else { a })?;
+        let past = solved().any(|(_, more, a)| a < at && more > cl);
+        (cl < 0.0 && at < top && past).then_some(k)
+    }
+
     /// Which of the angles given the largest lift is at when it is the
     /// `"least"` or the `"largest"` of them, or the `"only"` one, so that the
     /// lift may be larger beyond (T3485). `None` with a peak at the stall
@@ -1294,6 +1333,21 @@ impl StallTable {
             };
             format!("the largest CL is at the {end} angle given and may be larger {beyond}")
         }));
+        let clmin = self.clmin();
+        out.extend(clmin.map(|k| {
+            let held = (self.trimmed.as_ref()).and_then(|t| {
+                Some(format!(
+                    ", held by {} {:.4} deg",
+                    t.control, t.deflections[k]?
+                ))
+            });
+            format!(
+                "the wing stalls upside down: least CL {:.5} at alpha {:.4} deg{}",
+                self.cl[k].unwrap_or(f64::NAN),
+                self.sweep.points[k].alpha.to_degrees(),
+                held.unwrap_or_default()
+            )
+        }));
         out.push(match (&self.onset, self.sweep.onset) {
             (Ok(Some(o)), _) => {
                 let (alpha, strip) = (o.alpha.to_degrees(), self.strip(mesh, o.strip));
@@ -1311,6 +1365,9 @@ impl StallTable {
                 self.strip(mesh, i)
             ),
             _ if self.clmax.is_none() => return out,
+            _ if clmin.is_some() => {
+                "no strip passes its polar's largest lift at the angles given".to_string()
+            }
             _ => "no strip stalls at the angles given".to_string(),
         });
         out.extend(self.stops_line());
@@ -1458,6 +1515,9 @@ impl StallTable {
         if let Some((cl, a)) = self.first_peak {
             v["first_peak"] = json!({"CL": number(cl), "alpha": number(a.to_degrees())});
         }
+        if let Some(k) = self.clmin() {
+            v["CLmin"] = json!({"CL": self.cl[k].map(number), "alpha": number(alphas[k])});
+        }
         if let Some(((first, last, next), why)) = self.held_until() {
             let of = |k: usize| number(alphas[k]);
             v["held"] =
@@ -1490,6 +1550,9 @@ impl StallTable {
         }
         if self.spins.is_some() {
             v["autorotation_from"] = json!(self.rolls_from().map(|k| number(alphas[k])));
+            if let Some(k) = self.rolls_down_from() {
+                v["autorotation_down_from"] = number(alphas[k]);
+            }
         }
         v
     }

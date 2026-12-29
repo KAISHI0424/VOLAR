@@ -74,6 +74,9 @@
     "refined": {
       "$ref": "#/$defs/refined"
     },
+    "CLmin": {
+      "$ref": "#/$defs/CLmin"
+    },
     "CLmax_at_end": {
       "$ref": "#/$defs/CLmax_at_end"
     },
@@ -159,6 +162,10 @@
     "cm_zero": {
       "description": "Only with --cm-zero (T3448): the control that holds the pitching moment at zero at every angle; its deflections are the points' trim",
       "type": "string"
+    },
+    "autorotation_down_from": {
+      "description": "Only with --autorotation, for a wing that stalls upside down (T3424): the largest angle given from which on down a dropped wing settles at a steady roll at every angle given; not where the lift is up there, nor where every angle given has such a roll",
+      "$ref": "#/$defs/number"
     },
     "autorotation_from": {
       "description": "Only with --autorotation (T3417): the least angle given from which on a dropped wing settles at a steady roll at every angle given, to one side or the other; null when the largest angle given has no such roll",
@@ -687,6 +694,23 @@
       ],
       "additionalProperties": false
     },
+    "CLmin": {
+      "description": "Only for a wing that stalls upside down (T3424): the least CL and its angle, where it is below zero, at a smaller angle than CLmax and with more lift at an angle given that is smaller still",
+      "type": "object",
+      "properties": {
+        "CL": {
+          "$ref": "#/$defs/number"
+        },
+        "alpha": {
+          "$ref": "#/$defs/number"
+        }
+      },
+      "required": [
+        "CL",
+        "alpha"
+      ],
+      "additionalProperties": false
+    },
     "CLmax_at_end": {
       "description": "Only where the largest CL is at the least or the largest of the angles given, or at the only one, and may be larger beyond (T3485); not with a first_peak",
       "enum": [
@@ -826,6 +850,9 @@
         "refined": {
           "$ref": "#/$defs/refined"
         },
+        "CLmin": {
+          "$ref": "#/$defs/CLmin"
+        },
         "CLmax_at_end": {
           "$ref": "#/$defs/CLmax_at_end"
         },
@@ -898,6 +925,9 @@
         },
         "refined": {
           "$ref": "#/$defs/refined"
+        },
+        "CLmin": {
+          "$ref": "#/$defs/CLmin"
         },
         "CLmax_at_end": {
           "$ref": "#/$defs/CLmax_at_end"

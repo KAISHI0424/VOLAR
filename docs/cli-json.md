@@ -1016,6 +1016,7 @@ shortened (`...`):
 | `near_critical_strips` | array | Only with `--karman-tsien` (T2734): the strips within 0.05 below their Korn critical Mach number at the largest `CL` |
 | `points` | array | One object per `--alpha` angle, in the order given |
 | `CLmax` | object or null | The largest `CL` of the solved states and its `alpha`; null when none solved |
+| `CLmin` | object | Only for a wing that stalls upside down (T3424): the least `CL`, below zero, and its `alpha`, where the lift is up again at an angle smaller still |
 | `onset` | object or null | Where stall starts: `alpha`, the smallest angle found with a stalled strip; `below`, the largest found with none, 0.01 degrees away or less (null when the first solved state is stalled already); `at`, the strip furthest past its polar's largest lift there (`strip` from 1, its `surface`, and `y` of its leading edge); and `message`, null, or why no state nearer than the sweep's own solves (`alpha` is then the sweep's first stalled angle, and `below` null). Null when no strip is stalled at any angle |
 
 Each point holds `alpha`, `CL` (the airplane's from the decambered strips, on
@@ -1046,7 +1047,9 @@ reason in `message` and null for the others but `alpha` and `CL_lattice`; the
 exit code is then 1, with the object still written. Beside `points`,
 `--autorotation` also gives `autorotation_from` (T3417), the least angle from
 which on a dropped wing settles at a steady roll at every angle given, to one
-side or the other; null when the largest angle has no such roll.
+side or the other; null when the largest angle has no such roll. For a wing
+that stalls upside down `autorotation_down_from` (T3424) is the largest angle
+from which on down it does.
 
 With several deflections of one control (`--control flap=0:20:5`, T3049) the
 object has no `points`, `CLmax` and `onset` of its own but two other keys:
