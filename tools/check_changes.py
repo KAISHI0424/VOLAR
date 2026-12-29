@@ -117,7 +117,9 @@ def main(args):
     # Its tests need no compiler of its own; build scripts ask for one.
     cc = "CC_x86_64_unknown_linux_musl"
     env = {cc: os.environ.get(cc) or shutil.which("musl-gcc") or "gcc"}
-    roots = {"VOLAR_CRLF_ROOT": ROOT, "VOLAR_SNAPSHOTS_ROOT": ROOT}
+    # Only for a test of this script: the tests of the two others name their own.
+    other = "VOLAR_CHECK_ROOT" in os.environ
+    roots = {"VOLAR_CRLF_ROOT": ROOT, "VOLAR_SNAPSHOTS_ROOT": ROOT} if other else {}
     parts = []
     if own:
         cargo = ["cargo", "test", "--release", "--no-fail-fast", f"--target={MUSL}"]
