@@ -6024,6 +6024,85 @@ def test_whole_angles_with_polars_equal_the_cli(tmp_path):
         assert [str(w.message) for w in caught if str(w.message).endswith(turned)] == [want]
 
 
+def test_solve_decamber_equals_the_cli(tmp_path):
+    """T3640: `decamber=True` gives `volar solve --decamber --json`'s case, bit
+    for bit, with its warnings: before stall and past it, with a flap table,
+    a strip without a polar, and the controls turned by their whole angles."""
+    rows = (ROOT / "tests/data/polars/stall.csv").read_text().splitlines()
+    stall_folder(tmp_path)
+
+    def down(line):
+        cells = line.split(",")
+        k = rows[0].split(",").index("cl")
+        cells[k] = repr(float(cells[k]) + 0.4)
+        return ",".join(cells)
+
+    (tmp_path / "down.csv").write_text("\n".join([rows[0], *map(down, rows[1:])]) + "\n")
+    for f in ["b737.avl", "b737.run", "b737.mass", "a1.dat"]:
+        (tmp_path / f).write_bytes((RUNS / f).read_bytes())
+    lines = "".join(f"Wing, {k}, stall.csv\n" for k in range(1, 8))
+    (tmp_path / "b737.polars").write_text(lines)
+    plain = (tmp_path / "stall.polars").read_text()
+    (tmp_path / "plain.polars").write_text(plain)
+    (tmp_path / "flap.polars").write_text(plain + "flap flap, 0 = stall.csv; 20 = down.csv\n")
+    stalled = {}
+    for sample, side, alpha, controls, whole in [
+        ("test", "plain", 4.0, {"elevator": 0.0}, False),
+        ("test", "plain", 15.0, {"elevator": 0.0}, True),
+        ("test", "flap", 12.0, {"elevator": -3.0, "flap": 10.0}, True),
+        ("b737", "b737", 5.0, {"elevator": 0.0}, False),
+    ]:
+        path, polars = tmp_path / f"{sample}.avl", tmp_path / f"{side}.polars"
+        flags = [f"--control={k}={v}" for k, v in controls.items()]
+        flags += [f"--alpha={alpha}", f"--polars={polars}", "--decamber", *["--whole-angles"] * whole]
+        run = subprocess.run([VOLAR, "solve", str(path), "--json", *flags], capture_output=True, text=True)
+        assert run.returncode == 0, run.stderr
+        out = json.loads(run.stdout)
+        args = {"alpha": alpha, "controls": controls, "polars": polars}
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            got = volar.solve(path, **args, decamber=True, whole_angles=whole)
+        assert got == {**out["cases"][0], "swept": out["swept"]}, (sample, side)
+        assert ("whole_angles_decambered" in got) == whole
+        for key, what, option in [
+            ("decambered", "decamber", "--decamber"),
+            ("whole_angles_decambered", "whole_angles, decamber", "--whole-angles --decamber"),
+        ]:
+            said = [str(w.message) for w in caught if f": {what}: " in str(w.message)]
+            state = got.get(key, {"stalled": [], "warning": None})
+            assert (state["warning"] is None) == (state["stalled"] == [])
+            assert [x.partition(f": {what}: ")[2] for x in said] == [state["warning"]] * bool(state["stalled"])
+            program = [x for x in run.stderr.splitlines() if f": {option}: " in x]
+            assert [x.partition(f": {option}: ")[2] for x in program] == [state["warning"]] * bool(state["stalled"])
+            stalled[side, key] = len(state["stalled"])
+        bare = {s["margin"] is None for s in got["decambered"]["strips"]}
+        assert True in bare and False in bare
+        # The rest of the dict is that without `decamber`.
+        if side != "flap":
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                without = volar.solve(path, **args, whole_angles=whole)
+            assert without == {k: v for k, v in got.items() if not k.endswith("decambered")}
+    assert stalled["plain", "decambered"] > 5 and stalled["b737", "decambered"] == 0
+    assert stalled["flap", "whole_angles_decambered"] > 0
+    dicts = _stub_dicts()
+    schema = json.loads((ROOT / "docs/schema/solve.schema.json").read_text())["$defs"]["decambered"]
+    assert dicts["_Decambered"][0] == set(schema["required"])
+    assert dicts["_DecamberedStrip"][0] == set(schema["properties"]["strips"]["items"]["required"])
+
+    side = tmp_path / "plain.polars"
+    with pytest.raises(ValueError, match="^decamber needs polars$"):
+        volar.solve(tmp_path / "test.avl", decamber=True)
+    for option in ["trailing_legs", "body_velocity"]:
+        with pytest.raises(ValueError, match="^decamber can't go with trailing_legs or body_velocity$"):
+            volar.solve(tmp_path / "test.avl", polars=side, decamber=True, **{option: True})
+    (tmp_path / "stall.csv").write_text("\n".join(rows[: len(rows) // 2]) + "\n")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(ValueError, match="^run case 1: decamber: "):
+            volar.solve(tmp_path / "test.avl", alpha=15, polars=side, decamber=True)
+
+
 def test_solve_convergence_equals_the_cli():
     """`convergence=True` gives `volar solve --convergence --json`'s case,
     bit for bit; without it the dict has no such key."""

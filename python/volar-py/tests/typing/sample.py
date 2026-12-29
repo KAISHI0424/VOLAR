@@ -64,6 +64,9 @@ def main(folder: pathlib.Path) -> None:
     print(volar.strip_polars("test.avl", 2.0, critical_mach=True, kappa=0.95)["mcr"])
     print(volar.strip_polars("test.avl", 2.0, critical_mach=True, wave_drag=0.95)["cdw"])
     print(volar.solve("test.avl", polars="test.polars", wave_drag=0.9)["cdw"] * 1e4)
+    stalling = volar.solve("test.avl", polars="test.polars", decamber=True, whole_angles=True)
+    margins = [s["margin"] for s in stalling["decambered"]["strips"] if s["margin"] is not None]
+    print(min(margins) > 0.5, stalling["whole_angles_decambered"]["stalled"][0] + 1)
     print(volar.loads("test.avl", polars="test.polars", wave_drag=0.9)["cdw"])
     print(volar.modes("test.avl", polars="test.polars", wave_drag=0.9)["wave_drag"])
     kt_trim = prepared.trim(polars="test.polars", karman_tsien=True, kappa=0.95)

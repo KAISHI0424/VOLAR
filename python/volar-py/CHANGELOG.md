@@ -45,6 +45,9 @@ New options:
   AVL's OPER menu, in `Model.prepare`, in the functions of the line above and
   in `volar.modes`, `volar.response`, `volar.frequency_response`,
   `volar.frequency_summary`, `volar.loop_margins` and `volar.locus`.
+- `volar.solve`: `decamber=True` with `polars=` gives the stalled strips and the
+  margin of the others (`decambered`), with `whole_angles=True` also for the
+  controls turned that way (`whole_angles_decambered`).
 - `volar.solve`: `whole_angles=True` compares with controls turned by their
   whole angles, `whole_angle_trim=True` trims with them (both with `polars=`
   too), and

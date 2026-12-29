@@ -4912,6 +4912,8 @@ struct SideArgs {
     extended: bool,
     /// Their `refine` in a table over deflections or places (T3488).
     refined: bool,
+    /// `solve`'s `decamber` (T3640), which reads the side file's flap tables.
+    decamber: bool,
 }
 
 impl SideArgs {
@@ -4944,6 +4946,7 @@ impl SideArgs {
             wave_drag,
             extended: false,
             refined: false,
+            decamber: false,
         })
     }
 
@@ -4965,7 +4968,15 @@ impl SideArgs {
     /// The side file's section polars for the configuration `m`, with these
     /// corrections; the file must be given.
     fn read(&self, m: &Loaded, side: &std::path::Path) -> PyResult<Polars> {
-        let mut polars = read_side(m, side)?;
+        let mut polars = if self.decamber {
+            side_opens(side)?;
+            on_mesh(
+                m,
+                read_polars_with_flaps(side, &m.case.avl, &m.case.avl_path),
+            )?
+        } else {
+            read_side(m, side)?
+        };
         polars.span.karman_tsien = self.karman_tsien;
         if let Some(kappa) = self.wave_drag {
             polars.span.wave_drag = Some(lock_wave_drag(m, kappa)?);
@@ -5109,6 +5120,45 @@ impl SolvedRun {
                 warn(py, format!("run case {case} of {name}: {note}"))
             }
         }
+    }
+
+    // T3640.
+    /// `decamber`: the solved state with its strips decambered onto the side
+    /// file's polars, as `volar solve --decamber --json` gives it, or with
+    /// the controls turned by their `whole` angles (`--whole-angles` too).
+    /// Past stall a UserWarning says which branch it follows.
+    fn decambered(
+        &self,
+        py: Python<'_>,
+        m: &Loaded,
+        case: usize,
+        whole: bool,
+    ) -> PyResult<serde_json::Value> {
+        use volar_cli::decambered::{decambered_state, decambered_whole_angles};
+        let side = self.side.as_ref().expect("decamber needs polars");
+        let (point, deldes) = (&self.solved.point, self.setup.deldes());
+        let what = if whole {
+            "whole_angles, decamber"
+        } else {
+            "decamber"
+        };
+        let state = py.detach(|| {
+            let model = (&m.case.avl, &m.mesh);
+            let polars = (&side.polars.span, &side.polars.flaps[..]);
+            if whole {
+                decambered_whole_angles(model, polars, &side.reynolds, point, &deldes)
+            } else {
+                let twisted = RustPrepared::clone(&self.setup.prepared).twisted(&deldes);
+                decambered_state(&twisted, model, polars, &side.reynolds, point)
+            }
+        });
+        let state =
+            state.map_err(|e| PyValueError::new_err(format!("run case {case}: {what}: {e}")))?;
+        if let Some(w) = &state.warning {
+            let name = m.case.avl_path.display();
+            warn(py, format!("run case {case} of {name}: {what}: {w}"))?;
+        }
+        Ok(state.json())
     }
 }
 
@@ -5656,6 +5706,15 @@ impl ElementsArg {
 /// technology factor to each strip's profile drag (`--wave-drag`), and to
 /// the case's dict `wave_drag`, the factor, and `cdw`, the wave drag's share
 /// of `CD`; critical Mach numbers use the factor too, in place of `kappa`.
+/// `decamber=True` with `polars` bends each strip's lift onto its section
+/// polar, past its peak too, and adds `decambered`, as `volar solve
+/// --decamber` does: `CL` and `CDvis`, the airplane's from the strips, the
+/// `stalled` strips (from 1), the `warning` past stall (or None; a
+/// UserWarning too) and `strips`, a dict each of `strip`, `cl`, `cd` and in
+/// degrees `decambering`, `alpha_eff` (the angle the section sees),
+/// `alpha_stall` and the `margin` left (None without a polar). With
+/// `whole_angles=True` too, `whole_angles_decambered` has the same for that
+/// solve.
 /// `convergence=True` solves each case once more with twice the vortices
 /// along the chord and the span and adds `convergence`, as `volar solve
 /// --convergence` does: for `CL` and `CDind` the value on the file's `mesh`,
@@ -5677,7 +5736,7 @@ impl ElementsArg {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, convergence = false, whole_angles = false, whole_angle_trim = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, decamber = false, convergence = false, whole_angles = false, whole_angle_trim = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn solve<'py>(
     py: Python<'py>,
@@ -5700,6 +5759,7 @@ fn solve<'py>(
     kappa: Option<f64>,
     karman_tsien: bool,
     wave_drag: Option<f64>,
+    decamber: bool,
     convergence: bool,
     whole_angles: bool,
     whole_angle_trim: bool,
@@ -5716,13 +5776,22 @@ fn solve<'py>(
             "convergence can't go with trailing_legs, profile_drag=False or body_velocity",
         ));
     }
+    if decamber && polars.is_none() {
+        return Err(PyValueError::new_err("decamber needs polars"));
+    }
+    if decamber && (trailing_legs || body_velocity) {
+        return Err(PyValueError::new_err(
+            "decamber can't go with trailing_legs or body_velocity",
+        ));
+    }
     let dir = path.parent().unwrap_or(std::path::Path::new("")).to_owned();
-    let side = SideArgs::new(
+    let mut side = SideArgs::new(
         polars,
         karman_tsien,
         (kappa, wave_drag),
         Some(critical_mach),
     )?;
+    side.decamber = decamber;
     let kappa = side.kappa;
     let elements = elements.wanted()?;
     let overrides = Overrides::new(alpha, beta, mach, controls)
@@ -5761,6 +5830,9 @@ fn solve<'py>(
             add_strips_json(&mut value, &rows);
             add_lists_json(&mut value, &rows, r.solved.point.mach);
             value["kappa"] = kappa.into();
+        }
+        if decamber {
+            value["decambered"] = r.decambered(py, m, case, false)?;
         }
         if convergence {
             let (point, solution) = (&r.solved.point, &r.solved.solution);
@@ -5806,6 +5878,9 @@ fn solve<'py>(
                 .map_err(|e| solve_err(&e))?;
             r.warn_turned(py, m, case, (point, &whole))?;
             value["whole_angles"] = totals_json(&m.case.avl, point, &whole);
+            if decamber {
+                value["whole_angles_decambered"] = r.decambered(py, m, case, true)?;
+            }
         }
         if whole_angle_trim {
             let (point, deldes) = (&r.solved.point, r.setup.deldes());

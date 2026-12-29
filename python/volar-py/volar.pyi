@@ -277,6 +277,27 @@ class _Convergence(TypedDict):
 class _ConvergenceKey(TypedDict, total=False):
     convergence: _Convergence
 
+class _DecamberedStrip(TypedDict):
+    strip: int
+    cl: float
+    cd: Optional[float]
+    decambering: Optional[float]
+    alpha_eff: Optional[float]
+    alpha_stall: Optional[float]
+    margin: Optional[float]
+
+class _Decambered(TypedDict):
+    CL: float
+    CDvis: float
+    stalled: list[int]
+    warning: Optional[str]
+    strips: list[_DecamberedStrip]
+
+# Only with `decamber=True` (T3640), the second with `whole_angles=True` too.
+class _DecamberedKeys(TypedDict, total=False):
+    decambered: _Decambered
+    whole_angles_decambered: _Decambered
+
 # Only with `whole_angles=True` (T3234): the keys of `totals`.
 class _WholeAnglesKey(TypedDict, total=False):
     whole_angles: dict[str, Optional[float]]
@@ -401,7 +422,16 @@ class _ComparedTables(TypedDict):
     only_first: list[str]
     only_second: list[str]
 
-class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _WholeAnglesKey, _WholeAngleTrimKey, _BodiesKey, _DownwashKey):
+class _Solved(
+    _PolarKeys,
+    _CriticalKeys,
+    _ConvergenceKey,
+    _DecamberedKeys,
+    _WholeAnglesKey,
+    _WholeAngleTrimKey,
+    _BodiesKey,
+    _DownwashKey,
+):
     case: int
     title: str
     configuration: str
@@ -1584,6 +1614,7 @@ def solve(
     critical_mach: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    decamber: bool = False,
     convergence: bool = False,
     whole_angles: bool = False,
     whole_angle_trim: bool = False,
@@ -1613,6 +1644,7 @@ def solve(
     critical_mach: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    decamber: bool = False,
     convergence: bool = False,
     whole_angles: bool = False,
     whole_angle_trim: bool = False,
