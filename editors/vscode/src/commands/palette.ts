@@ -9,7 +9,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { Model, RunCases } from "../tree/model";
-import { caseApart, titleApart, type Node } from "../tree/nodes";
+import { cantTrim, caseApart, titleApart, type Node } from "../tree/nodes";
 import {
   COMMANDS,
   MESSAGES,
@@ -698,7 +698,7 @@ export function registerCommands(
               cases.map((c) => ({
                 label: `Case ${c.number}`,
                 description: titleApart(c.title, caseApart(c)),
-                detail: c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`,
+                detail: cantTrim(c) ?? (c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`),
                 n: c.number,
               })),
               { placeHolder: "Run case" },
@@ -1037,7 +1037,7 @@ export function registerCommands(
           cases.map((c) => ({
             label: `Case ${c.number}`,
             description: titleApart(c.title, caseApart(c)),
-            detail: constraintSummary(c),
+            detail: cantTrim(c) ?? constraintSummary(c),
             n: c.number,
             avl: undefined as vscode.Uri | undefined,
           }));

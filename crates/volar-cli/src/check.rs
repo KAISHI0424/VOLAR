@@ -1253,6 +1253,27 @@ struct RunFile {
     left_out: Vec<volar_io::run::read::LeftOut>,
 }
 
+/// The warnings of a `.run` file, each with its line, in the order of those
+/// lines: AVL's own and the ones on lines it skips or cuts
+/// ([`volar_io::run::read::RunWarning`]), and each run case that no command
+/// can trim ([`volar_geom::input::IllPosedCase`], T3566).
+pub fn run_warnings(
+    file: &AvlFile,
+    bytes: &[u8],
+    report: &volar_io::run::read::RunGetReport,
+    tables: &volar_io::run::read::RunTables,
+) -> Vec<(usize, String)> {
+    let ill_posed = volar_geom::input::IllPosedCase::all(file, bytes, report, tables);
+    let mut warnings: Vec<_> = report
+        .warnings
+        .iter()
+        .map(|w| (w.line, w.message()))
+        .chain(ill_posed.iter().map(|c| (c.line, c.message())))
+        .collect();
+    warnings.sort_by_key(|(line, _)| *line);
+    warnings
+}
+
 impl RunFile {
     /// The one beside `path`, whose model is `file`; `None` when it can't
     /// be read or `path` is the standard input.
@@ -1266,19 +1287,8 @@ impl RunFile {
         let mut tables = volar_io::run::read::RunTables::zeroed(controls.len());
         let names = volar_io::run::names::RunNames::new(&controls);
         let report = volar_io::run::read::read_run_bytes(&bytes, &names, &mut tables);
-        let mut warnings: Vec<_> = report
-            .warnings
-            .iter()
-            .map(|w| (w.line, w.message()))
-            .chain(
-                volar_geom::input::IllPosedCase::all(file, &bytes, &report, &tables)
-                    .iter()
-                    .map(|c| (c.line, c.message())),
-            )
-            .collect();
-        warnings.sort_by_key(|(line, _)| *line);
         Some(Self {
-            warnings,
+            warnings: run_warnings(file, &bytes, &report, &tables),
             name: run.display().to_string(),
             cases: if report.error.is_none() {
                 tables.nrun

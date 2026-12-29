@@ -254,7 +254,8 @@ fn run_lines_equal_runcases_report() {
         // constraint; test data for the reader alone, no samples.
         let untrimmed: &[usize] = match stem {
             "odd" => &[3, 17],
-            "r08_utf8_wide_prefix" => &[3],
+            // Its case 1 has no header: the first one left out is case 2's.
+            "r08_utf8_wide_prefix" => &[3, 3],
             "r06_latin1_two_cases" => &[1, 5],
             "r01_latin1_short"
             | "r02_latin1_long"
@@ -273,14 +274,13 @@ fn run_lines_equal_runcases_report() {
             .map(|l| l.split(':').nth(1).unwrap().parse().unwrap())
             .collect();
         assert_eq!(headers, untrimmed, "{}", avl.display());
-        let all: String = lines().filter(|l| !note(l)).collect();
-        let got: String = lines().filter(|l| !note(l) && !trims(l)).collect();
+        let got: String = lines().filter(|l| !note(l)).collect();
         let rc = volar(dir, &["runcases", &run, "--avl", name], None);
         let rc_err = text(&rc.stderr);
         let want = match rc.status.code() {
             Some(0) => {
                 let n = text(&rc.stdout).matches(" Run case ").count();
-                let warns = rc_err.matches(": warning: ").count() + untrimmed.len();
+                let warns = rc_err.matches(": warning: ").count();
                 let lines: String = rc_err
                     .split_inclusive('\n')
                     .filter(|l| l.contains(": warning: "))
@@ -298,7 +298,7 @@ fn run_lines_equal_runcases_report() {
         };
         assert_eq!(got, want, "{}", avl.display());
         let crashed = want.contains("Fortran runtime error");
-        assert_eq!(json_lines(dir, name, i32::from(crashed)), all + &notes);
+        assert_eq!(json_lines(dir, name, i32::from(crashed)), got + &notes);
         assert_eq!(
             check.status.code(),
             Some(i32::from(crashed)),
@@ -382,6 +382,22 @@ fn a_case_that_nothing_can_trim_has_a_warning() {
         "{got}"
     );
     assert_eq!(json_lines(&dir, "vanilla.avl", 0), said(&want));
+    // T3571: `volar runcases` warns of the same, on stderr and in its JSON.
+    let out = volar(&dir, &["runcases", "vanilla.run"], None);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        text(&out.stderr) + "vanilla.run: 5 run cases, 4 warnings\n",
+        said(&want)
+    );
+    assert_eq!(text(&out.stdout).matches(" Run case ").count(), 5);
+    let out = volar(&dir, &["runcases", "vanilla.run", "--json"], None);
+    assert_eq!((out.status.code(), text(&out.stderr)), (Some(0), "".into()));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let listed: Vec<serde_json::Value> = want
+        .iter()
+        .map(|(line, message)| serde_json::json!({"line": line, "message": message}))
+        .collect();
+    assert_eq!(v["warnings"], serde_json::Value::Array(listed));
     for case in 1..=5 {
         let solved = volar(
             &dir,
@@ -395,6 +411,27 @@ fn a_case_that_nothing_can_trim_has_a_warning() {
             text(&solved.stderr)
         );
     }
+
+    // Cases that the headers jump over: 6 and 7 here.
+    std::fs::write(
+        dir.join("vanilla.run"),
+        lines.join("\n") + "\n Run case  8:  far\n flap         ->  flap        =   1.00000\n",
+    )
+    .unwrap();
+    let out = text(&volar(&dir, &["runcases", "vanilla.run"], None).stderr);
+    let far: Vec<&str> = out.lines().skip(want.len()).collect();
+    let row = lines.len() + 1;
+    assert_eq!(far.len(), 3, "{out}");
+    for (case, l) in (6..=7).zip(&far) {
+        let why = "can't be trimmed: the file has no header for it";
+        assert_eq!(
+            *l,
+            format!("vanilla.run:{row}: warning: run case {case} {why}")
+        );
+    }
+    assert!(far[2].contains(&format!(
+        ":{row}: warning: run case 8 can't be trimmed: add `alpha -> "
+    )));
 
     // A case with a second header goes on where it was: its first one has
     // the warning, and the line it lacked may come there.

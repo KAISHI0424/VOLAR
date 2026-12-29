@@ -1166,7 +1166,8 @@ pub fn held_twice(file: &AvlFile, icon: &[usize]) -> Option<String> {
 /// A run case of a `.run` file that no command can trim (T3566).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IllPosedCase {
-    /// The line of the case's (first) header, from 1.
+    /// The line of the case's (first) header, from 1; for a case without one
+    /// (the file jumps from case 1 to case 3), of the first header past it.
     pub line: usize,
     /// The run case, from 1.
     pub case: usize,
@@ -1241,6 +1242,15 @@ impl IllPosedCase {
             }
             out.push(Self { line, case, reason });
         }
+        // AVL's NRUN is the largest number read: those it jumps over are all zeros.
+        for case in 1..tables.nrun {
+            let next = headers.iter().find(|(c, _)| *c > case);
+            if let Some(&(_, line)) = next.filter(|_| headers.iter().all(|(c, _)| *c != case)) {
+                let reason = "the file has no header for it".to_string();
+                out.push(Self { line, case, reason });
+            }
+        }
+        out.sort_by_key(|c| (c.line, c.case));
         out
     }
 }

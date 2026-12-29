@@ -103,6 +103,8 @@ export interface RunCase {
   };
   /** T3316: the x of its center of gravity (`X_cg =`), in the .avl file's lengths. */
   readonly xCg?: number;
+  /** T3571: why no command can trim the case, where none can. */
+  readonly cantTrim?: string;
 }
 
 /** The `volar/runCases` answer (T119, docs/vscode-model.md). */

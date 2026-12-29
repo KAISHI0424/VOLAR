@@ -3433,7 +3433,7 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
     let controls = file.control_name_bytes();
     let mut tables = RunTables::zeroed(controls.len());
     let report = read_run_bytes(&run_bytes, &RunNames::new(&controls), &mut tables);
-    match report.error {
+    match &report.error {
         Some(RunGetError::AvlCrash { line }) => {
             return answer(
                 run_name.clone().into(),
@@ -3488,6 +3488,8 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
         let ic = tables.icon[ir][k];
         (ic, (ic > 0).then(|| tables.conval[ir][ic - 1]))
     };
+    // T3571: why no command can trim a case, where none can.
+    let ill_posed = volar_geom::input::IllPosedCase::all(&file, &run_bytes, &report, &tables);
     // The same constraint and value (a NaN is the same as a NaN).
     let same = |a: (usize, Option<f64>), b: (usize, Option<f64>)| {
         let nan = |v: Option<f64>| v.is_some_and(f64::is_nan);
@@ -3534,10 +3536,14 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
             let level = json!({"CL": p[Parameter::Cl as usize], "velocity": p[Parameter::Velocity as usize],
                                "velocityUnit": Parameter::Velocity.unit(&units),
                                "lengthUnit": units.length, "timeUnit": time});
-            json!({"number": ir + 1, "title": title(ir), "trim": trim, "constraints": constraints,
+            let mut case = json!({"number": ir + 1, "title": title(ir), "trim": trim, "constraints": constraints,
                    "apart": apart, "level": level,
                    // T3316: the center of gravity's x, for Trim's question.
-                   "xCg": p[Parameter::XCg as usize]})
+                   "xCg": p[Parameter::XCg as usize]});
+            if let Some(c) = ill_posed.iter().find(|c| c.case == ir + 1) {
+                case["cantTrim"] = c.reason.clone().into();
+            }
+            case
         })
         .collect();
     answer(run_name.into(), cases, None)

@@ -289,7 +289,7 @@ For `b737.run`, shortened (`...`) to its first variable and parameter:
 | `avl` | string | The `.avl` file whose controls the cases name: `--avl`, or `<name>.avl` |
 | `status` | `"read"` | AVL reads the file to its end |
 | `latin1` | bool | The `.run` file is not UTF-8 and was read as Latin-1 |
-| `warnings` | array | One `{"line": n, "message": text}` per line AVL skips or reads only in part (the text output's `file:n: warning: text` lines) |
+| `warnings` | array | One `{"line": n, "message": text}` per line AVL skips or reads only in part and, at its header, per run case that no command can trim, and why (T3571) (the text output's `file:n: warning: text` lines) |
 | `cases` | array | Run cases 1 to `NRUN`, in order, below |
 
 Each case is `{"number", "title", "variables", "parameters", "trim"}`:

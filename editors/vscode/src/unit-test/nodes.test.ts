@@ -12,6 +12,7 @@ import {
   buildNodes,
   flatTooltip,
   caseApart,
+  cantTrim,
   caseDescription,
   caseTooltip,
   titleApart,
@@ -449,6 +450,41 @@ test("run case descriptions", () => {
   assert.strictEqual(titleApart("Cruise", ""), "Cruise");
   // Without constraints (an older server): the variables alone.
   assert.strictEqual(caseDescription({ number: 1, title: "", trim: ["alpha", "elevator"] }), "trims alpha, elevator");
+});
+
+// T3571: a case that no command can trim says why, wherever the cases are listed.
+test("a run case that can't be trimmed", () => {
+  const rc = loadRunCases("bd");
+  const why = "`elevator` and `rudder` both hold `Cm pitchmom`";
+  const [first, ...others] = rc.cases;
+  const node = runCasesNode({ ...rc, cases: [{ ...first, cantTrim: why }, ...others] });
+  assert.deepStrictEqual(
+    node.children.slice(0, 2).map((n) => [n.description, n.icon]),
+    [
+      [`can't be trimmed: ${why}`, "warning"],
+      ["trims alpha (CL 0.7), beta, elevator, rudder", "debug-alt"],
+    ],
+  );
+  const lines = (n: Node) => (n.tooltip ?? "").split("\n");
+  assert.deepStrictEqual(lines(node.children[0]).slice(0, 3), [
+    "Run case 1",
+    `can't be trimmed: ${why}`,
+    "alpha → CL 0.7",
+  ]);
+  assert.ok(!lines(node.children[1]).some((l) => l.includes("can't")));
+  // What tells it from the others stays in front; a failed run's icon wins.
+  const c = {
+    number: 1,
+    title: "",
+    trim: [],
+    apart: [{ variable: "beta", constraint: "beta", value: 5 }],
+    cantTrim: why,
+  };
+  assert.strictEqual(caseDescription(c), `beta 5, can't be trimmed: ${why}`);
+  const failed = new Map([[1, failedRun("run case 1: no")]]);
+  assert.strictEqual(runCasesNode({ ...rc, cases: [c] }, failed).children[0].icon, "error");
+  assert.strictEqual(cantTrim(c), `can't be trimmed: ${why}`);
+  assert.strictEqual(cantTrim(first), undefined);
 });
 
 // T1679: Trim to This CL starts from the case's own CL target.
