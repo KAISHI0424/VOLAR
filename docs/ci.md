@@ -79,3 +79,22 @@ files back. `tools/crlf_tests.py --run PROGRAM ARGUMENTS...` (T3544) does it
 around any other program, such as the Python package's tests, and
 `tools/vscode_tests.py --crlf` (T3543) for the extension's tests in a real VS
 Code.
+
+## Jobs that ended on the network
+
+Of the last 1000 finished workflow runs on December 29, 2026 (back to December
+12), 78 jobs failed, first tries of a re-run included. Their logs were searched
+for time-outs, lost connections, names that could not be looked up and refused
+downloads (T3546). Two ended so:
+
+| Job | Step | Why |
+|-----|------|-----|
+| [extension (linux-x64)](https://github.com/KAISHI0424/VOLAR/actions/runs/52418295412/job/162147431876), December 29 | the extension's tests | `AggregateError [ETIMEDOUT]` while the test program looked up VS Code's version. The download is a step of its own with five tries now (T3545) |
+| [wheel (macos-latest)](https://github.com/KAISHI0424/VOLAR/actions/runs/52271889736/job/161650670204), December 28 | `actions/upload-artifact` | `ENOTFOUND`, after the action's own tries; it passed when it ran again |
+
+No job failed in `npm ci`, `pip install`, `rustup` or cargo's downloads, which
+try again by themselves, so those steps stay as they are. Seven more jobs have no
+failed step and no log: three Macs lost GitHub's server while they ran, and four
+coverage jobs stopped with their disk, all but one of them saying so (it is what
+[Why it is slow](#why-it-is-slow) is about). The others failed in a
+test, or in the speed limits.

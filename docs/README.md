@@ -49,7 +49,7 @@ Start with [VOLAR from Python, step by step](python.md) or the command line's [r
 | [Porting map](porting-map.md) | each AVL subroutine and its Rust item |
 | [The solver dump](solver-dump.md) | AVL's own numbers that the tests compare with |
 | [Merging pull requests](merging.md) | stacks of branches and their order |
-| [The coverage job](ci.md) | its time and disk, and tests with Windows' line ends |
+| [The coverage job](ci.md) | its time and disk, tests with Windows' line ends, and jobs that ended on the network |
 | [The Mac jobs GitHub drops](ci-mac-jobs.md) | how often, and what is done about it |
 | [The model tree's JSON](vscode-model.md) | what the language server answers to VS Code |
 | [GUI look and feel](gui-look.md) | the decisions on how the extension looks |
