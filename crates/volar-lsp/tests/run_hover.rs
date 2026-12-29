@@ -2823,3 +2823,140 @@ fn what_a_case_leaves_out_is_filled_in() {
     assert!(run_fill_left_out(alone, &uri, None, 0).is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T3572: the fix on a case that lacks constraint lines adds them, each
+/// variable held at 0, in AVL's columns and order: for every choice of
+/// vanilla's nine lines in its second case, with both line ends.
+#[test]
+fn the_constraint_lines_that_a_case_lacks_are_added() {
+    use volar_lsp::run::{run_add_constraints, run_diagnostics};
+    let path = runs().join("vanilla.run");
+    let uri: lsp_types::Uri = "file:///vanilla.run".parse().unwrap();
+    let whole = read(&path).replace("\r\n", "\n");
+    let lines: Vec<&str> = whole.lines().collect();
+    let header = |lines: &[&str], n: usize| {
+        let mut at = (0..lines.len()).filter(|&k| lines[k].starts_with(" Run case"));
+        at.nth(n).unwrap()
+    };
+    let first = header(&lines, 1) + 2;
+    let own = &lines[first..first + 9];
+    assert!(own.iter().all(|l| l.contains("->")) && !lines[first + 9].contains("->"));
+    let names: Vec<&str> = own.iter().map(|l| l[..14].trim()).collect();
+    assert_eq!(names[..3], ["alpha", "beta", "pb/2V"]);
+    let zero = |name: &str| format!(" {name:<12} ->  {name:<12}=   0.00000");
+    let asked = |text: &str, row: usize| run_add_constraints(text, &uri, Some(&path), row as u32);
+    let fixed = |text: &str, row: usize| -> (String, String) {
+        let a = asked(text, row).unwrap();
+        let mut edits = a.edit.unwrap().changes.unwrap().remove(&uri).unwrap();
+        // From the last to the first, so that no row moves.
+        edits.sort_by_key(|e| std::cmp::Reverse(e.range.start.line));
+        let mut out: Vec<String> = text.split_inclusive('\n').map(str::to_string).collect();
+        for e in &edits {
+            assert_eq!(e.range.start, e.range.end);
+            out[e.range.start.line as usize]
+                .insert_str(e.range.start.character as usize, &e.new_text);
+        }
+        (out.concat(), a.title)
+    };
+    let trims = |text: &str| {
+        let marks = run_diagnostics(text, Some(&path));
+        !marks.iter().any(|d| d.message.contains("can't be trimmed"))
+    };
+    for eol in ["\n", "\r\n"] {
+        for gone in 0..1_usize << 9 {
+            let lacks = |k: usize| gone >> k & 1 == 1;
+            let mut cut: Vec<&str> = lines[..first].to_vec();
+            cut.extend((0..9).filter(|&k| !lacks(k)).map(|k| own[k]));
+            cut.extend(&lines[first + 9..]);
+            let row = header(&cut, 1);
+            let text = cut.join(eol) + eol;
+            if gone == 0 {
+                assert!(asked(&text, row).is_none() && trims(&text));
+                continue;
+            }
+            assert!(!trims(&text));
+            let (new, title) = fixed(&text, row);
+            let added: Vec<String> = (0..9)
+                .filter(|&k| lacks(k))
+                .map(|k| format!("{} = 0", names[k]))
+                .collect();
+            let listed = volar_io::run::read::listed(added.into_iter());
+            assert_eq!(title, format!("Add {listed}"));
+            let mut want: Vec<String> = lines[..first].iter().map(ToString::to_string).collect();
+            want.extend((0..9).map(|k| {
+                if lacks(k) {
+                    zero(names[k])
+                } else {
+                    own[k].to_string()
+                }
+            }));
+            want.extend(lines[first + 9..].iter().map(ToString::to_string));
+            if gone == 511 {
+                // Without any, they stand under the header, after a blank
+                // line: the two that were there follow them.
+                want.insert(first + 9, String::new());
+            }
+            assert_eq!(new, want.join(eol) + eol, "{gone:b}");
+            assert!(trims(&new), "{gone:b}");
+            assert!(asked(&new, row).is_none(), "{gone:b}");
+            // The other cases' headers have none.
+            assert!(asked(&text, header(&cut, 0)).is_none());
+            assert!(asked(&text, row + 1).is_none());
+        }
+    }
+    // A line that AVL ignores is the thing to correct; two that hold the
+    // same thing are no missing line; without a path nothing is known.
+    let bad = whole.replacen(" rudder       ->", " ruder        ->", 1);
+    let twice = whole.replacen("Cn yaw  mom", "Cl roll mom", 1);
+    for text in [&bad, &twice] {
+        assert!(!trims(text));
+        assert!(asked(text, header(&lines, 0)).is_none());
+    }
+    let cut = whole.replacen(&format!("{}\n", lines[header(&lines, 0) + 2]), "", 1);
+    assert!(asked(&cut, header(&lines, 0)).is_some());
+    assert!(run_add_constraints(&cut, &uri, None, header(&lines, 0) as u32).is_none());
+}
+
+/// T3572: a control's name of more than 12 characters is written as AVL
+/// writes it; one that an earlier name contains, which AVL would read as
+/// that one's, gets no fix.
+#[test]
+fn added_lines_name_the_controls_as_avl_reads_them() {
+    use volar_lsp::run::{run_add_constraints, run_diagnostics};
+    let dir = std::env::temp_dir().join(format!("volar-add-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (path, uri) = (dir.join("m.run"), "file:///m.run".parse().unwrap());
+    let model = |names: [&str; 2]| {
+        let control = |n: &str| format!("CONTROL\n{n} 1 0.7 0 1 0 1\n");
+        let both = names.map(control).concat();
+        let text = format!(
+            "t\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n1 0 2 0\n\
+             SECTION\n0 0 0 1 0\n{both}SECTION\n0 1 0 1 0\n{both}"
+        );
+        std::fs::write(dir.join("m.avl"), text).unwrap();
+    };
+    let run = " Run case  1:  a\n";
+    model(["long_elevator_1", "flap"]);
+    let a = run_add_constraints(run, &uri, Some(&path), 0).unwrap();
+    assert_eq!(
+        a.title,
+        "Add alpha = 0, beta = 0, pb/2V = 0, qc/2V = 0, rb/2V = 0, long_elevato = 0 and flap = 0"
+    );
+    let edits = a.edit.unwrap().changes.unwrap().remove(&uri).unwrap();
+    let text = format!(" Run case  1:  a{}\n", edits[0].new_text);
+    assert_eq!(
+        text,
+        " Run case  1:  a\n\n \
+         alpha        ->  alpha       =   0.00000\n \
+         beta         ->  beta        =   0.00000\n \
+         pb/2V        ->  pb/2V       =   0.00000\n \
+         qc/2V        ->  qc/2V       =   0.00000\n \
+         rb/2V        ->  rb/2V       =   0.00000\n \
+         long_elevato ->  long_elevato=   0.00000\n \
+         flap         ->  flap        =   0.00000\n"
+    );
+    assert!(run_diagnostics(&text, Some(&path)).is_empty());
+    model(["yawflap", "flap"]);
+    assert!(run_add_constraints(run, &uri, Some(&path), 0).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

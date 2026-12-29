@@ -816,6 +816,56 @@ suite(".run file hovers", () => {
     await removeFolder(dir);
   });
 
+  // T3572: the constraint lines that a case lacks.
+  test("a case that nothing can trim gets a fix with the lines it lacks", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-add-lines-"));
+    fs.copyFileSync(path.join(folder.uri.fsPath, "bd.avl"), path.join(dir, "bd.avl"));
+    const run = fs.readFileSync(path.join(folder.uri.fsPath, "bd.run"), "utf8");
+    const cut = run.replace(/^ alpha +-> .*\r?\n/m, "").replace(/^ qc\/2V +-> .*\r?\n/m, "");
+    fs.writeFileSync(path.join(dir, "bd.run"), cut);
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const marks = async (wanted: number): Promise<vscode.Diagnostic[]> => {
+      const end = Date.now() + 20000;
+      let found: vscode.Diagnostic[] = [];
+      do {
+        await new Promise((r) => setTimeout(r, 100));
+        found = vscode.languages.getDiagnostics(uri).filter((d) => d.message.includes("can't be trimmed"));
+      } while (found.length !== wanted && Date.now() < end);
+      return found;
+    };
+    const [mark] = await marks(1);
+    assert.strictEqual(
+      mark?.message,
+      "run case 1 can't be trimmed: add `alpha -> alpha = 0`, `qc/2V -> qc/2V = 0` to the run case",
+    );
+    const actions =
+      (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider",
+        uri,
+        mark.range,
+      )) ?? [];
+    const fix = actions.find((a) => a.title === "Add alpha = 0 and qc/2V = 0");
+    assert.ok(fix?.edit, actions.map((a) => a.title).join("\n"));
+    assert.ok(await vscode.workspace.applyEdit(fix.edit));
+    const names = doc
+      .getText()
+      .split(/\r?\n/)
+      .filter((l) => l.includes("->"))
+      .slice(0, 5)
+      .map((l) => l.split("->")[0].trim());
+    assert.deepStrictEqual(names, ["alpha", "beta", "pb/2V", "qc/2V", "rb/2V"]);
+    assert.deepStrictEqual(await marks(0), []);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    await removeFolder(dir);
+  });
+
   // T2550: vanilla.run holds NUL bytes where AVL writes the unit (T2548).
   test("vanilla.run's unprintable units get a hint and a fix", async () => {
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");

@@ -152,7 +152,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   file of the same name beside it, and each such line ends with how many
   variables the case trims.
 - A case that no command can trim is marked on its `Run case` line, with the
-  constraint lines to add or the two that hold the same thing.
+  constraint lines to add (a quick fix adds them) or the two that hold the
+  same thing.
 - Cases with the same title and trims show what sets them apart, such as
   `beta 5`, in the tree, the run case lists, the results and the plots.
 - Hovering a constraint line (`alpha -> CL = 0.5`) says what the variable

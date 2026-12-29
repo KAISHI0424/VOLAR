@@ -1175,6 +1175,9 @@ pub struct IllPosedCase {
     /// case for a name that it does not know, what those lines leave without
     /// a constraint.
     pub reason: String,
+    /// The variables (from 0) that lack a line, where that is the reason:
+    /// none where AVL ignores one, or two hold the same thing (T3572).
+    pub missing: Vec<usize>,
 }
 
 impl IllPosedCase {
@@ -1226,11 +1229,12 @@ impl IllPosedCase {
                 .filter(|&&n| headers.iter().rfind(|(_, h)| *h < n).map(|(c, _)| *c) == Some(case))
                 .map(ToString::to_string)
                 .collect();
-            let bare: Vec<String> = (0..icon.len())
-                .filter(|&iv| icon[iv] == 0)
-                .map(|iv| format!("`{}`", variable_name(file, iv)))
-                .collect();
-            if !lines.is_empty() && !bare.is_empty() {
+            let mut missing: Vec<usize> = (0..icon.len()).filter(|&iv| icon[iv] == 0).collect();
+            if !lines.is_empty() && !missing.is_empty() {
+                let bare: Vec<String> = std::mem::take(&mut missing)
+                    .into_iter()
+                    .map(|iv| format!("`{}`", variable_name(file, iv)))
+                    .collect();
                 let several = |n: usize| if n == 1 { "" } else { "s" };
                 reason = format!(
                     "without the ignored line{} {}, {} {} no constraint",
@@ -1240,14 +1244,24 @@ impl IllPosedCase {
                     if bare.len() == 1 { "has" } else { "have" },
                 );
             }
-            out.push(Self { line, case, reason });
+            out.push(Self {
+                line,
+                case,
+                reason,
+                missing,
+            });
         }
         // AVL's NRUN is the largest number read: those it jumps over are all zeros.
         for case in 1..tables.nrun {
             let next = headers.iter().find(|(c, _)| *c > case);
             if let Some(&(_, line)) = next.filter(|_| headers.iter().all(|(c, _)| *c != case)) {
                 let reason = "the file has no header for it".to_string();
-                out.push(Self { line, case, reason });
+                out.push(Self {
+                    line,
+                    case,
+                    reason,
+                    missing: Vec::new(),
+                });
             }
         }
         out.sort_by_key(|c| (c.line, c.case));
