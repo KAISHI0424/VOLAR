@@ -100,6 +100,58 @@ fn every_relative_link_resolves() {
     eprintln!("{checked} relative links");
 }
 
+/// T3549: PyPI and the Marketplace show the two READMEs without the repository
+/// beside them, so these link its pages by their full address, and name none
+/// without a link. Every such address on any page leads to a file, and to a
+/// heading where it names one.
+#[test]
+fn full_addresses_of_this_repositorys_pages_resolve() {
+    const HERE: &str = "https://github.com/KAISHI0424/VOLAR/blob/main/";
+    let root = workspace_root();
+    let published = ["editors/vscode/README.md", "python/volar-py/README.md"];
+    let mut pages: Vec<PathBuf> = published.iter().map(|p| root.join(p)).collect();
+    pages.push(root.join("README.md"));
+    md_files(&root.join("docs"), &mut pages);
+    let mut wrong = Vec::new();
+    for (k, page) in pages.iter().enumerate() {
+        let text = std::fs::read_to_string(page).unwrap();
+        let mut found = 0;
+        for (n, line) in prose(&text) {
+            let links = targets(&line);
+            for link in &links {
+                if k < published.len() && !link.starts_with('#') && !link.starts_with("https://") {
+                    wrong.push(format!("{}:{n}: {link} is relative", page.display()));
+                }
+                let Some(to) = link.strip_prefix(HERE) else {
+                    continue;
+                };
+                found += 1;
+                let (path, heading) = to.split_once('#').unwrap_or((to, ""));
+                let target = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+                let there = heading.is_empty() || anchors(&target).iter().any(|a| a == heading);
+                if target.is_empty() || !there {
+                    wrong.push(format!("{}:{n}: {link} leads nowhere", page.display()));
+                }
+            }
+        }
+        if k < published.len() {
+            assert!(found >= 5, "{}: {found}", page.display());
+            // A page named in words, in code or not, is a link's words.
+            for (at, _) in text.match_indices("docs/") {
+                let name: String = text[at..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || "/-_.".contains(*c))
+                    .collect();
+                let before = text[..at].chars().next_back();
+                if name.ends_with(".md") && !matches!(before, Some('[' | '/')) {
+                    wrong.push(format!("{}: {name} without a link", page.display()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// GitHub's anchor for a heading: lower case, characters other than
 /// letters, digits, `-`, `_` and spaces dropped, spaces turned into `-`.
 fn slug(heading: &str) -> String {

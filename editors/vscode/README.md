@@ -21,6 +21,13 @@ Status: early development; what is planned is in `TASKS.md` of the VOLAR reposit
 - [Try it from source](#try-it-from-source)
 - [Checks](#checks)
 
+What the numbers mean, and how to write the files, is on pages of their own:
+[section polars](https://github.com/KAISHI0424/VOLAR/blob/main/docs/polars.md),
+[the lift past stall](https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md),
+[sweep files](https://github.com/KAISHI0424/VOLAR/blob/main/docs/sweep.md),
+[flight dynamics](https://github.com/KAISHI0424/VOLAR/blob/main/docs/dynamics.md)
+and [the others](https://github.com/KAISHI0424/VOLAR/blob/main/docs/README.md).
+
 ## Editing model files
 
 **3D view:** click the globe button at the top right of an open `.avl` file
@@ -418,7 +425,7 @@ all; the copies and reports end with the same list.
 
 ## Plots
 
-**AVL's plots:** `docs/avl-plots.md` in the VOLAR repository lists every plot
+**AVL's plots:** [docs/avl-plots.md](https://github.com/KAISHI0424/VOLAR/blob/main/docs/avl-plots.md) in the VOLAR repository lists every plot
 and plot option of AVL, and where it is here.
 
 **Trefftz plane plot:** **VOLAR: Show Trefftz Plane** (or the results panel's
@@ -516,7 +523,7 @@ Level 2. This finds the rudder's gain on the yaw rate that makes it Level 1:
 
 ![The root locus of the b737 with a yaw damper, without a servo and with one of 0.5 seconds](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/yaw-damper.png)
 
-The same on the command line is in `docs/cli-recipes.md` of the VOLAR
+The same on the command line is in [docs/cli-recipes.md](https://github.com/KAISHI0424/VOLAR/blob/main/docs/cli-recipes.md) of the VOLAR
 repository, "How strong must a yaw damper be?".
 
 **Stall curve:** **VOLAR: Show Stall Curve** (also in a run case's menu) draws
@@ -901,7 +908,7 @@ Its buttons:
 ![The sweep results' plot of the Supra sailplane's span efficiency against the lift coefficient, a line for each flap setting](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/flap-polars.png)
 
 That is **Show results** after the sweep "Trimmed drag polars" of
-`docs/cli-recipes.md` in the VOLAR repository, with `e` picked against
+[docs/cli-recipes.md](https://github.com/KAISHI0424/VOLAR/blob/main/docs/cli-recipes.md) in the VOLAR repository, with `e` picked against
 `target(CL)`. A lowered flap spoils the Supra's span efficiency at low lift (0.711
 at a CL of 0.2 with 6 degrees) and costs next to nothing at a CL of 1.
 

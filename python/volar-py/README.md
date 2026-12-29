@@ -8,11 +8,12 @@ installs the last release from [PyPI](https://pypi.org/project/volar/)
 (wheels for Linux, Windows and macOS, Python 3.9 or later); the module is
 `volar` too. What was added since that release needs a build from the
 [repository](https://github.com/KAISHI0424/VOLAR), at the end of this page;
-the pages named `docs/...` here are there too. `volar.__version__` tells which
+the pages linked here are for that newest state. `volar.__version__` tells which
 one you have.
 
 New to VOLAR? [VOLAR from Python, step by step](https://github.com/KAISHI0424/VOLAR/blob/main/docs/python.md) goes from
-the installation to a trimmed airplane, its stability and a sweep.
+the installation to a trimmed airplane, its stability and a sweep, and
+[the list of all pages](https://github.com/KAISHI0424/VOLAR/blob/main/docs/README.md) has the rest.
 
 VOLAR from Python: load a configuration (`volar.load` gives a
 `volar.Model`), prepare a setup about a run case's Mach number and
@@ -73,7 +74,7 @@ the run case drives alpha by, as `volar trim --cl` and `--alpha` (in
 degrees) do; its other constraints stay.
 
 `setup.trim(polars="test.polars")` trims with a side file's section
-polars, their drag and moments taking part, as `volar trim --polars` does,
+polars ([docs/polars.md](https://github.com/KAISHI0424/VOLAR/blob/main/docs/polars.md)), their drag and moments taking part, as `volar trim --polars` does,
 at the Reynolds numbers of the run case's velocity and density. The dict
 then has `clamped` too: the strips that read their table past an edge
 (`strip` from 1, and whether in `cl`, `reynolds` or `mach`), which a
@@ -89,7 +90,7 @@ names the state's index. All four, and `volar.modes`, take
 
 `setup.stall(np.radians(np.linspace(0, 16, 17)), polars="stall.polars")`
 is the lift curve past stall, `volar stall`'s: every strip's lift held
-to its section polar by decambering (docs/stall.md),
+to its section polar by decambering ([docs/stall.md](https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md)),
 at each angle in turn, so begin below stall. Its dict holds numpy arrays,
 angles in radians: `CL`, the lattice's own `CL_lattice` and the profile drag
 `CDvis` per angle; `cl`, `cd` (the polar's at the angle the section sees),
@@ -130,7 +131,7 @@ where the program's `--json` leaves it out and lists it in `skipped`. With
 UserWarning that has the message; only when no case is left do they raise the
 first one's ValueError.
 
-Sweep files (docs/sweep.md) run from Python too:
+Sweep files ([docs/sweep.md](https://github.com/KAISHI0424/VOLAR/blob/main/docs/sweep.md)) run from Python too:
 `volar.sweep_csv("sweep.toml")` is the CSV `volar sweep` writes, byte for
 byte, and `volar.sweep("sweep.toml")` the same table as columns, ready for
 `pandas.DataFrame(volar.sweep("sweep.toml"))`: each column a float64 numpy
@@ -440,7 +441,7 @@ keeps the case's one trimmed `alpha`; `volar.sweep` trims each state.
 the dict `volar sweep FILE --sensitivities PATH,... --json` prints: how the
 outputs of the sweep file's base run case change with model paths (one, a
 list, `"all"`, or `"shape"` for those that change the airplane's shape),
-each derivative with an error bound (docs/sweep.md, "Sensitivities"). `tol`, `columns`, `sort` and `top` are the options of
+each derivative with an error bound ([docs/sweep.md](https://github.com/KAISHI0424/VOLAR/blob/main/docs/sweep.md#sensitivities), "Sensitivities"). `tol`, `columns`, `sort` and `top` are the options of
 those names, and `fast=False` is `--exact`. `doubled=True` adds to each path
 `doubled`, the same numbers at twice the model's vortex counts: where the two
 differ much, they are the mesh's more than the airplane's, and `mesh_decides`
