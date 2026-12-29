@@ -4,7 +4,7 @@
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { writeNew } from "./naca";
+import { writeNew } from "../save-file";
 
 export const NEW_POLARS_COMMAND = "volar.newPolarsFile";
 

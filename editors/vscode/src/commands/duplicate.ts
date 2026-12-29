@@ -11,6 +11,7 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import { titled } from "./renamed-names";
 import type { RenamedNames } from "./renamed-names";
 import { sweepsModel } from "../tree/sweeps";
+import { LOCAL, writeNewFile, writeWhole } from "../whole-files";
 import { duplicates, proposedName, sweepCopy, type Copy } from "./duplicate-names";
 
 export const DUPLICATE_COMMAND = "volar.duplicateModel";
@@ -51,7 +52,7 @@ export async function duplicateModel(avl: vscode.Uri, client?: LanguageClient): 
       done.push(to);
     }
     for (const { to, text } of sweeps) {
-      await fs.promises.writeFile(to, text, { flag: "wx" });
+      await writeNewFile(to, text);
       done.push(to);
     }
   } catch (e) {
@@ -114,7 +115,7 @@ async function nameTitle(client: LanguageClient | undefined, model: Copy, polars
     const got = await client?.sendRequest<RenamedNames>("volar/renamedNames", asked);
     const now = titled(text, got?.edits ?? []);
     if (now !== text && !text.includes("\uFFFD")) {
-      await fs.promises.writeFile(polars.to, now);
+      await writeWhole(LOCAL, polars.to, Buffer.from(now, "utf8"));
     }
   } catch {
     // The copy is whole without it.

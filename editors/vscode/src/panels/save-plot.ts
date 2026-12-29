@@ -3,6 +3,8 @@
 
 import * as vscode from "vscode";
 
+import { saveFile } from "../save-file";
+
 /** A plot as its page sends it: the SVG file's text, and its picture (a PNG file in base 64). */
 export interface PlotFile {
   readonly svg: string;
@@ -66,9 +68,9 @@ export async function writePlot(
       filters: { "SVG drawing": ["svg"], "PNG picture": ["png"] },
       title,
     }));
-  if (uri !== undefined) {
-    const data = /\.png$/i.test(uri.path) ? Buffer.from(plot.png, "base64") : Buffer.from(plot.svg, "utf8");
-    await vscode.workspace.fs.writeFile(uri, data);
+  if (uri === undefined) {
+    return undefined;
   }
-  return uri;
+  const data = /\.png$/i.test(uri.path) ? Buffer.from(plot.png, "base64") : plot.svg;
+  return (await saveFile(uri, data)) ? uri : undefined;
 }

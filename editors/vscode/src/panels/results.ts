@@ -61,6 +61,7 @@ import {
   type PlotFile,
   type ShownPlot,
 } from "./save-plot";
+import { saveFile } from "../save-file";
 import { RunHistory, comparedCases, withPinned } from "./history";
 
 export const RESULTS_VIEW_TYPE = "volar.results";
@@ -1290,11 +1291,15 @@ export class ResultsPanel implements vscode.Disposable {
     if (uri === undefined) {
       return undefined;
     }
-    await vscode.workspace.fs.writeFile(uri, Buffer.from(json.text, "utf8"));
+    if (!(await saveFile(uri, json.text))) {
+      return undefined;
+    }
     this.savedJson = uri;
     // T1819: and the run's derivatives and modes beside it, each for its own schema.
     for (const f of json.single ? extraJsonFiles(answer, uri.path) : []) {
-      await vscode.workspace.fs.writeFile(uri.with({ path: f.path }), Buffer.from(f.text, "utf8"));
+      if (!(await saveFile(uri.with({ path: f.path }), f.text))) {
+        break;
+      }
     }
     return uri;
   }
@@ -1446,8 +1451,7 @@ export class ResultsPanel implements vscode.Disposable {
     if (uri === undefined) {
       return undefined;
     }
-    await vscode.workspace.fs.writeFile(uri, Buffer.from(text(shown), "utf8"));
-    return uri;
+    return (await saveFile(uri, text(shown))) ? uri : undefined;
   }
 
   /** T1620, for tests: press the panel's Export CSV or Clear differences button, or the Copy or (T1635) MD button of the table titled `title`. */

@@ -49,6 +49,7 @@ import { SavedFiles, affects, companionRenames, polarFiles } from "./commands/au
 import { COMMANDS, MESSAGES, SETTINGS_QUERY } from "./commands/messages";
 import { DUPLICATE_COMMAND, duplicateModel } from "./commands/duplicate";
 import { NEW_POLARS_COMMAND, newPolarsFile } from "./commands/polars";
+import { writeNew } from "./save-file";
 import { NACA_AIRFOIL_COMMAND, NEW_AIRFOIL_COMMAND, newAirfoilFile, useNacaAirfoil, type NacaFix } from "./commands/naca";
 import { avlTarget, registerCommands } from "./commands/palette";
 import { terminalEnv, volarProgram } from "./program";
@@ -659,7 +660,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       const csv = sweepCsvName(name);
       const text = id === "polar" && n !== undefined ? polarSweep(base, n, csv) : starterSweep(base, csv);
       const file = vscode.Uri.file(path.join(dir, name));
-      await fs.promises.writeFile(file.fsPath, text, { flag: "wx" });
+      if (!(await writeNew(file.fsPath, name, text))) {
+        return undefined;
+      }
       // T1763: the tree's Sweeps node lists it.
       void tree?.refresh();
       await vscode.commands.executeCommand("vscode.openWith", file, SWEEP_EDITOR_VIEW_TYPE);

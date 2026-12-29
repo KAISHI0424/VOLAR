@@ -6,6 +6,7 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { ranWith, type RunAnswer } from "../commands/report";
 import { openForServer } from "../commands/run";
+import { saveFile } from "../save-file";
 import { PlotPanel, beside, fileName, type PlotPage, type PlotPlace } from "./plot";
 import { casesApart } from "./ran-files";
 
@@ -198,8 +199,7 @@ export abstract class InputPanel extends PlotPanel {
         title: `Save the ${this.kind.words} as CSV`,
       }));
     this.csvTarget = undefined;
-    if (target !== undefined) {
-      await vscode.workspace.fs.writeFile(target, Buffer.from(text, "utf8"));
+    if (target !== undefined && (await saveFile(target, text))) {
       this.tabled.fire(target);
     }
   }
