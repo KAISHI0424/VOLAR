@@ -5072,6 +5072,40 @@ impl SolvedRun {
         add_wave_drag(value, &side.polars, self.cdw()?);
         Ok(())
     }
+
+    /// A UserWarning naming the strips that leave their polars' tables in the
+    /// solve `turned` with the controls turned by their whole angles, and not
+    /// in the case's own (T3625).
+    fn warn_turned(
+        &self,
+        py: Python<'_>,
+        m: &Loaded,
+        case: usize,
+        (point, turned): (&OperatingPoint, &Solution),
+    ) -> PyResult<()> {
+        let Some(side) = &self.side else {
+            return Ok(());
+        };
+        let forces = self.setup.prepared.force_options();
+        let (span, reynolds) = (&side.polars.span, &side.reynolds);
+        let read = volar_aero::polar::polar_reading(
+            forces,
+            &m.case.avl,
+            &m.mesh,
+            point,
+            turned,
+            span,
+            reynolds,
+        )
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        match volar_cli::strip_polars::turned_clamp_note(&side.clamps, &read.clamps) {
+            None => Ok(()),
+            Some(note) => {
+                let name = m.case.avl_path.display();
+                warn(py, format!("run case {case} of {name}: {note}"))
+            }
+        }
+    }
 }
 
 /// Run case `case` (from 1) of `model`, read from `path`, solved as `volar
@@ -5766,6 +5800,7 @@ fn solve<'py>(
                 })
                 .map_err(spacing)?
                 .map_err(|e| solve_err(&e))?;
+            r.warn_turned(py, m, case, (point, &whole))?;
             value["whole_angles"] = totals_json(&m.case.avl, point, &whole);
         }
         if whole_angle_trim {
@@ -5796,6 +5831,7 @@ fn solve<'py>(
                         e.trim_end()
                     ))
                 })?;
+            r.warn_turned(py, m, case, (&t.point, &t.solution))?;
             value["whole_angle_trim"] = state_json(&m.case.avl, &t.point, &t.solution);
         }
         json_loads(py, &value)

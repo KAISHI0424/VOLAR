@@ -641,6 +641,32 @@ pub fn clamp_note(clamps: &StripClamps) -> String {
     )
 }
 
+/// `--whole-angles` with `--polars` (T3625): [`clamp_note`] of the lookups of
+/// the `turned` solve that left a table where the `plain` one's did not, or
+/// `None` when it reads past no other edge.
+pub fn turned_clamp_note(plain: &StripClamps, turned: &StripClamps) -> Option<String> {
+    let new: StripClamps = turned
+        .iter()
+        .map(|&(j, c)| {
+            let was = plain.iter().find(|(k, _)| *k == j).map(|(_, c)| *c);
+            let was = was.unwrap_or_default();
+            let c = volar_aero::polar::Clamped {
+                cl: c.cl && !was.cl,
+                reynolds: c.reynolds && !was.reynolds,
+                mach: c.mach && !was.mach,
+            };
+            (j, c)
+        })
+        .filter(|(_, c)| c.cl || c.reynolds || c.mach)
+        .collect();
+    (!new.is_empty()).then(|| {
+        format!(
+            "{} only with the controls turned by their whole angles",
+            clamp_note(&new)
+        )
+    })
+}
+
 /// `strip 3` or `strips 1-4, 9`: strip numbers (from 1, increasing) with
 /// their runs joined as `a-b`.
 pub fn strip_runs(strips: &[usize]) -> String {

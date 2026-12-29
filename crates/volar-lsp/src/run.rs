@@ -407,7 +407,14 @@ pub fn run_case_opts(
             && let Some(cli) = cli
         {
             match volar_json(cli, "trim", avl, case, &whole_args) {
-                Ok((true, got, _)) => v = got["cases"][0]["whole_angle_trim"].clone(),
+                Ok((true, got, e)) => {
+                    v = got["cases"][0]["whole_angle_trim"].clone();
+                    // T3625: the strips that leave their polars' tables in
+                    // this trim alone. Its other warnings are the solve's.
+                    let own = " only with the controls turned by their whole angles";
+                    let own = e.lines().filter(|l| l.ends_with(own));
+                    errors.extend(own.map(String::from));
+                }
                 Ok((false, _, e)) | Err(e) => {
                     errors.push(format!("volar trim --whole-angles: {e}"));
                 }

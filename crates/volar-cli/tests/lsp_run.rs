@@ -2207,6 +2207,26 @@ fn section_polars_go_to_every_command() {
     let mut off = all.clone();
     off["sectionPolars"] = json!(false);
     assert_eq!(ask(off), plain);
+    // T3625: the strips that leave their tables only when turned.
+    let run = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let mut flap_down = run.clone();
+    for (from, to) in [
+        ("alpha       =   4.00000", "alpha       =  -2.00000"),
+        ("flap        =   0.00000", "flap        =   12.0000"),
+        ("Cm pitchmom =   0.00000", "elevator    =   0.00000"),
+    ] {
+        assert_eq!(flap_down.matches(from).count(), 1, "{from}");
+        flap_down = flap_down.replace(from, to);
+    }
+    std::fs::write(dir.join("test.run"), flap_down).unwrap();
+    let got = ask(json!({"wholeAngles": true, "sectionPolars": true}));
+    let error: Vec<&str> = got["error"].as_str().unwrap().lines().collect();
+    assert_eq!(error.len(), 2, "{error:?}");
+    assert!(error[0].ends_with("Reynolds number on strips 1-2, 13-14)"));
+    let own =
+        "(lift coefficient on strips 11, 23) only with the controls turned by their whole angles";
+    assert!(error[1].starts_with("volar trim: warning: ") && error[1].ends_with(own));
+    std::fs::write(dir.join("test.run"), run).unwrap();
     std::fs::remove_file(dir.join("test.polars")).unwrap();
     assert_eq!(ask(with), plain);
     let _ = std::fs::remove_dir_all(&dir);

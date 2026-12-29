@@ -6012,6 +6012,16 @@ def test_whole_angles_with_polars_equal_the_cli(tmp_path):
     got = volar.solve(path, polars=side, **args)
     assert got == program
     assert got["whole_angle_trim"] != volar.solve(path, **args)["whole_angle_trim"]
+    # The strips that leave their tables only when turned, as the program says.
+    turned = " only with the controls turned by their whole angles"
+    flags = ["--alpha=-2", "--control=elevator=0", "--control=flap=12", f"--polars={side}", "--whole-angles"]
+    args = {"alpha": -2.0, "controls": {"elevator": 0.0, "flap": 12.0}, "polars": side}
+    for command, key in (("solve", "whole_angles"), ("trim", "whole_angle_trim")):
+        out = subprocess.run([VOLAR, command, str(path), "-q", *flags], capture_output=True, text=True)
+        (want,) = [x.partition("warning: ")[2] for x in out.stderr.splitlines() if x.endswith(turned)]
+        with pytest.warns(UserWarning, match="edges .lift coefficient on strips 11, 23. only with") as caught:
+            volar.solve(path, **args, **{key: True})
+        assert [str(w.message) for w in caught if str(w.message).endswith(turned)] == [want]
 
 
 def test_solve_convergence_equals_the_cli():

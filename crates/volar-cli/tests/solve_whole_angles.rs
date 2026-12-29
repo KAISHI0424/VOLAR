@@ -242,6 +242,34 @@ fn section_polars_go_with_the_whole_angles() {
     near("CL", 0.5);
     near("Cm", 0.0);
     near("CDvis", number(&whole["totals"]["CDvis"]));
+
+    // T3625: the strips that leave their tables only when turned.
+    let warned = |command: &str, more: &[&str]| -> Vec<String> {
+        let args = [&["test.avl", polars, "--whole-angles"], more].concat();
+        let out = run(&dir, command, &args);
+        assert!(out.status.success(), "{args:?}");
+        let err = String::from_utf8(out.stderr).unwrap();
+        err.lines().map(String::from).collect()
+    };
+    let note = "section polars read past their tables' edges";
+    let turned = "only with the controls turned by their whole angles";
+    let flap = ["--alpha=-2", "--control=elevator=0", "--control=flap=12"];
+    for json in [&["--json"][..], &[]] {
+        for command in ["solve", "trim"] {
+            let got = warned(command, &[&flap[..], json].concat());
+            let want = [
+                "(lift coefficient on strips 1-10, 13-22, 25-28, 31-34; Reynolds number on \
+                 strips 1-2, 13-14)"
+                    .to_string(),
+                format!("(lift coefficient on strips 11, 23) {turned}"),
+            ];
+            let got: Vec<&String> = got.iter().filter(|l| l.contains(note)).collect();
+            let head = format!("volar {command}: warning: run case 1 of test.avl: {note}");
+            assert_eq!(got, want.map(|w| format!("{head} {w}")).each_ref());
+        }
+    }
+    let still = warned("solve", &level[..3]);
+    assert_eq!(still.iter().filter(|l| l.contains(note)).count(), 1);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

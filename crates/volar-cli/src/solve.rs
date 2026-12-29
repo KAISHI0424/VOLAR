@@ -44,6 +44,7 @@ use volar_cli::shear_json::shear_json;
 use volar_cli::solve_json::{SolvedCase, add_elements_json, run_title, solve_json};
 pub(crate) use volar_cli::strip_polars::{
     Polars, clamp_note, clamped_json, polar_loads, read_polars, read_polars_with_flaps, strip_runs,
+    turned_clamp_note,
 };
 use volar_cli::strip_polars::{
     ReRange, StripTables, add_drag_sources_json, add_side_json, add_state_json,
@@ -1524,25 +1525,69 @@ impl Model<'_> {
             .map_err(|e| Stop::Error(format!("{}: {e}", self.name)))
     }
 
-    /// `volar solve --whole-angles` (T3234): run case `case` solved at
-    /// `point` with the controls turned by their whole angles.
-    fn whole_angles(&self, case: usize, point: &OperatingPoint) -> Result<Solution, Stop> {
-        self.with_strip_polars(case, point.mach, |polars| {
-            volar_aero::whole_angles::solve_whole_angles_with(
+    /// `--whole-angles` with `--polars` (T3625): a warning naming the strips
+    /// that leave their polars' tables in the `turned` solve (its point and
+    /// solution) and not in AVL's `plain` one.
+    fn warn_turned_clamps(
+        &self,
+        case: usize,
+        plain: (&OperatingPoint, &Solution),
+        turned: (&OperatingPoint, &Solution),
+    ) -> Result<(), Stop> {
+        let Some(polars) = &self.polars else {
+            return Ok(());
+        };
+        let reynolds = self.strip_reynolds(case, polars.scales)?;
+        let clamps = |(point, solution)| {
+            volar_aero::polar::polar_reading(
+                self.listings.forces,
                 self.file,
                 self.mesh,
                 point,
-                &self.deldes,
-                self.listings.forces,
-                polars,
+                solution,
+                &polars.span,
+                &reynolds,
             )
-        })?
-        .map_err(|e| {
-            Stop::Error(format!(
-                "run case {case} of {}: --whole-angles: {e}",
+            .map(|r| r.clamps)
+            .map_err(|e| Stop::Error(format!("run case {case} of {}: {e}", self.name)))
+        };
+        if let Some(note) = turned_clamp_note(&clamps(plain)?, &clamps(turned)?) {
+            volar_cli::tell_line!(
+                "{}: warning: run case {case} of {}: {note}",
+                self.command(),
                 self.name
-            ))
-        })
+            );
+        }
+        Ok(())
+    }
+
+    /// `volar solve --whole-angles` (T3234): run case `case`, `solution` in
+    /// AVL's way, solved at `point` with the controls turned by their whole angles.
+    fn whole_angles(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<Solution, Stop> {
+        let whole = self
+            .with_strip_polars(case, point.mach, |polars| {
+                volar_aero::whole_angles::solve_whole_angles_with(
+                    self.file,
+                    self.mesh,
+                    point,
+                    &self.deldes,
+                    self.listings.forces,
+                    polars,
+                )
+            })?
+            .map_err(|e| {
+                Stop::Error(format!(
+                    "run case {case} of {}: --whole-angles: {e}",
+                    self.name
+                ))
+            })?;
+        self.warn_turned_clamps(case, (point, solution), (point, &whole))?;
+        Ok(whole)
     }
 
     /// [`Self::whole_angles`]'s block, a line of dashes above it.
@@ -1552,7 +1597,7 @@ impl Model<'_> {
         point: &OperatingPoint,
         solution: &Solution,
     ) -> Result<String, Stop> {
-        let whole = self.whole_angles(case, point)?;
+        let whole = self.whole_angles(case, point, solution)?;
         let refs = references(&self.file.header);
         let [a, b] = [solution, &whole].map(|s| {
             let v = volar_aero::total_force_values(point, s, refs, AxisOptions::default());
@@ -1570,30 +1615,38 @@ impl Model<'_> {
     }
 
     /// `volar trim --whole-angles` (T3246): run case `case`, trimmed by AVL's
-    /// loop to `point`, trimmed again with the controls turned by their
+    /// loop to `point` and `solution`, trimmed again with the controls turned by their
     /// whole angles.
-    fn whole_angle_trim(&self, case: usize, point: &OperatingPoint) -> Result<Trimmed, Stop> {
+    fn whole_angle_trim(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<Trimmed, Stop> {
         let c = self.constraints(case)?;
-        self.with_strip_polars(case, point.mach, |polars| {
-            volar_aero::whole_angles::trim_whole_angles_with(
-                self.file,
-                self.mesh,
-                &c.icon,
-                &c.conval,
-                point,
-                &self.deldes,
-                AxisOptions::default(),
-                self.listings.forces,
-                polars,
-            )
-        })?
-        .map_err(|e| {
-            Stop::TrimFailed(format!(
-                "run case {case} of {}: --whole-angles: {}",
-                self.run_name(),
-                e.to_string().trim_end()
-            ))
-        })
+        let whole = self
+            .with_strip_polars(case, point.mach, |polars| {
+                volar_aero::whole_angles::trim_whole_angles_with(
+                    self.file,
+                    self.mesh,
+                    &c.icon,
+                    &c.conval,
+                    point,
+                    &self.deldes,
+                    AxisOptions::default(),
+                    self.listings.forces,
+                    polars,
+                )
+            })?
+            .map_err(|e| {
+                Stop::TrimFailed(format!(
+                    "run case {case} of {}: --whole-angles: {}",
+                    self.run_name(),
+                    e.to_string().trim_end()
+                ))
+            })?;
+        self.warn_turned_clamps(case, (point, solution), (&whole.point, &whole.solution))?;
+        Ok(whole)
     }
 
     /// [`Self::whole_angle_trim`]'s block, a line of dashes above it: alpha,
@@ -1605,7 +1658,7 @@ impl Model<'_> {
         point: &OperatingPoint,
         solution: &Solution,
     ) -> Result<String, Stop> {
-        let whole = self.whole_angle_trim(case, point)?;
+        let whole = self.whole_angle_trim(case, point, solution)?;
         let refs = references(&self.file.header);
         let of = |p, s| volar_aero::total_force_values(p, s, refs, AxisOptions::default());
         let (a, b) = (of(point, solution), of(&whole.point, &whole.solution));
@@ -2134,12 +2187,12 @@ impl Model<'_> {
         }
         // T3234: the controls turned by their whole angles.
         if self.listings.whole_angles {
-            let whole = self.whole_angles(s.case, &s.point)?;
+            let whole = self.whole_angles(s.case, &s.point, &s.solution)?;
             case["whole_angles"] = volar_cli::solve_json::totals_json(self.file, &s.point, &whole);
         }
         // T3246: and trimmed that way.
         if self.listings.whole_angle_trim {
-            let t = self.whole_angle_trim(s.case, &s.point)?;
+            let t = self.whole_angle_trim(s.case, &s.point, &s.solution)?;
             case["whole_angle_trim"] =
                 volar_cli::solve_json::state_json(self.file, &t.point, &t.solution);
         }
@@ -3417,7 +3470,7 @@ impl Model<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CRITICAL_BAND, clamp_note, critical_bands};
+    use super::{CRITICAL_BAND, clamp_note, critical_bands, turned_clamp_note};
 
     /// T1045: a strip is past when the Mach number is above its critical
     /// Mach, in the band when it is above `mcr - 0.05` and at most `mcr`,
@@ -3466,6 +3519,30 @@ mod tests {
         assert_eq!(
             clamp_note(&vec![(9, c(false, false, true))]),
             "section polars read past their tables' edges (Mach number on strip 10)"
+        );
+    }
+
+    /// T3625: only what the turned solve's lookups left and the plain one's
+    /// did not, by strip and by kind.
+    #[test]
+    fn turned_clamp_notes_name_the_new_ones() {
+        let c = |cl, reynolds, mach| Clamped { cl, reynolds, mach };
+        let plain = vec![(0, c(true, true, false)), (4, c(false, true, false))];
+        let note = |turned: &[(usize, Clamped)]| turned_clamp_note(&plain, &turned.to_vec());
+        assert_eq!(note(&plain), None);
+        assert_eq!(note(&[]), None);
+        assert_eq!(note(&[(4, c(false, true, false))]), None);
+        let turned = [
+            (0, c(true, true, true)),
+            (3, c(true, false, false)),
+            (4, c(true, true, false)),
+            (9, c(false, true, false)),
+        ];
+        assert_eq!(
+            note(&turned).unwrap(),
+            "section polars read past their tables' edges (lift coefficient on strips 4-5; \
+             Reynolds number on strip 10; Mach number on strip 1) only with the controls \
+             turned by their whole angles"
         );
     }
 }
