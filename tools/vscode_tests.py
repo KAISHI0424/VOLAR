@@ -17,6 +17,7 @@ them; this adds what is needed where VS Code can't be downloaded or shown:
   --programs DIR   the folder with volar and volar-lsp (else target/release);
                    they are put in editors/vscode/server for the run, unless
                    that folder is there already, which is then used as it is
+                   (with a note when its programs are not those of DIR)
   --logs DIR       where each set's log goes (else a new temporary folder)
 
 With --crlf the files get their own line ends back after the run (see
@@ -30,6 +31,7 @@ passed, 1 when a test failed or none ran, 2 when something is missing.
 
 import argparse
 import contextlib
+import filecmp
 import os
 import re
 import shutil
@@ -44,6 +46,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTENSION = os.path.join(ROOT, "editors", "vscode")
 SETS = ("main", "stand-in", "no-program")
 EXE = ".exe" if sys.platform == "win32" else ""
+
+
+def other_program(path, server):
+    """Whether `server` has no program like that at `path`, which is there."""
+    there = os.path.join(server, os.path.basename(path))
+    return os.path.isfile(path) and not (os.path.isfile(there) and filecmp.cmp(path, there, shallow=False))
 
 
 def arguments(args):
@@ -202,6 +210,14 @@ def main(args):
         for path in programs:
             if not os.path.isfile(path):
                 missing(f"no {path}: cargo build --release -p volar-lsp -p volar-cli")
+    else:
+        old = [os.path.basename(p) for p in programs if other_program(p, server)]
+        if old:
+            print(
+                f"note: {' and '.join(old)} in {server} not the same as in {os.path.dirname(programs[0])}:"
+                f" the tests run with what is in {server}; remove that folder to test the others",
+                flush=True,
+            )
     if asked.crlf and crlf_tests.git("status", "--porcelain"):
         missing("--crlf needs a working tree without changes")
     logs = asked.logs or tempfile.mkdtemp(prefix="volar-vscode-tests-")

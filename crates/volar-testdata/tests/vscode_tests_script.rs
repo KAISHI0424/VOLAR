@@ -101,15 +101,33 @@ fn a_set_or_one_test_with_the_programs_beside_the_extension() {
     std::fs::create_dir(extension.join("server")).unwrap();
     std::fs::write(extension.join("server/mine"), "").unwrap();
     let (rc, out, _, notes) = script(&dir, &["main", "--grep", "the c", "--screen", "1024x768"]);
-    assert_eq!(
-        (rc, out.as_str()),
-        (0, "main: 1 passing, 0 failing (DIR/logs/main.log)\n")
-    );
+    let passed = "main: 1 passing, 0 failing (DIR/logs/main.log)\n";
+    // T3630: with a note, as its programs are not those just built.
+    let note = |which: &str| {
+        format!(
+            "note: {which} in DIR/repo/editors/vscode/server not the same as in \
+             DIR/repo/target/release: the tests run with what is in \
+             DIR/repo/editors/vscode/server; remove that folder to test the others\n{passed}"
+        )
+    };
+    assert_eq!((rc, out), (0, note("volar and volar-lsp")));
     assert_eq!(
         notes,
         "screen -a -s -screen 0 1024x768x24\nvscode-test --label main --grep the c | mine |  | \n"
     );
     assert!(extension.join("server/mine").exists() && !extension.join("out").exists());
+    // One old program, of the same length; then none.
+    std::fs::write(extension.join("server/volar"), "o").unwrap();
+    std::fs::write(extension.join("server/volar-lsp"), "l").unwrap();
+    let (rc, out, ..) = script(&dir, &["main", "--grep", "the c"]);
+    assert_eq!((rc, out), (0, note("volar")));
+    std::fs::write(extension.join("server/volar"), "v").unwrap();
+    let (rc, out, ..) = script(&dir, &["main", "--grep", "the c"]);
+    assert_eq!((rc, out.as_str()), (0, passed));
+    // None built: nothing to compare with.
+    std::fs::remove_dir_all(dir.join("repo/target")).unwrap();
+    let (rc, out, ..) = script(&dir, &["main", "--grep", "the c"]);
+    assert_eq!((rc, out.as_str()), (0, passed));
 
     // No test of that name is no success.
     let (rc, out, ..) = script(&dir, &["main", "--grep", "nothing"]);
