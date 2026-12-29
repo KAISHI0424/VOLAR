@@ -140,7 +140,7 @@ fn the_commands_that_need_a_run_file() {
     let d = plane("need");
     std::fs::write(
         d.join("p.csv"),
-        "alpha,cl,cd,cm\n-4,-0.4,0.01,0\n8,0.8,0.02,0\n",
+        "re,mach,alpha,cl,cd,cm\n1e6,0,-4,-0.4,0.01,0\n1e6,0,8,0.8,0.02,0\n",
     )
     .unwrap();
     std::fs::write(d.join("p.polars"), "WING, 1, p.csv\nWING, 2, p.csv\n").unwrap();
@@ -208,10 +208,7 @@ fn each_message_of_the_page_is_printed() {
         let (code, _, err) = volar(&d, &["modes", "plane.avl"]);
         assert_eq!(code, Some(1), "{message}: {err}");
         assert!(err.contains(message.trim_matches('`')), "{message}: {err}");
-        // A variable without a line is refused by the trim, whose message is
-        // that of `volar solve`.
-        let linked = usize::from(!message.contains("has no constraint"));
-        assert_eq!(err.matches(ADDRESS).count(), linked, "{message}: {err}");
+        assert_eq!(err.matches(ADDRESS).count(), 1, "{message}: {err}");
     }
     // Two variables that hold the same thing are the other ill-posed case.
     let twice = run.replace("rudder   ->  Cn yaw  mom", "rudder   ->  Cl roll mom");
@@ -220,8 +217,8 @@ fn each_message_of_the_page_is_printed() {
     let (code, out, err) = volar(&d, &["modes", "plane.avl", "--json"]);
     assert_eq!(code, Some(1));
     let want = format!(
-        "skipped ill-posed run case 1 of plane.run: two of its variables hold the same thing, \
-         or several have no line; see {ADDRESS}"
+        "skipped ill-posed run case 1 of plane.run: `aileron` and `rudder` both hold \
+         `Cl roll mom`; see {ADDRESS}"
     );
     assert_eq!(err, "");
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
@@ -246,5 +243,52 @@ fn a_run_case_without_density_or_gravity() {
         let swings = left.iter().any(|m| m.0 == "phugoid" && m.2 != 0.0);
         assert!(!swings, "{name}: {left:?}");
     }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// T3564: a variable without a constraint, by its name in the run file and
+/// with the line to add, in each command that trims; `volar modes` skips a
+/// case that lacks two as ill-posed and names both.
+#[test]
+fn a_variable_without_a_line_is_named() {
+    let d = plane("named");
+    let run = &doc_blocks(PAGE, "text")[0];
+    let without = |names: &[&str]| {
+        let kept = run
+            .lines()
+            .filter(|l| !names.iter().any(|n| l.trim_start().starts_with(n)));
+        let text: String = kept.map(|l| format!("{l}\n")).collect();
+        std::fs::write(d.join("plane.run"), text).unwrap();
+    };
+    let variables = [
+        ("alpha", "alpha"),
+        ("beta", "beta"),
+        ("pb/2V", "pb/2V"),
+        ("qc/2V", "qc/2V"),
+        ("rb/2V", "rb/2V"),
+        ("aileron", "control 1"),
+        ("elevator", "control 2"),
+        ("rudder", "control 3"),
+    ];
+    for (name, said) in variables {
+        without(&[name]);
+        for command in ["solve", "trim", "derivs", "modes"] {
+            let (code, _, err) = volar(&d, &[command, "plane.avl"]);
+            assert_eq!(code, Some(1), "{command}, {name}");
+            let want = format!(
+                "volar {command}: run case 1 of plane.run: ? {said} has no constraint \
+                 (add `{name} -> {name} = 0` to the run case); see {ADDRESS}\n"
+            );
+            assert_eq!(err, want);
+        }
+    }
+    without(&["qc/2V", "rudder"]);
+    let two = "add `qc/2V -> qc/2V = 0`, `rudder -> rudder = 0` to the run case";
+    let (_, _, err) = volar(&d, &["modes", "plane.avl"]);
+    let skipped = "volar modes: skipped ill-posed run case 1 of plane.run: ";
+    assert_eq!(err, format!("{skipped}{two}; see {ADDRESS}\n"));
+    let (_, _, err) = volar(&d, &["trim", "plane.avl"]);
+    let trim = "volar trim: run case 1 of plane.run: ? qc/2V has no constraint";
+    assert_eq!(err, format!("{trim} ({two}); see {ADDRESS}\n"));
     std::fs::remove_dir_all(&d).unwrap();
 }

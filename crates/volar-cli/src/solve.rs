@@ -1903,7 +1903,7 @@ impl Model<'_> {
                 "run case {case} of {}: {}{}",
                 self.run_name(),
                 e.to_string().trim_end(),
-                volar_geom::input::IdleControl::trim_reason(file, &c.icon)
+                volar_cli::modes_json::trim_reason(file, &c.icon)
             ))
         })
     }
@@ -2311,7 +2311,11 @@ impl Model<'_> {
                     };
                     (p, solution, Vec::new())
                 }
-                Err(volar_aero::DirectError::Trimmed { .. }) => {
+                Err(
+                    volar_aero::DirectError::Trimmed { .. } | volar_aero::DirectError::Unset { .. },
+                ) => {
+                    // A case that lacks a constraint gets the message of the
+                    // same EXEC (T3564).
                     // T759: EXEC's Newton loop from a fresh session's state
                     // (zero angles, rates and deflections), the bodies set
                     // up about the case's own reference point (T396).

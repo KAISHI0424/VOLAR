@@ -4984,7 +4984,7 @@ fn check_wave_drag(wave_drag: Option<f64>, kappa: Option<f64>) -> PyResult<()> {
 /// Why the trim of `run` stopped, as the command line says it: the trim's
 /// own message and any control that moves nothing.
 fn trim_why(e: &TrimError, m: &Loaded, run: &RunConstraints) -> String {
-    let idle = volar_geom::input::IdleControl::trim_reason(&m.case.avl, &run.icon);
+    let idle = volar_cli::modes_json::trim_reason(&m.case.avl, &run.icon);
     format!("{}{idle}", e.to_string().trim_end())
 }
 
@@ -5169,7 +5169,7 @@ fn solved_case(
                     clamps,
                 )
             }
-            Err(DirectError::Trimmed { .. }) => {
+            Err(DirectError::Trimmed { .. } | DirectError::Unset { .. }) => {
                 let t = setup
                     .trimmed_with_polars(py, &run, polars, &reynolds)
                     .map_err(|e| match e {
@@ -5204,7 +5204,9 @@ fn solved_case(
                 steps: Vec::new(),
             }
         }
-        Err(DirectError::Trimmed { .. }) => setup.trimmed(py, &run).map_err(not_trimmed)?,
+        Err(DirectError::Trimmed { .. } | DirectError::Unset { .. }) => {
+            setup.trimmed(py, &run).map_err(not_trimmed)?
+        }
         Err(e) => return Err(PyValueError::new_err(format!("{run_name}: {e}"))),
     };
     Ok(SolvedRun {

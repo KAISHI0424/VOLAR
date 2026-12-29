@@ -787,6 +787,17 @@ pub fn no_run_cases(run_name: &str) -> String {
     format!("{run_name} holds no run cases; how to write one: {RUN_PAGE}")
 }
 
+/// [`volar_geom::input::IdleControl::trim_reason`], with [`RUN_PAGE`] for a
+/// run case that lacks a line (T3564).
+#[must_use]
+pub fn trim_reason(file: &volar_io::avl::AvlFile, icon: &[usize]) -> String {
+    let mut why = volar_geom::input::IdleControl::trim_reason(file, icon);
+    if icon.contains(&0) {
+        why += &format!("; see {RUN_PAGE}");
+    }
+    why
+}
+
 /// What `volar COMMAND` needs a run file for, as its message about one that
 /// can't be read says it (T2728): the section polars' commands less than
 /// the modes'.

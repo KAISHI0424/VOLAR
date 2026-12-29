@@ -91,7 +91,7 @@ rho = 0.002378
 |---|---|
 | `plane.run: can't be read` | write one, or name another with `--run FILE` |
 | `plane.run holds no run cases` | the file has no line `Run case  1:  NAME` |
-| `? variable 3 has no constraint` | add the line of that variable; the five of the flight count first, then the controls |
-| `skipped ill-posed run case 1` | two variables hold the same thing, or several have no line |
+| `? pb/2V has no constraint` | the message names the line to add |
+| `skipped ill-posed run case 1` | the message names the lines to add, or the two variables that hold the same thing |
 | `** Zero Mass.  Specify with mass file or M menu` | the run case has no `mass` line; the mass file's number does not count until `mset 0` puts it there |
 | `** Zero Velocity.  Specify with run file or M menu` | add the `velocity` line |

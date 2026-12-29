@@ -4455,6 +4455,28 @@ def test_modes_without_a_run_file(tmp_path):
     assert str(e.value) == want
 
 
+def test_a_variable_without_a_line_is_named(tmp_path):
+    """T3564: a run case without a constraint for a variable: the error names
+    it, and is the one that `volar trim` prints."""
+    path = tmp_path / "plane.avl"
+    path.write_bytes((RUNS / "plane.avl").read_bytes())
+    lines = (RUNS / "plane.run").read_text().splitlines(keepends=True)
+    second = [k for k, line in enumerate(lines) if "Run case  2" in line]
+    first = lines[: second[0] if second else None]
+    for name, said in [("alpha", "alpha"), ("rudder", "control 3")]:
+        kept = [line for line in first if not line.startswith(f" {name} ") or "->" not in line]
+        assert len(kept) == len(first) - 1
+        (tmp_path / "plane.run").write_text("".join(kept))
+        cli = subprocess.run([VOLAR, "trim", str(path), "-q"], capture_output=True, text=True)
+        assert cli.returncode == 1
+        want = cli.stderr.strip().replace("volar trim: ", "", 1)
+        assert f"? {said} has no constraint (add `{name} -> {name} = 0` to the run case); see https://" in want
+        for ask in [volar.solve, volar.modes]:
+            with pytest.raises(ValueError) as e:
+                ask(path, 1)
+            assert str(e.value) == want, ask
+
+
 def test_modes_of_a_missing_file(tmp_path):
     """A missing `.avl` file gives `volar modes`'s message."""
     path = tmp_path / "nope.avl"

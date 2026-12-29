@@ -560,13 +560,14 @@ impl IdleControl {
     }
 
     /// Why a run case with the constraints `icon` (AVL's `ICON`) has no
-    /// solution when it sets such a control by a force or a moment: the text
-    /// that goes after the solver's own message, from its blank on. Empty
-    /// for any other run case.
+    /// solution when it sets such a control by a force or a moment, or has
+    /// no constraint for a variable ([`missing_lines`]): the text that goes
+    /// after the solver's own message, from its blank on. Empty for any
+    /// other run case.
     #[must_use]
     pub fn trim_reason(file: &AvlFile, icon: &[usize]) -> String {
         use volar_io::run::tables::{Constraint, IVTOT};
-        let mut out = String::new();
+        let mut out = missing_lines(file, icon).map_or_else(String::new, |why| format!(" ({why})"));
         for c in Self::of(file) {
             let constraint = icon.get(IVTOT + c.number - 1);
             if let Some(held) = constraint.and_then(|&ic| Constraint::ALL.get(ic.wrapping_sub(1))) {
@@ -1094,6 +1095,59 @@ pub fn shared_constraints(icon: &[usize]) -> Vec<usize> {
         })
         .map(|(iv, _)| iv + 1)
         .collect()
+}
+
+/// What the run file calls variable `iv` (from 0) of `file`: `pb/2V`, or a
+/// control's name in the `.avl` file.
+fn variable_name(file: &AvlFile, iv: usize) -> String {
+    use volar_io::run::tables::{IVTOT, Variable};
+    match Variable::ALL.get(iv) {
+        Some(v) => String::from_utf8_lossy(&v.name()).trim_end().to_owned(),
+        None => match file.control_names().get(iv - IVTOT) {
+            Some(name) => (*name).to_owned(),
+            None => format!("control {}", iv + 1 - IVTOT),
+        },
+    }
+}
+
+/// The lines that a run case needs for its variables without a constraint
+/// (`icon` 0, as [`constraint_table`] has it), as a message says them:
+/// ``add `pb/2V -> pb/2V = 0` to the run case``; `None` when each has one
+/// (T3564).
+#[must_use]
+pub fn missing_lines(file: &AvlFile, icon: &[usize]) -> Option<String> {
+    let lines: Vec<String> = (0..icon.len())
+        .filter(|&iv| icon[iv] == 0)
+        .map(|iv| {
+            let name = variable_name(file, iv);
+            format!("`{name} -> {name} = 0`")
+        })
+        .collect();
+    (!lines.is_empty()).then(|| format!("add {} to the run case", lines.join(", ")))
+}
+
+/// Why MODE skips a run case with the constraints `icon` as ill-posed
+/// (`RUNCHK`): its [`missing_lines`], or the first two variables that hold
+/// the same thing; `None` for one that it runs (T3564).
+#[must_use]
+pub fn ill_posed_reason(file: &AvlFile, icon: &[usize]) -> Option<String> {
+    use volar_io::run::tables::{Constraint, ICTOT, IVTOT};
+    let shared = shared_constraints(icon);
+    let first = shared.first()? - 1;
+    missing_lines(file, icon).or_else(|| {
+        let ic = icon[first];
+        let other = first + 1 + icon[first + 1..].iter().position(|&j| j == ic)?;
+        let held = match Constraint::ALL.get(ic - 1) {
+            Some(c) => String::from_utf8_lossy(&c.name()).trim_end().to_owned(),
+            None => variable_name(file, IVTOT + ic - ICTOT - 1),
+        };
+        let name = |iv| variable_name(file, iv);
+        Some(format!(
+            "`{}` and `{}` both hold `{held}`",
+            name(first),
+            name(other)
+        ))
+    })
 }
 
 /// What `XX` prints for run case `ir` (from 1) when

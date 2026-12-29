@@ -101,9 +101,10 @@ fn not_computed(k: usize) -> String {
 }
 
 /// What the commands say of a run case that MODE skips (`RUNCHK`).
-fn ill_posed(k: usize, run_name: &str) -> String {
+fn ill_posed(k: usize, run_name: &str, file: &AvlFile, icon: &[usize]) -> String {
+    let why = volar_geom::input::ill_posed_reason(file, icon).unwrap_or_default();
     format!(
-        "skipped ill-posed run case {k} of {run_name}: two of its variables hold the same thing, or several have no line; see {}",
+        "skipped ill-posed run case {k} of {run_name}: {why}; see {}",
         crate::modes_json::RUN_PAGE
     )
 }
@@ -383,7 +384,7 @@ fn polar_systems_of(
         let c = case_constraints(run, &file.header, n, k - 1)
             .map_err(|e| format!("{run_name}: {e}"))?;
         if !run_check(&c.icon) {
-            out.push(skip(ill_posed(k, run_name)));
+            out.push(skip(ill_posed(k, run_name, file, &c.icon)));
             continue;
         }
         let parval = &tables.parval[k - 1];
@@ -426,7 +427,7 @@ fn polar_systems_of(
                     &moment,
                 )
                 .map_err(|e| {
-                    let why = volar_geom::input::IdleControl::trim_reason(file, &c.icon);
+                    let why = crate::modes_json::trim_reason(file, &c.icon);
                     format!("{}{why}", e.to_string().trim_end())
                 })
             });
@@ -710,7 +711,7 @@ fn one_session(
                     "run case {} of {run_name}: {}{}",
                     ir + 1,
                     e.to_string().trim_end(),
-                    volar_geom::input::IdleControl::trim_reason(file, &c.icon)
+                    crate::modes_json::trim_reason(file, &c.icon)
                 )
             })
     };
@@ -765,7 +766,10 @@ fn one_session(
         if !run_check(&c.icon) {
             // MODE's N skips an ill-posed case without trimming it.
             if asked {
-                out.push((k, Outcome::Skipped(vec![ill_posed(k, run_name)])));
+                out.push((
+                    k,
+                    Outcome::Skipped(vec![ill_posed(k, run_name, file, &c.icon)]),
+                ));
             }
             continue;
         }

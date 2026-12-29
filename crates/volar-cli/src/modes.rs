@@ -1054,7 +1054,7 @@ pub fn animate(
             let c = volar_aero::exec::case_constraints(run, header, loaded.mesh.n_controls, k - 1);
             let why = c.map_or_else(
                 |_| String::new(),
-                |c| volar_geom::input::IdleControl::trim_reason(&loaded.file, &c.icon),
+                |c| volar_cli::modes_json::trim_reason(&loaded.file, &c.icon),
             );
             let e = e.to_string();
             return fail(format!("run case {k} of {run_name}: {}{why}", e.trim_end()));

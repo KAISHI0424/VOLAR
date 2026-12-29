@@ -103,6 +103,15 @@ pub enum DirectError {
     Trimmed { variable: usize, constraint: usize },
 }
 
+/// What a run file calls `variable` (from 0): `pb/2V`, or `control 3` for the
+/// third control of the `.avl` file, whose name is not known here.
+fn variable_name(variable: usize) -> String {
+    match Variable::ALL.get(variable) {
+        Some(v) => String::from_utf8_lossy(&v.name()).trim_end().to_owned(),
+        None => format!("control {}", variable + 1 - IVTOT),
+    }
+}
+
 impl std::fmt::Display for DirectError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match *self {
@@ -114,15 +123,15 @@ impl std::fmt::Display for DirectError {
                 "the run cases hold {found} controls, the configuration {expected}"
             ),
             Self::Unset { variable } => {
-                write!(f, "variable {} has no constraint", variable + 1)
+                write!(f, "{} has no constraint", variable_name(variable))
             }
             Self::Trimmed {
                 variable,
                 constraint,
             } => write!(
                 f,
-                "variable {} is driven by constraint {constraint}: the case needs trim",
-                variable + 1
+                "{} is driven by constraint {constraint}: the case needs trim",
+                variable_name(variable)
             ),
         }
     }

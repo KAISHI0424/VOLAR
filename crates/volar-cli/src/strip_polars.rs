@@ -520,7 +520,7 @@ pub fn trimmed_state(
     let axes = AxisOptions::default();
     match operating_point(run, &file.header, mesh.n_controls, k - 1, axes) {
         Ok(p) => Ok((p, None)),
-        Err(DirectError::Trimmed { .. }) => {
+        Err(DirectError::Trimmed { .. } | DirectError::Unset { .. }) => {
             let c = case_constraints(run, &file.header, mesh.n_controls, k - 1)
                 .map_err(|e| format!("{run_name}: {e}"))?;
             let start = Instant::now();
@@ -553,8 +553,10 @@ pub fn trimmed_state(
                 }
             };
             let took = start.elapsed();
-            let trimmed =
-                trimmed.map_err(|e| format!("run case {k} of {run_name}: {}", e.trim_end()))?;
+            let trimmed = trimmed.map_err(|e| {
+                let why = crate::modes_json::trim_reason(file, &c.icon);
+                format!("run case {k} of {run_name}: {}{why}", e.trim_end())
+            })?;
             Ok((trimmed.point, Some(took)))
         }
         Err(e) => Err(format!("{run_name}: {e}")),
