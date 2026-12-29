@@ -1364,7 +1364,6 @@ window.addEventListener("message", (e) => {
     vscode.postMessage({
       type: "view",
       down: page.scrollTop,
-      width: page.clientWidth,
       left: page.scrollLeft,
       right: page.scrollWidth - page.clientWidth,
       edges: [...document.querySelectorAll("body > :not(#tables, script), #tables > :not(table), #tables > table.fits")]

@@ -1345,7 +1345,7 @@ suite("results panel", () => {
       assert.strictEqual((await scrolled).found, true);
       return view();
     };
-    let v = await toLast();
+    const v = await toLast();
     assert.strictEqual(v.lastTitle, last);
     assert.ok(Math.abs(v.lastTop ?? NaN) <= 1, `the last table's top is at ${v.lastTop}`);
     assert.ok(v.further >= 0 && v.further <= 1, `${v.further} more pixels to scroll`);
@@ -1355,18 +1355,18 @@ suite("results panel", () => {
       const same = await show("bd.avl", answer);
       assert.strictEqual(same.keptTop, last);
       assert.strictEqual(same.topTitle, last);
-      return view();
+      const w = await view();
+      assert.strictEqual(w.lastTitle, last);
+      assert.ok(Math.abs(w.lastTop ?? NaN) <= 1, `the last table's top is at ${w.lastTop}`);
+      return w.down;
     };
-    let w = await again();
-    // The test before this one opened the panel anew: while its page still gets
-    // its width, the lines above the table wrap otherwise and the table is
-    // elsewhere down the page.
-    for (let i = 0; i < 20 && w.width !== v.width; i++) {
-      v = w;
-      w = await again();
-    }
-    assert.strictEqual(w.width, v.width);
-    assert.ok(Math.abs(w.down - v.down) <= 1, `${w.down} after ${v.down}, both ${w.width} wide`);
+    // A first run again brings the buttons for differences, which can take the
+    // toolbar another line (23 pixels in Windows' fonts): the table stays at
+    // the top all the same. From then on nothing above it changes.
+    const first = await again();
+    assert.ok(first >= v.down - 1, `${first} after ${v.down}`);
+    const second = await again();
+    assert.ok(Math.abs(second - first) <= 1, `${second} after ${first}`);
     // Another file, with the same tables: the start.
     const other = await show("vanilla.avl", answer);
     assert.strictEqual(other.keptTop, null);
