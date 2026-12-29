@@ -83,6 +83,30 @@
     "held": {
       "$ref": "#/$defs/held"
     },
+    "also_held": {
+      "description": "Only with --cm-zero, for one curve, where the control holds the moment at a second deflection too, between its stops where they are given, and with 1 % more lift or more (T3539): at the angle of the largest CL that it holds",
+      "type": "object",
+      "properties": {
+        "alpha": {
+          "description": "That angle, in degrees",
+          "$ref": "#/$defs/number"
+        },
+        "deflection": {
+          "description": "The second deflection, in degrees",
+          "$ref": "#/$defs/number"
+        },
+        "CL": {
+          "description": "The airplane's CL there",
+          "$ref": "#/$defs/number"
+        }
+      },
+      "required": [
+        "alpha",
+        "deflection",
+        "CL"
+      ],
+      "additionalProperties": false
+    },
     "stops": {
       "$ref": "#/$defs/stops"
     },

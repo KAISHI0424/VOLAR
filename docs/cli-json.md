@@ -1011,6 +1011,7 @@ shortened (`...`):
 | `X_cg` | number | Only with `--cg` (T3453): the x of the center of gravity that the moments are about, in the `.avl` file's lengths |
 | `cm_zero` | string | Only with `--cm-zero` (T3448): the control that holds the pitching moment at zero at every angle |
 | `held` | object | Only with `--cm-zero` without stops, where the control holds the moment at some of the angles only (T3538): `from` and `to`, the angles about the largest `CL` at which it does, `next`, the angle after them (or before, where the sweep ends with them), and `message`, why it does not there |
+| `also_held` | object | Only with `--cm-zero`, for one curve, where the control holds the moment at a second deflection too (T3539), between its stops where they are given, and with 1 % more lift or more: `alpha`, the angle of the largest `CL` that it holds, `deflection`, the second one, and `CL`, the lift there |
 | `critical_mach_strips` | array | Only with `--karman-tsien` (T2734): the strips (from 1) past their Korn critical Mach number at the largest `CL`; empty when no state solved |
 | `near_critical_strips` | array | Only with `--karman-tsien` (T2734): the strips within 0.05 below their Korn critical Mach number at the largest `CL` |
 | `points` | array | One object per `--alpha` angle, in the order given |

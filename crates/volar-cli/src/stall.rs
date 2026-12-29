@@ -328,6 +328,7 @@ fn table(
                 faster_rolls: json,
                 cm_zero,
                 stops,
+                also_held: varied.is_none() && places.is_none(),
                 refine: state.refine,
             },
         )?;

@@ -1331,6 +1331,7 @@ fn the_force_options_do_not_apply() {
             faster_rolls: true,
             cm_zero: None,
             stops: None,
+            also_held: false,
             refine: false,
         };
         let t = volar_cli::stall_table::stall_table(prep, of, polars, &re, &point, &alphas, all)

@@ -7381,6 +7381,39 @@ def test_stall_without_a_velocity(tmp_path, monkeypatch):
         volar.stall_polar("test.avl", degrees, **side)
 
 
+def test_the_other_deflection_that_holds_the_moment(tmp_path, monkeypatch):
+    """T3539: a UserWarning of `volar.stall_polar` and `Prepared.stall` names the
+    second deflection that holds the moment with more lift, in the words of
+    `volar stall`; none for several deflections of another control."""
+    stall_folder(tmp_path)
+    run = (RUNS / "test.run").read_text()
+    (tmp_path / "test.run").write_text(run.replace("velocity  =   0.00000", "velocity  =   30.0000"))
+    monkeypatch.chdir(tmp_path)
+    held = {"polars": "stall.polars", "cm_zero": "flap"}
+    setup = volar.load("test.avl").prepare(1)
+    degrees = [float(a) for a in range(11)]
+    args = ["stall", "test.avl", "--polars=stall.polars", "--cm-zero=flap", "-q", "--alpha=0:10:11"]
+    err = subprocess.run([VOLAR, *args], capture_output=True, text=True).stderr
+    want = [line for line in err.splitlines() if " also holds the moment " in line]
+    assert len(want) == 1
+    want = [want[0].replace("volar stall: ", "run case 1 of test.avl: ")]
+    begin = "run case 1 of test.avl: at alpha 10.0000 deg flap also holds the moment at 1.53"
+    assert want[0].startswith(begin)
+
+    def told(call):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            call()
+        said = [w for w in caught if " also holds the moment " in str(w.message)]
+        assert all(w.category is UserWarning for w in said)
+        return [str(w.message) for w in said]
+
+    assert told(lambda: volar.stall_polar("test.avl", degrees, **held)) == want
+    assert told(lambda: setup.stall([math.radians(a) for a in degrees], **held)) == want
+    several = {"controls": {"elevator": [0, 1]}, **held}
+    assert told(lambda: volar.stall_polar("test.avl", degrees, **several)) == []
+
+
 def test_the_stops_of_the_control_that_holds_the_moment(tmp_path, monkeypatch):
     """T3482: `cm_zero=("elevator", LEAST, MOST)`: `stops` is the JSON of `volar
     stall --cm-zero elevator=LEAST:MOST`, some of the angles, all, one and none

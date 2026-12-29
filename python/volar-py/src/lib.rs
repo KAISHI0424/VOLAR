@@ -934,7 +934,8 @@ impl Prepared {
     /// at every angle, from its deflection in `delcon` on, and adds its
     /// deflection (degrees) as `trim(elevator)`, NaN without a solution; a
     /// UserWarning then says between which angles it holds the moment and why
-    /// not further. With
+    /// not further, and another names a second deflection that holds it with
+    /// more lift. With
     /// a flap table for it a strip that it moves has another polar at each
     /// angle, and NaN in `alpha_stall`. `cm_zero=("elevator", -25, 15)` gives
     /// its stops too (degrees), and adds `stops`, a dict with them, `min` and
@@ -998,6 +999,7 @@ impl Prepared {
             faster_rolls: autorotation == Rolls::All,
             cm_zero,
             stops,
+            also_held: true,
             refine,
         };
         let (table, critical) = stall_table(
@@ -1471,6 +1473,7 @@ fn stall_table(
         table.roll_note(),
         table.spin_note(&degrees),
         table.held_line(),
+        table.other_line(),
     ];
     for note in notes.into_iter().flatten() {
         warn(py, format!("{head}: {note}"))?;
@@ -3447,7 +3450,8 @@ fn strip_polars<'py>(
 /// settles at. `cm_zero="elevator"` is `volar stall
 /// --cm-zero elevator`: that control holds `Cm` at zero at every angle, and
 /// `trim(elevator)` is its deflection, NaN without a solution (a UserWarning
-/// then says between which angles it does and why not further). With its stops,
+/// then says between which angles it does and why not further, and another names
+/// a second deflection that does it with more lift). With its stops,
 /// `cm_zero=("elevator", -25, 15)` (degrees), the dict also has `stops`: a dict
 /// with them, `min` and `max`, the largest lift that it holds between them and
 /// its angle, `CLmax`, and the angles about that one, `from` and `to`, where it
@@ -3679,6 +3683,7 @@ fn stall_polar<'py>(
         faster_rolls: autorotation == Rolls::All,
         cm_zero,
         stops,
+        also_held: true,
         refine,
     };
     let (table, _) = stall_table(

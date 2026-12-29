@@ -1670,6 +1670,80 @@ pub fn stall_sweep_held(
     }
 }
 
+/// The step (degrees) in which [`other_deflections`] looks for a moment of the
+/// other sign.
+const APART: f64 = 2.5;
+
+/// The other deflections at which the control of `held` holds the pitching
+/// moment at zero (T3539), with their states: `point` is a state of
+/// [`stall_sweep_held`] at its own deflection, `sections` the sweep's and
+/// `from` its solution. The search goes away from it to either side as far as
+/// the sweep's does, or to `ends` (degrees) if they are nearer, each
+/// deflection from the solution of the one before, and passes over those
+/// without one. Two zeros less than 2.5 degrees apart can be missed, and so
+/// can one whose state has no path of small steps to this one.
+///
+/// # Panics
+/// As [`decamber`].
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn other_deflections(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    point: &crate::exec::OperatingPoint,
+    sections: &[Option<StripSection>],
+    from: &Decambered,
+    opts: DecamberOptions,
+    held: &HeldMoment<'_>,
+    ends: Option<(f64, f64)>,
+) -> Vec<(f64, Decambered)> {
+    let zero = vec![0.0; mesh.n_designs];
+    let (low, high) = (held.table).map_or((-TRIM_LIMIT, TRIM_LIMIT), |t| {
+        held_range(mesh, held.control, t)
+    });
+    let (low, high) = ends.map_or((low, high), |(a, b)| (low.max(a), high.min(b)));
+    let own = point.delcon[held.control];
+    let mut p = point.clone();
+    let s = camber.matrix(mesh, crate::vinfab(p.alpha, p.beta).v, p.wrot);
+    let mut at = |deflection: f64, start: &[f64]| {
+        p.delcon[held.control] = deflection;
+        let sections = match held.table {
+            None => Cow::Borrowed(sections),
+            Some(t) => flapped_sections(mesh, sections, held.control, t, &p.delcon)?.into(),
+        };
+        let cl0 = prepared.strip_cl0(mesh, &p, &zero);
+        let found = newton(&cl0, &s, &sections, start, opts)?;
+        Ok(((held.moment)(&p, &found, &sections), found))
+    };
+    let mut zeros = Vec::new();
+    for side in [-1.0, 1.0] {
+        let mut start = from.delta.clone();
+        let mut last: Option<(f64, f64)> = None;
+        let mut to = own;
+        // As far as the end on this side.
+        while if side < 0.0 { to > low } else { to < high } {
+            to = (to + side * APART).max(low).min(high);
+            let Ok((moment, found)) = at(to, &start) else {
+                last = None;
+                continue;
+            };
+            if let Some(before) = last.filter(|(_, m)| (*m < 0.0) != (moment < 0.0)) {
+                let mut near = |_, x: f64| at(x, &start).map(|found| (x, found));
+                let mut least = before;
+                let between = (low, high);
+                let end = secant(&mut near, before, (to, moment), between, &mut least);
+                if let Ok(Secant::Zero(x, state)) = end {
+                    zeros.push((x, state));
+                }
+            }
+            start = found.delta;
+            last = Some((to, moment));
+        }
+    }
+    zeros
+}
+
 /// The values (degrees) of control `control` that keep every strip it moves
 /// inside `table`, whose deflections are the strips'.
 fn held_range(mesh: &Mesh, control: usize, table: &FlapTable) -> (f64, f64) {

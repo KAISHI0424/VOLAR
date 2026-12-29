@@ -80,7 +80,7 @@ The curve above keeps every control where the run case has it, so its largest li
 - With several deflections of another control (`--control flap=0,10,20`) each has its own trimmed curve.
 - A control with a `flap` table (T3452) takes its strips' polars along: each try reads the table at its own deflection. An angle that needs more than the table has gets a message with the table's first and last deflection.
 
-A control on the wing itself often holds the moment at two deflections (T3533), and a sweep finds the one its first angle leads to, so sweep down as well as up. The flap of `test.avl`, with `stall.polars`:
+A control on the wing itself often holds the moment at two deflections (T3533), and a sweep finds the one its first angle leads to, so sweep down as well as up. At the largest `CL` of its curve the command looks for the other one and says on stderr where it has 1 % more lift or more (`also_held` in `--json`, T3539). For the sweep up from 0 to 10 deg below that is 1.5316 deg with a `CL` of 1.21938, and a sweep that begins at 10 deg from a run case with that flap gives the other two columns. The flap of `test.avl`, with `stall.polars`:
 
 | alpha | flap, sweeping up from 0 deg | its `CL` | flap, sweeping down from 12 deg | its `CL` |
 |------:|-----------------------------:|---------:|--------------------------------:|---------:|

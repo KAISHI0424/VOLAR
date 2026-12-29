@@ -16,8 +16,8 @@ use volar_aero::camber::{camber_moment, control_moment};
 use volar_aero::compress::{StripCritical, strip_critical_rows};
 use volar_aero::decamber::{
     DecamberOptions, Decambered, HeldMoment, STALL_DROP, StallOnset, StallSweep, StateVariable,
-    StripCamber, StripSection, stall_margins, stall_onset, stall_sweep, stall_sweep_held,
-    state_derivative,
+    StripCamber, StripSection, other_deflections, stall_margins, stall_onset, stall_sweep,
+    stall_sweep_held, state_derivative,
 };
 use volar_aero::polar::{SpanPolars, strip_weights};
 use volar_aero::side_flaps::SideFlap;
@@ -132,6 +132,9 @@ pub struct StallWanted {
     /// Its stops (degrees), the least and the largest deflection that it has
     /// (T3480).
     pub stops: Option<(f64, f64)>,
+    /// With [`Self::cm_zero`] also another deflection that holds the moment
+    /// with more lift (T3539).
+    pub also_held: bool,
     /// The largest lift in steps of 0.05 degrees too (T3487), and with the
     /// stops the largest one between them (T3491).
     pub refine: bool,
@@ -152,7 +155,26 @@ pub struct Trimmed {
     /// steps (T3491); `None` without stops, or where no state given is held
     /// between them and none passes them (T3497).
     pub refined: Option<Refined>,
+    /// With [`StallWanted::also_held`] another deflection that holds the
+    /// moment with more lift; `None` where none was found.
+    pub other: Option<OtherHeld>,
 }
+
+/// A second deflection that holds the moment at the state with the largest
+/// lift that the control holds, and with more lift ([`other_deflections`],
+/// T3539).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OtherHeld {
+    /// The state, from 0.
+    pub state: usize,
+    /// The deflection, degrees.
+    pub deflection: f64,
+    /// The airplane's lift coefficient there.
+    pub cl: f64,
+}
+
+/// [`OtherHeld`] is told of from this share more lift on.
+const MORE_LIFT: f64 = 0.01;
 
 /// What the control that holds the moment does between its stops (T3480).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -419,6 +441,7 @@ pub fn stall_table(
             deflections: found.deflections,
             stops: wanted.stops,
             refined: None,
+            other: None,
         };
         let own = found.sections;
         (found.sweep, found.onset, Some((control, trimmed, own)))
@@ -566,6 +589,22 @@ pub fn stall_table(
         trimmed,
         own_ends: None,
     };
+    if let Some(held) = held.as_ref().filter(|_| wanted.also_held)
+        && let Some((state, cl)) = table.most_held()
+        && let Ok(from) = &table.sweep.points[state].solution
+    {
+        let (at, of) = (&states[state], &table.sections[..]);
+        let others = other_deflections(prep, mesh, &camber, at, of, from, opts, held, wanted.stops);
+        let others = others.iter().map(|(deflection, d)| OtherHeld {
+            state,
+            deflection: *deflection,
+            cl: airplane_lift((file, mesh), &d.cl),
+        });
+        let most = others.max_by(|a, b| a.cl.total_cmp(&b.cl));
+        if let Some(trimmed) = &mut table.trimmed {
+            trimmed.other = most.filter(|o| o.cl > cl + MORE_LIFT * cl.abs());
+        }
+    }
     if !wanted.refine {
         return Ok(table);
     }
@@ -1009,19 +1048,25 @@ impl StallTable {
         Some(self.held_about_the_largest())
     }
 
-    /// The largest lift that the control holds ([`Self::held_lift`]) and the
-    /// states about it that it holds; `None` where it holds none.
-    fn held_about_the_largest(&self) -> Option<WithinStops> {
-        let held = |k: usize| self.held_lift(k);
+    /// The state (from 0) with the largest lift that the control holds
+    /// ([`Self::held_lift`]), and that lift.
+    fn most_held(&self) -> Option<(usize, f64)> {
         let mut top: Option<(usize, f64)> = None;
         for k in 0..self.cl.len() {
-            if let Some(cl) = held(k)
+            if let Some(cl) = self.held_lift(k)
                 && top.is_none_or(|(_, most)| cl > most)
             {
                 top = Some((k, cl));
             }
         }
-        let (k, cl) = top?;
+        top
+    }
+
+    /// [`Self::most_held`] and the states about it that the control holds;
+    /// `None` where it holds none.
+    fn held_about_the_largest(&self) -> Option<WithinStops> {
+        let held = |k: usize| self.held_lift(k);
+        let (k, cl) = self.most_held()?;
         let first = (0..=k).rev().take_while(|&i| held(i).is_some()).last();
         let last = (k..self.cl.len()).take_while(|&i| held(i).is_some()).last();
         Some(WithinStops {
@@ -1060,6 +1105,21 @@ impl StallTable {
             "{} holds the pitching moment at zero {held}; at {:.4} deg: {why}",
             trimmed.control,
             at(next)
+        ))
+    }
+
+    /// The other deflection that holds the moment with more lift, in words, for
+    /// stderr (T3539).
+    #[must_use]
+    pub fn other_line(&self) -> Option<String> {
+        let trimmed = self.trimmed.as_ref()?;
+        let other = trimmed.other?;
+        let alpha = self.sweep.points[other.state].alpha.to_degrees();
+        Some(format!(
+            "at alpha {alpha:.4} deg {} also holds the moment at {:.4} deg, with a CL of {:.5} \
+             instead of {:.5}: a sweep that begins there, from a run case with that deflection, \
+             follows it",
+            trimmed.control, other.deflection, other.cl, self.cl[other.state]?
         ))
     }
 
@@ -1255,6 +1315,7 @@ impl StallTable {
         });
         out.extend(self.stops_line());
         out.extend(self.held_line());
+        out.extend(self.other_line());
         out.extend(self.trimmed.as_ref().and_then(|t| {
             let r = t.refined?;
             let name = &t.control;
@@ -1401,6 +1462,13 @@ impl StallTable {
             let of = |k: usize| number(alphas[k]);
             v["held"] =
                 json!({"from": of(first), "to": of(last), "next": of(next), "message": why});
+        }
+        if let Some(other) = self.trimmed.as_ref().and_then(|t| t.other) {
+            v["also_held"] = json!({
+                "alpha": number(alphas[other.state]),
+                "deflection": number(other.deflection),
+                "CL": number(other.cl),
+            });
         }
         if let (Some(within), Some((least, most))) = (
             self.within_stops(),
