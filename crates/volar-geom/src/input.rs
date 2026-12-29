@@ -2098,7 +2098,9 @@ fn extent(points: &[crate::Vec3]) -> f64 {
 /// AIRFOIL or AFILE one reads points past its own, which hold what an
 /// earlier surface's section in the same place wrote
 /// ([`crate::strips::outline_slots`]). VOLAR copies this; the warning says
-/// where. A section reading zeros past its own points (no earlier surface
+/// where, and that the forces don't feel it (T3638): the lattice's slopes
+/// come from each section's own shape (`amake.f` with `NASEC` of that
+/// section), and `aoml.f` alone reads the outline. A section reading zeros past its own points (no earlier surface
 /// wrote there) gets none. The warning is on the section's `SECTION` line.
 // Ported from AVL 3.52 amake.f: MAKESURF (lines 569-572: AKIMA on the right section with NSL points)
 pub fn thickness_leftover_warnings(file: &AvlFile, dir: &std::path::Path) -> Vec<Warning> {
@@ -2128,7 +2130,9 @@ pub fn thickness_leftover_warnings(file: &AvlFile, dir: &std::path::Path) -> Vec
                     message: format!(
                         "surface '{}' section {}: AVL 3.52 reads this section's outline with \
                          section {}'s {nsl} points, so its thickness nodes use points {}-{held} \
-                         left over from an earlier surface's section {}; VOLAR does the same",
+                         left over from an earlier surface's section {}; VOLAR does the same. \
+                         Only the surface pressures (CPOML) use that outline: the lattice, and \
+                         so the forces, take a flat plate here",
                         s.name,
                         k + 1,
                         k,

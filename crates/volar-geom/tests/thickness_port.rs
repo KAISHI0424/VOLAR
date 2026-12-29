@@ -298,7 +298,9 @@ fn leftover_warnings_mark_exactly_the_changed_intervals() {
                 w[0].message,
                 "surface 'Tail' section 2: AVL 3.52 reads this section's outline with section \
                  1's 50 points, so its thickness nodes use points 3-50 left over from an \
-                 earlier surface's section 2; VOLAR does the same"
+                 earlier surface's section 2; VOLAR does the same. Only the surface \
+                 pressures (CPOML) use that outline: the lattice, and so the forces, take a flat \
+                 plate here"
             );
         }
     }
