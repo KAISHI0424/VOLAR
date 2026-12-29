@@ -4497,6 +4497,10 @@ def test_a_run_case_without_gravity(tmp_path):
             warnings.simplefilter("always")
             assert ask()
         assert [str(w.message) for w in said] == [f"run case 1 of {path}: {note}"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        assert volar.modes(path)["zero"] == ["gravity"]
+    assert "zero" not in volar.modes(RUNS / "plane.avl")
 
 
 def test_modes_of_a_missing_file(tmp_path):
@@ -4591,7 +4595,8 @@ def test_modes_stubs_follow_the_schema():
     # The library's case objects: the schema's required keys only (the
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
-    assert req == set(defs["case"]["required"]) and opt == {"matrices", "cg_margin", "margins", "designs", "force_options"}
+    own = {"matrices", "cg_margin", "margins", "designs", "force_options", "zero"}
+    assert req == set(defs["case"]["required"]) and opt == own
     options = defs["case"]["properties"]["force_options"]
     assert dicts["_ForceOptions"][0] == set(options["required"]) == set(options["properties"])
     row = defs["case"]["properties"]["margins"]["items"]
