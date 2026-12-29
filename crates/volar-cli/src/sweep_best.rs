@@ -102,6 +102,7 @@ fn points_csv(
     (per, rows): (Option<&str>, &[usize]),
     points: impl Iterator<Item = (f64, f64)>,
 ) -> String {
+    use volar_io::text::csv_number;
     let per = per.map(|name| {
         let known = table.parameters.iter().position(|p| p == name);
         (name, known.expect("a parameter column"))
@@ -110,8 +111,9 @@ fn points_csv(
     out += &format!("{parameter},{column}\n");
     for (&row, (at, value)) in rows.iter().zip(points) {
         if let Some((_, k)) = per {
-            out += &format!("{},", table.rows[row].values[k]);
+            out += &(csv_number(table.rows[row].values[k]) + ",");
         }
+        let [at, value] = [at, value].map(csv_number);
         out += &format!("{at},{value}\n");
     }
     out

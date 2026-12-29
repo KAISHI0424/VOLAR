@@ -4799,7 +4799,7 @@ fn columns_text(columns: &Bound<'_, PyAny>) -> PyResult<String> {
     let grid = head.starts_with("alpha,beta,wx,wy,wz,");
     let cell = |k: usize, x: f64| match grid && names[k] != volar_aero::sweep::PAST_MCR {
         true => format!("{x:?}"),
-        false => x.to_string(),
+        false => volar_io::text::csv_number(x),
     };
     let mut text = format!("{head},error\n");
     for (row, error) in errors.iter().enumerate() {

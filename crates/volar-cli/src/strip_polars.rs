@@ -723,6 +723,7 @@ pub fn with_critical_mach(
     use volar_aero::compress::{critical_mach, quarter_chord_sweep, strip_thickness_ratios};
     let dir = path.parent().unwrap_or(Path::new(""));
     let t = strip_thickness_ratios(file, dir).map_err(|e| format!("{}: {e}", path.display()))?;
+    use volar_io::text::csv_number;
     let mut lines = csv.lines();
     let cdw = if wave.is_some() { ",cdw" } else { "" };
     let mut out = format!("{},mcr{cdw}\n", lines.next().unwrap_or_default());
@@ -737,11 +738,12 @@ pub fn with_critical_mach(
             // T1362, T1378: the wave drag's kappa, else --kappa's.
             kappa,
         );
+        let mcr = csv_number(mcr);
         match wave {
             None => out.push_str(&format!("{row},{mcr}\n")),
             Some(w) => {
                 let mach = f[2].parse::<f64>().expect("the CSV's Mach number");
-                let (cdw, _) = w.at(j, cl, mach);
+                let cdw = csv_number(w.at(j, cl, mach).0);
                 out.push_str(&format!("{row},{mcr},{cdw}\n"));
             }
         }

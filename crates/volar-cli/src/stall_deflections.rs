@@ -177,6 +177,7 @@ impl StallDeflections {
     /// (T3483), and then the refined one where some row has one (T3494).
     #[must_use]
     pub fn csv(&self, alphas: &[f64]) -> String {
+        use volar_io::text::csv_number;
         let rows = self.rows(alphas);
         let peaks = rows.iter().any(|r| r.first_peak.is_some());
         let refine = rows.iter().any(|r| r.refined.is_some());
@@ -205,11 +206,12 @@ impl StallDeflections {
         let start = format!("{name},{largest}{first}{refined}{least}{refined_least}");
         let mut out = format!("{start}{stops}{refined_stops}{rest}\n");
         for (deflection, row) in self.deflections.iter().zip(rows) {
-            let cells = |(cl, at): (f64, f64)| (cl.to_string(), at.to_string());
+            let deflection = csv_number(*deflection);
+            let cells = |(cl, at): (f64, f64)| (csv_number(cl), csv_number(at));
             let (cl, at) = row.clmax.map(cells).unwrap_or_default();
             let two = |shown: bool, found: Option<(f64, f64)>| match found {
                 _ if !shown => String::new(),
-                Some((cl, at)) => format!("{cl},{at},"),
+                Some((cl, at)) => format!("{},{},", csv_number(cl), csv_number(at)),
                 None => ",,".to_string(),
             };
             let first = two(peaks, row.first_peak)
@@ -218,7 +220,7 @@ impl StallDeflections {
                 + &two(finer_down, row.refined_least)
                 + &two(stopped, row.within_stops)
                 + &two(finer, row.refined_stops);
-            let cells = |(at, strip): (f64, usize)| (at.to_string(), strip.to_string());
+            let cells = |(at, strip): (f64, usize)| (csv_number(at), strip.to_string());
             let (start, strip) = row.start.map(cells).unwrap_or_default();
             let failed = row.failed.map(|n| n.to_string()).unwrap_or_default();
             let message = csv_cell(&row.message.unwrap_or_default());

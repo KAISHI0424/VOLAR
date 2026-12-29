@@ -219,7 +219,7 @@ pub fn survey_csv(state: &SurveyState, points: &[Vec3], velocities: &[OffBodyVel
     let mut out = String::from("x,y,z,vx,vy,vz,v,mach,alpha_deg,beta_deg,cp0\n");
     for (p, v) in points.iter().zip(velocities) {
         let row = volar_aero::offbody::survey_row(state.mach, *p, v);
-        let row: Vec<String> = row.iter().map(ToString::to_string).collect();
+        let row = row.map(volar_io::text::csv_number);
         out += &row.join(",");
         out.push('\n');
     }

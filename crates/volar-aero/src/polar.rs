@@ -1071,6 +1071,7 @@ pub fn strip_polars_csv(
             tables: tables.len(),
         });
     }
+    use volar_io::text::csv_number;
     let mut text = String::from(STRIP_POLARS_HEADER);
     text.push('\n');
     for (j, (set, table)) in sets.iter().zip(tables).enumerate() {
@@ -1084,17 +1085,17 @@ pub fn strip_polars_csv(
         }
         for k in 0..n {
             let (tcd, tcm) = table.as_ref().map_or((String::new(), String::new()), |t| {
-                (t[k].0.to_string(), t[k].1.to_string())
+                (csv_number(t[k].0), csv_number(t[k].1))
             });
             text.push_str(&format!(
                 "{},{},{},{},{},{},{},{tcd},{tcm}\n",
                 j + 1,
                 set.reynolds,
                 set.mach,
-                set.alpha[k],
-                set.cl[k],
-                set.cd[k],
-                set.cm[k]
+                csv_number(set.alpha[k]),
+                csv_number(set.cl[k]),
+                csv_number(set.cd[k]),
+                csv_number(set.cm[k])
             ));
         }
     }
