@@ -120,7 +120,9 @@ export function rollAxis(curve, name) {
  * `peak`, the largest lift `{alpha, CL}`, T3473: `first`, the peak at the
  * stall where the lift climbs past that again, `onset`, where stall starts
  * `{alpha, at}` (`at` its strip in words), and T3430: `rollsFrom`, the angle
- * from which a dropped wing keeps rolling, each null without one. T3451:
+ * from which a dropped wing keeps rolling, each null without one. T3551:
+ * `least`, the least lift `{alpha, CL}` of a wing that stalls upside down, and
+ * `rollsDown`, the angle from which on down it keeps rolling, or null. T3451:
  * `held` is the curve of `trimmed`, the same angles' `volar stall --cm-zero`,
  * with `control`, the one that holds the moment, and each state's `trim`,
  * `{control, deg}`; null without one. T3481: its `stops` are those given for
@@ -205,6 +207,8 @@ export function stallCurve(result, trimmed = null) {
                 : `strip ${strip.strip} (${strip.surface}, y ${short(strip.y, 4)})`,
           },
     rollsFrom: number(result.autorotation_from),
+    least: top(result.CLmin),
+    rollsDown: number(result.autorotation_down_from),
     held,
   };
 }
@@ -234,6 +238,9 @@ export const firstText = (peak) => `first peak ${short(peak.CL, 4)} at ${short(p
 export const heldText = (peak) => `held: ${peakText(peak)}`;
 /** T3481: the largest lift that it can hold with the control between its stops. */
 export const stopsText = (peak) => `within the stops: ${peakText(peak)}`;
+/** T3551: the least lift of a wing that stalls upside down, and the angle from which on down it rolls. */
+export const leastText = (least) => `least CL ${short(least.CL, 4)} at ${short(least.alpha, 4)} deg`;
+export const rollsDownText = (alpha) => `keeps rolling from ${short(alpha, 4)} deg down`;
 export const rollsText = (alpha) => `keeps rolling from ${short(alpha, 4)} deg`;
 /** T3439: the same in fewer words, for a narrow plot. */
 export const SHORT = {
@@ -242,6 +249,7 @@ export const SHORT = {
   stops: (peak) => `stops: ${SHORT.peak(peak)}`,
   onset: (onset) => `stall at ${short(onset.alpha, 4)} deg`,
   rolls: (alpha) => `rolls from ${short(alpha, 4)} deg`,
+  rollsDown: (alpha) => `rolls from ${short(alpha, 4)} deg down`,
 };
 
 /**
@@ -513,7 +521,8 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const beyond = best !== null && reach !== null && (best < reach.min || best > reach.max);
   const eases = limited !== null && (reach.given?.CL !== held.given?.CL || beyond);
   const within = eases ? summit(limited) : null;
-  const rings = [top, most, stalled, eased, within].filter((at) => at !== null);
+  const lowest = summit(curve.least ?? null);
+  const rings = [top, most, stalled, eased, within, lowest].filter((at) => at !== null);
   // T3493: and that within the stops, where they take some of it.
   const between = eases ? reach.fine : null;
   const fines = [curve.fine, held?.fine ?? null, between]
@@ -532,10 +541,12 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const room = (late ? start - box.left : box.right - start) - 12;
   const stalls = onset !== null && LETTER * onsetText(onset).length > room ? { ...onset, at: "" } : onset;
   /** T3430: with a dropped wing's roll under it, the angle from which it goes on, over plot `b`. */
-  const rolls = Object.values(SPINS).includes(roll) ? curve.rollsFrom : null;
-  const on = rolls !== null && rolls >= x.min && rolls <= x.max ? across(rolls) : null;
+  const [rolls, down] = Object.values(SPINS).includes(roll) ? [curve.rollsFrom, curve.rollsDown ?? null] : [null, null];
+  const [on, off] = [rolls, down].map((a) => (a !== null && a >= x.min && a <= x.max ? across(a) : null));
   const goesOn = (b) =>
-    on === null ? [] : [`<path class="rolls-from" d="M ${px(on)} ${px(b.top)} V ${px(b.bottom)}"/>`];
+    [on, off]
+      .filter((at) => at !== null)
+      .map((at) => `<path class="rolls-from" d="M ${px(at)} ${px(b.top)} V ${px(b.bottom)}"/>`);
   const below = lower === null ? { points: [], markup: [] } : under();
   /** The line of `of` in pixels, cut where a state has none. */
   const pieces = (of, states = curve.points) =>
@@ -550,7 +561,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       [[]],
     );
   const curves = [...pieces("CL"), ...pieces("lattice"), ...pieces("CL", held?.points ?? [])];
-  const uprights = [start, on]
+  const uprights = [start, on, off]
     .filter((at) => at !== null)
     .map((at) => [
       [at, box.top],
@@ -599,6 +610,16 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     const texts = [rollsText(rolls), SHORT.rolls(rolls)];
     const end = on + 6 + LETTER * texts[0].length > box.right;
     labels.push(beside("rolls-text", texts, on, box.bottom - 24, end));
+  }
+  if (off !== null) {
+    // T3551: left of its line where it fits, on the side that rolls.
+    const texts = [rollsDownText(down), SHORT.rollsDown(down)];
+    const end = off - 6 - LETTER * texts[0].length >= box.left;
+    labels.push(beside("rolls-text", texts, off, box.top + 16, end));
+  }
+  if (lowest !== null) {
+    const texts = [leastText(curve.least), SHORT.peak(curve.least)];
+    labels.push(label("least-text", texts, "middle", () => ({ x: lowest.x, y: lowest.y - 16 })));
   }
   for (const [at, cls, texts] of [
     [top, "peak-text", () => [peakText(peak), SHORT.peak(peak)]],
@@ -692,7 +713,7 @@ export const stallStyles = (colour) => [
   `.onset { fill: none; stroke: ${colour("red")}; stroke-width: 1.5; stroke-dasharray: 2 3; }`,
   `.rolls-from { fill: none; stroke: ${colour("green")}; stroke-width: 1.5; stroke-dasharray: 2 3; }`,
   `.stop { fill: none; stroke: ${colour("orange")}; stroke-width: 1.5; stroke-dasharray: 8 3 2 3; }`,
-  ".peak-text, .held-text, .first-text, .stops-text, .onset-text, .rolls-text { font-size: 12px; }",
+  ".peak-text, .held-text, .first-text, .stops-text, .least-text, .onset-text, .rolls-text { font-size: 12px; }",
   `path.roll { fill: none; stroke: ${colour("green")}; stroke-width: 2; stroke-linejoin: round; }`,
   `path.from { fill: none; stroke: ${colour("green")}; stroke-width: 1.5; stroke-dasharray: 5 3; }`,
   `circle.from { fill: ${colour("green")}; stroke: ${colour("green")}; stroke-width: 1; }`,

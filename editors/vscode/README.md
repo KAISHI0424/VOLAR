@@ -580,6 +580,10 @@ takes the wing to, and the hover text says which push. A dotted line marks the a
 rolling at every angle given. This choice solves the angles again, which takes
 longer.
 
+Angles that go down past a stall upside down (`0:-28:15`, with polars that stall
+at negative angles too) give the least lift a ring and a label as well, and the
+angle from which on down the wing keeps rolling a dotted line of its own.
+
 **Frequency response:** **VOLAR: Show Frequency Response** (also in a run case's
 menu) draws how the trimmed case answers a sine of a control or of a gust, as
 `volar bode` works it out: each state's gain, with decibels at the right, over

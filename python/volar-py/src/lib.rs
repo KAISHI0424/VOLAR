@@ -902,6 +902,8 @@ impl Prepared {
     /// which of several possible solutions a state is. `CLmax` is a dict of
     /// the largest `CL` and its `alpha`, `first_peak` one of the peak at the
     /// stall where the lift climbs past that again (None elsewhere),
+    /// `CLmin` one of the least `CL` of a wing that stalls upside down, with an
+    /// angle past it among those given (None elsewhere),
     /// `CLmax_at_end` "least", "largest" or "only" where the largest lift is at
     /// that one of the angles given and may be larger beyond (None elsewhere),
     /// and `onset` one of where stall
@@ -925,7 +927,9 @@ impl Prepared {
     /// the roll drives itself, `from_right` and `from_left`; NaN where every
     /// roll dies out. A roll whose steady rate was not found has only the
     /// second, and a UserWarning says why. `autorotation_from` is then the least
-    /// angle from which on every angle given has such a rate, or None.
+    /// angle from which on every angle given has such a rate, or None, and
+    /// `autorotation_down_from`, for a wing that stalls upside down, the largest
+    /// from which on down every one has.
     /// `autorotation="all"` also gives the faster rates that a harder push
     /// takes the wing to, `faster_right` and `faster_left`: per angle a list
     /// of pairs, the rate that the push has to pass and the one the wing then
@@ -1016,6 +1020,9 @@ impl Prepared {
         // T3417: the least angle with a steady roll from there on.
         if table.spins.is_some() {
             d.set_item("autorotation_from", table.rolls_from().map(|k| alphas[k]))?;
+            // T3551: and going down, for a wing that stalls upside down.
+            let down = table.rolls_down_from().map(|k| alphas[k]);
+            d.set_item("autorotation_down_from", down)?;
         }
         if let Some(v) = critical {
             for (key, v) in v.as_object().into_iter().flatten() {
@@ -1917,7 +1924,14 @@ fn stall_dict<'py>(
     d.set_item("message", points.iter().map(why).collect::<Vec<_>>())?;
     let warnings: Vec<_> = points.iter().map(|p| p.warning.clone()).collect();
     d.set_item("warning", warnings)?;
-    for (key, peak) in [("CLmax", table.clmax), ("first_peak", table.first_peak)] {
+    let clmin = table
+        .clmin()
+        .map(|k| (table.cl[k].unwrap_or(f64::NAN), points[k].alpha));
+    for (key, peak) in [
+        ("CLmax", table.clmax),
+        ("first_peak", table.first_peak),
+        ("CLmin", clmin),
+    ] {
         let peak = peak.map(|(cl, alpha)| {
             let d = PyDict::new(py);
             d.set_item("CL", cl)?;

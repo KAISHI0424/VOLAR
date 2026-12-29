@@ -103,7 +103,9 @@ per degree, `Cl_d(NAME)`, per angle. `autorotation=True` adds the steady roll
 rate p'b/2V that a dropped wing settles at past stall, `p'b/2V_right` and
 `p'b/2V_left`, and the rate from which such a roll drives itself, `from_right`
 and `from_left`, NaN where every roll dies out, and `autorotation_from`, the
-least angle from which on every angle given has such a rate (or None).
+least angle from which on every angle given has such a rate (or None). For a
+wing that stalls upside down, `CLmin` is the least lift and
+`autorotation_down_from` the largest angle from which on down it rolls.
 `autorotation="all"` also lists the faster rates that a harder push takes the
 wing to, `faster_right` and `faster_left`, per angle as pairs of the rate to
 push past and the one it then settles at.

@@ -37,7 +37,7 @@ const PAGE = {
   .onset { fill: none; stroke: var(--vscode-charts-red); stroke-width: 1.5; stroke-dasharray: 2 3; }
   .rolls-from { fill: none; stroke: var(--vscode-charts-green); stroke-width: 1.5; stroke-dasharray: 2 3; }
   path.stop { fill: none; stroke: var(--vscode-charts-orange); stroke-width: 1.5; stroke-dasharray: 8 3 2 3; }
-  svg .peak-text, svg .held-text, svg .first-text, svg .stops-text, svg .onset-text, svg .rolls-text { font-size: 12px; }
+  svg .peak-text, svg .held-text, svg .first-text, svg .stops-text, svg .least-text, svg .onset-text, svg .rolls-text { font-size: 12px; }
   path.roll { fill: none; stroke: var(--vscode-charts-green); stroke-width: 2; stroke-linejoin: round; }
   path.from { fill: none; stroke: var(--vscode-charts-green); stroke-width: 1.5; stroke-dasharray: 5 3; }
   circle.from { fill: var(--vscode-charts-green); stroke: var(--vscode-charts-green); stroke-width: 1; }

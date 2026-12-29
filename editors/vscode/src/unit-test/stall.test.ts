@@ -716,6 +716,46 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
     assert.doesNotMatch(s.stallSvg({ ...curve, rollsFrom }, SIZE, s.stallAxes(curve), right).svg, /rolls-/);
   }
   assert.strictEqual(s.stallCurve({ ...r, autorotation_from: undefined }).rollsFrom, null);
+  // T3551: the same wing upside down: a ring and words at its least lift, and its own dotted line.
+  const minus = (v: number | null) => (v === null ? null : -v);
+  const turned = {
+    ...r,
+    points: r.points.map((p) => ({
+      ...p,
+      alpha: -p.alpha,
+      CL: minus(p.CL),
+      CL_lattice: minus(p.CL_lattice),
+      stalled: [],
+    })),
+    CLmax: { CL: 0, alpha: 0 },
+    onset: null,
+    autorotation_from: null,
+    CLmin: { CL: -(r.CLmax?.CL ?? 0), alpha: -(r.CLmax?.alpha ?? 0) },
+    autorotation_down_from: -20,
+  };
+  const down = s.stallCurve(turned);
+  assert.deepStrictEqual([down.least, down.rollsDown, down.rollsFrom], [turned.CLmin, -20, null]);
+  const drawn = s.stallSvg(down, SIZE, s.stallAxes(down), right);
+  const [frame, x, y] = [drawn.areas[0].box, drawn.areas[0].x, drawn.areas[0].y];
+  const across = (a: number) => frame.left + ((a - x.min) / (x.max - x.min)) * (frame.right - frame.left);
+  const up = (cl: number) => frame.bottom - ((cl - y.min) / (y.max - y.min)) * (frame.bottom - frame.top);
+  const rings = (text: string) =>
+    [...text.matchAll(/<circle class="peak" cx="([\d.]+)" cy="([\d.]+)"/g)].map((m) => m.slice(1).map(Number));
+  const lowest = rings(drawn.svg).at(-1) ?? [];
+  assert.strictEqual(rings(drawn.svg).length, 2);
+  near(lowest[0], across(turned.CLmin.alpha), 0.01, "the least lift's ring");
+  near(lowest[1], up(turned.CLmin.CL), 0.01, "the least lift's ring");
+  const least = /<text class="least-text" x="[\d.]+" y="([\d.]+)"[^>]*>([^<]*)</.exec(drawn.svg) ?? [];
+  assert.strictEqual(least[2], s.leastText(turned.CLmin));
+  assert.ok(Number(least[1]) < lowest[1], "above the ring");
+  const [mark, ...rest] = marks(drawn.svg);
+  near(mark[0], across(-20), 0.01, "the line");
+  assert.strictEqual(rest.length, 1);
+  assert.strictEqual(words(drawn.svg)?.[2], "keeps rolling from -20 deg down");
+  // The lift alone has no such line, and another curve nothing of either.
+  const alone = s.stallSvg(down, SIZE, s.stallAxes(down)).svg as string;
+  assert.ok(alone.includes("least-text") && !alone.includes("rolls-"));
+  assert.ok(!svg.includes("least-text") && [curve.least, curve.rollsDown].every((v) => v === null));
   const said = (k: number, name: string | null) => s.stallLines(curve.points[k], name) as string[];
   assert.ok(said(7, right).includes("p'b/2V right 0.42703") && said(7, right).includes("driven from a p'b/2V of 0.04"));
   assert.ok(said(5, right).includes("the smallest roll drives itself"));

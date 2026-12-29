@@ -70,6 +70,8 @@ New options:
   of a lift that climbs again far past the stall and says in `CLmax_at_end`
   that the largest lift is at an end of the angles given, and the rows of
   `volar.stall_polar` over several deflections or places have it too.
+- `Prepared.stall`: `CLmin` is the least lift of a wing that stalls upside down,
+  and `autorotation_down_from` the angle from which on down it keeps rolling.
 - `volar.stall_polar` and `Prepared.stall`: `refine=True` finds the largest lift
   between the angles given, in steps of 0.05 degrees (`refined`), and with the
   stops of `cm_zero` the largest one between them (`refined` in `stops`, in the tables

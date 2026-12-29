@@ -1120,6 +1120,7 @@ class _Stall(_KarmanKeys, _MadeUpStrips, _Refined):
     warning: list[Optional[str]]
     CLmax: Optional[_ClMax]
     first_peak: Optional[_ClMax]
+    CLmin: Optional[_ClMax]
     CLmax_at_end: Optional[Literal["least", "largest", "only"]]
     onset: Optional[_StallOnset]
 
