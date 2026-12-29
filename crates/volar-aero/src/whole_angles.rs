@@ -10,9 +10,38 @@ use volar_io::avl::AvlFile;
 use volar_io::run::tables::{ICTOT, IVTOT};
 
 use crate::exec::{
-    AxisOptions, OperatingPoint, Solution, SolveError, TrimError, Trimmed, WholeAngles, exec_start,
-    newton_loop_with,
+    AxisOptions, OperatingPoint, Solution, SolveError, StripPolarFn, TrimError, Trimmed,
+    WholeAngles, exec_start, newton_loop_with,
 };
+
+/// The strips' profile drag and section moments from section polars, as
+/// [`crate::Prepared::solve_with_polar_moments`] takes them
+/// ([`crate::polar::polar_drag`], [`crate::polar::polar_moment`]).
+pub type StripPolars<'a> = (&'a StripPolarFn<'a>, &'a StripPolarFn<'a>);
+
+/// `f` with the drag and moments that the strips of `file`'s mesh read from
+/// `polars` at their Reynolds numbers `reynolds` and the Mach number `mach`,
+/// or with `None` without polars (T3618).
+///
+/// # Errors
+/// If a surface's sections can't be placed on its strips.
+///
+/// # Panics
+/// (When `f` calls them) if `reynolds` lacks a strip.
+pub fn with_strip_polars<T>(
+    file: &AvlFile,
+    polars: Option<(&crate::polar::SpanPolars, &[f64])>,
+    mach: f64,
+    f: impl FnOnce(Option<StripPolars<'_>>) -> T,
+) -> Result<T, volar_geom::span::SpanSpacingStop> {
+    let Some((span, reynolds)) = polars else {
+        return Ok(f(None));
+    };
+    let weights = crate::polar::strip_weights(file)?;
+    let drag = crate::polar::polar_drag(span, &weights, reynolds, mach);
+    let moment = crate::polar::polar_moment(span, &weights, reynolds, mach);
+    Ok(f(Some((&drag, &moment))))
+}
 
 /// The largest constraint residual [`trim_whole_angles`] leaves.
 pub const WHOLE_ANGLE_TRIM_TOL: f64 = 1e-10;
@@ -37,6 +66,25 @@ pub fn solve_whole_angles(
     deldes: &[f64],
     forces: crate::ForceOptions,
 ) -> Result<Solution, SolveError> {
+    solve_whole_angles_with(file, mesh, point, deldes, forces, None)
+}
+
+/// [`solve_whole_angles`] with the strips' drag and section moments from
+/// `polars` (T3618). Each is read at the lift that the turned strip has, as
+/// AVL's straight-line change reads it at that one's; a table of a section
+/// with its flap down is no part of either. Without deflections, or with
+/// `None`, it is the plain solve's solution with the same polars bit for bit.
+///
+/// # Errors
+/// As [`crate::solve`].
+pub fn solve_whole_angles_with(
+    file: &AvlFile,
+    mesh: &Mesh,
+    point: &OperatingPoint,
+    deldes: &[f64],
+    forces: crate::ForceOptions,
+    polars: Option<StripPolars<'_>>,
+) -> Result<Solution, SolveError> {
     if point.delcon.len() != mesh.n_controls || deldes.len() != mesh.n_designs {
         return Err(SolveError::Deflections {
             controls: (point.delcon.len(), mesh.n_controls),
@@ -49,9 +97,14 @@ pub fn solve_whole_angles(
     let mut at = point.clone();
     at.delcon.fill(0.0);
     let none = vec![0.0; mesh.n_designs];
-    crate::Prepared::for_one_state(file, &turned, at.mach, at.xyz_ref, at.xyz_ref)?
-        .with_force_options(forces)
-        .solve(file, &turned, &at, &none)
+    let setup = crate::Prepared::for_one_state(file, &turned, at.mach, at.xyz_ref, at.xyz_ref)?
+        .with_force_options(forces);
+    match polars {
+        None => setup.solve(file, &turned, &at, &none),
+        Some((drag, moment)) => {
+            setup.solve_with_polar_moments(file, &turned, &at, &none, drag, moment)
+        }
+    }
 }
 
 /// The state that meets a run case's constraints with the normals turned by
@@ -80,6 +133,26 @@ pub fn trim_whole_angles(
     deldes: &[f64],
     axes: AxisOptions,
     forces: crate::ForceOptions,
+) -> Result<Trimmed, TrimError> {
+    trim_whole_angles_with(file, mesh, icon, conval, start, deldes, axes, forces, None)
+}
+
+/// [`trim_whole_angles`] with [`solve_whole_angles_with`]'s `polars` at every
+/// state (T3618).
+///
+/// # Errors
+/// As [`trim_whole_angles`].
+#[allow(clippy::too_many_arguments)]
+pub fn trim_whole_angles_with(
+    file: &AvlFile,
+    mesh: &Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &OperatingPoint,
+    deldes: &[f64],
+    axes: AxisOptions,
+    forces: crate::ForceOptions,
+    polars: Option<StripPolars<'_>>,
 ) -> Result<Trimmed, TrimError> {
     let niter = WHOLE_ANGLE_TRIM_ITERATIONS;
     let mut start = exec_start(file, icon, conval, start, niter)?;
@@ -111,6 +184,6 @@ pub fn trim_whole_angles(
         axes,
         true,
         Some(&whole),
-        &|p| solve_whole_angles(file, mesh, p, deldes, forces),
+        &|p| solve_whole_angles_with(file, mesh, p, deldes, forces, polars),
     )
 }

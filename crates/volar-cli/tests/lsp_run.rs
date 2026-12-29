@@ -1458,8 +1458,7 @@ fn convergence_is_volar_solves() {
 
 /// T3245: `"wholeAngles": true` adds the `whole_angle_trim` object of `volar
 /// trim --whole-angles --json`, with a trim's targets and the force options,
-/// and leaves the rest; section polars refuse it; without it (or with false)
-/// there is no key.
+/// and leaves the rest; without it (or with false) there is no key.
 #[test]
 fn whole_angles_are_volar_trims() {
     let dir = std::env::temp_dir().join(format!("volar-lsp-whole-{}", volar_testdata::test_id()));
@@ -2193,18 +2192,41 @@ fn section_polars_go_to_every_command() {
         let (c, t) = (&got["shear"]["cases"][0], &got["result"]["cases"][0]);
         assert_eq!(c["CL"], t["totals"]["CL"], "{more}");
     }
-    // T3245: the whole angles say that they take none.
+    // T3245, T3618: the whole angles take them too.
     let mut p = with.clone();
     p["wholeAngles"] = json!(true);
-    let refused = ask(p);
-    assert_eq!(refused["wholeAngles"], Value::Null);
-    let why = "volar trim --whole-angles: not with section polars; switch \
-               volar.sectionPolars off for this run";
-    assert_eq!(refused["error"], json!(format!("{}\n{why}", error)));
+    let whole = ask(p.clone());
+    let want = cli(&["trim", "--whole-angles", side]);
+    let want = &want["cases"][0]["whole_angle_trim"];
+    assert!(want["state"]["alpha"].is_number());
+    assert_eq!(whole["wholeAngles"], *want);
+    assert_eq!(whole["error"], json!(error));
+    p["sectionPolars"] = json!(false);
+    assert_ne!(ask(p)["wholeAngles"], *want);
     // Off, and on without the side file: today's runs.
     let mut off = all.clone();
     off["sectionPolars"] = json!(false);
     assert_eq!(ask(off), plain);
+    // T3625: the strips that leave their tables only when turned.
+    let run = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let mut flap_down = run.clone();
+    for (from, to) in [
+        ("alpha       =   4.00000", "alpha       =  -2.00000"),
+        ("flap        =   0.00000", "flap        =   12.0000"),
+        ("Cm pitchmom =   0.00000", "elevator    =   0.00000"),
+    ] {
+        assert_eq!(flap_down.matches(from).count(), 1, "{from}");
+        flap_down = flap_down.replace(from, to);
+    }
+    std::fs::write(dir.join("test.run"), flap_down).unwrap();
+    let got = ask(json!({"wholeAngles": true, "sectionPolars": true}));
+    let error: Vec<&str> = got["error"].as_str().unwrap().lines().collect();
+    assert_eq!(error.len(), 2, "{error:?}");
+    assert!(error[0].ends_with("Reynolds number on strips 1-2, 13-14)"));
+    let own =
+        "(lift coefficient on strips 11, 23) only with the controls turned by their whole angles";
+    assert!(error[1].starts_with("volar trim: warning: ") && error[1].ends_with(own));
+    std::fs::write(dir.join("test.run"), run).unwrap();
     std::fs::remove_file(dir.join("test.polars")).unwrap();
     assert_eq!(ask(with), plain);
     let _ = std::fs::remove_dir_all(&dir);

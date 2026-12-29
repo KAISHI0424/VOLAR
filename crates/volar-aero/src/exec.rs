@@ -1423,6 +1423,11 @@ pub struct Solution {
     /// Each strip's viscous drag in wind axes (`CDV_LSTRP`, 0 without a
     /// polar), in strip order.
     pub strip_cdv: Vec<f64>,
+    /// The lift coefficient that each strip's polar is read at (SFFORC's
+    /// `CLV`, before the viscous drag), in strip order: what the strips read
+    /// can be asked again without another solve
+    /// ([`crate::polar::PolarSetup::reading`]).
+    pub strip_clv: Vec<f64>,
     /// Each strip's wake downwash at its Trefftz-plane trace (TPFORC's
     /// `DWWAKE`), in strip order.
     pub dwwake: Vec<f64>,
@@ -2981,7 +2986,8 @@ impl Prepared {
 
     /// [`Prepared::serves`] of a state with this Mach number and reference
     /// point.
-    pub(crate) fn is_at(&self, mach: f64, xyz_ref: [f64; 3]) -> bool {
+    #[must_use]
+    pub fn is_at(&self, mach: f64, xyz_ref: [f64; 3]) -> bool {
         self.mach.to_bits() == mach.to_bits()
             && self.xyz_ref.map(f64::to_bits) == xyz_ref.map(f64::to_bits)
     }
@@ -3685,6 +3691,7 @@ impl Prepared {
         Vec<crate::sfforc::VortexForce>,
         crate::gamsum::Circulation,
     ) {
+        VELOCITY_SUMS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let (flow, circ) = self.circulation_at(point, deldes);
         let vel = if fast {
             crate::velsum::velsum_fast(
@@ -3834,6 +3841,9 @@ impl Prepared {
         let dcp: Vec<f64> = forces.iter().map(|f| f.dcp).collect();
         let mut strips = strip_forces(mesh, &forces, r);
         let mut strip_d = strips_derivs(mesh, &forces, r, alpha);
+        let strip_clv = (mesh.strips.iter().zip(&strips))
+            .map(|(s, f)| crate::sfforc::polar_lift(s, f, flow.vinf))
+            .collect();
         let lvisc = self.forces.viscous;
         let cdv = match polar {
             None => strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, lvisc)
@@ -3895,11 +3905,24 @@ impl Prepared {
             surface_derivs,
             surface_cdv,
             strip_cdv,
+            strip_clv,
             dwwake: trace_v.iter().map(|v| v.dwwake).collect(),
             dcp,
             warnings: self.warning.into_iter().collect(),
         })
     }
+}
+
+/// The states whose velocities this process has summed one by one so far, for
+/// tests that pin how often a state is solved (T3620).
+static VELOCITY_SUMS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The number of states that this process has solved with a sum of their
+/// velocities of their own: a trim's every step has one, states solved in one
+/// batch have none.
+#[must_use]
+pub fn velocity_sums() -> usize {
+    VELOCITY_SUMS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 pub use crate::sfforc::StripPolarFn;

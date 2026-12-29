@@ -467,8 +467,9 @@ pub enum Command {
         /// takes each deflection as a straight-line change (VOLAR's own; the
         /// state is held, so a trimmed case shows what is left of its
         /// moments, and `volar trim --whole-angles` trims it again; see
-        /// docs/trim.md); with --json, each case's `whole_angles`
-        #[arg(long = "whole-angles", conflicts_with = "polars")]
+        /// docs/trim.md); with --json, each case's `whole_angles`; with
+        /// --polars, both take the polars
+        #[arg(long = "whole-angles")]
         whole_angles: bool,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
@@ -515,7 +516,9 @@ pub enum Command {
         /// Print on stderr how long each stage of each run case took: the
         /// setup (AIC, LU, unit solutions, velocity matrices) and the
         /// solve at the state (GAMSUM, VELSUM, forces), or EXEC's whole
-        /// trim, then the listings and the case's total
+        /// trim, then the listings and the case's total; a run case at the
+        /// last one's Mach number and reference point takes its setup, and
+        /// its line says so
         #[arg(long, conflicts_with = "json")]
         timing: bool,
         /// Print this listing of each solved case instead of the default
@@ -1050,8 +1053,9 @@ pub enum Command {
         /// variables) turned by their whole angles, where AVL takes each
         /// deflection as a straight-line change (VOLAR's own; see
         /// docs/trim.md), and print the angles, deflections and totals
-        /// beside AVL's; with --json, each case's `whole_angle_trim`
-        #[arg(long = "whole-angles", conflicts_with = "polars")]
+        /// beside AVL's; with --json, each case's `whole_angle_trim`; with
+        /// --polars, both trims take the polars
+        #[arg(long = "whole-angles")]
         whole_angles: bool,
         /// Also print the vortex strengths and loads of each element (AVL's
         /// FE listing) after each trimmed case; with --json, each strip
@@ -2167,8 +2171,8 @@ pub enum Command {
         /// once per design variable (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
-        /// Print on stderr how long each case's trim (when it needs one),
-        /// setup and sweep took
+        /// Print on stderr how long each case's trim (when it needs one, else
+        /// its setup) and sweep took
         #[arg(long)]
         timing: bool,
         /// Write the CSV (or the JSON) into this file instead of standard

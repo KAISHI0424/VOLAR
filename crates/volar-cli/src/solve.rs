@@ -19,9 +19,7 @@ use volar_aero::{
     total_forces_text, variable_derivatives, vinfab,
 };
 use volar_aero::{Listing, SolvedState, body_moment_derivatives_text};
-use volar_aero::{
-    Session, TRIM_ITERATIONS, TrimStep, Trimmed, case_constraints, exec, trim_listing,
-};
+use volar_aero::{Session, TRIM_ITERATIONS, TrimStep, Trimmed, case_constraints, trim_listing};
 use volar_aero::{
     body_axis_derivatives_mrf, body_moment_derivatives, body_moment_derivatives_mrf, image_planes,
     stability_derivatives_mrf, strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
@@ -45,6 +43,7 @@ use volar_cli::shear_json::shear_json;
 use volar_cli::solve_json::{SolvedCase, add_elements_json, run_title, solve_json};
 pub(crate) use volar_cli::strip_polars::{
     Polars, clamp_note, clamped_json, polar_loads, read_polars, read_polars_with_flaps, strip_runs,
+    turned_clamp_note,
 };
 use volar_cli::strip_polars::{
     ReRange, StripTables, add_drag_sources_json, add_side_json, add_state_json,
@@ -339,6 +338,8 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         listings,
         mrf_text: std::cell::RefCell::new(String::new()),
         stages: std::cell::RefCell::new(Vec::new()),
+        setup: volar_cli::last_setup::LastSetup::default(),
+        setup_shared: std::cell::Cell::new(false),
         grid_failed: std::cell::Cell::new((0, 0)),
     };
     if model.listings.check_solve {
@@ -552,6 +553,10 @@ pub const SETUP_STAGE: &str = "setup (AIC, LU, unit solutions, velocity matrices
 pub const SOLVE_STAGE: &str = "solve (GAMSUM, VELSUM, forces)";
 /// EXEC's whole trim, instead of the two above.
 pub const TRIM_STAGE: &str = "trim (EXEC: setup and Newton steps)";
+/// The setup and the trim of a run case at the last case's Mach number and
+/// reference point, whose setup serves it too (T3623).
+pub const SHARED_SETUP_STAGE: &str = "setup (an earlier run case's)";
+pub const SHARED_TRIM_STAGE: &str = "trim (EXEC: Newton steps on an earlier run case's setup)";
 /// The names of `--whole-angles`' totals.
 const TOTAL_NAMES: [&str; 7] = [
     "CLtot", "CYtot", "CDtot", "CDind", "Cltot", "Cmtot", "Cntot",
@@ -621,6 +626,10 @@ struct Model<'a> {
     sink: Option<std::cell::RefCell<String>>,
     /// `--timing` (T355): the stages of the case being solved, in order.
     stages: std::cell::RefCell<Vec<(&'static str, std::time::Duration)>>,
+    /// The last setup, for the next run case or listing at its Mach number
+    /// and reference point (T3623), and whether the last one asked for was it.
+    setup: volar_cli::last_setup::LastSetup,
+    setup_shared: std::cell::Cell<bool>,
     /// `volar grid` (T950): the states that failed to solve, and how many
     /// the table holds.
     grid_failed: std::cell::Cell<(usize, usize)>,
@@ -1395,8 +1404,8 @@ impl Model<'_> {
         // T2730: with the design variables' twist.
         let prep = self
             .prepared(p.mach, p.xyz_ref)
-            .map_err(|e| fail(e.to_string()))?
-            .twisted(&self.deldes);
+            .map_err(|e| fail(e.to_string()))?;
+        let prep = volar_aero::Prepared::clone(&prep).twisted(&self.deldes);
         let state = volar_cli::decambered::decambered_state(
             &prep,
             (file, mesh),
@@ -1497,22 +1506,87 @@ impl Model<'_> {
         Ok(volar_cli::downwash::text(case, sources.as_deref()))
     }
 
-    /// `volar solve --whole-angles` (T3234): run case `case` solved at
-    /// `point` with the controls turned by their whole angles.
-    fn whole_angles(&self, case: usize, point: &OperatingPoint) -> Result<Solution, Stop> {
-        volar_aero::whole_angles::solve_whole_angles(
-            self.file,
-            self.mesh,
-            point,
-            &self.deldes,
-            self.listings.forces,
-        )
-        .map_err(|e| {
-            Stop::Error(format!(
-                "run case {case} of {}: --whole-angles: {e}",
+    /// `f` with the strips' drag and moments that run case `case` takes from
+    /// `--polars` at the Mach number `mach`, `None` without it (T3618).
+    fn with_strip_polars<T>(
+        &self,
+        case: usize,
+        mach: f64,
+        f: impl FnOnce(Option<volar_aero::whole_angles::StripPolars<'_>>) -> T,
+    ) -> Result<T, Stop> {
+        let polars = match &self.polars {
+            Some(p) => Some((&p.span, self.strip_reynolds(case, p.scales)?)),
+            None => None,
+        };
+        let polars = polars.as_ref().map(|(span, re)| (*span, &re[..]));
+        volar_aero::whole_angles::with_strip_polars(self.file, polars, mach, f)
+            .map_err(volar_aero::polar::PolarSolveError::Spacing)
+            .map_err(|e| Stop::Error(format!("{}: {e}", self.name)))
+    }
+
+    /// `--whole-angles` with `--polars` (T3625): a warning naming the strips
+    /// that leave their polars' tables in the `turned` solve (its point and
+    /// solution) and not in AVL's `plain` one.
+    fn warn_turned_clamps(
+        &self,
+        case: usize,
+        plain: (&OperatingPoint, &Solution),
+        turned: (&OperatingPoint, &Solution),
+    ) -> Result<(), Stop> {
+        let Some(polars) = &self.polars else {
+            return Ok(());
+        };
+        let reynolds = self.strip_reynolds(case, polars.scales)?;
+        let clamps = |(point, solution)| {
+            volar_aero::polar::polar_reading(
+                self.listings.forces,
+                self.file,
+                self.mesh,
+                point,
+                solution,
+                &polars.span,
+                &reynolds,
+            )
+            .map(|r| r.clamps)
+            .map_err(|e| Stop::Error(format!("run case {case} of {}: {e}", self.name)))
+        };
+        if let Some(note) = turned_clamp_note(&clamps(plain)?, &clamps(turned)?) {
+            volar_cli::tell_line!(
+                "{}: warning: run case {case} of {}: {note}",
+                self.command(),
                 self.name
-            ))
-        })
+            );
+        }
+        Ok(())
+    }
+
+    /// `volar solve --whole-angles` (T3234): run case `case`, `solution` in
+    /// AVL's way, solved at `point` with the controls turned by their whole angles.
+    fn whole_angles(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<Solution, Stop> {
+        let whole = self
+            .with_strip_polars(case, point.mach, |polars| {
+                volar_aero::whole_angles::solve_whole_angles_with(
+                    self.file,
+                    self.mesh,
+                    point,
+                    &self.deldes,
+                    self.listings.forces,
+                    polars,
+                )
+            })?
+            .map_err(|e| {
+                Stop::Error(format!(
+                    "run case {case} of {}: --whole-angles: {e}",
+                    self.name
+                ))
+            })?;
+        self.warn_turned_clamps(case, (point, solution), (point, &whole))?;
+        Ok(whole)
     }
 
     /// [`Self::whole_angles`]'s block, a line of dashes above it.
@@ -1522,7 +1596,7 @@ impl Model<'_> {
         point: &OperatingPoint,
         solution: &Solution,
     ) -> Result<String, Stop> {
-        let whole = self.whole_angles(case, point)?;
+        let whole = self.whole_angles(case, point, solution)?;
         let refs = references(&self.file.header);
         let [a, b] = [solution, &whole].map(|s| {
             let v = volar_aero::total_force_values(point, s, refs, AxisOptions::default());
@@ -1540,27 +1614,38 @@ impl Model<'_> {
     }
 
     /// `volar trim --whole-angles` (T3246): run case `case`, trimmed by AVL's
-    /// loop to `point`, trimmed again with the controls turned by their
+    /// loop to `point` and `solution`, trimmed again with the controls turned by their
     /// whole angles.
-    fn whole_angle_trim(&self, case: usize, point: &OperatingPoint) -> Result<Trimmed, Stop> {
+    fn whole_angle_trim(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<Trimmed, Stop> {
         let c = self.constraints(case)?;
-        volar_aero::whole_angles::trim_whole_angles(
-            self.file,
-            self.mesh,
-            &c.icon,
-            &c.conval,
-            point,
-            &self.deldes,
-            AxisOptions::default(),
-            self.listings.forces,
-        )
-        .map_err(|e| {
-            Stop::TrimFailed(format!(
-                "run case {case} of {}: --whole-angles: {}",
-                self.run_name(),
-                e.to_string().trim_end()
-            ))
-        })
+        let whole = self
+            .with_strip_polars(case, point.mach, |polars| {
+                volar_aero::whole_angles::trim_whole_angles_with(
+                    self.file,
+                    self.mesh,
+                    &c.icon,
+                    &c.conval,
+                    point,
+                    &self.deldes,
+                    AxisOptions::default(),
+                    self.listings.forces,
+                    polars,
+                )
+            })?
+            .map_err(|e| {
+                Stop::TrimFailed(format!(
+                    "run case {case} of {}: --whole-angles: {}",
+                    self.run_name(),
+                    e.to_string().trim_end()
+                ))
+            })?;
+        self.warn_turned_clamps(case, (point, solution), (&whole.point, &whole.solution))?;
+        Ok(whole)
     }
 
     /// [`Self::whole_angle_trim`]'s block, a line of dashes above it: alpha,
@@ -1572,7 +1657,7 @@ impl Model<'_> {
         point: &OperatingPoint,
         solution: &Solution,
     ) -> Result<String, Stop> {
-        let whole = self.whole_angle_trim(case, point)?;
+        let whole = self.whole_angle_trim(case, point, solution)?;
         let refs = references(&self.file.header);
         let of = |p, s| volar_aero::total_force_values(p, s, refs, AxisOptions::default());
         let (a, b) = (of(point, solution), of(&whole.point, &whole.solution));
@@ -1721,6 +1806,7 @@ impl Model<'_> {
         &self,
         case: usize,
         point: &volar_aero::OperatingPoint,
+        solution: &Solution,
     ) -> Result<volar_aero::polar::StripClamps, Stop> {
         let Some(polars) = &self.polars else {
             return Ok(Vec::new());
@@ -1729,22 +1815,20 @@ impl Model<'_> {
         let reynolds = self.strip_reynolds(case, polars.scales)?;
         let fail =
             |e: String| Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name));
-        let prep = self
-            .prepared(point.mach, point.xyz_ref)
-            .map_err(|e| fail(e.to_string()))?;
-        let (solution, clamps) = volar_aero::polar::solve_with_span_polars_clamps(
-            &prep,
+        let clamps = volar_aero::polar::polar_reading(
+            self.listings.forces,
             file,
             mesh,
             point,
-            &self.deldes,
-            Some(&polars.span),
+            solution,
+            &polars.span,
             &reynolds,
         )
-        .map_err(|e| fail(e.to_string()))?;
+        .map_err(|e| fail(e.to_string()))?
+        .clamps;
         self.warn_clamps(case, &clamps);
         self.note_re_range(case, &clamps, &reynolds);
-        self.warn_critical_mach(case, point, &solution)?;
+        self.warn_critical_mach(case, point, solution)?;
         Ok(clamps)
     }
 
@@ -1865,8 +1949,7 @@ impl Model<'_> {
                     Ok(t) => Ok(t),
                 }
             }
-            // T2782: the force options go with a setup.
-            None if self.listings.forces != ForceOptions::default() => self
+            None => self
                 .prepared(start.mach, c.xyz_ref)
                 .map_err(volar_aero::TrimError::Solve)
                 .and_then(|prep| {
@@ -1882,17 +1965,6 @@ impl Model<'_> {
                         AxisOptions::default(),
                     )
                 }),
-            None => exec(
-                file,
-                mesh,
-                &c.icon,
-                &c.conval,
-                &start,
-                &self.deldes,
-                niter,
-                AxisOptions::default(),
-                c.xyz_ref,
-            ),
         };
         r.map_err(|e| {
             Stop::TrimFailed(format!(
@@ -1944,7 +2016,7 @@ impl Model<'_> {
                     }
                     self.add_critical_json(s, &mut v)?;
                     // T1415: and the wave drag's share of CD (T1412).
-                    if let Some(cdw) = self.wave_drag_share(s.case, &s.point)? {
+                    if let Some(cdw) = self.wave_drag_share(s.case, &s.point, &s.solution)? {
                         v["cdw"] = number(cdw);
                     }
                     Ok(v)
@@ -2100,7 +2172,7 @@ impl Model<'_> {
         self.add_critical_json(s, &mut case)?;
         // T1412: with --wave-drag, Lock's wave drag's share of CD (as T1371
         // gives grid rows).
-        if let Some(cdw) = self.wave_drag_share(s.case, &s.point)? {
+        if let Some(cdw) = self.wave_drag_share(s.case, &s.point, &s.solution)? {
             case["cdw"] = number(cdw);
         }
         // T2714: the strips decambered onto their section polars.
@@ -2114,12 +2186,12 @@ impl Model<'_> {
         }
         // T3234: the controls turned by their whole angles.
         if self.listings.whole_angles {
-            let whole = self.whole_angles(s.case, &s.point)?;
+            let whole = self.whole_angles(s.case, &s.point, &s.solution)?;
             case["whole_angles"] = volar_cli::solve_json::totals_json(self.file, &s.point, &whole);
         }
         // T3246: and trimmed that way.
         if self.listings.whole_angle_trim {
-            let t = self.whole_angle_trim(s.case, &s.point)?;
+            let t = self.whole_angle_trim(s.case, &s.point, &s.solution)?;
             case["whole_angle_trim"] =
                 volar_cli::solve_json::state_json(self.file, &t.point, &t.solution);
         }
@@ -2127,10 +2199,15 @@ impl Model<'_> {
     }
 
     /// `--polars --wave-drag` (T1412): the wave drag's share of CD at the
-    /// solved state (`volar_aero::polar::wave_drag_share`, the solve's own
+    /// solved state (`volar_aero::polar::polar_reading`, the solve's own
     /// lookups and projection) of run case `case` at `point`; `None`
     /// without the rule.
-    fn wave_drag_share(&self, case: usize, point: &OperatingPoint) -> Result<Option<f64>, Stop> {
+    fn wave_drag_share(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<Option<f64>, Stop> {
         let Some(polars) = &self.polars else {
             return Ok(None);
         };
@@ -2141,19 +2218,16 @@ impl Model<'_> {
         let fail =
             |e: String| Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name));
         let reynolds = self.strip_reynolds(case, polars.scales)?;
-        let prep = self
-            .prepared(p.mach, p.xyz_ref)
-            .map_err(|e| fail(e.to_string()))?;
-        volar_aero::polar::wave_drag_share(
-            &prep,
+        volar_aero::polar::polar_reading(
+            self.listings.forces,
             file,
             mesh,
             p,
-            &self.deldes,
-            Some(&polars.span),
+            solution,
+            &polars.span,
             &reynolds,
         )
-        .map(Some)
+        .map(|r| r.wave_share)
         .map_err(|e| fail(e.to_string()))
     }
 
@@ -2227,14 +2301,17 @@ impl Model<'_> {
     }
 
     /// The solver's setup at `mach` and `xyz_ref` (the bodies' point too)
-    /// with the force options (T2782).
+    /// with the force options (T2782): the last one again when it is there
+    /// (T3623).
     fn prepared(
         &self,
         mach: f64,
         xyz_ref: [f64; 3],
-    ) -> Result<volar_aero::Prepared, volar_aero::SolveError> {
-        volar_aero::Prepared::new(self.file, self.mesh, mach, xyz_ref, xyz_ref)
-            .map(|p| p.with_force_options(self.listings.forces))
+    ) -> Result<std::sync::Arc<volar_aero::Prepared>, volar_aero::SolveError> {
+        let of = (self.file, self.mesh, self.listings.forces);
+        let (setup, shared) = self.setup.at(of, mach, xyz_ref)?;
+        self.setup_shared.set(shared);
+        Ok(setup)
     }
 
     /// Run case `case` (from 1), solved afresh: the bodies set up about
@@ -2253,7 +2330,7 @@ impl Model<'_> {
                 // a lift drives alpha in AVL's default case (T3199).
                 Ok(_) if self.listings.trim || self.overrides.cl.is_some() => {
                     let t = self.timed(TRIM_STAGE, || self.exec_case(case))?;
-                    clamped = self.warn_trimmed_clamps(case, &t.point)?;
+                    clamped = self.warn_trimmed_clamps(case, &t.point, &t.solution)?;
                     (t.point, t.solution, t.steps)
                 }
                 Ok(p) => {
@@ -2316,7 +2393,7 @@ impl Model<'_> {
                     // (zero angles, rates and deflections), the bodies set
                     // up about the case's own reference point (T396).
                     let t = self.timed(TRIM_STAGE, || self.exec_case(case))?;
-                    clamped = self.warn_trimmed_clamps(case, &t.point)?;
+                    clamped = self.warn_trimmed_clamps(case, &t.point, &t.solution)?;
                     (t.point, t.solution, t.steps)
                 }
                 Err(e) => {
@@ -2464,7 +2541,7 @@ impl Model<'_> {
                 None
             };
             // T1417: with --wave-drag, its share of CD.
-            let cdw = self.wave_drag_share(case, point)?;
+            let cdw = self.wave_drag_share(case, point, solution)?;
             let res = res.as_deref().zip(coefficients);
             self.loads_json(case, q, &csv, clamps, res, (critical, cdw))?
         } else {
@@ -3066,6 +3143,11 @@ impl Model<'_> {
         let start = std::time::Instant::now();
         let out = f();
         if self.listings.timing {
+            let name = match (self.setup_shared.get(), name) {
+                (true, SETUP_STAGE) => SHARED_SETUP_STAGE,
+                (true, TRIM_STAGE) => SHARED_TRIM_STAGE,
+                _ => name,
+            };
             self.stages.borrow_mut().push((name, start.elapsed()));
         }
         out
@@ -3378,7 +3460,7 @@ impl Model<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CRITICAL_BAND, clamp_note, critical_bands};
+    use super::{CRITICAL_BAND, clamp_note, critical_bands, turned_clamp_note};
 
     /// T1045: a strip is past when the Mach number is above its critical
     /// Mach, in the band when it is above `mcr - 0.05` and at most `mcr`,
@@ -3427,6 +3509,30 @@ mod tests {
         assert_eq!(
             clamp_note(&vec![(9, c(false, false, true))]),
             "section polars read past their tables' edges (Mach number on strip 10)"
+        );
+    }
+
+    /// T3625: only what the turned solve's lookups left and the plain one's
+    /// did not, by strip and by kind.
+    #[test]
+    fn turned_clamp_notes_name_the_new_ones() {
+        let c = |cl, reynolds, mach| Clamped { cl, reynolds, mach };
+        let plain = vec![(0, c(true, true, false)), (4, c(false, true, false))];
+        let note = |turned: &[(usize, Clamped)]| turned_clamp_note(&plain, &turned.to_vec());
+        assert_eq!(note(&plain), None);
+        assert_eq!(note(&[]), None);
+        assert_eq!(note(&[(4, c(false, true, false))]), None);
+        let turned = [
+            (0, c(true, true, true)),
+            (3, c(true, false, false)),
+            (4, c(true, true, false)),
+            (9, c(false, true, false)),
+        ];
+        assert_eq!(
+            note(&turned).unwrap(),
+            "section polars read past their tables' edges (lift coefficient on strips 4-5; \
+             Reynolds number on strip 10; Mach number on strip 1) only with the controls \
+             turned by their whole angles"
         );
     }
 }

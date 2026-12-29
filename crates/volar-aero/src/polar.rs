@@ -2258,6 +2258,104 @@ pub fn wave_drag_share(
     Ok(solution.surface_cdv.iter().sum())
 }
 
+/// What a solved state's strips read from their section polars, from the
+/// solution alone ([`PolarSetup::reading`], T3621).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PolarReading {
+    /// The strips past a table's edge, as [`solve_with_span_polars_clamps`]
+    /// lists them.
+    pub clamps: StripClamps,
+    /// With a wave drag its share of CDvis, as [`wave_drag_share`] solves the
+    /// state again for.
+    pub wave_share: Option<f64>,
+}
+
+impl PolarSetup<'_> {
+    /// What the strips of `solution` read from these polars, without another
+    /// solve: each strip's lookup at the lift coefficient that the solve
+    /// looked it up at ([`crate::exec::Solution::strip_clv`]). `solution` is
+    /// the state's at `point` with this setup, the strips' `reynolds` (and
+    /// `machs`, their Mach numbers, instead of the point's) and the force
+    /// options `forces`, from a solve or a trim's last one. A solve without
+    /// viscous drag reads none.
+    ///
+    /// # Errors
+    /// As [`solve_with_polar_setup`], and [`PolarSolveError::MachCount`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn reading(
+        &self,
+        forces: crate::ForceOptions,
+        file: &volar_io::avl::AvlFile,
+        mesh: &volar_geom::mesh::Mesh,
+        point: &crate::exec::OperatingPoint,
+        solution: &crate::exec::Solution,
+        reynolds: &[f64],
+        machs: Option<&[f64]>,
+    ) -> Result<PolarReading, PolarSolveError> {
+        let n = mesh.strips.len();
+        if reynolds.len() != n || self.weights.len() != n {
+            return Err(PolarSolveError::StripCount {
+                strips: n,
+                reynolds: reynolds.len(),
+            });
+        }
+        check_sweep(n, [self.polars.sweep_cos.as_ref(), self.sweep_cos.as_ref()])?;
+        if let Some(m) = machs
+            && m.len() != n
+        {
+            return Err(PolarSolveError::MachCount {
+                strips: n,
+                mach: m.len(),
+            });
+        }
+        let wave = self.polars.wave_drag.as_ref();
+        if !forces.viscous {
+            return Ok(PolarReading {
+                clamps: Vec::new(),
+                wave_share: wave.map(|_| 0.0),
+            });
+        }
+        let mut shared = SharedLookup::new(self, reynolds, point.mach);
+        shared.machs = machs;
+        let mut cdv = vec![0.0; n];
+        for (j, &cl) in solution.strip_clv.iter().enumerate() {
+            let _ = shared.drag(j, cl);
+            if let (Some(w), Some(_)) = (wave, shared.at(j, cl)) {
+                let m = (self.polars).strip_mach(j, machs.map_or(point.mach, |m| m[j]));
+                let (s, r) = (&mesh.strips[j], point.xyz_ref);
+                let cd = w.at(j, cl, m).0;
+                cdv[j] = crate::sfforc::drag_along_flight(s, &solution.flow, r, cd);
+            }
+        }
+        let refs = crate::exec::references(&file.header);
+        Ok(PolarReading {
+            clamps: shared.clamps(),
+            wave_share: wave.map(|_| {
+                let each = crate::totals::surface_viscous_drag(mesh, &cdv, refs);
+                each.iter().sum()
+            }),
+        })
+    }
+}
+
+/// [`PolarSetup::reading`] with `polars`, their weights on `file` built here.
+///
+/// # Errors
+/// As [`solve_with_span_polars`].
+pub fn polar_reading(
+    forces: crate::ForceOptions,
+    file: &volar_io::avl::AvlFile,
+    mesh: &volar_geom::mesh::Mesh,
+    point: &crate::exec::OperatingPoint,
+    solution: &crate::exec::Solution,
+    polars: &SpanPolars,
+    reynolds: &[f64],
+) -> Result<PolarReading, PolarSolveError> {
+    PolarSetup::new(polars, file)
+        .map_err(PolarSolveError::Spacing)?
+        .reading(forces, file, mesh, point, solution, reynolds, None)
+}
+
 /// [`solve_with_span_polars`] for many states at once, in parallel (as
 /// [`crate::exec::Prepared::solve_batch`] runs them, but each state solved
 /// exactly as [`solve_with_span_polars`] solves it alone, bit for bit), for
@@ -2783,14 +2881,44 @@ impl PolarSession {
         points: &[crate::exec::OperatingPoint],
         deldes: &[f64],
     ) -> Result<String, StripPolarsForError> {
-        let solutions = self
-            .sweep(prepared, file, mesh, points, deldes)
+        let solutions = self.solutions(prepared, file, mesh, points, deldes)?;
+        self.strip_polars_csv_of(mesh, points, &solutions)
+    }
+
+    /// [`PolarSession::sweep`]'s solutions, or the first state's error: what
+    /// [`PolarSession::strip_polars_csv_of`] and [`PolarSession::reading`]
+    /// take (T3622).
+    ///
+    /// # Errors
+    /// [`StripPolarsForError::State`].
+    pub fn solutions(
+        &self,
+        prepared: &crate::exec::Prepared,
+        file: &volar_io::avl::AvlFile,
+        mesh: &volar_geom::mesh::Mesh,
+        points: &[crate::exec::OperatingPoint],
+        deldes: &[f64],
+    ) -> Result<Vec<crate::exec::Solution>, StripPolarsForError> {
+        self.sweep(prepared, file, mesh, points, deldes)
             .into_iter()
             .enumerate()
             .map(|(index, r)| r.map_err(|error| StripPolarsForError::State { index, error }))
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect()
+    }
+
+    /// [`PolarSession::strip_polars_csv_for_with`]'s CSV of the states
+    /// `points` that are solved already ([`PolarSession::solutions`]).
+    ///
+    /// # Errors
+    /// [`StripPolarsForError::Polars`].
+    pub fn strip_polars_csv_of(
+        &self,
+        mesh: &volar_geom::mesh::Mesh,
+        points: &[crate::exec::OperatingPoint],
+        solutions: &[crate::exec::Solution],
+    ) -> Result<String, StripPolarsForError> {
         let sets = self
-            .strip_polars(mesh, points, &solutions)
+            .strip_polars(mesh, points, solutions)
             .map_err(StripPolarsForError::Polars)?;
         let tables: Vec<_> = sets
             .iter()
@@ -2942,6 +3070,23 @@ impl PolarSession {
             &self.setup(),
             &self.conditions,
         )
+    }
+
+    /// [`PolarSetup::reading`] with the session's setup and conditions: what
+    /// the strips of `solution`, [`PolarSession::solve`]'s at `point`, read.
+    ///
+    /// # Errors
+    /// As [`PolarSession::solve`].
+    pub fn reading(
+        &self,
+        forces: crate::ForceOptions,
+        file: &volar_io::avl::AvlFile,
+        mesh: &volar_geom::mesh::Mesh,
+        point: &crate::exec::OperatingPoint,
+        solution: &crate::exec::Solution,
+    ) -> Result<PolarReading, PolarSolveError> {
+        let StripConditions { reynolds, mach } = &self.conditions;
+        (self.setup()).reading(forces, file, mesh, point, solution, reynolds, Some(mach))
     }
 
     /// [`wave_drag_share_with_conditions`] with the session's setup and

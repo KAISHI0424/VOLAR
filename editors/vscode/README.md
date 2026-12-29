@@ -272,8 +272,8 @@ keeps all of these together:
   turned by their whole angles, where AVL takes each deflection as a
   straight-line change, and adds a Controls by whole angles table: alpha, the
   deflections and the totals beside AVL's, as `volar trim --whole-angles`
-  prints them. A re-run on save leaves it out, a trimmed run is checked as the
-  mesh is, and it can't go with section polars.
+  prints them. A re-run on save leaves it out, and a trimmed run is checked as
+  the mesh is.
 - **VOLAR: Show Downwash by Source** adds a Downwash by source table: for each
   surface behind another one, such as a tail, how many degrees of the flow it
   sees come from the flight speed, the controls, each other surface, the

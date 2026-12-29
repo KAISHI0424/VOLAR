@@ -8,21 +8,22 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use volar_aero::exec::exec_with_polars;
+use volar_aero::exec::{exec_with_polars, exec_with_setup};
 use volar_aero::polar::{
     DragSource, PolarSession, PolarSolveError, SideFileError, SpanPolars, StripClamps, StripWeight,
     UnitScales, polar_drag, polar_moment, read_side_file, strip_weights,
 };
 use volar_aero::side_flaps::{SideFlap, read_side_file_with_flaps};
 use volar_aero::{
-    AxisOptions, DirectError, OperatingPoint, Prepared, RunConstraints, Session, TRIM_ITERATIONS,
-    TrimError, TrimOptions, Trimmed, case_constraints, operating_point,
+    AxisOptions, DirectError, ForceOptions, OperatingPoint, Prepared, RunConstraints, Session,
+    TRIM_ITERATIONS, TrimError, TrimOptions, Trimmed, case_constraints, operating_point,
 };
 use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::tables::Parameter;
 
+use crate::last_setup::LastSetup;
 use crate::modes_json::number;
 
 /// `--polars` (T1032): the section polars and the units of the run
@@ -522,13 +523,15 @@ pub fn base_state(
     run_name: &str,
     deldes: &[f64],
 ) -> Result<(OperatingPoint, Option<Duration>), String> {
-    trimmed_state(case, mesh, k, run_name, deldes, None)
+    let last = LastSetup::default();
+    trimmed_state(case, mesh, k, run_name, deldes, None, &last).map(|(p, t)| (p, t.map(|t| t.0)))
 }
 
 /// [`base_state`], and with `polars` (T2629, `volar polars
 /// --trim-with-polars`) a case that needs trim is trimmed with that
 /// session's section polars, as `volar trim --polars` trims it
-/// ([`exec_with_side_polars`]).
+/// ([`exec_with_side_polars`]). The trim takes its setup from `last` and
+/// leaves it there (T3624), and beside its time says whether it was there.
 ///
 /// # Errors
 /// As [`base_state`].
@@ -539,7 +542,8 @@ pub fn trimmed_state(
     run_name: &str,
     deldes: &[f64],
     polars: Option<&PolarSession>,
-) -> Result<(OperatingPoint, Option<Duration>), String> {
+    last: &LastSetup,
+) -> Result<(OperatingPoint, Option<(Duration, bool)>), String> {
     let (file, run) = (&case.avl, &case.run);
     let axes = AxisOptions::default();
     match operating_point(run, &file.header, mesh.n_controls, k - 1, axes) {
@@ -551,14 +555,30 @@ pub fn trimmed_state(
                 return Err(format!("run case {k} of {run_name}: {why}"));
             }
             let start = Instant::now();
+            let from = Session::new().start(&c, mesh.n_controls);
+            let of = (file, mesh, ForceOptions::default());
+            let setup = last.at(of, from.mach, c.xyz_ref);
+            let shared = matches!(setup, Ok((_, true)));
             let trimmed = match polars {
-                None => Session::new()
-                    .exec(file, mesh, &c, deldes, TRIM_ITERATIONS, axes)
+                None => setup
+                    .map_err(TrimError::Solve)
+                    .and_then(|(prep, _)| {
+                        let (icon, conval) = (&c.icon, &c.conval);
+                        exec_with_setup(
+                            &prep,
+                            file,
+                            mesh,
+                            icon,
+                            conval,
+                            &from,
+                            deldes,
+                            TRIM_ITERATIONS,
+                            axes,
+                        )
+                    })
                     .map_err(|e| e.to_string()),
                 Some(s) => {
-                    let from = Session::new().start(&c, mesh.n_controls);
-                    let prep = Prepared::new(file, mesh, from.mach, c.xyz_ref, c.xyz_ref)
-                        .map_err(|e| format!("can't solve run case {k}: {e}"))?;
+                    let (prep, _) = setup.map_err(|e| format!("can't solve run case {k}: {e}"))?;
                     // A swept session holds its strips' cosines itself.
                     let mut span = s.polars.clone();
                     span.sweep_cos.clone_from(&s.sweep_cos);
@@ -584,14 +604,15 @@ pub fn trimmed_state(
                 let why = crate::modes_json::trim_reason(file, &c.icon);
                 format!("run case {k} of {run_name}: {}{why}", e.trim_end())
             })?;
-            Ok((trimmed.point, Some(took)))
+            Ok((trimmed.point, Some((took, shared))))
         }
         Err(e) => Err(format!("{run_name}: {e}")),
     }
 }
 
 /// The state a stall curve is about (T3006): [`base_state`], or with `with`,
-/// a side file and its session, [`trimmed_state`] with those polars.
+/// a side file and its session, [`trimmed_state`] with those polars; a trim's
+/// setup is left in `last`.
 ///
 /// # Errors
 /// As [`base_state`]; with `with`, a side file that has flap tables, which
@@ -603,12 +624,13 @@ pub fn stall_state(
     run_name: &str,
     deldes: &[f64],
     with: Option<(&Polars, &PolarSession)>,
+    last: &LastSetup,
 ) -> Result<OperatingPoint, String> {
     if with.is_some_and(|(p, _)| !p.flaps.is_empty()) {
         return Err("a trim with the polars can't read the side file's flap tables".to_string());
     }
     let session = with.map(|(_, s)| s);
-    trimmed_state(case, mesh, k, run_name, deldes, session).map(|(point, _)| point)
+    trimmed_state(case, mesh, k, run_name, deldes, session, last).map(|(point, _)| point)
 }
 
 /// What a clamp note names, and whether a strip's lookup clamped it.
@@ -641,6 +663,32 @@ pub fn clamp_note(clamps: &StripClamps) -> String {
     )
 }
 
+/// `--whole-angles` with `--polars` (T3625): [`clamp_note`] of the lookups of
+/// the `turned` solve that left a table where the `plain` one's did not, or
+/// `None` when it reads past no other edge.
+pub fn turned_clamp_note(plain: &StripClamps, turned: &StripClamps) -> Option<String> {
+    let new: StripClamps = turned
+        .iter()
+        .map(|&(j, c)| {
+            let was = plain.iter().find(|(k, _)| *k == j).map(|(_, c)| *c);
+            let was = was.unwrap_or_default();
+            let c = volar_aero::polar::Clamped {
+                cl: c.cl && !was.cl,
+                reynolds: c.reynolds && !was.reynolds,
+                mach: c.mach && !was.mach,
+            };
+            (j, c)
+        })
+        .filter(|(_, c)| c.cl || c.reynolds || c.mach)
+        .collect();
+    (!new.is_empty()).then(|| {
+        format!(
+            "{} only with the controls turned by their whole angles",
+            clamp_note(&new)
+        )
+    })
+}
+
 /// `strip 3` or `strips 1-4, 9`: strip numbers (from 1, increasing) with
 /// their runs joined as `a-b`.
 pub fn strip_runs(strips: &[usize]) -> String {
@@ -662,34 +710,24 @@ pub fn strip_runs(strips: &[usize]) -> String {
     format!("strip{s} {}", runs.join(", "))
 }
 
-/// Each point's strips whose lookups went past a table's edge (T1169), as
-/// `volar solve --polars` notes them: the same solves as the sweep's, a
-/// swept session's lookups through the polars swept the same way
-/// (T1457, `SpanPolars::swept`), bit for bit. A state that fails has none.
-pub fn clamps(
+/// What each of the `solutions` that `prep` has at `points` with the `session`
+/// read from its polars, without another solve (T3622): the strips past a
+/// table's edge (T1169), as `volar solve --polars` notes them, and the wave
+/// drag's share of CD (T1428).
+///
+/// # Panics
+/// If the session is another mesh's.
+pub fn readings(
     session: &PolarSession,
     prep: &Prepared,
-    file: &AvlFile,
-    mesh: &Mesh,
+    (file, mesh): (&AvlFile, &Mesh),
     points: &[OperatingPoint],
-    deldes: &[f64],
-) -> Vec<StripClamps> {
-    let polars = match &session.sweep_cos {
-        Some(_) => session.polars.clone().swept(mesh),
-        None => session.polars.clone(),
-    };
-    volar_aero::polar::solve_batch_with_polars_clamps(
-        prep,
-        file,
-        mesh,
-        points,
-        deldes,
-        Some(&polars),
-        &session.conditions.reynolds,
-    )
-    .into_iter()
-    .map(|r| r.map(|(_, c)| c).unwrap_or_default())
-    .collect()
+    solutions: &[volar_aero::Solution],
+) -> Vec<volar_aero::polar::PolarReading> {
+    let read = |(p, s)| session.reading(prep.force_options(), file, mesh, p, s);
+    (points.iter().zip(solutions).map(read))
+        .collect::<Result<_, _>>()
+        .expect("one Reynolds and Mach number per strip")
 }
 
 /// `volar polars`' warning lines (after `volar polars: warning: `) for the
@@ -858,8 +896,9 @@ pub fn file_case_csv(
     let deldes = crate::names::design_values(&name, &case.avl.design_names(), designs)
         .map_err(|(_, _, why)| Refused::Case(why))?;
     let with = trim_with_polars.then_some(&session);
+    let last = LastSetup::default();
     let (base, _) =
-        trimmed_state(&case, mesh, k, run_name, &deldes, with).map_err(Refused::Case)?;
+        trimmed_state(&case, mesh, k, run_name, &deldes, with, &last).map_err(Refused::Case)?;
     let points: Vec<OperatingPoint> = alphas
         .iter()
         .map(|a| OperatingPoint {
@@ -867,10 +906,12 @@ pub fn file_case_csv(
             ..base.clone()
         })
         .collect();
-    let prep = Prepared::new(&case.avl, mesh, base.mach, base.xyz_ref, base.xyz_ref)
+    let of = (&case.avl, mesh, ForceOptions::default());
+    let (prep, _) = (last.at(of, base.mach, base.xyz_ref))
         .map_err(|e| Refused::Case(format!("can't solve run case {k}: {e}")))?;
-    let csv = session
-        .strip_polars_csv_for_with(&prep, &case.avl, mesh, &points, &deldes)
+    let solved = session.solutions(&prep, &case.avl, mesh, &points, &deldes);
+    let (csv, solutions) = solved
+        .and_then(|s| Ok((session.strip_polars_csv_of(mesh, &points, &s)?, s)))
         .map_err(|e| Refused::Case(format!("run case {k} of {}: {e}", path.display())))?;
     let csv = match critical_mach {
         Some(kappa) => {
@@ -880,6 +921,7 @@ pub fn file_case_csv(
         }
         None => csv,
     };
-    let clamps = clamps(&session, &prep, &case.avl, mesh, &points, &deldes);
+    let read = readings(&session, &prep, (&case.avl, mesh), &points, &solutions);
+    let clamps: Vec<_> = read.into_iter().map(|r| r.clamps).collect();
     Ok((csv, clamp_warnings(path, k, alphas, &clamps)))
 }

@@ -55,7 +55,7 @@ Set a control\*(Aqs deflection on every point (degrees) instead of the run case\
 Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale) on every point and in the trim; may be given once per design variable (they are zero otherwise, as in AVL)
 .TP
 \fB\-\-timing\fR
-Print on stderr how long each case\*(Aqs trim (when it needs one), setup and sweep took
+Print on stderr how long each case\*(Aqs trim (when it needs one, else its setup) and sweep took
 .TP
 \fB\-o\fR, \fB\-\-output\fR \fI<FILE|DIR>\fR
 Write the CSV (or the JSON) into this file instead of standard output; with several run cases, the folder for their files (made if missing)

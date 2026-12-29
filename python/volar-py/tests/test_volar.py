@@ -5964,8 +5964,6 @@ def test_solve_whole_angles_equals_the_cli():
         whole = got.pop("whole_angles")
         assert got == without, sample
         assert whole.keys() == without["totals"].keys() and whole != without["totals"], sample
-    with pytest.raises(ValueError, match="^whole_angles can't go with polars$"):
-        volar.solve(path, whole_angles=True, polars="x.polars")
 
 
 def test_whole_angle_trim_equals_the_cli():
@@ -5990,8 +5988,40 @@ def test_whole_angle_trim_equals_the_cli():
         assert abs(whole["totals"]["CL"] - without["totals"]["CL"]) < 1e-9, sample
         assert abs(whole["totals"]["Cm"]) < 1e-9, sample
         assert whole["controls"] != without["controls"], sample
-    with pytest.raises(ValueError, match="^whole_angle_trim can't go with polars$"):
-        volar.solve(path, whole_angle_trim=True, polars="x.polars")
+
+
+@pytest.mark.filterwarnings("ignore:.*section polars read past:UserWarning")
+def test_whole_angles_with_polars_equal_the_cli(tmp_path):
+    """With `polars=` both are the program's, bit for bit, and not the ones
+    without; no deflection gives the totals themselves."""
+    polar_folder(tmp_path, "test")
+    path, side = tmp_path / "test.avl", tmp_path / "test.polars"
+    for elevator in (0.0, -6.0):
+        controls = {"elevator": elevator}
+        flags = [f"--control=elevator={elevator}", "--alpha=3", f"--polars={side}", "--whole-angles"]
+        out = derivs_json(path, *flags, command="solve")
+        # The program says `swept` once for all its cases.
+        program = {**out["cases"][0], "swept": out["swept"]}
+        got = volar.solve(path, alpha=3.0, controls=controls, polars=side, whole_angles=True)
+        assert got == program
+        assert (got["whole_angles"] == got["totals"]) == (elevator == 0)
+    flags = ["--cl=0.5", "--cm-zero=elevator", "--whole-angles"]
+    out = derivs_json(path, *flags, f"--polars={side}", command="trim")
+    program = {**out["cases"][0], "swept": out["swept"]}
+    args = {"cl": 0.5, "cm_zero": "elevator", "whole_angle_trim": True}
+    got = volar.solve(path, polars=side, **args)
+    assert got == program
+    assert got["whole_angle_trim"] != volar.solve(path, **args)["whole_angle_trim"]
+    # The strips that leave their tables only when turned, as the program says.
+    turned = " only with the controls turned by their whole angles"
+    flags = ["--alpha=-2", "--control=elevator=0", "--control=flap=12", f"--polars={side}", "--whole-angles"]
+    args = {"alpha": -2.0, "controls": {"elevator": 0.0, "flap": 12.0}, "polars": side}
+    for command, key in (("solve", "whole_angles"), ("trim", "whole_angle_trim")):
+        out = subprocess.run([VOLAR, command, str(path), "-q", *flags], capture_output=True, text=True)
+        (want,) = [x.partition("warning: ")[2] for x in out.stderr.splitlines() if x.endswith(turned)]
+        with pytest.warns(UserWarning, match="edges .lift coefficient on strips 11, 23. only with") as caught:
+            volar.solve(path, **args, **{key: True})
+        assert [str(w.message) for w in caught if str(w.message).endswith(turned)] == [want]
 
 
 def test_solve_convergence_equals_the_cli():

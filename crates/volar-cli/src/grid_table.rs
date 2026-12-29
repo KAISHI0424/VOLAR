@@ -344,7 +344,7 @@ pub fn rows(
 /// joined over the states), and each state's own clamped strips (T1172;
 /// none for a failed state). The side file's own stops (the strips'
 /// spacing) end the whole grid. With `cdw` (T1371), each solved state's
-/// wave drag share of CDvis too (`volar_aero::polar::wave_drag_share`,
+/// wave drag share of CDvis too (`volar_aero::polar::polar_reading`,
 /// from the same setup). Every setup has the force options `forces`
 /// (T3178), and each state its own design changes (T3379). `progress` is called as
 /// `volar_aero::sweep::solve_grid_with` calls it (T2806).
@@ -364,7 +364,7 @@ pub fn polar_grid(
     progress: &mut dyn FnMut(usize),
 ) -> Result<PolarGrid, volar_aero::polar::PolarSolveError> {
     use rayon::prelude::*;
-    use volar_aero::polar::{PolarSolveError, solve_with_span_polars_clamps, wave_drag_share};
+    use volar_aero::polar::{PolarSolveError, polar_reading, solve_with_span_polars_clamps};
     let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
     let mut groups: Vec<GridGroup> = Vec::new();
     for (k, p) in points.iter().enumerate() {
@@ -408,12 +408,11 @@ pub fn polar_grid(
                             Some(span),
                             reynolds,
                         )?;
-                        let share = cdw
-                            .then(|| {
-                                let span = Some(span);
-                                wave_drag_share(prep, file, mesh, point, deldes, span, reynolds)
-                            })
-                            .transpose()?;
+                        let share = if cdw {
+                            polar_reading(forces, file, mesh, point, &s, span, reynolds)?.wave_share
+                        } else {
+                            None
+                        };
                         Ok((s, c, share))
                     });
                 (k, r)

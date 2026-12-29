@@ -32,6 +32,8 @@ fn text(b: &[u8]) -> String {
 const SETUP: &str = "setup (AIC, LU, unit solutions, velocity matrices)";
 const SOLVE: &str = "solve (GAMSUM, VELSUM, forces)";
 const TRIM: &str = "trim (EXEC: setup and Newton steps)";
+/// T3623: a run case that takes the last one's setup.
+const TRIM_SHARED: &str = "trim (EXEC: Newton steps on an earlier run case's setup)";
 
 /// The (case, stage, milliseconds) of each `--timing` line of `stderr`;
 /// every stderr line must be one.
@@ -122,9 +124,111 @@ fn every_case_gets_its_lines_in_order() {
     sorted.sort_unstable();
     assert_eq!(cases, sorted, "cases in order");
     for case in 1..=n {
-        assert_eq!(stages(&t, case), [TRIM, "listings", "total"], "case {case}");
+        // They are all at one Mach number and reference point.
+        let trim = if case == 1 { TRIM } else { TRIM_SHARED };
+        assert_eq!(stages(&t, case), [trim, "listings", "total"], "case {case}");
     }
     assert_eq!(t.len(), 3 * n);
+}
+
+/// T3623: of bd's seven run cases, the second at another Mach number and the
+/// fifth with another CG build a setup of their own, and so does the case
+/// after each; the others take the last one's. What each prints is what it
+/// prints alone.
+#[test]
+fn a_setup_serves_the_next_cases_at_its_mach_number_and_reference_point() {
+    let dir =
+        std::env::temp_dir().join(format!("volar-shared-setup-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let from = runs_dir();
+    for name in ["bd.avl", "fuseBD.dat", "ag35.dat", "ag36.dat", "ag37.dat"] {
+        std::fs::copy(from.join(name), dir.join(name)).unwrap();
+    }
+    let run = std::fs::read_to_string(from.join("bd.run")).unwrap();
+    let mut case = 0;
+    let mut changed = [0; 2];
+    let run: String = (run.lines())
+        .map(|l| {
+            case += usize::from(l.trim_start().starts_with("Run case"));
+            let l = match (case, l.split_whitespace().next()) {
+                (2, Some("Mach")) => {
+                    changed[0] += 1;
+                    " Mach      =  0.200000"
+                }
+                (5, Some("X_cg")) => {
+                    changed[1] += 1;
+                    " X_cg      =  3.60000     Lunit"
+                }
+                _ => l,
+            };
+            format!("{l}\n")
+        })
+        .collect();
+    assert_eq!((case, changed), (7, [1, 1]));
+    std::fs::write(dir.join("bd.run"), run).unwrap();
+    for options in [&["--surfaces"][..], &["--strips", "--no-profile-drag"]] {
+        let all = |more: &[&str]| {
+            let args = [&["solve", "bd.avl", "--case"], more, options].concat();
+            let out = volar(&dir, &args);
+            assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+            out
+        };
+        let timed = all(&["all", "--timing"]);
+        let t: Vec<_> = (text(&timed.stderr).lines())
+            .filter(|l| l.contains(": case "))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let t = timings(&t.concat());
+        for case in 1..=7 {
+            let own = [1, 2, 3, 5, 6].contains(&case);
+            let trim = if own { TRIM } else { TRIM_SHARED };
+            assert_eq!(stages(&t, case)[0], trim, "case {case}");
+        }
+        let alone: String = (1..=7)
+            .map(|k| text(&all(&[&k.to_string()]).stdout))
+            .collect();
+        assert_eq!(text(&all(&["all"]).stdout), alone);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3623: run cases that need no trim share a setup too, with section polars
+/// as without.
+#[test]
+fn direct_cases_share_a_setup() {
+    let dir =
+        std::env::temp_dir().join(format!("volar-shared-direct-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("testcdcl-section.avl"), dir.join("w.avl")).unwrap();
+    let data = volar_testdata::workspace_root().join("tests/data/polars");
+    for (from, to) in [
+        ("section.polars", "w.polars"),
+        ("root.csv", "root.csv"),
+        ("tip.csv", "tip.csv"),
+    ] {
+        std::fs::copy(data.join(from), dir.join(to)).unwrap();
+    }
+    let one = std::fs::read_to_string(data.join("section.run")).unwrap();
+    assert_eq!(one.matches("Run case  1:").count(), 1);
+    let two = one.replace("Run case  1:", "Run case  2:");
+    std::fs::write(dir.join("w.run"), format!("{one}{two}")).unwrap();
+    for polars in [&[][..], &["--polars", "w.polars"]] {
+        let run = |more: &[&str]| {
+            let args = [&["solve", "w.avl", "--quiet"], polars, more].concat();
+            volar(&dir, &args)
+        };
+        let timed = run(&["--case", "all", "--timing"]);
+        assert_eq!(timed.status.code(), Some(0), "{}", text(&timed.stderr));
+        let t = timings(&text(&timed.stderr));
+        assert_eq!(stages(&t, 1), [SETUP, SOLVE, "listings", "total"]);
+        let shared = "setup (an earlier run case's)";
+        assert_eq!(stages(&t, 2), [shared, SOLVE, "listings", "total"]);
+        let alone = [1, 2].map(|k: usize| text(&run(&["--case", &k.to_string()]).stdout));
+        assert_eq!(text(&timed.stdout), alone.concat());
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

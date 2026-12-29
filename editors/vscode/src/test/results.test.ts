@@ -4,6 +4,7 @@
 // the volar program" message.
 
 import * as assert from "assert";
+import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -24,6 +25,7 @@ import {
   resultsMarkdown,
   tableMarkdown,
   tableText,
+  WHOLE_ANGLES_TABLE,
 } from "../panels/results-tables";
 
 /**
@@ -1601,6 +1603,79 @@ suite("results panel", () => {
       await config().update("sectionPolars", undefined, vscode.ConfigurationTarget.Global);
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       // Windows may still hold a file of the folder for a moment: retry.
+      await removeFolder(dir);
+    }
+  });
+  // T3626: and Check Large Deflections takes them too: the table and the
+  // messages of `volar trim --whole-angles --polars`.
+  test("Check Large Deflections runs with the section polars", async () => {
+    const root = path.resolve(__dirname, "..", "..", "..", "..");
+    const [data, samples] = [path.join(root, "tests", "data", "polars"), path.join(root, "reference/avl-3.52/runs")];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-turned-"));
+    for (const f of ["test.polars", "root.csv", "tip.csv"]) {
+      fs.copyFileSync(path.join(data, f), path.join(dir, f));
+    }
+    for (const f of ["test.avl", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(samples, f), path.join(dir, f));
+    }
+    // Two strips leave their tables only with the flap turned by its whole angle.
+    let text = fs.readFileSync(path.join(data, "test.run"), "utf8");
+    for (const [from, to] of [
+      ["alpha       =   4.00000", "alpha       =  -2.00000"],
+      ["flap        =   0.00000", "flap        =   12.0000"],
+      ["Cm pitchmom =   0.00000", "elevator    =   0.00000"],
+    ]) {
+      assert.strictEqual(text.split(from).length, 2, from);
+      text = text.replace(from, to);
+    }
+    fs.writeFileSync(path.join(dir, "test.run"), text);
+    const uri = vscode.Uri.file(path.join(dir, "test.avl"));
+    await vscode.window.showTextDocument(uri);
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.results);
+    const results = a.results;
+    const config = () => vscode.workspace.getConfiguration("volar");
+    const check = async () => {
+      const answer = (await vscode.commands.executeCommand(COMMANDS.checkDeflections, uri, 1)) as RunAnswer | null;
+      const shown = results.current;
+      return {
+        answer,
+        error: shown?.error ?? "",
+        rows: shown?.tables.find((t) => t.title === WHOLE_ANGLES_TABLE)?.rows,
+      };
+    };
+    try {
+      const plain = await check();
+      await config().update("sectionPolars", true, vscode.ConfigurationTarget.Global);
+      const got = await check();
+      if (solved(got.answer) && solved(plain.answer)) {
+        assert.ok(a.serverPath !== undefined);
+        const program = path.join(path.dirname(a.serverPath), `volar${process.platform === "win32" ? ".exe" : ""}`);
+        const printed = spawnSync(program, ["trim", uri.fsPath, "-q", "--whole-angles", "--polars=test.polars"], {
+          cwd: dir,
+          encoding: "utf8",
+        });
+        // Its rows: a name and three numbers, with the percent in brackets.
+        const block = printed.stdout.split("Trimmed with the controls turned by their whole angles")[1];
+        const want = [...block.matchAll(/^ {2}(\w+) +(-?[\d.]+) +(-?[\d.]+) +(-?[\d.]+)/gm)].map((m) => m.slice(1));
+        assert.strictEqual(want.length, 12, block);
+        assert.deepStrictEqual(
+          got.rows?.map((r) => r.slice(0, 4)),
+          want,
+        );
+        assert.notDeepStrictEqual(got.rows, plain.rows);
+        assert.strictEqual(plain.error, "");
+        const said = got.error.split("\n");
+        assert.strictEqual(said.length, 2, got.error);
+        assert.match(said[0], /section polars read past their tables' edges \(.*13-14\)$/);
+        assert.match(
+          said[1],
+          /\(lift coefficient on strips 11, 23\) only with the controls turned by their whole angles$/,
+        );
+      }
+    } finally {
+      await config().update("sectionPolars", undefined, vscode.ConfigurationTarget.Global);
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       await removeFolder(dir);
     }
   });

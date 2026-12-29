@@ -110,7 +110,9 @@ pub(crate) struct Meshing<'a> {
     /// [`Mesh::from_avl_past_limits`]).
     pub past_limits: bool,
     /// T3413: section polars, which every state is trimmed with, each side's
-    /// strips by its own mesh. Only the trimmed sensitivities take them.
+    /// strips by its own mesh. Only the trimmed sensitivities take them. With
+    /// a wave drag its share of CD comes after [`trimmed_columns`]' values
+    /// (T3615).
     pub polars: Option<&'a crate::sweep::PolarBase>,
 }
 
@@ -917,7 +919,8 @@ fn trimmed_outputs_near(
         match (setup, &polars) {
             // T3413: as `volar trim --polars`.
             (Some(s), Some(p)) => {
-                p.trim(s, file, &mesh, (icon, conval), start, deldes, niter, axes)
+                let with = p.trim(s, file, &mesh, (icon, conval), start, deldes, niter, axes);
+                with.map(|(t, read)| (t, Some(read)))
             }
             (Some(s), None) if s.serves(start) => {
                 let trim = if fast {
@@ -925,15 +928,20 @@ fn trimmed_outputs_near(
                 } else {
                     crate::exec::exec_with_setup
                 };
-                trim(s, file, &mesh, icon, conval, start, deldes, niter, axes)
+                trim(s, file, &mesh, icon, conval, start, deldes, niter, axes).map(|t| (t, None))
             }
             _ => {
                 let at = b.xyz_ref;
                 crate::exec::exec(file, &mesh, icon, conval, start, deldes, niter, axes, at)
+                    .map(|t| (t, None))
             }
         }
         .map_err(|e| e.to_string().trim_end().to_string())
-        .and_then(|t| trimmed_values(file, b, t, axes))
+        .and_then(|(t, read)| {
+            let mut values = trimmed_values(file, b, t, axes)?;
+            values.extend(read.and_then(|r| r.wave_share));
+            Ok(values)
+        })
     };
     let out = (bases.par_iter().zip(&starts))
         .map(|(b, start)| trim(b, start))

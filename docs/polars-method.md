@@ -168,6 +168,13 @@ per section, `none` for a section without a polar.
   with its `Clamped`), so a caller can warn about polars used past their
   edges; `trim_case_with_polars_clamps` does the same for a trim, at the
   trimmed state.
+- `polar_reading` gives a `PolarReading` of a state that is solved already:
+  the clamped strips and the wave drag's share of CDvis, both read from the
+  solution at the lifts that its strips were looked up at
+  (`Solution::strip_clv`), without another solve (T3621); so do
+  `PolarSetup::reading` and `PolarSession::reading` for theirs. The program's
+  trims, grids and modes and the Python functions use it: b737's trim with
+  section polars takes half as long as before.
 - `solve_batch_with_polars` solves many states (a sweep) in parallel,
   each exactly as `solve_with_span_polars` solves it alone;
   `solve_batch_with_polars_clamps` adds each state's clamped strips.
@@ -196,6 +203,8 @@ per section, `none` for a section without a polar.
   of states (solve, strip polars, table lookups, CSV), with no design
   changes; `PolarSession::strip_polars_csv_for_with` takes the design
   variables' changes too; `StripPolarsForError` names a state that did not solve.
+  Its two halves are `PolarSession::solutions` and
+  `PolarSession::strip_polars_csv_of`, for more from the same states (T3622).
 - Loads: `PolarSession::loads` gives a state's element loads with each
   strip's profile drag from the session's polars
   (`Prepared::loads_with_polars`, see docs/loads.md); the loads add to
@@ -438,7 +447,7 @@ The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`, `polar_extend.rs`,
 side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `polar_uncovered_cdcl.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `polar_span_swept.rs`, `polar_symmetry_warnings.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs`, `korn_critical_mach.rs`, `karman_tsien.rs`, `polar_karman_tsien.rs`, and this page's own examples, `polar_doc_blocks.rs` (volar-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_reading.rs`, `whole_angle_polars.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `polar_span_swept.rs`, `polar_symmetry_warnings.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs`, `korn_critical_mach.rs`, `karman_tsien.rs`, `polar_karman_tsien.rs`, and this page's own examples, `polar_doc_blocks.rs` (volar-aero).
 
 Swept side files through the command line (volar-cli test
 polars_swept_cli.rs, on b737 with one table on every section): `volar

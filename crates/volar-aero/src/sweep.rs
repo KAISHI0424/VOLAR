@@ -1879,7 +1879,8 @@ impl GeometryPolars {
         )
     }
 
-    /// [`crate::exec::exec_with_polars`] with these on the geometry's setup.
+    /// [`crate::exec::exec_with_polars`] with these on the geometry's setup,
+    /// and what its last solve read ([`crate::polar::PolarSetup::reading`]).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn trim(
         &self,
@@ -1891,9 +1892,9 @@ impl GeometryPolars {
         deldes: &[f64],
         niter: usize,
         axes: AxisOptions,
-    ) -> Result<crate::exec::Trimmed, crate::exec::TrimError> {
+    ) -> Result<(crate::exec::Trimmed, crate::polar::PolarReading), crate::exec::TrimError> {
         let (drag, moment) = self.lookups(start.mach);
-        crate::exec::exec_with_polars(
+        let t = crate::exec::exec_with_polars(
             prepared,
             file,
             mesh,
@@ -1906,7 +1907,25 @@ impl GeometryPolars {
             crate::TrimOptions::default(),
             &drag,
             &moment,
-        )
+        )?;
+        let setup = crate::polar::PolarSetup {
+            polars: &self.span,
+            weights: self.weights.clone(),
+            sweep_cos: None,
+        };
+        let (point, re) = (&t.point, &self.reynolds);
+        let read = setup
+            .reading(
+                prepared.force_options(),
+                file,
+                mesh,
+                point,
+                &t.solution,
+                re,
+                None,
+            )
+            .expect("one weight and Reynolds number per strip");
+        Ok((t, read))
     }
 }
 
@@ -2594,10 +2613,11 @@ fn trimmed_csv(
             }));
         }
     }
+    let with_wave = polars.is_some_and(|p| p.wave_drag.is_some());
     let mut extra = vec![ITERATIONS_COLUMN.to_string()];
     extra.extend(trimmed.iter().map(|&v| trim_column(variable(v))));
-    if let Some(p) = polars {
-        if p.wave_drag.is_some() {
+    if polars.is_some() {
+        if with_wave {
             extra.push(WAVE_DRAG_COLUMN.to_string());
         }
         extra.push(crate::polar::CLAMPED_COLUMN.to_string());
@@ -2617,7 +2637,10 @@ fn trimmed_csv(
                 .iter()
                 .map(|&v| sensitivity_column(&trim_column(variable(v)), path)),
         );
+        // T3615: and the wave drag's.
+        extra.extend(with_wave.then(|| sensitivity_column(WAVE_DRAG_COLUMN, path)));
     }
+    let n_last = sens_paths.len() * (trimmed.len() + usize::from(with_wave));
     let tol = sweep.sensitivity_control.tol;
     let n_sens = sens_paths.len() * per_path(sweep, &pick);
     let model: Vec<usize> = (0..slots.len())
@@ -2794,7 +2817,7 @@ fn trimmed_csv(
         };
         let r = match polars {
             // T2992: as `volar trim --polars`.
-            Some(p) => p.trim(
+            Some(p) => (p.trim(
                 prepared,
                 edited,
                 mesh,
@@ -2803,7 +2826,8 @@ fn trimmed_csv(
                 &deldes,
                 TRIM_ITERATIONS,
                 axes,
-            ),
+            ))
+            .map(|(t, read)| (t, Some(read))),
             None => exec_with_setup(
                 prepared,
                 edited,
@@ -2814,10 +2838,11 @@ fn trimmed_csv(
                 &deldes,
                 TRIM_ITERATIONS,
                 axes,
-            ),
+            )
+            .map(|t| (t, None)),
         };
         match r {
-            Ok(t) => {
+            Ok((t, read)) => {
                 // The sensitivities' cells here and at the row's end are
                 // `sensitivity_cells`' to fill.
                 let mut cells = vec![String::new(); n_sens];
@@ -2827,26 +2852,9 @@ fn trimmed_csv(
                         .iter()
                         .map(|&v| run_file_value(&t.point, v, bref, cref, axes).to_string()),
                 );
-                if let Some(p) = polars {
-                    let (span, re) = (Some(&p.span), &p.reynolds);
-                    let share = p.span.wave_drag.as_ref().map(|_| {
-                        crate::polar::wave_drag_share(
-                            prepared, edited, mesh, &t.point, &deldes, span, re,
-                        )
-                    });
-                    let again = crate::polar::solve_with_span_polars_clamps(
-                        prepared, edited, mesh, &t.point, &deldes, span, re,
-                    );
-                    match share.transpose().and_then(|s| Ok((s, again?.1))) {
-                        Ok((share, clamps)) => {
-                            cells.extend(share.map(|s| s.to_string()));
-                            cells.push(clamps.len().to_string());
-                        }
-                        Err(e) => {
-                            let e = format!("polars: {e}");
-                            return (t.point, Err(e), refs, empty.clone());
-                        }
-                    }
+                if let Some(read) = read {
+                    cells.extend(read.wave_share.map(|s| s.to_string()));
+                    cells.push(read.clamps.len().to_string());
                 }
                 match thickness {
                     Some(Ok(tc)) => {
@@ -2935,7 +2943,7 @@ fn trimmed_csv(
                         Err(e) => return (t.point, Err(e), refs, empty.clone()),
                     }
                 }
-                cells.extend(vec![String::new(); sens_paths.len() * trimmed.len()]);
+                cells.extend(vec![String::new(); n_last]);
                 (t.point, Ok(Ok(t.solution)), refs, cells)
             }
             Err(e) => {
@@ -2953,50 +2961,51 @@ fn trimmed_csv(
     // each side (empty for a failed side), and of its trimmed variables at the
     // row's end. T3601: the rows of one geometry share the sides' setups.
     // They start from the points' own (T3602).
-    let sensitivity_cells =
-        |shared: &Shared<'_>, setup: Option<&Setup>, rows: &mut [(usize, Trimmed)]| {
-            if sens_paths.is_empty() {
-                return;
-            }
-            let lent: Vec<_> = match (&shared.mesh, setup) {
-                (Ok(m), Some((_, Ok(p), _))) => vec![(m.as_ref(), p)],
-                _ => Vec::new(),
-            };
-            let mut good: Vec<_> = rows.iter_mut().filter(|(_, r)| r.1.is_ok()).collect();
-            let states: Vec<_> = good.iter().map(|(i, _)| row_case(*i)).collect();
-            let states: Vec<crate::geomsens::ToTrim<'_>> =
-                (states.iter()).map(|(c, d)| (c.clone(), &d[..])).collect();
-            let sens = crate::geomsens::trimmed_at(
-                &shared.edited,
-                crate::geomsens::Meshing {
-                    polars,
-                    ..crate::geomsens::Meshing::new(model_dir, latin1)
-                },
-                &lent,
-                &states,
-                &sens_paths,
-                tol,
-                axes,
-                fast,
-            )
-            .expect("checked above");
-            let cell = |d: &Result<Vec<f64>, String>, k: usize| {
-                d.as_ref()
-                    .map_or_else(|_| String::new(), |d| d[k].to_string())
-            };
-            let own = crate::geomsens::COLUMNS + PRINTED_MOMENTS.len();
-            for ((_, row), sens) in good.iter_mut().zip(&sens) {
-                let first = sens.iter().flat_map(|s| {
-                    let error = tol.map(|_| error_cell(s.derivatives.is_ok(), s.relative_error));
-                    (pick.iter().map(|&p| cell(&s.derivatives, p.index()))).chain(error)
-                });
-                let last = (sens.iter())
-                    .flat_map(|s| (0..trimmed.len()).map(|k| cell(&s.derivatives, own + k)));
-                let end = row.3.len() - sens_paths.len() * trimmed.len();
-                row.3.splice(..n_sens, first);
-                row.3.splice(end.., last);
-            }
+    let sensitivity_cells = |shared: &Shared<'_>,
+                             setup: Option<&Setup>,
+                             rows: &mut [(usize, Trimmed)]| {
+        if sens_paths.is_empty() {
+            return;
+        }
+        let lent: Vec<_> = match (&shared.mesh, setup) {
+            (Ok(m), Some((_, Ok(p), _))) => vec![(m.as_ref(), p)],
+            _ => Vec::new(),
         };
+        let mut good: Vec<_> = rows.iter_mut().filter(|(_, r)| r.1.is_ok()).collect();
+        let states: Vec<_> = good.iter().map(|(i, _)| row_case(*i)).collect();
+        let states: Vec<crate::geomsens::ToTrim<'_>> =
+            (states.iter()).map(|(c, d)| (c.clone(), &d[..])).collect();
+        let sens = crate::geomsens::trimmed_at(
+            &shared.edited,
+            crate::geomsens::Meshing {
+                polars,
+                ..crate::geomsens::Meshing::new(model_dir, latin1)
+            },
+            &lent,
+            &states,
+            &sens_paths,
+            tol,
+            axes,
+            fast,
+        )
+        .expect("checked above");
+        let cell = |d: &Result<Vec<f64>, String>, k: usize| {
+            d.as_ref()
+                .map_or_else(|_| String::new(), |d| d[k].to_string())
+        };
+        let own = crate::geomsens::COLUMNS + PRINTED_MOMENTS.len();
+        for ((_, row), sens) in good.iter_mut().zip(&sens) {
+            let first = sens.iter().flat_map(|s| {
+                let error = tol.map(|_| error_cell(s.derivatives.is_ok(), s.relative_error));
+                (pick.iter().map(|&p| cell(&s.derivatives, p.index()))).chain(error)
+            });
+            let ends = trimmed.len() + usize::from(with_wave);
+            let last = (sens.iter()).flat_map(|s| (0..ends).map(|k| cell(&s.derivatives, own + k)));
+            let end = row.3.len() - n_last;
+            row.3.splice(..n_sens, first);
+            row.3.splice(end.., last);
+        }
+    };
     // Rows of one setup, side by side, then their mesh errors in one pass and
     // their sensitivities.
     let solve_rows = |shared: &Shared<'_>, setup: Option<&Setup>, some: &[usize]| {
@@ -4960,7 +4969,11 @@ fn case_sensitivities(
                 fast,
             )
             .map_err(RunSweepError::Sensitivity)?;
-            Ok((trimmed_columns(&c, &controls), rows))
+            let mut columns = trimmed_columns(&c, &controls);
+            // T3615.
+            let wave = polars.as_ref().and_then(|p| p.wave_drag);
+            columns.extend(wave.map(|_| WAVE_DRAG_COLUMN.to_string()));
+            Ok((columns, rows))
         }
         Err(e) => Err(base_err(e)),
     }

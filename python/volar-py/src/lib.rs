@@ -24,7 +24,9 @@ use volar_aero::exec::{
     Solution, SolveError, TRIM_ITERATIONS, TrimError, TrimStep, Trimmed, case_constraints,
     exec_with_setup, operating_point,
 };
-use volar_aero::polar::{PolarSolveError, StripClamps, solve_with_span_polars_clamps};
+use volar_aero::polar::{
+    PolarReading, PolarSolveError, StripClamps, polar_reading, solve_with_span_polars_clamps,
+};
 use volar_aero::{ForceOptions, NearField};
 use volar_cli::stall_table::StallWanted;
 use volar_cli::strip_polars::{
@@ -455,6 +457,21 @@ impl Prepared {
         })
     }
 
+    /// What the strips of `solution`, this setup's at `point` with these
+    /// polars, read from them.
+    fn reading(
+        &self,
+        point: &OperatingPoint,
+        solution: &Solution,
+        polars: &Polars,
+        reynolds: &[f64],
+    ) -> Result<PolarReading, PolarSolveError> {
+        let m = &self.model;
+        let forces = self.prepared.force_options();
+        let (file, mesh) = (&m.case.avl, &m.mesh);
+        polar_reading(forces, file, mesh, point, solution, &polars.span, reynolds)
+    }
+
     /// The side file of `args` read for this setup, at the Reynolds numbers
     /// of run case `case`; not with `fast`, which has no section polars
     /// (T2653).
@@ -505,14 +522,17 @@ struct StateSide {
 }
 
 impl StateSide {
-    /// With Lock's wave drag its share of CD at `point`, solved with `setup`
-    /// (T2988).
+    /// With Lock's wave drag its share of CD in `solution`, `setup`'s at
+    /// `point` (T2988).
     fn cdw(
         &self,
         setup: &Prepared,
         point: &OperatingPoint,
+        solution: &Solution,
     ) -> Result<Option<f64>, PolarSolveError> {
-        wave_drag_share(setup, point, &self.polars, &self.reynolds)
+        setup
+            .reading(point, solution, &self.polars, &self.reynolds)
+            .map(|r| r.wave_share)
     }
 
     /// Adds to a state's dict `d` its `clamped`, `re_range`, `re_range_at`
@@ -552,30 +572,6 @@ impl StateSide {
             .into_iter()
             .try_for_each(|note| warn(py, format!("{head}: {note}")))
     }
-}
-
-/// Lock's wave drag's share of CD at `point`, solved with `setup` and the
-/// strips' Reynolds numbers `reynolds`; None when `polars` are without it.
-fn wave_drag_share(
-    setup: &Prepared,
-    point: &OperatingPoint,
-    polars: &Polars,
-    reynolds: &[f64],
-) -> Result<Option<f64>, PolarSolveError> {
-    if polars.span.wave_drag.is_none() {
-        return Ok(None);
-    }
-    let m = &setup.model;
-    volar_aero::polar::wave_drag_share(
-        &setup.prepared,
-        &m.case.avl,
-        &m.mesh,
-        point,
-        &setup.deldes(),
-        Some(&polars.span),
-        reynolds,
-    )
-    .map(Some)
 }
 
 /// The share a state's dict gets, or the solve's error.
@@ -651,7 +647,7 @@ impl Prepared {
             let (s, clamps) = setup
                 .solve_with_polars(py, &p, &side.polars, &side.reynolds)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
-            let cdw = state_cdw(side.cdw(&setup, &p))?;
+            let cdw = state_cdw(side.cdw(&setup, &p, &s))?;
             let d = outputs(py, &s)?;
             side.add_to(py, &d, &setup.model, (&p, &s, cdw), &clamps, "state")?;
             return Ok(d);
@@ -727,7 +723,7 @@ impl Prepared {
         )?;
         d.set_item("outputs", outputs(py, &s)?)?;
         if let (Some(side), Some(clamps)) = (side, clamps) {
-            let cdw = state_cdw(side.cdw(&setup, &p))?;
+            let cdw = state_cdw(side.cdw(&setup, &p, &s))?;
             side.add_to(py, &d, &setup.model, (&p, &s, cdw), &clamps, "state")?;
         }
         Ok(d)
@@ -811,11 +807,12 @@ impl Prepared {
                         PolarTrimError::Trim(e) => stopped(e),
                         PolarTrimError::Spacing(e) => PyValueError::new_err(format!("{name}: {e}")),
                     })?;
-                let (_, clamps) = self
-                    .solve_with_polars(py, &t.point, &side.polars, &side.reynolds)
+                let clamps = self
+                    .reading(&t.point, &t.solution, &side.polars, &side.reynolds)
                     .map_err(|e| {
                         PyValueError::new_err(format!("can't solve run case {case} of {name}: {e}"))
-                    })?;
+                    })?
+                    .clamps;
                 (t, Some((side, clamps)))
             }
         };
@@ -831,7 +828,7 @@ impl Prepared {
         d.set_item("iterations", t.steps.len())?;
         if let Some((side, clamps)) = clamps {
             let head = format!("run case {case} of {name}");
-            let cdw = state_cdw(side.cdw(self, p))?;
+            let cdw = state_cdw(side.cdw(self, p, &t.solution))?;
             side.add_to(py, &d, m, (p, &t.solution, cdw), &clamps, &head)?;
         }
         Ok(d)
@@ -872,7 +869,7 @@ impl Prepared {
                 .solve_with_polars(py, &p, &side.polars, &side.reynolds)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             let v = json_loads(py, &derivs_json(&m.case.avl, kind, setup.case, &p, &s))?;
-            let cdw = state_cdw(side.cdw(&setup, &p))?;
+            let cdw = state_cdw(side.cdw(&setup, &p, &s))?;
             side.add_to(py, v.cast::<PyDict>()?, m, (&p, &s, cdw), &clamps, "state")?;
             return Ok(v);
         }
@@ -1395,7 +1392,8 @@ impl Prepared {
                         polars,
                         &side.reynolds,
                     )?;
-                    Ok((s, Some((clamps, side.cdw(setup, point)?))))
+                    let cdw = side.cdw(setup, point, &s)?;
+                    Ok((s, Some((clamps, cdw))))
                 };
                 let solve = |s| solve(s).map_err(|e: PolarSolveError| e.to_string());
                 return states.par_iter().map(solve).collect();
@@ -3689,15 +3687,17 @@ fn stall_polar<'py>(
     // solutions.
     let state_of = |of: &Case| -> Result<(OperatingPoint, RustPrepared), String> {
         let with = with.as_ref().map(|(p, s)| (p, s));
-        let mut point = stall_state(of, &m.mesh, case, &run_name, &m.deldes, with)?;
+        // A trim's setup is the curve's (T3624).
+        let last = volar_cli::last_setup::LastSetup::default();
+        let mut point = stall_state(of, &m.mesh, case, &run_name, &m.deldes, with, &last)?;
         if let Some(beta) = beta {
             point.beta = beta.to_radians();
         }
         for (i, deg) in &deflections {
             point.delcon[*i] = *deg;
         }
-        let xyz = point.xyz_ref;
-        let prepared = RustPrepared::new(&m.case.avl, &m.mesh, point.mach, xyz, xyz)
+        let of = (&m.case.avl, &m.mesh, ForceOptions::default());
+        let prepared = (last.into_setup(of, point.mach, point.xyz_ref))
             .map_err(|e| format!("run case {case} of {name}: {e}"))?
             .twisted(&m.deldes);
         Ok((point, prepared))
@@ -5038,13 +5038,11 @@ impl SolvedRun {
         let Some(side) = &self.side else {
             return Ok(None);
         };
-        wave_drag_share(
-            &self.setup,
-            &self.solved.point,
-            &side.polars,
-            &side.reynolds,
-        )
-        .map_err(|e| PyValueError::new_err(e.to_string()))
+        let (point, solution) = (&self.solved.point, &self.solved.solution);
+        (self.setup)
+            .reading(point, solution, &side.polars, &side.reynolds)
+            .map(|r| r.wave_share)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     /// What the section polars add to a case's JSON, as `volar solve
@@ -5075,6 +5073,40 @@ impl SolvedRun {
         }
         add_wave_drag(value, &side.polars, self.cdw()?);
         Ok(())
+    }
+
+    /// A UserWarning naming the strips that leave their polars' tables in the
+    /// solve `turned` with the controls turned by their whole angles, and not
+    /// in the case's own (T3625).
+    fn warn_turned(
+        &self,
+        py: Python<'_>,
+        m: &Loaded,
+        case: usize,
+        (point, turned): (&OperatingPoint, &Solution),
+    ) -> PyResult<()> {
+        let Some(side) = &self.side else {
+            return Ok(());
+        };
+        let forces = self.setup.prepared.force_options();
+        let (span, reynolds) = (&side.polars.span, &side.reynolds);
+        let read = volar_aero::polar::polar_reading(
+            forces,
+            &m.case.avl,
+            &m.mesh,
+            point,
+            turned,
+            span,
+            reynolds,
+        )
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        match volar_cli::strip_polars::turned_clamp_note(&side.clamps, &read.clamps) {
+            None => Ok(()),
+            Some(note) => {
+                let name = m.case.avl_path.display();
+                warn(py, format!("run case {case} of {name}: {note}"))
+            }
+        }
     }
 }
 
@@ -5185,8 +5217,10 @@ fn solved_case(
                         PolarTrimError::Trim(e) => not_trimmed(e),
                         PolarTrimError::Spacing(e) => PyValueError::new_err(format!("{name}: {e}")),
                     })?;
-                let (_, clamps) = at(&t.point)?;
-                (t, clamps)
+                let read = setup
+                    .reading(&t.point, &t.solution, polars, &reynolds)
+                    .map_err(|e| not_solved(e.to_string()))?;
+                (t, read.clamps)
             }
             Err(e) => return Err(PyValueError::new_err(format!("{run_name}: {e}"))),
         };
@@ -5629,10 +5663,10 @@ impl ElementsArg {
 /// `whole_angles=True` solves each case's state once more with the controls
 /// and design variables turned by their whole angles, where AVL takes a
 /// deflection as a straight-line change, and adds `whole_angles`, a dict with
-/// the keys of `totals`, as `volar solve --whole-angles` does (not with
-/// `polars`). `whole_angle_trim=True` trims each case again that way and adds
+/// the keys of `totals`, as `volar solve --whole-angles` does (with `polars`,
+/// both solves take them). `whole_angle_trim=True` trims each case again that way and adds
 /// `whole_angle_trim`, a dict with the `state`, `controls` and `totals` found,
-/// as `volar trim --whole-angles` does (not with `polars` either).
+/// as `volar trim --whole-angles` does (with `polars` too).
 /// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
 /// AVL's force options (OPER's `O` menu, T, V and N), as `--trailing-legs`,
 /// `--no-profile-drag` (not with `polars`) and `--body-velocity` switch them:
@@ -5675,14 +5709,6 @@ fn solve<'py>(
     use volar_cli::solve_json::{
         SolvedCase, convergence_json, run_title, solve_json, state_json, totals_json,
     };
-    if whole_angles && polars.is_some() {
-        return Err(PyValueError::new_err("whole_angles can't go with polars"));
-    }
-    if whole_angle_trim && polars.is_some() {
-        return Err(PyValueError::new_err(
-            "whole_angle_trim can't go with polars",
-        ));
-    }
     if convergence && (trailing_legs || !profile_drag || body_velocity) {
         return Err(PyValueError::new_err(
             "convergence can't go with trailing_legs, profile_drag=False or body_velocity",
@@ -5754,20 +5780,29 @@ fn solve<'py>(
                 .map_err(|e| PyValueError::new_err(format!("run case {case}: convergence: {e}")))?;
             value["convergence"] = convergence_json(&c);
         }
+        let polars = r.side.as_ref().map(|s| (&s.polars.span, &s.reynolds[..]));
+        let spacing =
+            |e| PyValueError::new_err(volar_aero::polar::PolarSolveError::Spacing(e).to_string());
         if whole_angles {
             let (point, deldes) = (&r.solved.point, r.setup.deldes());
             let forces = r.setup.prepared.force_options();
             let whole = py
                 .detach(|| {
-                    volar_aero::whole_angles::solve_whole_angles(
-                        &m.case.avl,
-                        &m.mesh,
-                        point,
-                        &deldes,
-                        forces,
-                    )
+                    use volar_aero::whole_angles::{solve_whole_angles_with, with_strip_polars};
+                    with_strip_polars(&m.case.avl, polars, point.mach, |polars| {
+                        solve_whole_angles_with(
+                            &m.case.avl,
+                            &m.mesh,
+                            point,
+                            &deldes,
+                            forces,
+                            polars,
+                        )
+                    })
                 })
+                .map_err(spacing)?
                 .map_err(|e| solve_err(&e))?;
+            r.warn_turned(py, m, case, (point, &whole))?;
             value["whole_angles"] = totals_json(&m.case.avl, point, &whole);
         }
         if whole_angle_trim {
@@ -5775,17 +5810,22 @@ fn solve<'py>(
             let forces = r.setup.prepared.force_options();
             let t = py
                 .detach(|| {
-                    volar_aero::whole_angles::trim_whole_angles(
-                        &m.case.avl,
-                        &m.mesh,
-                        &r.run.icon,
-                        &r.run.conval,
-                        point,
-                        &deldes,
-                        AxisOptions::default(),
-                        forces,
-                    )
+                    use volar_aero::whole_angles::{trim_whole_angles_with, with_strip_polars};
+                    with_strip_polars(&m.case.avl, polars, point.mach, |polars| {
+                        trim_whole_angles_with(
+                            &m.case.avl,
+                            &m.mesh,
+                            &r.run.icon,
+                            &r.run.conval,
+                            point,
+                            &deldes,
+                            AxisOptions::default(),
+                            forces,
+                            polars,
+                        )
+                    })
                 })
+                .map_err(spacing)?
                 .map_err(|e| {
                     let e = e.to_string();
                     PyValueError::new_err(format!(
@@ -5793,6 +5833,7 @@ fn solve<'py>(
                         e.trim_end()
                     ))
                 })?;
+            r.warn_turned(py, m, case, (&t.point, &t.solution))?;
             value["whole_angle_trim"] = state_json(&m.case.avl, &t.point, &t.solution);
         }
         json_loads(py, &value)

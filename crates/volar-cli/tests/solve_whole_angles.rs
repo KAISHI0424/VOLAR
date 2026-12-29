@@ -148,8 +148,7 @@ const BLOCK: &str = " ----------------------------------------------------------
 ";
 
 /// A trimmed case keeps its state: what the turned controls leave of its
-/// moment. The force options hold for both solves; section polars don't go
-/// with it.
+/// moment. The force options hold for both solves.
 #[test]
 fn the_state_and_the_force_options_are_kept() {
     let runs = runs_dir();
@@ -181,8 +180,97 @@ fn the_state_and_the_force_options_are_kept() {
         let moved = of(&with, key, "CY") - of(&without, key, "CY");
         assert!(moved.abs() > 1e-6, "{key}: {moved}");
     }
-    let refused = volar(&runs, &["plane.avl", "--whole-angles", "--polars", "x"]);
-    assert_eq!(refused.status.code(), Some(2));
+}
+
+/// T3618: with `--polars` both solves and both trims take the strips' drag and
+/// moments. Without a deflection the turned solve is the plain one bit for
+/// bit; a trim's state solved again has the lift asked for and no moment; and
+/// what isn't asked for is what the command says without `--whole-angles`.
+#[test]
+fn section_polars_go_with_the_whole_angles() {
+    let dir = folder("whole-polars");
+    let data = volar_testdata::workspace_root().join("tests/data/polars");
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    for f in ["test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    std::fs::copy(data.join("test.run"), dir.join("test.run")).unwrap();
+    let ask = |command: &str, more: &[&str]| -> Value {
+        let args = [&["test.avl", "--json"], more].concat();
+        let out = run(&dir, command, &args);
+        assert!(out.status.success(), "{args:?}");
+        let mut v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        v["cases"][0].take()
+    };
+    let polars = "--polars=test.polars";
+    let level = ["--alpha=3", "--beta=2", "--control=elevator=0", polars];
+    let mut still = ask("solve", &[&level[..], &["--whole-angles"]].concat());
+    assert_eq!(still["whole_angles"], still["totals"]);
+    still.as_object_mut().unwrap().remove("whole_angles");
+    assert_eq!(still, ask("solve", &level));
+
+    let targets = ["--cl=0.5", "--cm-zero=elevator"];
+    let mut got = ask(
+        "trim",
+        &[&targets[..], &[polars, "--whole-angles"]].concat(),
+    );
+    let whole = got["whole_angle_trim"].take();
+    got.as_object_mut().unwrap().remove("whole_angle_trim");
+    assert_eq!(got, ask("trim", &[&targets[..], &[polars]].concat()));
+    let without = ask("trim", &[&targets[..], &["--whole-angles"]].concat());
+    let number = |v: &Value| v.as_f64().unwrap();
+    let elevator = |v: &Value| {
+        let c = v["controls"].as_array().unwrap();
+        number(&c.iter().find(|c| c["name"] == "elevator").unwrap()["deflection"])
+    };
+    let plain = &without["whole_angle_trim"];
+    assert!((elevator(&whole) - elevator(plain)).abs() > 1e-3);
+    assert!(number(&whole["totals"]["CDvis"]) > number(&plain["totals"]["CDvis"]) + 1e-3);
+    // The state found, solved again.
+    let state = [
+        format!("--alpha={}", whole["state"]["alpha"]),
+        format!("--control=elevator={}", elevator(&whole)),
+    ];
+    let again = [&state[0], &state[1], polars, "--whole-angles"];
+    let again = ask("solve", &again);
+    let near = |k: &str, want: f64| {
+        let got = number(&again["whole_angles"][k]);
+        assert!((got - want).abs() < 1e-9, "{k} {got}");
+    };
+    near("CL", 0.5);
+    near("Cm", 0.0);
+    near("CDvis", number(&whole["totals"]["CDvis"]));
+
+    // T3625: the strips that leave their tables only when turned.
+    let warned = |command: &str, more: &[&str]| -> Vec<String> {
+        let args = [&["test.avl", polars, "--whole-angles"], more].concat();
+        let out = run(&dir, command, &args);
+        assert!(out.status.success(), "{args:?}");
+        let err = String::from_utf8(out.stderr).unwrap();
+        err.lines().map(String::from).collect()
+    };
+    let note = "section polars read past their tables' edges";
+    let turned = "only with the controls turned by their whole angles";
+    let flap = ["--alpha=-2", "--control=elevator=0", "--control=flap=12"];
+    for json in [&["--json"][..], &[]] {
+        for command in ["solve", "trim"] {
+            let got = warned(command, &[&flap[..], json].concat());
+            let want = [
+                "(lift coefficient on strips 1-10, 13-22, 25-28, 31-34; Reynolds number on \
+                 strips 1-2, 13-14)"
+                    .to_string(),
+                format!("(lift coefficient on strips 11, 23) {turned}"),
+            ];
+            let got: Vec<&String> = got.iter().filter(|l| l.contains(note)).collect();
+            let head = format!("volar {command}: warning: run case 1 of test.avl: {note}");
+            assert_eq!(got, want.map(|w| format!("{head} {w}")).each_ref());
+        }
+    }
+    let still = warned("solve", &level[..3]);
+    assert_eq!(still.iter().filter(|l| l.contains(note)).count(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// `volar trim`'s text, and the case of its JSON.
@@ -338,16 +426,10 @@ fn the_block_of_trims() {
 }
 
 /// What AVL trims and the turned controls can't is skipped with the reason,
-/// as a case that AVL can't trim. Section polars don't go with it.
+/// as a case that AVL can't trim.
 #[test]
 fn a_trim_that_fails_says_so() {
     let runs = runs_dir();
-    let polars = run(
-        &runs,
-        "trim",
-        &["plane.avl", "--whole-angles", "--polars", "x"],
-    );
-    assert_eq!(polars.status.code(), Some(2));
     // AVL's trim itself fails first, with its own words.
     let args = ["plane.avl", "--cl", "50", "--whole-angles"];
     let [with, without] = [&args[..], &args[..3]].map(|a| run(&runs, "trim", a));
