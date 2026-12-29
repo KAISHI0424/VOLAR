@@ -7,7 +7,6 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::rc::Rc;
 
 use volar_aero::tpforc::FarFieldValues;
 use volar_aero::{
@@ -339,7 +338,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         listings,
         mrf_text: std::cell::RefCell::new(String::new()),
         stages: std::cell::RefCell::new(Vec::new()),
-        setup: std::cell::RefCell::new(None),
+        setup: volar_cli::last_setup::LastSetup::default(),
         setup_shared: std::cell::Cell::new(false),
         grid_failed: std::cell::Cell::new((0, 0)),
     };
@@ -556,8 +555,8 @@ pub const SOLVE_STAGE: &str = "solve (GAMSUM, VELSUM, forces)";
 pub const TRIM_STAGE: &str = "trim (EXEC: setup and Newton steps)";
 /// The setup and the trim of a run case at the last case's Mach number and
 /// reference point, whose setup serves it too (T3623).
-const SHARED_SETUP_STAGE: &str = "setup (an earlier run case's)";
-const SHARED_TRIM_STAGE: &str = "trim (EXEC: Newton steps on an earlier run case's setup)";
+pub const SHARED_SETUP_STAGE: &str = "setup (an earlier run case's)";
+pub const SHARED_TRIM_STAGE: &str = "trim (EXEC: Newton steps on an earlier run case's setup)";
 /// The names of `--whole-angles`' totals.
 const TOTAL_NAMES: [&str; 7] = [
     "CLtot", "CYtot", "CDtot", "CDind", "Cltot", "Cmtot", "Cntot",
@@ -629,7 +628,7 @@ struct Model<'a> {
     stages: std::cell::RefCell<Vec<(&'static str, std::time::Duration)>>,
     /// The last setup, for the next run case or listing at its Mach number
     /// and reference point (T3623), and whether the last one asked for was it.
-    setup: std::cell::RefCell<Option<Rc<volar_aero::Prepared>>>,
+    setup: volar_cli::last_setup::LastSetup,
     setup_shared: std::cell::Cell<bool>,
     /// `volar grid` (T950): the states that failed to solve, and how many
     /// the table holds.
@@ -2308,20 +2307,11 @@ impl Model<'_> {
         &self,
         mach: f64,
         xyz_ref: [f64; 3],
-    ) -> Result<Rc<volar_aero::Prepared>, volar_aero::SolveError> {
-        let mut last = self.setup.borrow_mut();
-        let there = last.take().filter(|p| p.is_at(mach, xyz_ref));
-        self.setup_shared.set(there.is_some());
-        let p = match there {
-            Some(p) => p,
-            // Only now: the last one's matrices are gone.
-            None => Rc::new(
-                volar_aero::Prepared::new(self.file, self.mesh, mach, xyz_ref, xyz_ref)?
-                    .with_force_options(self.listings.forces),
-            ),
-        };
-        *last = Some(Rc::clone(&p));
-        Ok(p)
+    ) -> Result<std::sync::Arc<volar_aero::Prepared>, volar_aero::SolveError> {
+        let of = (self.file, self.mesh, self.listings.forces);
+        let (setup, shared) = self.setup.at(of, mach, xyz_ref)?;
+        self.setup_shared.set(shared);
+        Ok(setup)
     }
 
     /// Run case `case` (from 1), solved afresh: the bodies set up about

@@ -19,6 +19,8 @@ use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 use volar_io::case::RunFile;
 
+use crate::last_setup::LastSetup;
+
 /// MODE's `EXEC` iterations (`NITER = 10` in MODE's `N` command).
 pub const MODE_ITERATIONS: usize = 10;
 
@@ -295,6 +297,8 @@ pub fn polar_row_systems(
     ),
 ) -> Result<Vec<(f64, Box<CaseSystem>)>, String> {
     let mut run = l.run.clone();
+    // Every row is at the case's Mach number and reference point (T3624).
+    let last = LastSetup::default();
     rows.iter()
         .map(|(value, row)| {
             if let RunFile::Read { tables, .. } = &mut run {
@@ -302,7 +306,7 @@ pub fn polar_row_systems(
                     tables.parval[case - 1][k] = row.parval[k];
                 }
             }
-            let outcomes = polar_systems_of(l, &run, &[case], polars)?;
+            let outcomes = polar_systems_of(l, &run, &[case], polars, &last)?;
             row_system(case, ("velocity", *value), outcomes)
         })
         .collect()
@@ -356,8 +360,8 @@ pub fn cg_row_systems(
                 tables.parval[case - 1][ip::XCG] = x;
             }
             let outcomes = match polars {
-                Some(p) => polar_systems_of(l, &run, &[case], p)?,
-                None => one_session(l, &run, None, &[case], system)?,
+                Some(p) => polar_systems_of(l, &run, &[case], p, &LastSetup::default())?,
+                None => one_session(l, &run, None, &[case], system, &mut Session::new())?,
             };
             row_system(case, (X_CG, x), outcomes)
         })
@@ -384,10 +388,11 @@ pub fn polar_systems(
         volar_aero::polar::UnitScales,
     ),
 ) -> Result<Vec<(usize, Outcome)>, String> {
-    polar_systems_of(l, &l.run, wanted, polars)
+    polar_systems_of(l, &l.run, wanted, polars, &LastSetup::default())
 }
 
-/// [`polar_systems`] of the run cases `run` instead of `l`'s own.
+/// [`polar_systems`] of the run cases `run` instead of `l`'s own; a case at
+/// `last`'s Mach number and reference point takes that setup (T3624).
 fn polar_systems_of(
     l: &Loaded,
     run: &RunFile,
@@ -396,6 +401,7 @@ fn polar_systems_of(
         &volar_aero::polar::SpanPolars,
         volar_aero::polar::UnitScales,
     ),
+    last: &LastSetup,
 ) -> Result<Vec<(usize, Outcome)>, String> {
     use volar_aero::polar::{polar_drag, polar_moment, strip_conditions_in_units, strip_weights};
     let (file, mesh, run_name) = (&l.file, &l.mesh, &l.run_name);
@@ -437,10 +443,9 @@ fn polar_systems_of(
         let start = Session::new().start(&c, n);
         let drag = polar_drag(span, &weights, &reynolds, start.mach);
         let moment = polar_moment(span, &weights, &reynolds, start.mach);
-        let trimmed = volar_aero::Prepared::new(file, mesh, start.mach, c.xyz_ref, c.xyz_ref)
-            .map(|prep| prep.with_force_options(l.forces))
+        let trimmed = (last.at((file, mesh, l.forces), start.mach, c.xyz_ref))
             .map_err(|e| e.to_string())
-            .and_then(|prep| {
+            .and_then(|(prep, _)| {
                 volar_aero::exec::exec_with_polars(
                     &prep,
                     file,
@@ -547,7 +552,8 @@ pub enum LagModel {
     Named(Vec<(String, String)>),
 }
 
-/// `system` with the rate terms at `point` (T1107), and the terms;
+/// `system` with the rate terms at `point` (T1107), found with `setup`, and the
+/// terms;
 /// `Err` with the reason.
 fn with_rate_terms(
     l: &Loaded,
@@ -556,12 +562,11 @@ fn with_rate_terms(
     inputs: &SysInputs,
     system: &StateSpace,
     lag: &LagModel,
+    setup: Result<std::sync::Arc<volar_aero::Prepared>, volar_aero::SolveError>,
 ) -> Result<(StateSpace, volar_dyn::lagterms::RateTerms), String> {
     let why = |e: String| format!("no rate terms: {e}");
     let (file, mesh) = (&l.file, &l.mesh);
-    let prep = volar_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
-        .map_err(|e| why(e.to_string()))?
-        .with_force_options(l.forces);
+    let prep = setup.map_err(|e| why(e.to_string()))?;
     let terms = match lag {
         LagModel::X => volar_aero::lag::rate_terms(&prep, file, mesh, point, deldes),
         LagModel::Along => volar_aero::lag::rate_terms_along(&prep, file, mesh, point, deldes),
@@ -650,7 +655,8 @@ pub fn session_systems_model(
     rate_terms: bool,
     lag: &LagModel,
 ) -> Result<Vec<(usize, Outcome)>, String> {
-    one_session(l, &l.run, None, wanted, (approximate, rate_terms, lag))
+    let system = (approximate, rate_terms, lag);
+    one_session(l, &l.run, None, wanted, system, &mut Session::new())
 }
 
 /// [`session_systems_model`] with each case of `wanted` from a session of
@@ -668,22 +674,38 @@ pub fn fresh_systems_model(
     lag: &LagModel,
 ) -> Result<Vec<(usize, Outcome)>, String> {
     let mut out = Vec::new();
+    let mut session = Session::new();
     for k in wanted {
         let system = (approximate, rate_terms, lag);
-        out.extend(one_session(l, &l.run, Some(*k), &[*k], system)?);
+        // As a new session but for the setup, kept where it is the one that a
+        // new session builds (T3624).
+        session.clear_state();
+        let c = case_constraints(&l.run, &l.file.header, l.mesh.n_controls, k - 1);
+        if session.body_reference() != c.ok().map(|c| c.xyz_ref) {
+            session.reset_body_setup();
+        }
+        out.extend(one_session(
+            l,
+            &l.run,
+            Some(*k),
+            &[*k],
+            system,
+            &mut session,
+        )?);
     }
     Ok(out)
 }
 
 /// The systems of the cases `wanted` from one session that runs the case
 /// `only` (from 1), or every case in order, of the run cases `run`, `l`'s own
-/// or a sweep's.
+/// or a sweep's. `session` is a new one, or one that is as good as new.
 fn one_session(
     l: &Loaded,
     run: &RunFile,
     only: Option<usize>,
     wanted: &[usize],
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
+    session: &mut Session,
 ) -> Result<Vec<(usize, Outcome)>, String> {
     if let (true, LagModel::Named(names)) = (rate_terms, lag) {
         named_pairs(&l.mesh, names).map_err(|e| format!("--lag-pairs: {e}"))?;
@@ -745,13 +767,13 @@ fn one_session(
              AVL: volar modes --fresh takes every case by itself)"
         ))
     };
-    let mut session = start();
-    let mut exec = |ir: usize, niter: usize| trim(&mut session, ir, niter);
+    session.set_force_options(l.forces);
+    let last = LastSetup::default();
     // OPER's X for every case, then MODE's N. A case whose X fails
     // leaves the session where EXEC stopped, as in AVL; only MODE's own
     // EXEC decides whether the case gets a system.
     for ir in runs.clone() {
-        let _ = exec(ir, TRIM_ITERATIONS);
+        let _ = trim(session, ir, TRIM_ITERATIONS);
     }
     let mut out = Vec::new();
     for ir in runs {
@@ -770,7 +792,7 @@ fn one_session(
             }
             continue;
         }
-        let trimmed = match exec(ir, MODE_ITERATIONS) {
+        let trimmed = match trim(session, ir, MODE_ITERATIONS) {
             Ok(t) => t,
             Err(e) => {
                 if asked {
@@ -794,7 +816,17 @@ fn one_session(
         let (mut terms, mut without) = (None, None);
         let built = match built {
             Ok(system) if rate_terms => {
-                match with_rate_terms(l, &trimmed.point, &deldes, &inputs, &system, lag) {
+                // The session's own setup, when its bodies are set up about this
+                // case's reference point (T3624).
+                let at = &trimmed.point;
+                let kept = session
+                    .kept_setup()
+                    .filter(|s| s.serves(at) && session.body_reference() == Some(at.xyz_ref));
+                let setup = match kept {
+                    Some(s) => Ok(s),
+                    None => (last.at((file, mesh, l.forces), at.mach, at.xyz_ref)).map(|s| s.0),
+                };
+                match with_rate_terms(l, at, &deldes, &inputs, &system, lag, setup) {
                     Ok((s, t)) => {
                         terms = Some(t);
                         without = Some(system);

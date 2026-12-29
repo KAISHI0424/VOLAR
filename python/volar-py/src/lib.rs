@@ -3687,15 +3687,17 @@ fn stall_polar<'py>(
     // solutions.
     let state_of = |of: &Case| -> Result<(OperatingPoint, RustPrepared), String> {
         let with = with.as_ref().map(|(p, s)| (p, s));
-        let mut point = stall_state(of, &m.mesh, case, &run_name, &m.deldes, with)?;
+        // A trim's setup is the curve's (T3624).
+        let last = volar_cli::last_setup::LastSetup::default();
+        let mut point = stall_state(of, &m.mesh, case, &run_name, &m.deldes, with, &last)?;
         if let Some(beta) = beta {
             point.beta = beta.to_radians();
         }
         for (i, deg) in &deflections {
             point.delcon[*i] = *deg;
         }
-        let xyz = point.xyz_ref;
-        let prepared = RustPrepared::new(&m.case.avl, &m.mesh, point.mach, xyz, xyz)
+        let of = (&m.case.avl, &m.mesh, ForceOptions::default());
+        let prepared = (last.into_setup(of, point.mach, point.xyz_ref))
             .map_err(|e| format!("run case {case} of {name}: {e}"))?
             .twisted(&m.deldes);
         Ok((point, prepared))

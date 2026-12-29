@@ -1046,8 +1046,8 @@ fn control_deflection_on_every_point() {
 }
 
 /// T1207: `--timing` prints each case's stages on stderr, in the order
-/// they run (the trim when the case needs one, the setup, the sweep), then
-/// the total; stdout is unchanged byte for byte.
+/// they run (the trim when the case needs one, else the setup, which a trim
+/// leaves to the sweep (T3624); the sweep), then the total; stdout is unchanged byte for byte.
 #[test]
 fn timing_names_the_stages() {
     let d = scratch("timing");
@@ -1069,15 +1069,46 @@ fn timing_names_the_stages() {
                 stage
             })
             .collect();
-        let mut want = Vec::new();
-        if trim {
-            want.push("trim (EXEC: setup and Newton steps)");
-        }
-        want.extend([
-            "setup (AIC, LU, unit solutions, velocity matrices)",
+        let first = match trim {
+            true => "trim (EXEC: setup and Newton steps)",
+            false => "setup (AIC, LU, unit solutions, velocity matrices)",
+        };
+        let want = [
+            first,
             "sweep (the polar solves of every alpha, the strips' polars)",
             "total",
-        ]);
+        ];
         assert_eq!(stages, want, "{name}");
+    }
+    // A second case at the first one's Mach number and reference point.
+    for (name, own) in [
+        (
+            "test",
+            "trim (EXEC: Newton steps on an earlier run case's setup)",
+        ),
+        ("testcdcl-section", "setup (an earlier run case's)"),
+    ] {
+        let run = std::fs::read_to_string(d.join(format!("{name}.run"))).unwrap();
+        let two = format!("{run}\n{}", run.replace("Run case  1:", "Run case  2:"));
+        std::fs::write(d.join(format!("{name}.run")), two).unwrap();
+        let file = format!("{name}.avl");
+        let args = [
+            "polars",
+            &file,
+            "--alpha",
+            "0,4",
+            "-q",
+            "--timing",
+            "--case=all",
+        ];
+        let timed = volar(&d, &[&args[..], &["-o", name]].concat());
+        let err = text(&timed.stderr);
+        assert_eq!(timed.status.code(), Some(0), "{err}");
+        let shared: Vec<&str> = (err.lines()).filter(|l| l.contains("an earlier")).collect();
+        assert_eq!(shared.len(), 1, "{err}");
+        let head = format!("volar polars: case 2: {own} ");
+        assert!(shared[0].starts_with(&head), "{}", shared[0]);
+        let csv = |k: usize| std::fs::read(d.join(name).join(format!("{name}_case{k}.csv")));
+        assert_eq!(csv(1).unwrap(), csv(2).unwrap());
     }
 }

@@ -2171,8 +2171,8 @@ pub enum Command {
         /// once per design variable (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
-        /// Print on stderr how long each case's trim (when it needs one),
-        /// setup and sweep took
+        /// Print on stderr how long each case's trim (when it needs one, else
+        /// its setup) and sweep took
         #[arg(long)]
         timing: bool,
         /// Write the CSV (or the JSON) into this file instead of standard

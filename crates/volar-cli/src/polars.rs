@@ -7,7 +7,6 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use volar_aero::Prepared;
 use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::tables::Parameter;
 
@@ -17,7 +16,7 @@ use volar_cli::strip_polars::{StripTables, no_side_file};
 use volar_geom::mesh::Mesh;
 
 use crate::modes::{load_with_run, wanted_cases};
-use crate::solve::{SETUP_STAGE, TRIM_STAGE};
+use crate::solve::{SETUP_STAGE, SHARED_SETUP_STAGE, SHARED_TRIM_STAGE, TRIM_STAGE};
 
 /// What `volar polars` sweeps: the alphas (degrees), and the options that
 /// change the points or the rows.
@@ -211,6 +210,7 @@ pub fn run(
         wave,
         json,
         explicit: explicit.as_ref(),
+        last: volar_cli::last_setup::LastSetup::default(),
     };
     if !several {
         let (csv, json) = match sweep.run(cases[0]) {
@@ -302,6 +302,8 @@ struct Sweep<'a> {
     /// `--polars FILE` (T1178), read; `None` for NAME.polars beside the
     /// .avl file.
     explicit: Option<&'a crate::solve::Polars>,
+    /// The last case's setup, for the next one (T3624).
+    last: volar_cli::last_setup::LastSetup,
 }
 
 impl Sweep<'_> {
@@ -326,8 +328,13 @@ impl Sweep<'_> {
             self.run_name,
             deldes,
             with,
+            &self.last,
         )?;
-        stages.extend(trim.map(|t| (TRIM_STAGE, t)));
+        let trimmed = trim.is_some();
+        stages.extend(trim.map(|(t, shared)| match shared {
+            true => (SHARED_TRIM_STAGE, t),
+            false => (TRIM_STAGE, t),
+        }));
         let points: Vec<_> = self
             .alphas
             .iter()
@@ -344,9 +351,18 @@ impl Sweep<'_> {
             })
             .collect();
         let start = std::time::Instant::now();
-        let prep = Prepared::new(file, mesh, base.mach, base.xyz_ref, base.xyz_ref)
+        let of = (file, mesh, volar_aero::ForceOptions::default());
+        let (prep, shared) = (self.last.at(of, base.mach, base.xyz_ref))
             .map_err(|e| format!("can't solve run case {k}: {e}"))?;
-        stages.push((SETUP_STAGE, start.elapsed()));
+        // T3624: a trim's setup is the sweep's.
+        if !trimmed {
+            let name = if shared {
+                SHARED_SETUP_STAGE
+            } else {
+                SETUP_STAGE
+            };
+            stages.push((name, start.elapsed()));
+        }
         let start = std::time::Instant::now();
         let solved = session.solutions(&prep, file, mesh, &points, deldes);
         let (csv, solutions) = solved

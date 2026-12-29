@@ -270,15 +270,25 @@ fn table(
     // The state of `case` with the options' sideslip and deflections, and its
     // solutions.
     let state_of = |case: &Case| -> Result<(OperatingPoint, Prepared), String> {
-        let mut point =
-            volar_cli::strip_polars::stall_state(case, mesh, k, &loaded.run_name, &deldes, trim)?;
+        // T3624: a trim's setup is the curve's.
+        let last = volar_cli::last_setup::LastSetup::default();
+        let mut point = volar_cli::strip_polars::stall_state(
+            case,
+            mesh,
+            k,
+            &loaded.run_name,
+            &deldes,
+            trim,
+            &last,
+        )?;
         if let Some(b) = state.beta {
             point.beta = b.to_radians();
         }
         for (i, deg) in &deflections {
             point.delcon[*i] = *deg;
         }
-        let prep = Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
+        let of = (file, mesh, volar_aero::ForceOptions::default());
+        let prep = (last.into_setup(of, point.mach, point.xyz_ref))
             .map_err(|e| in_case(e.to_string()))?
             .twisted(&deldes);
         Ok((point, prep))
