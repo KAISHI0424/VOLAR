@@ -1346,6 +1346,45 @@ pub fn strip_viscous(
     })
 }
 
+/// A strip's arm from the reference point to its quarter chord, the flight
+/// speed it sees with the rotation (`VEFF`) and that speed's size.
+fn effective_velocity(
+    strip: &volar_geom::mesh::Strip,
+    flow: &Flow,
+    xyzref: [f64; 3],
+) -> (Vec3, Vec3, f64) {
+    let cr = strip.chord;
+    let rc4 = Vec3::new(strip.le.x + 0.25 * cr, strip.le.y, strip.le.z);
+    let rrot = Vec3::new(rc4.x - xyzref[0], rc4.y - xyzref[1], rc4.z - xyzref[2]);
+    let vrot = cross(rrot, flow.wrot);
+    let veff = add(flow.vinf, vrot);
+    let veffmag = (veff.x * veff.x + veff.y * veff.y + veff.z * veff.z).sqrt();
+    (rrot, veff, veffmag)
+}
+
+/// The force of a strip's profile drag `cdv` along the speed it sees (`DCVF`)
+/// and its part along the flight path (`CDV_LSTRP`).
+fn viscous_force(flow: &Flow, (veff, veffmag): (Vec3, f64), cdv: f64) -> (Vec3, f64) {
+    let dcvf = Vec3::new(
+        veff.x * veffmag * cdv,
+        veff.y * veffmag * cdv,
+        veff.z * veffmag * cdv,
+    );
+    let u = flow.vinf;
+    (dcvf, u.x * dcvf.x + u.y * dcvf.y + u.z * dcvf.z)
+}
+
+/// The [`StripViscous::cdv_lstrp`] of a profile drag `cd` alone (T3620).
+pub(crate) fn drag_along_flight(
+    strip: &volar_geom::mesh::Strip,
+    flow: &Flow,
+    xyzref: [f64; 3],
+    cd: f64,
+) -> f64 {
+    let (_, veff, veffmag) = effective_velocity(strip, flow, xyzref);
+    viscous_force(flow, (veff, veffmag), cd).1
+}
+
 /// [`strip_viscous`] with the profile drag `cd` and its slope `dcd/dcl`
 /// from `polar` at the strip's lift coefficient (VOLAR's polar tables,
 /// improvement plan P6) instead of the strip's `CDCL`.
@@ -1360,12 +1399,7 @@ pub fn strip_viscous_with<E>(
     xyzref: [f64; 3],
     polar: impl FnOnce(f64) -> Result<(f64, f64), E>,
 ) -> Result<StripViscous, E> {
-    let cr = strip.chord;
-    let rc4 = Vec3::new(strip.le.x + 0.25 * cr, strip.le.y, strip.le.z);
-    let rrot = Vec3::new(rc4.x - xyzref[0], rc4.y - xyzref[1], rc4.z - xyzref[2]);
-    let vrot = cross(rrot, flow.wrot);
-    let veff = add(flow.vinf, vrot);
-    let veffmag = (veff.x * veff.x + veff.y * veff.y + veff.z * veff.z).sqrt();
+    let (rrot, veff, veffmag) = effective_velocity(strip, flow, xyzref);
     let veff_u: [Vec3; UNITS] = std::array::from_fn(|n| match n {
         0 => Vec3::new(1.0, 0.0, 0.0),
         1 => Vec3::new(0.0, 1.0, 0.0),
@@ -1393,13 +1427,7 @@ pub fn strip_viscous_with<E>(
     let clv_q =
         |c: Vec3| ul.x * c.x + 0.0 * cf.x + ul.y * c.y + 0.0 * cf.y + ul.z * c.z + 0.0 * cf.z;
     let (cdv, cdv_clv) = polar(clv)?;
-    let dcvf = Vec3::new(
-        veff.x * veffmag * cdv,
-        veff.y * veffmag * cdv,
-        veff.z * veffmag * cdv,
-    );
-    let u = flow.vinf;
-    let cdv_lstrp = u.x * dcvf.x + u.y * dcvf.y + u.z * dcvf.z;
+    let (dcvf, cdv_lstrp) = viscous_force(flow, (veff, veffmag), cdv);
     let dcvf_u: [Vec3; UNITS] = std::array::from_fn(|n| {
         let (vu, mu, cu) = (veff_u[n], veffmag_u[n], clv_u[n]);
         Vec3::new(

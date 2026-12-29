@@ -2258,6 +2258,30 @@ pub fn wave_drag_share(
     Ok(solution.surface_cdv.iter().sum())
 }
 
+/// What strips solved with `polars` read at the lift coefficients `lifts` that
+/// the solve looked them up at (T3620), without another solve: how many of
+/// them clamped, as [`solve_with_span_polars_clamps`] lists them, and each
+/// one's wave drag, as [`wave_drag_share`] counts it (none for a strip without
+/// a polar).
+pub(crate) fn read_at_lifts(
+    polars: &SpanPolars,
+    weights: &[StripWeight],
+    reynolds: &[f64],
+    mach: f64,
+    lifts: &[f64],
+) -> (usize, Vec<Option<f64>>) {
+    let mut clamped = 0;
+    let waves = (lifts.iter().enumerate())
+        .map(|(j, &cl)| {
+            let (p, m) = polars.lookup_strip(&weights[j], j, cl, reynolds[j], mach);
+            let p = p?;
+            clamped += usize::from(p.clamped.any());
+            (polars.wave_drag.as_ref()).map(|w| w.at(j, cl, m).0)
+        })
+        .collect();
+    (clamped, waves)
+}
+
 /// [`solve_with_span_polars`] for many states at once, in parallel (as
 /// [`crate::exec::Prepared::solve_batch`] runs them, but each state solved
 /// exactly as [`solve_with_span_polars`] solves it alone, bit for bit), for

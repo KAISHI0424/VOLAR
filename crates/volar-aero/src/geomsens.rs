@@ -919,7 +919,8 @@ fn trimmed_outputs_near(
         match (setup, &polars) {
             // T3413: as `volar trim --polars`.
             (Some(s), Some(p)) => {
-                p.trim(s, file, &mesh, (icon, conval), start, deldes, niter, axes)
+                let with = p.trim(s, file, &mesh, (icon, conval), start, deldes, niter, axes);
+                with.map(|(t, read)| (t, Some(read)))
             }
             (Some(s), None) if s.serves(start) => {
                 let trim = if fast {
@@ -927,22 +928,18 @@ fn trimmed_outputs_near(
                 } else {
                     crate::exec::exec_with_setup
                 };
-                trim(s, file, &mesh, icon, conval, start, deldes, niter, axes)
+                trim(s, file, &mesh, icon, conval, start, deldes, niter, axes).map(|t| (t, None))
             }
             _ => {
                 let at = b.xyz_ref;
                 crate::exec::exec(file, &mesh, icon, conval, start, deldes, niter, axes, at)
+                    .map(|t| (t, None))
             }
         }
         .map_err(|e| e.to_string().trim_end().to_string())
-        .and_then(|t| {
-            let wave = setup.zip(polars.as_ref()).map(|(s, p)| {
-                p.wave_drag_share(s, file, &mesh, &t.point, deldes)
-                    .map_err(|e| format!("polars: {e}"))
-            });
-            let wave = wave.transpose()?.flatten();
+        .and_then(|(t, read)| {
             let mut values = trimmed_values(file, b, t, axes)?;
-            values.extend(wave);
+            values.extend(read.and_then(|r| r.wave_share));
             Ok(values)
         })
     };

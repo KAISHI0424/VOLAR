@@ -3685,6 +3685,7 @@ impl Prepared {
         Vec<crate::sfforc::VortexForce>,
         crate::gamsum::Circulation,
     ) {
+        VELOCITY_SUMS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let (flow, circ) = self.circulation_at(point, deldes);
         let vel = if fast {
             crate::velsum::velsum_fast(
@@ -3900,6 +3901,18 @@ impl Prepared {
             warnings: self.warning.into_iter().collect(),
         })
     }
+}
+
+/// The states whose velocities this process has summed one by one so far, for
+/// tests that pin how often a state is solved (T3620).
+static VELOCITY_SUMS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The number of states that this process has solved with a sum of their
+/// velocities of their own: a trim's every step has one, states solved in one
+/// batch have none.
+#[must_use]
+pub fn velocity_sums() -> usize {
+    VELOCITY_SUMS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 pub use crate::sfforc::StripPolarFn;

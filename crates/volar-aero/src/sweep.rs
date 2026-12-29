@@ -1879,23 +1879,8 @@ impl GeometryPolars {
         )
     }
 
-    /// The wave drag's share of CD at `point` ([`crate::polar::wave_drag_share`]),
-    /// `None` without a wave drag.
-    pub(crate) fn wave_drag_share(
-        &self,
-        prepared: &crate::Prepared,
-        file: &volar_io::avl::AvlFile,
-        mesh: &volar_geom::mesh::Mesh,
-        point: &OperatingPoint,
-        deldes: &[f64],
-    ) -> Result<Option<f64>, crate::polar::PolarSolveError> {
-        let (span, re) = (&self.span, &self.reynolds);
-        let share =
-            |_| crate::polar::wave_drag_share(prepared, file, mesh, point, deldes, Some(span), re);
-        span.wave_drag.as_ref().map(share).transpose()
-    }
-
-    /// [`crate::exec::exec_with_polars`] with these on the geometry's setup.
+    /// [`crate::exec::exec_with_polars`] with these on the geometry's setup,
+    /// and what its last solve read ([`Read`]).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn trim(
         &self,
@@ -1907,9 +1892,15 @@ impl GeometryPolars {
         deldes: &[f64],
         niter: usize,
         axes: AxisOptions,
-    ) -> Result<crate::exec::Trimmed, crate::exec::TrimError> {
+    ) -> Result<(crate::exec::Trimmed, Read), crate::exec::TrimError> {
         let (drag, moment) = self.lookups(start.mach);
-        crate::exec::exec_with_polars(
+        // Each solve asks for every strip's drag once; the last one stays.
+        let lifts = std::cell::RefCell::new(vec![0.0; mesh.strips.len()]);
+        let drag = |j: usize, cl: f64| {
+            lifts.borrow_mut()[j] = cl;
+            drag(j, cl)
+        };
+        let t = crate::exec::exec_with_polars(
             prepared,
             file,
             mesh,
@@ -1922,8 +1913,35 @@ impl GeometryPolars {
             crate::TrimOptions::default(),
             &drag,
             &moment,
-        )
+        )?;
+        let (span, lifts) = (&self.span, lifts.into_inner());
+        let (weights, re) = (&self.weights, &self.reynolds);
+        let (clamped, waves) = crate::polar::read_at_lifts(span, weights, re, start.mach, &lifts);
+        let wave_share = span.wave_drag.as_ref().map(|_| {
+            let (flow, r) = (&t.solution.flow, t.point.xyz_ref);
+            let along = |(s, w): (_, &Option<f64>)| {
+                w.map_or(0.0, |cd| crate::sfforc::drag_along_flight(s, flow, r, cd))
+            };
+            let cdv: Vec<f64> = mesh.strips.iter().zip(&waves).map(along).collect();
+            let refs = crate::exec::references(&file.header);
+            (crate::totals::surface_viscous_drag(mesh, &cdv, refs).iter()).sum()
+        });
+        let read = Read {
+            clamped,
+            wave_share,
+        };
+        Ok((t, read))
     }
+}
+
+/// What a trimmed state's strips read from their polars (T3620): what
+/// [`crate::polar::solve_with_span_polars_clamps`] and
+/// [`crate::polar::wave_drag_share`] solve the state again for.
+pub(crate) struct Read {
+    /// How many strips read their table past an edge.
+    pub clamped: usize,
+    /// The wave drag's share of CD, with a wave drag.
+    pub wave_share: Option<f64>,
 }
 
 impl PolarBase {
@@ -2814,7 +2832,7 @@ fn trimmed_csv(
         };
         let r = match polars {
             // T2992: as `volar trim --polars`.
-            Some(p) => p.trim(
+            Some(p) => (p.trim(
                 prepared,
                 edited,
                 mesh,
@@ -2823,7 +2841,8 @@ fn trimmed_csv(
                 &deldes,
                 TRIM_ITERATIONS,
                 axes,
-            ),
+            ))
+            .map(|(t, read)| (t, Some(read))),
             None => exec_with_setup(
                 prepared,
                 edited,
@@ -2834,10 +2853,11 @@ fn trimmed_csv(
                 &deldes,
                 TRIM_ITERATIONS,
                 axes,
-            ),
+            )
+            .map(|t| (t, None)),
         };
         match r {
-            Ok(t) => {
+            Ok((t, read)) => {
                 // The sensitivities' cells here and at the row's end are
                 // `sensitivity_cells`' to fill.
                 let mut cells = vec![String::new(); n_sens];
@@ -2847,22 +2867,9 @@ fn trimmed_csv(
                         .iter()
                         .map(|&v| run_file_value(&t.point, v, bref, cref, axes).to_string()),
                 );
-                if let Some(p) = polars {
-                    let (span, re) = (Some(&p.span), &p.reynolds);
-                    let share = p.wave_drag_share(prepared, edited, mesh, &t.point, &deldes);
-                    let again = crate::polar::solve_with_span_polars_clamps(
-                        prepared, edited, mesh, &t.point, &deldes, span, re,
-                    );
-                    match share.and_then(|s| Ok((s, again?.1))) {
-                        Ok((share, clamps)) => {
-                            cells.extend(share.map(|s| s.to_string()));
-                            cells.push(clamps.len().to_string());
-                        }
-                        Err(e) => {
-                            let e = format!("polars: {e}");
-                            return (t.point, Err(e), refs, empty.clone());
-                        }
-                    }
+                if let Some(read) = read {
+                    cells.extend(read.wave_share.map(|s| s.to_string()));
+                    cells.push(read.clamped.to_string());
                 }
                 match thickness {
                     Some(Ok(tc)) => {
