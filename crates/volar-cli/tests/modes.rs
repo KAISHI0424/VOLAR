@@ -161,7 +161,8 @@ fn zero_mass() {
     assert_eq!(
         text(&out.stderr),
         "volar modes: run case 1 of plane.run: ** Zero Mass.  Specify with mass file or M menu\n\
-         volar modes: eigenmodes not computed for run case 1\n"
+         volar modes: eigenmodes not computed for run case 1; what it needs: \
+         https://github.com/KAISHI0424/VOLAR/blob/main/docs/run-files.md\n"
     );
     // The header alone.
     assert_eq!(text(&out.stdout).lines().count(), 3);

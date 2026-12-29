@@ -91,6 +91,23 @@ impl Loaded {
 /// `NO_APPARENT_MASS` holds the same words.
 pub const NO_APPARENT_MASS: &str = "no .mass file was read, so the air's apparent mass is left out, as in AVL (any mass file adds it: see docs/dynamics.md)";
 
+/// The last line of a run case without modes: what the lines before it name
+/// must be in the run file (T3553).
+fn not_computed(k: usize) -> String {
+    format!(
+        "eigenmodes not computed for run case {k}; what it needs: {}",
+        crate::modes_json::RUN_PAGE
+    )
+}
+
+/// What the commands say of a run case that MODE skips (`RUNCHK`).
+fn ill_posed(k: usize, run_name: &str) -> String {
+    format!(
+        "skipped ill-posed run case {k} of {run_name}: two of its variables hold the same thing, or several have no line; see {}",
+        crate::modes_json::RUN_PAGE
+    )
+}
+
 /// One run case's system: the trimmed state and SYSMAT's matrices.
 #[derive(Debug, Clone)]
 pub struct CaseSystem {
@@ -366,9 +383,7 @@ fn polar_systems_of(
         let c = case_constraints(run, &file.header, n, k - 1)
             .map_err(|e| format!("{run_name}: {e}"))?;
         if !run_check(&c.icon) {
-            out.push(skip(format!(
-                "skipped ill-posed run case {k} of {run_name}"
-            )));
+            out.push(skip(ill_posed(k, run_name)));
             continue;
         }
         let parval = &tables.parval[k - 1];
@@ -502,7 +517,7 @@ fn polar_systems_of(
                     .iter()
                     .map(|m| format!("run case {k} of {run_name}: {}", m.message()))
                     .collect();
-                lines.push(format!("eigenmodes not computed for run case {k}"));
+                lines.push(not_computed(k));
                 out.push((k, Outcome::Skipped(lines)));
             }
         }
@@ -750,12 +765,7 @@ fn one_session(
         if !run_check(&c.icon) {
             // MODE's N skips an ill-posed case without trimming it.
             if asked {
-                out.push((
-                    k,
-                    Outcome::Skipped(vec![format!(
-                        "skipped ill-posed run case {k} of {run_name}"
-                    )]),
-                ));
+                out.push((k, Outcome::Skipped(vec![ill_posed(k, run_name)])));
             }
             continue;
         }
@@ -826,7 +836,7 @@ fn one_session(
                     .iter()
                     .map(|m| format!("run case {k} of {run_name}: {}", m.message()))
                     .collect();
-                lines.push(format!("eigenmodes not computed for run case {k}"));
+                lines.push(not_computed(k));
                 out.push((k, Outcome::Skipped(lines)));
             }
         }

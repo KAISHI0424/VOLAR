@@ -64,13 +64,13 @@ fn pages_with_unread_examples_are_the_pinned_ones() {
         .collect();
     unread.sort();
     assert_eq!(unread, UNREAD);
-    // T1863: the console pages are among those checked: five pages show
+    // T1863: the console pages are among those checked: six pages show
     // console examples, each with a reader.
     let console = pages
         .iter()
         .filter(|p| std::fs::read_to_string(p).unwrap().contains("```console"))
         .count();
-    assert_eq!(console, 5);
+    assert_eq!(console, 6);
     // The pages read do exist: sweep.md is among them.
     assert!(text.contains("docs/sweep.md"));
 }

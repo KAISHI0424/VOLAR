@@ -188,7 +188,8 @@ fn no_cases_and_bad_values() {
     assert!(out.stdout.is_empty());
     assert_eq!(
         text(&out.stderr),
-        "volar solve: circle.run holds no run cases\n"
+        "volar solve: circle.run holds no run cases; how to write one: \
+         https://github.com/KAISHI0424/VOLAR/blob/main/docs/run-files.md\n"
     );
     // `--case=1,2` became a list in T907; `1,,2` is still refused.
     for (bad, why) in [

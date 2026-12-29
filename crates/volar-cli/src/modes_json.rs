@@ -769,11 +769,28 @@ pub fn motion_json(cs: &CaseSystem) -> Value {
     })
 }
 
+/// The page that tells how to write a run file, for the messages that a
+/// first model meets (T3553).
+pub const RUN_PAGE: &str = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/run-files.md";
+
+/// What `volar COMMAND` says of a run file beside the model that can't be
+/// read, with [`RUN_PAGE`].
+#[must_use]
+pub fn no_run_file(run_name: &str, command: &str) -> String {
+    let need = run_need(command);
+    format!("{run_name}: can't be read; {need}; how to write one: {RUN_PAGE}")
+}
+
+/// What a command says of a run file without a run case, with [`RUN_PAGE`].
+#[must_use]
+pub fn no_run_cases(run_name: &str) -> String {
+    format!("{run_name} holds no run cases; how to write one: {RUN_PAGE}")
+}
+
 /// What `volar COMMAND` needs a run file for, as its message about one that
 /// can't be read says it (T2728): the section polars' commands less than
 /// the modes'.
-#[must_use]
-pub fn run_need(command: &str) -> &'static str {
+fn run_need(command: &str) -> &'static str {
     match command {
         "polars" | "stall" => "the strips' Reynolds numbers need its run cases (velocity, density)",
         _ => "the eigenvalues need its run cases (mass, inertia, velocity)",
@@ -800,8 +817,7 @@ pub fn load_quiet(
         .map_err(|e| format!("{name}: {}", e.message))?;
     let run_path = companion_path(path, "run");
     let run_name = run_path.display().to_string();
-    let run_bytes = std::fs::read(&run_path)
-        .map_err(|_| format!("{run_name}: can't be read; {}", run_need(command)))?;
+    let run_bytes = std::fs::read(&run_path).map_err(|_| no_run_file(&run_name, command))?;
     let controls = file.control_name_bytes();
     let mut tables = RunTables::zeroed(controls.len());
     let report = read_run_bytes(
@@ -815,7 +831,7 @@ pub fn load_quiet(
         ));
     }
     if tables.nrun == 0 || report.error.is_some() {
-        return Err(format!("{run_name} holds no run cases"));
+        return Err(no_run_cases(&run_name));
     }
     let mesh = volar_geom::mesh::Mesh::from_avl(&file, dir, latin1)
         .map_err(|e| format!("can't build the vortex lattice of {name}: {e}"))?;

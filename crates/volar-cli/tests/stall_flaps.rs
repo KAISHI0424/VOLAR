@@ -437,6 +437,7 @@ fn the_other_commands_refuse_flap_tables() {
 fn a_model_without_a_run_file() {
     let d = scratch("no-run");
     std::fs::remove_file(d.join("wing.run")).unwrap();
+    let page = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/run-files.md";
     let reynolds = "the strips' Reynolds numbers need its run cases (velocity, density)";
     let eigenvalues = "the eigenvalues need its run cases (mass, inertia, velocity)";
     for (args, why) in [
@@ -450,7 +451,8 @@ fn a_model_without_a_run_file() {
         let verb = args[0];
         let (code, out, err) = volar(&d, args);
         assert_eq!((code, out.as_str()), (Some(1), ""), "{verb}");
-        let want = format!("volar {verb}: wing.run: can't be read; {why}\n");
+        let want =
+            format!("volar {verb}: wing.run: can't be read; {why}; how to write one: {page}\n");
         assert_eq!(err, want);
         let (code, out, err) = volar(&d, &[args, &["--run=none.run"]].concat());
         assert_eq!((code, out.as_str()), (Some(1), ""), "{verb}");

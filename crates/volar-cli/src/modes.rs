@@ -30,7 +30,7 @@ use volar_io::case::{RunFile, companion_path};
 
 use crate::check::{error_text, solve_lines, warning_lines};
 use crate::solve::{left_out_notes, number, run_file};
-use volar_cli::modes_json::{Hq, order, rg_ordered};
+use volar_cli::modes_json::{Hq, no_run_cases, no_run_file, order, rg_ordered};
 use volar_cli::strip_polars::{ReRange, add_side_json, add_state_json, side_swept};
 
 /// Loads the configuration at `path` for `volar <command>` (modes,
@@ -89,11 +89,10 @@ pub(crate) fn load_with_run(
     };
     let run_name = run_path.display().to_string();
     let RunFile::Read { tables, .. } = &run else {
-        let need = volar_cli::modes_json::run_need(command);
-        return Err(fail(format!("{run_name}: can't be read; {need}")));
+        return Err(fail(no_run_file(&run_name, command)));
     };
     if tables.nrun == 0 {
-        return Err(fail(format!("{run_name} holds no run cases")));
+        return Err(fail(no_run_cases(&run_name)));
     }
     let mesh = Mesh::from_avl(&file, dir, latin1)
         .map_err(|e| fail(format!("can't build the vortex lattice of {name}: {e}")))?;

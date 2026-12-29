@@ -5460,7 +5460,7 @@ fn of_cases<'py>(
             };
             if n == 0 {
                 let run = volar_io::case::companion_path(path, "run");
-                let message = format!("{} holds no run cases", run.display());
+                let message = volar_cli::modes_json::no_run_cases(&run.display().to_string());
                 return Err(PyValueError::new_err(message));
             }
             (1..=n).collect()

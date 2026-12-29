@@ -457,7 +457,7 @@ pub fn session(
     // The given side file with the run case's strip conditions, as
     // `PolarSession::for_case` builds them for NAME.polars.
     let RunFile::Read { tables, .. } = &case.run else {
-        return Err(format!("{run_name} holds no run cases"));
+        return Err(crate::modes_json::no_run_cases(run_name));
     };
     let conditions =
         volar_aero::polar::strip_conditions_in_units(mesh, &tables.parval[k - 1], p.scales)
@@ -787,9 +787,8 @@ pub fn file_case_csv(
     }
     let loaded = crate::modes_json::load_quiet(path, "polars").map_err(Refused::Case)?;
     let RunFile::Read { tables, .. } = &loaded.run else {
-        return Err(Refused::Case(format!(
-            "{} holds no run cases",
-            loaded.run_name
+        return Err(Refused::Case(crate::modes_json::no_run_cases(
+            &loaded.run_name,
         )));
     };
     if k == 0 {

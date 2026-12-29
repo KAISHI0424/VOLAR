@@ -4446,7 +4446,10 @@ def test_modes_without_a_run_file(tmp_path):
     want = cli.stderr.splitlines()[0]
     assert want.startswith(lead)
     want = want[len(lead) :]
-    assert want.endswith("can't be read; the eigenvalues need its run cases (mass, inertia, velocity)")
+    assert want.endswith(
+        "can't be read; the eigenvalues need its run cases (mass, inertia, velocity); "
+        "how to write one: https://github.com/KAISHI0424/VOLAR/blob/main/docs/run-files.md"
+    )
     with pytest.raises(ValueError) as e:
         volar.modes(path)
     assert str(e.value) == want

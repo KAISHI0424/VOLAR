@@ -39,6 +39,7 @@ use volar_cli::by_surface;
 use volar_cli::cli::CaseArg;
 use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
 use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
+use volar_cli::modes_json::no_run_cases;
 use volar_cli::names::no_design;
 use volar_cli::shear_json::shear_json;
 use volar_cli::solve_json::{SolvedCase, add_elements_json, run_title, solve_json};
@@ -468,7 +469,7 @@ impl Model<'_> {
             CaseArg::All | CaseArg::List(_) => {
                 let cases = case_numbers(&case, run);
                 if cases.is_empty() {
-                    return fail(format!("{} holds no run cases", model.run_path.display()));
+                    return fail(no_run_cases(&model.run_path.display().to_string()));
                 }
                 let n = cases.len();
                 let mut skipped = 0;
@@ -1925,9 +1926,9 @@ impl Model<'_> {
                 };
                 if n == 0 {
                     eprintln!(
-                        "{}: {} holds no run cases",
+                        "{}: {}",
                         self.command(),
-                        self.run_path.display()
+                        no_run_cases(&self.run_path.display().to_string())
                     );
                     return ExitCode::FAILURE;
                 }
