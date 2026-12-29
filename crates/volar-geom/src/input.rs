@@ -1150,6 +1150,19 @@ pub fn ill_posed_reason(file: &AvlFile, icon: &[usize]) -> Option<String> {
     })
 }
 
+/// The first two variables that hold the same thing in a run case with the
+/// constraints `icon` that lacks none, as [`ill_posed_reason`] says them
+/// (T3570). AVL's `XX` refuses such a case; its `X`
+/// divides by a pivot that is zero but for round-off, which leaves NaN or a
+/// state that means nothing.
+#[must_use]
+pub fn held_twice(file: &AvlFile, icon: &[usize]) -> Option<String> {
+    if icon.contains(&0) {
+        return None;
+    }
+    ill_posed_reason(file, icon)
+}
+
 /// A run case of a `.run` file that no command can trim (T3566).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IllPosedCase {

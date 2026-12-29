@@ -807,6 +807,13 @@ pub fn trim_reason(file: &volar_io::avl::AvlFile, icon: &[usize]) -> String {
     why
 }
 
+/// [`volar_geom::input::held_twice`], with [`RUN_PAGE`]: what a command that
+/// trims says of such a run case in place of a solution (T3570).
+#[must_use]
+pub fn held_twice(file: &volar_io::avl::AvlFile, icon: &[usize]) -> Option<String> {
+    volar_geom::input::held_twice(file, icon).map(|why| format!("{why}; see {RUN_PAGE}"))
+}
+
 /// What `volar COMMAND` needs a run file for, as its message about one that
 /// can't be read says it (T2728): the section polars' commands less than
 /// the modes'.

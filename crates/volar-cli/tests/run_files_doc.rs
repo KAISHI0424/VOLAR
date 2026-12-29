@@ -189,10 +189,13 @@ fn each_message_of_the_page_is_printed() {
             .map(|l| format!("{l}\n"))
             .collect()
     };
+    let twice = run.replace("rudder   ->  Cn yaw  mom", "rudder   ->  Cl roll mom");
+    assert_ne!(&twice, run);
     let cases = [
         None,
         Some(String::from("\n")),
         Some(without(&["pb/2V"])),
+        Some(twice.clone()),
         Some(without(&["pb/2V", "qc/2V"])),
         Some(without(&["mass"])),
         Some(without(&["density"])),
@@ -226,8 +229,6 @@ fn each_message_of_the_page_is_printed() {
         .collect();
     assert_eq!(warned, doc_blocks(PAGE, "text")[3]);
     // Two variables that hold the same thing are the other ill-posed case.
-    let twice = run.replace("rudder   ->  Cn yaw  mom", "rudder   ->  Cl roll mom");
-    assert_ne!(&twice, run);
     std::fs::write(d.join("plane.run"), twice).unwrap();
     let (code, out, err) = volar(&d, &["modes", "plane.avl", "--json"]);
     assert_eq!(code, Some(1));
@@ -301,6 +302,121 @@ fn the_extensions_note_has_the_same_words() {
         let page = format!("const RUN_PAGE = \"{ADDRESS}\";");
         assert_eq!(text.matches(&page).count(), 1, "{file}");
     }
+}
+
+/// T3570: two variables that hold the same thing, by their names, in each
+/// command that trims, before it tries: the matrix is singular but for
+/// round-off, so that some of these cases had a solution that means nothing
+/// (test.avl's elevator and rudder at the same rolling moment).
+#[test]
+fn two_variables_that_hold_the_same_thing_are_named() {
+    let d = plane("twice");
+    let runs = volar_testdata::runs_dir();
+    for name in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs.join(name), d.join(name)).unwrap();
+    }
+    let polars = volar_testdata::workspace_root().join("tests/data/polars");
+    for name in ["test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(polars.join(name), d.join(name)).unwrap();
+    }
+    // `a` and `b` hold `what` in each case of the run file at `from`.
+    let write = |from: &Path, to: &str, (a, b): (&str, &str), what: &str| {
+        let text = std::fs::read_to_string(from).unwrap().replace("\r\n", "\n");
+        let mut changed = 0;
+        let lines = text.lines().map(|l| {
+            let name = l.split("->").next().unwrap().trim();
+            if l.contains("->") && (name == a || name == b) {
+                changed += 1;
+                format!(" {name:<12} ->  {what:<11} =   0.00000\n")
+            } else {
+                format!("{l}\n")
+            }
+        });
+        std::fs::write(d.join(to), lines.collect::<String>()).unwrap();
+        assert_eq!(changed, 2, "{a}, {b}");
+    };
+    std::fs::write(d.join("own.run"), &doc_blocks(PAGE, "text")[0]).unwrap();
+    let own = d.join("own.run");
+    let polar_run = polars.join("test.run");
+    let said = |a: &str, b: &str, what: &str| format!("`{a}` and `{b}` both hold `{what}`");
+
+    write(&own, "plane.run", ("aileron", "rudder"), "Cl roll mom");
+    let why = said("aileron", "rudder", "Cl roll mom");
+    for args in [
+        &["solve", "plane.avl"][..],
+        &["trim", "plane.avl"],
+        &["derivs", "plane.avl"],
+        &["hinge", "plane.avl"],
+        &["shear", "plane.avl"],
+        &["loads", "plane.avl"],
+        &["pressures", "plane.avl"],
+        &["survey", "plane.avl", "--line", "1,0,0:2,0,0:3"],
+        &["grid", "plane.avl", "--vary", "beta=1:2:2"],
+        &["modes", "plane.avl", "--animate", "frames"],
+    ] {
+        let (code, out, err) = volar(&d, args);
+        assert_eq!((code, out.as_str()), (Some(1), ""), "{args:?}");
+        let command = args[0];
+        let want = format!("volar {command}: run case 1 of plane.run: {why}; see {ADDRESS}\n");
+        assert_eq!(err, want, "{args:?}");
+    }
+    let (_, _, err) = volar(&d, &["modes", "plane.avl"]);
+    let skipped = "volar modes: skipped ill-posed run case 1 of plane.run: ";
+    assert_eq!(err, format!("{skipped}{why}; see {ADDRESS}\n"));
+
+    // An option that sets one of the two leaves nothing held twice.
+    let (code, _, err) = volar(&d, &["solve", "plane.avl", "--control", "rudder=0"]);
+    assert_eq!((code, err.as_str()), (Some(0), ""));
+
+    write(
+        &polar_run,
+        "test.run",
+        ("elevator", "rudder"),
+        "Cl roll mom",
+    );
+    let why = said("elevator", "rudder", "Cl roll mom");
+    for args in [
+        &["solve", "test.avl"][..],
+        &["trim", "test.avl", "--polars", "test.polars"],
+        &["solve", "test.avl", "--polars", "test.polars", "--decamber"],
+        &["polars", "test.avl", "--alpha", "1,2"],
+        &["stall", "test.avl", "--alpha", "1:3:3"],
+    ] {
+        let (code, out, err) = volar(&d, args);
+        assert_eq!((code, out.as_str()), (Some(1), ""), "{args:?}");
+        let command = args[0];
+        let want = format!("volar {command}: run case 1 of test.run: {why}; see {ADDRESS}\n");
+        assert_eq!(err, want, "{args:?}");
+    }
+    // A sweep's rows, each for itself.
+    std::fs::write(
+        d.join("s.sweep.toml"),
+        "[sweep]\nmodel = \"test.avl\"\n\n[[parameter]]\npath = \"beta\"\nvalues = [0.0, 1.0]\n\n\
+         [output]\ncolumns = [\"CL\"]\n",
+    )
+    .unwrap();
+    let (_, out, _) = volar(&d, &["sweep", "s.sweep.toml"]);
+    assert_eq!(
+        out.lines().filter(|l| l.ends_with(&why)).count(),
+        2,
+        "{out}"
+    );
+
+    // Every pair at every moment of every kind is refused.
+    let names = [
+        "alpha", "beta", "pb/2V", "qc/2V", "rb/2V", "aileron", "elevator", "rudder",
+    ];
+    for (k, a) in names.iter().enumerate() {
+        for b in &names[k + 1..] {
+            for what in ["CL", "CY", "Cl roll mom", "Cm pitchmom", "Cn yaw  mom"] {
+                write(&own, "plane.run", (a, b), what);
+                let (code, _, err) = volar(&d, &["solve", "plane.avl"]);
+                assert_eq!(code, Some(1), "{a}, {b}, {what}");
+                assert!(err.contains(" both hold `") && err.ends_with(&format!("{ADDRESS}\n")));
+            }
+        }
+    }
+    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// T3564: a variable without a constraint, by its name in the run file and

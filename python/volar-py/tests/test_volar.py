@@ -4477,6 +4477,31 @@ def test_a_variable_without_a_line_is_named(tmp_path):
             assert str(e.value) == want, ask
 
 
+def test_two_variables_that_hold_the_same_thing_are_named(tmp_path):
+    """T3570: a run case where two variables hold the same thing is refused
+    before the trim, in the words of `volar trim`."""
+    path = tmp_path / "plane.avl"
+    path.write_bytes((RUNS / "plane.avl").read_bytes())
+    lines = (RUNS / "plane.run").read_text().splitlines(keepends=True)
+    twice = [" rudder       ->  Cl roll mom =   0.00000\n" if line.startswith(" rudder ") else line for line in lines]
+    assert twice != lines
+    (tmp_path / "plane.run").write_text("".join(twice))
+    cli = subprocess.run([VOLAR, "trim", str(path), "-q"], capture_output=True, text=True)
+    assert cli.returncode == 1
+    want = cli.stderr.strip().replace("volar trim: ", "", 1)
+    assert ": `aileron` and `rudder` both hold `Cl roll mom`; see https://" in want
+    with pytest.raises(ValueError) as e:
+        volar.solve(path, 1)
+    assert str(e.value) == want
+    prepared = volar.load(path).prepare()
+    for ask in [prepared.trim, lambda: prepared.trim(cl=0.4)]:
+        with pytest.raises(ValueError) as e:
+            ask()
+        assert str(e.value) == want.replace(f" of {tmp_path / 'plane.run'}", "")
+    with pytest.raises(ValueError, match="`aileron` and `rudder` both hold `Cl roll mom`"):
+        volar.modes(path, 1)
+
+
 def test_a_run_case_without_gravity(tmp_path):
     """T3565: a run case whose density or gravity is zero gives modes with a
     UserWarning in the words of `volar modes`."""

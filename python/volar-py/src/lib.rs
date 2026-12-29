@@ -793,6 +793,9 @@ impl Prepared {
             run.icon[Variable::Alpha as usize] = constraint.index();
             run.conval[constraint.index() - 1] = value;
         }
+        if let Some(why) = volar_cli::modes_json::held_twice(&m.case.avl, &run.icon) {
+            return Err(PyValueError::new_err(format!("run case {case}: {why}")));
+        }
         let stopped = |e: TrimError| {
             let why = trim_why(&e, m, &run);
             PyValueError::new_err(format!("run case {case}: {why}"))
@@ -5125,6 +5128,11 @@ fn solved_case(
         if let Ok(p) = &mut direct {
             edit_default_point(p, targets);
         }
+    }
+    if let Some(why) = volar_cli::modes_json::held_twice(&model.inner.case.avl, &run.icon) {
+        return Err(PyValueError::new_err(format!(
+            "run case {case} of {run_name}: {why}"
+        )));
     }
     let same = |s: &&Prepared| {
         s.mach.to_bits() == run.mach.to_bits()

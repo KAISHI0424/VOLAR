@@ -1840,6 +1840,12 @@ impl Model<'_> {
         let (file, mesh) = (self.file, self.mesh);
         let n = file.control_names().len();
         let c = self.constraints(case)?;
+        if let Some(why) = volar_cli::modes_json::held_twice(file, &c.icon) {
+            let name = self.run_name();
+            return Err(Stop::TrimFailed(format!(
+                "run case {case} of {name}: {why}"
+            )));
+        }
         let start = Session::new().start(&c, n);
         let niter = self.listings.max_iterations.unwrap_or(TRIM_ITERATIONS);
         let r = match &self.polars {

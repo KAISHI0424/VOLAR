@@ -92,6 +92,7 @@ rho = 0.002378
 | `plane.run: can't be read` | write one, or name another with `--run FILE` |
 | `plane.run holds no run cases` | the file has no line `Run case  1:  NAME` |
 | `? pb/2V has no constraint` | the message names the line to add |
+| `aileron` and `rudder` both hold `Cl roll mom` | give one of the two another constraint, such as `rudder -> Cn yaw  mom = 0` |
 | `skipped ill-posed run case 1` | the message names the lines to add, or the two variables that hold the same thing |
 | `** Zero Mass.  Specify with mass file or M menu` | the run case has no `mass` line; the mass file's number does not count until `mset 0` puts it there |
 | `its density is zero` or `its gravity is zero` | add the `density` or `grav.acc.` line; the modes are printed all the same |

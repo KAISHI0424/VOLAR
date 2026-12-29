@@ -523,6 +523,9 @@ pub fn trimmed_state(
         Err(DirectError::Trimmed { .. } | DirectError::Unset { .. }) => {
             let c = case_constraints(run, &file.header, mesh.n_controls, k - 1)
                 .map_err(|e| format!("{run_name}: {e}"))?;
+            if let Some(why) = crate::modes_json::held_twice(file, &c.icon) {
+                return Err(format!("run case {k} of {run_name}: {why}"));
+            }
             let start = Instant::now();
             let trimmed = match polars {
                 None => Session::new()

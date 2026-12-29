@@ -1048,6 +1048,13 @@ pub fn animate(
         Ok(d) => d,
         Err(msg) => return fail(msg),
     };
+    let (run, header) = (&loaded.run, &loaded.file.header);
+    let c = volar_aero::exec::case_constraints(run, header, loaded.mesh.n_controls, k - 1);
+    if let Ok(c) = &c
+        && let Some(why) = volar_cli::modes_json::held_twice(&loaded.file, &c.icon)
+    {
+        return fail(format!("run case {k} of {run_name}: {why}"));
+    }
     let anim = match volar_aero::mode_animation(
         &mut volar_aero::Session::new(),
         &loaded.file,
@@ -1059,8 +1066,6 @@ pub fn animate(
     ) {
         Ok(a) => a,
         Err(e) => {
-            let (run, header) = (&loaded.run, &loaded.file.header);
-            let c = volar_aero::exec::case_constraints(run, header, loaded.mesh.n_controls, k - 1);
             let why = c.map_or_else(
                 |_| String::new(),
                 |c| volar_cli::modes_json::trim_reason(&loaded.file, &c.icon),

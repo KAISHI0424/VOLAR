@@ -2637,6 +2637,9 @@ fn trimmed_csv(
         let (bref, cref) = (edited.header.bref_used(), edited.header.cref_used());
         let (c, deldes) = row_case(i);
         let start = Session::new().start(&c, n_controls);
+        if let Some(why) = volar_geom::input::held_twice(edited, &c.icon) {
+            return (start, Err(why), refs, empty.clone());
+        }
         let mesh = match mesh {
             Ok(m) => m.as_ref(),
             Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
