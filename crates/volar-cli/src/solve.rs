@@ -1506,16 +1506,37 @@ impl Model<'_> {
         Ok(volar_cli::downwash::text(case, sources.as_deref()))
     }
 
+    /// `f` with the strips' drag and moments that run case `case` takes from
+    /// `--polars` at the Mach number `mach`, `None` without it (T3618).
+    fn with_strip_polars<T>(
+        &self,
+        case: usize,
+        mach: f64,
+        f: impl FnOnce(Option<volar_aero::whole_angles::StripPolars<'_>>) -> T,
+    ) -> Result<T, Stop> {
+        let polars = match &self.polars {
+            Some(p) => Some((&p.span, self.strip_reynolds(case, p.scales)?)),
+            None => None,
+        };
+        let polars = polars.as_ref().map(|(span, re)| (*span, &re[..]));
+        volar_aero::whole_angles::with_strip_polars(self.file, polars, mach, f)
+            .map_err(volar_aero::polar::PolarSolveError::Spacing)
+            .map_err(|e| Stop::Error(format!("{}: {e}", self.name)))
+    }
+
     /// `volar solve --whole-angles` (T3234): run case `case` solved at
     /// `point` with the controls turned by their whole angles.
     fn whole_angles(&self, case: usize, point: &OperatingPoint) -> Result<Solution, Stop> {
-        volar_aero::whole_angles::solve_whole_angles(
-            self.file,
-            self.mesh,
-            point,
-            &self.deldes,
-            self.listings.forces,
-        )
+        self.with_strip_polars(case, point.mach, |polars| {
+            volar_aero::whole_angles::solve_whole_angles_with(
+                self.file,
+                self.mesh,
+                point,
+                &self.deldes,
+                self.listings.forces,
+                polars,
+            )
+        })?
         .map_err(|e| {
             Stop::Error(format!(
                 "run case {case} of {}: --whole-angles: {e}",
@@ -1553,16 +1574,19 @@ impl Model<'_> {
     /// whole angles.
     fn whole_angle_trim(&self, case: usize, point: &OperatingPoint) -> Result<Trimmed, Stop> {
         let c = self.constraints(case)?;
-        volar_aero::whole_angles::trim_whole_angles(
-            self.file,
-            self.mesh,
-            &c.icon,
-            &c.conval,
-            point,
-            &self.deldes,
-            AxisOptions::default(),
-            self.listings.forces,
-        )
+        self.with_strip_polars(case, point.mach, |polars| {
+            volar_aero::whole_angles::trim_whole_angles_with(
+                self.file,
+                self.mesh,
+                &c.icon,
+                &c.conval,
+                point,
+                &self.deldes,
+                AxisOptions::default(),
+                self.listings.forces,
+                polars,
+            )
+        })?
         .map_err(|e| {
             Stop::TrimFailed(format!(
                 "run case {case} of {}: --whole-angles: {}",

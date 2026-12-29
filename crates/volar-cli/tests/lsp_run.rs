@@ -1458,8 +1458,7 @@ fn convergence_is_volar_solves() {
 
 /// T3245: `"wholeAngles": true` adds the `whole_angle_trim` object of `volar
 /// trim --whole-angles --json`, with a trim's targets and the force options,
-/// and leaves the rest; section polars refuse it; without it (or with false)
-/// there is no key.
+/// and leaves the rest; without it (or with false) there is no key.
 #[test]
 fn whole_angles_are_volar_trims() {
     let dir = std::env::temp_dir().join(format!("volar-lsp-whole-{}", volar_testdata::test_id()));
@@ -2193,14 +2192,17 @@ fn section_polars_go_to_every_command() {
         let (c, t) = (&got["shear"]["cases"][0], &got["result"]["cases"][0]);
         assert_eq!(c["CL"], t["totals"]["CL"], "{more}");
     }
-    // T3245: the whole angles say that they take none.
+    // T3245, T3618: the whole angles take them too.
     let mut p = with.clone();
     p["wholeAngles"] = json!(true);
-    let refused = ask(p);
-    assert_eq!(refused["wholeAngles"], Value::Null);
-    let why = "volar trim --whole-angles: not with section polars; switch \
-               volar.sectionPolars off for this run";
-    assert_eq!(refused["error"], json!(format!("{}\n{why}", error)));
+    let whole = ask(p.clone());
+    let want = cli(&["trim", "--whole-angles", side]);
+    let want = &want["cases"][0]["whole_angle_trim"];
+    assert!(want["state"]["alpha"].is_number());
+    assert_eq!(whole["wholeAngles"], *want);
+    assert_eq!(whole["error"], json!(error));
+    p["sectionPolars"] = json!(false);
+    assert_ne!(ask(p)["wholeAngles"], *want);
     // Off, and on without the side file: today's runs.
     let mut off = all.clone();
     off["sectionPolars"] = json!(false);

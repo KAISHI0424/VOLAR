@@ -46,7 +46,8 @@ New options:
   in `volar.modes`, `volar.response`, `volar.frequency_response`,
   `volar.frequency_summary`, `volar.loop_margins` and `volar.locus`.
 - `volar.solve`: `whole_angles=True` compares with controls turned by their
-  whole angles, `whole_angle_trim=True` trims with them, and
+  whole angles, `whole_angle_trim=True` trims with them (both with `polars=`
+  too), and
   `elements="normalwash"` shows what a tail's downwash comes from, strip by
   strip and as the rows of a table in `downwash`; `volar.compare` puts two
   runs' tables side by side.

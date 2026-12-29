@@ -5627,10 +5627,10 @@ impl ElementsArg {
 /// `whole_angles=True` solves each case's state once more with the controls
 /// and design variables turned by their whole angles, where AVL takes a
 /// deflection as a straight-line change, and adds `whole_angles`, a dict with
-/// the keys of `totals`, as `volar solve --whole-angles` does (not with
-/// `polars`). `whole_angle_trim=True` trims each case again that way and adds
+/// the keys of `totals`, as `volar solve --whole-angles` does (with `polars`,
+/// both solves take them). `whole_angle_trim=True` trims each case again that way and adds
 /// `whole_angle_trim`, a dict with the `state`, `controls` and `totals` found,
-/// as `volar trim --whole-angles` does (not with `polars` either).
+/// as `volar trim --whole-angles` does (with `polars` too).
 /// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
 /// AVL's force options (OPER's `O` menu, T, V and N), as `--trailing-legs`,
 /// `--no-profile-drag` (not with `polars`) and `--body-velocity` switch them:
@@ -5673,14 +5673,6 @@ fn solve<'py>(
     use volar_cli::solve_json::{
         SolvedCase, convergence_json, run_title, solve_json, state_json, totals_json,
     };
-    if whole_angles && polars.is_some() {
-        return Err(PyValueError::new_err("whole_angles can't go with polars"));
-    }
-    if whole_angle_trim && polars.is_some() {
-        return Err(PyValueError::new_err(
-            "whole_angle_trim can't go with polars",
-        ));
-    }
     if convergence && (trailing_legs || !profile_drag || body_velocity) {
         return Err(PyValueError::new_err(
             "convergence can't go with trailing_legs, profile_drag=False or body_velocity",
@@ -5752,19 +5744,27 @@ fn solve<'py>(
                 .map_err(|e| PyValueError::new_err(format!("run case {case}: convergence: {e}")))?;
             value["convergence"] = convergence_json(&c);
         }
+        let polars = r.side.as_ref().map(|s| (&s.polars.span, &s.reynolds[..]));
+        let spacing =
+            |e| PyValueError::new_err(volar_aero::polar::PolarSolveError::Spacing(e).to_string());
         if whole_angles {
             let (point, deldes) = (&r.solved.point, r.setup.deldes());
             let forces = r.setup.prepared.force_options();
             let whole = py
                 .detach(|| {
-                    volar_aero::whole_angles::solve_whole_angles(
-                        &m.case.avl,
-                        &m.mesh,
-                        point,
-                        &deldes,
-                        forces,
-                    )
+                    use volar_aero::whole_angles::{solve_whole_angles_with, with_strip_polars};
+                    with_strip_polars(&m.case.avl, polars, point.mach, |polars| {
+                        solve_whole_angles_with(
+                            &m.case.avl,
+                            &m.mesh,
+                            point,
+                            &deldes,
+                            forces,
+                            polars,
+                        )
+                    })
                 })
+                .map_err(spacing)?
                 .map_err(|e| solve_err(&e))?;
             value["whole_angles"] = totals_json(&m.case.avl, point, &whole);
         }
@@ -5773,17 +5773,22 @@ fn solve<'py>(
             let forces = r.setup.prepared.force_options();
             let t = py
                 .detach(|| {
-                    volar_aero::whole_angles::trim_whole_angles(
-                        &m.case.avl,
-                        &m.mesh,
-                        &r.run.icon,
-                        &r.run.conval,
-                        point,
-                        &deldes,
-                        AxisOptions::default(),
-                        forces,
-                    )
+                    use volar_aero::whole_angles::{trim_whole_angles_with, with_strip_polars};
+                    with_strip_polars(&m.case.avl, polars, point.mach, |polars| {
+                        trim_whole_angles_with(
+                            &m.case.avl,
+                            &m.mesh,
+                            &r.run.icon,
+                            &r.run.conval,
+                            point,
+                            &deldes,
+                            AxisOptions::default(),
+                            forces,
+                            polars,
+                        )
+                    })
                 })
+                .map_err(spacing)?
                 .map_err(|e| {
                     let e = e.to_string();
                     PyValueError::new_err(format!(

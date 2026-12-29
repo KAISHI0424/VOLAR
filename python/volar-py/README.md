@@ -418,7 +418,7 @@ state once more with the controls turned by their whole angles, where AVL takes
 a deflection as a straight-line change (5 % less lift from that flap), and adds
 `whole_angles`, with the keys of `totals`. `whole_angle_trim=True` trims the
 case again that way and adds the `state`, `controls` and `totals` it finds, as
-`volar trim --whole-angles` does.
+`volar trim --whole-angles` does. With `polars=` both take them.
 `volar.solve_table("bd.avl")` returns the run cases as one table for
 pandas, a row per case: numpy columns `case`, `alpha`, `Mach`, `CL`, `CD` and
 the rest of `solve`'s `state` and `totals`, and `deflection(elevator)` for

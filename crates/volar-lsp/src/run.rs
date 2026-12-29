@@ -158,8 +158,7 @@ pub struct RunOptions {
     /// numbers (`--kappa`), positive and finite; `None`: the command's own.
     pub technology_factor: Option<f64>,
     /// T3002: with the section polars of NAME.polars beside the `.avl` file,
-    /// if there is one: every command but the `--whole-angles` trim (which
-    /// takes none) gets `--polars`, the file as saved.
+    /// if there is one: every command gets `--polars`, the file as saved.
     pub section_polars: bool,
     /// T3179: AVL's force options of OPER's `O` menu, names of
     /// [`FORCE_OPTIONS`]: `--NAME` to every command but the `--convergence`
@@ -287,17 +286,15 @@ pub fn run_case_opts(
     }
     // T3179: `volar solve --convergence` refuses the force options.
     let mut mesh_args = run_args.clone();
-    // T3245: the whole angles take the force options, but no polars.
-    let mut whole_args = run_args.clone();
-    whole_args.extend(force_args(&opts.force_options));
-    whole_args.extend(trim.clone().unwrap_or_default());
-    whole_args.push("--whole-angles".to_string());
     let polars = opts.section_polars.then(|| polars_args(avl)).flatten();
-    let with_polars = polars.is_some();
     // T3617: the mesh check takes the polars too.
     mesh_args.extend(polars.clone());
     run_args.extend(polars);
     run_args.extend(force_args(&opts.force_options));
+    // T3245, T3618: the whole angles take the polars and the force options.
+    let mut whole_args = run_args.clone();
+    whole_args.extend(trim.clone().unwrap_or_default());
+    whole_args.push("--whole-angles".to_string());
     // T3201: the curves of the trimmed state, from the trim's targets.
     let mut shear_args = run_args.clone();
     shear_args.extend(trim.clone().unwrap_or_default());
@@ -409,15 +406,7 @@ pub fn run_case_opts(
         if answer["ok"] == json!(true)
             && let Some(cli) = cli
         {
-            let got = if with_polars {
-                Err(
-                    "not with section polars; switch volar.sectionPolars off for this run"
-                        .to_string(),
-                )
-            } else {
-                volar_json(cli, "trim", avl, case, &whole_args)
-            };
-            match got {
+            match volar_json(cli, "trim", avl, case, &whole_args) {
                 Ok((true, got, _)) => v = got["cases"][0]["whole_angle_trim"].clone(),
                 Ok((false, _, e)) | Err(e) => {
                     errors.push(format!("volar trim --whole-angles: {e}"));

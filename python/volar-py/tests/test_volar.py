@@ -5964,8 +5964,6 @@ def test_solve_whole_angles_equals_the_cli():
         whole = got.pop("whole_angles")
         assert got == without, sample
         assert whole.keys() == without["totals"].keys() and whole != without["totals"], sample
-    with pytest.raises(ValueError, match="^whole_angles can't go with polars$"):
-        volar.solve(path, whole_angles=True, polars="x.polars")
 
 
 def test_whole_angle_trim_equals_the_cli():
@@ -5990,8 +5988,30 @@ def test_whole_angle_trim_equals_the_cli():
         assert abs(whole["totals"]["CL"] - without["totals"]["CL"]) < 1e-9, sample
         assert abs(whole["totals"]["Cm"]) < 1e-9, sample
         assert whole["controls"] != without["controls"], sample
-    with pytest.raises(ValueError, match="^whole_angle_trim can't go with polars$"):
-        volar.solve(path, whole_angle_trim=True, polars="x.polars")
+
+
+@pytest.mark.filterwarnings("ignore:.*section polars read past:UserWarning")
+def test_whole_angles_with_polars_equal_the_cli(tmp_path):
+    """With `polars=` both are the program's, bit for bit, and not the ones
+    without; no deflection gives the totals themselves."""
+    polar_folder(tmp_path, "test")
+    path, side = tmp_path / "test.avl", tmp_path / "test.polars"
+    for elevator in (0.0, -6.0):
+        controls = {"elevator": elevator}
+        flags = [f"--control=elevator={elevator}", "--alpha=3", f"--polars={side}", "--whole-angles"]
+        out = derivs_json(path, *flags, command="solve")
+        # The program says `swept` once for all its cases.
+        program = {**out["cases"][0], "swept": out["swept"]}
+        got = volar.solve(path, alpha=3.0, controls=controls, polars=side, whole_angles=True)
+        assert got == program
+        assert (got["whole_angles"] == got["totals"]) == (elevator == 0)
+    flags = ["--cl=0.5", "--cm-zero=elevator", "--whole-angles"]
+    out = derivs_json(path, *flags, f"--polars={side}", command="trim")
+    program = {**out["cases"][0], "swept": out["swept"]}
+    args = {"cl": 0.5, "cm_zero": "elevator", "whole_angle_trim": True}
+    got = volar.solve(path, polars=side, **args)
+    assert got == program
+    assert got["whole_angle_trim"] != volar.solve(path, **args)["whole_angle_trim"]
 
 
 def test_solve_convergence_equals_the_cli():

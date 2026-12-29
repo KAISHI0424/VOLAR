@@ -427,7 +427,8 @@ Each case holds:
 - `whole_angles` (T3234), only with `--whole-angles`: an object with the keys
   of `totals`, the same state solved with the controls (and design variables)
   turned by their whole angles instead of AVL's straight-line change
-  ([trim.md](trim.md#how-exact-are-the-control-derivatives));
+  ([trim.md](trim.md#how-exact-are-the-control-derivatives)); with `--polars`
+  both solves take the polars (T3618);
 - `whole_angle_trim` (T3246), only with `volar trim --whole-angles`: `state`,
   `controls` and `totals` of the case trimmed again that way, each as the case
   has it for AVL's trim;
