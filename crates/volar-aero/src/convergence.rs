@@ -227,6 +227,25 @@ impl Doubled {
         Ok(self)
     }
 
+    /// The setup of the same geometry about another reference point, with its
+    /// section polars (T3632): bit for bit [`Doubled::new`]'s, but the matrix
+    /// and its factors are this one's ([`crate::Prepared::about`]).
+    ///
+    /// # Errors
+    /// As [`check`].
+    pub fn about(&self, xyz_ref: [f64; 3]) -> Result<Self, ConvergenceError> {
+        let prepared = (self.prepared)
+            .about(&self.file, &self.mesh, xyz_ref, xyz_ref)
+            .map_err(ConvergenceError::Solve)?;
+        Ok(Self {
+            file: self.file.clone(),
+            mesh: self.mesh.clone(),
+            prepared,
+            border: None,
+            polars: self.polars.clone(),
+        })
+    }
+
     /// The setup of another geometry, `file`, from this one, at its Mach
     /// number and reference point (T3389): bit for bit [`Doubled::new`]'s,
     /// but only what the vortices that moved touch is assembled again, as

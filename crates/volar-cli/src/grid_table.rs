@@ -338,8 +338,8 @@ pub fn rows(
 
 /// `volar grid --polars` (T1104): each state solved with the section
 /// polars' drag and moments (`solve_with_span_polars_clamps`, as `volar
-/// solve --polars` solves one), one `Prepared` per Mach number and
-/// reference point. Returns the solutions in `points`' order, the setups
+/// solve --polars` solves one), one `Prepared` per Mach number, taken to each
+/// reference point (`Prepared::about`, T3632). Returns the solutions in `points`' order, the setups
 /// built, every strip whose lookups clamped at any state (what clamped,
 /// joined over the states), and each state's own clamped strips (T1172;
 /// none for a failed state). The side file's own stops (the strips'
@@ -373,20 +373,50 @@ pub fn polar_grid(
             None => groups.push((key(p), vec![k])),
         }
     }
+    // The groups of one Mach number one after the other: they share its matrices.
+    let mut machs: Vec<u64> = Vec::new();
+    for ((mach, _), _) in &groups {
+        if !machs.contains(mach) {
+            machs.push(*mach);
+        }
+    }
+    groups.sort_by_key(|((mach, _), _)| machs.iter().position(|m| m == mach));
+    type Setup = Result<volar_aero::Prepared, SolveError>;
+    let mut last: Option<(u64, Setup)> = None;
     type Solved = Result<Solution, SolveError>;
     let mut results: Vec<Option<Solved>> = (0..points.len()).map(|_| None).collect();
     let mut solved: Vec<(usize, PolarState)> = Vec::with_capacity(points.len());
     let batch = rayon::current_num_threads().max(1);
     // A thread's worth of setups at a time, then their states.
     for some in groups.chunks(batch) {
-        let setups: Vec<_> = some
+        let mut bases: Vec<(u64, Setup)> = (last.take().into_iter())
+            .filter(|(mach, _)| *mach == some[0].0.0)
+            .collect();
+        let mut new: Vec<&GridGroup> = Vec::new();
+        for g in some {
+            let mach = g.0.0;
+            if bases.iter().all(|b| b.0 != mach) && new.iter().all(|n| n.0.0 != mach) {
+                new.push(g);
+            }
+        }
+        bases.par_extend(new.par_iter().map(|((mach, _), members)| {
+            let first = &points[members[0]];
+            let p = volar_aero::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref);
+            (*mach, p.map(|p| p.with_force_options(forces)))
+        }));
+        let setups: Vec<Setup> = some
             .par_iter()
-            .map(|(_, members)| {
-                let first = &points[members[0]];
-                volar_aero::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref)
-                    .map(|p| p.with_force_options(forces))
+            .map(|((mach, _), members)| {
+                let at = points[members[0]].xyz_ref;
+                let base = bases.iter().find(|b| b.0 == *mach).expect("just built");
+                let base = base.1.as_ref().map_err(Clone::clone)?;
+                if base.is_at(base.mach(), at) {
+                    return Ok(base.clone());
+                }
+                base.about(file, mesh, at, at)
             })
             .collect();
+        last = bases.pop();
         let states: Vec<_> = setups
             .iter()
             .zip(some)
@@ -452,7 +482,7 @@ pub fn polar_grid(
         .into_iter()
         .map(|r| r.expect("every state solved"))
         .collect();
-    Ok((results, groups.len(), clamped, each, shares))
+    Ok((results, machs.len(), clamped, each, shares))
 }
 
 /// What [`polar_grid`] returns: the states' solutions, the setups built

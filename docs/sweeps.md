@@ -40,11 +40,10 @@ B). This page shows the library path and `volar grid`, its command line
   T3379), and gives each state its own design changes with it; a table's rows
   carry them in columns `gK`, `K` the variable's number in the `.avl` file
   (`SweepRow::designs`).
-- `volar_aero::sweep::solve_grid` solves any set of states, building one
-  `Prepared` per (Mach number, reference point) pair, so `Mach` and
-  `Xref` axes work too; on the fast path (with or without bodies) it factors once
-  per Mach number and moves that setup to each reference point
-  (`Prepared::moved_to`).
+- `volar_aero::sweep::solve_grid` solves any set of states, so `Mach` and
+  `Xref` axes work too. It factors once per Mach number and takes that setup to
+  each reference point: `Prepared::about` on the exact path (T3632, bit for bit
+  a fresh setup), `Prepared::moved_to` on the fast one.
 - `volar_aero::listings::batch_mrf` writes one of AVL's MRF files per
   state, and `Prepared::loads` gives each state's element loads
   (`docs/loads.md`).
@@ -165,7 +164,8 @@ of the row's edited file at the row's state
 reference point share its setups (`geomsens::sensitivities_at` and
 `estimated_sensitivities_at`, T1611, and of trimmed rows
 `trimmed_sensitivities_at`, T3601, both from the setup that solved the rows,
-T3602, `sweep_sensitivity_count.rs`). With section polars both take the
+T3602, `sweep_sensitivity_count.rs`). The places of one Mach number share its
+matrices and factors, also in trimmed sweeps (T3632, `sweep_places_count.rs`). With section polars both take the
 trimmed path, each side with the polars on its own mesh (T3413). `base_sensitivities` gives the base
 run case's own sensitivities with error bounds, and
 `base_sensitivities_csv` their text (`volar sweep --sensitivities`,

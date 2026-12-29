@@ -130,8 +130,8 @@ Every `volar` command that solves takes the side file with `--polars FILE`
   trims every speed again, since the strips' Reynolds numbers change with it
   (with `--level` also with the density): each row is then what `volar modes
   --polars` gives for a run file with that speed and density.
-- `volar grid`: each state of the sweep with the polars, one setup per
-  Mach number and reference point.
+- `volar grid`: each state of the sweep with the polars, one
+  factorized setup per Mach number, taken to each reference point.
 - `volar sweep`, with `polars` in the sweep file: each point as `volar trim
   --polars` solves it, the sensitivities and mesh errors with the polars too (T3413;
   [sweep.md](sweep.md)). A point costs its trim and nothing

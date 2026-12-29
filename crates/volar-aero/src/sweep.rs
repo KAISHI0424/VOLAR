@@ -594,10 +594,10 @@ pub fn grid_designs(
 /// Solves every state of `points` (from [`grid`] or elsewhere), grouping
 /// them by Mach number and reference point (compared bit for bit) and
 /// building one [`crate::Prepared`] per group (the bodies' setup about the
-/// state's own reference point, as [`crate::solve`] does). `fast` uses
-/// [`crate::Prepared::solve_fast`] (equal to round-off) and one
-/// factorized setup per Mach number moved to each
-/// reference point ([`crate::Prepared::moved_to`]); otherwise
+/// state's own reference point, as [`crate::solve`] does), one factorized
+/// setup per Mach number taken to each reference point. `fast` moves it there
+/// ([`crate::Prepared::moved_to`]) and uses [`crate::Prepared::solve_fast`]
+/// (both equal to round-off); otherwise [`crate::Prepared::about`] and
 /// [`crate::Prepared::solve`] per state (bit for bit [`crate::solve`]'s).
 /// Returns the results in `points` order and the number of factorized
 /// setups built.
@@ -632,7 +632,7 @@ pub fn solve_grid_with(
     solve_states(file, mesh, points, &|_| deldes, how, progress)
 }
 
-/// Up to how many states of a setup the exact path sums the velocities in one
+/// Up to how many states of a Mach number the exact path sums the velocities in one
 /// pass, without the velocity matrices (T3583): b737 (1505 vortices) takes 218
 /// ms instead of 236 with 8 states, 261 instead of 266 with 16 and 373
 /// instead of 348 with 32, in a third of the setup's memory.
@@ -661,18 +661,16 @@ pub fn solve_states<'a>(
             None => groups.push((key(p), vec![k])),
         }
     }
-    // The fast path moves one setup per Mach number to the other
-    // reference points (`Prepared::moved_to`, no new factorization; with
-    // bodies too since T1006); the exact path gives each group its own
-    // setup. The setups
-    // are built in parallel (a setup is most of a large case's cost).
-    let reuse = fast;
+    // One setup per Mach number goes to its other reference points, without a
+    // new factorization: moved on the fast path (`Prepared::moved_to`; with
+    // bodies too since T1006), bit for bit on the exact one
+    // (`Prepared::about`, T3632). The setups are built in parallel (a setup
+    // is most of a large case's cost).
     let mut by_mach: Vec<(u64, Vec<usize>)> = Vec::new();
     for (g, (k, _)) in groups.iter().enumerate() {
-        if reuse && let Some((_, gs)) = by_mach.iter_mut().find(|(m, _)| *m == k.0) {
-            gs.push(g);
-        } else {
-            by_mach.push((k.0, vec![g]));
+        match by_mach.iter_mut().find(|(m, _)| *m == k.0) {
+            Some((_, gs)) => gs.push(g),
+            None => by_mach.push((k.0, vec![g])),
         }
     }
     // The fast path's velocities are built with the setup, before states
@@ -684,9 +682,19 @@ pub fn solve_states<'a>(
             }
         })
     };
-    // T3583: no other reference point (the exact path has none) and few
-    // states, so one pass over the pairs of vortices serves them all.
-    let in_one_pass = |g: usize| !fast && groups[g].1.len() <= PASS_STATES;
+    // A Mach number's setup about the reference point of group `g`.
+    let to = |b: &Prepared, g: usize| {
+        let xyz_ref = points[groups[g].1[0]].xyz_ref;
+        ready(if fast {
+            b.moved_to(file, mesh, xyz_ref)
+        } else {
+            b.about(file, mesh, xyz_ref, xyz_ref)
+        })
+    };
+    // T3583: few states, so one pass over the pairs of vortices serves them
+    // all, at whatever reference points (T3632).
+    let in_one_pass =
+        |gs: &[usize]| !fast && gs.iter().map(|&g| groups[g].1.len()).sum::<usize>() <= PASS_STATES;
     let mut out: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
     let mut n_done = 0;
     // A thread's worth of setups at a time, then their states.
@@ -699,13 +707,39 @@ pub fn solve_states<'a>(
                 // T2814: no other reference point needs its matrices.
                 let new = match (fast, gs.len()) {
                     (true, 1) => Prepared::for_fast_states,
-                    _ if in_one_pass(gs[0]) => Prepared::for_one_state,
+                    _ if in_one_pass(gs) => Prepared::for_one_state,
                     _ => Prepared::new,
                 };
                 let setup = new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref);
                 ready(setup.map(|s| s.with_force_options(forces)))
             })
             .collect();
+        let passes: Vec<Vec<(usize, Result<Solution, SolveError>)>> = (bases.par_iter())
+            .zip(chunk)
+            .filter(|(_, (_, gs))| in_one_pass(gs))
+            .filter_map(|(base, (_, gs))| {
+                let base = base.as_ref().ok()?;
+                let others: Vec<_> = gs[1..].par_iter().map(|&g| to(base, g)).collect();
+                let setups = std::iter::once(Ok(base)).chain(others.iter().map(Result::as_ref));
+                let mut done = Vec::new();
+                let mut states = Vec::new();
+                for (setup, &g) in setups.zip(gs) {
+                    for &k in &groups[g].1 {
+                        match setup {
+                            Ok(s) => states.push((k, (s, &points[k], deldes(k)))),
+                            Err(e) => done.push((k, Err(e.clone()))),
+                        }
+                    }
+                }
+                let (which, states): (Vec<usize>, Vec<_>) = states.into_iter().unzip();
+                let solved = Prepared::solve_states_of(file, mesh, &states, None);
+                done.extend(which.into_iter().zip(solved));
+                Some(done)
+            })
+            .collect();
+        for (k, r) in passes.into_iter().flatten() {
+            out[k] = Some(r);
+        }
         // Each reference point's group with its base setup, and whether
         // the setup is that group's own.
         let of_base: Vec<(&Result<Prepared, SolveError>, usize, bool)> = bases
@@ -717,10 +751,7 @@ pub fn solve_states<'a>(
             let moved: Vec<Option<Result<Prepared, SolveError>>> = some
                 .par_iter()
                 .map(|&(base, g, own)| match base {
-                    Ok(b) if !own => {
-                        let xyz_ref = points[groups[g].1[0]].xyz_ref;
-                        Some(ready(b.moved_to(file, mesh, xyz_ref)))
-                    }
+                    Ok(b) if !own && out[groups[g].1[0]].is_none() => Some(to(b, g)),
                     _ => None,
                 })
                 .collect();
@@ -732,21 +763,6 @@ pub fn solve_states<'a>(
                     groups[g].1.iter().map(move |&k| (setup, k))
                 })
                 .collect();
-            type Solved = Vec<Result<Solution, SolveError>>;
-            let passes: Vec<(usize, Solved)> = (some.par_iter())
-                .filter(|&&(_, g, _)| in_one_pass(g))
-                .filter_map(|&(base, g, _)| {
-                    let states = groups[g].1.iter().map(|&k| (&points[k], deldes(k)));
-                    let states: Vec<_> = states.collect();
-                    let prep = base.as_ref().ok()?;
-                    Some((g, prep.solve_states(file, mesh, &states, None)))
-                })
-                .collect();
-            for (g, solved) in passes {
-                for (&k, r) in groups[g].1.iter().zip(solved) {
-                    out[k] = Some(r);
-                }
-            }
             for states in todo.chunks(batch) {
                 let part: Vec<Option<Result<Solution, SolveError>>> = states
                     .par_iter()
@@ -2767,9 +2783,17 @@ fn trimmed_csv(
                 let (c, _) = row_case(i);
                 let key = setup_key(&c);
                 if setups.iter().all(|(k, ..)| *k != key) {
-                    let p = crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref)
-                        .map_err(|e| e.to_string());
-                    setups.push((key, p, doubled(None, &s.edited, &c)));
+                    // T3632: the matrices of another point at this Mach number.
+                    let near = setups.iter().find(|(k, p, _)| k[0] == key[0] && p.is_ok());
+                    let p = match near {
+                        Some((_, Ok(p), _)) => p.about(&s.edited, mesh, c.xyz_ref, c.xyz_ref),
+                        _ => crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref),
+                    };
+                    let finer = match near {
+                        Some((_, _, Some(Ok(d)))) => Some(d.about(c.xyz_ref).map_err(mesh_error)),
+                        _ => doubled(None, &s.edited, &c),
+                    };
+                    setups.push((key, p.map_err(|e| e.to_string()), finer));
                 }
             }
         }
@@ -3371,6 +3395,7 @@ fn solve_bound_by_setup(
     let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
     let mut out: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
     let mut kept = None;
+    let mut before_point: Option<crate::Prepared> = None;
     while let Some(first) = out.iter().position(Option::is_none) {
         let p = &points[first];
         let set: Vec<usize> = (first..points.len())
@@ -3378,9 +3403,14 @@ fn solve_bound_by_setup(
             .collect();
         let one = set.len() == points.len();
         let before = last.take().filter(|(_, s)| one && s.serves(p));
-        let setup = match before {
-            Some((old, s)) => s.into_moved(&old, file, mesh),
-            None => crate::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref),
+        // T3632: another reference point at the Mach number of the last one.
+        let near = before_point
+            .take()
+            .filter(|s| s.mach().to_bits() == p.mach.to_bits());
+        let setup = match (before, near) {
+            (Some((old, s)), _) => s.into_moved(&old, file, mesh),
+            (None, Some(s)) => s.about(file, mesh, p.xyz_ref, p.xyz_ref),
+            (None, None) => crate::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref),
         };
         if let Some(s) = setup.as_ref().ok().filter(|_| fast) {
             let _ = s.unit_velocities();
@@ -3403,7 +3433,11 @@ fn solve_bound_by_setup(
         for (k, r) in set.into_iter().zip(results) {
             out[k] = Some(r);
         }
-        kept = setup.ok().filter(|_| one);
+        if one {
+            kept = setup.ok();
+        } else {
+            before_point = setup.ok();
+        }
     }
     let results = out.into_iter().map(|r| r.expect("every state solved"));
     (points, results.collect(), kept)

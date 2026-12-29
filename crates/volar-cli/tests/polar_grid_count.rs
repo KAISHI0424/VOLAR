@@ -5,7 +5,7 @@
 
 use volar_aero::exec::velocity_sums;
 use volar_aero::polar::{WaveDrag, read_side_file, wave_drag_share};
-use volar_aero::{ForceOptions, OperatingPoint, Prepared};
+use volar_aero::{ForceOptions, OperatingPoint, Prepared, full_assemblies};
 use volar_testdata::{runs_dir, workspace_root};
 
 #[test]
@@ -48,6 +48,51 @@ fn a_grids_state_costs_one_solve() {
         .unwrap();
         assert_eq!(velocity_sums() - before, points.len());
         assert_eq!(setups, 2);
+        if !cdw {
+            // T3632: the same states about three places take no more setups,
+            // and each is a grid of its own place's, bit for bit.
+            let at = |dx: f64| -> Vec<OperatingPoint> {
+                let mut moved = points.clone();
+                for p in &mut moved {
+                    p.xyz_ref[0] += dx;
+                }
+                moved
+            };
+            let run = |points: &[OperatingPoint]| {
+                let deldes = vec![deldes[0].clone(); points.len()];
+                let (before, how) = (full_assemblies(), (true, forces));
+                let grid = volar_cli::grid_table::polar_grid(
+                    &file,
+                    &mesh,
+                    (points, &deldes),
+                    &polars,
+                    &reynolds,
+                    how,
+                    &mut |_| {},
+                )
+                .unwrap();
+                assert_eq!(full_assemblies() - before, grid.1);
+                assert_eq!(grid.1, 2);
+                (grid.0, grid.3, grid.4)
+            };
+            let places = [0.0, 0.3, -0.2];
+            // Place after place, so that the Mach numbers alternate.
+            let all: Vec<OperatingPoint> = places.iter().flat_map(|dx| at(*dx)).collect();
+            let (states, clamps, shares) = run(&all);
+            for (k, dx) in places.iter().enumerate() {
+                let own = run(&at(*dx));
+                let here = k * points.len()..(k + 1) * points.len();
+                assert_eq!(
+                    format!("{:?}", &states[here.clone()]),
+                    format!("{:?}", own.0)
+                );
+                assert_eq!(
+                    format!("{:?}", &clamps[here.clone()]),
+                    format!("{:?}", own.1)
+                );
+                assert_eq!(&shares[here], &own.2[..]);
+            }
+        }
         assert!(results.iter().all(Result::is_ok));
         for (k, share) in shares.iter().enumerate() {
             assert_eq!(share.is_some(), cdw);

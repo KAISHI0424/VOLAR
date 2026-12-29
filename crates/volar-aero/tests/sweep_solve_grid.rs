@@ -51,7 +51,8 @@ fn grid_over_mach_and_xref() {
         assert_eq!(points.len(), 12);
         let deldes = vec![0.5; mesh.n_designs];
         let (exact, setups) = solve_grid(&case.avl, &mesh, &points, &deldes, false);
-        assert_eq!(setups, 6, "{name}");
+        // One setup per Mach number goes to the other reference point (T3632).
+        assert_eq!(setups, 3, "{name}");
         let (fast, setups_fast) = solve_grid(&case.avl, &mesh, &points, &deldes, true);
         // The fast path moves one setup per Mach number to the other
         // reference point (with bodies too since T1006).
@@ -75,6 +76,45 @@ fn grid_over_mach_and_xref() {
         // The Mach number changes the answer (Prandtl-Glauert reaches it).
         let cl = |k: usize| exact[k].as_ref().unwrap().totals.loads.cl;
         assert!(cl(9) > cl(1), "{name}: CL at Mach 0.6 above Mach 0");
+    }
+}
+
+/// T3632: on the exact path the reference points of one Mach number share its
+/// matrices, whether one pass sums the velocities of few states or the
+/// velocity matrices serve many, with bodies and without: each state is a
+/// solve's of its own, bit for bit.
+#[test]
+fn reference_points_share_a_setup_bit_for_bit() {
+    for (name, alphas) in [("bd", 2), ("bd", 9), ("vanilla", 9), ("b737", 3)] {
+        let (case, mesh) = load_case(name);
+        let h = &case.avl.header;
+        let deldes = vec![0.5; mesh.n_designs];
+        let mut points = Vec::new();
+        for (n, mach) in [0.2, 1.0, 0.0].into_iter().enumerate() {
+            for a in 0..alphas {
+                for dx in [0.0, 0.4, -0.3] {
+                    let mut xyz_ref = h.xyz_ref;
+                    xyz_ref[0] += dx * h.cref;
+                    xyz_ref[2] += 0.1 * dx;
+                    points.push(OperatingPoint {
+                        alpha: f64::from(a) * 0.03 - 0.02,
+                        beta: 0.01 * n as f64,
+                        wrot: Vec3::new(0.01, 0.002, -0.01),
+                        delcon: vec![1.5; mesh.n_controls],
+                        mach,
+                        xyz_ref,
+                        cdref: h.cdp_used(),
+                    });
+                }
+            }
+        }
+        let (got, setups) = solve_grid(&case.avl, &mesh, &points, &deldes, false);
+        assert_eq!((got.len(), setups), (9 * alphas as usize, 3), "{name}");
+        for (p, r) in points.iter().zip(&got) {
+            let single = solve(&case.avl, &mesh, p, &deldes);
+            assert_eq!(format!("{r:?}"), format!("{single:?}"), "{name}");
+            assert_eq!(r.is_ok(), p.mach < 1.0);
+        }
     }
 }
 
@@ -145,7 +185,7 @@ fn fast_grid_without_bodies_reuses_one_setup_per_mach() {
     let (fast, setups) = solve_grid(&case.avl, &mesh, &points, &[], true);
     assert_eq!((fast.len(), setups), (12, 2));
     let (_, exact_setups) = solve_grid(&case.avl, &mesh, &points, &[], false);
-    assert_eq!(exact_setups, 6);
+    assert_eq!(exact_setups, 2);
     for (k, p) in points.iter().enumerate() {
         let single = solve(&case.avl, &mesh, p, &[]).unwrap();
         let (a, b) = (totals(fast[k].as_ref().unwrap()), totals(&single));
@@ -204,7 +244,7 @@ fn progress_after_each_batch_of_states() {
             (bits, setups, calls)
         })
     };
-    for (fast, setups) in [(false, 12), (true, 4)] {
+    for (fast, setups) in [(false, 4), (true, 4)] {
         let (bits, n, calls) = run(1, fast);
         assert_eq!(n, setups, "fast {fast}");
         assert_eq!(calls, (1..=24).collect::<Vec<_>>());

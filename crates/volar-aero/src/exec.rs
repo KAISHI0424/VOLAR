@@ -3820,38 +3820,62 @@ impl Prepared {
         states: &[(&OperatingPoint, &[f64])],
         polar: Option<(&SharedPolarFn<'_>, &SharedPolarFn<'_>)>,
     ) -> Vec<Result<Solution, SolveError>> {
+        let states: Vec<_> = states.iter().map(|&(p, d)| (self, p, d)).collect();
+        Self::solve_states_of(file, mesh, &states, polar)
+    }
+
+    /// [`Prepared::solve_states`] of states that have a setup each, all with
+    /// the same matrices ([`Prepared::about`], T3632).
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`], or if two setups have matrices of their own.
+    pub(crate) fn solve_states_of(
+        file: &AvlFile,
+        mesh: &Mesh,
+        states: &[(&Self, &OperatingPoint, &[f64])],
+        polar: Option<(&SharedPolarFn<'_>, &SharedPolarFn<'_>)>,
+    ) -> Vec<Result<Solution, SolveError>> {
         use rayon::prelude::*;
+        let Some((first, ..)) = states.first() else {
+            return Vec::new();
+        };
+        assert!(
+            (states.iter()).all(|(s, ..)| std::sync::Arc::ptr_eq(&s.aic, &first.aic)),
+            "setups with matrices of their own"
+        );
         let checked: Vec<Result<(), SolveError>> = states
             .iter()
-            .map(|(point, deldes)| {
-                self.check_point(mesh, point, deldes)?;
+            .map(|(setup, point, deldes)| {
+                setup.check_point(mesh, point, deldes)?;
                 check_references(references(&file.header))
             })
             .collect();
         let good = states.iter().zip(&checked).filter(|(_, c)| c.is_ok());
         let at: Vec<_> = good
-            .map(|((point, deldes), _)| (*point, self.circulation_at(point, deldes)))
+            .map(|((setup, point, deldes), _)| {
+                (*setup, *point, setup.circulation_at(point, deldes))
+            })
             .collect();
-        let sets: Vec<_> = at.iter().map(|(_, (flow, circ))| (circ, flow)).collect();
-        let options = (self.beta, &self.planes, &self.core);
+        let sets: Vec<_> = (at.iter())
+            .map(|(setup, _, (flow, circ))| (circ, flow, setup.body_v.as_ref()))
+            .collect();
+        let options = (first.beta, &first.planes, &first.core);
         let velocities = match &sets[..] {
             [] => Vec::new(),
-            _ => {
-                crate::velsum::velsum_once_bound_states(mesh, options, &sets, self.body_v.as_ref())
-            }
+            _ => crate::velsum::velsum_once_bound_states(mesh, options, &sets),
         };
         let solved: Vec<_> = (at
             .into_iter()
             .zip(velocities)
             .collect::<Vec<_>>()
             .into_par_iter())
-        .map(|((point, (flow, circ)), vel)| {
-            let forces = self.forces_from(mesh, point.xyz_ref, &flow, &circ, &vel);
+        .map(|((setup, point, (flow, circ)), vel)| {
+            let forces = setup.forces_from(mesh, point.xyz_ref, &flow, &circ, &vel);
             let polar = polar.map(|(drag, moment)| {
                 let (drag, moment): (&StripPolarFn<'_>, &StripPolarFn<'_>) = (drag, moment);
                 (drag, Some(moment))
             });
-            self.solve_from(file, mesh, point, (flow, forces, circ), polar)
+            setup.solve_from(file, mesh, point, (flow, forces, circ), polar)
         })
         .collect();
         let mut solved = solved.into_iter();

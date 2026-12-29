@@ -178,7 +178,10 @@ What the table shows:
   moved to another reference point shares all of them, so a fast grid
   over many reference points holds one setup's matrices per Mach number,
   at most a thread's worth of Mach numbers at a time (eight reference
-  points: 204 MB at the peak; 920 MB when each copied the velocities). The AIC matrix is an
+  points: 204 MB at the peak; 920 MB when each copied the velocities). Exact
+  sweeps, grids and `volar grid --polars` share them too (T3632, bit for bit):
+  b737 at five centers of gravity and two angles takes 0.29 s and 80 MB instead of 0.69 s
+  and 281 MB, and with derivatives 0.5 s and 166 MB instead of 1.1 s and 720 MB. The AIC matrix is an
   eighth of a setup and moved surfaces start from it, so it is kept.
   Measured as Linux counts the program's memory in
   `crates/volar-aero/tests/setup_memory.rs`. A fast grid with one
