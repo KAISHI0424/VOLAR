@@ -148,3 +148,74 @@ fn a_doubled_setup_refuses_another_mach_number() {
     let totals = solve(&f, &mesh, &p, &[]).unwrap().totals;
     let _ = doubled.check(&p, &[], &totals);
 }
+
+/// T3582: several states in one pass are each a kept setup's own solve of
+/// the doubled mesh, bit for bit, with bodies, controls and design
+/// variables; one with a deflection too many fails alone.
+#[test]
+fn states_of_a_doubled_setup_in_one_pass() {
+    let dir = volar_testdata::runs_dir();
+    let (mut designs, mut bodies) = (0, 0);
+    for name in ["plane", "bd", "testdes"] {
+        let text = std::fs::read_to_string(dir.join(format!("{name}.avl"))).unwrap();
+        let file = parse_avl(&text).unwrap();
+        let mesh = volar_geom::mesh::Mesh::from_avl(&file, &dir, false).unwrap();
+        let fine = doubled(&file).unwrap();
+        let finer = volar_geom::mesh::Mesh::from_avl_past_limits(&fine, &dir, false).unwrap();
+        (designs, bodies) = (designs + mesh.n_designs, bodies + file.bodies.len());
+        let xyz = file.header.xyz_ref;
+        let setup = Doubled::new(&file, (&dir, false), 0.2, xyz).unwrap();
+        let kept = volar_aero::Prepared::new(&fine, &finer, 0.2, xyz, xyz).unwrap();
+        let states: Vec<(OperatingPoint, Vec<f64>)> = (0..6)
+            .map(|k| {
+                let x = f64::from(k);
+                let extra = usize::from(k == 2);
+                let point = OperatingPoint {
+                    alpha: 0.03 * x - 0.04,
+                    beta: 0.01 * x,
+                    wrot: Vec3::new(0.001 * x, -0.002, 0.003),
+                    delcon: vec![1.5 * x; mesh.n_controls + extra],
+                    mach: 0.2,
+                    xyz_ref: xyz,
+                    cdref: 0.01 * x,
+                };
+                (point, vec![0.5 * x; mesh.n_designs])
+            })
+            .collect();
+        let totals = |(p, d): &(OperatingPoint, Vec<f64>)| {
+            let solved = solve(&file, &mesh, p, d);
+            solved.map(|s| s.totals)
+        };
+        let own: Vec<_> = states.iter().map(totals).collect();
+        assert!(own[2].is_err() && own.iter().filter(|t| t.is_ok()).count() == 5);
+        let own: Vec<_> = own
+            .iter()
+            .map(|t| t.as_ref().unwrap_or(own[0].as_ref().unwrap()))
+            .collect();
+        let asked: Vec<_> = (states.iter().zip(&own))
+            .map(|((p, d), t)| (p, &d[..], *t))
+            .collect();
+        let got = setup.check_states(&asked);
+        assert_eq!(got.len(), states.len());
+        for (k, (got, (p, d, own))) in got.iter().zip(&asked).enumerate() {
+            let Ok(got) = got else {
+                assert_eq!(k, 2, "{name}");
+                let want = kept.solve(&fine, &finer, p, d).unwrap_err();
+                let e = got.as_ref().unwrap_err().to_string();
+                assert_eq!(e, format!("solve: {want}"));
+                continue;
+            };
+            let fine = kept.solve(&fine, &finer, p, d).unwrap().totals;
+            let bits = |e: &Estimate| [e.coarse, e.fine].map(f64::to_bits);
+            let cdi = |t: &volar_aero::totals::Totals| (t.loads.cd - t.cdv).to_bits();
+            assert_eq!(
+                bits(&got.cl),
+                [own.loads.cl, fine.loads.cl].map(f64::to_bits),
+                "{name} {k}"
+            );
+            assert_eq!(bits(&got.cdi), [cdi(own), cdi(&fine)], "{name} {k}");
+        }
+        assert!(setup.check_states(&[]).is_empty());
+    }
+    assert!(designs > 0 && bodies > 0);
+}

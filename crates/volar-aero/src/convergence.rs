@@ -232,16 +232,35 @@ impl Doubled {
         deldes: &[f64],
         totals: &crate::totals::Totals,
     ) -> Result<Convergence, ConvergenceError> {
-        let fine = self
-            .prepared
-            .solve(&self.file, &self.mesh, point, deldes)
-            .map_err(ConvergenceError::Solve)?
-            .totals;
+        let mut all = self.check_states(&[(point, deldes, totals)]);
+        all.pop().expect("one state")
+    }
+
+    /// [`Doubled::check`] of several states, each a point, its design
+    /// deflections and the totals at the file's own counts: the same bits,
+    /// but the velocities of all of them are summed in one pass over the
+    /// pairs of vortices (T3582), so that a second state costs a fraction
+    /// of the first.
+    ///
+    /// # Panics
+    /// As [`Doubled::check`].
+    pub fn check_states(
+        &self,
+        states: &[(&OperatingPoint, &[f64], &crate::totals::Totals)],
+    ) -> Vec<Result<Convergence, ConvergenceError>> {
+        let points: Vec<(&OperatingPoint, &[f64])> =
+            states.iter().map(|&(p, d, _)| (p, d)).collect();
+        let fine = self.prepared.solve_states(&self.file, &self.mesh, &points);
         let cdi = |t: &crate::totals::Totals| t.loads.cd - t.cdv;
-        Ok(Convergence {
-            cl: Estimate::new(totals.loads.cl, fine.loads.cl),
-            cdi: Estimate::new(cdi(totals), cdi(&fine)),
+        let both = fine.into_iter().zip(states);
+        both.map(|(fine, (_, _, totals))| {
+            let fine = fine.map_err(ConvergenceError::Solve)?.totals;
+            Ok(Convergence {
+                cl: Estimate::new(totals.loads.cl, fine.loads.cl),
+                cdi: Estimate::new(cdi(totals), cdi(&fine)),
+            })
         })
+        .collect()
     }
 }
 

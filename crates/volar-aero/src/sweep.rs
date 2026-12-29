@@ -1738,6 +1738,10 @@ pub const CHAIN_ALONE_MIN: usize = 1000;
 /// starts from a full one again, and before the progress is told.
 const CHAIN_ROWS: usize = 32;
 
+/// How many rows per thread are solved before their mesh errors come from one
+/// pass over the doubled mesh (T3582), and before the progress is told.
+const MESH_ERROR_ROWS: usize = 4;
+
 /// The CSV name of the column of a trimmed variable (T1553):
 /// `trim(alpha)`, `trim(pb2V)`, `trim(elevator)`.
 #[must_use]
@@ -2625,7 +2629,19 @@ fn trimmed_csv(
         }
         setups
     };
-    let solve_row = |shared: &Shared<'_>, setup: Option<&Setup>, i: usize| -> Trimmed {
+    // T3582: a solved row whose mesh errors are still to come, for all the
+    // rows of a setup at once: the place of their cells and the state.
+    struct Waits {
+        at: usize,
+        point: OperatingPoint,
+        deldes: Vec<f64>,
+        totals: crate::totals::Totals,
+    }
+    let solve_row = |shared: &Shared<'_>,
+                     setup: Option<&Setup>,
+                     i: usize,
+                     waits: &mut Option<Waits>|
+     -> Trimmed {
         let Shared {
             edited,
             mesh,
@@ -2759,18 +2775,18 @@ fn trimmed_csv(
                     }
                     None => {}
                 }
-                if let Some(doubled) = doubled {
-                    let checked = doubled.as_ref().map_err(Clone::clone).and_then(|d| {
-                        d.check(&t.point, &deldes, &t.solution.totals)
-                            .map_err(mesh_error)
-                    });
-                    match checked {
-                        Ok(e) => {
-                            let both = [e.cl.coarse_error(), e.cdi.coarse_error()];
-                            cells.extend(mesh_errors.iter().map(|&k| both[k].to_string()));
-                        }
-                        Err(e) => return (t.point, Err(e), refs, empty.clone()),
+                match doubled {
+                    Some(Ok(_)) => {
+                        *waits = Some(Waits {
+                            at: cells.len(),
+                            point: t.point.clone(),
+                            deldes: deldes.clone(),
+                            totals: t.solution.totals.clone(),
+                        });
+                        cells.extend(mesh_errors.iter().map(|_| String::new()));
                     }
+                    Some(Err(e)) => return (t.point, Err(e.clone()), refs, empty.clone()),
+                    None => {}
                 }
                 if !parts.is_empty() {
                     let wanted = parts.iter().map(|(_, p)| *p);
@@ -2847,8 +2863,51 @@ fn trimmed_csv(
             }
         }
     };
+    // Rows of one setup, side by side, then their mesh errors in one pass.
+    let solve_rows = |shared: &Shared<'_>, setup: Option<&Setup>, some: &[usize]| {
+        let solved: Vec<(Trimmed, Option<Waits>)> = some
+            .par_iter()
+            .map(|&i| {
+                let mut waits = None;
+                (solve_row(shared, setup, i, &mut waits), waits)
+            })
+            .collect();
+        let states: Vec<_> = (solved.iter())
+            .filter_map(|(_, w)| w.as_ref().map(|w| (&w.point, &w.deldes[..], &w.totals)))
+            .collect();
+        let checked = match setup {
+            Some((_, _, Some(Ok(d)))) => d.check_states(&states),
+            _ => Vec::new(),
+        };
+        let mut checked = checked.into_iter();
+        let each = solved.into_iter().map(|(mut row, waits)| {
+            let Some(w) = waits else { return row };
+            match checked.next().expect("one per state") {
+                Ok(e) if row.1.is_ok() => {
+                    let both = [e.cl.coarse_error(), e.cdi.coarse_error()];
+                    for (cell, &k) in row.3[w.at..].iter_mut().zip(&mesh_errors) {
+                        *cell = both[k].to_string();
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => row = (w.point, Err(mesh_error(e)), row.2, empty.clone()),
+            }
+            row
+        });
+        some.iter()
+            .copied()
+            .zip(each.collect::<Vec<_>>())
+            .collect::<Vec<_>>()
+    };
     let total = rows.len();
     let batch = rayon::current_num_threads().max(1);
+    // T3582: more rows at a time where they share the doubled mesh's pass.
+    let at_once = batch
+        * if mesh_errors.is_empty() {
+            1
+        } else {
+            MESH_ERROR_ROWS
+        };
     let mut solved: Vec<Option<Trimmed>> = (0..total).map(|_| None).collect();
     let mut n_done = 0;
     // T2831: for each Mach number and reference point, the geometries with
@@ -2897,11 +2956,8 @@ fn trimmed_csv(
                     let finer = doubled(last_doubled.take(), &s.edited, &c);
                     (*key, made.map_err(|e| e.to_string()), finer)
                 });
-                for some in here.chunks(batch) {
-                    let part = some
-                        .par_iter()
-                        .map(|&i| (i, solve_row(s, setup.as_ref(), i)));
-                    after(part.collect());
+                for some in here.chunks(at_once) {
+                    after(solve_rows(s, setup.as_ref(), some));
                 }
                 if let (Ok(mesh), Some((_, made, finer))) = (&s.mesh, setup) {
                     last = made.ok().map(|p| (mesh.as_ref(), p));
@@ -2955,15 +3011,25 @@ fn trimmed_csv(
             .zip(chunk)
             .flat_map(|(s, (_, m))| m.iter().map(move |&i| (s, i)))
             .collect();
-        for some in todo.chunks(batch) {
-            let part: Vec<Trimmed> = some
-                .par_iter()
-                .map(|&(s, i)| {
-                    let key = setup_key(&row_case(i).0);
-                    solve_row(s, s.setups.iter().find(|(k, ..)| *k == key), i)
-                })
+        for some in todo.chunks(at_once) {
+            // The rows of each setup together.
+            type Rows<'a, 'b> = (&'a Shared<'b>, Option<&'a Setup>, Vec<usize>);
+            let mut sets: Vec<Rows<'_, '_>> = Vec::new();
+            for &(s, i) in some {
+                let key = setup_key(&row_case(i).0);
+                let setup = s.setups.iter().find(|(k, ..)| *k == key);
+                let same = |x: &&mut Rows<'_, '_>| {
+                    std::ptr::eq(x.0, s) && x.1.map(|t| t.0) == setup.map(|t| t.0)
+                };
+                match sets.iter_mut().find(same) {
+                    Some(x) => x.2.push(i),
+                    None => sets.push((s, setup, vec![i])),
+                }
+            }
+            let parts: Vec<Vec<(usize, Trimmed)>> = (sets.par_iter())
+                .map(|(s, setup, rows)| solve_rows(s, *setup, rows))
                 .collect();
-            for (&(_, i), t) in some.iter().zip(part) {
+            for (i, t) in parts.into_iter().flatten() {
                 solved[i] = Some(t);
             }
             n_done += some.len();

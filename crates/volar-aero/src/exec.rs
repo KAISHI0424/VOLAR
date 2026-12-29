@@ -3675,11 +3675,7 @@ impl Prepared {
         Vec<crate::sfforc::VortexForce>,
         crate::gamsum::Circulation,
     ) {
-        let flow = Flow {
-            vinf: vinfab(point.alpha, point.beta).v,
-            wrot: point.wrot,
-        };
-        let circ = gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow);
+        let (flow, circ) = self.circulation_at(point, deldes);
         let vel = if fast {
             crate::velsum::velsum_fast(
                 self.unit_velocities(),
@@ -3700,12 +3696,88 @@ impl Prepared {
                 &flow,
             )
         };
-        let (r, near) = (point.xyz_ref, self.forces.near_field);
-        let mut forces = vortex_forces_with(mesh, &circ, &vel, &flow, r, near);
-        if self.forces.trailing_legs {
-            crate::sfforc::add_trailing_legs(mesh, &mut forces, &circ, &flow, r);
-        }
+        let forces = self.forces_from(mesh, point.xyz_ref, &flow, &circ, &vel);
         (flow, forces, circ)
+    }
+
+    /// The flow and GAMSUM's circulation at `point`.
+    fn circulation_at(
+        &self,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> (Flow, crate::gamsum::Circulation) {
+        let flow = Flow {
+            vinf: vinfab(point.alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        let circ = gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow);
+        (flow, circ)
+    }
+
+    /// The vortex forces about `r` of a state with the velocities `vel`.
+    fn forces_from(
+        &self,
+        mesh: &Mesh,
+        r: [f64; 3],
+        flow: &Flow,
+        circ: &crate::gamsum::Circulation,
+        vel: &crate::velsum::Velocities,
+    ) -> Vec<crate::sfforc::VortexForce> {
+        let near = self.forces.near_field;
+        let mut forces = vortex_forces_with(mesh, circ, vel, flow, r, near);
+        if self.forces.trailing_legs {
+            crate::sfforc::add_trailing_legs(mesh, &mut forces, circ, flow, r);
+        }
+        forces
+    }
+
+    /// [`Prepared::solve`] at each of `states` (a point and its design
+    /// deflections) of a setup without velocity matrices
+    /// ([`Prepared::for_one_state`]): each bit for bit as alone, but every
+    /// pair of vortices is computed once for all of them (T3582).
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    pub(crate) fn solve_states(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        states: &[(&OperatingPoint, &[f64])],
+    ) -> Vec<Result<Solution, SolveError>> {
+        use rayon::prelude::*;
+        let checked: Vec<Result<(), SolveError>> = states
+            .iter()
+            .map(|(point, deldes)| {
+                self.check_point(mesh, point, deldes)?;
+                check_references(references(&file.header))
+            })
+            .collect();
+        let good = states.iter().zip(&checked).filter(|(_, c)| c.is_ok());
+        let at: Vec<_> = good
+            .map(|((point, deldes), _)| (*point, self.circulation_at(point, deldes)))
+            .collect();
+        let sets: Vec<_> = at.iter().map(|(_, (flow, circ))| (circ, flow)).collect();
+        let options = (self.beta, &self.planes, &self.core);
+        let velocities = match &sets[..] {
+            [] => Vec::new(),
+            _ => {
+                crate::velsum::velsum_once_bound_states(mesh, options, &sets, self.body_v.as_ref())
+            }
+        };
+        let solved: Vec<_> = (at
+            .into_iter()
+            .zip(velocities)
+            .collect::<Vec<_>>()
+            .into_par_iter())
+        .map(|((point, (flow, circ)), vel)| {
+            let forces = self.forces_from(mesh, point.xyz_ref, &flow, &circ, &vel);
+            self.solve_from(file, mesh, point, (flow, forces, circ), None)
+        })
+        .collect();
+        let mut solved = solved.into_iter();
+        let each = checked.into_iter();
+        each.map(|c| c.and_then(|()| solved.next().expect("one per good state")))
+            .collect()
     }
 
     fn solve_with(
@@ -3718,13 +3790,29 @@ impl Prepared {
         polar: Option<(&StripPolarFn<'_>, Option<&StripPolarFn<'_>>)>,
     ) -> Result<Solution, SolveError> {
         self.check_point(mesh, point, deldes)?;
-        let header = &file.header;
-        let refs = references(header);
-        check_references(refs)?;
+        check_references(references(&file.header))?;
+        let at = self.forces_at(mesh, point, deldes, fast);
+        self.solve_from(file, mesh, point, at, polar)
+    }
+
+    /// The rest of [`Prepared::solve_with`], from [`Prepared::forces_at`]'s
+    /// flow, forces and circulation.
+    fn solve_from(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        (flow, forces, circ): (
+            Flow,
+            Vec<crate::sfforc::VortexForce>,
+            crate::gamsum::Circulation,
+        ),
+        polar: Option<(&StripPolarFn<'_>, Option<&StripPolarFn<'_>>)>,
+    ) -> Result<Solution, SolveError> {
+        let refs = references(&file.header);
         let r = point.xyz_ref;
         let alpha = point.alpha;
         let (beta, planes) = (self.beta, self.planes);
-        let (flow, forces, circ) = self.forces_at(mesh, point, deldes, fast);
         let hinges = hinge_moments(mesh, &forces, refs);
         let dcp: Vec<f64> = forces.iter().map(|f| f.dcp).collect();
         let mut strips = strip_forces(mesh, &forces, r);

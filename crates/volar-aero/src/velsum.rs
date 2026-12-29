@@ -399,6 +399,21 @@ pub fn velsum_once_states(
     of_states(mesh.vortices.len(), &mut all, states, bodies)
 }
 
+/// [`velsum_once_states`] at the bound legs only, as [`velsum_bound`].
+///
+/// # Panics
+/// As [`velsum`].
+pub(crate) fn velsum_once_bound_states(
+    mesh: &Mesh,
+    options: (f64, &ImagePlanes, &CoreSize),
+    states: &[(&Circulation, &Flow)],
+    bodies: Option<&BodyVelocities>,
+) -> Vec<Velocities> {
+    let gs: Vec<&[f64]> = states.iter().flat_map(|(c, _)| circulations(c)).collect();
+    let mut all = at_bound(sums_once(mesh, options, &gs, true));
+    of_states(mesh.vortices.len(), &mut all, states, bodies)
+}
+
 /// [`of_state`] of each of `states` in turn, from the velocities of all
 /// their [`circulations`].
 fn of_states(
@@ -425,8 +440,8 @@ pub(crate) fn velsum_once_bound(
     bodies: Option<&BodyVelocities>,
     flow: &Flow,
 ) -> Velocities {
-    let all = at_bound(sums_once(mesh, options, &circulations(circ), true));
-    of_state(mesh.vortices.len(), all, circ, bodies, flow)
+    let mut all = velsum_once_bound_states(mesh, options, &[(circ, flow)], bodies);
+    all.pop().expect("one state")
 }
 
 /// The velocities each circulation of `gs` induces at the control points, or
