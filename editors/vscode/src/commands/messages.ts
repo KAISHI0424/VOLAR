@@ -201,8 +201,13 @@ function stlFacts(facts: unknown): string {
     overlaps?: readonly (readonly [string, string])[];
     thinnest?: { name: string; section: number; thickness: number } | null;
   };
-  const flat = skipped.filter((s) => s.reason.endsWith("section has no thickness")).map((s) => s.name);
-  const other = skipped.filter((s) => !flat.includes(s.name)).map((s) => `${s.name} (${s.reason})`);
+  const isFlat = (s: { reason: string }) => /\bha(s|ve) no thickness\b/.test(s.reason);
+  // T3333: with the lines of the flat sections where the surface's others have a thickness.
+  const flat = skipped.filter(isFlat).map((s) => {
+    const some = /^sections? at (lines? [^:]*?) ha(?:s|ve) no thickness, unlike /.exec(s.reason);
+    return some === null ? s.name : `${s.name} (only the section${/^lines/.test(some[1]) ? "s" : ""} at ${some[1]})`;
+  });
+  const other = skipped.filter((s) => !isFlat(s)).map((s) => `${s.name} (${s.reason})`);
   const pairs = overlaps.map(([a, b]) => `${a} with ${b}`);
   return [
     flat.length > 0 ? ` Left out, with no thickness: ${someOf(flat, 4)} (see the setting volar.stlFlatThickness).` : "",

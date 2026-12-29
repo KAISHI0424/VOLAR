@@ -57,7 +57,7 @@ ellip2.avl: surface 3 "Rear WING" skipped: section at line 111: section has no t
 ellipg.avl: surface 1 "WING" skipped: section at line 29: section has no thickness
 gap.avl: surface 1 "WING" skipped: section at line 25: section has no thickness
 greff.avl: surface 1 "WING" skipped: section at line 22: section has no thickness
-h.avl: surface 1 "Wing" skipped: section at line 44: section has no thickness
+h.avl: surface 1 "Wing" skipped: section at line 44 has no thickness, unlike the surface's other section (is an AFILE or NACA line missing?)
 h0.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
 h03.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
 h05.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
@@ -75,7 +75,7 @@ hers-zimg05.avl: surface 2 "Wing Image" skipped: section at line 57: section has
 hers-zsym05.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
 hers.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
 hershey.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
-longwing.avl: surface 1 "Wing" skipped: section at line 44: section has no thickness
+longwing.avl: surface 1 "Wing" skipped: section at line 44 has no thickness, unlike the surface's other section (is an AFILE or NACA line missing?)
 ow.avl: surface 3 "WING": 13856 triangles
 ow.avl: surface 1 "HSTAB" skipped: section at line 25: section has no thickness
 ow.avl: surface 2 "VSTAB" skipped: section at line 39: section has no thickness

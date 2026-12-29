@@ -238,6 +238,70 @@ fn roots_stay_on_the_mirror_plane() {
     assert_eq!((lo[2], hi[2]), (0.0, 2.0));
 }
 
+/// T3333: a surface with a thickness on some sections only names the lines of
+/// the others; with none anywhere, or another fault, the words are as before.
+#[test]
+fn some_flat_sections_are_named() {
+    let dir = Path::new(".");
+    let reason = |airfoils: &[&str]| {
+        let mut text = String::from(
+            "Test\n0.0\n0 0 0.0\n10.0 2.0 5.0\n0.0 0.0 0.0\nSURFACE\nWing\n8 1.0 10 1.0\n",
+        );
+        let mut lines = Vec::new();
+        for (k, airfoil) in airfoils.iter().enumerate() {
+            // A section's line is that of its numbers.
+            lines.push(text.lines().count() + 2);
+            text.push_str(&format!("SECTION\n0 {k} 0 2 0\n{airfoil}"));
+        }
+        let file = parse_avl_in(&text, dir).unwrap();
+        let c = case_solids(&file, dir, false, 16).unwrap();
+        let sections: Vec<_> = file.surfaces[0].sections.iter().map(|s| s.line).collect();
+        assert_eq!(sections, lines);
+        assert_eq!(c.solids.is_empty(), c.skipped.len() == 1, "{text}");
+        // Given a thickness, the whole surface is there.
+        let given = c
+            .with_flat_thickness(&file, dir, false, &flat(0.1))
+            .unwrap();
+        let why = c.skipped.first().map(|s| s.reason.clone());
+        (why.unwrap_or_default(), lines, given.skipped.len())
+    };
+    let (thick, camber) = ("NACA\n2412\n", "NACA\n2400\n");
+    let missing = "(is an AFILE or NACA line missing?)";
+    assert_eq!(reason(&[thick, thick]).0, "");
+    let (why, l, left) = reason(&[thick, ""]);
+    assert_eq!(
+        why,
+        format!(
+            "section at line {} has no thickness, unlike the surface's other section {missing}",
+            l[1]
+        )
+    );
+    assert_eq!(left, 0);
+    let (why, l, left) = reason(&["", thick, camber]);
+    assert_eq!(
+        why,
+        format!(
+            "sections at lines {} and {} have no thickness, unlike the surface's other section {missing}",
+            l[0], l[2]
+        )
+    );
+    assert_eq!(left, 0);
+    let (why, l, _) = reason(&["", thick, "", thick, camber]);
+    assert_eq!(
+        why,
+        format!(
+            "sections at lines {}, {} and {} have no thickness, unlike the surface's other sections {missing}",
+            l[0], l[2], l[4]
+        )
+    );
+    let (why, l, left) = reason(&["", camber, ""]);
+    assert_eq!(
+        why,
+        format!("section at line {}: section has no thickness", l[0])
+    );
+    assert_eq!(left, 0);
+}
+
 #[test]
 fn refusals() {
     let text = "Test\n0.0\n0 0 0.0\n10.0 2.0 5.0\n0.0 0.0 0.0\n\
