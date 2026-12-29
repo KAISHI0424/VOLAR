@@ -803,7 +803,8 @@ impl StallTable {
     /// Where a stall upside down starts, `None` without one: with the message
     /// when no state between two of the sweep's solves, and then the first
     /// stalled state's angle and strip.
-    fn starts_down(&self) -> Option<(StallOnset, Option<&str>)> {
+    #[must_use]
+    pub fn starts_down(&self) -> Option<(StallOnset, Option<&str>)> {
         let message = match &self.onset_down {
             Ok(onset) => return onset.map(|o| (o, None)),
             Err(message) => message,
@@ -889,7 +890,7 @@ impl StallTable {
     /// The table: a row per angle of `alphas` (degrees, as swept) with the
     /// airplane's lift coefficient `CL` from the decambered strips, the
     /// lattice's own, the strips' profile drag `CDvis` and pitching moment `Cm`, how many strips are
-    /// stalled, whether the state continues the branch of the one before (`yes`, or `no` for the nearest solution
+    /// stalled (and [`Self::stalled_down`] in a column after it where any strip of the table is), whether the state continues the branch of the one before (`yes`, or `no` for the nearest solution
     /// found), and the message of a state that did not solve, whose other
     /// cells are empty but for the lattice's lift. [`trim_column`] with
     /// [`Self::trimmed`], the columns of [`Self::roll`] and then [`AUTOROTATION`] come before the message; a
@@ -908,6 +909,12 @@ impl StallTable {
             .chain(names);
         let more: String = names.map(|n| format!("{n},")).collect();
         let (start, message) = HEADER.split_at(HEADER.len() - "message".len());
+        // T3557: how many are stalled upside down, where any is.
+        let down = self.starts_down().is_some();
+        let start = match start.split_once("on_branch") {
+            Some((before, _)) if down => format!("{before}stalled_down,on_branch,"),
+            _ => start.to_string(),
+        };
         let mut out = format!("{start}{more}{message}\n");
         for (k, (p, alpha)) in self.sweep.points.iter().zip(alphas).enumerate() {
             let cell = |x: Option<f64>| x.map_or(String::new(), |x| x.to_string());
@@ -938,15 +945,21 @@ impl StallTable {
             let _ = match (&p.solution, solved, self.stalled(k)) {
                 (Ok(_), Some(((cl, cd), cm)), Some(stalled)) => {
                     let on = if p.on_branch { "yes" } else { "no" };
+                    let below = self.stalled_down(k).filter(|_| down);
+                    let below = below.map_or(String::new(), |s| format!("{},", s.len()));
                     writeln!(
                         out,
-                        "{alpha},{cl},{lattice},{cd},{cm},{},{on},{trim}{more}",
+                        "{alpha},{cl},{lattice},{cd},{cm},{},{below}{on},{trim}{more}",
                         stalled.len()
                     )
                 }
                 (Err(e), ..) => {
                     let message = e.to_string().replace('"', "\"\"");
-                    writeln!(out, "{alpha},,{lattice},,,,,{trim}{more}\"{message}\"")
+                    let below = if down { "," } else { "" };
+                    writeln!(
+                        out,
+                        "{alpha},,{lattice},,,,{below},{trim}{more}\"{message}\""
+                    )
                 }
                 _ => unreachable!("a solved state has a lift"),
             };

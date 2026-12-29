@@ -121,7 +121,8 @@ export function rollAxis(curve, name) {
  * stall where the lift climbs past that again, `onset`, where stall starts
  * `{alpha, at}` (`at` its strip in words), and T3430: `rollsFrom`, the angle
  * from which a dropped wing keeps rolling, each null without one. T3551:
- * `least`, the least lift `{alpha, CL}` of a wing that stalls upside down, and
+ * `least`, the least lift `{alpha, CL}` of a wing that stalls upside down,
+ * T3557: `onsetDown` where that stall starts, as `onset`, and
  * `rollsDown`, the angle from which on down it keeps rolling, or null. T3451:
  * `held` is the curve of `trimmed`, the same angles' `volar stall --cm-zero`,
  * with `control`, the one that holds the moment, and each state's `trim`,
@@ -173,6 +174,7 @@ export function stallCurve(result, trimmed = null) {
             lattice: number(p.CL_lattice),
             CDvis: number(p.CDvis),
             stalled: Array.isArray(p.stalled) ? p.stalled.length : 0,
+            stalledDown: Array.isArray(p.stalled_down) ? p.stalled_down.length : 0,
             madeUp: Array.isArray(p.made_up) ? p.made_up.length : 0,
             onBranch: p.on_branch !== false,
             message: typeof p.message === "string" ? p.message : "",
@@ -185,8 +187,16 @@ export function stallCurve(result, trimmed = null) {
   if (!points.some((p) => p.CL !== null)) {
     return null;
   }
-  const { onset } = result;
-  const strip = onset?.at;
+  const onset = (at) =>
+    number(at?.alpha) === null
+      ? null
+      : {
+          alpha: at.alpha,
+          at:
+            at.at === null || typeof at.at !== "object"
+              ? ""
+              : `strip ${at.at.strip} (${at.at.surface}, y ${short(at.at.y, 4)})`,
+        };
   const [given, best] = [top(result.CLmax), top(result.refined)];
   const fine = between(result.refined);
   const ofFirst = result.refined?.of === "first_peak";
@@ -196,16 +206,8 @@ export function stallCurve(result, trimmed = null) {
     first: ofFirst ? best : top(result.first_peak),
     given,
     fine,
-    onset:
-      number(onset?.alpha) === null
-        ? null
-        : {
-            alpha: onset.alpha,
-            at:
-              strip === null || typeof strip !== "object"
-                ? ""
-                : `strip ${strip.strip} (${strip.surface}, y ${short(strip.y, 4)})`,
-          },
+    onset: onset(result.onset),
+    onsetDown: onset(result.onset_down),
     rollsFrom: number(result.autorotation_from),
     least: top(result.CLmin),
     rollsDown: number(result.autorotation_down_from),
@@ -238,6 +240,9 @@ export const firstText = (peak) => `first peak ${short(peak.CL, 4)} at ${short(p
 export const heldText = (peak) => `held: ${peakText(peak)}`;
 /** T3481: the largest lift that it can hold with the control between its stops. */
 export const stopsText = (peak) => `within the stops: ${peakText(peak)}`;
+/** T3557: where strips start to stall upside down. */
+export const downText = (onset) =>
+  `stall upside down starts at ${short(onset.alpha, 4)} deg${onset.at === "" ? "" : `, ${onset.at}`}`;
 /** T3551: the least lift of a wing that stalls upside down, and the angle from which on down it rolls. */
 export const leastText = (least) => `least CL ${short(least.CL, 4)} at ${short(least.alpha, 4)} deg`;
 export const rollsDownText = (alpha) => `keeps rolling from ${short(alpha, 4)} deg down`;
@@ -248,6 +253,7 @@ export const SHORT = {
   held: (peak) => `held: ${SHORT.peak(peak)}`,
   stops: (peak) => `stops: ${SHORT.peak(peak)}`,
   onset: (onset) => `stall at ${short(onset.alpha, 4)} deg`,
+  down: (onset) => `upside down at ${short(onset.alpha, 4)} deg`,
   rolls: (alpha) => `rolls from ${short(alpha, 4)} deg`,
   rollsDown: (alpha) => `rolls from ${short(alpha, 4)} deg down`,
 };
@@ -528,7 +534,9 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const fines = [curve.fine, held?.fine ?? null, between]
     .map((fine) => summit(fine ?? null))
     .filter((at) => at !== null);
-  const start = onset !== null && onset.alpha >= x.min && onset.alpha <= x.max ? across(onset.alpha) : null;
+  const startOf = (at) => (at !== null && at.alpha >= x.min && at.alpha <= x.max ? across(at.alpha) : null);
+  const below1 = curve.onsetDown ?? null;
+  const [start, sinks] = [startOf(onset), startOf(below1)];
   const text = (cls, tx, ty, s) => `<text class="${cls}" x="${px(tx)}" y="${px(ty)}">${escape(s)}</text>`;
   const key = heads.flatMap((row, k) =>
     row.flatMap(({ cls, words, at }) => [
@@ -561,7 +569,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       [[]],
     );
   const curves = [...pieces("CL"), ...pieces("lattice"), ...pieces("CL", held?.points ?? [])];
-  const uprights = [start, on, off]
+  const uprights = [start, sinks, on, off]
     .filter((at) => at !== null)
     .map((at) => [
       [at, box.top],
@@ -605,6 +613,13 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   if (start !== null) {
     labels.push(beside("onset-text", [onsetText(stalls), SHORT.onset(onset)], start, box.bottom - 8, late));
   }
+  if (sinks !== null) {
+    // T3557: on its line's side with more room, below the curve, and above the words of the other stall.
+    const end = sinks > (box.left + box.right) / 2;
+    const { alpha } = below1;
+    const texts = [downText(below1), downText({ alpha, at: "" }), SHORT.down(below1)];
+    labels.push(beside("onset-text", texts, sinks, box.bottom - (start === null ? 8 : 40), end));
+  }
   if (on !== null) {
     // Above that of the stall's start, and right of its line where it fits.
     const texts = [rollsText(rolls), SHORT.rolls(rolls)];
@@ -636,7 +651,9 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     ...key,
     ...ruled(box, y, up, { xName: lower === null ? "alpha (deg)" : "", yName: "CL" }),
     ...driven(box),
-    ...(start === null ? [] : [`<path class="onset" d="M ${px(start)} ${box.top} V ${px(box.bottom)}"/>`]),
+    ...[start, sinks]
+      .filter((at) => at !== null)
+      .map((at) => `<path class="onset" d="M ${px(at)} ${box.top} V ${px(box.bottom)}"/>`),
     ...goesOn(box),
     clip("limits", box),
     `<g clip-path="url(#limits)"><path class="lattice" d="${line(lift("lattice"), up)}"/>${held === null ? "" : drawn("held", lift("CL"), up, held.points, madeUp)}${drawn("stall", lift("CL"), up, curve.points, madeUp)}</g>`,
@@ -695,7 +712,10 @@ export function stallLines(p, roll = null) {
       : [...new Set(["Clp", roll])].flatMap((name) => of(name, p.roll[name] ?? null))),
     ...((p.trim?.deg ?? null) === null ? [] : [`${p.trim.control} ${short(p.trim.deg)} deg holds Cm at 0`]),
     ...spinLines(p, roll),
-    p.stalled === 0 ? "no strip stalled" : `${p.stalled} strip${p.stalled === 1 ? "" : "s"} stalled`,
+    ...(p.stalled > 0 || !p.stalledDown
+      ? [p.stalled === 0 ? "no strip stalled" : `${p.stalled} strip${p.stalled === 1 ? "" : "s"} stalled`]
+      : []),
+    ...(p.stalledDown ? [`${p.stalledDown} strip${p.stalledDown === 1 ? "" : "s"} stalled upside down`] : []),
     ...(p.madeUp === 0 ? [] : [`${p.madeUp} strip${p.madeUp === 1 ? "" : "s"} past the polar's end, made up`]),
     ...(p.onBranch ? [] : ["does not continue the state before it"]),
   ];

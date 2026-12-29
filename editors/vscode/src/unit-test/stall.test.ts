@@ -726,7 +726,9 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
       CL: minus(p.CL),
       CL_lattice: minus(p.CL_lattice),
       stalled: [],
+      stalled_down: p.stalled,
     })),
+    onset_down: { ...r.onset, alpha: -(r.onset?.alpha ?? 0) },
     CLmax: { CL: 0, alpha: 0 },
     onset: null,
     autorotation_from: null,
@@ -752,9 +754,24 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   near(mark[0], across(-20), 0.01, "the line");
   assert.strictEqual(rest.length, 1);
   assert.strictEqual(words(drawn.svg)?.[2], "keeps rolling from -20 deg down");
+  // T3557: where it starts, and how many strips are in it.
+  const sinks = [...drawn.svg.matchAll(/<path class="onset" d="M ([\d.]+) /g)].map((m) => Number(m[1]));
+  assert.strictEqual(sinks.length, 1);
+  near(sinks[0], across(-(r.onset?.alpha ?? 0)), 0.01, "where it starts");
+  const inverted = (text: string) => /<text class="onset-text"[^>]*>([^<]*)</.exec(text)?.[1];
+  // The strip where there is room for it: not in the lower half of a plot this small.
+  assert.strictEqual(inverted(drawn.svg), s.downText({ ...down.onsetDown, at: "" }));
+  assert.match(s.downText(down.onsetDown), /^stall upside down starts at -\d+\.\d+ deg, strip \d+ \(Wing, y /);
+  const n = r.points.at(-1)?.stalled.length ?? 0;
+  const hover = s.stallLines(down.points.at(-1), right) as string[];
+  assert.ok(n > 1 && hover.includes(`${n} strips stalled upside down`) && !hover.includes("no strip stalled"));
+  assert.ok((s.stallLines(down.points[0], right) as string[]).includes("no strip stalled"));
+  assert.strictEqual(curve.onsetDown, null);
   // The lift alone has no such line, and another curve nothing of either.
   const alone = s.stallSvg(down, SIZE, s.stallAxes(down)).svg as string;
   assert.ok(alone.includes("least-text") && !alone.includes("rolls-"));
+  const wide = s.stallSvg(down, { ...SIZE, width: 1200 }, s.stallAxes(down)).svg as string;
+  assert.strictEqual(inverted(wide), s.downText(down.onsetDown));
   assert.ok(!svg.includes("least-text") && [curve.least, curve.rollsDown].every((v) => v === null));
   const said = (k: number, name: string | null) => s.stallLines(curve.points[k], name) as string[];
   assert.ok(said(7, right).includes("p'b/2V right 0.42703") && said(7, right).includes("driven from a p'b/2V of 0.04"));

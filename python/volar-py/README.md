@@ -105,7 +105,9 @@ rate p'b/2V that a dropped wing settles at past stall, `p'b/2V_right` and
 and `from_left`, NaN where every roll dies out, and `autorotation_from`, the
 least angle from which on every angle given has such a rate (or None). For a
 wing that stalls upside down, `CLmin` is the least lift and
-`autorotation_down_from` the largest angle from which on down it rolls.
+`autorotation_down_from` the largest angle from which on down it rolls;
+`stalled_down` and `onset_down` are `stalled` and `onset` for strips past their
+polar's least lift, on a tail with a download too.
 `autorotation="all"` also lists the faster rates that a harder push takes the
 wing to, `faster_right` and `faster_left`, per angle as pairs of the rate to
 push past and the one it then settles at.

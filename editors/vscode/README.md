@@ -582,7 +582,9 @@ longer.
 
 Angles that go down past a stall upside down (`0:-28:15`, with polars that stall
 at negative angles too) give the least lift a ring and a label as well, and the
-angle from which on down the wing keeps rolling a dotted line of its own.
+angle from which on down the wing keeps rolling a dotted line of its own. Another
+line marks where the first strip stalls so; on a tail that carries a download that
+can come before the wing.
 
 **Frequency response:** **VOLAR: Show Frequency Response** (also in a run case's
 menu) draws how the trimmed case answers a sine of a control or of a gust, as

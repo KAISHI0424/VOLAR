@@ -1088,6 +1088,7 @@ class _MadeUpStrips(TypedDict, total=False):
 
 class _MadeUpCount(TypedDict, total=False):
     made_up: _Floats
+    stalled_down: _Floats
 
 # With refine=True: the largest lift in steps of 0.05 degrees; `trim` with
 # cm_zero.
@@ -1115,6 +1116,7 @@ class _Stall(_KarmanKeys, _MadeUpStrips, _Refined):
     decambering: _Floats
     alpha_eff: _Floats
     stalled: npt.NDArray[np.bool_]
+    stalled_down: npt.NDArray[np.bool_]
     alpha_stall: _Floats
     message: list[Optional[str]]
     warning: list[Optional[str]]
@@ -1123,6 +1125,7 @@ class _Stall(_KarmanKeys, _MadeUpStrips, _Refined):
     CLmin: Optional[_ClMax]
     CLmax_at_end: Optional[Literal["least", "largest", "only"]]
     onset: Optional[_StallOnset]
+    onset_down: Optional[_StallOnset]
 
 # `volar.stall_polar`'s columns, one entry per angle.
 class _StallPolar(_MadeUpCount, _Refined):

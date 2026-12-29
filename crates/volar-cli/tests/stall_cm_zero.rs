@@ -1034,9 +1034,22 @@ fn where_a_stall_upside_down_starts() {
             "a stall upside down starts at alpha {alpha:.4} deg, on "
         )));
         assert_eq!(v["onset"], Value::Null);
+        // T3557: the CSV counts them.
+        let csv = |alphas: &str| {
+            let alphas = format!("--alpha={alphas}");
+            let base = ["stall", "test.avl", "-q", "--polars", "deep.polars"];
+            volar(&dir, &[&base[..], &[&*alphas], held].concat()).1
+        };
+        let rows = csv(range);
+        let start = "alpha,CL,CL_lattice,CDvis,Cm,stalled,stalled_down,on_branch,";
+        assert!(rows.starts_with(start), "{rows}");
+        let column = rows.lines().skip(1).map(|r| r.split(',').nth(6).unwrap());
+        let column: Vec<usize> = column.map(|c| c.parse().unwrap()).collect();
+        assert!(csv("-16,-18").starts_with("alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,"));
         let count = |p: &Value| p["stalled_down"].as_array().unwrap().len();
         let counts: Vec<usize> = v["points"].as_array().unwrap().iter().map(count).collect();
         let first = (-16.0 - about).ceil() as usize;
+        assert_eq!(column, counts);
         assert!(counts[..first].iter().all(|n| *n == 0), "{counts:?}");
         assert!(counts[first..].iter().all(|n| *n > 0), "{counts:?}");
 

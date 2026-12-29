@@ -909,7 +909,9 @@ impl Prepared {
     /// and `onset` one of where stall
     /// starts: `alpha`, `below` (the largest angle found with no strip
     /// stalled), `strip` (from 1) and `message`; None when no state is
-    /// solved or stalled. Strips outside a polar table's Reynolds or Mach
+    /// solved or stalled. `stalled_down` and `onset_down` are those of the
+    /// strips stalled upside down, past their polar's least lift, on a wing in
+    /// inverted flight or a tail with a download. Strips outside a polar table's Reynolds or Mach
     /// numbers give a UserWarning; with the run case's velocity 0 each table is
     /// read at its lowest Reynolds number. `karman_tsien=True` takes polars measured
     /// at Mach 0 to the setup's Mach number by the Karman-Tsien rule; the
@@ -1896,6 +1898,17 @@ fn stall_dict<'py>(
         "stalled",
         past.map_err(|e| PyValueError::new_err(e.to_string()))?,
     )?;
+    // T3557: those stalled upside down.
+    let below = |k| {
+        let strips = table.stalled_down(k).unwrap_or_default();
+        (1..=n).map(|j| strips.contains(&j)).collect()
+    };
+    let below: Vec<Vec<bool>> = (0..points.len()).map(below).collect();
+    let below = PyArray2::from_vec2(py, &below);
+    d.set_item(
+        "stalled_down",
+        below.map_err(|e| PyValueError::new_err(e.to_string()))?,
+    )?;
     // T3471: the strips on a made-up part of their polar.
     if table.own_ends.is_some() {
         let made = |k| {
@@ -1945,15 +1958,21 @@ fn stall_dict<'py>(
         (Err(e), Some((alpha, strip))) => Some((alpha, None, strip, Some(e))),
         _ => None,
     };
-    let onset = onset.map(|(alpha, below, strip, message)| {
-        let d = PyDict::new(py);
-        d.set_item("alpha", alpha)?;
-        d.set_item("below", below)?;
-        d.set_item("strip", strip + 1)?;
-        d.set_item("message", message)?;
-        PyResult::Ok(d)
-    });
-    d.set_item("onset", onset.transpose()?)?;
+    let onset = onset.map(|(alpha, below, strip, message)| (alpha, below, strip, message.cloned()));
+    let down = table
+        .starts_down()
+        .map(|(o, message)| (o.alpha, o.below, o.strip, message.map(str::to_string)));
+    for (key, onset) in [("onset", onset), ("onset_down", down)] {
+        let onset = onset.map(|(alpha, below, strip, message)| {
+            let d = PyDict::new(py);
+            d.set_item("alpha", alpha)?;
+            d.set_item("below", below)?;
+            d.set_item("strip", strip + 1)?;
+            d.set_item("message", message)?;
+            PyResult::Ok(d)
+        });
+        d.set_item(key, onset.transpose()?)?;
+    }
     d.set_item("CLmax_at_end", table.clmax_at_end())?;
     Ok(d)
 }
@@ -3439,7 +3458,8 @@ fn strip_polars<'py>(
 /// section polars, on `Sref`), `CL_lattice` (the lattice's own, a solve's
 /// `CLff`), `CDvis` (the strips' profile
 /// drag, from their polars), `Cm` (the pitching moment about the run case's
-/// reference point, from the strips' lift, drag and polars' cm) and `stalled` (how many strips are past their polar's largest lift) are float64; `on_branch` is False for
+/// reference point, from the strips' lift, drag and polars' cm) and `stalled` (how many strips are past their polar's largest lift, and in `stalled_down`
+/// how many past its least, where a strip is) are float64; `on_branch` is False for
 /// the nearest solution found, off the branch of the row before. An angle
 /// without a solution has NaN and False, and its reason in the list
 /// `message` (None otherwise).
@@ -3720,6 +3740,12 @@ fn stall_polar<'py>(
         ("stalled", stalled),
     ] {
         d.set_item(name, PyArray1::from_vec(py, values))?;
+    }
+    // T3557: where a strip is stalled upside down.
+    if table.starts_down().is_some() {
+        let strips = |k| table.stalled_down(k).map_or(f64::NAN, |s| s.len() as f64);
+        let strips = (0..points.len()).map(strips).collect();
+        d.set_item("stalled_down", PyArray1::from_vec(py, strips))?;
     }
     let on = points.iter().map(|p| p.solution.is_ok() && p.on_branch);
     d.set_item("on_branch", PyArray1::from_iter(py, on))?;

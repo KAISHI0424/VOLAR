@@ -305,7 +305,7 @@ function draw() {
     peak: texts(".peak-text").join(""),
     held: texts(".held-text").join(""),
     first: texts(".first-text").join("; "),
-    onset: texts(".onset-text").join(""),
+    onset: texts(".onset-text").join("; "),
     least: texts(".least-text").join(""),
     rolling: texts(".rolls-text").join("; "),
     title: heading.textContent,

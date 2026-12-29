@@ -7638,6 +7638,24 @@ def test_a_wing_that_stalls_upside_down(tmp_path, monkeypatch):
             assert got["CLmin"]["alpha"] == math.radians(least)
             assert printed["CLmin"] == {"CL": got["CLmin"]["CL"], "alpha": least}
             assert got["CLmin"]["CL"] == min(got["CL"]) < -1.05
+        # T3557: the strips stalled so and where that starts, and their count in the table.
+        strips = [p["stalled_down"] for p in printed["points"]]
+        assert [[j + 1 for j, on in enumerate(row) if on] for row in got["stalled_down"]] == strips
+        said, start = printed["onset_down"], got["onset_down"]
+        assert start["alpha"] == pytest.approx(math.radians(said["alpha"]), rel=1e-15)
+        assert (start["below"] is None) is (said["below"] is None) is (given[0] == "-")
+        assert (start["strip"], start["message"]) == (said["at"]["strip"], None)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            table = volar.stall_polar("wing.avl", [float(a) for a in given.split(",")])
+            calm = volar.stall_polar("wing.avl", [0.0, -4.0])
+            above = setup.stall([0.0, 0.1], polars="wing.polars")
+        assert list(table["stalled_down"]) == [len(row) for row in strips] and max(table["stalled_down"]) > 0
+        assert "stalled_down" not in calm
+        assert above["onset_down"] is None and not above["stalled_down"].any()
+        rows, _, _ = stall_csv("wing.avl", f"--alpha={given}")
+        assert list(rows[0]) == list(table)
+        assert [float(r["stalled_down"]) for r in rows] == list(table["stalled_down"])
 
 
 def test_autorotation_past_stall(tmp_path, monkeypatch):
