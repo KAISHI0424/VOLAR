@@ -659,6 +659,14 @@ pub fn modes_value(
     Ok(v)
 }
 
+/// The key `zero` of a run case without density or gravity
+/// ([`CaseSystem::zero`]), in `v`; none where it has both (T3568).
+pub fn add_zero_json(v: &mut Value, zero: &[&str]) {
+    if !zero.is_empty() {
+        v["zero"] = zero.into();
+    }
+}
+
 /// One case of `volar modes --json`'s `cases` from its trimmed system
 /// (`case`, `state`, `eigenvalues` and `modes`; the binary adds the keys
 /// of its polar options), for the reference span `bref` and the mass
@@ -713,6 +721,7 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
         "eigenvalues": eig,
         "modes": modes,
     });
+    add_zero_json(&mut out, &cs.zero());
     if o.cg_margin {
         out["cg_margin"] = cg_margin_json(cs, cg_margin(cs)?);
     }

@@ -15,6 +15,17 @@
       "type": "integer",
       "minimum": 1
     },
+    "zero": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "enum": [
+          "density",
+          "gravity"
+        ]
+      },
+      "description": "Only for a run case whose density or gravity is zero, as it is without its line in the run file (T3568): which of them. Its motion is not that of flight."
+    },
     "no_apparent_mass": {
       "const": true,
       "description": "No mass file was read, so the system leaves out the air's apparent mass, as AVL's does (T3138); not with --approximate."

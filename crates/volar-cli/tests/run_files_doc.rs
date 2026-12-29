@@ -266,11 +266,32 @@ fn a_run_case_without_density_or_gravity() {
                 args[0]
             );
             assert_eq!((code, err), (Some(0), note), "{args:?}");
+            // T3568: which of them, in the JSON.
+            let (_, json, _) = volar(&d, &[args, &["--json", "-q"]].concat());
+            let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+            let zero = v.get("zero").unwrap_or(&v["cases"][0]["zero"]);
+            let mut want: Vec<&str> = Vec::new();
+            want.extend(what.contains("density").then_some("density"));
+            want.extend(what.contains("gravity").then_some("gravity"));
+            assert_eq!(*zero, serde_json::json!(want), "{args:?}");
             let quiet = volar(&d, &[args, &["-q"]].concat());
             assert_eq!(quiet, (Some(0), out, String::new()), "{args:?}");
         }
     }
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// T3568: the extension's two copies of the note have the program's words.
+#[test]
+fn the_extensions_note_has_the_same_words() {
+    let extension = volar_testdata::workspace_root().join("editors/vscode");
+    for file in ["src/panels/results-tables.ts", "media/numbers.js"] {
+        let text = std::fs::read_to_string(extension.join(file)).unwrap();
+        let words = "zero, so this is not how the airplane flies; see ${RUN_PAGE}`";
+        assert_eq!(text.matches(words).count(), 1, "{file}");
+        let page = format!("const RUN_PAGE = \"{ADDRESS}\";");
+        assert_eq!(text.matches(&page).count(), 1, "{file}");
+    }
 }
 
 /// T3564: a variable without a constraint, by its name in the run file and

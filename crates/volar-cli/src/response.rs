@@ -228,6 +228,7 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
+    let zero;
     let (system, vee, (clamped, re_range), (critical, cdw)) = match outcomes.into_iter().next() {
         Some((_, Outcome::System(cs))) => {
             // T1391: with --karman-tsien, the strips past Korn's critical
@@ -250,6 +251,7 @@ pub fn run(
                 eprintln!("{command}: run case {case} of {}: {note}", loaded.run_name);
             }
             let vee = cs.parval[ip::VEE];
+            zero = cs.zero();
             (
                 cs.system,
                 vee,
@@ -417,6 +419,7 @@ pub fn run(
             v["designs"] = loaded.designs_json();
         }
         volar_cli::force_options::add_json(&mut v, forces);
+        volar_cli::modes_json::add_zero_json(&mut v, &zero);
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }

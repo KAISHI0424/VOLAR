@@ -311,6 +311,7 @@ pub fn run(
             v["designs"] = loaded.designs_json();
         }
         volar_cli::force_options::add_json(&mut v, forces);
+        volar_cli::modes_json::add_zero_json(&mut v, &cs.zero());
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }

@@ -30,7 +30,7 @@ use volar_io::case::{RunFile, companion_path};
 
 use crate::check::{error_text, solve_lines, warning_lines};
 use crate::solve::{left_out_notes, number, run_file};
-use volar_cli::modes_json::{Hq, no_run_cases, no_run_file, order, rg_ordered};
+use volar_cli::modes_json::{Hq, add_zero_json, no_run_cases, no_run_file, order, rg_ordered};
 use volar_cli::strip_polars::{ReRange, add_side_json, add_state_json, side_swept};
 
 /// Loads the configuration at `path` for `volar <command>` (modes,
@@ -352,7 +352,7 @@ pub fn run(
     let mut runs: Vec<(usize, Vec<Eigenvalue>)> = Vec::new();
     // The state of each case in `runs` (alpha and beta in degrees, the
     // velocity and mass parameters), for `--json`.
-    let mut states: Vec<[serde_json::Value; 3]> = Vec::new();
+    let mut states: Vec<([serde_json::Value; 3], Vec<&str>)> = Vec::new();
     // Each case's modes with their unit-norm eigenvectors (T857), for
     // `--json`.
     let mut vectors: Vec<serde_json::Value> = Vec::new();
@@ -565,11 +565,12 @@ pub fn run(
                 // T1485: with the trimmed case's Reynolds number range.
                 clamps.push(cs.clamped.clone().map(|c| (c, cs.re_range.clone())));
                 cdws.push(cs.cdw);
-                states.push([
+                let state = [
                     volar_cli::modes_json::state_json(&cs),
                     volar_cli::modes_json::parameters_json(&cs),
                     volar_cli::modes_json::motion_json(&cs),
-                ]);
+                ];
+                states.push((state, cs.zero()));
                 systems.push(cs.system);
                 critical.push(past_near);
             }
@@ -620,7 +621,7 @@ pub fn run(
             .zip(&systems)
             .map(
                 |(
-                    (((((((k, values), [state, parameters, motion]), modes), clamped), critical), cdw), margin_keys),
+                    (((((((k, values), ([state, parameters, motion], zero)), modes), clamped), critical), cdw), margin_keys),
                     matrices,
                 )| {
                     let eig: Vec<serde_json::Value> = values
@@ -630,6 +631,7 @@ pub fn run(
                     let mut c = serde_json::json!(
                         {"case": k, "state": state, "parameters": parameters, "motion": motion, "eigenvalues": eig, "modes": modes}
                     );
+                    add_zero_json(&mut c, &zero);
                     if let Some((clamps, re_range)) = clamped {
                         add_state_json(&mut c, &clamps, &re_range);
                     }

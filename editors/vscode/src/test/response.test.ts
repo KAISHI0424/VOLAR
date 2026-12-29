@@ -44,6 +44,36 @@ suite("Time response panel", () => {
     await removeFolder(dir);
   });
 
+  test("T3568: a run case without gravity is told above its response and its roots", async () => {
+    const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(api?.response && api.roots);
+    const run = path.join(dir, "bd.run");
+    const parts = fs.readFileSync(run, "latin1").split("Run case  2");
+    assert.strictEqual(parts.length, 2);
+    // The first case has its gravity, the others lose theirs.
+    fs.writeFileSync(run, `${parts[0]}Run case  2${parts[1].replace(/^ grav\.acc\..*\r?\n/gm, "")}`, "latin1");
+    const uri = vscode.Uri.file(path.join(dir, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const told = (n: number) =>
+      `run case ${n}: its gravity is zero, so this is not how the airplane flies; see ` +
+      "https://github.com/KAISHI0424/VOLAR/blob/main/docs/run-files.md";
+    for (const [n, want] of [
+      [1, ""],
+      [2, told(2)],
+    ] as const) {
+      const plot: Promise<ResponseDrawn> = next(
+        api.response.onDidDraw,
+        `case ${n}`,
+        (d) => d.states.length > 0 && d.title.includes(`case ${n}:`),
+      );
+      assert.strictEqual(await vscode.commands.executeCommand("volar.showTimeResponse", uri, n), true);
+      assert.strictEqual((await plot).note, want);
+    }
+    const roots = next(api.roots.onDidDraw, "the roots", (d) => d.roots > 0);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showRootLocus", uri), true);
+    assert.strictEqual((await roots).note, `${told(2)} (5 more cases too)`);
+  });
+
   test("T3354: bd.avl's response to a step, a doublet and a gust, a hover and the saved files", async () => {
     const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
     assert.ok(api?.response && api.serverPath !== undefined);

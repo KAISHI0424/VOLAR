@@ -567,7 +567,12 @@ class _MatricesKey(TypedDict, total=False):
     force_options: _ForceOptions
 
 # The polar keys (`clamped`, ...) are _PolarModesCase's.
-class _ModesCase(_MatricesKey):
+# Only for a run case whose density or gravity is zero, as it is without its
+# line in the run file.
+class _ZeroKey(TypedDict, total=False):
+    zero: list[Literal["density", "gravity"]]
+
+class _ModesCase(_MatricesKey, _ZeroKey):
     case: int
     state: _ModeState
     parameters: _ModeParameters

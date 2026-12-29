@@ -663,6 +663,10 @@ those of `--polars FILE` and the object's `swept` (T2672). For `supra.avl` with
 | `cases` | array | The cases with eigenvalues, in order, below |
 | `skipped` | array | One `{"case", "message"}` per case asked for that got none: its trim failed, it is ill-posed, or its mass or inertia is zero (the text output's first stderr line for it, without `volar modes: `); exit code 1 when not empty |
 
+A case whose density or gravity is zero, as it is without its line in the
+run file, also holds `zero`, an array with `"density"`, `"gravity"` or both
+(T3568): see [run-files.md](run-files.md).
+
 Each case holds `case` (from 1), `eigenvalues` (each `{"re", "im"}`: 1/s
 and rad/s, in the text output's order: by real part, then by imaginary
 part from the largest), `modes` (T857: the same modes in the same order,
@@ -778,7 +782,8 @@ With `--damper` (T3355), `damper` holds its `control`, its `state` (a name of
 its control, in the control's units (T3359).
 `no_apparent_mass` is `true`, and there, only when no mass file was read (not
 with `--approximate`): the system leaves out the air's apparent mass, as
-AVL's does (T3138).
+AVL's does (T3138). `zero` names the run case's `"density"` or `"gravity"`
+that is zero, only where one is (T3568).
 With `--polars FILE`,
 `polars` names the side file and `clamped` the strips whose polar lookups
 went past a table's edge at the trimmed state, as `volar modes --json`

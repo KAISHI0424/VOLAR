@@ -92,17 +92,26 @@ impl Loaded {
 pub const NO_APPARENT_MASS: &str = "no .mass file was read, so the air's apparent mass is left out, as in AVL (any mass file adds it: see docs/dynamics.md)";
 
 impl CaseSystem {
+    /// Which of the run case's `density` and `gravity` are zero, the key
+    /// `zero` of the JSON (T3568).
+    #[must_use]
+    pub fn zero(&self) -> Vec<&'static str> {
+        [(ip::RHO, "density"), (ip::GEE, "gravity")]
+            .into_iter()
+            .filter(|&(p, _)| self.parval[p] == 0.0)
+            .map(|(_, name)| name)
+            .collect()
+    }
+
     /// What `volar modes`, `response`, `bode` and `locus` say on stderr after
     /// the run case's name where it has no density or no gravity, which AVL
     /// takes as zero without a word (T3565); `None` where it has both.
     #[must_use]
     pub fn zero_note(&self) -> Option<String> {
-        let zero = |p: usize| self.parval[p] == 0.0;
-        let what = match (zero(ip::RHO), zero(ip::GEE)) {
-            (true, true) => "density and its gravity are",
-            (true, false) => "density is",
-            (false, true) => "gravity is",
-            (false, false) => return None,
+        let what = match self.zero()[..] {
+            [] => return None,
+            [one] => format!("{one} is"),
+            [one, other, ..] => format!("{one} and its {other} are"),
         };
         let page = crate::modes_json::RUN_PAGE;
         Some(format!(
