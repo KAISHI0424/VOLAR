@@ -2503,6 +2503,7 @@ impl Prepared {
     ) -> Result<Self, SolveError> {
         let (mach, xyz_ref, body_ref) = (self.mach, self.xyz_ref, self.body_ref);
         let forces = self.forces;
+        let one_state = self.mats.n != self.aic.n;
         let kept = move |p: Self| p.with_force_options(forces);
         let Some(Moved {
             aic,
@@ -2511,6 +2512,9 @@ impl Prepared {
             factors,
         }) = self.into_moved_matrices(old, file, mesh)
         else {
+            if one_state {
+                return Self::for_one_state(file, mesh, mach, xyz_ref, body_ref).map(kept);
+            }
             return Self::new(file, mesh, mach, xyz_ref, body_ref).map(kept);
         };
         let exact = |aic, mats| {

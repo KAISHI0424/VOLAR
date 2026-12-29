@@ -158,6 +158,9 @@ pub struct Doubled {
     file: AvlFile,
     mesh: volar_geom::mesh::Mesh,
     prepared: crate::Prepared,
+    /// The factors of the matrix without the vortices that move
+    /// ([`Doubled::into_moved_fast`]).
+    border: Option<crate::linsolve::BorderedLu>,
 }
 
 impl Doubled {
@@ -179,6 +182,7 @@ impl Doubled {
             file,
             mesh,
             prepared,
+            border: None,
         })
     }
 
@@ -202,6 +206,47 @@ impl Doubled {
             file,
             mesh,
             prepared,
+            border: None,
+        })
+    }
+
+    /// [`Doubled::into_moved`] for the fast path (T3609): equal to rounding.
+    /// The unit solutions come from the factors of the matrix without the
+    /// vortices that moved ([`crate::Prepared::into_moved_fast`]), which are
+    /// kept for the next geometry; one that moves others makes new ones, and
+    /// one that moves none, or more than half of them, is
+    /// [`Doubled::into_moved`].
+    ///
+    /// # Errors
+    /// As [`check`].
+    pub fn into_moved_fast(
+        self,
+        file: &AvlFile,
+        (dir, latin1): (&Path, bool),
+    ) -> Result<Self, ConvergenceError> {
+        let (file, mesh) = Self::geometry(file, (dir, latin1))?;
+        let moved = crate::aic::changed_vortices(&self.mesh, &mesh)
+            .filter(|moved| !moved.is_empty() && 2 * moved.len() <= mesh.vortices.len());
+        let border = moved.and_then(|moved| {
+            let holds = |b: &crate::linsolve::BorderedLu| {
+                moved.iter().all(|k| b.moving().binary_search(k).is_ok())
+            };
+            // The old one's memory is free before a new one is made.
+            match self.border.filter(holds) {
+                Some(b) => Some(b),
+                None => self.prepared.bordered(&moved).ok(),
+            }
+        });
+        let prepared = match &border {
+            Some(b) => (self.prepared).into_moved_fast(b, &self.mesh, &file, &mesh),
+            None => self.prepared.into_moved(&self.mesh, &file, &mesh),
+        }
+        .map_err(ConvergenceError::Solve)?;
+        Ok(Self {
+            file,
+            mesh,
+            prepared,
+            border,
         })
     }
 

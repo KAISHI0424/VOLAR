@@ -474,7 +474,8 @@ bd.run:20: note: run case 3 has no X_cg line; AVL 3.52 takes 0 there, not the .a
 ```
 
 `fast = true` (or `--fast`) changes nothing where every point goes through
-AVL's trim loop and the sweep asks for no sensitivities. That is so when the
+AVL's trim loop and the sweep asks for no sensitivities, nor for mesh errors
+over geometries (T3609, "Mesh errors" below). The trim loop is used when the
 base run case trims, with section polars, and with an output column that needs
 the loop: a mode column, `past_mcr`, a mesh error, a column about one surface
 or a derivative such as `Cnd(rudder)`. A run, a dry run and `volar check
@@ -547,6 +548,14 @@ reference point share that mesh's setup (T2829) and the sum of its velocities
 point whose counts AVL can't double fails with `mesh error: ...` naming the
 surface. They stand after `past_mcr` in the file's order, the table also has
 the `iterations` column, and they have no sensitivity columns.
+
+With `fast` a sweep over geometries does not factor the finer mesh's matrix
+again for each one (T3609): its solutions come from the factors of the part
+that no geometry moves, kept from the first one, as the fast geometry sweep's
+own do. The two columns then agree with the exact ones to rounding; the
+points themselves are trimmed exactly, so every other column is the same to the
+last bit. A sweep that moves more than half of the vortices, or has fewer than
+two geometries for each thread, factors each one all the same.
 
 ### A tail's downwash
 
@@ -953,7 +962,8 @@ When the base case trims, each side is trimmed again (T2602,
 the balanced airplane, and the trimmed variables get columns of their own,
 `d(trim(alpha))/d(PATH)`, after the last ones and before `error`
 (`crates/volar-aero/tests/sweep_trimmed.rs`). The points themselves are
-always trimmed exactly; the sweep's `fast` gives the sensitivities alone the
+always trimmed exactly; the sweep's `fast` gives the sensitivities (and the
+mesh errors of moved geometries, T3609) alone the
 fast sides (T3395). The points of one geometry, Mach number and reference point
 share the sides' matrices here too (T3601).
 

@@ -1,6 +1,7 @@
 //! T3406: `volar sweep`, its `--dry-run` and `volar check FILE.toml` say that
 //! `fast` changes nothing where every point goes through AVL's trim loop and
-//! the sweep asks for no sensitivities, and the CSV is then the same bytes with
+//! the sweep asks for no sensitivities (nor, T3609, for mesh errors of moved
+//! geometries), and the CSV is then the same bytes with
 //! and without it.
 
 use std::path::{Path, PathBuf};
@@ -76,6 +77,26 @@ fn a_fast_that_changes_nothing_is_said() {
             "columns = [\"past_mcr\"]",
             Some("the column past_mcr has every point solved exactly".to_string()),
         ),
+        // T3609: the finer mesh of the mesh errors has fast setups where a
+        // geometry moves, and only there.
+        (
+            1,
+            "beta",
+            "columns = [\"CL_mesh_error\"]",
+            Some("the column CL_mesh_error has every point solved exactly".to_string()),
+        ),
+        (
+            1,
+            "Vertical tail.translate_z",
+            "columns = [\"CDind_mesh_error\"]",
+            None,
+        ),
+        (
+            2,
+            "Vertical tail.translate_z",
+            "columns = [\"CL_mesh_error\"]",
+            None,
+        ),
     ];
     let mut told = 0;
     for (case, path, output, why) in cases {
@@ -150,7 +171,7 @@ fn a_fast_that_changes_nothing_is_said() {
             "{what}"
         );
     }
-    assert_eq!(told, 5);
+    assert_eq!(told, 6);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

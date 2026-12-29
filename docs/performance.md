@@ -161,7 +161,12 @@ What the table shows:
   budget; T3438 takes a long fast chain in strands side by side, 1.45 s to
   0.86 s for `volar sweep` on four cores); exact, 3.6 s against 6.2 s. A trimmed sweep does the same
   (T2831): 12 places of the fin in 3.7 s and 209 MB, 4.6 s and 727 MB
-  before.
+  before. The mesh error columns need the doubled mesh's setup of every
+  geometry, 6020 vortices on b737, half of whose time was its factors; with
+  `fast` they come from the first geometry's without the vortices that move
+  (T3609, `convergence::Doubled::into_moved_fast`, `doubled_moved_fast.rs`):
+  eight tail angles in 18 s instead of 25 s, eight wing chords in 22 s instead
+  of 26 s, 1.3 GB either way.
 - **Memory** (T1062, `Prepared::memory`): b737's setup holds 145 MB, 64
   bytes per pair of vortices: 109 MB of velocity matrices, 18 MB of AIC
   and 18 MB of LU factors (L and U in one matrix since T3399). A setup

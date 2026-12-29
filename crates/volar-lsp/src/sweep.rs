@@ -1894,17 +1894,22 @@ fn trimmed_path_hover(
 fn exact_points(s: &SweepFile, path: Option<&std::path::Path>) -> Option<String> {
     let why = exact_why(s, path)?;
     let (first, rest) = why.split_at(1);
+    let which = match s.fast_mesh_errors() {
+        true => "the sensitivities and the mesh errors",
+        false => "the sensitivities",
+    };
     Some(format!(
-        "{}{rest}: only the sensitivities take the fast path here.",
+        "{}{rest}: only {which} take the fast path here.",
         first.to_uppercase()
     ))
 }
 
 /// T3425: that this sweep's `fast = true` changes nothing, since every point is
-/// solved exactly and it asks for no sensitivities: the words of `volar sweep`
+/// solved exactly and it asks for no sensitivities and no mesh errors of moved
+/// geometries (T3609): the words of `volar sweep`
 /// (`volar_cli::sweep_trims::idle_fast`, T3406).
 fn idle_fast(s: &SweepFile, path: Option<&std::path::Path>) -> Option<String> {
-    if s.fast != Some(true) || !s.sensitivities.is_empty() {
+    if s.fast != Some(true) || !s.sensitivities.is_empty() || s.fast_mesh_errors() {
         return None;
     }
     let why = exact_why(s, path)?;

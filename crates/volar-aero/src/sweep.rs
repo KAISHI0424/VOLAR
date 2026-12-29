@@ -2702,6 +2702,7 @@ fn trimmed_csv(
         let dir = (model_dir, latin1);
         (!mesh_errors.is_empty()).then(|| {
             match last {
+                Some(d) if fast => d.into_moved_fast(edited, dir),
                 Some(d) => d.into_moved(edited, dir),
                 None => crate::convergence::Doubled::new(edited, dir, c.mach, c.xyz_ref),
             }

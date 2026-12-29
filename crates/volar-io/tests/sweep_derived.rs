@@ -267,6 +267,33 @@ fn an_expression_names_the_parameter_meant() {
     assert_eq!(expr_meant("", &["Sref"]), None);
 }
 
+/// T3609: `fast` reaches the mesh error columns where a parameter or a
+/// derived path moves the geometry, which a header key and a run-case value do
+/// not.
+#[test]
+fn fast_reaches_the_mesh_errors_of_moved_geometries() {
+    let of = |path: &str, derived: &str, column: &str| {
+        let text = format!(
+            "[sweep]\nmodel = 'a.avl'\n[[parameter]]\npath = '{path}'\nvalues = [1, 2]\n\
+             {derived}[output]\ncolumns = ['CL', '{column}']\n"
+        );
+        parse_sweep(&text).unwrap().fast_mesh_errors()
+    };
+    let moved = "[[derived]]\npath = 'WING.section2.chord'\nexpr = '2 * Sref'\n";
+    let header = "[[derived]]\npath = 'Bref'\nexpr = '2 * Sref'\n";
+    for column in ["CL_mesh_error", "CDind_mesh_error"] {
+        assert!(of("WING.section1.chord", "", column));
+        assert!(of("Sref", moved, column));
+        for path in ["alpha", "Sref", "Mach"] {
+            assert!(!of(path, "", column), "{path}");
+        }
+        assert!(!of("Sref", header, column));
+    }
+    for column in ["CD", "past_mcr", "downwash(WING)"] {
+        assert!(!of("WING.section1.chord", "", column), "{column}");
+    }
+}
+
 proptest! {
     /// T2930: the fix is a path of the sweep in the place of the wrong name,
     /// and the expression then gets past it.
