@@ -22,6 +22,18 @@ export interface CopiedPicture {
   readonly error: string | null;
 }
 
+/** T2870, for tests: a plot as its page draws it (a PNG file of twice its size), and where the page differs once it was narrow and wide again (T3577; "" nowhere). */
+export interface ShownPlot {
+  readonly png: Buffer;
+  readonly sized: string;
+}
+
+/** The {@link ShownPlot} of a page's message `m`. */
+export const shownPlot = (m: Record<string, unknown>): ShownPlot => ({
+  png: Buffer.from(String(m.png), "base64"),
+  sized: String(m.sized),
+});
+
 /** T2884: what the page's Copy picture did, by its message `m`; a refusal is shown, with what to do instead. */
 export function pictureCopied(m: Record<string, unknown>): CopiedPicture {
   const error = typeof m.error === "string" ? m.error : null;

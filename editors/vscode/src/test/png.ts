@@ -2,6 +2,7 @@
 // without alpha, not interlaced), for the tests to look at their pixels.
 import * as assert from "assert";
 import * as zlib from "zlib";
+import type { ShownPlot } from "../panels/save-plot";
 
 export interface Picture {
   readonly width: number;
@@ -69,12 +70,14 @@ export function assertCopied(copied: { width: number; height: number; error: str
 
 /**
  * T2870: how many pixels of the saved picture `file` are drawn otherwise than
- * the plot on show (`shown`, its page's picture of it), which has its place
+ * the plot on show (its page's picture of it), which has its place
  * under the heading: by more than 8 of 255 in a colour, for the edge of a line
- * at another height of the picture can be rounded by one.
+ * at another height of the picture can be rounded by one. T3577: the page has
+ * to be what it was after it was narrow and wide again.
  */
-export function unlike(file: Buffer, shown: Buffer): number {
-  const [saved, page] = [file, shown].map(png);
+export function unlike(file: Buffer, shown: ShownPlot): number {
+  assert.strictEqual(shown.sized, "");
+  const [saved, page] = [file, shown.png].map(png);
   assert.ok(page.width <= saved.width && page.height < saved.height, `${page.width} x ${page.height}`);
   const top = saved.height - page.height;
   let pixels = 0;

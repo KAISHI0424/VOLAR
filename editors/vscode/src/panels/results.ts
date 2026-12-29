@@ -52,7 +52,15 @@ import { saveEigenvalues, type SavedEigenvalues } from "./eigenvalue-file";
 import { numberedPath } from "./file-names";
 import { keptTab, scriptMissing, takeBack } from "./kept-tab";
 import { loadPage, pageScript } from "./page-load";
-import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
+import {
+  pictureCopied,
+  plotOf,
+  shownPlot,
+  writePlot,
+  type CopiedPicture,
+  type PlotFile,
+  type ShownPlot,
+} from "./save-plot";
 import { RunHistory, comparedCases, withPinned } from "./history";
 
 export const RESULTS_VIEW_TYPE = "volar.results";
@@ -161,8 +169,8 @@ export type ResultsReport =
   | { readonly type: "chart-copied"; readonly lines: number; readonly rows: number }
   /** T2884: after the chart's Copy picture. */
   | ({ readonly type: "picture-copied" } & CopiedPicture)
-  /** T3563: the chart as the page draws it, at a saved file's size (a PNG file). */
-  | { readonly type: "shown"; readonly png: Buffer }
+  /** T3563: the chart at a saved file's size. */
+  | ({ readonly type: "shown" } & ShownPlot)
   /** T2740: the chart was copied as SVG text this long. */
   | { readonly type: "chart-svg-copied"; readonly characters: number }
   /** T1641: the report was copied (false without tables). */
@@ -579,8 +587,6 @@ export class ResultsPanel implements vscode.Disposable {
         anyway?: boolean;
         at?: { title: string; row: number; column: number } | null;
         was?: RunShown | null;
-        /** T3563: the page's picture of its chart. */
-        png?: string;
         all?: AllCasesShown | null;
       }) => {
         if (m.type === "ready") {
@@ -744,7 +750,7 @@ export class ResultsPanel implements vscode.Disposable {
             .writeText(svg)
             .then(() => this.reports.fire({ type: "chart-svg-copied", characters: svg.length }));
         } else if (m.type === "shown") {
-          this.reports.fire({ type: "shown", png: Buffer.from(String(m.png), "base64") });
+          this.reports.fire({ type: "shown", ...shownPlot(m) });
         } else if (m.type === "picture-copied") {
           this.reports.fire({ type: "picture-copied", ...pictureCopied(m) });
         } else if (m.type === "save-chart") {

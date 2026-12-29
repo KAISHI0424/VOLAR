@@ -44,7 +44,7 @@ import {
   notedLines,
 } from "./results-state.js";
 import { addedLine, chartAxes, chartFile, chartSize, chartText, chartTitle, dotColumn, dotTarget, linesSvg, redrawnLines, rowLine } from "./chart.js";
-import { copyPicture, COPY_TITLE, pngOf, shownPicture, themeColours } from "./plot-page.js";
+import { copyPicture, COPY_TITLE, pngOf, shownPicture, sizedAgain, themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -1228,7 +1228,8 @@ window.addEventListener("message", (e) => {
     // T1724: a run picked in the All cases table can go back to it.
     document.getElementById("back").hidden = e.data.back !== true;
   } else if (e.data?.type === "shown") {
-    void shownChart().then((png) => vscode.postMessage({ type: "shown", png }));
+    const sized = sizedAgain();
+    void shownChart().then((png) => vscode.postMessage({ type: "shown", png, sized }));
   } else if (e.data?.type === "press") {
     // T1620: the extension's tests press a button the way a click does.
     const b = [

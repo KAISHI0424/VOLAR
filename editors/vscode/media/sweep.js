@@ -5,7 +5,7 @@
 import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, comparedTable, differencesCsv, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows, theirsKey } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
-import { copyPicture, COPY_TITLE, pngOf, shownPicture, themeColours } from "./plot-page.js";
+import { copyPicture, COPY_TITLE, pngOf, shownPicture, sizedAgain, themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -1067,7 +1067,8 @@ window.addEventListener("message", (e) => {
     document.querySelector("#results button.save-plot")?.click();
   } else if (m.type === "shown") {
     // For the tests.
-    void shownPlot().then((png) => vscode.postMessage({ type: "shown", png }));
+    const sized = sizedAgain();
+    void shownPlot().then((png) => vscode.postMessage({ type: "shown", png, sized }));
   } else if (m.type === "press-markdown") {
     // For the tests.
     document.querySelector(`button.markdown-${m.table}`)?.click();

@@ -129,11 +129,42 @@ export function shownPicture(plot) {
   return pngOf(new XMLSerializer().serializeToString(copy));
 }
 
-/** T2870, for tests: answers the message "shown" with {@link shownPicture}, through `send`. */
+/**
+ * T3577, for tests: makes the page narrow and wide again, as a panel beside
+ * it does, and gives where it is not what it was before ("" when it is),
+ * but for the mark and the numbers under the mouse.
+ */
+export function sizedAgain() {
+  const state = () => {
+    const fields = [...document.querySelectorAll("input, select, textarea")].map((f) => [f.value, f.checked === true]);
+    const focused = document.activeElement;
+    const at = [focused?.tagName, focused?.id, focused?.className, window.scrollX, window.scrollY];
+    const page = document.body.cloneNode(true);
+    page.querySelectorAll(".mark, #tip").forEach((part) => part.remove());
+    return `${page.innerHTML}\n${JSON.stringify([fields, at])}`;
+  };
+  const sized = (width) => {
+    document.body.style.maxWidth = width;
+    window.dispatchEvent(new Event("resize"));
+  };
+  const before = state();
+  sized("300px");
+  sized("");
+  const after = state();
+  if (after === before) {
+    return "";
+  }
+  const at = [...before].findIndex((c, k) => c !== after[k]);
+  const part = (text) => text.slice(Math.max(0, at - 100), Math.max(0, at) + 200);
+  return `before:\n${part(before)}\nafter:\n${part(after)}`;
+}
+
+/** T2870, for tests: answers the message "shown" with {@link shownPicture} and {@link sizedAgain}, through `send`. */
 export function answerShown(plot, send) {
   window.addEventListener("message", async ({ data: m }) => {
     if (m.type === "shown") {
-      send({ type: "shown", png: await shownPicture(plot) });
+      const sized = sizedAgain();
+      send({ type: "shown", png: await shownPicture(plot), sized });
     }
   });
 }

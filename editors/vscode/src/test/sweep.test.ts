@@ -12,6 +12,7 @@ import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { assertCopied, assertPictureOf, unlike } from "./png";
 import { removeFolder } from "./folders";
+import type { ShownPlot } from "../panels/save-plot";
 import type { SweepEditorProvider, SweepReport } from "../panels/sweep";
 
 const TEXT = `# a sweep (this comment stays)
@@ -50,6 +51,16 @@ function next(
   });
 }
 
+/** T3563: the plot that the editor of `doc` shows. */
+async function plotOnShow(editor: SweepEditorProvider, doc: vscode.TextDocument): Promise<ShownPlot> {
+  const uri = doc.uri.toString();
+  const shown = next(editor.onDidReport, (r) => r.type === "shown" && r.uri === uri, 30_000, "the plot on show");
+  editor.askShown(doc);
+  const show = await shown;
+  assert.ok(show.type === "shown");
+  return show;
+}
+
 /** T3563: checks that the picture that "Save plot" writes is the plot that the editor of `doc` shows, pixel by pixel. */
 async function assertAsShown(editor: SweepEditorProvider, doc: vscode.TextDocument): Promise<void> {
   const uri = doc.uri.toString();
@@ -59,11 +70,7 @@ async function assertAsShown(editor: SweepEditorProvider, doc: vscode.TextDocume
   await saved;
   const picture = fs.readFileSync(file.fsPath);
   fs.rmSync(file.fsPath);
-  const shown = next(editor.onDidReport, (r) => r.type === "shown" && r.uri === uri, 30_000, "the plot on show");
-  editor.askShown(doc);
-  const show = await shown;
-  assert.ok(show.type === "shown");
-  assert.strictEqual(unlike(picture, show.png), 0);
+  assert.strictEqual(unlike(picture, await plotOnShow(editor, doc)), 0);
 }
 
 suite("sweep editor", () => {
@@ -740,6 +747,8 @@ suite("sweep editor", () => {
     assert.deepStrictEqual(await marked(3), none);
     // And back in the file's order.
     assert.deepStrictEqual(await marked(3), all);
+    // T3577: and in an editor that was narrow and is wide again.
+    assert.strictEqual((await plotOnShow(editor, doc)).sized, "");
     assert.deepStrictEqual(await marked(), none);
     // T2744: each table's MD button copies it as Markdown, the results with every digit of the CSV.
     const markdown = async (table: "preview" | "summary" | "results") => {

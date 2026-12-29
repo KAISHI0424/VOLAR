@@ -18,7 +18,7 @@ import { scriptMissing } from "./kept-tab";
 import { NOTE_STYLE } from "./note-style";
 import { loadPage, pageScript } from "./page-load";
 import { type NoteAct, type PlotNote } from "./plot";
-import { pictureCopied, plotOf, writePlot, type CopiedPicture } from "./save-plot";
+import { pictureCopied, plotOf, shownPlot, writePlot, type CopiedPicture, type ShownPlot } from "./save-plot";
 import {
   PICKED_FILES,
   RERUN_CHOICES,
@@ -110,8 +110,8 @@ export type SweepReport =
       readonly dots: readonly number[];
     }
   | { readonly type: "plot-saved"; readonly uri: string; readonly file: string; readonly svg: string }
-  /** T3563: the plot as the page draws it, at a saved file's size (a PNG file). */
-  | { readonly type: "shown"; readonly uri: string; readonly png: Buffer }
+  /** T3563: the plot at a saved file's size. */
+  | ({ readonly type: "shown"; readonly uri: string } & ShownPlot)
   | { readonly type: "differences-saved"; readonly uri: string; readonly file: string }
   | ({ readonly type: "picture-copied"; readonly uri: string } & CopiedPicture)
   | { readonly type: "notes"; readonly uri: string; readonly notes: readonly PlotNote[] }
@@ -499,7 +499,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             this.reports.fire({ type: "differences-saved", uri, file: file.toString() });
           }
         } else if (m.type === "shown") {
-          this.reports.fire({ type: "shown", uri, png: Buffer.from(String(m.png), "base64") });
+          this.reports.fire({ type: "shown", uri, ...shownPlot(m) });
         } else if (m.type === "picture-copied") {
           this.reports.fire({ type: "picture-copied", uri, ...pictureCopied(m) });
         } else if (m.type === "notes") {

@@ -8,7 +8,15 @@ import { NOTE_STYLE } from "./note-style";
 import { keptTab, scriptMissing, takeBack } from "./kept-tab";
 import { newNames } from "./rename-order";
 import { loadPage, pageScript } from "./page-load";
-import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
+import {
+  pictureCopied,
+  plotOf,
+  shownPlot,
+  writePlot,
+  type CopiedPicture,
+  type PlotFile,
+  type ShownPlot,
+} from "./save-plot";
 import { Latest } from "./latest";
 
 /** What a plot panel's page is made of. */
@@ -127,8 +135,8 @@ export abstract class PlotPanel implements vscode.Disposable {
   private readonly acted = new vscode.EventEmitter<boolean>();
   /** For tests: whether the page has the keys, after what `note` or `zoom` did. */
   readonly onDidAct = this.acted.event;
-  private readonly pictured = new vscode.EventEmitter<Buffer>();
-  /** T2870, for tests: the plot as its page draws it (a PNG file of twice its size), after {@link askShown}. */
+  private readonly pictured = new vscode.EventEmitter<ShownPlot>();
+  /** T2870, for tests: the plot as its page draws it, after {@link askShown}. */
   readonly onDidPicture = this.pictured.event;
   /** For tests: where the next Save plot writes, without asking. */
   private target: vscode.Uri | undefined;
@@ -304,7 +312,7 @@ export abstract class PlotPanel implements vscode.Disposable {
       } else if (m.type === "picture-copied") {
         this.copied.fire(pictureCopied(m));
       } else if (m.type === "shown") {
-        this.pictured.fire(Buffer.from(String(m.png), "base64"));
+        this.pictured.fire(shownPlot(m));
       } else if (m.type === "acted") {
         this.acted.fire(m.keys === true);
       } else if (m.type === "save") {

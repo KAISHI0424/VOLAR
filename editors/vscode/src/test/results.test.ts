@@ -1016,7 +1016,7 @@ suite("results panel", () => {
     // T3563: which is what the panel shows, pixel by pixel; its buttons stay when it is drawn again.
     const onShow = next("shown");
     results.askShown();
-    assert.strictEqual(unlike(fs.readFileSync(pngFile.fsPath), (await onShow).png), 0);
+    assert.strictEqual(unlike(fs.readFileSync(pngFile.fsPath), await onShow), 0);
     // T2884: the same picture for the clipboard.
     const copiedPicture = next("picture-copied");
     results.press("chart-copy-picture");
