@@ -154,6 +154,8 @@ Messages:
   cambered ones, where AVL takes a flat plate without a word, as `bare_sections`.
 - A trim that stops because its control is only on surfaces without vortex
   elements names the control in its `ValueError`, and in a sweep's `error`.
+- `volar.pressures` names the strips whose pressures are NaN, and the section
+  that needs an airfoil of its own.
 
 ## 0.0.2
 

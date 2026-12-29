@@ -1168,7 +1168,8 @@ Each element holds its `surface`, `strip` and `vortex` (from 0), and `lower`
 and `upper`: the element's centre `point` on that side of the airfoil (x, y, z
 in geometry axes) and the pressure coefficient `cp` there. Where AVL's
 interpolation of an airfoil gives no number (the last section of d81's
-fuselage), the points or the pressures are `"NaN"`, as in AVL's file.
+fuselage), the points or the pressures are `"NaN"`, as in AVL's file, and a
+warning on stderr names the strips and the section that needs an airfoil.
 
 ## `volar replay --json <file.avl> <keys> --check <log>` (T1537)
 

@@ -6963,7 +6963,8 @@ fn survey<'py>(
 /// each side in geometry axes, and `cp_lower` and `cp_upper`. A case that is
 /// not there or can't be trimmed, or a surface built from a part of its
 /// airfoils' x range, raises ValueError with the message `volar pressures`
-/// prints.
+/// prints. Strips whose outline has no numbers (NaN, as AVL gives them) are
+/// named in a UserWarning.
 /// `case=None` gives every run case's dict, in a list, and a list of cases
 /// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
 /// order; cases of one Mach number and reference point share one setup.
@@ -7015,6 +7016,10 @@ fn pressures<'py>(
                 let name = path.display().to_string();
                 PyValueError::new_err(volar_cli::survey::no_pressures(&name, &m.mesh))
             })?;
+        if let Some(note) = volar_cli::survey::nan_note(&m.case.avl, &m.mesh, &surfaces) {
+            let name = m.case.avl_path.display();
+            warn(py, format!("run case {case} of {name}: {note}"))?;
+        }
         let mut rows: Vec<([usize; 3], [f64; 8])> = Vec::with_capacity(m.mesh.vortices.len());
         for (k, s) in surfaces.iter().enumerate() {
             let ids = s.ids.iter().zip(&s.elements);

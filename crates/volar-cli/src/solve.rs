@@ -2641,6 +2641,13 @@ impl Model<'_> {
     ) -> Result<String, Stop> {
         let surfaces = volar_aero::oml::oml_surfaces(self.mesh, dcp)
             .map_err(|_| Stop::Error(volar_cli::survey::no_pressures(self.name, self.mesh)))?;
+        if let Some(note) = volar_cli::survey::nan_note(self.file, self.mesh, &surfaces) {
+            volar_cli::tell_line!(
+                "{}: warning: run case {case} of {}: {note}",
+                self.command(),
+                self.name
+            );
+        }
         let Some(format) = format else {
             let (head, state) = (self.case_json(case, title), self.survey_state(point));
             let mut v = volar_cli::survey::pressures_json(head, &state, &surfaces);

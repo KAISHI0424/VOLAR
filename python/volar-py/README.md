@@ -344,7 +344,8 @@ solved `state`.
 `volar.pressures("plane.avl", 1)` returns `volar pressures`' numbers
 as columns, one entry per vortex element: `surface`, `strip`, `vortex`,
 `point_lower`, `point_upper`, `cp_lower` and `cp_upper`, with the `surfaces`'
-names.
+names. Strips without pressures (NaN, as AVL gives them where a section has
+no airfoil of its own) are named in a `UserWarning`.
 `volar.strip_polars("test.avl", [0, 4, 8])` returns `volar polars`'
 table as numpy columns: each strip's Reynolds and Mach number, cl, cd and cm
 at each alpha (degrees), solved with the section polars of the side file

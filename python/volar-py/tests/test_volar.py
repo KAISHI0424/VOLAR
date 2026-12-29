@@ -8659,6 +8659,7 @@ def test_survey_equals_volar_survey(sample, case, options, args):
     assert one["speed"] == pytest.approx(got["speed"][7], rel=1e-12)
 
 
+@pytest.mark.filterwarnings("ignore:.*no pressures:UserWarning")
 @pytest.mark.parametrize("sample, case, options, args", SURVEY_CASES + [("d81", 1, {"alpha": 2}, ["--alpha=2"])])
 def test_pressures_equal_volar_pressures(sample, case, options, args):
     """T2804: `volar pressures --json`'s numbers bit for bit."""
@@ -8683,6 +8684,22 @@ def test_pressures_equal_volar_pressures(sample, case, options, args):
         solved = volar.solve(avl, case, elements=True, **options)
         dcp = [x for s in solved["surfaces"] for strip in s["strips"] for x in strip["dcp"]]
         assert (got["cp_lower"] - got["cp_upper"]).tolist() == pytest.approx(dcp, rel=1e-9, abs=1e-12)
+
+
+def test_pressures_name_the_strips_without_numbers():
+    """T3645: the program's warning, word for word, for each case."""
+    import numpy as np
+
+    avl = RUNS / "d81.avl"
+    run = subprocess.run([VOLAR, "pressures", avl, "-q"], capture_output=True, text=True, check=True, encoding="utf-8")
+    want = run.stderr.strip().removeprefix("volar pressures: warning: ")
+    assert "no pressures (NaN" in want and "section 5 of Fuselage" in want
+    with pytest.warns(UserWarning) as told:
+        got = volar.pressures(avl, 1)
+    assert [str(w.message) for w in told] == [want]
+    assert set(got["strip"][np.isnan(got["cp_upper"])].tolist()) == {105, 109}
+    # A model without such a section warns of nothing (a warning is an error here).
+    assert not np.isnan(volar.pressures(RUNS / "vanilla.avl", 1)["cp_upper"]).any()
 
 
 def test_survey_and_pressures_of_cases_and_refusals():

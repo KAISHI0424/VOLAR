@@ -11,6 +11,7 @@ use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 
 use crate::modes_json::number;
+use crate::strip_polars::strip_runs;
 
 /// What `volar survey` prints: AVL's listing, `--csv`, `--json` (T2793) or
 /// `--vtk` (T2803), which needs to know how the points hang together.
@@ -208,6 +209,69 @@ pub fn no_pressures(name: &str, mesh: &Mesh) -> String {
         "{name} has no surface pressures: only a part of the airfoils' x range is used on {}",
         names.join(", ")
     )
+}
+
+/// What `volar pressures` says when some of the `surfaces` have no pressure
+/// (T3645): their strips (from 1) whose outline or pressures are NaN, as AVL's
+/// `cpoml.dat` has them too, and the sections without an airfoil at those
+/// strips' ends, which take an outline that an earlier surface left
+/// (`volar_geom::input::thickness_leftover_warnings`). `None` when every
+/// element has its numbers.
+#[must_use]
+pub fn nan_note(file: &AvlFile, mesh: &Mesh, surfaces: &[OmlSurface]) -> Option<String> {
+    let mut places: Vec<String> = Vec::new();
+    let mut bare: Vec<String> = Vec::new();
+    // The file's surface of a mesh surface: an image follows its own.
+    let mut parents = 0;
+    for (of, s) in mesh.surfaces.iter().zip(surfaces) {
+        parents += usize::from(!of.reflected);
+        let no_number = |e: &[f64; 8]| e.iter().any(|x| x.is_nan());
+        let mut strips: Vec<usize> = s
+            .ids
+            .iter()
+            .zip(&s.elements)
+            .filter(|(_, e)| no_number(e))
+            .map(|(id, _)| id[0])
+            .collect();
+        strips.sort_unstable();
+        strips.dedup();
+        if strips.is_empty() {
+            continue;
+        }
+        let from_one: Vec<usize> = strips.iter().map(|j| j + 1).collect();
+        places.push(format!("{} of {}", strip_runs(&from_one), s.name.trim()));
+        let Some(parent) = file.surfaces.get(parents.wrapping_sub(1)) else {
+            continue;
+        };
+        for j in strips {
+            let k = j - of.first_strip;
+            let before = of.section_edges.iter().rposition(|&e| e <= k);
+            let after = of.section_edges.iter().position(|&e| e > k);
+            for n in before.into_iter().chain(after) {
+                if parent.sections.get(n).is_some_and(|c| c.airfoil.is_none()) {
+                    let name = format!("section {} of {}", n + 1, parent.name.trim());
+                    if !bare.contains(&name) {
+                        bare.push(name);
+                    }
+                }
+            }
+        }
+    }
+    if places.is_empty() {
+        return None;
+    }
+    let mut note = format!(
+        "no pressures (NaN, as in AVL's cpoml.dat) on {}: the airfoils' outline has no numbers there",
+        places.join(" and ")
+    );
+    if !bare.is_empty() {
+        let own = ["its own airfoil", "their own airfoils"][usize::from(bare.len() > 1)];
+        note += &format!(
+            "; give {} {own} (NACA 0000 is the flat plate the forces take there)",
+            bare.join(" and ")
+        );
+    }
+    Some(note)
 }
 
 /// The survey as CSV, each number in the shortest form that reads back to
