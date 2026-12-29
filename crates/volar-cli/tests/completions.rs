@@ -110,6 +110,11 @@ fn without_elvish_values(script: &str) -> &str {
     &script[..script.find("\nuse str\nvar volar-options~ = ").unwrap()]
 }
 
+/// What an Elvish outside of a terminal lacks of the module that the script
+/// uses.
+const ELVISH_EDIT: &str = "var edit: = (ns [\n  &completion:=(ns [&arg-completer=[&]])\n  \
+     &complex-candidate~={|text &display=''| put $text}\n  &wcswidth~={|t| count $t}\n])\n";
+
 /// T3418: the values Elvish's script lists are the program's own, each
 /// option's by its subcommand, and PowerShell's script lists the same.
 #[test]
@@ -160,9 +165,7 @@ fn elvish_offers_values() {
     let file = dir.join("complete.elv");
     let script = String::from_utf8(volar(&["completions", "elvish"]).stdout).unwrap();
     let ask = format!(
-        "var edit: = (ns [\n  &completion:=(ns [&arg-completer=[&]])\n  \
-         &complex-candidate~={{|text &display=''| put $text}}\n  &wcswidth~={{|t| count $t}}\n])\n\
-         {script}\nfn offers {{|@w| echo ($edit:completion:arg-completer[volar] volar $@w) }}\n\
+        "{ELVISH_EDIT}{script}\nfn offers {{|@w| echo ($edit:completion:arg-completer[volar] volar $@w) }}\n\
          offers stl --format ''\noffers stl plane.avl --format o\noffers modes --order ''\n\
          offers stl --output ''\noffers solve --format ''\noffers st\n\
          offers trim plane.avl --cm-zero ''\noffers trim 'my plane.avl' --yaw-zero a\n\
@@ -419,6 +422,100 @@ fn zsh_offers_a_models_names() {
         return;
     };
     assert_eq!(got, cases.map(|(_, want)| want));
+}
+
+/// T3635: the lines of docs/cli-recipes.md that install the script, run in a home
+/// folder of their own; a new shell there then offers a model's names. Unix
+/// only: on Windows PowerShell's profile is the user's own wherever `HOME` is.
+#[cfg(unix)]
+#[test]
+fn the_recipes_lines_install_the_script() {
+    let home = models();
+    let run = |shell: &str, args: &[&str], text: &str| -> Option<String> {
+        std::fs::write(home.join("lines"), text).unwrap();
+        let out = std::process::Command::new(shell)
+            .args(args)
+            .arg("lines")
+            .current_dir(&home)
+            .env("PATH", path_with_volar())
+            .env("HOME", &home)
+            .env("ZDOTDIR", &home)
+            .env_remove("XDG_CONFIG_HOME")
+            .output();
+        let out = out.ok()?;
+        assert!(out.status.success(), "{shell}: {out:?}");
+        Some(String::from_utf8(out.stdout).unwrap())
+    };
+    let lines = |shell: &str| {
+        let blocks = volar_testdata::doc_blocks("docs/cli-recipes.md", shell);
+        let [lines] = &blocks[..] else {
+            panic!("{shell}: {blocks:?}");
+        };
+        lines.clone()
+    };
+    let names = "aileron elevator rudder";
+
+    assert_eq!(run("bash", &["--norc"], &lines("bash")).unwrap(), "");
+    let ask = "COMP_WORDS=(volar trim plane.avl --cm-zero ''); COMP_CWORD=4; COMPREPLY=()\n\
+               _volar_names volar '' --cm-zero; echo \"<<<${COMPREPLY[*]}>>>\"\n";
+    let got = run("bash", &["-i"], ask).unwrap();
+    assert!(got.contains(&format!("<<<{names}>>>")), "{got}");
+
+    // A Mac's own completion folders may be writable for its group, on which
+    // compinit asks a question.
+    if cfg!(target_os = "linux") && run("zsh", &["-f"], &lines("zsh")).is_some() {
+        let ask = ZSH_ASK.replace("zsh -f -i", "zsh -i");
+        let ask = ask.replace("autoload -Uz compinit; compinit -u -D\n", "\n");
+        let ask = ask.replace("source <(volar completions zsh)\n", "");
+        assert!(!ask.contains("compinit") && !ask.contains("source"));
+        let ask = format!("{ask}offers 'trim plane.avl --cm-zero '\n");
+        assert_eq!(run("zsh", &["-f"], &ask).unwrap().trim(), names);
+    }
+
+    if run("fish", &["--no-config"], &lines("fish")).is_some() {
+        let ask = "complete -C 'volar trim plane.avl --cm-zero '\n";
+        let got = run("fish", &[], ask).unwrap();
+        let got: Vec<&str> = got.split_whitespace().collect();
+        assert_eq!(got.join(" "), names);
+    }
+
+    let there = std::process::Command::new("pwsh").arg("-Version").output();
+    if there.is_ok() {
+        // PowerShell runs a file by its extension.
+        let file = home.join("lines.ps1");
+        let pwsh = |args: &[&str], text: &str| {
+            std::fs::write(&file, text).unwrap();
+            let out = std::process::Command::new("pwsh")
+                .args(args)
+                .arg(&file)
+                .current_dir(&home)
+                .env("PATH", path_with_volar())
+                .env("HOME", &home)
+                .env_remove("XDG_CONFIG_HOME")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        pwsh(&["-NoProfile", "-File"], &lines("powershell"));
+        let ask = "$line = 'volar trim plane.avl --cm-zero '\n\
+             $got = [System.Management.Automation.CommandCompletion]::CompleteInput($line, $line.Length, $null)\n\
+             $got.CompletionMatches | ForEach-Object { $_.CompletionText }\n";
+        let got = pwsh(&["-NonInteractive", "-File"], ask);
+        let got: Vec<&str> = got.split_whitespace().collect();
+        assert_eq!(got.join(" "), names);
+    }
+
+    if run("elvish", &["-norc"], &lines("elvish")).is_some() {
+        // Only an Elvish in a terminal reads the file and has `edit:`.
+        let rc = std::fs::read_to_string(home.join(".config/elvish/rc.elv")).unwrap();
+        let ask = format!(
+            "{ELVISH_EDIT}{rc}\n\
+             echo ($edit:completion:arg-completer[volar] volar trim plane.avl --cm-zero '')\n"
+        );
+        assert_eq!(run("elvish", &["-norc"], &ask).unwrap().trim(), names);
+    }
+    std::fs::remove_dir_all(&home).unwrap();
 }
 
 /// `text` as one word of a POSIX shell.

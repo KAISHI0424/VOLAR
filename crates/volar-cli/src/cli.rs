@@ -2577,8 +2577,9 @@ pub enum Command {
         #[arg(long, requires = "output")]
         force: bool,
     },
-    /// Print a completion script for volar's subcommands and options in
-    /// the given shell's language (install it as the shell's docs say)
+    /// Print a completion script for a shell: volar's subcommands, options and
+    /// their values, and the controls and design variables of the .avl file
+    /// on the line (docs/cli-recipes.md has the lines that install it)
     Completions {
         /// The shell: bash, elvish, fish, powershell or zsh
         shell: clap_complete::Shell,
