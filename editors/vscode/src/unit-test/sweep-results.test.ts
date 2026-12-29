@@ -8,7 +8,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
-import { plotFileName } from "../panels/file-names";
+import { differencesFileName, plotFileName } from "../panels/file-names";
 
 interface Row {
   row: number;
@@ -46,6 +46,8 @@ interface Results {
     other: { csv: string | null; text: string | null; error: string | null },
   ): Partial<Table> & { name: string; own?: Table; theirs?: Table };
   theirsKey(theirs: { name: string }): string;
+  decimal(x: number): string;
+  differencesCsv(table: { header: string[]; rows: Row[] }): string;
   plotColumns(table: Table, columns: Columns): { across: number[]; up: number[] };
   plotLines(table: Table, columns: Columns, x: number, y: number): Line[];
   ticks(from: number, to: number): number[];
@@ -691,4 +693,34 @@ test("T3536: another sweep's lines beside this one's", async () => {
   ];
   const alone = r.plotFile(plain, "alpha", "CL", "x", {}, [], null, { name: "a<b.csv", lines: plain });
   assert.ok(alone.includes(at(44)) && alone.includes("<title>a&lt;b.csv: alpha 2, CL 1 (row 2)</title>"), alone);
+});
+
+test("T3542: the differences as the program's CSV", async () => {
+  const r = await results();
+  // Every digit, no exponent, and the same number read back.
+  const texts: [number, string][] = [
+    [0, "0"],
+    [-0, "-0"],
+    [0.5, "0.5"],
+    [1e-7, "0.0000001"],
+    [-1.25e-9, "-0.00000000125"],
+    [-5.551115123125783e-17, "-0.00000000000000005551115123125783"],
+    [1e21, "1000000000000000000000"],
+    [-1.5e22, "-15000000000000000000000"],
+    [123456789.125, "123456789.125"],
+    [NaN, "NaN"],
+  ];
+  for (const [x, want] of texts) {
+    assert.strictEqual(r.decimal(x), want);
+    assert.ok(Object.is(Number(want), x), want);
+  }
+  const own = r.readResults("alpha,CL,CD,error\n0,0.3,NaN,\n2,0.0000001,1,\n4,,,no, trim\n6,1,1,\n");
+  const copy = "alpha,CL,CD,error\n0,0.1,1,\n2,0.0000003,1,\n4,1,1,\n6,,,bad\n";
+  const table = r.comparedTable(own, 1, "out.csv", { csv: "copy.csv", text: copy, error: null });
+  assert.ok(table.header !== undefined && table.rows !== undefined);
+  const small = r.decimal(1e-7 - 3e-7);
+  const want = `alpha,CL,CD,error\n0,${0.3 - 0.1},NaN,\n2,${small},0,\n4,,,no, trim\n6,,,copy.csv: bad\n`;
+  assert.strictEqual(r.differencesCsv({ header: table.header, rows: table.rows }), want);
+  assert.strictEqual(differencesFileName("out.csv", "copy.CSV"), "out-minus-copy.csv");
+  assert.strictEqual(differencesFileName("out", "a.b.csv"), "out-minus-a.b.csv");
 });

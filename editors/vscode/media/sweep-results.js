@@ -148,6 +148,20 @@ export function inputColumns(header, answer) {
   return same && paths.length > 0 && inputs < header.length - 1 ? { parameters: paths.length, inputs } : null;
 }
 
+/** T3542: `x` in the fewest digits that read back as it, without an exponent, as the program's CSV files have it. */
+export function decimal(x) {
+  const [, sign, whole, part = "", power] = /^(-?)(\d)(?:\.(\d+))?e([-+]\d+)$/.exec(String(x)) ?? [];
+  if (whole === undefined) {
+    return Object.is(x, -0) ? "-0" : String(x);
+  }
+  const [digits, places] = [whole + part, Number(power)];
+  return places < 0 ? `${sign}0.${"0".repeat(-places - 1)}${digits}` : `${sign}${digits.padEnd(places + 1, "0")}`;
+}
+
+/** T3542: a table of {@link comparedTable} as the CSV that `volar compare --output` writes. */
+export const differencesCsv = ({ header, rows }) =>
+  [header, ...rows.map((r) => r.cells)].map((cells) => `${cells.join(",")}\n`).join("");
+
 /** T3518: two inputs are the same this close, as a share of the column's largest (`volar compare`'s INPUT_TOL). */
 const INPUT_TOL = 1e-9;
 
@@ -200,12 +214,13 @@ export function comparedTable(table, inputs, csv, other) {
   if (outputs.length === 0) {
     return refuse(`${name} has none of the same outputs`);
   }
-  const minus = (x, y) => (Number.isFinite(x - y) ? String(x - y) : "");
+  // T3542: as the program writes them: "NaN" where a number is no number, nothing where there is none.
+  const minus = (x, y) => (x === "" || y === "" ? "" : decimal(Number(x) - Number(y)));
   const rows = table.rows.map((r, i) => {
     const s = b.rows[i].cells;
     const theirs = s[b.header.length - 1];
     const error = r.cells[last] !== "" ? r.cells[last] : theirs !== "" ? `${name}: ${theirs}` : "";
-    const cells = outputs.map((j) => minus(valueOf(r.cells[j]), valueOf(s[place[j]])));
+    const cells = outputs.map((j) => minus(r.cells[j], s[place[j]]));
     return { row: r.row, cells: [...r.cells.slice(0, inputs), ...cells, error] };
   });
   const header = [...table.header.slice(0, inputs), ...outputs.map((j) => table.header[j]), "error"];
@@ -482,7 +497,9 @@ export function plotFile(lines, xName, yName, heading, colours = {}, notes = [],
       ...(names.every((n) => n === "")
         ? []
         : names.map((n, k) => ({ text: `● ${n}`, x: 12, line: k, colour: FILE_LINES[k] }))),
-      ...(theirs === null ? [] : [{ text: theirsKey(theirs), x: 12, line: names.every((n) => n === "") ? 0 : names.length }]),
+      ...(theirs === null
+        ? []
+        : [{ text: theirsKey(theirs), x: 12, line: names.every((n) => n === "") ? 0 : names.length }]),
     ],
     styles: (colour) => [
       `.frame { fill: none; stroke: ${colour.text}; stroke-opacity: 0.6; }`,

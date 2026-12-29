@@ -863,6 +863,7 @@ Its buttons:
   parameters, such as a copied model's: the table and the plot then show this
   sweep's numbers minus that one's, and follow both files. The box **both
   sweeps' lines** plots the two side by side instead, the other one dashed.
+  **Save CSV** writes the differences to a file, as `volar compare --output` does.
   **Stop comparing** shows this sweep's own numbers again.
 - **Show summary** reads the written CSV (`volar sweep --summary`): **Copy**
   copies the table, **Open CSV** opens the file, and when points failed,

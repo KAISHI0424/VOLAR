@@ -13,7 +13,7 @@ import * as vscode from "vscode";
 import { FOLDER_FILES, namedFolders } from "../watched";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
-import { plotFileName } from "./file-names";
+import { differencesFileName, plotFileName } from "./file-names";
 import { scriptMissing } from "./kept-tab";
 import { NOTE_STYLE } from "./note-style";
 import { loadPage, pageScript } from "./page-load";
@@ -110,6 +110,7 @@ export type SweepReport =
       readonly dots: readonly number[];
     }
   | { readonly type: "plot-saved"; readonly uri: string; readonly file: string; readonly svg: string }
+  | { readonly type: "differences-saved"; readonly uri: string; readonly file: string }
   | ({ readonly type: "picture-copied"; readonly uri: string } & CopiedPicture)
   | { readonly type: "notes"; readonly uri: string; readonly notes: readonly PlotNote[] }
   | { readonly type: "copied"; readonly uri: string; readonly text: string }
@@ -235,6 +236,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       send: () => Promise<void>;
       shown: boolean;
       savePlot: (target: vscode.Uri) => void;
+      saveDifferences: (target: vscode.Uri) => void;
       compare: (other: string) => Promise<void>;
       post: (m: object) => void;
     }
@@ -289,12 +291,18 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     let asked = 0;
     // T2832: where the tests save the plot instead of asking.
     let plotTarget: vscode.Uri | undefined;
+    // T3542: and the differences.
+    let differencesTarget: vscode.Uri | undefined;
     const showResults = {
       send: () => sendResults(),
       shown: false,
       savePlot: (target: vscode.Uri) => {
         plotTarget = target;
         post({ type: "press-save-plot" });
+      },
+      saveDifferences: (target: vscode.Uri) => {
+        differencesTarget = target;
+        post({ type: "press-save-differences" });
       },
       compare: compareWith,
       post,
@@ -471,6 +479,22 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           const file = await writePlot(plot, target, offered, "Save the plot");
           if (file !== undefined) {
             this.reports.fire({ type: "plot-saved", uri, file: file.toString(), svg: plot.svg });
+          }
+        } else if (m.type === "save-differences") {
+          const target = differencesTarget;
+          differencesTarget = undefined;
+          const csv = String(m.csv);
+          const name = differencesFileName(path.basename(csv), path.basename(String(m.other)));
+          const file =
+            target ??
+            (await vscode.window.showSaveDialog({
+              defaultUri: vscode.Uri.joinPath(vscode.Uri.file(csv), "..", name),
+              filters: { CSV: ["csv"] },
+              title: "Save the differences",
+            }));
+          if (file !== undefined) {
+            await vscode.workspace.fs.writeFile(file, Buffer.from(String(m.text), "utf8"));
+            this.reports.fire({ type: "differences-saved", uri, file: file.toString() });
           }
         } else if (m.type === "picture-copied") {
           this.reports.fire({ type: "picture-copied", uri, ...pictureCopied(m) });
@@ -888,6 +912,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       openLabel: "Compare",
     });
     return chosen?.[0]?.fsPath;
+  }
+
+  /** T3542, for tests: press "Save CSV" of the compared results in the open sweep editor of `document`, saving at `target` without asking. */
+  saveDifferences(document: vscode.TextDocument, target: vscode.Uri): void {
+    this.resultShowers.get(document.uri.toString())?.saveDifferences(target);
   }
 
   /** T3536, for tests: press the box "both sweeps' lines" of the compared results in the open sweep editor of `document`. */

@@ -29,6 +29,12 @@ export function plotFileName(csv: string, column: string): string {
   return `${csv.replace(/\.csv$/i, "")}-${safe === "" ? "plot" : safe}.svg`;
 }
 
+/** T3542: the name offered for the differences of the sweep CSV `csv` to `other` ("out.csv", "copy.csv" give "out-minus-copy.csv"). */
+export function differencesFileName(csv: string, other: string): string {
+  const [first, second] = [csv, other].map((name) => name.replace(/\.csv$/i, ""));
+  return `${first}-minus-${second}.csv`;
+}
+
 /** T1820: `path` with `-k` before its extension ("bd-case-1.volar-solve.json" gives "bd-case-1-2.volar-solve.json"). */
 export function numberedPath(path: string, k: number): string {
   return path.replace(/((\.volar-[a-z-]+)?\.[^./]*)?$/, (ext: string) => `-${k}${ext}`);

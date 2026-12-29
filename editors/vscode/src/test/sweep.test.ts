@@ -4,6 +4,7 @@
 // returns its message. T1741: the "..." file pickers set their key.
 
 import * as assert from "assert";
+import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -590,6 +591,26 @@ suite("sweep editor", () => {
     assert.strictEqual((both.match(/<circle /g) ?? []).length, 6);
     assert.strictEqual(await table(), differences("0.5"));
     assert.strictEqual(await plotted(), svg);
+    // T3542: the differences as a file, the one that the program writes.
+    const differencesFile = path.join(dir, "difference.csv");
+    const savedAs = next(editor.onDidReport, (r) => r.type === "differences-saved", 30_000, "the saved differences");
+    editor.saveDifferences(doc, vscode.Uri.file(differencesFile));
+    assert.deepStrictEqual(await savedAs, {
+      type: "differences-saved",
+      uri,
+      file: vscode.Uri.file(differencesFile).toString(),
+    });
+    const written = fs.readFileSync(differencesFile, "utf8");
+    assert.strictEqual(written, "alpha,CL,CD,error\n0,0,0,\n2,0.5,0,\n4,0,0,\n");
+    assert.ok(a.serverPath);
+    const program = path.join(path.dirname(a.serverPath), `volar${process.platform === "win32" ? ".exe" : ""}`);
+    if (fs.existsSync(program)) {
+      execFileSync(program, ["compare", "out.csv", "copy.csv", "--output", "program.csv"], {
+        cwd: dir,
+        stdio: "ignore",
+      });
+      assert.strictEqual(written, fs.readFileSync(path.join(dir, "program.csv"), "utf8"));
+    }
     // The other file as it is written again.
     const again = shown("the differences to the new file", (c) => c === caption);
     fs.writeFileSync(copy, csv(["0,0.5,0.25,", "2,0.5,0.5,", "4,1,0.75,"]));

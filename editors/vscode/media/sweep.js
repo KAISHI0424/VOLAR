@@ -3,7 +3,7 @@
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
 import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
-import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, comparedTable, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows, theirsKey } from "./sweep-results.js";
+import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, comparedTable, differencesCsv, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows, theirsKey } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
 
@@ -806,6 +806,13 @@ function showResults(reply, other = null) {
       onclick: () => vscode.postMessage({ type: "compare-results" }),
     }, "Compare..."));
   }
+  if (minus !== null) {
+    head.append(" ", el("button", {
+      class: "save-differences",
+      title: "Save every row of the differences as a CSV file, as volar compare --output does",
+      onclick: () => vscode.postMessage({ type: "save-differences", csv: reply.csv, other: other.csv, text: differencesCsv(table) }),
+    }, "Save CSV"));
+  }
   if (other !== null) {
     head.append(" ", el("button", {
       class: "stop-comparing",
@@ -1034,6 +1041,9 @@ window.addEventListener("message", (e) => {
   } else if (m.type === "press-fill") {
     // For the tests.
     document.querySelector("button.fill")?.click();
+  } else if (m.type === "press-save-differences") {
+    // For the tests.
+    document.querySelector("#results .save-differences")?.click();
   } else if (m.type === "press-both-lines") {
     // For the tests.
     document.querySelector("#results .both-lines")?.click();
