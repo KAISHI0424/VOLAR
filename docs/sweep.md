@@ -954,7 +954,8 @@ the balanced airplane, and the trimmed variables get columns of their own,
 `d(trim(alpha))/d(PATH)`, after the last ones and before `error`
 (`crates/volar-aero/tests/sweep_trimmed.rs`). The points themselves are
 always trimmed exactly; the sweep's `fast` gives the sensitivities alone the
-fast sides (T3395).
+fast sides (T3395). The points of one geometry, Mach number and reference point
+share the sides' matrices here too (T3601).
 
 Two more keys choose the steps (T1559). `sensitivity_steps` lists one
 positive step per path, in the paths' order and units, instead of the

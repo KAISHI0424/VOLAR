@@ -1,12 +1,14 @@
 //! T1611: the sensitivities of several states of one geometry share the
 //! setups of the model and of each path's sides, and each state's numbers are
-//! those of a call for it alone, bit for bit. One test in its own binary, as
-//! the count of assemblies is per process.
+//! those of a call for it alone, bit for bit; T3601: so do states that are
+//! trimmed. One test in its own binary, as the count of assemblies is per
+//! process.
 
-use volar_aero::exec::{AxisOptions, CaseValues, case_values};
+use volar_aero::exec::{AxisOptions, CaseValues, RunConstraints, case_constraints, case_values};
 use volar_aero::full_assemblies;
 use volar_aero::geomsens::{
     estimated_sensitivities, estimated_sensitivities_at, sensitivities, sensitivities_at,
+    trimmed_sensitivities, trimmed_sensitivities_at,
 };
 use volar_aero::sweep::run_sweep_file;
 use volar_testdata::{runs_dir, test_id};
@@ -148,5 +150,113 @@ fn the_states_of_a_geometry_share_its_setups() {
     assert_eq!(count(&format!("{chords}{alphas}"), two), (4, 16));
     // One path has two setups of its own, and no third to move them from.
     assert_eq!(count(alphas, "\"STAB.angle\""), (3, 8));
+    trimmed_states_share_them_too(&dir);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3601, called by the one test above.
+fn trimmed_states_share_them_too(dir: &std::path::Path) {
+    let case = volar_io::case::load(&dir.join("plane.avl")).unwrap();
+    let n = case.avl.control_names().len();
+    let base = case_constraints(&case.run, &case.avl.header, n, 0).unwrap();
+    let axes = AxisOptions::default();
+    // Alpha for a lift, the elevator for no pitching moment.
+    let state = |cl: f64, mach: f64, xref: f64| {
+        let mut s: RunConstraints = base.clone();
+        s.icon[0] = 6;
+        s.conval[5] = cl;
+        let elevator = (case.avl.control_names().iter())
+            .position(|c| *c == "elevator")
+            .unwrap();
+        s.icon[5 + elevator] = 9;
+        s.conval[8] = 0.0;
+        (s.mach, s.xyz_ref[0]) = (mach, xref);
+        (s, Vec::new())
+    };
+    // One of them supersonic, which no setup takes, and one whose lift no
+    // angle gives.
+    let states = [
+        state(0.2, 0.0, 0.1),
+        state(0.5, 0.3, 0.1),
+        state(0.4, 0.0, 0.1),
+        state(0.3, 1.2, 0.1),
+        state(40.0, 0.0, 0.1),
+        state(0.6, 0.3, 0.2),
+        state(0.9, 0.0, 0.1),
+    ];
+    let failed = |k: usize| k == 3 || k == 4;
+    let mut halved = std::collections::BTreeSet::new();
+    for of in [
+        &["WING.section2.chord"][..],
+        &["Mach", "Xref", "WING.angle", "WING.section1.xle"],
+    ] {
+        for (tol, step) in [
+            (None, None),
+            (Some(1e-3), Some(0.05)),
+            (Some(1e-6), Some(0.05)),
+        ] {
+            let of: Vec<_> = of.iter().map(|p| (p.to_string(), step)).collect();
+            for fast in [false, true] {
+                let together =
+                    trimmed_sensitivities_at(&case.avl, dir, false, &states, &of, tol, axes, fast)
+                        .unwrap();
+                assert_eq!(together.len(), states.len());
+                for (k, (s, d)) in states.iter().enumerate() {
+                    let alone =
+                        trimmed_sensitivities(&case.avl, dir, false, s, d, &of, tol, axes, fast)
+                            .unwrap();
+                    assert_eq!(together[k].len(), of.len());
+                    for (a, b) in together[k].iter().zip(&alone) {
+                        let of = format!("{k} {} {tol:?} {fast}", a.path);
+                        // The numbers print and read back exactly; NaN too.
+                        assert_eq!(format!("{a:?}"), format!("{b:?}"), "{of}");
+                        assert_eq!(a.derivatives.is_err(), failed(k), "{of}: {a:?}");
+                        halved.insert(a.halvings);
+                    }
+                }
+            }
+        }
+    }
+    assert!(halved.len() > 1, "{halved:?}");
+    let none = trimmed_sensitivities_at(&case.avl, dir, false, &[], &[], None, axes, false);
+    assert!(none.unwrap().is_empty());
+
+    // How often the matrix is worked out whole, and the rows' own cells: each
+    // state's are those of a sweep of it alone.
+    std::fs::copy(runs_dir().join("plane.run"), dir.join("plane.run")).unwrap();
+    std::fs::copy(runs_dir().join("plane.mass"), dir.join("plane.mass")).unwrap();
+    let sweep = |values: &[f64], paths: &str, more: &str| {
+        let text = format!(
+            "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\
+             [[parameter]]\npath = \"CL\"\nvalues = {values:?}\n\
+             [output]\ncolumns = [\"CD\", \"Cma\", \"CL_mesh_error\"]\n\
+             sensitivities = [{paths}]\n{more}"
+        );
+        std::fs::write(dir.join("t.toml"), text).unwrap();
+        let before = full_assemblies();
+        let csv = run_sweep_file(&dir.join("t.toml"), axes, None).unwrap();
+        let rows: Vec<String> = csv.lines().skip(1).map(str::to_string).collect();
+        assert!(rows.iter().all(|r| r.ends_with(',')), "{csv}");
+        (full_assemblies() - before, rows)
+    };
+    let two = "\"WING.section2.ainc\", \"STAB.angle\"";
+    let lifts: Vec<f64> = (0..8).map(|k| 0.2 + 0.1 * f64::from(k)).collect();
+    // Two for the points (the mesh and the doubled one), and for the
+    // sensitivities of a batch of rows the model's, or one path's two sides.
+    for (paths, more, batch) in [
+        (two, "", 1),
+        (two, "sensitivity_tol = 1e-6\n", 1),
+        ("\"STAB.angle\"", "", 2),
+    ] {
+        let (n, rows) = sweep(&lifts, paths, more);
+        assert_eq!(rows.len(), 8);
+        for (row, &cl) in rows.iter().zip(&lifts) {
+            let (n, alone) = sweep(&[cl], paths, more);
+            assert_eq!(*row, alone[0]);
+            assert_eq!(n, 2 + batch, "{paths} {more}");
+        }
+        // Before, 2 + 8 * batch.
+        let batches = rows.len().div_ceil(4 * rayon::current_num_threads());
+        assert_eq!(n, 2 + batch * batches, "{paths} {more}");
+    }
 }

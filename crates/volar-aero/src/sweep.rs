@@ -1802,8 +1802,9 @@ pub const CHAIN_ALONE_MIN: usize = 1000;
 const CHAIN_ROWS: usize = 32;
 
 /// How many rows per thread are solved before their mesh errors come from one
-/// pass over the doubled mesh (T3582), and before the progress is told.
-const MESH_ERROR_ROWS: usize = 4;
+/// pass over the doubled mesh (T3582) or their sensitivities from shared
+/// setups (T3601), and before the progress is told.
+const SHARED_ROWS: usize = 4;
 
 /// The CSV name of the column of a trimmed variable (T1553):
 /// `trim(alpha)`, `trim(pb2V)`, `trim(elevator)`.
@@ -2762,38 +2763,9 @@ fn trimmed_csv(
         };
         match r {
             Ok(t) => {
-                // T2602: d(column)/d(path) of the state trimmed
-                // again on each side (empty for a failed side).
-                let sens = if sens_paths.is_empty() {
-                    Vec::new()
-                } else {
-                    crate::geomsens::trimmed_sensitivities(
-                        edited,
-                        model_dir,
-                        latin1,
-                        &c,
-                        &deldes,
-                        &sens_paths,
-                        tol,
-                        axes,
-                        fast,
-                    )
-                    .expect("checked above")
-                };
-                let cell = |d: &Result<Vec<f64>, String>, k: usize| {
-                    d.as_ref()
-                        .map_or_else(|_| String::new(), |d| d[k].to_string())
-                };
-                let mut cells: Vec<String> = sens
-                    .iter()
-                    .flat_map(|s| {
-                        let error =
-                            tol.map(|_| error_cell(s.derivatives.is_ok(), s.relative_error));
-                        pick.iter()
-                            .map(|&p| cell(&s.derivatives, p.index()))
-                            .chain(error)
-                    })
-                    .collect();
+                // The sensitivities' cells here and at the row's end are
+                // `sensitivity_cells`' to fill.
+                let mut cells = vec![String::new(); n_sens];
                 cells.push(t.steps.len().to_string());
                 cells.extend(
                     trimmed
@@ -2908,11 +2880,7 @@ fn trimmed_csv(
                         Err(e) => return (t.point, Err(e), refs, empty.clone()),
                     }
                 }
-                let first = crate::geomsens::COLUMNS + PRINTED_MOMENTS.len();
-                cells.extend(
-                    sens.iter()
-                        .flat_map(|s| (0..trimmed.len()).map(|k| cell(&s.derivatives, first + k))),
-                );
+                cells.extend(vec![String::new(); sens_paths.len() * trimmed.len()]);
                 (t.point, Ok(Ok(t.solution)), refs, cells)
             }
             Err(e) => {
@@ -2926,7 +2894,45 @@ fn trimmed_csv(
             }
         }
     };
-    // Rows of one setup, side by side, then their mesh errors in one pass.
+    // T2602: d(column)/d(path) of each trimmed row's state trimmed again on
+    // each side (empty for a failed side), and of its trimmed variables at the
+    // row's end. T3601: the rows of one geometry share the sides' setups.
+    let sensitivity_cells = |shared: &Shared<'_>, rows: &mut [(usize, Trimmed)]| {
+        if sens_paths.is_empty() {
+            return;
+        }
+        let mut good: Vec<_> = rows.iter_mut().filter(|(_, r)| r.1.is_ok()).collect();
+        let states: Vec<_> = good.iter().map(|(i, _)| row_case(*i)).collect();
+        let sens = crate::geomsens::trimmed_sensitivities_at(
+            &shared.edited,
+            model_dir,
+            latin1,
+            &states,
+            &sens_paths,
+            tol,
+            axes,
+            fast,
+        )
+        .expect("checked above");
+        let cell = |d: &Result<Vec<f64>, String>, k: usize| {
+            d.as_ref()
+                .map_or_else(|_| String::new(), |d| d[k].to_string())
+        };
+        let own = crate::geomsens::COLUMNS + PRINTED_MOMENTS.len();
+        for ((_, row), sens) in good.iter_mut().zip(&sens) {
+            let first = sens.iter().flat_map(|s| {
+                let error = tol.map(|_| error_cell(s.derivatives.is_ok(), s.relative_error));
+                (pick.iter().map(|&p| cell(&s.derivatives, p.index()))).chain(error)
+            });
+            let last = (sens.iter())
+                .flat_map(|s| (0..trimmed.len()).map(|k| cell(&s.derivatives, own + k)));
+            let end = row.3.len() - sens_paths.len() * trimmed.len();
+            row.3.splice(..n_sens, first);
+            row.3.splice(end.., last);
+        }
+    };
+    // Rows of one setup, side by side, then their mesh errors in one pass and
+    // their sensitivities.
     let solve_rows = |shared: &Shared<'_>, setup: Option<&Setup>, some: &[usize]| {
         let solved: Vec<(Trimmed, Option<Waits>)> = some
             .par_iter()
@@ -2957,19 +2963,19 @@ fn trimmed_csv(
             }
             row
         });
-        some.iter()
-            .copied()
-            .zip(each.collect::<Vec<_>>())
-            .collect::<Vec<_>>()
+        let mut rows: Vec<(usize, Trimmed)> = some.iter().copied().zip(each).collect();
+        sensitivity_cells(shared, &mut rows);
+        rows
     };
     let total = rows.len();
     let batch = rayon::current_num_threads().max(1);
-    // T3582: more rows at a time where they share the doubled mesh's pass.
+    // T3582, T3601: more rows at a time where they share the doubled mesh's
+    // pass or the setups of the sensitivities' sides.
     let at_once = batch
-        * if mesh_errors.is_empty() {
+        * if mesh_errors.is_empty() && sens_paths.is_empty() {
             1
         } else {
-            MESH_ERROR_ROWS
+            SHARED_ROWS
         };
     let mut solved: Vec<Option<Trimmed>> = (0..total).map(|_| None).collect();
     let mut n_done = 0;
