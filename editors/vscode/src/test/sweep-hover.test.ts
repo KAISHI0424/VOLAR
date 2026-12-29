@@ -7,6 +7,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { removeFolder } from "./folders";
 
 const TEXT = `[sweep]
 model = "vanilla.avl"
@@ -47,6 +48,6 @@ suite("sweep file-name hover", () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.ok(hover.includes(want), hover);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 });

@@ -24,7 +24,7 @@ fn write(path: &Path, text: &[u8]) {
 }
 
 /// Each file as committed, and whether Windows checks it out with CR LF.
-const FILES: [(&str, &[u8], bool); 10] = [
+const FILES: [(&str, &[u8], bool); 11] = [
     (
         ".gitattributes",
         b"data/** -text\n*.snap text eol=lf\n",
@@ -38,6 +38,7 @@ const FILES: [(&str, &[u8], bool); 10] = [
     ("tests/a.snap", b"a\n", false),
     ("src/lib.rs", b"fn a() {}\n", false),
     ("run.sh", b"exit 0\n", false),
+    ("tool.mjs", b"#!/usr/bin/env node\n1;\n", false),
     ("picture.bin", b"\x00\x01\n\x00", false),
 ];
 
@@ -138,12 +139,43 @@ fn the_files_come_back() {
     }
 }
 
+/// T3544: `--run` runs another program, from the PATH or by its path from the
+/// root, with its own arguments and exit code.
+#[test]
+fn any_other_program() {
+    let dir = folder("other", "exit 7");
+    // By its name, by its path, and one from the root of the repository.
+    let bin = dir.join("bin");
+    std::fs::copy(bin.join("cargo"), bin.join("checker")).unwrap();
+    let whole = bin.join("checker").to_str().unwrap().to_string();
+    for name in ["checker", "../bin/checker", &whole] {
+        let (code, out, err) = script(&dir, &["--run", name, "--test", "a b"]);
+        let said = "4 files with CR LF line ends\n";
+        assert_eq!((code, &*out, &*err), (7, said, ""), "{name}");
+        let noted = std::fs::read_to_string(dir.join("cargo.txt")).unwrap();
+        assert_eq!(noted, "--test a b\n", "{name}");
+        let page = std::fs::read(dir.join("seen/pages/page.md")).unwrap();
+        assert_eq!(page, b"a\r\nb\r\n\r\nc");
+        assert_restored(&dir.join("repo"));
+        std::fs::remove_file(dir.join("cargo.txt")).unwrap();
+        std::fs::remove_dir_all(dir.join("seen")).unwrap();
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn what_it_refuses() {
     let dir = folder("refuses", "true");
     let (code, out, err) = script(&dir, &[]);
-    let usage = "usage: crlf_tests.py CARGO TEST ARGUMENTS...\n";
+    let usage = "usage: crlf_tests.py CARGO TEST ARGUMENTS..., or --run PROGRAM ARGUMENTS...\n";
     assert_eq!((code, &*out, &*err), (1, "", usage));
+    assert_eq!(script(&dir, &["--run"]), (1, String::new(), usage.into()));
+    for name in ["volar-no-such", "./cargo", "/volar-no-such/cargo"] {
+        let (code, out, err) = script(&dir, &["--run", name, "-q"]);
+        let says = format!("no program {name}\n");
+        assert_eq!((code, &*out, &*err), (1, "", &*says));
+    }
+    assert_restored(&dir.join("repo"));
     // A change of one's own would be lost.
     for path in ["pages/page.md", "new.txt"] {
         let file = dir.join("repo").join(path);

@@ -7381,6 +7381,39 @@ def test_stall_without_a_velocity(tmp_path, monkeypatch):
         volar.stall_polar("test.avl", degrees, **side)
 
 
+def test_the_other_deflection_that_holds_the_moment(tmp_path, monkeypatch):
+    """T3539: a UserWarning of `volar.stall_polar` and `Prepared.stall` names the
+    second deflection that holds the moment with more lift, in the words of
+    `volar stall`; none for several deflections of another control."""
+    stall_folder(tmp_path)
+    run = (RUNS / "test.run").read_text()
+    (tmp_path / "test.run").write_text(run.replace("velocity  =   0.00000", "velocity  =   30.0000"))
+    monkeypatch.chdir(tmp_path)
+    held = {"polars": "stall.polars", "cm_zero": "flap"}
+    setup = volar.load("test.avl").prepare(1)
+    degrees = [float(a) for a in range(11)]
+    args = ["stall", "test.avl", "--polars=stall.polars", "--cm-zero=flap", "-q", "--alpha=0:10:11"]
+    err = subprocess.run([VOLAR, *args], capture_output=True, text=True).stderr
+    want = [line for line in err.splitlines() if " also holds the moment " in line]
+    assert len(want) == 1
+    want = [want[0].replace("volar stall: ", "run case 1 of test.avl: ")]
+    begin = "run case 1 of test.avl: at alpha 10.0000 deg flap also holds the moment at 1.53"
+    assert want[0].startswith(begin)
+
+    def told(call):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            call()
+        said = [w for w in caught if " also holds the moment " in str(w.message)]
+        assert all(w.category is UserWarning for w in said)
+        return [str(w.message) for w in said]
+
+    assert told(lambda: volar.stall_polar("test.avl", degrees, **held)) == want
+    assert told(lambda: setup.stall([math.radians(a) for a in degrees], **held)) == want
+    several = {"controls": {"elevator": [0, 1]}, **held}
+    assert told(lambda: volar.stall_polar("test.avl", degrees, **several)) == []
+
+
 def test_the_stops_of_the_control_that_holds_the_moment(tmp_path, monkeypatch):
     """T3482: `cm_zero=("elevator", LEAST, MOST)`: `stops` is the JSON of `volar
     stall --cm-zero elevator=LEAST:MOST`, some of the angles, all, one and none
@@ -7527,7 +7560,9 @@ def test_the_largest_lift_between_the_angles(tmp_path, monkeypatch):
         for model, degrees, how, more, of in cases:
             plain = volar.stall_polar(model, degrees, **how)
             got = volar.stall_polar(model, degrees, **how, refine=True)
-            assert list(got) == [*plain, "refined"]
+            # No angle here is below a least lift.
+            assert list(got) == [*plain, "refined", "refined_least"]
+            assert got["refined_least"] is None
             equal(got, plain)
             want = json.loads(printed(model, degrees, *more, "--json"))["refined"]
             assert got["refined"] == want and want["of"] == of
@@ -7543,7 +7578,8 @@ def test_the_largest_lift_between_the_angles(tmp_path, monkeypatch):
                 point = {"delcon": list(now.values())}
             before = setup.stall(radians, **point, **side)
             mine = setup.stall(radians, **point, **side, refine=True)
-            assert list(mine) == [*before, "refined"]
+            assert list(mine) == [*before, "refined", "refined_least"]
+            assert mine["refined_least"] is None
             equal(mine, before)
             mine = mine["refined"]
             assert list(mine) == list(got["refined"]) and mine["of"] == of
@@ -7574,6 +7610,73 @@ def test_the_largest_lift_between_the_angles(tmp_path, monkeypatch):
             assert got.get("from_stalled", False) is stalled
 
 
+def test_a_wing_that_stalls_upside_down(tmp_path, monkeypatch):
+    """T3551: `CLmin` and `autorotation_down_from` of `Prepared.stall` are those
+    of `volar stall --json`, and None where that has none."""
+    source = ROOT / "tests/data/dropped-wing"
+    for name in ["wing.avl", "wing.run", "wing.polars"]:
+        shutil.copy(source / name, tmp_path)
+    head, *rows = [r.split(",") for r in (source / "polar.csv").read_text().split()]
+    turned = [[*r[:2], str(-float(r[2])), str(-float(r[3])), *r[4:]] for r in reversed(rows)]
+    text = "".join(",".join(r) + "\n" for r in [head, *turned])
+    (tmp_path / "polar.csv").write_text(text)
+    monkeypatch.chdir(tmp_path)
+    setup = volar.load("wing.avl").prepare(1)
+    for given, least, down in [
+        ("0,-8,-16,-20,-28", -16.0, -20.0),
+        ("-28,-20,-16,0", -16.0, -20.0),
+        ("0,-8,-16", None, None),
+    ]:
+        args = [VOLAR, "stall", "wing.avl", f"--alpha={given}", "--autorotation", "--json", "-q"]
+        printed = json.loads(subprocess.check_output(args, text=True))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            radians = [math.radians(float(a)) for a in given.split(",")]
+            got = setup.stall(radians, polars="wing.polars", autorotation=True)
+        assert got["autorotation_down_from"] == (None if down is None else math.radians(down))
+        assert printed.get("autorotation_down_from") == down
+        if least is None:
+            assert got["CLmin"] is None and "CLmin" not in printed
+        else:
+            assert got["CLmin"]["alpha"] == math.radians(least)
+            assert printed["CLmin"] == {"CL": got["CLmin"]["CL"], "alpha": least}
+            assert got["CLmin"]["CL"] == min(got["CL"]) < -1.05
+        # T3557: the strips stalled so and where that starts, and their count in the table.
+        strips = [p["stalled_down"] for p in printed["points"]]
+        assert [[j + 1 for j, on in enumerate(row) if on] for row in got["stalled_down"]] == strips
+        said, start = printed["onset_down"], got["onset_down"]
+        assert start["alpha"] == pytest.approx(math.radians(said["alpha"]), rel=1e-15)
+        assert (start["below"] is None) is (said["below"] is None) is (given[0] == "-")
+        assert (start["strip"], start["message"]) == (said["at"]["strip"], None)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            # T3560: between the angles.
+            fine = json.loads(subprocess.check_output([*args[:-3], "--refine", "--json", "-q"], text=True))
+            finer = volar.stall_polar("wing.avl", [float(a) for a in given.split(",")], refine=True)
+            assert finer["refined_least"] == fine.get("refined_least") and finer["refined"] == fine.get("refined")
+            assert (finer["refined_least"] is None) is (least is None)
+            table = volar.stall_polar("wing.avl", [float(a) for a in given.split(",")])
+            calm = volar.stall_polar("wing.avl", [0.0, -4.0])
+            above = setup.stall([0.0, 0.1], polars="wing.polars")
+        # T3561: the tables over deflections, cell by cell.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            angles = [float(a) for a in given.split(",")]
+            rows = volar.stall_polar("wing.avl", angles, controls={"aileron": [0, 8]}, refine=True)
+        cells, _, _ = stall_csv("wing.avl", f"--alpha={given}", "--control=aileron=0,8", "--refine")
+        own = ["CLmin", "alpha_CLmin", "refined_least", "alpha_refined_least"]
+        assert [name in rows for name in own] == [least is not None] * 4 == [name in cells[0] for name in own]
+        for name in own if least is not None else []:
+            want = [float(r[name]) if r[name] else math.nan for r in cells]
+            assert list(rows[name]) == pytest.approx(want, rel=1e-15, abs=0, nan_ok=True), name
+        assert list(table["stalled_down"]) == [len(row) for row in strips] and max(table["stalled_down"]) > 0
+        assert "stalled_down" not in calm
+        assert above["onset_down"] is None and not above["stalled_down"].any()
+        rows, _, _ = stall_csv("wing.avl", f"--alpha={given}")
+        assert list(rows[0]) == list(table)
+        assert [float(r["stalled_down"]) for r in rows] == list(table["stalled_down"])
+
+
 def test_autorotation_past_stall(tmp_path, monkeypatch):
     """T3402: `autorotation=True` of `volar.stall_polar` and `Prepared.stall`:
     every cell of `volar stall --autorotation`'s columns and the JSON's rates,
@@ -7602,7 +7705,9 @@ def test_autorotation_past_stall(tmp_path, monkeypatch):
     assert list(both)[7:13] == ["Clp", "Cl_d(aileron)", *names]
     assert [n for n in got if n not in names] == list(plain)
     # T3417: the least angle from which on every angle has a rate.
-    assert [n for n in whole if n not in names] == [*without, "autorotation_from"]
+    ends = ["autorotation_from", "autorotation_down_from"]
+    assert [n for n in whole if n not in names] == [*without, *ends]
+    assert whole["CLmin"] is whole["autorotation_down_from"] is None
     assert whole["autorotation_from"] == radians[1]
     assert json.loads(printed)["autorotation_from"] == 20
     assert calm["autorotation_from"] is None

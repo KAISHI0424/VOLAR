@@ -902,12 +902,17 @@ impl Prepared {
     /// which of several possible solutions a state is. `CLmax` is a dict of
     /// the largest `CL` and its `alpha`, `first_peak` one of the peak at the
     /// stall where the lift climbs past that again (None elsewhere),
+    /// `CLmin` one of the least `CL` of a wing that stalls upside down, with an
+    /// angle past it among those given (None elsewhere),
     /// `CLmax_at_end` "least", "largest" or "only" where the largest lift is at
     /// that one of the angles given and may be larger beyond (None elsewhere),
     /// and `onset` one of where stall
     /// starts: `alpha`, `below` (the largest angle found with no strip
-    /// stalled), `strip` (from 1) and `message`; None when no state is
-    /// solved or stalled. Strips outside a polar table's Reynolds or Mach
+    /// stalled; None where the first state is stalled already, or with a
+    /// `message` where no state nearer the start solves), `strip` (from 1) and
+    /// `message`; None when no state is solved or stalled. `stalled_down` and `onset_down` are those of the
+    /// strips stalled upside down, past their polar's least lift, on a wing in
+    /// inverted flight or a tail with a download. Strips outside a polar table's Reynolds or Mach
     /// numbers give a UserWarning; with the run case's velocity 0 each table is
     /// read at its lowest Reynolds number. `karman_tsien=True` takes polars measured
     /// at Mach 0 to the setup's Mach number by the Karman-Tsien rule; the
@@ -925,7 +930,9 @@ impl Prepared {
     /// the roll drives itself, `from_right` and `from_left`; NaN where every
     /// roll dies out. A roll whose steady rate was not found has only the
     /// second, and a UserWarning says why. `autorotation_from` is then the least
-    /// angle from which on every angle given has such a rate, or None.
+    /// angle from which on every angle given has such a rate, or None, and
+    /// `autorotation_down_from`, for a wing that stalls upside down, the largest
+    /// from which on down every one has.
     /// `autorotation="all"` also gives the faster rates that a harder push
     /// takes the wing to, `faster_right` and `faster_left`: per angle a list
     /// of pairs, the rate that the push has to pass and the one the wing then
@@ -934,7 +941,8 @@ impl Prepared {
     /// at every angle, from its deflection in `delcon` on, and adds its
     /// deflection (degrees) as `trim(elevator)`, NaN without a solution; a
     /// UserWarning then says between which angles it holds the moment and why
-    /// not further. With
+    /// not further, and another names a second deflection that holds it with
+    /// more lift. With
     /// a flap table for it a strip that it moves has another polar at each
     /// angle, and NaN in `alpha_stall`. `cm_zero=("elevator", -25, 15)` gives
     /// its stops too (degrees), and adds `stops`, a dict with them, `min` and
@@ -952,7 +960,8 @@ impl Prepared {
     /// "first_peak"), with `cm_zero` the control's deflection, `trim`, and
     /// `from_stalled`, True, where strips are stalled at `from` already, so that
     /// smaller angles may have more lift; None where there is no angle on both
-    /// sides.
+    /// sides. `refined_least` is the same for `CLmin`, from the larger angle to
+    /// the smaller, or None without one.
     #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
@@ -998,6 +1007,7 @@ impl Prepared {
             faster_rolls: autorotation == Rolls::All,
             cm_zero,
             stops,
+            also_held: true,
             refine,
         };
         let (table, critical) = stall_table(
@@ -1009,11 +1019,14 @@ impl Prepared {
             d.set_item("stops", stops)?;
         }
         if refine {
-            d.set_item("refined", refined_dict(py, &table, |a| a)?)?;
+            refined_items(py, &d, &table, |a| a)?;
         }
         // T3417: the least angle with a steady roll from there on.
         if table.spins.is_some() {
             d.set_item("autorotation_from", table.rolls_from().map(|k| alphas[k]))?;
+            // T3551: and going down, for a wing that stalls upside down.
+            let down = table.rolls_down_from().map(|k| alphas[k]);
+            d.set_item("autorotation_down_from", down)?;
         }
         if let Some(v) = critical {
             for (key, v) in v.as_object().into_iter().flatten() {
@@ -1471,6 +1484,7 @@ fn stall_table(
         table.roll_note(),
         table.spin_note(&degrees),
         table.held_line(),
+        table.other_line(),
     ];
     for note in notes.into_iter().flatten() {
         warn(py, format!("{head}: {note}"))?;
@@ -1600,6 +1614,18 @@ fn stall_deflections<'py>(
     if args.refined {
         d.set_item("refined", column(&|r| r.refined.map(|c| c.0)))?;
         d.set_item("alpha_refined", column(&|r| r.refined.map(|c| c.1)))?;
+    }
+    // T3561: only with a row whose wing stalls upside down.
+    if rows.iter().any(|r| r.clmin.is_some()) {
+        d.set_item("CLmin", column(&|r| r.clmin.map(|c| c.0)))?;
+        d.set_item("alpha_CLmin", column(&|r| r.clmin.map(|c| c.1)))?;
+    }
+    if rows.iter().any(|r| r.refined_least.is_some()) {
+        d.set_item("refined_least", column(&|r| r.refined_least.map(|c| c.0)))?;
+        d.set_item(
+            "alpha_refined_least",
+            column(&|r| r.refined_least.map(|c| c.1)),
+        )?;
     }
     if stops.is_some() {
         d.set_item("CLmax_stops", column(&|r| r.within_stops.map(|c| c.0)))?;
@@ -1739,16 +1765,19 @@ fn stops_dict<'py>(
     Ok(Some(d))
 }
 
-/// The largest lift in fine steps, as `volar stall --json` has it (T3487), or
+/// In `d` the largest lift in fine steps, as `volar stall --json` has it
+/// (T3487), and the least one of a wing that stalls upside down (T3560), or
 /// `None` where nothing was searched. `angle` turns radians to the caller's
 /// unit.
-fn refined_dict<'py>(
-    py: Python<'py>,
+fn refined_items(
+    py: Python<'_>,
+    d: &Bound<'_, PyDict>,
     table: &volar_cli::stall_table::StallTable,
     angle: impl Fn(f64) -> f64,
-) -> PyResult<Option<Bound<'py, PyDict>>> {
+) -> PyResult<()> {
     let peak = |r| peak_dict(py, &r, &angle);
-    table.refined.map(peak).transpose()
+    d.set_item("refined", table.refined.map(peak).transpose()?)?;
+    d.set_item("refined_least", table.refined_least.map(peak).transpose()?)
 }
 
 /// `r` as `volar stall --json` has it.
@@ -1758,9 +1787,9 @@ fn peak_dict<'py>(
     angle: impl Fn(f64) -> f64,
 ) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
-    d.set_item("of", if r.first { "first_peak" } else { "CLmax" })?;
-    d.set_item("CL", r.clmax.0)?;
-    d.set_item("alpha", angle(r.clmax.1))?;
+    d.set_item("of", r.of)?;
+    d.set_item("CL", r.cl.0)?;
+    d.set_item("alpha", angle(r.cl.1))?;
     d.set_item("from", angle(r.range.0))?;
     d.set_item("to", angle(r.range.1))?;
     if let Some(trim) = r.trim {
@@ -1886,6 +1915,17 @@ fn stall_dict<'py>(
         "stalled",
         past.map_err(|e| PyValueError::new_err(e.to_string()))?,
     )?;
+    // T3557: those stalled upside down.
+    let below = |k| {
+        let strips = table.stalled_down(k).unwrap_or_default();
+        (1..=n).map(|j| strips.contains(&j)).collect()
+    };
+    let below: Vec<Vec<bool>> = (0..points.len()).map(below).collect();
+    let below = PyArray2::from_vec2(py, &below);
+    d.set_item(
+        "stalled_down",
+        below.map_err(|e| PyValueError::new_err(e.to_string()))?,
+    )?;
     // T3471: the strips on a made-up part of their polar.
     if table.own_ends.is_some() {
         let made = |k| {
@@ -1914,7 +1954,14 @@ fn stall_dict<'py>(
     d.set_item("message", points.iter().map(why).collect::<Vec<_>>())?;
     let warnings: Vec<_> = points.iter().map(|p| p.warning.clone()).collect();
     d.set_item("warning", warnings)?;
-    for (key, peak) in [("CLmax", table.clmax), ("first_peak", table.first_peak)] {
+    let clmin = table
+        .clmin()
+        .map(|k| (table.cl[k].unwrap_or(f64::NAN), points[k].alpha));
+    for (key, peak) in [
+        ("CLmax", table.clmax),
+        ("first_peak", table.first_peak),
+        ("CLmin", clmin),
+    ] {
         let peak = peak.map(|(cl, alpha)| {
             let d = PyDict::new(py);
             d.set_item("CL", cl)?;
@@ -1928,15 +1975,21 @@ fn stall_dict<'py>(
         (Err(e), Some((alpha, strip))) => Some((alpha, None, strip, Some(e))),
         _ => None,
     };
-    let onset = onset.map(|(alpha, below, strip, message)| {
-        let d = PyDict::new(py);
-        d.set_item("alpha", alpha)?;
-        d.set_item("below", below)?;
-        d.set_item("strip", strip + 1)?;
-        d.set_item("message", message)?;
-        PyResult::Ok(d)
-    });
-    d.set_item("onset", onset.transpose()?)?;
+    let onset = onset.map(|(alpha, below, strip, message)| (alpha, below, strip, message.cloned()));
+    let down = table
+        .starts_down()
+        .map(|(o, message)| (o.alpha, o.below, o.strip, message.map(str::to_string)));
+    for (key, onset) in [("onset", onset), ("onset_down", down)] {
+        let onset = onset.map(|(alpha, below, strip, message)| {
+            let d = PyDict::new(py);
+            d.set_item("alpha", alpha)?;
+            d.set_item("below", below)?;
+            d.set_item("strip", strip + 1)?;
+            d.set_item("message", message)?;
+            PyResult::Ok(d)
+        });
+        d.set_item(key, onset.transpose()?)?;
+    }
     d.set_item("CLmax_at_end", table.clmax_at_end())?;
     Ok(d)
 }
@@ -3422,7 +3475,8 @@ fn strip_polars<'py>(
 /// section polars, on `Sref`), `CL_lattice` (the lattice's own, a solve's
 /// `CLff`), `CDvis` (the strips' profile
 /// drag, from their polars), `Cm` (the pitching moment about the run case's
-/// reference point, from the strips' lift, drag and polars' cm) and `stalled` (how many strips are past their polar's largest lift) are float64; `on_branch` is False for
+/// reference point, from the strips' lift, drag and polars' cm) and `stalled` (how many strips are past their polar's largest lift, and in `stalled_down`
+/// how many past its least, where a strip is) are float64; `on_branch` is False for
 /// the nearest solution found, off the branch of the row before. An angle
 /// without a solution has NaN and False, and its reason in the list
 /// `message` (None otherwise).
@@ -3447,7 +3501,8 @@ fn strip_polars<'py>(
 /// settles at. `cm_zero="elevator"` is `volar stall
 /// --cm-zero elevator`: that control holds `Cm` at zero at every angle, and
 /// `trim(elevator)` is its deflection, NaN without a solution (a UserWarning
-/// then says between which angles it does and why not further). With its stops,
+/// then says between which angles it does and why not further, and another names
+/// a second deflection that does it with more lift). With its stops,
 /// `cm_zero=("elevator", -25, 15)` (degrees), the dict also has `stops`: a dict
 /// with them, `min` and `max`, the largest lift that it holds between them and
 /// its angle, `CLmax`, and the angles about that one, `from` and `to`, where it
@@ -3462,8 +3517,11 @@ fn strip_polars<'py>(
 /// the largest lift, or the first peak where the lift climbs again past it, in
 /// steps of 0.05 degrees about where the angles have it, as the dict `refined`
 /// with `CL`, `alpha`, `from`, `to`, `of`, with `cm_zero` `trim`, and with
-/// strips stalled at `from` already `from_stalled`, and in the
-/// tables below as the columns `refined` and `alpha_refined`; with the stops also
+/// strips stalled at `from` already `from_stalled`, with `refined_least` the
+/// same of the least lift of a wing that stalls upside down, and in the
+/// tables below as the columns `refined` and `alpha_refined` (with a row whose
+/// wing stalls upside down also `CLmin`, `alpha_CLmin`, `refined_least` and
+/// `alpha_refined_least`); with the stops also
 /// the largest lift between them, as `refined` in `stops` and the columns
 /// `refined_stops` and `alpha_refined_stops`. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
 /// NAME=A,B,...` prints it: the deflections under the control's name,
@@ -3679,6 +3737,7 @@ fn stall_polar<'py>(
         faster_rolls: autorotation == Rolls::All,
         cm_zero,
         stops,
+        also_held: true,
         refine,
     };
     let (table, _) = stall_table(
@@ -3702,6 +3761,12 @@ fn stall_polar<'py>(
     ] {
         d.set_item(name, PyArray1::from_vec(py, values))?;
     }
+    // T3557: where a strip is stalled upside down.
+    if table.starts_down().is_some() {
+        let strips = |k| table.stalled_down(k).map_or(f64::NAN, |s| s.len() as f64);
+        let strips = (0..points.len()).map(strips).collect();
+        d.set_item("stalled_down", PyArray1::from_vec(py, strips))?;
+    }
     let on = points.iter().map(|p| p.solution.is_ok() && p.on_branch);
     d.set_item("on_branch", PyArray1::from_iter(py, on))?;
     if table.own_ends.is_some() {
@@ -3718,7 +3783,7 @@ fn stall_polar<'py>(
         d.set_item("stops", stops)?;
     }
     if refine {
-        d.set_item("refined", refined_dict(py, &table, f64::to_degrees)?)?;
+        refined_items(py, &d, &table, f64::to_degrees)?;
     }
     Ok(d)
 }

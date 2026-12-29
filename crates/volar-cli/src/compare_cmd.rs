@@ -1,4 +1,5 @@
-//! `volar compare FIRST SECOND [--case N] [--strips] [--changed] [--json]`
+//! `volar compare FIRST SECOND [--case N] [--strips] [--changed] [--json]
+//! [--output FILE]`
 //! (tasks T2960, T2964, T2967): prints the differences of two `volar solve
 //! --json` files ([`volar_cli::compare`]), or of two tables of `volar grid`
 //! or `volar sweep` (T3032, [`volar_cli::compare_tables`]).
@@ -11,22 +12,26 @@ use volar_cli::compare::{cases_of, compared, pairs, text};
 use volar_cli::compare_tables::{self, is_table, table_of};
 
 /// Runs `volar compare`: exit 0 when the files could be compared, whatever
-/// their differences, 1 when they couldn't.
+/// their differences, 1 when they couldn't, or when the `output` (T3541: a
+/// CSV of two tables' differences, and whether it may replace a file) couldn't
+/// be written.
 pub fn run(
     first: &Path,
     second: &Path,
-    case: Option<usize>,
-    strips: bool,
+    (case, strips): (Option<usize>, bool),
     (changed, as_json): (bool, bool),
+    output: Option<(&Path, bool)>,
 ) -> ExitCode {
     let names = [first.display().to_string(), second.display().to_string()];
     let names = [names[0].as_str(), names[1].as_str()];
-    match comparison(names, [first, second], case, strips) {
-        Ok(Comparison::Tables(mut c)) if as_json => {
+    let compared = comparison(names, [first, second], case, strips);
+    let compared = compared.and_then(|c| write_differences(&c, output).map(|()| c));
+    match compared {
+        Ok(Comparison::Tables(mut c, _)) if as_json => {
             (c["first"], c["second"]) = (json!(names[0]), json!(names[1]));
             println!("{c}");
         }
-        Ok(Comparison::Tables(c)) => print!("{}", compare_tables::text(&c, names, changed)),
+        Ok(Comparison::Tables(c, _)) => print!("{}", compare_tables::text(&c, names, changed)),
         Ok(Comparison::Cases(cases)) if as_json => {
             let c = json!({ "first": names[0], "second": names[1], "cases": cases });
             println!("{c}");
@@ -47,8 +52,28 @@ pub fn run(
 enum Comparison {
     /// Each pair of run cases.
     Cases(Vec<Value>),
-    /// Two tables.
-    Tables(Value),
+    /// Two tables, and the CSV of their differences or why there is none.
+    Tables(Value, Result<String, String>),
+}
+
+/// Writes the CSV of two tables' differences to `output`.
+fn write_differences(c: &Comparison, output: Option<(&Path, bool)>) -> Result<(), String> {
+    let Some((path, force)) = output else {
+        return Ok(());
+    };
+    let Comparison::Tables(_, csv) = c else {
+        return Err(
+            "--output is for two tables, and these are `volar solve --json` files".to_string(),
+        );
+    };
+    if path.exists() && !force {
+        return Err(format!(
+            "{} exists; add --force to replace it",
+            path.display()
+        ));
+    }
+    let csv = csv.as_ref().map_err(String::clone)?;
+    std::fs::write(path, csv).map_err(|e| format!("can't write {}: {e}", path.display()))
 }
 
 /// The comparison of the two tables, or of every pair of run cases.
@@ -86,7 +111,9 @@ fn comparison(
             ));
         }
     }
-    compare_tables::compared(&a, &b).map(Comparison::Tables)
+    let c = compare_tables::compared(&a, &b)?;
+    let csv = compare_tables::differences_csv(&a, &b, names[1]);
+    Ok(Comparison::Tables(c, csv))
 }
 
 /// The message for a table beside a solve's file.

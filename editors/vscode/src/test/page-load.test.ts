@@ -7,6 +7,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { MOST_TRIES, SCRIPT_FAILED, loadPage, pageScript } from "../panels/page-load";
+import { removeFolder } from "./folders";
 
 suite("a panel's script", () => {
   let dir = "";
@@ -19,9 +20,9 @@ suite("a panel's script", () => {
       'import "./gone.js";\nacquireVsCodeApi().postMessage({ type: "ready" });\n',
     );
   });
-  teardown(() => {
+  teardown(async () => {
     panel?.dispose();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   /** What a panel says whose k-th page (from 0) has the script `scriptOf(k)`, until it is ready or has given up. */

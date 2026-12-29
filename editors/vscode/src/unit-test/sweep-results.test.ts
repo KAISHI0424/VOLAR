@@ -8,7 +8,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
-import { plotFileName } from "../panels/file-names";
+import { differencesFileName, plotFileName } from "../panels/file-names";
 
 interface Row {
   row: number;
@@ -44,14 +44,24 @@ interface Results {
     inputs: number,
     csv: string,
     other: { csv: string | null; text: string | null; error: string | null },
-  ): Partial<Table> & { name: string };
+  ): Partial<Table> & { name: string; own?: Table; theirs?: Table };
+  theirsKey(theirs: { name: string }): string;
+  decimal(x: number): string;
+  differencesCsv(table: { header: string[]; rows: Row[] }): string;
   plotColumns(table: Table, columns: Columns): { across: number[]; up: number[] };
   plotLines(table: Table, columns: Columns, x: number, y: number): Line[];
   ticks(from: number, to: number): number[];
   reachMarks(reply: unknown, lines: Line[], x: string, y: string): Marks | null;
   bestMarks(reply: unknown, lines: Line[], x: string, y: string): Marks["dots"];
   allMarks(reached: Marks | null, best: Marks["dots"]): Marks | null;
-  plotSvg(lines: Line[], x: string, y: string, size?: object, marks?: Marks | null): string;
+  plotSvg(
+    lines: Line[],
+    x: string,
+    y: string,
+    size?: object,
+    marks?: Marks | null,
+    theirs?: { name: string; lines: Line[] } | null,
+  ): string;
   plotFile(
     lines: Line[],
     x: string,
@@ -60,6 +70,7 @@ interface Results {
     colours?: Record<string, string>,
     notes?: unknown[],
     marks?: Marks | null,
+    theirs?: { name: string; lines: Line[] } | null,
   ): string;
   FILE_LINES: string[];
   resultsCaption(reply: unknown, table: Partial<Table>, minus?: string | null): string;
@@ -559,7 +570,8 @@ test("T3518: a sweep's numbers minus another CSV's, at the same inputs", async (
     "0.3,6,1,,,,out, too",
     "",
   ];
-  assert.deepStrictEqual(compared(copy.join("\r\n")), {
+  const { own: mine, theirs, ...differences } = compared(copy.join("\r\n"));
+  assert.deepStrictEqual(differences, {
     name: "copy.csv",
     header: ["alpha", "geom.x", "Mach", "CL", "CD", "error"],
     rows: [
@@ -569,6 +581,24 @@ test("T3518: a sweep's numbers minus another CSV's, at the same inputs", async (
       { row: 4, cells: ["6", "1", "0.3", "", "", "copy.csv: out, too"] },
     ],
   });
+  // T3536: and each table's own numbers in the same columns, at this one's inputs.
+  const columns = ["alpha", "geom.x", "Mach", "CL", "CD", "error"];
+  assert.deepStrictEqual([mine?.header, theirs?.header], [columns, columns]);
+  assert.deepStrictEqual(
+    mine?.rows.map((row) => row.cells.slice(3)),
+    [
+      ["0.5", "0.25", ""],
+      ["0.75", "", ""],
+      ["", "", "no, trim"],
+      ["1", "2", ""],
+    ],
+  );
+  assert.deepStrictEqual(theirs?.rows, [
+    { row: 1, cells: ["0", "NaN", "0.3", "0.25", "0.5", ""] },
+    { row: 2, cells: ["2", "1", "0.3", "0.75", "1", ""] },
+    { row: 3, cells: ["4", "1", "0.3", "1", "1", ""] },
+    { row: 4, cells: ["6", "1", "0.3", "", "", "out, too"] },
+  ]);
   // With itself: no difference in any row, whatever the inputs.
   for (const file of ["grid", "failed"]) {
     const written = text(file);
@@ -601,4 +631,96 @@ test("T3518: a sweep's numbers minus another CSV's, at the same inputs", async (
   assert.strictEqual(there.rows?.[3].cells[5], "/b/out.csv: out, too");
   const caption = r.resultsCaption({ csv: "/a/out.csv", text: "" }, there, there.name);
   assert.strictEqual(caption, "out.csv minus /b/out.csv: 4 rows, 2 failed");
+});
+
+test("T3536: another sweep's lines beside this one's", async () => {
+  const r = await results();
+  const line = (label: string, points: number[][], joined = true): Line => ({ label, points, joined });
+  const mine = [
+    line("Mach 0", [
+      [0, 0, 1],
+      [2, 1, 3],
+    ]),
+    line("Mach 0.3", [
+      [0, 0.5, 2],
+      [2, 2, 4],
+    ]),
+  ];
+  // One line of the same label, in another place, and one that this sweep lacks.
+  const theirs = {
+    name: "a<b.csv",
+    lines: [
+      line("Mach 0.3", [
+        [0, 0.5, 2],
+        [2, 4, 4],
+      ]),
+      line("Mach 0.6", [[2, 3, 6]], false),
+    ],
+  };
+  const svg = r.plotSvg(mine, "alpha", "CL", undefined, null, theirs);
+  const groups = [...svg.matchAll(/<g class="([^"]*)">(.*?)<\/g>/g)].map((m) => [m[1], m[2]]);
+  assert.deepStrictEqual(
+    groups.map(([name]) => name),
+    ["theirs line-1", "theirs", "line-0", "line-1"],
+  );
+  const [same, lacking, ...own] = groups.map(([, inside]) => inside);
+  assert.ok(same.includes('<path stroke-dasharray="6 4" d="M '), same);
+  assert.ok(same.includes("<title>a&lt;b.csv, Mach 0.3: alpha 2, CL 4 (row 4)</title>"), same);
+  assert.ok(!lacking.includes("<path") && lacking.includes("a&lt;b.csv, Mach 0.6: alpha 2, CL 3 (row 6)"), lacking);
+  // Their rows are another file's: a click opens none.
+  assert.ok(![same, lacking].some((g) => g.includes("data-row")));
+  assert.ok(own.every((g) => !g.includes("stroke-dasharray") && g.includes("data-row")));
+  // One scale for both: the highest point of all is at the top, this sweep's highest halfway.
+  const heights = (g: string) => [...g.matchAll(/cy="([\d.]+)"/g)].map((m) => Number(m[1]));
+  const [top, bottom] = [heights(same)[1], heights(own[0])[0]];
+  assert.ok(Math.abs(heights(own[1])[1] - (top + bottom) / 2) < 0.02, svg);
+  // Without them nothing changes, and lines past the drawn ones have none of theirs.
+  assert.strictEqual(r.plotSvg(mine, "alpha", "CL", undefined, null, null), r.plotSvg(mine, "alpha", "CL"));
+  const many = Array.from({ length: r.MAX_LINES + 1 }, (_, k) => line(`Mach ${k}`, [[0, k, k + 1]]));
+  const crowd = r.plotSvg(many, "alpha", "CL", undefined, null, { name: "b", lines: many });
+  assert.strictEqual((crowd.match(/class="theirs /g) ?? []).length, r.MAX_LINES);
+  // The file: a key after the lines' names, alone where they have none.
+  const file = r.plotFile(mine, "alpha", "CL", "out.csv and a<b.csv", {}, [], null, theirs);
+  assert.strictEqual(r.theirsKey(theirs), "○ dashed: a<b.csv");
+  const at = (y: number) => `<text x="12" y="${y}">○ dashed: a&lt;b.csv</text>`;
+  assert.ok(file.includes(at(44 + 32)), file.slice(0, 2500));
+  assert.ok(file.includes("g.theirs.line-1 circle { stroke: "), file);
+  const plain = [
+    line("", [
+      [0, 0, 1],
+      [2, 1, 2],
+    ]),
+  ];
+  const alone = r.plotFile(plain, "alpha", "CL", "x", {}, [], null, { name: "a<b.csv", lines: plain });
+  assert.ok(alone.includes(at(44)) && alone.includes("<title>a&lt;b.csv: alpha 2, CL 1 (row 2)</title>"), alone);
+});
+
+test("T3542: the differences as the program's CSV", async () => {
+  const r = await results();
+  // Every digit, no exponent, and the same number read back.
+  const texts: [number, string][] = [
+    [0, "0"],
+    [-0, "-0"],
+    [0.5, "0.5"],
+    [1e-7, "0.0000001"],
+    [-1.25e-9, "-0.00000000125"],
+    [-5.551115123125783e-17, "-0.00000000000000005551115123125783"],
+    [1e21, "1000000000000000000000"],
+    [-1.5e22, "-15000000000000000000000"],
+    [123456789.125, "123456789.125"],
+    [NaN, "NaN"],
+  ];
+  for (const [x, want] of texts) {
+    assert.strictEqual(r.decimal(x), want);
+    assert.ok(Object.is(Number(want), x), want);
+  }
+  const own = r.readResults("alpha,CL,CD,error\n0,0.3,NaN,\n2,0.0000001,1,\n4,,,no, trim\n6,1,1,\n");
+  const copy = "alpha,CL,CD,error\n0,0.1,1,\n2,0.0000003,1,\n4,1,1,\n6,,,bad\n";
+  const table = r.comparedTable(own, 1, "out.csv", { csv: "copy.csv", text: copy, error: null });
+  assert.ok(table.header !== undefined && table.rows !== undefined);
+  const small = r.decimal(1e-7 - 3e-7);
+  const want = `alpha,CL,CD,error\n0,${0.3 - 0.1},NaN,\n2,${small},0,\n4,,,no, trim\n6,,,copy.csv: bad\n`;
+  assert.strictEqual(r.differencesCsv({ header: table.header, rows: table.rows }), want);
+  assert.strictEqual(differencesFileName("out.csv", "copy.CSV"), "out-minus-copy.csv");
+  assert.strictEqual(differencesFileName("out", "a.b.csv"), "out-minus-a.b.csv");
 });

@@ -421,13 +421,13 @@ fn each_row_has_its_first_peak() {
     let _ = std::fs::remove_dir_all(d);
 }
 
-/// T3478: docs/decambering.md's table of the first peak by the step of the
+/// T3478: docs/stall.md's table of the first peak by the step of the
 /// angles is the program's, and what the page says of it holds: the peak's CL
 /// within 0.004 in steps of 1 deg or less and its angle within the step, and
 /// none where the first angle has the most lift.
 #[test]
 fn the_page_shows_the_first_peak_by_the_step() {
-    let page = volar_testdata::doc_text("docs/decambering.md");
+    let page = volar_testdata::doc_text("docs/stall.md");
     let after = page
         .split("The first peak by the step of the angles")
         .nth(1);

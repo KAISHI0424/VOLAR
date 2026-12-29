@@ -19,7 +19,8 @@ use volar_cli::extend_polars::{extended, own_ends};
 use volar_cli::modes_json::number;
 use volar_cli::names::no_control;
 use volar_cli::stall_deflections::StallDeflections;
-use volar_cli::stall_table::{StallTable, StallWanted, stall_table};
+use volar_cli::stall_table::{PAST_THE_END, StallTable, StallWanted, stall_table};
+use volar_cli::strip_polars::no_side_file;
 
 use crate::modes::{load_with_run, wanted_cases};
 use crate::polars::design_values;
@@ -133,11 +134,7 @@ fn table(
     }
     let side = given.map_or_else(|| companion_path(path, "polars"), Path::to_path_buf);
     if given.is_none() && !side.is_file() {
-        return Err(Some(format!(
-            "{} has no side file {} beside it",
-            path.display(),
-            side.display()
-        )));
+        return Err(Some(no_side_file(path)));
     }
     let mut loaded = load_with_run(path, run, quiet, "stall").map_err(|_| None)?;
     let n = match &loaded.run {
@@ -328,6 +325,7 @@ fn table(
                 faster_rolls: json,
                 cm_zero,
                 stops,
+                also_held: varied.is_none() && places.is_none(),
                 refine: state.refine,
             },
         )?;
@@ -466,7 +464,9 @@ fn table(
         0 => ExitCode::SUCCESS,
         failed => {
             let total = state.alphas.len();
-            eprintln!("volar stall: {failed} of {total} states did not solve");
+            let more = table.past_polars().then(|| format!("; {PAST_THE_END}"));
+            let more = more.unwrap_or_default();
+            eprintln!("volar stall: {failed} of {total} states did not solve{more}");
             ExitCode::FAILURE
         }
     })

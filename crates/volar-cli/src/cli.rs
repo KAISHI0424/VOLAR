@@ -367,6 +367,14 @@ pub enum Command {
         /// Print the comparison as JSON, at full precision
         #[arg(long)]
         json: bool,
+        /// Write two tables' differences to this CSV file too: the inputs,
+        /// then for every output of both the first's number minus the second's
+        /// in each row; an existing file is refused unless --force
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
     },
     /// Run one run case of a configuration (.avl, with the .run file beside
     /// it) and print AVL's total forces (the FT listing)
@@ -2161,7 +2169,7 @@ pub enum Command {
         #[arg(short, long)]
         quiet: bool,
     },
-    /// The lift curve past stall (a VOLAR addition, docs/decambering.md):
+    /// The lift curve past stall (a VOLAR addition, docs/stall.md):
     /// every strip's lift held to its section polar by decambering, at each
     /// angle of attack in turn, as CSV: alpha, CL, the lattice's own CL, the
     /// profile drag, the pitching moment and the count of stalled strips
@@ -2271,7 +2279,8 @@ pub enum Command {
         /// have it, so that it hardly depends on their step; the rows stay
         /// those of --alpha, and the number comes on stderr, in --json and in
         /// the tables over deflections or --cg. With the stops of --cm-zero
-        /// also the largest CL that the control holds between them
+        /// also the largest CL that the control holds between them, and with a
+        /// stall upside down the least CL
         #[arg(long)]
         refine: bool,
         /// Write the table (or the JSON) into this file instead of standard

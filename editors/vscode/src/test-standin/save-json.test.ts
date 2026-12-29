@@ -10,6 +10,7 @@ import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import type { ColouredReport } from "../panels/geometry";
 import { MODES_TABLE } from "../panels/results-tables";
+import { removeFolder } from "../test/folders";
 
 const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run");
 
@@ -77,7 +78,7 @@ suite("stand-in volar", () => {
       JSON.parse(fs.readFileSync(path.join(dir, "bd-case-2.volar-derivs.json"), "utf8")),
       JSON.parse(JSON.stringify(fixture("bd-2").derivatives)),
     );
-    fs.rmSync(dir, { recursive: true, force: true });
+    await removeFolder(dir);
   });
 
   test("T2924: a restored page's All cases table runs again, for its buttons", async () => {
@@ -107,7 +108,7 @@ suite("stand-in volar", () => {
     assert.strictEqual((await rp.saveJson(file))?.fsPath, file.fsPath);
     const saved = JSON.parse(fs.readFileSync(file.fsPath, "utf8")) as { cases: unknown[]; skipped: unknown[] };
     assert.deepStrictEqual([saved.cases.length, saved.skipped.length], [2, 5]);
-    fs.rmSync(dir, { recursive: true, force: true });
+    await removeFolder(dir);
     sub.dispose();
     // For the tests after this one: a page of its own.
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
@@ -391,7 +392,7 @@ suite("stand-in volar", () => {
       await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
     }
     try {
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      await removeFolder(dir);
     } catch {
       // Still watched: a temporary folder, left to the system.
     }
@@ -419,7 +420,7 @@ suite("stand-in volar", () => {
       JSON.parse(fs.readFileSync(path.join(dir, "bd-case-1.volar-modes.json"), "utf8")),
       JSON.parse(JSON.stringify(want)),
     );
-    fs.rmSync(dir, { recursive: true, force: true });
+    await removeFolder(dir);
   });
 
   test("T1835: Trim bd case 1 to CL 0.5: the heading names the target", async () => {
@@ -713,7 +714,7 @@ suite("stand-in volar", () => {
       await config.update("cliPath", undefined, vscode.ConfigurationTarget.Global);
       vscode.window.terminals.slice(before).forEach((t) => t.dispose());
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await removeFolder(dir);
     }
   });
 });

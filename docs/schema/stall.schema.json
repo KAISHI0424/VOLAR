@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/stall.schema.json",
   "title": "volar stall --json",
-  "description": "The lift curve past stall over a volar stall alpha sweep about a run case's state: every strip decambered onto its section polar at each angle in turn, the largest lift and where stall starts. Angles are degrees; a state without a solution has null numbers and a message. Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md and docs/decambering.md.",
+  "description": "The lift curve past stall over a volar stall alpha sweep about a run case's state: every strip decambered onto its section polar at each angle in turn, the largest lift and where stall starts. Angles are degrees; a state without a solution has null numbers and a message. Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md and docs/stall.md.",
   "type": "object",
   "properties": {
     "file": {
@@ -74,6 +74,12 @@
     "refined": {
       "$ref": "#/$defs/refined"
     },
+    "refined_least": {
+      "$ref": "#/$defs/refined"
+    },
+    "CLmin": {
+      "$ref": "#/$defs/CLmin"
+    },
     "CLmax_at_end": {
       "$ref": "#/$defs/CLmax_at_end"
     },
@@ -83,8 +89,35 @@
     "held": {
       "$ref": "#/$defs/held"
     },
+    "also_held": {
+      "description": "Only with --cm-zero, for one curve, where the control holds the moment at a second deflection too, between its stops where they are given, and with 1 % more lift or more (T3539): at the angle of the largest CL that it holds",
+      "type": "object",
+      "properties": {
+        "alpha": {
+          "description": "That angle, in degrees",
+          "$ref": "#/$defs/number"
+        },
+        "deflection": {
+          "description": "The second deflection, in degrees",
+          "$ref": "#/$defs/number"
+        },
+        "CL": {
+          "description": "The airplane's CL there",
+          "$ref": "#/$defs/number"
+        }
+      },
+      "required": [
+        "alpha",
+        "deflection",
+        "CL"
+      ],
+      "additionalProperties": false
+    },
     "stops": {
       "$ref": "#/$defs/stops"
+    },
+    "onset_down": {
+      "$ref": "#/$defs/onset_down"
     },
     "onset": {
       "$ref": "#/$defs/onset"
@@ -135,6 +168,10 @@
     "cm_zero": {
       "description": "Only with --cm-zero (T3448): the control that holds the pitching moment at zero at every angle; its deflections are the points' trim",
       "type": "string"
+    },
+    "autorotation_down_from": {
+      "description": "Only with --autorotation, for a wing that stalls upside down (T3424): the largest angle given from which on down a dropped wing settles at a steady roll at every angle given; not where the lift is up there, nor where every angle given has such a roll",
+      "$ref": "#/$defs/number"
     },
     "autorotation_from": {
       "description": "Only with --autorotation (T3417): the least angle given from which on a dropped wing settles at a steady roll at every angle given, to one side or the other; null when the largest angle given has no such roll",
@@ -187,6 +224,9 @@
         },
         "CLmax": {
           "$ref": "#/$defs/CLmax"
+        },
+        "onset_down": {
+          "$ref": "#/$defs/onset_down"
         },
         "onset": {
           "$ref": "#/$defs/onset"
@@ -393,6 +433,21 @@
           "oneOf": [
             {
               "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stalled_down": {
+          "description": "Only where a strip of the sweep is (T3552): the strips past their polar's least lift, stalled upside down, from 1; null without a solution",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              }
             },
             {
               "type": "null"
@@ -621,14 +676,15 @@
       "additionalProperties": false
     },
     "refined": {
-      "description": "Only with --refine (T3487): the largest CL, or the first peak where there is a first_peak, of a second sweep in steps of 0.05 degrees about it",
+      "description": "Only with --refine (T3487): the largest CL, or the first peak where there is a first_peak, of a second sweep in steps of 0.05 degrees about it; as refined_least (T3560) the least CL about CLmin",
       "type": "object",
       "properties": {
         "of": {
-          "description": "Which of the two it is",
+          "description": "Which of them it is",
           "enum": [
             "CLmax",
-            "first_peak"
+            "first_peak",
+            "CLmin"
           ]
         },
         "CL": {
@@ -660,6 +716,23 @@
         "alpha",
         "from",
         "to"
+      ],
+      "additionalProperties": false
+    },
+    "CLmin": {
+      "description": "Only for a wing that stalls upside down (T3424): the least CL and its angle, where it is below zero, at a smaller angle than CLmax and with more lift at an angle given that is smaller still",
+      "type": "object",
+      "properties": {
+        "CL": {
+          "$ref": "#/$defs/number"
+        },
+        "alpha": {
+          "$ref": "#/$defs/number"
+        }
+      },
+      "required": [
+        "CL",
+        "alpha"
       ],
       "additionalProperties": false
     },
@@ -711,6 +784,10 @@
           "type": "null"
         }
       ]
+    },
+    "onset_down": {
+      "description": "Only where a strip passes its polar's least lift (T3552): where that stall upside down starts, as onset; alpha is then the largest angle found with such a strip in a sweep that goes down",
+      "$ref": "#/$defs/onset"
     },
     "onset": {
       "description": "Where stall starts; null when no strip is stalled at any angle",
@@ -802,6 +879,12 @@
         "refined": {
           "$ref": "#/$defs/refined"
         },
+        "refined_least": {
+          "$ref": "#/$defs/refined"
+        },
+        "CLmin": {
+          "$ref": "#/$defs/CLmin"
+        },
         "CLmax_at_end": {
           "$ref": "#/$defs/CLmax_at_end"
         },
@@ -813,6 +896,9 @@
         },
         "stops": {
           "$ref": "#/$defs/stops"
+        },
+        "onset_down": {
+          "$ref": "#/$defs/onset_down"
         },
         "onset": {
           "$ref": "#/$defs/onset"
@@ -875,6 +961,12 @@
         "refined": {
           "$ref": "#/$defs/refined"
         },
+        "refined_least": {
+          "$ref": "#/$defs/refined"
+        },
+        "CLmin": {
+          "$ref": "#/$defs/CLmin"
+        },
         "CLmax_at_end": {
           "$ref": "#/$defs/CLmax_at_end"
         },
@@ -886,6 +978,9 @@
         },
         "stops": {
           "$ref": "#/$defs/stops"
+        },
+        "onset_down": {
+          "$ref": "#/$defs/onset_down"
         },
         "onset": {
           "$ref": "#/$defs/onset"

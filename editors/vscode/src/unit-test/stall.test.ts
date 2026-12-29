@@ -157,6 +157,37 @@ test("T3009: the labels, and the numbers beside the mouse", async () => {
   const late = s.stallSvg({ ...curve, onset: { alpha: 19, at: "" } }, SIZE).svg as string;
   assert.match(late, /<text class="onset-text"[^>]* text-anchor="end">stall starts at 19 deg<\/text>/);
   assert.doesNotMatch(/<text class="onset-text"[^>]*>/.exec(svg)?.[0] ?? "", /anchor/);
+  // T3559: a sweep that is stalled from its first state on says so, as `volar stall` does, and one
+  // where no state nearer the start solved that it lies before; with `below` nothing changes.
+  const at = { strip: 6, surface: "Wing", y: 2.17368 };
+  const [starts, r] = [{ alpha: 9.7753, at }, read("stall.json")];
+  const words = (onset: object, key = "onset") => {
+    const c = s.stallCurve({ ...r, onset: null, [key]: onset });
+    const svg = s.stallSvg(c, { width: 1200, height: 500 }).svg as string;
+    return [...svg.matchAll(/<text class="onset-text"[^>]*>([^<]*)</g)].map((m) => m[1]).join("; ");
+  };
+  const strip = "strip 6 (Wing, y 2.174)";
+  const [first, before] = [
+    { ...starts, below: null, message: null },
+    { ...starts, below: null, message: "no" },
+  ];
+  assert.strictEqual(words({ ...starts, below: 9.7, message: null }), `stall starts at 9.775 deg, ${strip}`);
+  assert.strictEqual(words(first), `stalled from the first state on, 9.775 deg, most on ${strip}`);
+  assert.strictEqual(words(before), `stall starts before 9.775 deg, ${strip}`);
+  assert.strictEqual(
+    words(first, "onset_down"),
+    `stalled upside down from the first state on, 9.775 deg, most on ${strip}`,
+  );
+  assert.strictEqual(words(before, "onset_down"), `stall upside down starts before 9.775 deg, ${strip}`);
+  const kinds = [first, before, { ...starts, below: 9.7 }].map((o) => s.stallCurve({ ...r, onset: o }).onset);
+  assert.deepStrictEqual(
+    kinds.map((o) => [s.SHORT.onset(o), s.SHORT.down(o)]),
+    [
+      ["stalled from 9.775 deg", "upside down from 9.775 deg"],
+      ["stall before 9.775 deg", "upside down before 9.775 deg"],
+      ["stall at 9.775 deg", "upside down at 9.775 deg"],
+    ],
+  );
 });
 
 test("T3433, T3439: the three labels are clear of the lines and of one another, in wide and narrow panels", async () => {
@@ -716,6 +747,74 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
     assert.doesNotMatch(s.stallSvg({ ...curve, rollsFrom }, SIZE, s.stallAxes(curve), right).svg, /rolls-/);
   }
   assert.strictEqual(s.stallCurve({ ...r, autorotation_from: undefined }).rollsFrom, null);
+  // T3551: the same wing upside down: a ring and words at its least lift, and its own dotted line.
+  const minus = (v: number | null) => (v === null ? null : -v);
+  const turned = {
+    ...r,
+    points: r.points.map((p) => ({
+      ...p,
+      alpha: -p.alpha,
+      CL: minus(p.CL),
+      CL_lattice: minus(p.CL_lattice),
+      stalled: [],
+      stalled_down: p.stalled,
+    })),
+    onset_down: { ...r.onset, alpha: -(r.onset?.alpha ?? 0) },
+    CLmax: { CL: 0, alpha: 0 },
+    onset: null,
+    autorotation_from: null,
+    CLmin: { CL: -(r.CLmax?.CL ?? 0), alpha: -(r.CLmax?.alpha ?? 0) },
+    autorotation_down_from: -20,
+  };
+  const down = s.stallCurve(turned);
+  assert.deepStrictEqual([down.least, down.rollsDown, down.rollsFrom], [turned.CLmin, -20, null]);
+  const drawn = s.stallSvg(down, SIZE, s.stallAxes(down), right);
+  const [frame, x, y] = [drawn.areas[0].box, drawn.areas[0].x, drawn.areas[0].y];
+  const across = (a: number) => frame.left + ((a - x.min) / (x.max - x.min)) * (frame.right - frame.left);
+  const up = (cl: number) => frame.bottom - ((cl - y.min) / (y.max - y.min)) * (frame.bottom - frame.top);
+  const rings = (text: string) =>
+    [...text.matchAll(/<circle class="peak" cx="([\d.]+)" cy="([\d.]+)"/g)].map((m) => m.slice(1).map(Number));
+  const lowest = rings(drawn.svg).at(-1) ?? [];
+  assert.strictEqual(rings(drawn.svg).length, 2);
+  near(lowest[0], across(turned.CLmin.alpha), 0.01, "the least lift's ring");
+  near(lowest[1], up(turned.CLmin.CL), 0.01, "the least lift's ring");
+  const least = /<text class="least-text" x="[\d.]+" y="([\d.]+)"[^>]*>([^<]*)</.exec(drawn.svg) ?? [];
+  assert.strictEqual(least[2], s.leastText(turned.CLmin));
+  assert.ok(Number(least[1]) < lowest[1], "above the ring");
+  const [mark, ...rest] = marks(drawn.svg);
+  near(mark[0], across(-20), 0.01, "the line");
+  assert.strictEqual(rest.length, 1);
+  assert.strictEqual(words(drawn.svg)?.[2], "keeps rolling from -20 deg down");
+  // T3557: where it starts, and how many strips are in it.
+  const sinks = [...drawn.svg.matchAll(/<path class="onset" d="M ([\d.]+) /g)].map((m) => Number(m[1]));
+  assert.strictEqual(sinks.length, 1);
+  near(sinks[0], across(-(r.onset?.alpha ?? 0)), 0.01, "where it starts");
+  const inverted = (text: string) => /<text class="onset-text"[^>]*>([^<]*)</.exec(text)?.[1];
+  // The strip where there is room for it: not in the lower half of a plot this small.
+  assert.strictEqual(inverted(drawn.svg), s.downText({ ...down.onsetDown, at: "" }));
+  assert.match(s.downText(down.onsetDown), /^stall upside down starts at -\d+\.\d+ deg, strip \d+ \(Wing, y /);
+  const n = r.points.at(-1)?.stalled.length ?? 0;
+  const hover = s.stallLines(down.points.at(-1), right) as string[];
+  assert.ok(n > 1 && hover.includes(`${n} strips stalled upside down`) && !hover.includes("no strip stalled"));
+  assert.ok((s.stallLines(down.points[0], right) as string[]).includes("no strip stalled"));
+  assert.strictEqual(curve.onsetDown, null);
+  // T3560: the least lift between the angles takes the ring, with a dot, and the axis has it.
+  assert.deepStrictEqual([down.fineLeast, curve.fineLeast], [null, null]);
+  const deeper = { CL: s.stallAxes(down).y.min - 0.01, alpha: turned.CLmin.alpha + 0.35 };
+  const finer = s.stallCurve({ ...turned, refined_least: { of: "CLmin", ...deeper, from: -14, to: -20 } });
+  assert.deepStrictEqual([finer.least, finer.fineLeast], [deeper, { ...deeper, trim: null }]);
+  assert.ok(s.stallAxes(finer).y.min <= deeper.CL && s.stallAxes(down).y.min > deeper.CL);
+  const fineDrawn = s.stallSvg(finer, SIZE, s.stallAxes(finer), right);
+  const dot = /<circle class="fine" cx="([\d.]+)" cy="([\d.]+)"/.exec(fineDrawn.svg)?.slice(1).map(Number);
+  assert.deepStrictEqual(dot, rings(fineDrawn.svg).at(-1));
+  near(dot?.[0] ?? 0, across(deeper.alpha), 0.01, "the finer least lift");
+  assert.ok(!drawn.svg.includes('class="fine"') && fineDrawn.svg.includes(s.leastText(deeper)));
+  // The lift alone has no such line, and another curve nothing of either.
+  const alone = s.stallSvg(down, SIZE, s.stallAxes(down)).svg as string;
+  assert.ok(alone.includes("least-text") && !alone.includes("rolls-"));
+  const wide = s.stallSvg(down, { ...SIZE, width: 1200 }, s.stallAxes(down)).svg as string;
+  assert.strictEqual(inverted(wide), s.downText(down.onsetDown));
+  assert.ok(!svg.includes("least-text") && [curve.least, curve.rollsDown].every((v) => v === null));
   const said = (k: number, name: string | null) => s.stallLines(curve.points[k], name) as string[];
   assert.ok(said(7, right).includes("p'b/2V right 0.42703") && said(7, right).includes("driven from a p'b/2V of 0.04"));
   assert.ok(said(5, right).includes("the smallest roll drives itself"));

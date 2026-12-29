@@ -100,6 +100,58 @@ fn every_relative_link_resolves() {
     eprintln!("{checked} relative links");
 }
 
+/// T3549: PyPI and the Marketplace show the two READMEs without the repository
+/// beside them, so these link its pages by their full address, and name none
+/// without a link. Every such address on any page leads to a file, and to a
+/// heading where it names one.
+#[test]
+fn full_addresses_of_this_repositorys_pages_resolve() {
+    const HERE: &str = "https://github.com/KAISHI0424/VOLAR/blob/main/";
+    let root = workspace_root();
+    let published = ["editors/vscode/README.md", "python/volar-py/README.md"];
+    let mut pages: Vec<PathBuf> = published.iter().map(|p| root.join(p)).collect();
+    pages.push(root.join("README.md"));
+    md_files(&root.join("docs"), &mut pages);
+    let mut wrong = Vec::new();
+    for (k, page) in pages.iter().enumerate() {
+        let text = std::fs::read_to_string(page).unwrap();
+        let mut found = 0;
+        for (n, line) in prose(&text) {
+            let links = targets(&line);
+            for link in &links {
+                if k < published.len() && !link.starts_with('#') && !link.starts_with("https://") {
+                    wrong.push(format!("{}:{n}: {link} is relative", page.display()));
+                }
+                let Some(to) = link.strip_prefix(HERE) else {
+                    continue;
+                };
+                found += 1;
+                let (path, heading) = to.split_once('#').unwrap_or((to, ""));
+                let target = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+                let there = heading.is_empty() || anchors(&target).iter().any(|a| a == heading);
+                if target.is_empty() || !there {
+                    wrong.push(format!("{}:{n}: {link} leads nowhere", page.display()));
+                }
+            }
+        }
+        if k < published.len() {
+            assert!(found >= 5, "{}: {found}", page.display());
+            // A page named in words, in code or not, is a link's words.
+            for (at, _) in text.match_indices("docs/") {
+                let name: String = text[at..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || "/-_.".contains(*c))
+                    .collect();
+                let before = text[..at].chars().next_back();
+                if name.ends_with(".md") && !matches!(before, Some('[' | '/')) {
+                    wrong.push(format!("{}: {name} without a link", page.display()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// GitHub's anchor for a heading: lower case, characters other than
 /// letters, digits, `-`, `_` and spaces dropped, spaces turned into `-`.
 fn slug(heading: &str) -> String {
@@ -217,7 +269,8 @@ fn every_anchor_names_a_heading() {
 /// T1869: every `docs/...` page, plot or picture that a source file or a
 /// test names (in code or comments) exists, so a renamed page can't leave
 /// stale pointers (one did: second_load.rs named docs/avl-quirks.md for
-/// what docs/avl-session-state.md holds).
+/// what docs/avl-session-state.md holds). T3550: so does the heading that a
+/// `#` after it names, for the messages with a page's address.
 #[test]
 fn every_docs_path_named_in_the_code_exists() {
     let root = workspace_root();
@@ -239,6 +292,7 @@ fn every_docs_path_named_in_the_code_exists() {
     }
     rs_files(&root.join("crates"), &mut files);
     let (mut named, mut missing) = (0, Vec::new());
+    let mut headings = 0;
     for f in &files {
         let text = std::fs::read_to_string(f).unwrap_or_default();
         let mut rest = text.as_str();
@@ -259,6 +313,16 @@ fn every_docs_path_named_in_the_code_exists() {
                 continue;
             }
             named += 1;
+            let heading = tail[end..].strip_prefix('#').map(|t| {
+                let word = |c: char| !(c.is_alphanumeric() || "_-".contains(c));
+                &t[..t.find(word).unwrap_or(t.len())]
+            });
+            let heading = heading.filter(|h| !h.is_empty() && path.ends_with(".md"));
+            headings += usize::from(heading.is_some());
+            let page = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+            if let Some(h) = heading.filter(|h| !anchors(&page).iter().any(|a| a == h)) {
+                missing.push(format!("{}: {path}#{h}", f.display()));
+            }
             if !root.join(path).exists() {
                 missing.push(format!(
                     "{}: {path}",
@@ -274,8 +338,8 @@ fn every_docs_path_named_in_the_code_exists() {
         "missing docs paths:\n{}",
         missing.join("\n")
     );
-    assert!(named >= 200, "{named}");
-    eprintln!("{named} docs paths");
+    assert!(named >= 200 && headings >= 1, "{named} {headings}");
+    eprintln!("{named} docs paths, {headings} with a heading");
 }
 
 /// Whether `path` names something under `base`: the file or folder

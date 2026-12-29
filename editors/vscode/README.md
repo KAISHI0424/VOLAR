@@ -21,6 +21,13 @@ Status: early development; what is planned is in `TASKS.md` of the VOLAR reposit
 - [Try it from source](#try-it-from-source)
 - [Checks](#checks)
 
+What the numbers mean, and how to write the files, is on pages of their own:
+[section polars](https://github.com/KAISHI0424/VOLAR/blob/main/docs/polars.md),
+[the lift past stall](https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md),
+[sweep files](https://github.com/KAISHI0424/VOLAR/blob/main/docs/sweep.md),
+[flight dynamics](https://github.com/KAISHI0424/VOLAR/blob/main/docs/dynamics.md)
+and [the others](https://github.com/KAISHI0424/VOLAR/blob/main/docs/README.md).
+
 ## Editing model files
 
 **3D view:** click the globe button at the top right of an open `.avl` file
@@ -418,7 +425,7 @@ all; the copies and reports end with the same list.
 
 ## Plots
 
-**AVL's plots:** `docs/avl-plots.md` in the VOLAR repository lists every plot
+**AVL's plots:** [docs/avl-plots.md](https://github.com/KAISHI0424/VOLAR/blob/main/docs/avl-plots.md) in the VOLAR repository lists every plot
 and plot option of AVL, and where it is here.
 
 **Trefftz plane plot:** **VOLAR: Show Trefftz Plane** (or the results panel's
@@ -516,7 +523,7 @@ Level 2. This finds the rudder's gain on the yaw rate that makes it Level 1:
 
 ![The root locus of the b737 with a yaw damper, without a servo and with one of 0.5 seconds](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/yaw-damper.png)
 
-The same on the command line is in `docs/cli-recipes.md` of the VOLAR
+The same on the command line is in [docs/cli-recipes.md](https://github.com/KAISHI0424/VOLAR/blob/main/docs/cli-recipes.md) of the VOLAR
 repository, "How strong must a yaw damper be?".
 
 **Stall curve:** **VOLAR: Show Stall Curve** (also in a run case's menu) draws
@@ -555,7 +562,8 @@ does; its first peak, at the stall itself, then has a ring and a label too.
 **look between the angles** finds the largest lift in steps of 0.05 degrees about
 where your angles have it, as `volar stall --refine` does, so that the number
 hardly depends on their step. A dot in the ring marks it: it lies between the
-states drawn, often a little above the line. With an elevator's stops the largest
+states drawn, often a little above the line. The least lift of a wing that stalls
+upside down gets one as well. With an elevator's stops the largest
 lift within them has a dot too, there and in the plot of the deflections.
 
 ![The stall curve of the test sample with the lift that its elevator can hold, and the elevator's deflections under it](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/stall-curve.png)
@@ -572,6 +580,13 @@ roll dies out has neither. The pale dots are the faster rates that a harder push
 takes the wing to, and the hover text says which push. A dotted line marks the angle from which it keeps
 rolling at every angle given. This choice solves the angles again, which takes
 longer.
+
+Angles that go down past a stall upside down (`0:-28:15`, with polars that stall
+at negative angles too) give the least lift a ring and a label as well, and the
+angle from which on down the wing keeps rolling a dotted line of its own. Another
+line marks where the first strip stalls so; on a tail that carries a download that
+can come before the wing. Where the first angle is stalled already, the words at
+the line say so.
 
 **Frequency response:** **VOLAR: Show Frequency Response** (also in a run case's
 menu) draws how the trimmed case answers a sine of a control or of a gust, as
@@ -861,8 +876,10 @@ Its buttons:
   CSV.
 - **Compare...**, beside **Copy**, picks the CSV of another sweep with the same
   parameters, such as a copied model's: the table and the plot then show this
-  sweep's numbers minus that one's, and follow both files. **Stop comparing**
-  shows this sweep's own numbers again.
+  sweep's numbers minus that one's, and follow both files. The box **both
+  sweeps' lines** plots the two side by side instead, the other one dashed.
+  **Save CSV** writes the differences to a file, as `volar compare --output` does.
+  **Stop comparing** shows this sweep's own numbers again.
 - **Show summary** reads the written CSV (`volar sweep --summary`): **Copy**
   copies the table, **Open CSV** opens the file, and when points failed,
   **Rerun failed** writes a sweep file of the failed points (or reruns them
@@ -899,7 +916,7 @@ Its buttons:
 ![The sweep results' plot of the Supra sailplane's span efficiency against the lift coefficient, a line for each flap setting](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/flap-polars.png)
 
 That is **Show results** after the sweep "Trimmed drag polars" of
-`docs/cli-recipes.md` in the VOLAR repository, with `e` picked against
+[docs/cli-recipes.md](https://github.com/KAISHI0424/VOLAR/blob/main/docs/cli-recipes.md) in the VOLAR repository, with `e` picked against
 `target(CL)`. A lowered flap spoils the Supra's span efficiency at low lift (0.711
 at a CL of 0.2 with 6 degrees) and costs next to nothing at a CL of 1.
 
@@ -1169,7 +1186,8 @@ npm test        # runs the tests inside a real VS Code (build the server first:
                 # cargo build -p volar-lsp)
                 # ../../tools/vscode_tests.py: the same with a VS Code of
                 # your own (--code), one test (--grep), each test alone
-                # (--each) or a small screen (--screen 1024x768)
+                # (--each), a small screen (--screen 1024x768) or Windows'
+                # line ends (--crlf)
 npm run package # builds volar.vsix; the extension's code is one file in it,
                 # dist/extension.js (scripts/bundle.mjs)
 npm run watch   # rebuilds that file after every change

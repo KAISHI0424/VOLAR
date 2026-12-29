@@ -145,7 +145,7 @@ fn every_row_has_no_moment_left() {
     assert_eq!(free.split(',').nth(2), Some(cells[2]));
 
     // The page's table of both curves.
-    let page = volar_testdata::doc_text("docs/decambering.md");
+    let page = volar_testdata::doc_text("docs/stall.md");
     let table = page.split("| `CL`, held | elevator |").nth(1).unwrap();
     let mut seen = 0;
     for line in table.lines().skip(2).take_while(|l| l.starts_with('|')) {
@@ -843,6 +843,92 @@ fn a_deflection_nearer_the_last_one_solves() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
+/// T3539: at the largest lift of the sweep up the flap holds the moment at
+/// another deflection too, with more lift: the state there is the command's own
+/// with the flap set, and a sweep from there follows it down as the page says.
+#[test]
+fn the_other_flap_is_told() {
+    let dir = scratch("other-flap");
+    let with = |alphas: &str, more: &[&str]| -> (Value, String) {
+        let args = ["--alpha", alphas, "--json"];
+        let (_, out, err) = volar(&dir, &[&STALL[..], &args, more].concat());
+        let lines = err.lines().filter(|l| l.contains(" also holds "));
+        let line = lines.map(str::to_string).collect::<Vec<_>>().join("\n");
+        (serde_json::from_str(&out).expect(&err), line)
+    };
+    let flap = ["--cm-zero=flap"];
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-7 * b.abs().max(1.0);
+    for (alphas, last) in [("0:10:11", 10), ("0:11:12", 11)] {
+        let (up, line) = with(alphas, &flap);
+        let of = |key: &str| up["also_held"][key].as_f64().unwrap();
+        let (own, other) = (up["CLmax"]["CL"].as_f64().unwrap(), of("CL"));
+        assert!(near(of("alpha"), f64::from(last)) && other > 1.2 * own);
+        let want = format!(
+            "volar stall: at alpha {last}.0000 deg flap also holds the moment at {:.4} deg, with \
+             a CL of {other:.5} instead of {own:.5}: a sweep that begins there, from a run case \
+             with that deflection, follows it",
+            of("deflection")
+        );
+        assert_eq!(line, want);
+
+        // The state itself, which the sweep down also finds and which knows no better.
+        let set = format!("--control=flap={}", of("deflection"));
+        let (state, _) = with(&last.to_string(), &[&set]);
+        let state = &state["points"][0];
+        assert!(near(state["CL"].as_f64().unwrap(), other), "{state}");
+        assert!(state["Cm"].as_f64().unwrap().abs() < 1e-7, "{state}");
+        let (down, line) = with("12:0:13", &flap);
+        let k = usize::try_from(12 - last).unwrap();
+        assert!(near(down["points"][k]["CL"].as_f64().unwrap(), other));
+        assert_eq!((down.get("also_held"), &*line), (None, ""));
+
+        // From a run case with that flap, at 10 deg as the page says.
+        let page = volar_testdata::doc_text("docs/stall.md");
+        let words = format!(
+            "{:.4} deg with a `CL` of {other:.5}, and a sweep that begins at {last} deg",
+            of("deflection")
+        );
+        assert_eq!(page.contains(&words), last == 10, "{words}");
+        let run = std::fs::read_to_string(dir.join("test.run")).unwrap();
+        let line = |l: &str| match l.trim_start().starts_with("flap ") {
+            true => format!(" flap  ->  flap  =  {}\n", of("deflection")),
+            false => format!("{l}\n"),
+        };
+        let run: String = run.lines().map(line).collect();
+        std::fs::write(dir.join("from.run"), run).unwrap();
+        let (from, line) = with(
+            &format!("{last}:1:{last}"),
+            &["--cm-zero=flap", "--run=from.run"],
+        );
+        assert_eq!(line, "");
+        for (k, p) in from["points"].as_array().unwrap().iter().enumerate() {
+            let same = &down["points"][12 - usize::try_from(last).unwrap() + k];
+            for key in ["CL", "trim"] {
+                let [a, b] = [p, same].map(|p| p[key].as_f64().unwrap());
+                assert!((a - b).abs() < 1e-5, "{key} at {}: {a} {b}", p["alpha"]);
+            }
+        }
+    }
+
+    // Between the stops only, and against the largest lift held between them.
+    for (stops, told) in [("flap=-30:0", false), ("flap=-30:1.54", true)] {
+        let (up, line) = with("0:10:11", &[&format!("--cm-zero={stops}")]);
+        assert_eq!(up.get("also_held").is_some(), told, "{stops}");
+        assert_eq!(!line.is_empty(), told, "{stops}: {line}");
+    }
+    // A tail holds it at one deflection, and tables of several curves don't look.
+    for args in [
+        &["--cm-zero=elevator"][..],
+        &["--cm-zero=flap", "--cg=0.2,0.21"],
+        &["--cm-zero=flap", "--control=elevator=0,1"],
+    ] {
+        let (up, line) = with("0:10:11", args);
+        assert!(!up.to_string().contains("also_held"), "{args:?}: {up}");
+        assert_eq!(line, "", "{args:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T3533: the page's table of the two flaps that hold the moment, swept up and
 /// down, its `Cm` between them, and the messages where the sweep up ends, with
 /// the tail's polar as it is and carried on.
@@ -860,9 +946,9 @@ fn two_flaps_hold_the_moment() {
         csv.lines().find(row).unwrap().to_string()
     };
     let (up, down) = (held("0:12:13", &[]), held("12:1:12", &[]));
-    let page = volar_testdata::doc_text("docs/decambering.md");
+    let page = volar_testdata::doc_text("docs/stall.md");
     let part = page.split("holds the moment at two deflections").nth(1);
-    let part = part.unwrap().split("\n### ").next().unwrap();
+    let part = part.unwrap().split("\n## ").next().unwrap();
     let mut seen = Vec::new();
     for line in part.lines().filter(|l| l.starts_with("| ")).skip(1) {
         let cells: Vec<&str> = line.split('|').map(str::trim).collect();
@@ -908,5 +994,73 @@ fn two_flaps_hold_the_moment() {
         "{}",
         end(&down)
     );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3552: a stall upside down with the moment held, and without: at the angle
+/// where it starts the strip named is past its polar's least lift, and at the
+/// one below none is, in sweeps of their own that go there.
+#[test]
+fn where_a_stall_upside_down_starts() {
+    let dir = scratch("down");
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["deep.csv", "deep.polars"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    // The first with its elevator at 0: there the tail stalls before the wing.
+    std::fs::copy(data.join("test.run"), dir.join("held.run")).unwrap();
+    let run = "--run=held.run";
+    for (held, range, surface, about) in [
+        (&["--run=test.run"][..], "-16:-22:7", "H-stab", -21.77),
+        (&[run], "-16:-27:12", "Wing", -24.30),
+        (&[run, "--cm-zero=elevator"], "-16:-27:12", "Wing", -24.31),
+    ] {
+        let sweep = |alphas: &str| {
+            let alphas = format!("--alpha={alphas}");
+            let base = ["stall", "test.avl", "-q", "--polars", "deep.polars"];
+            let args = [&base[..], &[&*alphas, "--json"], held].concat();
+            let (code, json, err) = volar(&dir, &args);
+            assert_eq!(code, Some(0), "{err}");
+            (serde_json::from_str::<Value>(&json).unwrap(), err)
+        };
+        let (v, err) = sweep(range);
+        let onset = &v["onset_down"];
+        let (at, below) = (&onset["alpha"], &onset["below"]);
+        let (alpha, clear) = (at.as_f64().unwrap(), below.as_f64().unwrap());
+        assert!(alpha < clear && clear - alpha <= 0.0201, "{onset}");
+        assert!((alpha - about).abs() < 0.02, "{onset}");
+        assert_eq!(onset["at"]["surface"], surface);
+        assert!(err.contains(&format!(
+            "a stall upside down starts at alpha {alpha:.4} deg, on "
+        )));
+        assert_eq!(v["onset"], Value::Null);
+        // T3557: the CSV counts them.
+        let csv = |alphas: &str| {
+            let alphas = format!("--alpha={alphas}");
+            let base = ["stall", "test.avl", "-q", "--polars", "deep.polars"];
+            volar(&dir, &[&base[..], &[&*alphas], held].concat()).1
+        };
+        let rows = csv(range);
+        let start = "alpha,CL,CL_lattice,CDvis,Cm,stalled,stalled_down,on_branch,";
+        assert!(rows.starts_with(start), "{rows}");
+        let column = rows.lines().skip(1).map(|r| r.split(',').nth(6).unwrap());
+        let column: Vec<usize> = column.map(|c| c.parse().unwrap()).collect();
+        assert!(csv("-16,-18").starts_with("alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,"));
+        let count = |p: &Value| p["stalled_down"].as_array().unwrap().len();
+        let counts: Vec<usize> = v["points"].as_array().unwrap().iter().map(count).collect();
+        let first = (-16.0 - about).ceil() as usize;
+        assert_eq!(column, counts);
+        assert!(counts[..first].iter().all(|n| *n == 0), "{counts:?}");
+        assert!(counts[first..].iter().all(|n| *n > 0), "{counts:?}");
+
+        let (near, _) = sweep(&format!("{},{below},{at}", about.ceil()));
+        let strips = |k: usize| near["points"][k]["stalled_down"].as_array().unwrap();
+        assert!(strips(0).is_empty() && strips(1).is_empty(), "{held:?}");
+        assert!(strips(2).contains(&onset["at"]["strip"]), "{held:?}");
+        // One that stays above says nothing of it.
+        let (calm, err) = sweep(&format!("-20,{below}"));
+        assert!(calm.get("onset_down").is_none() && !err.contains("upside down"));
+        assert!(calm["points"][0].get("stalled_down").is_none());
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }

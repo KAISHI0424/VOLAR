@@ -6,6 +6,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { removeFolder } from "./folders";
 
 function label(h: vscode.InlayHint): string {
   return typeof h.label === "string" ? h.label : h.label.map((p) => p.value).join("");
@@ -94,7 +95,7 @@ suite("column hints", () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.deepStrictEqual(got, ["0:7 6 points", "3:13 3 values", "7:13 2 values"]);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
   // T2375: the `case = N` line shows the run case's title (T2374).
   test("a sweep file's case line shows the run case title", async () => {
@@ -128,7 +129,7 @@ suite("column hints", () => {
     }
     assert.deepStrictEqual(got, ["8 trimmed"]);
     // Windows may still hold a file of the folder for a moment: retry.
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
   // T2385: a sweep file outside the workspace: its run file changed on
   // disk updates the case hint (T2383, T2384).
@@ -176,6 +177,6 @@ suite("column hints", () => {
     }
     assert.ok(got.includes("2 trimmed"), got.join("\n"));
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 });

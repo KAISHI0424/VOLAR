@@ -9,6 +9,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import type { PlotPanel } from "../panels/plot";
+import { removeFolder } from "./folders";
 
 /** What every page says of its drawing. */
 interface Drawn {
@@ -34,7 +35,7 @@ suite("Renamed models", () => {
   });
   teardown(async () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   /** Renames the model `from` to `to`, with its files. */
@@ -104,6 +105,42 @@ suite("Renamed models", () => {
       }
     });
   }
+
+  test("T3569: the tree keeps the runs when the new name's editor is on show before the rename is told of", async () => {
+    const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(api?.tree && api.runner);
+    const { tree, runner } = api;
+    const at = (name: string) => vscode.Uri.file(path.join(dir, `${name}.avl`));
+    const shows = async (name: string) => {
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(at(name)));
+      await tree.refresh();
+      assert.strictEqual(tree.document?.toString(), at(name).toString());
+    };
+    const nodes = () => JSON.stringify(tree.getChildren());
+    const names = (from: string, to: string) => (uri: string) =>
+      uri === at(from).toString() ? at(to).toString() : uri;
+    for (const ending of ["avl", "run", "polars"]) {
+      fs.copyFileSync(path.join(dir, `test.${ending}`), path.join(dir, `late.${ending}`));
+    }
+    await shows("test");
+    assert.strictEqual((await runner.run(at("test"), 1))?.ok, true);
+    const ran = nodes();
+    assert.ok(ran.includes('"results"'), ran);
+
+    // Another file has no results, also when a third one is renamed.
+    await shows("late");
+    assert.ok(!nodes().includes('"results"'), nodes());
+    tree.renamed(names("third", "late"));
+    tree.renamed(names("test", "third"));
+    assert.ok(!nodes().includes('"results"'), nodes());
+    // It is the first one's new name: the results come back at once, and once only.
+    tree.renamed(names("test", "late"));
+    assert.ok(nodes().includes('"results"'), nodes());
+    await tree.refresh();
+    assert.ok(nodes().includes('"results"'), nodes());
+    await shows("test");
+    assert.ok(!nodes().includes('"results"'), nodes());
+  });
 
   test("T3504: the results panel, the 3D view and the model tree follow their model", async () => {
     const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
@@ -289,14 +326,18 @@ suite("Renamed models", () => {
     await rename(at("sd7037.dat"), at("foils", "my wing.dat"));
     const named = avl.replaceAll("sd7037.dat", "foils/my wing.dat");
     assert.strictEqual(model.getText(), named);
-    await wait("the saved models", () => read("test.avl") === named && read("sub", "low.avl") !== below);
-    assert.strictEqual(read("sub", "low.avl"), avl.replaceAll("sd7037.dat", '"../foils/my wing.dat"'));
+    // T3558: the whole text, for a file is empty for a moment while VS Code writes it.
+    const saved = async (what: string, got: () => string, want: string) => {
+      await wait(what, () => got() === want).catch(() => assert.strictEqual(got(), want, what));
+    };
+    await saved("the saved model", () => read("test.avl"), named);
+    const lower = avl.replaceAll("sd7037.dat", '"../foils/my wing.dat"');
+    await saved("the model below", () => read("sub", "low.avl"), lower);
     assert.strictEqual(read("plain.avl"), plain);
     const latin = () => fs.readFileSync(at("old.avl").fsPath).toString("latin1");
-    await wait("the saved Latin-1 file", () => latin() !== old);
-    assert.strictEqual(latin(), old.replaceAll("sd7037.dat", "foils/my wing.dat"));
+    await saved("the saved Latin-1 file", latin, old.replaceAll("sd7037.dat", "foils/my wing.dat"));
     await rename(at("stall.csv"), at("deep.csv"));
-    await wait("the saved polars file", () => read("test.polars") === polars.replaceAll("stall.csv", "deep.csv"));
+    await saved("the saved polars file", () => read("test.polars"), polars.replaceAll("stall.csv", "deep.csv"));
 
     // The renamed files' model solves as before.
     const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();

@@ -208,7 +208,7 @@ fn a_stalled_wing_settles_where_its_moment_is_zero() {
             none += 1;
             continue;
         };
-        // docs/decambering.md's numbers.
+        // docs/stall.md's numbers.
         assert!(degrees > 16.0, "{degrees}");
         if degrees == 25.0 {
             assert!((0.30..0.31).contains(&found.rate), "{}", found.rate);
@@ -379,7 +379,7 @@ fn a_slow_autorotation_is_found() {
             assert_eq!(wing.roll(&p, &strips) > 0.0, driven, "{degrees} {part}");
         }
         if slow.is_empty() {
-            // docs/decambering.md's number, at 17.45 deg.
+            // docs/stall.md's number, at 17.45 deg.
             assert!((found.rate - 0.0094).abs() < 5e-5, "{}", found.rate);
         }
         slow.push((degrees * 100.0).round());

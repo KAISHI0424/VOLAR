@@ -50,7 +50,9 @@ fn readme_names_the_licences() {
 /// paths exist.
 #[test]
 fn polars_doc_names_the_script() {
-    let doc = read("docs/polars.md");
+    let doc = ["docs/polars.md", "docs/polars-method.md"]
+        .map(read)
+        .concat();
     for path in [
         "tools/polars/xfoil_to_csv.py",
         "tests/data/polars-xfoil/naca2412.csv",

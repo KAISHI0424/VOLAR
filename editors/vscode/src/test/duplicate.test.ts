@@ -9,6 +9,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 
 import type { VolarApi } from "../extension";
+import { removeFolder } from "./folders";
 
 suite("Duplicate Model", () => {
   let dir: string;
@@ -28,7 +29,7 @@ suite("Duplicate Model", () => {
   });
   teardown(async () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   test("T3510: the copy is the same to the last byte and runs", async () => {

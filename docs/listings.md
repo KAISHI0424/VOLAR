@@ -54,7 +54,7 @@ critical Mach number from Korn's equation, with `past` beside the strips the
 case's Mach number passes and `near` beside those within 0.05 below. `volar
 trim --critical-mach` (T2939) prints it at the trimmed state. The
 equation and its technology factor (`--kappa`) are in
-[polars.md](polars.md#critical-mach-number-per-strip-volar_aerocompress).
+[polars-method.md](polars-method.md#critical-mach-number-per-strip-volar_aerocompress).
 
 ## Surfaces without vortices
 

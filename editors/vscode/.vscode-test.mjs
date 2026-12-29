@@ -25,7 +25,8 @@ const plainWindow = ["--disable-gpu-compositing"];
 const awake = ["--disable-renderer-backgrounding"];
 
 // T2923: for tools/vscode_tests.py: a VS Code that is on this machine instead
-// of a downloaded one, and a user-data folder of the run's own. Chromium's
+// of a downloaded one (on GitHub's machines the one that scripts/get-vscode.mjs
+// downloaded, T3545), and a user-data folder of the run's own. Chromium's
 // sandbox does not start for root (a container).
 const { VOLAR_TEST_CODE: code, VOLAR_TEST_PROFILE: profile } = process.env;
 const root = process.getuid?.() === 0 ? ["--no-sandbox", "--disable-gpu-sandbox"] : [];

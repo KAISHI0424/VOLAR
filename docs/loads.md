@@ -85,10 +85,10 @@ baseline drag `CDo` and, with `IYSYM = 1`, the mirror half.
 `Prepared::loads_with_polars` does the same with each strip's profile
 drag from VOLAR's section polars (`viscous_loads_with`, every strip asked;
 a strip the polars do not cover keeps its `CDCL`, T2657) instead of `CDCL`;
-`PolarSession::loads` calls it with a session's polars (docs/polars.md).
+`PolarSession::loads` calls it with a session's polars (docs/polars-method.md).
 Section pitching moments are couples, so they give no load there. The
 surface loads hold the moment of the airfoil's camber line as the lattice has
-it, so a couple is the polar's `cm` less that (T3171, docs/polars.md).
+it, so a couple is the polar's `cm` less that (T3171, docs/polars-method.md).
 
 `volar loads --polars FILE --couples` (T1118) adds one `couple` load per
 strip with a section moment, after every other load: VOLAR's own CSV

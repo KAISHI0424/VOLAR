@@ -986,7 +986,7 @@ drag at that cl and Mach number, the part of `cd` the rule added (T1360).
 
 ## `volar stall --json <file.avl> --alpha ...` (T2712)
 
-The lift curve past stall of `volar stall` ([decambering.md](decambering.md))
+The lift curve past stall of `volar stall` ([stall.md](stall.md))
 as one object instead of the CSV, full precision, angles in degrees. The
 schema is `docs/schema/stall.schema.json`. For `test.avl`
 with a side file whose polar stalls at 19 degrees, `--alpha 0:20:3`,
@@ -1011,18 +1011,22 @@ shortened (`...`):
 | `X_cg` | number | Only with `--cg` (T3453): the x of the center of gravity that the moments are about, in the `.avl` file's lengths |
 | `cm_zero` | string | Only with `--cm-zero` (T3448): the control that holds the pitching moment at zero at every angle |
 | `held` | object | Only with `--cm-zero` without stops, where the control holds the moment at some of the angles only (T3538): `from` and `to`, the angles about the largest `CL` at which it does, `next`, the angle after them (or before, where the sweep ends with them), and `message`, why it does not there |
+| `also_held` | object | Only with `--cm-zero`, for one curve, where the control holds the moment at a second deflection too (T3539), between its stops where they are given, and with 1 % more lift or more: `alpha`, the angle of the largest `CL` that it holds, `deflection`, the second one, and `CL`, the lift there |
 | `critical_mach_strips` | array | Only with `--karman-tsien` (T2734): the strips (from 1) past their Korn critical Mach number at the largest `CL`; empty when no state solved |
 | `near_critical_strips` | array | Only with `--karman-tsien` (T2734): the strips within 0.05 below their Korn critical Mach number at the largest `CL` |
 | `points` | array | One object per `--alpha` angle, in the order given |
 | `CLmax` | object or null | The largest `CL` of the solved states and its `alpha`; null when none solved |
+| `CLmin` | object | Only for a wing that stalls upside down (T3424): the least `CL`, below zero, and its `alpha`, where the lift is up again at an angle smaller still |
 | `onset` | object or null | Where stall starts: `alpha`, the smallest angle found with a stalled strip; `below`, the largest found with none, 0.01 degrees away or less (null when the first solved state is stalled already); `at`, the strip furthest past its polar's largest lift there (`strip` from 1, its `surface`, and `y` of its leading edge); and `message`, null, or why no state nearer than the sweep's own solves (`alpha` is then the sweep's first stalled angle, and `below` null). Null when no strip is stalled at any angle |
+| `onset_down` | object | Only where a strip passes its polar's least lift (T3552), on a wing that flies upside down or a tail with a download: where that starts, with the keys of `onset` |
 
 Each point holds `alpha`, `CL` (the airplane's from the decambered strips, on
 the file's `Sref`, T2999), `CL_lattice` (the lattice's own, `volar solve`'s `CLff`), `CDvis` (the strips' profile drag, from their polars at
 the angle each section sees, T2736), `Cm` (the pitching moment about the run
 case's reference point, nose up, from the strips' lift, profile and induced
 drag at their quarter chords and their polars' `cm`, T3060), `stalled` (the strips past their polar's largest lift,
-from 1), `on_branch` (whether the state continues the one before it, or is
+from 1; where a strip of the sweep is past its polar's least lift, stalled upside down, also
+`stalled_down`, those strips, T3552), `on_branch` (whether the state continues the one before it, or is
 the nearest solution found), `warning` (past a strip's largest lift, which of
 several possible solutions this is, else null) and `message`. With `--cm-zero`
 (T3448) also `trim`, the control's deflection in degrees at which `Cm` is zero,
@@ -1045,7 +1049,9 @@ reason in `message` and null for the others but `alpha` and `CL_lattice`; the
 exit code is then 1, with the object still written. Beside `points`,
 `--autorotation` also gives `autorotation_from` (T3417), the least angle from
 which on a dropped wing settles at a steady roll at every angle given, to one
-side or the other; null when the largest angle has no such roll.
+side or the other; null when the largest angle has no such roll. For a wing
+that stalls upside down `autorotation_down_from` (T3424) is the largest angle
+from which on down it does.
 
 With several deflections of one control (`--control flap=0:20:5`, T3049) the
 object has no `points`, `CLmax` and `onset` of its own but two other keys:

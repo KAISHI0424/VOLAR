@@ -14,12 +14,14 @@ use crate::modes_json::number;
 use crate::stall_table::{StallTable, csv_cell};
 
 /// The columns after the control's, those between them only where a row has a
-/// first peak (T3474), with `--refine` (T3487) or with a control's stops
-/// (T3483).
-const HEADER: [&str; 6] = [
+/// first peak (T3474), with `--refine` (T3487), with a stall upside down (T3561)
+/// or with a control's stops (T3483).
+const HEADER: [&str; 8] = [
     "CLmax,alpha_CLmax,",
     "first_peak,alpha_first_peak,",
     "refined,alpha_refined,",
+    "CLmin,alpha_CLmin,",
+    "refined_least,alpha_refined_least,",
     "CLmax_stops,alpha_CLmax_stops,",
     "refined_stops,alpha_refined_stops,",
     "alpha_stall,strip,failed,message",
@@ -55,6 +57,11 @@ pub struct DeflectionRow {
     /// The first of these peaks in steps of 0.05 degrees (T3487), with its
     /// angle (degrees); `None` without `--refine`.
     pub refined: Option<(f64, f64)>,
+    /// The least lift of a wing that stalls upside down (T3561), with its angle
+    /// (degrees); `None` for one that does not.
+    pub clmin: Option<(f64, f64)>,
+    /// That lift in steps of 0.05 degrees; `None` without `--refine` as well.
+    pub refined_least: Option<(f64, f64)>,
     /// The largest lift that the control of `--cm-zero` holds between its
     /// stops (T3483), with its angle (degrees); `None` without stops, or where
     /// it holds the moment between them at no angle.
@@ -122,11 +129,14 @@ impl StallDeflections {
             Ok(t) => DeflectionRow {
                 clmax: t.clmax.map(|(cl, a)| (cl, a.to_degrees())),
                 first_peak: t.first_peak.map(|(cl, a)| (cl, a.to_degrees())),
-                refined: t.refined.map(|r| (r.clmax.0, r.clmax.1.to_degrees())),
+                refined: t.refined.map(|r| (r.cl.0, r.cl.1.to_degrees())),
+                clmin: (t.clmin())
+                    .and_then(|k| Some((t.cl[k]?, t.sweep.points[k].alpha.to_degrees()))),
+                refined_least: t.refined_least.map(|r| (r.cl.0, r.cl.1.to_degrees())),
                 within_stops: (t.within_stops().flatten())
                     .map(|w| (w.clmax.0, w.clmax.1.to_degrees())),
                 refined_stops: (t.trimmed.as_ref().and_then(|t| t.refined))
-                    .map(|r| (r.clmax.0, r.clmax.1.to_degrees())),
+                    .map(|r| (r.cl.0, r.cl.1.to_degrees())),
                 start: t.start().map(|(a, i)| (a.to_degrees(), i + 1)),
                 failed: Some(t.failed()),
                 message: unsolved(t, alphas),
@@ -135,6 +145,8 @@ impl StallDeflections {
                 clmax: None,
                 first_peak: None,
                 refined: None,
+                clmin: None,
+                refined_least: None,
                 within_stops: None,
                 refined_stops: None,
                 start: None,
@@ -159,7 +171,8 @@ impl StallDeflections {
     /// deflection outside a flap table has only its message. Where the lift of
     /// some row climbs again past its peak at the stall, that peak and its
     /// angle come after the largest lift's (T3474), and the refined one after
-    /// these where some row has one (T3487). With the stops of the control that
+    /// these where some row has one (T3487). Where some wing stalls upside down
+    /// its least lift is next, and its refined one (T3561). With the stops of the control that
     /// holds the moment, the largest lift that it holds between them is next
     /// (T3483), and then the refined one where some row has one (T3494).
     #[must_use]
@@ -167,16 +180,30 @@ impl StallDeflections {
         let rows = self.rows(alphas);
         let peaks = rows.iter().any(|r| r.first_peak.is_some());
         let refine = rows.iter().any(|r| r.refined.is_some());
+        let down = rows.iter().any(|r| r.clmin.is_some());
+        let finer_down = rows.iter().any(|r| r.refined_least.is_some());
         let mut tables = self.tables.iter().flatten();
         let stopped = tables.any(|t| t.within_stops().is_some());
         let finer = rows.iter().any(|r| r.refined_stops.is_some());
-        let [largest, first, refined, stops, refined_stops, rest] = HEADER;
+        let [
+            largest,
+            first,
+            refined,
+            least,
+            refined_least,
+            stops,
+            refined_stops,
+            rest,
+        ] = HEADER;
         let first = if peaks { first } else { "" };
         let refined = if refine { refined } else { "" };
+        let least = if down { least } else { "" };
+        let refined_least = if finer_down { refined_least } else { "" };
         let stops = if stopped { stops } else { "" };
         let refined_stops = if finer { refined_stops } else { "" };
         let name = csv_cell(&self.control);
-        let mut out = format!("{name},{largest}{first}{refined}{stops}{refined_stops}{rest}\n");
+        let start = format!("{name},{largest}{first}{refined}{least}{refined_least}");
+        let mut out = format!("{start}{stops}{refined_stops}{rest}\n");
         for (deflection, row) in self.deflections.iter().zip(rows) {
             let cells = |(cl, at): (f64, f64)| (cl.to_string(), at.to_string());
             let (cl, at) = row.clmax.map(cells).unwrap_or_default();
@@ -187,6 +214,8 @@ impl StallDeflections {
             };
             let first = two(peaks, row.first_peak)
                 + &two(refine, row.refined)
+                + &two(down, row.clmin)
+                + &two(finer_down, row.refined_least)
                 + &two(stopped, row.within_stops)
                 + &two(finer, row.refined_stops);
             let cells = |(at, strip): (f64, usize)| (at.to_string(), strip.to_string());

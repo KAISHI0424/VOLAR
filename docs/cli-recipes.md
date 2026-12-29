@@ -206,7 +206,11 @@ $ volar grid testdes.avl --vary alpha=0:8:5 --output untwisted.csv
 $ volar grid testdes.avl --vary alpha=0:8:5 --design Des2=3 --output twisted.csv
 $ volar compare twisted.csv untwisted.csv
 $ volar compare twisted.csv untwisted.csv --json
+$ volar compare twisted.csv untwisted.csv --output change.csv
 ```
+
+`change.csv` has every row: the same angles, and for each output the twisted
+wing's number minus the other's, for a plot or a spreadsheet.
 
 ## Hinge moments, loads and eigenvalues
 
@@ -1970,7 +1974,7 @@ $ volar polars test-polars.avl --alpha 0,4,8 --polars wing-stab.polars --json -o
 ```
 
 The lift curve past stall, with every strip's lift held to its section
-polar (VOLAR's own, see [decambering.md](decambering.md)). The polars need
+polar (VOLAR's own, see [stall.md](stall.md)). The polars need
 rows past their largest lift; `stall.polars` is a made-up one that stalls at
 19 degrees. The largest lift and the angle where stall starts are printed on
 stderr:
@@ -1981,7 +1985,7 @@ $ volar stall test-polars.avl --polars stall.polars --alpha 0:16:17 --control el
 
 Polar tables measured at low speed (one Mach number, 0) can be read at a
 higher Mach number with the Karman-Tsien rule (VOLAR's own, see
-[polars.md](polars.md)): `--karman-tsien` takes each strip's lift
+[the rule](polars-method.md#karman-tsien-correction-volar_aerocompress-an-option)): `--karman-tsien` takes each strip's lift
 coefficient back to the table's Mach 0, looks cd and cm up there and
 corrects cm. Without it, a case at Mach 0.5 reads past the tables' Mach
 range on every strip (the warning names them) and uses the Mach-0 rows
@@ -2002,7 +2006,7 @@ takes `--polars` takes `--karman-tsien` too, and `volar polars` and
 critical Mach number from Korn's equation with simple sweep theory (the
 row's cl, the strip's thickness ratio from its sections' shapes and its
 quarter-chord sweep, a conventional section's kappa 0.87; VOLAR's own, see
-[polars.md](polars.md)). It is an estimate for flagging strips near drag
+[polars-method.md](polars-method.md#critical-mach-number-per-strip-volar_aerocompress)). It is an estimate for flagging strips near drag
 rise. Here the inner wing, thick and highly loaded, has the lowest values,
 from 0.578 at alpha 0 down to 0.496 at alpha 8:
 
@@ -2147,7 +2151,7 @@ jump between 0.01 and 0.31 from row to row; from 26 on they stay between 0.38 an
 the last, so another step can move the first angle by half a degree. And the roll is
 quasi-steady: it is steady at a constant angle, without the lag of a real
 section's stall, without yaw and so without a spin
-([decambering.md](decambering.md#the-rate-a-dropped-wing-settles-at)).
+([stall.md](stall.md#the-rate-a-dropped-wing-settles-at)).
 
 ## What does a forward center of gravity cost in lift?
 

@@ -315,7 +315,9 @@ fn the_empty_cells() {
     );
     assert!(err.contains(&note), "{note}{err}");
     let line = "volar stall: a dropped wing drives its roll on, but no rate where it settles was \
-                found\nvolar stall: 1 of 3 states did not solve\n";
+                found\nvolar stall: 1 of 3 states did not solve; for angles past a \
+                polar's end see https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md\
+                #past-the-end-of-the-polars\n";
     assert!(err.ends_with(line), "{err}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -349,6 +351,207 @@ fn the_angle_from_which_every_state_rolls() {
     assert!(!rate("right") && !rate("left"), "{end}");
     assert_eq!(last["autorotation_from"], Value::Null);
     assert!(err.contains("keeps rolling") && !err.contains("every angle"));
+}
+
+/// T3424: a wing with the polar turned upside down has the numbers of the other
+/// one with their signs turned: its least lift, the angle it is at and the one
+/// from which on down it rolls. A sweep that ends at its least lift, or that
+/// stays above it, says nothing of it.
+/// T3561: a table over deflections has each one's least lift and the refined
+/// one, those of the sweep solved alone, and no cell of them where there is none;
+/// without such a row, or without `--refine`, not their columns.
+fn the_least_lifts_of_a_table(dir: &Path) {
+    let table = |controls: &str, more: &[&str]| {
+        let given = ["wing.avl", "--alpha=0,-12,-16,-20", controls];
+        let args = [&given[..], more].concat();
+        let (_, csv, _) = stall(dir, &args);
+        let rows: Vec<Vec<String>> = csv
+            .lines()
+            .map(|l| l.split(',').map(str::to_string).collect())
+            .collect();
+        (rows, json_of(dir, &args))
+    };
+    let (rows, all) = table("--control=aileron=0,3,8", &["--refine"]);
+    let own = [
+        "CLmin",
+        "alpha_CLmin",
+        "refined_least",
+        "alpha_refined_least",
+    ];
+    assert_eq!(rows[0][5..9], own);
+    let mut with = 0;
+    for (row, deg) in rows[1..].iter().zip(["0", "3", "8"]) {
+        let alone = table(&format!("--control=aileron={deg}"), &["--refine"]).1;
+        let of = &all["deflections"][with_index(deg)];
+        for (key, cells) in [("CLmin", &row[5..7]), ("refined_least", &row[7..9])] {
+            assert_eq!(of.get(key), alone.get(key), "{deg} {key}");
+            let want = alone.get(key).map(|v| {
+                let text = |k: &str| v[k].as_f64().unwrap().to_string();
+                [text("CL"), text("alpha")]
+            });
+            assert_eq!(cells, want.unwrap_or_default(), "{deg} {key}");
+        }
+        with += usize::from(alone.get("CLmin").is_some());
+    }
+    assert!((1..3).contains(&with), "{with}");
+    let (coarse, _) = table("--control=aileron=0,8", &[]);
+    assert_eq!(coarse[0][3..5], own[..2]);
+    assert!(!coarse[0].iter().any(|name| name.contains("refined")));
+    let (none, _) = table("--control=aileron=8,9", &["--refine"]);
+    assert_eq!(none[0][3..6], ["refined", "alpha_refined", "alpha_stall"]);
+}
+
+/// The place of the aileron's deflection `deg` in the table.
+fn with_index(deg: &str) -> usize {
+    ["0", "3", "8"].iter().position(|d| *d == deg).unwrap()
+}
+
+#[test]
+fn a_wing_that_stalls_upside_down() {
+    let dir = scratch("upside-down", &["wing.avl", "wing.run", "wing.polars"]);
+    let csv = std::fs::read_to_string(wing().join("polar.csv")).unwrap();
+    let (head, rows) = csv.split_once('\n').unwrap();
+    let turned = |row: &str| {
+        let mut cells: Vec<String> = row.split(',').map(str::to_string).collect();
+        for cell in &mut cells[2..4] {
+            *cell = (-cell.parse::<f64>().unwrap()).to_string();
+        }
+        cells.join(",") + "\n"
+    };
+    let rows: String = rows.lines().rev().map(turned).collect();
+    std::fs::write(dir.join("polar.csv"), format!("{head}\n{rows}")).unwrap();
+
+    let sweep = |dir: &Path, alphas: &str| {
+        let alphas = format!("--alpha={alphas}");
+        json_and_lines(dir, &["wing.avl", &alphas, "--autorotation"])
+    };
+    let near = |a: &Value, b: &Value| {
+        let (a, b) = (a.as_f64().unwrap(), -b.as_f64().unwrap());
+        assert!((a - b).abs() <= 1e-12, "{a} {b}");
+    };
+    let ((up, said_up), (down, said)) = (sweep(&wing(), "0:28:15"), sweep(&dir, "0:-28:15"));
+    near(&down["CLmin"]["CL"], &up["CLmax"]["CL"]);
+    assert_eq!(down["CLmin"]["alpha"], json!(-16.0));
+    assert_eq!(up["CLmax"]["alpha"], json!(16.0));
+    assert_eq!(down["autorotation_down_from"], json!(-18.0));
+    assert_eq!(up["autorotation_from"], json!(18.0));
+    assert_eq!(down["autorotation_from"], Value::Null);
+    let points = |v: &Value| v["points"].as_array().unwrap().clone();
+    let mut rolls = 0;
+    for (down, up) in points(&down).iter().zip(&points(&up)) {
+        near(&down["CL"], &up["CL"]);
+        // What drops the right wing upside down drops the left one here.
+        let rate = |v: &Value, side: &str| v["autorotation"][side]["rate"].clone();
+        for (side, other) in [("right", "left"), ("left", "right")] {
+            assert_eq!(rate(down, side).is_null(), rate(up, other).is_null());
+            if !rate(down, side).is_null() {
+                near(&rate(down, side), &rate(up, other));
+                rolls += 1;
+            }
+        }
+    }
+    assert_eq!(rolls, 12);
+    let cl = up["CLmax"]["CL"].as_f64().unwrap();
+    let line = format!(
+        "\nvolar stall: the wing stalls upside down: least CL -{cl:.5} at alpha -16.0000 deg\n\
+         volar stall: no strip passes its polar's largest lift at the angles given\n"
+    );
+    assert!(said.contains(&line), "{line}{said}");
+    // T3552: the same strips stall, and the stall starts where it does there.
+    for (down, up) in points(&down).iter().zip(&points(&up)) {
+        assert_eq!(down["stalled_down"], up["stalled"]);
+        assert_eq!(down["stalled"], json!([]));
+        assert!(up.get("stalled_down").is_none());
+    }
+    let (start, other) = (&down["onset_down"], &up["onset"]);
+    near(&start["alpha"], &other["alpha"]);
+    near(&start["below"], &other["below"]);
+    assert_eq!(start["at"], other["at"]);
+    assert_eq!(
+        (&start["message"], &down["onset"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert!(up.get("onset_down").is_none());
+    let (at, strip) = (other["alpha"].as_f64().unwrap(), &other["at"]);
+    let line = format!(
+        "\nvolar stall: a stall upside down starts at alpha -{at:.4} deg, on strip {} (Wing, y \
+         {:.4})\n",
+        strip["strip"],
+        strip["y"].as_f64().unwrap()
+    );
+    assert!(said.contains(&line), "{line}{said}");
+    let line = ", at alpha -28.0000 deg, and at every angle given from alpha -18.0000 deg down\n";
+    assert!(said.ends_with(line), "{said}");
+    let traces = |v: &Value, said: &str| {
+        [
+            v.get("CLmin").is_some(),
+            v.get("autorotation_down_from").is_some(),
+            said.contains("upside down"),
+            said.contains("deg down"),
+        ]
+    };
+    assert_eq!(traces(&up, &said_up), [false; 4]);
+
+    // T3560: between the angles the least lift is the largest one of the upright wing.
+    let refined = |dir: &Path, alphas: &str| {
+        let alphas = format!("--alpha={alphas}");
+        json_and_lines(dir, &["wing.avl", &alphas, "--refine"])
+    };
+    let ((up, _), (down, said)) = (refined(&wing(), "0:28:15"), refined(&dir, "0:-28:15"));
+    let (most, least) = (&up["refined"], &down["refined_least"]);
+    for key in ["CL", "alpha", "from", "to"] {
+        near(&least[key], &most[key]);
+    }
+    assert_eq!(
+        (&most["of"], &least["of"]),
+        (&json!("CLmax"), &json!("CLmin"))
+    );
+    assert!(least.get("from_stalled").is_none() && most.get("from_stalled").is_none());
+    let (cl, coarse) = (&least["CL"].as_f64().unwrap(), down["CLmin"]["CL"].as_f64());
+    assert!(*cl < coarse.unwrap() - 1e-4, "{least} {coarse:?}");
+    let of = |key: &str| least[key].as_f64().unwrap();
+    let line = format!(
+        "\nvolar stall: in steps of 0.05 deg from alpha {:.4} to {:.4} deg the least CL is \
+         {cl:.5} at {:.4} deg\n",
+        of("from"),
+        of("to"),
+        of("alpha")
+    );
+    assert!(said.contains(&line), "{line}{said}");
+    // Nothing of it where the least lift is the last, or the wing stalls upright only.
+    assert!(up.get("refined_least").is_none());
+    assert_eq!(down["refined"]["alpha"], json!(0.0));
+    assert!(refined(&dir, "8:-16:4").0.get("refined_least").is_none());
+    // Stalled from its first angle on: the line says so.
+    let (late, said) = refined(&dir, "-15.8,-16.65,-16.8");
+    assert_eq!(late["refined_least"]["from_stalled"], json!(true));
+    let hint = "(strips are stalled at the first of these already: give larger angles too)\n";
+    assert!(said.contains(hint), "{said}");
+
+    the_least_lifts_of_a_table(&dir);
+
+    // Either way round, and with both stalls in one sweep.
+    let (v, _) = sweep(&dir, "-28,-20,-16,0,8");
+    assert_eq!(traces(&v, ""), [true, true, false, false]);
+    assert_eq!(v["CLmin"]["alpha"], json!(-16.0));
+    assert_eq!(v["autorotation_down_from"], json!(-20.0));
+    // The least lift at the end, and lift that is the same all the way.
+    let from = "stalled upside down from the first state on, alpha -20.0000 deg, most on strip ";
+    for (alphas, says) in [
+        ("8:-16:4", "starts at alpha -15."),
+        ("0", ""),
+        ("-20", from),
+    ] {
+        let (v, said) = sweep(&dir, alphas);
+        let (some, onset) = (!says.is_empty(), v.get("onset_down").is_some());
+        assert_eq!(traces(&v, &said), [false, false, some, false], "{alphas}");
+        assert_eq!((onset, said.contains(says)), (some, true), "{said}");
+    }
+    // Every angle rolls: `autorotation_from` tells of them all.
+    let (v, said) = sweep(&dir, "-20,-26");
+    assert_eq!(v["autorotation_from"], json!(-26.0));
+    assert_eq!(traces(&v, &said), [false, false, true, false]);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// Half an airplane and a table over several deflections are refused.
@@ -394,7 +597,7 @@ fn the_page() {
         let (alpha, rate) = (p["alpha"].as_f64().unwrap(), cell("rate"));
         table += &format!("| {alpha:.0} | {rate} | {} |\n", cell("from"));
     }
-    let page = volar_testdata::doc_text("docs/decambering.md");
+    let page = volar_testdata::doc_text("docs/stall.md");
     assert!(page.contains(&table), "{table}");
     // T3511: every faster one is named, and there are no others.
     let mut pushes = Vec::new();

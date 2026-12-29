@@ -4,12 +4,14 @@
 // returns its message. T1741: the "..." file pickers set their key.
 
 import * as assert from "assert";
+import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { assertCopied, assertPictureOf } from "./png";
+import { removeFolder } from "./folders";
 import type { SweepReport } from "../panels/sweep";
 
 const TEXT = `# a sweep (this comment stays)
@@ -225,7 +227,7 @@ suite("sweep editor", () => {
     await again;
     assert.strictEqual(doc.getText(), `${text}lag_pairs = ["Wing:Stab", "Wing:Fin"]\n`);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
   test("T1742: a CSV save target sets [output] csv to its relative name", async () => {
     const a = await api();
@@ -568,6 +570,48 @@ suite("sweep editor", () => {
     const svg = fs.readFileSync(target.fsPath, "utf8");
     assert.ok(svg.includes("out.csv minus copy.csv: CL against alpha"), svg.slice(0, 600));
     assert.ok(svg.includes("alpha 2, CL 0.5 (row 2)"), svg);
+    // T3536: both sweeps' own points in one plot, and the difference again.
+    const plotted = async () => {
+      const redrawn = shown("the other plot", (c) => c === caption);
+      editor.bothLines(doc);
+      await redrawn;
+      const written = next(editor.onDidReport, (r) => r.type === "plot-saved", 30_000, "the plot of both");
+      assert.strictEqual(editor.savePlot(doc, target), true);
+      await written;
+      return fs.readFileSync(target.fsPath, "utf8");
+    };
+    const both = await plotted();
+    for (const part of [
+      "out.csv and copy.csv: CL against alpha",
+      "○ dashed: copy.csv",
+      "<title>alpha 2, CL 0.75 (row 2)</title>",
+      "<title>copy.csv: alpha 2, CL 0.25 (row 2)</title>",
+    ]) {
+      assert.ok(both.includes(part), `${part}: ${both}`);
+    }
+    assert.strictEqual((both.match(/<circle /g) ?? []).length, 6);
+    assert.strictEqual(await table(), differences("0.5"));
+    assert.strictEqual(await plotted(), svg);
+    // T3542: the differences as a file, the one that the program writes.
+    const differencesFile = path.join(dir, "difference.csv");
+    const savedAs = next(editor.onDidReport, (r) => r.type === "differences-saved", 30_000, "the saved differences");
+    editor.saveDifferences(doc, vscode.Uri.file(differencesFile));
+    assert.deepStrictEqual(await savedAs, {
+      type: "differences-saved",
+      uri,
+      file: vscode.Uri.file(differencesFile).toString(),
+    });
+    const written = fs.readFileSync(differencesFile, "utf8");
+    assert.strictEqual(written, "alpha,CL,CD,error\n0,0,0,\n2,0.5,0,\n4,0,0,\n");
+    assert.ok(a.serverPath);
+    const program = path.join(path.dirname(a.serverPath), `volar${process.platform === "win32" ? ".exe" : ""}`);
+    if (fs.existsSync(program)) {
+      execFileSync(program, ["compare", "out.csv", "copy.csv", "--output", "program.csv"], {
+        cwd: dir,
+        stdio: "ignore",
+      });
+      assert.strictEqual(written, fs.readFileSync(path.join(dir, "program.csv"), "utf8"));
+    }
     // The other file as it is written again.
     const again = shown("the differences to the new file", (c) => c === caption);
     fs.writeFileSync(copy, csv(["0,0.5,0.25,", "2,0.5,0.5,", "4,1,0.75,"]));
@@ -1131,6 +1175,6 @@ suite("sweep editor", () => {
     assert.deepStrictEqual(files[2], ["r.sweep.toml", 1]);
     assert.ok(await vscode.workspace.applyEdit(edit));
     assert.strictEqual(doc.lineAt(4).text, 'path = "yaw_flap"');
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 });

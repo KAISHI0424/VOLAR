@@ -31,7 +31,7 @@ Usage: `volar <COMMAND>`
 | [`volar bode`](#volar-bode) | Print how a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) answer a sine of a control or of the air, as CSV: the frequency (rad/s), then the gain and the phase (degrees) of each of the twelve states (a VOLAR addition) |
 | [`volar locus`](#volar-locus) | Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed, the mass, the center of gravity or a damper's gain, each mode followed from row to row, one column pair (real, imaginary) per mode |
 | [`volar polars`](#volar-polars) | Write each strip's polar over an alpha sweep (a VOLAR addition): the run case's state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip's Reynolds and Mach number, alpha, cl, cd and cm with its table's cd and cm at that cl, as CSV |
-| [`volar stall`](#volar-stall) | The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL, the profile drag, the pitching moment and the count of stalled strips |
+| [`volar stall`](#volar-stall) | The lift curve past stall (a VOLAR addition, docs/stall.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL, the profile drag, the pitching moment and the count of stalled strips |
 | [`volar sweep`](#volar-sweep) | Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column |
 | [`volar replay`](#volar-replay) | Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR's replays of AVL's OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2 |
 | [`volar airfoil`](#volar-airfoil) | Write a NACA 4- or 5-digit airfoil's coordinates, for an AFILE line of a .avl file (AVL's own NACA line knows 4 digits only) (a VOLAR addition) |
@@ -170,6 +170,8 @@ Usage: `volar compare [OPTIONS] <FIRST> <SECOND>`
 | `--strips` |  |  | Print each strip's coefficients too, strips matched by their place on the surface; not for tables |
 | `--changed` |  |  | Leave out every line whose two numbers are the same as printed |
 | `--json` |  |  | Print the comparison as JSON, at full precision |
+| `-o`, `--output` | `<FILE>` |  | Write two tables' differences to this CSV file too: the inputs, then for every output of both the first's number minus the second's in each row; an existing file is refused unless --force |
+| `--force` |  |  | Replace an existing --output file |
 
 ## `volar solve`
 
@@ -799,7 +801,7 @@ Usage: `volar polars [OPTIONS] --alpha <DEG,...> <FILE>`
 
 ## `volar stall`
 
-The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL, the profile drag, the pitching moment and the count of stalled strips
+The lift curve past stall (a VOLAR addition, docs/stall.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL, the profile drag, the pitching moment and the count of stalled strips
 
 The largest CL and the angle where stall starts, found to 0.01 degrees between the angles given, follow on stderr. Each state starts from the one before, so angles that go up past stall and back down follow the stalled wing on the way down.
 
@@ -828,7 +830,7 @@ Usage: `volar stall [OPTIONS] --alpha <LIST> <FILE>`
 | `--cm-zero` | `<CONTROL[=MIN:MAX]>` |  | Have this control hold the pitching moment (Cm, about the run case's reference point) at zero at every angle, instead of staying at its deflection: the largest CL is then one that the airplane can hold. The deflection is the column trim(CONTROL); an angle where none up to 60 degrees does it has a message. With the control's stops, as in elevator=-25:15 (degrees), a line also tells the angles that it holds within them and the largest CL there |
 | `--cg` | `<LIST>` |  | Put the center of gravity at this x (in the .avl file's lengths), as the run case's X_cg does, for the trim, the moments and --cm-zero; the mass and the inertia stay. Several, as --alpha takes them, such as 0.2:0.5:4: the table then has a row per place with the largest CL, its angle and the angle where stall starts |
 | `--extend-polars` |  |  | Carry every section polar that ends past stall on to 90 degrees, with Viterna and Corrigan's formulas to a flat plate's lift and drag, so that an angle past the table's last row solves too. The rows of the tables stay, and a line on stderr says from which angle the polars are made up |
-| `--refine` |  |  | Also look for the largest CL (or the first peak, where the lift climbs again past it) in steps of 0.05 deg about where the angles have it, so that it hardly depends on their step; the rows stay those of --alpha, and the number comes on stderr, in --json and in the tables over deflections or --cg. With the stops of --cm-zero also the largest CL that the control holds between them |
+| `--refine` |  |  | Also look for the largest CL (or the first peak, where the lift climbs again past it) in steps of 0.05 deg about where the angles have it, so that it hardly depends on their step; the rows stay those of --alpha, and the number comes on stderr, in --json and in the tables over deflections or --cg. With the stops of --cm-zero also the largest CL that the control holds between them, and with a stall upside down the least CL |
 | `-o`, `--output` | `<FILE>` |  | Write the table (or the JSON) into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
 | `--json` |  |  | Write JSON instead of CSV, with each state's stalled strips, the largest CL and the start of stall (docs/schema/stall.schema.json) |

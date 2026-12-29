@@ -1,8 +1,9 @@
 //! `volar compare FIRST.csv SECOND.csv` (T3032): two tables of `volar grid`
 //! or `volar sweep` at the same inputs, such as those of two versions of an
 //! airplane: each output's largest change from the second to the first, and
-//! the row it is in. [`compared`] gives the comparison as `--json` prints it
-//! and [`text`] writes that out.
+//! the row it is in. [`compared`] gives the comparison as `--json` prints it,
+//! [`text`] writes that out, and [`differences_csv`] is the table of every
+//! row's differences.
 
 use std::fmt::Write as _;
 
@@ -155,6 +156,56 @@ pub fn compared(a: &SweepFileTable, b: &SweepFileTable) -> Result<Value, String>
         "only_first": only(a, b),
         "only_second": only(b, a),
     }))
+}
+
+/// T3541: the table `a` minus the table `b` as `volar sweep` writes one, for
+/// `--output`: `a`'s inputs, each output of both, a number of `a` minus that
+/// of `b`, and the error of a row that failed in either (`b`'s after its name,
+/// `second`), whose outputs are empty.
+///
+/// # Errors
+/// Tables whose rows are not at the same inputs, or without an output in both.
+pub fn differences_csv(
+    a: &SweepFileTable,
+    b: &SweepFileTable,
+    second: &str,
+) -> Result<String, String> {
+    same_inputs(a, b)?;
+    let place = |o: &String| b.outputs.iter().position(|p| p == o);
+    let places: Vec<(usize, usize)> = (a.outputs.iter().enumerate())
+        .filter_map(|(j, o)| Some((j, place(o)?)))
+        .collect();
+    if places.is_empty() {
+        return Err("the files have no output in both".to_string());
+    }
+    let mut out = String::new();
+    for name in &a.parameters {
+        let _ = write!(out, "{name},");
+    }
+    for &(j, _) in &places {
+        let _ = write!(out, "{},", a.outputs[j]);
+    }
+    out.push_str("error\n");
+    for (r, s) in a.rows.iter().zip(&b.rows) {
+        for x in &r.values {
+            let _ = write!(out, "{x},");
+        }
+        let error = match (&r.result, &s.result) {
+            (Ok(x), Ok(y)) => {
+                for &(j, k) in &places {
+                    let _ = write!(out, "{},", x[j] - y[k]);
+                }
+                String::new()
+            }
+            (Err(e), _) => e.clone(),
+            (_, Err(e)) => format!("{second}: {e}"),
+        };
+        if !error.is_empty() {
+            out.push_str(&",".repeat(places.len()));
+        }
+        let _ = writeln!(out, "{error}");
+    }
+    Ok(out)
 }
 
 /// `x` with six significant digits.

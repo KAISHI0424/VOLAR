@@ -1127,6 +1127,35 @@ pub fn stall_alpha(set: &volar_io::polar::PolarSet) -> f64 {
     set.alpha[k]
 }
 
+/// The angle (degrees) of a polar set's least lift, where the section stalls
+/// upside down (T3552): [`stall_alpha`] going down from the zero-lift angle, to
+/// the first rise of a twentieth. `None` when that is the first row, or the
+/// table has none below the zero: it ends before the stall.
+///
+/// # Panics
+/// If the set has no rows.
+#[must_use]
+pub fn stall_alpha_down(set: &volar_io::polar::PolarSet) -> Option<f64> {
+    let from = match LiftCurve::from_set(set) {
+        Ok(curve) => {
+            let zero = curve.zero_lift.to_degrees();
+            set.alpha.iter().rposition(|&a| a < zero)?
+        }
+        // No slope to tell the zero from: the whole table.
+        Err(_) => set.alpha.len() - 1,
+    };
+    let mut k = from;
+    for i in (0..=from).rev() {
+        let cl = set.cl[i];
+        if cl < set.cl[k] {
+            k = i;
+        } else if cl > set.cl[k] * (1.0 - STALL_DROP) && set.cl[k] < 0.0 {
+            break;
+        }
+    }
+    (k > 0).then(|| set.alpha[k])
+}
+
 /// One state of a [`stall_sweep`]: its angle of attack (radians), the
 /// decambered solution or why there is none, and the wing's lift
 /// coefficient from the strips (area-weighted, `None` without a
@@ -1196,7 +1225,17 @@ pub struct StallSweep {
     pub onset: Option<(f64, usize)>,
 }
 
-/// Which strips of a solved state are past their section's CLmax.
+/// The two ways a section stalls.
+#[derive(Clone, Copy)]
+enum Way {
+    /// Past its largest lift ([`stall_alpha`]).
+    Up,
+    /// Past its least one ([`stall_alpha_down`]).
+    Down,
+}
+
+/// Which strips of a solved state are past their section's CLmax, or the
+/// other way its least lift.
 struct PastStall {
     /// How many.
     count: usize,
@@ -1210,13 +1249,18 @@ struct PastStall {
 const AS_FAR: f64 = 1e-7;
 
 impl PastStall {
-    /// The strips of `d` whose effective angle passes [`stall_alpha`].
-    fn of(sections: &[Option<StripSection>], d: &Decambered) -> Self {
+    /// The strips of `d` whose effective angle passes [`stall_alpha`], or
+    /// [`stall_alpha_down`].
+    fn of(sections: &[Option<StripSection>], d: &Decambered, way: Way) -> Self {
         let mut worst: Option<(f64, usize)> = None;
         let mut count = 0;
         for (i, sec) in sections.iter().enumerate() {
             let Some(sec) = sec else { continue };
-            let past = sec.sees(d.cl[i], d.delta[i]).to_degrees() - stall_alpha(&sec.polar);
+            let sees = sec.sees(d.cl[i], d.delta[i]).to_degrees();
+            let past = match way {
+                Way::Up => sees - stall_alpha(&sec.polar),
+                Way::Down => stall_alpha_down(&sec.polar).map_or(f64::NEG_INFINITY, |a| a - sees),
+            };
             if past > 0.0 {
                 count += 1;
                 if worst.is_none_or(|(w, _)| past > w + AS_FAR) {
@@ -1305,7 +1349,35 @@ pub fn stall_onset(
         state_at(prepared, from, base, alpha, sections, start, opts)
             .map(|(solution, off)| Found::new(solution, off, sections))
     };
-    onset_between(&mut state, sweep, tolerance)
+    onset_between(&mut state, sweep, &|_| sections, Way::Up, tolerance)
+}
+
+/// [`stall_onset`] for a stall upside down (T3552): where the first strip
+/// passes its section's least lift ([`stall_alpha_down`]), in a sweep that goes
+/// down, or on a tail that carries a download.
+///
+/// # Errors
+/// As [`stall_onset`].
+///
+/// # Panics
+/// As [`stall_onset`].
+#[allow(clippy::too_many_arguments)]
+pub fn stall_onset_down(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    base: &crate::exec::OperatingPoint,
+    sections: &[Option<StripSection>],
+    opts: DecamberOptions,
+    sweep: &StallSweep,
+    tolerance: f64,
+) -> Result<Option<StallOnset>, DecamberError> {
+    let mut state = |alpha: f64, start: &[f64]| {
+        let from = (mesh, camber);
+        state_at(prepared, from, base, alpha, sections, start, opts)
+            .map(|(solution, off)| Found::new(solution, off, sections))
+    };
+    onset_between(&mut state, sweep, &|_| sections, Way::Down, tolerance)
 }
 
 /// A state that [`StateFinder`] found.
@@ -1331,25 +1403,30 @@ impl<'s> Found<'s> {
 /// The state at an angle (radians) from a decambering to start with.
 type StateFinder<'a, 's> = &'a mut dyn FnMut(f64, &[f64]) -> Result<Found<'s>, DecamberError>;
 
-/// [`stall_onset`] over the states that `state_at` finds.
-fn onset_between(
+/// [`stall_onset`] over the states that `state_at` finds; `sections_at` are the
+/// strips' sections at a state of the sweep.
+fn onset_between<'s>(
     state_at: StateFinder<'_, '_>,
     sweep: &StallSweep,
+    sections_at: &dyn Fn(usize) -> &'s [Option<StripSection>],
+    way: Way,
     tolerance: f64,
 ) -> Result<Option<StallOnset>, DecamberError> {
     assert!(tolerance > 0.0, "a tolerance above zero");
-    let Some((mut alpha, mut strip)) = sweep.onset else {
+    // The first stalled state, and the last solved one before it.
+    let mut before = None;
+    let mut first = None;
+    for (k, p) in sweep.points.iter().enumerate() {
+        let Ok(d) = &p.solution else { continue };
+        if let Some(worst) = PastStall::of(sections_at(k), d, way).worst {
+            first = Some((p.alpha, worst));
+            break;
+        }
+        before = Some((p.alpha, d));
+    }
+    let Some((mut alpha, mut strip)) = first else {
         return Ok(None);
     };
-    // The last solved state before the first stalled one.
-    let before = sweep
-        .points
-        .iter()
-        .filter_map(|p| Some((p, p.solution.as_ref().ok()?)))
-        // A state with a strip past its section's CLmax has a warning.
-        .take_while(|(p, _)| p.warning.is_none())
-        .map(|(p, d)| (p.alpha, d))
-        .last();
     let Some((mut below, d)) = before else {
         return Ok(Some(StallOnset {
             alpha,
@@ -1369,7 +1446,7 @@ fn onset_between(
         if mid == below || mid == alpha {
             break;
         }
-        if let Some(worst) = PastStall::of(&found.sections, &found.solution).worst {
+        if let Some(worst) = PastStall::of(&found.sections, &found.solution, way).worst {
             (alpha, strip) = (mid, worst);
         } else {
             below = mid;
@@ -1453,7 +1530,7 @@ fn sweep_over(
         let found = state_at(alpha, &start);
         let on_branch = !matches!(found, Ok(Found { off: true, .. }));
         let past = found.as_ref().ok();
-        let past = past.map(|found| PastStall::of(&found.sections, &found.solution));
+        let past = past.map(|found| PastStall::of(&found.sections, &found.solution, Way::Up));
         let solution = found.map(|found| found.solution);
         let cl = solution
             .as_ref()
@@ -1566,6 +1643,8 @@ pub struct HeldSweep {
     pub sections: Vec<Vec<Option<StripSection>>>,
     /// [`stall_onset`]'s answer, the states between trimmed as well.
     pub onset: Result<Option<StallOnset>, DecamberError>,
+    /// [`stall_onset_down`]'s, in the same way.
+    pub onset_down: Result<Option<StallOnset>, DecamberError>,
 }
 
 /// [`stall_sweep`] and [`stall_onset`] with the pitching moment held at zero
@@ -1654,20 +1733,103 @@ pub fn stall_sweep_held(
     };
     let sweep = sweep_over(&mut state, mesh, alphas, |_| true);
     // Between the states, from the first deflection that any of them has.
-    let mut last = (deflections.iter().flatten().next()).map_or(last, |first| *first);
-    let mut state = |alpha: f64, start: &[f64]| {
-        trimmed(alpha, start, last).map(|(deflection, found)| {
-            last = deflection;
-            found
-        })
+    let first = (deflections.iter().flatten().next()).map_or(last, |first| *first);
+    let sections_at = |k: usize| match own.get(k) {
+        Some(of) => &of[..],
+        None => sections,
     };
-    let onset = onset_between(&mut state, &sweep, tolerance);
+    let between = |way: Way| {
+        let mut last = first;
+        let mut state = |alpha: f64, start: &[f64]| {
+            trimmed(alpha, start, last).map(|(deflection, found)| {
+                last = deflection;
+                found
+            })
+        };
+        onset_between(&mut state, &sweep, &sections_at, way, tolerance)
+    };
+    let (onset, onset_down) = (between(Way::Up), between(Way::Down));
     HeldSweep {
         sweep,
         deflections,
         sections: own,
         onset,
+        onset_down,
     }
+}
+
+/// The step (degrees) in which [`other_deflections`] looks for a moment of the
+/// other sign.
+const APART: f64 = 2.5;
+
+/// The other deflections at which the control of `held` holds the pitching
+/// moment at zero (T3539), with their states: `point` is a state of
+/// [`stall_sweep_held`] at its own deflection, `sections` the sweep's and
+/// `from` its solution. The search goes away from it to either side as far as
+/// the sweep's does, or to `ends` (degrees) if they are nearer, each
+/// deflection from the solution of the one before, and passes over those
+/// without one. Two zeros less than 2.5 degrees apart can be missed, and so
+/// can one whose state has no path of small steps to this one.
+///
+/// # Panics
+/// As [`decamber`].
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn other_deflections(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    point: &crate::exec::OperatingPoint,
+    sections: &[Option<StripSection>],
+    from: &Decambered,
+    opts: DecamberOptions,
+    held: &HeldMoment<'_>,
+    ends: Option<(f64, f64)>,
+) -> Vec<(f64, Decambered)> {
+    let zero = vec![0.0; mesh.n_designs];
+    let (low, high) = (held.table).map_or((-TRIM_LIMIT, TRIM_LIMIT), |t| {
+        held_range(mesh, held.control, t)
+    });
+    let (low, high) = ends.map_or((low, high), |(a, b)| (low.max(a), high.min(b)));
+    let own = point.delcon[held.control];
+    let mut p = point.clone();
+    let s = camber.matrix(mesh, crate::vinfab(p.alpha, p.beta).v, p.wrot);
+    let mut at = |deflection: f64, start: &[f64]| {
+        p.delcon[held.control] = deflection;
+        let sections = match held.table {
+            None => Cow::Borrowed(sections),
+            Some(t) => flapped_sections(mesh, sections, held.control, t, &p.delcon)?.into(),
+        };
+        let cl0 = prepared.strip_cl0(mesh, &p, &zero);
+        let found = newton(&cl0, &s, &sections, start, opts)?;
+        Ok(((held.moment)(&p, &found, &sections), found))
+    };
+    let mut zeros = Vec::new();
+    for side in [-1.0, 1.0] {
+        let mut start = from.delta.clone();
+        let mut last: Option<(f64, f64)> = None;
+        let mut to = own;
+        // As far as the end on this side.
+        while if side < 0.0 { to > low } else { to < high } {
+            to = (to + side * APART).max(low).min(high);
+            let Ok((moment, found)) = at(to, &start) else {
+                last = None;
+                continue;
+            };
+            if let Some(before) = last.filter(|(_, m)| (*m < 0.0) != (moment < 0.0)) {
+                let mut near = |_, x: f64| at(x, &start).map(|found| (x, found));
+                let mut least = before;
+                let between = (low, high);
+                let end = secant(&mut near, before, (to, moment), between, &mut least);
+                if let Ok(Secant::Zero(x, state)) = end {
+                    zeros.push((x, state));
+                }
+            }
+            start = found.delta;
+            last = Some((to, moment));
+        }
+    }
+    zeros
 }
 
 /// The values (degrees) of control `control` that keep every strip it moves
@@ -2063,6 +2225,23 @@ pub fn stall_margins(sections: &[Option<StripSection>], solution: &Decambered) -
             })
         })
         .collect()
+}
+
+/// The other way (T3552): the strip's effective angle minus the angle of its
+/// section's least lift ([`stall_alpha_down`]), in degrees. Negative: stalled
+/// upside down. `None` for a strip without a section, or with one whose table
+/// ends before that stall.
+#[must_use]
+pub fn stall_margins_down(
+    sections: &[Option<StripSection>],
+    solution: &Decambered,
+) -> Vec<Option<f64>> {
+    let of = |(i, sec): (usize, &Option<StripSection>)| {
+        let sec = sec.as_ref()?;
+        let sees = sec.sees(solution.cl[i], solution.delta[i]).to_degrees();
+        Some(sees - stall_alpha_down(&sec.polar)?)
+    };
+    sections.iter().enumerate().map(of).collect()
 }
 
 /// VOLAR's spanwise stall block for a strip listing (T1041, plan D8): a

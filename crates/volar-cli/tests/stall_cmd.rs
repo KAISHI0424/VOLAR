@@ -753,7 +753,9 @@ fn a_state_without_a_solution_keeps_its_row() {
         last,
         [
             "volar stall: no state solved",
-            "volar stall: 2 of 2 states did not solve"
+            "volar stall: 2 of 2 states did not solve; for angles past a \
+             polar's end see https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md\
+             #past-the-end-of-the-polars"
         ]
     );
     let (_, text, _) = run(&dir, &[&none[..], &["--json"]].concat());
@@ -778,12 +780,12 @@ fn a_state_without_a_solution_keeps_its_row() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// docs/decambering.md's table and stderr lines are the command's on
+/// docs/stall.md's table and stderr lines are the command's on
 /// test.avl, and the page names every column.
 #[test]
 fn the_page_shows_the_commands_output() {
     let dir = scratch("page");
-    let page = volar_testdata::doc_text("docs/decambering.md");
+    let page = volar_testdata::doc_text("docs/stall.md");
     let page = page.replace("\r\n", "\n");
     assert!(page.contains("`volar stall test.avl --alpha 0:20:5`"));
     let (code, csv, err) = run(&dir, &["test.avl", "--alpha", "0:20:5"]);
@@ -829,7 +831,8 @@ fn refusals() {
     for (args, want) in [
         (
             &["bare.avl", "--alpha", "1"][..],
-            "volar stall: bare.avl has no side file bare.polars beside it\n",
+            "volar stall: bare.avl has no side file bare.polars beside it; how to write \
+             one: https://github.com/KAISHI0424/VOLAR/blob/main/docs/polars.md\n",
         ),
         (
             &["test.avl", "--alpha", "1", "--control", "slat=1"],
@@ -1146,7 +1149,7 @@ fn the_dampings_edges() {
         );
     }
 
-    let page = volar_testdata::doc_text("docs/decambering.md");
+    let page = volar_testdata::doc_text("docs/stall.md");
     let args = ["test.avl", "--alpha", "0:20:5", "--damping"];
     let (_, csv, _) = run(&dir, &args);
     let mut table = String::new();
@@ -1280,7 +1283,7 @@ fn the_pitching_moment_below_stall_is_the_lattices() {
 }
 
 /// T3188: a setup's force options change nothing of the table, as
-/// docs/decambering.md says, though they change the solve at the same state;
+/// docs/stall.md says, though they change the solve at the same state;
 /// so `volar stall` takes none of them.
 #[test]
 fn the_force_options_do_not_apply() {
@@ -1331,6 +1334,7 @@ fn the_force_options_do_not_apply() {
             faster_rolls: true,
             cm_zero: None,
             stops: None,
+            also_held: false,
             refine: false,
         };
         let t = volar_cli::stall_table::stall_table(prep, of, polars, &re, &point, &alphas, all)

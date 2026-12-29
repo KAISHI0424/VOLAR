@@ -75,4 +75,57 @@ Git on Windows checks text files out with CR LF line ends, but for those
 AVL's samples byte by byte can fail there alone. On Linux,
 `tools/crlf_tests.py -p CRATE --test NAME` (T2810; any arguments of
 `cargo test`) gives the same files those line ends, runs the tests and puts the
-files back.
+files back. `tools/crlf_tests.py --run PROGRAM ARGUMENTS...` (T3544) does it
+around any other program, such as the Python package's tests, and
+`tools/vscode_tests.py --crlf` (T3543) for the extension's tests in a real VS
+Code.
+
+## Jobs that ended on the network
+
+Of the last 1000 finished workflow runs on December 29, 2026 (back to December
+12), 78 jobs failed, first tries of a re-run included. Their logs were searched
+for time-outs, lost connections, names that could not be looked up and refused
+downloads (T3546). Two ended so:
+
+| Job | Step | Why |
+|-----|------|-----|
+| [extension (linux-x64)](https://github.com/KAISHI0424/VOLAR/actions/runs/52418295412/job/162147431876), December 29 | the extension's tests | `AggregateError [ETIMEDOUT]` while the test program looked up VS Code's version. The download is a step of its own with five tries now (T3545) |
+| [wheel (macos-latest)](https://github.com/KAISHI0424/VOLAR/actions/runs/52271889736/job/161650670204), December 28 | `actions/upload-artifact` | `ENOTFOUND`, after the action's own tries; it passed when it ran again |
+
+No job failed in `npm ci`, `pip install`, `rustup` or cargo's downloads, which
+try again by themselves, so those steps stay as they are. Seven more jobs have no
+failed step and no log: three Macs lost GitHub's server while they ran, and four
+coverage jobs stopped, three of them on a full disk (see
+[the times above](#measured-on-december-25-2026)). The others failed in a
+test, or in the speed limits.
+
+## Tests that failed twice or more
+
+The same 78 jobs (T3555): 68 failed in a test, 41 of them in the extension's tests
+in a real VS Code, 16 in Rust tests, 9 in the Python package's and 2 in the
+extension's unit tests. One wrong test is red on three to five machines at once, so
+the second column counts the runs, not the jobs. These failed in two runs or more:
+
+| Test | Runs | Jobs | What was wrong | Mended by |
+|------|-----:|-----:|----------------|-----------|
+| Run All Cases runs and marks vanilla's five cases | 3 | 7 | it held words that the same push had changed, once a time-out while the panel loaded | d95f695, 06f731c, 817c655 |
+| bd.avl's roots, limits, an overlay, a click and the SVG file | 4 | 6 | a screen of 1024 pixels, a box read before the drag had set it, a plot under the results | 71d8b59, 104c0c0, 4f3acdf |
+| the Parquet tests of the Python package | 3 | 6 | the release workflow did not install pyarrow | 8fe2163 |
+| Export STL, Run Sweep and Check Sweep File in a folder with an odd name | 3 | 5 | VS Code's own terminal ends without its exit code | f386fe2, 291a24d |
+| `test_sweep_progress` | 4 | 4 | Windows' line ends in the expected text | 8fe2163 |
+| saving the .avl file re-runs the shown case | 3 | 3 | a slow watcher sees two saves apart; the last one was an error of the extension | 0fb5479, cb30605 |
+| the strongest dimensions, one of them swept | 3 | 3 | the model was too large for the time allowed on Windows | 3e8990d |
+| a run of vanilla colours its panels by strip cl | 3 | 3 | a turn of 12 drawn frames on Intel Macs without a graphics card | 20bdeee, 5d8f8ea |
+| Save frames writes a period | 2 | 2 | the same, and frames drawn twice | 50bab4e |
+| editing the .run file updates the run cases | 2 | 2 | a slow start on Windows | found by the next push |
+
+On December 29 another of its kind was red on `main`'s Apple chips: a test waited
+until a saved file was no longer the old one and read it, which is empty for a
+moment while VS Code writes it (T3558). A test that waits for a file waits for its
+whole text.
+
+None was mended by a looser number. Most came from three things that Linux
+here can imitate before a push: a small screen, two slow cores
+(`taskset -c 0,1`) and Windows' line ends (`--crlf`, above). Since December 26
+nine runs of the extension's workflow were red, three of them for one of the
+tests in this table.

@@ -1,4 +1,4 @@
-//! T1070: `docs/polars.md` names every public item of `volar_io::polar`
+//! T1070: docs/polars-method.md, with docs/polars.md, names every public item of `volar_io::polar`
 //! and `volar_aero::polar` (methods included) and every test file of the
 //! polar work, and only test files that exist. (Its code block runs as a
 //! doc test through `volar_aero::PolarsDoc`.)
@@ -38,9 +38,16 @@ fn public_items(src: &str) -> Vec<String> {
     items
 }
 
+/// The page on the method and the library, and the one for users.
+fn pages() -> String {
+    ["docs/polars-method.md", "docs/polars.md"]
+        .map(read)
+        .concat()
+}
+
 #[test]
 fn the_page_names_every_public_item() {
-    let page = read("docs/polars.md");
+    let page = pages();
     let quoted: Vec<&str> = page.split('`').skip(1).step_by(2).collect();
     for (src, module, least) in [
         ("crates/volar-io/src/polar.rs", "volar_io::polar", 20),
@@ -52,7 +59,7 @@ fn the_page_names_every_public_item() {
             let full = format!("{module}::{item}");
             assert!(
                 quoted.iter().any(|q| *q == item || *q == full),
-                "docs/polars.md does not name `{item}` of {module}"
+                "docs/polars-method.md does not name `{item}` of {module}"
             );
         }
     }
@@ -60,14 +67,14 @@ fn the_page_names_every_public_item() {
 
 #[test]
 fn the_page_names_the_polar_tests_and_only_real_ones() {
-    let page = read("docs/polars.md");
+    let page = pages();
     let quoted: Vec<&str> = page.split('`').skip(1).step_by(2).collect();
     let dirs = ["crates/volar-io/tests", "crates/volar-aero/tests"];
     for q in quoted.iter().filter(|q| q.ends_with(".rs")) {
         assert!(
             dirs.iter()
                 .any(|d| workspace_root().join(d).join(q).is_file()),
-            "docs/polars.md names {q}, which is not a test file"
+            "docs/polars-method.md names {q}, which is not a test file"
         );
     }
     // Every test file of the polar work is named.
@@ -78,7 +85,7 @@ fn the_page_names_the_polar_tests_and_only_real_ones() {
             if polar && f.ends_with(".rs") && f != "polars_doc.rs" {
                 assert!(
                     quoted.contains(&f.as_str()),
-                    "docs/polars.md does not name {d}/{f}"
+                    "docs/polars-method.md does not name {d}/{f}"
                 );
             }
         }

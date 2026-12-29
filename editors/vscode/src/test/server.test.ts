@@ -10,6 +10,7 @@ import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { EXE, findServer } from "../server";
 import { BUNDLED } from "./bundled";
+import { removeFolder } from "./folders";
 
 /** Paths compare equal; on Windows the drive letter's case may differ
  *  (VS Code gives `d:` in one place and `D:` in another). */
@@ -81,6 +82,6 @@ suite("server", () => {
     assert.ok(want.totals.CL > 0.1, out.slice(0, 300));
     assert.deepStrictEqual([got.totals, got.state], [want.totals, want.state]);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 });

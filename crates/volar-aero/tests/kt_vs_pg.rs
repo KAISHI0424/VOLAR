@@ -10,10 +10,10 @@
 //! - Karman-Tsien on: the rule acts on the section polars' lookups only,
 //!   so without tables nothing changes (bit for bit). With one polar table
 //!   on every section the change in CL and CD that switching the rule on
-//!   makes is pinned per Mach in docs/polars.md's second table.
+//!   makes is pinned per Mach in docs/polars-method.md's second table.
 //! - The rule's lift against Prandtl-Glauert's at the dumps' CL (the
 //!   incompressible lift `CL beta` through `karman_tsien`): pinned per
-//!   Mach in docs/polars.md's first table, which this test reads.
+//!   Mach in docs/polars-method.md's first table, which this test reads.
 
 use volar_aero::compress::karman_tsien;
 use volar_aero::exec::{OperatingPoint, Prepared, Solution};
@@ -155,9 +155,9 @@ fn karman_tsien_changes_per_mach() {
     }
 }
 
-/// The number rows of the docs/polars.md table under `head`.
+/// The number rows of the docs/polars-method.md table under `head`.
 fn doc_rows(head: &str) -> Vec<Vec<f64>> {
-    let text = volar_testdata::doc_text("docs/polars.md");
+    let text = volar_testdata::doc_text("docs/polars-method.md");
     let at = text.find(head).expect("the table");
     text[at..]
         .lines()
@@ -172,7 +172,7 @@ fn doc_rows(head: &str) -> Vec<Vec<f64>> {
         .collect()
 }
 
-/// (Mach, CL, KT/PG) rows of docs/polars.md's first table.
+/// (Mach, CL, KT/PG) rows of docs/polars-method.md's first table.
 fn doc_table() -> Vec<(f64, f64, f64)> {
     doc_rows("| Mach | CL (Prandtl-Glauert) | CL0 = CL beta | Karman-Tsien CL | ratio |")
         .into_iter()
@@ -180,7 +180,7 @@ fn doc_table() -> Vec<(f64, f64, f64)> {
         .collect()
 }
 
-/// (Mach, change in CL, change in CD) rows of docs/polars.md's second
+/// (Mach, change in CL, change in CD) rows of docs/polars-method.md's second
 /// table.
 fn doc_changes() -> Vec<(f64, f64, f64)> {
     doc_rows("| Mach | change in CL | change in CD |")
