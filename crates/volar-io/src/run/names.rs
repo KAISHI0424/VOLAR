@@ -122,6 +122,56 @@ impl RunNames {
         }
     }
 
+    /// What a constraint line sets where that is not what it says (T3573):
+    /// `flap -> flap` is read as `yawflap -> yawflap` when a control
+    /// `yawflap` comes before `flap`, and `roll -> roll` as `roll -> Cl roll
+    /// mom`. Only for a text that is a control's own name (as AVL keeps it,
+    /// 12 bytes); a part of a name is an abbreviation. `None` for a line
+    /// with a name that AVL does not know.
+    pub fn read_as(&self, variable: &str, constraint: &str) -> Option<String> {
+        let find = |table: &[[u8; 12]], controls: usize, text: &str| {
+            let raw = self.raw(text);
+            let name = cut_strip(&raw, VARN_LEN).to_vec();
+            let found = table.iter().position(|v| contains(v, &name))?;
+            let own = |v: &[u8; 12]| cut_strip(v, VARN_LEN) == name;
+            let other = !own(&table[found]) && table[controls..].iter().any(own);
+            Some((name, cut_strip(&table[found], VARN_LEN).to_vec(), other))
+        };
+        let var = find(&self.variables, IVTOT, variable)?;
+        let con = find(&self.constraints, ICTOT, constraint)?;
+        (var.2 || con.2).then(|| {
+            let text = |b: &[u8]| super::lines::text_of(b, self.latin1);
+            format!(
+                "`{} -> {}` is read as `{} -> {}`: AVL 3.52 takes the first of its names that has \
+                 the text in it",
+                text(&var.0),
+                text(&con.0),
+                text(&var.1),
+                text(&con.1)
+            )
+        })
+    }
+
+    /// The number of the variable and of the constraint (from 0) that AVL
+    /// finds for control `n` (from 0) by its own name, where they are not
+    /// the control's own (T3573).
+    ///
+    /// # Panics
+    /// When there is no control `n`.
+    pub fn control_read_as(&self, n: usize) -> (Option<usize>, Option<usize>) {
+        let find = |table: &[[u8; 12]], own: usize| {
+            let name = cut_strip(&table[own], VARN_LEN);
+            table
+                .iter()
+                .position(|v| contains(v, name))
+                .filter(|&k| k != own)
+        };
+        (
+            find(&self.variables, IVTOT + n),
+            find(&self.constraints, ICTOT + n),
+        )
+    }
+
     /// The parameter named by the text before `=` (`LINE(1:KEQU-1)`), or
     /// AVL's warning.
     pub fn parameter(&self, text: &str) -> Result<Parameter, String> {

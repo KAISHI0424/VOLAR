@@ -1,0 +1,11 @@
+ ---------------------------------------------
+ Run case  1:  a part of a name
+
+ alpha        ->  alpha       =   2.00000
+ beta         ->  beta        =   0.00000
+ pb/2V        ->  pb/2V       =   0.00000
+ qc/2V        ->  qc/2V       =   0.00000
+ rb/2V        ->  rb/2V       =   0.00000
+ yawflap      ->  yawflap     =   1.00000
+ flap         ->  flap        =   3.00000
+ roll         ->  roll        =   0.01000

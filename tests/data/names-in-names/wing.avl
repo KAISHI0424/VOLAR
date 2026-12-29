@@ -1,0 +1,26 @@
+controls named inside other names
+0
+0 0 0
+6 1 6
+0 0 0
+SURFACE
+Wing
+4 1 8 1
+YDUPLICATE
+0
+SECTION
+0 0 0 1 0
+CONTROL
+yawflap 1 0.7 0 0 0 1
+CONTROL
+flap 1 0.7 0 0 0 1
+CONTROL
+roll 1 0.7 0 0 0 -1
+SECTION
+0 3 0 1 0
+CONTROL
+yawflap 1 0.7 0 0 0 1
+CONTROL
+flap 1 0.7 0 0 0 1
+CONTROL
+roll 1 0.7 0 0 0 -1

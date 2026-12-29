@@ -2930,7 +2930,7 @@ pub fn run_add_constraints(
     path: Option<&Path>,
     line: u32,
 ) -> Option<lsp_types::CodeAction> {
-    use volar_geom::input::IllPosedCase;
+    use volar_geom::input::{IllPosedCase, MisreadControl};
     use volar_io::run::lines::{RunLine, RunLines};
     use volar_io::run::names::RunNames;
     use volar_io::run::read::{RunTables, read_run_bytes};
@@ -2951,6 +2951,12 @@ pub fn run_add_constraints(
     let case = cases
         .into_iter()
         .find(|c| c.line == header + 1 && !c.missing.is_empty())?;
+    // T3573: a control whose name AVL finds inside another's needs another
+    // name, not a line.
+    let misread = MisreadControl::of(&file);
+    if (misread.iter()).any(|c| case.missing.contains(&(IVTOT + c.number - 1))) {
+        return None;
+    }
     let name = |iv: usize| {
         let bytes = match Variable::ALL.get(iv) {
             Some(v) => v.name().to_vec(),

@@ -234,3 +234,40 @@ fn the_tree_and_the_3d_view_mark_the_same_surfaces() {
         assert!(s.get("noVortices").is_none(), "{s}");
     }
 }
+
+/// T3573: a control that a run file can't name is marked at its name on each
+/// of its lines.
+#[test]
+fn a_control_that_a_run_file_can_not_name() {
+    let path = workspace_root().join("tests/data/names-in-names/wing.avl");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let row = |name: &str, n: usize| {
+        let mut rows = (text.lines().enumerate()).filter(|(_, l)| l.starts_with(name));
+        rows.nth(n).unwrap().0 as u32
+    };
+    let marks: Vec<(Range, String)> = notes(&text, Some(&path))
+        .into_iter()
+        .map(|d| {
+            assert_eq!(d.severity, Some(lsp_types::DiagnosticSeverity::INFORMATION));
+            (d.range, d.message)
+        })
+        .collect();
+    let mark = |name: &str, n: usize, why: &str| {
+        let at = |c: usize| Position::new(row(name, n), c as u32);
+        let message = format!("control `{name}` can't be {why}; another name avoids it");
+        (Range::new(at(0), at(name.len())), message)
+    };
+    let flap = "set in a run file: AVL 3.52 takes its line for that of `yawflap`, which has \
+                `flap` in it";
+    let roll = "given a value in a run file: AVL 3.52 takes `roll -> roll` for one that holds \
+                `Cl roll mom`, which has `roll` in it";
+    assert_eq!(
+        marks,
+        [
+            mark("flap", 0, flap),
+            mark("roll", 0, roll),
+            mark("flap", 1, flap),
+            mark("roll", 1, roll),
+        ]
+    );
+}

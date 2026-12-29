@@ -136,6 +136,27 @@ fn empty_notes(f: &volar_io::avl::AvlFile) -> Vec<Key> {
     notes.map(|(l, text)| (l - 1, 0, info, text)).collect()
 }
 
+/// T3573: the notes on the controls that a run file can't name, at each of
+/// their lines.
+fn misread_notes(text: &str, f: &volar_io::avl::AvlFile) -> Vec<Key> {
+    let info = DiagnosticSeverity::INFORMATION;
+    let misread = volar_geom::input::MisreadControl::of(f);
+    let rows: Vec<&str> = text.lines().collect();
+    let mut notes = Vec::new();
+    for (k, row) in rows.iter().enumerate().skip(1) {
+        // AVL ends a name at a blank, and keeps 16 bytes of it.
+        let name = row.split(' ').next().unwrap();
+        let own = |c: &&volar_geom::input::MisreadControl| {
+            c.name == name || c.name.len() > 12 && name.starts_with(&c.name)
+        };
+        if rows[k - 1].to_ascii_uppercase().starts_with("CONT") {
+            let of = misread.iter().filter(own);
+            notes.extend(of.map(|c| (k as u32, 0, info, c.to_string())));
+        }
+    }
+    notes
+}
+
 /// T3129: `volar check`'s note on both symmetry planes, on the two flags.
 fn planes_note(text: &str, f: &volar_io::avl::AvlFile) -> Option<Key> {
     let note = volar_geom::input::BothPlanes::of(f)?.to_string();
@@ -178,6 +199,7 @@ fn expected(path: &Path) -> Vec<Key> {
                 volar_io::text::decode(&bytes).latin1,
             ))
             .chain(empty_notes(&f))
+            .chain(misread_notes(&text, &f))
             .chain(wake_hints(
                 path,
                 &text,

@@ -688,6 +688,13 @@ class _FileError(TypedDict):
     column: Optional[int]
     message: str
 
+# What AVL takes for the control's line and for its value; None where it is
+# the control itself.
+class _MisreadControl(TypedDict):
+    control: str
+    variable: Optional[str]
+    constraint: Optional[str]
+
 # core: the numbers of the CORE line that keeps the two apart.
 class _WakeCore(TypedDict):
     upstream: str
@@ -738,6 +745,7 @@ class _Check(_CheckBase, total=False):
     polars: dict[str, object]
     empty_surfaces: list[str]
     idle_controls: list[str]
+    misread_controls: list[_MisreadControl]
     slopes_off: list[Literal["CDffd", "ed", "CDffg", "eg"]]
     no_wake_lag: _NoWakeLagPairs
     wake_cores: list[_WakeCore]

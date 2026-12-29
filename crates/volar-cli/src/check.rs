@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use volar_geom::input::{BothPlanes, EmptySurfaces, IdleControl};
+use volar_geom::input::{BothPlanes, EmptySurfaces, IdleControl, MisreadControl};
 use volar_geom::mesh::NoWakeLag;
 use volar_io::avl::AvlFile;
 use volar_io::polar_side::{FlapLines, refused_lines};
@@ -484,6 +484,11 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             if !idle.is_empty() {
                 v["idle_controls"] = idle.iter().map(|c| c.name.as_str()).collect();
             }
+            let misread = MisreadControl::of(file);
+            if !misread.is_empty() {
+                let of = |c: &MisreadControl| json!({"control": c.name, "variable": c.variable, "constraint": c.constraint});
+                v["misread_controls"] = misread.iter().map(of).collect();
+            }
             if let Some(n) = BothPlanes::of(file) {
                 v["slopes_off"] = n.slopes().into();
             }
@@ -760,6 +765,9 @@ pub fn run(
             let empty = empty
                 .into_iter()
                 .chain(idle.iter().map(ToString::to_string));
+            // T3573: controls that a run file can't name.
+            let misread = MisreadControl::of(&file);
+            let empty = empty.chain(misread.iter().map(ToString::to_string));
             let planes = BothPlanes::of(&file).map(|n| n.to_string());
             let wakes = wake_notes(&file, dir, latin1);
             let lag = wakes.lag.map(|n| n.to_string());

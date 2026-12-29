@@ -74,8 +74,8 @@ fn apart(a: &[(String, f64, f64)], b: &[(String, f64, f64)]) -> f64 {
 #[test]
 fn the_files_of_the_page_give_the_same_modes() {
     let blocks = doc_blocks(PAGE, "text");
-    let [run, keys, mass, _] = &blocks[..] else {
-        panic!("a run file, keystrokes, a mass file and what `volar check` says")
+    let [run, keys, mass, _, _] = &blocks[..] else {
+        panic!("a run file, keystrokes, a mass file and twice what `volar check` says")
     };
     let d = plane("same");
     std::fs::write(d.join("hand.run"), run).unwrap();

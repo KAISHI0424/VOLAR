@@ -266,6 +266,8 @@ fn run_lines_equal_runcases_report() {
             | "r10_latin1_control_match"
             | "r11_utf8_avl_latin1_run"
             | "r12_utf8_control_match" => &[1],
+            // T3573: a control that its line can't name.
+            "wing" if avl.ends_with("names-in-names/wing.avl") => &[2],
             _ => &[],
         };
         let trims = |l: &&str| l.contains(" can't be trimmed: ");

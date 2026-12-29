@@ -8889,3 +8889,15 @@ def test_compare_tables_stubs_follow_the_schema():
         req, opt, _ = dicts[name]
         assert req | more == set(part["required"]) == set(part["properties"]), name
         assert opt == set(), name
+
+
+def test_check_names_the_controls_that_a_run_file_can_not_name(monkeypatch):
+    """`misread_controls` is there only for such a file."""
+    monkeypatch.chdir(ROOT / "tests/data/names-in-names")
+    got = volar.check("wing.avl")
+    assert got["misread_controls"] == [
+        {"control": "flap", "variable": "yawflap", "constraint": "yawflap"},
+        {"control": "roll", "variable": None, "constraint": "Cl roll mom"},
+    ]
+    assert [w["line"] for w in got["run"]["warnings"]] == [2, 10, 11]
+    assert "misread_controls" not in volar.check(RUNS / "plane.avl")

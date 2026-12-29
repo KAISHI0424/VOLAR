@@ -582,6 +582,40 @@
           "minItems": 1,
           "description": "Only when a control is on surfaces without vortex elements alone while others have some (T3215): the names of all such controls, which move nothing"
         },
+        "misread_controls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "control": {
+                "type": "string",
+                "description": "The control's name"
+              },
+              "variable": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The variable that AVL takes its line in a run file for; null when it is the control"
+              },
+              "constraint": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What AVL takes the control's value there for, such as Cl roll mom for a control named roll; null when it is the value"
+              }
+            },
+            "required": [
+              "control",
+              "variable",
+              "constraint"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "description": "Only when a control's name stands inside an earlier control's or inside one of AVL's own names (T3573), so that a run file can't name it: all such controls"
+        },
         "slopes_off": {
           "type": "array",
           "items": {

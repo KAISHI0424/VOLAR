@@ -106,4 +106,11 @@ rho = 0.002378
 plane.run:1: warning: run case 1 can't be trimmed: add `pb/2V -> pb/2V = 0` to the run case
 ```
 
+AVL looks each name up as a part of its own names, and takes the first that has it. So a control `flap` that comes after one named `yawflap` can't be set in a run file, and one named `roll` is taken for `Cl roll mom`. `volar check` names such controls and the lines that AVL reads as another's; give the control another name in the `.avl` file:
+
+```text
+wing.run:10: warning: `flap -> flap` is read as `yawflap -> yawflap`: AVL 3.52 takes the first of its names that has the text in it
+wing.run:11: warning: `roll -> roll` is read as `roll -> Cl roll mom`: AVL 3.52 takes the first of its names that has the text in it
+```
+
 The VS Code extension marks the same lines in the editor.

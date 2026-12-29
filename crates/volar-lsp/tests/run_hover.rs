@@ -2958,5 +2958,20 @@ fn added_lines_name_the_controls_as_avl_reads_them() {
     assert!(run_diagnostics(&text, Some(&path)).is_empty());
     model(["yawflap", "flap"]);
     assert!(run_add_constraints(run, &uri, Some(&path), 0).is_none());
+    // T3573: `roll -> roll = 0` would hold the rolling moment at 0.
+    model(["flap", "roll"]);
+    let text = text.replace("long_elevato", "flap        ");
+    let rows: Vec<&str> = text.lines().take(8).collect();
+    let text = rows.join("\n") + "\n";
+    let marks = run_diagnostics(&text, Some(&path));
+    let [mark] = &marks[..] else {
+        panic!("{marks:?}");
+    };
+    assert_eq!(
+        mark.message,
+        "run case 1 can't be trimmed: give control `roll` another name, as AVL takes a value for \
+         it for `Cl roll mom`"
+    );
+    assert!(run_add_constraints(&text, &uri, Some(&path), 0).is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -597,6 +597,81 @@ impl std::fmt::Display for IdleControl {
     }
 }
 
+/// A control that a `.run` file can't name (T3573): AVL looks a name up as a
+/// part of each of its names in turn, and finds this one's in an earlier one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MisreadControl {
+    /// Its number, from 1 in AVL's order.
+    pub number: usize,
+    /// Its name.
+    pub name: String,
+    /// The variable that AVL takes its lines for, when not its own.
+    pub variable: Option<String>,
+    /// The constraint that AVL takes its value for, when not its own.
+    pub constraint: Option<String>,
+}
+
+impl MisreadControl {
+    /// Those of a file that loads.
+    #[must_use]
+    pub fn of(file: &AvlFile) -> Vec<Self> {
+        let names = volar_io::run::names::RunNames::new(&file.control_name_bytes());
+        let controls = file.control_names().into_iter().enumerate();
+        controls
+            .filter_map(|(n, name)| {
+                let (variable, constraint) = names.control_read_as(n);
+                (variable.is_some() || constraint.is_some()).then(|| Self {
+                    number: n + 1,
+                    name: name.to_owned(),
+                    variable: variable.map(|iv| variable_name(file, iv)),
+                    constraint: constraint.map(|ic| constraint_name(file, ic + 1)),
+                })
+            })
+            .collect()
+    }
+}
+
+impl std::fmt::Display for MisreadControl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = &self.name;
+        let own: String = name.chars().take(12).collect();
+        // The same name is one of AVL's own, or a long name that AVL cuts
+        // into a second control (T1163).
+        let avls = |other: &str| {
+            use volar_io::run::tables::{Constraint, Variable};
+            let is = |n: [u8; 12]| String::from_utf8_lossy(&n).trim_end() == other;
+            Variable::ALL.iter().any(|v| is(v.name()))
+                || Constraint::ALL.iter().any(|c| is(c.name()))
+        };
+        let why = |other: &str| {
+            if other == name && avls(other) {
+                format!("its own `{other}`, which has the same name")
+            } else if other == name {
+                format!("the first control `{other}`")
+            } else if other.contains(name.as_str()) {
+                format!("`{other}`, which has `{name}` in it")
+            } else {
+                format!("`{other}`, the first with `{own}` in its name")
+            }
+        };
+        match (&self.variable, &self.constraint) {
+            (Some(v), _) => write!(
+                f,
+                "control `{name}` can't be set in a run file: AVL 3.52 takes its line for that of \
+                 {}; another name avoids it",
+                why(v)
+            ),
+            (None, Some(c)) => write!(
+                f,
+                "control `{name}` can't be given a value in a run file: AVL 3.52 takes `{own} -> \
+                 {own}` for one that holds {}; another name avoids it",
+                why(c)
+            ),
+            (None, None) => Ok(()),
+        }
+    }
+}
+
 /// What `volar check` and the editor say of a file with both symmetry planes
 /// on (T3129): AVL subtracts the image in both planes from the Trefftz
 /// plane's sensitivities (T2779), so the slopes it lists of `CDff` and `e`
@@ -1110,20 +1185,50 @@ fn variable_name(file: &AvlFile, iv: usize) -> String {
     }
 }
 
+/// What the run file calls constraint `ic` (from 1) of `file`: `Cl roll mom`,
+/// or a control's name in the `.avl` file.
+fn constraint_name(file: &AvlFile, ic: usize) -> String {
+    use volar_io::run::tables::{Constraint, ICTOT, IVTOT};
+    match Constraint::ALL.get(ic - 1) {
+        Some(c) => String::from_utf8_lossy(&c.name()).trim_end().to_owned(),
+        None => variable_name(file, IVTOT + ic - ICTOT - 1),
+    }
+}
+
 /// The lines that a run case needs for its variables without a constraint
 /// (`icon` 0, as [`constraint_table`] has it), as a message says them:
 /// ``add `pb/2V -> pb/2V = 0` to the run case``; `None` when each has one
-/// (T3564).
+/// (T3564). A control that no line can name ([`MisreadControl`], T3573) needs
+/// another name.
 #[must_use]
 pub fn missing_lines(file: &AvlFile, icon: &[usize]) -> Option<String> {
-    let lines: Vec<String> = (0..icon.len())
-        .filter(|&iv| icon[iv] == 0)
-        .map(|iv| {
-            let name = variable_name(file, iv);
-            format!("`{name} -> {name} = 0`")
-        })
-        .collect();
-    (!lines.is_empty()).then(|| format!("add {} to the run case", lines.join(", ")))
+    use volar_io::run::tables::IVTOT;
+    if !icon.contains(&0) {
+        return None;
+    }
+    let misread = MisreadControl::of(file);
+    let (mut lines, mut renamed) = (Vec::new(), Vec::new());
+    for iv in (0..icon.len()).filter(|&iv| icon[iv] == 0) {
+        let name = variable_name(file, iv);
+        let own = misread.iter().find(|c| c.number + IVTOT == iv + 1);
+        match own.map(|c| (&c.variable, &c.constraint)) {
+            Some((Some(other), _)) => renamed.push(format!(
+                "give control `{name}` another name, as AVL takes its line for that of `{other}`"
+            )),
+            Some((None, Some(other))) => renamed.push(format!(
+                "give control `{name}` another name, as AVL takes a value for it for `{other}`"
+            )),
+            _ => lines.push(format!("`{name} -> {name} = 0`")),
+        }
+    }
+    let lines = (!lines.is_empty()).then(|| format!("add {} to the run case", lines.join(", ")));
+    Some(
+        lines
+            .into_iter()
+            .chain(renamed)
+            .collect::<Vec<_>>()
+            .join("; "),
+    )
 }
 
 /// Why MODE skips a run case with the constraints `icon` as ill-posed
@@ -1131,16 +1236,12 @@ pub fn missing_lines(file: &AvlFile, icon: &[usize]) -> Option<String> {
 /// the same thing; `None` for one that it runs (T3564).
 #[must_use]
 pub fn ill_posed_reason(file: &AvlFile, icon: &[usize]) -> Option<String> {
-    use volar_io::run::tables::{Constraint, ICTOT, IVTOT};
     let shared = shared_constraints(icon);
     let first = shared.first()? - 1;
     missing_lines(file, icon).or_else(|| {
         let ic = icon[first];
         let other = first + 1 + icon[first + 1..].iter().position(|&j| j == ic)?;
-        let held = match Constraint::ALL.get(ic - 1) {
-            Some(c) => String::from_utf8_lossy(&c.name()).trim_end().to_owned(),
-            None => variable_name(file, IVTOT + ic - ICTOT - 1),
-        };
+        let held = constraint_name(file, ic);
         let name = |iv| variable_name(file, iv);
         Some(format!(
             "`{}` and `{}` both hold `{held}`",
