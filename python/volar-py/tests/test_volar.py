@@ -7563,7 +7563,9 @@ def test_the_largest_lift_between_the_angles(tmp_path, monkeypatch):
         for model, degrees, how, more, of in cases:
             plain = volar.stall_polar(model, degrees, **how)
             got = volar.stall_polar(model, degrees, **how, refine=True)
-            assert list(got) == [*plain, "refined"]
+            # No angle here is below a least lift.
+            assert list(got) == [*plain, "refined", "refined_least"]
+            assert got["refined_least"] is None
             equal(got, plain)
             want = json.loads(printed(model, degrees, *more, "--json"))["refined"]
             assert got["refined"] == want and want["of"] == of
@@ -7579,7 +7581,8 @@ def test_the_largest_lift_between_the_angles(tmp_path, monkeypatch):
                 point = {"delcon": list(now.values())}
             before = setup.stall(radians, **point, **side)
             mine = setup.stall(radians, **point, **side, refine=True)
-            assert list(mine) == [*before, "refined"]
+            assert list(mine) == [*before, "refined", "refined_least"]
+            assert mine["refined_least"] is None
             equal(mine, before)
             mine = mine["refined"]
             assert list(mine) == list(got["refined"]) and mine["of"] == of
