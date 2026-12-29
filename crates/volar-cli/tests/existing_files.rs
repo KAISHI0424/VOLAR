@@ -140,6 +140,64 @@ fn every_row_does_what_it_says() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3584: `-` as the value of every option that writes (the table's, which
+/// has them all) is refused before the command does anything, and the message
+/// names the option; `./-` and `./-/` name a file and a folder.
+#[test]
+fn a_dash_is_not_a_file_to_write() {
+    let dir = std::env::temp_dir().join(format!("volar-dash-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.run", "plane.mass"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let before = contents(&dir);
+    let mut options = BTreeSet::new();
+    for (args, _, _) in rows() {
+        let line = args.join(" ");
+        let at = args.iter().rposition(|w| w.starts_with('-')).unwrap();
+        let long = if args[at] == "-o" {
+            "--output"
+        } else {
+            &args[at]
+        };
+        let joined = if args[at] == "-o" {
+            "-o-".to_string()
+        } else {
+            format!("{long}=-")
+        };
+        let mut apart = args.clone();
+        apart[at + 1] = "-".to_string();
+        let mut together = args.clone();
+        together.splice(at..at + 2, [joined]);
+        for dash in [apart, together] {
+            let out = volar(&dir, &dash);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.code(), Some(2), "{line}: {err}");
+            let start = format!("error: invalid value '-' for '{long} <");
+            assert!(err.starts_with(&start), "{line}: {err}");
+            let why =
+                ">': this option writes a file, never standard output (./- is a file named -)\n";
+            assert!(err.contains(why), "{line}: {err}");
+            assert!(out.stdout.is_empty(), "{line}");
+        }
+        options.insert((args[0].clone(), long.to_string()));
+    }
+    assert_eq!(options.len(), 34);
+    assert!(contents(&dir) == before, "a refused run wrote a file");
+
+    let words = |l: &str| l.split(' ').map(str::to_string).collect::<Vec<_>>();
+    let printed = volar(&dir, &words("solve plane.avl"));
+    let written = volar(&dir, &words("solve plane.avl -o ./-"));
+    assert_eq!(written.status.code(), Some(0));
+    assert_eq!(std::fs::read(dir.join("-")).unwrap(), printed.stdout);
+    std::fs::remove_file(dir.join("-")).unwrap();
+    let cases = volar(&dir, &words("solve plane.avl --mrf ./-/"));
+    assert_eq!(cases.status.code(), Some(0));
+    assert!(dir.join("-").join("ft-1.txt").is_file());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Each subcommand's options of `docs/cli.md` with a file or a folder to
 /// write, by their long names, are those of the table.
 #[test]

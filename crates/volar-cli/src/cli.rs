@@ -277,7 +277,7 @@ pub enum Command {
         /// The .avl file
         file: PathBuf,
         /// The file to write [default: FILE with the format's extension]
-        #[arg(short, long, value_name = "OUT")]
+        #[arg(short, long, value_name = "OUT", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// The file format: stl, obj (Wavefront OBJ, a group per solid) or
         /// vtk (VTK legacy PolyData for ParaView, a solid_id per cell)
@@ -370,7 +370,7 @@ pub enum Command {
         /// Write two tables' differences to this CSV file too: the inputs,
         /// then for every output of both the first's number minus the second's
         /// in each row; an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -496,7 +496,7 @@ pub enum Command {
         /// Also write AVL's machine-readable files of each solved case
         /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
         /// fs-N.txt for run case N) into this folder, made if missing
-        #[arg(long, value_name = "DIR", conflicts_with = "json")]
+        #[arg(long, value_name = "DIR", conflicts_with = "json", value_parser = file_to_write())]
         mrf: Option<PathBuf>,
         /// Before the totals of a run case that needs trim, print AVL's
         /// listing of its Newton steps (iteration, the change of each
@@ -522,7 +522,7 @@ pub enum Command {
         listing: Vec<volar_aero::Listing>,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace existing --output and --mrf files
         #[arg(long, requires = "files")]
@@ -638,7 +638,7 @@ pub enum Command {
         /// Also write AVL's machine-readable file of the listing printed
         /// (ST, SB or SM) into this file (with --case all, every case's in
         /// order)
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         mrf: Option<PathBuf>,
         /// Solve (and trim) with each strip's profile drag and section
         /// moment from section polar tables instead of the .avl file's
@@ -657,7 +657,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace existing --output and --mrf files
         #[arg(long, requires = "files")]
@@ -711,7 +711,7 @@ pub enum Command {
         designs: Vec<(String, f64)>,
         /// Also write AVL's machine-readable HM file into this file (with
         /// --case all, every case's in order)
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         mrf: Option<PathBuf>,
         /// Solve (and trim) with each strip's profile drag and section
         /// moment from section polar tables instead of the .avl file's
@@ -730,7 +730,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace existing --output and --mrf files
         #[arg(long, requires = "files")]
@@ -769,21 +769,21 @@ pub enum Command {
         /// Also write AVL's eigenvalue file (what the MODE menu's W
         /// command writes; the text output) into this file; with swept
         /// --polars its blank second line names them, which AVL still reads
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         eig: Option<PathBuf>,
         /// Also write the root-locus points the MODE menu's plot draws
         /// after N into this file, as CSV (case, sigma, omega): each case's
         /// eigenvalues with omega >= -1e-4, in the listing's order (a VOLAR
         /// addition, for plotting elsewhere); with --approximate or
         /// --rate-terms a fourth column, system, names whose roots they are
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         locus: Option<PathBuf>,
         /// Also write each case's state-space matrices A and B into this
         /// file, as the MODE menu's S command prints them (its SC command
         /// with --approximate), after a "Run case N..." line when there are
         /// several cases; with --json each case holds them at full
         /// precision too (matrices)
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         system: Option<PathBuf>,
         /// Print each case's modes as a table instead: name, eigenvalue,
         /// natural frequency, damping ratio, period and time to half or
@@ -926,7 +926,7 @@ pub enum Command {
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a VOLAR addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero", "x_cg", "apparent_about_cg", "fresh"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero", "x_cg", "apparent_about_cg", "fresh"], value_parser = file_to_write())]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)
@@ -954,7 +954,7 @@ pub enum Command {
         quiet: bool,
         /// Write the output (text or JSON) into this file instead of
         /// standard output; an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output, --eig, --locus or --system file, or
         /// --animate's files (AVL's W and S commands ask before they
@@ -1063,7 +1063,7 @@ pub enum Command {
         /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
         /// fs-N.txt for run case N) into this folder, made if missing, as
         /// `volar solve --mrf` does
-        #[arg(long, value_name = "DIR")]
+        #[arg(long, value_name = "DIR", value_parser = file_to_write())]
         mrf: Option<PathBuf>,
         /// Print each trimmed case (its state, Newton steps, totals and
         /// forces) as one JSON object instead, as `volar solve --json`
@@ -1072,7 +1072,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace existing --output and --mrf files
         #[arg(long, requires = "files")]
@@ -1126,7 +1126,7 @@ pub enum Command {
         designs: Vec<(String, f64)>,
         /// Also write AVL's machine-readable VM file into this file (with
         /// --case all, every case's in order)
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         mrf: Option<PathBuf>,
         /// Solve (and trim) with each strip's profile drag and section
         /// moment from section polar tables instead of the .avl file's
@@ -1160,7 +1160,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace existing --output and --mrf files
         #[arg(long, requires = "files")]
@@ -1202,7 +1202,7 @@ pub enum Command {
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
         /// Write the output into this file instead of standard output
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -1310,7 +1310,7 @@ pub enum Command {
         at: Option<f64>,
         /// Write the CSV into this file instead of standard output; with
         /// several run cases, the folder for their files (made if missing)
-        #[arg(short, long, value_name = "FILE|DIR")]
+        #[arg(short, long, value_name = "FILE|DIR", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file (or case files in the folder)
         #[arg(long, requires = "output")]
@@ -1412,7 +1412,7 @@ pub enum Command {
         vtk: bool,
         /// Write the listing (CSV, JSON or VTK) to this file instead of stdout; an
         /// existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -1477,7 +1477,7 @@ pub enum Command {
         json: bool,
         /// Write the pressures to this file instead of stdout; an existing
         /// file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -1586,11 +1586,11 @@ pub enum Command {
         #[arg(long)]
         timing: bool,
         /// Write the table into this file instead of standard output
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Also write the table as a Parquet file (one column per CSV
         /// column, null outputs in failed rows, an error column)
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         parquet: Option<PathBuf>,
         /// Replace an existing --output or --parquet file
         #[arg(long, requires = "grid_files")]
@@ -1730,7 +1730,7 @@ pub enum Command {
         quiet: bool,
         /// Write the output (text or JSON) into this file instead of
         /// standard output; an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -1880,7 +1880,7 @@ pub enum Command {
         quiet: bool,
         /// Write the output (text or JSON) into this file instead of
         /// standard output; an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -2041,13 +2041,13 @@ pub enum Command {
         quiet: bool,
         /// Write the output (text or JSON) into this file instead of
         /// standard output; an existing file is refused unless --force
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Also write the rows as AVL's eigenvalue file, each row a run
         /// case of its own, into this file: the MODE menu's D command draws
         /// them over its root-locus plot, the first 25 as AVL has no more
         /// run cases
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         eig: Option<PathBuf>,
         /// Replace an existing --output or --eig file
         #[arg(long, requires = "locus_files")]
@@ -2150,11 +2150,11 @@ pub enum Command {
         /// Write the CSV (or the JSON) into this file instead of standard
         /// output; with several run cases, the folder for their files
         /// (made if missing)
-        #[arg(short, long, value_name = "FILE|DIR")]
+        #[arg(short, long, value_name = "FILE|DIR", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Also write one run case's CSV as a Parquet file (one column per
         /// CSV column, null where its cell is empty)
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         parquet: Option<PathBuf>,
         /// Replace an existing --output or --parquet file (or case files in
         /// the folder)
@@ -2285,7 +2285,7 @@ pub enum Command {
         refine: bool,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -2384,11 +2384,11 @@ pub enum Command {
         progress: bool,
         /// Write the CSV into this file instead of the sweep file's csv
         /// key or standard output
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Also write the results as a Parquet file (one column per CSV
         /// column, null outputs in failed rows, an error column)
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = file_to_write())]
         parquet: Option<PathBuf>,
         /// Replace an existing output file
         #[arg(long)]
@@ -2408,7 +2408,7 @@ pub enum Command {
         /// ...) into this folder, with its airfoil, mass and run files, so
         /// that AVL opens it, and models.csv naming every point's model,
         /// without solving
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["summary", "dry_run", "rerun_failed", "failed_parameters", "sensitivities", "fast", "exact", "progress", "output", "parquet", "no_summary", "json", "quiet"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["summary", "dry_run", "rerun_failed", "failed_parameters", "sensitivities", "fast", "exact", "progress", "output", "parquet", "no_summary", "json", "quiet"], value_parser = file_to_write())]
         models: Option<PathBuf>,
         /// Solve again only the failed rows of a CSV this sweep file wrote
         /// and write the whole table with those rows replaced (to --output,
@@ -2532,7 +2532,7 @@ pub enum Command {
         #[arg(long, value_name = "PERCENT", value_parser = finite, allow_negative_numbers = true)]
         thickness: Option<f64>,
         /// Write the coordinates into this file instead of standard output
-        #[arg(short, long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
         output: Option<PathBuf>,
         /// Points on each of the upper and lower surfaces, cosine-spaced
         /// (2 to 150: AVL reads at most 300 in all)
@@ -2585,6 +2585,19 @@ fn finite(s: &str) -> Result<f64, String> {
         Ok(v) if v.is_finite() => Ok(v),
         _ => Err("must be a finite number".into()),
     }
+}
+
+/// T3584: a file or a folder that an option writes. `-` alone is refused:
+/// other programs mean standard output with it, and it would become a file
+/// of that name, which `./-` still names.
+fn file_to_write() -> impl clap::builder::TypedValueParser<Value = PathBuf> {
+    clap::builder::TypedValueParser::try_map(clap::builder::PathBufValueParser::new(), |path| {
+        if path.as_os_str() == "-" {
+            Err("this option writes a file, never standard output (./- is a file named -)")
+        } else {
+            Ok(path)
+        }
+    })
 }
 
 /// `FROM:TO:COUNT`: `COUNT` evenly spaced values from `FROM` to `TO`
