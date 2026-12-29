@@ -1,8 +1,8 @@
 //! T915: `volar completions <shell>` prints the completion script of the
 //! CLI for bash, elvish, fish, powershell and zsh.
 //!
-//! - Each script equals what clap_complete generates from the program's
-//!   own command tree, byte for byte, and names every subcommand and every
+//! - Each script, but for the lines VOLAR adds, equals what clap_complete
+//!   generates from the program's own command tree, byte for byte, and names every subcommand and every
 //!   long option of each (read from that tree).
 //! - An unknown shell is a clap error naming the possible values, exit 2.
 
@@ -181,6 +181,223 @@ fn elvish_offers_values() {
     );
 }
 
+/// T3432: bash's or fish's script without the lines after clap_complete's own.
+fn without_names(script: &str) -> &str {
+    let at = script
+        .find("\n_volar_names() {")
+        .or_else(|| script.find("\nfunction __fish_volar_names"));
+    &script[..at.unwrap()]
+}
+
+/// A folder with the samples whose names the shells are asked for, one of them
+/// under a name with a space.
+fn models() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("volar-names-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    for name in ["plane.avl", "supra.avl", "testdes.avl"] {
+        std::fs::copy(runs.join(name), dir.join(name)).unwrap();
+    }
+    std::fs::copy(runs.join("plane.avl"), dir.join("my plane.avl")).unwrap();
+    std::fs::write(dir.join("notes.avl"), "not a model\n").unwrap();
+    dir
+}
+
+/// What `shell` prints for its completion script followed by `ask`, run in
+/// [`models`]' folder with the program on its path. `None` where that shell
+/// isn't installed.
+#[cfg(unix)]
+fn shell_answers(shell: &str, args: &[&str], ask: &str) -> Option<Vec<String>> {
+    let dir = models();
+    let script = String::from_utf8(volar(&["completions", shell]).stdout).unwrap();
+    std::fs::write(dir.join("ask"), format!("{script}\n{ask}")).unwrap();
+    let bin = std::path::PathBuf::from(Command::cargo_bin("volar").unwrap().get_program());
+    let mut path = vec![bin.parent().unwrap().to_path_buf()];
+    path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    let out = std::process::Command::new(shell)
+        .args(args)
+        .arg("ask")
+        .current_dir(&dir)
+        .env("PATH", std::env::join_paths(path).unwrap())
+        .output();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let out = out.ok()?;
+    assert!(out.status.success(), "{out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    Some(text.lines().map(str::to_string).collect())
+}
+
+/// T3432: bash offers a model's own controls and design variables, and what it
+/// offered before everywhere else. Its words are split as bash splits them, a
+/// `=` on its own.
+#[cfg(unix)]
+#[test]
+fn bash_offers_a_models_names() {
+    let cases: [(&str, &str); 17] = [
+        ("trim plane.avl --cm-zero ''", "aileron elevator rudder"),
+        ("trim plane.avl --cm-zero ele", "elevator"),
+        ("trim plane.avl --cm-zero = ''", "aileron elevator rudder"),
+        ("trim plane.avl --cm-zero = r", "rudder"),
+        ("trim plane.avl --cm-zero x", ""),
+        ("bode plane.avl --control ''", "aileron elevator rudder"),
+        ("stall plane.avl --cm-zero e", "elevator"),
+        (
+            "trim supra.avl --control ''",
+            "flap= aileron= elevator= rudder=",
+        ),
+        ("trim supra.avl --roll-zero a", "aileron"),
+        (
+            "trim testdes.avl --design ''",
+            "Des1= Des2= Des3= Des4= Des5=",
+        ),
+        ("trim '\"my plane.avl\"' --cm-zero a", "aileron"),
+        (
+            "trim 'my\\ plane.avl' --yaw-zero ''",
+            "aileron elevator rudder",
+        ),
+        // Nothing for a value, a missing file, or one that is no model.
+        ("trim plane.avl --control flap = 3", ""),
+        ("trim nofile.avl --cm-zero ''", ""),
+        ("trim notes.avl --cm-zero ''", ""),
+        // clap_complete's own answers.
+        ("trim plane.avl --cm", "--cm-zero"),
+        ("stl plane.avl --format o", "obj"),
+    ];
+    let mut ask = String::from(
+        "offers() {\n  COMP_WORDS=(volar \"$@\"); COMP_CWORD=$#; COMPREPLY=()\n  \
+         _volar_names volar \"${COMP_WORDS[COMP_CWORD]}\" \"${COMP_WORDS[COMP_CWORD-1]}\"\n  \
+         echo \"${COMPREPLY[*]}\"\n}\n",
+    );
+    for (line, _) in cases {
+        ask.push_str(&format!("offers {line}\n"));
+    }
+    ask.push_str("complete -p volar\n");
+    let got = shell_answers("bash", &["--norc", "--noprofile"], &ask).expect("bash");
+    assert_eq!(got.len(), cases.len() + 1, "{got:?}");
+    for ((line, want), got) in cases.iter().zip(&got) {
+        assert_eq!(got, want, "{line}");
+    }
+    assert!(got[cases.len()].contains("-F _volar_names "), "{got:?}");
+}
+
+/// T3432: fish, where it is installed, offers the same (it sorts them).
+#[cfg(unix)]
+#[test]
+fn fish_offers_a_models_names() {
+    let cases: [(&str, &str); 9] = [
+        ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
+        ("trim plane.avl --cm-zero=e", "--cm-zero=elevator"),
+        (
+            "trim supra.avl --control ",
+            "aileron= elevator= flap= rudder=",
+        ),
+        (
+            "trim testdes.avl --design ",
+            "Des1= Des2= Des3= Des4= Des5=",
+        ),
+        ("trim my\\ plane.avl --yaw-zero a", "aileron"),
+        ("trim nofile.avl --cm-zero ", ""),
+        ("trim notes.avl --cm-zero ", ""),
+        ("trim plane.avl --cm-z", "--cm-zero"),
+        ("stl plane.avl --format ", "obj stl vtk"),
+    ];
+    let ask: String = (cases.iter())
+        .map(|(line, _)| {
+            format!(
+                "string join -- ' ' '' (complete -C \"volar {}\" | string replace -r '\\t.*' '')\n",
+                line.replace('\\', "\\\\")
+            )
+        })
+        .collect();
+    let Some(got) = shell_answers("fish", &["--no-config"], &ask) else {
+        return;
+    };
+    let got: Vec<&str> = got.iter().map(|l| l.trim()).collect();
+    assert_eq!(got, cases.map(|(_, want)| want));
+}
+
+/// T3432: every option that takes a control or a design variable is in both
+/// scripts, with the names it asks for.
+#[test]
+fn every_option_with_a_models_names_asks_for_them() {
+    let script = |shell: &str| String::from_utf8(volar(&["completions", shell]).stdout).unwrap();
+    let (bash, fish) = (script("bash"), script("fish"));
+    let mut wanted = 0;
+    for sub in Cli::command().get_subcommands() {
+        for arg in sub.get_arguments() {
+            let Some(long) = arg.get_long() else { continue };
+            let value = arg.get_value_names().map_or("", |v| v[0].as_str());
+            let kind = match (long, value) {
+                ("design", "NAME=VAL") => "design=",
+                ("control", "NAME=DEG" | "NAME=LIST") => "control=",
+                ("control", "NAME") => "control",
+                (_, "CONTROL" | "CONTROL[=MIN:MAX]") => "control",
+                ("design" | "control", _) => panic!("{} --{long} {value}", sub.get_name()),
+                _ => continue,
+            };
+            wanted += 1;
+            let name = sub.get_name();
+            let line =
+                format!("subcommand {name}\" -l {long} -x -a \"(__fish_volar_names {kind})\"\n");
+            assert!(fish.contains(&line), "{line}");
+            let option = format!("{name}' '--{long}");
+            let case = (bash.lines())
+                .find(|l| l.ends_with(&format!(") kind='{kind}' ;;")))
+                .unwrap();
+            let (of, _) = case.trim().split_once(')').unwrap();
+            assert!(of.split(" | ").any(|o| o == option), "{option}: {case}");
+        }
+    }
+    assert!(wanted > 40, "{wanted}");
+    assert_eq!(
+        fish.matches(" -x -a \"(__fish_volar_names ").count(),
+        wanted
+    );
+    assert_eq!(bash.matches("' '--").count(), wanted);
+}
+
+/// T3432: what the scripts run: a name per line, and nothing but exit code 1
+/// for a file that can't be read or for other words. No help names it.
+#[test]
+fn names_of_a_model() {
+    let dir = models();
+    let file = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    let ask = |args: &[&str]| {
+        let out = volar(args);
+        assert!(out.stderr.is_empty(), "{out:?}");
+        (
+            out.status.code().unwrap(),
+            String::from_utf8(out.stdout).unwrap(),
+        )
+    };
+    let (plane, testdes) = (file("plane.avl"), file("testdes.avl"));
+    let said = |text: &str| (0, text.to_string());
+    let none = (1, String::new());
+    assert_eq!(
+        ask(&["__names", "control", &plane]),
+        said("aileron\nelevator\nrudder\n")
+    );
+    assert_eq!(
+        ask(&["__names", "control=", &plane]),
+        said("aileron=\nelevator=\nrudder=\n")
+    );
+    assert_eq!(
+        ask(&["__names", "design", &testdes]),
+        said("Des1\nDes2\nDes3\nDes4\nDes5\n")
+    );
+    assert_eq!(ask(&["__names", "design", &plane]), said(""));
+    assert_eq!(ask(&["__names", "control", &file("nofile.avl")]), none);
+    assert_eq!(ask(&["__names", "surface", &plane]), none);
+    assert_eq!(ask(&["__names", "control"]), none);
+    assert_eq!(ask(&["__names"]), none);
+    assert_eq!(ask(&["__names", "control", &plane, &plane]), none);
+    std::fs::remove_dir_all(&dir).unwrap();
+    let help = String::from_utf8(volar(&["--help"]).stdout).unwrap();
+    assert!(!help.contains("__names"), "{help}");
+}
+
 #[test]
 fn scripts_name_every_subcommand_and_option() {
     let cmd = Cli::command();
@@ -211,6 +428,7 @@ fn scripts_name_every_subcommand_and_option() {
         let plain = match shell {
             Shell::PowerShell => without_values(&text),
             Shell::Elvish => without_elvish_values(&text).to_string(),
+            Shell::Bash | Shell::Fish => without_names(&text).to_string(),
             _ => text.clone(),
         };
         assert!(
