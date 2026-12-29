@@ -1584,6 +1584,8 @@ export class ResultsPanel implements vscode.Disposable {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>VOLAR Results</title>
 <style>
+  /* T3588: the scroll bar keeps its place while there is none: a plot as wide as the page would else come out in one of two sizes. */
+  html { scrollbar-gutter: stable; }
   body { color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 8px 16px; }
   /* T2927: beside a table wider than the panel (the ones without .fits), everything else stays in view when the page scrolls sideways; media/results.js sets how wide the view is. */
   body { width: max-content; min-width: 100%; box-sizing: border-box; }
