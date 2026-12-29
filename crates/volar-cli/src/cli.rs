@@ -515,7 +515,9 @@ pub enum Command {
         /// Print on stderr how long each stage of each run case took: the
         /// setup (AIC, LU, unit solutions, velocity matrices) and the
         /// solve at the state (GAMSUM, VELSUM, forces), or EXEC's whole
-        /// trim, then the listings and the case's total
+        /// trim, then the listings and the case's total; a run case at the
+        /// last one's Mach number and reference point takes its setup, and
+        /// its line says so
         #[arg(long, conflicts_with = "json")]
         timing: bool,
         /// Print this listing of each solved case instead of the default

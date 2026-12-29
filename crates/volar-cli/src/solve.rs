@@ -7,6 +7,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::rc::Rc;
 
 use volar_aero::tpforc::FarFieldValues;
 use volar_aero::{
@@ -19,9 +20,7 @@ use volar_aero::{
     total_forces_text, variable_derivatives, vinfab,
 };
 use volar_aero::{Listing, SolvedState, body_moment_derivatives_text};
-use volar_aero::{
-    Session, TRIM_ITERATIONS, TrimStep, Trimmed, case_constraints, exec, trim_listing,
-};
+use volar_aero::{Session, TRIM_ITERATIONS, TrimStep, Trimmed, case_constraints, trim_listing};
 use volar_aero::{
     body_axis_derivatives_mrf, body_moment_derivatives, body_moment_derivatives_mrf, image_planes,
     stability_derivatives_mrf, strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
@@ -339,6 +338,8 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         listings,
         mrf_text: std::cell::RefCell::new(String::new()),
         stages: std::cell::RefCell::new(Vec::new()),
+        setup: std::cell::RefCell::new(None),
+        setup_shared: std::cell::Cell::new(false),
         grid_failed: std::cell::Cell::new((0, 0)),
     };
     if model.listings.check_solve {
@@ -552,6 +553,10 @@ pub const SETUP_STAGE: &str = "setup (AIC, LU, unit solutions, velocity matrices
 pub const SOLVE_STAGE: &str = "solve (GAMSUM, VELSUM, forces)";
 /// EXEC's whole trim, instead of the two above.
 pub const TRIM_STAGE: &str = "trim (EXEC: setup and Newton steps)";
+/// The setup and the trim of a run case at the last case's Mach number and
+/// reference point, whose setup serves it too (T3623).
+const SHARED_SETUP_STAGE: &str = "setup (an earlier run case's)";
+const SHARED_TRIM_STAGE: &str = "trim (EXEC: Newton steps on an earlier run case's setup)";
 /// The names of `--whole-angles`' totals.
 const TOTAL_NAMES: [&str; 7] = [
     "CLtot", "CYtot", "CDtot", "CDind", "Cltot", "Cmtot", "Cntot",
@@ -621,6 +626,10 @@ struct Model<'a> {
     sink: Option<std::cell::RefCell<String>>,
     /// `--timing` (T355): the stages of the case being solved, in order.
     stages: std::cell::RefCell<Vec<(&'static str, std::time::Duration)>>,
+    /// The last setup, for the next run case or listing at its Mach number
+    /// and reference point (T3623), and whether the last one asked for was it.
+    setup: std::cell::RefCell<Option<Rc<volar_aero::Prepared>>>,
+    setup_shared: std::cell::Cell<bool>,
     /// `volar grid` (T950): the states that failed to solve, and how many
     /// the table holds.
     grid_failed: std::cell::Cell<(usize, usize)>,
@@ -1395,8 +1404,8 @@ impl Model<'_> {
         // T2730: with the design variables' twist.
         let prep = self
             .prepared(p.mach, p.xyz_ref)
-            .map_err(|e| fail(e.to_string()))?
-            .twisted(&self.deldes);
+            .map_err(|e| fail(e.to_string()))?;
+        let prep = volar_aero::Prepared::clone(&prep).twisted(&self.deldes);
         let state = volar_cli::decambered::decambered_state(
             &prep,
             (file, mesh),
@@ -1864,8 +1873,7 @@ impl Model<'_> {
                     Ok(t) => Ok(t),
                 }
             }
-            // T2782: the force options go with a setup.
-            None if self.listings.forces != ForceOptions::default() => self
+            None => self
                 .prepared(start.mach, c.xyz_ref)
                 .map_err(volar_aero::TrimError::Solve)
                 .and_then(|prep| {
@@ -1881,17 +1889,6 @@ impl Model<'_> {
                         AxisOptions::default(),
                     )
                 }),
-            None => exec(
-                file,
-                mesh,
-                &c.icon,
-                &c.conval,
-                &start,
-                &self.deldes,
-                niter,
-                AxisOptions::default(),
-                c.xyz_ref,
-            ),
         };
         r.map_err(|e| {
             Stop::TrimFailed(format!(
@@ -2228,14 +2225,26 @@ impl Model<'_> {
     }
 
     /// The solver's setup at `mach` and `xyz_ref` (the bodies' point too)
-    /// with the force options (T2782).
+    /// with the force options (T2782): the last one again when it is there
+    /// (T3623).
     fn prepared(
         &self,
         mach: f64,
         xyz_ref: [f64; 3],
-    ) -> Result<volar_aero::Prepared, volar_aero::SolveError> {
-        volar_aero::Prepared::new(self.file, self.mesh, mach, xyz_ref, xyz_ref)
-            .map(|p| p.with_force_options(self.listings.forces))
+    ) -> Result<Rc<volar_aero::Prepared>, volar_aero::SolveError> {
+        let mut last = self.setup.borrow_mut();
+        let there = last.take().filter(|p| p.is_at(mach, xyz_ref));
+        self.setup_shared.set(there.is_some());
+        let p = match there {
+            Some(p) => p,
+            // Only now: the last one's matrices are gone.
+            None => Rc::new(
+                volar_aero::Prepared::new(self.file, self.mesh, mach, xyz_ref, xyz_ref)?
+                    .with_force_options(self.listings.forces),
+            ),
+        };
+        *last = Some(Rc::clone(&p));
+        Ok(p)
     }
 
     /// Run case `case` (from 1), solved afresh: the bodies set up about
@@ -3067,6 +3076,11 @@ impl Model<'_> {
         let start = std::time::Instant::now();
         let out = f();
         if self.listings.timing {
+            let name = match (self.setup_shared.get(), name) {
+                (true, SETUP_STAGE) => SHARED_SETUP_STAGE,
+                (true, TRIM_STAGE) => SHARED_TRIM_STAGE,
+                _ => name,
+            };
             self.stages.borrow_mut().push((name, start.elapsed()));
         }
         out

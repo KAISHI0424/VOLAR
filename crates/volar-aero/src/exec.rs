@@ -2986,7 +2986,8 @@ impl Prepared {
 
     /// [`Prepared::serves`] of a state with this Mach number and reference
     /// point.
-    pub(crate) fn is_at(&self, mach: f64, xyz_ref: [f64; 3]) -> bool {
+    #[must_use]
+    pub fn is_at(&self, mach: f64, xyz_ref: [f64; 3]) -> bool {
         self.mach.to_bits() == mach.to_bits()
             && self.xyz_ref.map(f64::to_bits) == xyz_ref.map(f64::to_bits)
     }
