@@ -393,6 +393,20 @@ pub fn left_out(
     out
 }
 
+/// The run cases that the headers of a `.run` file start (from 1), each with
+/// its header's line (T3566): a case with two headers is there twice;
+/// `latin1` is [`read_run_bytes`]'s.
+pub fn case_headers(bytes: &[u8], latin1: bool) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    let mut state = RunLines::new();
+    for (k, line) in byte_lines(bytes).enumerate() {
+        if let RunLine::Case { index, .. } = state.next_line_bytes(line, latin1) {
+            out.push((index, k + 1));
+        }
+    }
+    out
+}
+
 fn read_lines(
     bytes: &[u8],
     latin1: bool,

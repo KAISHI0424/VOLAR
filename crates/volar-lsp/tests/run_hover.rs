@@ -493,17 +493,63 @@ fn run_file_marks() {
     // A misspelt constraint: AVL's message, on its line, to the line's end.
     let bad = t.replacen("Cm pitchmom", "Zz bogusnam", 1);
     let got = marks(&bad, Some(&bd));
-    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got.len(), 2, "{got:?}");
     assert_eq!(got[0].0, elev);
     assert_eq!(got[0].1 as usize, lines[elev as usize].len());
     assert_eq!(got[0].2, "Warning");
     // AVL's own message keeps 10 characters of the name.
     assert_eq!(got[0].3, "Ignoring unrecognized constraint: Zz bogusna");
+    // T3566: and what it means, on the case's header.
+    let header = lines.iter().position(|l| l.contains("Run case  1:"));
+    let header = header.unwrap() as u32;
+    assert_eq!((got[1].0, got[1].2.as_str()), (header, "Warning"));
+    assert_eq!(
+        got[1].3,
+        format!(
+            "run case 1 can't be trimmed: without the ignored line {}, `elevator` has no constraint",
+            elev + 1
+        )
+    );
     // A misspelt variable (a control the model lacks).
     let bad = t.replacen(" rudder       ->", " rudderr      ->", 1);
     let got = marks(&bad, Some(&bd));
-    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got.len(), 2, "{got:?}");
     assert_eq!(got[0].3, "Ignoring unrecognized variable: rudderr");
+    assert!(
+        got[1].3.ends_with(", `rudder` has no constraint"),
+        "{got:?}"
+    );
+    // T3566: a line left out, in the second case; the same thing held twice, in the third.
+    let mut cut = lines.clone();
+    let at = |what: &str, n: usize| {
+        let at = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.starts_with(what));
+        at.map(|(k, _)| k).nth(n).unwrap()
+    };
+    let held = lines[at(" elevator     ->", 2)].replacen(" elevator", " rudder  ", 1);
+    cut[at(" rudder       ->", 2)] = &held;
+    cut.remove(at(" pb/2V        ->", 1));
+    assert_eq!(
+        marks(&cut.join("\n"), Some(&bd))
+            .into_iter()
+            .map(|(row, _, kind, message)| (row as usize, kind, message))
+            .collect::<Vec<_>>(),
+        [
+            (
+                at(" Run case", 1),
+                "Warning".to_string(),
+                "run case 2 can't be trimmed: add `pb/2V -> pb/2V = 0` to the run case".to_string()
+            ),
+            (
+                at(" Run case", 2) - 1,
+                "Warning".to_string(),
+                "run case 3 can't be trimmed: `elevator` and `rudder` both hold `Cm pitchmom`"
+                    .to_string()
+            ),
+        ]
+    );
     // A value that is not a number: AVL reads no run cases.
     let bad = t.replacen("0.700000", "0.7x", 1);
     let got = marks(&bad, Some(&bd));
@@ -2691,6 +2737,14 @@ fn what_a_case_leaves_out_is_filled_in() {
         std::fs::write(dir.join("m.avl"), text).unwrap();
     };
     let (path, uri) = (dir.join("m.run"), "file:///m.run".parse().unwrap());
+    // Nothing is told but (T3566) what these short cases need for a trim.
+    let filled = |t: &str| {
+        let marks = run_diagnostics(t, Some(&path));
+        !marks.is_empty()
+            && marks
+                .iter()
+                .all(|d| d.message.contains(" can't be trimmed: "))
+    };
     // The text with the fix of `row`, and the fix's title.
     let fixed = |t: &str, row: u32| -> (String, String) {
         let a = run_fill_left_out(t, &uri, Some(&path), row).unwrap();
@@ -2718,7 +2772,7 @@ fn what_a_case_leaves_out_is_filled_in() {
             "30.0000\n X_cg      =0.08333333333333333 Lunit\n"
         )
     );
-    assert!(run_diagnostics(&t, Some(&path)).is_empty());
+    assert!(filled(&t));
     // Only the marked case's header has it.
     for row in [1, 2, 4, 6, 7, 99] {
         assert!(
@@ -2750,7 +2804,7 @@ fn what_a_case_leaves_out_is_filled_in() {
             .replace("\r\n", "\n")
             .replace('\n', "\r\n")
     );
-    assert!(run_diagnostics(&both, Some(&path)).is_empty());
+    assert!(filled(&both));
     let model = std::fs::read_to_string(dir.join("m.avl")).unwrap();
     let cases = run_cases(&dir.join("m.avl"), &model, Some(&both));
     for k in 0..2 {

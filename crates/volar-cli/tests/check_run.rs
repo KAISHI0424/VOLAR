@@ -10,7 +10,8 @@
 //!   value (AVL stops; exit 1), each with its exact text.
 //! - Every `.avl` with a `.run` beside it (samples and test data): the run
 //!   lines are `volar runcases`' warnings plus the count of the cases it
-//!   writes, so they rest on the same reader T626 checks against AVL.
+//!   writes, so they rest on the same reader T626 checks against AVL; the
+//!   cases that no command can trim (T3566) are pinned.
 //! - `--json` output is unchanged by the `.run` file.
 
 use std::path::{Path, PathBuf};
@@ -249,13 +250,37 @@ fn run_lines_equal_runcases_report() {
             })
             .collect();
         assert_eq!(notes, left_out, "{}", avl.display());
-        let got: String = lines().filter(|l| !note(l)).collect();
+        // T3566: the files whose cases (at these header lines) lack a
+        // constraint; test data for the reader alone, no samples.
+        let untrimmed: &[usize] = match stem {
+            "odd" => &[3, 17],
+            "r08_utf8_wide_prefix" => &[3],
+            "r06_latin1_two_cases" => &[1, 5],
+            "r01_latin1_short"
+            | "r02_latin1_long"
+            | "r03_utf8_short"
+            | "r04_utf8_split"
+            | "r05_utf8_many"
+            | "r09_latin1_unknown_name"
+            | "r10_latin1_control_match"
+            | "r11_utf8_avl_latin1_run"
+            | "r12_utf8_control_match" => &[1],
+            _ => &[],
+        };
+        let trims = |l: &&str| l.contains(" can't be trimmed: ");
+        let headers: Vec<usize> = lines()
+            .filter(trims)
+            .map(|l| l.split(':').nth(1).unwrap().parse().unwrap())
+            .collect();
+        assert_eq!(headers, untrimmed, "{}", avl.display());
+        let all: String = lines().filter(|l| !note(l)).collect();
+        let got: String = lines().filter(|l| !note(l) && !trims(l)).collect();
         let rc = volar(dir, &["runcases", &run, "--avl", name], None);
         let rc_err = text(&rc.stderr);
         let want = match rc.status.code() {
             Some(0) => {
                 let n = text(&rc.stdout).matches(" Run case ").count();
-                let warns = rc_err.matches(": warning: ").count();
+                let warns = rc_err.matches(": warning: ").count() + untrimmed.len();
                 let lines: String = rc_err
                     .split_inclusive('\n')
                     .filter(|l| l.contains(": warning: "))
@@ -273,7 +298,7 @@ fn run_lines_equal_runcases_report() {
         };
         assert_eq!(got, want, "{}", avl.display());
         let crashed = want.contains("Fortran runtime error");
-        assert_eq!(json_lines(dir, name, i32::from(crashed)), got + &notes);
+        assert_eq!(json_lines(dir, name, i32::from(crashed)), all + &notes);
         assert_eq!(
             check.status.code(),
             Some(i32::from(crashed)),
@@ -283,6 +308,102 @@ fn run_lines_equal_runcases_report() {
         checked += 1;
     }
     assert!(checked >= 30, "{checked}");
+}
+
+/// T3566: a warning at the header of each case that no command can trim: a
+/// variable without a constraint, two that hold the same thing, a line that
+/// AVL ignores; and the commands do stop at each, and at no other.
+#[test]
+fn a_case_that_nothing_can_trim_has_a_warning() {
+    let dir = vanilla_scratch("ill-posed");
+    let run = std::fs::read_to_string(runs_dir().join("vanilla.run"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    // What to do to the lines of each case that start so; the third and the fifth are as they were.
+    let mut lines: Vec<String> = Vec::new();
+    let mut case = 0;
+    let mut headers = Vec::new();
+    let mut ignored = 0;
+    for l in run.lines() {
+        if l.starts_with(" Run case") {
+            case += 1;
+            headers.push(lines.len() + 1);
+        }
+        let starts = |name: &str| l.starts_with(&format!(" {name:<12} ->"));
+        match case {
+            1 if starts("pb/2V") || starts("flap") => {}
+            2 if starts("rudder") => {
+                lines.push(" rudder       ->  Cl roll mom =   0.00000".into());
+            }
+            4 if starts("elevator") => {
+                ignored = lines.len() + 1;
+                lines.push(l.replacen("elevator ", "elevetor ", 1));
+            }
+            _ => lines.push(l.to_string()),
+        }
+    }
+    assert_eq!((case, headers.len(), ignored > 0), (5, 5, true));
+    std::fs::write(dir.join("vanilla.run"), lines.join("\n") + "\n").unwrap();
+    let mut want = vec![
+        (
+            headers[0],
+            "run case 1 can't be trimmed: add `pb/2V -> pb/2V = 0`, `flap -> flap = 0` to the run \
+             case"
+                .to_string(),
+        ),
+        (
+            headers[1],
+            "run case 2 can't be trimmed: `aileron` and `rudder` both hold `Cl roll mom`"
+                .to_string(),
+        ),
+        (
+            headers[3],
+            format!(
+                "run case 4 can't be trimmed: without the ignored line {ignored}, `elevator` has \
+                 no constraint"
+            ),
+        ),
+        (
+            ignored,
+            "Ignoring unrecognized variable: elevetor".to_string(),
+        ),
+    ];
+    let said = |want: &[(usize, String)]| -> String {
+        let lines = want
+            .iter()
+            .map(|(n, m)| format!("vanilla.run:{n}: warning: {m}\n"));
+        lines.collect::<String>() + &format!("vanilla.run: 5 run cases, {} warnings\n", want.len())
+    };
+    let out = volar(&dir, &["check", "vanilla.avl"], None);
+    assert_eq!((out.status.code(), text(&out.stderr)), (Some(0), "".into()));
+    let got = text(&out.stdout);
+    assert!(
+        got.ends_with(&format!("{VANILLA_LOADED}{}", said(&want))),
+        "{got}"
+    );
+    assert_eq!(json_lines(&dir, "vanilla.avl", 0), said(&want));
+    for case in 1..=5 {
+        let solved = volar(
+            &dir,
+            &["solve", "vanilla.avl", "--case", &case.to_string()],
+            None,
+        );
+        assert_eq!(
+            solved.status.success(),
+            matches!(case, 3 | 5),
+            "{case}: {}",
+            text(&solved.stderr)
+        );
+    }
+
+    // A case with a second header goes on where it was: its first one has
+    // the warning, and the line it lacked may come there.
+    lines.push(" Run case  1:  more".into());
+    lines.push(" flap         ->  flap        =   1.00000".into());
+    std::fs::write(dir.join("vanilla.run"), lines.join("\n") + "\n").unwrap();
+    want[0].1 = "run case 1 can't be trimmed: add `pb/2V -> pb/2V = 0` to the run case".into();
+    assert_eq!(json_lines(&dir, "vanilla.avl", 0), said(&want));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// T3319: under the summary line, a note for each run case that leaves out

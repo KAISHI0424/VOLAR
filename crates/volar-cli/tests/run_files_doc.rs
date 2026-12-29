@@ -74,8 +74,8 @@ fn apart(a: &[(String, f64, f64)], b: &[(String, f64, f64)]) -> f64 {
 #[test]
 fn the_files_of_the_page_give_the_same_modes() {
     let blocks = doc_blocks(PAGE, "text");
-    let [run, keys, mass] = &blocks[..] else {
-        panic!("a run file, keystrokes and a mass file")
+    let [run, keys, mass, _] = &blocks[..] else {
+        panic!("a run file, keystrokes, a mass file and what `volar check` says")
     };
     let d = plane("same");
     std::fs::write(d.join("hand.run"), run).unwrap();
@@ -216,6 +216,15 @@ fn each_message_of_the_page_is_printed() {
         assert!(err.contains(said.trim_matches('`')), "{message}: {err}");
         assert_eq!(err.matches(ADDRESS).count(), 1, "{message}: {err}");
     }
+    // T3566: what `volar check` says of the first, as the page has it.
+    std::fs::write(d.join("plane.run"), without(&["pb/2V"])).unwrap();
+    let (code, out, _) = volar(&d, &["check", "plane.avl"]);
+    assert_eq!(code, Some(0));
+    let warned: String = out
+        .split_inclusive('\n')
+        .filter(|l| l.contains(".run:") && l.contains(": warning: "))
+        .collect();
+    assert_eq!(warned, doc_blocks(PAGE, "text")[3]);
     // Two variables that hold the same thing are the other ill-posed case.
     let twice = run.replace("rudder   ->  Cn yaw  mom", "rudder   ->  Cl roll mom");
     assert_ne!(&twice, run);

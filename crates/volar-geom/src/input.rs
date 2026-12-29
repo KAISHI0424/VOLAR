@@ -1150,6 +1150,88 @@ pub fn ill_posed_reason(file: &AvlFile, icon: &[usize]) -> Option<String> {
     })
 }
 
+/// A run case of a `.run` file that no command can trim (T3566).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IllPosedCase {
+    /// The line of the case's (first) header, from 1.
+    pub line: usize,
+    /// The run case, from 1.
+    pub case: usize,
+    /// [`missing_lines`]' or [`ill_posed_reason`]'s; or, where AVL ignores a constraint line of the
+    /// case for a name that it does not know, what those lines leave without
+    /// a constraint.
+    pub reason: String,
+}
+
+impl IllPosedCase {
+    /// The warning, without its line number: ``run case 1 can't be trimmed:
+    /// add `pb/2V -> pb/2V = 0` to the run case``.
+    #[must_use]
+    pub fn message(&self) -> String {
+        format!("run case {} can't be trimmed: {}", self.case, self.reason)
+    }
+
+    /// Those of the `.run` file `bytes`, in the order of their headers;
+    /// `report` and `tables` are what
+    /// [`read_run_bytes`](volar_io::run::read::read_run_bytes) gives for it
+    /// with the controls of `file`. None when AVL stops on the file or takes
+    /// its default case instead.
+    #[must_use]
+    pub fn all(
+        file: &AvlFile,
+        bytes: &[u8],
+        report: &volar_io::run::read::RunGetReport,
+        tables: &volar_io::run::read::RunTables,
+    ) -> Vec<Self> {
+        if report.error.is_some() {
+            return Vec::new();
+        }
+        let headers = volar_io::run::read::case_headers(bytes, report.latin1);
+        // The constraint lines that AVL ignores for a name it does not know.
+        let ignored: Vec<usize> = report
+            .warnings
+            .iter()
+            .filter(|w| {
+                matches!(&w.kind, volar_io::run::read::RunWarningKind::Unrecognized(m)
+                    if !m.starts_with("Ignoring unrecognized parameter"))
+            })
+            .map(|w| w.line)
+            .collect();
+        let mut out: Vec<Self> = Vec::new();
+        for &(case, line) in &headers {
+            if out.iter().any(|c| c.case == case) {
+                continue;
+            }
+            let icon = &tables.icon[case - 1];
+            let why = missing_lines(file, icon).or_else(|| ill_posed_reason(file, icon));
+            let Some(mut reason) = why else {
+                continue;
+            };
+            let lines: Vec<String> = ignored
+                .iter()
+                .filter(|&&n| headers.iter().rfind(|(_, h)| *h < n).map(|(c, _)| *c) == Some(case))
+                .map(ToString::to_string)
+                .collect();
+            let bare: Vec<String> = (0..icon.len())
+                .filter(|&iv| icon[iv] == 0)
+                .map(|iv| format!("`{}`", variable_name(file, iv)))
+                .collect();
+            if !lines.is_empty() && !bare.is_empty() {
+                let several = |n: usize| if n == 1 { "" } else { "s" };
+                reason = format!(
+                    "without the ignored line{} {}, {} {} no constraint",
+                    several(lines.len()),
+                    volar_io::run::read::listed(lines.iter().cloned()),
+                    volar_io::run::read::listed(bare.iter().cloned()),
+                    if bare.len() == 1 { "has" } else { "have" },
+                );
+            }
+            out.push(Self { line, case, reason });
+        }
+        out
+    }
+}
+
 /// What `XX` prints for run case `ir` (from 1) when
 /// [`shared_constraints`] is not empty: three list-directed lines (each
 /// starting with a blank; the run-case number is 12 wide, then a blank

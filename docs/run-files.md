@@ -96,3 +96,13 @@ rho = 0.002378
 | `** Zero Mass.  Specify with mass file or M menu` | the run case has no `mass` line; the mass file's number does not count until `mset 0` puts it there |
 | `its density is zero` or `its gravity is zero` | add the `density` or `grav.acc.` line; the modes are printed all the same |
 | `** Zero Velocity.  Specify with run file or M menu` | add the `velocity` line |
+
+## Checking it
+
+`volar check plane.avl` reads the run file beside the model too. It names each line that AVL would ignore, and each run case that the commands would stop at, with the lines to add:
+
+```text
+plane.run:1: warning: run case 1 can't be trimmed: add `pb/2V -> pb/2V = 0` to the run case
+```
+
+The VS Code extension marks the same lines in the editor.

@@ -222,7 +222,7 @@
               "items": {
                 "$ref": "#/$defs/warning"
               },
-              "description": "The lines AVL ignores or cuts"
+              "description": "The lines AVL ignores or cuts and, at its header, each run case that no command can trim (T3566)"
             },
             "left_out": {
               "type": "array",

@@ -3023,8 +3023,9 @@ pub(crate) fn fill_left_out(
 
 /// T2424: the marks of a `.run` editor `text` at `path`, as `volar check
 /// FILE.run` gives them: a warning on each line RUNGET warns about or
-/// skips, read with the controls of the `.avl` file beside it, and an
-/// error where AVL stops or reads no run case. None without a path, or
+/// skips and (T3566) on the header of a case that no command can trim, read
+/// with the controls of the `.avl` file beside it, and an error where AVL
+/// stops or reads no run case. None without a path, or
 /// when that model does not load (its control names are then unknown).
 pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagnostic> {
     use lsp_types::DiagnosticSeverity as S;
@@ -3046,6 +3047,12 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
         .iter()
         .map(|w| crate::diagnostics::line_diagnostic(text, w.line, S::WARNING, &w.message()))
         .collect();
+    let ill_posed = volar_geom::input::IllPosedCase::all(&file, &bytes, &report, &tables);
+    out.extend(
+        ill_posed
+            .iter()
+            .map(|c| crate::diagnostics::line_diagnostic(text, c.line, S::WARNING, &c.message())),
+    );
     match &report.error {
         Some(RunGetError::ReadError { line, text: l }) => out.push(crate::diagnostics::line_diagnostic(
             text,
