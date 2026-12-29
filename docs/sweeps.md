@@ -134,14 +134,13 @@ edited file's own sweep, one full assembly for each Mach number and reference po
 `Prepared::into_moved_fast` solves through its chain's first setup's bordered
 factors (rows to 1e-10 of each column's peak, `sweep_chain.rs`), and a
 design-change set of at least `CHAIN_BATCH_MIN` states takes the fast
-path, a smaller one exact solves. A long fast chain goes on in several strands
-side by side (T3438), one for each thread, three links or more to each, and at
-most 512 MB of matrices for all of them: the same rows, byte for byte. A move
-of more than half the lattice gets fresh setups. So does, on the exact path, a
-move of a quarter of it with up to 16 states to a geometry (T3585): setups
-without velocity matrices, one for each thread and at most 512 MB for all of
-them, the same rows byte for byte (b737's wing at 6 scales and 5 alphas: 0.92 s
-instead of 1.14; vanilla's at 60 scales and 3 alphas: 0.32 s instead of 0.52). `run_sweep_file_points` runs the same file at
+path, a smaller one exact solves. A chain goes on in several strands
+side by side (T3438, T3594), one for each thread and geometry left, with at
+most 512 MB of matrices for all of them: the same rows, byte for byte. (Exact,
+on four threads: vanilla's fin at 60 angles 0.14 s instead of 0.31, b737's at
+12 angles 1.1 s instead of 1.4, and its wing the same; setups of their own,
+T3585, are slower than that at every share of the lattice and on every size
+measured.) With `fast` a move of more than half the lattice gets fresh setups. `run_sweep_file_points` runs the same file at
 given points only (one value per axis, in the axes' order; `volar sweep
 --rerun-failed`, tested in volar-cli);
 `rerun_failed_csv` reruns a CSV's failed rows that way and returns the

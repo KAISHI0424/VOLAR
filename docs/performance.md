@@ -159,7 +159,11 @@ What the table shows:
   block: a 20-point fast sweep of b737's fin position takes 2.3 s
   against 7.6 s for 20 fresh setups (`moved_sweep_vs_fresh` 0.31 in the
   budget; T3438 takes a long fast chain in strands side by side, 1.45 s to
-  0.86 s for `volar sweep` on four cores); exact, 3.6 s against 6.2 s. A trimmed sweep does the same
+  0.86 s for `volar sweep` on four cores); exact, 3.6 s against 6.2 s. T3594 takes every untrimmed
+  chain in strands, exact ones too, one for each geometry left where there are
+  fewer than threads: b737's wing or fin at 8 angles 0.65 s instead of 0.9 s
+  (294 MB instead of 245 at most), bd's wing at 40 angles 0.20 s instead of
+  0.44 s. A trimmed sweep does the same
   (T2831): 12 places of the fin in 3.7 s and 209 MB, 4.6 s and 727 MB
   before. The mesh error columns need the doubled mesh's setup of every
   geometry, 6020 vortices on b737, half of whose time was its factors; with
