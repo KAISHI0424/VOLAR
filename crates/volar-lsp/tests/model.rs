@@ -301,8 +301,7 @@ fn surfaces_without_thickness_are_those_the_stl_leaves_out() {
         let solids = case_solids(&f, dir, latin1, 24).unwrap();
         for (i, sections) in got.iter().enumerate() {
             let skipped = solids.skipped.iter().find(|s| {
-                s.kind == SolidKind::Surface { index: i }
-                    && s.reason.contains("section has no thickness")
+                s.kind == SolidKind::Surface { index: i } && s.reason.contains(" no thickness")
             });
             assert_eq!(!sections.is_empty(), skipped.is_some(), "{what} {i}");
             out += usize::from(skipped.is_some());

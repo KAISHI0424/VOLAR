@@ -52,6 +52,9 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - On the line under `AFILE` or `BFILE`, completion lists the `.dat` files
   beside the `.avl` file and one folder down, and a name whose file is
   missing gets a quick fix to the nearest one.
+- A section without an airfoil on a surface that has cambered ones gets a
+  note on its numbers: AVL takes a flat plate there without a word. The quick
+  fix copies the airfoil of the section beside it.
 - A `NACA` number that AVL misreads, such as `23012`, gets a warning and a
   quick fix that writes the real section to a file and names it with
   `AFILE`. Hovering the number says which section it is, and completion
