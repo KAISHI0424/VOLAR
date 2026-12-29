@@ -822,3 +822,71 @@ fn a_deflection_nearer_the_last_one_solves() {
     }
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+/// T3533: the page's table of the two flaps that hold the moment, swept up and
+/// down, its `Cm` between them, and the messages where the sweep up ends, with
+/// the tail's polar as it is and carried on.
+#[test]
+fn two_flaps_hold_the_moment() {
+    let dir = scratch("two-flaps");
+    let held = |alphas: &str, more: &[&str]| {
+        let args = ["--alpha", alphas, "--cm-zero", "flap"];
+        let (code, csv, err) = volar(&dir, &[&STALL[..], &args, more].concat());
+        assert_eq!(code, Some(1), "{err}");
+        csv
+    };
+    let of = |csv: &str, alpha: &str| -> String {
+        let row = |l: &&str| l.split(',').next() == Some(alpha);
+        csv.lines().find(row).unwrap().to_string()
+    };
+    let (up, down) = (held("0:12:13", &[]), held("12:1:12", &[]));
+    let page = volar_testdata::doc_text("docs/decambering.md");
+    let part = page.split("holds the moment at two deflections").nth(1);
+    let part = part.unwrap().split("\n### ").next().unwrap();
+    let mut seen = Vec::new();
+    for line in part.lines().filter(|l| l.starts_with("| ")).skip(1) {
+        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+        let (a, b) = (numbers(&of(&up, cells[1])), numbers(&of(&down, cells[1])));
+        let want = [
+            format!("{:.2}", a[7]),
+            format!("{:.3}", a[1]),
+            format!("{:.2}", b[7]),
+            format!("{:.3}", b[1]),
+        ];
+        assert_eq!(cells[2..6], want, "{line}");
+        assert!(a[4].abs().max(b[4].abs()) < 1e-7, "{line}");
+        seen.push(b[7] - a[7]);
+    }
+    assert_eq!(seen.len(), 5);
+    assert!(seen.windows(2).all(|w| w[1] < w[0]), "they meet: {seen:?}");
+
+    // Between the two flaps the nose goes up.
+    let (_, free, _) = volar(
+        &dir,
+        &[&STALL[..], &["--alpha=10", "--control=flap=-10"]].concat(),
+    );
+    let hump = numbers(free.lines().last().unwrap())[4];
+    assert!(
+        part.contains(&format!("{hump:.3} at -10 deg between")),
+        "{hump}"
+    );
+
+    // At 12 deg neither sweep holds it; the longer polars say why.
+    let quoted: Vec<&str> = part.split('`').skip(1).step_by(2).collect();
+    let end = |csv: &str| {
+        let row = of(csv, "12");
+        assert!(row.starts_with("12,,"), "{row}");
+        row.split('"').nth(1).unwrap().to_string()
+    };
+    assert!(quoted.contains(&end(&up).as_str()), "{}", end(&up));
+    let longer = end(&held("0:12:13", &["--extend-polars"]));
+    let why = longer.split(": ").last().unwrap();
+    assert!(quoted.contains(&why), "{longer}");
+    assert!(longer.starts_with("no deflection up to 60 deg"), "{longer}");
+    assert!(
+        end(&down).starts_with("strip 1: effective alpha "),
+        "{}",
+        end(&down)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

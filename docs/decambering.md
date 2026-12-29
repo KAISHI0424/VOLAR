@@ -80,6 +80,18 @@ The curve above keeps every control where the run case has it, so its largest li
 - With several deflections of another control (`--control flap=0,10,20`) each has its own trimmed curve.
 - A control with a `flap` table (T3452) takes its strips' polars along: each try reads the table at its own deflection. An angle that needs more than the table has gets a message with the table's first and last deflection.
 
+A control on the wing itself often holds the moment at two deflections (T3533), and a sweep finds the one its first angle leads to, so sweep down as well as up. The flap of `test.avl`, with `stall.polars`:
+
+| alpha | flap, sweeping up from 0 deg | its `CL` | flap, sweeping down from 12 deg | its `CL` |
+|------:|-----------------------------:|---------:|--------------------------------:|---------:|
+| 1 | -29.94 | -0.514 | 40.04 | 0.618 |
+| 4 | -28.36 | -0.153 | 28.43 | 0.872 |
+| 8 | -25.36 | 0.387 | 11.57 | 1.142 |
+| 10 | -21.78 | 0.723 | 1.53 | 1.219 |
+| 11 | -17.54 | 0.953 | -6.01 | 1.204 |
+
+At 10 deg `Cm` is zero at both flaps and 0.043 at -10 deg between them. That hump gets lower as alpha grows, the two deflections meet between 11 and 12 deg, and at 12 deg none is left. The sweep up says something else there: `strip 25: effective alpha -20.9737 deg is outside its polar's range -20 to 36 deg`. The tail, in the downwash of the wing, has left its polar while the search tried other flaps. When a tail's strip ends a sweep so, give the tail a polar that goes past its stall at negative angles too, or run it with `--extend-polars`, and the message tells whether the moment can be held: here `Cm -0.0235 is left at -16.54 deg`.
+
 ### Past the end of the polars
 
 XFOIL's and most measured polars end a few degrees past stall, and a state whose strips see more says `is outside its polar's range`. `--extend-polars` (T3461) carries each table that ends past stall on to 90 degrees either way with Viterna and Corrigan's formulas, to a long flat plate's drag of 2 and no lift ([polars.md](polars.md)). The tables' own rows stay, so a state whose strips stay inside them keeps its numbers. Past stall a long step from one angle to the next can come to another state, one that sees the made-up rows: go up in steps of a few degrees. On `test.avl` with a polar that stalls at 14 deg and ends at 20 (`volar stall test.avl --polars deep.polars --alpha 0:34:18`, `tests/data/polars`):
