@@ -1,8 +1,9 @@
 //! `volar completions`: clap_complete's script for a shell. For PowerShell
 //! (T2623) and Elvish (T3418), whose scripts from clap_complete offer no
 //! values, a block that offers those of an option with a list of them. For
-//! bash and fish (T3432) lines that offer the controls and design variables of
-//! the model on the command line, which `volar __names` lists.
+//! bash and fish (T3432), zsh and PowerShell (T3629) lines that offer the
+//! controls and design variables of the model on the command line, which
+//! `volar __names` lists.
 
 use std::fmt::Write as _;
 
@@ -21,6 +22,10 @@ pub fn script(shell: Shell, mut cmd: Command) -> Vec<u8> {
             .find("    $completions = @(switch ($command) {")
             .expect("clap_complete's completer looks its options up");
         return format!("{}{}{}", &text[..at], power_shell_values(&cmd), &text[at..]).into_bytes();
+    }
+    if shell == Shell::Zsh {
+        let text = String::from_utf8(out).expect("clap_complete writes UTF-8");
+        return zsh_names(&cmd, &text).into_bytes();
     }
     if shell == Shell::Elvish {
         out.extend(elvish_values(&cmd).into_bytes());
@@ -163,6 +168,71 @@ end
     out
 }
 
+/// clap_complete's script for zsh with `_volar_names` in the place of the files
+/// that it offers for a control or a design variable (T3629). zsh's
+/// `_arguments` has split `--cm-zero=ele` when it calls that function, with
+/// what `compadd` needs before the function's own argument, and `words` holds
+/// the line's words from the subcommand on, as they were typed.
+fn zsh_names(cmd: &Command, script: &str) -> String {
+    let names = model_names(cmd);
+    let end = script
+        .find("\nif [ \"$funcstack[1]\" = \"_volar\" ]; then")
+        .expect("clap_complete's script ends with its first call");
+    let mut sub = "";
+    let mut offered = 0;
+    let mut out = String::new();
+    for line in script[..end].split_inclusive('\n') {
+        let bare = line.trim_end();
+        if let Some(name) = bare.strip_prefix('(').and_then(|l| l.strip_suffix(')')) {
+            sub = name;
+        }
+        let option = |(of, long, _): &&(String, String, &str)| {
+            of == sub && bare.contains(&format!("--{long}=["))
+        };
+        match (names.iter().find(option), line.strip_suffix(ZSH_DEFAULT)) {
+            (Some((_, _, kind)), Some(head)) => {
+                offered += 1;
+                let _ = writeln!(out, "{head}:_volar_names {kind}' \\");
+            }
+            _ => out.push_str(line),
+        }
+    }
+    assert_eq!(
+        offered,
+        names.len(),
+        "an option clap_complete writes otherwise"
+    );
+    let function = format!(
+        r#"
+(( $+functions[_volar_names] )) ||
+_volar_names() {{
+    local kind="${{@[-1]}}" file="" word
+    local -a names
+    for word in "${{(@)words[2,-1]}}"; do
+        word="${{(Q)word}}"
+        [[ "$word" == "~/"* ]] && word="$HOME/${{word#??}}"
+        [[ "$word" == *.avl ]] && file="$word"
+    done
+    if [[ -z "$file" ]]; then
+        _default "${{@[1,-2]}}"
+        return
+    fi
+    names=(${{(f)"$(command volar {NAMES_COMMAND} "$kind" "$file" 2>/dev/null)"}})
+    if [[ "$kind" == *= ]]; then
+        compadd "${{@[1,-2]}}" -S "" -a names
+    else
+        compadd "${{@[1,-2]}}" -a names
+    fi
+}}
+"#
+    );
+    out + &function + &script[end..]
+}
+
+/// How clap_complete's script for zsh ends the line of an option whose value
+/// is any text.
+const ZSH_DEFAULT: &str = ":_default' \\\n";
+
 /// Each option of a subcommand that has a list of values: the subcommand and
 /// the option as they are typed (`stl --format`), and the list.
 fn completion_values(cmd: &Command) -> Vec<(String, Vec<String>)> {
@@ -241,6 +311,32 @@ fn power_shell_values(cmd: &Command) -> String {
             [CompletionResult]::new($_, $_, [CompletionResultType]::ParameterValue, $_)
         }
     }
+" + &power_shell_names(cmd)
+}
+
+/// The lines after [`power_shell_values`]' that answer with the model's names
+/// when the word before the one being typed is an option that takes one and an
+/// `.avl` file is on the line (T3629).
+fn power_shell_names(cmd: &Command) -> String {
+    let mut out =
+        String::from("    $kind = switch -CaseSensitive (\"$($words[1]) $($words[-1])\") {\n");
+    for (sub, long, kind) in model_names(cmd) {
+        let _ = writeln!(out, "        '{sub} --{long}' {{ '{kind}' }}");
+    }
+    let _ = write!(
+        out,
+        "    }}
+    $file = $commandElements | ForEach-Object {{ if ($_.Value) {{ $_.Value }} else {{ $_.Extent.Text }} }} |
+        Where-Object {{ $_ -like '*.avl' }} | Select-Object -Last 1
+    if ($kind -and $file) {{
+        $file = $file -replace '^~(?=[/\\\\])', $HOME
+        return & volar {NAMES_COMMAND} $kind $file 2>$null |
+            Where-Object {{ $_ -like \"$wordToComplete*\" }} | ForEach-Object {{
+                [CompletionResult]::new($_, $_, [CompletionResultType]::ParameterValue, $_)
+            }}
+    }}
 
 "
+    );
+    out
 }
