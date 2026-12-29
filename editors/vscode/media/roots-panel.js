@@ -6,6 +6,7 @@
 import { nearest } from "./plot-frame.js";
 import { Notes } from "./plot-notes.js";
 import {
+  answerShown,
   copyPicture,
   COPY_TITLE,
   follow,
@@ -541,4 +542,5 @@ window.addEventListener("message", ({ data: m }) => {
 });
 window.addEventListener("resize", draw);
 draw();
+answerShown(plot, (m) => vscode.postMessage(m));
 vscode.postMessage({ type: "ready" });

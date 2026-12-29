@@ -387,6 +387,7 @@ test("T1736, T2872: the chart as an SVG file, exact", async () => {
     "svg { font: 11px sans-serif; fill: rgba(204, 204, 204, 0.7); color: rgba(204, 204, 204, 0.7); }",
     ".grid { stroke: rgba(204, 204, 204, 0.7); stroke-opacity: 0.14; fill: none; }",
     ".axis { stroke: rgba(204, 204, 204, 0.7); stroke-opacity: 0.6; fill: none; }",
+    ".name { font-size: 12px; }",
     ".frame { fill: none; stroke: rgba(204, 204, 204, 0.7); stroke-opacity: 0.6; }",
     ".zero { stroke: rgba(204, 204, 204, 0.7); stroke-dasharray: 3 3; }",
     ".line { fill: none; stroke-width: 1.5; }",

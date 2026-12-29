@@ -127,6 +127,9 @@ export abstract class PlotPanel implements vscode.Disposable {
   private readonly acted = new vscode.EventEmitter<boolean>();
   /** For tests: whether the page has the keys, after what `note` or `zoom` did. */
   readonly onDidAct = this.acted.event;
+  private readonly pictured = new vscode.EventEmitter<Buffer>();
+  /** T2870, for tests: the plot as its page draws it (a PNG file of twice its size), after {@link askShown}. */
+  readonly onDidPicture = this.pictured.event;
   /** For tests: where the next Save plot writes, without asking. */
   private target: vscode.Uri | undefined;
   /** T3503: a model that is renamed keeps its plot. */
@@ -166,6 +169,11 @@ export abstract class PlotPanel implements vscode.Disposable {
     this.press("options/svg");
   }
 
+  /** T2870, for tests: asks the page for a picture of what it shows ({@link onDidPicture} follows). */
+  askShown(): void {
+    this.post({ type: "shown" });
+  }
+
   /** T2887, for tests: work on the plot's notes with the mouse and the keys. */
   note(act: NoteAct): void {
     this.post({ type: "note", ...act });
@@ -184,6 +192,7 @@ export abstract class PlotPanel implements vscode.Disposable {
     this.copied.dispose();
     this.hovered.dispose();
     this.saved.dispose();
+    this.pictured.dispose();
   }
 
   /** T3388: what `work` gives for `at`, with `progress` shown, ending the one before it; undefined once a later one has ended this one. */
@@ -294,6 +303,8 @@ export abstract class PlotPanel implements vscode.Disposable {
         this.noted.fire(m.notes as PlotNote[]);
       } else if (m.type === "picture-copied") {
         this.copied.fire(pictureCopied(m));
+      } else if (m.type === "shown") {
+        this.pictured.fire(Buffer.from(String(m.png), "base64"));
       } else if (m.type === "acted") {
         this.acted.fire(m.keys === true);
       } else if (m.type === "save") {

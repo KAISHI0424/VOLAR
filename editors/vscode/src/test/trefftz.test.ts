@@ -7,7 +7,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { layout } from "./layout";
-import { assertCopied, assertPictureOf } from "./png";
+import { assertCopied, assertPictureOf, unlike } from "./png";
 import type { ResultsReport } from "../panels/results";
 import type { PlotNote } from "../panels/plot";
 import type { TrefftzDrawn, TrefftzPanel } from "../panels/trefftz";
@@ -343,6 +343,21 @@ suite("Trefftz plane panel", () => {
     panel.savePlot(picture);
     assert.strictEqual((await drawnTo).toString(), picture.toString());
     assertPictureOf(Buffer.from(await vscode.workspace.fs.readFile(picture)), text);
+    // T2870: which is what the panel shows, pixel by pixel.
+    const shown = next(panel.onDidPicture, "the plot on show");
+    panel.askShown();
+    const pixels = unlike(Buffer.from(await vscode.workspace.fs.readFile(picture)), await shown);
+    assert.strictEqual(pixels, 0);
+    // One curve less is another picture.
+    const less = drawn("no ai in the picture", (d) => !d.shown.includes("ai"));
+    panel.press("curves/ai");
+    await less;
+    const other = next(panel.onDidPicture, "the plot without ai");
+    panel.askShown();
+    assert.ok(unlike(Buffer.from(await vscode.workspace.fs.readFile(picture)), await other) > 200);
+    const restored = drawn("ai in the picture", (d) => d.shown.includes("ai"));
+    panel.press("curves/ai");
+    await restored;
     // T2884: the same picture for the clipboard.
     const copied = next(panel.onDidCopyPicture, "the picture copied");
     panel.press("options/copy");

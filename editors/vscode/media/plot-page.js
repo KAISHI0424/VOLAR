@@ -95,6 +95,46 @@ export async function copyPicture(png, button) {
   return { type: "picture-copied", width, height, error };
 }
 
+/** The style of a shape or a text that a saved file has to give it as the page does (its font is the file's own). */
+const DRAWN = [
+  ...["fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-linejoin"],
+  ...["stroke-linecap", "opacity", "font-size", "font-weight", "font-style", "text-anchor", "dominant-baseline"],
+  ...["display", "visibility"],
+];
+
+/**
+ * T2870, for tests: the plot as the page draws it, as a picture that
+ * assertDrawnAs (src/test/png.ts) compares with the saved one: each part of
+ * its drawing with the style the page's own rules give it.
+ */
+function shownPicture(plot) {
+  const drawing = plot.querySelector("svg");
+  if (drawing === null) {
+    return "";
+  }
+  const copy = drawing.cloneNode(true);
+  const [parts, copies] = [drawing, copy].map((of) => [...of.querySelectorAll("*")]);
+  parts.forEach((part, k) => {
+    const css = getComputedStyle(part);
+    copies[k].setAttribute("style", DRAWN.map((name) => `${name}: ${css.getPropertyValue(name)}`).join("; "));
+  });
+  // The marks under the mouse and of a click are the page's alone.
+  copy.querySelectorAll(".mark, .chosen").forEach((mark) => mark.remove());
+  const { background } = themeColours();
+  copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  copy.setAttribute("style", `font-family: sans-serif; background: ${background}`);
+  return pngOf(new XMLSerializer().serializeToString(copy));
+}
+
+/** T2870, for tests: answers the message "shown" with {@link shownPicture}, through `send`. */
+export function answerShown(plot, send) {
+  window.addEventListener("message", async ({ data: m }) => {
+    if (m.type === "shown") {
+      send({ type: "shown", png: await shownPicture(plot) });
+    }
+  });
+}
+
 /** T2884: the Copy picture button's hover text. */
 export const COPY_TITLE = "Copy the picture, to paste into a slide or a message";
 

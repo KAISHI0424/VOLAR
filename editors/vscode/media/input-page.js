@@ -8,6 +8,7 @@ import { nearest } from "./plot-frame.js";
 import { Notes } from "./plot-notes.js";
 import { areaAt, boxRange, Zoom } from "./plot-zoom.js";
 import {
+  answerShown,
   copyPicture,
   COPY_TITLE,
   follow,
@@ -201,6 +202,7 @@ export function inputPage(vscode, page) {
       p && points.filter((q) => q.state === p.state && q.k === p.k),
     );
   }
+  answerShown(plot, (m) => vscode.postMessage(m));
   follow(
     plot,
     (x, y) => nearest(points, x, y),

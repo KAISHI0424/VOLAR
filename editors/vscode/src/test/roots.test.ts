@@ -10,7 +10,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { layout } from "./layout";
-import { assertCopied, assertPictureOf } from "./png";
+import { assertCopied, assertPictureOf, unlike } from "./png";
 import { MODES_TABLE } from "../panels/results-tables";
 import type { RootsDrawn, RootsPanel } from "../panels/roots";
 
@@ -172,6 +172,11 @@ suite("Root locus panel", () => {
     panel.savePlot(picture);
     await drawnTo;
     assertPictureOf(Buffer.from(await vscode.workspace.fs.readFile(picture)), text);
+    // T2870: which is what the panel shows, pixel by pixel.
+    const shown = next(panel.onDidPicture, "the plot on show");
+    panel.askShown();
+    const pixels = unlike(Buffer.from(await vscode.workspace.fs.readFile(picture)), await shown);
+    assert.strictEqual(pixels, 0);
     // T2884: the same picture for the clipboard.
     const copied = next(panel.onDidCopyPicture, "the picture copied");
     panel.press("options/copy");

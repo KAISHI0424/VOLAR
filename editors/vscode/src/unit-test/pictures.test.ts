@@ -49,6 +49,8 @@ test("a drawn picture shows the texts and lines that the panel draws today", asy
     assert.strictEqual(outOfDate(name), null, `${name}.png: ${REDRAW}`);
     const kept = textsIn(png, "Lines")?.split("\n") ?? [];
     assert.ok(kept.length === linesOf(svg()).split("\n").length && kept.some((l) => l.startsWith("<path")), name);
+    // T2870: and the style of them all.
+    assert.ok(kept.includes(".name { font-size: 12px; }"), name);
     // Two pixels to each of the drawing's own, all of it.
     const [, width, height] = /<svg [^>]*?width="(\d+)" height="(\d+)"/.exec(svg()) ?? [];
     assert.deepStrictEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [2 * Number(width), 2 * Number(height)], name);
@@ -143,7 +145,7 @@ test("T3468: --check lists the pictures that are out of date, and writes nothing
     // A pixel: a CL of 1.4 takes half of the plot's height.
     const pixel = 2.8 / Number(high);
     changed(fineJson, moved(pixel), () => {
-      const line = "stall-curve: its texts are the plot's, but a line or a dot has moved";
+      const line = "stall-curve: its texts are the plot's, but a line, a dot or its style is another";
       assert.deepStrictEqual(check(), { status: 1, out: [line], err: "" });
     });
     changed(fineJson, moved(1e-9), () => {
