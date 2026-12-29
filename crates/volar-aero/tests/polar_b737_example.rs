@@ -1,4 +1,4 @@
-//! T1083: the worked example of docs/polars.md. b737's run case 1 (CL
+//! T1083: the worked example of docs/polars-method.md. b737's run case 1 (CL
 //! 0.544 with alpha, Cm 0 with the elevator, Mach 0.7, 250 m/s, density
 //! 0.38) trimmed as AVL does (b737 has no CDCL polars) and with one
 //! NACA-like section polar on every section at the strips' own Reynolds
@@ -266,13 +266,13 @@ fn b737_trim_and_modes_with_polars() {
         );
     }
     // The doc's table.
-    let doc = volar_testdata::doc_text("docs/polars.md");
+    let doc = volar_testdata::doc_text("docs/polars-method.md");
     let doc = doc.replace("\r\n", "\n");
     for k in 0..9 {
         let line = doc
             .lines()
             .find(|l| l.starts_with(&format!("| {} |", LABELS[k])))
-            .unwrap_or_else(|| panic!("docs/polars.md: no row {}", LABELS[k]));
+            .unwrap_or_else(|| panic!("docs/polars-method.md: no row {}", LABELS[k]));
         let cells: Vec<f64> = line
             .split('|')
             .skip(2)
@@ -359,13 +359,13 @@ fn b737_sweep_theory() {
             b[k] - a[k]
         );
     }
-    let doc = volar_testdata::doc_text("docs/polars.md");
+    let doc = volar_testdata::doc_text("docs/polars-method.md");
     let doc = doc.replace("\r\n", "\n");
     for k in 0..4 {
         let line = doc
             .lines()
             .find(|l| l.starts_with(&format!("| {} |", SWEEP_LABELS[k])))
-            .unwrap_or_else(|| panic!("docs/polars.md: no row {}", SWEEP_LABELS[k]));
+            .unwrap_or_else(|| panic!("docs/polars-method.md: no row {}", SWEEP_LABELS[k]));
         let cells: Vec<f64> = line
             .split('|')
             .skip(2)
@@ -465,13 +465,13 @@ fn b737_swept_trim() {
             b[k] - a[k]
         );
     }
-    let doc = volar_testdata::doc_text("docs/polars.md");
+    let doc = volar_testdata::doc_text("docs/polars-method.md");
     let doc = doc.replace("\r\n", "\n");
     for k in 0..labels.len() {
         let line = doc
             .lines()
             .find(|l| l.starts_with(&format!("| swept {} |", labels[k])))
-            .unwrap_or_else(|| panic!("docs/polars.md: no row swept {}", labels[k]));
+            .unwrap_or_else(|| panic!("docs/polars-method.md: no row swept {}", labels[k]));
         let cells: Vec<f64> = line
             .split('|')
             .skip(2)

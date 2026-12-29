@@ -40,7 +40,7 @@ fn the_csv_example_reads_and_the_rust_example_uses_it() {
     let sets = read_polar_csv(&csv).unwrap();
     // Two Reynolds numbers, two points each.
     assert_eq!(sets.len(), 2, "{sets:?}");
-    let rust = doc_blocks("docs/polars.md", "rust");
+    let rust = doc_blocks("docs/polars-method.md", "rust");
     let code = rust
         .iter()
         .find(|b| b.contains("read_polar_csv("))

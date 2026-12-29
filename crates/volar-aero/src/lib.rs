@@ -349,7 +349,7 @@ pub struct LoadsDoc;
 #[doc = include_str!("../../../docs/sweeps.md")]
 pub struct SweepsDoc;
 
-/// `docs/polars.md`, so its code block runs as a doc test.
+/// `docs/polars-method.md`, so its code block runs as a doc test.
 #[cfg(doctest)]
-#[doc = include_str!("../../../docs/polars.md")]
+#[doc = include_str!("../../../docs/polars-method.md")]
 pub struct PolarsDoc;

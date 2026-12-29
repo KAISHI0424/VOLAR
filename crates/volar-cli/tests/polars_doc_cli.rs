@@ -269,12 +269,12 @@ fn wave_drag_keys(v: &serde_json::Value, out: &mut Vec<String>) {
     }
 }
 
-/// T1413: docs/polars.md's critical Mach section names (in backticks)
+/// T1413: docs/polars-method.md's critical Mach section names (in backticks)
 /// every JSON key a schema gives only with `--wave-drag`, and there are
 /// such keys (`wave_drag`, `cdw`).
 #[test]
 fn wave_drag_section_names_every_json_key() {
-    let page = read("docs/polars.md");
+    let page = read("docs/polars-method.md");
     let start = page
         .find("\n## Critical Mach number per strip")
         .expect("the section");

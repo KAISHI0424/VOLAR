@@ -116,7 +116,7 @@ fn every_page_with_rust_examples_is_a_doc_test() {
         [
             "docs/dynamics.md",
             "docs/loads.md",
-            "docs/polars.md",
+            "docs/polars-method.md",
             "docs/sweeps.md"
         ]
     );

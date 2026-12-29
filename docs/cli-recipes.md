@@ -1985,7 +1985,7 @@ $ volar stall test-polars.avl --polars stall.polars --alpha 0:16:17 --control el
 
 Polar tables measured at low speed (one Mach number, 0) can be read at a
 higher Mach number with the Karman-Tsien rule (VOLAR's own, see
-[polars.md](polars.md)): `--karman-tsien` takes each strip's lift
+[the rule](polars-method.md#karman-tsien-correction-volar_aerocompress-an-option)): `--karman-tsien` takes each strip's lift
 coefficient back to the table's Mach 0, looks cd and cm up there and
 corrects cm. Without it, a case at Mach 0.5 reads past the tables' Mach
 range on every strip (the warning names them) and uses the Mach-0 rows
@@ -2006,7 +2006,7 @@ takes `--polars` takes `--karman-tsien` too, and `volar polars` and
 critical Mach number from Korn's equation with simple sweep theory (the
 row's cl, the strip's thickness ratio from its sections' shapes and its
 quarter-chord sweep, a conventional section's kappa 0.87; VOLAR's own, see
-[polars.md](polars.md)). It is an estimate for flagging strips near drag
+[polars-method.md](polars-method.md#critical-mach-number-per-strip-volar_aerocompress)). It is an estimate for flagging strips near drag
 rise. Here the inner wing, thick and highly loaded, has the lowest values,
 from 0.578 at alpha 0 down to 0.496 at alpha 8:
 

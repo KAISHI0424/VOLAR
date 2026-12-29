@@ -604,11 +604,11 @@ fn loads_viscous_forces_are_the_swept_sessions() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
-/// T1473: docs/polars.md's Tests section names this file and each command
+/// T1473: docs/polars-method.md's Tests section names this file and each command
 /// it cross-checks.
 #[test]
 fn polars_doc_lists_the_swept_checks() {
-    let page = volar_testdata::doc_text("docs/polars.md");
+    let page = volar_testdata::doc_text("docs/polars-method.md");
     let tests = &page[page.find("\n## Tests\n").expect("Tests section")..];
     let para = tests
         .split("\n\n")
