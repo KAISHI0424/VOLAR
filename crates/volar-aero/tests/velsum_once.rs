@@ -198,3 +198,60 @@ fn the_grids_are_the_kept_setups() {
         }
     }
 }
+
+/// T3583: an exact grid whose setups have one state, a few, as many as go in
+/// one pass and one more, listed in turn, with force options, a state that
+/// can't be solved among them and a Mach number without a setup: each state
+/// is its kept setup's.
+#[test]
+fn an_exact_grid_in_passes() {
+    use volar_aero::sweep::solve_grid_with;
+    let options = volar_aero::ForceOptions {
+        trailing_legs: true,
+        ..Default::default()
+    };
+    for name in ["plane", "bd", "testdes"] {
+        let (case, mesh) = common::load_case(name);
+        let deldes: Vec<f64> = (0..mesh.n_designs).map(|k| 0.7 + k as f64).collect();
+        let base = state(&mesh, case.avl.header.xyz_ref);
+        let groups = [(0.0, 1), (0.1, 3), (0.2, 16), (0.3, 17), (1.0, 2)];
+        let mut points = Vec::new();
+        for k in 0..17 {
+            for (mach, n) in groups {
+                if k < n {
+                    let mut p = base.clone();
+                    (p.mach, p.alpha) = (mach, 0.01 * f64::from(k));
+                    if (mach, k) == (0.2, 5) {
+                        p.delcon.push(1.0);
+                    }
+                    points.push(p);
+                }
+            }
+        }
+        for forces in [volar_aero::ForceOptions::default(), options] {
+            let mut told = Vec::new();
+            let how = (false, forces);
+            let mut tell = |n| told.push(n);
+            let (results, setups) =
+                solve_grid_with(&case.avl, &mesh, &points, &deldes, how, &mut tell);
+            assert_eq!((results.len(), setups), (39, 5), "{name}");
+            assert!(told.is_sorted() && told.last() == Some(&39), "{told:?}");
+            let kept: Vec<_> = (groups.iter())
+                .map(|&(mach, _)| {
+                    let at = (mach, base.xyz_ref, base.xyz_ref);
+                    Prepared::new(&case.avl, &mesh, at.0, at.1, at.2)
+                        .map(|p| p.with_force_options(forces))
+                })
+                .collect();
+            let mut failed = 0;
+            for (p, got) in points.iter().zip(results) {
+                let g = groups.iter().position(|(m, _)| *m == p.mach).unwrap();
+                let want = (kept[g].as_ref().map_err(Clone::clone))
+                    .and_then(|s| s.solve(&case.avl, &mesh, p, &deldes));
+                failed += usize::from(want.is_err());
+                assert_eq!(format!("{want:?}"), format!("{got:?}"), "{name}");
+            }
+            assert_eq!(failed, 3, "{name}");
+        }
+    }
+}

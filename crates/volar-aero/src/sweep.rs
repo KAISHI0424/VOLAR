@@ -632,6 +632,12 @@ pub fn solve_grid_with(
     solve_states(file, mesh, points, &|_| deldes, how, progress)
 }
 
+/// Up to how many states of a setup the exact path sums the velocities in one
+/// pass, without the velocity matrices (T3583): b737 (1505 vortices) takes 218
+/// ms instead of 236 with 8 states, 261 instead of 266 with 16 and 373
+/// instead of 348 with 32, in a third of the setup's memory.
+const PASS_STATES: usize = 16;
+
 /// [`solve_grid_with`] with design changes of each state's own, `deldes(k)`
 /// for `points[k]` (T1280): a setup doesn't depend on them, so states that
 /// differ in nothing else share one.
@@ -678,6 +684,9 @@ pub fn solve_states<'a>(
             }
         })
     };
+    // T3583: no other reference point (the exact path has none) and few
+    // states, so one pass over the pairs of vortices serves them all.
+    let in_one_pass = |g: usize| !fast && groups[g].1.len() <= PASS_STATES;
     let mut out: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
     let mut n_done = 0;
     // A thread's worth of setups at a time, then their states.
@@ -687,11 +696,10 @@ pub fn solve_states<'a>(
             .par_iter()
             .map(|(_, gs)| {
                 let p = &points[groups[gs[0]].1[0]];
-                // T2814, T3118: no other reference point or state needs its
-                // matrices.
-                let new = match (fast, gs.len(), groups[gs[0]].1.len()) {
-                    (true, 1, _) => Prepared::for_fast_states,
-                    (false, 1, 1) => Prepared::for_one_state,
+                // T2814: no other reference point needs its matrices.
+                let new = match (fast, gs.len()) {
+                    (true, 1) => Prepared::for_fast_states,
+                    _ if in_one_pass(gs[0]) => Prepared::for_one_state,
                     _ => Prepared::new,
                 };
                 let setup = new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref);
@@ -724,20 +732,37 @@ pub fn solve_states<'a>(
                     groups[g].1.iter().map(move |&k| (setup, k))
                 })
                 .collect();
+            type Solved = Vec<Result<Solution, SolveError>>;
+            let passes: Vec<(usize, Solved)> = (some.par_iter())
+                .filter(|&&(_, g, _)| in_one_pass(g))
+                .filter_map(|&(base, g, _)| {
+                    let states = groups[g].1.iter().map(|&k| (&points[k], deldes(k)));
+                    let states: Vec<_> = states.collect();
+                    let prep = base.as_ref().ok()?;
+                    Some((g, prep.solve_states(file, mesh, &states)))
+                })
+                .collect();
+            for (g, solved) in passes {
+                for (&k, r) in groups[g].1.iter().zip(solved) {
+                    out[k] = Some(r);
+                }
+            }
             for states in todo.chunks(batch) {
-                let part: Vec<Result<Solution, SolveError>> = states
+                let part: Vec<Option<Result<Solution, SolveError>>> = states
                     .par_iter()
                     .map(|&(setup, k)| {
-                        let prep = setup.as_ref().map_err(Clone::clone)?;
-                        if fast {
-                            prep.solve_fast(file, mesh, &points[k], deldes(k))
-                        } else {
-                            prep.solve(file, mesh, &points[k], deldes(k))
-                        }
+                        out[k].is_none().then(|| {
+                            let prep = setup.as_ref().map_err(Clone::clone)?;
+                            if fast {
+                                prep.solve_fast(file, mesh, &points[k], deldes(k))
+                            } else {
+                                prep.solve(file, mesh, &points[k], deldes(k))
+                            }
+                        })
                     })
                     .collect();
                 for (&(_, k), r) in states.iter().zip(part) {
-                    out[k] = Some(r);
+                    out[k] = out[k].take().or(r);
                 }
                 n_done += states.len();
                 progress(n_done);

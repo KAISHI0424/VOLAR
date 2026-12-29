@@ -153,7 +153,12 @@ What the table shows:
   the velocity ones (T2814): eight Mach numbers on 4 threads peak at 367 MB
   instead of 780 MB, the results among them, in the same time. An exact grid
   with one state per setup doesn't hold the velocity matrices either (T3118):
-  312 MB instead of 746 MB (`crates/volar-aero/tests/grid_memory.rs`). A single solve
+  312 MB instead of 746 MB (`crates/volar-aero/tests/grid_memory.rs`). Nor does
+  one with up to 16 states per setup, whose velocities are summed in one pass
+  over the pairs of vortices (`velsum_once_states`, T3583): `volar grid` over
+  eight Mach numbers with three angles each takes 1.3 s and 382 MB instead of
+  1.4 s and 584 MB, over two with 16 angles each 158 MB instead of 307 MB; with more
+  angles the kept matrices are faster. A single solve
   (`exec::solve`, T2826) sums the velocity matrices row by row instead of
   holding them, bit for bit the same (`solve_memory.rs`): at b737's counts doubled (6020
   vortices, `volar solve --convergence`) the program peaks at 1.1 GB
