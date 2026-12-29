@@ -15,6 +15,8 @@ Harold Youngren (MIT).
 - In VS Code: the [extension](editors/vscode/README.md) shows the model in 3D, runs its
   cases and draws the results.
 
+[All pages](docs/README.md) are listed by what they are for.
+
 ## Status
 
 Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
@@ -37,9 +39,9 @@ Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
 | Phase 9: Bridge to CFD and FEM (STL export) | 41 | 0 | 0 | 2 | 43 |
 | Phase 10: Fast iteration (improvement plan, Wave B) | 26 | 0 | 0 | 4 | 30 |
 | Phase 11: Accuracy (improvement plan, Wave A) | 869 | 5 | 2 | 7 | 883 |
-| Phase 12: Follow-ups | 1241 | 90 | 0 | 20 | 1351 |
+| Phase 12: Follow-ups | 1242 | 90 | 0 | 20 | 1352 |
 | Things only Kaishi can provide | 6 | 0 | 0 | 0 | 6 |
-| **All** | **3187** | **98** | **2** | **59** | **3346** |
+| **All** | **3188** | **98** | **2** | **59** | **3347** |
 <!-- status:end -->
 
 ## License
