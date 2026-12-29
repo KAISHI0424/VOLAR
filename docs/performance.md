@@ -115,6 +115,16 @@ What the table shows:
   the setups of the model and of each path's two sides, which each point built
   anew. 8 angles of b737 with three paths, 4 cores: 5.4 s before and 1.1 s
   after, with `--fast` 4.1 and 1.0, with `sensitivity_tol = 1e-4` 8.3 and 1.7.
+  Points that trim do so too (T3601): 8 lift coefficients of b737 with three
+  paths, each side trimmed again, 10.6 s before and 4.0 s after, with
+  `--fast` 6.5 and 1.9 (both ways beside other work on the machine). They
+  start from the setup that solved the points (T3602), a tenth faster again,
+  and a sweep holds the setup of one Mach number and reference point at a time
+  (T3603, `sweep_sensitivity_memory.rs`). An airplane of 4016 vortices (b737
+  with finer panels) with two paths and `--fast`: 4 angles in 12 s (34 s
+  before T1611), three Mach numbers with two angles each in 25 s (66 s), both
+  with 2.2 GB as before; 4 lift coefficients that trim in 11 s and 2.2 GB
+  (28 s and 9.5 GB).
 - **An exact state** (T3040, 2026-12-25): `velsum` sums the velocities of the
   state's circulation and its slopes (seven and one per control and design
   variable) eight at a time too, in AVL's order: 45 ms before and 15 ms

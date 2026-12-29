@@ -2972,8 +2972,14 @@ impl Prepared {
     /// point, compared bit for bit).
     #[must_use]
     pub fn serves(&self, point: &OperatingPoint) -> bool {
-        self.mach.to_bits() == point.mach.to_bits()
-            && self.xyz_ref.map(f64::to_bits) == point.xyz_ref.map(f64::to_bits)
+        self.is_at(point.mach, point.xyz_ref)
+    }
+
+    /// [`Prepared::serves`] of a state with this Mach number and reference
+    /// point.
+    pub(crate) fn is_at(&self, mach: f64, xyz_ref: [f64; 3]) -> bool {
+        self.mach.to_bits() == mach.to_bits()
+            && self.xyz_ref.map(f64::to_bits) == xyz_ref.map(f64::to_bits)
     }
 
     /// Which of AVL's setup flags (`LAIC`, `LSRD`, `LVEL`) a session that
