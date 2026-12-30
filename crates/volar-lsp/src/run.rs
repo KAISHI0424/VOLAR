@@ -441,6 +441,11 @@ pub fn run_case_opts(
         answer["wholeAngles"] = v;
     }
     if opts.decamber {
+        let said = answer["error"].as_str().unwrap_or("").to_string();
+        let own = |e: &str| -> Vec<String> {
+            let new = e.lines().filter(|l| !said.lines().any(|s| s == *l));
+            new.map(String::from).collect()
+        };
         let mut v = Value::Null;
         if decamber
             && answer["ok"] == json!(true)
@@ -450,12 +455,18 @@ pub fn run_case_opts(
                 Ok((true, got, e)) => {
                     v = got["cases"][0]["decambered"].clone();
                     // What the solve hasn't said: the strips past their polars.
-                    let said = answer["error"].as_str().unwrap_or("").to_string();
-                    let own = e.lines().filter(|l| !said.lines().any(|s| s == *l));
-                    errors.extend(own.map(String::from));
+                    errors.extend(own(&e));
                 }
+                // T3651: a polar often ends too early for it: a note of its
+                // own, as the run is whole without it.
                 Ok((false, _, e)) | Err(e) => {
-                    errors.push(format!("volar {mesh_command} --decamber: {e}"));
+                    let lines = own(&e);
+                    let why = lines
+                        .iter()
+                        .find_map(|l| l.split_once(": --decamber: ").map(|(_, why)| why))
+                        .or(lines.first().map(String::as_str))
+                        .unwrap_or("it failed");
+                    answer["notDecambered"] = json!(why);
                 }
             }
         }

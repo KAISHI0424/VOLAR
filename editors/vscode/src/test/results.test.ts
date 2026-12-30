@@ -1638,6 +1638,30 @@ suite("results panel", () => {
         const from = resultTables(got.answer as RunAnswer, 1)
           .tables.filter((t) => t.title.startsWith("Strips: "))
           .flatMap((t) => t.rows.map((r) => r[t.columns.indexOf("drag from")]));
+        // T3651: and the strips on their polars, the numbers of the answer.
+        // Its polars end at 8 degrees: too early for its first strip.
+        assert.strictEqual(got.answer?.decambered, null);
+        assert.match(got.answer?.notDecambered ?? "", / is outside its polar's range -4 to 8 deg$/);
+        const wide =
+          "re,mach,alpha,cl,cd,cm\n5e5,0,-20,-1.2,0.05,0\n5e5,0,0,0.2,0.01,0\n5e5,0,14,1.3,0.03,0\n5e5,0,30,0.8,0.12,0\n";
+        const tables = ["root.csv", "tip.csv"].map((f) => path.join(dir, f));
+        const old = tables.map((f) => fs.readFileSync(f, "utf8"));
+        tables.forEach((f) => fs.writeFileSync(f, wide));
+        const far = await run("test.avl");
+        tables.forEach((f, k) => fs.writeFileSync(f, old[k]));
+        const on = far.answer?.decambered as { stalled: number[]; strips: Record<string, number | null>[] };
+        const margins = resultTables(far.answer as RunAnswer, 1).tables.filter((t) => /^Stall margins: /.test(t.title));
+        const polared = on.strips.filter((s) => s.margin !== null);
+        assert.deepStrictEqual(
+          margins.flatMap((t) => t.rows.map((r) => [r[0], r[6].trim(), r[7].trim(), r[8]])),
+          polared.map((s) => [
+            String(s.strip),
+            s.alpha_stall?.toFixed(3),
+            s.margin?.toFixed(3),
+            on.stalled.includes(Number(s.strip)) ? "yes" : "",
+          ]),
+        );
+        assert.strictEqual(polared.length, 36);
         await plot("test.avl, every run case, with test.polars");
         await reruns(got.totals.CDvis);
         assert.deepStrictEqual(from, [...Array<string>(36).fill("polar"), ...Array<string>(5).fill("none")]);

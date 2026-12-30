@@ -17,6 +17,10 @@ export interface RunAnswer {
   readonly convergence?: unknown;
   /** The `whole_angle_trim` object of `volar trim --whole-angles --json` (T3245), when asked for. */
   readonly wholeAngles?: unknown;
+  /** The `decambered` object of `volar solve --decamber --json` (T3651), when asked for. */
+  readonly decambered?: unknown;
+  /** T3651: why there is none, such as a strip's angle past its polar's last one. */
+  readonly notDecambered?: string;
   /** `volar shear --torsion --json` for the case (T2671), when asked for. */
   readonly shear?: unknown;
   /** T2961: the files of another .avl file whose run cases this one flew, such as "bd.run and bd.mass". */
@@ -201,6 +205,9 @@ export function runParams(
   casesOf?: string,
 ): Record<string, unknown> {
   const levels = settings.levels ?? "";
+  const forces = settings.forceOptions ?? [];
+  // T3651: which strips stall on the polars; not with the force options that `--decamber` refuses.
+  const stalls = settings.sectionPolars === true && !forces.some((f) => f !== "no-profile-drag");
   return {
     textDocument: { uri },
     case: n,
@@ -215,7 +222,8 @@ export function runParams(
       ? { technologyFactor: settings.technologyFactor }
       : {}),
     ...(settings.sectionPolars === true ? { sectionPolars: true } : {}),
-    ...((settings.forceOptions ?? []).length > 0 ? { forceOptions: settings.forceOptions } : {}),
+    ...(stalls ? { decamber: true } : {}),
+    ...(forces.length > 0 ? { forceOptions: forces } : {}),
     ...(opts.modes === true ? { modes: true } : {}),
     ...(opts.modes === true && opts.eig !== undefined ? { eig: opts.eig } : {}),
     ...(opts.convergence === true ? { convergence: true } : {}),

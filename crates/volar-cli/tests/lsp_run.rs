@@ -3074,6 +3074,22 @@ fn decamber_gives_the_strips_that_stall() {
     assert_eq!(got["stale"], json!(true));
     assert!(stalled(&want) > 0);
     assert_ne!(want, cli(&["solve"]).0);
+    // A polar that ends too early for a strip's angle: why, once, and the run as without.
+    let table = std::fs::read_to_string(dir.join("stall.csv")).unwrap();
+    let (short, _) = table.split_once("1e6,0,9,").unwrap();
+    std::fs::write(dir.join("stall.csv"), short).unwrap();
+    let got = ask(&mut s, json!({"decamber": true}));
+    let (none, err) = cli(&["solve", "--run=steep.txt"]);
+    assert_eq!((&none, &got["decambered"]), (&Value::Null, &Value::Null));
+    let why = got["notDecambered"].as_str().unwrap();
+    assert!(why.starts_with("at alpha "), "{why}");
+    assert!(
+        why.ends_with(" deg is outside its polar's range -20 to 8 deg"),
+        "{why}"
+    );
+    assert!(err.contains(&format!("--decamber: {why}\n")), "{err}");
+    assert_eq!(got["error"], ask(&mut s, json!({}))["error"]);
+    std::fs::write(dir.join("stall.csv"), table).unwrap();
     // The force options that the program refuses beside it.
     for option in ["trailing-legs", "body-velocity"] {
         let got = ask(&mut s, json!({"decamber": true, "forceOptions": [option]}));
@@ -3082,14 +3098,11 @@ fn decamber_gives_the_strips_that_stall() {
         let flag = format!("--{option}");
         let (none, err) = cli(&["solve", "--run=steep.txt", &flag]);
         assert_eq!(none, Value::Null);
-        let error = got["error"].as_str().unwrap();
+        assert!(err.contains("--decamber") && err.contains(&flag), "{err}");
         // The usage lines below it name each run's own files.
-        let said = format!("volar solve --decamber: {}", err.lines().next().unwrap());
-        assert!(error.lines().any(|l| l == said), "{error}\n{said}");
-        assert!(
-            said.contains("--decamber") && said.contains(&flag),
-            "{said}"
-        );
+        assert_eq!(got["notDecambered"], json!(err.lines().next().unwrap()));
+        let plain = ask(&mut s, json!({ "forceOptions": [option] }));
+        assert_eq!(got["error"], plain["error"]);
     }
     std::fs::remove_file(dir.join("test.polars")).unwrap();
     let got = ask(&mut s, json!({"decamber": true}));

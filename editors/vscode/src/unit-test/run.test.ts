@@ -213,7 +213,21 @@ test("volar/run parameters for each kind of run", () => {
   assert.deepStrictEqual(runParams(u, 2, { trimCl: 0.5 }, { sectionPolars: true }), {
     ...runParams(u, 2, { trimCl: 0.5 }),
     sectionPolars: true,
+    // T3651: and which strips stall on them, unless a force option refuses it.
+    decamber: true,
   });
+  for (const [forceOptions, decamber] of [
+    [["no-profile-drag"], { decamber: true }],
+    [["trailing-legs"], {}],
+    [["no-profile-drag", "body-velocity"], {}],
+  ] as const) {
+    assert.deepStrictEqual(runParams(u, 2, {}, { sectionPolars: true, forceOptions }), {
+      ...runParams(u, 2),
+      sectionPolars: true,
+      ...decamber,
+      forceOptions,
+    });
+  }
   assert.deepStrictEqual(runParams(u, 2, {}, { sectionPolars: false }), runParams(u, 2));
   // T3179: AVL's force options, for every run with the setting.
   assert.deepStrictEqual(runParams(u, 2, { trimCl: 0.5 }, { forceOptions: ["trailing-legs", "body-velocity"] }), {

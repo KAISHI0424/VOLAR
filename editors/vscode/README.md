@@ -379,6 +379,14 @@ number is outside their airfoil's table. When not every strip's drag comes
 from a polar, the strip tables have a column `drag from`: `polar`, `CDCL` (the
 strip's own line in the file) or `none`.
 
+- **Stall margins:** a folded table for each surface puts its strips on their
+  polars (`volar solve --decamber`): each one's lift there beside the
+  lattice's, how far its angle is from its section's stall, and which strips
+  are past it. Its caption counts them.
+- Without them, a line under the Strips table says why: most often a polar that
+  ends before a strip's angle, or the force option `trailing-legs` or
+  `body-velocity`.
+
 **Force options:** the `volar.forceOptions` setting switches the force options
 of AVL's `OPER` menu (its `O` menu) for every run: `trailing-legs` counts the
 forces on the vortices' trailing legs, `no-profile-drag` leaves out the drag
