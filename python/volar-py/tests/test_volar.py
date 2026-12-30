@@ -4194,6 +4194,17 @@ def test_derivatives_by_surface():
         volar.derivatives(RUNS / "bd.avl", axes="body", by_surface=True)
 
 
+def test_dynamics_docs_point_to_the_wake_cores():
+    """T3763: every function that builds a case's system says where the wake
+    cores' shift can be read, and no other function does."""
+    pointer = "`volar.derivatives(path, case, wake_cores=True)`"
+    named = ["modes", "response", "locus", "frequency_response", "frequency_summary", "loop_margins"]
+    for name in named:
+        assert pointer in " ".join(getattr(volar, name).__doc__.split()), name
+    others = [n for n in dir(volar) if callable(getattr(volar, n)) and pointer in " ".join((getattr(volar, n).__doc__ or "").split())]
+    assert sorted(others) == sorted(named)
+
+
 def test_modes_point_to_the_wake_cores(recwarn):
     """T3761: `volar.modes` is silent about the shift that `volar modes` tells,
     and `derivatives(wake_cores=True)` has the command's numbers."""

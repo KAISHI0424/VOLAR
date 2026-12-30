@@ -2744,6 +2744,8 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// already is kept (FileExistsError) unless `force=True`. Raises ValueError with
 /// the program's message when the file or the case is refused, or a row gets no
 /// eigenvalues.
+/// Where the vortex cores of a wake reach the tail, they move its short period:
+/// `volar.derivatives(path, case, wake_cores=True)` says how far (see `volar.modes`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (path, case = 1, *, speed = None, mass = None, cg = None, gain = None, control = None, state = None, degrees = false, washout = None, servo = None, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false, crossings = false, levels = None, eig = None, force = false))]
@@ -3023,6 +3025,8 @@ fn sine_inputs(
 /// axis `gust` ("u", "v" or "w"). The other keywords are those of
 /// `volar.response`. Raises ValueError with the program's message when the
 /// file, the case or the control is refused.
+/// Where the vortex cores of a wake reach the tail, they move its short period:
+/// `volar.derivatives(path, case, wake_cores=True)` says how far (see `volar.modes`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (path, frequencies = None, case = 1, *, control = None, gust = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
@@ -3095,6 +3099,8 @@ fn frequency_summary<'py>(
 /// `servo=S` does the same with the lag of the control, `1 / (S s + 1)`. The other keywords are those of `volar.response`.
 /// Raises ValueError with the program's message when the file, the case or
 /// the control is refused, or the control does not move the state.
+/// Where the vortex cores of a wake reach the tail, they move its short period:
+/// `volar.derivatives(path, case, wake_cores=True)` says how far (see `volar.modes`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (path, control, state, gain, case = 1, *, frequencies = None, degrees = false, washout = None, servo = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
@@ -3231,6 +3237,8 @@ fn loop_margins<'py>(
 /// answer `(i w I - A)^-1 B`. The other keywords are those of
 /// `volar.response`. Raises ValueError with the program's message when the
 /// file, the case or the control is refused.
+/// Where the vortex cores of a wake reach the tail, they move its short period:
+/// `volar.derivatives(path, case, wake_cores=True)` says how far (see `volar.modes`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (path, frequencies, case = 1, *, control = None, gust = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
@@ -3306,6 +3314,8 @@ fn frequency_response<'py>(
 /// `trailing_legs`, `profile_drag` and `body_velocity` are those of
 /// `volar.modes`. Raises ValueError with the program's message when the file,
 /// the case or the control is refused.
+/// Where the vortex cores of a wake reach the tail, they move its short period:
+/// `volar.derivatives(path, case, wake_cores=True)` says how far (see `volar.modes`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (path, case = 1, *, step, control = None, gust = None, doublet = None, time = 10.0, dt = 0.1, degrees = false, damper = None, washout = None, servo = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
