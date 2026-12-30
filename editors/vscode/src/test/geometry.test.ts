@@ -411,6 +411,44 @@ suite("3D geometry panel", () => {
     assert.ok(colours.size > 10, `${colours.size} colours`);
   });
 
+  test("T3678: behind another tab the view turns to a strip and its picture is the same", async () => {
+    const uri = sample("bd.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), vscode.ViewColumn.One);
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await drawn;
+    const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-3d-behind-${process.pid}.png`));
+    const picture = async () => {
+      const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
+      geometry.savePicture(target);
+      await saved;
+      return Buffer.from(await vscode.workspace.fs.readFile(target));
+    };
+    const near = { azimuth: 0.7, elevation: 0.4, distance: 2, target: [1, 1, 0] };
+    const placed = async () => {
+      const seen = next(geometry.onDidView, "the camera");
+      geometry.setView(near);
+      await seen;
+      const turned = next(geometry.onDidShowSelection, "the turn to the surface");
+      await selectAndWait(geometry, "surface:1");
+      return { report: await turned, file: await picture() };
+    };
+    const front = await placed();
+    try {
+      // The other tab, over the view.
+      const other = await vscode.workspace.openTextDocument(sample("vanilla.avl"));
+      await vscode.window.showTextDocument(other, { viewColumn: vscode.ViewColumn.Two, preserveFocus: true });
+      const behind = await placed();
+      assert.deepStrictEqual(behind.report, front.report);
+      assert.ok(behind.file.equals(front.file), "the picture");
+    } finally {
+      await vscode.workspace.fs.delete(target);
+    }
+  });
+
   test("T3578: a view that was narrow and is wide again shows what it did", async () => {
     const uri = sample("vanilla.avl");
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));

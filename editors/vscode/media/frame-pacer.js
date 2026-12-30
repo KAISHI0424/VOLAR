@@ -110,3 +110,28 @@ export function pageTurn() {
     port2.postMessage(null);
   });
 }
+
+/**
+ * Gives `show(step, last)` one of `steps` with each frame of the screen, the
+ * first with the next one; the function it gives ends that. Nobody sees the
+ * way there in a hidden page, whose frames come once a second (T3678): it
+ * goes to the last step at once. `page` is for tests.
+ */
+export function playSteps(steps, show, page = window) {
+  const left = [...steps];
+  let end = () => {};
+  const next = () => {
+    if (page.document.hidden) {
+      left.splice(0, left.length - 1);
+    }
+    const step = left.shift();
+    if (left.length > 0) {
+      end = nextFrame(next, page);
+    }
+    show(step, left.length === 0);
+  };
+  if (left.length > 0) {
+    end = nextFrame(next, page);
+  }
+  return () => end();
+}

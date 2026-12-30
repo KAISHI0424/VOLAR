@@ -107,7 +107,7 @@ import {
   keptSelection,
   SHOW_NOTHING,
 } from "./geometry-scene.js";
-import { framePacer, glFence, nextFrame } from "./frame-pacer.js";
+import { framePacer, glFence, playSteps } from "./frame-pacer.js";
 import {
   defaultSurvey,
   hidingTriangles,
@@ -1611,18 +1611,14 @@ function turnTo(centre, near, report) {
   // T1659: ease the turn over a few frames; the report follows the last, and
   // a later pick or a double-click ends the turn without one.
   const steps = easedTargets([...view.target, Math.log(view.distance)], [...centre, Math.log(near)]);
-  const next = () => {
-    const at = steps.shift();
+  endTurn = playSteps(steps, (at, last) => {
     view.target = at.slice(0, 3);
-    view.distance = steps.length > 0 ? Math.exp(at[3]) : near;
+    view.distance = last ? near : Math.exp(at[3]);
     render();
-    if (steps.length > 0) {
-      endTurn = nextFrame(next);
-    } else {
+    if (last) {
       report(true);
     }
-  };
-  endTurn = nextFrame(next);
+  });
 }
 /** Ends the camera's turn, if it is turning. */
 let endTurn = () => {};
