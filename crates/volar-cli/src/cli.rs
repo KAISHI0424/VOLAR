@@ -638,6 +638,14 @@ pub enum Command {
         /// them (VOLAR's own; with --json, each case's wake_cores object)
         #[arg(long = "wake-cores", conflicts_with = "body")]
         wake_cores: bool,
+        /// With both symmetry planes on (iYsym and iZsym), also print the
+        /// slopes of CDff and e with each control and design variable as
+        /// CDff and e really change: AVL's listing has them wrong there (the
+        /// note of volar check). Refused for a file with one plane or none,
+        /// whose listed slopes are right (VOLAR's own; with --json, each
+        /// case's trefftz_slopes object)
+        #[arg(long = "trefftz-slopes", conflicts_with = "body")]
+        trefftz_slopes: bool,
         /// Also print VOLAR's alpha-dot and beta-dot derivatives (CL, CY,
         /// CD, Cl', Cm, Cn' per alpha-dot Cref/2V and per beta-dot Bref/2V,
         /// from the lagged wake; not in AVL) after the ST listing, as

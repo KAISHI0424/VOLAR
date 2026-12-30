@@ -32,7 +32,7 @@ use crate::sfforc::{
     strips_viscous, surfaces_derivs, surfaces_loads, vortex_forces_with,
 };
 use crate::totals::{Totals, aero_totals, surface_viscous_drag};
-use crate::tpforc::{FarField, WakePairs, far_field, strip_circulations, trefftz_trace};
+use crate::tpforc::{FarField, Slopes, WakePairs, far_field, strip_circulations, trefftz_trace};
 use crate::unit::all_unit_solutions_with_lu;
 use crate::velsum::velocity_matrices;
 
@@ -3411,6 +3411,33 @@ impl Prepared {
         Ok(crate::offbody::off_body_velocities(matrices, &gam, &flow))
     }
 
+    /// The far field of a state at `point` with its own slopes (T3151). With
+    /// both symmetry planes on, those of `CDFF` and `SPANEF` in
+    /// [`Solution::far_field`] are AVL's, which subtracts the image in both
+    /// planes from the sensitivities of the velocities it is added to
+    /// ([`crate::tpforc::trace_velocities`]); here it is added to both. With
+    /// one plane or none the two are the same, bit for bit, and so are the
+    /// values with any.
+    ///
+    /// # Errors
+    /// As [`Prepared::solve`] for a `point` or `deldes` that does not fit.
+    pub fn far_field_with_own_slopes(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<FarField, SolveError> {
+        self.check_point(mesh, point, deldes)?;
+        let refs = references(&file.header);
+        check_references(refs)?;
+        let (_, circ) = self.circulation_at(point, deldes);
+        let strips = strip_circulations(mesh, &circ);
+        let v = (self.wake_pairs).velocities(&self.trace, &strips, Slopes::Own);
+        let iysym = self.planes.iysym;
+        Ok(far_field(mesh, &self.trace, &strips, &v, iysym, refs))
+    }
+
     /// Each body segment's force at `point` per unit dynamic pressure,
     /// with its point of application ([`crate::loads::BodyLoad`]), from
     /// this setup: the per-segment terms BDFORC sums into
@@ -3987,7 +4014,7 @@ impl Prepared {
         );
 
         let strip_circ = strip_circulations(mesh, &circ);
-        let trace_v = self.wake_pairs.velocities(&self.trace, &strip_circ);
+        let trace_v = (self.wake_pairs).velocities(&self.trace, &strip_circ, Slopes::Avl);
         let far_field = far_field(mesh, &self.trace, &strip_circ, &trace_v, planes.iysym, refs);
 
         Ok(Solution {

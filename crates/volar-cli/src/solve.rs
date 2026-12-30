@@ -53,6 +53,7 @@ pub(crate) use volar_cli::strip_polars::{
 use volar_cli::strip_polars::{
     ReRange, StripTables, add_drag_sources_json, add_side_json, add_state_json,
 };
+use volar_cli::trefftz_slopes;
 use volar_cli::trim_convergence::TrimConvergence;
 use volar_cli::trim_edit::{control_index, edit_default_constraints, edit_default_point};
 use volar_cli::wake_cores;
@@ -210,6 +211,11 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             return ExitCode::FAILURE;
         }
     };
+    if listings.trefftz_slopes
+        && let Some(why) = trefftz_slopes::refused(&file)
+    {
+        return fail(format!("--trefftz-slopes: {name}: {why}"));
+    }
     if !listings.quiet {
         // `volar check --solve` has its own notes.
         let lines = if listings.check_solve {
@@ -807,6 +813,8 @@ pub struct Listings {
     /// `volar derivs --wake-cores` (T3016): the neutral point without vortex
     /// cores where those of a wake reach another surface.
     pub wake_cores: bool,
+    /// `volar derivs --trefftz-slopes` (T3151).
+    pub trefftz_slopes: bool,
     /// `volar derivs --alpha-dot` (T1106): VOLAR's alpha-dot block
     /// (`volar_aero::operx::alpha_dot_text`) after the ST listing.
     pub alpha_dot: bool,
@@ -1732,6 +1740,21 @@ impl Model<'_> {
         Ok(wake_cores::json(&cores, bare.transpose()?))
     }
 
+    /// `--trefftz-slopes` (T3151): the far field of run case `case` at `point`
+    /// with its own slopes.
+    fn own_slopes(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+    ) -> Result<volar_aero::tpforc::FarField, Stop> {
+        (self.prepared(point.mach, point.xyz_ref))
+            .and_then(|p| p.far_field_with_own_slopes(self.file, self.mesh, point, &self.deldes))
+            .map_err(|e| {
+                let name = self.name;
+                Stop::Error(format!("run case {case} of {name}: --trefftz-slopes: {e}"))
+            })
+    }
+
     /// The block of `--elements=normalwash` (T3255): what the flow at each
     /// surface behind another one comes from.
     fn downwash_text(
@@ -2306,6 +2329,10 @@ impl Model<'_> {
                     }
                     if self.listings.wake_cores {
                         v["wake_cores"] = self.wake_cores_json(s.case)?;
+                    }
+                    if self.listings.trefftz_slopes {
+                        let own = self.own_slopes(s.case, &s.point)?;
+                        v["trefftz_slopes"] = trefftz_slopes::json(self.file, &own);
                     }
                     // T1115: the alpha-dot block's numbers.
                     if self.listings.alpha_dot {
@@ -3716,6 +3743,10 @@ impl Model<'_> {
                     let xref = point.xyz_ref[0];
                     let listed = wake_cores::Neutral::of(&d.summary, xref, refs.cref);
                     out += &self.wake_cores_text(case, listed)?;
+                }
+                if l.trefftz_slopes {
+                    let own = self.own_slopes(case, &point)?;
+                    out += &trefftz_slopes::text(case, file, &own, &solution.far_field);
                 }
                 if l.alpha_dot {
                     out += &self.alpha_dot_block(case, &point, dir)?;

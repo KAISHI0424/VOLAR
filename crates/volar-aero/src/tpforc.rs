@@ -224,7 +224,17 @@ pub fn trace_velocities(
     planes: ImagePlanes,
     core: CoreSize,
 ) -> Vec<TraceVelocity> {
-    WakePairs::new(mesh, trace, planes, core).velocities(trace, gams)
+    WakePairs::new(mesh, trace, planes, core).velocities(trace, gams, Slopes::Avl)
+}
+
+/// The sign of the image in both planes in the sensitivities of the velocities
+/// ([`trace_velocities`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Slopes {
+    /// AVL's: subtracted, though the velocity adds it.
+    Avl,
+    /// As in the velocity itself: the velocity's own slopes (T3151).
+    Own,
 }
 
 /// How many trace centres [`WakePairs`] works on at a time.
@@ -321,7 +331,9 @@ impl WakePairs {
         &self,
         trace: &[TraceStrip],
         gams: &[StripCirculation],
+        slopes: Slopes,
     ) -> Vec<TraceVelocity> {
+        let of_slopes = usize::from(slopes == Slopes::Avl);
         let ns = self.n_strips;
         assert_eq!(trace.len(), ns, "one trace per strip");
         assert_eq!(gams.len(), ns, "one circulation per strip");
@@ -337,9 +349,9 @@ impl WakePairs {
             for g in gams {
                 let (s, k) = match column.checked_sub(1) {
                     None => (g.gams, 0),
-                    Some(u) if u < UNITS => (g.gams_u[u], 1),
-                    Some(d) if d < UNITS + nd => (g.gams_d[d - UNITS], 1),
-                    Some(d) => (g.gams_g[d - UNITS - nd], 1),
+                    Some(u) if u < UNITS => (g.gams_u[u], of_slopes),
+                    Some(d) if d < UNITS + nd => (g.gams_d[d - UNITS], of_slopes),
+                    Some(d) => (g.gams_g[d - UNITS - nd], of_slopes),
                 };
                 strengths.extend(self.signs.iter().map(|sign| hpi * s * sign[k]));
             }

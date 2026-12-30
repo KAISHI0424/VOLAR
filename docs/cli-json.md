@@ -599,6 +599,11 @@ names:
   check` has them), and `neutral_point` and `static_margin` of the case solved
   without cores, as with a `CORE` line of `0 0`; both are `null` where `pairs` is
   empty;
+- with `--trefftz-slopes` (T3151; a file with both symmetry planes on), `"ST"`
+  and `"SM"` cases also hold `trefftz_slopes`: `controls` and `designs`, each a
+  list of `name`, `CDff` and `e`, the slopes of the two as they change; the
+  case's own `controls` and `designs` keep AVL's
+  ([Both symmetry planes at once](ground-effect.md#both-symmetry-planes-at-once));
 - with `--alpha-dot` (T1115), `"ST"` cases also hold `alpha_dot`: the
   numbers of VOLAR's alpha-dot block, `CLad`, `CYad`, `CDad`, `Clad`,
   `Cmad`, `Cnad` (per alpha-dot Cref/2V) and `CLbd` ... `Cnbd` (per
