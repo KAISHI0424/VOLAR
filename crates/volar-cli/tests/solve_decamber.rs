@@ -843,8 +843,7 @@ fn several_cases_end_with_a_line_each() {
         let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
         (out.status.code(), text(out.stdout), text(out.stderr))
     };
-    let head =
-        " VOLAR decambering: 2 run cases\n   case     alpha  stalled    margin  least margin at\n";
+    let head = " VOLAR decambering: 2 run cases\n   case     alpha        CL        CD        Cm  stalled    margin  least margin at\n";
     let model = volar_io::case::load(&dir.join("test.avl")).unwrap();
     let mesh = volar_geom::mesh::Mesh::from_avl(&model.avl, &dir, false).unwrap();
     let line = |k: usize, c: &Value| {
@@ -856,8 +855,11 @@ fn several_cases_end_with_a_line_each() {
         let s = &mesh.strips[strip - 1];
         let surface = mesh.surfaces[s.surface].name.trim();
         format!(
-            " {k:6} {:9.4} {:8} {margin:9.4}  strip {strip} ({surface}, y {:.4})\n",
+            " {k:6} {:9.4} {:9.5} {:9.5} {:9.5} {:8} {margin:9.4}  strip {strip} ({surface}, y {:.4})\n",
             c["state"]["alpha"].as_f64().unwrap(),
+            d["CL"].as_f64().unwrap(),
+            d["CDvis"].as_f64().unwrap() + d["CDind"].as_f64().unwrap(),
+            d["Cm"].as_f64().unwrap(),
             d["stalled"].as_array().unwrap().len(),
             s.le.y
         )

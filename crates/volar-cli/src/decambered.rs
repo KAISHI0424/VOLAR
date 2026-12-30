@@ -376,14 +376,16 @@ pub fn summary_block(rows: &[String]) -> String {
         "-".repeat(63),
         rows.len()
     );
-    let columns = "   case     alpha  stalled    margin  least margin at";
+    let columns =
+        "   case     alpha        CL        CD        Cm  stalled    margin  least margin at";
     format!("{head}\n{columns}\n{}", rows.concat())
 }
 
 impl DecamberedState {
     /// Run case `case` in one line of [`summary_block`], at angle of attack
-    /// `alpha` (radians): how many strips stall, and the least margin
-    /// (degrees) with the first strip that has it.
+    /// `alpha` (radians): the airplane's lift, drag (profile and induced) and
+    /// pitching moment from the strips (T3747), how many strips stall, and the
+    /// least margin (degrees) with the first strip that has it.
     #[must_use]
     pub fn summary(&self, mesh: &Mesh, case: usize, alpha: f64) -> String {
         let (least, stalled) = least_margin(&self.sections, &self.solution);
@@ -391,7 +393,9 @@ impl DecamberedState {
             || "        -  no strip has a polar".to_string(),
             |(i, m)| format!("{m:9.4}  {}", strip_name(mesh, i)),
         );
-        format!(" {case:6} {:9.4} {stalled:8} {least}\n", alpha.to_degrees())
+        let (deg, cl, cm) = (alpha.to_degrees(), self.cl, self.cm);
+        let cd = self.cdvis + self.cdind;
+        format!(" {case:6} {deg:9.4} {cl:9.5} {cd:9.5} {cm:9.5} {stalled:8} {least}\n")
     }
 
     /// The state of polars carried on to 90 deg, which [`Self::listing`] and
