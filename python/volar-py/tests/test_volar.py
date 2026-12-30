@@ -7474,7 +7474,7 @@ def test_roll_damping_past_stall(tmp_path, monkeypatch):
         without = setup.stall([math.radians(a) for a in degrees], **side)
     assert list(got) == list(rows[0]) and list(got)[7:19] == names
     assert [n for n in got if n not in names] == list(plain)
-    assert [n for n in whole if n not in names] == list(without)
+    assert [n for n in whole if n not in names] == [*without, "roll_reversals", "roll_reversals_down"]
     for name in names:
         want = [float(r[name] or "nan") for r in rows]
         assert np.array_equal(got[name], want, equal_nan=True), name
@@ -7903,16 +7903,63 @@ def test_the_largest_lift_between_the_angles(tmp_path, monkeypatch):
             assert got.get("from_stalled", False) is stalled
 
 
-def test_a_wing_that_stalls_upside_down(tmp_path, monkeypatch):
-    """T3551: `CLmin` and `autorotation_down_from` of `Prepared.stall` are those
-    of `volar stall --json`, and None where that has none."""
+def upside_down_wing(folder):
+    """tests/data/dropped-wing in `folder`, with its polar turned upside down."""
     source = ROOT / "tests/data/dropped-wing"
     for name in ["wing.avl", "wing.run", "wing.polars"]:
-        shutil.copy(source / name, tmp_path)
+        shutil.copy(source / name, folder)
     head, *rows = [r.split(",") for r in (source / "polar.csv").read_text().split()]
     turned = [[*r[:2], str(-float(r[2])), str(-float(r[3])), *r[4:]] for r in reversed(rows)]
     text = "".join(",".join(r) + "\n" for r in [head, *turned])
-    (tmp_path / "polar.csv").write_text(text)
+    (folder / "polar.csv").write_text(text)
+
+
+def test_where_the_rolls_turn_round(tmp_path, monkeypatch):
+    """T3714: `roll_reversals` and `roll_reversals_down` of `Prepared.stall` with
+    `damping=True` are those of `volar stall --damping --json` with the angles as
+    given, None where that has none, and not there without it."""
+    down, plain = tmp_path / "down", tmp_path / "plain"
+    down.mkdir()
+    plain.mkdir()
+    upside_down_wing(down)
+    stall_folder(plain)
+    dropped = ROOT / "tests/data/dropped-wing"
+    found = []
+    for folder, model, given in [
+        (plain, "test.avl", "0,8,11,12,13,14,15,16"),
+        (plain, "test.avl", "0,8"),
+        (dropped, "wing.avl", "0,8,16,18,20,22,24,26,28"),
+        (dropped, "wing.avl", "28,24,20,16,8,0"),
+        (down, "wing.avl", "0,-8,-16,-18,-20,-22,-24,-26,-28"),
+        (down, "wing.avl", "-28,-20,-16,0,8"),
+    ]:
+        monkeypatch.chdir(folder)
+        polars = "stall.polars" if folder == plain else "wing.polars"
+        args = [VOLAR, "stall", model, f"--alpha={given}", f"--polars={polars}", "--damping", "--json", "-q"]
+        # The setup has no trim of its own.
+        args += ["--control=elevator=0"] if folder == plain else []
+        printed = json.loads(subprocess.run(args, capture_output=True, text=True).stdout)
+        degrees = [float(a) for a in given.split(",")]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            setup = volar.load(model).prepare(1)
+            got = setup.stall([math.radians(a) for a in degrees], polars=polars, damping=True)
+            assert "roll_reversals" not in setup.stall(0.0, polars=polars)
+
+        def radians(side):
+            of = lambda r: r and {"alpha": math.radians(r["alpha"]), "except": r["except"]}
+            return side and {"Clp": of(side["Clp"]), "Cl_d": {n: of(r) for n, r in side["Cl_d"].items()}}
+
+        assert got["roll_reversals"] == radians(printed["roll_reversals"])
+        assert got["roll_reversals_down"] == radians(printed.get("roll_reversals_down"))
+        found.append([bool(side and side["Cl_d"]) for side in (got["roll_reversals"], got["roll_reversals_down"])])
+    assert found == [[True, False], [False, False], [True, False], [True, False], [False, True], [False, True]]
+
+
+def test_a_wing_that_stalls_upside_down(tmp_path, monkeypatch):
+    """T3551: `CLmin` and `autorotation_down_from` of `Prepared.stall` are those
+    of `volar stall --json`, and None where that has none."""
+    upside_down_wing(tmp_path)
     monkeypatch.chdir(tmp_path)
     setup = volar.load("wing.avl").prepare(1)
     for given, least, down in [

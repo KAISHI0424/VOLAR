@@ -925,7 +925,13 @@ impl Prepared {
     /// `Cl_d(NAME)`, and the yawing moments of the same roll and controls
     /// with the strips' drag, `Cnp` and `Cn_d(NAME)`, and both moments of a
     /// yaw rate, `Clr` and `Cnr`; NaN without a solution. With a flap table for the control the change of its
-    /// strips' polars counts.
+    /// strips' polars counts. `roll_reversals` then says from which angles on
+    /// the rolls turn round past stall: a dict of `Clp`, where a roll drives
+    /// itself, or None, and `Cl_d`, a dict of the controls that roll the other
+    /// way than below stall; each is a dict of `alpha`, the least such angle,
+    /// and `except`, at how many larger ones it does not hold.
+    /// `roll_reversals_down` is the same going down, for a wing that stalls
+    /// upside down, or None.
     /// `autorotation=True` adds the steady roll rate p'b/2V that a dropped
     /// wing settles at, quasi-steady, with the right wing dropped,
     /// `p'b/2V_right`, and the left, `p'b/2V_left`, and the rates from which
@@ -1022,6 +1028,30 @@ impl Prepared {
         }
         if refine {
             refined_items(py, &d, &table, |a| a)?;
+        }
+        // T3714: from which angles the rolls turn round, and going down.
+        if table.roll.is_some() {
+            let found = table.roll_reversals();
+            for (key, down) in [("roll_reversals", false), ("roll_reversals_down", true)] {
+                let side: Vec<_> = found.iter().filter(|r| r.down == down).collect();
+                if down && side.is_empty() {
+                    d.set_item(key, py.None())?;
+                    continue;
+                }
+                let (of, controls) = (PyDict::new(py), PyDict::new(py));
+                of.set_item(volar_cli::stall_table::DAMPING, py.None())?;
+                for r in side {
+                    let at = PyDict::new(py);
+                    at.set_item("alpha", alphas[r.from])?;
+                    at.set_item("except", r.except)?;
+                    match &r.control {
+                        None => of.set_item(volar_cli::stall_table::DAMPING, at)?,
+                        Some(name) => controls.set_item(name, at)?,
+                    }
+                }
+                of.set_item("Cl_d", controls)?;
+                d.set_item(key, of)?;
+            }
         }
         // T3417: the least angle with a steady roll from there on.
         if table.spins.is_some() {

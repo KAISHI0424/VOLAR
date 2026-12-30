@@ -100,7 +100,10 @@ stall starts. An angle without a solution has NaN and its reason in `message`.
 `karman_tsien=True` and `kappa=` are for polars measured at Mach 0, and
 `damping=True` adds the roll damping `Clp` and each control's rolling moment
 per degree, `Cl_d(NAME)`, and the yawing moments `Cnp` and `Cn_d(NAME)` of the
-same roll and controls, and both moments of a yaw rate, `Clr` and `Cnr`, per angle. `autorotation=True` adds the steady roll
+same roll and controls, and both moments of a yaw rate, `Clr` and `Cnr`, per angle;
+`roll_reversals` (and `roll_reversals_down` for a wing that stalls upside down)
+then says from which angles on a roll drives itself and each control rolls the
+other way than below stall. `autorotation=True` adds the steady roll
 rate p'b/2V that a dropped wing settles at past stall, `p'b/2V_right` and
 `p'b/2V_left`, and the rate from which such a roll drives itself, `from_right`
 and `from_left`, NaN where every roll dies out, and `autorotation_from`, the
