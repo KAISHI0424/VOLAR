@@ -2280,6 +2280,74 @@ the elevator has to go to -29.3, and held there the lift never comes back to tha
 the stall. With a stop at -25 the nose falls before that, and the airplane
 leaves the deep stall by itself.
 
+## How far does it glide, up to the stall and past it?
+
+A glide goes as far forward for each meter of height as the lift is larger than
+the drag. `volar stall` gives both past the stall too: `CDvis` is the drag of the
+sections, and `--induced-drag` adds `CDind`, that of the wake. For the test model
+with its elevator at zero:
+
+```console
+$ volar stall test-polars.avl --polars stall.polars --alpha=-8:20:29 --control elevator=0 --induced-drag -o glide.csv
+```
+
+This script, saved as `glide.py`, adds the two drags and finds the largest `CL/CD`:
+
+```python
+"""python3 glide.py STALL.csv"""
+import csv
+import math
+import sys
+
+rows = []
+with open(sys.argv[1], newline="") as f:
+    for row in csv.DictReader(f):
+        if not row["message"]:
+            rows.append({name: float(row[name]) for name in ["alpha", "CL", "CDvis", "CDind", "stalled"]})
+for r in rows:
+    r["glide"] = r["CL"] / (r["CDvis"] + r["CDind"])
+best = max(rows, key=lambda r: r["glide"])
+slowest = max(rows, key=lambda r: r["CL"])
+print("alpha  CL     CDvis   CDind  CL/CD   path  stalled strips")
+for r in rows:
+    mark = " best glide" if r is best else " largest CL" if r is slowest else ""
+    if r["alpha"] % 4 == 0 or mark:
+        path = math.degrees(math.atan2(1, r["glide"]))
+        print("{alpha:5g} {CL:6.3f} {CDvis:7.4f} {CDind:7.4f} {glide:6.1f}".format(**r), end="")
+        print(f" {path:6.1f} {r['stalled']:4.0f}{mark}")
+```
+
+```sh
+python3 glide.py glide.csv
+```
+
+```text
+alpha  CL     CDvis   CDind  CL/CD   path  stalled strips
+   -8  0.033  0.0106  0.0037    2.3   23.7    0
+   -4  0.408  0.0131  0.0061   21.3    2.7    0
+   -2  0.582  0.0157  0.0098   22.9    2.5    0 best glide
+    0  0.743  0.0191  0.0147   22.0    2.6    0
+    4  1.007  0.0287  0.0263   18.3    3.1    0
+    8  1.176  0.0422  0.0371   14.8    3.9    0
+   12  1.232  0.0598  0.0442   11.9    4.8   16 largest CL
+   16  1.153  0.0821  0.0472    8.9    6.4   18
+   20  0.861  0.1105  0.0725    4.7   12.0   16
+```
+
+`path` is how steeply it comes down without an engine, in degrees. The best
+glide is 22.9 to 1, at -2 degrees. On the way to the largest `CL` the path gets
+almost twice as steep, while the speed falls with 1 / √`CL`. So a landing flare
+ends there. Pulling further gains nothing: the lift falls and both drags go up,
+and at 20 degrees the airplane comes down almost five times as steeply as at its best
+glide.
+
+Don't take the induced drag past the stall from `CL² / (π A e)`. The formula has
+the lift spread along the span as without a stall, and at 20 degrees it gives a
+quarter of the `CDind` here ([stall.md](stall.md#induced-drag)).
+
+The drag is that of the wing and the tails alone. A body and a landing gear add to it,
+and so does the elevator that holds each angle (`--cm-zero elevator`).
+
 ## How much stall margin do the flaps leave?
 
 A flap adds lift and brings the stall to a smaller angle. A sweep file shows both

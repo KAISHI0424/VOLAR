@@ -193,7 +193,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 178);
+    assert_eq!(list.len(), 179);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -2017,6 +2017,68 @@ fn drag_divergence_sweep_recipe() {
             format!("CL 0.4: {none}\nCL 0.5: {none}\nCL 0.6: {none}\n")
         );
     }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2998: the glide recipe's script gives the page's table for the page's
+/// command, and the words are the table's.
+#[test]
+fn glide_recipe() {
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
+    let part = page
+        .split("\n## ")
+        .find(|s| s.starts_with("How far does it glide"))
+        .unwrap();
+    let block = |start: &str| -> &str {
+        let b = part.split(start).nth(1).unwrap();
+        &b[..b.find("```").unwrap()]
+    };
+    let dir = sample_copy();
+    std::fs::copy(dir.join("test.avl"), dir.join("test-polars.avl")).unwrap();
+    let polars = workspace_root().join("tests/data/polars");
+    for (from, to) in [
+        ("test.run", "test-polars.run"),
+        ("stall.polars", "stall.polars"),
+        ("stall.csv", "stall.csv"),
+    ] {
+        std::fs::copy(polars.join(from), dir.join(to)).unwrap();
+    }
+    std::fs::write(dir.join("glide.py"), block("```python\n")).unwrap();
+    let line = block("```console\n").trim().strip_prefix("$ ").unwrap();
+    assert!(run(&dir, line).status.success());
+    let python = python();
+    assert!(python.is_some() || std::env::var_os("CI").is_none());
+    if let Some(python) = python {
+        let args = block("```sh\n").trim().split(' ').skip(1);
+        let out = Command::new(python)
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        let text = |b: &[u8]| String::from_utf8(b.to_vec()).unwrap().replace("\r\n", "\n");
+        assert_eq!(text(&out.stderr), "");
+        assert_eq!(text(&out.stdout), block("```text\n"));
+    }
+
+    // The words, from the table.
+    let rows: Vec<Vec<f64>> = block("```text\n")
+        .lines()
+        .skip(1)
+        .map(|l| {
+            let of = l.split_whitespace().take(7);
+            of.map(|w| w.parse().unwrap()).collect()
+        })
+        .collect();
+    let at = |alpha: f64| rows.iter().find(|r| r[0] == alpha).unwrap();
+    let (best, most, last) = (at(-2.0), at(12.0), at(20.0));
+    assert!(rows.iter().all(|r| r[4] <= best[4] && r[1] <= most[1]));
+    let said = format!("glide is {} to 1, at {} degrees", best[4], best[0]);
+    assert!(part.contains(&said), "{said}");
+    assert!((1.85..2.0).contains(&(most[5] / best[5])));
+    assert!((4.7..5.0).contains(&(last[5] / best[5])));
+    assert!(last[2] > most[2] && last[3] > most[3]);
+    // stall.md's table says 0.0189 for the formula at 20 degrees.
+    assert!((0.23..0.27).contains(&(0.0189 / last[3])));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
