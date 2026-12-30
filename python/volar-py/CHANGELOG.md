@@ -48,7 +48,7 @@ New options:
 - `volar.sweep`: with `polars` in the sweep file its `[output]` columns
   `stall_margin` and `stalled_strips` tell how far each point is from stall.
   `extend_polars = true` beside `polars` carries polars that end past stall on to
-  90 degrees for them.
+  90 degrees for them, and `made_up_strips` counts the strips out there.
 - `volar.solve`: `decamber=True` with `polars=` gives the stalled strips and the
   margin of the others (`decambered`), with `whole_angles=True` also for the
   controls turned that way (`whole_angles_decambered`); at a trimmed state too.
@@ -112,11 +112,17 @@ New options:
   the dict's `fast` says which. `doubled=True` gives each one also at twice the
   vortex counts, which tells the mesh's part from the shape's, and
   `mesh_decides`, how many of the numbers change sign or by over a tenth.
+- `volar.sweep_first`: `between=True` finds where `stall_margin` gets to 0 from
+  the last two rows before the stall, not on a line across the drop there, and
+  a value below 0 on the line from the stall to the row past it.
 - `volar.sweep_best`: `between=True` also gives the point between the rows, on
   the parabola through the best one and the two beside it.
 - `volar.check_sweep` and `volar.sweep_points` have `left_out` when the base run
   case has no line for a value that the `.avl` file gives, such as `X_cg`, and
   `idle_fast` when `fast = true` changes nothing in the sweep.
+- `volar.check_sweep` and `volar.sweep_points` have `extended_polars` when the
+  sweep file has `extend_polars = true`: the angles past which its section polars
+  are made up. `volar.sweep` and `volar.sweep_csv` say it in a UserWarning.
 - `volar.check` and `volar.check_sweep` give `likely` with a missing file that is
   there in another folder: the name to write instead.
 - `volar.check_sweep` tells every line that a sweep refuses, not only the

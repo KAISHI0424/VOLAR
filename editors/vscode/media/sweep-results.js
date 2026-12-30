@@ -4,7 +4,7 @@
 // the other parameters' values. Free of the DOM, so the unit tests check its
 // numbers.
 
-import { TICK_LETTER, pictureFile, thinned } from "./plot-frame.js";
+import { TICK_LETTER, leftMargin, pictureFile, thinned } from "./plot-frame.js";
 
 /** The table shows at most this many rows (Copy takes them all). */
 export const MAX_ROWS = 500;
@@ -246,13 +246,38 @@ export function plotColumns(table, columns) {
 }
 
 /**
+ * T3683: where the least stall margin of `points` ([x, y, row], x going up)
+ * drops: for each point the corner [x, y] of the line from it to the next, or
+ * null. The first strip stalls there, so the line through the last two points
+ * before goes on to 0 (to the next point's x where that comes first), and
+ * drops there, as `volar sweep --first` has it (volar-aero's between_rows).
+ */
+export function stallCorners(points) {
+  return points.map((a, k) => {
+    const b = points[k + 1];
+    if (b === undefined || a[1] < 0 === b[1] < 0) {
+      return null;
+    }
+    const [near, far, past] = b[1] < 0 ? [a, points[k - 1], b] : [b, points[k + 2], a];
+    if (far === undefined || !(far[1] > near[1])) {
+      return null;
+    }
+    const x = near[0] + (near[1] / (far[1] - near[1])) * (near[0] - far[0]);
+    return Math.abs(x - near[0]) <= Math.abs(past[0] - near[0])
+      ? [x, 0]
+      : [past[0], near[1] * (1 - (past[0] - near[0]) / (x - near[0]))];
+  });
+}
+
+/**
  * The plot's lines of column `y` against column `x`, each `{label, points,
  * joined}` with points `[x, y, row]` in x order: one line for each set of the
  * other parameters' values, in the file's order, named after the ones that
  * change ("Mach 0.3"). When no two rows share such a set (every parameter
  * moves with each point) all rows are one line, joined only when x goes up
  * or down all the way (else it is a cloud of points). Rows without both
- * values are left out.
+ * values are left out. T3683: a line of the least stall margin that drops has
+ * `corners` (stallCorners).
  */
 export function plotLines(table, columns, x, y) {
   const all = table.rows
@@ -270,12 +295,18 @@ export function plotLines(table, columns, x, y) {
     groups.get(key).points.push(point);
   }
   const byX = (points) => [...points].sort((a, b) => a[0] - b[0]);
+  // A difference (comparedTable's) drops at two stalls, or at none.
+  const cornered = (l) => {
+    const corners =
+      l.joined && table.header[y] === "stall_margin" && table.name === undefined ? stallCorners(l.points) : [];
+    return corners.some((c) => c !== null) ? { ...l, corners } : l;
+  };
   if (groups.size > 1 && [...groups.values()].every((g) => g.points.length === 1)) {
     const points = all.map(({ point }) => point);
     const steps = points.slice(1).map((p, k) => Math.sign(p[0] - points[k][0]));
-    return [{ label: "", points: byX(points), joined: steps.every((s) => s !== 0 && s === steps[0]) }];
+    return [cornered({ label: "", points: byX(points), joined: steps.every((s) => s !== 0 && s === steps[0]) })];
   }
-  return [...groups.values()].map((g) => ({ ...g, points: byX(g.points) }));
+  return [...groups.values()].map((g) => cornered({ ...g, points: byX(g.points) }));
 }
 
 /** Round values (1, 2 or 5 times a power of ten apart) inside [`from`, `to`], five or so. */
@@ -379,7 +410,6 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
   const [y0, y1] = ends(points.map((p) => p[1]));
   const right = size.width - size.right;
   const bottom = size.height - size.bottom;
-  const px = (x) => Number((size.left + ((x - x0) / (x1 - x0)) * (right - size.left)).toFixed(2));
   const py = (y) => Number((bottom - ((y - y0) / (y1 - y0)) * (bottom - size.top)).toFixed(2));
   const title = escape(`${yName} against ${xName}`);
   // T3449: labels too close together are left out.
@@ -388,6 +418,14 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
       values.map((v) => ({ v, at: at(v), label: String(v) })),
       wide,
     );
+  const rows = labels(ticks(y0, y1), py, () => 12);
+  // T3697: a narrow plot takes the room at its left that its longest number needs.
+  const left = leftMargin(
+    size.left,
+    size.width,
+    rows.map((t) => t.label),
+  );
+  const px = (x) => Number((left + ((x - x0) / (x1 - x0)) * (right - left)).toFixed(2));
   // The last label ends inside the picture.
   const inside = (x, label) => Math.min(x, size.width - (TICK_LETTER * label.length) / 2);
   const across = labels(ticks(x0, x1), px, (label) => TICK_LETTER * label.length + 4)
@@ -397,14 +435,18 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
         `<text x="${inside(px(v), label)}" y="${bottom + 14}" text-anchor="middle">${label}</text>`,
     )
     .join("");
-  const up = labels(ticks(y0, y1), py, () => 12)
+  const up = rows
     .map(
       ({ v, label }) =>
-        `<line class="grid" x1="${size.left}" y1="${py(v)}" x2="${right}" y2="${py(v)}"/>` +
-        `<text x="${size.left - 6}" y="${py(v) + 4}" text-anchor="end">${label}</text>`,
+        `<line class="grid" x1="${left}" y1="${py(v)}" x2="${right}" y2="${py(v)}"/>` +
+        `<text x="${left - 6}" y="${py(v) + 4}" text-anchor="end">${label}</text>`,
     )
     .join("");
-  const pathOf = (l) => l.points.map((p, i) => `${i === 0 ? "M" : "L"} ${px(p[0])} ${py(p[1])}`).join(" ");
+  const pathOf = (l) =>
+    l.points
+      .flatMap((p, i) => (l.corners?.[i] ? [p, l.corners[i]] : [p]))
+      .map((p, i) => `${i === 0 ? "M" : "L"} ${px(p[0])} ${py(p[1])}`)
+      .join(" ");
   const dashed = others
     .map((l) => {
       const name = [theirs.name, l.label].filter((n) => n !== "").join(", ");
@@ -433,7 +475,7 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
     .join("");
   const reached = [
     ...(marks !== null && marks.value !== null && marks.value >= y0 && marks.value <= y1
-      ? [`<line class="reach" x1="${size.left}" y1="${py(marks.value)}" x2="${right}" y2="${py(marks.value)}"/>`]
+      ? [`<line class="reach" x1="${left}" y1="${py(marks.value)}" x2="${right}" y2="${py(marks.value)}"/>`]
       : []),
     ...(marks?.dots ?? []).map(
       (d) =>
@@ -444,11 +486,11 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
   return (
     `<svg class="plot" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}" role="img" aria-label="${title}">` +
     `${across}${up}` +
-    `<rect class="frame" x="${size.left}" y="${size.top}" width="${right - size.left}" height="${bottom - size.top}"/>` +
+    `<rect class="frame" x="${left}" y="${size.top}" width="${right - left}" height="${bottom - size.top}"/>` +
     dashed +
     paths +
     reached +
-    `<text x="${(size.left + right) / 2}" y="${size.height - 8}" text-anchor="middle">${escape(xName)}</text>` +
+    `<text x="${(left + right) / 2}" y="${size.height - 8}" text-anchor="middle">${escape(xName)}</text>` +
     `<text transform="translate(12 ${(size.top + bottom) / 2}) rotate(-90)" text-anchor="middle">${escape(yName)}</text>` +
     `</svg>`
   );

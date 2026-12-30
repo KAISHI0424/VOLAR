@@ -922,8 +922,8 @@ impl Prepared {
     /// (`kappa=` sets the technology factor, 0.87 when left out).
     /// `damping=True` adds per angle the roll damping `Clp` about the
     /// stability axis and each control's rolling moment per degree,
-    /// `Cl_d(NAME)`, NaN without a solution; a control with a flap table has
-    /// none, and a UserWarning says so.
+    /// `Cl_d(NAME)`, NaN without a solution; with a flap table for the
+    /// control the change of its strips' polars counts.
     /// `autorotation=True` adds the steady roll rate p'b/2V that a dropped
     /// wing settles at, quasi-steady, with the right wing dropped,
     /// `p'b/2V_right`, and the left, `p'b/2V_left`, and the rates from which
@@ -1482,7 +1482,6 @@ fn stall_table(
     let degrees: Vec<f64> = alphas.iter().map(|a| a.to_degrees()).collect();
     let notes = [
         table.clamp_note(),
-        table.roll_note(),
         table.spin_note(&degrees),
         table.held_line(),
         table.other_line(),
@@ -3849,6 +3848,18 @@ fn idle_fast_item(
     Ok(())
 }
 
+/// The sweep's `extended_polars` item (T3679), when it carries its polars on.
+fn extended_polars_item(d: &Bound<'_, PyDict>, path: &std::path::Path) -> PyResult<()> {
+    if let Some(found) = volar_aero::sweep::extended_polars(path) {
+        let e = PyDict::new(d.py());
+        e.set_item("above", found.above)?;
+        e.set_item("below", found.below)?;
+        e.set_item("left", found.left)?;
+        d.set_item("extended_polars", e)?;
+    }
+    Ok(())
+}
+
 /// The sweep's `left_out` item (T3324), when its base run case leaves out what
 /// the model gives, as the program's JSON has it.
 fn left_out_item(
@@ -3954,7 +3965,10 @@ fn mass<'py>(
 /// has no line for a value that the model gives and the sweep does not set,
 /// and `idle_fast` (a sentence) only when the file has `fast = true` and
 /// nothing to use it for: every point is trimmed or solved exactly, and there
-/// are no sensitivities.
+/// are no sensitivities, and `extended_polars` (a dict with `above` and
+/// `below`, the angles in degrees past which a section polar is made up or
+/// None, and `left`, how many polars stay as they are) only when it has
+/// `extend_polars = true`.
 /// Never raises for a refused file; the dict says why.
 #[pyfunction]
 fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, PyDict>> {
@@ -4021,6 +4035,7 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
             no_wake_lag_item(py, &d, &s, &model)?;
             left_out_item(&d, &s, &model, &run)?;
             idle_fast_item(&d, &s, &model, &run)?;
+            extended_polars_item(&d, &path)?;
         }
         Err(message) => {
             d.set_item("status", "error")?;
@@ -4084,7 +4099,9 @@ fn with_progress<T: Send>(
 /// order) only those points run, in order, as a zip sweep over them.
 /// Without `points`, each point whose `Mach` value lies outside
 /// 0 <= Mach < 1 gives a UserWarning `point N: ...` first, as `volar sweep`
-/// prints it; that point's row fails.
+/// prints it; that point's row fails. A sweep file with
+/// `extend_polars = true` gives a UserWarning that says past which angles the
+/// section polars are made up.
 /// `progress`, a callable, is called with the points done so far and their
 /// total whenever a set of points is solved, as `volar sweep --progress`
 /// counts them; an exception it raises stops the sweep and comes out of
@@ -4121,6 +4138,10 @@ fn sweep_csv(
         && let Ok((sweep, ..)) = volar_aero::sweep::checked_sweep_file(&path)
     {
         warn_mach(py, &sweep, &sweep.points())?;
+    }
+    // T3679: what `extend_polars` makes up.
+    if let Some(found) = volar_aero::sweep::extended_polars(&path) {
+        warn(py, found.note())?;
     }
     with_progress(py, progress, |report| match &points {
         Some(p) => volar_aero::sweep::run_sweep_file_points(&path, axes, fast, p, report),
@@ -4467,8 +4488,8 @@ fn sweep<'py>(
 /// with `category` and `class`) only when `[output]` has `hq_category`
 /// and `hq_class`, and `derived` (a dict with `paths` and `points`, a
 /// float64 array with one row per point and one column per path) only when
-/// the sweep has `[[derived]]` tables, and `no_wake_lag`, `left_out` and
-/// `idle_fast` as `volar.check_sweep` gives them.
+/// the sweep has `[[derived]]` tables, and `no_wake_lag`, `left_out`,
+/// `idle_fast` and `extended_polars` as `volar.check_sweep` gives them.
 /// Raises ValueError with
 /// `volar sweep`'s message for a sweep it would refuse before solving
 /// (a path, column or run case the model does not have, and also a `[[derived]]` expression that divides by zero at a point,
@@ -4551,6 +4572,7 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
     no_wake_lag_item(py, &d, &sweep, &model)?;
     left_out_item(&d, &sweep, &model, &run)?;
     idle_fast_item(&d, &sweep, &model, &run)?;
+    extended_polars_item(&d, &path)?;
     Ok(d)
 }
 
@@ -4639,7 +4661,8 @@ fn sweep_best<'py>(
 /// `least` and `greatest` there (None without a solved row). Failed rows
 /// and NaN take no part. With `between=True` (`--between`) each row also
 /// has `between`: a dict with `parameter`, the one that varies, `at`, its
-/// value where a straight line from the row before meets `value` (None when
+/// value where a straight line from the row before meets `value` (for
+/// `stall_margin` through the last two rows before the stall; None when
 /// the output is infinite in one of the two), and `before`, that row (None
 /// when the row found has the value itself). `text=` reads the CSV text itself instead of a
 /// file, and in place of the path it takes the columns `volar.sweep` or

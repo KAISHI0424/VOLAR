@@ -190,7 +190,7 @@ test("T2845: the parameters' and the hover box's text", async () => {
     }),
     [
       "Case 2, Dutch roll",
-      "sigma -1.5091 1/s, omega 3.1971 rad/s",
+      "sigma -1.5091 1/s, omega 3.1971 rad/s (0.50884 cycles/s)",
       "natural frequency 3.5354 rad/s",
       "damping ratio 0.42686",
       "period 1.9653 s",
@@ -307,12 +307,33 @@ test("T2912: the case numbers lie on no other number and on no other root", asyn
     return check(d);
   });
   // The more room, the more of the 35.
-  assert.deepStrictEqual(counts, [8, 17, 19, 23]);
+  assert.deepStrictEqual(counts, [12, 17, 19, 23]);
   // A zoom on the crowd by the origin brings its numbers back.
   const axes = { x: { min: -3, max: 1, step: 0.5 }, y: { min: 0, max: 4, step: 0.5 } };
   const near: Drawing = view.rootsSvg(cases, { width: 600, height: 600 }, axes);
   const within = (d: Drawing) => check(d) / d.points.length;
   assert.ok(within(near) > within(view.rootsSvg(cases, { width: 250, height: 600 })));
+});
+
+test("T3672: a narrow picture has a larger plot, without the axis in cycles", async () => {
+  type Plot = { svg: string; points: unknown[]; area: { box: Record<"left" | "right" | "top" | "bottom", number> } };
+  for (const sample of ["plane", "bd"]) {
+    const { view, cases } = await drawing(sample);
+    const at = (width: number) => view.rootsSvg(cases, { width, height: 700 }) as Plot;
+    const plot = (width: number) => {
+      const { left, right, top, bottom } = at(width).area.box;
+      return [right - left, bottom - top];
+    };
+    // The whole picture's width but for the margins, in one scale.
+    const [narrow, wide] = [plot(399), plot(400)];
+    assert.ok(Math.abs(narrow[0] - (399 - 78)) < 1e-9 && Math.abs(wide[0] - (400 - 124)) < 1e-9);
+    assert.ok(Math.abs(narrow[1] / narrow[0] - wide[1] / wide[0]) < 1e-12);
+    // At 296 pixels, a panel of 320, it was 172 wide.
+    assert.ok(Math.abs(plot(296)[0] - 218) < 1e-9);
+    const cycles = (width: number) => ticks(at(width).svg, "").length > 0 || at(width).svg.includes("cycles");
+    assert.deepStrictEqual([296, 399, 400, 900].map(cycles), [false, false, true, true]);
+    assert.strictEqual(at(296).points.length, at(900).points.length);
+  }
 });
 
 interface Curves {
@@ -492,7 +513,7 @@ test("T3285: the curves are drawn where their roots are, cut at the edge, in the
   const lineOf = (p: object) => view.curveLines({ case: 3, name: "mass" }, p);
   assert.deepStrictEqual(lineOf({ re: -3, im: 4, value: 1.5 }), [
     "Case 3, mass 1.5",
-    "sigma -3 1/s, omega 4 rad/s",
+    "sigma -3 1/s, omega 4 rad/s (0.63662 cycles/s)",
     "natural frequency 5 rad/s",
     "damping ratio 0.6",
   ]);

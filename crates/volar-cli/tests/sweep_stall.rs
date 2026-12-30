@@ -13,7 +13,8 @@
 //!   `volar trim --decamber` fails, and keeps the rest of its row;
 //! - `extend_polars = true` (T3674) carries the polars on as `volar trim
 //!   --decamber --extend-polars` does, for these two columns alone, and is
-//!   refused without one of them and for polars that can't go on;
+//!   refused without one of them and for polars that can't go on; the column
+//!   `made_up_strips` (T3694) counts the strips of its `made_up`;
 //! - without section polars the column is refused at its line, by a dry run too.
 
 use std::path::{Path, PathBuf};
@@ -361,6 +362,42 @@ fn polars_carried_on_past_stall() {
     }
     assert!((1..5).contains(&unsolved), "{unsolved}");
 
+    // T3694: and how many strips read what is made up, as that command names
+    // them: none of the polars as they are, and `NaN` where these end too early.
+    let three = COLUMNS.replace("\"CL\"", "\"made_up_strips\"");
+    let of = |keys: &str| -> Vec<Vec<String>> {
+        let text = std::fs::read_to_string(d.join("s.toml")).unwrap();
+        let text = text.replace(plain, keys).replace(COLUMNS, &three);
+        std::fs::write(d.join("m.toml"), text).unwrap();
+        let (csv, _) = volar(&d, &["sweep", "m.toml", "--no-summary"], 0);
+        let (head, rest) = csv.split_once('\n').unwrap();
+        assert!(head.ends_with(",clamped,stall_margin,made_up_strips,stalled_strips,error"));
+        let k = ["stall_margin", "made_up_strips", "stalled_strips"].map(|c| at(head, c));
+        let cells = |l: &str| k.map(|k| l.split(',').nth(k).unwrap().to_string()).to_vec();
+        rest.lines().map(cells).collect()
+    };
+    let mut counts = Vec::new();
+    for (row, (all, angle)) in of(&on).iter().zip(rows.iter().zip(angles)) {
+        assert_eq!(
+            [&row[0], &row[2]],
+            [&all[ours[0]], &all[ours[1]]],
+            "{angle}"
+        );
+        let alpha = format!("--alpha={angle}");
+        let args = ["trim", "test.avl", &alpha, "--polars", "deep.polars"];
+        let args = [&args[..], &["--decamber", "--extend-polars", "--json"]].concat();
+        let v: Value = serde_json::from_str(&volar(&d, &args, 0).0).unwrap();
+        let made_up = v["cases"][0]["decambered"]["made_up"].as_array().unwrap();
+        assert_eq!(row[1], made_up.len().to_string(), "{angle}");
+        counts.push(made_up.len());
+    }
+    // None before the wing stalls, and more strips the higher it goes.
+    assert_eq!(counts, [0, 0, 14, 20, 22]);
+    for (row, all) in of(plain).iter().zip(&short) {
+        let want = if all[ours[0]] == "NaN" { "NaN" } else { "0" };
+        assert_eq!(row[1], want);
+    }
+
     // Carried on for no column, or with nothing to carry on.
     let text = std::fs::read_to_string(d.join("s.toml")).unwrap();
     let text = text.replace(plain, &on);
@@ -372,8 +409,8 @@ fn polars_carried_on_past_stall() {
         ("volar check", &["check", "s.toml"]),
     ] {
         let (_, err) = volar(&d, args, 1);
-        let want = "line 4: `extend_polars` needs one of the [output] columns `stall_margin` and \
-                    `stalled_strips`\n";
+        let want = "line 4: `extend_polars` needs one of the [output] columns `stall_margin`, \
+                    `stalled_strips` and `made_up_strips`\n";
         assert_eq!(err, format!("{command}: {want}"), "{args:?}");
     }
     let table = std::fs::read_to_string(d.join("deep.csv")).unwrap();
@@ -397,7 +434,7 @@ fn polars_carried_on_past_stall() {
 #[test]
 fn without_polars_the_columns_are_refused() {
     let d = folder("none");
-    for column in ["stall_margin", "stalled_strips"] {
+    for column in ["stall_margin", "stalled_strips", "made_up_strips"] {
         let text = format!(
             "[sweep]\nmodel = \"test.avl\"\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n\
              [output]\ncolumns = [\"CL\",\n  \"{column}\"]\n"

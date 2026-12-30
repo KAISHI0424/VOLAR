@@ -1986,13 +1986,15 @@ impl GeometryPolars {
     }
 }
 
-/// The strips' least stall margin (degrees) with its strip, and how many
-/// stall ([`crate::strip_stall::least_margin`]); or why there is none.
-type StallState = Result<(Option<(usize, f64)>, usize), String>;
+/// The strips' least stall margin (degrees) with its strip, how many stall
+/// ([`crate::strip_stall::least_margin`]) and (T3694) how many see an angle past
+/// their own polar's ends, 0 where that isn't asked for; or why there is none.
+type StallState = Result<(Option<(usize, f64)>, usize, usize), String>;
 
 impl GeometryPolars {
     /// T3667: how far the strips are from stall at `point`, with the design
-    /// changes `deldes`, as `volar solve --decamber` solves it.
+    /// changes `deldes`, as `volar solve --decamber` solves it; with `count` also
+    /// the strips on the part of a polar that `base` carried on.
     fn stall(
         &self,
         prepared: &crate::Prepared,
@@ -2001,18 +2003,27 @@ impl GeometryPolars {
             &volar_geom::mesh::Mesh,
             &crate::decamber::StripCamber,
         ),
-        flaps: &[crate::side_flaps::SideFlap],
+        (base, count): (&PolarBase, bool),
         point: &OperatingPoint,
         deldes: &[f64],
     ) -> StallState {
+        use crate::extend_polars::{made_up, own_ends};
         use crate::strip_stall::{least_margin, polars_of_strips, raised_to};
         let at = (point.mach, &point.delcon[..]);
         let span = self.carried.as_ref().unwrap_or(&self.span);
-        let sections = polars_of_strips((file, mesh), (span, flaps), &self.reynolds, at)?;
+        let sections =
+            polars_of_strips((file, mesh), (span, base.stall_flaps()), &self.reynolds, at)?;
         let twisted = (deldes.iter().any(|d| *d != 0.0)).then(|| prepared.clone().twisted(deldes));
         let prepared = twisted.as_ref().unwrap_or(prepared);
         let (state, _) = raised_to(prepared, (mesh, camber), &sections.sections, point)?;
-        Ok(least_margin(&sections.sections, &state))
+        let (least, stalled) = least_margin(&sections.sections, &state);
+        let made_up = if count && self.carried.is_some() {
+            let own = own_ends((file, mesh), (&self.span, &base.flaps), &self.reynolds, at)?;
+            made_up(&sections.sections, &own, &state).len()
+        } else {
+            0
+        };
+        Ok((least, stalled, made_up))
     }
 }
 
@@ -2510,7 +2521,7 @@ pub(crate) fn run_file_value(
 /// [`crate::polar::CLAMPED_COLUMN`]: the strips at the point's state on their
 /// own section polars ([`crate::strip_stall::raised_to`]), as
 /// `volar solve --decamber` has them after a trim. Where that doesn't solve,
-/// as with polars that end before the angles the strips see, the two cells
+/// as with polars that end before the angles the strips see, these cells
 /// hold `NaN`, as a mode column's do for a mode the point doesn't have, and
 /// the rest of the row stays.
 ///
@@ -2927,8 +2938,7 @@ fn trimmed_csv(
         deldes: Vec<f64>,
         totals: crate::totals::Totals,
     }
-    // T3667: the flap tables of the stall columns.
-    let flaps = polars.map_or(&[][..], PolarBase::stall_flaps);
+    let count_made_up = stall.iter().any(|&k| STALL_COLUMNS[k] == "made_up_strips");
     type Camber = Option<Result<crate::decamber::StripCamber, SolveError>>;
     let solve_row = |shared: &Shared<'_>,
                      setup: Option<&Setup>,
@@ -2940,7 +2950,7 @@ fn trimmed_csv(
             edited,
             mesh,
             thickness,
-            polars,
+            polars: on_mesh,
             ..
         } = shared;
         let refs = crate::exec::references(&edited.header);
@@ -2959,11 +2969,11 @@ fn trimmed_csv(
             Ok(p) => p,
             Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
         };
-        let polars = match polars.as_ref().map(Result::as_ref).transpose() {
+        let on_mesh = match on_mesh.as_ref().map(Result::as_ref).transpose() {
             Ok(p) => p,
             Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
         };
-        let r = match polars {
+        let r = match on_mesh {
             // T2992: as `volar trim --polars`.
             Some(p) => (p.trim(
                 prepared,
@@ -3004,14 +3014,15 @@ fn trimmed_csv(
                     cells.extend(read.wave_share.map(|s| s.to_string()));
                     cells.push(read.clamps.len().to_string());
                 }
-                if let (Some(p), Some(Ok(camber))) = (polars, camber) {
+                if let (Some(base), Some(p), Some(Ok(camber))) = (polars, on_mesh, camber) {
                     let model = (edited, mesh, camber);
-                    let state = p.stall(prepared, model, flaps, &t.point, &deldes);
+                    let state = p.stall(prepared, model, (base, count_made_up), &t.point, &deldes);
                     cells.extend(stall.iter().map(|&k| match (&state, STALL_COLUMNS[k]) {
-                        (Ok((least, _)), "stall_margin") => {
+                        (Ok((least, ..)), "stall_margin") => {
                             least.map_or(f64::NAN, |(_, m)| m).to_string()
                         }
-                        (Ok((_, stalled)), _) => stalled.to_string(),
+                        (Ok((_, stalled, _)), "stalled_strips") => stalled.to_string(),
+                        (Ok((_, _, made_up)), _) => made_up.to_string(),
                         (Err(_), _) => f64::NAN.to_string(),
                     }));
                 } else {
@@ -4158,6 +4169,13 @@ fn varying_parameter(table: &SweepFileTable, per: Option<usize>) -> Result<usize
 /// gives a finer answer. The row before is the last solved one of the same
 /// `per` value whose output is not NaN.
 ///
+/// The least stall margin (`stall_margin`) drops where the first strip stalls,
+/// so a line across that place meets a `value` of 0 or more too early (T3676).
+/// There the line through the last two rows before the stall is carried on to
+/// the value, held between the two rows; without a second such row, the line
+/// across. A `value` below 0 is met on the line from the stall, where the
+/// first one is 0, to the row past it (T3683).
+///
 /// # Errors
 /// The message when `column` is no output, or not exactly one parameter
 /// column besides `per` varies between rows with the same `per` value.
@@ -4187,9 +4205,39 @@ pub fn between_rows(
             .rev()
             .find(|&b| same(&table.rows[b], row) && !output(&table.rows[b]).is_nan())
             .expect("a row on the value's other side before the one found");
-        let (x0, v0) = (table.rows[before].values[x], output(&table.rows[before]));
-        let t = (value - v0) / (v1 - v0);
-        let line = x0 + t * (x1 - x0);
+        let place = |b: usize| (table.rows[b].values[x], output(&table.rows[b]));
+        let (x0, v0) = place(before);
+        // The two rows the line goes through: across, or on the stall's near side.
+        let (mut from, mut to) = ((x0, v0), (x1, v1));
+        if column == "stall_margin" && v0.min(v1) < 0.0 && v0.max(v1) >= 0.0 {
+            let usable = |&b: &usize| same(&table.rows[b], row) && !output(&table.rows[b]).is_nan();
+            let beyond = if v0 > v1 {
+                (0..before).rev().find(usable)
+            } else {
+                (at + 1..table.rows.len()).find(usable)
+            };
+            let (near, past) = if v0 > v1 { (from, to) } else { (to, from) };
+            if let Some(far) = beyond.map(place)
+                && far.1 > near.1
+                && far.1.is_finite()
+            {
+                // Where the margin drops: at 0, or at the row past it if that comes first.
+                let stall = near.0 + near.1 / (far.1 - near.1) * (near.0 - far.0);
+                let corner = if (stall - near.0).abs() <= (past.0 - near.0).abs() {
+                    (stall, 0.0)
+                } else {
+                    let left = 1.0 - (past.0 - near.0) / (stall - near.0);
+                    (past.0, near.1 * left)
+                };
+                (from, to) = if value >= corner.1 {
+                    (far, near)
+                } else {
+                    (corner, past)
+                };
+            }
+        }
+        let t = (value - from.1) / (to.1 - from.1);
+        let line = from.0 + t * (to.0 - from.0);
         Between {
             // Rounding must not leave the two rows; an infinite output is no line.
             at: if v0.is_finite() && v1.is_finite() {

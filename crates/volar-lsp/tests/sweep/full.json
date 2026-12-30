@@ -26,6 +26,7 @@
     "CDind_mesh_error",
     "stall_margin",
     "stalled_strips",
+    "made_up_strips",
     "CLb",
     "CLp",
     "CLq",
@@ -101,6 +102,7 @@
   "dropped_trims": [],
   "error": null,
   "exact_points": null,
+  "extended_polars": null,
   "files": {
     "mass": null,
     "model": null,

@@ -172,6 +172,8 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         // T2771: the model does not read.
         "no_wake_lag": null,
         "left_out": null,
+        // T3682: no section polars.
+        "extended_polars": null,
     });
     assert_eq!(request(&mut s), want);
 }
@@ -385,11 +387,172 @@ fn the_polars_keys() {
         let want = volar_io::sweep::EXTEND_NEEDS_STALL.to_string();
         assert_eq!(of(&format!("{on}{columns}\n")), [(3, want)], "{columns}");
     }
-    for columns in ["[\"stall_margin\"]", "[\"CL\", \"stalled_strips\"]"] {
+    for columns in [
+        "[\"stall_margin\"]",
+        "[\"CL\", \"stalled_strips\"]",
+        "[\"made_up_strips\"]",
+    ] {
         assert_eq!(of(&format!("{on}{columns}\n")), [], "{columns}");
     }
     let off = on.replace("true", "false") + "[\"CL\"]\n";
     assert_eq!(of(&off), []);
+}
+
+/// The rows of `text` (the sweep file `path`) that offer the fix which takes
+/// `extend_polars = true` out, each with the text after it. It answers every
+/// mark there, and leaves none.
+#[allow(clippy::mutable_key_type)] // `Uri` as a key is lsp-types' choice.
+fn extend_fixes(text: &str, path: &std::path::Path) -> Vec<(u32, String)> {
+    let uri: lsp_types::Uri = "file:///s.toml".parse().unwrap();
+    let marks = |text: &str| -> Vec<lsp_types::Diagnostic> {
+        let all = volar_lsp::sweep::sweep_diagnostics_at(text, Some(path));
+        let its = |d: &lsp_types::Diagnostic| d.message.starts_with("`extend_polars`");
+        all.into_iter().filter(its).collect()
+    };
+    let mut out = Vec::new();
+    for row in 0..u32::try_from(text.lines().count()).unwrap() {
+        let fixes = volar_lsp::sweep::sweep_fixes(text, &uri, Some(path), row, row);
+        for fix in fixes
+            .iter()
+            .filter(|f| f.title == "Remove `extend_polars = true`")
+        {
+            assert_eq!(fix.diagnostics, Some(marks(text)));
+            let changes = fix.edit.as_ref().unwrap().changes.as_ref().unwrap();
+            let after = apply_edit(text, &changes[&uri][0]);
+            assert_eq!(marks(&after), []);
+            volar_io::sweep::parse_sweep(&after).unwrap();
+            out.push((row, after));
+        }
+    }
+    out
+}
+
+/// T3682: `extended_polars` of the form's answer is what `volar sweep` makes
+/// up of the same files, and polars of which none can be carried on have its
+/// refusal on the `extend_polars` line.
+#[test]
+fn the_form_tells_which_polars_are_made_up() {
+    let root = volar_testdata::workspace_root();
+    let dir = std::env::temp_dir().join(format!("volar-lsp-made-up-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in [
+        "reference/avl-3.52/runs/test.avl",
+        "reference/avl-3.52/runs/sd7037.dat",
+        "tests/data/polars/test.run",
+        "tests/data/polars/deep.polars",
+        "tests/data/polars/deep.csv",
+        "tests/data/polars/stall.csv",
+        "tests/data/polars/root.csv",
+        "tests/data/flap-tables/wing.avl",
+        "tests/data/flap-tables/wing.run",
+        "tests/data/flap-tables/wing.polars",
+        "tests/data/flap-tables/up.csv",
+        "tests/data/flap-tables/ten.csv",
+        "tests/data/flap-tables/twenty.csv",
+    ] {
+        let from = root.join(f);
+        std::fs::copy(&from, dir.join(from.file_name().unwrap())).unwrap();
+    }
+    let sides = [
+        (
+            "mixed.polars",
+            "Wing, 1, deep.csv\nWing, 2, stall.csv\nH-stab, 1, root.csv\n",
+        ),
+        ("early.polars", "Wing, 1, root.csv\n"),
+        // A flap table that goes on, and one whose polars don't go on the same way.
+        (
+            "flap.polars",
+            "Wing, 1, deep.csv\nflap flap, 0 = deep.csv; 10 = deep.csv\n",
+        ),
+        (
+            "uneven.polars",
+            "Wing, 1, deep.csv\nflap flap, 0 = deep.csv; 10 = rising.csv\n",
+        ),
+        ("broken.polars", "Wing, 9, root.csv\n"),
+    ];
+    for (name, text) in sides {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    // deep.csv's rows with a lift that rises to the last one: no stall.
+    let deep = std::fs::read_to_string(dir.join("deep.csv")).unwrap();
+    let rising = |l: &str| {
+        let cells: Vec<&str> = l.split(',').collect();
+        match cells[2].parse::<f64>() {
+            Ok(alpha) => format!("1e6,0,{alpha},{},{},{}\n", 0.1 * alpha, cells[4], cells[5]),
+            Err(_) => format!("{l}\n"),
+        }
+    };
+    let rising: String = deep.lines().map(rising).collect();
+    std::fs::write(dir.join("rising.csv"), rising).unwrap();
+    let path = dir.join("s.toml");
+    let refusal = "`extend_polars`: no polar ends past its section's stall and before 90 deg, \
+                   so none can be carried on";
+    // root.csv holds two polars, at two Reynolds numbers.
+    let (up_and_down, left) = (json!([20.0, -20.0, 0]), json!([20.0, -20.0, 2]));
+    for (model, side, extend, want) in [
+        ("test", "deep", "true", up_and_down),
+        ("test", "mixed", "true", left),
+        ("test", "deep", "false", Value::Null),
+        ("test", "flap", "true", json!([20.0, -20.0, 0])),
+        ("test", "uneven", "true", json!([20.0, -20.0, 2])),
+        ("test", "early", "true", Value::Null),
+        // Those that `volar sweep` refuses for another reason.
+        ("test", "broken", "true", Value::Null),
+        ("test", "none", "true", Value::Null),
+        ("none", "deep", "true", Value::Null),
+        ("wing", "wing", "true", Value::Null),
+    ] {
+        let text = format!(
+            "[sweep]\nmodel = \"{model}.avl\"\npolars = \"{side}.polars\"\nextend_polars = {extend}\n\n\
+             [[parameter]]\npath = \"alpha\"\nvalues = [1, 2]\n\n[output]\ncolumns = [\"stall_margin\"]\n"
+        );
+        std::fs::write(&path, &text).unwrap();
+        let form = volar_lsp::sweep::sweep_form_at(&text, Some(&path));
+        let got = &form["extended_polars"];
+        let of = volar_aero::sweep::extended_polars(&path);
+        let told = of.map(
+            |e| json!({"above": e.above, "below": e.below, "left": e.left, "message": e.note()}),
+        );
+        assert_eq!(*got, told.unwrap_or(Value::Null), "{model} {side} {extend}");
+        let brief = json!([got["above"], got["below"], got["left"]]);
+        assert_eq!(
+            if got.is_null() { &Value::Null } else { &brief },
+            &want,
+            "{side}"
+        );
+        let marks: Vec<(u32, String)> = volar_lsp::sweep::sweep_diagnostics_at(&text, Some(&path))
+            .into_iter()
+            .filter(|d| d.message.contains("carried on"))
+            .map(|d| (d.range.start.line, d.message))
+            .collect();
+        let refused = ["early", "wing"].contains(&side);
+        let mark = if refused {
+            vec![(3, refusal.to_string())]
+        } else {
+            vec![]
+        };
+        assert_eq!(marks, mark, "{side}");
+        // T3693: the fix for it takes the line out, on that line alone.
+        let fixed = text.replace(&format!("extend_polars = {extend}\n"), "");
+        assert_eq!(
+            extend_fixes(&text, &path),
+            refused.then_some((3, fixed)).as_slice()
+        );
+        // And where no column reads the polars that are carried on.
+        let idle = text.replace("stall_margin", "CL");
+        let fixed = idle.replace(&format!("extend_polars = {extend}\n"), "");
+        let want = (extend == "true").then_some((3, fixed));
+        assert_eq!(extend_fixes(&idle, &path), want.as_slice(), "{side}");
+        assert_eq!(
+            form["files"].get("extend_polars"),
+            refused.then(|| json!(refusal)).as_ref()
+        );
+        // The words of the program itself, which then solves no point.
+        let axes = volar_aero::exec::AxisOptions::default();
+        let run = volar_aero::sweep::run_sweep_file(&path, axes, None);
+        assert_eq!(refused, format!("{run:?}").contains(refusal), "{run:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// T1739: a model, mass or run key whose file does not read gets an error
@@ -487,7 +650,7 @@ fn stall_columns_without_polars_get_their_line() {
             "[sweep]\nmodel = \"plane.avl\"\n{keys}\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n[output]\n"
         )
     };
-    for column in ["stall_margin", "stalled_strips"] {
+    for column in volar_io::sweep::STALL_COLUMNS {
         let columns = format!("columns = [\"CL\",\n  \"{column}\"]\n");
         let d = sweep_diagnostics(&(head("") + &columns));
         assert_eq!(d.len(), 1, "{d:?}");

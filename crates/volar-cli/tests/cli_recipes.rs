@@ -193,7 +193,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 176);
+    assert_eq!(list.len(), 177);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -1563,16 +1563,16 @@ fn stall_margin_of_flaps(page: &str, dir: &Path) {
         .map(|l| l.split(',').take(2).collect::<Vec<_>>().join(" "))
         .collect();
     assert_eq!(first, ["0 17", "10 16", "20 15"]);
-    // T3675: the stall between two rows, by the line through the last two
-    // rows before it and by the one across it.
+    // T3675, T3676: the stall between two rows, by the line through the last
+    // two rows before it, and the one across it.
     let line = "volar sweep --summary flap-stall.csv --first stall_margin=0 --per flap --between";
-    let across: Vec<f64> = String::from_utf8(run(dir, line).stdout)
+    let between: Vec<f64> = String::from_utf8(run(dir, line).stdout)
         .unwrap()
         .lines()
         .skip(1)
         .map(|l| l.split(',').nth(1).unwrap().parse().unwrap())
         .collect();
-    assert_eq!(across.len(), 3);
+    assert_eq!(between.len(), 3);
     let mut ways = String::new();
     for (flap, past) in [(0, 17), (10, 16), (20, 15)] {
         let line = format!(
@@ -1588,18 +1588,20 @@ fn stall_margin_of_flaps(page: &str, dir: &Path) {
         let k = usize::try_from(past).unwrap();
         let j = usize::try_from(flap / 10).unwrap();
         assert!(row(j, k)[margin] < 0.0 && row(j, k - 1)[margin] > 0.0);
-        let (a, b) = (row(j, k - 2)[margin], row(j, k - 1)[margin]);
+        let (a, b, c) = (
+            row(j, k - 2)[margin],
+            row(j, k - 1)[margin],
+            row(j, k)[margin],
+        );
+        let across = f64::from(past - 1) + b / (b - c);
         let before = f64::from(past - 1) + b / (a - b);
         assert!(
             (before - onset).abs() < 0.02,
             "{flap}: {before} for {onset}"
         );
-        assert!(
-            onset - across[j] > 0.15,
-            "{flap}: {} for {onset}",
-            across[j]
-        );
-        ways += &format!("| {flap} | {onset:.2} | {before:.2} | {:.2} |\n", across[j]);
+        assert!(onset - across > 0.15, "{flap}: {across} for {onset}");
+        assert!((between[j] - before).abs() < 1e-12, "{flap}: {between:?}");
+        ways += &format!("| {flap} | {onset:.2} | {before:.2} | {across:.2} |\n");
         if flap == 20 {
             assert!(page.contains(&format!("the first stalled strip at {onset:.2} degrees")));
         }

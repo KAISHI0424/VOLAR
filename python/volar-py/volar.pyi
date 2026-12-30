@@ -688,6 +688,8 @@ class _SweepPoints(_SweepPointsBase, total=False):
     left_out: _SweepLeftOut
     # Only when fast = true changes nothing in the sweep.
     idle_fast: str
+    # Only when the sweep has extend_polars = true.
+    extended_polars: _ExtendedPolars
 
 # models: each point's .avl file, by its name in the folder.
 class _SweepModels(TypedDict):
@@ -916,6 +918,8 @@ class _CheckSweep(_CheckSweepBase, total=False):
     left_out: _SweepLeftOut
     # Only when fast = true changes nothing in a passing sweep.
     idle_fast: str
+    # Only when a passing sweep has extend_polars = true.
+    extended_polars: _ExtendedPolars
 
 class _DoubledSensitivity(TypedDict):
     step: float

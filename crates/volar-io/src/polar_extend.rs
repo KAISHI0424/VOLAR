@@ -20,6 +20,7 @@ use std::fmt;
 use volar_math::Portable;
 
 use crate::polar::PolarSet;
+use crate::polar_side::{FlapLines, SideFileError, SideLine, SideReader};
 
 /// The drag coefficient at 90 degrees of a long flat plate: what a wing
 /// strip, whose finite span the lattice already counts, takes
@@ -44,6 +45,115 @@ pub struct ExtendedPolar {
     /// Rows added after the last one, up to 90 degrees. 0 when the table
     /// ends before its section stalls.
     pub above: usize,
+}
+
+/// Why a side file without a polar that goes on is refused.
+pub const NONE_PAST_STALL: &str =
+    "no polar ends past its section's stall and before 90 deg, so none can be carried on";
+
+/// Which parts of the polars are made up.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Extended {
+    /// The lowest angle (degrees) above which a polar is made up; `None` when
+    /// none was carried on upwards.
+    pub above: Option<f64>,
+    /// The highest angle below which one is, downwards.
+    pub below: Option<f64>,
+    /// The polars that end before their section stalls, either way, and stay
+    /// as they are.
+    pub left: usize,
+    /// All of them.
+    pub count: usize,
+}
+
+impl Extended {
+    /// Counts `set`, and gives it carried on where it ends past stall.
+    pub fn take(&mut self, set: &PolarSet) -> PolarSet {
+        self.count += 1;
+        let Ok(e) = set.extended(PLATE_CD) else {
+            self.left += 1;
+            return set.clone();
+        };
+        self.carried((e.below, e.above), set);
+        e.set
+    }
+
+    /// `set` was carried on by so many rows below and above.
+    fn carried(&mut self, (below, above): (usize, usize), set: &PolarSet) {
+        let (first, last) = (set.alpha[0], set.alpha[set.alpha.len() - 1]);
+        if above > 0 {
+            self.above = Some(self.above.map_or(last, |a| a.min(last)));
+        }
+        if below > 0 {
+            self.below = Some(self.below.map_or(first, |a| a.max(first)));
+        }
+    }
+
+    /// Counts the polars `own` of a flap table, and gives them all carried
+    /// on; `None` when they don't all go on the same way, for their rows must
+    /// stay at the same angles.
+    ///
+    /// # Panics
+    /// When `own` is empty.
+    pub fn take_table(&mut self, own: &[PolarSet]) -> Option<Vec<PolarSet>> {
+        self.count += own.len();
+        let on: Option<Vec<_>> = own.iter().map(|p| p.extended(PLATE_CD).ok()).collect();
+        let on = on.filter(|on| {
+            let ends = (on[0].below, on[0].above);
+            on.iter().all(|e| (e.below, e.above) == ends)
+        });
+        let Some(on) = on else {
+            self.left += own.len();
+            return None;
+        };
+        self.carried((on[0].below, on[0].above), &own[0]);
+        Some(on.into_iter().map(|e| e.set).collect())
+    }
+
+    /// What is made up of the polars and flap tables of a side file (its
+    /// `text`, for the model `file`, its tables beside it in `dir`), as
+    /// `volar stall --extend-polars` tells it (T3682). Neither end is `Some`
+    /// when none can be carried on ([`NONE_PAST_STALL`]).
+    ///
+    /// # Errors
+    /// [`SideFileError`], with the line it stopped on.
+    pub fn of_side_file(
+        text: &str,
+        file: &crate::avl::AvlFile,
+        dir: &std::path::Path,
+    ) -> Result<Self, SideFileError> {
+        let mut found = Self::default();
+        let mut reader = SideReader::new(text, file, dir, FlapLines::Read);
+        for (i, line) in text.lines().enumerate() {
+            if let Some(SideLine::Flap { polars, .. }) = reader.read(i + 1, line)? {
+                found.take_table(&polars);
+            }
+        }
+        for set in reader.into_tables().iter().flatten() {
+            found.take(set);
+        }
+        Ok(found)
+    }
+
+    /// What to tell of them, in a line.
+    #[must_use]
+    pub fn note(&self) -> String {
+        let end = |at: Option<f64>, way: &str| at.map(|a| format!("{way} {a} deg"));
+        let ends = [end(self.above, "above"), end(self.below, "below")];
+        let ends: Vec<String> = ends.into_iter().flatten().collect();
+        let left = match self.left {
+            0 => String::new(),
+            n => format!(
+                "; {n} of {} polars end before their section stalls and stay as they are",
+                self.count
+            ),
+        };
+        format!(
+            "{} the polars are made up, by Viterna and Corrigan's formulas to a flat plate's at \
+             90 deg{left}",
+            ends.join(" and ")
+        )
+    }
 }
 
 /// Why a polar cannot be carried on to 90 degrees.

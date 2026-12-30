@@ -486,6 +486,10 @@ pub fn check_json(path: &Path) -> (String, bool) {
     if let Some(n) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
         v["idle_fast"] = n.into();
     }
+    // T3679: what `extend_polars` makes up.
+    if let Some(found) = volar_aero::sweep::extended_polars(path) {
+        v["extended_polars"] = volar_cli::extend_polars::extended_json(&found);
+    }
     (format!("{v}\n"), true)
 }
 
@@ -643,6 +647,10 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         }
         if let Some(n) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
             v["idle_fast"] = n.into();
+        }
+        // T3679: what `extend_polars` makes up.
+        if let Some(found) = volar_aero::sweep::extended_polars(path) {
+            v["extended_polars"] = volar_cli::extend_polars::extended_json(&found);
         }
         volar_cli::say_line!("{v}");
         return ExitCode::SUCCESS;

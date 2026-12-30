@@ -3900,6 +3900,60 @@ fn sweep_no_wake_lag_output() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// T3679: so does the `extended_polars` of a check and a dry run with
+/// `extend_polars = true`, deep.polars' ends; none without the key.
+#[test]
+fn sweep_extended_polars_output() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-sweep-extended-{}",
+        volar_testdata::test_id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let polars = workspace_root().join("tests/data/polars");
+    for f in ["test.run", "deep.polars", "deep.csv"] {
+        std::fs::copy(polars.join(f), dir.join(f)).unwrap();
+    }
+    let on = "[sweep]\nmodel = \"test.avl\"\npolars = \"deep.polars\"\nextend_polars = true\n\
+              [[parameter]]\npath = \"alpha\"\nvalues = [0]\n\
+              [output]\ncolumns = [\"stall_margin\"]\n";
+    for (name, args) in [
+        ("check-sweep", &["check", "s.toml", "--json"][..]),
+        ("sweep-dry-run", &["sweep", "s.toml", "--dry-run", "--json"]),
+    ] {
+        let s = schema(&format!("{name}.schema.json"));
+        std::fs::write(dir.join("s.toml"), on).unwrap();
+        let v = volar(&dir, args);
+        assert_eq!(check_against(&v, &s), None, "{name}");
+        let want = json!({"above": 20.0, "below": -20.0, "left": 0});
+        assert_eq!(v["extended_polars"], want, "{name}");
+        for (key, wrong) in [
+            ("above", json!("20")),
+            ("below", json!(true)),
+            ("left", json!(-1)),
+            ("other", json!(1)),
+        ] {
+            let mut m = v.clone();
+            m["extended_polars"][key] = wrong.clone();
+            assert!(check_against(&m, &s).is_some(), "{name} {key} {wrong}");
+            if key != "other" {
+                m["extended_polars"].as_object_mut().unwrap().remove(key);
+                assert!(check_against(&m, &s).is_some(), "{name} without {key}");
+            }
+        }
+        for off in ["", "extend_polars = false\n"] {
+            let text = on.replace("extend_polars = true\n", off);
+            std::fs::write(dir.join("s.toml"), text).unwrap();
+            let v = volar(&dir, args);
+            assert_eq!(check_against(&v, &s), None, "{name}");
+            assert!(v.get("extended_polars").is_none(), "{name} {off}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// T3324: so does their `left_out`, for a base run case without its `X_cg`
 /// line; none with that line's file, and none in a sweep of `X_cg`.
 #[test]

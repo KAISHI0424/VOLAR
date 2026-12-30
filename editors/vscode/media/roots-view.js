@@ -2,7 +2,7 @@
 // colours, for the size of the panel, with the places of its roots for the
 // mouse. Free of the DOM, for the unit tests.
 
-import { TICK_LETTER, axesSvg, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
+import { NARROW, TICK_LETTER, axesSvg, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
 import { cutLine } from "./plot-zoom.js";
 import {
   LEVELS,
@@ -20,6 +20,11 @@ import { ticksOf } from "./trefftz.js";
 
 const TPI = 6.2831853071795864769;
 const MARGIN = { left: 60, right: 64, top: 12, bottom: 44 };
+/**
+ * T3672: the margin at the right of a narrow picture, which has no axis in
+ * cycles there: its room makes the roots' plot larger.
+ */
+const NARROW_RIGHT = 18;
 /** T3290: the height of the plot under the roots. */
 const LOWER_HEIGHT = 180;
 
@@ -85,11 +90,12 @@ export function levelLines(curves) {
 }
 
 /**
- * T3290: the plot of `lower` (lowerCurves) in `box`, in `colour`: its markup
- * and `dots`, where its points are: `{x, y, dot, low: true}`. Each line has its
+ * T3290: the plot of `lower` (lowerCurves) in `box`, `beside` pixels from the
+ * picture's right edge, in `colour`: its markup and `dots`, where its points
+ * are: `{x, y, dot, low: true}`. Each line has its
  * mode's name beside one of its points, the last one if there is room.
  */
-function lowerSvg(lower, box, colour, xName, levelOf, isFilter) {
+function lowerSvg(lower, { beside, ...box }, colour, xName, levelOf, isFilter) {
   const { x, y } = lower;
   const across = (v) => box.left + ((v - x.min) / (x.max - x.min)) * (box.right - box.left);
   const up = (v) => box.bottom - ((v - y.min) / (y.max - y.min)) * (box.bottom - box.top);
@@ -107,7 +113,9 @@ function lowerSvg(lower, box, colour, xName, levelOf, isFilter) {
       ys: ticksOf(y).map((v) => ({ at: up(v), label: tickLabel(v, y.step) })),
       // T3444: a narrow panel leaves the loop's filter and servo to the words above it.
       xName:
-        xName.length * TICK_LETTER <= box.right - box.left + 2 * MARGIN.left ? xName : xName.replace(/ \(.*\)$/, ""),
+        xName.length * TICK_LETTER <= box.right - box.left + 2 * Math.min(MARGIN.left, beside)
+          ? xName
+          : xName.replace(/ \(.*\)$/, ""),
       yName: lower.name,
     }),
     `<path class="axis zero" d="M ${box.left} ${up(0).toFixed(2)} H ${box.right}"/>`,
@@ -141,7 +149,7 @@ function lowerSvg(lower, box, colour, xName, levelOf, isFilter) {
  * `{x, y, dot}`, its index from 0. T3290: `lower`, a key of LOWER, is drawn
  * against the swept value in a plot under it, its points in `dots` with
  * `low` true. T3294: a ring where a mode of the curves turns unstable or
- * stable, in both.
+ * stable, in both. T3672: a narrow picture leaves out the axis in cycles.
  */
 export function rootsSvg(
   cases,
@@ -151,7 +159,9 @@ export function rootsSvg(
 ) {
   const { x, y } = axes;
   const [w, h] = [x.max - x.min, y.max - y.min];
-  const wide = Math.max(40, size.width - MARGIN.left - MARGIN.right);
+  const narrow = size.width < NARROW;
+  const beside = narrow ? NARROW_RIGHT : MARGIN.right;
+  const wide = Math.max(40, size.width - MARGIN.left - beside);
   const high = Math.max(40, size.height - MARGIN.top - MARGIN.bottom);
   const scale = Math.min(wide / w, high / h);
   const box = {
@@ -246,7 +256,7 @@ export function rootsSvg(
       ? null
       : lowerSvg(
           lowerCurves(curves, lower),
-          { ...box, right: MARGIN.left + wide, top: high1 + 16, bottom: high1 + 16 + LOWER_HEIGHT },
+          { ...box, beside, right: MARGIN.left + wide, top: high1 + 16, bottom: high1 + 16 + LOWER_HEIGHT },
           curveColour,
           curves.name,
           (dot) => curves.dots[dot].level,
@@ -259,10 +269,10 @@ export function rootsSvg(
     ...axesSvg(box, {
       xs: ticksOf(x).map((v) => ({ at: at(v, 0)[0], label: tickLabel(v, x.step) })),
       ys: ticksOf(y).map((v) => ({ at: at(0, v)[1], label: tickLabel(v, y.step) })),
-      right: ticksOf(hz).map((v) => ({ at: at(0, TPI * v)[1], label: tickLabel(v, hz.step) })),
+      right: narrow ? [] : ticksOf(hz).map((v) => ({ at: at(0, TPI * v)[1], label: tickLabel(v, hz.step) })),
       xName: "sigma (1/s)",
       yName: "omega (rad/s)",
-      rightName: cycles.length * TICK_LETTER <= high1 ? cycles : "cycles/s",
+      rightName: narrow ? "" : cycles.length * TICK_LETTER <= high1 ? cycles : "cycles/s",
     }),
     `<path class="axis zero" d="${zeros.join(" ")}"/>`,
     ...crosses,
@@ -293,6 +303,9 @@ export function parameterText(v) {
 
 const short = (v) => String(Number(v.toPrecision(5)) + 0);
 
+/** T3672: omega with its cycles, which a narrow plot has no axis for. */
+const omegaText = (im) => `${short(im)} rad/s${im > 1e-4 ? ` (${short(im / TPI)} cycles/s)` : ""}`;
+
 /**
  * T3372: the hover line of a short period or Dutch roll of two real roots, as
  * one motion of the frequency `w` and damping ratio `zeta`; none without them,
@@ -315,7 +328,7 @@ export function rootLines(n, r, apart = "") {
   ];
   return [
     `Case ${n}${apart === "" ? "" : ` (${apart})`}, ${name}`,
-    `sigma ${short(r.re)} 1/s, omega ${short(r.im)} rad/s`,
+    `sigma ${short(r.re)} 1/s, omega ${omegaText(r.im)}`,
     ...numbers
       .filter(([, v]) => typeof v === "number")
       .map(([label, v, unit]) => `${label} ${short(v)}${unit === "" ? "" : ` ${unit}`}`),
@@ -329,7 +342,7 @@ export function curveLines(curves, p) {
   const pair = pairOf(curves.dots ?? [], p);
   return [
     `Case ${curves.case}, ${curves.name} ${short(p.value)}${typeof p.name === "string" ? `: ${modeName(p)}` : ""}`,
-    `sigma ${short(p.re)} 1/s, omega ${short(p.im)} rad/s`,
+    `sigma ${short(p.re)} 1/s, omega ${omegaText(p.im)}`,
     ...(p.im > 1e-4
       ? [`natural frequency ${short(frequency)} rad/s`, `damping ratio ${short(-p.re / frequency)}`]
       : oneMotion(pair?.frequency, pair?.damping)),

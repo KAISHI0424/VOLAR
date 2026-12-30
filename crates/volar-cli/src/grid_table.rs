@@ -48,6 +48,10 @@ pub struct States {
     pub designs: Vec<usize>,
 }
 
+/// What `volar grid --vary` takes beside a model's controls and design
+/// variables.
+pub const STATE_VARIABLES: [&str; 7] = ["alpha", "beta", "wx", "wy", "wz", "mach", "xref"];
+
 /// Every combination of `axes`' values (`--vary`: a variable's name and its
 /// values, angles in degrees, the first changing slowest), the rest as the
 /// run case's state `point`, solved with the design changes `deldes`. A name
@@ -107,8 +111,7 @@ pub fn vary_states(
             // T2931: the variable or control the name is a letter or two off.
             let hint = match &e {
                 GridError::UnknownControl(wrong) | GridError::UnknownDesign(wrong) => {
-                    let own = ["alpha", "beta", "wx", "wy", "wz", "mach", "xref"];
-                    let known = [&own[..], &control_names, &design_names].concat();
+                    let known = [&STATE_VARIABLES[..], &control_names, &design_names].concat();
                     volar_io::sweep::name_hint(wrong, &known)
                 }
             };

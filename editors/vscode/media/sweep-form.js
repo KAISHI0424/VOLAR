@@ -675,7 +675,7 @@ export const FIELD_HINTS = {
     "0.95 for a supercritical one; empty: none",
   // T3674
   extend_polars:
-    "yes to carry the polars that end past stall on to 90 degrees for the columns stall_margin and stalled_strips, " +
+    "yes to carry the polars that end past stall on to 90 degrees for the columns stall_margin, stalled_strips and made_up_strips, " +
     "as volar trim --extend-polars; their rows out there are made up (default no: NaN where a polar ends too early)",
 };
 
@@ -779,7 +779,9 @@ export function fieldsOf(answer) {
     // T3674: only the stall columns read them; without one the parser's word on the key asks to turn it off.
     if (polars.extend_polars || s.columns.some((c) => STALL_COLUMNS.includes(c.name))) {
       add("sweep.extend_polars", "Carry polars on past stall", "bool", polars.extend_polars ? "true" : "", 0, {
-        hint: FIELD_HINTS.extend_polars,
+        ...note("extend_polars", null),
+        // T3682: past which angles they are made up.
+        ...(typeof answer.extended_polars?.message === "string" ? { info: answer.extended_polars.message } : {}),
       });
     }
   }
@@ -1017,7 +1019,7 @@ function valuesWith(p, key, text) {
 }
 
 /** T3674: volar_io::sweep::STALL_COLUMNS. */
-const STALL_COLUMNS = ["stall_margin", "stalled_strips"];
+const STALL_COLUMNS = ["stall_margin", "stalled_strips", "made_up_strips"];
 
 /**
  * T2994: the sweep's section polars as `{file, karman_tsien, wave_drag, extend_polars}`, the
@@ -1383,7 +1385,7 @@ export function strongestOutputs(answer) {
   // T3280: of AVL's derivatives only these have sensitivities.
   const sloped = ["CLa", "CYb", "Clp", "Cmq", "Cnr", "Cma"];
   const without = (c) =>
-    isModeColumn(c) || OF_PART.test(c) || /^(past_mcr|neutral_point|static_margin|\w+_mesh_error|stall_margin|stalled_strips)$/.test(c) ||
+    isModeColumn(c) || OF_PART.test(c) || /^(past_mcr|neutral_point|static_margin|\w+_mesh_error|stall_margin|stalled_strips|made_up_strips)$/.test(c) ||
     (/^C[LYDlmn][abpqr]$/.test(c) && !sloped.includes(c));
   const own = (answer?.sweep?.columns ?? []).map((c) => c.name).filter((c) => !without(c));
   return own.length > 0

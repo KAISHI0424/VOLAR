@@ -2,7 +2,7 @@
 // state's gain, on a log scale, over its phase, both over the frequency on a
 // log scale. Free of the DOM, for the unit tests.
 
-import { axesSvg, escape, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
+import { NARROW, axesSvg, escape, leftMargin, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
 import { cutCurve, heightsIn, ticksInside } from "./plot-zoom.js";
 import { ticksOf } from "./trefftz.js";
 
@@ -24,6 +24,8 @@ export const BODE_STATES = [
 
 /** The margins about each plot, in pixels: numbers and a name left and right, numbers and the name under the lower one. */
 const MARGIN = { left: 70, right: 66, top: 12, between: 34, bottom: 44 };
+/** T3684: the margin at the right of a narrow picture, which has no axis in dB there (the hover text tells them). */
+const NARROW_RIGHT = 16;
 /** A gain further than this many decades under the largest one is left out: next to the others it is nothing. */
 const DECADES = 8;
 
@@ -214,7 +216,15 @@ export function bodeSvg(data, picked, size, zoom = null) {
     }
   });
   const axes = zoom === null ? whole : zoomedAxes(whole, lines, zoom);
-  const [left, right] = [MARGIN.left, Math.max(MARGIN.left + 40, size.width - MARGIN.right)];
+  const narrow = size.width < NARROW;
+  const gains = logTicks(axes.gain);
+  const phases = (axes.phase.ticks ?? ticksOf(axes.phase)).map((v) => ({ v, label: tickLabel(v, axes.phase.step) }));
+  const left = leftMargin(
+    MARGIN.left,
+    size.width,
+    [...gains, ...phases].map((t) => t.label),
+  );
+  const right = Math.max(left + 40, size.width - (narrow ? NARROW_RIGHT : MARGIN.right));
   const each = Math.max(40, (size.height - MARGIN.top - MARGIN.between - MARGIN.bottom) / 2);
   const upper = { left, right, top: MARGIN.top, bottom: MARGIN.top + each };
   const lower = { left, right, top: upper.bottom + MARGIN.between, bottom: upper.bottom + MARGIN.between + each };
@@ -268,22 +278,19 @@ export function bodeSvg(data, picked, size, zoom = null) {
     );
   });
   const xs = logTicks(axes.x).map((t) => ({ at: across(t.exponent), label: t.label }));
-  const ys = logTicks(axes.gain).map((t) => ({ ...t, at: up(upper, axes.gain, t.exponent) }));
+  const ys = gains.map((t) => ({ ...t, at: up(upper, axes.gain, t.exponent) }));
   const markup = [
     ...axesSvg(upper, {
       xs: xs.map((t) => ({ ...t, label: "" })),
       ys,
-      right: ys.map((t) => ({ at: t.at, label: String(Number((20 * t.exponent).toFixed(1))) })),
+      right: narrow ? [] : ys.map((t) => ({ at: t.at, label: String(Number((20 * t.exponent).toFixed(1))) })),
       xName: "",
       yName: "gain",
-      rightName: "gain (dB)",
+      rightName: narrow ? "" : "gain (dB)",
     }),
     ...axesSvg(lower, {
       xs,
-      ys: (axes.phase.ticks ?? ticksOf(axes.phase)).map((v) => ({
-        at: up(lower, axes.phase, v),
-        label: tickLabel(v, axes.phase.step),
-      })),
+      ys: phases.map(({ v, label }) => ({ at: up(lower, axes.phase, v), label })),
       xName: "frequency (rad/s)",
       yName: "phase (degrees)",
     }),

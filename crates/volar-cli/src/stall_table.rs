@@ -16,8 +16,9 @@ use volar_aero::camber::{camber_moment, control_moment};
 use volar_aero::compress::{StripCritical, strip_critical_rows};
 use volar_aero::decamber::{
     DecamberError, DecamberOptions, Decambered, HeldMoment, STALL_DROP, StallOnset, StallSweep,
-    StateVariable, StripCamber, StripSection, other_deflections, stall_margins, stall_margins_down,
-    stall_onset, stall_onset_down, stall_sweep, stall_sweep_held, state_derivative,
+    StateVariable, StripCamber, StripSection, flapped_derivative, other_deflections, stall_margins,
+    stall_margins_down, stall_onset, stall_onset_down, stall_sweep, stall_sweep_held,
+    state_derivative,
 };
 use volar_aero::polar::{SpanPolars, strip_weights};
 use volar_aero::side_flaps::SideFlap;
@@ -27,8 +28,8 @@ use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 
 use crate::decambered::{
-    airplane_drag, airplane_lift, airplane_pitch, flap_table, strip_drag, strip_induced_drag,
-    strip_moment, strips,
+    airplane_drag, airplane_lift, airplane_pitch, flap_table, polars_of_strips, strip_drag,
+    strip_induced_drag, strip_moment, strips,
 };
 use crate::modes_json::number;
 use crate::strip_polars::strip_runs;
@@ -207,13 +208,10 @@ pub struct RollDerivatives {
 /// The rolling moment's derivatives over a sweep.
 #[derive(Debug, Clone)]
 pub struct RollTable {
-    /// The controls (from 0) with a column. One with a flap table has none:
-    /// its strips' polars change with it, which the derivative leaves out.
+    /// The controls (from 0), each with a column.
     pub controls: Vec<usize>,
     /// Their names.
     pub names: Vec<String>,
-    /// The controls left out, by name.
-    pub without: Vec<String>,
     /// Each state's; `None` for a state that did not solve, or at a peak
     /// where the strips' equations have no slope.
     pub states: Vec<Option<RollDerivatives>>,
@@ -297,10 +295,42 @@ pub struct StallTable {
 /// The strips' rolling moment, now the library's (T3381).
 pub use volar_aero::autorotation::stability_roll;
 
+/// The strips' sections a little below and a little above a control's value,
+/// and the degrees between the two ([`flapped_derivative`]).
+pub type SectionsAround = (Vec<Option<StripSection>>, Vec<Option<StripSection>>, f64);
+
+/// How far [`sections_around`] goes to each side, degrees: the polars are
+/// straight lines there, so it carries round-off alone.
+const BESIDE_FLAP: f64 = 1e-6;
+
+/// The sections beside those of the state `point`, `own`, with control
+/// `control` (from 0) moved: to one side only at an end of its flap table.
+#[must_use]
+pub fn sections_around(
+    model: (&AvlFile, &Mesh),
+    polars: (&SpanPolars, &[SideFlap]),
+    reynolds: &[f64],
+    point: &OperatingPoint,
+    own: &[Option<StripSection>],
+    control: usize,
+) -> SectionsAround {
+    let at = |step: f64| {
+        let mut delcon = point.delcon.clone();
+        delcon[control] += step;
+        let there = polars_of_strips(model, polars, reynolds, (point.mach, &delcon));
+        // Outside the table: the state's own.
+        there.map_or_else(|_| (own.to_vec(), 0.0), |s| (s.sections, step.abs()))
+    };
+    let ((below, down), (above, up)) = (at(-BESIDE_FLAP), at(BESIDE_FLAP));
+    (below, above, down + up)
+}
+
 /// The rolling moment's derivatives at the decambered state `solution` of
 /// `point`, with a value for each control (from 0) of `controls`; `None`
-/// where the strips' equations have no slope.
+/// where the strips' equations have no slope. `around` gives the sections of
+/// a control whose deflection changes the strips' polars (T3019).
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn roll_derivatives(
     prep: &Prepared,
     (file, mesh): (&AvlFile, &Mesh),
@@ -309,20 +339,27 @@ pub fn roll_derivatives(
     sections: &[Option<StripSection>],
     solution: &Decambered,
     controls: &[usize],
+    around: &dyn Fn(usize) -> Option<SectionsAround>,
 ) -> Option<RollDerivatives> {
-    let along = |variable| {
-        let d = state_derivative(prep, mesh, camber, point, sections, solution, variable).ok()?;
+    let along = |k: usize| {
+        let d = match around(k) {
+            Some((below, above, apart)) => {
+                let around = (&below[..], &above[..], apart);
+                flapped_derivative(prep, mesh, camber, point, sections, solution, k, around)
+            }
+            None => {
+                let control = StateVariable::Control(k);
+                state_derivative(prep, mesh, camber, point, sections, solution, control)
+            }
+        };
         let r = point.xyz_ref;
-        Some(stability_roll((file, mesh), &d.cl, point.alpha, r))
+        Some(stability_roll((file, mesh), &d.ok()?.cl, point.alpha, r))
     };
     let model = (file, mesh);
     let clp = roll_damping(prep, model, camber, point, sections, solution).ok()?;
     Some(RollDerivatives {
         clp,
-        controls: controls
-            .iter()
-            .map(|&k| along(StateVariable::Control(k)))
-            .collect::<Option<_>>()?,
+        controls: controls.iter().map(|&k| along(k)).collect::<Option<_>>()?,
     })
 }
 
@@ -536,21 +573,22 @@ pub fn stall_table(
         .collect();
     let roll = wanted.damping.then(|| {
         let names = file.control_names();
-        let flapped = |k: &usize| polars.1.iter().any(|f| f.control == *k);
-        let (without, controls): (Vec<usize>, Vec<usize>) =
-            (0..mesh.n_controls).partition(|k| flapped(k));
-        let named = |ks: &[usize]| ks.iter().map(|&k| names[k].to_string()).collect();
+        let controls: Vec<usize> = (0..mesh.n_controls).collect();
+        let around = |k: usize, at: &OperatingPoint, own: &Sections| {
+            let flapped = polars.1.iter().any(|f| f.control == k);
+            flapped.then(|| sections_around((file, mesh), polars, reynolds, at, own, k))
+        };
         let states = sweep.points.iter().zip(&states).enumerate();
         let states = states.map(|(k, (p, at))| {
             let solution = p.solution.as_ref().ok()?;
             let model = (file, mesh);
             let own = sections_at(k);
-            roll_derivatives(prep, model, &camber, at, own, solution, &controls)
+            let around = |k| around(k, at, own);
+            roll_derivatives(prep, model, &camber, at, own, solution, &controls, &around)
         });
         RollTable {
             states: states.collect(),
-            names: named(&controls),
-            without: named(&without),
+            names: names.iter().map(ToString::to_string).collect(),
             controls,
         }
     });
@@ -1006,24 +1044,6 @@ impl StallTable {
             format!(
                 "section polars read past their tables' edges (Reynolds or Mach number on {}){why}",
                 strip_runs(&strips)
-            )
-        })
-    }
-
-    /// The controls without a column in [`Self::roll`], and why, or `None`.
-    #[must_use]
-    pub fn roll_note(&self) -> Option<String> {
-        let without = &self.roll.as_ref()?.without;
-        (!without.is_empty()).then(|| {
-            format!(
-                "no {} column: the side file has flap tables for {}, and the strips' polars \
-                 change with the deflection",
-                without
-                    .iter()
-                    .map(|n| control_column(n))
-                    .collect::<Vec<_>>()
-                    .join(" or "),
-                without.join(" and ")
             )
         })
     }

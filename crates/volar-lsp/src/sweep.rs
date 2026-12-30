@@ -5,6 +5,7 @@
 
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 use serde_json::{Value, json};
+use volar_io::polar_extend::{Extended, NONE_PAST_STALL};
 use volar_io::sweep::{
     LEVEL_COLUMNS, STALL_COLUMNS, Sampling, SweepFile, Values, level_needs_hq, parse_sweep,
     stall_needs_polars, wrong_parameter,
@@ -161,6 +162,7 @@ pub fn sweep_fixes(
     }
     out.extend(held_fixes(&s, text, path, uri, &published, &in_range));
     out.extend(idle_fast_fix(&s, text, path, uri, &published, &in_range));
+    out.extend(idle_extend_fix(&s, path, uri, &published, &in_range));
     out
 }
 
@@ -176,6 +178,38 @@ fn idle_fast_fix(
 ) -> Option<lsp_types::CodeAction> {
     let note = idle_fast(s, path)?;
     let row = key_row(text, "fast").filter(|&r| in_range(r))?;
+    without_row("`fast = true`", row, uri, published, |m| m == note)
+}
+
+/// T3693: where `extend_polars = true` carries nothing on, or no column reads it,
+/// and its line is in range, the fix that takes the line out.
+fn idle_extend_fix(
+    s: &SweepFile,
+    path: Option<&std::path::Path>,
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Option<lsp_types::CodeAction> {
+    let line = s.polars.as_ref().filter(|p| p.extend)?.extend_line;
+    let row = line.checked_sub(1).filter(|&r| in_range(r))?;
+    let refused = extended_polars(s, path).and_then(Result::err);
+    if refused.is_none() && s.idle_extend().is_none() {
+        return None;
+    }
+    without_row("`extend_polars = true`", row, uri, published, |m| {
+        m == volar_io::sweep::EXTEND_NEEDS_STALL || refused.as_deref() == Some(m)
+    })
+}
+
+/// The preferred fix that takes the line `row` (from 0), which holds `what`, out;
+/// it answers the published diagnostics whose message is one of `its`.
+fn without_row(
+    what: &str,
+    row: usize,
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    its: impl Fn(&str) -> bool,
+) -> Option<lsp_types::CodeAction> {
     let at = u32::try_from(row).ok()?;
     let edit = lsp_types::TextEdit {
         range: lsp_types::Range::new(
@@ -186,11 +220,11 @@ fn idle_fast_fix(
     };
     let marks: Vec<Diagnostic> = published
         .iter()
-        .filter(|d| d.message == note)
+        .filter(|d| its(&d.message))
         .cloned()
         .collect();
     Some(lsp_types::CodeAction {
-        title: "Remove `fast = true`".to_string(),
+        title: format!("Remove {what}"),
         kind: Some(lsp_types::CodeActionKind::QUICKFIX),
         is_preferred: Some(true),
         edit: Some(lsp_types::WorkspaceEdit {
@@ -845,7 +879,7 @@ pub fn key_detail(table: &str, key: &str) -> &'static str {
             "add Lock's wave drag with this technology factor: 0.87, or 0.95 for supercritical sections (with polars)"
         }
         ("[sweep]", "extend_polars") => {
-            "true or false: polars that end past stall go on to 90 deg for stall_margin and stalled_strips (volar trim --extend-polars)"
+            "true or false: polars that end past stall go on to 90 deg for stall_margin, stalled_strips and made_up_strips (volar trim --extend-polars)"
         }
         (_, "values") => "an explicit list of values",
         (_, "start") => "the first value of a range",
@@ -1434,6 +1468,8 @@ fn file_name_fixes(
                 Some(p) => (Some(&p.file), p.line, "polars"),
                 None => continue,
             },
+            // T3682: another file is no cure for polars that end too early.
+            "extend_polars" => continue,
             _ => (s.run.as_ref(), s.run_line, "run"),
         };
         let Some(name) = name else { continue };
@@ -2768,6 +2804,28 @@ fn beside(path: &std::path::Path, name: &str) -> std::path::PathBuf {
     path.parent().unwrap_or(std::path::Path::new("")).join(name)
 }
 
+/// T3682: which angles of the section polars are made up by `extend_polars`
+/// in the sweep file at `path`, as `volar sweep --dry-run --json` has it;
+/// `None` without the key, or when the model or a polar does not read. The
+/// error is `volar sweep`'s, for polars of which none can be carried on.
+fn extended_polars(
+    s: &SweepFile,
+    path: Option<&std::path::Path>,
+) -> Option<Result<Extended, String>> {
+    let p = s.polars.as_ref().filter(|p| p.extend)?;
+    let (model, side) = (beside(path?, &s.model), beside(path?, &p.file));
+    let folder = |p: &std::path::Path| p.parent().unwrap_or(std::path::Path::new("")).to_path_buf();
+    let avl = std::fs::read(&model).ok()?;
+    let avl = volar_geom::input::load_avl_bytes(&avl, &folder(&model)).ok()?;
+    let text = std::fs::read_to_string(&side).ok()?;
+    let found = Extended::of_side_file(&text, &avl, &folder(&side)).ok()?;
+    Some(if found.above.is_none() && found.below.is_none() {
+        Err(format!("`extend_polars`: {NONE_PAST_STALL}"))
+    } else {
+        Ok(found)
+    })
+}
+
 /// T3329: [`volar_geom::input::sweep_left_out`] of the sweep file at `path`
 /// and the run file it reads.
 fn left_out(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usize, String)> {
@@ -3730,7 +3788,7 @@ fn columns_of(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
 }
 
 /// How many of [`column_names`] come before the mode columns.
-const OTHER_COLUMNS: usize = 51;
+const OTHER_COLUMNS: usize = 52;
 
 /// The `[output]` column names `volar sweep` knows (T1753): its outputs and
 /// derivatives (`volar_aero::sweep::OUTPUTS`, `DERIVATIVES`), the moments as
@@ -3740,7 +3798,7 @@ const OTHER_COLUMNS: usize = 51;
 /// checks they are the CLI's. The columns about one surface of the model
 /// (`volar_io::sweep::part_columns`, T3259, T3277, T3300) are not among them.
 pub fn column_names() -> Vec<String> {
-    const OUTPUTS: [&str; 25] = [
+    const OUTPUTS: [&str; 26] = [
         "CL",
         "CD",
         "CY",
@@ -3766,6 +3824,7 @@ pub fn column_names() -> Vec<String> {
         volar_io::sweep::MESH_ERRORS[1],
         STALL_COLUMNS[0],
         STALL_COLUMNS[1],
+        STALL_COLUMNS[2],
     ];
     const MODES: [&str; 6] = [
         "short_period",
@@ -3886,6 +3945,10 @@ pub fn column_meaning(column: &str) -> String {
         }
         "stalled_strips" => {
             "how many strips are past their section's largest lift (needs `polars` in [sweep])"
+        }
+        // T3694.
+        "made_up_strips" => {
+            "how many strips see an angle past their own polar's ends, where `extend_polars` made it up (needs `polars` in [sweep])"
         }
         // T3312.
         "neutral_point" => "the x of the neutral point (AVL's Xnp), Lunit",
@@ -4613,12 +4676,15 @@ fn companion_notes(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize,
 /// T1739, T1740: the model, mass, run and (T2992) polars keys of `s` (the sweep file at
 /// `path`) as `(key, line, error)`: the message `volar sweep` gives when
 /// the file the key names (beside the sweep file) does not read, else
-/// `None`; `None` for every key without a path or without the key.
+/// `None`; `None` for every key without a path or without the key. T3682: last
+/// `extend_polars`, only where the polars have nothing to carry on.
 fn file_errors(
     s: &SweepFile,
     path: Option<&std::path::Path>,
 ) -> Vec<(&'static str, usize, Option<String>)> {
     let dir = path.map(|p| p.parent().unwrap_or(std::path::Path::new("")));
+    let extend = extended_polars(s, path).and_then(Result::err);
+    let extend_line = s.polars.as_ref().map_or(0, |p| p.extend_line);
     [
         ("model", Some(&s.model), s.model_line),
         ("mass", s.mass.as_ref(), s.mass_line),
@@ -4640,6 +4706,7 @@ fn file_errors(
         });
         (what, line, message)
     })
+    .chain(extend.map(|e| ("extend_polars", extend_line, Some(e))))
     .collect()
 }
 
@@ -4680,7 +4747,10 @@ pub fn sweep_form(text: &str) -> Value {
 /// name can't stand in the list, else `null`; `left_out` (T3329) is `{line,
 /// message}` when the base run case has no line for a value that the model
 /// gives and the sweep doesn't set, else `null`; `exact_points` (T3397) says
-/// that `fast` is for the sensitivities alone, else `null`.
+/// that `fast` is for the sensitivities alone, else `null`; `extended_polars`
+/// (T3682) is `{above, below, left, message}`: past which angles the section
+/// polars are made up with `extend_polars`, else `null` (then `files` has the
+/// key `extend_polars` when no polar can be carried on).
 pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_at(text, path) {
         Ok(s) => {
@@ -4737,6 +4807,9 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                 "left_out": left_out(&s, path)
                     .map(|(line, message)| json!({"line": line, "message": message})),
                 "exact_points": exact_points(&s, path),
+                "extended_polars": extended_polars(&s, path).and_then(Result::ok).map(|e| {
+                    json!({"above": e.above, "below": e.below, "left": e.left, "message": e.note()})
+                }),
             })
         }
         Err(e) => json!({

@@ -526,7 +526,7 @@
           ]
         },
         "Cl_d": {
-          "description": "Only with --damping (T3010): each control's rolling moment coefficient per degree by its name, a control with a flap table left out; null without a solution",
+          "description": "Only with --damping (T3010): each control's rolling moment coefficient per degree by its name; null without a solution",
           "type": "object",
           "additionalProperties": {
             "oneOf": [

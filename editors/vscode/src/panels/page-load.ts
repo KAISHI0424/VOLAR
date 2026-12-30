@@ -50,6 +50,7 @@ export function loadPage(
       return;
     }
     tries += 1;
+    // T3687, a second late: the panel is blank a second longer; its script failed on a busy computer, so a wait helps.
     timer = setTimeout(() => {
       panel.webview.html = html();
     }, WAIT * tries);

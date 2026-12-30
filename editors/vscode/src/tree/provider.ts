@@ -189,6 +189,7 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     if (this.timer !== undefined) {
       clearTimeout(this.timer);
     }
+    // T3687, a second late: the tree shows the last text a second longer.
     this.timer = setTimeout(() => {
       this.timer = undefined;
       void this.refresh();

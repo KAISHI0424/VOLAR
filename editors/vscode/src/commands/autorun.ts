@@ -148,6 +148,7 @@ export interface Timers {
 }
 
 const REAL_TIMERS: Timers = {
+  // T3687, a second late: the results after a save come a second later; more saves meanwhile still make one run.
   set: (fn, ms) => setTimeout(fn, ms),
   clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 };

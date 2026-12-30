@@ -116,8 +116,15 @@ hour in all with four processors:
 | `snapshots` | 2:00 | a snapshot that its test takes for equal, with one more empty line | `snapshots` alone |
 
 The parts without a planted error run the plain tests, or build what they need.
-`musl` and `cli` run in turn beside `unit` and `vscode`, then the parts with
-other line ends one after the other, as each writes the working tree anew.
+`musl` and `cli` run in turn beside `unit`, `vscode` and Python's tests, then the
+parts with other line ends one after the other, as each writes the working tree
+anew.
+
+These times are from before T3666. Since then `cli` runs a test program per
+processor at a time (`tools/run_tests_apart.py --cargo`), each on one thread:
+most of its 288 programs have one long test, so with cargo, one program after
+the other, the processors waited. The same 1778 tests take 9 minutes, not 20.
+Python's tests, which followed `cli`, now run beside it.
 
 ## Jobs that ended on the network
 

@@ -566,7 +566,10 @@ for d in points["dropped_trims"]:
 Both have `left_out` (`line` and `message`) when the base run case has no line
 for a value that the `.avl` file gives, such as `X_cg`: AVL takes 0 there. Both
 have `idle_fast`, a sentence, when the sweep file's `fast = true` changes
-nothing, because every point is trimmed and there are no sensitivities.
+nothing, because every point is trimmed and there are no sensitivities. And both
+have `extended_polars` (`above`, `below` and `left`) when the file has
+`extend_polars = true`: the angles in degrees past which its section polars are
+made up, and how many polars stay as they are.
 
 `outputs`' moments are in geometry axes, as `volar grid` writes them (AVL's
 listings and `volar solve --json` print Cl and Cn with the opposite sign,

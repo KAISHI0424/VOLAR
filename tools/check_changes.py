@@ -8,7 +8,9 @@ with glibc, first those that leave the files alone, in two rows side by side:
 
     musl         the changed Rust tests with musl's math library, which rounds
                  as Windows' and macOS' do
-    cli          every test of the programs' crates, volar-cli and volar-lsp
+    cli          every test of the programs' crates, volar-cli and volar-lsp,
+                 a test program per processor at a time
+                 (tools/run_tests_apart.py)
     python       the Python package's tests
     unit         the extension's tests without VS Code
     vscode       its tests in a real VS Code, on two processors, as slow as
@@ -180,14 +182,14 @@ def main(args):
         last.append(("crlf", [*crlf, *arguments(own + readers)], roots))
     of_python = builds_on(changed, "python/", (*FOR_TESTS, "volar-lsp"))
     of_editor = builds_on(changed, "editors/", FOR_TESTS)
-    built = True
+    built, python = True, []
     if of_python or of_editor:
         programs = ["cargo", "build", "--release", "--package=volar-cli", "--package=volar-lsp"]
         built = run("build", programs, logs, {})
     target = os.path.join(ROOT, os.environ.get("CARGO_TARGET_DIR") or "target", "release")
     if builds_on(changed, "crates/volar-cli/src/", FOR_TESTS):
-        crates = ["--package=volar-cli", "--package=volar-lsp"]
-        rows[0].append(("cli", ["cargo", "test", "--release", "--no-fail-fast", *crates], {}))
+        apart = [sys.executable, os.path.join(HERE, "run_tests_apart.py"), "--cargo", "--release"]
+        rows[0].append(("cli", [*apart, "--package=volar-cli", "--package=volar-lsp"], {}))
     if of_python:
         tests = python_tests()
         volar = {"VOLAR_BIN": os.path.join(target, "volar")}
@@ -195,8 +197,8 @@ def main(args):
             why = tests if built else "the programs don't build"
             last += [("python", why, {}), ("python-crlf", why, {})]
         else:
-            # The module once, for both.
-            rows[0] += [("python-build", tests[0], {}), ("python", tests[1], volar)]
+            # The module once, for both, after the extension's.
+            python = [("python-build", tests[0], {}), ("python", tests[1], volar)]
             last.append(("python-crlf", [*crlf, "--run", *tests[1]], {**roots, **volar}))
     if of_editor:
         npm = shutil.which("npm")
@@ -214,6 +216,7 @@ def main(args):
             ours = [(name, why, {}) for name, _, _ in ours]
         rows[1] += ours[:2]
         last += ours[2:]
+    rows[1] += python
     snapshots = [sys.executable, os.path.join(HERE, "update_snapshots.py"), "--check"]
     last.append(("snapshots", snapshots, roots))
     failed = [] if built else ["build"]

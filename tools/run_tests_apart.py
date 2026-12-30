@@ -3,6 +3,10 @@
 
     cargo test --workspace --no-run --message-format=json > tests.json
     tools/run_tests_apart.py tests.json [PROGRAMS]
+    tools/run_tests_apart.py --cargo CARGO-TEST-ARGS...
+
+The second form (T3666) builds them itself, and after them runs the
+documentation's tests, as `cargo test --no-fail-fast CARGO-TEST-ARGS` does.
 
 For the coverage job (T3023). A program built with coverage counts every
 branch in counters that its threads share without a lock, so in the solver's
@@ -26,6 +30,8 @@ import tomllib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.cargo/config.toml")
+USAGE = """usage: run_tests_apart.py MESSAGES.json [PROGRAMS]
+       run_tests_apart.py --cargo CARGO-TEST-ARGS..."""
 ALONE = {"RAYON_NUM_THREADS": "1", "RUST_TEST_THREADS": "1"}
 
 
@@ -77,10 +83,21 @@ def run(program, folder, env):
 
 
 def main(args):
-    if len(args) not in (1, 2) or (args[1:] and not args[1].isdecimal()) or args[1:] == ["0"]:
-        sys.exit("usage: run_tests_apart.py MESSAGES.json [PROGRAMS]")
-    with open(args[0], encoding="utf-8") as file:
-        tests = programs(file.read())
+    cargo = ["cargo", "test", *args[1:]] if args[:1] == ["--cargo"] else None
+    if cargo:
+        # Its own arguments alone: none goes to the programs.
+        if not args[1:] or "--" in args:
+            sys.exit(USAGE)
+        done = subprocess.run([*cargo, "--no-run", "--message-format=json-render-diagnostics"], stdout=subprocess.PIPE)
+        if done.returncode:
+            sys.exit(done.returncode)
+        messages, args = done.stdout.decode(), args[:1]
+    elif len(args) not in (1, 2) or (args[1:] and not args[1].isdecimal()) or args[1:] == ["0"]:
+        sys.exit(USAGE)
+    else:
+        with open(args[0], encoding="utf-8") as file:
+            messages = file.read()
+    tests = programs(messages)
     if not tests:
         sys.exit("no test program: are these the messages of `cargo test --no-run`?")
     env = variables()
@@ -95,7 +112,9 @@ def main(args):
             print(f"== {waiting[done]}: {seconds:.1f} s\n{output}", end="", flush=True)
             if code:
                 failed.append(f"{waiting[done]} (exit code {code})")
-    print(f"{len(tests)} test programs, {len(failed)} failed")
+    print(f"{len(tests)} test programs, {len(failed)} failed", flush=True)
+    if cargo and subprocess.run([*cargo, "--doc"]).returncode:
+        failed.append("the documentation's tests")
     if failed:
         sys.exit("\n".join(sorted(failed)))
 

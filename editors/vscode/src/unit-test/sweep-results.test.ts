@@ -25,6 +25,7 @@ interface Line {
   label: string;
   points: number[][];
   joined: boolean;
+  corners?: ([number, number] | null)[];
 }
 interface Marks {
   value: number | null;
@@ -49,6 +50,7 @@ interface Results {
   decimal(x: number): string;
   differencesCsv(table: { header: string[]; rows: Row[] }): string;
   plotColumns(table: Table, columns: Columns): { across: number[]; up: number[] };
+  stallCorners(points: number[][]): ([number, number] | null)[];
   plotLines(table: Table, columns: Columns, x: number, y: number): Line[];
   ticks(from: number, to: number): number[];
   reachMarks(reply: unknown, lines: Line[], x: string, y: string): Marks | null;
@@ -723,4 +725,118 @@ test("T3542: the differences as the program's CSV", async () => {
   assert.strictEqual(r.differencesCsv({ header: table.header, rows: table.rows }), want);
   assert.strictEqual(differencesFileName("out.csv", "copy.CSV"), "out-minus-copy.csv");
   assert.strictEqual(differencesFileName("out", "a.b.csv"), "out-minus-a.b.csv");
+});
+
+// T3683: flap-stall.csv is docs/cli-recipes.md's flap table; `at` as
+// `volar sweep --summary flap-stall.csv --first stall_margin=VALUE --per flap
+// --between --json` tells it.
+test("T3683: the stall margin's line drops at the stall, where Find's rings are", async () => {
+  const r = await results();
+  const table = r.readResults(text("flap-stall"));
+  const columns = { parameters: 2, inputs: 2 };
+  const margin = table.header.indexOf("stall_margin");
+  const lines = r.plotLines(table, columns, 1, margin);
+  assert.deepStrictEqual(
+    lines.map((l) => (l.corners ?? []).flatMap((c, k) => (c === null ? [] : [[k, c[0].toFixed(2), c[1]]]))),
+    [[[16, "16.61", 0]], [[15, "15.85", 0]], [[14, "14.23", 0]]],
+  );
+  /** The pixels between the point `at` and the path `d`. */
+  const away = (d: string, [x, y]: number[]) => {
+    const points = d
+      .split(/[ML]/)
+      .slice(1)
+      .map((p) => p.trim().split(" ").map(Number));
+    const each = points.slice(1).map(([bx, by], k) => {
+      const [ax, ay] = points[k];
+      const length = (bx - ax) ** 2 + (by - ay) ** 2;
+      const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / length));
+      return Math.hypot(ax + t * (bx - ax) - x, ay + t * (by - ay) - y);
+    });
+    return Math.min(...each);
+  };
+  const paths = (svg: string) => [...svg.matchAll(/<path d="([^"]*)"/g)].map((m) => m[1]);
+  const straight = paths(
+    r.plotSvg(
+      lines.map((l) => ({ ...l, corners: undefined })),
+      "alpha",
+      "stall_margin",
+    ),
+  );
+  for (const [value, found] of [
+    [
+      0,
+      [
+        [18, 16.612189504552735, 17],
+        [36, 15.849142576177275, 35],
+        [54, 14.234906698046341, 53],
+      ],
+    ],
+    [
+      2.5,
+      [
+        [15, 13.61829237526259, 14],
+        [33, 12.701815811369865, 32],
+        [51, 11.094007981816514, 50],
+      ],
+    ],
+    [
+      -0.5,
+      [
+        [18, 16.79148581607053, 17],
+        [36, 15.9297239283397, 35],
+        [54, 14.3458479139008, 53],
+      ],
+    ],
+  ] as [number, number[][]][]) {
+    const rows = found.map(([row, at, before]) => ({ row, between: { parameter: "alpha", at, before } }));
+    const first = { column: "stall_margin", value, per: "flap", rows, unreached: [] };
+    const marks = r.reachMarks({ csv: "flap-stall.csv", first, error: null }, lines, "alpha", "stall_margin");
+    const svg = r.plotSvg(lines, "alpha", "stall_margin", undefined, marks);
+    const rings = [...svg.matchAll(/class="reached" cx="([^"]*)" cy="([^"]*)"/g)].map((m) => [
+      Number(m[1]),
+      Number(m[2]),
+    ]);
+    assert.strictEqual(rings.length, 3);
+    rings.forEach((ring, k) => {
+      assert.ok(away(paths(svg)[k], ring) < 0.1, `${value}, line ${k}`);
+      // Straight across the drop the ring at 0 is off the line.
+      assert.ok(value !== 0 || away(straight[k], ring) > 2, `${away(straight[k], ring)}`);
+    });
+  }
+  // The rows' own dots stay, and the saved picture has the same lines.
+  const svg = r.plotSvg(lines, "alpha", "stall_margin");
+  assert.strictEqual((svg.match(/<circle /g) ?? []).length, 57);
+  assert.deepStrictEqual(paths(r.plotFile(lines, "alpha", "stall_margin", "h")), paths(svg));
+  // Every other output goes straight from row to row, and so does a difference.
+  for (const name of ["CL", "stalled_strips"]) {
+    const plain = r.plotLines(table, columns, 1, table.header.indexOf(name));
+    assert.ok(
+      plain.every((l) => !("corners" in l) && l.points.length === 19),
+      name,
+    );
+    for (const d of paths(r.plotSvg(plain, "alpha", name))) {
+      assert.strictEqual((d.match(/L/g) ?? []).length, 18);
+    }
+  }
+  const minus = r.comparedTable(table, 2, "a.csv", { csv: "b.csv", text: text("flap-stall"), error: null }) as Table;
+  assert.ok(r.plotLines(minus, columns, 1, margin).every((l) => !("corners" in l)));
+});
+
+test("T3683: the corners of a stall margin's line", async () => {
+  const r = await results();
+  const of = (...ys: number[]) => r.stallCorners(ys.map((y, k) => [k, y, k + 1]));
+  const none = (n: number) => Array(n).fill(null);
+  assert.deepStrictEqual(of(4, 3, 2, 1, -7, -8), [null, null, null, [4, 0], null, null]);
+  // The angle down through the stall, as a sweep from the stalled side has it.
+  assert.deepStrictEqual(of(-8, -7, 1, 3), [null, [1.5, 0], null, null]);
+  // The line reaches 0 past the stalled row: it drops at that row.
+  assert.deepStrictEqual(of(1, 2, 1.5, -3), [null, null, [3, 1], null]);
+  assert.deepStrictEqual(of(2, 1, 0, -3), [null, null, [2, 0], null]);
+  // One row before the stall, a margin that rose, no stall, always stalled, a stall at both ends.
+  assert.deepStrictEqual(of(1, -3, -4), none(3));
+  assert.deepStrictEqual(of(1, 2, -2), none(3));
+  assert.deepStrictEqual(of(3, 2, 1), none(3));
+  assert.deepStrictEqual(of(-3, -2, -1), none(3));
+  assert.deepStrictEqual(of(-5, 1, 2, 1, -5), [[0, 0], null, null, [4, 0], null]);
+  assert.deepStrictEqual(of(), []);
 });

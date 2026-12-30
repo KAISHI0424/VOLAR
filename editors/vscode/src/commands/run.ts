@@ -159,6 +159,7 @@ export class CaseRunner implements vscode.Disposable {
         }
         throw e;
       });
+      // T3687, a second late: the Cancel button of a long run comes a second later, and not at all if the run has ended.
       const offer = setTimeout(() => this.offerCancel(title, stop, asked), this.patience);
       return asked.finally(() => clearTimeout(offer));
     });

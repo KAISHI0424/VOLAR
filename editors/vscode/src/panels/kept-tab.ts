@@ -40,6 +40,7 @@ async function take(tab: vscode.Tab, back: () => boolean, wait: number): Promise
       await vscode.window.tabGroups.close(tab, true);
       return back();
     }
+    // T3687, a second late: the panel's results come a second later; `wait` is by the clock, not by turns.
     await new Promise((r) => setTimeout(r, 25));
   }
   return true;

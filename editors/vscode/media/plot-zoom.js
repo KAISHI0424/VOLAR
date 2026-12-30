@@ -2,6 +2,8 @@
 // cursor: a box dragged over the plot sets the axes' limits, a double-click
 // sets them back to auto. The arithmetic is free of the DOM, for the unit tests.
 
+import { pageTurn } from "./frame-pacer.js";
+
 /** A box narrower or lower than this many pixels is a click that slipped. */
 const LEAST = 6;
 
@@ -175,10 +177,10 @@ export class Zoom {
       if (!dragged) {
         return;
       }
-      // The click that follows a drag picks nothing.
+      // The click that follows a drag picks nothing; the next one does (T3686: no timer, which may come a second late).
       const swallow = (e) => e.stopImmediatePropagation();
       window.addEventListener("click", swallow, { capture: true, once: true });
-      setTimeout(() => window.removeEventListener("click", swallow, true));
+      void pageTurn().then(() => window.removeEventListener("click", swallow, true));
       if (limits !== null && !off) {
         apply(limits);
       }

@@ -470,7 +470,8 @@ The short curves in the middle are the tail's.
 `auto` or a minimum and a maximum (and a step) such as `-4 6 2`, and **Save
 plot** saves the plot with its numbers, as an SVG file or, by the file type, as
 a PNG picture (the root locus plot too). In a narrow panel the plot comes first,
-half of the panel high, and its limits, buttons and numbers follow it.
+half of the panel high, and its limits, buttons and numbers follow it; the Bode
+plot then has its decibels in the hover alone.
 
 **Zoom:** drag a box over the Trefftz plane or root locus plot to zoom in on it
 (AVL's `Z oom`): the box sets the limits boxes, on round numbers. Escape gives
@@ -491,7 +492,7 @@ at when the limits change, and hides while they are off the plot.
 
 **Root locus plot:** **VOLAR: Show Root Locus** (also in the Run cases menu)
 draws AVL's root map: every run case's eigenvalues in the case's colour, with
-the frequency in cycles at the right and the cases' parameters above it. A
+the frequency in cycles at the right (not in a narrow panel, where the hover has it) and the cases' parameters above it. A
 hover shows a mode's numbers and a click finds the mode in the results. Where
 roots crowd, only the case numbers with room are drawn; a zoom shows the rest.
 **Overlay file...** lays an eigenvalue file (AVL's `W`, `volar locus --eig`) over the plot, and
@@ -804,7 +805,8 @@ parameters that change and the outputs to write.
   file's tooltip): AVL takes 0 there. The note's quick fix writes those lines
   into the run file, for you to save.
 - A `fast = true` that changes nothing, because every point is solved exactly,
-  gets a note and a quick fix that removes it.
+  gets a note and a quick fix that removes it, and so does an `extend_polars = true`
+  that carries nothing on or that no column reads.
 - A `mass` or `run` name that is not the model's own file, while that one exists
   beside it, gets a note saying which one `volar sweep` reads.
 
@@ -929,7 +931,8 @@ Its buttons:
   has a **Show rows** button for the rows still failing.
 - **Find**, under the summary, tells where an output reaches a value you type,
   as `volar sweep --first --between`: "CL reaches 0.5 at alpha = 4.2, between
-  rows 3 and 4", on a straight line between the two rows. With more than one
+  rows 3 and 4", on a straight line between the two rows (for `stall_margin` through the last
+  two rows before the stall, where it drops, as the plot draws it). With more than one
   parameter, pick the one to answer **for each** value of. **Open row** opens
   the CSV at the row found. The plot of **Show results** marks the places when it
   shows that output against that parameter: a dashed line at the value and a
@@ -976,6 +979,7 @@ The line under each field while it has no note (T1981):
 | Section polars | the side file that names each section's polar, relative to the sweep file's folder: every point is trimmed with their drag and moments, as volar trim --polars; empty: the model's own profile drag |
 | Mach 0 polars | yes when the polars were measured at Mach 0: they are read with the Karman-Tsien rule, as --karman-tsien (default no) |
 | Wave drag factor | add Lock's wave drag with this technology factor, as --wave-drag: 0.87 for a conventional section, 0.95 for a supercritical one; empty: none |
+| Carry polars on past stall | yes to carry the polars that end past stall on to 90 degrees for the columns stall_margin, stalled_strips and made_up_strips, as volar trim --extend-polars; their rows out there are made up (default no: NaN where a polar ends too early) |
 | Run case | the base run case of the run file, from 1 (default 1) |
 | Sampling | factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points |
 | Samples | points of the Latin hypercube, at least 1 |

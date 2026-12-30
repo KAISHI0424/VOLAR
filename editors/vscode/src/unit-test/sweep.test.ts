@@ -768,7 +768,7 @@ test("T1753: the names fields complete the name after the last comma", async () 
   const f = await form();
   const full = answer("full");
   const columns = f.namesFor(full, "output.columns");
-  assert.strictEqual(columns.length, 91); // the two stall columns (T3667), 16 outputs, 4 moments as AVL prints them (T2595), past_mcr (T2680), 2 mesh errors (T2828), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905), the Dutch roll's three (T2733, T2741), three more levels (T2750), the joined roll and spiral's six (T3162), 24 more derivatives (T3280), the neutral point and static margin (T3312)
+  assert.strictEqual(columns.length, 92); // the three stall columns (T3667, T3694), 16 outputs, 4 moments as AVL prints them (T2595), past_mcr (T2680), 2 mesh errors (T2828), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905), the Dutch roll's three (T2733, T2741), three more levels (T2750), the joined roll and spiral's six (T3162), 24 more derivatives (T3280), the neutral point and static margin (T3312)
   assert.deepStrictEqual(columns.slice(0, 3), ["CL", "CD", "CY"]);
   assert.deepStrictEqual(f.listCompletions("CL, C", columns), [
     "CL, CD",
@@ -2264,9 +2264,9 @@ test("T2597: the mode columns' options go with a mode column", async () => {
   assert.deepStrictEqual(fields(["CL"], null), []);
   assert.deepStrictEqual(fields(["CL"], undefined), [], "an older server");
   // Every column the server knows: the 40 mode columns, its last, and no other.
-  assert.strictEqual(full.columns.length, 91);
+  assert.strictEqual(full.columns.length, 92);
   for (const [k, name] of full.columns.entries()) {
-    assert.deepStrictEqual(fields(["CL", name], null), k < 51 ? [] : none, name);
+    assert.deepStrictEqual(fields(["CL", name], null), k < 52 ? [] : none, name);
   }
   // The lag shows only with the rate terms, whose own default is x.
   const rates = { approximate: null, rate_terms: true, lag: null };
@@ -2429,11 +2429,22 @@ test("T2994: the section polars' file with its options, written together", async
   const on = { file: "w.polars", karman_tsien: false, wave_drag: null, extend_polars: true };
   const field = (value: string) => ["sweep.extend_polars", "bool", value];
   assert.deepStrictEqual(fields(at(both, ["CL"])), with_wave);
-  for (const column of ["stall_margin", "stalled_strips"]) {
+  for (const column of ["stall_margin", "stalled_strips", "made_up_strips"]) {
     assert.deepStrictEqual(fields(at(both, ["CL", column])), [...with_wave, field("")]);
     assert.deepStrictEqual(fields(at(null, [column])), [none]);
   }
   assert.deepStrictEqual(fields(at(on))[3], field("true"));
+  // T3682: past which angles they are made up, as the server has it, or why none is.
+  const under = (more: object) => {
+    const told = f.fieldsOf({ ...at(on), ...more }).fields.find((x) => x.id === "sweep.extend_polars");
+    return [told?.info, told?.note];
+  };
+  const message = "above 20 deg and below -20 deg the polars are made up";
+  assert.deepStrictEqual(under({ extended_polars: { above: 20, below: -20, left: 0, message } }), [message, undefined]);
+  assert.deepStrictEqual(under({ files: { extend_polars: "no polar ends" } }), [undefined, "no polar ends"]);
+  for (const nothing of [{}, { extended_polars: null }, { extended_polars: {} }]) {
+    assert.deepStrictEqual(under(nothing), [undefined, undefined]);
+  }
   assert.deepStrictEqual(f.changeOf(at(both), "sweep.extend_polars", "true"), set("w.polars", true, 0.95, true));
   assert.deepStrictEqual(f.changeOf(at(on), "sweep.extend_polars", "false"), set("w.polars", null, null));
   assert.deepStrictEqual(f.changeOf(at(on), "sweep.wave_drag", "0.87"), set("w.polars", null, 0.87, true));
@@ -2658,6 +2669,7 @@ test("T2643: the sensitivities sorted by an output, and the parameter each becom
     "CDind_mesh_error",
     "stall_margin",
     "stalled_strips",
+    "made_up_strips",
     "downwash(Outer Wing)",
     "Cma(Stab)",
     "Cnb",

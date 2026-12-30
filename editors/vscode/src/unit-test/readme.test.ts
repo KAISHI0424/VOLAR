@@ -201,6 +201,8 @@ test("T1981: README's field hints table equals the form's hints", async () => {
   answer.sweep.mode_system.lag = null;
   // T2994: and with section polars, whose options have rows too.
   answer.sweep.polars = { file: "w.polars", karman_tsien: false, wave_drag: null };
+  // T3682: "Carry polars on past stall" stands with a stall column alone.
+  answer.sweep.columns.push({ ...answer.sweep.columns[0], name: "stall_margin" });
   const seen = new Map<string, string>();
   for (const g of f.fieldsOf(answer).fields as { id: string; label: string; caption?: string; hint?: string }[]) {
     if (g.hint === undefined) {
