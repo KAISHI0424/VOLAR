@@ -1070,6 +1070,10 @@ largest p'b/2V whose state was solved, 0.5 at most; and `message`, why the
 search ended before that, else null. A state without a solution has its
 reason in `message` and null for the others but `alpha` and `CL_lattice`; the
 exit code is then 1, with the object still written. Beside `points`,
+`--damping` also gives `roll_reversals` (T3708): `Clp`, from which angle on a
+roll drives itself (`Clp` above 0), null at none, and `Cl_d`, the controls that
+roll the other way than below stall. Each is an object of `alpha`, the least such
+angle, and `except`, at how many larger ones it does not hold.
 `--autorotation` also gives `autorotation_from` (T3417), the least angle from
 which on a dropped wing settles at a steady roll at every angle given, to one
 side or the other; null when the largest angle has no such roll. For a wing

@@ -2183,7 +2183,14 @@ Some of the rows, per degree of aileron:
 Up to 10 degrees the two have opposite signs: the airplane rolls one way while the
 nose lags to the other, the adverse yaw that a little rudder takes away. From 11
 degrees on, a degree before the largest `CL` at 12 degrees, the roll has changed its sign and
-the yaw has not. Aileron against a dropping wing then pushes that wing further down
+the yaw has not. The command names both angles:
+
+```text
+volar stall: a roll drives itself (Clp above 0) from alpha 12.0000 deg on, but for one larger angle given
+volar stall: aileron rolls the other way than below stall from alpha 11.0000 deg on, but for one larger angle given
+```
+
+Aileron against a dropping wing then pushes that wing further down
 and turns the nose towards it. Above that angle hold the ailerons still
 and stop the drop with the rudder, whose column `Cn_d(rudder)` hardly changes:
 0.00088 per degree at 0 degrees and 0.00082 at 20.

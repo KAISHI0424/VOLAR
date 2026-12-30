@@ -184,6 +184,35 @@
         }
       ]
     },
+    "roll_reversals": {
+      "description": "Only with --damping (T3708): from which angles on a roll drives itself and each control rolls the other way than below stall, going up from the unstalled angle nearest to 0",
+      "type": "object",
+      "properties": {
+        "Clp": {
+          "description": "Where the points' Clp is above 0; null when it is at none of the angles",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/roll_reversal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Cl_d": {
+          "description": "By the control's name, where the points' Cl_d has the other sign than at that unstalled angle; without the controls that never turn round and those with less than a tenth of the strongest one's roll there",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/roll_reversal"
+          }
+        }
+      },
+      "required": [
+        "Clp",
+        "Cl_d"
+      ],
+      "additionalProperties": false
+    },
     "control": {
       "description": "Only with several deflections of one control (--control NAME=LIST, T3049): its name; points, CLmax and onset are then in each of the deflections",
       "type": "string",
@@ -265,6 +294,25 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "roll_reversal": {
+      "type": "object",
+      "properties": {
+        "alpha": {
+          "description": "The least such angle given",
+          "$ref": "#/$defs/number"
+        },
+        "except": {
+          "description": "At how many larger angles given it does not hold",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "alpha",
+        "except"
+      ],
+      "additionalProperties": false
+    },
     "steady_roll": {
       "type": "object",
       "properties": {

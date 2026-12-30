@@ -1274,6 +1274,84 @@ fn the_yaw_rates_moments_are_the_differences() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3708: the least angle past which `Clp` is above 0 and the ailerons roll the
+/// other way than below stall, and at how many larger angles they do not, from
+/// the printed columns: the lines on stderr and the JSON. A rudder, whose weak
+/// roll changes its sign without stall, has no line, nor has a sweep below
+/// stall; the order of the angles changes nothing.
+#[test]
+fn the_angles_where_the_rolls_turn_round() {
+    let dir = scratch("reversals");
+    let reversals = |alphas: &str| {
+        let args = ["test.avl", alphas, "--control=elevator=0", "--damping"];
+        let (_, csv, err) = run(&dir, &args);
+        let (_, text, _) = run(&dir, &[&args[..], &["--json"]].concat());
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let said: Vec<String> = err
+            .lines()
+            .filter(|l| l.contains("drives itself") || l.contains("rolls the other way"))
+            .map(|l| l.strip_prefix("volar stall: ").unwrap().to_string())
+            .collect();
+        (csv, said, v["roll_reversals"].clone())
+    };
+    let (csv, said, json) = reversals("--alpha=0:20:21");
+    let column = |name: &str| -> Vec<f64> {
+        let head: Vec<&str> = csv.lines().next().unwrap().split(',').collect();
+        let at = head.iter().position(|h| *h == name).unwrap();
+        let rows = csv.lines().skip(1);
+        rows.map(|l| l.split(',').nth(at).unwrap().parse().unwrap())
+            .collect()
+    };
+    let turned = |name: &str, below: f64| -> Value {
+        let other: Vec<bool> = column(name).iter().map(|x| x * below < 0.0).collect();
+        let from = other.iter().position(|o| *o).unwrap();
+        let except = other[from..].iter().filter(|o| !**o).count();
+        json!({"alpha": from as f64, "except": except})
+    };
+    let (damping, aileron) = (turned("Clp", -1.0), turned("Cl_d(aileron)", 1.0));
+    assert_eq!(damping, json!({"alpha": 12.0, "except": 1}));
+    assert_eq!(aileron, json!({"alpha": 11.0, "except": 1}));
+    let want = json!({"Clp": damping, "Cl_d": {"aileron": aileron}});
+    assert_eq!(json, want);
+    // The rudder's does change its sign, below stall.
+    let rudder = column("Cl_d(rudder)");
+    assert!(rudder[0] < 0.0 && rudder[8] > 0.0);
+    let lines = [
+        "a roll drives itself (Clp above 0) from alpha 12.0000 deg on, but for one larger angle \
+         given",
+        "aileron rolls the other way than below stall from alpha 11.0000 deg on, but for one \
+         larger angle given",
+    ];
+    assert_eq!(said, lines);
+
+    // Every larger angle agrees; one state from below is enough.
+    let (_, said, json) = reversals("--alpha=0:14:15");
+    assert_eq!(json["Clp"], json!({"alpha": 12.0, "except": 0}));
+    assert!(
+        said.len() == 2 && said.iter().all(|l| l.ends_with(" deg on")),
+        "{said:?}"
+    );
+    // The same angles on the way back down.
+    let (_, back, turned) = reversals("--alpha=0:14:15,13:0:14");
+    assert_eq!(turned["Cl_d"]["aileron"]["alpha"], json!(11.0));
+    assert_eq!(back.len(), 2);
+    // Below stall, and from a stalled angle on alone: nothing to say.
+    for alphas in ["--alpha=0:10:11", "--alpha=14:16:3"] {
+        let (_, said, json) = reversals(alphas);
+        assert_eq!(
+            (said, json),
+            (vec![], json!({"Clp": null, "Cl_d": {}})),
+            "{alphas}"
+        );
+    }
+    let (_, text, err) = run(&dir, &["test.avl", "--alpha=0:14:15", "--json"]);
+    assert!(
+        !text.contains("roll_reversals") && !err.contains("Clp"),
+        "{err}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T3706: without stall and with polars of the lattice's own lift and no drag
 /// `Clr` and `Cnr` are `volar derivs`', whose near field has the downwash at
 /// another angle: 0.2% and 1.8% at 0 deg, 1.9% and 3.9% at 12 deg.

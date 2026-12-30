@@ -227,6 +227,22 @@ pub struct RollDerivatives {
     pub yaw_rate: [f64; 2],
 }
 
+/// Where a rolling moment's derivative has the other sign than below stall
+/// ([`StallTable::roll_reversals`], T3708).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RollReversal {
+    /// The control's name; `None` for the roll damping.
+    pub control: Option<String>,
+    /// The state (from 0) of the least angle where it does.
+    pub from: usize,
+    /// At how many larger angles it does not.
+    pub except: usize,
+}
+
+/// A control whose roll below stall is weaker than this part of the
+/// strongest one's is no roll control: a rudder's changes sign without stall.
+const ROLL_CONTROL: f64 = 0.1;
+
 /// The rolling and the yawing moment's derivatives over a sweep.
 #[derive(Debug, Clone)]
 pub struct RollTable {
@@ -1177,6 +1193,74 @@ impl StallTable {
             .map(|(k, _)| k)
     }
 
+    /// Where past stall a roll drives itself (`Clp` above 0), and then where
+    /// each control rolls the other way than below stall (T3708): the least
+    /// such angle above the unstalled state nearest to 0, whose signs count as
+    /// those below stall. A control with less than a tenth of the strongest
+    /// one's roll there is left out. Empty without `--damping`, without a state
+    /// where no strip is stalled, and where nothing is reversed.
+    #[must_use]
+    pub fn roll_reversals(&self) -> Vec<RollReversal> {
+        let Some(roll) = &self.roll else {
+            return Vec::new();
+        };
+        let alpha = |k: usize| self.sweep.points[k].alpha;
+        let calm = |k: &usize| {
+            let down = self.stalled_down(*k);
+            roll.states[*k].is_some()
+                && [self.stalled(*k), down].iter().flatten().all(Vec::is_empty)
+        };
+        let nearest = (0..roll.states.len()).filter(calm);
+        let Some(calm) = nearest.min_by(|a, b| alpha(*a).abs().total_cmp(&alpha(*b).abs())) else {
+            return Vec::new();
+        };
+        let past: Vec<(usize, &RollDerivatives)> = (roll.states.iter().enumerate())
+            .filter(|(k, _)| alpha(*k) > alpha(calm))
+            .filter_map(|(k, d)| Some((k, d.as_ref()?)))
+            .collect();
+        let find = |control: Option<String>, reversed: &dyn Fn(&RollDerivatives) -> bool| {
+            let there = past.iter().filter(|(_, d)| reversed(d)).map(|(k, _)| *k);
+            let from = there.min_by(|a, b| alpha(*a).total_cmp(&alpha(*b)))?;
+            let except = past
+                .iter()
+                .filter(|(k, d)| alpha(*k) > alpha(from) && !reversed(d));
+            let except = except.count();
+            Some(RollReversal {
+                control,
+                from,
+                except,
+            })
+        };
+        let below = roll.states[calm].as_ref().expect("a state with a slope");
+        let most = below.controls.iter().fold(0.0_f64, |m, c| m.max(c.abs()));
+        let rolls = |i: &usize| below.controls[*i].abs() > ROLL_CONTROL * most;
+        let controls = (0..below.controls.len()).filter(rolls).filter_map(|i| {
+            let other = |d: &RollDerivatives| d.controls[i] * below.controls[i] < 0.0;
+            find(Some(roll.names[i].clone()), &other)
+        });
+        let damping = find(None, &|d| d.clp > 0.0);
+        damping.into_iter().chain(controls).collect()
+    }
+
+    /// [`Self::roll_reversals`] in words, a line each for stderr.
+    #[must_use]
+    pub fn reversal_lines(&self) -> Vec<String> {
+        let line = |r: RollReversal| {
+            let what = match &r.control {
+                None => "a roll drives itself (Clp above 0)".to_string(),
+                Some(name) => format!("{name} rolls the other way than below stall"),
+            };
+            let from = self.sweep.points[r.from].alpha.to_degrees();
+            let but = match r.except {
+                0 => String::new(),
+                1 => ", but for one larger angle given".to_string(),
+                n => format!(", but for {n} larger angles given"),
+            };
+            format!("{what} from alpha {from:.4} deg on{but}")
+        };
+        self.roll_reversals().into_iter().map(line).collect()
+    }
+
     /// The fastest steady roll of [`Self::spins`] and its angle,
     /// [`Self::rolls_from`] and [`Self::rolls_down_from`], a line for stderr, `None` when not asked for or
     /// no state solved.
@@ -1653,7 +1737,8 @@ impl StallTable {
         ))
     }
 
-    /// The table's parts of the JSON: `points`, `CLmax` and `onset`, and with
+    /// The table's parts of the JSON: `points`, `CLmax` and `onset`, with the
+    /// roll damping `roll_reversals` ([`Self::roll_reversals`]), and with
     /// the steady rolls `autorotation_from` ([`Self::rolls_from`]); angles in
     /// degrees, `alphas` as swept.
     #[must_use]
@@ -1792,6 +1877,18 @@ impl StallTable {
             if let Some(r) = self.trimmed.as_ref().and_then(|t| t.refined) {
                 v["stops"]["refined"] = r.json();
             }
+        }
+        if self.roll.is_some() {
+            let mut controls = serde_json::Map::new();
+            v["roll_reversals"] = json!({"Clp": null});
+            for r in self.roll_reversals() {
+                let at = json!({"alpha": number(alphas[r.from]), "except": r.except});
+                match r.control {
+                    None => v["roll_reversals"]["Clp"] = at,
+                    Some(name) => _ = controls.insert(name, at),
+                }
+            }
+            v["roll_reversals"]["Cl_d"] = controls.into();
         }
         if self.spins.is_some() {
             v["autorotation_from"] = json!(self.rolls_from().map(|k| number(alphas[k])));

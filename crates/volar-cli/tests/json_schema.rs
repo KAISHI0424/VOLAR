@@ -2855,6 +2855,24 @@ fn stall_output() {
         bad["points"][0][key] = wrong;
         assert!(check_against(&bad, &s).is_some(), "{key}");
     }
+    // T3708: and where the rolls turn round.
+    let none = json!({"Clp": null, "Cl_d": {}});
+    assert_eq!(rolling.get("roll_reversals"), Some(&none));
+    let one = json!({"alpha": 11.0, "except": 1});
+    for (value, valid) in [
+        (json!({"Clp": one, "Cl_d": {"aileron": one}}), true),
+        (json!({"Clp": one}), false),
+        (json!({"Clp": null, "Cl_d": {"aileron": null}}), false),
+        (json!({"Clp": {"alpha": 11.0}, "Cl_d": {}}), false),
+        (
+            json!({"Clp": {"alpha": 11.0, "except": -1}, "Cl_d": {}}),
+            false,
+        ),
+    ] {
+        let mut other = rolling.clone();
+        other["roll_reversals"] = value;
+        assert_eq!(check_against(&other, &s).is_none(), valid, "{other}");
+    }
     // T3382: the steady rolls of --autorotation.
     let out = Command::cargo_bin("volar")
         .unwrap()

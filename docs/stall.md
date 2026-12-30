@@ -194,6 +194,7 @@ Where the control reaches a stop, the angle is found to 0.01 degrees: `test.avl`
 | 20 | 0.550 | -0.00526 | -0.119 | 0.00065 | 0.252 | -0.093 |
 
 - Where `Clp` is positive a roll drives itself (autorotation), and with a negative aileron column the ailerons work the wrong way: the strip that goes down stalls further and loses lift.
+- The command says from which angle on a roll drives itself and each control rolls the other way than below stall, going up from the unstalled angle nearest to 0, and at how many larger angles it does not (T3708; `roll_reversals` with `--json`). A control with less than a tenth of the strongest one's roll there, as a rudder has, is left out.
 - They hold for small changes about the state, on the branch it is on.
 - Without stall, with polars of the lattice's own lift, `Clp` and `Cl_d` are `volar derivs`' within 0.3% at 0 deg. At higher angles that command's fall behind, 1 to 2% at 6 deg and 3 to 4% at 12 deg on `test.avl`: AVL's wake follows the x axis, so in its forces the downwash takes a part of the lift that grows with the angle.
 - `Clp` and `Cl_d` leave out the strips' drag.

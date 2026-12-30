@@ -1410,8 +1410,16 @@ fn dropped_wing(page: &str, dir: &Path, ran: &Ran) {
 }
 
 /// T3707: the ailerons' moments past stall: the page's table, the angle where
-/// the roll changes its sign and the yaw doesn't, and the rudder's column.
+/// the roll changes its sign and the yaw doesn't, the command's two lines
+/// (T3708), and the rudder's column.
 fn ailerons_past_stall(page: &str, dir: &Path) {
+    let line = "volar stall test-polars.avl --polars stall.polars --alpha 0:20:21 \
+                --control elevator=0 --damping -o ailerons-again.csv";
+    let err = String::from_utf8(run(dir, line).stderr).unwrap();
+    let lines = err.lines().filter(|l| l.contains(" deg on, but for one "));
+    let lines: Vec<&str> = lines.collect();
+    assert_eq!(lines.len(), 2);
+    assert!(page.contains(&format!("```text\n{}\n```", lines.join("\n"))));
     let says = |text: String| assert!(page.contains(&text), "{text}");
     let csv = std::fs::read_to_string(dir.join("ailerons.csv")).unwrap();
     let mut lines = csv.lines();
