@@ -551,6 +551,8 @@ suite("commands", () => {
     const windows = process.platform === "win32";
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
+    // T3737: the server starts with its own program also where no test ran before this one.
+    await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar cli "));
     fs.copyFileSync(path.join(folder.uri.fsPath, "bd.avl"), path.join(dir, "bd.avl"));
     const program = path.join(dir, windows ? "volar.cmd" : "volar");
@@ -568,11 +570,15 @@ suite("commands", () => {
     const before = vscode.window.terminals.length;
     const said: string[][] = [];
     const { showInformationMessage: info, showErrorMessage: error } = vscode.window;
+    /** T3737: the button pressed in the next messages, and the pages opened instead of a browser's. */
+    let press: string | undefined;
+    const opened: string[] = [];
+    const { openExternal } = vscode.env;
     const say =
       (kind: string) =>
       (...words: string[]) => {
         said.push([kind, ...words]);
-        return Promise.resolve(undefined);
+        return Promise.resolve(words.slice(1).find((button) => button === press));
       };
     Object.assign(vscode.window, { showInformationMessage: say("info"), showErrorMessage: say("error") });
     try {
@@ -626,13 +632,36 @@ suite("commands", () => {
         assert.deepStrictEqual(await tells(avl, before + 2), [
           ["info", `VOLAR: replaced bd.stl.${thinnest}`, "Show in Folder"],
         ]);
+        // T3737: with a tail and a fin that cross the message names them, and a button
+        // opens the page on what a mesher does with them.
+        fs.copyFileSync(path.join(folder.uri.fsPath, "plane.avl"), path.join(dir, "plane.avl"));
+        const plane = vscode.Uri.file(path.join(dir, "plane.avl"));
+        Object.assign(vscode.env, {
+          openExternal: (page: vscode.Uri) => Promise.resolve(opened.push(page.toString(true)) > 0),
+        });
+        press = "About Overlaps";
+        const [[kind, words, ...buttons], ...others] = await tells(plane, before + 3);
+        assert.deepStrictEqual([kind, others], ["info", []]);
+        assert.ok(words.startsWith("VOLAR: wrote plane.stl."), words);
+        if (thinnest === "") {
+          assert.deepStrictEqual([buttons, opened], [["Show in Folder"], []]);
+        } else {
+          assert.match(words, / Solids that overlap: STAB with FIN\. OpenFOAM/);
+          assert.deepStrictEqual(buttons, ["Show in Folder", "About Overlaps"]);
+          await new Promise((r) => setTimeout(r, 200));
+          assert.deepStrictEqual(opened, [
+            "https://github.com/KAISHI0424/VOLAR/blob/main/docs/stl-export.md#solids-that-cross",
+          ]);
+        }
+        press = undefined;
         fs.writeFileSync(program, "#!/bin/sh\nexit 3\n", { mode: 0o755 });
-        assert.deepStrictEqual(await tells(avl, before + 3), [
+        assert.deepStrictEqual(await tells(avl, before + 4), [
           ["error", "VOLAR: Export STL failed (exit code 3); its terminal says why."],
         ]);
       }
     } finally {
       Object.assign(vscode.window, { showInformationMessage: info, showErrorMessage: error });
+      Object.assign(vscode.env, { openExternal });
       await config.update("cliPath", undefined, vscode.ConfigurationTarget.Global);
       await config.update("stlFlatThickness", undefined, vscode.ConfigurationTarget.Global);
       vscode.window.terminals.slice(before).forEach((t) => t.dispose());
