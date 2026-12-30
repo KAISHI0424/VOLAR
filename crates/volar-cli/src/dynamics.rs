@@ -19,13 +19,15 @@ use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 use volar_io::case::RunFile;
 
+use crate::derivs_json::{Derivs, stability_parts};
 use crate::last_setup::LastSetup;
+use crate::wake_cores::Neutral;
 
 /// MODE's `EXEC` iterations (`NITER = 10` in MODE's `N` command).
 pub const MODE_ITERATIONS: usize = 10;
 
 /// A configuration with its run cases, ready for [`session_systems`].
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Loaded {
     /// The `.avl` file.
     pub file: AvlFile,
@@ -178,6 +180,9 @@ pub struct CaseSystem {
     /// the strips that have a polar, as `volar solve --json`'s `re_range`
     /// and `re_range_at` (empty without polars).
     pub re_range: crate::strip_polars::ReRange,
+    /// The neutral point at the trimmed state, as `volar derivs` lists it
+    /// (T3755).
+    pub neutral: Neutral,
 }
 
 /// What a run case asked for got.
@@ -188,6 +193,43 @@ pub enum Outcome {
     /// None: why, as the lines `volar modes` prints after `volar modes: `
     /// (an ill-posed case, a failed trim, a zero mass, speed or inertia).
     Skipped(Vec<String>),
+}
+
+/// The neutral point of a trimmed case, as `volar derivs` lists it.
+fn neutral(l: &Loaded, trimmed: &volar_aero::Trimmed) -> Neutral {
+    let header = &l.file.header;
+    let (point, totals) = (&trimmed.point, &trimmed.solution.totals);
+    let d = stability_parts(header, Derivs::Stability, point, totals);
+    Neutral::of(&d.summary, point.xyz_ref[0], references(header).cref)
+}
+
+/// What `volar modes` and `locus` say on stderr where the vortex cores of a
+/// surface's wake reach another one and move the neutral point (T3755,
+/// [`crate::wake_cores::note`]): for the first case of `outcomes` with a
+/// system, which `again` solves for the model without cores.
+pub fn cores_note(
+    l: &Loaded,
+    outcomes: &[(usize, Outcome)],
+    again: impl Fn(&Loaded, usize) -> Result<Vec<(usize, Outcome)>, String>,
+) -> Option<String> {
+    let system = |o: &[(usize, Outcome)]| {
+        o.iter().find_map(|(k, o)| match o {
+            Outcome::System(cs) => Some((*k, cs.neutral)),
+            Outcome::Skipped(_) => None,
+        })
+    };
+    let (k, listed) = system(outcomes)?;
+    let cores = l.mesh.wake_cores(l.file.header.core_used());
+    if cores.is_empty() {
+        return None;
+    }
+    let bare = Loaded {
+        file: crate::wake_cores::without_cores(&l.file),
+        ..l.clone()
+    };
+    let (_, bare) = system(&again(&bare, k).ok()?)?;
+    let note = crate::wake_cores::note(&cores, listed, bare)?;
+    Some(format!("run case {k} of {}: {note}", l.run_name))
 }
 
 /// SYSMAT's inputs for a case trimmed to `trimmed` from its parameters
@@ -499,6 +541,7 @@ fn polar_systems_of(
                     k,
                     Outcome::System(Box::new(CaseSystem {
                         case: k,
+                        neutral: neutral(l, &trimmed),
                         alpha: trimmed.point.alpha * deg,
                         beta: trimmed.point.beta * deg,
                         parval,
@@ -849,6 +892,7 @@ fn one_session(
                     k,
                     Outcome::System(Box::new(CaseSystem {
                         case: k,
+                        neutral: neutral(l, &trimmed),
                         alpha: trimmed.point.alpha * deg,
                         beta: trimmed.point.beta * deg,
                         parval,

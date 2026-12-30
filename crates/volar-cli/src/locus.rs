@@ -8,7 +8,10 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use volar_cli::cli::CaseArg;
-use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, X_CG, session_systems_model};
+use volar_cli::dynamics::{
+    LagModel, Loaded, NO_APPARENT_MASS, Outcome, X_CG, cores_note, fresh_systems_model,
+    session_systems_model,
+};
 use volar_cli::locus_rows::{
     GainSweep, Swept, add_levels_json, cg_crossings, cg_level_changes, cg_locus_rows,
     crossings_json, eig_file, level_changes_json, level_changes_text, levels_text, locus_rows,
@@ -152,7 +155,7 @@ pub fn run(
     // T1117: with --polars the case is trimmed with the section polars
     // from a fresh session, as `volar modes --polars` does; the rows are
     // SYSMAT's at that state with each row's speed or mass.
-    let mut row_polars = None;
+    let mut used = None;
     let outcomes = match polars {
         Some(side) => match crate::solve::read_polars_kt(side, &loaded.file, path, karman_tsien)
             .and_then(|p| {
@@ -176,7 +179,7 @@ pub fn run(
                 {
                     return fail(msg);
                 }
-                row_polars = (trim_each || swept.is_none()).then_some(p);
+                used = Some(p);
                 o
             }
             Err(msg) => return fail(msg),
@@ -187,6 +190,12 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
+    // T3755: how far a wake's vortex cores move the neutral point, said below.
+    let again = |bare: &Loaded, k: usize| match &used {
+        Some(p) => volar_cli::dynamics::polar_systems(bare, &[k], (&p.span, p.scales)),
+        None => fresh_systems_model(bare, &[k], false, false, &LagModel::X),
+    };
+    let cores = (!quiet).then(|| cores_note(&loaded, &outcomes, again));
     let (cs, critical) = match outcomes.into_iter().next() {
         Some((_, Outcome::System(cs))) => {
             // T1393: with --karman-tsien, the strips past Korn's critical
@@ -226,6 +235,9 @@ pub fn run(
             loaded.run_name
         );
     }
+    if let Some(note) = cores.flatten() {
+        volar_cli::tell_line!("volar locus: {note}");
+    }
     if let Some(Swept::Gain(s)) = swept
         && !s.is_loop(&cs.system)
     {
@@ -237,7 +249,8 @@ pub fn run(
         ));
     }
     let label = swept.map_or(X_CG, Swept::label);
-    let span = row_polars.as_ref().map(|p| (&p.span, p.scales));
+    let row_polars = used.as_ref().filter(|_| trim_each || swept.is_none());
+    let span = row_polars.map(|p| (&p.span, p.scales));
     let rows = match (swept, span) {
         (None, span) => {
             let system = (approximate, rate_terms, lag);

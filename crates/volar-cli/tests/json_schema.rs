@@ -311,14 +311,21 @@ fn validator() {
 }
 
 fn volar(dir: &Path, args: &[&str]) -> Value {
+    let (v, said) = volar_said(dir, args);
+    assert!(said.is_empty(), "{args:?}: {said}");
+    v
+}
+
+/// The JSON and what stands on stderr.
+fn volar_said(dir: &Path, args: &[&str]) -> (Value, String) {
     let out = Command::cargo_bin("volar")
         .unwrap()
         .current_dir(dir)
         .args(args)
         .output()
         .unwrap();
-    assert!(out.stderr.is_empty(), "{args:?}");
-    serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{args:?}: {e}"))
+    let v = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+    (v, String::from_utf8(out.stderr).unwrap())
 }
 
 fn files(ext: &str) -> Vec<PathBuf> {
@@ -1762,7 +1769,11 @@ fn modes_outputs() {
     let mut values = 0;
     for name in volar_testdata::SYS_CASES {
         let file = format!("{name}.avl");
-        let v = volar(&dir, &["modes", "--json", &file]);
+        let (v, said) = volar_said(&dir, &["modes", "--json", &file]);
+        // T3755: the one sample here whose wake cores move the neutral point.
+        let cores = said.lines().filter(|l| l.contains("the vortex cores of"));
+        assert_eq!(cores.count(), usize::from(name == "supergee"), "{said}");
+        assert_eq!(said.lines().count(), usize::from(name == "supergee"));
         if let Some(e) = check_against(&v, &s) {
             panic!("{name}: {e}");
         }

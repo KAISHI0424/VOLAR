@@ -39,6 +39,33 @@ impl Neutral {
     }
 }
 
+/// The least shift of the neutral point (over `Cref`) that [`note`] tells.
+pub const NOTED: f64 = 0.02;
+
+/// The note of `volar modes` and `locus` (T3755): `cores` move the neutral
+/// point from `bare` to `listed`; `None` for less than [`NOTED`].
+#[must_use]
+pub fn note(cores: &[WakeCore], listed: Neutral, bare: Neutral) -> Option<String> {
+    let (with, without) = (listed.xnp?, bare.xnp?);
+    let shift = (with - without) / listed.cref;
+    if cores.is_empty() || shift.is_nan() || shift.abs() < NOTED {
+        return None;
+    }
+    let pairs = cores.iter().map(|c| {
+        format!(
+            "{} inside the vortex cores of {}'s wake",
+            c.downstream, c.upstream
+        )
+    });
+    Some(format!(
+        "{}: they move the neutral point {:.1} % of Cref {} (Xnp {with:.6}, without them \
+         {without:.6}), and the short period with it; see volar derivs --wake-cores",
+        pairs.collect::<Vec<_>>().join(", "),
+        100.0 * shift.abs(),
+        if shift < 0.0 { "forward" } else { "aft" },
+    ))
+}
+
 /// `file` with no cores about its vortices: a `CORE` line of 0 0 and its own
 /// factor for the bodies' sources, which are no wake.
 #[must_use]
@@ -167,6 +194,33 @@ mod tests {
             );
             assert_eq!(text(3, &[wake()], both), want);
         }
+    }
+
+    #[test]
+    fn the_note_starts_at_two_percent() {
+        // Cref 2: the shift is half the difference.
+        let near = |with: f64| note(&[wake()], at(Some(with)), at(Some(1.0)));
+        assert_eq!(near(1.03), None);
+        assert_eq!(near(0.97), None);
+        assert_eq!(near(f64::NAN), None);
+        let words = "Tail inside the vortex cores of Wing's wake: they move the neutral point";
+        for (with, tells) in [
+            (1.25, "12.5 % of Cref aft (Xnp 1.250000,"),
+            (0.75, "12.5 % of Cref forward (Xnp 0.750000,"),
+        ] {
+            let got = near(with).unwrap();
+            assert!(
+                got.starts_with(&format!("{words} {tells} without them 1.000000)")),
+                "{got}"
+            );
+        }
+        let two = note(&[wake(), wake()], at(Some(1.5)), at(Some(1.0))).unwrap();
+        assert!(two.starts_with(&format!(
+            "Tail inside the vortex cores of Wing's wake, {words}"
+        )));
+        assert_eq!(note(&[], at(Some(1.5)), at(Some(1.0))), None);
+        assert_eq!(note(&[wake()], at(None), at(Some(1.0))), None);
+        assert_eq!(note(&[wake()], at(Some(1.0)), at(None)), None);
     }
 
     #[test]
