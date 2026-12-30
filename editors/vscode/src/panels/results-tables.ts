@@ -841,7 +841,7 @@ function wholeAnglesTable(w: unknown, c: Json, num: (v: unknown, d: number) => s
 export const POLARS_TABLE = "Lift and drag on the section polars";
 
 /**
- * T3736: the airplane's lift, drag and glide of the strips decambered onto
+ * T3736: the airplane's lift, drag, moment and glide of the strips decambered onto
  * their polars (`d`, the answer's `decambered`) beside those of the lattice
  * (`totals`), which knows no stall: the block's last line of `volar solve
  * --decamber`. Both induced drags are the wake's; undefined without polars or
@@ -866,6 +866,8 @@ function onPolarsTable(d: unknown, totals: Json, num: (v: unknown, d: number) =>
       ["CL", num(totals.CL, 5), num(CL, 5)],
       ["CDvis", num(totals.CDvis, 5), num(CDvis, 5)],
       ["CDind (wake)", num(totals.CDff, 5), num(CDind, 5)],
+      // T3746: an older program's answer has no moment.
+      ...(typeof on.Cm === "number" ? [["Cm", num(totals.Cm, 5), num(on.Cm, 5)]] : []),
       ["CL/CD", glide(totals.CL, totals.CDvis, totals.CDff), glide(CL, CDvis, CDind)],
     ],
     caption:

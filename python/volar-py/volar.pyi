@@ -301,6 +301,7 @@ class _Decambered(_DecamberedMadeUp):
     CL: float
     CDvis: float
     CDind: float
+    Cm: float
     stalled: list[int]
     warning: Optional[str]
     strips: list[_DecamberedStrip]

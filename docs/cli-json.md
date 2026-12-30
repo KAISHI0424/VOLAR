@@ -420,7 +420,8 @@ Each case holds:
   `CL`, the airplane's lift coefficient from the strips, and `CDvis`, its
   profile drag coefficient (T2997), as `volar stall` gives them; `CDind`, the
   induced drag coefficient of that lift (T3730), as `volar stall
-  --induced-drag` gives it; `stalled`,
+  --induced-drag` gives it; `Cm`, the pitching moment coefficient of the
+  strips (T3746), as `volar stall` gives it; `stalled`,
   the strips
   (from 1) past their polar's largest lift; `warning`, which branch the
   solution follows past stall, as stderr says it (null before stall); and

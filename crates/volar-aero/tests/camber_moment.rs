@@ -10,12 +10,14 @@
 //!   moment, by hand to 1e-12, and the same with the flap deflected: the
 //!   flap's own moment and the pitch rate's stay.
 //! - A deflected flap's `control_moment` (T3184) is the lattice's own on such
-//!   a wing, linear in the deflection, and near thin airfoil theory's.
+//!   a wing, linear in the deflection, and near thin airfoil theory's; its
+//!   `turned_moment` (T3746) is the lattice's own on the mesh with the flap
+//!   turned by its whole angle.
 //! - The totals' derivatives equal central differences (1e-6) on a swept
 //!   cambered wing with dihedral, in sideslip and rotation.
 
 use proptest::prelude::*;
-use volar_aero::camber::{camber_moment, control_moment};
+use volar_aero::camber::{camber_moment, control_moment, turned_moment};
 use volar_aero::exec::{OperatingPoint, Prepared, Solution};
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
@@ -167,6 +169,31 @@ fn a_long_wings_strips_have_the_flaps_moment() {
         }
         assert_eq!(control_moment(&mesh, j, beta, &[0.0]), 0.0);
         seen.push(ten / 10.0f64.to_radians());
+        // T3746: turned by its whole angle, the lattice's own on that mesh too.
+        let by = |flap: f64| {
+            let mut mesh = mesh.clone();
+            mesh.set_deflections(&[], &[flap]);
+            mesh
+        };
+        let still = by(0.0);
+        assert_eq!(turned_moment((&still, &still), j, beta), 0.0);
+        let p = at(0.0, mach);
+        let clean = solve(&avl, &still, &p, None).strips[j].cm_c4.y;
+        for flap in [40.0, 10.0, -25.0, 1e-4] {
+            let turned = by(flap);
+            let want = turned_moment((&still, &turned), j, beta);
+            let got = solve(&avl, &turned, &p, None).strips[j].cm_c4.y - clean;
+            let what = format!("{tan} {incidence} {mach} {flap}: {got} {want}");
+            assert!((got - want).abs() < 5e-6 * want.abs() + 1e-13, "{what}");
+            // The straight-line change is short of it by a third at 40 deg.
+            let ratio = want / control_moment(&mesh, j, beta, &[flap]);
+            let most = if flap == 40.0 {
+                (1.35, 1.52)
+            } else {
+                (1.0, 1.1)
+            };
+            assert!((most.0..most.1).contains(&ratio), "{what}: {ratio}");
+        }
     }
     // Hinge at 0.75 of the chord: -sin(120)(1 - cos(120)) / 2 per radian,
     // which eight vortices give 3.4 % less of.

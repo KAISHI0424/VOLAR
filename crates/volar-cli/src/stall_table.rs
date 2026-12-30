@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 use volar_aero::autorotation::{
     Autorotation, AutorotationSearch, autorotation, autorotation_beyond, roll_damping,
 };
-use volar_aero::camber::{camber_moment, control_moment};
 use volar_aero::compress::{StripCritical, strip_critical_rows};
 use volar_aero::decamber::{
     DecamberError, DecamberOptions, Decambered, HeldMoment, STALL_DROP, StallOnset, StallSweep,
@@ -28,8 +27,8 @@ use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 
 use crate::decambered::{
-    airplane_drag, airplane_lift, airplane_pitch, flap_table, polars_of_strips, strip_drag,
-    strip_induced_drag, strip_moment, strips,
+    airplane_drag, airplane_lift, flap_table, lattice_moments, pitch_on_sections, polars_of_strips,
+    strip_drag, strip_induced_drag, strips,
 };
 use crate::modes_json::number;
 use crate::stall_yaw::{YawState, rolling_yaw};
@@ -369,7 +368,7 @@ pub struct StallTable {
     pub cdvis: Vec<Option<f64>>,
     /// The airplane's pitching moment coefficient at each state about the
     /// state's reference point, from the strips' lift, drag and
-    /// section moments ([`airplane_pitch`], T3060); `None` for a state that
+    /// section moments ([`pitch_on_sections`], T3060); `None` for a state that
     /// did not solve.
     pub cm: Vec<Option<f64>>,
     /// Where stall starts, `None` when no state is stalled; the message when
@@ -588,30 +587,12 @@ pub fn stall_table(
     // T3184: a polar is of its section as drawn, so a deflected control adds
     // the lattice's own moment, but for one whose flap table the strips read;
     // a strip without a polar keeps its camber's too.
-    let beta = (1.0 - point.mach * point.mach).sqrt();
-    let cambers: Vec<f64> = (0..mesh.strips.len())
-        .map(|j| match &sections[j] {
-            Some(_) => 0.0,
-            None => camber_moment(mesh, j, beta),
-        })
-        .collect();
     // The pitching moment of a state's strips with their profile drag `cd`.
     type Sections = [Option<StripSection>];
     let pitch = |at: &OperatingPoint, d: &Decambered, cd: &[Option<f64>], sections: &Sections| {
         let induced = strip_induced_drag((file, mesh), &d.cl, at.mach);
-        let drag = induced.iter().zip(cd).map(|(i, cd)| i + cd.unwrap_or(0.0));
-        let drag: Vec<f64> = drag.collect();
-        let mut delcon = at.delcon.clone();
-        for flap in polars.1 {
-            delcon[flap.control] = 0.0;
-        }
-        let own = strip_moment(sections, d);
-        let own = own.iter().zip(&cambers).enumerate();
-        let own: Vec<f64> = own
-            .map(|(j, (own, camber))| own + (camber + control_moment(mesh, j, beta, &delcon)))
-            .collect();
-        let of = (&d.cl[..], &drag[..], &own[..]);
-        airplane_pitch((file, mesh), of, at.alpha, at.xyz_ref)
+        let own = lattice_moments(mesh, sections, polars.1, (at.mach, &at.delcon));
+        pitch_on_sections((file, mesh), (sections, d), (cd, &induced), &own, at)
     };
     let tolerance = ONSET_TOLERANCE.to_radians();
     let flaps = match wanted.cm_zero {

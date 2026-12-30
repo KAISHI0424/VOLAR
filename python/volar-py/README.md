@@ -436,7 +436,7 @@ case again that way and adds the `state`, `controls` and `totals` it finds, as
 `volar trim --whole-angles` does. With `polars=` both take them.
 `volar.solve("b737.avl", alpha=8, polars="b737.polars", decamber=True)` adds
 `decambered`: the strips past their polar's largest lift, the `margin` in
-degrees of the others, and the lift and drag of the stalled wing, as
+degrees of the others, and the lift, drag and moment of the stalled wing, as
 `volar solve --decamber` does. A polar that ends before a strip's angle is an
 error there; `extend_polars=True` carries it on to 90 degrees, and `made_up`
 names the strips that see such an angle.

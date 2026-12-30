@@ -1689,10 +1689,10 @@ suite("results panel", () => {
         const margins = resultTables(far.answer as RunAnswer, 1).tables.filter((t) => /^Stall margins: /.test(t.title));
         // T3736: the airplane's lift and drag from them, beside the lattice's.
         const both = resultTables(far.answer as RunAnswer, 1).tables.find((t) => t.title === POLARS_TABLE);
-        const sums = far.answer?.decambered as { CL: number; CDvis: number; CDind: number };
+        const sums = far.answer?.decambered as { CL: number; CDvis: number; CDind: number; Cm: number };
         assert.deepStrictEqual(
           both?.rows.map((r) => r[2].trim()),
-          [sums.CL, sums.CDvis, sums.CDind]
+          [sums.CL, sums.CDvis, sums.CDind, sums.Cm]
             .map((x) => x.toFixed(5))
             .concat((sums.CL / (sums.CDvis + sums.CDind)).toFixed(2)),
         );

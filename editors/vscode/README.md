@@ -380,9 +380,9 @@ number is outside their airfoil's table. When not every strip's drag comes
 from a polar, the strip tables have a column `drag from`: `polar`, `CDCL` (the
 strip's own line in the file) or `none`.
 
-- **Lift and drag on the section polars:** the airplane's `CL`, `CDvis`, `CDind`
-  and `CL/CD` with its strips on their polars, beside the lattice's, which knows
-  no stall.
+- **Lift and drag on the section polars:** the airplane's `CL`, `CDvis`, `CDind`,
+  `Cm` and `CL/CD` with its strips on their polars, beside the lattice's, which
+  knows no stall.
 - **Stall margins:** a folded table for each surface puts its strips on their
   polars (`volar solve --decamber`): each one's lift there beside the
   lattice's, how far its angle is from its section's stall, and which strips

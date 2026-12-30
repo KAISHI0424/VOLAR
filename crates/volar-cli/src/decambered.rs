@@ -5,6 +5,7 @@
 //! listing or as JSON (T2714).
 
 use serde_json::{Value, json};
+use volar_aero::camber::{camber_moment, control_moment, turned_moment};
 use volar_aero::decamber::{
     Decambered, StripCamber, StripSection, stall_alpha, stall_listing, stall_margins,
 };
@@ -39,6 +40,9 @@ pub struct DecamberedState {
     /// The airplane's induced drag coefficient of the strips' lift (T3730),
     /// as `volar stall --induced-drag` has it ([`strip_induced_drag`]).
     pub cdind: f64,
+    /// The airplane's pitching moment coefficient of the strips (T3746), as
+    /// `volar stall` has it ([`pitch_on_sections`]).
+    pub cm: f64,
     /// Past a section's CLmax: which branch the solution follows
     /// (`volar_aero::decamber::branch_warning`).
     pub warning: Option<String>,
@@ -175,6 +179,69 @@ pub fn airplane_pitch(
     over_sref((file, mesh), moments, |s| s.chord * s.width) / file.header.cref_used()
 }
 
+/// The lattice's own section moment (nose up, about the quarter chord) that
+/// the polars don't hold (T3184): of the deflections `delcon` (degrees)
+/// without those of the controls `flaps`, whose flap tables the strips read,
+/// and the camber of a strip without a polar.
+#[must_use]
+pub fn lattice_moments(
+    mesh: &Mesh,
+    sections: &[Option<StripSection>],
+    flaps: &[SideFlap],
+    (mach, delcon): (f64, &[f64]),
+) -> Vec<f64> {
+    let beta = (1.0 - mach * mach).sqrt();
+    let delcon = beside_tables(flaps, delcon);
+    own_cambers(mesh, sections, beta)
+        .iter()
+        .enumerate()
+        .map(|(j, camber)| camber + control_moment(mesh, j, beta, &delcon))
+        .collect()
+}
+
+/// `delcon` with 0 for each control whose flap table the strips read.
+fn beside_tables(flaps: &[SideFlap], delcon: &[f64]) -> Vec<f64> {
+    let mut delcon = delcon.to_vec();
+    for flap in flaps {
+        delcon[flap.control] = 0.0;
+    }
+    delcon
+}
+
+/// The camber's moment of each strip without a polar; 0 for the others, whose
+/// polars hold it.
+#[must_use]
+pub fn own_cambers(mesh: &Mesh, sections: &[Option<StripSection>], beta: f64) -> Vec<f64> {
+    let camber = |(j, s): (usize, &Option<StripSection>)| match s {
+        Some(_) => 0.0,
+        None => camber_moment(mesh, j, beta),
+    };
+    sections.iter().enumerate().map(camber).collect()
+}
+
+/// [`airplane_pitch`] of a decambered state at `point`: of its strips' lift,
+/// their drag (the profile drag `cd`, none for a strip without, and the
+/// `induced`) and their section moments, the polars' and `own`
+/// ([`lattice_moments`]).
+///
+/// # Panics
+/// As [`strip_drag`].
+#[must_use]
+pub fn pitch_on_sections(
+    model: (&AvlFile, &Mesh),
+    (sections, solution): (&[Option<StripSection>], &Decambered),
+    (cd, induced): (&[Option<f64>], &[f64]),
+    own: &[f64],
+    point: &OperatingPoint,
+) -> f64 {
+    let drag = induced.iter().zip(cd).map(|(i, cd)| i + cd.unwrap_or(0.0));
+    let drag: Vec<f64> = drag.collect();
+    let cm = strip_moment(sections, solution);
+    let cm: Vec<f64> = cm.iter().zip(own).map(|(cm, own)| cm + own).collect();
+    let of = (&solution.cl[..], &drag[..], &cm[..]);
+    airplane_pitch(model, of, point.alpha, point.xyz_ref)
+}
+
 /// What decambering a state needs: [`polars_of_strips`] and the strips' camber
 /// solutions.
 ///
@@ -211,7 +278,13 @@ pub fn decambered_state(
 ) -> Result<DecamberedState, String> {
     let at = (point.mach, &point.delcon[..]);
     let (sections, camber) = strips(prep, (file, mesh), polars, reynolds, at)?;
-    on_sections(prep, (file, mesh), (sections.sections, &camber), point)
+    let own = lattice_moments(mesh, &sections.sections, polars.1, at);
+    on_sections(
+        prep,
+        (file, mesh),
+        (sections.sections, &camber, &own),
+        point,
+    )
 }
 
 /// [`decambered_state`] with the normals turned by the whole angles of the
@@ -233,30 +306,47 @@ pub fn decambered_whole_angles(
 ) -> Result<DecamberedState, String> {
     let at = (point.mach, &point.delcon[..]);
     let sections = polars_of_strips((file, mesh), polars, reynolds, at)?.sections;
-    let mut turned = mesh.clone();
-    turned.set_deflections(deldes, &point.delcon);
+    let turned_by = |delcon: &[f64]| {
+        let mut mesh = mesh.clone();
+        mesh.set_deflections(deldes, delcon);
+        mesh
+    };
+    let turned = turned_by(&point.delcon);
+    // The moments of the turned controls that no flap table holds.
+    let beta = (1.0 - point.mach * point.mach).sqrt();
+    let none = turned_by(&vec![0.0; point.delcon.len()]);
+    let beside = turned_by(&beside_tables(polars.1, &point.delcon));
+    let own = own_cambers(mesh, &sections, beta);
+    let own = own.iter().enumerate();
+    let own: Vec<f64> = own
+        .map(|(j, camber)| camber + turned_moment((&none, &beside), j, beta))
+        .collect();
     // The mesh holds the deflections now.
     let mut point = point.clone();
     point.delcon.fill(0.0);
     let prep = Prepared::new(file, &turned, point.mach, point.xyz_ref, point.xyz_ref)
         .map_err(|e| e.to_string())?;
     let camber = prep.strip_camber(&turned).map_err(|e| e.to_string())?;
-    on_sections(&prep, (file, &turned), (sections, &camber), &point)
+    on_sections(&prep, (file, &turned), (sections, &camber, &own), &point)
 }
 
-/// [`decambered_state`] with the strips' polars and camber solutions at hand.
+/// [`decambered_state`] with the strips' polars, camber solutions and own
+/// section moments ([`lattice_moments`]) at hand.
 fn on_sections(
     prep: &Prepared,
     (file, mesh): (&AvlFile, &Mesh),
-    (sections, camber): (Vec<Option<StripSection>>, &StripCamber),
+    (sections, camber, own): (Vec<Option<StripSection>>, &StripCamber, &[f64]),
     point: &OperatingPoint,
 ) -> Result<DecamberedState, String> {
     let (solution, warning) = raised_to(prep, (mesh, camber), &sections, point)?;
     let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
     let cd = strip_drag(&sections, &weights, &solution);
     let wake = strip_induced_drag((file, mesh), &solution.cl, point.mach);
+    let state = (&sections[..], &solution);
+    let cm = pitch_on_sections((file, mesh), state, (&cd, &wake), own, point);
     let wake: Vec<Option<f64>> = wake.into_iter().map(Some).collect();
     Ok(DecamberedState {
+        cm,
         sections,
         cl: airplane_lift((file, mesh), &solution.cl),
         cdvis: airplane_drag((file, mesh), &cd),
@@ -319,24 +409,24 @@ impl DecamberedState {
 
     /// The listing's block for the state at angle of attack `alpha`
     /// (radians): `volar_aero::decamber::stall_listing`, then a line with
-    /// the airplane's lift and profile drag from the strips (T2997) and the
-    /// induced drag of that lift (T3730), and
+    /// the airplane's lift and profile drag from the strips (T2997), the
+    /// induced drag of that lift (T3730) and the pitching moment (T3746), and
     /// with polars carried on one that counts the strips past their own (T3655).
     #[must_use]
     pub fn listing(&self, mesh: &Mesh, alpha: f64) -> String {
         let block = stall_listing(mesh, &self.sections, &self.solution, alpha);
-        let (cl, cd, wake) = (self.cl, self.cdvis, self.cdind);
+        let (cl, cd, wake, cm) = (self.cl, self.cdvis, self.cdind, self.cm);
         let made_up = self.made_up.as_ref().map_or_else(String::new, |up| {
             let (n, of) = (up.len(), self.sections.len());
             format!(" VOLAR: {n} of {of} strips on made-up polars\n")
         });
         format!(
-            "{block} VOLAR: CL {cl:.5}, CDvis {cd:.5}, CDind {wake:.5} from the strips\n{made_up}"
+            "{block} VOLAR: CL {cl:.5}, CDvis {cd:.5}, CDind {wake:.5}, Cm {cm:.5} from the strips\n{made_up}"
         )
     }
 
     /// The state as a case's `decambered` object (T2714): the airplane's lift
-    /// `CL`, profile drag `CDvis` and induced drag `CDind`, the `stalled` strips (from 1), the
+    /// `CL`, profile drag `CDvis`, induced drag `CDind` and pitching moment `Cm`, the `stalled` strips (from 1), the
     /// `warning` past stall, and each strip's `cl`, `cd`, its `decambering`, and by its section polar the
     /// effective angle `alpha_eff`, the stall angle `alpha_stall` and the
     /// `margin` left, all in degrees; null for a strip without a polar. With
@@ -372,6 +462,7 @@ impl DecamberedState {
             "CL": number(self.cl),
             "CDvis": number(self.cdvis),
             "CDind": number(self.cdind),
+            "Cm": number(self.cm),
             "stalled": stalled,
             "warning": self.warning,
             "strips": strips,

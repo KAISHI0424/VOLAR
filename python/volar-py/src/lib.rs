@@ -5959,8 +5959,8 @@ impl ElementsArg {
 /// of `CD`; critical Mach numbers use the factor too, in place of `kappa`.
 /// `decamber=True` with `polars` bends each strip's lift onto its section
 /// polar, past its peak too, and adds `decambered`, as `volar solve
-/// --decamber` does: `CL`, `CDvis` and `CDind`, the airplane's from the
-/// strips, the last the induced drag of their lift, the
+/// --decamber` does: `CL`, `CDvis`, `CDind` and `Cm`, the airplane's from the
+/// strips (`CDind` the induced drag of their lift), the
 /// `stalled` strips (from 1), the `warning` past stall (or None; a
 /// UserWarning too) and `strips`, a dict each of `strip`, `cl`, `cd` and in
 /// degrees `decambering`, `alpha_eff` (the angle the section sees),

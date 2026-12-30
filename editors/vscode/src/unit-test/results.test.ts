@@ -2997,13 +2997,26 @@ test("a run with section polars shows the airplane's lift and drag on them (T373
   // `volar solve --decamber --json` of test.avl with a polar that stalls at 14 degrees: at 4 and 14 degrees.
   const strips = Array.from({ length: 41 }, (_, k) => ({ strip: k + 1 }));
   const before = table(
-    { CL: 1.1974580988571106, CDvis: 0.059473252027734166, CDind: 0.0325682749798169, CDff: 0.0361133080598829 },
-    { CL: 1.0070163953122757, CDvis: 0.02874414018882288, CDind: 0.026309520934362656, stalled: [], strips },
+    { CL: 1.1974580988571106, CDvis: 0.059473252027734166, CDff: 0.0361133080598829, Cm: 0.3486839876571667 },
+    {
+      CL: 1.0070163953122757,
+      CDvis: 0.02874414018882288,
+      CDind: 0.026309520934362656,
+      Cm: 0.2516872723876432,
+      stalled: [],
+      strips,
+    },
   );
   const past = table(
-    { CL: 2.1220878222395507, CDvis: 0.06372473777317283, CDind: 0.11143672426384763, CDff: 0.1159938205318322 },
+    { CL: 2.1220878222395507, CDvis: 0.06372473777317283, CDff: 0.1159938205318322, Cm: 0.14034557066105555 },
     {
-      ...{ CL: 1.2113708623879669, CDvis: 0.07032622467809103, CDind: 0.045731637868782954, strips },
+      ...{
+        CL: 1.2113708623879669,
+        CDvis: 0.07032622467809103,
+        CDind: 0.045731637868782954,
+        Cm: -0.19574481251930975,
+        strips,
+      },
       stalled: Array.from({ length: 16 }, (_, k) => k + 1),
     },
   );
@@ -3014,6 +3027,7 @@ test("a run with section polars shows the airplane's lift and drag on them (T373
       ["CL", "1.19746", "1.00702"],
       ["CDvis", "0.05947", "0.02874"],
       ["CDind (wake)", "0.03611", "0.02631"],
+      ["Cm", "0.34868", "0.25169"],
       ["CL/CD", "12.53", "18.29"],
     ],
   ]);
@@ -3022,6 +3036,7 @@ test("a run with section polars shows the airplane's lift and drag on them (T373
       ["CL", "2.12209", "1.21137"],
       ["CDvis", "0.06372", "0.07033"],
       ["CDind (wake)", "0.11599", "0.04573"],
+      ["Cm", "0.14035", "-0.19574"],
       ["CL/CD", "11.81", "10.44"],
     ],
   ]);
@@ -3030,7 +3045,7 @@ test("a run with section polars shows the airplane's lift and drag on them (T373
     /^No strip is past its section's largest lift, which the lattice doesn't know\./,
   );
   assert.match(past[0].caption ?? "", /^16 of 41 strips are past their section's largest lift/);
-  // Without any drag there is no glide; without a solution, or without the polars, no table.
+  // An older program's answer has no moment. Without any drag there is no glide; without a solution, or without the polars, no table.
   const still = { CL: 0, CDvis: 0, CDind: 0, stalled: [], strips };
   assert.deepStrictEqual(cells(table({ CL: 0.5, CDvis: 0, CDff: 0 }, still))[0][3], ["CL/CD", "-", "-"]);
   assert.deepStrictEqual(table({ CL: 1 }, { ...still, CL: null, CDvis: null, CDind: null }), []);
