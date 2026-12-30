@@ -106,7 +106,8 @@ then says from which angles on a roll drives itself and each control rolls the
 other way than below stall. `autorotation=True` adds the steady roll
 rate p'b/2V that a dropped wing settles at past stall, `p'b/2V_right` and
 `p'b/2V_left`, and the rate from which such a roll drives itself, `from_right`
-and `from_left`, NaN where every roll dies out, and `autorotation_from`, the
+and `from_left`, NaN where every roll dies out, the yawing moments in those two
+rolls, `Cn_right` and `Cn_left`, and `autorotation_from`, the
 least angle from which on every angle given has such a rate (or None). For a
 wing that stalls upside down, `CLmin` is the least lift and
 `autorotation_down_from` the largest angle from which on down it rolls;

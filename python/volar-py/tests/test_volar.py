@@ -8025,7 +8025,7 @@ def test_autorotation_past_stall(tmp_path, monkeypatch):
     import numpy as np
 
     monkeypatch.chdir(ROOT / "tests/data/dropped-wing")
-    names = ["p'b/2V_right", "from_right", "p'b/2V_left", "from_left"]
+    names = ["p'b/2V_right", "from_right", "p'b/2V_left", "from_left", "Cn_right", "Cn_left"]
     degrees = [0.0, 20.0, 25.0, 28.0]
     args = ["wing.avl", "--alpha=0,20,25,28", "--autorotation"]
     rows, _, _ = stall_csv(*args)
@@ -8041,8 +8041,8 @@ def test_autorotation_past_stall(tmp_path, monkeypatch):
         whole = setup.stall(radians, polars="wing.polars", autorotation=True)
         without = setup.stall(radians, polars="wing.polars")
         calm = setup.stall(radians[:1], polars="wing.polars", autorotation=True)
-    assert list(got) == list(rows[0]) and list(got)[7:11] == names
-    assert list(both)[7:17] == ["Clp", "Cl_d(aileron)", "Cnp", "Cn_d(aileron)", "Clr", "Cnr", *names]
+    assert list(got) == list(rows[0]) and list(got)[7:13] == names
+    assert list(both)[7:19] == ["Clp", "Cl_d(aileron)", "Cnp", "Cn_d(aileron)", "Clr", "Cnr", *names]
     assert [n for n in got if n not in names] == list(plain)
     # T3417: the least angle from which on every angle has a rate.
     ends = ["autorotation_from", "autorotation_down_from"]
@@ -8053,13 +8053,15 @@ def test_autorotation_past_stall(tmp_path, monkeypatch):
     assert calm["autorotation_from"] is None
     for i, name in enumerate(names):
         want = [float(r[name] or "nan") for r in rows]
-        side, key = ["right", "left"][i // 2], ["rate", "from"][i % 2]
+        side, key = name.split("_")[1], ["rate", "from", "rate", "from", "Cn", "Cn"][i]
         wanted = [p["autorotation"][side][key] for p in points]
         assert [None if math.isnan(x) else x for x in want] == wanted, name
         assert np.array_equal(got[name], want, equal_nan=True), name
         assert np.array_equal(whole[name], want, equal_nan=True), name
         assert np.isnan(want).tolist() == [True, False, False, False], name
     assert got[names[0]][3] > 0.3 and got[names[2]][3] < -0.3
+    # T3705: this wing's polar has no drag of its stall, so the nose turns away.
+    assert got["Cn_right"][3] < -0.05 and got["Cn_left"][3] > 0.05
 
     for name in ["wing.avl", "wing.run", "wing.polars"]:
         shutil.copy(name, tmp_path)

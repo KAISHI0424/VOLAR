@@ -51,7 +51,7 @@ Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines s
 Add the roll damping Clp and each control\*(Aqs rolling moment per degree, Cl_d(NAME), at every angle, in the stability axes of volar derivs: past stall both fall as strips stall. Then the yawing moments of the same roll and controls, Cnp and Cn_d(NAME), with the strips\*(Aq drag, and both moments of a yaw rate, Clr and Cnr. For a whole airplane (iYsym 0)
 .TP
 \fB\-\-autorotation\fR
-Add the steady roll rate p\*(Aqb/2V that a dropped wing settles at (autorotation), at every angle, for the right wing dropped and for the left, and the rate from which the roll drives itself; no value where every roll dies out. Quasi\-steady: a steady roll at a constant angle, without a section\*(Aqs stall lag or a yaw rate. For a whole airplane (iYsym 0)
+Add the steady roll rate p\*(Aqb/2V that a dropped wing settles at (autorotation), at every angle, for the right wing dropped and for the left, the rate from which the roll drives itself, and the yawing moment in that roll (Cn_right, Cn_left; nose right positive); no value where every roll dies out. Quasi\-steady: a steady roll at a constant angle, without a section\*(Aqs stall lag or a yaw rate. For a whole airplane (iYsym 0)
 .TP
 \fB\-\-cm\-zero\fR \fI<CONTROL[=MIN:MAX]>\fR
 Have this control hold the pitching moment (Cm, about the run case\*(Aqs reference point) at zero at every angle, instead of staying at its deflection: the largest CL is then one that the airplane can hold. The deflection is the column trim(CONTROL); an angle where none up to 60 degrees does it has a message. With the control\*(Aqs stops, as in elevator=\-25:15 (degrees), a line also tells the angles that it holds within them and the largest CL there

@@ -937,7 +937,9 @@ impl Prepared {
     /// `p'b/2V_right`, and the left, `p'b/2V_left`, and the rates from which
     /// the roll drives itself, `from_right` and `from_left`; NaN where every
     /// roll dies out. A roll whose steady rate was not found has only the
-    /// second, and a UserWarning says why. `autorotation_from` is then the least
+    /// second, and a UserWarning says why. `Cn_right` and `Cn_left` are the
+    /// yawing moments in those two rolls, positive for the nose to the right.
+    /// `autorotation_from` is then the least
     /// angle from which on every angle given has such a rate, or None, and
     /// `autorotation_down_from`, for a wing that stalls upside down, the largest
     /// from which on down every one has.
@@ -1835,7 +1837,7 @@ fn peak_dict<'py>(
 
 /// With `cm_zero` the array `trim(NAME)` in `d`, with `damping` `Clp`, `Cl_d(NAME)` per control,
 /// `Cnp`, `Cn_d(NAME)` per control, `Clr` and `Cnr` in `d`, and
-/// with `autorotation` the rates of [`AUTOROTATION`]: NaN for a state without
+/// with `autorotation` the rates of [`AUTOROTATION`] and the moments of [`SPIN_YAW`]: NaN for a state without
 /// them. With all of them (T3513) also the lists `faster_right` and `faster_left`.
 fn roll_items(
     py: Python<'_>,
@@ -1844,8 +1846,8 @@ fn roll_items(
 ) -> PyResult<()> {
     use numpy::PyArray1;
     use volar_cli::stall_table::{
-        AUTOROTATION, DAMPING, RollDerivatives, YAW, YAW_RATE, control_column, trim_column,
-        yaw_column,
+        AUTOROTATION, DAMPING, RollDerivatives, SPIN_YAW, YAW, YAW_RATE, control_column,
+        trim_column, yaw_column,
     };
     if let Some(trimmed) = &table.trimmed {
         let cells = trimmed.deflections.iter().map(|x| x.unwrap_or(f64::NAN));
@@ -1880,6 +1882,10 @@ fn roll_items(
             });
             let cells: Vec<f64> = cells.map(|x| x.unwrap_or(f64::NAN)).collect();
             d.set_item(name, PyArray1::from_vec(py, cells))?;
+        }
+        for (side, name) in SPIN_YAW.into_iter().enumerate() {
+            let cells = (0..spins.len()).map(|k| table.spin_yaw(k, side).unwrap_or(f64::NAN));
+            d.set_item(name, PyArray1::from_vec(py, cells.collect()))?;
         }
     }
     if let Some(faster) = &table.faster_rolls {
@@ -3536,7 +3542,8 @@ fn strip_polars<'py>(
 /// same roll and controls, `Clr` and `Cnr` of a yaw rate, and `autorotation=True` those of `volar stall
 /// --autorotation`: the steady roll rate that a dropped wing settles at,
 /// `p'b/2V_right` and `p'b/2V_left`, and the one from which the roll drives
-/// itself, `from_right` and `from_left`. `autorotation="all"` also gives the
+/// itself, `from_right` and `from_left`, and `Cn_right` and `Cn_left`, the
+/// yawing moments in those rolls. `autorotation="all"` also gives the
 /// faster rates that a harder push takes the wing to, as `volar stall
 /// --autorotation --json` does, `faster_right` and `faster_left`: per angle a
 /// list of pairs, the rate that the push has to pass and the one the wing then

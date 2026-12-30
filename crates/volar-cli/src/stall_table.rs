@@ -32,7 +32,7 @@ use crate::decambered::{
     strip_induced_drag, strip_moment, strips,
 };
 use crate::modes_json::number;
-use crate::stall_yaw::YawState;
+use crate::stall_yaw::{YawState, rolling_yaw};
 use crate::strip_polars::strip_runs;
 
 /// The onset angle is found to this many degrees.
@@ -130,6 +130,10 @@ pub fn yaw_column(name: &str) -> String {
 /// right wing dropped and then the left, the steady `p'b/2V` and the one from
 /// which the roll drives itself.
 pub const AUTOROTATION: &str = "p'b/2V_right,from_right,p'b/2V_left,from_left";
+
+/// The columns after [`AUTOROTATION`]'s (T3705): the yawing moment of the wing
+/// in each of the two rolls ([`rolling_yaw`]).
+pub const SPIN_YAW: [&str; 2] = ["Cn_right", "Cn_left"];
 
 /// The column with `--cm-zero` (T3448), before the others that may precede the
 /// message: the deflection (degrees) of the control `name` at each angle, named
@@ -326,6 +330,10 @@ pub struct StallTable {
     /// The faster steady rolls past [`Self::spins`]'s, that a harder push
     /// takes the wing to ([`autorotation_beyond`]), when asked for (T3511).
     pub faster_rolls: Option<Vec<Option<[Vec<Autorotation>; 2]>>>,
+    /// The yawing moment ([`rolling_yaw`], T3705) in each side's roll of
+    /// [`Self::spins`], where it has one, and then in those of
+    /// [`Self::faster_rolls`]; with [`Self::spins`].
+    pub spin_yaw: Option<Vec<Option<[Vec<f64>; 2]>>>,
     /// The control that holds [`Self::cm`] at zero, when asked for.
     pub trimmed: Option<Trimmed>,
     /// Where the strips' polars ended before they were carried on
@@ -438,18 +446,21 @@ pub fn roll_derivatives(
 }
 
 /// One side's search for `point.autorotation` in the JSON.
-fn spin_json(s: &AutorotationSearch, faster: Option<&Vec<Autorotation>>) -> Value {
+/// `yaw` has the yawing moment in its steady roll and then in the faster ones.
+fn spin_json(s: &AutorotationSearch, faster: Option<&Vec<Autorotation>>, yaw: &[f64]) -> Value {
     let found = s.found.as_ref();
     let faster = faster.map(|all| {
-        let one = |a: &Autorotation| {
+        let one = |(a, yaw): (&Autorotation, &f64)| {
             json!({
                 "rate": number(a.rate),
                 "from": number(a.from),
                 "moment": number(a.moment),
                 "Clp": a.damping.map(number),
+                "Cn": number(*yaw),
             })
         };
-        all.iter().map(one).collect::<Vec<_>>()
+        let all = all.iter().zip(yaw.iter().skip(1));
+        all.map(one).collect::<Vec<_>>()
     });
     json!({
         "faster": faster.unwrap_or_default(),
@@ -457,6 +468,7 @@ fn spin_json(s: &AutorotationSearch, faster: Option<&Vec<Autorotation>>) -> Valu
         "from": s.driven_from.map(number),
         "moment": found.map(|a| number(a.moment)),
         "Clp": found.and_then(|a| a.damping).map(number),
+        "Cn": found.and(yaw.first()).map(|yaw| number(*yaw)),
         "to": number(s.to),
         "message": s.stopped.as_ref().map(ToString::to_string),
     })
@@ -700,6 +712,19 @@ pub fn stall_table(
         });
         states.collect()
     });
+    let spin_yaw = spins.as_ref().map(|spins| {
+        let of_state = |(k, sides): (usize, &Option<[AutorotationSearch; 2]>)| {
+            let sides = sides.as_ref()?;
+            let past = faster_rolls.as_ref().and_then(|f: &Vec<_>| f[k].as_ref());
+            Some([0, 1].map(|side| {
+                let past = past.iter().flat_map(|past| &past[side]);
+                let all = sides[side].found.iter().chain(past);
+                all.map(|a| rolling_yaw((file, mesh), &weights, &states[k], sections_at(k), a))
+                    .collect()
+            }))
+        };
+        spins.iter().enumerate().map(of_state).collect()
+    });
     let mut table = StallTable {
         sections,
         held_sections,
@@ -720,6 +745,7 @@ pub fn stall_table(
         roll,
         spins,
         faster_rolls,
+        spin_yaw,
         trimmed,
         own_ends: None,
     };
@@ -917,6 +943,14 @@ impl StallTable {
         sections_of(&self.sections, &self.held_sections, k)
     }
 
+    /// The yawing moment in the steady roll at state `k` with the right wing
+    /// dropped (`side` 0) or the left (1), `None` without such a roll.
+    #[must_use]
+    pub fn spin_yaw(&self, k: usize, side: usize) -> Option<f64> {
+        let sides = self.spin_yaw.as_ref()?[k].as_ref()?;
+        sides[side].first().copied()
+    }
+
     /// The strips (from 1) past their polar's largest lift at state `k`;
     /// `None` for a state that did not solve.
     #[must_use]
@@ -1024,7 +1058,7 @@ impl StallTable {
     /// stalled (and [`Self::stalled_down`] in a column after it where any strip of the table is), whether the state continues the branch of the one before (`yes`, or `no` for the nearest solution
     /// found), and the message of a state that did not solve, whose other
     /// cells are empty but for the lattice's lift. [`trim_column`] with
-    /// [`Self::trimmed`], the columns of [`Self::roll`] and then [`AUTOROTATION`] come before the message; a
+    /// [`Self::trimmed`], the columns of [`Self::roll`] and then [`AUTOROTATION`] and [`SPIN_YAW`] come before the message; a
     /// side whose rolls all die out has empty cells, and one whose steady
     /// roll was not found only the rate from which it is driven.
     #[must_use]
@@ -1037,7 +1071,12 @@ impl StallTable {
             let yaw = std::iter::once(YAW.to_string()).chain(yaw);
             roll.chain(yaw).chain(YAW_RATE.map(str::to_string))
         });
-        let names = names.chain(self.spins.iter().map(|_| AUTOROTATION.to_string()));
+        let spins = self.spins.iter();
+        let names = names.chain(spins.flat_map(|_| {
+            std::iter::once(AUTOROTATION)
+                .chain(SPIN_YAW)
+                .map(str::to_string)
+        }));
         let trim = self.trimmed.iter();
         let names = trim
             .map(|t| csv_cell(&trim_column(&t.control)))
@@ -1077,6 +1116,9 @@ impl StallTable {
                     for x in [rate, from] {
                         more += &(cell(x) + ",");
                     }
+                }
+                for side in 0..2 {
+                    more += &(cell(self.spin_yaw(k, side)) + ",");
                 }
             }
             let solved = self.cl[k].zip(self.cdvis[k]).zip(self.cm[k]);
@@ -1807,7 +1849,11 @@ impl StallTable {
                 if let Some(spins) = &self.spins {
                     let sides = spins[k].as_ref();
                     let faster = self.faster_rolls.as_ref().and_then(|f| f[k].as_ref());
-                    let side = |i: usize, s| spin_json(s, faster.map(|f| &f[i]));
+                    let yaw = self.spin_yaw.as_ref().and_then(|y| y[k].as_ref());
+                    let side = |i: usize, s| {
+                        let yaw = yaw.map_or(&[][..], |y| &y[i]);
+                        spin_json(s, faster.map(|f| &f[i]), yaw)
+                    };
                     point["autorotation"] = json!(sides.map(|[right, left]| {
                         json!({"right": side(0, right), "left": side(1, left)})
                     }));

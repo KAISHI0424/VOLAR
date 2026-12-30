@@ -2,6 +2,7 @@
 //! derivatives (T3703, T3706), for `volar stall --damping`: past stall the wing's drag, not its
 //! lift, says which way ailerons and a roll turn the nose.
 
+use volar_aero::autorotation::{Autorotation, rolling};
 use volar_aero::decamber::{
     Decambered, StateDerivative, StateVariable, StripCamber, StripSection, windy_derivative,
 };
@@ -85,6 +86,29 @@ pub fn stability_moments(
         Vec3::new(wind.x + turn.x, wind.y + turn.y, wind.z + turn.z)
     };
     moments(model, of, point.alpha, point.xyz_ref, flow)
+}
+
+/// The yawing moment coefficient of the wing in its steady roll `found`
+/// (T3705): [`stability_moments`] of the strips there, with `sections` for
+/// their profile drag and the state `point` without the roll. Positive for the
+/// nose to the right, so of the sign of the roll where it turns a dropped wing
+/// into a spin. As in the search, a strip's own speed is the freestream's: the
+/// roll adds to it only by its square.
+#[must_use]
+pub fn rolling_yaw(
+    model: (&AvlFile, &Mesh),
+    weights: &[StripWeight],
+    point: &OperatingPoint,
+    sections: &[Option<StripSection>],
+    found: &Autorotation,
+) -> f64 {
+    let at = rolling(point, found.rate, model.0.header.bref_used());
+    let strips = &found.solution;
+    let induced = strip_induced_drag(model, &strips.cl, point.mach);
+    let profile = strip_drag(sections, weights, strips);
+    let cd = induced.iter().zip(profile);
+    let cd: Vec<f64> = cd.map(|(i, p)| i + p.unwrap_or(0.0)).collect();
+    stability_moments(model, (&strips.cl, &cd), &at)[1]
 }
 
 /// How each strip's profile drag ([`strip_drag`]) goes with the lift and the

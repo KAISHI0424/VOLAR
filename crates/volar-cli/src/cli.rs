@@ -2293,8 +2293,9 @@ pub enum Command {
         damping: bool,
         /// Add the steady roll rate p'b/2V that a dropped wing settles at
         /// (autorotation), at every angle, for the right wing dropped and for
-        /// the left, and the rate from which the roll drives itself; no
-        /// value where every roll dies out. Quasi-steady: a steady roll at a
+        /// the left, the rate from which the roll drives itself, and the
+        /// yawing moment in that roll (Cn_right, Cn_left; nose right
+        /// positive); no value where every roll dies out. Quasi-steady: a steady roll at a
         /// constant angle, without a section's stall lag or a yaw rate. For
         /// a whole airplane (iYsym 0)
         #[arg(long)]

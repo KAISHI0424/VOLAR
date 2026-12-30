@@ -215,21 +215,23 @@ On a rectangular wing of aspect ratio 8 with the rounded polar of `crates/volar-
 
 Where no step finds one, a roll that drives itself from rate zero but settles within the first step is given, from 0.0025 on (T3498): 0.0094 at 17.45 deg on this wing. Slower ones count as none.
 
-`volar stall --autorotation` prints it for the right wing dropped and for the left, in the columns `p'b/2V_right`, `from_right`, `p'b/2V_left` and `from_left` before `message`, and names on stderr the least angle from which on every angle given has such a rate (T3417). On the same wing (`tests/data/dropped-wing`), `volar stall wing.avl --alpha 12:28:9 --autorotation` finds, for the right:
+`volar stall --autorotation` prints it for the right wing dropped and for the left, in the columns `p'b/2V_right`, `from_right`, `p'b/2V_left` and `from_left`, and the yawing moment in each roll, `Cn_right` and `Cn_left`, before `message`, and names on stderr the least angle from which on every angle given has such a rate (T3417). On the same wing (`tests/data/dropped-wing`), `volar stall wing.avl --alpha 12:28:9 --autorotation` finds, for the right:
 
-| alpha | steady p'b/2V | driven from |
-|------:|--------------:|------------:|
-| 12 | none | none |
-| 14 | none | none |
-| 16 | none | none |
-| 18 | 0.04 | 0.01 |
-| 20 | 0.06 | 0.00 |
-| 22 | 0.25 | 0.05 |
-| 24 | 0.03 | 0.01 |
-| 26 | 0.38 | 0.08 |
-| 28 | 0.43 | 0.04 |
+| alpha | steady p'b/2V | driven from | `Cn_right` | with a plate's drag |
+|------:|--------------:|------------:|-----------:|--------------------:|
+| 12 | none | none | none | none |
+| 14 | none | none | none | none |
+| 16 | none | none | none | none |
+| 18 | 0.04 | 0.01 | -0.0053 | 0.0044 |
+| 20 | 0.06 | 0.00 | -0.0084 | 0.0049 |
+| 22 | 0.25 | 0.05 | -0.0298 | 0.0102 |
+| 24 | 0.03 | 0.01 | -0.0041 | 0.0029 |
+| 26 | 0.38 | 0.08 | -0.0446 | 0.0181 |
+| 28 | 0.43 | 0.04 | -0.0508 | 0.0216 |
 
 Past stall a rate belongs to the angles that lead to it, as the lift does: in steps of 1 deg the wing settles at 0.31 at 25 deg, as above, and the numbers between 19 and 24 deg are others too.
+
+`Cn_right` and `Cn_left` (T3705) are the yawing moments of the strips' lift and drag while the wing rolls so, positive for the nose to the right. One of the roll's sign turns the nose towards the wing that has dropped, and a spin starts; the other sign turns it away. Which one it is depends on the drag past stall. The wing going down meets the wind from below, so its lift leans forward and pulls it ahead, while its drag holds it back. The polar of this wing has no more drag stalled than not (0.01), so the nose turns away from the roll in the fourth column. The last column has the same wing with a flat plate's drag past the peak, `cd = 0.01 + cl tan(alpha)`: now it turns into the roll at every angle, though the rates are the same. So a polar needs its real drag past stall for this number, above all one that was carried on by hand.
 
 A sweep down past a stall upside down (`--alpha=0:-28:15`, T3424) ends its summary with that side's numbers: `the wing stalls upside down: least CL` and its angle (`CLmin` in `--json`), and the angle `from` which on `down` every row rolls (`autorotation_down_from`). It takes a polar that stalls at negative angles too, and an angle past the least lift. A line also says where that stall starts and on which strip (`onset_down`, and each point's `stalled_down`, T3552), on a tail that carries a download too. The CSV then has the column `stalled_down` after `stalled`, which stays that of the largest lift, as does the angle where stall starts.
 

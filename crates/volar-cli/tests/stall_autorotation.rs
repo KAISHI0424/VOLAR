@@ -3,7 +3,8 @@
 //! past 30 (tests/data/dropped-wing): the table's and the JSON's numbers are
 //! `volar_aero::autorotation::autorotation`'s bit for bit, worked out here
 //! with the library's own calls; states without a solution and rolls without
-//! an end; the lines on stderr; the refusals; the page's table.
+//! an end; the lines on stderr; the refusals; the page's table. T3705: the
+//! yawing moment in every roll is that of the strips' forces, summed here.
 
 use std::path::{Path, PathBuf};
 
@@ -13,14 +14,23 @@ use serde_json::{Value, json};
 use volar_aero::autorotation::{
     Autorotation, AutorotationSearch, autorotation, autorotation_beyond,
 };
+use volar_aero::decamber::StripSection;
 use volar_aero::decamber::{DecamberOptions, stall_sweep};
 use volar_aero::polar::{SpanPolars, strip_weights};
 use volar_aero::strip_sections::strip_sections;
 use volar_aero::{OperatingPoint, Prepared};
-use volar_geom::mesh::Mesh;
+use volar_cli::decambered::strip_induced_drag;
+use volar_geom::mesh::{Mesh, Strip};
 use volar_testdata::workspace_root;
 
-const COLUMNS: [&str; 4] = ["p'b/2V_right", "from_right", "p'b/2V_left", "from_left"];
+const COLUMNS: [&str; 6] = [
+    "p'b/2V_right",
+    "from_right",
+    "p'b/2V_left",
+    "from_left",
+    "Cn_right",
+    "Cn_left",
+];
 
 fn wing() -> PathBuf {
     workspace_root().join("tests/data/dropped-wing")
@@ -60,16 +70,49 @@ fn json_of(dir: &Path, args: &[&str]) -> Value {
     json_and_lines(dir, args).0
 }
 
-/// A side's search and the faster rates past its own.
-type Found = (AutorotationSearch, Vec<Autorotation>);
+/// A side's search, the faster rates past its own and the yawing moment in
+/// each of the rolls ([`yaw_of_the_strips`]), its own first.
+type Found = (AutorotationSearch, Vec<Autorotation>, Vec<f64>);
+
+/// The yawing moment (T3705) of the flat wing in the roll `a` at the angle
+/// `alpha` (radians), its strips' forces written out in the stability axes x
+/// aft, y right and z up: the wing going down meets the wind from below, its
+/// lift leans forward by as much, and each strip's drag goes along the wind it
+/// meets. Nose right positive.
+fn yaw_of_the_strips(
+    (file, mesh): (&volar_io::avl::AvlFile, &Mesh),
+    sections: &[Option<StripSection>],
+    alpha: f64,
+    a: &Autorotation,
+) -> f64 {
+    let header = &file.header;
+    let (cl, delta) = (&a.solution.cl, &a.solution.delta);
+    let induced = strip_induced_drag((file, mesh), cl, 0.0);
+    let k = 2.0 * a.rate / header.bref;
+    let strip = |(i, s): (usize, &Strip)| {
+        assert_eq!((s.trefftz_normal_y, s.trefftz_normal_z), (0.0, 1.0));
+        let section = sections[i].as_ref().unwrap();
+        let sees = section.sees(cl[i], delta[i]).to_degrees();
+        let cd = induced[i] + section.polar.at_alpha(sees).unwrap().cd;
+        let aft = s.le.x + 0.25 * s.chord - header.xyz_ref[0];
+        let (y, z) = (s.le.y - header.xyz_ref[1], s.le.z - header.xyz_ref[2]);
+        let x = aft * alpha.cos() + z * alpha.sin();
+        let up = z * alpha.cos() - aft * alpha.sin();
+        let wind = [1.0, -k * up, k * y];
+        let force = [cd * wind[0] - cl[i] * wind[2], cd * wind[1]];
+        s.chord * s.width * (y * force[0] - x * force[1])
+    };
+    let sum: f64 = mesh.strips.iter().enumerate().map(strip).sum();
+    sum / (header.sref * header.bref)
+}
 
 /// The searches at `alphas` (degrees), right and left, with the aileron at
-/// `aileron` degrees; `None` for a state without a solution.
-fn library(alphas: &[f64], aileron: f64) -> Vec<Option<[Found; 2]>> {
-    let dir = wing();
+/// `aileron` degrees, of the wing in `dir`; `None` for a state without a
+/// solution.
+fn library(dir: &Path, alphas: &[f64], aileron: f64) -> Vec<Option<[Found; 2]>> {
     let case = volar_io::case::load(&dir.join("wing.avl")).unwrap();
     let file = &case.avl;
-    let mesh = Mesh::from_avl(file, &dir, false).unwrap();
+    let mesh = Mesh::from_avl(file, dir, false).unwrap();
     let csv = std::fs::read_to_string(dir.join("polar.csv")).unwrap();
     let polars = SpanPolars {
         tables: vec![volar_io::polar::read_polar_csv(&csv).unwrap()],
@@ -117,8 +160,11 @@ fn library(alphas: &[f64], aileron: f64) -> Vec<Option<[Found; 2]>> {
                 autorotation_beyond(&prep, model, &camber, &at, &sections, a, options, right).found
             };
             let faster = std::iter::successors(first.found.as_ref().and_then(next), next);
-            let faster = faster.collect();
-            (first, faster)
+            let faster: Vec<Autorotation> = faster.collect();
+            let all = first.found.iter().chain(&faster);
+            let yaw = all.map(|a| yaw_of_the_strips(model, &sections, p.alpha, a));
+            let yaw = yaw.collect();
+            (first, faster, yaw)
         }))
     };
     sweep.points.par_iter().map(search).collect()
@@ -136,6 +182,17 @@ fn cells<'a>(csv: &'a str, columns: &[&str]) -> Vec<Vec<&'a str>> {
             at.iter().map(|&i| row[i]).collect()
         })
         .collect()
+}
+
+/// Takes the yawing moments out of a side's search in the JSON: its own roll's
+/// and the faster ones'.
+fn without_yaw(side: &mut Value) -> Vec<f64> {
+    let own = side.as_object_mut().unwrap().remove("Cn").unwrap();
+    let faster = side["faster"].as_array_mut().unwrap().iter_mut();
+    let more = faster.map(|a| a.as_object_mut().unwrap().remove("Cn").unwrap());
+    let more: Vec<f64> = more.map(|x| x.as_f64().unwrap()).collect();
+    assert_eq!(own.is_null(), side["rate"].is_null());
+    own.as_f64().into_iter().chain(more).collect()
 }
 
 /// Every number of the table and the JSON is the function's, for both sides,
@@ -157,14 +214,14 @@ fn the_rates_are_the_functions() {
         assert_eq!(code, Some(0), "{err}");
         let (v, lines) = json_and_lines(&wing(), &args);
         assert_eq!(lines, err);
-        let want = library(&alphas, aileron.parse().unwrap());
+        let want = library(&wing(), &alphas, aileron.parse().unwrap());
         let mut fastest = (0.0, 0.0);
         for (k, row) in cells(&csv, &COLUMNS).iter().enumerate() {
             let sides = want[k].as_ref().unwrap();
             let got = &v["points"][k]["autorotation"];
             assert_eq!(got.as_object().unwrap().len(), 2);
             for (i, side) in ["right", "left"].iter().enumerate() {
-                let (s, more) = &sides[i];
+                let (s, more, yaw) = &sides[i];
                 let one = |a: &Autorotation| {
                     let moment = a.moment + 0.0;
                     json!({"rate": a.rate, "from": a.from, "moment": moment, "Clp": a.damping})
@@ -187,7 +244,17 @@ fn the_rates_are_the_functions() {
                     "to": s.to,
                     "message": message,
                 });
-                assert_eq!(got[side], want, "{what}");
+                let mut rest = got[*side].clone();
+                let printed = without_yaw(&mut rest);
+                assert_eq!(rest, want, "{what}");
+                // T3705: the strips' forces written out.
+                assert_eq!(printed.len(), yaw.len(), "{what}");
+                for (got, want) in printed.iter().zip(yaw) {
+                    assert!((got - want).abs() <= 1e-14, "{what}: {got} {want}");
+                }
+                let cell = row[4 + i].parse::<f64>().ok();
+                assert_eq!(cell, printed.first().copied(), "{what}");
+                assert_eq!(row[4 + i].is_empty(), cell.is_none(), "{what}");
                 if let Some(a) = found {
                     settled += 1;
                     jumps += usize::from(a.damping.is_none());
@@ -247,7 +314,7 @@ fn the_other_columns_stay() {
     assert_eq!(csv.lines().next(), Some(&*header));
     for (with, without) in csv.lines().zip(plain.lines()) {
         let with: Vec<&str> = with.split(',').collect();
-        assert_eq!([&with[..13], &with[17..]].concat().join(","), without);
+        assert_eq!([&with[..13], &with[19..]].concat().join(","), without);
     }
     let v = json_of(&wing(), &[&args[..], &["--autorotation"]].concat());
     let mut bare = v.clone();
@@ -268,7 +335,7 @@ fn the_empty_cells() {
     let args = ["wing.avl", "--alpha", "0,8", "--autorotation"];
     let (code, csv, err) = stall(&wing(), &args);
     assert_eq!(code, Some(0));
-    assert_eq!(cells(&csv, &COLUMNS), [[""; 4]; 2]);
+    assert_eq!(cells(&csv, &COLUMNS), [[""; 6]; 2]);
     let line = "volar stall: a dropped wing's roll dies out at the angles given\n";
     assert!(
         err.ends_with(line) && !err.contains("no steady roll"),
@@ -289,7 +356,7 @@ fn the_empty_cells() {
     let (code, csv, err) = stall(&dir, &args);
     assert_eq!(code, Some(1));
     let rows = cells(&csv, &COLUMNS);
-    assert_eq!(rows[1], [""; 4], "{csv}");
+    assert_eq!(rows[1], [""; 6], "{csv}");
     assert_eq!(
         [rows[0][0], rows[0][1], rows[2][2]],
         ["", "0.06", ""],
@@ -645,20 +712,94 @@ fn the_refusals() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The wing of [`wing`] in a new folder, whose polar has a flat plate's drag
+/// past the lift's peak at 14 deg: the section's force stands at a right angle
+/// to its chord, `cl tan(alpha)` behind the lift (T3705).
+fn plate_wing(tag: &str) -> PathBuf {
+    let dir = scratch(tag, &["wing.avl", "wing.run", "wing.polars"]);
+    let csv = std::fs::read_to_string(wing().join("polar.csv")).unwrap();
+    let row = |l: &str| {
+        let mut c: Vec<String> = l.split(',').map(str::to_string).collect();
+        if let (Ok(alpha), Ok(cl)) = (c[2].parse::<f64>(), c[3].parse::<f64>())
+            && alpha.abs() > 14.0
+        {
+            c[4] = (0.01 + cl * alpha.to_radians().tan()).to_string();
+        }
+        c.join(",") + "\n"
+    };
+    std::fs::write(
+        dir.join("polar.csv"),
+        csv.lines().map(row).collect::<String>(),
+    )
+    .unwrap();
+    dir
+}
+
+/// T3705: the drag of the dropped wing's strips turns the nose towards it,
+/// their lift, which leans forward, away; the rates are the lift's alone.
+/// Mirrored for the left wing.
+#[test]
+fn the_yaw_in_a_steady_roll() {
+    let alphas: Vec<f64> = (16..=28).step_by(2).map(f64::from).collect();
+    let list: Vec<String> = alphas.iter().map(f64::to_string).collect();
+    let dir = plate_wing("yaw");
+    let args = ["wing.avl", "--alpha", &list.join(","), "--autorotation"];
+    let (drag, plain) = (json_of(&dir, &args), json_of(&wing(), &args));
+    let want = library(&dir, &alphas, 0.0);
+    let mut seen = 0;
+    for (k, want) in want.iter().enumerate() {
+        let of = |v: &Value, side: &str| {
+            let mut side = v["points"][k]["autorotation"][side].clone();
+            let yaw = without_yaw(&mut side);
+            (side, yaw)
+        };
+        let (right, left) = (of(&drag, "right"), of(&drag, "left"));
+        let bare = of(&plain, "right");
+        assert_eq!(right.0, bare.0);
+        let wanted = &want.as_ref().unwrap()[0].2;
+        assert_eq!(right.1.len(), wanted.len());
+        assert_eq!(right.1.len(), left.1.len());
+        for (i, yaw) in right.1.iter().enumerate() {
+            assert!((yaw - wanted[i]).abs() <= 1e-14, "{} {}", yaw, wanted[i]);
+            assert!((yaw + left.1[i]).abs() <= 1e-12, "{} {}", yaw, left.1[i]);
+            assert!(*yaw > 0.0 && bare.1[i] < 0.0, "{} {}", yaw, bare.1[i]);
+            seen += 1;
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(seen >= 9, "{seen}");
+}
+
 /// The page's table is the command's.
 #[test]
 fn the_page() {
     let args = ["wing.avl", "--alpha", "12:28:9", "--autorotation"];
     let v = json_of(&wing(), &args);
+    // T3705: the same wing with a plate's drag past the polar's peak.
+    let dir = plate_wing("page");
+    let plate = json_of(&dir, &args);
+    std::fs::remove_dir_all(&dir).unwrap();
+    let points = |v: &Value| v["points"].as_array().unwrap().clone();
     let mut table = String::new();
-    for p in v["points"].as_array().unwrap() {
+    for (p, plate) in points(&v).iter().zip(points(&plate)) {
         let right = &p["autorotation"]["right"];
+        let plate = &plate["autorotation"]["right"];
+        assert_eq!(right["rate"], plate["rate"]);
+        let yaw = |side: &Value| {
+            let x = side["Cn"].as_f64();
+            x.map_or("none".to_string(), |x| format!("{x:.4}"))
+        };
         let cell = |key: &str| {
             let x = right[key].as_f64();
             x.map_or("none".to_string(), |x| format!("{x:.2}"))
         };
         let (alpha, rate) = (p["alpha"].as_f64().unwrap(), cell("rate"));
-        table += &format!("| {alpha:.0} | {rate} | {} |\n", cell("from"));
+        table += &format!(
+            "| {alpha:.0} | {rate} | {} | {} | {} |\n",
+            cell("from"),
+            yaw(right),
+            yaw(plate)
+        );
     }
     let page = volar_testdata::doc_text("docs/stall.md");
     assert!(page.contains(&table), "{table}");
