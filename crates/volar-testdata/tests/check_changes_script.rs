@@ -350,7 +350,7 @@ fn the_other_packages_failures() {
     let fails = "case $part in\n\
         python-crlf) echo 'FAILED python/volar-py/tests/test_a.py::test_b - x'; exit 1;;\n\
         unit) echo 'not ok 3 - a table'; exit 1;;\n\
-        vscode) printf '  1 failing\n  1) results panel\n       no table\n'; exit 1;;\nesac";
+        vscode) printf '  1 failing\n\n  1) results panel\n       a file\n         no table:\n\n      Error: 2\n\n  2) a hook:\n\n'; exit 1;;\nesac";
     let dir = folder("words", source, fails);
     let logs = dir.join("logs");
     let (code, out, err) = script(&dir, &["first", "--logs", logs.to_str().unwrap()]);
@@ -358,7 +358,7 @@ fn the_other_packages_failures() {
     for (part, test) in [
         ("python-crlf", "python/volar-py/tests/test_a.py::test_b"),
         ("unit", "a table"),
-        ("vscode", "results panel"),
+        ("vscode", "results panel: a file: no table\n    a hook"),
     ] {
         let log = logs.join(format!("{part}.txt"));
         let line = format!(

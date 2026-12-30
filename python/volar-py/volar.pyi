@@ -293,7 +293,11 @@ class _DecamberedStrip(TypedDict):
     alpha_stall: Optional[float]
     margin: Optional[float]
 
-class _Decambered(TypedDict):
+# Only with `extend_polars=True` (T3655).
+class _DecamberedMadeUp(TypedDict, total=False):
+    made_up: list[int]
+
+class _Decambered(_DecamberedMadeUp):
     CL: float
     CDvis: float
     stalled: list[int]
@@ -301,9 +305,15 @@ class _Decambered(TypedDict):
     strips: list[_DecamberedStrip]
 
 # Only with `decamber=True` (T3640), the second with `whole_angles=True` too.
+class _ExtendedPolars(TypedDict):
+    above: Optional[float]
+    below: Optional[float]
+    left: int
+
 class _DecamberedKeys(TypedDict, total=False):
     decambered: _Decambered
     whole_angles_decambered: _Decambered
+    extended_polars: _ExtendedPolars
 
 # Only with `whole_angles=True` (T3234): the keys of `totals`.
 class _WholeAnglesKey(TypedDict, total=False):
@@ -878,6 +888,8 @@ class _SweepPolars(TypedDict):
     path: str
     karman_tsien: bool
     wave_drag: Optional[float]
+    # T3674: the polars that end past stall carried on, for the stall columns.
+    extend_polars: bool
 
 class _SweepModeSystem(TypedDict):
     approximate: bool
@@ -1626,6 +1638,7 @@ def solve(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
     decamber: bool = False,
+    extend_polars: bool = False,
     convergence: bool = False,
     whole_angles: bool = False,
     whole_angle_trim: bool = False,
@@ -1656,6 +1669,7 @@ def solve(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
     decamber: bool = False,
+    extend_polars: bool = False,
     convergence: bool = False,
     whole_angles: bool = False,
     whole_angle_trim: bool = False,

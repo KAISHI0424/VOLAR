@@ -58,8 +58,74 @@ async function selectAndWait(panel: GeometryPanel, id: string | undefined): Prom
 }
 
 suite("3D geometry panel", () => {
+  // T3656: no drawing of these tests may ask for a shader that doesn't compile.
+  const refusals: (string | null)[] = [];
+  let watch: vscode.Disposable | undefined;
+  suiteSetup(async () => {
+    watch = (await api()).geometry?.onDidRefuse((error) => refusals.push(error));
+  });
+  suiteTeardown(() => watch?.dispose());
   teardown(async () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    assert.deepStrictEqual(refusals.splice(0), []);
+  });
+
+  test("T3656: a shader the graphics card refuses is told, and the rest is still drawn", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await drawn;
+    const shown = async () => {
+      const page = next<{ status: string }>(geometry.onDidShowPage, "the page");
+      geometry.askPage();
+      return (await page).status;
+    };
+    assert.ok(!(await shown()).includes("missing"));
+    const told = next<string | null>(geometry.onDidRefuse, "the refusal");
+    geometry.breakShader(true);
+    const why = await told;
+    assert.ok(why?.includes("broken for a test"), String(why));
+    const text = await shown();
+    assert.ok(text.includes(`Part of the drawing is missing: the graphics card refused it (${why}).`), text);
+    // T3663: a picture of it says so too.
+    const partial = path.join(os.tmpdir(), `volar-part-${process.pid}.png`);
+    const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
+    const lacking = next<string>(geometry.onDidLackPicture, "the warning");
+    geometry.savePicture(vscode.Uri.file(partial));
+    const lacks = (what: string) =>
+      `VOLAR: part of the drawing is missing in ${what}: the graphics card refused it (${why}).`;
+    assert.strictEqual(await lacking, lacks(path.basename(partial)));
+    await saved;
+    assert.ok(png(fs.readFileSync(partial)).width > 0);
+    fs.rmSync(partial);
+    const copied = next(geometry.onDidCopyPicture, "the picture copied");
+    const warned: string[] = [];
+    const listening = geometry.onDidLackPicture((told) => warned.push(told));
+    geometry.copyPicture();
+    const { error } = await copied;
+    // A window without the focus may not write the clipboard.
+    assert.deepStrictEqual(warned, error === null ? [lacks("the copied picture")] : []);
+    // The lines are still drawn and the view still turns.
+    const turned = next<unknown>(geometry.onDidTurn, "the turn");
+    geometry.key("2");
+    await turned;
+    const mended = next<string | null>(geometry.onDidRefuse, "the end of the refusal");
+    geometry.breakShader(false);
+    assert.strictEqual(await mended, null);
+    assert.ok(!(await shown()).includes("missing"));
+    // And a whole picture says nothing.
+    warned.length = 0;
+    const whole = next<PictureReport>(geometry.onDidSavePicture, "the whole picture");
+    geometry.savePicture(vscode.Uri.file(partial));
+    await whole;
+    fs.rmSync(partial);
+    listening.dispose();
+    assert.deepStrictEqual(warned, []);
+    assert.deepStrictEqual(refusals.splice(0), [why, null]);
   });
 
   test("vanilla.avl: panel opens, draws 3 surfaces, selection round trip", async () => {
@@ -345,6 +411,44 @@ suite("3D geometry panel", () => {
     assert.ok(colours.size > 10, `${colours.size} colours`);
   });
 
+  test("T3678: behind another tab the view turns to a strip and its picture is the same", async () => {
+    const uri = sample("bd.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), vscode.ViewColumn.One);
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await drawn;
+    const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-3d-behind-${process.pid}.png`));
+    const picture = async () => {
+      const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
+      geometry.savePicture(target);
+      await saved;
+      return Buffer.from(await vscode.workspace.fs.readFile(target));
+    };
+    const near = { azimuth: 0.7, elevation: 0.4, distance: 2, target: [1, 1, 0] };
+    const placed = async () => {
+      const seen = next(geometry.onDidView, "the camera");
+      geometry.setView(near);
+      await seen;
+      const turned = next(geometry.onDidShowSelection, "the turn to the surface");
+      await selectAndWait(geometry, "surface:1");
+      return { report: await turned, file: await picture() };
+    };
+    const front = await placed();
+    try {
+      // The other tab, over the view.
+      const other = await vscode.workspace.openTextDocument(sample("vanilla.avl"));
+      await vscode.window.showTextDocument(other, { viewColumn: vscode.ViewColumn.Two, preserveFocus: true });
+      const behind = await placed();
+      assert.deepStrictEqual(behind.report, front.report);
+      assert.ok(behind.file.equals(front.file), "the picture");
+    } finally {
+      await vscode.workspace.fs.delete(target);
+    }
+  });
+
   test("T3578: a view that was narrow and is wide again shows what it did", async () => {
     const uri = sample("vanilla.avl");
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
@@ -418,7 +522,7 @@ suite("3D geometry panel", () => {
     await layout(0.3, 0.7);
     const after = await settled("wide again", (w) => w === before.width);
     const at = [...before.state].findIndex((c, k) => c !== after.state[k]);
-    const part = (r: PageReport) => r.state.slice(Math.max(0, at - 200), at + 300);
+    const part = (r: { state: string }) => r.state.slice(Math.max(0, at - 200), at + 300);
     assert.ok(after.state === before.state, `before:\n${part(before)}\nafter:\n${part(after)}`);
     for (const shown of ["Surface", "legend", "keys-help", "stroke"]) {
       assert.ok(before.state.includes(shown), shown);
@@ -426,6 +530,96 @@ suite("3D geometry panel", () => {
     const again = await saved();
     assert.deepStrictEqual([again.width, again.height], [picture.width, picture.height]);
     assert.ok(again.pixels.equals(picture.pixels), "the picture that Save PNG writes");
+  });
+
+  // T2900: a narrow view keeps its room for the drawing: one line of buttons, the others in a menu.
+  test("T2900: the toolbar of a narrow view, and its menu", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await drawn;
+    const fixture = path.resolve(__dirname, "../../../../tests/data/plots/vanilla/case-1.json");
+    const result = { cases: [JSON.parse(fs.readFileSync(fixture, "utf8")).case] };
+    const coloured = next<ColouredReport>(geometry.onDidColour, "the colours");
+    geometry.colour({
+      uri: uri.toString(),
+      case: 1,
+      answer: { schema: 1, ok: true, result, error: null, stale: false },
+    });
+    await coloured;
+    const page = () => {
+      const got = next<PageReport>(geometry.onDidShowPage, "the page");
+      geometry.askPage();
+      return got;
+    };
+    const when = async (what: string, is: (p: PageReport) => boolean) => {
+      for (const end = Date.now() + 20_000; Date.now() < end; ) {
+        const p = await page();
+        if (is(p)) {
+          return p;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error(what);
+    };
+    const wide = async () => {
+      await layout(0.3, 0.7);
+      return when("a wide view", (p) => p.width > 480 && p.menu === null);
+    };
+    await wide();
+    await layout(0.7, 0.3);
+    const folded = await when("a narrow view", (p) => p.width <= 480 && p.menu !== null);
+    const items = ["Front", "Top", "Side", "Iso", "range", "Save PNG", "Copy picture", "Note", "?"];
+    assert.deepStrictEqual(folded.menu, { open: false, items });
+    assert.ok(folded.height - folded.head >= (2 / 3) * folded.height, `${folded.head} of ${folded.height} pixels`);
+
+    // Each does what it does in a wide view, and closes the menu.
+    const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-3d-menu-${process.pid}.png`));
+    const open = async () => {
+      geometry.pressItem("More");
+      assert.strictEqual((await page()).menu?.open, true);
+    };
+    const views = new Set<string>();
+    for (const name of ["Front", "Top", "Side", "Iso"]) {
+      await open();
+      geometry.pressItem(name);
+      const p = await page();
+      assert.strictEqual(p.menu?.open, false, name);
+      views.add(p.state);
+    }
+    assert.strictEqual(views.size, 4, "four views");
+    await open();
+    const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
+    geometry.savePicture(target);
+    await saved;
+    assert.ok(png(fs.readFileSync(target.fsPath)).width > 0);
+    fs.unlinkSync(target.fsPath);
+    assert.strictEqual((await page()).menu?.open, false, "Save PNG");
+    await open();
+    const copied = next(geometry.onDidCopyPicture, "the picture copied");
+    geometry.pressItem("Copy picture");
+    await copied;
+    await open();
+    const noting = (await page()).state;
+    geometry.pressItem("Note");
+    assert.notStrictEqual((await page()).state, noting);
+    geometry.pressItem("Note");
+    await open();
+    const keys = next(geometry.onDidShowKeys, "the keys");
+    geometry.pressItem("?");
+    assert.strictEqual((await keys).shown, true);
+    assert.strictEqual((await page()).menu?.open, false, "?");
+
+    // Show and More take turns, and a wide view has every button in its line again.
+    await open();
+    geometry.pressItem("Show");
+    assert.strictEqual((await page()).menu?.open, false);
+    await open();
+    assert.strictEqual((await wide()).menu, null);
   });
 
   test("T3087: a surface without vortex elements: grey in the tree and the view, with its note", async () => {
@@ -550,6 +744,90 @@ suite("3D geometry panel", () => {
     geometry.note({ action: "click", note: 0 });
     assert.deepStrictEqual(await notesAfter("none", () => geometry.note({ action: "key", key: "Delete" })), []);
     assert.strictEqual(difference(iso, await picture()), null);
+  });
+
+  // T3657: after a reset of the graphics card the view is as before, its colours too.
+  test("T3657: a drawing that the graphics card drops comes back", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await drawn;
+    const run = path.join(path.resolve(__dirname, "../../../.."), "crates/volar-lsp/tests/run");
+    const read = (name: string) => JSON.parse(fs.readFileSync(path.join(run, name), "utf8"));
+    const [result, pressures] = [read("vanilla-strips.json"), read("vanilla-pressures.json")];
+    result.cases[0].surfaces.forEach((f: { strips: object[] }, i: number) =>
+      f.strips.forEach((t, k) => Object.assign(t, pressures.cases[0].surfaces[i].strips[k])),
+    );
+    const answer = { schema: 1 as const, ok: true, result, error: null, stale: false };
+    geometry.colour({ uri: uri.toString(), case: 1, answer });
+    const coloured = next<ColouredReport>(geometry.onDidColour, "cp", (r) => r.quantity === "cp");
+    geometry.setQuantity("cp");
+    await coloured;
+    let count = 0;
+    const picture = async () => {
+      const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-lost-${process.pid}-${count++}.png`));
+      const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
+      geometry.savePicture(target);
+      await saved;
+      const file = Buffer.from(await vscode.workspace.fs.readFile(target));
+      await vscode.workspace.fs.delete(target);
+      return png(file);
+    };
+    const status = async () => {
+      const page = next<{ status: string }>(geometry.onDidShowPage, "the page");
+      geometry.askPage();
+      return (await page).status;
+    };
+    const unlike = (a: Picture, b: Picture) => {
+      assert.deepStrictEqual([a.width, a.height], [b.width, b.height]);
+      let n = 0;
+      for (let k = 0; k < a.width * a.height; k++) {
+        n += a.pixels.readUInt32BE(4 * k) === b.pixels.readUInt32BE(4 * k) ? 0 : 1;
+      }
+      return n;
+    };
+    const iso = next<unknown>(geometry.onDidTurn, "the view");
+    geometry.key("4");
+    await iso;
+    const [before, said] = [await picture(), await status()];
+    for (let round = 0; round < 2; round++) {
+      const gone: Promise<boolean> = next<boolean>(geometry.onDidLoseContext, "the loss");
+      geometry.loseContext(true);
+      assert.strictEqual(await gone, true);
+      const dropped = " The graphics card dropped the drawing, which returns once the card does.";
+      assert.strictEqual(await status(), said + dropped);
+      // The page itself goes on.
+      const turned = next<unknown>(geometry.onDidTurn, "the turn");
+      geometry.key("4");
+      await turned;
+      // T3663: no picture of nothing, neither as a file nor on the clipboard.
+      const none = path.join(os.tmpdir(), `volar-none-${process.pid}.png`);
+      const made: unknown[] = [];
+      const listening = [
+        geometry.onDidSavePicture((r) => made.push(r)),
+        geometry.onDidCopyPicture((r) => made.push(r)),
+      ];
+      const why = "the graphics card dropped the drawing, which returns once the card does";
+      const unsaved: Promise<string> = next<string>(geometry.onDidLackPicture, "the save's message");
+      geometry.savePicture(vscode.Uri.file(none));
+      assert.strictEqual(await unsaved, `VOLAR: the picture wasn't saved: ${why}.`);
+      const uncopied: Promise<string> = next<string>(geometry.onDidLackPicture, "the copy's message");
+      geometry.copyPicture();
+      assert.strictEqual(await uncopied, `VOLAR: the picture wasn't copied: ${why}.`);
+      assert.deepStrictEqual(made, []);
+      assert.ok(!fs.existsSync(none));
+      listening.forEach((l) => l.dispose());
+      const back: Promise<boolean> = next<boolean>(geometry.onDidLoseContext, "the return");
+      geometry.loseContext(false);
+      assert.strictEqual(await back, false);
+      assert.strictEqual(await status(), said);
+      assert.strictEqual(unlike(before, await picture()), 0);
+    }
+    geometry.setQuantity("cl");
   });
 
   // T3649: from above the picture is that of the upper side's pressures, from below that of the lower side's.

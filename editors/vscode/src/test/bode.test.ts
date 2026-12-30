@@ -13,6 +13,7 @@ import type { VolarApi } from "../extension";
 import type { BodeDrawn } from "../panels/bode";
 import { assertPictureOf, unlike } from "./png";
 import { removeFolder } from "./folders";
+import { assertRoomy, layout } from "./layout";
 
 function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -73,6 +74,14 @@ suite("Frequency response panel", () => {
     assert.match(plot.title, /^bd\.avl, case 1(: .*)?: the response to elevator$/);
     assert.deepStrictEqual(plot.inputs.slice(-3), ["gust:u", "gust:v", "gust:w"]);
     assert.ok(plot.inputs.includes("control:rudder") && plot.inputs.includes("control:elevator"));
+
+    // T3670: a narrow panel's plot has its room: the damper's settings go under it, and half of the height is its own.
+    const thin = drawn("the narrow panel", (d) => d.place.width <= 400);
+    await layout(0.75, 0.25);
+    assertRoomy((await thin).place, ["loop", "options"]);
+    const wide = drawn("the wide panel", (d) => d.place.width > 480);
+    await layout(0.3, 0.7);
+    assert.deepStrictEqual((await wide).place.under, []);
     // Level flight: the elevator moves none of the lateral states.
     assert.deepStrictEqual(plot.states, ["u", "w", "q", "theta"]);
     assert.deepStrictEqual(plot.still, ["v", "p", "r", "phi", "y", "psi"]);

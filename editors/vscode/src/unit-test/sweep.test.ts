@@ -768,7 +768,7 @@ test("T1753: the names fields complete the name after the last comma", async () 
   const f = await form();
   const full = answer("full");
   const columns = f.namesFor(full, "output.columns");
-  assert.strictEqual(columns.length, 89); // 16 outputs, 4 moments as AVL prints them (T2595), past_mcr (T2680), 2 mesh errors (T2828), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905), the Dutch roll's three (T2733, T2741), three more levels (T2750), the joined roll and spiral's six (T3162), 24 more derivatives (T3280), the neutral point and static margin (T3312)
+  assert.strictEqual(columns.length, 91); // the two stall columns (T3667), 16 outputs, 4 moments as AVL prints them (T2595), past_mcr (T2680), 2 mesh errors (T2828), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905), the Dutch roll's three (T2733, T2741), three more levels (T2750), the joined roll and spiral's six (T3162), 24 more derivatives (T3280), the neutral point and static margin (T3312)
   assert.deepStrictEqual(columns.slice(0, 3), ["CL", "CD", "CY"]);
   assert.deepStrictEqual(f.listCompletions("CL, C", columns), [
     "CL, CD",
@@ -1960,9 +1960,9 @@ test("T1786: the failed points of a CSV and the sweep file that reruns them", as
     ),
   );
   // T2992: with the section polars that shape every point.
-  const withPolars = (karman_tsien: boolean, wave_drag: number | null) =>
+  const withPolars = (karman_tsien: boolean, wave_drag: number | null, extend_polars?: boolean) =>
     rerunSweepText(
-      { ...full.sweep, polars: { file: "p/w.polars", karman_tsien, wave_drag } },
+      { ...full.sweep, polars: { file: "p/w.polars", karman_tsien, wave_drag, extend_polars } },
       points,
       "plane.sweep.toml",
     );
@@ -1970,6 +1970,7 @@ test("T1786: the failed points of a CSV and the sweep file that reruns them", as
     withPolars(true, 0.95).includes('\nfast = true\npolars = "p/w.polars"\nkarman_tsien = true\nwave_drag = 0.95\n\n['),
   );
   assert.ok(withPolars(false, null).includes('\nfast = true\npolars = "p/w.polars"\n\n['));
+  assert.ok(withPolars(false, null, true).includes('\npolars = "p/w.polars"\nextend_polars = true\n\n['));
   // T1800: Copy as parameters copies the same tables.
   assert.ok(rerunSweepText(full.sweep, points, "plane.sweep.toml").includes(parameterBlocks(full.sweep, points)));
   // Without the optional keys.
@@ -2263,9 +2264,9 @@ test("T2597: the mode columns' options go with a mode column", async () => {
   assert.deepStrictEqual(fields(["CL"], null), []);
   assert.deepStrictEqual(fields(["CL"], undefined), [], "an older server");
   // Every column the server knows: the 40 mode columns, its last, and no other.
-  assert.strictEqual(full.columns.length, 89);
+  assert.strictEqual(full.columns.length, 91);
   for (const [k, name] of full.columns.entries()) {
-    assert.deepStrictEqual(fields(["CL", name], null), k < 49 ? [] : none, name);
+    assert.deepStrictEqual(fields(["CL", name], null), k < 51 ? [] : none, name);
   }
   // The lag shows only with the rate terms, whose own default is x.
   const rates = { approximate: null, rate_terms: true, lag: null };
@@ -2415,9 +2416,28 @@ test("T2994: the section polars' file with its options, written together", async
   assert.deepStrictEqual(fields(at(both, ["past_mcr"], 0.9))[3], ["output.kappa", "text", "0.9"]);
   assert.deepStrictEqual(fields(at({ ...both, wave_drag: null }, ["past_mcr"]))[3], ["output.kappa", "text", ""]);
 
-  const set = (file: string | null, karman_tsien: boolean | null, wave_drag: number | null) => ({
-    change: { op: "setPolars", file, karman_tsien, wave_drag },
+  const set = (
+    file: string | null,
+    karman_tsien: boolean | null,
+    wave_drag: number | null,
+    extend_polars: boolean | null = null,
+  ) => ({
+    change: { op: "setPolars", file, karman_tsien, wave_drag, extend_polars },
   });
+  // T3674: carried on past stall: a field with a stall column, or to turn it off.
+  ids.push("sweep.extend_polars");
+  const on = { file: "w.polars", karman_tsien: false, wave_drag: null, extend_polars: true };
+  const field = (value: string) => ["sweep.extend_polars", "bool", value];
+  assert.deepStrictEqual(fields(at(both, ["CL"])), with_wave);
+  for (const column of ["stall_margin", "stalled_strips"]) {
+    assert.deepStrictEqual(fields(at(both, ["CL", column])), [...with_wave, field("")]);
+    assert.deepStrictEqual(fields(at(null, [column])), [none]);
+  }
+  assert.deepStrictEqual(fields(at(on))[3], field("true"));
+  assert.deepStrictEqual(f.changeOf(at(both), "sweep.extend_polars", "true"), set("w.polars", true, 0.95, true));
+  assert.deepStrictEqual(f.changeOf(at(on), "sweep.extend_polars", "false"), set("w.polars", null, null));
+  assert.deepStrictEqual(f.changeOf(at(on), "sweep.wave_drag", "0.87"), set("w.polars", null, 0.87, true));
+  assert.deepStrictEqual(f.changeOf(at(on), "sweep.polars", ""), set(null, null, null));
   assert.deepStrictEqual(f.changeOf(at(null), "sweep.polars", " p/w.polars "), set("p/w.polars", null, null));
   assert.deepStrictEqual(f.changeOf(at(both), "sweep.polars", "x.polars"), set("x.polars", true, 0.95));
   assert.deepStrictEqual(f.changeOf(at(both), "sweep.polars", " "), set(null, null, null));
@@ -2636,6 +2656,8 @@ test("T2643: the sensitivities sorted by an output, and the parameter each becom
     "static_margin",
     "CL_mesh_error",
     "CDind_mesh_error",
+    "stall_margin",
+    "stalled_strips",
     "downwash(Outer Wing)",
     "Cma(Stab)",
     "Cnb",

@@ -71,6 +71,24 @@ function el(tag, text) {
   return e;
 }
 
+/** T3665: a link that does `act(keyed)` on a click or (`keyed`) on Enter: a table's row or strip, never an address. */
+function linkTo(text, title, act) {
+  const a = el("a", text);
+  a.href = "#";
+  a.title = title;
+  a.addEventListener("click", (e) => {
+    e.preventDefault();
+    act(false);
+  });
+  a.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      act(true);
+    }
+  });
+  return a;
+}
+
 // T1632: the folded tables the user opened (kept open across re-runs).
 const opened = new Set();
 // T1728: the sorted tables, by title: {column, descending}.
@@ -317,6 +335,10 @@ function draw(r) {
       row.forEach((cell, j) => {
         const td = el("td", cell);
         td.classList.toggle("text", text[j]);
+        // T3662: a case's least margin leads to its strip.
+        if (t.cellPick?.column === j && !["", "-"].includes(cell)) {
+          td.replaceChildren(linkTo(cell, t.cellPick.note, () => pickRow(tr, t.title, i, j)));
+        }
         // T1621: the change since the previous run of the case.
         const d = Array.isArray(t.diffs) ? t.diffs[i]?.[j] : undefined;
         if (typeof d === "string" && d !== "") {
@@ -375,6 +397,16 @@ function draw(r) {
     if (typeof t.caption === "string" && t.caption !== "") {
       const p = el("p", t.caption);
       p.className = "caption";
+      // T3662: the strip it names, picked as by a click on its row.
+      const at = t.captionPick === undefined ? -1 : t.caption.indexOf(t.captionPick.text);
+      if (at >= 0) {
+        const { text: named, row } = t.captionPick;
+        const a = linkTo(named, "Show this row", () => {
+          scrollTo(t.title, row);
+          vscode.postMessage({ type: "row", title: t.title, row });
+        });
+        p.replaceChildren(t.caption.slice(0, at), a, t.caption.slice(at + named.length));
+      }
       root.append(p);
     }
     // T1996: the rows' notes (the modes' requirements), folded under the caption.
@@ -406,22 +438,14 @@ function draw(r) {
       t.links.forEach((target, i) => {
         const td = table.querySelectorAll("tr")[i + 1]?.firstElementChild;
         if (typeof target === "string" && td) {
-          const a = el("a", td.textContent);
-          a.href = "#";
-          a.title = `Show ${target}`;
-          a.addEventListener("click", (e) => {
-            e.preventDefault();
+          // T1647: Enter follows the link and moves the focus to the table it opened.
+          const go = (keyed) => {
             scrollTo(target);
-          });
-          // T1647: Enter follows the link (and moves the focus to the table it opened).
-          a.addEventListener("keydown", (e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              scrollTo(target);
+            if (keyed) {
               [...document.querySelectorAll("h2")].find((x) => x.dataset.title === target)?.focus();
             }
-          });
-          td.replaceChildren(a);
+          };
+          td.replaceChildren(linkTo(td.textContent, `Show ${target}`, go));
         }
       });
     }
@@ -1115,11 +1139,11 @@ function unpick() {
   }
 }
 
-/** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click. */
-function pickRow(tr, title, row) {
+/** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click, T3662: on its cell `column`. */
+function pickRow(tr, title, row, column) {
   unpick();
   tr.classList.add("picked");
-  vscode.postMessage({ type: "row", title, row });
+  vscode.postMessage({ type: "row", title, row, ...(column === undefined ? {} : { column }) });
 }
 
 /**
@@ -1384,9 +1408,15 @@ window.addEventListener("message", (e) => {
     const tr = h?.nextElementSibling?.querySelector(`tr[data-row="${Number(e.data.row)}"]`) ?? undefined;
     if (tr === undefined) {
       vscode.postMessage({ type: "row", title: String(e.data.title), row: null });
+    } else if (typeof e.data.column === "number") {
+      (tr.cells[e.data.column].querySelector("a") ?? tr.cells[e.data.column]).click();
     } else {
       tr.click();
     }
+  } else if (e.data?.type === "click-caption") {
+    // T3662: the extension's tests click the strip that a table's caption names.
+    const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);
+    h?.nextElementSibling?.nextElementSibling?.querySelector("a")?.click();
   } else if (e.data?.type === "click-range") {
     // T2745: the extension's tests click a cell of the range row.
     const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);

@@ -75,7 +75,7 @@ In [`crates/volar-theory/tests/controls.rs`](../../crates/volar-theory/tests/con
 | Mach 0.5 | 1.08091 | 1.08170 | 1.08115 |
 | Mach 0.7 | 1.18772 | 1.19000 | 1.18839 |
 
-- `swept_tail_rate_arm.rs` (T2121) and `rate_offset.rs` (T2122): swept 30°, the three-quarter-chord estimate overshoots `Cm_q` by 3.7%, 2.7% and 1.6% at arms of 2, 4 and 8 tail chords. `CL_q c/(2 CL_α) − l_t` is one length `d` per planform whatever the arm (0.5177 tail chords unswept, 0.4215 swept 30°). Over sweeps 0 to 45° at AR 2, 4 and 8, `d ≈ 1/2 + (ȳ − b/4) tan Λ / c_t` is within 0.040 tail chords when `ȳ` is the centroid of the reversed-flow (forward-swept) load, as the reverse-flow theorem says, and up to 0.22 off with the tail's own load.
+- `swept_tail_rate_arm.rs` (T2121) and `rate_offset.rs` (T2122): swept 30°, the three-quarter-chord estimate overshoots `Cm_q` by 3.7%, 2.7% and 1.6% at arms of 2, 4 and 8 tail chords. `CL_q c/(2 CL_α) − l_t` is one length `d` per planform whatever the arm (0.5177 tail chords unswept, 0.4215 swept 30°). Over sweeps 0 to 45° at AR 2, 4 and 8, `d ≈ 1/2 + (ȳ − b/4) tan Λ / c_t` is within 0.040 tail chords when `ȳ` is the centroid of the reversed-flow (forward-swept) load, as the reverse-flow theorem says, and up to 0.22 off with the tail's own load. With that `d`, Etkin's `Cm_q` of the tail swept 30° is within 0.8% of the lattice's at every arm (T2124).
 
 ## Differences found
 

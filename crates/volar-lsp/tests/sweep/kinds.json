@@ -24,6 +24,8 @@
     "past_mcr",
     "CL_mesh_error",
     "CDind_mesh_error",
+    "stall_margin",
+    "stalled_strips",
     "CLb",
     "CLp",
     "CLq",

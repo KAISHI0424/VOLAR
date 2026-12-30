@@ -17,6 +17,8 @@ interface Module {
   readonly NO_FRAME: number;
   glFence(gl: object): () => () => boolean;
   nextFrame(run: () => void, page: object): () => void;
+  pageTurn(): Promise<void>;
+  playSteps<T>(steps: readonly T[], show: (step: T, last: boolean) => void, page: object): () => void;
 }
 const media = async () =>
   (await import(pathToFileURL(path.join(ROOT, "media", "frame-pacer.js")).href)) as unknown as Module;
@@ -250,4 +252,73 @@ test("T2966: the next frame, or a while later in a panel that gets none", async 
   frame?.();
   timer?.();
   assert.strictEqual(ran, 0);
+});
+
+test("T3677: the page's turn needs no timer and lets what waits go first", async () => {
+  const { pageTurn } = await media();
+  const own = globalThis.setTimeout;
+  const order: string[] = [];
+  // A timer of a page that nobody sees comes a second later: here never.
+  globalThis.setTimeout = (() => {
+    throw new Error("a timer");
+  }) as unknown as typeof setTimeout;
+  try {
+    // A message on its way, as a press of Stop from the extension is.
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      order.push("stop");
+      port1.close();
+    };
+    port2.postMessage(null);
+    void Promise.resolve().then(() => order.push("promise"));
+    await pageTurn();
+    order.push("turn");
+  } finally {
+    globalThis.setTimeout = own;
+  }
+  assert.deepStrictEqual(order, ["promise", "stop", "turn"]);
+});
+
+test("T3678: a hidden page goes to the last step of a turn at once", async () => {
+  const { playSteps } = await media();
+  // One frame at a time, as the screen or the timer gives them.
+  let frame: (() => void) | undefined;
+  const page = {
+    document: { hidden: false },
+    requestAnimationFrame: (f: () => void) => {
+      frame = f;
+      return 1;
+    },
+    cancelAnimationFrame: () => (frame = undefined),
+    setTimeout: () => 2,
+    clearTimeout: () => undefined,
+  };
+  const pass = () => {
+    const due = frame;
+    frame = undefined;
+    due?.();
+  };
+  const played = (hideAt: number, frames: number) => {
+    const shown: [number, boolean][] = [];
+    page.document.hidden = false;
+    const end = playSteps([1, 2, 3, 4], (step, last) => shown.push([step, last]), page);
+    assert.deepStrictEqual(shown, [], "not at once");
+    for (let k = 0; k < frames; k++) {
+      page.document.hidden = k >= hideAt;
+      pass();
+    }
+    return { shown, end };
+  };
+  const whole = [1, 2, 3, 4].map((step) => [step, step === 4]);
+  assert.deepStrictEqual(played(9, 9).shown, whole);
+  assert.deepStrictEqual(played(0, 9).shown, [[4, true]]);
+  assert.deepStrictEqual(played(2, 9).shown, [whole[0], whole[1], whole[3]]);
+  // Hidden with the last one to come, and ended on the way.
+  assert.deepStrictEqual(played(3, 9).shown, whole);
+  const { shown, end } = played(9, 2);
+  end();
+  pass();
+  assert.deepStrictEqual(shown, whole.slice(0, 2));
+  playSteps([], () => assert.fail("no step"), page);
+  assert.strictEqual(frame, undefined);
 });

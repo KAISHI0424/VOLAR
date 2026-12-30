@@ -46,6 +46,8 @@ The plot shows the T460 plate (4 chordwise vortices, incidence ±0.5° at α = 0
 - `tunnel_camber.rs` (T461): NACA 2412 and 4412 between walls; `α_L0` 0.1% to 0.4% beyond thin-airfoil theory, `cm_c/4` within 0.2%.
 - `tunnel_flap.rs` (T462): plain flaps hinged at 0.7 and 0.8 chord; effectiveness 1.6% and 2.3% short with 32 chordwise vortices, `cm_δ` within 0.9%.
 - `tunnel_walls.rs` (T437): a 3D wing between floor and ceiling; the lift gain is 2% to 9% below the small-wing image sum and within 3% of a lifting line with images at the 3/4-chord point.
+- `tunnel_rect_3d.rs` (T478): the elliptic wing (AR 6) between four walls, with explicit image wings on every side; the lift gain is within 2% (span/width 0.5) and 3.5% (0.75) of the lifting line's with the same images.
+- `tunnel_delta_span.rs` (T2005): Glauert's factor `δ` of a wing that isn't small, from the lifting line with every image. In a square tunnel it is 5%, 10% and 24% above the small wing's 0.137 at span/width 0.3, 0.5 and 0.8, in one with `H/B` 0.7 3%, 2% and 7% above 0.119. The lattice, read with its own lift slope, is within 1.3% of that at 0.3, 3.5% at 0.5 and 10% at 0.8.
 - `tunnel_closed.rs` (T464): the 2D closed tunnel; within 0.07% of the image reference's `cl_α`, the gain `2σ` within 1.3% to 8% of the reference's.
 - `tunnel_ground.rs` (T463): the 2D plate over the ground; within 0.04% (`cl_α`) and 0.1% (`cm_α`) at `N` 16; the ground lifts the slope ×2.55 at `h/c` 0.1.
 - `free_surface_2d.rs` (T465): the 2D plate under a free surface; the gap doubles, Richardson in `1/N` from 8 and 16 within 0.03% to 0.3%.

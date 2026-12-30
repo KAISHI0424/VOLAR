@@ -315,7 +315,8 @@ fn table(
     let reynolds = &session.conditions.reynolds;
     // The trim above reads the tables as they are.
     let (strips, extended) = if state.extend_polars {
-        let (span, flaps, found) = extended((&polars.span, &polars.flaps))?;
+        let (span, flaps, found) =
+            extended((&polars.span, &polars.flaps)).map_err(|e| format!("--extend-polars: {e}"))?;
         ((span, flaps), Some(found))
     } else {
         ((polars.span.clone(), polars.flaps.clone()), None)
@@ -382,7 +383,7 @@ fn table(
             v["cm_zero"] = control.into();
         }
         if let Some(extended) = &extended {
-            v["extended_polars"] = extended.json();
+            v["extended_polars"] = volar_cli::extend_polars::extended_json(extended);
         }
         if state.trim_with_polars {
             v["trim_with_polars"] = Value::Bool(true);

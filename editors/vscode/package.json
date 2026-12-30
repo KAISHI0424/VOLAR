@@ -1006,7 +1006,7 @@
     }
   },
   "scripts": {
-    "compile": "tsc -p ./ && node scripts/copy-vendor.mjs && npm run bundle",
+    "compile": "node scripts/clean-out.mjs && tsc -p ./ && node scripts/copy-vendor.mjs && npm run bundle",
     "bundle": "node scripts/bundle.mjs",
     "vscode:prepublish": "npm run compile",
     "watch": "npm run compile && node scripts/bundle.mjs --watch",

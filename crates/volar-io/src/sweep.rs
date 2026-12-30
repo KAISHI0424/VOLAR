@@ -100,6 +100,12 @@ pub struct SweepPolars {
     /// Korn's technology factor of Lock's wave drag (`wave_drag`), if
     /// that drag is added.
     pub wave_drag: Option<f64>,
+    /// T3674: whether the tables that end past stall are carried on to 90
+    /// degrees for the [`STALL_COLUMNS`] (`extend_polars`), as `volar trim
+    /// --decamber --extend-polars` has it.
+    pub extend: bool,
+    /// The line of `extend_polars`, from 1; 0 without it.
+    pub extend_line: usize,
 }
 
 /// The `[output]` columns that hold a MIL-F-8785C level for `hq_category` and
@@ -133,13 +139,49 @@ pub const PAST_MCR: &str = "past_mcr";
 /// `volar solve --convergence` estimates it.
 pub const MESH_ERRORS: [&str; 2] = ["CL_mesh_error", "CDind_mesh_error"];
 
+/// T3667: the `[output]` columns of a sweep with section polars that say how
+/// far the wing is from stall: the least stall margin of its strips (degrees,
+/// negative past a section's largest lift) and how many strips are stalled, as
+/// `volar solve --polars FILE --decamber` gives them for the point's state.
+pub const STALL_COLUMNS: [&str; 2] = ["stall_margin", "stalled_strips"];
+
+/// T3667: why a sweep with the column `column` of [`STALL_COLUMNS`] and without
+/// section polars is refused.
+#[must_use]
+pub fn stall_needs_polars(column: &str) -> String {
+    format!("column `{column}` needs section polars ([sweep] `polars`)")
+}
+
+/// T3674: why a sweep with `extend_polars = true` and without one of the
+/// [`STALL_COLUMNS`] is refused: its other columns read the tables as they are.
+pub const EXTEND_NEEDS_STALL: &str =
+    "`extend_polars` needs one of the [output] columns `stall_margin` and `stalled_strips`";
+
+impl SweepFile {
+    /// Whether one of the [`STALL_COLUMNS`] is asked for.
+    #[must_use]
+    pub fn has_stall_column(&self) -> bool {
+        (self.columns.iter()).any(|c| STALL_COLUMNS.contains(&c.as_str()))
+    }
+
+    /// The line (from 1) of an `extend_polars = true` that
+    /// [`EXTEND_NEEDS_STALL`] refuses.
+    #[must_use]
+    pub fn idle_extend(&self) -> Option<usize> {
+        let p = self.polars.as_ref().filter(|p| p.extend)?;
+        (!self.has_stall_column()).then_some(p.extend_line)
+    }
+}
+
 /// T3421: whether the `[output]` column `column`, no mode column, is one that
 /// every point goes through AVL's trim loop for, as a mode column has it:
-/// [`PAST_MCR`], [`MESH_ERRORS`], a [`whole_column`] and a [`part_column`].
+/// [`PAST_MCR`], [`MESH_ERRORS`], [`STALL_COLUMNS`], a [`whole_column`] and a
+/// [`part_column`].
 #[must_use]
 pub fn exact_only(column: &str) -> bool {
     column == PAST_MCR
         || MESH_ERRORS.contains(&column)
+        || STALL_COLUMNS.contains(&column)
         || whole_column(column).is_some()
         || part_column(column).is_some()
 }
@@ -588,7 +630,7 @@ pub struct Parameter {
 pub const TABLES: [&str; 4] = ["sweep", "parameter", "output", "derived"];
 
 /// The keys a `[sweep]` table may hold (T2287), in the parser's order.
-pub const SWEEP_KEYS: [&str; 12] = [
+pub const SWEEP_KEYS: [&str; 13] = [
     "model",
     "mass",
     "run",
@@ -601,6 +643,7 @@ pub const SWEEP_KEYS: [&str; 12] = [
     "polars",
     "karman_tsien",
     "wave_drag",
+    "extend_polars",
 ];
 
 /// The keys a `[[parameter]]` table may hold (T2287).
@@ -1162,7 +1205,7 @@ fn parse(text: &str, mut faults: Option<&mut Faults>) -> Result<SweepFile, Sweep
     };
     let (mut sampling, mut samples, mut seed) = (None, None, None);
     // T2992: the polars' options, with their places.
-    let (mut karman_tsien, mut wave_drag) = (None, None);
+    let (mut karman_tsien, mut wave_drag, mut extend) = (None, None, None);
     let mut model = None;
     for (k, v) in cx.items(st, "[sweep]", &SWEEP_KEYS)? {
         let key = k.get_ref().as_ref();
@@ -1203,8 +1246,14 @@ fn parse(text: &str, mut faults: Option<&mut Faults>) -> Result<SweepFile, Sweep
                     line: cx.line(k.span().start),
                     karman_tsien: false,
                     wave_drag: None,
+                    extend: false,
+                    extend_line: 0,
                 });
             }
+            "extend_polars" => match v.get_ref() {
+                DeValue::Boolean(b) => extend = Some((*b, k.span().start)),
+                _ => return cx.err(v.span().start, "`extend_polars` must be true or false"),
+            },
             "karman_tsien" => match v.get_ref() {
                 DeValue::Boolean(b) => karman_tsien = Some((*b, k.span().start)),
                 _ => return cx.err(v.span().start, "`karman_tsien` must be true or false"),
@@ -1234,11 +1283,15 @@ fn parse(text: &str, mut faults: Option<&mut Faults>) -> Result<SweepFile, Sweep
         Some(p) => {
             p.karman_tsien = karman_tsien.is_some_and(|(on, _)| on);
             p.wave_drag = wave_drag.map(|(x, _)| x);
+            if let Some((on, at)) = extend {
+                (p.extend, p.extend_line) = (on, cx.line(at));
+            }
         }
         None => {
             for (key, at) in [
                 ("karman_tsien", karman_tsien.map(|(_, at)| at)),
                 ("wave_drag", wave_drag.map(|(_, at)| at)),
+                ("extend_polars", extend.map(|(_, at)| at)),
             ] {
                 if let Some(at) = at {
                     return cx.err(at, format!("`{key}` needs `polars`"));
@@ -1755,6 +1808,9 @@ pub fn write_sweep(file: &SweepFile) -> String {
         if let Some(k) = p.wave_drag {
             let _ = writeln!(out, "wave_drag = {}", toml_float(k));
         }
+        if p.extend {
+            out.push_str("extend_polars = true\n");
+        }
     }
     for p in &file.parameters {
         let _ = writeln!(out, "\n[[parameter]]\npath = {}", toml_string(&p.path));
@@ -1975,7 +2031,12 @@ impl SweepFile {
         if let Some(p) = &self.polars {
             let kt = if p.karman_tsien { ", Karman-Tsien" } else { "" };
             let drag = (p.wave_drag).map_or(String::new(), |k| format!(", wave drag {k}"));
-            lines.push(format!("polars {}{kt}{drag}", p.file));
+            let on = if p.extend {
+                ", carried on past stall"
+            } else {
+                ""
+            };
+            lines.push(format!("polars {}{kt}{drag}{on}", p.file));
         }
         if let Some((category, class)) = &self.hq {
             lines.push(format!("levels: category {category}, class {class}"));

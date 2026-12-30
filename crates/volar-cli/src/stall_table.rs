@@ -854,13 +854,7 @@ impl StallTable {
     pub fn made_up(&self, k: usize) -> Option<Vec<usize>> {
         let own = self.own_ends.as_ref()?;
         let d = self.sweep.points[k].solution.as_ref().ok()?;
-        let sections = self.sections_at(k).iter().zip(own).enumerate();
-        let outside = sections.filter_map(|(i, (section, own))| {
-            let (section, (first, last)) = (section.as_ref()?, (*own)?);
-            let angle = section.sees(d.cl[i], d.delta[i]);
-            (!(first..=last).contains(&angle.to_degrees())).then_some(i + 1)
-        });
-        Some(outside.collect())
+        Some(crate::extend_polars::made_up(self.sections_at(k), own, d))
     }
 
     /// The angle where stall starts (radians) and the strip (from 0) it
@@ -994,9 +988,7 @@ impl StallTable {
     /// Strip `i`'s (from 0) name for a reader: its number, its surface and
     /// where it is.
     fn strip(&self, mesh: &Mesh, i: usize) -> String {
-        let s = &mesh.strips[i];
-        let surface = mesh.surfaces[s.surface].name.trim();
-        format!("strip {} ({surface}, y {:.4})", i + 1, s.le.y)
+        crate::decambered::strip_name(mesh, i)
     }
 
     /// The strips read outside a polar table, named, and why when the run

@@ -21,6 +21,8 @@ export interface RunAnswer {
   readonly decambered?: unknown;
   /** T3651: why there is none, such as a strip's angle past its polar's last one. */
   readonly notDecambered?: string;
+  /** T3658: the polars ended too early for it and were carried on: from which angles they are made up. */
+  readonly madeUpPolars?: string;
   /** `volar shear --torsion --json` for the case (T2671), when asked for. */
   readonly shear?: unknown;
   /** T2961: the files of another .avl file whose run cases this one flew, such as "bd.run and bd.mass". */
@@ -58,21 +60,32 @@ export interface RunEvent {
 
 /**
  * T3654: the result of a run for the 3D view: each strip with its
- * `stall_margin` from the answer's `decambered`, where that has one.
+ * `stall_margin` from the answer's `decambered`, where that has one, and
+ * (T3658) `made_up`, true where its polar is made up at its angle.
  */
 export function resultWithMargins(answer: RunAnswer | null): unknown {
   type Strips = { strips?: { number?: unknown }[] };
   type Result = { cases?: ({ surfaces?: Strips[] } | undefined)[] } | null | undefined;
   const result = answer?.result as Result;
-  const on = (answer?.decambered as { strips?: { strip: unknown; margin: unknown }[] } | null | undefined)?.strips;
+  type Stall = { strips?: { strip: unknown; margin: unknown }[]; made_up?: unknown[] } | null | undefined;
+  const stall = answer?.decambered as Stall;
+  const on = stall?.strips;
   const first = result?.cases?.[0];
   if (!Array.isArray(on) || !Array.isArray(first?.surfaces)) {
     return result;
   }
   const margins = new Map(on.map((s) => [s.strip, s.margin]));
+  const madeUp = new Set(stall?.made_up ?? []);
   const surfaces = first.surfaces.map((f) =>
     Array.isArray(f.strips)
-      ? { ...f, strips: f.strips.map((s) => ({ ...s, stall_margin: margins.get(s.number) ?? null })) }
+      ? {
+          ...f,
+          strips: f.strips.map((s) => ({
+            ...s,
+            stall_margin: margins.get(s.number) ?? null,
+            ...(madeUp.has(s.number) ? { made_up: true } : {}),
+          })),
+        }
       : f,
   );
   return { ...result, cases: [{ ...first, surfaces }] };

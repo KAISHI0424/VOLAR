@@ -35,7 +35,7 @@ Usage: `volar <COMMAND>`
 | [`volar sweep`](#volar-sweep) | Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column |
 | [`volar replay`](#volar-replay) | Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR's replays of AVL's OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2 |
 | [`volar airfoil`](#volar-airfoil) | Write a NACA 4- or 5-digit airfoil's coordinates, for an AFILE line of a .avl file (AVL's own NACA line knows 4 digits only) (a VOLAR addition) |
-| [`volar completions`](#volar-completions) | Print a completion script for a shell: volar's subcommands, options and their values, and the controls and design variables of the .avl file on the line (docs/cli-recipes.md has the lines that install it) |
+| [`volar completions`](#volar-completions) | Print a completion script for a shell: volar's subcommands, options and their values, and the controls, design variables, surfaces and run cases of the files on the line (docs/cli-recipes.md has the lines that install it) |
 
 ## Warnings and `-q`
 
@@ -208,6 +208,7 @@ Usage: `volar solve [OPTIONS] <FILE>`
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien or --critical-mach: the technology factor of the critical Mach checks (the warnings, the table and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--critical-mach` |  |  | Also print each strip's critical Mach number from Korn's equation (its cl, thickness ratio and quarter-chord sweep, a conventional section or --kappa's or --wave-drag's factor; VOLAR's own), marking the strips past it and those within 0.05 below it; with --json, each strip gains "t_c", "sweep" and "mcr" |
 | `--decamber` |  |  | Also print which strips stall (VOLAR's own): each strip's lift by decambering onto its section polar, its effective angle, its section's stall angle and the margin left; the other listings stay the lattice's (see docs/decambering.md); with --json, each case's `decambered` |
+| `--extend-polars` |  |  | With --decamber: carry every section polar that ends past stall on to 90 degrees, as `volar stall --extend-polars` does, so that a strip past its table's last row has a margin too; the other listings read the tables as they are, a line on stderr says from which angles the polars are made up, and the block's last line how many strips see such an angle; with --json, extended_polars and each decambered's made_up |
 | `--convergence` |  |  | Also print how far CL and CDind are from their values on an endlessly fine mesh, estimated (Richardson) by solving each case's state once more with twice the vortices along the chord and the span (VOLAR's own; a setup of four times the vortices); with --json, each case's `convergence`; with --polars, that mesh's strips take the polars too |
 | `--whole-angles` |  |  | Also print each case's totals with its controls (and design variables) turned by their whole angles, beside AVL's, which takes each deflection as a straight-line change (VOLAR's own; the state is held, so a trimmed case shows what is left of its moments, and `volar trim --whole-angles` trims it again; see docs/trim.md); with --json, each case's `whole_angles`; with --polars, both take the polars, and with --decamber the strips that stall come for both too |
 | `--surfaces` |  |  | Also print the forces of each surface (AVL's FN listing) |
@@ -395,6 +396,7 @@ Usage: `volar trim [OPTIONS] <FILE>`
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien or --critical-mach: the technology factor of the critical Mach checks (the warnings, the table and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--critical-mach` |  |  | Also print each strip's critical Mach number at the trimmed state, as `volar solve --critical-mach` does (VOLAR's own); with --json, each strip gains "t_c", "sweep" and "mcr" |
 | `--decamber` |  |  | Also print which strips stall at each trimmed state, as `volar solve --decamber` does (VOLAR's own; see docs/decambering.md): the trim itself stays the lattice's; with --json, each case's `decambered` |
+| `--extend-polars` |  |  | With --decamber: carry every section polar that ends past stall on to 90 degrees, as `volar stall --extend-polars` does, so that a strip past its table's last row has a margin too; the other listings read the tables as they are, a line on stderr says from which angles the polars are made up, and the block's last line how many strips see such an angle; with --json, extended_polars and each decambered's made_up |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--velocity` | `<V>` |  | Trim for level flight at this velocity (in the .mass file's units), as OPER's C1 menu does after V: the CL from the run case's mass, gravity and density, the rates zero (a run case of a .run file) |
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
@@ -927,7 +929,7 @@ Usage: `volar airfoil [OPTIONS] <DIGITS>`
 
 ## `volar completions`
 
-Print a completion script for a shell: volar's subcommands, options and their values, and the controls and design variables of the .avl file on the line (docs/cli-recipes.md has the lines that install it)
+Print a completion script for a shell: volar's subcommands, options and their values, and the controls, design variables, surfaces and run cases of the files on the line (docs/cli-recipes.md has the lines that install it)
 
 Usage: `volar completions <SHELL>`
 

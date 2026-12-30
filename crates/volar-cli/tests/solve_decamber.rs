@@ -8,6 +8,7 @@
 //! it. A strip without a polar, a state outside a polar and the options that
 //! don't go together. T3627: the block of `--whole-angles` below it, of the
 //! controls turned by their whole angles. T3641: `volar trim --decamber`.
+//! T3660: the block that sums up several run cases.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -719,5 +720,106 @@ fn a_trimmed_state_has_the_block() {
         assert!(text.ends_with(&last), "{text}");
         assert_eq!(text.matches(" VOLAR decambering").count(), 2);
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T3660: several run cases end with a block of one line each: the stalled
+/// strips and the least margin of each case's JSON, and a case that does not
+/// trim; the text before it is the cases' own, one after the other. One case
+/// has no such block, nor has JSON.
+#[test]
+fn several_cases_end_with_a_line_each() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-decamber-cases-{}",
+        volar_testdata::test_id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["stall.polars", "stall.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let run = std::fs::read_to_string(data.join("test.run")).unwrap();
+    let start = run.find(" ----").unwrap();
+    let alpha = run
+        .lines()
+        .find(|l| l.contains("->") && l.trim().starts_with("alpha"));
+    let case = |k: usize, constraint: &str| {
+        let line = format!(" alpha        ->  {constraint}");
+        let case = run[start..].replace(alpha.unwrap(), &line);
+        case.replace("Run case  1:", &format!("Run case  {k}:"))
+    };
+    let wanted = [
+        "alpha       =   4.0",
+        "CL          =   1.9",
+        "CL          =   99.0",
+    ];
+    let cases: String = (wanted.iter().enumerate())
+        .map(|(i, c)| case(i + 1, c) + "\n")
+        .collect();
+    std::fs::write(dir.join("test.run"), cases).unwrap();
+    let volar = |command: &str, cases: &str, more: &[&str]| {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args([
+                command,
+                "test.avl",
+                "--polars=stall.polars",
+                "--decamber",
+                "--case",
+                cases,
+            ])
+            .args(more)
+            .output()
+            .unwrap();
+        let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+        (out.status.code(), text(out.stdout), text(out.stderr))
+    };
+    let head =
+        " VOLAR decambering: 2 run cases\n   case     alpha  stalled    margin  least margin at\n";
+    let model = volar_io::case::load(&dir.join("test.avl")).unwrap();
+    let mesh = volar_geom::mesh::Mesh::from_avl(&model.avl, &dir, false).unwrap();
+    let line = |k: usize, c: &Value| {
+        let d = &c["decambered"];
+        let least = (d["strips"].as_array().unwrap().iter())
+            .filter_map(|s| Some((s["margin"].as_f64()?, s["strip"].as_u64().unwrap() as usize)))
+            .reduce(|a, b| if b.0 < a.0 { b } else { a });
+        let (margin, strip) = least.unwrap();
+        let s = &mesh.strips[strip - 1];
+        let surface = mesh.surfaces[s.surface].name.trim();
+        format!(
+            " {k:6} {:9.4} {:8} {margin:9.4}  strip {strip} ({surface}, y {:.4})\n",
+            c["state"]["alpha"].as_f64().unwrap(),
+            d["stalled"].as_array().unwrap().len(),
+            s.le.y
+        )
+    };
+    let json: Value = serde_json::from_str(&volar("solve", "1,2", &["--json"]).1).unwrap();
+    let cases = json["cases"].as_array().unwrap();
+    let lines = [line(1, &cases[0]), line(2, &cases[1])];
+    assert!(lines[0].contains("        0  ") && !lines[1].contains("        0  "));
+    for command in ["solve", "trim"] {
+        let (code, text, err) = volar(command, "1,2", &[]);
+        assert_eq!(code, Some(0), "{err}");
+        let (own, block) = text.split_at(text.rfind(DASHES).unwrap());
+        assert_eq!(block, format!("{DASHES}{head}{}", lines.concat()));
+        let each = ["1", "2"].map(|k| volar(command, k, &[]).1);
+        assert_eq!(own, each.concat());
+    }
+    // One that does not trim; and with the controls' whole angles the first block's strips.
+    let (code, text, err) = volar("solve", "all", &["--whole-angles"]);
+    assert_eq!(code, Some(1), "{err}");
+    let block = &text[text.rfind(DASHES).unwrap()..];
+    let head = head.replace("2 run", "3 run");
+    let last = "      3  not trimmed\n";
+    assert_eq!(block, format!("{DASHES}{head}{}{last}", lines.concat()));
+    // In a file as on stdout.
+    let (code, out, _) = volar("solve", "1,2", &["-o", "cases.txt"]);
+    assert_eq!((code, out.as_str()), (Some(0), ""));
+    let file = std::fs::read_to_string(dir.join("cases.txt")).unwrap();
+    assert_eq!(file, volar("solve", "1,2", &[]).1);
     std::fs::remove_dir_all(dir).unwrap();
 }

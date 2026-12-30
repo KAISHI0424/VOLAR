@@ -240,6 +240,78 @@ suite("Mode animation", () => {
     }
   });
 
+  // T3664: frames without a part of the drawing come with one warning; none are left of a drawing dropped halfway.
+  test("T3664: Save frames while the graphics card refuses a part, or drops the drawing", async () => {
+    const { geometry, results, uri } = await start();
+    const table = next(results.onDidReport, "the modes", (r) => r.type === "drawn" && r.tables > 5);
+    const answer = (await vscode.commands.executeCommand(COMMANDS.showModes, uri, 1)) as RunAnswer | null;
+    await table;
+    const { modes } = (answer?.modes as { cases: { modes: Mode[] }[] }).cases[0];
+    const dutch = modes.findIndex((k) => k.name === "dutch_roll" && k.im > 0);
+    const press = (button: string, ok: (r: AnimatedReport) => boolean) =>
+      frame(geometry, button, () => geometry.pressPlayer(button), ok);
+    await frame(
+      geometry,
+      "the first frame",
+      () => assert.ok(results.press("animate", MODES_TABLE, dutch)),
+      (r) => r.frames >= 1,
+    );
+    await press("play", (r) => !r.playing);
+    await press("restart", (r) => r.time === 0);
+    const on = await press("forth", (r) => r.time > 0);
+    const folder = vscode.Uri.file(path.join(os.tmpdir(), `volar-part-frames-${process.pid}`));
+    await vscode.workspace.fs.createDirectory(folder);
+    const first = vscode.Uri.joinPath(folder, "roll-001.png");
+    const told: string[] = [];
+    const listening = geometry.onDidLackPicture((t) => told.push(t));
+    const save = () =>
+      savedFrames(geometry, () => {
+        geometry.saveFramesTo(first);
+        geometry.pressPlayer("frames");
+      });
+    try {
+      const refused = next<string | null>(geometry.onDidRefuse, "the refusal");
+      geometry.breakShader(true);
+      const why = await refused;
+      const saved = await save();
+      assert.strictEqual(saved.length, 41);
+      const refusal = `VOLAR: part of the drawing is missing in the frames: the graphics card refused it (${why}).`;
+      assert.deepStrictEqual(told.splice(0), [refusal]);
+      await Promise.all(saved.map((f) => vscode.workspace.fs.delete(f)));
+      const mended = next<string | null>(geometry.onDidRefuse, "the end of the refusal");
+      geometry.breakShader(false);
+      assert.strictEqual(await mended, null);
+
+      // Dropped after the first frames: nothing is left of them.
+      const begun = next(geometry.onDidAnimate, "a frame", (r) => r !== null && r.time > 0 && r.time < on.time * 3);
+      const none = next(geometry.onDidSaveFrames, "the frames given up");
+      geometry.saveFramesTo(first);
+      geometry.pressPlayer("frames");
+      await begun;
+      const gone: Promise<boolean> = next<boolean>(geometry.onDidLoseContext, "the loss");
+      geometry.loseContext(true);
+      assert.strictEqual(await gone, true);
+      assert.deepStrictEqual(await none, []);
+      const [dropped, ...more] = told.splice(0);
+      const card = "the graphics card dropped the drawing, which returns once the card does";
+      assert.match(dropped, /^VOLAR: the frames weren't saved: frame [0-9]+: /);
+      assert.ok(dropped.endsWith(`: ${card}.`), dropped);
+      assert.deepStrictEqual([more, await vscode.workspace.fs.readDirectory(folder)], [[], []]);
+      const back: Promise<boolean> = next<boolean>(geometry.onDidLoseContext, "the return");
+      geometry.loseContext(false);
+      assert.strictEqual(await back, false);
+
+      // It stands where it did, goes on, and saves every frame again.
+      const step = await press("forth", (r) => r.time > 1.5 * on.time);
+      assert.ok(Math.abs(step.time - 2 * on.time) < 1e-12, `${step.time}, ${on.time}`);
+      assert.strictEqual((await save()).length, 41);
+      assert.deepStrictEqual(told, []);
+    } finally {
+      listening.dispose();
+      await vscode.workspace.fs.delete(folder, { recursive: true });
+    }
+  });
+
   test("T1640: a root's Animate button, and the keys", async () => {
     const { geometry, roots, uri } = await start();
     const plot = next(roots.onDidDraw, "the plot", (d) => d.roots > 0);

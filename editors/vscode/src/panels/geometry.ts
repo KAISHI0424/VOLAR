@@ -35,6 +35,13 @@ export const VIEW_TYPE = "volar.geometry";
 export interface PageReport {
   readonly width: number;
   readonly state: string;
+  /** T3656: the line that says what is drawn. */
+  readonly status: string;
+  /** T2900: the view's height and that of the lines above the drawing. */
+  readonly height: number;
+  readonly head: number;
+  /** T2900: the menu of a narrow view's toolbar, or null in a wide one. */
+  readonly menu: { readonly open: boolean; readonly items: readonly string[] } | null;
 }
 
 /** The panel's report after drawing (see media/geometry-scene.js `summary`). */
@@ -226,6 +233,15 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly viewed = new vscode.EventEmitter<readonly number[]>();
   /** T1659: fires after setView with the camera's target. */
   readonly onDidView = this.viewed.event;
+  private readonly refused = new vscode.EventEmitter<string | null>();
+  /**
+   * T3656: fires when the graphics card refuses a shader of the drawing, whose
+   * part is then missing, with its reason; and with null once none is needed.
+   */
+  readonly onDidRefuse = this.refused.event;
+  private readonly context = new vscode.EventEmitter<boolean>();
+  /** T3657: fires when the graphics card drops the whole drawing (true), and when it is drawn again (false). */
+  readonly onDidLoseContext = this.context.event;
   private readonly turned = new vscode.EventEmitter<TurnedReport>();
   /** T1689: fires after a view key (1 to 4, 0) turned or framed the camera. */
   readonly onDidTurn = this.turned.event;
@@ -272,6 +288,9 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly picture = new vscode.EventEmitter<PictureReport>();
   /** T2857: fires after the view's picture is written, with its file. */
   readonly onDidSavePicture = this.picture.event;
+  private readonly lacked = new vscode.EventEmitter<string>();
+  /** T3663: fires with what the user is told of a picture that wasn't made, or that lacks a part of the drawing. */
+  readonly onDidLackPicture = this.lacked.event;
   /** T1644: fires with the label a hover message showed (null: no such panel). */
   readonly onDidHover = this.hovered.event;
   private readonly subscriptions: vscode.Disposable[] = [];
@@ -636,13 +655,33 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "page" });
   }
 
+  /** T2900, for tests: press the toolbar item with this text, also in its menu. */
+  pressItem(text: string): void {
+    this.post({ type: "press-item", text });
+  }
+
   /** T2884, for tests: press Copy picture; {@link onDidCopyPicture} follows. */
   copyPicture(): void {
     this.post({ type: "press", button: "copy-picture" });
   }
 
+  /** T3663: tells why nothing was saved or copied. */
+  private tellNoPicture(told: string): void {
+    void vscode.window.showErrorMessage(told);
+    this.lacked.fire(told);
+  }
+
+  /** T3663: tells that the graphics card refused a part of what `pictures` show, with its reason `missing`, if any. */
+  private tellMissing(pictures: string, missing: unknown): void {
+    if (typeof missing === "string") {
+      const told = `VOLAR: part of the drawing is missing in ${pictures}: the graphics card refused it (${missing}).`;
+      void vscode.window.showWarningMessage(told);
+      this.lacked.fire(told);
+    }
+  }
+
   /** Writes the picture (a PNG file in base 64) to the tests' target, or to a file the user picks. */
-  private async writePicture(data: string, width: number, height: number): Promise<void> {
+  private async writePicture(data: string, width: number, height: number, missing: unknown): Promise<void> {
     const target = this.pictureTarget;
     this.pictureTarget = undefined;
     const shown = this.shownUri === undefined ? undefined : vscode.Uri.parse(this.shownUri);
@@ -658,6 +697,7 @@ export class GeometryPanel implements vscode.Disposable {
         title: "Save the 3D view as PNG",
       }));
     if (uri !== undefined && (await saveFile(uri, Buffer.from(data, "base64")))) {
+      this.tellMissing(fileName(uri.toString()), missing);
       this.picture.fire({ uri, width, height });
     }
   }
@@ -692,7 +732,7 @@ export class GeometryPanel implements vscode.Disposable {
   }
 
   /** T2866: writes the frames, once they are all there, and T2871 the file that plays them. */
-  private async writeFrames(complete: boolean): Promise<void> {
+  private async writeFrames(complete: boolean, missing: unknown): Promise<void> {
     const frames = this.frames;
     this.frames = undefined;
     if (frames === undefined) {
@@ -716,6 +756,7 @@ export class GeometryPanel implements vscode.Disposable {
     }
     const said = `VOLAR: ${frames.data.length} frames saved, and ${names[names.length - 1]}, which plays them`;
     void vscode.window.setStatusBarMessage(said, 8000);
+    this.tellMissing("the frames", missing);
     this.framesSaved.fire(files);
   }
 
@@ -735,6 +776,16 @@ export class GeometryPanel implements vscode.Disposable {
    */
   key(key: string, shift = false): void {
     this.post({ type: "key", key, shift });
+  }
+
+  /** T3656, for tests: the surfaces' shader no longer compiles, or does again. */
+  breakShader(on: boolean): void {
+    this.post({ type: "break-shader", on });
+  }
+
+  /** T3657, for tests: the graphics card drops the drawing, or gives its context back. */
+  loseContext(on: boolean): void {
+    this.post({ type: "lose-context", on });
   }
 
   /** T1651, for tests: click panel `panel` of geometry surface `surface` as the mouse does. */
@@ -791,18 +842,25 @@ export class GeometryPanel implements vscode.Disposable {
     } else if (m.type === "notes") {
       this.noted.fire(m.notes as PlotNote[]);
     } else if (m.type === "picture-copied") {
-      this.copied.fire(pictureCopied(m));
+      const copied = pictureCopied(m);
+      if (copied.error === null) {
+        this.tellMissing("the copied picture", m.missing);
+      }
+      this.copied.fire(copied);
     } else if (m.type === "picture") {
-      void this.writePicture(String(m.data), Number(m.width), Number(m.height));
+      void this.writePicture(String(m.data), Number(m.width), Number(m.height), m.missing);
+    } else if (m.type === "no-picture") {
+      this.pictureTarget = undefined;
+      this.tellNoPicture(`VOLAR: the picture wasn't ${String(m.done)}: ${String(m.error)}.`);
     } else if (m.type === "save-frames") {
       void this.askFrames(Number(m.case), Number(m.mode));
     } else if (m.type === "frame") {
       this.frames?.data.push(String(m.data));
     } else if (m.type === "frames") {
       if (typeof m.error === "string") {
-        void vscode.window.showErrorMessage(`VOLAR: the frames weren't saved: ${m.error}.`);
+        this.tellNoPicture(`VOLAR: the frames weren't saved: ${m.error}.`);
       }
-      void this.writeFrames(m.complete === true);
+      void this.writeFrames(m.complete === true, m.missing);
     } else if (m.type === "animated") {
       if (m.refused === true) {
         void vscode.window.showErrorMessage(
@@ -850,6 +908,10 @@ export class GeometryPanel implements vscode.Disposable {
         distance: Number(m.distance),
         lines: Number(m.lines),
       });
+    } else if (m.type === "refused") {
+      this.refused.fire(typeof m.error === "string" ? m.error : null);
+    } else if (m.type === "context") {
+      this.context.fire(m.lost === true);
     } else if (m.type === "turned") {
       this.turned.fire({
         view: String(m.view),
@@ -867,7 +929,14 @@ export class GeometryPanel implements vscode.Disposable {
         width: Number(m.width),
       });
     } else if (m.type === "page") {
-      this.paged.fire({ width: Number(m.width), state: String(m.state) });
+      this.paged.fire({
+        width: Number(m.width),
+        height: Number(m.height),
+        head: Number(m.head),
+        menu: (m.menu as PageReport["menu"] | undefined) ?? null,
+        state: String(m.state),
+        status: String(m.status),
+      });
     } else if (m.type === "viewed") {
       this.viewed.fire(Array.isArray(m.target) ? m.target.map(Number) : []);
     } else if (m.type === "hovered") {

@@ -113,6 +113,10 @@
                 "karman_tsien": {
                   "type": "boolean"
                 },
+                "extend_polars": {
+                  "type": "boolean",
+                  "description": "Whether the polars that end past stall are carried on to 90 degrees for the stall columns."
+                },
                 "wave_drag": {
                   "description": "Korn's technology factor of the added wave drag, or null.",
                   "oneOf": [
@@ -129,7 +133,8 @@
                 "file",
                 "path",
                 "karman_tsien",
-                "wave_drag"
+                "wave_drag",
+                "extend_polars"
               ],
               "additionalProperties": false
             },

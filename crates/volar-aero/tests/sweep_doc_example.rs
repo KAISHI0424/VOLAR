@@ -496,6 +496,49 @@ fn the_polars_example_is_a_drag_rise() {
     }
 }
 
+/// T3667: the stall example: the wing stalls between the two angles and flap
+/// settings where the margin passes zero.
+#[test]
+fn the_stall_example_finds_where_the_stall_starts() {
+    let page = page();
+    let at = page.find("polars = \"stall.polars\"").unwrap();
+    let start = page[..at].rfind("```toml\n").unwrap() + "```toml\n".len();
+    let text = &page[start..start + page[start..].find("```").unwrap()];
+    let dir = std::env::temp_dir().join(format!(
+        "volar-sweep-stall-doc-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(name), dir.join(name)).unwrap();
+    }
+    let polars = workspace_root().join("tests/data/polars");
+    for name in ["test.run", "stall.polars", "stall.csv"] {
+        std::fs::copy(polars.join(name), dir.join(name)).unwrap();
+    }
+    std::fs::write(dir.join("doc.toml"), text).unwrap();
+    let csv = run_sweep_file(&dir.join("doc.toml"), AxisOptions::default(), None).unwrap();
+    assert_eq!(
+        csv.lines().next(),
+        Some(stated_header(&page, start).as_str())
+    );
+    let table = read_sweep_file_csv(&csv).unwrap();
+    let column = |name: &str| -> Vec<f64> {
+        let k = table.outputs.iter().position(|o| o == name).unwrap();
+        let rows = table.rows.iter();
+        rows.map(|r| r.result.as_ref().unwrap()[k]).collect()
+    };
+    let (margin, stalled) = (column("stall_margin"), column("stalled_strips"));
+    let past: Vec<bool> = margin.iter().map(|m| *m < 0.0).collect();
+    // alpha 0, 6, 9, 10 and 12, each with the flap at 0 and at 3 deg.
+    let (no, yes) = (false, true);
+    assert_eq!(past, [no, no, no, no, no, yes, yes, yes, yes, yes]);
+    for (m, n) in margin.iter().zip(&stalled) {
+        assert_eq!(*m < 0.0, *n > 0.0, "{m} {n}");
+    }
+}
+
 /// The start (just past the opening fence) of every ```toml block of the page.
 fn block_starts(page: &str) -> Vec<usize> {
     let mut starts = Vec::new();
@@ -537,6 +580,7 @@ fn every_complete_example_is_run() {
         ),
         ("columns = [\"CL\", \"spiral.re\", \"roll.re\"]\n```", false),
         ("polars = \"b737-wing.polars\"\nwave_drag", false),
+        ("polars = \"stall.polars\"", false),
     ] {
         let at = if last {
             page.rfind(marker)
@@ -556,7 +600,7 @@ fn every_complete_example_is_run() {
         run, complete,
         "a [sweep] example no test runs (or a test runs a fragment)"
     );
-    assert_eq!(complete.len(), 10);
+    assert_eq!(complete.len(), 11);
 }
 
 /// The fragment blocks of the page (no `[sweep]` table), in page order.

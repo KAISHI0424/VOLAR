@@ -3943,8 +3943,8 @@ fn mass<'py>(
 /// variable whose trim in the base run case the sweep drops), and for a
 /// sweep that passes `uses`, a dict with what it reads: the `model`, `mass`
 /// and `run` files (None for a companion that does not exist), the base run
-/// `case`, `polars` (None, or a dict with `file`, `karman_tsien` and
-/// `wave_drag`) and `mode_system` (a dict with `approximate`, `rate_terms`,
+/// `case`, `polars` (None, or a dict with `file`, `karman_tsien`,
+/// `wave_drag` and `extend_polars`) and `mode_system` (a dict with `approximate`, `rate_terms`,
 /// `lag` and `lag_pairs`), and
 /// `levels` (a dict with `category` and `class`) only when a sweep that
 /// passes has `hq_category` and `hq_class`, and `no_wake_lag` (a dict with
@@ -4955,10 +4955,8 @@ impl SideArgs {
     fn extend(&self, py: Python<'_>, polars: &mut Polars, head: &str) -> PyResult<()> {
         if self.extended {
             let on = volar_cli::extend_polars::extended((&polars.span, &polars.flaps));
-            let (span, flaps, found) = on.map_err(|e| {
-                let why = e.trim_start_matches("--extend-polars: ");
-                PyValueError::new_err(format!("{head}: extend_polars: {why}"))
-            })?;
+            let (span, flaps, found) =
+                on.map_err(|e| PyValueError::new_err(format!("{head}: extend_polars: {e}")))?;
             (polars.span, polars.flaps) = (span, flaps);
             warn(py, format!("{head}: {}", found.note()))?;
         }
@@ -5026,6 +5024,13 @@ fn criticals(
     volar_cli::critical::strip_criticals(files, point, solution, kappa)
         .map_err(|e| PyValueError::new_err(format!("run case {case}: {e}")))
 }
+
+/// Polars and flap tables carried on to 90 degrees, and what is made up.
+type Carried = (
+    volar_aero::polar::SpanPolars,
+    Vec<volar_aero::side_flaps::SideFlap>,
+    volar_cli::extend_polars::Extended,
+);
 
 impl SolvedRun {
     /// `volar solve --json`'s `trim`: EXEC's steps, a direct case's one
@@ -5122,17 +5127,40 @@ impl SolvedRun {
         }
     }
 
+    // T3655.
+    /// `extend_polars`: the side file's polars carried on to 90 degrees, with
+    /// a UserWarning that says what is made up in them; `None` without it.
+    fn carried(
+        &self,
+        py: Python<'_>,
+        m: &Loaded,
+        case: usize,
+        wanted: bool,
+    ) -> PyResult<Option<Carried>> {
+        let Some(side) = self.side.as_ref().filter(|_| wanted) else {
+            return Ok(None);
+        };
+        let polars = (&side.polars.span, &side.polars.flaps[..]);
+        let on = volar_cli::extend_polars::extended(polars)
+            .map_err(|e| PyValueError::new_err(format!("run case {case}: extend_polars: {e}")))?;
+        let name = m.case.avl_path.display();
+        warn(py, format!("run case {case} of {name}: {}", on.2.note()))?;
+        Ok(Some(on))
+    }
+
     // T3640.
     /// `decamber`: the state `point` with its strips decambered onto the side
     /// file's polars, as `volar solve --decamber --json` gives it, or with
     /// the controls turned by their `whole` angles (`--whole-angles` too).
-    /// Past stall a UserWarning says which branch it follows.
+    /// Past stall a UserWarning says which branch it follows. With `carried`
+    /// polars it reads those and names the strips on their made-up part.
     fn decambered(
         &self,
         py: Python<'_>,
         m: &Loaded,
         case: usize,
         (point, whole): (&OperatingPoint, bool),
+        carried: Option<&Carried>,
     ) -> PyResult<serde_json::Value> {
         use volar_cli::decambered::{decambered_state, decambered_whole_angles};
         let side = self.side.as_ref().expect("decamber needs polars");
@@ -5144,13 +5172,20 @@ impl SolvedRun {
         };
         let state = py.detach(|| {
             let model = (&m.case.avl, &m.mesh);
-            let polars = (&side.polars.span, &side.polars.flaps[..]);
-            if whole {
+            let own = (&side.polars.span, &side.polars.flaps[..]);
+            let polars = carried.map_or(own, |(span, flaps, _)| (span, flaps));
+            let state = if whole {
                 decambered_whole_angles(model, polars, &side.reynolds, point, &deldes)
             } else {
                 let twisted = RustPrepared::clone(&self.setup.prepared).twisted(&deldes);
                 decambered_state(&twisted, model, polars, &side.reynolds, point)
+            }?;
+            if carried.is_none() {
+                return Ok(state);
             }
+            let at = (point.mach, &point.delcon[..]);
+            let ends = volar_cli::extend_polars::own_ends(model, own, &side.reynolds, at)?;
+            Ok::<_, String>(state.with_own_ends(&ends))
         });
         let state =
             state.map_err(|e| PyValueError::new_err(format!("run case {case}: {what}: {e}")))?;
@@ -5718,6 +5753,12 @@ impl ElementsArg {
 /// `alpha_stall` and the `margin` left (None without a polar). With
 /// `whole_angles=True` too, `whole_angles_decambered` has the same for that
 /// solve, and `whole_angle_trim`'s dict a `decambered` of its own.
+/// `extend_polars=True` with `decamber` carries every polar that ends past
+/// stall on to 90 degrees for it, as `volar solve --extend-polars` does: the
+/// case's dict gains `extended_polars` (`above` and `below`, the angles past
+/// which a polar is made up, or None, and `left`, how many stay as they are),
+/// each `decambered` the strips that see such an angle, `made_up`, and a
+/// UserWarning says so.
 /// `convergence=True` solves each case once more with twice the vortices
 /// along the chord and the span and adds `convergence`, as `volar solve
 /// --convergence` does: for `CL` and `CDind` the value on the file's `mesh`,
@@ -5739,7 +5780,7 @@ impl ElementsArg {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, decamber = false, convergence = false, whole_angles = false, whole_angle_trim = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, decamber = false, extend_polars = false, convergence = false, whole_angles = false, whole_angle_trim = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn solve<'py>(
     py: Python<'py>,
@@ -5763,6 +5804,7 @@ fn solve<'py>(
     karman_tsien: bool,
     wave_drag: Option<f64>,
     decamber: bool,
+    extend_polars: bool,
     convergence: bool,
     whole_angles: bool,
     whole_angle_trim: bool,
@@ -5781,6 +5823,9 @@ fn solve<'py>(
     }
     if decamber && polars.is_none() {
         return Err(PyValueError::new_err("decamber needs polars"));
+    }
+    if extend_polars && !decamber {
+        return Err(PyValueError::new_err("extend_polars needs decamber=True"));
     }
     if decamber && (trailing_legs || body_velocity) {
         return Err(PyValueError::new_err(
@@ -5843,8 +5888,14 @@ fn solve<'py>(
             add_lists_json(&mut value, &rows, r.solved.point.mach);
             value["kappa"] = kappa.into();
         }
+        let carried = r.carried(py, m, case, extend_polars)?;
+        let carried = carried.as_ref();
+        if let Some((.., found)) = carried {
+            value["extended_polars"] = volar_cli::extend_polars::extended_json(found);
+        }
         if decamber {
-            value["decambered"] = r.decambered(py, m, case, (&r.solved.point, false))?;
+            let at = (&r.solved.point, false);
+            value["decambered"] = r.decambered(py, m, case, at, carried)?;
         }
         if convergence {
             let (point, solution) = (&r.solved.point, &r.solved.solution);
@@ -5891,7 +5942,8 @@ fn solve<'py>(
             r.warn_turned(py, m, case, (point, &whole))?;
             value["whole_angles"] = totals_json(&m.case.avl, point, &whole);
             if decamber {
-                value["whole_angles_decambered"] = r.decambered(py, m, case, (point, true))?;
+                value["whole_angles_decambered"] =
+                    r.decambered(py, m, case, (point, true), carried)?;
             }
         }
         if whole_angle_trim {
@@ -5926,7 +5978,7 @@ fn solve<'py>(
             value["whole_angle_trim"] = state_json(&m.case.avl, &t.point, &t.solution);
             if decamber {
                 value["whole_angle_trim"]["decambered"] =
-                    r.decambered(py, m, case, (&t.point, true))?;
+                    r.decambered(py, m, case, (&t.point, true), carried)?;
             }
         }
         json_loads(py, &value)

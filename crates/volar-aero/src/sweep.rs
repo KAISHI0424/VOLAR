@@ -93,6 +93,8 @@ pub struct SweepRow {
 pub use volar_io::sweep::MESH_ERRORS;
 /// The column of [`SweepRow::past_mcr`], the last before `error`.
 pub use volar_io::sweep::PAST_MCR;
+/// The stall columns of a sweep file with section polars (T3667).
+pub use volar_io::sweep::STALL_COLUMNS;
 /// The columns about one surface or body: the flow that it gets from the
 /// others (T3259) and its part of a derivative (T3277); the derivatives by a
 /// control (T3300); and those of the whole airplane that are not among
@@ -915,7 +917,8 @@ pub enum SweepFileError {
     /// A parameter name ([`bind_points`]).
     Bind(BindError),
     /// An `[output]` column that is none of [`OUTPUTS`], [`DERIVATIVES`],
-    /// [`PRINTED_MOMENTS`], [`PAST_MCR`], [`MESH_ERRORS`], [`MORE_DERIVATIVES`], [`BALANCE_COLUMNS`],
+    /// [`PRINTED_MOMENTS`], [`PAST_MCR`], [`MESH_ERRORS`], [`STALL_COLUMNS`],
+    /// [`MORE_DERIVATIVES`], [`BALANCE_COLUMNS`],
     /// [`PART_COLUMNS`]'s kind and [`MODE_COLUMNS`], and its line.
     Column {
         /// The column's name.
@@ -937,6 +940,7 @@ impl std::fmt::Display for SweepFileError {
                     &PRINTED_MOMENTS,
                     &past,
                     &errors,
+                    &STALL_COLUMNS,
                     &MORE_DERIVATIVES,
                     &BALANCE_COLUMNS,
                 ]
@@ -1865,7 +1869,7 @@ pub const WAVE_DRAG_COLUMN: &str = "cdw";
 
 /// The first output column of `sweep` that has every point go through AVL's
 /// trim loop ([`sweep_file_csv_trimmed`]), also where the base run case trims
-/// nothing: a mode column, `past_mcr`, a mesh error, a derivative that
+/// nothing: a mode column, `past_mcr`, a mesh error, a stall column, a derivative that
 /// [`OUTPUTS`] and [`DERIVATIVES`] leave out or a column about one surface.
 /// The fast path is then for the sensitivities alone (T3406).
 #[must_use]
@@ -1883,6 +1887,14 @@ pub struct PolarBase {
     pub span: crate::polar::SpanPolars,
     /// Whether simple sweep theory is on ([`crate::polar::side_file_swept`]).
     pub swept: bool,
+    /// The flap tables of the side file, for the [`STALL_COLUMNS`] alone
+    /// (T3667): the drag and the moments of a deflected strip come from the
+    /// section's own table ([`crate::side_flaps::read_side_file_with_flaps`]).
+    pub flaps: Vec<crate::side_flaps::SideFlap>,
+    /// T3674: the tables and the flap tables that the [`STALL_COLUMNS`] read
+    /// in place of those ([`crate::extend_polars::extended`]), if they are
+    /// carried on past stall.
+    pub carried: Option<(crate::polar::SpanPolars, Vec<crate::side_flaps::SideFlap>)>,
     /// Korn's technology factor of Lock's wave drag, if it is added.
     pub wave_drag: Option<f64>,
     /// The base run case's `PARVAL`, whose velocity and density give the
@@ -1898,6 +1910,8 @@ pub struct PolarBase {
 #[derive(Debug, Clone)]
 pub(crate) struct GeometryPolars {
     span: crate::polar::SpanPolars,
+    /// Those of [`PolarBase::carried`], for the stall alone.
+    carried: Option<crate::polar::SpanPolars>,
     weights: Vec<crate::polar::StripWeight>,
     reynolds: Vec<f64>,
 }
@@ -1972,7 +1986,44 @@ impl GeometryPolars {
     }
 }
 
+/// The strips' least stall margin (degrees) with its strip, and how many
+/// stall ([`crate::strip_stall::least_margin`]); or why there is none.
+type StallState = Result<(Option<(usize, f64)>, usize), String>;
+
+impl GeometryPolars {
+    /// T3667: how far the strips are from stall at `point`, with the design
+    /// changes `deldes`, as `volar solve --decamber` solves it.
+    fn stall(
+        &self,
+        prepared: &crate::Prepared,
+        (file, mesh, camber): (
+            &volar_io::avl::AvlFile,
+            &volar_geom::mesh::Mesh,
+            &crate::decamber::StripCamber,
+        ),
+        flaps: &[crate::side_flaps::SideFlap],
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> StallState {
+        use crate::strip_stall::{least_margin, polars_of_strips, raised_to};
+        let at = (point.mach, &point.delcon[..]);
+        let span = self.carried.as_ref().unwrap_or(&self.span);
+        let sections = polars_of_strips((file, mesh), (span, flaps), &self.reynolds, at)?;
+        let twisted = (deldes.iter().any(|d| *d != 0.0)).then(|| prepared.clone().twisted(deldes));
+        let prepared = twisted.as_ref().unwrap_or(prepared);
+        let (state, _) = raised_to(prepared, (mesh, camber), &sections.sections, point)?;
+        Ok(least_margin(&sections.sections, &state))
+    }
+}
+
 impl PolarBase {
+    /// The flap tables that the [`STALL_COLUMNS`] read.
+    fn stall_flaps(&self) -> &[crate::side_flaps::SideFlap] {
+        self.carried
+            .as_ref()
+            .map_or(&self.flaps, |(_, flaps)| flaps)
+    }
+
     /// The polars on `file`'s `mesh`, its airfoils read from `dir`.
     pub(crate) fn on(
         &self,
@@ -1980,10 +2031,11 @@ impl PolarBase {
         mesh: &volar_geom::mesh::Mesh,
         dir: &std::path::Path,
     ) -> Result<GeometryPolars, String> {
-        let mut span = self.span.clone();
-        if self.swept {
-            span = span.swept(mesh);
-        }
+        let on_mesh = |span: &crate::polar::SpanPolars| match self.swept {
+            true => span.clone().swept(mesh),
+            false => span.clone(),
+        };
+        let mut span = on_mesh(&self.span);
         if let Some(kappa) = self.wave_drag {
             let wave = crate::polar::WaveDrag::new(file, mesh, dir, kappa);
             span.wave_drag = Some(wave.map_err(|e| format!("wave_drag: {e}"))?);
@@ -1992,6 +2044,7 @@ impl PolarBase {
             .map_err(|e| format!("polars: {e}"))?;
         Ok(GeometryPolars {
             span,
+            carried: self.carried.as_ref().map(|(span, _)| on_mesh(span)),
             weights: crate::polar::strip_weights(file)
                 .map_err(|e| format!("polars: spanwise spacing: {e:?}"))?,
             reynolds: conditions.reynolds,
@@ -2354,6 +2407,13 @@ fn polars_need_trim(sweep: &volar_io::sweep::SweepFile) -> Result<(), SweepFileE
     }))
 }
 
+/// T3667: the refusal of the column `column` of [`STALL_COLUMNS`] at `line` of
+/// a sweep without section polars.
+fn stall_refusal(column: &str, line: usize) -> SweepFileError {
+    let message = volar_io::sweep::stall_needs_polars(column);
+    SweepFileError::Bind(BindError { line, message })
+}
+
 /// The variables (from 0) `icon` drives by another constraint than their
 /// own value.
 pub(crate) fn trimmed_variables(icon: &[usize]) -> Vec<usize> {
@@ -2445,6 +2505,14 @@ pub(crate) fn run_file_value(
 /// fails gets AVL's message (`Trim convergence failed`, `Cannot trim.
 /// ...`) in its `error` cell. Each trim is exact; `fast` is for the
 /// sensitivities alone (T3395).
+///
+/// With `polars` the [`STALL_COLUMNS`] (T3667) follow
+/// [`crate::polar::CLAMPED_COLUMN`]: the strips at the point's state on their
+/// own section polars ([`crate::strip_stall::raised_to`]), as
+/// `volar solve --decamber` has them after a trim. Where that doesn't solve,
+/// as with polars that end before the angles the strips see, the two cells
+/// hold `NaN`, as a mode column's do for a mode the point doesn't have, and
+/// the rest of the row stays.
 ///
 /// The [`PAST_MCR`] column (T2680), how many strips are past Korn's
 /// critical Mach number at the point ([`crate::compress`], with `[output]`
@@ -2547,12 +2615,21 @@ fn trimmed_csv(
         .unwrap_or(crate::compress::KAPPA_CONVENTIONAL);
     // T2828: the mesh errors asked for, by index in `MESH_ERRORS`.
     let mut mesh_errors = Vec::new();
+    // T3667: the stall columns, by index in `STALL_COLUMNS`.
+    let mut stall = Vec::new();
     // T3259, T3277, T3300: the columns about one surface, body or control, and (T3280) the
     // whole airplane's derivatives beside `DERIVATIVES`.
     let mut parts = Vec::new();
     for (c, &line) in sweep.columns.iter().zip(&sweep.column_lines) {
         if let Some(k) = MESH_ERRORS.iter().position(|m| m == c) {
             mesh_errors.push(k);
+            continue;
+        }
+        if let Some(k) = STALL_COLUMNS.iter().position(|s| s == c) {
+            if polars.is_none() {
+                return Err(stall_refusal(c, line));
+            }
+            stall.push(k);
             continue;
         }
         if let Some((value, name)) = part_column(c) {
@@ -2664,6 +2741,7 @@ fn trimmed_csv(
             extra.push(WAVE_DRAG_COLUMN.to_string());
         }
         extra.push(crate::polar::CLAMPED_COLUMN.to_string());
+        extra.extend(stall.iter().map(|&k| STALL_COLUMNS[k].to_string()));
     }
     if past_mcr {
         extra.push(PAST_MCR.to_string());
@@ -2849,8 +2927,12 @@ fn trimmed_csv(
         deldes: Vec<f64>,
         totals: crate::totals::Totals,
     }
+    // T3667: the flap tables of the stall columns.
+    let flaps = polars.map_or(&[][..], PolarBase::stall_flaps);
+    type Camber = Option<Result<crate::decamber::StripCamber, SolveError>>;
     let solve_row = |shared: &Shared<'_>,
                      setup: Option<&Setup>,
+                     camber: &Camber,
                      i: usize,
                      waits: &mut Option<Waits>|
      -> Trimmed {
@@ -2921,6 +3003,19 @@ fn trimmed_csv(
                 if let Some(read) = read {
                     cells.extend(read.wave_share.map(|s| s.to_string()));
                     cells.push(read.clamps.len().to_string());
+                }
+                if let (Some(p), Some(Ok(camber))) = (polars, camber) {
+                    let model = (edited, mesh, camber);
+                    let state = p.stall(prepared, model, flaps, &t.point, &deldes);
+                    cells.extend(stall.iter().map(|&k| match (&state, STALL_COLUMNS[k]) {
+                        (Ok((least, _)), "stall_margin") => {
+                            least.map_or(f64::NAN, |(_, m)| m).to_string()
+                        }
+                        (Ok((_, stalled)), _) => stalled.to_string(),
+                        (Err(_), _) => f64::NAN.to_string(),
+                    }));
+                } else {
+                    cells.extend(stall.iter().map(|_| f64::NAN.to_string()));
                 }
                 match thickness {
                     Some(Ok(tc)) => {
@@ -3075,11 +3170,16 @@ fn trimmed_csv(
     // Rows of one setup, side by side, then their mesh errors in one pass and
     // their sensitivities.
     let solve_rows = |shared: &Shared<'_>, setup: Option<&Setup>, some: &[usize]| {
+        // T3667: once for the rows of a setup.
+        let camber: Camber = match (setup, &shared.mesh) {
+            (Some((_, Ok(p), _)), Ok(m)) if !stall.is_empty() => Some(p.strip_camber(m)),
+            _ => None,
+        };
         let solved: Vec<(Trimmed, Option<Waits>)> = some
             .par_iter()
             .map(|&i| {
                 let mut waits = None;
-                (solve_row(shared, setup, i, &mut waits), waits)
+                (solve_row(shared, setup, &camber, i, &mut waits), waits)
             })
             .collect();
         let states: Vec<_> = (solved.iter())
@@ -3357,6 +3457,7 @@ pub fn column_refusals(sweep: &volar_io::sweep::SweepFile) -> Vec<SweepFileError
         &PRINTED_MOMENTS,
         &past,
         &errors,
+        &STALL_COLUMNS,
         &MORE_DERIVATIVES,
         &BALANCE_COLUMNS,
         &MODE_COLUMNS,
@@ -3658,7 +3759,8 @@ impl std::error::Error for SweepCsvError {}
 /// the output columns and each row's numbers (bit for bit, as Rust's
 /// shortest round-trip form writes them) or its error text. The output
 /// columns are the longest run of [`OUTPUTS`], [`DERIVATIVES`],
-/// [`PRINTED_MOMENTS`], [`PAST_MCR`], [`MESH_ERRORS`], `downwash(...)`, `Cma(...)` and later column names
+/// [`PRINTED_MOMENTS`], [`PAST_MCR`], [`MESH_ERRORS`], [`STALL_COLUMNS`],
+/// `downwash(...)`, `Cma(...)` and later column names
 /// before `error` that leaves at least one parameter column. An error
 /// text keeps any commas it holds (it is the row's last field). A
 /// sensitivity's empty cell in a solved row (T2606: a side of its path
@@ -3702,6 +3804,7 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
     };
     let known = |c: &&&str| {
         output(c)
+            || STALL_COLUMNS.contains(*c)
             || **c == ITERATIONS_COLUMN
             || **c == PAST_MCR
             || **c == WAVE_DRAG_COLUMN
@@ -4816,6 +4919,20 @@ pub fn checked_sweep_file(
         let side = dir.join(&p.file);
         std::fs::read(&side).map_err(|e| read_at("polars", p.line, &side, e))?;
     }
+    // T3667: a stall column without them.
+    if sweep.polars.is_none()
+        && let Some(k) = (sweep.columns.iter()).position(|c| STALL_COLUMNS.contains(&c.as_str()))
+    {
+        let refused = stall_refusal(&sweep.columns[k], sweep.column_lines[k]);
+        return Err(RunSweepError::Sweep(refused));
+    }
+    // T3674: polars carried on for nothing.
+    if let Some(line) = sweep.idle_extend() {
+        return Err(RunSweepError::Sweep(SweepFileError::Bind(BindError {
+            line,
+            message: volar_io::sweep::EXTEND_NEEDS_STALL.to_string(),
+        })));
+    }
     // T1921: a level column without the levels' category and class, before the
     // model loads (so a dry run refuses it too); without a mass file the
     // run names that first, as before.
@@ -4850,18 +4967,24 @@ fn load_model(
 
 /// The section polars `p` of a sweep file (T2992), its side file at `side`,
 /// for the base run case `ir` (from 1) of `case`: `Err` holds why they can't
-/// be used.
+/// be used. Flap tables are read for the [`STALL_COLUMNS`] (`stall`, T3667) and
+/// refused without one, as `volar trim --polars` has it without `--decamber`.
 fn polar_base(
-    p: &volar_io::sweep::SweepPolars,
+    (p, stall): (&volar_io::sweep::SweepPolars, bool),
     side: &std::path::Path,
     case: &volar_io::case::Case,
     ir: usize,
 ) -> Result<PolarBase, String> {
     use crate::polar::{read_side_file, side_file_swept, unit_scales};
+    use crate::side_flaps::read_side_file_with_flaps;
     let shown = side.display();
     let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {shown}: {e}"))?;
     let dir = side.parent().unwrap_or(std::path::Path::new(""));
-    let mut span = read_side_file(&text, &case.avl, dir).map_err(|e| format!("{shown}: {e}"))?;
+    let read = match stall {
+        true => read_side_file_with_flaps(&text, &case.avl, dir),
+        false => read_side_file(&text, &case.avl, dir).map(|span| (span, Vec::new())),
+    };
+    let (mut span, flaps) = read.map_err(|e| format!("{shown}: {e}"))?;
     span.karman_tsien = p.karman_tsien;
     let parval = crate::case_parameters(case, ir - 1).map_err(|e| base_message(&e))?;
     let velocity = parval[volar_dyn::sysmat::ip::VEE];
@@ -4874,6 +4997,8 @@ fn polar_base(
     Ok(PolarBase {
         span,
         swept: side_file_swept(&text),
+        flaps,
+        carried: None,
         wave_drag: p.wave_drag,
         parval,
         scales: unit_scales(case.mass.as_ref())
@@ -4895,8 +5020,37 @@ fn sweep_polars(
     ir: usize,
 ) -> Result<Option<PolarBase>, RunSweepError> {
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
-    let read = |p| polar_base(p, &dir.join(&p.file), case, ir).map_err(|e| polar_refusal(p, e));
-    sweep.polars.as_ref().map(read).transpose()
+    let Some(p) = &sweep.polars else {
+        return Ok(None);
+    };
+    let stall = sweep.has_stall_column();
+    let base = polar_base((p, stall), &dir.join(&p.file), case, ir);
+    let mut base = base.map_err(|e| polar_refusal(p, e))?;
+    // T3674: carried on for the stall columns.
+    if p.extend {
+        let on = crate::extend_polars::extended((&base.span, &base.flaps)).map_err(|e| {
+            RunSweepError::Sweep(SweepFileError::Bind(BindError {
+                line: p.extend_line,
+                message: format!("`extend_polars`: {e}"),
+            }))
+        })?;
+        base.carried = Some((on.0, on.1));
+    }
+    Ok(Some(base))
+}
+
+/// What `extend_polars = true` of the sweep file at `path` makes up of its
+/// section polars (T3674); `None` without the key and for a sweep that is
+/// refused.
+#[must_use]
+pub fn extended_polars(path: &std::path::Path) -> Option<crate::extend_polars::Extended> {
+    let (sweep, model, mass, run) = checked_sweep_file(path).ok()?;
+    let p = sweep.polars.as_ref().filter(|p| p.extend)?;
+    let (case, _) = load_model(&model, &mass, &run).ok()?;
+    let side = path.with_file_name(&p.file);
+    let base = polar_base((p, true), &side, &case, sweep.case.unwrap_or(1)).ok()?;
+    let on = crate::extend_polars::extended((&base.span, &base.flaps));
+    on.ok().map(|(_, _, found)| found)
 }
 
 /// The tolerance [`base_sensitivities`] takes when neither its caller nor

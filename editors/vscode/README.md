@@ -382,10 +382,13 @@ strip's own line in the file) or `none`.
 - **Stall margins:** a folded table for each surface puts its strips on their
   polars (`volar solve --decamber`): each one's lift there beside the
   lattice's, how far its angle is from its section's stall, and which strips
-  are past it. Its caption counts them.
-- Without them, a line under the Strips table says why: most often a polar that
-  ends before a strip's angle, or the force option `trailing-legs` or
-  `body-velocity`.
+  are past it. Its caption counts them; a click on the strip it names, the one
+  of the least margin, picks that row.
+- A polar that ends past stall but before a strip's angle is carried on to 90
+  degrees (`--extend-polars`); the caption says from which angle, and a column
+  `made up` and a line under the 3D view's scale which strips rest on that.
+- Without them, a line under the Strips table says why: a polar that ends before
+  its section stalls, or the force option `trailing-legs` or `body-velocity`.
 
 **Force options:** the `volar.forceOptions` setting switches the force options
 of AVL's `OPER` menu (its `O` menu) for every run: `trailing-legs` counts the
@@ -466,8 +469,8 @@ The short curves in the middle are the tail's.
 **Plot options:** **Surface numbers** names the curves, the limits boxes take
 `auto` or a minimum and a maximum (and a step) such as `-4 6 2`, and **Save
 plot** saves the plot with its numbers, as an SVG file or, by the file type, as
-a PNG picture (the root locus plot too). In a narrow panel the plot comes first
-and its limits, buttons and numbers follow it.
+a PNG picture (the root locus plot too). In a narrow panel the plot comes first,
+half of the panel high, and its limits, buttons and numbers follow it.
 
 **Zoom:** drag a box over the Trefftz plane or root locus plot to zoom in on it
 (AVL's `Z oom`): the box sets the limits boxes, on round numbers. Escape gives
@@ -667,6 +670,12 @@ the lower-left corner shows the axes, and Front, Top, Side and Iso set the
 camera (keys 1 to 4; 0 frames the whole model, as a double-click does, and a
 view button keeps it framed until you zoom or move). The
 arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
+In a panel narrower than 480 pixels the view buttons, Save PNG and the like
+are in the **More** menu, so that the drawing keeps its room.
+
+Should the graphics card refuse a part of the drawing, the line above it says so and why;
+after a reset of the card (or a laptop's sleep) the view draws itself again. A picture saved
+or copied without that part comes with a warning, and none is made while the whole drawing is gone.
 
 **Colours of a comparison:** while the results panel compares the run with
 another, the 3D view's **Change** button colours by the difference instead,
@@ -1066,6 +1075,10 @@ The line under each field while it has no note (T1981):
   and highest of each number over the solved cases; a hover on one names the
   cases they come from, and a click marks their rows (▼ at the lowest
   numbers, ▲ at the highest).
+- With section polars on, the last two columns are how many strips stall and
+  the least margin in degrees, so the case nearest to stall stands out;
+  a click on a least margin (or Tab to it and Enter) shows that case and picks
+  the strip that has it.
 - A click on a row runs that case again and shows its full results, with a
   **Back to all cases** button that shows the table again, without running
   anything, with the case just viewed picked.

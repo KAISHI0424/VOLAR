@@ -216,7 +216,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `errors` | array | `error`, and then from the top every other refused `[[parameter]]` and `[[derived]]` table (T3078), sensitivity and lag pair (T3251) and unknown output column (T3256), in the same form; empty when it passes |
 | `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
 | `dropped_trims` | array | `{path, message}` for each swept path whose trim in the base run case the sweep drops (T2364), as `volar sweep --dry-run --json` lists them; a note, not a refusal |
-| `uses` | object | Only when a sweep passes (T3084): what the text's indented lines name: the `model`, `mass` and `run` files (null for a companion that does not exist), the base run `case`, the section `polars` (null, or `file` as the sweep names it, `path` as `model` is given (T3094), `karman_tsien` and `wave_drag`) and `mode_system` (`approximate`, `rate_terms`, `lag` and `lag_pairs`, as `volar modes` takes them) |
+| `uses` | object | Only when a sweep passes (T3084): what the text's indented lines name: the `model`, `mass` and `run` files (null for a companion that does not exist), the base run `case`, the section `polars` (null, or `file` as the sweep names it, `path` as `model` is given (T3094), `karman_tsien`, `wave_drag` and `extend_polars` (T3674)) and `mode_system` (`approximate`, `rate_terms`, `lag` and `lag_pairs`, as `volar modes` takes them) |
 | `levels` | object | Only when a sweep that passes has `hq_category` and `hq_class` (T2437): `{category, class}`, as `volar sweep --dry-run --json` gives them |
 | `no_wake_lag` | object | Only when a sweep that passes has `rate_terms = true` without `lag_pairs` and its model's surfaces all share one `COMPONENT` though one lies behind another (T2766), so the rate terms find no wake lag: `component`, how many `surfaces` share it, the `lag_pairs` (`[upstream, downstream]` names) to give instead, and the text's note as `message` |
 | `left_out` | object | Only when a sweep that passes has a base run case without a line for a value that the `.avl` file gives and the sweep does not set (T3324): the case's `line` in the run file and the text's note as `message` |
@@ -424,7 +424,12 @@ Each case holds:
   `strips`, one object per strip: `strip` (from 1), `cl`, `cd` (its polar's
   at `alpha_eff`, or its `CDCL` line's, null with neither), and in degrees
   `decambering` (its camber change), `alpha_eff`, `alpha_stall` and
-  `margin`, the block's columns, null for a strip without a polar;
+  `margin`, the block's columns, null for a strip without a polar; with
+  `--extend-polars` (T3655) also `made_up`, the strips whose section sees an
+  angle past its own polar's end, and the object beside `cases` has
+  `extended_polars`, as `volar stall` gives it: `above` and `below`, the
+  angles past which a polar is made up (null when none is), and `left`, how
+  many polars stay as they are;
 - `whole_angles` (T3234), only with `--whole-angles`: an object with the keys
   of `totals`, the same state solved with the controls (and design variables)
   turned by their whole angles instead of AVL's straight-line change

@@ -51,6 +51,10 @@ export interface Table {
   readonly strips?: true;
   /** T1640: each row has a button that animates its mode in the 3D view (the modes table). */
   readonly animated?: true;
+  /** T3662: the first `text` of the caption picks row `row` (from 0), as a click on it does. */
+  readonly captionPick?: { readonly text: string; readonly row: number };
+  /** T3662: a click on a cell of column `column` tells it with its row; its tooltip is `note`. A cell "-" has nothing to tell. */
+  readonly cellPick?: { readonly column: number; readonly note: string };
   /** T1637: per row, the title of the table its first cell opens (the Strips and modes tables). */
   readonly links?: readonly (string | null)[];
   /**
@@ -333,17 +337,41 @@ const STALL_COLUMNS = [
 ] as const;
 
 /**
+ * T3662: the strip (surface and strip, from 0) nearest to its section's stall,
+ * or furthest past it, by the answer's `decambered`; null without polars.
+ */
+export function leastMarginStrip(answer: RunAnswer | null | undefined): { surface: number; strip: number } | null {
+  const c = obj((obj(answer?.result).cases as unknown[] | undefined)?.[0]);
+  const strips = obj(answer?.decambered).strips;
+  const margins = new Map((Array.isArray(strips) ? (strips as Json[]) : []).map((s) => [s.strip, s.margin]));
+  let least: { surface: number; strip: number; margin: number } | null = null;
+  for (const [surface, f] of (Array.isArray(c.surfaces) ? (c.surfaces as Json[]) : []).entries()) {
+    for (const [strip, t] of (Array.isArray(f.strips) ? (f.strips as Json[]) : []).entries()) {
+      const margin = margins.get(t.number);
+      if (typeof margin === "number" && (least === null || margin < least.margin)) {
+        least = { surface, strip, margin };
+      }
+    }
+  }
+  return least === null ? null : { surface: least.surface, strip: least.strip };
+}
+
+/**
  * T3651: for each surface with section polars, its strips decambered onto
  * them (`d`, the answer's `decambered`), beside the lattice's cl; none
  * without polars. The caption says how many are past their largest lift.
+ * T3658: `madeUp`, the answer's `madeUpPolars`, says from which angles polars
+ * that ended too early are made up; a column marks the strips that see such an
+ * angle.
  */
 function stallTables(
-  d: unknown,
+  { decambered: d, madeUpPolars: madeUp }: Pick<RunAnswer, "decambered" | "madeUpPolars">,
   surfaces: readonly Json[],
   CL: unknown,
   num: (v: unknown, d: number) => string,
 ): Table[] {
   const on = obj(d);
+  const up = Array.isArray(on.made_up) ? new Set<unknown>(on.made_up) : null;
   const rows = new Map((Array.isArray(on.strips) ? (on.strips as Json[]) : []).map((s) => [s.strip, s]));
   const stalled = new Set<unknown>(Array.isArray(on.stalled) ? on.stalled : []);
   return surfaces.flatMap((f): Table[] => {
@@ -360,21 +388,30 @@ function stallTables(
     return [
       {
         title: stallTableTitle(String(f.name)),
-        columns: ["j", "cl (lattice)", ...STALL_COLUMNS.map(([l]) => l), "stalled"],
+        columns: [
+          "j",
+          "cl (lattice)",
+          ...STALL_COLUMNS.map(([l]) => l),
+          "stalled",
+          ...(up === null ? [] : ["made up"]),
+        ],
         rows: strips.map((t, k) => [
           String(t.number ?? k + 1),
           num(t.cl, 4),
           ...STALL_COLUMNS.map(([, key, digits]) => (typeof of[k][key] === "number" ? num(of[k][key], digits) : "-")),
           stalled.has(t.number) ? "yes" : "",
+          ...(up === null ? [] : [up.has(t.number) ? "yes" : ""]),
         ]),
         folded: true,
         strips: true,
         caption: [
           past.length > 0
-            ? `${past.length} of ${strips.length} strips past their section's largest lift: ${numberRuns(past)}`
+            ? `${past.length} of ${strips.length} strips past their section's largest lift: ${numberRuns(past)}; the least margin is ${num(least.margin, 3).trim()} deg, on strip ${least.strip}`
             : `No strip stalls; the smallest margin is ${num(least.margin, 3).trim()} deg, on strip ${least.strip}`,
-          `The strips on their section polars give the airplane CL ${num(on.CL, 4).trim()}, where the other tables, the lattice's, have ${num(CL, 4).trim()} (volar solve --decamber; angles in degrees)`,
+          `The strips on their section polars give the airplane CL ${num(on.CL, 4).trim()}, where the other tables, the lattice's, have ${num(CL, 4).trim()} (volar solve --decamber${up === null ? "" : " --extend-polars"}; angles in degrees)`,
+          ...(madeUp === undefined ? [] : [`Polars that end too early for this state are carried on: ${madeUp}`]),
         ].join("\n"),
+        captionPick: { text: `strip ${least.strip}`, row: strips.findIndex((t) => t.number === least.strip) },
       },
     ];
   });
@@ -989,6 +1026,20 @@ const STATIC_MARGIN = "Static margin % of Cref (negative: unstable in pitch)";
 /** T2943: the count of a case's strips past their critical Mach number, in the All cases table. */
 const PAST_MCR = "past Mcr";
 
+/** T3661: a case's stalled strips and its strips' least margin (degrees), the last columns with section polars. */
+const STALLED = "stalled";
+const LEAST_MARGIN = "least margin";
+
+/** T3661: these two of the answer's `decambered`, or null without one. */
+function stallOf(answer: RunAnswer | null): { [STALLED]: number; [LEAST_MARGIN]: number } | null {
+  const on = obj(answer?.decambered);
+  const strips = Array.isArray(on.strips) ? (on.strips as Json[]) : [];
+  const margins = strips.flatMap((s) => (typeof s.margin === "number" ? [s.margin] : []));
+  return margins.length === 0
+    ? null
+    : { [STALLED]: margins.filter((m) => m < 0).length, [LEAST_MARGIN]: Math.min(...margins) };
+}
+
 /** T3311: the static margin of the derivatives `d` in percent of Cref; null where there is none. */
 function marginPercent(d: Json): number | null {
   return typeof d.static_margin === "number" ? 100 * d.static_margin : null;
@@ -1072,21 +1123,30 @@ export function rangeCases(
  * error in the table's `notes`, shown on hover). The heading names the
  * configuration (from the first answer that gives it) and the case count.
  * T2835: `apart` is what tells a case from others of its title ("beta 5"),
- * shown after the title.
+ * shown after the title. T3661: runs with section polars add how many strips
+ * stall and the least margin, dashes where a case has none.
  */
 export function allCasesTables(
   runs: readonly { readonly n: number; readonly answer: RunAnswer | null }[],
   format: NumberFormat = "avl",
   uri?: string,
   waiting: readonly number[] = [],
-  quantities: readonly string[] = ALL_CASES_QUANTITIES,
+  picked: readonly string[] = ALL_CASES_QUANTITIES,
   note = "",
   apart: ReadonlyMap<number, string> = new Map(),
 ): Results {
+  const stalls = runs.map(({ answer }) => stallOf(answer));
+  const quantities = [...picked, ...(stalls.some((s) => s !== null) ? [STALLED, LEAST_MARGIN] : [])];
   // Counts have no decimals.
   const texts = quantities.map(
     (q) => (v: unknown) =>
-      v === undefined || v === null ? "" : q === PAST_MCR ? avlNumber(v, 0) : formatNumber(v, 5, format),
+      v === undefined || v === null
+        ? q === STALLED || q === LEAST_MARGIN
+          ? "-"
+          : ""
+        : q === PAST_MCR || q === STALLED
+          ? avlNumber(v, 0)
+          : formatNumber(v, q === LEAST_MARGIN ? 3 : 5, format),
   );
   const blank = quantities.map(() => "");
   let config = "";
@@ -1108,7 +1168,9 @@ export function allCasesTables(
     notes.push(null);
     const d = obj((obj((answer as unknown as Json).derivatives).cases as unknown[] | undefined)?.[0]);
     const title = typeof c.title === "string" ? c.title.trim() : "";
-    const values = quantities.map((q) => quantityOf(c, d, q));
+    const values = quantities.map((q) =>
+      q === STALLED || q === LEAST_MARGIN ? stalls[row]?.[q] : quantityOf(c, d, q),
+    );
     solved.push({ n, row, values });
     return [String(n), titleApart(title, apart.get(n) ?? ""), ...values.map((v, j) => texts[j](v))];
   });
@@ -1142,6 +1204,14 @@ export function allCasesTables(
         rows,
         sortable: true,
         columnsButton: true,
+        ...(quantities.includes(LEAST_MARGIN)
+          ? {
+              cellPick: {
+                column: 2 + quantities.indexOf(LEAST_MARGIN),
+                note: "Run this case and show the strip that has it",
+              },
+            }
+          : {}),
         ...(ranges.some((t) => t !== "") ? { footer: ["range", "", ...ranges] } : {}),
         ...(cases.some((c) => c !== null) ? { footerRows: [null, null, ...cases] } : {}),
         ...(notes.some((t) => t !== null) ? { notes } : {}),
@@ -1540,7 +1610,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       ...(strips.some((t) => sidesOf(t) !== null) ? { sides: strips.map(sidesOf) } : {}),
     });
   }
-  tables.push(...stallTables(a.decambered, surfaces, obj(c.totals).CL, num));
+  tables.push(...stallTables(a, surfaces, obj(c.totals).CL, num));
   const kappa = obj(a.result).kappa;
   const factor = critical !== null && typeof kappa === "number" ? { technologyFactor: kappa } : {};
   return { heading, tables, error: a.error, stale: a.stale, ...factor };

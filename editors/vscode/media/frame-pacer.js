@@ -93,3 +93,45 @@ export function nextFrame(run, page = window) {
   };
   return end;
 }
+
+/**
+ * Lets the page do what waits: a press of a button, a message. Not by a
+ * timer: a browser holds those of a page that nobody sees (a covered window)
+ * back to one a second, which made each saved frame of an animation take one
+ * (T3677).
+ */
+export function pageTurn() {
+  return new Promise((done) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      done(undefined);
+    };
+    port2.postMessage(null);
+  });
+}
+
+/**
+ * Gives `show(step, last)` one of `steps` with each frame of the screen, the
+ * first with the next one; the function it gives ends that. Nobody sees the
+ * way there in a hidden page, whose frames come once a second (T3678): it
+ * goes to the last step at once. `page` is for tests.
+ */
+export function playSteps(steps, show, page = window) {
+  const left = [...steps];
+  let end = () => {};
+  const next = () => {
+    if (page.document.hidden) {
+      left.splice(0, left.length - 1);
+    }
+    const step = left.shift();
+    if (left.length > 0) {
+      end = nextFrame(next, page);
+    }
+    show(step, left.length === 0);
+  };
+  if (left.length > 0) {
+    end = nextFrame(next, page);
+  }
+  return () => end();
+}

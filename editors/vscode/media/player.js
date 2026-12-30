@@ -17,6 +17,7 @@ import {
   STEP,
   stepped,
 } from "./animation.js";
+import { pageTurn } from "./frame-pacer.js";
 
 /** PLOTMD's keys, but for those the view has for itself (+, -, 0 and 1). */
 const KEYS = {
@@ -249,8 +250,8 @@ export class Player {
       for (let k = 0; k < count; k++) {
         this.show();
         await take(k);
-        // The page's turn, for a Stop.
-        await new Promise((done) => setTimeout(done));
+        // For a Stop.
+        await pageTurn();
         if (this.shown !== s) {
           return false;
         }
@@ -258,9 +259,12 @@ export class Player {
       }
     } finally {
       this.saving = false;
+      // Back where it was, also after a frame that could not be taken (T3664).
+      if (this.shown === s) {
+        Object.assign(this, { at, track });
+        this.play(playing);
+      }
     }
-    Object.assign(this, { at, track });
-    this.play(playing);
     return true;
   }
 

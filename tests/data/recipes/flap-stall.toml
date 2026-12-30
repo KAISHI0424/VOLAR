@@ -1,0 +1,17 @@
+# How far from stall the wing is at each angle, with the flap at three settings.
+[sweep]
+model = "flap-wing/wing.avl"
+polars = "flap-wing/wing.polars"
+
+[[parameter]]
+path = "flap"
+values = [0, 10, 20]
+
+[[parameter]]
+path = "alpha"
+start = 0
+stop = 18
+step = 1
+
+[output]
+columns = ["CL", "stall_margin", "stalled_strips"]

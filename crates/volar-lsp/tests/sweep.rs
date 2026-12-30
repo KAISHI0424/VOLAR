@@ -356,21 +356,40 @@ fn the_polars_keys() {
         ("", Value::Null),
         (
             "polars = \"w.polars\"",
-            json!({"file": "w.polars", "karman_tsien": false, "wave_drag": null}),
+            json!({"file": "w.polars", "karman_tsien": false, "wave_drag": null, "extend_polars": false}),
         ),
         (
             "wave_drag = 0.95\nkarman_tsien = true\npolars = \"p/w.polars\"",
-            json!({"file": "p/w.polars", "karman_tsien": true, "wave_drag": 0.95}),
+            json!({"file": "p/w.polars", "karman_tsien": true, "wave_drag": 0.95, "extend_polars": false}),
+        ),
+        (
+            "polars = \"w.polars\"\nextend_polars = true",
+            json!({"file": "w.polars", "karman_tsien": false, "wave_drag": null, "extend_polars": true}),
         ),
     ] {
         assert_eq!(sweep_form(&text(keys))["sweep"]["polars"], want, "{keys}");
     }
-    let d = volar_lsp::sweep::sweep_diagnostics(&text("wave_drag = 0.87"));
-    let found: Vec<_> = d
-        .iter()
-        .map(|d| (d.range.start.line, &*d.message))
-        .collect();
-    assert_eq!(found, [(2, "`wave_drag` needs `polars`")]);
+    let of = |text: &str| -> Vec<(u32, String)> {
+        let d = volar_lsp::sweep::sweep_diagnostics(text);
+        (d.into_iter().map(|d| (d.range.start.line, d.message))).collect()
+    };
+    let needs = |line, key: &str| [(line, format!("`{key}` needs `polars`"))];
+    assert_eq!(of(&text("wave_drag = 0.87")), needs(2, "wave_drag"));
+    assert_eq!(
+        of(&text("extend_polars = false")),
+        needs(2, "extend_polars")
+    );
+    // T3674: and carried on for no column that reads them.
+    let on = text("polars = \"w.polars\"\nextend_polars = true") + "\n[output]\ncolumns = ";
+    for columns in ["[\"CL\"]", "[\"CL\", \"past_mcr\"]"] {
+        let want = volar_io::sweep::EXTEND_NEEDS_STALL.to_string();
+        assert_eq!(of(&format!("{on}{columns}\n")), [(3, want)], "{columns}");
+    }
+    for columns in ["[\"stall_margin\"]", "[\"CL\", \"stalled_strips\"]"] {
+        assert_eq!(of(&format!("{on}{columns}\n")), [], "{columns}");
+    }
+    let off = on.replace("true", "false") + "[\"CL\"]\n";
+    assert_eq!(of(&off), []);
 }
 
 /// T1739: a model, mass or run key whose file does not read gets an error
@@ -457,6 +476,31 @@ fn keys_naming_missing_files_get_their_line() {
     );
     assert!(sweep_diagnostics(&text).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3667: a stall column without section polars gets `volar sweep`'s refusal
+/// on its line; with the polars, and without the column, there is none.
+#[test]
+fn stall_columns_without_polars_get_their_line() {
+    let head = |keys: &str| {
+        format!(
+            "[sweep]\nmodel = \"plane.avl\"\n{keys}\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n[output]\n"
+        )
+    };
+    for column in ["stall_margin", "stalled_strips"] {
+        let columns = format!("columns = [\"CL\",\n  \"{column}\"]\n");
+        let d = sweep_diagnostics(&(head("") + &columns));
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!(d[0].range.start.line, 9);
+        assert_eq!(d[0].severity, Some(DiagnosticSeverity::ERROR));
+        assert_eq!(
+            d[0].message,
+            format!("column `{column}` needs section polars ([sweep] `polars`)")
+        );
+        let with = head("polars = \"wing.polars\"\n") + &columns;
+        assert!(sweep_diagnostics(&with).is_empty());
+    }
+    assert!(sweep_diagnostics(&(head("") + "columns = [\"CL\"]\n")).is_empty());
 }
 
 /// T1922: an `sp_level` column without the levels gets `volar sweep`'s
@@ -1583,7 +1627,7 @@ fn the_paths_hold_the_base_cases_targets() {
 fn the_column_names_are_the_clis() {
     use volar_aero::sweep::{
         BALANCE_COLUMNS, DERIVATIVES, MESH_ERRORS, MODE_COLUMNS, MORE_DERIVATIVES, OUTPUTS,
-        PAST_MCR, PRINTED_MOMENTS,
+        PAST_MCR, PRINTED_MOMENTS, STALL_COLUMNS,
     };
     let want: Vec<&str> = OUTPUTS
         .iter()
@@ -1591,6 +1635,7 @@ fn the_column_names_are_the_clis() {
         .chain(&PRINTED_MOMENTS)
         .chain(&[PAST_MCR])
         .chain(&MESH_ERRORS)
+        .chain(&STALL_COLUMNS)
         .chain(&MORE_DERIVATIVES)
         .chain(&BALANCE_COLUMNS)
         .chain(&MODE_COLUMNS)
@@ -1601,14 +1646,16 @@ fn the_column_names_are_the_clis() {
 }
 
 /// T3280: a column that is no mode column needs no mass file: `Cl_std`,
-/// `past_mcr` and the mesh errors were marked as if they did.
+/// `past_mcr` and the mesh errors were marked as if they did. (The stall
+/// columns need section polars, `stall_columns_without_polars_get_their_line`.)
 #[test]
 fn only_the_mode_columns_need_a_mass_file() {
-    use volar_aero::sweep::MODE_COLUMNS;
+    use volar_aero::sweep::{MODE_COLUMNS, STALL_COLUMNS};
     // sub has no mass file.
     let beside = volar_testdata::runs_dir().join("bare.sweep.toml");
     assert!(!beside.with_file_name("sub.mass").exists());
     let marked: Vec<String> = (volar_lsp::sweep::column_names().into_iter())
+        .filter(|c| !STALL_COLUMNS.contains(&c.as_str()))
         .filter(|c| {
             let text = format!(
                 "[sweep]\nmodel = \"sub.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\

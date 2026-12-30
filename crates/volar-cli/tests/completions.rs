@@ -96,6 +96,24 @@ fn power_shell_offers_values() {
             "Des1= Des2= Des3= Des4= Des5=",
         ),
         ("trim \"my plane.avl\" --yaw-zero a", "aileron"),
+        // T3639: surfaces and bodies, quoted, and a .run file's cases.
+        (
+            "stl bd.avl --skip ",
+            "WING 'Horizontal tail' 'Vertical tail' 'Fuse pod'",
+        ),
+        ("stl bd.avl --skip Hor", "'Horizontal tail'"),
+        ("stl bd.avl --skip \"Horizontal t\"", "'Horizontal tail'"),
+        ("trim supra.avl --case ", "1 2 3 4 5 all"),
+        ("stall supra.avl --case ", "1 2 3 4 5"),
+        (
+            "trim supra.avl --run seven.run --case ",
+            "1 2 3 4 5 6 7 all",
+        ),
+        (
+            "trim supra.avl --run=seven.run --case ",
+            "1 2 3 4 5 6 7 all",
+        ),
+        ("trim bd.avl --case ", ""),
         ("trim nofile.avl --cm-zero ", ""),
         ("trim notes.avl --cm-zero ", ""),
         ("trim plane.avl --cm-z", "--cm-zero"),
@@ -172,6 +190,9 @@ fn elvish_offers_values() {
          offers stl --output ''\noffers solve --format ''\noffers st\n\
          offers trim plane.avl --cm-zero ''\noffers trim 'my plane.avl' --yaw-zero a\n\
          offers trim supra.avl --control ''\noffers trim testdes.avl --design ''\n\
+         offers stl bd.avl --skip ''\noffers trim supra.avl --case ''\n\
+         offers stall supra.avl --case ''\noffers trim supra.avl --run seven.run --case ''\n\
+         offers trim supra.avl --run=seven.run --case ''\noffers trim bd.avl --case ''\n\
          offers trim nofile.avl --cm-zero ''\noffers trim notes.avl --cm-zero ''\n\
          offers trim --cm-zero ''\noffers trim plane.avl --cm-z\noffers stl plane.avl -o a.stl --f\n"
     );
@@ -211,6 +232,13 @@ fn elvish_offers_values() {
             "aileron elevator rudder",
             "flap= aileron= elevator= rudder=",
             "Des1= Des2= Des3= Des4= Des5=",
+            // T3639: the surfaces and bodies, and the run cases.
+            "WING Horizontal tail Vertical tail Fuse pod",
+            "1 2 3 4 5 all",
+            "1 2 3 4 5",
+            "1 2 3 4 5 6 7 all",
+            "1 2 3 4 5 6 7 all",
+            "",
             "",
             ""
         ]
@@ -251,7 +279,7 @@ fn without_zsh_names(script: &str) -> String {
     let start = script.find("\n(( $+functions[_volar_names] ))").unwrap();
     let end = script.find("\nif [ \"$funcstack[1]\"").unwrap();
     let mut out = format!("{}{}", &script[..start], &script[end..]);
-    for kind in ["control=", "control", "design="] {
+    for kind in ["control=", "control", "design=", "surface", "cases", "case"] {
         out = out.replace(&format!(":_volar_names {kind}' \\\n"), ":_default' \\\n");
     }
     assert!(!out.contains("_volar_names"));
@@ -265,9 +293,19 @@ fn models() -> std::path::PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     let runs =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
-    for name in ["plane.avl", "supra.avl", "testdes.avl"] {
+    for name in [
+        "plane.avl",
+        "supra.avl",
+        "supra.run",
+        "testdes.avl",
+        "bd.avl",
+        "fuseBD.dat",
+    ] {
         std::fs::copy(runs.join(name), dir.join(name)).unwrap();
     }
+    // T3639: another run file than the one beside supra.avl; bd.avl and
+    // testdes.avl have none here.
+    std::fs::copy(runs.join("bd.run"), dir.join("seven.run")).unwrap();
     std::fs::copy(runs.join("plane.avl"), dir.join("my plane.avl")).unwrap();
     std::fs::write(dir.join("notes.avl"), "not a model\n").unwrap();
     dir
@@ -309,7 +347,7 @@ fn shell_answers(shell: &str, args: &[&str], ask: &str) -> Option<Vec<String>> {
 #[cfg(unix)]
 #[test]
 fn bash_offers_a_models_names() {
-    let cases: [(&str, &str); 17] = [
+    let cases: [(&str, &str); 28] = [
         ("trim plane.avl --cm-zero ''", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero ele", "elevator"),
         ("trim plane.avl --cm-zero = ''", "aileron elevator rudder"),
@@ -331,6 +369,27 @@ fn bash_offers_a_models_names() {
             "trim 'my\\ plane.avl' --yaw-zero ''",
             "aileron elevator rudder",
         ),
+        // T3639: surfaces and bodies, quoted, and a .run file's cases.
+        (
+            "stl bd.avl --skip ''",
+            "WING Horizontal\\ tail Vertical\\ tail Fuse\\ pod",
+        ),
+        ("stl bd.avl --skip Hor", "Horizontal\\ tail"),
+        ("stl bd.avl --skip 'Horizontal\\ t'", "Horizontal\\ tail"),
+        ("stl bd.avl --skip '\"Horizontal t'", "Horizontal tail"),
+        ("stl supra.avl --skip O", "Outer\\ Wing"),
+        ("trim supra.avl --case ''", "1 2 3 4 5 all"),
+        ("stall supra.avl --case = ''", "1 2 3 4 5"),
+        (
+            "trim supra.avl --run seven.run --case ''",
+            "1 2 3 4 5 6 7 all",
+        ),
+        (
+            "trim bd.avl --run = seven.run --case ''",
+            "1 2 3 4 5 6 7 all",
+        ),
+        ("runcases seven.run --case a", "all"),
+        ("trim bd.avl --case ''", ""),
         // Nothing for a value, a missing file, or one that is no model.
         ("trim plane.avl --control flap = 3", ""),
         ("trim nofile.avl --cm-zero ''", ""),
@@ -360,7 +419,7 @@ fn bash_offers_a_models_names() {
 #[cfg(unix)]
 #[test]
 fn fish_offers_a_models_names() {
-    let cases: [(&str, &str); 9] = [
+    let cases: [(&str, &str); 14] = [
         ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero=e", "--cm-zero=elevator"),
         (
@@ -372,6 +431,14 @@ fn fish_offers_a_models_names() {
             "Des1= Des2= Des3= Des4= Des5=",
         ),
         ("trim my\\ plane.avl --yaw-zero a", "aileron"),
+        ("stl bd.avl --skip Hor", "Horizontal tail"),
+        ("trim supra.avl --case ", "1 2 3 4 5 all"),
+        ("stall supra.avl --case ", "1 2 3 4 5"),
+        (
+            "trim supra.avl --run=seven.run --case ",
+            "1 2 3 4 5 6 7 all",
+        ),
+        ("trim bd.avl --case ", ""),
         ("trim nofile.avl --cm-zero ", ""),
         ("trim notes.avl --cm-zero ", ""),
         ("trim plane.avl --cm-z", "--cm-zero"),
@@ -398,7 +465,7 @@ fn fish_offers_a_models_names() {
 #[cfg(unix)]
 #[test]
 fn zsh_offers_a_models_names() {
-    let cases: [(&str, &str); 14] = [
+    let cases: [(&str, &str); 21] = [
         ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero ele", "elevator"),
         ("trim plane.avl --cm-zero=r", "rudder"),
@@ -414,6 +481,22 @@ fn zsh_offers_a_models_names() {
         ),
         ("trim my\\ plane.avl --yaw-zero a", "aileron"),
         ("trim 'my plane.avl' --yaw-zero a", "aileron"),
+        (
+            "stl bd.avl --skip ",
+            "WING Horizontal\\ tail Vertical\\ tail Fuse\\ pod",
+        ),
+        ("stl bd.avl --skip Horizontal\\ t", "Horizontal\\ tail"),
+        ("trim supra.avl --case ", "1 2 3 4 5 all"),
+        ("stall supra.avl --case=", "1 2 3 4 5"),
+        (
+            "trim supra.avl --run seven.run --case ",
+            "1 2 3 4 5 6 7 all",
+        ),
+        (
+            "trim supra.avl --run=seven.run --case ",
+            "1 2 3 4 5 6 7 all",
+        ),
+        ("trim bd.avl --case ", ""),
         // Nothing for a missing file, or one that is no model.
         ("trim nofile.avl --cm-zero ", ""),
         ("trim notes.avl --cm-zero ", ""),
@@ -580,7 +663,14 @@ fn every_option_with_a_models_names_asks_for_them() {
                 ("control", "NAME=DEG" | "NAME=LIST") => "control=",
                 ("control", "NAME") => "control",
                 (_, "CONTROL" | "CONTROL[=MIN:MAX]") => "control",
-                ("design" | "control", _) => panic!("{} --{long} {value}", sub.get_name()),
+                ("skip", "NAME") if sub.get_name() == "stl" => "surface",
+                // The files of `volar compare` are no models.
+                ("case", _) if sub.get_name() == "compare" => continue,
+                ("case", "N|all") => "cases",
+                ("case", "N") => "case",
+                ("design" | "control" | "case" | "skip", _) => {
+                    panic!("{} --{long} {value}", sub.get_name())
+                }
                 _ => continue,
             };
             wanted += 1;
@@ -652,7 +742,38 @@ fn names_of_a_model() {
     );
     assert_eq!(ask(&["__names", "design", &plane]), said(""));
     assert_eq!(ask(&["__names", "control", &file("nofile.avl")]), none);
-    assert_eq!(ask(&["__names", "surface", &plane]), none);
+    // T3639: surfaces and bodies without the blanks around them, each once,
+    // and the cases of a .run file or of the one beside a model.
+    let bd = "WING\nHorizontal tail\nVertical tail\nFuse pod\n";
+    assert_eq!(ask(&["__names", "surface", &file("bd.avl")]), said(bd));
+    let twice = std::fs::read_to_string(dir.join("plane.avl")).unwrap();
+    assert_eq!(twice.matches("\nSTAB").count(), 1);
+    std::fs::write(dir.join("twice.avl"), twice.replace("\nSTAB", "\n  WING  ")).unwrap();
+    assert_eq!(
+        ask(&["__names", "surface", &file("twice.avl")]),
+        said("WING\nFIN\n")
+    );
+    let supra = file("supra.avl");
+    assert_eq!(ask(&["__names", "case", &supra]), said("1\n2\n3\n4\n5\n"));
+    assert_eq!(
+        ask(&["__names", "cases", &supra]),
+        said("1\n2\n3\n4\n5\nall\n")
+    );
+    assert_eq!(
+        ask(&["__names", "case", &file("seven.run")]),
+        said("1\n2\n3\n4\n5\n6\n7\n")
+    );
+    std::fs::write(dir.join("empty.run"), "no case\n").unwrap();
+    assert_eq!(ask(&["__names", "cases", &file("empty.run")]), said(""));
+    for words in [
+        ["case", &plane],
+        ["case", &file("nofile.run")],
+        ["case=", &supra],
+        ["surface=", &plane],
+        ["body", &plane],
+    ] {
+        assert_eq!(ask(&["__names", words[0], words[1]]), none, "{words:?}");
+    }
     assert_eq!(ask(&["__names", "control"]), none);
     assert_eq!(ask(&["__names"]), none);
     assert_eq!(ask(&["__names", "control", &plane, &plane]), none);

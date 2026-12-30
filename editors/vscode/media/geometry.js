@@ -19,9 +19,14 @@
 //                       {type: "mark", at}   (T1710: outline the panel of {surface, strip, vortex}, without vortex the strip, null: none)
 //                       {type: "player", button}   (T1640, for tests: press a button of the animation's bar)
 //                       {type: "save-frames"}   (T2866: send the animation's frames)
+//                       {type: "lose-context", on}   (T3657, for tests: the graphics card drops the drawing, or is back)
+//                       {type: "break-shader", on}   (T3656, for tests: the surfaces' shader no longer compiles)
 //                       {type: "key", key}   (T1688, for tests: a key pressed on the view)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
+//                       {type: "refused", error}   (T3656: the graphics card refuses a shader of the drawing, whose
+//                       part is missing; null once the drawing needs it no more)
+//                       {type: "context", lost}   (T3657: the graphics card dropped the whole drawing; false: drawn again)
 //                       {type: "selected", selection, highlighted}
 //                       {type: "pick", selection, surface, strip, quantity}   (a click on a surface; T1651: its strip;
 //                       T1696: the quantity coloured by)
@@ -102,7 +107,7 @@ import {
   keptSelection,
   SHOW_NOTHING,
 } from "./geometry-scene.js";
-import { framePacer, glFence, nextFrame } from "./frame-pacer.js";
+import { framePacer, glFence, playSteps } from "./frame-pacer.js";
 import {
   defaultSurvey,
   hidingTriangles,
@@ -148,7 +153,43 @@ try {
 }
 /** T2966: the frames, drawn as fast as the graphics card finishes them. */
 const frames =
-  renderer === null ? null : framePacer(() => renderer.render(scene3, camera), glFence(renderer.getContext()));
+  renderer === null
+    ? null
+    : framePacer(() => {
+        renderer.render(scene3, camera);
+        sayRefused();
+      }, glFence(renderer.getContext()));
+/** T3656: the shader programs that the graphics card refused, with its first word on each. */
+const refusedPrograms = new Map();
+if (renderer !== null) {
+  renderer.debug.onShaderError = (gl, program, ...shaders) => {
+    const logs = [...shaders.map((s) => gl.getShaderInfoLog(s)), gl.getProgramInfoLog(program)];
+    const line = logs.map((l) => (l ?? "").trim().split("\n")[0]).find((l) => l !== "");
+    refusedPrograms.set(program, line ?? "no reason given");
+  };
+}
+/** Why a part of the drawing is missing, or null; and what `status` says besides. */
+let refusal = null;
+let drawnText = "";
+let brokenShader = false; // for tests
+/** T3657: whether the graphics card has dropped the drawing: after a reset of its driver, or a laptop's sleep. */
+let contextLost = false;
+if (renderer !== null) {
+  // three.js, which listens first, asks for the context back and starts anew on it.
+  const lost = (on) => () => {
+    contextLost = on;
+    refusedPrograms.clear();
+    showStatus();
+    if (!on) {
+      render(true);
+    }
+    vscode.postMessage({ type: "context", lost: on });
+  };
+  renderer.domElement.addEventListener("webglcontextlost", lost(true));
+  renderer.domElement.addEventListener("webglcontextrestored", lost(false));
+}
+/** For tests: what loses the context and brings it back. A lost one no longer gives it. */
+const contextSwitch = renderer?.getContext().getExtension("WEBGL_lose_context") ?? null;
 /** The drawing's size, as "width height". */
 let drawnSize = "";
 
@@ -533,6 +574,9 @@ function paint() {
  * backs in a pass of their own, FLIP_SIDED, in which they count as fronts.)
  */
 function twoSided(shader) {
+  if (brokenShader) {
+    shader.fragmentShader = `#error broken for a test\n${shader.fragmentShader}`;
+  }
   const varying = "#ifdef TWO_SIDES\nvarying vec3 vColorBack;\n#endif\n";
   shader.vertexShader =
     `#ifdef TWO_SIDES\nattribute vec3 colorBack;\n#endif\n${varying}` +
@@ -554,6 +598,33 @@ function twoSided(shader) {
       #include <color_fragment>
       #endif`,
     );
+}
+
+/** The line above the drawing: what is drawn, and what is missing of it. */
+function showStatus() {
+  const missing = contextLost
+    ? " The graphics card dropped the drawing, which returns once the card does."
+    : refusal === null
+      ? ""
+      : ` Part of the drawing is missing: the graphics card refused it (${refusal}).`;
+  status.textContent = drawnText + missing;
+}
+
+/** T3656: says so while the drawing needs a shader that the graphics card refused. */
+function sayRefused() {
+  let error = null;
+  if (refusedPrograms.size > 0) {
+    // The program each material was last drawn with: three.js keeps its earlier ones too.
+    scene3.traverseVisible((o) => {
+      const program = o.material && renderer.properties.get(o.material).currentProgram?.program;
+      error ??= refusedPrograms.get(program) ?? null;
+    });
+  }
+  if (error !== refusal) {
+    refusal = error;
+    showStatus();
+    vscode.postMessage({ type: "refused", error });
+  }
 }
 
 function draw(geometry, keepView) {
@@ -580,6 +651,7 @@ function draw(geometry, keepView) {
         }),
       );
       mesh.material.onBeforeCompile = twoSided;
+      mesh.material.customProgramCacheKey = () => `two-sided ${brokenShader}`;
       mesh.geometry.computeVertexNormals();
       mesh.userData = { kind: "surface", source: s.source, surface: index };
       const lines = new THREE.LineSegments(geometryOf(s.grid), new THREE.LineBasicMaterial());
@@ -607,13 +679,14 @@ function draw(geometry, keepView) {
   outlineSelection();
   paint();
   const s = summary(scene);
-  status.textContent =
+  drawnText =
     scene === null
       ? "No geometry."
       : scene.status === "error"
         ? `Not drawn: ${scene.error}`
         : `${s.sources} ${s.sources === 1 ? "surface" : "surfaces"} (${s.surfaces} with images), ${s.panels} panels, ${s.bodies} ${s.bodies === 1 ? "body" : "bodies"}` +
           (renderer === null ? ` (3D view unavailable: ${rendererError})` : "");
+  showStatus();
   render();
   vscode.postMessage({ type: "drawn", summary: s, renderer: renderer === null ? "none" : "webgl", error: rendererError });
 }
@@ -686,7 +759,7 @@ function colourSurfaces(report) {
           ...run.notes,
           ...factorNotes(quantity, run.result, changed ? other.result : undefined),
           ...pressureNotes(quantity, own),
-          ...stallNotes(quantity, own),
+          ...stallNotes(quantity, own, run.result),
           ...(changed ? [`Change from ${other.label}`, ...apartNotes(changes.apart)] : []),
         ];
   const title = changed ? changeTitle(quantity) : legendTitle(quantity);
@@ -965,6 +1038,9 @@ function applyScale(id, text) {
 }
 
 function showMenuOpen(open) {
+  if (open) {
+    moreMenuOpen(false);
+  }
   showMenu.hidden = !open;
   showButton.setAttribute("aria-expanded", String(open));
 }
@@ -1031,11 +1107,27 @@ const copyButton = document.getElementById("copy-picture");
 copyButton.hidden = renderer === null;
 copyButton.title = COPY_TITLE;
 copyButton.addEventListener("click", async () => {
-  vscode.postMessage(await copyPicture((await pictureNow()).data, copyButton));
+  const picture = await pictureOr("copied");
+  if (picture !== null) {
+    vscode.postMessage({ ...(await copyPicture(picture.data, copyButton)), missing: picture.missing });
+  }
 });
 
 async function savePicture() {
-  vscode.postMessage({ type: "picture", ...(await pictureNow()) });
+  const picture = await pictureOr("saved");
+  if (picture !== null) {
+    vscode.postMessage({ type: "picture", ...picture });
+  }
+}
+
+/** T3663: {@link pictureNow}, or null once the extension was told why nothing is `done`. */
+async function pictureOr(done) {
+  try {
+    return await pictureNow();
+  } catch (e) {
+    vscode.postMessage({ type: "no-picture", done, error: e instanceof Error ? e.message : String(e) });
+    return null;
+  }
 }
 
 /** T2866: every frame of the animation's period, then whether they are all. */
@@ -1043,12 +1135,15 @@ async function saveFrames() {
   let count = 0;
   let complete = false;
   let error = null;
+  let missing = null;
   // T2942: drawn once each, at the pictures' size: with the page's own size
   // between them the drawing took half as long again.
   renderer?.setPixelRatio(PICTURE_SCALE);
   try {
     complete = await player.each(async () => {
-      vscode.postMessage({ type: "frame", ...(await pictureNow()) });
+      const picture = await pictureNow();
+      missing ??= picture.missing;
+      vscode.postMessage({ type: "frame", ...picture });
       count += 1;
     });
   } catch (e) {
@@ -1057,13 +1152,17 @@ async function saveFrames() {
     renderer?.setPixelRatio(window.devicePixelRatio);
     render(true);
   }
-  vscode.postMessage({ type: "frames", count, complete, error });
+  vscode.postMessage({ type: "frames", count, complete, error, missing });
 }
 
 /** Pixels of a picture per pixel of the page. */
 const PICTURE_SCALE = 2;
 
-/** The view as it is now: a PNG file in base 64, and the drawing's size. */
+/**
+ * The view as it is now: a PNG file in base 64, the drawing's size, and why a
+ * part of it is `missing`, or null (T3663). It throws while the graphics card
+ * has dropped the drawing.
+ */
 async function pictureNow() {
   const { w, h } = area();
   const css = getComputedStyle(document.body);
@@ -1093,13 +1192,19 @@ async function pictureNow() {
   }
   // At once: the page's canvas is empty again after this turn.
   context.drawImage(renderer.domElement, 0, 0, picture.width, picture.height);
+  // The browser's word, which the page hears a moment later (contextLost).
+  const dropped = renderer.getContext().isContextLost();
+  const missing = refusal;
   if (!player.saving) {
     renderer.setPixelRatio(window.devicePixelRatio);
     render(true);
   }
+  if (dropped) {
+    throw new Error("the graphics card dropped the drawing, which returns once the card does");
+  }
   const image = await decoded(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
   context.drawImage(image, 0, 0, picture.width, picture.height);
-  return { data: picture.toDataURL("image/png").split(",")[1], width: w, height: h };
+  return { data: picture.toDataURL("image/png").split(",")[1], width: w, height: h, missing };
 }
 
 // T1711: the ? button shows and hides the view's keys.
@@ -1129,6 +1234,44 @@ for (const b of document.querySelectorAll("#toolbar button[data-view]")) {
     render();
   });
 }
+
+// T2900: in a narrow panel the toolbar keeps to one line: what is used less
+// goes in a menu there, as VS Code's own toolbars do.
+const toolbarBox = document.getElementById("toolbar");
+const moreButton = document.getElementById("more");
+const moreMenu = document.getElementById("more-menu");
+const narrow = window.matchMedia("(max-width: 480px)");
+/** The toolbar's items in their order, and those a narrow one keeps. */
+const toolbarItems = [...toolbarBox.children];
+const KEPT = ["show", "quantity", "more"];
+
+function moreMenuOpen(open) {
+  moreMenu.hidden = !open;
+  moreButton.setAttribute("aria-expanded", String(open));
+  if (open) {
+    showMenuOpen(false);
+  }
+}
+
+function fitToolbar() {
+  const focused = toolbarItems.find((item) => item === document.activeElement);
+  moreMenuOpen(false);
+  moreButton.hidden = !narrow.matches;
+  for (const item of toolbarItems) {
+    (narrow.matches && !KEPT.includes(item.id) ? moreMenu : toolbarBox).append(item);
+  }
+  // An item that moved lost the focus.
+  (focused?.parentElement === moreMenu ? moreButton : focused === moreButton ? showButton : focused)?.focus();
+}
+fitToolbar();
+narrow.addEventListener("change", fitToolbar);
+moreButton.addEventListener("click", () => moreMenuOpen(moreMenu.hidden));
+moreMenu.addEventListener("click", (e) => {
+  // Change is a switch beside the range box: the menu stays for both.
+  if (e.target instanceof HTMLButtonElement && e.target.id !== "change") {
+    moreMenuOpen(false);
+  }
+});
 
 let outline = [];
 let outlined = 0;
@@ -1207,6 +1350,12 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "select") {
     select(msg.selection);
     showSelection();
+  } else if (msg.type === "lose-context") {
+    contextSwitch?.[msg.on === true ? "loseContext" : "restoreContext"]();
+  } else if (msg.type === "break-shader") {
+    brokenShader = msg.on === true;
+    current?.objects.filter((o) => o.mesh).forEach((o) => (o.mesh.material.needsUpdate = true));
+    render();
   } else if (msg.type === "key") {
     window.dispatchEvent(
       new KeyboardEvent("keydown", { key: String(msg.key), shiftKey: msg.shift === true, cancelable: true }),
@@ -1309,7 +1458,19 @@ window.addEventListener("message", (e) => {
     vscode.postMessage({ type: "hovered", label });
   } else if (msg.type === "page") {
     // T3578: what the page shows, for the extension's tests.
-    vscode.postMessage({ type: "page", width: window.innerWidth, state: pageState() });
+    const shown = [...moreMenu.children].filter((item) => !item.hidden);
+    vscode.postMessage({
+      type: "page",
+      width: window.innerWidth,
+      height: window.innerHeight,
+      head: head.offsetHeight,
+      menu: moreButton.hidden ? null : { open: !moreMenu.hidden, items: shown.map((item) => item.textContent || item.id) },
+      state: pageState(),
+      status: status.textContent,
+    });
+  } else if (msg.type === "press-item") {
+    // T2900: the extension's tests press a toolbar item by its text, wherever it is.
+    toolbarItems.find((item) => !item.hidden && item.textContent === msg.text)?.click();
   }
 });
 
@@ -1450,18 +1611,14 @@ function turnTo(centre, near, report) {
   // T1659: ease the turn over a few frames; the report follows the last, and
   // a later pick or a double-click ends the turn without one.
   const steps = easedTargets([...view.target, Math.log(view.distance)], [...centre, Math.log(near)]);
-  const next = () => {
-    const at = steps.shift();
+  endTurn = playSteps(steps, (at, last) => {
     view.target = at.slice(0, 3);
-    view.distance = steps.length > 0 ? Math.exp(at[3]) : near;
+    view.distance = last ? near : Math.exp(at[3]);
     render();
-    if (steps.length > 0) {
-      endTurn = nextFrame(next);
-    } else {
+    if (last) {
       report(true);
     }
-  };
-  endTurn = nextFrame(next);
+  });
 }
 /** Ends the camera's turn, if it is turning. */
 let endTurn = () => {};
@@ -1666,6 +1823,12 @@ window.addEventListener("keydown", (e) => {
   if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "?" || (e.key === "Escape" && !keysHelp.hidden))) {
     e.preventDefault();
     showKeys(e.key === "?" ? keysHelp.hidden : false);
+    return;
+  }
+  if (e.key === "Escape" && !moreMenu.hidden) {
+    e.preventDefault();
+    moreMenuOpen(false);
+    moreButton.focus();
     return;
   }
   if (e.key === "Escape" && !showMenu.hidden) {

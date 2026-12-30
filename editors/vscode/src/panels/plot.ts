@@ -55,12 +55,12 @@ const STYLE = `
   th { font-weight: normal; text-align: left; padding: 0 8px 0 0; color: var(--vscode-descriptionForeground); }
   td { text-align: right; padding: 0 28px 0 0; }
   #plot svg { display: block; }
-  /* T2899: a narrow panel's plot comes right after what chooses it; the limits, the options and the tables follow it. */
+  /* T2899: a narrow panel's plot comes right after what chooses it; the limits, a damper's settings (T3670), the options and the tables follow it. */
   @media (max-width: 480px) {
     body { display: flex; flex-direction: column; }
     #toolbar { display: contents; }
     #views, #curves, #sweep { margin-bottom: 6px; }
-    #limits, #options { order: 1; margin-top: 6px; }
+    #limits, #damper, #loop, #options { order: 1; margin-top: 6px; }
     #tables, #table { order: 2; margin: 8px 0 0; }
   }
 ${NOTE_STYLE}
@@ -82,6 +82,8 @@ export interface PlotPlace {
   readonly content: number;
   readonly height: number;
   readonly top: number;
+  /** T3670: the plot's height. */
+  readonly tall: number;
   readonly under: readonly string[];
 }
 

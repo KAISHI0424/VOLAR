@@ -223,6 +223,8 @@ export interface SweepForm {
     readonly file: string;
     readonly karman_tsien: boolean;
     readonly wave_drag: number | null;
+    /** T3674: carried on past stall for the stall columns (absent from an older server). */
+    readonly extend_polars?: boolean;
   } | null;
 }
 
@@ -278,6 +280,9 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
     }
     if (polars.wave_drag !== null) {
       out.push(`wave_drag = ${polars.wave_drag}`);
+    }
+    if (polars.extend_polars === true) {
+      out.push("extend_polars = true");
     }
   }
   if (sweep.parameters.length > 0) {

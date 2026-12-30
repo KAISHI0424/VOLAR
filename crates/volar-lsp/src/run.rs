@@ -165,7 +165,10 @@ pub struct RunOptions {
     pub section_polars: bool,
     /// T3643: with `section_polars` and their file, also `volar solve
     /// --decamber` (or `trim`, with a trim's targets): the state with its
-    /// strips decambered onto the polars, and which of them stall.
+    /// strips decambered onto the polars, and which of them stall. Where a
+    /// strip's polar ends too early for its angle, with the polars carried on
+    /// to 90 degrees (`--extend-polars` too, T3658), and `madeUpPolars` says
+    /// from which angles they are made up.
     pub decamber: bool,
     /// T3179: AVL's force options of OPER's `O` menu, names of
     /// [`FORCE_OPTIONS`]: `--NAME` to every command but the `--convergence`
@@ -451,23 +454,38 @@ pub fn run_case_opts(
             && answer["ok"] == json!(true)
             && let Some(cli) = cli
         {
-            match volar_json(cli, mesh_command, avl, case, &decamber_args) {
+            // T3651: a polar often ends too early for it: a note of its own,
+            // as the run is whole without it.
+            let why_of = |e: &str| -> String {
+                let lines = own(e);
+                let why = lines
+                    .iter()
+                    .find_map(|l| l.split_once(": --decamber: ").map(|(_, why)| why))
+                    .or(lines.first().map(String::as_str));
+                why.unwrap_or("it failed").to_string()
+            };
+            let mut got = volar_json(cli, mesh_command, avl, case, &decamber_args);
+            // T3658: then with the polars carried on, unless all of them end
+            // before stall.
+            if let Ok((false, _, e)) = &got
+                && why_of(e).contains(" is outside its polar's range ")
+            {
+                decamber_args.push("--extend-polars".to_string());
+                if let Ok((true, on, e)) = volar_json(cli, mesh_command, avl, case, &decamber_args)
+                {
+                    let (note, rest) = e.split_once('\n').unwrap_or((&e, ""));
+                    let note = note.split_once(": ").map_or(note, |(_, n)| n);
+                    answer["madeUpPolars"] = json!(note);
+                    got = Ok((true, on, rest.to_string()));
+                }
+            }
+            match got {
                 Ok((true, got, e)) => {
                     v = got["cases"][0]["decambered"].clone();
                     // What the solve hasn't said: the strips past their polars.
                     errors.extend(own(&e));
                 }
-                // T3651: a polar often ends too early for it: a note of its
-                // own, as the run is whole without it.
-                Ok((false, _, e)) | Err(e) => {
-                    let lines = own(&e);
-                    let why = lines
-                        .iter()
-                        .find_map(|l| l.split_once(": --decamber: ").map(|(_, why)| why))
-                        .or(lines.first().map(String::as_str))
-                        .unwrap_or("it failed");
-                    answer["notDecambered"] = json!(why);
-                }
+                Ok((false, _, e)) | Err(e) => answer["notDecambered"] = json!(why_of(&e)),
             }
         }
         answer["decambered"] = v;

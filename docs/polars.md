@@ -51,7 +51,8 @@ rows of alpha, for the stall model (T1594, [stall.md](stall.md#flaps)).
 `volar_aero::side_flaps::read_side_file_with_flaps` reads them with the other
 lines, as a `FlapTable` per control, and `write_flap_line` writes one
 (`side_flaps.rs`).
-`volar stall`, `volar solve --decamber` and Python's `Prepared.stall` give
+`volar stall`, `volar solve --decamber`, a sweep file's stall columns and
+Python's `Prepared.stall` give
 the strips the control moves the polar of their deflection, between the
 table's by straight lines (T2727); a deflection outside the table stops with
 the strip's name. `volar check` lists the tables, one line each. Every other
@@ -132,7 +133,8 @@ Every `volar` command that solves takes the side file with `--polars FILE`
   --polars` gives for a run file with that speed and density.
 - `volar grid`: each state of the sweep with the polars, one
   factorized setup per Mach number, taken to each reference point.
-- `volar sweep`, with `polars` in the sweep file: each point as `volar trim
+- `volar sweep`, with `polars` in the sweep file (its columns `stall_margin`
+  and `stalled_strips` tell where the stall starts): each point as `volar trim
   --polars` solves it, the sensitivities and mesh errors with the polars too (T3413;
   [sweep.md](sweep.md)). A point costs its trim and nothing
   more: the clamped strips and the wave drag's share come from the trim's last
