@@ -35,7 +35,7 @@ Usage: `volar <COMMAND>`
 | [`volar sweep`](#volar-sweep) | Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column |
 | [`volar replay`](#volar-replay) | Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR's replays of AVL's OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2 |
 | [`volar airfoil`](#volar-airfoil) | Write a NACA 4- or 5-digit airfoil's coordinates, for an AFILE line of a .avl file (AVL's own NACA line knows 4 digits only) (a VOLAR addition) |
-| [`volar completions`](#volar-completions) | Print a completion script for a shell: volar's subcommands, options and their values, and the controls, design variables, surfaces and run cases of the files on the line (docs/cli-recipes.md has the lines that install it) |
+| [`volar completions`](#volar-completions) | Print a completion script for a shell: volar's subcommands, options and their values, and the controls, design variables, surfaces, run cases and sweep columns of the files on the line (docs/cli-recipes.md has the lines that install it) |
 
 ## Warnings and `-q`
 
@@ -834,7 +834,7 @@ Usage: `volar stall [OPTIONS] --alpha <LIST> <FILE>`
 | `--beta` | `<DEG>` |  | Set the sideslip to this angle (degrees) instead of the run case's |
 | `--control` | `<NAME=LIST>` |  | Set a control's deflection (degrees) instead of the run case's; may be given once per control. One control may have several, as --alpha takes them, such as flap=0:20:5 or flap=0,10,25: the table then has a row per deflection with the largest CL, its angle and the angle where stall starts |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale) on every state and in the trim; may be given once per design variable (they are zero otherwise, as in AVL) |
-| `--damping` |  |  | Add the roll damping Clp and each control's rolling moment per degree, Cl_d(NAME), at every angle, in the stability axes of volar derivs: past stall both fall as strips stall. For a whole airplane (iYsym 0) |
+| `--damping` |  |  | Add the roll damping Clp and each control's rolling moment per degree, Cl_d(NAME), at every angle, in the stability axes of volar derivs: past stall both fall as strips stall. Then the yawing moments of the same roll and controls, Cnp and Cn_d(NAME), with the strips' drag, and both moments of a yaw rate, Clr and Cnr. For a whole airplane (iYsym 0) |
 | `--autorotation` |  |  | Add the steady roll rate p'b/2V that a dropped wing settles at (autorotation), at every angle, for the right wing dropped and for the left, and the rate from which the roll drives itself; no value where every roll dies out. Quasi-steady: a steady roll at a constant angle, without a section's stall lag or a yaw rate. For a whole airplane (iYsym 0) |
 | `--cm-zero` | `<CONTROL[=MIN:MAX]>` |  | Have this control hold the pitching moment (Cm, about the run case's reference point) at zero at every angle, instead of staying at its deflection: the largest CL is then one that the airplane can hold. The deflection is the column trim(CONTROL); an angle where none up to 60 degrees does it has a message. With the control's stops, as in elevator=-25:15 (degrees), a line also tells the angles that it holds within them and the largest CL there |
 | `--cg` | `<LIST>` |  | Put the center of gravity at this x (in the .avl file's lengths), as the run case's X_cg does, for the trim, the moments and --cm-zero; the mass and the inertia stay. Several, as --alpha takes them, such as 0.2:0.5:4: the table then has a row per place with the largest CL, its angle and the angle where stall starts |
@@ -929,7 +929,7 @@ Usage: `volar airfoil [OPTIONS] <DIGITS>`
 
 ## `volar completions`
 
-Print a completion script for a shell: volar's subcommands, options and their values, and the controls, design variables, surfaces and run cases of the files on the line (docs/cli-recipes.md has the lines that install it)
+Print a completion script for a shell: volar's subcommands, options and their values, and the controls, design variables, surfaces, run cases and sweep columns of the files on the line (docs/cli-recipes.md has the lines that install it)
 
 Usage: `volar completions <SHELL>`
 

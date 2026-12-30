@@ -313,6 +313,7 @@ keeps all of these together:
   FT listing prints them and the stability and control derivatives as its ST
   listing does. Derivatives by surface says what each surface and body adds to
   the main ones: how much of the fin's work the fuselage takes, for example.
+  Where `CLtot` is more than 1 % off `CLff`, hover either for why.
 - Saving the `.avl`, `.run` or `.mass` file, or an airfoil or body file it
   reads, re-runs the case shown (setting `volar.autoRun`, on by default); with
   section polars, saving `NAME.polars` or a polar file it names does too.
@@ -386,7 +387,7 @@ strip's own line in the file) or `none`.
   of the least margin, picks that row.
 - A polar that ends past stall but before a strip's angle is carried on to 90
   degrees (`--extend-polars`); the caption says from which angle, and a column
-  `made up` and a line under the 3D view's scale which strips rest on that.
+  `made up` and the hatching in the 3D view which strips rest on that.
 - Without them, a line under the Strips table says why: a polar that ends before
   its section stalls, or the force option `trailing-legs` or `body-velocity`.
 
@@ -558,12 +559,15 @@ without polars gets a line on how to add them and a **New polars file** button.
 The force options of `volar.forceOptions` don't change this curve, and a line
 says so when any is on. A change of `volar.sectionPolars` solves it again.
 
-**under it** adds a second plot over the same angles: the roll damping `Clp`
-of `volar stall --damping`, or the rolling moment `Cl_d` that a control gives
-per degree. The angles where `Clp` is above zero, so that a roll drives itself,
-are shaded in both plots. A half airplane (`iYsym`) has neither, nor the next
-choice. Every model has the pitching moment `Cm` about the run case's reference
-point: where it rises with alpha past stall, the airplane pitches up.
+**under it** adds a second plot over the same angles: the roll damping `Clp` of
+`volar stall --damping`, or the rolling moment `Cl_d` that a control gives per
+degree, or the yawing moments of the same roll and controls, `Cnp` and `Cn_d`,
+or both moments of a yaw rate, `Clr` and `Cnr`. The angles where `Clp` is above
+zero, so that a roll drives itself, are shaded in both plots, and a dotted line
+with words marks the angle from which a control picked rolls the other way than
+below stall. A half airplane (`iYsym`) has neither, nor the next choice. Every
+model has the pitching moment `Cm` about the run case's reference point: where
+it rises with alpha past stall, the airplane pitches up.
 
 **hold Cm at 0 with** draws a second curve: the lift with the control picked
 turned at each angle until the pitching moment is zero, as `volar stall

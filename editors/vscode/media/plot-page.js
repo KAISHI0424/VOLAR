@@ -221,6 +221,28 @@ export function roomFor(plot, ratio = 0.75) {
   return { width, height: Math.max(180, Math.min(room, Math.max(half, Math.round(ratio * width)))) };
 }
 
+/**
+ * T3699: marks on `box`, which a wide table scrolls in, the sides where it has
+ * hidden columns, "left", "right", "left right" or "", for the style's shades,
+ * and gives them. A pixel is none: a scaled screen ends at a part of one.
+ */
+export function moreSides(box) {
+  const right = box.scrollWidth - box.clientWidth - box.scrollLeft;
+  const sides = [box.scrollLeft > 1 ? "left" : "", right > 1 ? "right" : ""].filter((s) => s !== "").join(" ");
+  if (box.dataset.more !== sides) {
+    box.dataset.more = sides;
+  }
+  return sides;
+}
+
+/** T3699: keeps [`moreSides`] of `box` right as it scrolls and as it or a table in it changes its size. */
+export function shadeHidden(box) {
+  const mark = () => moreSides(box);
+  box.addEventListener("scroll", mark, { passive: true });
+  const sizes = new ResizeObserver(mark);
+  [box, ...box.children].forEach((e) => sizes.observe(e));
+}
+
 /** T2899: where `plot` is in its page, for the tests: the page's size, the plot's top edge, T3670 its height, and the ids of the parts under it. */
 export function placeOf(plot) {
   const { top, bottom } = plot.getBoundingClientRect();
@@ -233,6 +255,7 @@ export function placeOf(plot) {
     top: top + at,
     tall: bottom - top,
     under: parts.filter((p) => p.clientHeight > 0 && p.getBoundingClientRect().top >= bottom).map((p) => p.id),
+    more: Object.fromEntries([...document.querySelectorAll(".sideways")].map((b) => [b.id, moreSides(b)])),
   };
 }
 

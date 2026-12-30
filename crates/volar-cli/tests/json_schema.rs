@@ -2831,7 +2831,7 @@ fn stall_output() {
     assert!(stall("60", 1)["CLmax"].is_null());
     assert!(stall("0,4", 0)["onset"].is_null());
     assert!(stall("14", 0)["onset"]["below"].is_null());
-    // T3010: the two keys of --damping.
+    // T3010, T3703: T3706: the six keys of --damping.
     let out = Command::cargo_bin("volar")
         .unwrap()
         .current_dir(&dir)
@@ -2842,10 +2842,40 @@ fn stall_output() {
     let rolling: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(check_against(&rolling, &s), None);
     assert!(rolling["points"][0]["Clp"].is_number() && rolling["points"][1]["Clp"].is_null());
-    for (key, wrong) in [("Clp", json!("-0.5")), ("Cl_d", json!({"flap": "0"}))] {
+    for (key, wrong) in [
+        ("Clp", json!("-0.5")),
+        ("Cl_d", json!({"flap": "0"})),
+        ("Cnp", json!("0")),
+        ("Clr", json!("0")),
+        ("Cnr", json!([0])),
+        ("Cn_d", json!({"flap": "0"})),
+    ] {
+        assert!(!rolling["points"][0][key].is_null(), "{key}");
         let mut bad = rolling.clone();
         bad["points"][0][key] = wrong;
         assert!(check_against(&bad, &s).is_some(), "{key}");
+    }
+    // T3708: and where the rolls turn round.
+    let none = json!({"Clp": null, "Cl_d": {}});
+    assert_eq!(rolling.get("roll_reversals"), Some(&none));
+    let one = json!({"alpha": 11.0, "except": 1});
+    for (value, valid) in [
+        (json!({"Clp": one, "Cl_d": {"aileron": one}}), true),
+        (json!({"Clp": one}), false),
+        (json!({"Clp": null, "Cl_d": {"aileron": null}}), false),
+        (json!({"Clp": {"alpha": 11.0}, "Cl_d": {}}), false),
+        (
+            json!({"Clp": {"alpha": 11.0, "except": -1}, "Cl_d": {}}),
+            false,
+        ),
+    ] {
+        let mut other = rolling.clone();
+        other["roll_reversals"] = value;
+        assert_eq!(check_against(&other, &s).is_none(), valid, "{other}");
+        // T3712: that of a stall upside down is there with something in it alone.
+        let mut down = rolling.clone();
+        down["roll_reversals_down"] = other["roll_reversals"].take();
+        assert_eq!(check_against(&down, &s).is_none(), valid, "{down}");
     }
     // T3382: the steady rolls of --autorotation.
     let out = Command::cargo_bin("volar")

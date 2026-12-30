@@ -889,11 +889,10 @@ fn refusals() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Each row's cells of `csv`, from the column `name` up to the message.
-fn cells_from(csv: &str, name: &str) -> Vec<Vec<String>> {
+/// Each row's cells of `csv`, from the column `name` up to the one before `to`.
+fn cells_from(csv: &str, name: &str, to: &str) -> Vec<Vec<String>> {
     let head: Vec<&str> = csv.lines().next().unwrap().split(',').collect();
-    let first = head.iter().position(|c| *c == name).unwrap();
-    let end = head.len() - 1;
+    let [first, end] = [name, to].map(|name| head.iter().position(|c| *c == name).unwrap());
     let row = |l: &str| l.split(',').map(str::to_string).collect::<Vec<_>>();
     csv.lines()
         .skip(1)
@@ -907,6 +906,11 @@ fn cells_from(csv: &str, name: &str) -> Vec<Vec<String>> {
 /// AVL's near field has the downwash at a right angle to its wake along the x
 /// axis, not to the freestream, so it takes some of the lift there: up to 1.3%
 /// (1.9%) at 6 deg and 3.5% (4.4%) at 12 deg.
+///
+/// The yawing moment's (T3703): `Cnp` within 0.9%, and the controls' within
+/// 0.00013 per degree (the rudder's is 0.0009), in sideslip 1.1% and 0.00021, for the strips have the induced
+/// drag of the Trefftz plane, which AVL's near field spreads otherwise over a
+/// swept wing.
 #[test]
 fn the_damping_below_stall_is_the_derivatives() {
     let dir = scratch("damping");
@@ -924,11 +928,16 @@ fn the_damping_below_stall_is_the_derivatives() {
         side.replace("stall.csv", "line.csv"),
     )
     .unwrap();
-    for (more, bounds) in [
-        (&["--control=elevator=0"][..], [0.001, 0.013, 0.035]),
+    for (more, bounds, (of_cnp, of_controls)) in [
+        (
+            &["--control=elevator=0"][..],
+            [0.001, 0.013, 0.035],
+            (0.009, 1.3e-4),
+        ),
         (
             &["--control=elevator=-4", "--control=flap=6", "--beta=5"],
             [0.0031, 0.019, 0.044],
+            (0.011, 2.1e-4),
         ),
     ] {
         let args = [
@@ -941,9 +950,16 @@ fn the_damping_below_stall_is_the_derivatives() {
         assert_eq!(
             csv.lines().next().unwrap(),
             "alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,Clp,Cl_d(flap),Cl_d(aileron),\
-             Cl_d(elevator),Cl_d(rudder),message"
+             Cl_d(elevator),Cl_d(rudder),Cnp,Cn_d(flap),Cn_d(aileron),Cn_d(elevator),\
+             Cn_d(rudder),Clr,Cnr,message"
         );
-        for ((cells, deg), bound) in cells_from(&csv, "Clp").iter().zip([0, 6, 12]).zip(bounds) {
+        let yaws = cells_from(&csv, "Cnp", "Clr");
+        for (((cells, deg), bound), yaw) in cells_from(&csv, "Clp", "Cnp")
+            .iter()
+            .zip([0, 6, 12])
+            .zip(bounds)
+            .zip(&yaws)
+        {
             let out = Command::cargo_bin("volar")
                 .unwrap()
                 .current_dir(&dir)
@@ -954,6 +970,20 @@ fn the_damping_below_stall_is_the_derivatives() {
                 .unwrap();
             let v: Value = serde_json::from_slice(&out.stdout).unwrap();
             let case = &v["cases"][0];
+            let yaw: Vec<f64> = yaw.iter().map(|c| c.parse().unwrap()).collect();
+            let cnp = case["derivatives"]["Cnp"].as_f64().unwrap();
+            assert!(
+                (yaw[0] - cnp).abs() <= of_cnp * cnp.abs(),
+                "{deg}: {yaw:?} {cnp}"
+            );
+            for (got, c) in yaw[1..].iter().zip(case["controls"].as_array().unwrap()) {
+                let want = c["Cn"].as_f64().unwrap();
+                assert!(
+                    (got - want).abs() <= of_controls,
+                    "{more:?} {deg}: {got} {want}"
+                );
+            }
+            assert_eq!(yaw.len(), 5);
             let mut want = vec![case["derivatives"]["Clp"].as_f64().unwrap()];
             for c in case["controls"].as_array().unwrap() {
                 want.push(c["Cl"].as_f64().unwrap());
@@ -978,7 +1008,10 @@ fn the_damping_below_stall_is_the_derivatives() {
 /// T3010: from 0 deg to past stall, `Clp` and the controls' columns are the central differences of the
 /// rolling moment of the strips' lift, solved again at roll rates and
 /// deflections of both signs, worked out here from the forces' vectors about
-/// the stability axis; the JSON has the CSV's numbers.
+/// the stability axis; the JSON has the CSV's numbers. So are `Cnp` and the
+/// `Cn_d` columns (T3703) those of the yawing moment, with the strips' profile
+/// and induced drag along the flow that each strip meets in the roll and its
+/// lift at a right angle to that flow.
 #[test]
 fn the_damping_past_stall_is_the_differences() {
     let dir = scratch("autorotation");
@@ -991,7 +1024,7 @@ fn the_damping_past_stall_is_the_differences() {
     let (_, plain, _) = run(&dir, &args[..3]);
     for (with, without) in csv.lines().zip(plain.lines()) {
         let with: Vec<&str> = with.split(',').collect();
-        assert_eq!([&with[..7], &with[12..]].concat().join(","), without);
+        assert_eq!([&with[..7], &with[19..]].concat().join(","), without);
     }
 
     let alphas: Vec<f64> = (0..11).map(|k| f64::from(2 * k)).collect();
@@ -1008,7 +1041,10 @@ fn the_damping_past_stall_is_the_differences() {
     let names = ["flap", "aileron", "elevator", "rudder"];
     let mut signs = [0; 2];
     let mut checked = 0;
-    for (k, cells) in cells_from(&csv, "Clp").iter().enumerate() {
+    let weights = strip_weights(file).unwrap();
+    let mut with_roll = Vec::new();
+    let yaws = cells_from(&csv, "Cnp", "Clr");
+    for (k, (cells, yaw)) in cells_from(&csv, "Clp", "Cnp").iter().zip(&yaws).enumerate() {
         let row = &v["points"][k];
         let cells: Vec<f64> = cells.iter().map(|c| c.parse().unwrap()).collect();
         assert_eq!(row["Clp"].as_f64(), Some(cells[0]));
@@ -1016,12 +1052,18 @@ fn the_damping_past_stall_is_the_differences() {
         for (name, cell) in names.iter().zip(&cells[1..]) {
             assert_eq!(row["Cl_d"][name].as_f64(), Some(*cell));
         }
+        let yaw: Vec<f64> = yaw.iter().map(|c| c.parse().unwrap()).collect();
+        assert_eq!(row["Cnp"].as_f64(), Some(yaw[0]));
+        assert_eq!(row["Cn_d"].as_object().unwrap().len(), 4);
+        for (name, cell) in names.iter().zip(&yaw[1..]) {
+            assert_eq!(row["Cn_d"][name].as_f64(), Some(*cell));
+        }
         let start = &want.sweep.points[k].solution.as_ref().unwrap().delta;
         let alpha = alphas[k].to_radians();
         let (sa, ca) = alpha.sin_cos();
         // The stability axes in the file's: along the wind, and the lift's.
         let (xs, zs) = ([ca, 0.0, sa], [-sa, 0.0, ca]);
-        let roll = |rate: f64, control: Option<usize>, deg: f64| -> Option<f64> {
+        let moments = |rate: f64, control: Option<usize>, deg: f64| -> Option<[f64; 2]> {
             let w = -2.0 * rate / file.header.bref;
             let mut delcon = vec![0.0; mesh.n_controls];
             if let Some(c) = control {
@@ -1039,8 +1081,10 @@ fn the_damping_past_stall_is_the_differences() {
             let cl0 = prep.strip_cl0(mesh, &at, &[]);
             let s = camber.matrix(mesh, volar_aero::vinfab(alpha, 0.0).v, at.wrot);
             let d = volar_aero::decamber::decamber(&cl0, &s, &want.sections, start, tight).ok()?;
-            let mut sum = 0.0;
-            for (cl, s) in d.cl.iter().zip(&mesh.strips) {
+            let profile = volar_cli::decambered::strip_drag(&want.sections, &weights, &d);
+            let induced = volar_cli::decambered::strip_induced_drag((file, mesh), &d.cl, 0.0);
+            let (mut sum, mut turn) = (0.0, 0.0);
+            for (i, (cl, s)) in d.cl.iter().zip(&mesh.strips).enumerate() {
                 let lift = cl * s.chord * s.width;
                 let (ny, nz) = (s.trefftz_normal_y, s.trefftz_normal_z);
                 let f = [0, 1, 2].map(|i| lift * (nz * zs[i] + if i == 1 { ny } else { 0.0 }));
@@ -1051,18 +1095,49 @@ fn the_damping_past_stall_is_the_differences() {
                 ];
                 let m = [r[1] * f[2] - r[2] * f[1], r[0] * f[1] - r[1] * f[0]];
                 sum += m[0] * xs[0] + m[1] * xs[2];
+                // The roll turns the flow by w (r x xs): the lift, still at a
+                // right angle to it, leans along the wind by as much as the
+                // flow comes along the lift's own direction.
+                let away =
+                    [r[1] * xs[2], r[2] * xs[0] - r[0] * xs[2], -r[1] * xs[0]].map(|x| w * x);
+                let normal = [0, 1, 2].map(|i| nz * zs[i] + if i == 1 { ny } else { 0.0 });
+                let lean: f64 = (0..3).map(|i| away[i] * normal[i]).sum();
+                let cd = induced[i] + profile[i].unwrap_or(0.0);
+                let area = s.chord * s.width;
+                let f = [0, 1, 2]
+                    .map(|i| area * (cl * (normal[i] - lean * xs[i]) + cd * (xs[i] + away[i])));
+                let (mx, mz) = (r[1] * f[2] - r[2] * f[1], r[0] * f[1] - r[1] * f[0]);
+                turn += mx * zs[0] + mz * zs[2];
             }
-            Some(-sum / (file.header.sref * file.header.bref))
+            Some([sum, turn].map(|m| -m / (file.header.sref * file.header.bref)))
         };
-        let difference =
-            |h: f64, at: &dyn Fn(f64) -> Option<f64>| Some((at(h)? - at(-h)?) / (2.0 * h));
-        let clp = difference(1e-5, &|h| roll(h, None, 0.0));
+        let difference = |h: f64, at: &dyn Fn(f64) -> Option<[f64; 2]>| {
+            let (more, less) = (at(h)?, at(-h)?);
+            Some([0, 1].map(|i| (more[i] - less[i]) / (2.0 * h)))
+        };
+        let clp = difference(1e-5, &|h| moments(h, None, 0.0));
         let mut all = vec![clp];
-        all.extend((0..4).map(|c| difference(1e-3, &|h| roll(0.0, Some(c), h))));
+        all.extend((0..4).map(|c| difference(1e-3, &|h| moments(0.0, Some(c), h))));
+        let all: Vec<_> = all.into_iter().enumerate().collect();
+        let all = all
+            .into_iter()
+            .map(|(i, both)| both.unwrap_or_else(|| panic!("{} deg, {i}: no solution", alphas[k])));
+        let all: Vec<[f64; 2]> = all.collect();
+        with_roll.push(cells[2] * yaw[2] > 0.0);
+        let most = yaw[1..].iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+        for (i, (got, want)) in yaw.iter().zip(&all).enumerate() {
+            let scale = if i == 0 { got.abs().max(0.1) } else { most };
+            assert!(
+                (got - want[1]).abs() <= 1e-6 * scale,
+                "{} deg, yaw column {i}: {got} {}",
+                alphas[k],
+                want[1]
+            );
+            checked += 1;
+        }
         // Of the state's stronger controls.
         let peak = cells[1..].iter().fold(0.0_f64, |m, x| m.max(x.abs()));
-        for (i, (got, want)) in cells.iter().zip(all).enumerate() {
-            let want = want.unwrap_or_else(|| panic!("{} deg, {i}: no solution", alphas[k]));
+        for (i, (got, [want, _])) in cells.iter().zip(all).enumerate() {
             let scale = if i == 0 { got.abs().max(0.1) } else { peak };
             assert!(
                 (got - want).abs() <= 1e-6 * scale,
@@ -1073,8 +1148,247 @@ fn the_damping_past_stall_is_the_differences() {
         }
         signs[usize::from(cells[0] > 0.0)] += 1;
     }
-    assert_eq!(checked, 55);
+    assert_eq!(checked, 110);
+    // Up to 10 deg the ailerons turn the nose away from the roll they give. Past
+    // stall they roll the other way and turn the nose as before, so towards the
+    // wing that drops: the start of a spin.
+    let from_12_deg: Vec<bool> = (0..11).map(|k| k >= 6).collect();
+    assert_eq!(with_roll, from_12_deg);
     assert!(signs[0] >= 5 && signs[1] >= 2, "{signs:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3706: `Clr` and `Cnr` are the central differences of the strips' moments,
+/// solved again at yaw rates of both signs: a strip in a faster wind holds its
+/// circulation to its polar times that speed, its lift and induced drag go with
+/// the circulation and its profile drag with the square of the speed. Up and
+/// down the stall, and the yaw damps itself at every angle.
+#[test]
+fn the_yaw_rates_moments_are_the_differences() {
+    let dir = scratch("yaw-rate");
+    let args = ["test.avl", "--alpha", "0:20:11", "--damping"];
+    let (code, csv, err) = run(&dir, &args);
+    assert_eq!(code, Some(0), "{err}");
+    let (_, text, _) = run(&dir, &[&args[..], &["--json"]].concat());
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let alphas: Vec<f64> = (0..11).map(|k| f64::from(2 * k)).collect();
+    let want = library(&dir, &alphas, 0.0, 0.0, 0.0);
+    let case = volar_io::case::load(&dir.join("test.avl")).unwrap();
+    let (file, mesh) = (&case.avl, &want.mesh);
+    let xyz = file.header.xyz_ref;
+    let prep = Prepared::new(file, mesh, 0.0, xyz, xyz).unwrap();
+    let camber = prep.strip_camber(mesh).unwrap();
+    let weights = strip_weights(file).unwrap();
+    let tight = DecamberOptions {
+        tolerance: 1e-13,
+        ..DecamberOptions::default()
+    };
+    type V = [f64; 3];
+    let cross = |a: V, b: V| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let dot = |a: V, b: V| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let rows = cells_from(&csv, "Clr", "message");
+    assert_eq!(rows.len(), 11);
+    for (k, cells) in rows.iter().enumerate() {
+        let cells: Vec<f64> = cells.iter().map(|c| c.parse().unwrap()).collect();
+        assert_eq!(cells.len(), 2);
+        for (name, cell) in ["Clr", "Cnr"].iter().zip(&cells) {
+            assert_eq!(v["points"][k][name].as_f64(), Some(*cell));
+        }
+        let start = &want.sweep.points[k].solution.as_ref().unwrap().delta;
+        let alpha = alphas[k].to_radians();
+        let (sa, ca) = alpha.sin_cos();
+        let (xs, zs) = ([ca, 0.0, sa], [-sa, 0.0, ca]);
+        let moments = |rate: f64| -> [f64; 2] {
+            // The nose goes right: a turn about the axis down.
+            let turn = zs.map(|z| -2.0 * rate / file.header.bref * z);
+            let arm = |s: &volar_geom::mesh::Strip| {
+                [
+                    s.le.x + 0.25 * s.chord - xyz[0],
+                    s.le.y - xyz[1],
+                    s.le.z - xyz[2],
+                ]
+            };
+            let flow = |s: &volar_geom::mesh::Strip| {
+                let away = cross(arm(s), turn);
+                [0, 1, 2].map(|i| xs[i] + away[i])
+            };
+            let speeds: Vec<f64> = (mesh.strips.iter())
+                .map(|s| dot(flow(s), flow(s)).sqrt())
+                .collect();
+            let at = volar_aero::OperatingPoint {
+                alpha,
+                beta: 0.0,
+                wrot: volar_geom::Vec3::new(turn[0], turn[1], turn[2]),
+                delcon: vec![0.0; mesh.n_controls],
+                mach: 0.0,
+                xyz_ref: xyz,
+                cdref: 0.0,
+            };
+            // Each polar at its strip's speed.
+            let sections: Vec<Option<StripSection>> = (want.sections.iter().zip(&speeds))
+                .map(|(section, u)| {
+                    let section = section.as_ref()?;
+                    let (mut polar, mut curve) = (section.polar.clone(), section.curve);
+                    polar.cl.iter_mut().for_each(|cl| *cl *= u);
+                    curve.slope *= u;
+                    Some(StripSection::with_curve(polar, curve).unwrap())
+                })
+                .collect();
+            let cl0 = prep.strip_cl0(mesh, &at, &[]);
+            let s = camber.matrix(mesh, volar_aero::vinfab(alpha, 0.0).v, at.wrot);
+            let d = volar_aero::decamber::decamber(&cl0, &s, &sections, start, tight).unwrap();
+            let profile = volar_cli::decambered::strip_drag(&sections, &weights, &d);
+            let induced = strip_induced_drag((file, mesh), &d.cl, 0.0);
+            let (mut roll, mut yaw) = (0.0, 0.0);
+            for (i, s) in mesh.strips.iter().enumerate() {
+                let (u, r, flow) = (speeds[i], arm(s), flow(s));
+                let (ny, nz) = (s.trefftz_normal_y, s.trefftz_normal_z);
+                let span = [ny * sa, nz, -ny * ca];
+                let area = s.chord * s.width;
+                let lift = cross(flow, span).map(|x| x * d.cl[i] * area);
+                let cd = profile[i].unwrap_or(0.0) * u + induced[i] / u;
+                let drag = flow.map(|x| x * cd * area);
+                roll += dot(cross(r, lift), xs);
+                yaw += dot(cross(r, lift), zs) + dot(cross(r, drag), zs);
+            }
+            [roll, yaw].map(|m| -m / (file.header.sref * file.header.bref))
+        };
+        let h = 1e-5;
+        let (more, less) = (moments(h), moments(-h));
+        for (i, got) in cells.iter().enumerate() {
+            let want = (more[i] - less[i]) / (2.0 * h);
+            assert!(
+                (got - want).abs() <= 1e-6 * want.abs(),
+                "{} deg, column {i}: {got} {want}",
+                alphas[k]
+            );
+        }
+        assert!(cells[0] > 0.0 && cells[1] < 0.0, "{cells:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3708: the least angle past which `Clp` is above 0 and the ailerons roll the
+/// other way than below stall, and at how many larger angles they do not, from
+/// the printed columns: the lines on stderr and the JSON. A rudder, whose weak
+/// roll changes its sign without stall, has no line, nor has a sweep below
+/// stall; the order of the angles changes nothing.
+#[test]
+fn the_angles_where_the_rolls_turn_round() {
+    let dir = scratch("reversals");
+    let reversals = |alphas: &str| {
+        let args = ["test.avl", alphas, "--control=elevator=0", "--damping"];
+        let (_, csv, err) = run(&dir, &args);
+        let (_, text, _) = run(&dir, &[&args[..], &["--json"]].concat());
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let said: Vec<String> = err
+            .lines()
+            .filter(|l| l.contains("drives itself") || l.contains("rolls the other way"))
+            .map(|l| l.strip_prefix("volar stall: ").unwrap().to_string())
+            .collect();
+        (csv, said, v["roll_reversals"].clone())
+    };
+    let (csv, said, json) = reversals("--alpha=0:20:21");
+    let column = |name: &str| -> Vec<f64> {
+        let head: Vec<&str> = csv.lines().next().unwrap().split(',').collect();
+        let at = head.iter().position(|h| *h == name).unwrap();
+        let rows = csv.lines().skip(1);
+        rows.map(|l| l.split(',').nth(at).unwrap().parse().unwrap())
+            .collect()
+    };
+    let turned = |name: &str, below: f64| -> Value {
+        let other: Vec<bool> = column(name).iter().map(|x| x * below < 0.0).collect();
+        let from = other.iter().position(|o| *o).unwrap();
+        let except = other[from..].iter().filter(|o| !**o).count();
+        json!({"alpha": from as f64, "except": except})
+    };
+    let (damping, aileron) = (turned("Clp", -1.0), turned("Cl_d(aileron)", 1.0));
+    assert_eq!(damping, json!({"alpha": 12.0, "except": 1}));
+    assert_eq!(aileron, json!({"alpha": 11.0, "except": 1}));
+    let want = json!({"Clp": damping, "Cl_d": {"aileron": aileron}});
+    assert_eq!(json, want);
+    // The rudder's does change its sign, below stall.
+    let rudder = column("Cl_d(rudder)");
+    assert!(rudder[0] < 0.0 && rudder[8] > 0.0);
+    let lines = [
+        "a roll drives itself (Clp above 0) from alpha 12.0000 deg on, but for one larger angle \
+         given",
+        "aileron rolls the other way than below stall from alpha 11.0000 deg on, but for one \
+         larger angle given",
+    ];
+    assert_eq!(said, lines);
+
+    // Every larger angle agrees; one state from below is enough.
+    let (_, said, json) = reversals("--alpha=0:14:15");
+    assert_eq!(json["Clp"], json!({"alpha": 12.0, "except": 0}));
+    assert!(
+        said.len() == 2 && said.iter().all(|l| l.ends_with(" deg on")),
+        "{said:?}"
+    );
+    // The same angles on the way back down.
+    let (_, back, turned) = reversals("--alpha=0:14:15,13:0:14");
+    assert_eq!(turned["Cl_d"]["aileron"]["alpha"], json!(11.0));
+    assert_eq!(back.len(), 2);
+    // Below stall, and from a stalled angle on alone: nothing to say.
+    for alphas in ["--alpha=0:10:11", "--alpha=14:16:3"] {
+        let (_, said, json) = reversals(alphas);
+        assert_eq!(
+            (said, json),
+            (vec![], json!({"Clp": null, "Cl_d": {}})),
+            "{alphas}"
+        );
+    }
+    let (_, text, err) = run(&dir, &["test.avl", "--alpha=0:14:15", "--json"]);
+    assert!(
+        !text.contains("roll_reversals") && !err.contains("Clp"),
+        "{err}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3706: without stall and with polars of the lattice's own lift and no drag
+/// `Clr` and `Cnr` are `volar derivs`', whose near field has the downwash at
+/// another angle: 0.2% and 1.8% at 0 deg, 1.9% and 3.9% at 12 deg.
+#[test]
+fn the_yaw_rate_below_stall_is_the_derivatives() {
+    let dir = scratch("yaw-rate-below");
+    let mut line = "re,mach,alpha,cl,cd,cm\n".to_string();
+    for deg in -30..=60_i32 {
+        let a = f64::from(if deg > 50 { 100 - deg } else { deg });
+        let cl = 2.0 * std::f64::consts::PI * a.to_radians().sin();
+        line += &format!("1e6,0,{deg},{cl},0,0\n");
+    }
+    std::fs::write(dir.join("line.csv"), line).unwrap();
+    let side = std::fs::read_to_string(dir.join("stall.polars")).unwrap();
+    let side = side.replace("stall.csv", "line.csv");
+    std::fs::write(dir.join("line.polars"), side).unwrap();
+    let held = "--control=elevator=0";
+    let args = ["test.avl", "--polars=line.polars", "--alpha=0,6,12", held];
+    let (code, csv, err) = run(&dir, &[&args[..], &["--damping"]].concat());
+    assert_eq!(code, Some(0), "{err}");
+    let rows = cells_from(&csv, "Clr", "message");
+    let bounds = [[0.002, 0.018], [0.008, 0.019], [0.019, 0.039]];
+    for ((cells, deg), bounds) in rows.iter().zip([0, 6, 12]).zip(bounds) {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["derivs", "test.avl", "--json", held])
+            .arg(format!("--alpha={deg}"))
+            .output()
+            .unwrap();
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        for ((name, cell), bound) in ["Clr", "Cnr"].iter().zip(cells).zip(bounds) {
+            let want = v["cases"][0]["derivatives"][name].as_f64().unwrap();
+            let off = (cell.parse::<f64>().unwrap() / want - 1.0).abs();
+            assert!(off <= bound, "{name} at {deg} deg: {cell} {want} {off:.5}");
+        }
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -1090,15 +1404,18 @@ fn the_dampings_edges() {
     let row = csv.lines().nth(2).unwrap();
     let start = row.find(",\"").unwrap();
     assert!(
-        row.starts_with("28,,") && row[..start].ends_with(",,,,,,,,"),
+        row.starts_with("28,,") && row[..start].ends_with(",,,,,,,,,,,,,,,"),
         "{row}"
     );
-    assert_eq!(row[..start].matches(',').count(), 11);
+    assert_eq!(row[..start].matches(',').count(), 18);
     let (_, text, _) = run(&dir, &[&args[..], &["--json"]].concat());
     let v: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["points"][1]["Clp"], Value::Null);
     let none = json!({"aileron": null, "elevator": null, "flap": null, "rudder": null});
     assert_eq!(v["points"][1]["Cl_d"], none);
+    assert_eq!(v["points"][1]["Cnp"], Value::Null);
+    assert_eq!(v["points"][1]["Cn_d"], none);
+    assert!(v["points"][1]["Clr"].is_null() && v["points"][1]["Cnr"].is_null());
     assert!(v["points"][2]["Clp"].as_f64().unwrap() < -0.5);
 
     // The flap table's own model: a flap that moves both sides rolls nothing.
@@ -1108,13 +1425,17 @@ fn the_dampings_edges() {
     assert_eq!(code, Some(0), "{err}");
     assert_eq!(
         csv.lines().next(),
-        Some("alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,Clp,Cl_d(flap),message")
+        Some(
+            "alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,Clp,Cl_d(flap),Cnp,Cn_d(flap),Clr,Cnr,message"
+        )
     );
     assert!(!err.contains("Cl_d"), "{err}");
     let (_, text, _) = run(&flaps, &[&args[..], &["--json"]].concat());
     let v: Value = serde_json::from_str(&text).unwrap();
     let rolls = v["points"][1]["Cl_d"]["flap"].as_f64().unwrap();
     assert!(rolls.abs() < 1e-12, "{rolls}");
+    let yaws = v["points"][1]["Cn_d"]["flap"].as_f64().unwrap();
+    assert!(yaws.abs() < 1e-12, "{yaws}");
     assert!(v["points"][1]["Clp"].as_f64().unwrap() < 0.0);
 
     let text = std::fs::read_to_string(dir.join("test.avl")).unwrap();
@@ -1151,9 +1472,16 @@ fn the_dampings_edges() {
     let args = ["test.avl", "--alpha", "0:20:5", "--damping"];
     let (_, csv, _) = run(&dir, &args);
     let mut table = String::new();
-    for (cells, deg) in cells_from(&csv, "Clp").iter().zip([0, 5, 10, 15, 20]) {
-        let [clp, aileron] = [0, 2].map(|i| cells[i].parse::<f64>().unwrap());
-        table += &format!("| {deg} | {clp:.3} | {aileron:.5} |\n");
+    let all = cells_from(&csv, "Clp", "Cnp");
+    let all = all.iter().zip(cells_from(&csv, "Cnp", "Clr"));
+    let rates = cells_from(&csv, "Clr", "message");
+    for (k, ((cells, yaws), deg)) in all.zip([0, 5, 10, 15, 20]).enumerate() {
+        let yaws = &yaws;
+        let of = |cells: &[String]| [0, 2].map(|i| cells[i].parse::<f64>().unwrap());
+        let ([clp, aileron], [cnp, yaw]) = (of(cells), of(yaws));
+        let [clr, cnr] = [0, 1].map(|i| rates[k][i].parse::<f64>().unwrap());
+        table += &format!("| {deg} | {clp:.3} | {aileron:.5} | {cnp:.3} | {yaw:.5} ");
+        table += &format!("| {clr:.3} | {cnr:.3} |\n");
     }
     assert!(page.contains(&table), "{table}");
     std::fs::remove_dir_all(&dir).unwrap();

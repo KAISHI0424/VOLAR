@@ -25,7 +25,7 @@ interface Line {
   label: string;
   points: number[][];
   joined: boolean;
-  corners?: ([number, number] | null)[];
+  corners?: [number, number][][];
 }
 interface Marks {
   value: number | null;
@@ -51,6 +51,7 @@ interface Results {
   differencesCsv(table: { header: string[]; rows: Row[] }): string;
   plotColumns(table: Table, columns: Columns): { across: number[]; up: number[] };
   stallCorners(points: number[][]): ([number, number] | null)[];
+  minusCorners(points: number[][], own: Partial<Line>, theirs: Partial<Line>): [number, number][][];
   plotLines(table: Table, columns: Columns, x: number, y: number): Line[];
   ticks(from: number, to: number): number[];
   reachMarks(reply: unknown, lines: Line[], x: string, y: string): Marks | null;
@@ -737,7 +738,7 @@ test("T3683: the stall margin's line drops at the stall, where Find's rings are"
   const margin = table.header.indexOf("stall_margin");
   const lines = r.plotLines(table, columns, 1, margin);
   assert.deepStrictEqual(
-    lines.map((l) => (l.corners ?? []).flatMap((c, k) => (c === null ? [] : [[k, c[0].toFixed(2), c[1]]]))),
+    lines.map((l) => (l.corners ?? []).flatMap((all, k) => all.map((c) => [k, c[0].toFixed(2), c[1]]))),
     [[[16, "16.61", 0]], [[15, "15.85", 0]], [[14, "14.23", 0]]],
   );
   /** The pixels between the point `at` and the path `d`. */
@@ -807,7 +808,7 @@ test("T3683: the stall margin's line drops at the stall, where Find's rings are"
   const svg = r.plotSvg(lines, "alpha", "stall_margin");
   assert.strictEqual((svg.match(/<circle /g) ?? []).length, 57);
   assert.deepStrictEqual(paths(r.plotFile(lines, "alpha", "stall_margin", "h")), paths(svg));
-  // Every other output goes straight from row to row, and so does a difference.
+  // Every other output goes straight from row to row, and so does a table minus itself.
   for (const name of ["CL", "stalled_strips"]) {
     const plain = r.plotLines(table, columns, 1, table.header.indexOf(name));
     assert.ok(
@@ -819,7 +820,87 @@ test("T3683: the stall margin's line drops at the stall, where Find's rings are"
     }
   }
   const minus = r.comparedTable(table, 2, "a.csv", { csv: "b.csv", text: text("flap-stall"), error: null }) as Table;
-  assert.ok(r.plotLines(minus, columns, 1, margin).every((l) => !("corners" in l)));
+  for (const l of r.plotLines(minus, columns, 1, margin)) {
+    assert.ok((l.corners ?? []).flat().length === 1 && (l.corners ?? []).flat()[0][1] === 0, String(l.label));
+  }
+});
+
+// T3691: the recipe's table minus itself with every margin a degree of alpha earlier.
+test("T3691: a difference of two margins drops where either sweep stalls", async () => {
+  const r = await results();
+  const table = r.readResults(text("flap-stall"));
+  const columns = { parameters: 2, inputs: 2 };
+  const margin = table.header.indexOf("stall_margin");
+  const rows = text("flap-stall").trimEnd().split("\n");
+  const cells = rows.map((l) => l.split(","));
+  // Each row has the margin and the lift of the next angle of its flap, the last one its own.
+  const early = cells.map((c, k) => {
+    const next = k > 0 && cells[k + 1]?.[0] === c[0] ? cells[k + 1] : c;
+    return [...c.slice(0, 2), ...next.slice(2)].join(",");
+  });
+  const other = { csv: "early.csv", text: `${early.join("\n")}\n`, error: null };
+  const minus = r.comparedTable(table, 2, "a.csv", other) as Table & { own: Table; theirs: Table };
+  const lines = r.plotLines(minus, columns, 1, margin);
+  const [own, theirs] = [minus.own, minus.theirs].map((t) => r.plotLines(t, columns, 1, margin));
+  /** The line at `x`, worked out from its points and corners in order; at a drop the value before it. */
+  const value = (l: Line, x: number) => {
+    const all = l.points.flatMap((p, k) => [p, ...(l.corners?.[k] ?? [])]);
+    const j = all.findIndex((q) => q[0] >= x);
+    const [a, b] = [all[Math.max(0, j - 1)], all[j]];
+    return a[0] === b[0] ? b[1] : a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
+  };
+  assert.strictEqual(lines.length, 3);
+  lines.forEach((l, n) => {
+    const corners = (l.corners ?? []).flat();
+    const stalls = [theirs[n], own[n]].map((o) => (o.corners ?? []).flat()[0][0]);
+    assert.ok(Math.abs(stalls[1] - stalls[0] - 1) < 1e-9, String(stalls));
+    assert.deepStrictEqual(
+      corners.map((c) => c[0]),
+      stalls,
+    );
+    // Between the two stalls one sweep is past its drop and the other is not.
+    const middle = (stalls[0] + stalls[1]) / 2;
+    assert.ok(value(l, middle) > 1, String(value(l, middle)));
+    for (let x = 0; x <= 18; x += 0.05) {
+      assert.ok(Math.abs(value(l, x) - (value(own[n], x) - value(theirs[n], x))) < 1e-9, `${l.label} at ${x}`);
+    }
+  });
+  const svg = r.plotSvg(lines, "alpha", "stall_margin");
+  for (const [, d] of svg.matchAll(/<path d="([^"]*)"/g)) {
+    assert.strictEqual((d.match(/L/g) ?? []).length, 20);
+  }
+  // The other outputs' differences go straight.
+  assert.ok(r.plotLines(minus, columns, 1, table.header.indexOf("CL")).every((l) => !("corners" in l)));
+});
+
+test("T3691: the corners of a difference of two lines", async () => {
+  const r = await results();
+  const line = (ys: (number | null)[], corners: Record<number, [number, number]> = {}) => ({
+    points: ys.flatMap((y, k) => (y === null ? [] : [[k, y, k + 1]])),
+    corners: ys.flatMap((y, k) => (y === null ? [] : [corners[k] === undefined ? [] : [corners[k]]])),
+  });
+  const of = (a: ReturnType<typeof line>, b: ReturnType<typeof line>) =>
+    r.minusCorners(
+      a.points.filter((p) => b.points.some((q) => q[2] === p[2])).map(([x, y, row]) => [x, y, row]),
+      a,
+      b,
+    );
+  const own = line([2, 1, -5], { 1: [1.5, 0] });
+  // Both drop between the same rows, one there, and at the same place.
+  assert.deepStrictEqual(of(own, line([3, 1.5, -4], { 1: [1.75, 0] })), [
+    [],
+    [
+      [1.5, -0.5],
+      [1.75, -2.5],
+    ],
+    [],
+  ]);
+  assert.deepStrictEqual(of(own, line([2, 2, 2])), [[], [[1.5, -2]], []]);
+  assert.deepStrictEqual(of(own, own), [[], [[1.5, 0]], []]);
+  // A drop at the next row itself: the value before it.
+  assert.deepStrictEqual(of(line([2, 1, -5], { 1: [2, 0.5] }), line([0, 0, 0])), [[], [[2, 0.5]], []]);
+  // A row that one of the two lacks: straight past it.
+  assert.deepStrictEqual(of(line([2, 1, -5, -6], { 1: [1.5, 0] }), line([1, 1, null, 1])), [[], [], []]);
 });
 
 test("T3683: the corners of a stall margin's line", async () => {

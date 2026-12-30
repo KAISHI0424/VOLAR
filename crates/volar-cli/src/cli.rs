@@ -2285,8 +2285,10 @@ pub enum Command {
         designs: Vec<(String, f64)>,
         /// Add the roll damping Clp and each control's rolling moment per
         /// degree, Cl_d(NAME), at every angle, in the stability axes of
-        /// volar derivs: past stall both fall as strips stall. For a whole
-        /// airplane (iYsym 0)
+        /// volar derivs: past stall both fall as strips stall. Then the
+        /// yawing moments of the same roll and controls, Cnp and Cn_d(NAME),
+        /// with the strips' drag, and both moments of a yaw rate, Clr and
+        /// Cnr. For a whole airplane (iYsym 0)
         #[arg(long)]
         damping: bool,
         /// Add the steady roll rate p'b/2V that a dropped wing settles at
@@ -2595,9 +2597,9 @@ pub enum Command {
         force: bool,
     },
     /// Print a completion script for a shell: volar's subcommands, options and
-    /// their values, and the controls, design variables, surfaces and run
-    /// cases of the files on the line (docs/cli-recipes.md has the lines that
-    /// install it)
+    /// their values, and the controls, design variables, surfaces, run
+    /// cases and sweep columns of the files on the line (docs/cli-recipes.md
+    /// has the lines that install it)
     Completions {
         /// The shell: bash, elvish, fish, powershell or zsh
         shell: clap_complete::Shell,

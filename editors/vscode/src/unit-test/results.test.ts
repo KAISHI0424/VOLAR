@@ -109,6 +109,55 @@ test("bd tables, exact", () => {
   assert.strictEqual(dumpResults(resultTables(load("bd"), 1)) + "\n", want("bd"));
 });
 
+// T3702: `volar solve b737.avl --alpha 8`'s numbers, bd's (within one percent) and plane.avl's at 0.
+test("why CLtot is off CLff stands on a hover where it is more than one percent", () => {
+  const answer = (alpha: number, CL: number, CLff: number, CDff: number, more = {}): RunAnswer => {
+    const a = structuredClone(load("b737")) as unknown as { result: { cases: Record<string, object>[] } };
+    const c = a.result.cases[0];
+    Object.assign(c.totals, { CL, CLff, CDff });
+    Object.assign(c.state, { alpha });
+    Object.assign(a.result, more);
+    return a as unknown as RunAnswer;
+  };
+  const table = (a: RunAnswer) => resultTables(a, 1).tables.filter((t) => t.title === "Forces and moments (FT)")[0];
+  const b737 = [8, 1.2617414784348489, 1.2760665419408783, 0.05674167738205762] as const;
+  const { rows, notes } = table(answer(...b737));
+  const said =
+    "CLtot, from the forces on the vortices, is -0.0143 (1.1 %) off CLff, from the wake: -0.0079 as AVL's wake " +
+    "leaves along the airplane's axis and not along the wind (-CDff sin(alpha)), and -0.0064 from the vortices' " +
+    "own flow where a surface bends or is swept. docs/stall.md has the numbers of the samples.";
+  assert.deepStrictEqual(
+    rows.flatMap(([name], i) => {
+      const note = notes?.[i] ?? null;
+      return note === null ? [] : [[name, note]];
+    }),
+    [
+      ["CLtot", said],
+      ["CLff", said],
+    ],
+  );
+  assert.strictEqual(notes?.length, rows.length);
+  // The numbers are docs/stall.md's row.
+  const page = fs.readFileSync(path.join(__dirname, "../../../../docs/stall.md"), "utf8");
+  assert.ok(page.includes("| b737 | 8 | 1.2761 | 1.2617 | -0.0143 | 0.0000 | -0.0079 | -0.0064 |"));
+  // Upside down the lift is negative, and the wake's part up.
+  const down = table(answer(-8, -1.2617414784348489, -1.2760665419408783, 0.05674167738205762)).notes;
+  assert.match(
+    down?.find((n) => n !== null) ?? "",
+    / is \+0\.0143 \(1\.1 %\) .* wake: \+0\.0079 as .* and \+0\.0064 from /,
+  );
+  for (const [a, why] of [
+    [answer(4, 0.7937021960843824, 0.7972780100673085, 0.021692598792971092), "b737 at 4 deg"],
+    [answer(8, 1.18722200453172, 1.1814688476872486, 0.032170482197239836), "bd at 8 deg"],
+    [answer(0, 0.4051958732898762, 0.4049432556175786, 0.002892272798133009), "plane.avl at 0 deg"],
+    [answer(0, 0.001, 0, 0), "no lift"],
+    [answer(...b737, { force_options: { trailing_legs: true } }), "with the trailing legs' forces"],
+    [load("b737"), "the fixture"],
+  ] as const) {
+    assert.ok(!("notes" in table(a)), why);
+  }
+});
+
 // T2839: AVL's decimals, but no minus sign on a value that rounds to zero.
 test("numbers with AVL's decimals", () => {
   assert.strictEqual(avlNumber(1.16647, 5), "1.16647");

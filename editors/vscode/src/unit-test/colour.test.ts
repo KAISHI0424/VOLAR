@@ -39,6 +39,11 @@ interface Scene {
   factorNotes(q: string, result: unknown, before?: unknown): string[];
   pressureNotes(q: string, data: unknown): string[];
   stallNotes(q: string, data: unknown, result?: unknown): string[];
+  madeUpHatches(
+    geometry: unknown,
+    result: unknown,
+    leftOut?: (surface: number) => boolean,
+  ): { strips: number; lines: number[] };
   seesLower(normal: number[], direction: number[]): boolean;
   quadTriangles(quads: unknown[]): number[];
   aboutZero(q: string): boolean;
@@ -332,6 +337,39 @@ test("b737 coloured by M - Mcr per strip, exact", async () => {
 });
 
 // T3654: how far each strip is past stall, from the answer's `decambered`.
+test("T3701: the strips on made-up polars are hatched, on the surfaces that are drawn", async () => {
+  const s = await scene();
+  // A strip from y to y + 1 with a chord of 8 that starts at x = y.
+  const quad = (y: number) => [
+    [y, y, 0],
+    [y + 1, y + 1, 0],
+    [y + 9, y + 1, 0],
+    [y + 8, y, 0],
+  ];
+  const strips = (marks: boolean[]) => marks.map((m) => (m ? { made_up: true } : {}));
+  const run = (...marks: boolean[][]) => ({ cases: [{ surfaces: marks.map((m) => ({ strips: strips(m) })) }] });
+  const g = { surfaces: [{ strips: [quad(0), quad(1)] }, { strips: [quad(4), [[NaN, 0, 0], ...quad(5).slice(1)]] }] };
+  const all = s.madeUpHatches(g, run([false, true], [true, true]));
+  assert.strictEqual(all.strips, 2, "one has no place");
+  const lines = Array.from({ length: all.lines.length / 6 }, (_, k) => all.lines.slice(6 * k, 6 * k + 6));
+  assert.strictEqual(lines.length, 16);
+  for (const [n, y] of [1, 4].entries()) {
+    lines.slice(8 * n, 8 * n + 8).forEach((line, k) => {
+      assert.deepStrictEqual(line, [y + k, y, 0, y + 1 + k + 1, y + 1, 0], `strip at ${y}, line ${k}`);
+    });
+  }
+  // A hidden surface's are not drawn, nor any without a mark, a run or a geometry.
+  const second = s.madeUpHatches(g, run([false, true], [true, true]), (n: number) => n === 0);
+  assert.deepStrictEqual([second.strips, second.lines], [1, all.lines.slice(48)]);
+  for (const [geometry, result] of [
+    [g, run([false, false], [false, false])],
+    [g, null],
+    [null, run([true])],
+  ] as const) {
+    assert.deepStrictEqual(s.madeUpHatches(geometry, result), { strips: 0, lines: [] });
+  }
+});
+
 test("the strips' angles past stall", async () => {
   const s = await scene();
   const strip = (number: number) => ({ number, cl: 1 });
@@ -356,8 +394,8 @@ test("the strips' angles past stall", async () => {
   // T3658: strips whose polar is made up at their angle.
   const madeUp = (strips: number[]) => answer({ ...on([-3, 1.5, null]), made_up: strips });
   assert.deepStrictEqual(s.stallNotes("stall", v, madeUp([])), ["Grey: no section polar"]);
-  assert.deepStrictEqual(s.stallNotes("stall", { values: [[1]] }, madeUp([2])), ["1 strip on made-up polars"]);
-  const both = ["Grey: no section polar", "2 strips on made-up polars"];
+  assert.deepStrictEqual(s.stallNotes("stall", { values: [[1]] }, madeUp([2])), ["Hatched: 1 strip on made-up polars"]);
+  const both = ["Grey: no section polar", "Hatched: 2 strips on made-up polars"];
   assert.deepStrictEqual(s.stallNotes("stall", v, madeUp([1, 2])), both);
   assert.deepStrictEqual(s.stallNotes("cl", v, madeUp([1, 2])), []);
   // The change from another run; and the run's own numbers stay.

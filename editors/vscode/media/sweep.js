@@ -5,7 +5,7 @@
 import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, comparedTable, differencesCsv, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows, theirsKey } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
-import { copyPicture, COPY_TITLE, pngOf, shownPicture, sizedAgain, themeColours } from "./plot-page.js";
+import { copyPicture, COPY_TITLE, moreSides, pngOf, shadeHidden, shownPicture, sizedAgain, themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -223,7 +223,9 @@ function row(f) {
 
 /** T1617, T2928: `table` in a box of its own scroll, so that a wide one leaves the page where it is. */
 function wide(table) {
-  return el("div", { class: "wide" }, table);
+  const box = el("div", { class: "sideways" }, table);
+  shadeHidden(box);
+  return box;
 }
 
 /** T2928, for the tests: how far the page itself goes to the right. */
@@ -234,18 +236,25 @@ function beyond() {
 
 /**
  * T2929, for the tests: with the wide table in `box` at its far right, how
- * far it went and how far its first column is from the box's left edge.
+ * far it went and how far its first column is from the box's left edge; and
+ * T3699: the sides with hidden columns and whether they have a shade, before
+ * that, in the middle and there.
  */
 function farRight(box) {
-  const scroll = box.querySelector(".wide");
+  const scroll = box.querySelector(".sideways");
   if (scroll === null) {
-    return [0, 0];
+    return [0, 0, []];
   }
   const was = scroll.scrollLeft;
+  const shaded = (left) => {
+    scroll.scrollLeft = left;
+    return `${moreSides(scroll)}: ${getComputedStyle(scroll).boxShadow === "none" ? "no shade" : "shade"}`;
+  };
+  const shades = [0, scroll.clientWidth / 8, scroll.scrollWidth].map(shaded);
   scroll.scrollLeft = scroll.scrollWidth;
   const first = scroll.querySelector("td").getBoundingClientRect().left - scroll.getBoundingClientRect().left;
-  const far = [scroll.scrollLeft, Math.round(first)];
-  scroll.scrollLeft = was;
+  const far = [scroll.scrollLeft, Math.round(first), shades];
+  shaded(was);
   return far;
 }
 

@@ -184,6 +184,64 @@
         }
       ]
     },
+    "roll_reversals": {
+      "description": "Only with --damping (T3708): from which angles on a roll drives itself and each control rolls the other way than below stall, going up from the unstalled angle nearest to 0",
+      "type": "object",
+      "properties": {
+        "Clp": {
+          "description": "Where the points' Clp is above 0; null when it is at none of the angles",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/roll_reversal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Cl_d": {
+          "description": "By the control's name, where the points' Cl_d has the other sign than at that unstalled angle; without the controls that never turn round and those with less than a tenth of the strongest one's roll there",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/roll_reversal"
+          }
+        }
+      },
+      "required": [
+        "Clp",
+        "Cl_d"
+      ],
+      "additionalProperties": false
+    },
+    "roll_reversals_down": {
+      "description": "Only with --damping, for a wing that stalls upside down (T3712): roll_reversals going down from that unstalled angle, at the angles where the lift is down; not where nothing turns round there",
+      "type": "object",
+      "properties": {
+        "Clp": {
+          "description": "Where the points' Clp is above 0; null when it is at none of the angles",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/roll_reversal_down"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Cl_d": {
+          "description": "By the control's name, where the points' Cl_d has the other sign than at that unstalled angle; without the controls that never turn round and those with less than a tenth of the strongest one's roll there",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/roll_reversal_down"
+          }
+        }
+      },
+      "required": [
+        "Clp",
+        "Cl_d"
+      ],
+      "additionalProperties": false
+    },
     "control": {
       "description": "Only with several deflections of one control (--control NAME=LIST, T3049): its name; points, CLmax and onset are then in each of the deflections",
       "type": "string",
@@ -265,6 +323,44 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "roll_reversal": {
+      "type": "object",
+      "properties": {
+        "alpha": {
+          "description": "The least such angle given",
+          "$ref": "#/$defs/number"
+        },
+        "except": {
+          "description": "At how many larger angles given it does not hold",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "alpha",
+        "except"
+      ],
+      "additionalProperties": false
+    },
+    "roll_reversal_down": {
+      "type": "object",
+      "properties": {
+        "alpha": {
+          "description": "The largest such angle given",
+          "$ref": "#/$defs/number"
+        },
+        "except": {
+          "description": "At how many lower angles given it does not hold",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "alpha",
+        "except"
+      ],
+      "additionalProperties": false
+    },
     "steady_roll": {
       "type": "object",
       "properties": {
@@ -538,6 +634,53 @@
               }
             ]
           }
+        },
+        "Cnp": {
+          "description": "Only with --damping (T3703): the yawing moment coefficient about the stability axis per p'b/2V, nose right positive, from the decambered strips' lift, profile drag and induced drag; null without a solution",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Cn_d": {
+          "description": "Only with --damping (T3703): each control's yawing moment coefficient per degree by its name; null without a solution",
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "Clr": {
+          "description": "Only with --damping (T3706): the rolling moment coefficient about the stability axis per r'b/2V, the yaw rate, nose right positive, from the decambered strips; null without a solution",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Cnr": {
+          "description": "Only with --damping (T3706): the yawing moment coefficient about the stability axis per r'b/2V, the yaw rate, nose right positive, from the decambered strips; null without a solution",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "autorotation": {
           "description": "Only with --autorotation (T3382): the steady roll about the stability axis that a dropped wing settles at, quasi-steady, with the right wing dropped and with the left; null without a solution",

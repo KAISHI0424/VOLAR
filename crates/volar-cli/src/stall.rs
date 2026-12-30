@@ -465,7 +465,9 @@ fn table(
     for note in critical_notes_of(&table) {
         volar_cli::tell_line!("volar stall: warning: at the largest CL, {note}");
     }
-    for line in table.summary(mesh).into_iter().chain(table.spin_summary()) {
+    let summary = table.summary(mesh).into_iter();
+    let summary = summary.chain(table.reversal_lines());
+    for line in summary.chain(table.spin_summary()) {
         volar_cli::tell_line!("volar stall: {line}");
     }
     Ok(match table.failed() {

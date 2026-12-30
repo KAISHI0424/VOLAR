@@ -35,6 +35,12 @@ New functions:
 New options:
 
 - `volar.solve(convergence=True)` goes with `polars=`.
+- `volar.stall_polar` and `Prepared.stall`: `damping=True` also gives the yawing
+  moment of a roll, `Cnp`, and of each control, `Cn_d(NAME)`, and the moments of
+  a yaw rate, `Clr` and `Cnr`, past stall. `Prepared.stall` then says in
+  `roll_reversals` (and in `roll_reversals_down` for a wing that stalls upside
+  down) from which angles on a roll drives itself and each control rolls the
+  other way than below stall.
 - `cl=`, `velocity=`, `cm_zero=`, `roll_zero=` and `yaw_zero=`: `volar
   trim`'s targets, in `volar.solve`, `volar.solve_table`, `volar.derivatives`,
   `volar.hinge_moments`, `volar.shear`, `volar.loads`, `volar.survey`,

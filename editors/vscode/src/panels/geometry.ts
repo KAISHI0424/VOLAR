@@ -79,6 +79,8 @@ export interface ColouredReport {
   readonly rangeError: string | null;
   /** T2837: the lines under the colour scale: which run the colours are from. */
   readonly notes: readonly string[];
+  /** T3701: how many strips are hatched, as their section polar is made up at their angle. */
+  readonly hatched: number;
   /** T2905: whether the colours are the change from the compared run. */
   readonly change: boolean;
   /** T2905: whether there is a run to compare with (the Change button). */
@@ -883,6 +885,7 @@ export class GeometryPanel implements vscode.Disposable {
         range: String(m.range ?? "auto"),
         rangeError: (m.rangeError as string | null) ?? null,
         notes: Array.isArray(m.notes) ? m.notes.map(String) : [],
+        hatched: Number(m.hatched),
         change: m.change === true,
         comparable: m.comparable === true,
       });

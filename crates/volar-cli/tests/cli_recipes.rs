@@ -193,7 +193,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 177);
+    assert_eq!(list.len(), 178);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -439,6 +439,7 @@ fn every_recipe_runs() {
     fin_height(&page, &dir);
     tip_twist(&page, &dir);
     dropped_wing(&page, &dir, &ran);
+    ailerons_past_stall(&page, &dir);
     held_lift(&page, &dir);
     far_past_the_stall(&page, &dir, &ran);
     aft_center_of_gravity(&page, &dir, &ran);
@@ -1406,6 +1407,56 @@ fn dropped_wing(page: &str, dir: &Path, ran: &Ran) {
     let (low, high) = (spread(17.4, 25.6), spread(25.9, 28.1));
     says(format!("jump between {:.2} and {:.2} from", low.0, low.1));
     says(format!("stay between {:.2} and\n{:.2}.", high.0, high.1));
+}
+
+/// T3707: the ailerons' moments past stall: the page's table, the angle where
+/// the roll changes its sign and the yaw doesn't, the command's two lines
+/// (T3708), and the rudder's column.
+fn ailerons_past_stall(page: &str, dir: &Path) {
+    let line = "volar stall test-polars.avl --polars stall.polars --alpha 0:20:21 \
+                --control elevator=0 --damping -o ailerons-again.csv";
+    let err = String::from_utf8(run(dir, line).stderr).unwrap();
+    let lines = err.lines().filter(|l| l.contains(" deg on, but for one "));
+    let lines: Vec<&str> = lines.collect();
+    assert_eq!(lines.len(), 2);
+    assert!(page.contains(&format!("```text\n{}\n```", lines.join("\n"))));
+    let says = |text: String| assert!(page.contains(&text), "{text}");
+    let csv = std::fs::read_to_string(dir.join("ailerons.csv")).unwrap();
+    let mut lines = csv.lines();
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let at = |name: &str| head.iter().position(|h| *h == name).unwrap();
+    let rows: Vec<Vec<f64>> = lines
+        .map(|l| {
+            let cells: Vec<&str> = l.split(',').collect();
+            let names = ["alpha", "CL", "stalled", "Cl_d(aileron)", "Cn_d(aileron)"];
+            let of = names.iter().chain(&["Cn_d(rudder)"]);
+            of.map(|n| cells[at(n)].parse().unwrap()).collect()
+        })
+        .collect();
+    assert_eq!(rows.len(), 21);
+    let mut table = String::new();
+    for k in [0, 5, 8, 10, 11, 12, 14, 17, 20] {
+        let r = &rows[k];
+        table += &format!("| {} | {:.2} | {} | ", r[0], r[1], r[2]);
+        table += &format!("{:.5} | {:.5} |\n", r[3], r[4]);
+    }
+    says(format!("-|\n{table}\n"));
+    let same: Vec<usize> = (0..21).filter(|&k| rows[k][3] * rows[k][4] > 0.0).collect();
+    assert_eq!(same, (11..=20).collect::<Vec<_>>());
+    says("Up to 10 degrees the two have opposite signs".to_string());
+    let turned: Vec<usize> = (0..21).filter(|&k| rows[k][4] > 0.0).collect();
+    assert_eq!(turned, [15]);
+    says("At 15 degrees both signs are the other way round".to_string());
+    let most = rows.iter().max_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
+    says(format!(
+        "a degree before the largest `CL` at {} degrees,",
+        most[0]
+    ));
+    assert_eq!(most[0], 12.0);
+    says(format!(
+        "\n{:.5} per degree at 0 degrees and {:.5} at 20.",
+        rows[0][5], rows[20][5]
+    ));
 }
 
 /// T3453: the page's table, largest lifts, speeds and elevator stop of the

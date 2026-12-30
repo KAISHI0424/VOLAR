@@ -23,6 +23,10 @@ interface Point {
   message: string | null;
   Clp: number | null;
   Cl_d: Record<string, number | null> | null;
+  Cnp: number | null;
+  Clr: number | null;
+  Cnr: number | null;
+  Cn_d: Record<string, number | null> | null;
   made_up?: number[] | null;
 }
 interface Result {
@@ -523,12 +527,21 @@ test("T3020: the lower plot is at `--damping`'s numbers, over the same angles", 
   assert.deepStrictEqual(s.rolls(curve), [
     "Clp",
     ...Object.keys(r.points[0].Cl_d ?? {}).map((name) => `Cl_d(${name})`),
+    // T3704: the yawing moments of the same roll and controls.
+    "Cnp",
+    ...Object.keys(r.points[0].Cl_d ?? {}).map((name) => `Cn_d(${name})`),
+    // T3706: both moments of a yaw rate.
+    "Clr",
+    "Cnr",
     "Cm",
   ]);
   assert.ok(s.rolls(curve).includes("Cl_d(aileron)"));
   for (const [name, of] of [
     ["Clp", (p: Point) => p.Clp],
     ["Cl_d(aileron)", (p: Point) => p.Cl_d?.aileron ?? null],
+    ["Cnp", (p: Point) => p.Cnp],
+    ["Cnr", (p: Point) => p.Cnr],
+    ["Cn_d(aileron)", (p: Point) => p.Cn_d?.aileron ?? null],
     ["Cm", (p: Point) => p.Cm],
   ] as const) {
     const {
@@ -584,6 +597,100 @@ test("T3020: the lower plot is at `--damping`'s numbers, over the same angles", 
     alone.areas.map((a: { part: string }) => a.part),
     ["CL"],
   );
+});
+
+test("T3710: the angle from which a control rolls the other way is a line over both plots", async () => {
+  const s = await media("stall.js");
+  const r = result() as Result & { roll_reversals?: { Cl_d: Record<string, { alpha: number; except: number }> } };
+  const curve = s.stallCurve(r);
+  // The recorded answer's own sign change: from 20 deg on.
+  const rolls = r.points.map((p) => p.Cl_d?.aileron ?? 0);
+  assert.strictEqual(r.points[rolls.findIndex((v) => v < 0)].alpha, 20);
+  assert.deepStrictEqual(curve.turned, { "Cl_d(aileron)": 20 });
+  const axes = s.stallAxes(curve);
+  const marks = (svg: string) => [...svg.matchAll(/<path class="rolls-from" d="M ([\d.]+) /g)].map((m) => Number(m[1]));
+  const words = (svg: string) => [...svg.matchAll(/<text class="rolls-text"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  const at = (alpha: number) => ({ ...curve, turned: { "Cl_d(aileron)": alpha } });
+  for (const [from, width, said] of [
+    [20, 800, "rolls the other way from 20 deg"],
+    [12.5, 800, "rolls the other way from 12.5 deg"],
+    [12.5, 280, "other way from 12.5 deg"],
+  ] as const) {
+    const { svg, areas } = s.stallSvg(at(from), { width, height: 500 }, axes, "Cl_d(aileron)");
+    assert.strictEqual(marks(svg).length, 2);
+    for (const [k, x] of marks(svg).entries()) {
+      const { box, x: axis } = areas[k];
+      near(x, box.left + ((from - axis.min) / (axis.max - axis.min)) * (box.right - box.left), 0.01, `mark ${k}`);
+    }
+    assert.deepStrictEqual(words(svg), [said]);
+  }
+  // T3713: a wing that stalls upside down has its own, on the other side, beside the first or alone.
+  const other = { Clp: null, Cl_d: { aileron: { alpha: 2.5, except: 1 } } };
+  const both = s.stallCurve({ ...r, roll_reversals_down: other });
+  assert.deepStrictEqual([both.turned, both.turnedDown], [curve.turned, { "Cl_d(aileron)": 2.5 }]);
+  assert.deepStrictEqual(curve.turnedDown, {});
+  for (const [c, froms, said] of [
+    [both, [20, 2.5], ["rolls the other way from 20 deg", "rolls the other way from 2.5 deg down"]],
+    [{ ...both, turned: {} }, [2.5], ["rolls the other way from 2.5 deg down"]],
+  ] as const) {
+    const { svg, areas } = s.stallSvg(c, { width: 800, height: 500 }, axes, "Cl_d(aileron)");
+    const { box, x: axis } = areas[0];
+    const places = froms.map((a) => box.left + ((a - axis.min) / (axis.max - axis.min)) * (box.right - box.left));
+    const found = marks(svg);
+    assert.strictEqual(found.length, 2 * froms.length);
+    found.forEach((x, k) => near(x, places[k % froms.length], 0.01, `line ${k}`));
+    assert.deepStrictEqual(words(svg), said);
+  }
+  assert.strictEqual(s.stallSvg(both, SIZE, axes, "Clp").svg, s.stallSvg(curve, SIZE, axes, "Clp").svg);
+  // No line for a control that never turns round, under another choice, past the axis, or in an older program's answer.
+  const plain = s.stallCurve({ ...r, roll_reversals: undefined });
+  assert.deepStrictEqual(plain.turned, {});
+  for (const [c, name] of [
+    [curve, "Cl_d(rudder)"],
+    [curve, "Cn_d(aileron)"],
+    [curve, "Clp"],
+    [curve, null],
+    [at(40), "Cl_d(aileron)"],
+    [plain, "Cl_d(aileron)"],
+  ] as const) {
+    const { svg } = s.stallSvg(c, SIZE, axes, name);
+    assert.doesNotMatch(svg, /rolls-/, String(name));
+    assert.strictEqual(svg, s.stallSvg({ ...plain }, SIZE, axes, name).svg);
+  }
+});
+
+test("T3711: each label beside an upright line is beside its own", async () => {
+  const s = await media("stall.js");
+  const curve = s.stallCurve(read("stall-fine.json"));
+  const axes = s.stallAxes(curve);
+  /** The upright lines' places and each label's `[left, right]`, "rolls" and "onset". */
+  const drawn = (width: number, roll: string | null) => {
+    const { svg } = s.stallSvg(curve, { width, height: 500 }, axes, roll);
+    const line = (cls: string) => Number(new RegExp(`<path class="${cls}" d="M ([\\d.]+) `).exec(svg)?.[1] ?? NaN);
+    const label = (cls: string) => {
+      const m = new RegExp(`<text class="${cls}-text" x="([^"]+)" y="[^"]+"([^>]*)>([^<]*)<`).exec(svg);
+      assert.ok(m !== null, `${cls} at ${width}`);
+      const [at, wide] = [Number(m[1]), 6.2 * m[3].length];
+      return m[2].includes("end") ? [at - wide, at] : [at, at + wide];
+    };
+    return { onset: line("onset"), rolls: line("rolls-from"), label };
+  };
+  for (const width of [480, 600, 720, 800, 1000, 1200]) {
+    // The stall's words left of their line, for the other line is close at its right.
+    const { onset, rolls, label } = drawn(width, "Cl_d(aileron)");
+    assert.ok(rolls - onset > 20 && rolls - onset < 80, `${onset} ${rolls}`);
+    const [, end] = label("onset");
+    assert.ok(onset - end > 3 && onset - end < 7, `${width}: ${onset} ${end}`);
+    // Without the other line they stay at its right, or left where the plot has more room.
+    const alone = drawn(width, "Clp");
+    assert.ok(Number.isNaN(alone.rolls));
+    const [from, to] = alone.label("onset");
+    assert.ok(Math.min(Math.abs(from - onset), Math.abs(onset - to)) < 7, `${width}: ${from} ${to}`);
+    if (width >= 600) {
+      const [start] = label("rolls");
+      assert.ok(start - rolls > 3 && start - rolls < 8, `${width}: ${rolls} ${start}`);
+    }
+  }
 });
 
 test("T3020: a roll drives itself between the zeros of the damping", async () => {
@@ -662,13 +769,19 @@ test("T3020: the lower axis, a missing number, the hover text and the file", asy
   assert.strictEqual(cut.points.filter((p: { roll?: boolean }) => p.roll).length, 3, "0.546 at 20 deg is above");
   const file = s.stallFile(curve, SIZE, axes, { heading: "h", notes: [], roll: "Clp" });
   assert.ok(file.includes('class="roll"') && file.includes(">Clp</text>"));
+  // T3704: beside a control's yawing moment its rolling moment, and beside `Cnp` the damping alone.
+  const yaw = (name: string) =>
+    (s.stallLines(curve.points[4], name) as string[]).filter((l) => /^C[ln](p|_d)/.test(l)).map((l) => l.split(" ")[0]);
+  assert.deepStrictEqual(yaw("Cn_d(aileron)"), ["Clp", "Cl_d(aileron)", "Cn_d(aileron)"]);
+  assert.deepStrictEqual(yaw("Cnp"), ["Clp", "Cnp"]);
+  assert.deepStrictEqual(yaw("Cl_d(aileron)"), ["Clp", "Cl_d(aileron)"]);
   // T3060: Cm is said once, whatever the lower plot has.
   for (const lower of [null, "Clp", "Cm"]) {
     const said = s.stallLines(curve.points[0], lower) as string[];
     assert.strictEqual(said.filter((l) => l.startsWith("Cm ")).length, 1, String(said));
   }
   // An answer without the damping has only Cm to pick, and an older program's nothing.
-  const bare = r.points.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !/^Cl(p|_d)$/.test(k))));
+  const bare = r.points.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !/^C[ln](p|r|_d)$/.test(k))));
   assert.deepStrictEqual(s.rolls(s.stallCurve({ ...r, points: bare })), ["Cm"]);
   const older = bare.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== "Cm")));
   assert.deepStrictEqual(s.rolls(s.stallCurve({ ...r, points: older })), []);
@@ -685,7 +798,7 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   const curve = s.stallCurve(r);
   const right = s.SPINS.right as string;
   // The left wing's is the mirror image: no choice of its own.
-  assert.deepStrictEqual(s.rolls(curve), ["Clp", "Cl_d(aileron)", right, "Cm"]);
+  assert.deepStrictEqual(s.rolls(curve), ["Clp", "Cl_d(aileron)", "Cnp", "Cn_d(aileron)", "Clr", "Cnr", right, "Cm"]);
   const rates = r.points.map((p) => p.autorotation?.right.rate ?? null);
   assert.deepStrictEqual(
     rates.map((v) => v === null),
@@ -874,7 +987,17 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   other.points[7].autorotation = null;
   other.points[7].CL = null;
   const two = s.stallCurve(other);
-  assert.deepStrictEqual(s.rolls(two), ["Clp", "Cl_d(aileron)", right, s.SPINS.left, "Cm"]);
+  assert.deepStrictEqual(s.rolls(two), [
+    "Clp",
+    "Cl_d(aileron)",
+    "Cnp",
+    "Cn_d(aileron)",
+    "Clr",
+    "Cnr",
+    right,
+    s.SPINS.left,
+    "Cm",
+  ]);
   const lines = s.stallLines(two.points[5], right) as string[];
   assert.ok(lines.includes("no steady roll found") && lines.includes("the smallest roll drives itself"));
   // T3404: the state without a rate is on the dashed line alone, and is drawn with no other too.

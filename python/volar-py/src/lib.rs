@@ -922,8 +922,16 @@ impl Prepared {
     /// (`kappa=` sets the technology factor, 0.87 when left out).
     /// `damping=True` adds per angle the roll damping `Clp` about the
     /// stability axis and each control's rolling moment per degree,
-    /// `Cl_d(NAME)`, NaN without a solution; with a flap table for the
-    /// control the change of its strips' polars counts.
+    /// `Cl_d(NAME)`, and the yawing moments of the same roll and controls
+    /// with the strips' drag, `Cnp` and `Cn_d(NAME)`, and both moments of a
+    /// yaw rate, `Clr` and `Cnr`; NaN without a solution. With a flap table for the control the change of its
+    /// strips' polars counts. `roll_reversals` then says from which angles on
+    /// the rolls turn round past stall: a dict of `Clp`, where a roll drives
+    /// itself, or None, and `Cl_d`, a dict of the controls that roll the other
+    /// way than below stall; each is a dict of `alpha`, the least such angle,
+    /// and `except`, at how many larger ones it does not hold.
+    /// `roll_reversals_down` is the same going down, for a wing that stalls
+    /// upside down, or None.
     /// `autorotation=True` adds the steady roll rate p'b/2V that a dropped
     /// wing settles at, quasi-steady, with the right wing dropped,
     /// `p'b/2V_right`, and the left, `p'b/2V_left`, and the rates from which
@@ -1020,6 +1028,30 @@ impl Prepared {
         }
         if refine {
             refined_items(py, &d, &table, |a| a)?;
+        }
+        // T3714: from which angles the rolls turn round, and going down.
+        if table.roll.is_some() {
+            let found = table.roll_reversals();
+            for (key, down) in [("roll_reversals", false), ("roll_reversals_down", true)] {
+                let side: Vec<_> = found.iter().filter(|r| r.down == down).collect();
+                if down && side.is_empty() {
+                    d.set_item(key, py.None())?;
+                    continue;
+                }
+                let (of, controls) = (PyDict::new(py), PyDict::new(py));
+                of.set_item(volar_cli::stall_table::DAMPING, py.None())?;
+                for r in side {
+                    let at = PyDict::new(py);
+                    at.set_item("alpha", alphas[r.from])?;
+                    at.set_item("except", r.except)?;
+                    match &r.control {
+                        None => of.set_item(volar_cli::stall_table::DAMPING, at)?,
+                        Some(name) => controls.set_item(name, at)?,
+                    }
+                }
+                of.set_item("Cl_d", controls)?;
+                d.set_item(key, of)?;
+            }
         }
         // T3417: the least angle with a steady roll from there on.
         if table.spins.is_some() {
@@ -1801,7 +1833,8 @@ fn peak_dict<'py>(
     Ok(d)
 }
 
-/// With `cm_zero` the array `trim(NAME)` in `d`, with `damping` `Clp` and `Cl_d(NAME)` per control in `d`, and
+/// With `cm_zero` the array `trim(NAME)` in `d`, with `damping` `Clp`, `Cl_d(NAME)` per control,
+/// `Cnp`, `Cn_d(NAME)` per control, `Clr` and `Cnr` in `d`, and
 /// with `autorotation` the rates of [`AUTOROTATION`]: NaN for a state without
 /// them. With all of them (T3513) also the lists `faster_right` and `faster_left`.
 fn roll_items(
@@ -1811,7 +1844,8 @@ fn roll_items(
 ) -> PyResult<()> {
     use numpy::PyArray1;
     use volar_cli::stall_table::{
-        AUTOROTATION, DAMPING, RollDerivatives, control_column, trim_column,
+        AUTOROTATION, DAMPING, RollDerivatives, YAW, YAW_RATE, control_column, trim_column,
+        yaw_column,
     };
     if let Some(trimmed) = &table.trimmed {
         let cells = trimmed.deflections.iter().map(|x| x.unwrap_or(f64::NAN));
@@ -1826,6 +1860,13 @@ fn roll_items(
         d.set_item(DAMPING, column(&|s| s.clp))?;
         for (i, name) in roll.names.iter().enumerate() {
             d.set_item(control_column(name), column(&|s| s.controls[i]))?;
+        }
+        d.set_item(YAW, column(&|s| s.cnp))?;
+        for (i, name) in roll.names.iter().enumerate() {
+            d.set_item(yaw_column(name), column(&|s| s.yaw[i]))?;
+        }
+        for (i, name) in YAW_RATE.into_iter().enumerate() {
+            d.set_item(name, column(&|s| s.yaw_rate[i]))?;
         }
     }
     if let Some(spins) = &table.spins {
@@ -3491,7 +3532,8 @@ fn strip_polars<'py>(
 /// their critical Mach number are named in a UserWarning only, as those read
 /// past a table's edge are. `damping=True` adds `volar stall --damping`'s
 /// columns: the roll damping `Clp` and each control's rolling moment per
-/// degree, `Cl_d(NAME)`, and `autorotation=True` those of `volar stall
+/// degree, `Cl_d(NAME)`, the yawing moments `Cnp` and `Cn_d(NAME)` of the
+/// same roll and controls, `Clr` and `Cnr` of a yaw rate, and `autorotation=True` those of `volar stall
 /// --autorotation`: the steady roll rate that a dropped wing settles at,
 /// `p'b/2V_right` and `p'b/2V_left`, and the one from which the roll drives
 /// itself, `from_right` and `from_left`. `autorotation="all"` also gives the

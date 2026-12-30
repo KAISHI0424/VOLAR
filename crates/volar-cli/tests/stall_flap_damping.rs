@@ -1,7 +1,7 @@
 //! T3019: `volar stall --damping`'s column of a control with a flap table,
 //! whose deflection changes the strips' polars too: the rolling moment of
 //! solves with the control a little to each side, on the polars there, to
-//! 1e-6.
+//! 1e-6; and the yawing moment's (T3703), with the drag of the polars there.
 //!
 //! The wing of tests/data/flap-tables with its flap as an aileron (`SgnDup`
 //! -1) and its table carried on to -20 deg, each polar the mirror image of the
@@ -15,9 +15,12 @@ use std::path::{Path, PathBuf};
 use assert_cmd::Command;
 use volar_aero::autorotation::stability_roll;
 use volar_aero::decamber::{DecamberOptions, decamber};
+use volar_aero::polar::strip_weights;
 use volar_aero::side_flaps::read_side_file_with_flaps;
 use volar_aero::strip_stall::{polars_of_strips, raised_to};
 use volar_aero::{OperatingPoint, Prepared};
+use volar_cli::decambered::{strip_drag, strip_induced_drag};
+use volar_cli::stall_yaw::stability_moments;
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
 use volar_testdata::workspace_root;
@@ -72,9 +75,9 @@ fn folder() -> PathBuf {
     dir
 }
 
-/// The command's cells of `Clp` and `Cl_d(flap)` and its count of stalled
+/// The command's cells of `Clp`, `Cl_d(flap)` and `Cn_d(flap)` and its count of stalled
 /// strips at each angle.
-fn printed(dir: &Path, alphas: &str, flap: f64) -> Vec<[f64; 3]> {
+fn printed(dir: &Path, alphas: &str, flap: f64) -> Vec<[f64; 4]> {
     let args = [
         "stall",
         "wing.avl",
@@ -94,7 +97,7 @@ fn printed(dir: &Path, alphas: &str, flap: f64) -> Vec<[f64; 3]> {
     let csv = String::from_utf8(out.stdout).unwrap();
     let mut lines = csv.lines();
     let head: Vec<&str> = lines.next().unwrap().split(',').collect();
-    let at = ["Clp", "Cl_d(flap)", "stalled"];
+    let at = ["Clp", "Cl_d(flap)", "Cn_d(flap)", "stalled"];
     let at = at.map(|c| head.iter().position(|h| *h == c).unwrap());
     let cells = |l: &str| at.map(|k| l.split(',').nth(k).unwrap().parse().unwrap());
     lines.map(cells).collect()
@@ -110,6 +113,7 @@ fn the_column_is_the_moment_of_nearby_deflections() {
     let xyz = file.header.xyz_ref;
     let prep = Prepared::new(&file, &mesh, 0.0, xyz, xyz).unwrap();
     let camber = prep.strip_camber(&mesh).unwrap();
+    let weights = strip_weights(&file).unwrap();
     let tight = DecamberOptions {
         tolerance: 1e-13,
         ..DecamberOptions::default()
@@ -126,7 +130,7 @@ fn the_column_is_the_moment_of_nearby_deflections() {
         // A degree at a time, as `raised_to` gets to each angle.
         let rows = printed(&dir, "0:19:20", flap);
         let rows = alphas.map(|a| rows[a as usize]);
-        for (alpha, [clp, cell, stalled]) in alphas.iter().zip(rows) {
+        for (alpha, [clp, cell, yaw, stalled]) in alphas.iter().zip(rows) {
             assert!(clp.is_finite());
             let point = |flap: f64| OperatingPoint {
                 alpha: alpha.to_radians(),
@@ -139,25 +143,37 @@ fn the_column_is_the_moment_of_nearby_deflections() {
             };
             let own = raised_to(&prep, (&mesh, &camber), &sections(flap), &point(flap));
             let start = own.unwrap().0.delta;
-            let roll = |flap: f64| {
+            let moments = |flap: f64| {
                 let at = point(flap);
                 let cl0 = prep.strip_cl0(&mesh, &at, &[]);
                 let flow = volar_aero::vinfab(at.alpha, 0.0).v;
                 let s = camber.matrix(&mesh, flow, at.wrot);
-                let d = decamber(&cl0, &s, &sections(flap), &start, tight).unwrap();
-                stability_roll((&file, &mesh), &d.cl, at.alpha, xyz)
+                let sections = sections(flap);
+                let d = decamber(&cl0, &s, &sections, &start, tight).unwrap();
+                let model = (&file, &mesh);
+                let cd = strip_induced_drag(model, &d.cl, 0.0).into_iter();
+                let cd = cd.zip(strip_drag(&sections, &weights, &d));
+                let cd: Vec<f64> = cd.map(|(i, p)| i + p.unwrap()).collect();
+                [
+                    stability_roll(model, &d.cl, at.alpha, xyz),
+                    stability_moments(model, (&d.cl, &cd), &at)[1],
+                ]
             };
             // Over a step and over half of it: at a bend and at the table's end
             // the difference's error goes with the step.
             let over = |h: f64| {
                 let (low, high) = ((flap - h).max(-20.0), (flap + h).min(20.0));
-                (roll(high) - roll(low)) / (high - low)
+                let (above, below) = (moments(high), moments(low));
+                [0, 1].map(|i| (above[i] - below[i]) / (high - low))
             };
-            let want = 2.0 * over(1e-3) - over(2e-3);
-            assert!(
-                (cell - want).abs() <= 1e-6 * want.abs().max(1e-3),
-                "flap {flap}, alpha {alpha}: {cell} {want}"
-            );
+            let (one, two) = (over(1e-3), over(2e-3));
+            for (i, cell) in [cell, yaw].into_iter().enumerate() {
+                let want = 2.0 * one[i] - two[i];
+                assert!(
+                    (cell - want).abs() <= 1e-6 * want.abs().max(1e-3),
+                    "flap {flap}, alpha {alpha}, column {i}: {cell} {want}"
+                );
+            }
             seen += 1;
             past += usize::from(stalled > 0.0);
         }

@@ -14,6 +14,7 @@ import {
   placeOf,
   pngOf,
   roomFor,
+  shadeHidden,
   showTip,
   themeColours,
   toolbar,
@@ -328,5 +329,6 @@ window.addEventListener("keydown", (e) => {
   }
 });
 draw();
+shadeHidden(element("tables"));
 answerShown(plot, (m) => vscode.postMessage(m));
 vscode.postMessage({ type: "ready" });

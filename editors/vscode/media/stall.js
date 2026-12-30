@@ -24,10 +24,13 @@ const short = (v, digits = 5) => String(Number(v.toPrecision(digits)) + 0);
 /** T3401: the lower plot's names of the steady p'b/2V with the right and the left wing dropped (`volar stall --autorotation`). */
 export const SPINS = { right: "p'b/2V right", left: "p'b/2V left" };
 
-/** T3020: a state's numbers for the lower plot: `Clp` and `Cl_d(NAME)` per control with `volar stall --damping`, those of {@link SPINS}, and (T3060) `Cm`. */
+/** T3020: a state's numbers for the lower plot: `Clp` and `Cl_d(NAME)` per control with `volar stall --damping`, (T3704) the yawing moments `Cnp` and `Cn_d(NAME)`, (T3706) `Clr` and `Cnr` of a yaw rate, those of {@link SPINS}, and (T3060) `Cm`. */
 const rollOf = (p) => ({
   ...(p.Clp === undefined ? {} : { Clp: number(p.Clp) }),
   ...Object.fromEntries(Object.entries(p.Cl_d ?? {}).map(([name, v]) => [`Cl_d(${name})`, number(v)])),
+  ...(p.Cnp === undefined ? {} : { Cnp: number(p.Cnp) }),
+  ...Object.fromEntries(Object.entries(p.Cn_d ?? {}).map(([name, v]) => [`Cn_d(${name})`, number(v)])),
+  ...Object.fromEntries(["Clr", "Cnr"].flatMap((name) => (p[name] === undefined ? [] : [[name, number(p[name])]]))),
   ...(p.autorotation === undefined
     ? {}
     : Object.fromEntries(Object.entries(SPINS).map(([side, name]) => [name, number(p.autorotation?.[side]?.rate)]))),
@@ -60,7 +63,7 @@ const mirrored = ({ points }) =>
 
 /**
  * T3020: what the lower plot can draw of `curve`: "Clp" and "Cl_d(NAME)" per
- * control with `--damping`, "Cm", (T3401) those of {@link SPINS}, the left one
+ * control with `--damping`, "Cnp" and "Cn_d(NAME)" (T3704), "Clr" and "Cnr" (T3706), "Cm", (T3401) those of {@link SPINS}, the left one
  * only where it isn't the right one's mirror image, and (T3451) with a curve
  * held in trim the deflection that holds it, {@link trimName}.
  */
@@ -120,7 +123,10 @@ export function rollAxis(curve, name) {
  * `peak`, the largest lift `{alpha, CL}`, T3473: `first`, the peak at the
  * stall where the lift climbs past that again, `onset`, where stall starts
  * `{alpha, at}` (`at` its strip in words), and T3430: `rollsFrom`, the angle
- * from which a dropped wing keeps rolling, each null without one. T3551:
+ * from which a dropped wing keeps rolling, each null without one. T3710:
+ * `turned`, by the name of a control's rolling moment the angle from which it
+ * rolls the other way than below stall, and `turnedDown` (T3713) for a wing
+ * that stalls upside down. T3551:
  * `least`, the least lift `{alpha, CL}` of a wing that stalls upside down (T3560:
  * with `--refine` that between the angles, which is `fineLeast` too, or null),
  * T3557: `onsetDown` where that stall starts, as `onset`, and
@@ -212,6 +218,8 @@ export function stallCurve(result, trimmed = null) {
     onset: onset(result.onset),
     onsetDown: onset(result.onset_down),
     rollsFrom: number(result.autorotation_from),
+    turned: turnedIn(result.roll_reversals),
+    turnedDown: turnedIn(result.roll_reversals_down),
     least: top(result.refined_least) ?? top(result.CLmin),
     fineLeast,
     rollsDown: number(result.autorotation_down_from),
@@ -258,6 +266,13 @@ export const downText = (onset) => onsetText(onset, "upside down");
 export const leastText = (least) => `least CL ${short(least.CL, 4)} at ${short(least.alpha, 4)} deg`;
 export const rollsDownText = (alpha) => `keeps rolling from ${short(alpha, 4)} deg down`;
 export const rollsText = (alpha) => `keeps rolling from ${short(alpha, 4)} deg`;
+/** T3710: from which angle a control rolls the other way than below stall. */
+export const turnedText = (alpha) => `rolls the other way from ${short(alpha, 4)} deg`;
+/** T3713: the same going down, for a wing that stalls upside down. */
+export const turnedDownText = (alpha) => `rolls the other way from ${short(alpha, 4)} deg down`;
+/** The angle of each control in `side`, one of the answer's two `roll_reversals`, by the name of its rolling moment. */
+const turnedIn = (side) =>
+  Object.fromEntries(Object.entries(side?.Cl_d ?? {}).map(([name, r]) => [`Cl_d(${name})`, number(r?.alpha)]));
 /** T3439: the same in fewer words, for a narrow plot. */
 export const SHORT = {
   peak: (peak) => `CL ${short(peak.CL, 4)} at ${short(peak.alpha, 4)} deg`,
@@ -268,6 +283,8 @@ export const SHORT = {
   down: (onset) =>
     `upside down ${{ first: "from", before: "before" }[onset.kind] ?? "at"} ${short(onset.alpha, 4)} deg`,
   rolls: (alpha) => `rolls from ${short(alpha, 4)} deg`,
+  turned: (alpha) => `other way from ${short(alpha, 4)} deg`,
+  turnedDown: (alpha) => `other way from ${short(alpha, 4)} deg down`,
   rollsDown: (alpha) => `rolls from ${short(alpha, 4)} deg down`,
 };
 
@@ -563,8 +580,11 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   // Without room for it the strip is left to the program's words above the plot.
   const room = (late ? start - box.left : box.right - start) - 12;
   const stalls = onset !== null && LETTER * onsetText(onset).length > room ? { ...onset, at: "" } : onset;
-  /** T3430: with a dropped wing's roll under it, the angle from which it goes on, over plot `b`. */
-  const [rolls, down] = Object.values(SPINS).includes(roll) ? [curve.rollsFrom, curve.rollsDown ?? null] : [null, null];
+  /** T3430: with a dropped wing's roll under it, the angle from which it goes on, over plot `b`; T3710: with a control's, that from which it rolls the other way. */
+  const spins = Object.values(SPINS).includes(roll);
+  const [rolls, down] = spins
+    ? [curve.rollsFrom, curve.rollsDown ?? null]
+    : [curve.turned?.[roll] ?? null, curve.turnedDown?.[roll] ?? null];
   const [on, off] = [rolls, down].map((a) => (a !== null && a >= x.min && a <= x.max ? across(a) : null));
   const goesOn = (b) =>
     [on, off]
@@ -621,9 +641,28 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     const how = anchor === "start" ? "" : ` text-anchor="${anchor}"`;
     return `<text class="${cls}" x="${px(x)}" y="${px(spot.y)}"${how}>${escape(words)}</text>`;
   };
-  /** A label beside the upright line at `line`, left of it with `end`, on the line `y`. */
-  const beside = (cls, texts, line, y, end) =>
-    label(cls, texts, end ? "end" : "start", (wide) => ({ x: line + (end ? -1 : 1) * (6 + wide / 2), y }));
+  /**
+   * A label beside the upright line at `line`, left of it with `end`, on the line
+   * `y`; T3711: on the other side where it would stand past another upright line
+   * and seem to be that one's.
+   */
+  const beside = (cls, texts, line, y, end) => {
+    const wanted = (left) => (wide) => ({ x: line + (left ? -1 : 1) * (6 + wide / 2), y });
+    const past = (left) => {
+      const spots = texts.map((words) => {
+        const wide = LETTER * words.length;
+        return labelSpot(wanted(left)(wide), wide, box, [...curves, ...uprights], taken);
+      });
+      const spot = spots.find((at) => at !== null);
+      return (
+        spot === undefined ||
+        uprights.some(([[at]]) => at !== line && (at - line) * (at - spot.x) < 0) ||
+        spot.x < line !== left
+      );
+    };
+    const left = past(end) && !past(!end) ? !end : end;
+    return label(cls, texts, left ? "end" : "start", wanted(left));
+  };
   const labels = [];
   if (start !== null) {
     labels.push(beside("onset-text", [onsetText(stalls), SHORT.onset(onset)], start, box.bottom - 8, late));
@@ -636,13 +675,13 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   }
   if (on !== null) {
     // Above that of the stall's start, and right of its line where it fits.
-    const texts = [rollsText(rolls), SHORT.rolls(rolls)];
+    const texts = spins ? [rollsText(rolls), SHORT.rolls(rolls)] : [turnedText(rolls), SHORT.turned(rolls)];
     const end = on + 6 + LETTER * texts[0].length > box.right;
     labels.push(beside("rolls-text", texts, on, box.bottom - 24, end));
   }
   if (off !== null) {
     // T3551: left of its line where it fits, on the side that rolls.
-    const texts = [rollsDownText(down), SHORT.rollsDown(down)];
+    const texts = spins ? [rollsDownText(down), SHORT.rollsDown(down)] : [turnedDownText(down), SHORT.turnedDown(down)];
     const end = off - 6 - LETTER * texts[0].length >= box.left;
     labels.push(beside("rolls-text", texts, off, box.top + 16, end));
   }
@@ -712,6 +751,9 @@ function spinLines(p, name) {
   ];
 }
 
+/** T3704: the rolling moment of the control whose yawing moment `name` is, to read the two beside each other: with the same sign the nose turns towards the wing that drops. */
+const rollOfYaw = (name) => (name.startsWith("Cn_d(") ? [name.replace("Cn_d(", "Cl_d(")] : []);
+
 /** The hover text of state `p` of the curve; T3020: with the damping and `roll` of the lower plot, unless that is the Cm every state has, and T3451: with the deflection that holds the moment, for a state in trim. */
 export function stallLines(p, roll = null) {
   const of = (label, v) => (v === null ? [] : [`${label} ${short(v)}`]);
@@ -723,7 +765,7 @@ export function stallLines(p, roll = null) {
     ...(p.trim === undefined ? of("Cm", p.roll.Cm ?? null) : []),
     ...(roll === null || roll === "Cm" || roll.startsWith("trim(")
       ? []
-      : [...new Set(["Clp", roll])].flatMap((name) => of(name, p.roll[name] ?? null))),
+      : [...new Set(["Clp", ...rollOfYaw(roll), roll])].flatMap((name) => of(name, p.roll[name] ?? null))),
     ...((p.trim?.deg ?? null) === null ? [] : [`${p.trim.control} ${short(p.trim.deg)} deg holds Cm at 0`]),
     ...spinLines(p, roll),
     ...(p.stalled > 0 || !p.stalledDown

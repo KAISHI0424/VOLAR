@@ -3,7 +3,7 @@
 // them, and its stability and control derivatives as the ST listing does.
 // Free of the vscode module so unit tests can load it.
 
-import { ranWith, runDescription, USUAL_FACTOR, type RunAnswer, type RunOptions } from "../commands/report";
+import { ranForces, ranWith, runDescription, USUAL_FACTOR, type RunAnswer, type RunOptions } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
 import { avlNumber, spreadsheetCell } from "../numbers";
 import { caseName, imageOf, titleApart } from "../tree/nodes";
@@ -185,6 +185,33 @@ const TOTALS: readonly (readonly [string, string])[] = [
   ["CYff", "CYff"],
   ["e", "e"],
 ];
+
+/**
+ * T3702: why the near field's lift of run case `c` is more than one percent
+ * off the wake's, for a hover on both; null where it is not, or where the case
+ * doesn't tell. The two causes are docs/stall.md's (T3000), and a run with the
+ * trailing legs' forces (`legs`) has others.
+ */
+function liftGap(c: Json, legs: boolean): string | null {
+  const [t, alpha] = [obj(c.totals), obj(c.state).alpha];
+  const [near, wake, drag] = [t.CL, t.CLff, t.CDff];
+  if (legs || ![near, wake, drag, alpha].every((v) => typeof v === "number" && Number.isFinite(v)) || wake === 0) {
+    return null;
+  }
+  const gap = Number(near) - Number(wake);
+  const percent = (100 * gap) / Math.abs(Number(wake));
+  if (Math.abs(percent) <= 1) {
+    return null;
+  }
+  const along = 0 - Number(drag) * Math.sin((Number(alpha) * Math.PI) / 180);
+  const part = (v: number) => `${v < 0 ? "-" : "+"}${Math.abs(v).toFixed(4)}`;
+  return (
+    `CLtot, from the forces on the vortices, is ${part(gap)} (${Math.abs(percent).toFixed(1)} %) off CLff, from the wake: ` +
+    `${part(along)} as AVL's wake leaves along the airplane's axis and not along the wind (-CDff sin(alpha)), ` +
+    `and ${part(gap - along)} from the vortices' own flow where a surface bends or is swept. ` +
+    "docs/stall.md has the numbers of the samples."
+  );
+}
 
 const STATE: readonly (readonly [string, string])[] = [
   ["Alpha", "alpha"],
@@ -1376,10 +1403,13 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         rows: controls.map((k) => [String(k.name), num(k.deflection, 5)]),
       });
     }
+    const totals = pairs(obj(c.totals), TOTALS, 5, format);
+    const gap = liftGap(c, ranForces(a).includes("trailing-legs"));
     tables.push({
       title: "Forces and moments (FT)",
       columns: ["", "value"],
-      rows: pairs(obj(c.totals), TOTALS, 5, format),
+      rows: totals,
+      ...(gap === null ? {} : { notes: totals.map(([name]) => (name === "CLtot" || name === "CLff" ? gap : null)) }),
     });
     const convergence = convergenceTable(a.convergence, num);
     if (convergence !== undefined) {
