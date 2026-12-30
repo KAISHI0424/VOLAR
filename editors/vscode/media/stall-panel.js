@@ -43,6 +43,11 @@ const lower = element("lower");
 const holder = element("held");
 /** T3481: its stops in degrees; an empty box is none, and the program takes both or neither. */
 const stops = [element("least"), element("most")];
+/** T3058: the control with a line per deflection ("" none), and the deflections. */
+const turned = element("turned");
+const deflections = element("deflections");
+/** The deflections of a control just picked. */
+const DEFLECTIONS = "0,10,20";
 /** T3456: the center of gravity's x ("" the run case's). */
 const cg = element("cg");
 
@@ -81,6 +86,8 @@ const again = () =>
     inducedDrag: dragged(),
     cmZero: holder.value,
     stops: stops.map((box) => box.value),
+    turned: turned.value,
+    deflections: deflections.value,
     cg: cg.value,
     extendPolars: extend.checked,
     refine: refine.checked,
@@ -91,6 +98,13 @@ cg.addEventListener("change", again);
 extend.addEventListener("change", again);
 refine.addEventListener("change", again);
 stops.forEach((box) => box.addEventListener("change", again));
+deflections.addEventListener("change", again);
+turned.addEventListener("change", () => {
+  if (deflections.value.trim() === "") {
+    deflections.value = DEFLECTIONS;
+  }
+  again();
+});
 holder.addEventListener("change", () => {
   // Another control has stops of its own.
   stops.forEach((box) => (box.value = ""));
@@ -101,13 +115,31 @@ holder.addEventListener("change", () => {
   }
   again();
 });
-/** T3451: the controls that the case's model has, and the one that holds the moment. */
-function chooseHolder() {
-  const control = message?.held?.control ?? "";
+/** Fills `box` with the controls that the case's model has and "nothing", `control` picked. */
+function offer(box, control) {
   const names = [...new Set([...(message?.controls ?? []), ...(control === "" ? [] : [control])])];
-  holder.replaceChildren(
+  box.replaceChildren(
     ...["", ...names].map((name) => new Option(name === "" ? "nothing" : name, name, false, name === control)),
   );
+}
+/** T3058: the control with a line per deflection. */
+function chooseTurned() {
+  const { control = "", to = "" } = message?.turned ?? {};
+  offer(turned, control);
+  element("flaps").hidden = control === "";
+  deflections.value = to;
+}
+/** T3058: what the program says of those lines alone, by the control. */
+function turnedLines(plain) {
+  const { control, to, error } = message?.turned ?? {};
+  return programLines(error)
+    .filter((line) => !plain.includes(line))
+    .map((line) => (line.includes(control) ? line : `${control} ${to} deg: ${line}`));
+}
+/** T3451: the one that holds the moment. */
+function chooseHolder() {
+  const control = message?.held?.control ?? "";
+  offer(holder, control);
   element("stops").hidden = control === "";
   stops.forEach((box, k) => (box.value = message?.held?.stops?.[k] ?? ""));
 }
@@ -238,7 +270,7 @@ function limited() {
 
 function draw() {
   showTip(plot, null, null);
-  curve = message === null ? null : stallCurve(message.result, message.held?.result ?? null);
+  curve = message === null ? null : stallCurve(message.result, message.held?.result ?? null, message.turned ?? null);
   const ready = curve !== null;
   heading.textContent = message?.heading ?? "VOLAR: Show Stall Curve draws a run case's lift past stall here.";
   element("toolbar").hidden = message === null;
@@ -247,6 +279,7 @@ function draw() {
   extend.checked = message?.extendPolars === true;
   refine.checked = message?.refine === true;
   chooseHolder();
+  chooseTurned();
   chooseLower();
   element("roll-limits").hidden = drawnRoll() === null;
   ["svg", "copy"].forEach((key) => (buttons.get(`options/${key}`).hidden = !ready));
@@ -256,6 +289,7 @@ function draw() {
   const words = [
     ...plain,
     ...heldLines(plain),
+    ...turnedLines(plain),
     message?.stale === true ? "The file has unsaved changes: the curve is the saved file's." : "",
     message?.unlike ?? "",
   ]
@@ -293,6 +327,10 @@ function draw() {
     inducedDrag: dragged(),
     cmZero: holder.value,
     stops: stops.map((box) => box.value),
+    turned: turned.value,
+    deflections: deflections.value,
+    flaps: (curve?.flaps ?? []).map(({ at, points }) => ({ deg: at.deg, states: points.map((p) => [p.alpha, p.CL]) })),
+    flapTexts: texts(".flap-text"),
     stopLines: Math.max(0, plot.querySelectorAll("path.stop").length - 1),
     rings: plot.querySelectorAll("circle.peak").length,
     within: texts(".stops-text").join(""),
@@ -300,9 +338,9 @@ function draw() {
     extendPolars: extend.checked,
     refine: refine.checked,
     fines: plot.querySelectorAll("circle.fine").length,
-    madeUp: plot.querySelectorAll("path.stall.made-up[d], path.held.made-up[d]").length > 0,
+    madeUp: plot.querySelectorAll("path.stall.made-up[d], path.held.made-up[d], path.flap.made-up[d]").length > 0,
     states: points
-      .filter((p) => p.roll !== true && p.from !== true && p.faster !== true && p.held !== true)
+      .filter((p) => p.roll !== true && p.from !== true && p.faster !== true && p.held !== true && p.flap === undefined)
       .map((p) => [curve.points[p.state].alpha, curve.points[p.state].CL]),
     trimmed: points
       .filter((p) => p.held === true)

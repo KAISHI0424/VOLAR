@@ -1527,3 +1527,123 @@ test("T3451: without a curve in trim the plot is as before, and states without o
   );
   assert.ok(file.includes("path.held { fill: none; stroke: #654321;") && file.includes('class="held"'), file);
 });
+
+/** T3058: the same angles at three deflections of the flap. */
+const atFlaps = () =>
+  JSON.parse(fs.readFileSync(path.resolve(ROOT, "../../tests/data/plots/test/stall-flaps.json"), "utf8")) as {
+    control: string;
+    deflections: (Result & { deflection: number })[];
+  };
+
+test("T3058: a line per deflection at the program's numbers, each with its angle at the end", async () => {
+  const s = await media("stall.js");
+  const flaps = atFlaps();
+  const typed = { control: "flap", to: "0,10,20", result: flaps };
+  const curve = s.stallCurve(result(), null, typed);
+  assert.deepStrictEqual(
+    curve.flaps.map((f: { at: unknown }) => f.at),
+    [0, 10, 20].map((deg) => ({ control: "flap", deg })),
+  );
+  for (const size of [SIZE, { width: 360, height: 420 }]) {
+    const { svg, points } = s.stallSvg(curve, size);
+    const at = scales(svg);
+    // The first path of the class is the key's.
+    const lines = [...svg.matchAll(/<path class="flap" d="([^"]*)"\/>/g)].slice(1).map((m) => m[1] as string);
+    assert.strictEqual(lines.length, 3);
+    const labels = [...svg.matchAll(/<text class="flap-text" x="([^"]+)" y="([^"]+)">([^<]+)<\/text>/g)];
+    assert.deepStrictEqual(
+      labels.map((m) => m[3]),
+      ["0°", "10°", "20°"],
+    );
+    flaps.deflections.forEach(({ points: states }, k) => {
+      const solved = states.filter((p) => p.CL !== null);
+      const steps = lines[k]
+        .split(/[ML] /)
+        .slice(1)
+        .map((p) => p.trim().split(" ").map(Number));
+      assert.strictEqual(steps.length, solved.length);
+      solved.forEach((p, i) => {
+        near(at.x(steps[i][0]), p.alpha, 0.05, "alpha");
+        near(at.y(steps[i][1]), p.CL ?? NaN, 0.01, "CL");
+      });
+      const drawn = (points as { x: number; flap?: number; state: number }[]).filter((p) => p.flap === k);
+      assert.deepStrictEqual(
+        drawn.map((p) => states[p.state].alpha),
+        solved.map((p) => p.alpha),
+      );
+      // Its number stands right of its last state, within the picture.
+      const [x, y] = [Number(labels[k][1]), Number(labels[k][2])];
+      const [endX, endY] = steps[steps.length - 1];
+      near(x, endX + 6, 0.02, "the number's place");
+      assert.ok(Math.abs(y - 4 - endY) <= 26 && y <= size.height, `${y} ${endY}`);
+      assert.ok(x + 6.2 * labels[k][3].length <= size.width, `${x}`);
+    });
+    assert.ok(svg.includes(">flap at the angle beside it<"));
+  }
+});
+
+test("T3058: a state of a deflection's line says it, and the other lines are as before", async () => {
+  const s = await media("stall.js");
+  const flaps = atFlaps();
+  const typed = { control: "flap", to: "0,10,20", result: flaps };
+  const [alone, curve] = [s.stallCurve(result()), s.stallCurve(result(), null, typed)];
+  assert.deepStrictEqual(alone.flaps, []);
+  assert.doesNotMatch(s.stallSvg(alone, SIZE).svg, /flap/);
+  assert.deepStrictEqual({ ...curve, flaps: [] }, alone);
+  const p = flaps.deflections[1].points[1];
+  const lines = s.stallLines(s.stateAt(curve, { state: 1, flap: 1 }));
+  assert.deepStrictEqual(lines.slice(0, 2), [`alpha ${p.alpha} deg`, "flap 10 deg"]);
+  assert.strictEqual(lines[2], `CL ${Number((p.CL ?? NaN).toPrecision(5))}`);
+  assert.strictEqual(s.stateAt(curve, { state: 1 }), curve.points[1]);
+  // One deflection has no list in the program's answer: it is the one typed.
+  const { deflections } = flaps;
+  const one = s.flapCurves({ control: "flap", to: " 10 ", result: deflections[1] });
+  assert.deepStrictEqual(one, [curve.flaps[1]]);
+  // Refused, or without a solution at any angle: no line.
+  const none = deflections.map((d) => ({ ...d, points: d.points.map((q) => ({ ...q, CL: null })) }));
+  for (const nothing of [
+    { control: "flap", to: "", result: null },
+    { control: "flap", to: "0,x", result: null },
+    { control: "flap", to: "0,10,20", result: { ...flaps, deflections: none } },
+    { control: "flap", to: "", result: deflections[1] },
+  ]) {
+    assert.deepStrictEqual(s.stallCurve(result(), null, nothing).flaps, []);
+  }
+  // The axis has room for the largest of them, and the saved picture their colour.
+  const high = deflections.map((d) => ({ ...d, points: d.points.map((q) => ({ ...q, CL: 4 })) }));
+  const tall = s.stallCurve(result(), null, { ...typed, result: { ...flaps, deflections: high } });
+  assert.ok(s.stallAxes(tall).y.max >= 4);
+  const file = s.stallFile(curve, SIZE, undefined, { heading: "h", notes: [] }, { purple: "#123456" });
+  assert.ok(file.includes("path.flap { fill: none; stroke: #123456;") && file.includes('class="flap"'), file);
+  // States that rest on a polar carried on are dashed there too.
+  const made = deflections.map((d) => ({ ...d, points: d.points.map((q, k) => (k > 2 ? { ...q, made_up: [1] } : q)) }));
+  const { svg } = s.stallSvg(s.stallCurve(result(), null, { ...typed, result: { ...flaps, deflections: made } }), SIZE);
+  assert.ok(svg.includes('class="flap made-up"') && svg.includes(">past the polars' end<"), svg);
+});
+
+test("T3058: numbers at lines' ends keep apart, near their ends and above the bottom", async () => {
+  const s = await media("stall.js");
+  // Ends in two columns, by a fixed generator of numbers.
+  let seed = 7;
+  const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let round = 0; round < 300; round++) {
+    const count = 1 + Math.floor(next() * 9);
+    const ends = Array.from({ length: count }, () => ({
+      x: next() < 0.7 ? 700 : 400,
+      y: 40 + next() * 360,
+      width: 12 + next() * 20,
+    }));
+    const rows = s.endRows(ends, 400) as number[];
+    assert.strictEqual(rows.length, count);
+    ends.forEach((a, i) => {
+      const column = ends.filter((b) => b.x === a.x).length;
+      assert.ok(rows[i] <= 400 + 1e-9 && Math.abs(rows[i] - a.y) <= 13 * (column - 1) + 1e-9, `${rows[i]} ${a.y}`);
+      ends.forEach((b, j) => {
+        if (i < j && a.x === b.x) {
+          assert.ok(Math.abs(rows[i] - rows[j]) >= 13 - 1e-9, `${rows}`);
+        }
+      });
+    });
+  }
+  assert.deepStrictEqual(s.endRows([], 400), []);
+});
