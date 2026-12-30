@@ -243,7 +243,8 @@ export function orbitPosition(target, distance, azimuth, elevation) {
  * The quantities the panel can colour by (T138): `volar solve --json` strip
  * keys, (T1691) `dcp`, each vortex's Delta Cp (`--elements`), (T3648)
  * `cp_upper` and `cp_lower`, the pressure on either side of its panel
- * (`--elements=pressure`), and (T2940) `m_mcr`, how far the case's Mach number
+ * (`--elements=pressure`), (T3649) `cp`, of these the one on the side that the
+ * camera sees, and (T2940) `m_mcr`, how far the case's Mach number
  * is above the strip's critical one (`--critical-mach`); (T3654) `stall`, how
  * far the strip's angle is past its section's stall angle (`--decamber`).
  */
@@ -254,6 +255,7 @@ export const QUANTITIES = {
   dcp: "Delta Cp",
   cp_upper: "Cp upper side",
   cp_lower: "Cp lower side",
+  cp: "Cp side seen",
   m_mcr: "M - Mcr",
   stall: "Angle past stall",
 };
@@ -267,7 +269,7 @@ const OF_VORTICES = {
   cp_upper: (strip) => strip.pressure?.upper,
   cp_lower: (strip) => strip.pressure?.lower,
 };
-const ofVortices = (quantity) => Object.hasOwn(OF_VORTICES, quantity);
+const ofVortices = (quantity) => Object.hasOwn(OF_VORTICES, quantity) || quantity === "cp";
 
 /** T2940: whether `quantity` is coloured white at zero, on DCP_MAP. */
 export function aboutZero(quantity) {
@@ -296,6 +298,7 @@ export function legendTitle(quantity) {
     dcp: "Delta Cp (loading)",
     cp_upper: "Cp, upper side",
     cp_lower: "Cp, lower side",
+    cp: "Cp, side seen",
     m_mcr: "M - Mcr (past > 0)",
     stall: "Angle past stall, deg",
   };
@@ -327,7 +330,7 @@ export function factorNotes(quantity, result, before = undefined) {
  * pressures` says. In a list; empty for none.
  */
 export function pressureNotes(quantity, data) {
-  const some = quantity.startsWith("cp_") && data.values.flat().some(Number.isNaN);
+  const some = quantity.startsWith("cp") && [data.values, data.lower ?? []].flat(2).some(Number.isNaN);
   return some ? ["Grey: no pressure (volar pressures says why)"] : [];
 }
 
@@ -347,6 +350,29 @@ export function changeTitle(quantity) {
 export const DCP_MAP = "blue-white-red";
 
 /**
+ * T3649: `cp`'s values from `of(quantity)`, those of `cp_upper` with
+ * `cp_lower`'s under `lower`, on one range; `null` where either has none.
+ */
+function bothSides(of) {
+  const [upper, lower] = [of("cp_upper"), of("cp_lower")];
+  if (upper === null || lower === null) {
+    return null;
+  }
+  const [min, max] = [Math.min(upper.min, lower.min), Math.max(upper.max, lower.max)];
+  return { ...upper, quantity: "cp", min, max, lower: lower.values };
+}
+
+/**
+ * T3649: whether a ray along `direction` meets the lower side of the triangle
+ * with the `normal` that its corners' turn gives: panels go from the leading
+ * edge of the left end to that of the right end and on to the trailing edge
+ * (an image's too), so that normal points away from the upper side.
+ */
+export function seesLower(normal, direction) {
+  return normal[0] * direction[0] + normal[1] * direction[1] + normal[2] * direction[2] < 0;
+}
+
+/**
  * Per-panel values of strip quantity `quantity` for `geometry` (the
  * `volar/geometry` answer) from a run's `result` (`volar solve --json`):
  * each panel takes its strip's value (the panels of a strip are
@@ -354,9 +380,12 @@ export const DCP_MAP = "blue-white-red";
  * (T3648) its own vortex's value from the strip's list (front to back, as the panels are);
  * for `m_mcr` (T2940) the case's Mach number, when above 0, less the
  * strip's `mcr`; for `stall` (T3654) the opposite of its `stall_margin`. `null` when the run's surfaces or strips don't match the geometry's (the
- * file changed since the run).
+ * file changed since the run). For `cp` (T3649) the lower side's are under `lower`.
  */
 export function panelValues(geometry, result, quantity) {
+  if (quantity === "cp") {
+    return bothSides((side) => panelValues(geometry, result, side));
+  }
   const runSurfaces = result?.cases?.[0]?.surfaces;
   const surfaces = geometry?.surfaces;
   if (!Array.isArray(runSurfaces) || !Array.isArray(surfaces) || runSurfaces.length !== surfaces.length) {
@@ -406,6 +435,9 @@ export function panelValues(geometry, result, quantity) {
  * those whose strips (for the vortices' values, vortices) `other` doesn't have alike, with NaN.
  */
 export function panelChanges(geometry, result, other, quantity) {
+  if (quantity === "cp") {
+    return bothSides((side) => panelChanges(geometry, result, other, side));
+  }
   const now = panelValues(geometry, result, quantity);
   const theirs = other?.cases?.[0]?.surfaces;
   if (now === null || !Array.isArray(theirs)) {
@@ -847,9 +879,11 @@ export function panelOfTriangle(panels, face) {
  * panel's chordwise vortex, from 1 at the leading edge; T2905: and the
  * change from the compared run `other` (`{label, result}`), if any. T3104:
  * a surface without vortex elements, whose panels are its strips, has its
- * note there. `null` for no such panel.
+ * note there; T3649: for `cp`, of the side that the mouse is on (`lower` or
+ * not). `null` for no such panel.
  */
-export function panelLabel(geometry, result, quantity, index, panel, other = null) {
+export function panelLabel(geometry, result, coloured, index, panel, other = null, lower = false) {
+  const quantity = coloured !== "cp" ? coloured : lower ? "cp_lower" : "cp_upper";
   const s = geometry?.surfaces?.[index];
   const k = stripOfPanel(geometry, index, panel)?.strip;
   if (k === undefined) {

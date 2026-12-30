@@ -552,6 +552,72 @@ suite("3D geometry panel", () => {
     assert.strictEqual(difference(iso, await picture()), null);
   });
 
+  // T3649: from above the picture is that of the upper side's pressures, from below that of the lower side's.
+  test("T3649: the pressure on the side seen, in the picture", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await drawn;
+    const run = path.join(path.resolve(__dirname, "../../../.."), "crates/volar-lsp/tests/run");
+    const read = (name: string) => JSON.parse(fs.readFileSync(path.join(run, name), "utf8"));
+    const [result, pressures] = [read("vanilla-strips.json"), read("vanilla-pressures.json")];
+    result.cases[0].surfaces.forEach((f: { strips: object[] }, i: number) =>
+      f.strips.forEach((t, k) => Object.assign(t, pressures.cases[0].surfaces[i].strips[k])),
+    );
+    const coloured = async (quantity: string, act: () => void) => {
+      const done = next<ColouredReport>(geometry.onDidColour, quantity, (r) => r.quantity === quantity);
+      act();
+      return done;
+    };
+    geometry.colour({
+      uri: uri.toString(),
+      case: 1,
+      answer: { schema: 1, ok: true, result, error: null, stale: false },
+    });
+    const both = await coloured("cp", () => geometry.setQuantity("cp"));
+    assert.deepStrictEqual([both.panels, both.max], [294, -Number(both.min)]);
+    let count = 0;
+    const picture = async (quantity: string, angles: string) => {
+      await coloured(quantity, () => geometry.setQuantity(quantity));
+      // One range for all, so that the scales are alike too.
+      await coloured(quantity, () => geometry.setRange("-1 1"));
+      const there = next<ItemsReport>(geometry.onDidShowItems, angles, (r) => r.angles === angles);
+      geometry.setAngles(angles);
+      await there;
+      const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-side-${process.pid}-${count++}.png`));
+      const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
+      geometry.savePicture(target);
+      await saved;
+      const file = Buffer.from(await vscode.workspace.fs.readFile(target));
+      await vscode.workspace.fs.delete(target);
+      return png(file);
+    };
+    // The pixels that differ below the scale's title, whose words do.
+    const unlike = (a: Picture, b: Picture) => {
+      assert.deepStrictEqual([a.width, a.height], [b.width, b.height]);
+      let n = 0;
+      for (let k = Math.floor(a.height * 0.2) * a.width; k < a.width * a.height; k++) {
+        n += a.pixels.readUInt32BE(4 * k) === b.pixels.readUInt32BE(4 * k) ? 0 : 1;
+      }
+      return n;
+    };
+    for (const [angles, seen, other] of [
+      ["0 90", "cp_upper", "cp_lower"],
+      ["0 -90", "cp_lower", "cp_upper"],
+    ] as const) {
+      const side = await picture("cp", angles);
+      const n = unlike(side, await picture(seen, angles));
+      const m = unlike(side, await picture(other, angles));
+      assert.ok(n === 0 && m > 1000, `${angles}: ${n} pixels unlike ${seen}, ${m} unlike ${other}`);
+    }
+    geometry.setRange("auto");
+    geometry.setQuantity("cl");
+  });
+
   test("T2853: surfaces and bodies hide from the tree, and all show again in another file", async () => {
     const { tree, geometry } = await api();
     assert.ok(tree && geometry);

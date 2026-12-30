@@ -660,7 +660,7 @@ over. **Stop** puts the model back at rest.
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
 panel by its strip's lift coefficient (Strip cl; or, picked beside the view
 buttons, Strip cl (normal), Strip c cl / Cref, Delta Cp, Cp upper side, Cp lower
-side, M - Mcr or Angle past stall), with a colour
+side, Cp side seen, M - Mcr or Angle past stall), with a colour
 scale (the box beside the view buttons sets its range: `auto`, `symmetric`
 about zero, or a min and max such as `0 1.5`); the triad in
 the lower-left corner shows the axes, and Front, Top, Side and Iso set the
@@ -732,7 +732,9 @@ as far either way as the strip furthest past it, at least 2 degrees.
 - Cp upper side and Cp lower side colour each panel by the pressure on that
   side of the real airfoil, as `volar pressures` and AVL's CPOM give it: blue
   is suction, red pressure. Panels without a number, on a strip whose section
-  takes a leftover outline, stay grey, and the colour scale says so.
+  takes a leftover outline, stay grey, and the colour scale says so. Cp side
+  seen shows of the two the side that you look at, so a turn of the view to
+  below the wing shows its lower side; hovering a panel names it.
 - The results panel lists each surface's Delta Cp as a folded table (a row
   per strip, a column per vortex); a click on one of its rows outlines that
   strip in the 3D view, and a click on a panel while Delta Cp is shown

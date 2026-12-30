@@ -25,12 +25,22 @@ interface Scene {
     q: string,
   ): { min: number; max: number; values: number[][]; apart: string[] } | null;
   apartNotes(apart: string[]): string[];
-  panelLabel(g: unknown, r: unknown, q: string, index: number, panel: number, other?: unknown): string | null;
+  panelLabel(
+    g: unknown,
+    r: unknown,
+    q: string,
+    index: number,
+    panel: number,
+    other?: unknown,
+    lower?: boolean,
+  ): string | null;
   changeTitle(q: string): string;
   legendTitle(q: string): string;
   factorNotes(q: string, result: unknown, before?: unknown): string[];
   pressureNotes(q: string, data: unknown): string[];
   stallNotes(q: string, data: unknown): string[];
+  seesLower(normal: number[], direction: number[]): boolean;
+  quadTriangles(quads: unknown[]): number[];
   aboutZero(q: string): boolean;
   autoRange(q: string, max: number): { mode: string; min?: number; max?: number };
   QUANTITIES: Record<string, string>;
@@ -228,6 +238,51 @@ test("vanilla coloured by the pressure on either side, exact", async () => {
   assert.strictEqual(s.panelValues(g, json(path.join(CRATE, "run", "vanilla-dcp.json")), "cp_lower"), null);
 });
 
+// T3649: of the two sides the one that the camera sees.
+test("vanilla coloured by the pressure on the side seen", async () => {
+  const s = await scene();
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  const r = json(path.join(CRATE, "run", "vanilla-pressures.json"));
+  type Values = { min: number; max: number; values: number[][]; lower?: number[][] } | null;
+  const of = (q: string, result: unknown = r): Values => s.panelValues(g, result, q);
+  const [both, upper, lower] = [of("cp"), of("cp_upper"), of("cp_lower")];
+  assert.ok(both && upper && lower);
+  assert.deepStrictEqual([both.values, both.lower], [upper.values, lower.values]);
+  assert.deepStrictEqual([both.min, both.max], [Math.min(upper.min, lower.min), Math.max(upper.max, lower.max)]);
+  for (const q of ["cl", "dcp", "cp_upper"]) {
+    assert.strictEqual(of(q)?.lower, undefined, q);
+  }
+  // From above, a ray meets the upper side of the wing, its image and the tail; from below the lower one.
+  (g.surfaces as Surface[]).slice(0, 4).forEach((f) => {
+    const t = s.quadTriangles(f.panels);
+    assert.strictEqual(t.length, 18 * f.panels.length);
+    for (let k = 0; k < t.length; k += 9) {
+      const edge = (n: number) => [0, 1, 2].map((i) => t[k + 3 * n + i] - t[k + i]);
+      const [a, b] = [edge(1), edge(2)];
+      const normal = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      assert.strictEqual(s.seesLower(normal, [0, 0, -1]), false, `${f.name} ${k}`);
+      assert.strictEqual(s.seesLower(normal, [0, 0, 1]), true, `${f.name} ${k}`);
+    }
+  });
+  const label = (q: string, below?: boolean) => s.panelLabel(g, r, q, 0, 9, null, below);
+  assert.strictEqual(label("cp"), label("cp_upper"));
+  assert.strictEqual(label("cp", true), label("cp_lower"));
+  assert.strictEqual(label("cl", true), label("cl"));
+  // The change from another run, each side its own.
+  const more = structuredClone(r);
+  const { pressure } = more.cases[0].surfaces[0].strips[0];
+  pressure.lower = pressure.lower.map((x: number) => x + 0.5);
+  const change = s.panelChanges(g, more, r, "cp") as (Values & { apart: string[] }) | null;
+  assert.ok(change?.lower);
+  assert.deepStrictEqual([change.min, change.values[0][0], change.apart], [0, 0, []]);
+  assert.ok(Math.abs(change.lower[0][0] - 0.5) < 1e-15 && Math.abs(change.max - 0.5) < 1e-15);
+  // A strip without numbers on the lower side alone; and a run without pressures.
+  pressure.lower = pressure.lower.map(() => "NaN");
+  assert.deepStrictEqual(s.pressureNotes("cp", of("cp", more)), ["Grey: no pressure (volar pressures says why)"]);
+  assert.deepStrictEqual(s.pressureNotes("cp", both), []);
+  assert.strictEqual(of("cp", json(path.join(CRATE, "run", "vanilla-dcp.json"))), null);
+});
+
 // T2940: b737 case 1 at Mach 0.7 (crates/volar-lsp/tests/run/b737-critical.json,
 // checked against `volar solve --critical-mach` in crates/volar-cli/tests/lsp_run.rs),
 // on a geometry of its strips with 2 panels each.
@@ -271,7 +326,7 @@ test("b737 coloured by M - Mcr per strip, exact", async () => {
   assert.deepStrictEqual(s.autoRange("dcp", 2), { mode: "symmetric" });
   assert.deepStrictEqual(s.autoRange("cl", 2), { mode: "auto" });
   assert.deepStrictEqual(Object.keys(s.QUANTITIES).filter(s.aboutZero), [
-    ...["dcp", "cp_upper", "cp_lower", "m_mcr"],
+    ...["dcp", "cp_upper", "cp_lower", "cp", "m_mcr"],
     "stall",
   ]);
 });
@@ -670,7 +725,7 @@ test("legend titles, and the README names every 3D quantity", async () => {
     assert.ok(readme.includes(label), label);
   }
   assert.deepStrictEqual(Object.keys(s.QUANTITIES), [
-    ...["cl", "cl_norm", "c_cl", "dcp", "cp_upper", "cp_lower", "m_mcr"],
+    ...["cl", "cl_norm", "c_cl", "dcp", "cp_upper", "cp_lower", "cp", "m_mcr"],
     "stall",
   ]);
 });

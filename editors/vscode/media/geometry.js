@@ -59,6 +59,7 @@ import {
   isSelected,
   panelColours,
   panelLabel,
+  seesLower,
   drawnQuads,
   panelOfTriangle,
   aboutZero,
@@ -526,6 +527,35 @@ function paint() {
   }
 }
 
+/**
+ * T3649: with TWO_SIDES defined, a material takes the colours of the attribute
+ * `colorBack` where the camera sees the back of a triangle. (three.js draws the
+ * backs in a pass of their own, FLIP_SIDED, in which they count as fronts.)
+ */
+function twoSided(shader) {
+  const varying = "#ifdef TWO_SIDES\nvarying vec3 vColorBack;\n#endif\n";
+  shader.vertexShader =
+    `#ifdef TWO_SIDES\nattribute vec3 colorBack;\n#endif\n${varying}` +
+    shader.vertexShader.replace(
+      "#include <color_vertex>",
+      "#include <color_vertex>\n#ifdef TWO_SIDES\nvColorBack = colorBack;\n#endif",
+    );
+  shader.fragmentShader =
+    varying +
+    shader.fragmentShader.replace(
+      "#include <color_fragment>",
+      `#ifdef TWO_SIDES
+      bool frontSeen = gl_FrontFacing;
+      #ifdef FLIP_SIDED
+      frontSeen = !frontSeen;
+      #endif
+      diffuseColor.rgb *= frontSeen ? vColor.rgb : vColorBack;
+      #else
+      #include <color_fragment>
+      #endif`,
+    );
+}
+
 function draw(geometry, keepView) {
   // T1640: a mode is the drawn model's: another's stops, the same one's goes on.
   if (player.on && !(keepView && JSON.stringify(geometry) === JSON.stringify(geometryAnswer))) {
@@ -549,6 +579,7 @@ function draw(geometry, keepView) {
           polygonOffsetUnits: 1,
         }),
       );
+      mesh.material.onBeforeCompile = twoSided;
       mesh.geometry.computeVertexNormals();
       mesh.userData = { kind: "surface", source: s.source, surface: index };
       const lines = new THREE.LineSegments(geometryOf(s.grid), new THREE.LineBasicMaterial());
@@ -626,16 +657,17 @@ function colourSurfaces(report) {
           o.mesh.material.vertexColors = false;
         } else {
           const s = geometryAnswer.surfaces[i];
-          g.setAttribute(
-            "color",
-            new THREE.Float32BufferAttribute(
-              panelColours(s.panels, values.values[i], map, values.min, values.max),
-              3,
-            ),
-          );
+          const colours = (of) =>
+            new THREE.Float32BufferAttribute(panelColours(s.panels, of[i], map, values.min, values.max), 3);
+          // T3649: a triangle's front is the lower side (seesLower).
+          g.setAttribute("color", colours(values.lower ?? values.values));
+          if (values.lower !== undefined) {
+            g.setAttribute("colorBack", colours(values.values));
+          }
           o.mesh.material.vertexColors = true;
           panels += s.panels.length;
         }
+        o.mesh.material.defines = values?.lower === undefined || o.item.empty ? {} : { TWO_SIDES: "" };
         o.mesh.material.needsUpdate = true;
       });
   }
@@ -1438,8 +1470,8 @@ let endTurn = () => {};
 const tip = document.getElementById("tip");
 let hoverFrame = 0;
 
-/** The label of panel `panel` of geometry surface `surface` (null for none), shown at (x, y) or hidden. */
-function showTip(surface, panel, x, y) {
+/** The label of panel `panel` of geometry surface `surface` (null for none; T3649: seen from its `lower` side), shown at (x, y) or hidden. */
+function showTip(surface, panel, x, y, lower = false) {
   const matches = run !== null && model !== null && run.uri === model.uri;
   const label = panelLabel(
     geometryAnswer,
@@ -1448,6 +1480,7 @@ function showTip(surface, panel, x, y) {
     surface,
     panel,
     matches ? run.other : null,
+    lower,
   );
   hoverStrip(label === null ? null : stripOfPanel(geometryAnswer, surface, panel));
   placeTip(label, x, y);
@@ -1495,7 +1528,8 @@ target.addEventListener("pointermove", (e) => {
     ray.setFromCamera(ndc, camera);
     const hit = ray.intersectObjects(current.objects.filter((o) => o.mesh?.visible).map((o) => o.mesh))[0];
     const surface = hit?.object.userData.surface;
-    showTip(surface, drawnPanel(surface, hit?.faceIndex), e.clientX, e.clientY);
+    const lower = hit !== undefined && seesLower(hit.face.normal.toArray(), ray.ray.direction.toArray());
+    showTip(surface, drawnPanel(surface, hit?.faceIndex), e.clientX, e.clientY, lower);
   });
 });
 target.addEventListener("pointerleave", () => {
