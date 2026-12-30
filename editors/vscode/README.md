@@ -1036,7 +1036,9 @@ The line under each field while it has no note (T1981):
 - When Export STL is done, a message names the file, with a **Show in
   Folder** button. It also names what a CFD mesher would stumble over: the
   surfaces that were left out, the solids that overlap and the thickness of
-  the thinnest wing section. When Run Sweep is done, a message has the number of
+  the thinnest wing section. With solids that overlap, **About Overlaps** opens
+  [the page on what a mesher does with them](https://github.com/KAISHI0424/VOLAR/blob/main/docs/stl-export.md#solids-that-cross).
+  When Run Sweep is done, a message has the number of
   points solved and failed, with an **Open CSV** button. A sweep whose CSV
   exists already asks before it replaces the file. Export STL replaces an
   existing file without asking, and its message says so. When Check Sweep

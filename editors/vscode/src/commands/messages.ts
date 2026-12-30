@@ -186,19 +186,26 @@ function someOf(items: readonly string[], most: number): string {
   return items.slice(0, most).join(", ") + (more > 0 ? ` and ${more} more` : "");
 }
 
+/** T3732: the button of the message after Export STL that opens {@link OVERLAPS_PAGE}, there with solids that overlap. */
+export const OVERLAPS_HELP = "About Overlaps";
+export const OVERLAPS_PAGE = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/stl-export.md#solids-that-cross";
+
+/** The pairs of solids that overlap in the server's `volar/stlFacts` answer. */
+const overlapsOf = (facts: unknown) =>
+  ((facts ?? {}) as { overlaps?: readonly (readonly [string, string])[] }).overlaps ?? [];
+
+/** T3732: the buttons of the message after an export that went well. */
+export const stlButtons = (facts: unknown): string[] =>
+  overlapsOf(facts).length > 0 ? [SHOW_FILE, OVERLAPS_HELP] : [SHOW_FILE];
+
 /**
  * T2970: what a CFD mesher would stumble over, from the server's
  * `volar/stlFacts` answer: the surfaces and bodies left out, the solids that
  * overlap and (T2982) the thinnest wing section.
  */
 function stlFacts(facts: unknown): string {
-  const {
-    skipped = [],
-    overlaps = [],
-    thinnest,
-  } = (facts ?? {}) as {
+  const { skipped = [], thinnest } = (facts ?? {}) as {
     skipped?: readonly { name: string; reason: string }[];
-    overlaps?: readonly (readonly [string, string])[];
     thinnest?: { name: string; section: number; thickness: number } | null;
   };
   const isFlat = (s: { reason: string }) => /\bha(s|ve) no thickness\b/.test(s.reason);
@@ -208,11 +215,15 @@ function stlFacts(facts: unknown): string {
     return some === null ? s.name : `${s.name} (only the section${/^lines/.test(some[1]) ? "s" : ""} at ${some[1]})`;
   });
   const other = skipped.filter((s) => !isFlat(s)).map((s) => `${s.name} (${s.reason})`);
-  const pairs = overlaps.map(([a, b]) => `${a} with ${b}`);
+  const pairs = overlapsOf(facts).map(([a, b]) => `${a} with ${b}`);
   return [
     flat.length > 0 ? ` Left out, with no thickness: ${someOf(flat, 4)} (see the setting volar.stlFlatThickness).` : "",
     other.length > 0 ? ` Left out: ${someOf(other, 2)}.` : "",
-    pairs.length > 0 ? ` Solids that overlap: ${someOf(pairs, 3)}.` : "",
+    // T3732: what the program's own note after the pairs says.
+    pairs.length > 0
+      ? ` Solids that overlap: ${someOf(pairs, 3)}. OpenFOAM's snappyHexMesh joins them;` +
+        " for a mesher that wants one closed surface join them in CAD first."
+      : "",
     thinnest
       ? ` Thinnest wing section: ${Number(thinnest.thickness.toPrecision(3))} in the model's units` +
         ` (${thinnest.name}, section ${thinnest.section}).`

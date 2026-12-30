@@ -23,8 +23,11 @@ import {
   runAllSummary,
   OPEN_CSV,
   REPLACE,
+  OVERLAPS_HELP,
+  OVERLAPS_PAGE,
   SHOW_FILE,
   stlCommand,
+  stlButtons,
   stlDone,
   stlFile,
   stopNote,
@@ -208,7 +211,7 @@ function runAndTell(term: vscode.Terminal, command: string, done: (code: number)
   ];
 }
 
-/** T2567: the message after Export STL; its button shows the written file in the system's file manager. */
+/** T2567: the message after Export STL; a button shows the written file in the system's file manager, and (T3732) one opens the page on solids that overlap. */
 async function tellStlDone(
   client: LanguageClient,
   uri: vscode.Uri,
@@ -226,7 +229,11 @@ async function tellStlDone(
     void vscode.window.showErrorMessage(text);
     return;
   }
-  if ((await vscode.window.showInformationMessage(text, SHOW_FILE)) === SHOW_FILE) {
+  const pressed = await vscode.window.showInformationMessage(text, ...stlButtons(facts));
+  if (pressed === OVERLAPS_HELP) {
+    await vscode.env.openExternal(vscode.Uri.parse(OVERLAPS_PAGE));
+  }
+  if (pressed === SHOW_FILE) {
     // Files of a remote window are not on this computer: VS Code's own Explorer has them.
     const reveal = vscode.env.remoteName === undefined ? "revealFileInOS" : "revealInExplorer";
     await vscode.commands.executeCommand(reveal, vscode.Uri.file(out));
