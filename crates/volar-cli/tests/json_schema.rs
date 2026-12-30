@@ -2634,6 +2634,35 @@ fn solve_polars_clamped() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T3212: `volar trim --json --trim-convergence`'s object, whose every key is
+/// needed and no other allowed.
+#[test]
+fn trim_convergence() {
+    let s = schema("solve.schema.json");
+    let args = ["trim", "--json", "-q", "plane.avl", "--trim-convergence"];
+    let v = volar(&volar_testdata::runs_dir(), &args);
+    assert_eq!(check_against(&v, &s), None);
+    let at = "/cases/0/trim_convergence";
+    let four = ["mesh", "twice", "extrapolated", "error"];
+    for (place, keys) in [
+        (at.to_string(), &["moved", "CL", "CDind"][..]),
+        (format!("{at}/moved/0"), &["name"]),
+        (format!("{at}/moved/0"), &four),
+        (format!("{at}/CL"), &four),
+        (format!("{at}/CDind"), &four),
+    ] {
+        for key in keys {
+            let mut bad = v.clone();
+            let d = bad.pointer_mut(&place).unwrap().as_object_mut().unwrap();
+            d.remove(*key).unwrap();
+            assert!(check_against(&bad, &s).is_some(), "without {place}/{key}");
+        }
+        let mut bad = v.clone();
+        bad.pointer_mut(&place).unwrap()["more"] = json!(1);
+        assert!(check_against(&bad, &s).is_some(), "an extra key in {place}");
+    }
+}
+
 /// T1601: `volar solve --json --convergence` (T3205: and `volar trim`'s)
 /// gives each case `convergence`, whose every key is needed and no other allowed.
 #[test]

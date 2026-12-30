@@ -123,6 +123,35 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "estimate": {
+      "description": "A number of a trim on finer meshes",
+      "type": "object",
+      "properties": {
+        "mesh": {
+          "description": "On the file's own mesh (the case's totals)",
+          "type": "number"
+        },
+        "twice": {
+          "description": "With twice the vortices along the chord and the span",
+          "type": "number"
+        },
+        "extrapolated": {
+          "description": "Richardson's estimate for an endlessly fine mesh",
+          "type": "number"
+        },
+        "error": {
+          "description": "mesh less extrapolated",
+          "type": "number"
+        }
+      },
+      "required": [
+        "mesh",
+        "twice",
+        "extrapolated",
+        "error"
+      ],
+      "additionalProperties": false
+    },
     "decambered": {
       "type": "object",
       "properties": {
@@ -997,6 +1026,63 @@
             }
           },
           "required": [
+            "CL",
+            "CDind"
+          ],
+          "additionalProperties": false
+        },
+        "trim_convergence": {
+          "description": "Only with volar trim --trim-convergence (T3212): the case trimmed to the same targets on the mesh with twice the vortices along the chord and the span, and what an endlessly fine mesh's trim would be (Richardson, first order)",
+          "type": "object",
+          "properties": {
+            "moved": {
+              "description": "Each variable that a target moves, angles and deflections in degrees",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "description": "alpha, beta, p'b/2V, qc/2V, r'b/2V or a control's name",
+                    "type": "string"
+                  },
+                  "mesh": {
+                    "description": "Trimmed on the file's own mesh",
+                    "type": "number"
+                  },
+                  "twice": {
+                    "description": "Trimmed with twice the vortices along the chord and the span",
+                    "type": "number"
+                  },
+                  "extrapolated": {
+                    "description": "Richardson's estimate for an endlessly fine mesh",
+                    "type": "number"
+                  },
+                  "error": {
+                    "description": "mesh less extrapolated",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "name",
+                  "mesh",
+                  "twice",
+                  "extrapolated",
+                  "error"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "CL": {
+              "description": "The total CL of the two trims",
+              "$ref": "#/$defs/estimate"
+            },
+            "CDind": {
+              "description": "The total CDind of the two trims",
+              "$ref": "#/$defs/estimate"
+            }
+          },
+          "required": [
+            "moved",
             "CL",
             "CDind"
           ],

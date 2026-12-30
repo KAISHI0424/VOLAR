@@ -64,5 +64,6 @@ pub mod sweep_models;
 #[cfg(feature = "parquet")]
 pub mod sweep_parquet;
 pub mod sweep_trims;
+pub mod trim_convergence;
 pub mod trim_edit;
 pub mod wake_cores;

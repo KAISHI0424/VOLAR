@@ -56,6 +56,20 @@ impl Polars {
         self
     }
 
+    /// These polars, read for `file`, on another `mesh` of the same surfaces
+    /// (T3212): what is per strip, the sweep and Lock's wave drag, anew.
+    ///
+    /// # Errors
+    /// [`volar_aero::polar::WaveDrag::new`]'s, of the airfoils in `dir`.
+    pub fn on_mesh(&self, file: &AvlFile, mesh: &Mesh, dir: &Path) -> Result<Self, String> {
+        let mut on = self.clone();
+        on.span.sweep_cos = None;
+        if let Some(w) = &self.span.wave_drag {
+            on.span.wave_drag = Some(volar_aero::polar::WaveDrag::new(file, mesh, dir, w.kappa)?);
+        }
+        Ok(on.with_mesh(mesh))
+    }
+
     /// These polars for other meshes of the model at run case `case` of `run`
     /// (from 1), whose velocity and density give the strips' Reynolds numbers:
     /// what [`volar_aero::convergence::check_solved_with_polars`] takes

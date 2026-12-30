@@ -455,6 +455,12 @@ Each case holds:
   `twice + (twice - mesh)`, as the lattice converges about like 1/N) and
   `error` (`mesh - extrapolated`); with `--polars` (T3616) the finer mesh's
   strips take the polars too;
+- `trim_convergence` (T3212), only with `volar trim --trim-convergence`: the
+  case trimmed to the same targets with twice the vortices. `moved` has an
+  object for each variable that a target moves, its `name` (`alpha`, `beta`,
+  `p'b/2V`, `qc/2V`, `r'b/2V` or a control's; degrees) and `mesh`, `twice`,
+  `extrapolated` and `error` as in `convergence`; `CL` and `CDind` have the same
+  four of the two trims;
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999
