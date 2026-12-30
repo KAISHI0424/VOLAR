@@ -933,7 +933,12 @@ fn names_of_a_model() {
         let damper = format!("--damper={name}0");
         let input = ["--control=flap", "--step=1", "--time=0.1"];
         let out = volar(&["response", &whole, input[0], input[1], input[2], &damper]);
-        assert!(out.status.success(), "{name}: {out:?}");
+        // A rudder moves nothing in the plane of symmetry: no loop, but a name.
+        let refusal = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            out.status.success() || refusal.contains("\"rudder\" does not move "),
+            "{name}: {refusal}"
+        );
     }
     // T3639: surfaces and bodies without the blanks around them, each once,
     // and the cases of a .run file or of the one beside a model.
@@ -972,7 +977,7 @@ fn names_of_a_model() {
     }
     assert_eq!(ask(&["__names", "control"]), none);
     assert_eq!(ask(&["__names"]), none);
-    assert_eq!(ask(&["__names", "control", &plane, &plane]), none);
+    assert_eq!(ask(&["__names", "control", &plane, "", &plane]), none);
     std::fs::remove_dir_all(&dir).unwrap();
     let help = String::from_utf8(volar(&["--help"]).stdout).unwrap();
     assert!(!help.contains("__names"), "{help}");
