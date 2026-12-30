@@ -810,7 +810,8 @@ With `--damper` (T3355), `damper` holds its `control`, its `state` (a name of
 its control, in the control's units (T3359).
 `no_apparent_mass` is `true`, and there, only when no mass file was read (not
 with `--approximate`): the system leaves out the air's apparent mass, as
-AVL's does (T3138). `zero` names the run case's `"density"` or `"gravity"`
+AVL's does (T3138). `moved_by_cores` is that of `volar modes --json`, for this case
+(T3759). `zero` names the run case's `"density"` or `"gravity"`
 that is zero, only where one is (T3568).
 With `--polars FILE`,
 `polars` names the side file and `clamped` the strips whose polar lookups
@@ -907,8 +908,8 @@ root) and what it `turns`. With `--levels` (T3299), `levels` has the `category` 
 MIL-F-8785C level at each value (`one`, `two`, `three` or `worse`, as `volar modes
 --json --levels` has it; null for a filter's own). With both (T3338), `level_changes` has an object per
 place where a mode changes its level: the swept `value`, the mode's `name` and the
-levels it goes `from` and `to`. `designs`, `force_options`
-and `no_apparent_mass` are as for `volar response --json` (T3030, T3177, T3138). With `--polars FILE`, `polars` names the side file, `clamped` the strips
+levels it goes `from` and `to`. `designs`, `force_options`, `moved_by_cores`
+and `no_apparent_mass` are as for `volar response --json` (T3030, T3177, T3759, T3138). With `--polars FILE`, `polars` names the side file, `clamped` the strips
 clamped at the trimmed state, `re_range` their Reynolds number range
 (T1485) and `re_range_at` whose tables its ends read (T2660); `karman_tsien` and `wave_drag` are there
 only with those options; with `--karman-tsien`, `critical_mach_strips` and

@@ -352,12 +352,9 @@ pub fn run(
         }
     }
     // T3755: how far a wake's vortex cores move the neutral point.
-    let again = |bare: &Loaded, k: usize| match &used {
-        Some(p) => volar_cli::dynamics::polar_systems(bare, &[k], (&p.span, p.scales)),
-        None => fresh_systems_model(bare, &[k], false, false, &LagModel::X),
-    };
+    let span = used.as_ref().map(|p| (&p.span, p.scales));
     let told = !quiet || json;
-    let moved = told.then(|| moved_by_cores(&loaded, &outcomes, again));
+    let moved = told.then(|| moved_by_cores(&loaded, &outcomes, span));
     let moved = moved.flatten();
     if let (Some(m), false) = (&moved, quiet) {
         let (k, note) = (m.case, m.note());

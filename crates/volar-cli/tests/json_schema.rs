@@ -1764,6 +1764,28 @@ fn modes_option_outputs() {
 }
 
 #[test]
+fn cores_that_move_the_neutral_point() {
+    // T3759: `moved_by_cores` of the commands on one case's dynamics.
+    let dir = runs_dir();
+    for (command, name) in [
+        (&["response", "--gust=w", "--step=1"][..], "response"),
+        (&["bode", "--gust=w"], "bode"),
+        (&["locus", "--speed=20:40:3"], "locus"),
+    ] {
+        let s = schema(&format!("{name}.schema.json"));
+        let (v, said) = volar_said(&dir, &[command, &["--json", "vanilla.avl"]].concat());
+        assert!(said.contains("the vortex cores of"), "{name}: {said}");
+        assert_eq!(check_against(&v, &s), None, "{name}");
+        assert_eq!(v["moved_by_cores"]["case"], json!(1), "{name}");
+        for key in ["case", "pairs", "neutral_point", "without_cores", "shift"] {
+            let mut bad = v.clone();
+            bad["moved_by_cores"].as_object_mut().unwrap().remove(key);
+            assert!(check_against(&bad, &s).is_some(), "{name} {key}");
+        }
+    }
+}
+
+#[test]
 fn modes_outputs() {
     let s = schema("modes.schema.json");
     let dir = runs_dir();

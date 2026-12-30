@@ -205,11 +205,15 @@ fn neutral(l: &Loaded, trimmed: &volar_aero::Trimmed) -> Neutral {
 
 /// Where the vortex cores of a surface's wake reach another one and move the
 /// neutral point (T3755), for `volar modes` and `locus`: of the first case of
-/// `outcomes` with a system, which `again` solves for the model without cores.
+/// `outcomes` with a system, solved again for the model without cores and, as
+/// the outcomes are, with the section polars `span`.
 pub fn moved_by_cores(
     l: &Loaded,
     outcomes: &[(usize, Outcome)],
-    again: impl Fn(&Loaded, usize) -> Result<Vec<(usize, Outcome)>, String>,
+    span: Option<(
+        &volar_aero::polar::SpanPolars,
+        volar_aero::polar::UnitScales,
+    )>,
 ) -> Option<Shift> {
     let system = |o: &[(usize, Outcome)]| {
         o.iter().find_map(|(k, o)| match o {
@@ -226,7 +230,11 @@ pub fn moved_by_cores(
         file: crate::wake_cores::without_cores(&l.file),
         ..l.clone()
     };
-    let (_, bare) = system(&again(&bare, k).ok()?)?;
+    let again = match span {
+        Some(span) => polar_systems(&bare, &[k], span),
+        None => fresh_systems_model(&bare, &[k], false, false, &LagModel::X),
+    };
+    let (_, bare) = system(&again.ok()?)?;
     Shift::of(k, cores, listed, bare)
 }
 
