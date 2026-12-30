@@ -128,6 +128,67 @@ fn a_failure_is_named_and_stops_nothing() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// T3666: with `--cargo` it asks cargo for the programs itself, runs the
+/// documentation's tests after them, and tells which of both failed; what
+/// doesn't build ends it.
+#[test]
+fn it_builds_the_programs_itself() {
+    let dir = folder("cargo", &[("good", "echo fine"), ("bad", "exit 3")]);
+    let cargo = dir.join("bin/cargo");
+    std::fs::create_dir_all(cargo.parent().unwrap()).unwrap();
+    let path = format!(
+        "{}:{}",
+        dir.join("bin").display(),
+        std::env::var("PATH").unwrap()
+    );
+    let mut ask = |docs: i32, build: i32| {
+        write_program(
+            &cargo,
+            &format!(
+                "#!/bin/sh\necho \"$*\" >> '{0}/asked'\ncase \"$*\" in\n\
+                 *--doc) echo documentation; exit {docs};;\nesac\ncat '{0}/tests.json'; exit {build}\n",
+                dir.display()
+            ),
+        );
+        let out = Command::new("python3")
+            .arg(workspace_root().join("tools/run_tests_apart.py"))
+            .args(["--cargo", "--release", "-p", "good"])
+            .env("PATH", &path)
+            .env_remove("PYTHONUNBUFFERED")
+            .output()
+            .unwrap();
+        let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+        let asked = std::fs::read_to_string(dir.join("asked")).unwrap();
+        std::fs::remove_file(dir.join("asked")).unwrap();
+        (
+            out.status.code().unwrap(),
+            text(out.stdout),
+            text(out.stderr),
+            asked,
+        )
+    };
+    let build = "test --release -p good --no-run --message-format=json-render-diagnostics\n";
+    let bad = "bad/tests/a.rs (exit code 3)\n";
+    for (docs, want) in [
+        (0, bad.to_string()),
+        (101, format!("{bad}the documentation's tests\n")),
+    ] {
+        let (code, out, err, asked) = ask(docs, 0);
+        assert_eq!((code, err), (1, want));
+        assert!(out.contains("fine\n"), "{out}");
+        assert!(
+            out.ends_with("2 test programs, 1 failed\ndocumentation\n"),
+            "{out}"
+        );
+        assert_eq!(asked, format!("{build}test --release -p good --doc\n"));
+    }
+    assert_eq!(
+        ask(0, 101),
+        (101, String::new(), String::new(), build.to_string())
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Each of two programs waits for the other's file: one after the other,
 /// the first would never see it.
 #[test]
@@ -153,13 +214,16 @@ fn bad_input_is_refused() {
     let file = file.to_str().unwrap();
     let none = "no test program: are these the messages of `cargo test --no-run`?\n";
     assert_eq!(script(&[file]), (1, String::new(), none.into()));
-    let usage = "usage: run_tests_apart.py MESSAGES.json [PROGRAMS]\n";
+    let usage = "usage: run_tests_apart.py MESSAGES.json [PROGRAMS]\n       \
+                 run_tests_apart.py --cargo CARGO-TEST-ARGS...\n";
     for args in [
         vec![],
         vec![file, "0"],
         vec![file, "x"],
         vec![file, "-1"],
         vec![file, "2", "3"],
+        vec!["--cargo"],
+        vec!["--cargo", "-p", "one", "--", "--ignored"],
     ] {
         assert_eq!(script(&args), (1, String::new(), usage.into()), "{args:?}");
     }

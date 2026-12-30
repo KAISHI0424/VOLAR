@@ -96,8 +96,8 @@ fn folder(name: &str, changed: &[&str], commands: &str) -> PathBuf {
     let script = format!(
         "#!/bin/sh\n\
          case \"$*\" in *--target=*) part=musl;; build*) part=build;; \
-         *--no-run*) part=snapshots;; *--test=*) part=crlf;; *) part=cli;; esac\n\
-         {note}[ $part != snapshots ] || echo '{message}'\n",
+         *--test=*--no-run*) part=snapshots;; *--test=*) part=crlf;; *--doc) exit 0;; *) part=cli;; esac\n\
+         {note}case \"$*\" in *--no-run*) echo '{message}';; esac\n",
     );
     write_program(&cargo, &script);
     let python = dir.join("venv/bin/python");
@@ -312,7 +312,7 @@ fn the_other_packages_tests() {
                 true,
             ),
             (
-                "cli: test --release --no-fail-fast --package=volar-cli --package=volar-lsp",
+                "cli: test --release --package=volar-cli --package=volar-lsp --no-run --message-format=json-render-diagnostics",
                 of_cli,
             ),
             (
