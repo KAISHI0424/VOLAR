@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use volar_cli::cli::{Format, Scale};
-use volar_geom::loft::{MeshOptions, thinnest_section};
+use volar_geom::loft::{MeshOptions, coarsest_nose, thinnest_section};
 use volar_geom::overlap::{Contact, solid_contacts};
 use volar_geom::solids::{CaseSolids, SolidKind, case_solids, mass_file_metres};
 
@@ -111,12 +111,7 @@ pub fn solids(
 ) -> Result<CaseSolids, String> {
     let c = case_solids(file, dir, latin1, options.body_points).map_err(|e| e.to_string())?;
     let mut c = without_named(c, file, &options.skip);
-    let wing = MeshOptions {
-        chord_points: options.chord_points,
-        sharp_te: options.sharp_te,
-        flat_thickness: options.flat_thickness,
-        ..MeshOptions::default()
-    };
+    let wing = mesh_options(options);
     if options.chord_points.is_some() || options.sharp_te.is_some() {
         c = c
             .with_wing_options(file, dir, &wing)
@@ -126,6 +121,16 @@ pub fn solids(
         .with_flat_thickness(file, dir, latin1, &wing)
         .map_err(|e| e.to_string())?;
     Ok(c.with_touching_pairs_merged(file))
+}
+
+/// How `options` have a wing meshed.
+fn mesh_options(options: &Options) -> MeshOptions {
+    MeshOptions {
+        chord_points: options.chord_points,
+        sharp_te: options.sharp_te,
+        flat_thickness: options.flat_thickness,
+        ..MeshOptions::default()
+    }
 }
 
 /// Whether `--skip NAME` means the surface or body named `name`: the same
@@ -241,13 +246,14 @@ pub fn notes(c: &CaseSolids, stl: bool) -> String {
 /// The lines `volar stl --info` prints after the summary (task T637): per
 /// solid, by its name in the STL, its [`volar_geom::solids::SolidInfo`]:
 /// triangle count, area, enclosed volume and the x, y and z ranges of its
-/// corners, its triangles' shortest and longest edge (T2983), and for a wing its thinnest section (`thin`, one per solid, from
-/// [`thinnest`]). Numbers print in Rust's shortest form that reads back
-/// exactly.
-pub fn info_lines(c: &CaseSolids, thin: &[Option<(usize, f64)>]) -> String {
+/// corners, its triangles' shortest and longest edge (T2983), and for a wing
+/// its thinnest section and the one with the coarsest nose (`wings`, one per
+/// solid, from [`wings`]). Numbers print in Rust's shortest form that reads
+/// back exactly.
+pub fn info_lines(c: &CaseSolids, wings: &[Wing]) -> String {
     let names = c.stl_solids();
     let mut text = String::new();
-    for ((s, stl), thin) in c.solids.iter().zip(&names).zip(thin) {
+    for ((s, stl), wing) in c.solids.iter().zip(&names).zip(wings) {
         let i = s.info();
         let plural = if i.triangles == 1 { "" } else { "s" };
         text.push_str(&format!(
@@ -262,34 +268,51 @@ pub fn info_lines(c: &CaseSolids, thin: &[Option<(usize, f64)>]) -> String {
         if let Some([short, long]) = i.edges {
             text.push_str(&format!(", edges {short} to {long}"));
         }
-        if let Some((section, t)) = thin {
+        if let Some((section, t)) = wing.thinnest {
             text.push_str(&format!(", thinnest section {section}: {t}"));
+        }
+        if let Some((section, edge)) = wing.nose {
+            text.push_str(&format!(", coarsest nose section {section}: {edge}"));
         }
         text.push('\n');
     }
     text
 }
 
-/// For each solid of `c` that is a surface (or its image, or both merged),
-/// its thinnest section (task T2976, [`thinnest_section`]): the section's
-/// number (from 1) and its largest thickness, in the units of the file
-/// written (`factor` is the scale). `None` for a body, which ends in points.
-fn thinnest(
+/// What `--info` says about the sections of a solid that is a surface, each
+/// with its number (from 1) and a length in the units of the file written.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Wing {
+    /// The thinnest section and its largest thickness (T2976,
+    /// [`thinnest_section`]).
+    pub thinnest: Option<(usize, f64)>,
+    /// The section with the coarsest nose and its longest edge there (T3120,
+    /// [`coarsest_nose`]).
+    pub nose: Option<(usize, f64)>,
+}
+
+/// [`Wing`] of each solid of `c` that is a surface (or its image, or both
+/// merged); `factor` is the scale. A body has none: it ends in points.
+fn wings(
     c: &CaseSolids,
     file: &volar_io::avl::AvlFile,
     dir: &Path,
     options: &Options,
     factor: f64,
-) -> Vec<Option<(usize, f64)>> {
+) -> Vec<Wing> {
+    let mesh = mesh_options(options);
+    let scaled = |(k, length)| (k + 1, factor * length);
     c.solids
         .iter()
         .map(|s| match s.kind {
             SolidKind::Surface { index } | SolidKind::SurfaceImage { index } => {
                 let surface = &file.surfaces[index];
-                let (k, t) = thinnest_section(surface, dir, options.flat_thickness)?;
-                Some((k + 1, factor * t))
+                Wing {
+                    thinnest: thinnest_section(surface, dir, options.flat_thickness).map(scaled),
+                    nose: coarsest_nose(surface, dir, &mesh).map(scaled),
+                }
             }
-            SolidKind::Body { .. } | SolidKind::BodyImage { .. } => None,
+            SolidKind::Body { .. } | SolidKind::BodyImage { .. } => Wing::default(),
         })
         .collect()
 }
@@ -352,7 +375,7 @@ fn overlaps(c: &CaseSolids) -> Vec<[String; 2]> {
 fn json_info(
     mut about: serde_json::Value,
     c: &CaseSolids,
-    thin: &[Option<(usize, f64)>],
+    wings: &[Wing],
     file: &volar_io::avl::AvlFile,
     dir: &Path,
     options: &Options,
@@ -380,7 +403,8 @@ fn json_info(
             "volume": i.volume,
             "bounds": bounds,
             "edges": i.edges,
-            "thinnest": thin[k].map(|(n, t)| json!({ "section": n, "thickness": t })),
+            "thinnest": wings[k].thinnest.map(|(n, t)| json!({ "section": n, "thickness": t })),
+            "nose": wings[k].nose.map(|(n, e)| json!({ "section": n, "edge": e })),
         })
     };
     let names = c.stl_solids();
@@ -501,8 +525,8 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
         volar_cli::tell_line!("volar stl: can't write {out_name}: {e}");
         return ExitCode::FAILURE;
     }
-    let thin = if options.info {
-        thinnest(&c, &file, dir, options, factor)
+    let wings = if options.info {
+        wings(&c, &file, dir, options, factor)
     } else {
         Vec::new()
     };
@@ -514,13 +538,13 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
             "replaced": replaced,
             "scale": factor,
         });
-        volar_cli::say_line!("{}", json_info(about, &c, &thin, &file, dir, options));
+        volar_cli::say_line!("{}", json_info(about, &c, &wings, &file, dir, options));
         return ExitCode::SUCCESS;
     }
     volar_cli::tell!("{}", summary(&out_name, &c, replaced));
     if options.info {
         let airfoils = airfoil_lines(&file, dir, &options.skip);
-        volar_cli::tell!("{}{airfoils}{}", info_lines(&c, &thin), overlap_lines(&c));
+        volar_cli::tell!("{}{airfoils}{}", info_lines(&c, &wings), overlap_lines(&c));
     }
     ExitCode::SUCCESS
 }

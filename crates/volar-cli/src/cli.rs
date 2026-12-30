@@ -321,9 +321,10 @@ pub enum Command {
         #[arg(long, value_name = "K|m", value_parser = scale)]
         scale: Option<Scale>,
         /// Also print each solid's triangle count, area, enclosed volume,
-        /// bounding box, shortest and longest triangle edge and thinnest
-        /// section (after any scaling) and each section's airfoil on stderr,
-        /// and name the pairs of solids that overlap
+        /// bounding box, shortest and longest triangle edge, thinnest section
+        /// and longest edge at a wing's nose (after any scaling) and each
+        /// section's airfoil on stderr, and name the pairs of solids that
+        /// overlap
         #[arg(long)]
         info: bool,
         /// With --info, print it all, the notes and the warnings too, as

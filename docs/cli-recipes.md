@@ -522,9 +522,9 @@ would trip over: a surface that was left out, two solids that overlap and
 triangles that collapse in the file's single precision. It also stops when
 the span is not the one you expect, which is how a forgotten scale shows,
 and, given the size of the mesh's cells at the wing, when a wing's thinnest
-section is less than 10 of them thick or a solid has no edge shorter than 10
-of them, so that its nose reaches the mesh as flat facets. Save it as
-`check_mesh.py`:
+section is less than 10 of them thick, when a wing's nose has an edge longer than
+50 of them or when a body has no edge shorter than 10, so that its nose reaches
+the mesh as flat facets. Save it as `check_mesh.py`:
 
 ```python
 """volar stl MODEL.avl --info --json | python3 check_mesh.py SPAN [CELL]"""
@@ -552,10 +552,12 @@ if len(sys.argv) > 2:
         if t["thickness"] < 10 * cell
     ]
     for s in mesh["solids"]:
-        if s["edges"][0] > 10 * cell:
-            finer = "--chord-points" if s["thinnest"] else "--body-points"
+        if s["nose"] and s["nose"]["edge"] > 50 * cell:
+            size = f"{s['nose']['edge'] / cell:.0f} cells long"
+            wrong.append(f"{s['name']}: an edge at its nose is {size}, give --chord-points more")
+        if not s["nose"] and s["edges"][0] > 10 * cell:
             size = f"{s['edges'][0] / cell:.1f} cells long"
-            wrong.append(f"{s['name']}: its shortest edge is {size}, give {finer} more")
+            wrong.append(f"{s['name']}: its shortest edge is {size}, give --body-points more")
 if wrong:
     sys.exit("\n".join(wrong))
 print(f"{mesh['output']}: {len(mesh['solids'])} solids, span {span:.4g}")
@@ -617,12 +619,24 @@ volar stl supra.avl --scale m --flat-thickness 0.09 --body-points 12 --info --js
 Fuse_pod: its shortest edge is 15.2 cells long, give --body-points more
 ```
 
-A wing with a blunt trailing edge always passes this last check, since its
-shortest edge is there and not at its nose: look at its airfoil file, or close
-the edge with `--sharp-te`.
+The wings have the points of their airfoils unless `--chord-points` says
+otherwise. Five of them are too few for any mesh:
 
-Ten cells are a rule of thumb for this check, not a promise of an accurate
-drag: change the number to what your mesh needs.
+```sh
+volar stl supra.avl --scale m --flat-thickness 0.09 --chord-points 5 --skip Stab --skip Fin --info --json | python3 check_mesh.py 3.4 0.0002
+```
+
+```text
+Inner_Wing: an edge at its nose is 192 cells long, give --chord-points more
+Outer_Wing: an edge at its nose is 172 cells long, give --chord-points more
+Outer_Wing_YDUP: an edge at its nose is 172 cells long, give --chord-points more
+```
+
+More points than the airfoil's file has don't make its nose rounder: they lie on
+the straight pieces between the file's points.
+
+10 and 50 cells are rules of thumb for this check, not a promise of an accurate
+drag: change the numbers to what your mesh needs.
 
 ## Where the time goes
 

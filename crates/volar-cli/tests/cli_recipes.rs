@@ -1806,7 +1806,7 @@ fn mesh_check_recipe() {
         Some((out.status.code(), text(&out.stdout), text(&out.stderr)))
     };
     let mut answers = Vec::new();
-    for k in 0..5 {
+    for k in 0..6 {
         let line = block(k, "```sh\n").trim_end();
         let (volar, script) = line.split_once(" | ").unwrap();
         let out = run(&dir, volar);
@@ -1851,19 +1851,32 @@ fn mesh_check_recipe() {
             at(2.45),
             stops("Inner_Wing: section 2 is only 9.8 cells thick\n")
         );
-        // T3109: a wing's edge has the other option, 10 cells still pass.
-        let edge = |e: f64| {
+        // T3109: a body's edge, 10 cells still pass, and T3120: a wing's nose,
+        // 50 still pass; the edge across its trailing edge doesn't count.
+        let edge = |solid: usize, key: &str, e: f64| {
             let mut v: serde_json::Value = serde_json::from_slice(&answers[0]).unwrap();
             for s in v["solids"].as_array_mut().unwrap() {
-                s["thinnest"]["thickness"] = 9.0.into();
+                if !s["thinnest"].is_null() {
+                    s["thinnest"]["thickness"] = 99.0.into();
+                }
             }
-            v["solids"][0]["edges"][0] = e.into();
+            let of = &mut v["solids"][solid];
+            match key {
+                "nose" => of[key]["edge"] = e.into(),
+                _ => of[key][0] = e.into(),
+            }
             check(v.to_string().as_bytes(), "3.4 0.25")
         };
-        assert_eq!(edge(2.5), passes());
+        assert_eq!(edge(5, "edges", 2.5), passes());
         assert_eq!(
-            edge(2.55),
-            stops("Inner_Wing: its shortest edge is 10.2 cells long, give --chord-points more\n")
+            edge(5, "edges", 2.55),
+            stops("Fuse_pod: its shortest edge is 10.2 cells long, give --body-points more\n")
+        );
+        assert_eq!(edge(0, "edges", 99.0), passes());
+        assert_eq!(edge(0, "nose", 12.5), passes());
+        assert_eq!(
+            edge(0, "nose", 12.75),
+            stops("Inner_Wing: an edge at its nose is 51 cells long, give --chord-points more\n")
         );
     }
     std::fs::remove_dir_all(&dir).unwrap();

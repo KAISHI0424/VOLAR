@@ -140,7 +140,7 @@ Usage: `volar stl [OPTIONS] <FILE>`
 | `--skip` | `<NAME>` |  | Leave out the surface or body NAME (as the .avl file names it, in any case) and its YDUPLICATE image; may be given again |
 | `--body-points` | `<N>` | `24` | Points around each body ring |
 | `--scale` | `<K\|m>` |  | Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE's .mass file (FILE with the extension .mass; units m, cm, mm, ft, in) |
-| `--info` |  |  | Also print each solid's triangle count, area, enclosed volume, bounding box, shortest and longest triangle edge and thinnest section (after any scaling) and each section's airfoil on stderr, and name the pairs of solids that overlap |
+| `--info` |  |  | Also print each solid's triangle count, area, enclosed volume, bounding box, shortest and longest triangle edge, thinnest section and longest edge at a wing's nose (after any scaling) and each section's airfoil on stderr, and name the pairs of solids that overlap |
 | `--json` |  |  | With --info, print it all, the notes and the warnings too, as one JSON object on standard output instead |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 

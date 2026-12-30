@@ -711,10 +711,27 @@ fn wing_mesh_options(
     dir: &std::path::Path,
     options: &MeshOptions,
 ) -> Result<IndexedMesh, WingMeshError> {
+    let mut rings: Vec<Ring> = section_rings(surface, dir, options)?
+        .into_iter()
+        .map(|(ring, _)| ring)
+        .collect();
+    if let Some(k) = options.max_aspect {
+        rings = refine_rings(&rings, k);
+    }
+    loft_rings(&rings).map_err(WingMeshError::Loft)
+}
+
+/// The sections of `surface` as [`wing_mesh_opts`] lofts them, before it adds
+/// rings between them: each one's ring with its stations along the chord.
+fn section_rings(
+    surface: &volar_io::avl::Surface,
+    dir: &std::path::Path,
+    options: &MeshOptions,
+) -> Result<Vec<(Ring, Vec<f64>)>, WingMeshError> {
     let &MeshOptions {
         chord_points,
         sharp_te,
-        max_aspect,
+        max_aspect: _,
         flat_thickness,
     } = options;
     let intervals = crate::placement::surface_intervals(surface);
@@ -769,11 +786,11 @@ fn wing_mesh_options(
             return Err(WingMeshError::Loft(LoftError::TooFewRings(1)));
         };
         if let Some(n) = &steep {
-            rings.push(section_ring_across(&shape, &at, n[k]));
+            rings.push((section_ring_across(&shape, &at, n[k]), shape.x));
             continue;
         }
         if !was_flat {
-            rings.push(section_ring(&shape, &at));
+            rings.push((section_ring(&shape, &at), shape.x));
             continue;
         }
         let Some(&Some(mut n)) = normals.get(k) else {
@@ -790,12 +807,44 @@ fn wing_mesh_options(
                 n = on_plane;
             }
         }
-        rings.push(thickened_ring(&shape, &at, n));
+        rings.push((thickened_ring(&shape, &at, n), shape.x));
     }
-    if let Some(k) = max_aspect {
-        rings = refine_rings(&rings, k);
+    Ok(rings)
+}
+
+/// How much of the chord from the leading edge counts as the nose in
+/// [`coarsest_nose`].
+pub const NOSE: f64 = 0.01;
+
+/// The section of `surface` whose nose the mesh of [`wing_mesh_opts`] draws
+/// with the longest edge (T3120), as its number (from 0) and that edge's
+/// length in the file's units: of the edges along the section, above and
+/// below, those that begin within the first [`NOSE`] of the chord. So a
+/// section of a few points counts with its whole first facet. A wing's shortest
+/// edge does not show it: that is the one across a blunt trailing edge. The
+/// first of equally coarse sections; `None` where the surface has no mesh.
+pub fn coarsest_nose(
+    surface: &volar_io::avl::Surface,
+    dir: &std::path::Path,
+    options: &MeshOptions,
+) -> Option<(usize, f64)> {
+    options.check().ok()?;
+    let rings = section_rings(surface, dir, options).ok()?;
+    let mut coarsest: Option<(usize, f64)> = None;
+    for (k, (ring, x)) in rings.iter().enumerate() {
+        let (first, last) = (*x.first()?, *x.last()?);
+        let nose = first + NOSE * (last - first);
+        let edges = x.partition_point(|x| *x < nose).min(x.len() - 1);
+        for side in [&ring.upper, &ring.lower] {
+            for ends in side.windows(2).take(edges) {
+                let length = (ends[1] - ends[0]).length();
+                if coarsest.is_none_or(|(_, longest)| length > longest) {
+                    coarsest = Some((k, length));
+                }
+            }
+        }
     }
-    loft_rings(&rings).map_err(WingMeshError::Loft)
+    coarsest
 }
 
 /// The section of `surface` with the least largest thickness, as its number

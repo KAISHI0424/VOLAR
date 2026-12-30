@@ -106,7 +106,7 @@ per solid.
 | `--skip NAME` | write everything | Leave out the surface or body NAME, as the `.avl` file names it (in any case), and its image; give it once per name. A name the file does not have is an error that lists its names |
 | `--body-points N` | 24 | Points around each body ring; N is at least 3 |
 | `--scale K` or `--scale m` | no scaling | Multiply every coordinate by K, or convert to metres with the `Lunit` of the `.mass` file beside the `.avl` file (same name, extension `.mass`; units `m`, `cm`, `mm`, `ft`, `in`, as written) |
-| `--info` | off | After writing, print one line per solid: its triangle count, area, enclosed volume and the x, y and z ranges of its corners, the shortest and longest edge of its triangles, after any scaling, and for a surface its thinnest section with that section's largest thickness, which the cells of a CFD mesh must be well below. Then one line per section of the surfaces that were not left out by name gives its airfoil with its thickness and camber, in the words of `volar check`'s airfoil listing, so a section that is flat by mistake shows. Last, a note names each pair of solids that overlap, since a CFD mesher wants them apart or merged |
+| `--info` | off | After writing, print one line per solid: its triangle count, area, enclosed volume and the x, y and z ranges of its corners, the shortest and longest edge of its triangles, after any scaling, and for a surface its thinnest section with that section's largest thickness, which the cells of a CFD mesh must be well below, and the section with the longest edge at its nose. Then one line per section of the surfaces that were not left out by name gives its airfoil with its thickness and camber, in the words of `volar check`'s airfoil listing, so a section that is flat by mistake shows. Last, a note names each pair of solids that overlap, since a CFD mesher wants them apart or merged |
 | `--json` | off | Together with the row above: print all of it, the notes and the warnings too, as one JSON object on standard output instead ([its keys](cli-json.md#volar-stl---json---info-fileavl-t2698)), for a script that checks a mesh before a CFD run |
 | `-q`, `--quiet` | off | Leave out the `.avl` file's warnings on stderr; errors, skipped surfaces and the summary are still printed |
 
@@ -114,6 +114,13 @@ The shortest edge that `--info` prints (T2983) is the finest detail the file
 holds: mesh cells far below it only follow flat facets, and more
 `--chord-points` or `--body-points` make it finer. The longest edges run along
 the span, where a wing is straight between two sections.
+
+A wing's shortest edge is mostly the one across its blunt trailing edge, and
+says nothing about its nose, where the section bends most. So `--info` gives the
+nose's own edge too (T3120): the longest edge along a section that begins within
+the first percent of the chord, and the section that has it. With few
+`--chord-points` it is long. More of them than the airfoil has points make it
+short but the nose no rounder: they lie on the airfoil's own straight pieces.
 
 A bad count, fraction or factor is a usage error (exit code 2). A file
 that can't be read or that AVL refuses, a `.mass` file that can't give the
