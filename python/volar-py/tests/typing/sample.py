@@ -43,6 +43,9 @@ def main(folder: pathlib.Path) -> None:
     print(deep["CL"].max(), prepared.stall(0.5, polars="deep.polars", extend_polars=True)["CLmax"])
     glide = prepared.stall([-0.1, 0.0, 0.1], polars="stall.polars", induced_drag=True, refine=True)["best_glide"]
     print(glide["refined"]["CL/CD"] if glide is not None and "refined" in glide else None)
+    lifted = volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", at_cl=0.8)["at_CL"]
+    lifted_too = prepared.stall([0.0, 0.1], polars="stall.polars", at_cl=0.8)["at_CL"]
+    print(lifted["alpha"] is not None and lifted["Cm"] + lifted_too["CDvis"], lifted_too["message"])
     fine = volar.stall_polar("test.avl", [0.0, 10.0, 20.0], polars="stall.polars", refine=True)["refined"]
     print(fine["CL"] if fine is not None else None, prepared.stall([0.1, 0.3], polars="stall.polars", refine=True)["refined"])
     print(volar.solve("supra.avl", designs={"twist": 1.5})["totals"], volar.grid("supra.avl", {"alpha": [0.0]}, designs={}))

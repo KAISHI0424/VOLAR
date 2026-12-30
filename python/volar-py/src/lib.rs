@@ -985,7 +985,14 @@ impl Prepared {
     /// these deflections of one control (degrees, in place of the one in
     /// `delcon`), side by side, and returns a list with the dict of each.
     /// Its warnings and errors name the deflection.
-    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false, deflections = None))]
+    /// `at_cl=0.8` also looks for the angle that carries this lift, between
+    /// the angles of `alpha` and from the one nearest to 0 on, so before the
+    /// stall, as `volar stall --at-cl` does. `at_CL` is then a dict with that
+    /// `CL`, `alpha`, `CDvis`, `Cm` and how many strips are `stalled` there,
+    /// with `induced_drag` `CDind`, with `cm_zero` the control's deflection,
+    /// `trim`, and `message`, None; where no angle carries it `alpha` is None
+    /// and `message` says why.
+    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false, deflections = None, at_cl = None))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
         &self,
@@ -1004,9 +1011,11 @@ impl Prepared {
         extend_polars: bool,
         refine: bool,
         deflections: Option<std::collections::HashMap<String, Alphas>>,
+        at_cl: Option<f64>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let mut args = SideArgs::new(Some(polars.clone()), karman_tsien, (kappa, None), None)?;
         args.extended = extend_polars;
+        all_finite(at_cl.iter().map(|cl| ("at_cl", *cl)))?;
         if self.prepared.force_options() != ForceOptions::default() {
             return Err(PyValueError::new_err(
                 "stall takes a setup without force options (trailing_legs, profile_drag, \
@@ -1035,7 +1044,7 @@ impl Prepared {
             stops,
             also_held: true,
             refine,
-            at_cl: None,
+            at_cl,
         };
         let states = match &deflections {
             None => vec![(String::new(), point)],
@@ -1589,6 +1598,7 @@ fn stall_items<'py>(
     if refine {
         refined_items(py, &d, table, |a| a)?;
     }
+    at_cl_item(py, &d, table, |a| a)?;
     // T3714: from which angles the rolls turn round, and going down.
     if table.roll.is_some() {
         let found = table.roll_reversals();
@@ -1901,6 +1911,41 @@ fn refined_items(
     let peak = |r| peak_dict(py, &r, &angle);
     d.set_item("refined", table.refined.map(peak).transpose()?)?;
     d.set_item("refined_least", table.refined_least.map(peak).transpose()?)
+}
+
+/// With `at_cl=` in `d` the state that carries that lift (T3750), as `volar
+/// stall --at-cl --json` has it. `angle` turns radians to the caller's unit.
+fn at_cl_item(
+    py: Python<'_>,
+    d: &Bound<'_, PyDict>,
+    table: &volar_cli::stall_table::StallTable,
+    angle: impl Fn(f64) -> f64,
+) -> PyResult<()> {
+    let Some(at) = &table.at_cl else {
+        return Ok(());
+    };
+    let of = PyDict::new(py);
+    of.set_item("CL", at.cl)?;
+    match &at.found {
+        Ok(at) => {
+            of.set_item("alpha", angle(at.alpha))?;
+            of.set_item("CDvis", at.cdvis)?;
+            of.set_item("Cm", at.cm)?;
+            of.set_item("stalled", at.stalled)?;
+            of.set_item("message", py.None())?;
+            if let Some(cd) = at.cdind {
+                of.set_item("CDind", cd)?;
+            }
+            if let Some(trim) = at.trim {
+                of.set_item("trim", trim)?;
+            }
+        }
+        Err(why) => {
+            of.set_item("alpha", py.None())?;
+            of.set_item("message", why)?;
+        }
+    }
+    d.set_item("at_CL", of)
 }
 
 /// `r` as `volar stall --json` has it.
@@ -3703,7 +3748,10 @@ fn strip_polars<'py>(
 /// wing stalls upside down also `CLmin`, `alpha_CLmin`, `refined_least` and
 /// `alpha_refined_least`); with the stops also
 /// the largest lift between them, as `refined` in `stops` and the columns
-/// `refined_stops` and `alpha_refined_stops`. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
+/// `refined_stops` and `alpha_refined_stops`. `at_cl=0.8` is `volar stall
+/// --at-cl 0.8`: the angle that carries this lift, with the drag and the
+/// moment there, as the dict `at_CL` of `Prepared.stall`, in degrees; not in
+/// the tables below. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
 /// NAME=A,B,...` prints it: the deflections under the control's name,
 /// `CLmax` and its angle `alpha_CLmax`, where some row's lift climbs again past
 /// its peak at the stall that `first_peak` and `alpha_first_peak`, the angle `alpha_stall` where stall
@@ -3717,7 +3765,7 @@ fn strip_polars<'py>(
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, cg = None, extend_polars = false, refine = false))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, cg = None, extend_polars = false, refine = false, at_cl = None))]
 fn stall_polar<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -3738,6 +3786,7 @@ fn stall_polar<'py>(
     cg: Option<Places>,
     extend_polars: bool,
     refine: bool,
+    at_cl: Option<f64>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::strip_polars::{no_side_file, session, stall_state};
@@ -3748,7 +3797,7 @@ fn stall_polar<'py>(
         .collect::<PyResult<Vec<_>>>()?;
     let designs: Vec<(String, f64)> = designs.unwrap_or_default().into_iter().collect();
     let cg = cg.map(Places::list).transpose()?.unwrap_or_default();
-    let numbers = [("mach", mach), ("beta", beta)];
+    let numbers = [("mach", mach), ("beta", beta), ("at_cl", at_cl)];
     all_finite(numbers.iter().filter_map(|(n, v)| Some((*n, (*v)?))))?;
     // T3052: the control with several deflections.
     let mut several = controls.iter().filter(|(_, list)| list.len() > 1);
@@ -3762,6 +3811,7 @@ fn stall_polar<'py>(
         (damping, "damping"),
         (autorotation != Rolls::None, "autorotation"),
         (induced_drag, "induced_drag"),
+        (at_cl.is_some(), "at_cl"),
     ];
     let one_only = one_only
         .into_iter()
@@ -3930,7 +3980,7 @@ fn stall_polar<'py>(
         stops,
         also_held: true,
         refine,
-        at_cl: None,
+        at_cl,
     };
     let state = [(String::new(), point)];
     let tables = stall_tables(
@@ -3979,6 +4029,7 @@ fn stall_polar<'py>(
     if refine {
         refined_items(py, &d, &table, f64::to_degrees)?;
     }
+    at_cl_item(py, &d, &table, f64::to_degrees)?;
     Ok(d)
 }
 
