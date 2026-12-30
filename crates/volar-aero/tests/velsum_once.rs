@@ -188,7 +188,7 @@ fn the_grids_are_the_kept_setups() {
             points.remove(k);
         }
         let (results, setups) = solve_grid(&case.avl, &mesh, &points, &deldes, false);
-        assert_eq!((results.len(), setups), (6, 4), "{name}");
+        assert_eq!((results.len(), setups), (6, 3), "{name}");
         for (p, got) in points.iter().zip(results) {
             let kept = Prepared::new(&case.avl, &mesh, p.mach, p.xyz_ref, p.xyz_ref)
                 .unwrap()

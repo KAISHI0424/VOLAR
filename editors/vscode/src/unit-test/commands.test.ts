@@ -321,6 +321,23 @@ test("terminal command lines and messages, exact", () => {
     done({ skipped: [flat("Fin")], overlaps: [["STAB", "FIN"]] }),
     " Left out, with no thickness: Fin (see the setting volar.stlFlatThickness). Solids that overlap: STAB with FIN.",
   );
+  // T3333: a surface of which only some sections are flat, in the program's words.
+  const some = (name: string, which: string) => ({
+    kind: "surface",
+    name,
+    reason: `${which}, unlike the surface's other section (is an AFILE or NACA line missing?)`,
+  });
+  assert.strictEqual(
+    done({
+      skipped: [
+        flat("Fin"),
+        some("Wing", "section at line 17 has no thickness"),
+        some("Tail", "sections at lines 9, 11 and 15 have no thickness"),
+      ],
+    }),
+    " Left out, with no thickness: Fin, Wing (only the section at line 17), Tail (only the sections at lines 9, 11 and 15)" +
+      " (see the setting volar.stlFlatThickness).",
+  );
   // T2982: the thinnest wing section; a model of bodies only has none.
   const thin = (thickness: number) => done({ thinnest: { name: "Outer_Wing", section: 5, thickness } });
   assert.strictEqual(thin(0.1505), " Thinnest wing section: 0.15 in the model's units (Outer_Wing, section 5).");

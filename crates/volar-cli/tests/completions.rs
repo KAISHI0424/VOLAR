@@ -1,8 +1,8 @@
 //! T915: `volar completions <shell>` prints the completion script of the
 //! CLI for bash, elvish, fish, powershell and zsh.
 //!
-//! - Each script equals what clap_complete generates from the program's
-//!   own command tree, byte for byte, and names every subcommand and every
+//! - Each script, but for the lines VOLAR adds, equals what clap_complete
+//!   generates from the program's own command tree, byte for byte, and names every subcommand and every
 //!   long option of each (read from that tree).
 //! - An unknown shell is a clap error naming the possible values, exit 2.
 
@@ -19,7 +19,7 @@ fn volar(args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
-/// PowerShell's script without the block of T2623.
+/// PowerShell's script without the blocks of T2623 and T3629.
 fn without_values(script: &str) -> String {
     let start = script.find("    $words = @(").unwrap();
     let end = script.find("    $completions = @(").unwrap();
@@ -29,8 +29,7 @@ fn without_values(script: &str) -> String {
 /// T2623: what PowerShell itself offers after `line`, with the script loaded.
 /// `None` where there is no PowerShell; GitHub's Linux and Windows have it.
 fn power_shell_offers(line: &str) -> Option<Vec<String>> {
-    let dir = std::env::temp_dir().join(format!("volar-pwsh-{}", volar_testdata::test_id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = models();
     let file = dir.join("complete.ps1");
     let script = String::from_utf8(volar(&["completions", "powershell"]).stdout).unwrap();
     let ask = format!(
@@ -43,6 +42,8 @@ fn power_shell_offers(line: &str) -> Option<Vec<String>> {
     let out = std::process::Command::new("pwsh")
         .args(["-NoProfile", "-NonInteractive", "-File"])
         .arg(&file)
+        .current_dir(&dir)
+        .env("PATH", path_with_volar())
         .output();
     std::fs::remove_dir_all(&dir).unwrap();
     let out = out.ok()?;
@@ -82,12 +83,39 @@ fn power_shell_offers_values() {
     }
     // The script puts what it offers in order.
     assert_eq!(offers("volar st"), ["stall", "stl"]);
+    // T3629: the model's own controls and design variables.
+    for (line, want) in [
+        ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
+        ("trim plane.avl --cm-zero ele", "elevator"),
+        (
+            "trim supra.avl --control ",
+            "flap= aileron= elevator= rudder=",
+        ),
+        (
+            "trim testdes.avl --design ",
+            "Des1= Des2= Des3= Des4= Des5=",
+        ),
+        ("trim \"my plane.avl\" --yaw-zero a", "aileron"),
+        ("trim nofile.avl --cm-zero ", ""),
+        ("trim notes.avl --cm-zero ", ""),
+        ("trim plane.avl --cm-z", "--cm-zero"),
+        ("trim plane.avl --alph", "--alpha"),
+        ("stl plane.avl -o a.stl --form", "--format"),
+        ("trim --cm-z", "--cm-zero"),
+    ] {
+        assert_eq!(offers(&format!("volar {line}")).join(" "), want, "{line}");
+    }
 }
 
 /// T3418: Elvish's script without the lines after clap_complete's own.
 fn without_elvish_values(script: &str) -> &str {
-    &script[..script.find("\nvar volar-options~ = ").unwrap()]
+    &script[..script.find("\nuse str\nvar volar-options~ = ").unwrap()]
 }
+
+/// What an Elvish outside of a terminal lacks of the module that the script
+/// uses.
+const ELVISH_EDIT: &str = "var edit: = (ns [\n  &completion:=(ns [&arg-completer=[&]])\n  \
+     &complex-candidate~={|text &display=''| put $text}\n  &wcswidth~={|t| count $t}\n])\n";
 
 /// T3418: the values Elvish's script lists are the program's own, each
 /// option's by its subcommand, and PowerShell's script lists the same.
@@ -121,13 +149,8 @@ fn elvish_lists_the_values() {
         let names = format!("[possible values: {}]", values.join(", "));
         assert!(err.contains(&names), "{option}: {err}");
     }
-    assert_eq!(
-        powershell.matches("; break }").count(),
-        listed.len() + {
-            // clap_complete's own cases end so too.
-            without_values(&powershell).matches("; break }").count()
-        }
-    );
+    let lists = part(&powershell, "    $values = @(switch", "\n    })\n");
+    assert_eq!(lists.matches("; break }").count(), listed.len());
     // Letters, digits and hyphens need no quotes in Elvish.
     assert!(
         (listed.iter().flat_map(|(_, v)| v))
@@ -140,30 +163,63 @@ fn elvish_lists_the_values() {
 /// at a terminal, so the parts that the script uses stand in for it.
 #[test]
 fn elvish_offers_values() {
-    let dir = std::env::temp_dir().join(format!("volar-elvish-{}", volar_testdata::test_id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = models();
     let file = dir.join("complete.elv");
     let script = String::from_utf8(volar(&["completions", "elvish"]).stdout).unwrap();
     let ask = format!(
-        "var edit: = (ns [\n  &completion:=(ns [&arg-completer=[&]])\n  \
-         &complex-candidate~={{|text &display=''| put $text}}\n  &wcswidth~={{|t| count $t}}\n])\n\
-         {script}\nfn offers {{|@w| echo ($edit:completion:arg-completer[volar] volar $@w) }}\n\
+        "{ELVISH_EDIT}{script}\nfn offers {{|@w| echo ($edit:completion:arg-completer[volar] volar $@w) }}\n\
          offers stl --format ''\noffers stl plane.avl --format o\noffers modes --order ''\n\
-         offers stl --output ''\noffers solve --format ''\noffers st\n"
+         offers stl --output ''\noffers solve --format ''\noffers st\n\
+         offers trim plane.avl --cm-zero ''\noffers trim 'my plane.avl' --yaw-zero a\n\
+         offers trim supra.avl --control ''\noffers trim testdes.avl --design ''\n\
+         offers trim nofile.avl --cm-zero ''\noffers trim notes.avl --cm-zero ''\n\
+         offers trim --cm-zero ''\noffers trim plane.avl --cm-z\noffers stl plane.avl -o a.stl --f\n"
     );
     std::fs::write(&file, ask).unwrap();
     let out = std::process::Command::new("elvish")
         .arg("-norc")
         .arg(&file)
+        .current_dir(&dir)
+        .env("PATH", path_with_volar())
         .output();
     std::fs::remove_dir_all(&dir).unwrap();
     let Ok(out) = out else { return };
     assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
     let text = String::from_utf8(out.stdout).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    let [stl, begun, order, output, solve, first] = lines[..] else {
+    let [
+        stl,
+        begun,
+        order,
+        output,
+        solve,
+        first,
+        ref names @ ..,
+        no_model,
+        after_file,
+        after_two,
+    ] = lines[..]
+    else {
         panic!("{text}")
     };
+    // T3634: the model's own controls and design variables, nothing for a
+    // missing file or one that is no model, and the options without one.
+    assert_eq!(
+        names,
+        [
+            "aileron elevator rudder",
+            "aileron elevator rudder",
+            "flap= aileron= elevator= rudder=",
+            "Des1= Des2= Des3= Des4= Des5=",
+            "",
+            ""
+        ]
+    );
+    assert!(no_model.contains(" --help "), "{no_model}");
+    // The subcommand's options also behind a file, as in front of it.
+    assert_eq!(after_file, no_model);
+    assert!(after_file.contains(" --cm-zero "), "{after_file}");
+    assert!(after_two.contains(" --format ") && !after_two.contains(" --cm-zero "));
     // Elvish itself keeps those that start with the word typed.
     assert_eq!(
         [stl, begun, order],
@@ -179,6 +235,430 @@ fn elvish_offers_values() {
         first.contains(" stl ") && first.contains(" solve "),
         "{first}"
     );
+}
+
+/// T3432: bash's or fish's script without the lines after clap_complete's own.
+fn without_names(script: &str) -> &str {
+    let at = script
+        .find("\n_volar_names() {")
+        .or_else(|| script.find("\nfunction __fish_volar_names"));
+    &script[..at.unwrap()]
+}
+
+/// T3629: zsh's script as clap_complete writes it: files where the model's names
+/// are offered, and no function for them.
+fn without_zsh_names(script: &str) -> String {
+    let start = script.find("\n(( $+functions[_volar_names] ))").unwrap();
+    let end = script.find("\nif [ \"$funcstack[1]\"").unwrap();
+    let mut out = format!("{}{}", &script[..start], &script[end..]);
+    for kind in ["control=", "control", "design="] {
+        out = out.replace(&format!(":_volar_names {kind}' \\\n"), ":_default' \\\n");
+    }
+    assert!(!out.contains("_volar_names"));
+    out
+}
+
+/// A folder with the samples whose names the shells are asked for, one of them
+/// under a name with a space.
+fn models() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("volar-names-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    for name in ["plane.avl", "supra.avl", "testdes.avl"] {
+        std::fs::copy(runs.join(name), dir.join(name)).unwrap();
+    }
+    std::fs::copy(runs.join("plane.avl"), dir.join("my plane.avl")).unwrap();
+    std::fs::write(dir.join("notes.avl"), "not a model\n").unwrap();
+    dir
+}
+
+/// The `PATH` of the shells that the tests start, with the program on it.
+fn path_with_volar() -> std::ffi::OsString {
+    let bin = std::path::PathBuf::from(Command::cargo_bin("volar").unwrap().get_program());
+    let mut path = vec![bin.parent().unwrap().to_path_buf()];
+    path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    std::env::join_paths(path).unwrap()
+}
+
+/// What `shell` prints for its completion script followed by `ask`, run in
+/// [`models`]' folder with the program on its path. `None` where that shell
+/// isn't installed.
+#[cfg(unix)]
+fn shell_answers(shell: &str, args: &[&str], ask: &str) -> Option<Vec<String>> {
+    let dir = models();
+    let script = String::from_utf8(volar(&["completions", shell]).stdout).unwrap();
+    std::fs::write(dir.join("ask"), format!("{script}\n{ask}")).unwrap();
+    let out = std::process::Command::new(shell)
+        .args(args)
+        .arg("ask")
+        .current_dir(&dir)
+        .env("PATH", path_with_volar())
+        .output();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let out = out.ok()?;
+    assert!(out.status.success(), "{out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    Some(text.lines().map(str::to_string).collect())
+}
+
+/// T3432: bash offers a model's own controls and design variables, and what it
+/// offered before everywhere else. Its words are split as bash splits them, a
+/// `=` on its own.
+#[cfg(unix)]
+#[test]
+fn bash_offers_a_models_names() {
+    let cases: [(&str, &str); 17] = [
+        ("trim plane.avl --cm-zero ''", "aileron elevator rudder"),
+        ("trim plane.avl --cm-zero ele", "elevator"),
+        ("trim plane.avl --cm-zero = ''", "aileron elevator rudder"),
+        ("trim plane.avl --cm-zero = r", "rudder"),
+        ("trim plane.avl --cm-zero x", ""),
+        ("bode plane.avl --control ''", "aileron elevator rudder"),
+        ("stall plane.avl --cm-zero e", "elevator"),
+        (
+            "trim supra.avl --control ''",
+            "flap= aileron= elevator= rudder=",
+        ),
+        ("trim supra.avl --roll-zero a", "aileron"),
+        (
+            "trim testdes.avl --design ''",
+            "Des1= Des2= Des3= Des4= Des5=",
+        ),
+        ("trim '\"my plane.avl\"' --cm-zero a", "aileron"),
+        (
+            "trim 'my\\ plane.avl' --yaw-zero ''",
+            "aileron elevator rudder",
+        ),
+        // Nothing for a value, a missing file, or one that is no model.
+        ("trim plane.avl --control flap = 3", ""),
+        ("trim nofile.avl --cm-zero ''", ""),
+        ("trim notes.avl --cm-zero ''", ""),
+        // clap_complete's own answers.
+        ("trim plane.avl --cm", "--cm-zero"),
+        ("stl plane.avl --format o", "obj"),
+    ];
+    let mut ask = String::from(
+        "offers() {\n  COMP_WORDS=(volar \"$@\"); COMP_CWORD=$#; COMPREPLY=()\n  \
+         _volar_names volar \"${COMP_WORDS[COMP_CWORD]}\" \"${COMP_WORDS[COMP_CWORD-1]}\"\n  \
+         echo \"${COMPREPLY[*]}\"\n}\n",
+    );
+    for (line, _) in cases {
+        ask.push_str(&format!("offers {line}\n"));
+    }
+    ask.push_str("complete -p volar\n");
+    let got = shell_answers("bash", &["--norc", "--noprofile"], &ask).expect("bash");
+    assert_eq!(got.len(), cases.len() + 1, "{got:?}");
+    for ((line, want), got) in cases.iter().zip(&got) {
+        assert_eq!(got, want, "{line}");
+    }
+    assert!(got[cases.len()].contains("-F _volar_names "), "{got:?}");
+}
+
+/// T3432: fish, where it is installed, offers the same (it sorts them).
+#[cfg(unix)]
+#[test]
+fn fish_offers_a_models_names() {
+    let cases: [(&str, &str); 9] = [
+        ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
+        ("trim plane.avl --cm-zero=e", "--cm-zero=elevator"),
+        (
+            "trim supra.avl --control ",
+            "aileron= elevator= flap= rudder=",
+        ),
+        (
+            "trim testdes.avl --design ",
+            "Des1= Des2= Des3= Des4= Des5=",
+        ),
+        ("trim my\\ plane.avl --yaw-zero a", "aileron"),
+        ("trim nofile.avl --cm-zero ", ""),
+        ("trim notes.avl --cm-zero ", ""),
+        ("trim plane.avl --cm-z", "--cm-zero"),
+        ("stl plane.avl --format ", "obj stl vtk"),
+    ];
+    let ask: String = (cases.iter())
+        .map(|(line, _)| {
+            format!(
+                "string join -- ' ' '' (complete -C \"volar {}\" | string replace -r '\\t.*' '')\n",
+                line.replace('\\', "\\\\")
+            )
+        })
+        .collect();
+    let Some(got) = shell_answers("fish", &["--no-config"], &ask) else {
+        return;
+    };
+    let got: Vec<&str> = got.iter().map(|l| l.trim()).collect();
+    assert_eq!(got, cases.map(|(_, want)| want));
+}
+
+/// T3629: zsh, where it is installed, offers the same: what its completion adds
+/// (`compadd`) in a shell of its own terminal, where a line is typed and Tab
+/// pressed.
+#[cfg(unix)]
+#[test]
+fn zsh_offers_a_models_names() {
+    let cases: [(&str, &str); 14] = [
+        ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
+        ("trim plane.avl --cm-zero ele", "elevator"),
+        ("trim plane.avl --cm-zero=r", "rudder"),
+        ("trim plane.avl --cm-zero x", ""),
+        (
+            "trim supra.avl --control ",
+            "flap= aileron= elevator= rudder=",
+        ),
+        ("bode plane.avl --control ", "aileron elevator rudder"),
+        (
+            "trim testdes.avl --design ",
+            "Des1= Des2= Des3= Des4= Des5=",
+        ),
+        ("trim my\\ plane.avl --yaw-zero a", "aileron"),
+        ("trim 'my plane.avl' --yaw-zero a", "aileron"),
+        // Nothing for a missing file, or one that is no model.
+        ("trim nofile.avl --cm-zero ", ""),
+        ("trim notes.avl --cm-zero ", ""),
+        // clap_complete's own answers, and files where no model is on the line.
+        ("trim plane.avl --cm-z", "--cm-zero"),
+        ("stl plane.avl --format o", "obj"),
+        ("trim --cm-zero not", "notes.avl"),
+    ];
+    let mut ask = String::from(ZSH_ASK);
+    for (line, _) in cases {
+        ask.push_str(&format!("offers {}\n", line_quoted(line)));
+    }
+    let Some(got) = shell_answers("zsh", &["-f", "-c", ZSH_FIRST], &ask) else {
+        return;
+    };
+    assert_eq!(got, cases.map(|(_, want)| want));
+}
+
+/// T3635: the lines of docs/cli-recipes.md that install the script, run in a home
+/// folder of their own; a new shell there then offers a model's names. Unix
+/// only: on Windows PowerShell's profile is the user's own wherever `HOME` is.
+#[cfg(unix)]
+#[test]
+fn the_recipes_lines_install_the_script() {
+    let home = models();
+    let run = |shell: &str, args: &[&str], text: &str| -> Option<String> {
+        std::fs::write(home.join("lines"), text).unwrap();
+        let out = std::process::Command::new(shell)
+            .args(args)
+            .arg("lines")
+            .current_dir(&home)
+            .env("PATH", path_with_volar())
+            .env("HOME", &home)
+            .env("ZDOTDIR", &home)
+            .env_remove("XDG_CONFIG_HOME")
+            .output();
+        let out = out.ok()?;
+        assert!(out.status.success(), "{shell}: {out:?}");
+        Some(String::from_utf8(out.stdout).unwrap())
+    };
+    let lines = |shell: &str| {
+        let blocks = volar_testdata::doc_blocks("docs/cli-recipes.md", shell);
+        let [lines] = &blocks[..] else {
+            panic!("{shell}: {blocks:?}");
+        };
+        lines.clone()
+    };
+    let names = "aileron elevator rudder";
+
+    assert_eq!(run("bash", &["--norc"], &lines("bash")).unwrap(), "");
+    let ask = "COMP_WORDS=(volar trim plane.avl --cm-zero ''); COMP_CWORD=4; COMPREPLY=()\n\
+               _volar_names volar '' --cm-zero; echo \"<<<${COMPREPLY[*]}>>>\"\n";
+    let got = run("bash", &["-i"], ask).unwrap();
+    assert!(got.contains(&format!("<<<{names}>>>")), "{got}");
+
+    // A Mac's own completion folders may be writable for its group, on which
+    // compinit asks a question.
+    if cfg!(target_os = "linux") && run("zsh", &["-f"], &lines("zsh")).is_some() {
+        let ask = ZSH_ASK.replace("zsh -f -i", "zsh -i");
+        let ask = ask.replace("autoload -Uz compinit; compinit -u -D\n", "\n");
+        let ask = ask.replace("source <(volar completions zsh)\n", "");
+        assert!(!ask.contains("compinit") && !ask.contains("source"));
+        let ask = format!("{ask}offers 'trim plane.avl --cm-zero '\n");
+        assert_eq!(run("zsh", &["-f"], &ask).unwrap().trim(), names);
+    }
+
+    if run("fish", &["--no-config"], &lines("fish")).is_some() {
+        let ask = "complete -C 'volar trim plane.avl --cm-zero '\n";
+        let got = run("fish", &[], ask).unwrap();
+        let got: Vec<&str> = got.split_whitespace().collect();
+        assert_eq!(got.join(" "), names);
+    }
+
+    let there = std::process::Command::new("pwsh").arg("-Version").output();
+    if there.is_ok() {
+        // PowerShell runs a file by its extension.
+        let file = home.join("lines.ps1");
+        let pwsh = |args: &[&str], text: &str| {
+            std::fs::write(&file, text).unwrap();
+            let out = std::process::Command::new("pwsh")
+                .args(args)
+                .arg(&file)
+                .current_dir(&home)
+                .env("PATH", path_with_volar())
+                .env("HOME", &home)
+                .env_remove("XDG_CONFIG_HOME")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        pwsh(&["-NoProfile", "-File"], &lines("powershell"));
+        let ask = "$line = 'volar trim plane.avl --cm-zero '\n\
+             $got = [System.Management.Automation.CommandCompletion]::CompleteInput($line, $line.Length, $null)\n\
+             $got.CompletionMatches | ForEach-Object { $_.CompletionText }\n";
+        let got = pwsh(&["-NonInteractive", "-File"], ask);
+        let got: Vec<&str> = got.split_whitespace().collect();
+        assert_eq!(got.join(" "), names);
+    }
+
+    if run("elvish", &["-norc"], &lines("elvish")).is_some() {
+        // Only an Elvish in a terminal reads the file and has `edit:`.
+        let rc = std::fs::read_to_string(home.join(".config/elvish/rc.elv")).unwrap();
+        let ask = format!(
+            "{ELVISH_EDIT}{rc}\n\
+             echo ($edit:completion:arg-completer[volar] volar trim plane.avl --cm-zero '')\n"
+        );
+        assert_eq!(run("elvish", &["-norc"], &ask).unwrap().trim(), names);
+    }
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+/// `text` as one word of a POSIX shell.
+#[cfg(unix)]
+fn line_quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+/// Reads a file that holds the completion script outside of a terminal.
+#[cfg(unix)]
+const ZSH_FIRST: &str = "compdef() { : }; source ./$0";
+
+/// zsh's `offers LINE`: a second zsh in a terminal of its own reads the
+/// script, `volar LINE` is typed there, and what a Tab adds is printed.
+#[cfg(unix)]
+const ZSH_ASK: &str = r#"
+zmodload zsh/zpty
+offers() {
+  local out
+  zpty inner zsh -f -i
+  zpty -w inner 'TMOUT=60; PS1=; stty -echo; autoload -Uz compinit; compinit -u -D
+source <(volar completions zsh)
+compadd() {
+  if [[ ${@[1,(i)(-|--)]} != *-(O|A|D)\ * ]]; then
+    local -a hits; builtin compadd -A hits "$@"; got+=($hits)
+  fi
+  builtin compadd "$@"
+}
+report() { got=(); zle complete-word; print -r -- "<<<$got>>>"; exit }
+zle -N report; bindkey "^I" report; print READY'
+  while zpty -r inner out; do [[ $out == *READY* && $out != *print* ]] && break; done
+  zpty -w -n inner "volar $1"$'\t'
+  while zpty -r inner out; do [[ $out == *'<<<'*'>>>'* ]] && break; done
+  out=${out##*<<<}; print -r -- ${out%%>>>*}
+  zpty -d inner
+}
+"#;
+
+/// T3432, T3629: every option that takes a control or a design variable is in
+/// the scripts, with the names it asks for.
+#[test]
+fn every_option_with_a_models_names_asks_for_them() {
+    let script = |shell: &str| String::from_utf8(volar(&["completions", shell]).stdout).unwrap();
+    let (bash, fish) = (script("bash"), script("fish"));
+    let (zsh, power_shell) = (script("zsh"), script("powershell"));
+    let elvish = script("elvish");
+    let mut wanted = 0;
+    for sub in Cli::command().get_subcommands() {
+        for arg in sub.get_arguments() {
+            let Some(long) = arg.get_long() else { continue };
+            let value = arg.get_value_names().map_or("", |v| v[0].as_str());
+            let kind = match (long, value) {
+                ("design", "NAME=VAL") => "design=",
+                ("control", "NAME=DEG" | "NAME=LIST") => "control=",
+                ("control", "NAME") => "control",
+                (_, "CONTROL" | "CONTROL[=MIN:MAX]") => "control",
+                ("design" | "control", _) => panic!("{} --{long} {value}", sub.get_name()),
+                _ => continue,
+            };
+            wanted += 1;
+            let name = sub.get_name();
+            let line =
+                format!("subcommand {name}\" -l {long} -x -a \"(__fish_volar_names {kind})\"\n");
+            assert!(fish.contains(&line), "{line}");
+            let option = format!("{name}' '--{long}");
+            let case = (bash.lines())
+                .find(|l| l.ends_with(&format!(") kind='{kind}' ;;")))
+                .unwrap();
+            let (of, _) = case.trim().split_once(')').unwrap();
+            assert!(of.split(" | ").any(|o| o == option), "{option}: {case}");
+            let line = part(&zsh, &format!("\n({name})\n"), "\n(")
+                .lines()
+                .find(|l| l.contains(&format!("--{long}=[")))
+                .unwrap();
+            assert!(
+                line.ends_with(&format!(":_volar_names {kind}' \\")),
+                "{line}"
+            );
+            let line = format!("        '{name} --{long}' {{ '{kind}' }}\n");
+            assert!(power_shell.contains(&line), "{line}");
+            let line = format!("\n    &'{name} --{long}'='{kind}'\n");
+            assert!(elvish.contains(&line), "{line}");
+        }
+    }
+    assert!(wanted > 40, "{wanted}");
+    assert_eq!(
+        fish.matches(" -x -a \"(__fish_volar_names ").count(),
+        wanted
+    );
+    assert_eq!(bash.matches("' '--").count(), wanted);
+    assert_eq!(zsh.matches(":_volar_names ").count(), wanted);
+    let kinds = part(&elvish, "\nvar volar-kinds = [", "\n]\n");
+    assert_eq!(kinds.lines().count(), 1 + wanted);
+    let kinds = part(&power_shell, "    $kind = switch", "\n    }\n");
+    assert_eq!(kinds.matches("' { '").count(), wanted);
+}
+
+/// T3432: what the scripts run: a name per line, and nothing but exit code 1
+/// for a file that can't be read or for other words. No help names it.
+#[test]
+fn names_of_a_model() {
+    let dir = models();
+    let file = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    let ask = |args: &[&str]| {
+        let out = volar(args);
+        assert!(out.stderr.is_empty(), "{out:?}");
+        (
+            out.status.code().unwrap(),
+            String::from_utf8(out.stdout).unwrap(),
+        )
+    };
+    let (plane, testdes) = (file("plane.avl"), file("testdes.avl"));
+    let said = |text: &str| (0, text.to_string());
+    let none = (1, String::new());
+    assert_eq!(
+        ask(&["__names", "control", &plane]),
+        said("aileron\nelevator\nrudder\n")
+    );
+    assert_eq!(
+        ask(&["__names", "control=", &plane]),
+        said("aileron=\nelevator=\nrudder=\n")
+    );
+    assert_eq!(
+        ask(&["__names", "design", &testdes]),
+        said("Des1\nDes2\nDes3\nDes4\nDes5\n")
+    );
+    assert_eq!(ask(&["__names", "design", &plane]), said(""));
+    assert_eq!(ask(&["__names", "control", &file("nofile.avl")]), none);
+    assert_eq!(ask(&["__names", "surface", &plane]), none);
+    assert_eq!(ask(&["__names", "control"]), none);
+    assert_eq!(ask(&["__names"]), none);
+    assert_eq!(ask(&["__names", "control", &plane, &plane]), none);
+    std::fs::remove_dir_all(&dir).unwrap();
+    let help = String::from_utf8(volar(&["--help"]).stdout).unwrap();
+    assert!(!help.contains("__names"), "{help}");
 }
 
 #[test]
@@ -211,7 +691,9 @@ fn scripts_name_every_subcommand_and_option() {
         let plain = match shell {
             Shell::PowerShell => without_values(&text),
             Shell::Elvish => without_elvish_values(&text).to_string(),
-            _ => text.clone(),
+            Shell::Bash | Shell::Fish => without_names(&text).to_string(),
+            Shell::Zsh => without_zsh_names(&text),
+            _ => panic!("{name}"),
         };
         assert!(
             plain.as_bytes() == want,

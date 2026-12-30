@@ -1,6 +1,9 @@
 //! `volar completions`: clap_complete's script for a shell. For PowerShell
 //! (T2623) and Elvish (T3418), whose scripts from clap_complete offer no
-//! values, a block that offers those of an option with a list of them.
+//! values, a block that offers those of an option with a list of them. For
+//! every shell (T3432, T3629, T3634) lines that offer the
+//! controls and design variables of the model on the command line, which
+//! `volar __names` lists.
 
 use std::fmt::Write as _;
 
@@ -20,11 +23,215 @@ pub fn script(shell: Shell, mut cmd: Command) -> Vec<u8> {
             .expect("clap_complete's completer looks its options up");
         return format!("{}{}{}", &text[..at], power_shell_values(&cmd), &text[at..]).into_bytes();
     }
+    if shell == Shell::Zsh {
+        let text = String::from_utf8(out).expect("clap_complete writes UTF-8");
+        return zsh_names(&cmd, &text).into_bytes();
+    }
     if shell == Shell::Elvish {
         out.extend(elvish_values(&cmd).into_bytes());
     }
+    if shell == Shell::Bash {
+        out.extend(bash_names(&cmd).into_bytes());
+    }
+    if shell == Shell::Fish {
+        out.extend(fish_names(&cmd).into_bytes());
+    }
     out
 }
+
+/// The first word of a command line that asks for the names of a model
+/// (T3432): `volar __names control= plane.avl`. It is the scripts' own, and in
+/// no help.
+pub const NAMES_COMMAND: &str = "__names";
+
+/// What `volar __names` prints for the words after it: a line per name of the
+/// `.avl` file, its `control`s or its `design` variables, each with the `=`
+/// that `control=` asks for. `None` for other words, or a file that can't be
+/// read: a shell then offers nothing.
+#[must_use]
+pub fn names(words: &[std::ffi::OsString]) -> Option<String> {
+    let [kind, file] = words else { return None };
+    let kind = kind.to_str()?;
+    let (kind, end) = match kind.strip_suffix('=') {
+        Some(kind) => (kind, "="),
+        None => (kind, ""),
+    };
+    let path = std::path::Path::new(file);
+    let bytes = std::fs::read(path).ok()?;
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let model = volar_geom::input::load_avl_bytes(&bytes, dir).ok()?;
+    let names = match kind {
+        "control" => model.control_names(),
+        "design" => model.design_names(),
+        _ => return None,
+    };
+    Some(names.iter().map(|n| format!("{n}{end}\n")).collect())
+}
+
+/// Each option of a subcommand that takes the name of a control or of a design
+/// variable: the subcommand, the option without its dashes, and what
+/// `volar __names` is to list for it.
+fn model_names(cmd: &Command) -> Vec<(String, String, &'static str)> {
+    let mut all = Vec::new();
+    for sub in cmd.get_subcommands() {
+        for a in sub.get_arguments() {
+            let (Some(long), Some([value])) = (a.get_long(), a.get_value_names()) else {
+                continue;
+            };
+            let kind = match (long, value.contains('=') && !value.contains('[')) {
+                ("control", true) => "control=",
+                ("control", false) | ("cm-zero" | "roll-zero" | "yaw-zero", _) => "control",
+                ("design", _) => "design=",
+                _ => continue,
+            };
+            all.push((sub.get_name().to_string(), long.to_string(), kind));
+        }
+    }
+    all
+}
+
+/// Lines after clap_complete's script that put a completer before its own: it
+/// answers with the model's names after an option that takes one, when an
+/// `.avl` file is on the line. bash splits `--cm-zero=ele` into three words. A
+/// name goes in quoted, and is never run through the shell.
+fn bash_names(cmd: &Command) -> String {
+    let mut options: Vec<(&str, Vec<String>)> = Vec::new();
+    let all = model_names(cmd);
+    for (sub, long, kind) in &all {
+        let option = format!("{sub}' '--{long}");
+        match options.iter_mut().find(|(k, _)| k == kind) {
+            Some((_, of)) => of.push(option),
+            None => options.push((kind, vec![option])),
+        }
+    }
+    let mut cases = String::new();
+    for (kind, of) in options {
+        let _ = writeln!(cases, "        {}) kind='{kind}' ;;", of.join(" | "));
+    }
+    format!(
+        r#"
+_volar_names() {{
+    local cur="$2" kind="" file="" word name at=$((COMP_CWORD - 1))
+    if [[ "${{COMP_WORDS[COMP_CWORD]}}" == "=" ]]; then
+        cur=""
+    elif [[ "${{COMP_WORDS[at]}}" == "=" ]]; then
+        at=$((at - 1))
+    fi
+    case "${{COMP_WORDS[1]}} ${{COMP_WORDS[at]}}" in
+{cases}    esac
+    for word in "${{COMP_WORDS[@]:2}}"; do
+        case "$word" in
+            \"*\" | \'*\') word="${{word:1:${{#word}}-2}}" ;;
+            *) word="${{word//\\/}}" ;;
+        esac
+        [[ "$word" == "~/"* ]] && word="$HOME/${{word:2}}"
+        [[ "$word" == *.avl ]] && file="$word"
+    done
+    if [[ -z "$kind" || -z "$file" ]]; then
+        _volar "$@"
+        return
+    fi
+    COMPREPLY=()
+    while IFS= read -r name; do
+        [[ "$name" == "$cur"* ]] && COMPREPLY+=("$(printf '%q' "$name")")
+    done < <("$1" {NAMES_COMMAND} "$kind" "$file" 2>/dev/null)
+    [[ "$kind" == *= ]] && compopt -o nospace 2>/dev/null
+    return 0
+}}
+if [[ "${{BASH_VERSINFO[0]}}" -eq 4 && "${{BASH_VERSINFO[1]}}" -ge 4 || "${{BASH_VERSINFO[0]}}" -gt 4 ]]; then
+    complete -F _volar_names -o nosort -o bashdefault -o default volar
+else
+    complete -F _volar_names -o bashdefault -o default volar
+fi
+"#
+    )
+}
+
+/// Lines after clap_complete's script that offer the model's names after an
+/// option that takes one, when an `.avl` file is on the line. fish quotes what
+/// it puts in itself, and leaves no space after a `=`.
+fn fish_names(cmd: &Command) -> String {
+    let mut out = format!(
+        "
+function __fish_volar_names
+    set -l file (string match -- '*.avl' (commandline -opc))
+    set -q file[1]; and command volar {NAMES_COMMAND} $argv $file[1] 2>/dev/null
+end
+"
+    );
+    for (sub, long, kind) in model_names(cmd) {
+        let _ = writeln!(
+            out,
+            "complete -c volar -n \"__fish_volar_using_subcommand {sub}\" -l {long} -x -a \"(__fish_volar_names {kind})\""
+        );
+    }
+    out
+}
+
+/// clap_complete's script for zsh with `_volar_names` in the place of the files
+/// that it offers for a control or a design variable (T3629). zsh's
+/// `_arguments` has split `--cm-zero=ele` when it calls that function, with
+/// what `compadd` needs before the function's own argument, and `words` holds
+/// the line's words from the subcommand on, as they were typed.
+fn zsh_names(cmd: &Command, script: &str) -> String {
+    let names = model_names(cmd);
+    let end = script
+        .find("\nif [ \"$funcstack[1]\" = \"_volar\" ]; then")
+        .expect("clap_complete's script ends with its first call");
+    let mut sub = "";
+    let mut offered = 0;
+    let mut out = String::new();
+    for line in script[..end].split_inclusive('\n') {
+        let bare = line.trim_end();
+        if let Some(name) = bare.strip_prefix('(').and_then(|l| l.strip_suffix(')')) {
+            sub = name;
+        }
+        let option = |(of, long, _): &&(String, String, &str)| {
+            of == sub && bare.contains(&format!("--{long}=["))
+        };
+        match (names.iter().find(option), line.strip_suffix(ZSH_DEFAULT)) {
+            (Some((_, _, kind)), Some(head)) => {
+                offered += 1;
+                let _ = writeln!(out, "{head}:_volar_names {kind}' \\");
+            }
+            _ => out.push_str(line),
+        }
+    }
+    assert_eq!(
+        offered,
+        names.len(),
+        "an option clap_complete writes otherwise"
+    );
+    let function = format!(
+        r#"
+(( $+functions[_volar_names] )) ||
+_volar_names() {{
+    local kind="${{@[-1]}}" file="" word
+    local -a names
+    for word in "${{(@)words[2,-1]}}"; do
+        word="${{(Q)word}}"
+        [[ "$word" == "~/"* ]] && word="$HOME/${{word#??}}"
+        [[ "$word" == *.avl ]] && file="$word"
+    done
+    if [[ -z "$file" ]]; then
+        _default "${{@[1,-2]}}"
+        return
+    fi
+    names=(${{(f)"$(command volar {NAMES_COMMAND} "$kind" "$file" 2>/dev/null)"}})
+    if [[ "$kind" == *= ]]; then
+        compadd "${{@[1,-2]}}" -S "" -a names
+    else
+        compadd "${{@[1,-2]}}" -a names
+    fi
+}}
+"#
+    );
+    out + &function + &script[end..]
+}
+
+/// How clap_complete's script for zsh ends the line of an option whose value
+/// is any text.
+const ZSH_DEFAULT: &str = ":_default' \\\n";
 
 /// Each option of a subcommand that has a list of values: the subcommand and
 /// the option as they are typed (`stl --format`), and the list.
@@ -55,10 +262,14 @@ fn completion_values(cmd: &Command) -> Vec<(String, Vec<String>)> {
 /// an option with a list of them. Elvish calls a completer with every word of
 /// the command, the last being the one typed (perhaps empty), and keeps those
 /// of its answers that start as that does
-/// (<https://elv.sh/ref/edit.html#completion-api>).
+/// (<https://elv.sh/ref/edit.html#completion-api>). After an option that takes
+/// a control or a design variable it answers with the model's (T3634).
+/// clap_complete's completer knows no words but the subcommands, and fails
+/// after a file, so it is asked without the words in between.
 fn elvish_values(cmd: &Command) -> String {
     let mut out = String::from(
         "
+use str
 var volar-options~ = $edit:completion:arg-completer[volar]
 var volar-values = [
 ",
@@ -66,14 +277,30 @@ var volar-values = [
     for (option, names) in completion_values(cmd) {
         let _ = writeln!(out, "    &'{option}'= [{}]", names.join(" "));
     }
+    out.push_str("]\nvar volar-kinds = [\n");
+    for (sub, long, kind) in model_names(cmd) {
+        let _ = writeln!(out, "    &'{sub} --{long}'='{kind}'");
+    }
     out + "]
 set edit:completion:arg-completer[volar] = {|@words|
     var option = ''
+    var file = ''
     if (> (count $words) 2) {
         set option = $words[1]' '$words[-2]
+        for word $words[2..] {
+            if (str:has-suffix $word .avl) {
+                set file = $word
+            }
+        }
     }
     if (has-key $volar-values $option) {
         all $volar-values[$option]
+    } elif (and (has-key $volar-kinds $option) (not-eq $file '')) {
+        try { e:volar "
+        + NAMES_COMMAND
+        + " $volar-kinds[$option] $file | from-lines } catch { }
+    } elif (and (> (count $words) 3) (not-eq $words[1] help)) {
+        volar-options volar $words[1] $words[-1]
     } else {
         volar-options $@words
     }
@@ -104,6 +331,37 @@ fn power_shell_values(cmd: &Command) -> String {
             [CompletionResult]::new($_, $_, [CompletionResultType]::ParameterValue, $_)
         }
     }
+" + &power_shell_names(cmd)
+}
+
+/// The lines after [`power_shell_values`]' that answer with the model's names
+/// when the word before the one being typed is an option that takes one and an
+/// `.avl` file is on the line (T3629). After a file clap_complete's completer
+/// knows no subcommand and offers nothing: for an option it gets the
+/// subcommand alone.
+fn power_shell_names(cmd: &Command) -> String {
+    let mut out =
+        String::from("    $kind = switch -CaseSensitive (\"$($words[1]) $($words[-1])\") {\n");
+    for (sub, long, kind) in model_names(cmd) {
+        let _ = writeln!(out, "        '{sub} --{long}' {{ '{kind}' }}");
+    }
+    let _ = write!(
+        out,
+        "    }}
+    $file = $commandElements | ForEach-Object {{ if ($_.Value) {{ $_.Value }} else {{ $_.Extent.Text }} }} |
+        Where-Object {{ $_ -like '*.avl' }} | Select-Object -Last 1
+    if ($kind -and $file) {{
+        $file = $file -replace '^~(?=[/\\\\])', $HOME
+        return & volar {NAMES_COMMAND} $kind $file 2>$null |
+            Where-Object {{ $_ -like \"$wordToComplete*\" }} | ForEach-Object {{
+                [CompletionResult]::new($_, $_, [CompletionResultType]::ParameterValue, $_)
+            }}
+    }}
+    if ($wordToComplete -like '-*' -and $words.Count -gt 2 -and $words[1] -ne 'help') {{
+        $command = \"volar;$($words[1])\"
+    }}
 
 "
+    );
+    out
 }

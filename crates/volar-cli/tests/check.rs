@@ -83,8 +83,8 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 }
 
 /// What `volar check` must print for a UTF-8 file that loads.
-fn expected_report(name: &str, f: &AvlFile) -> String {
-    String::from_utf8(expected_report_read(name, f, false)).unwrap()
+fn expected_report(dir: &Path, name: &str, f: &AvlFile) -> String {
+    String::from_utf8(expected_report_read(dir, name, f, false)).unwrap()
 }
 
 /// The file's text as `volar check` prints it: Latin-1 bytes for a file
@@ -96,7 +96,7 @@ fn file_bytes(text: &str, latin1: bool) -> Vec<u8> {
 }
 
 /// [`expected_report`] for a file read as Latin-1 when `latin1`, as bytes.
-fn expected_report_read(name: &str, f: &AvlFile, latin1: bool) -> Vec<u8> {
+fn expected_report_read(dir: &Path, name: &str, f: &AvlFile, latin1: bool) -> Vec<u8> {
     let mut out = Vec::new();
     for w in &f.warnings {
         out.extend(format!("{name}:{}: warning: ", w.line).bytes());
@@ -106,7 +106,12 @@ fn expected_report_read(name: &str, f: &AvlFile, latin1: bool) -> Vec<u8> {
     let mut tail = String::new();
     // T3573: the controls that a run file can't name (misread_controls.rs).
     let misread = volar_geom::input::MisreadControl::of(f);
-    let misread: String = (misread.iter())
+    let misread = misread.iter().map(ToString::to_string);
+    // T3631: the sections without an airfoil among cambered ones
+    // (volar-geom's bare_sections.rs).
+    let bare = volar_geom::bare_sections::BareSections::of(f, dir);
+    let notes: String = misread
+        .chain(bare.iter().map(ToString::to_string))
         .map(|c| format!("{name}: note: {c}\n"))
         .collect();
     if latin1 {
@@ -137,7 +142,7 @@ fn expected_report_read(name: &str, f: &AvlFile, latin1: bool) -> Vec<u8> {
         }
     }
     out.extend(tail.bytes());
-    out.extend(file_bytes(&misread, latin1));
+    out.extend(file_bytes(&notes, latin1));
     out
 }
 
@@ -208,7 +213,7 @@ fn every_scenario_file() {
                 assert_eq!(out.status.code(), Some(0), "{name}");
                 let latin1 = volar_io::text::decode(&src).latin1;
                 notes += usize::from(latin1);
-                let want = expected_report_read(name, &f, latin1);
+                let want = expected_report_read(dir, name, &f, latin1);
                 assert_eq!(
                     out.stdout,
                     want,
@@ -332,6 +337,13 @@ fn every_sample_loads_with_avls_counts() {
             "vanilla",
             "vanilla2",
         ];
+        // T3631: a section without an airfoil among cambered ones.
+        let bare = format!("{name}: note: surface `");
+        assert_eq!(
+            stdout.lines().filter(|l| l.starts_with(&bare)).count(),
+            usize::from(["d81", "d81t", "h"].contains(&&*case)),
+            "{name}"
+        );
         let wake = format!("{name}: note: the wake of ");
         assert_eq!(
             stdout.lines().filter(|l| l.starts_with(&wake)).count(),
@@ -346,6 +358,7 @@ fn every_sample_loads_with_avls_counts() {
                     && !l.starts_with(&head)
                     && !l.starts_with(&planes)
                     && !l.starts_with(&wake)
+                    && !l.starts_with(&bare)
             })
             .unwrap();
         assert!(last.starts_with(&format!("{name}: loaded, ")), "{last}");
@@ -453,7 +466,7 @@ fn klmax_scenarios_warn_like_avl() {
             .unwrap();
         let f = as_run_in_folder(f, &dir);
         assert_eq!(counts(&f).1, *n_bodies, "{name}");
-        assert_eq!(stdout, expected_report(&file, &f), "{name}");
+        assert_eq!(stdout, expected_report(&dir, &file, &f), "{name}");
     }
 }
 
@@ -534,7 +547,7 @@ fn kcmax_scenarios_warn_like_avl() {
         // s08's 1010 strips).
         let f = volar_geom::input::load_avl_bytes(src.as_bytes(), &dir).unwrap();
         assert_eq!(counts(&f).0, *n_surfaces, "{name}");
-        assert_eq!(stdout, expected_report(&file, &f), "{name}");
+        assert_eq!(stdout, expected_report(&dir, &file, &f), "{name}");
     }
 }
 
@@ -653,7 +666,10 @@ fn shape_messages_print_like_this() {
              s18_mixed.avl:31: warning: surface 'Tail' section 2: AVL 3.52 reads this \
              section's outline with section 1's 50 points, so its thickness nodes use points \
              3-50 left over from an earlier surface's section 2; VOLAR does the same\n{}\
-             s18_mixed.avl: loaded, 2 surfaces and 1 body (images included), 6 warnings\n",
+             s18_mixed.avl: loaded, 2 surfaces and 1 body (images included), 6 warnings\n\
+             s18_mixed.avl: note: surface `Tail`: the section at line 31 has no airfoil, though \
+             the surface has cambered ones: AVL takes a flat plate there, and the camber fades \
+             away towards it (is an AFILE or NACA line missing?)\n",
             avl_summary("shape-warn/s18_mixed.avl")
         )
     );

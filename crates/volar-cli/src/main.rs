@@ -1331,6 +1331,18 @@ fn main() -> ExitCode {
         volar_cli::tell_line!("{why}");
         return ExitCode::from(2);
     }
+    // T3432: what the completion scripts ask, before clap, which would list
+    // even a hidden command in them.
+    if args
+        .first()
+        .is_some_and(|w| w == volar_cli::completions::NAMES_COMMAND)
+    {
+        let Some(names) = volar_cli::completions::names(&args[1..]) else {
+            return ExitCode::FAILURE;
+        };
+        volar_cli::say!("{names}");
+        return ExitCode::SUCCESS;
+    }
     std::thread::Builder::new()
         .name("volar".into())
         .stack_size(STACK_BYTES)

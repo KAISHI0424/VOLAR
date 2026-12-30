@@ -582,6 +582,34 @@
           "minItems": 1,
           "description": "Only when a control is on surfaces without vortex elements alone while others have some (T3215): the names of all such controls, which move nothing"
         },
+        "bare_sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "type": "string",
+                "description": "The surface's name"
+              },
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "minItems": 1,
+                "description": "The line of each such section's numbers"
+              }
+            },
+            "required": [
+              "surface",
+              "lines"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "description": "Only when a surface has sections without an airfoil beside cambered ones (T3631), where AVL takes a flat plate without a word: one object per surface"
+        },
         "misread_controls": {
           "type": "array",
           "items": {

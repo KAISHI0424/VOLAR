@@ -1,5 +1,5 @@
-//! T3624: run cases at one Mach number and reference point share the solver's
-//! setup in `volar modes --polars`, `--fresh` and `--rate-terms`, in a locus
+//! T3624: run cases at one Mach number share the solver's setup, or (T3628) the
+//! influence matrix alone where their reference points differ, in `volar modes --polars`, `--fresh` and `--rate-terms`, in a locus
 //! over speeds with polars, and a trim shares its own with the sweep of `volar
 //! polars`, with each case's numbers as they are alone, bit for bit. One test
 //! in its own binary, as the count of setups is per process.
@@ -13,6 +13,7 @@ use volar_cli::modes_json::load_quiet;
 use volar_cli::strip_polars::{file_case_csv, read_polars};
 use volar_dyn::sysmat::ip;
 use volar_io::case::RunFile;
+use volar_io::run::tables::Parameter;
 use volar_testdata::{runs_dir, workspace_root};
 
 /// What `f` gives, and how many setups it built.
@@ -21,6 +22,8 @@ fn counted<T>(f: impl FnOnce() -> T) -> (T, usize) {
     let got = f();
     (got, full_assemblies() - before)
 }
+
+const MACH: usize = Parameter::Mach as usize;
 
 type Systems = Vec<(usize, Outcome)>;
 
@@ -68,14 +71,15 @@ fn cases_share_the_setup() {
     std::fs::write(dir.join("bd.polars"), side).unwrap();
     let path = dir.join("bd.avl");
 
-    // The seven cases of bd.run; then the fourth about another point, so that
-    // the setup is built for it and again for the fifth.
+    // The seven cases of bd.run; then the fourth about another point; then at
+    // another Mach number, so that a matrix is built for it and again for the
+    // fifth.
     let mut l = load_quiet(&path, "volar modes").unwrap();
     let polars = read_polars(&dir.join("bd.polars"), &l.file, &path).unwrap();
     let polars = (&polars.span, polars.scales);
-    for setups in [1, 3] {
-        if setups == 3 {
-            set(&mut l, 4, ip::XCG, 3.6);
+    for (other, setups) in [(None, 1), (Some((ip::XCG, 3.6)), 1), (Some((MACH, 0.1)), 3)] {
+        if let Some((parameter, value)) = other {
+            set(&mut l, 4, parameter, value);
         }
         assert_eq!(as_alone(|k| polar_systems(&l, k, polars).unwrap()), setups);
         let fresh = |rates: bool| {
@@ -85,6 +89,8 @@ fn cases_share_the_setup() {
         assert_eq!(fresh(false), setups);
         assert_eq!(fresh(true), setups);
     }
+
+    set(&mut l, 4, MACH, 0.0);
 
     // AVL's own session keeps the bodies about the first case's point: the
     // rate terms of the fourth case take a setup about its own.
@@ -96,9 +102,7 @@ fn cases_share_the_setup() {
     let alone = fresh_systems_model(&l, &whole, false, true, &LagModel::X).unwrap();
     set(&mut l, 4, ip::XCG, 3.4);
     let (same, once) = session(&l);
-    // One for the file's cases; the fourth's and the fifth's in each of the
-    // session's two passes; and the rate terms' own.
-    assert_eq!([built, once], [1 + 2 * 2 + 1, 1]);
+    assert_eq!([built, once], [1, 1]);
     // Its trim is about AVL's kept point and so a little off the case's own.
     let (a, b) = (rates(&moved, 4), rates(&alone, 4));
     for (a, b) in [(a.cf_alpha, b.cf_alpha), (a.cm_alpha, b.cm_alpha)] {

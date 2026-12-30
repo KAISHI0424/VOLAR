@@ -548,6 +548,48 @@ impl CaseSolids {
     }
 }
 
+/// What to say of a `surface` that can't be meshed (`error`) because some of
+/// its sections, but not all, have no thickness (task T3333): the line of each,
+/// and that an airfoil may be missing there. `None` when it is another error,
+/// when none has a thickness, or when a section has no shape at all.
+fn some_flat_sections(
+    surface: &volar_io::avl::Surface,
+    dir: &Path,
+    error: &crate::loft::WingMeshError,
+) -> Option<String> {
+    let crate::loft::WingMeshError::Outline {
+        error: crate::outline::OutlineError::NoThickness,
+        ..
+    } = error
+    else {
+        return None;
+    };
+    let mut flat = Vec::new();
+    for section in &surface.sections {
+        let shape = crate::section::solid_shape_or_words(section, dir).ok()?;
+        if shape.has_no_thickness() {
+            flat.push(section.line.to_string());
+        }
+    }
+    let others = surface.sections.len() - flat.len();
+    if others == 0 {
+        return None;
+    }
+    let (sections, have) = match flat.len() {
+        1 => ("section at line", "has"),
+        _ => ("sections at lines", "have"),
+    };
+    let unlike = match others {
+        1 => "other section",
+        _ => "other sections",
+    };
+    let lines = volar_io::run::read::listed(flat.into_iter());
+    Some(format!(
+        "{sections} {lines} {have} no thickness, unlike the surface's {unlike} \
+         (is an AFILE or NACA line missing?)"
+    ))
+}
+
 /// A surface or body (with its image, if it has one) that could not be
 /// meshed.
 #[derive(Debug, Clone, PartialEq)]
@@ -636,7 +678,7 @@ pub fn case_solids_with(
             Err(e) => out.skipped.push(Skipped {
                 kind: SolidKind::Surface { index },
                 name: s.name.clone(),
-                reason: e.to_string(),
+                reason: some_flat_sections(s, dir, &e).unwrap_or_else(|| e.to_string()),
             }),
         }
     }

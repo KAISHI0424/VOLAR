@@ -2224,6 +2224,48 @@ the elevator has to go to -29.3, and held there the lift never comes back to tha
 the stall. With a stop at -25 the nose falls before that, and the airplane
 leaves the deep stall by itself.
 
+## Complete commands with Tab
+
+`volar completions` writes a script that lets your shell complete the commands,
+the options and their values. After an option that takes a control or a
+design variable, such as `--cm-zero` or `--design`, it offers the names in the
+`.avl` file on the line. Run the lines for your shell once, then start a new
+one. The script is read at every start, so it follows an update of `volar`.
+
+bash:
+
+```bash
+echo 'eval "$(volar completions bash)"' >> ~/.bashrc
+```
+
+zsh:
+
+```zsh
+echo 'autoload -Uz compinit && compinit' >> ~/.zshrc
+echo 'source <(volar completions zsh)' >> ~/.zshrc
+```
+
+fish:
+
+```fish
+mkdir -p ~/.config/fish
+echo 'volar completions fish | source' >> ~/.config/fish/config.fish
+```
+
+PowerShell, on Windows too:
+
+```powershell
+New-Item -ItemType Directory -Force (Split-Path $PROFILE) | Out-Null
+Add-Content $PROFILE 'volar completions powershell | Out-String | Invoke-Expression'
+```
+
+Elvish (on Windows its file is `%AppData%\elvish\rc.elv`):
+
+```elvish
+mkdir -p ~/.config/elvish
+echo 'eval (volar completions elvish | slurp)' >> ~/.config/elvish/rc.elv
+```
+
 ## The same from Python
 
 ```sh

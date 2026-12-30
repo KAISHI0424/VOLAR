@@ -1989,7 +1989,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (199, 167));
+        assert_eq!((sessions.len(), without_avl), (201, 169));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.

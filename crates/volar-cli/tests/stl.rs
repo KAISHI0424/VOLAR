@@ -78,7 +78,16 @@ fn skip_lines(c: &CaseSolids) -> String {
                 SolidKind::Surface { .. } | SolidKind::SurfaceImage { .. } => "surface",
                 SolidKind::Body { .. } | SolidKind::BodyImage { .. } => "body",
             };
-            format!("volar stl: skipped {kind} {}: {}\n", s.name, s.reason)
+            // T3333: the samples h.avl and longwing.avl have one flat section each.
+            let gives = if s.reason.contains(" has no thickness, unlike ") {
+                "; --flat-thickness gives it one"
+            } else {
+                ""
+            };
+            format!(
+                "volar stl: skipped {kind} {}: {}{gives}\n",
+                s.name, s.reason
+            )
         })
         .collect()
 }
@@ -205,6 +214,59 @@ fn default_output_beside_the_file() {
     let err = text(&folder.stderr);
     assert!(err.contains("volar stl: can't write d.stl: "), "{err}");
     assert!(!err.contains("replaced") && !err.contains("wrote"), "{err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3333: a wing with an airfoil on two sections of three, one and none:
+/// the note names the lines of the flat ones and the option.
+#[test]
+fn flat_sections_beside_others() {
+    let dir = scratch("some-flat");
+    let model = |sections: [&str; 3]| {
+        let mut text =
+            String::from("Test\n0.0\n0 0 0.0\n10 2 5\n0 0 0\nSURFACE\nWing\n8 1.0 10 1.0\n");
+        for (y, airfoil) in sections.iter().enumerate() {
+            text.push_str(&format!("SECTION\n0 {y} 0 2 0\n{airfoil}"));
+        }
+        // A second surface, so that there is something to write.
+        text.push_str("SURFACE\nFin\n8 1.0 10 1.0\nSECTION\n5 0 0 1 0\nNACA\n0009\nSECTION\n5 0 2 1 0\nNACA\n0009\n");
+        std::fs::write(dir.join("w.avl"), text).unwrap();
+    };
+    let missing = "(is an AFILE or NACA line missing?)";
+    let naca = "NACA\n0012\n";
+    let run = |args: &[&str]| {
+        let out = volar(&dir, &[&["stl", "w.avl", "-o", "w.stl"], args].concat());
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        text(&out.stderr)
+    };
+    let cases = [
+        (
+            [naca, naca, ""],
+            format!(
+                "section at line 18 has no thickness, unlike the surface's other sections \
+                 {missing}; --flat-thickness gives it one"
+            ),
+        ),
+        (
+            ["", naca, ""],
+            format!(
+                "sections at lines 10 and 16 have no thickness, unlike the surface's other section \
+                 {missing}; --flat-thickness gives them one"
+            ),
+        ),
+        (
+            ["", "", ""],
+            "section at line 10: section has no thickness".to_string(),
+        ),
+    ];
+    for (sections, why) in cases {
+        model(sections);
+        let said = run(&[]);
+        let first = said.lines().next().unwrap();
+        assert_eq!(first, format!("volar stl: skipped surface Wing: {why}"));
+        let given = run(&["--flat-thickness=0.12"]);
+        assert!(!given.contains("skipped"), "{given}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

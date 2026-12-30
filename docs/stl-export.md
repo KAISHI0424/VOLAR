@@ -43,7 +43,9 @@ Each surface is lofted through its sections in file order:
 - A surface with a section of no thickness (AVL's flat default, or an
   airfoil that is only a camber line) can't be a solid and is skipped with a
   note, as is a surface whose outline folds over. Many models have flat
-  tails and fins; `--flat-thickness` writes them too (below).
+  tails and fins; `--flat-thickness` writes them too (below). Where other
+  sections of the surface do have a thickness, the note names the lines of
+  those that don't: often an `AFILE` or `NACA` line is missing there.
 
 ### Flat tails and fins
 

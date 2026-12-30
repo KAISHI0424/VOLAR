@@ -106,8 +106,25 @@ fn compare(dir: &Path, name: &str) -> bool {
     let empty = v.get("empty_surfaces").unwrap_or(none).as_array().unwrap();
     let start = format!("{name}: note: surface `");
     let noted = all.lines().filter_map(|l| l.strip_prefix(&start));
-    let noted: Vec<&str> = noted.map(|l| l.split('`').next().unwrap()).collect();
+    let (bares, noted): (Vec<&str>, Vec<&str>) = noted.partition(|l| l.contains("`: the section"));
+    let noted: Vec<&str> = (noted.iter())
+        .map(|l| l.split('`').next().unwrap())
+        .collect();
     assert_eq!(noted, *empty, "{name}");
+    // T3631: a line for each of `bare_sections`, with its lines.
+    let bare = v.get("bare_sections").unwrap_or(none).as_array().unwrap();
+    assert_eq!(bares.len(), bare.len(), "{name}");
+    for (note, b) in bares.iter().zip(bare) {
+        let lines = b["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(ToString::to_string);
+        let lines = volar_io::run::read::listed(lines);
+        let start = format!("{}`: the section", b["surface"].as_str().unwrap());
+        assert!(note.starts_with(&start), "{name}: {note}");
+        assert!(note.contains(&format!(" {lines} ha")), "{name}: {note}");
+    }
     // T3215: a line for each of `idle_controls`.
     let idle = v.get("idle_controls").unwrap_or(none).as_array().unwrap();
     let start = format!("{name}: note: control `");
@@ -170,6 +187,7 @@ fn compare(dir: &Path, name: &str) -> bool {
                 "empty_surfaces",
                 "idle_controls",
                 "misread_controls",
+                "bare_sections",
                 "slopes_off",
                 "run",
             ];

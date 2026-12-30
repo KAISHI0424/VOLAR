@@ -768,7 +768,6 @@ fn one_session(
         ))
     };
     session.set_force_options(l.forces);
-    let last = LastSetup::default();
     // OPER's X for every case, then MODE's N. A case whose X fails
     // leaves the session where EXEC stopped, as in AVL; only MODE's own
     // EXEC decides whether the case gets a system.
@@ -817,14 +816,14 @@ fn one_session(
         let built = match built {
             Ok(system) if rate_terms => {
                 // The session's own setup, when its bodies are set up about this
-                // case's reference point (T3624).
+                // case's reference point (T3624), else its matrices (T3628).
                 let at = &trimmed.point;
-                let kept = session
-                    .kept_setup()
-                    .filter(|s| s.serves(at) && session.body_reference() == Some(at.xyz_ref));
-                let setup = match kept {
-                    Some(s) => Ok(s),
-                    None => (last.at((file, mesh, l.forces), at.mach, at.xyz_ref)).map(|s| s.0),
+                let kept = session.kept_setup().expect("the case is trimmed");
+                let setup = if kept.serves(at) && session.body_reference() == Some(at.xyz_ref) {
+                    Ok(kept)
+                } else {
+                    kept.about(file, mesh, at.xyz_ref, at.xyz_ref)
+                        .map(std::sync::Arc::new)
                 };
                 match with_rate_terms(l, at, &deldes, &inputs, &system, lag, setup) {
                     Ok((s, t)) => {

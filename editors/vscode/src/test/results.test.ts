@@ -1655,6 +1655,8 @@ suite("results panel", () => {
           cwd: dir,
           encoding: "utf8",
         });
+        const ended = `${printed.status} ${printed.signal} ${printed.error}`;
+        assert.strictEqual(ended, "0 null undefined", `${program}: ${printed.stdout}${printed.stderr}`);
         // Its rows: a name and three numbers, with the percent in brackets.
         const block = printed.stdout.split("Trimmed with the controls turned by their whole angles")[1];
         const want = [...block.matchAll(/^ {2}(\w+) +(-?[\d.]+) +(-?[\d.]+) +(-?[\d.]+)/gm)].map((m) => m.slice(1));

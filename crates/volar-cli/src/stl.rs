@@ -209,8 +209,14 @@ pub fn apply_scale(
 pub fn notes(c: &CaseSolids, stl: bool) -> String {
     let mut text = String::new();
     for s in &c.skipped {
+        // T3333: some of the surface's sections have a thickness, some none.
+        let gives = match s.reason.contains("no thickness, unlike ") {
+            true if s.reason.starts_with("sections ") => "; --flat-thickness gives them one",
+            true => "; --flat-thickness gives it one",
+            false => "",
+        };
         text.push_str(&format!(
-            "volar stl: skipped {} {}: {}\n",
+            "volar stl: skipped {} {}: {}{gives}\n",
             kind_word(s.kind),
             s.name,
             s.reason

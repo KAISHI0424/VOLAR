@@ -17,6 +17,7 @@
 const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces and downwash are true or false, neither true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimCg is a finite number; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
 
 pub mod airfoil;
+pub mod bare_sections;
 pub mod completion;
 pub mod cores;
 pub mod diagnostics;
@@ -887,6 +888,14 @@ impl Server {
                             ))
                             // T3014: the CORE line that a wake's note names.
                             .chain(cores::core_fix(
+                                doc.text(),
+                                uri,
+                                &path,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
+                            // T3636: the airfoil of the section beside.
+                            .chain(bare_sections::bare_fixes(
                                 doc.text(),
                                 uri,
                                 &path,

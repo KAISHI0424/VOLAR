@@ -3,6 +3,7 @@
 pub mod airfoil;
 pub mod apparent;
 pub mod assemble;
+pub mod bare_sections;
 pub mod blend;
 pub mod body;
 pub mod body_mesh;

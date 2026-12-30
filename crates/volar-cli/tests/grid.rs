@@ -411,16 +411,11 @@ fn timing_counts_the_setups() {
             ]
         );
     }
-    // Without bodies the fast path factors once per Mach number.
-    assert!(plane.mesh.bodies.is_empty());
-    assert_eq!(
-        solve_grid(&plane.file, &plane.mesh, &points, &deldes, true).1,
-        2
-    );
-    assert_eq!(
-        solve_grid(&plane.file, &plane.mesh, &points, &deldes, false).1,
-        4
-    );
+    // Both paths factor once per Mach number (the exact one since T3632).
+    for fast in [true, false] {
+        let setups = solve_grid(&plane.file, &plane.mesh, &points, &deldes, fast).1;
+        assert_eq!(setups, 2, "fast {fast}");
+    }
 }
 
 /// T954: `wx`, `wy` and `wz` axes.
