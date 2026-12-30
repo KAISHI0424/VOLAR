@@ -283,6 +283,9 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly picture = new vscode.EventEmitter<PictureReport>();
   /** T2857: fires after the view's picture is written, with its file. */
   readonly onDidSavePicture = this.picture.event;
+  private readonly lacked = new vscode.EventEmitter<string>();
+  /** T3663: fires with what the user is told of a picture that wasn't made, or that lacks a part of the drawing. */
+  readonly onDidLackPicture = this.lacked.event;
   /** T1644: fires with the label a hover message showed (null: no such panel). */
   readonly onDidHover = this.hovered.event;
   private readonly subscriptions: vscode.Disposable[] = [];
@@ -652,8 +655,17 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "press", button: "copy-picture" });
   }
 
+  /** T3663: tells that the graphics card refused a part of what `pictures` show, with its reason `missing`, if any. */
+  private tellMissing(pictures: string, missing: unknown): void {
+    if (typeof missing === "string") {
+      const told = `VOLAR: part of the drawing is missing in ${pictures}: the graphics card refused it (${missing}).`;
+      void vscode.window.showWarningMessage(told);
+      this.lacked.fire(told);
+    }
+  }
+
   /** Writes the picture (a PNG file in base 64) to the tests' target, or to a file the user picks. */
-  private async writePicture(data: string, width: number, height: number): Promise<void> {
+  private async writePicture(data: string, width: number, height: number, missing: unknown): Promise<void> {
     const target = this.pictureTarget;
     this.pictureTarget = undefined;
     const shown = this.shownUri === undefined ? undefined : vscode.Uri.parse(this.shownUri);
@@ -669,6 +681,7 @@ export class GeometryPanel implements vscode.Disposable {
         title: "Save the 3D view as PNG",
       }));
     if (uri !== undefined && (await saveFile(uri, Buffer.from(data, "base64")))) {
+      this.tellMissing(fileName(uri.toString()), missing);
       this.picture.fire({ uri, width, height });
     }
   }
@@ -703,7 +716,7 @@ export class GeometryPanel implements vscode.Disposable {
   }
 
   /** T2866: writes the frames, once they are all there, and T2871 the file that plays them. */
-  private async writeFrames(complete: boolean): Promise<void> {
+  private async writeFrames(complete: boolean, missing: unknown): Promise<void> {
     const frames = this.frames;
     this.frames = undefined;
     if (frames === undefined) {
@@ -727,6 +740,7 @@ export class GeometryPanel implements vscode.Disposable {
     }
     const said = `VOLAR: ${frames.data.length} frames saved, and ${names[names.length - 1]}, which plays them`;
     void vscode.window.setStatusBarMessage(said, 8000);
+    this.tellMissing("the frames", missing);
     this.framesSaved.fire(files);
   }
 
@@ -812,9 +826,18 @@ export class GeometryPanel implements vscode.Disposable {
     } else if (m.type === "notes") {
       this.noted.fire(m.notes as PlotNote[]);
     } else if (m.type === "picture-copied") {
-      this.copied.fire(pictureCopied(m));
+      const copied = pictureCopied(m);
+      if (copied.error === null) {
+        this.tellMissing("the copied picture", m.missing);
+      }
+      this.copied.fire(copied);
     } else if (m.type === "picture") {
-      void this.writePicture(String(m.data), Number(m.width), Number(m.height));
+      void this.writePicture(String(m.data), Number(m.width), Number(m.height), m.missing);
+    } else if (m.type === "no-picture") {
+      this.pictureTarget = undefined;
+      const told = `VOLAR: the picture wasn't ${String(m.done)}: ${String(m.error)}.`;
+      void vscode.window.showErrorMessage(told);
+      this.lacked.fire(told);
     } else if (m.type === "save-frames") {
       void this.askFrames(Number(m.case), Number(m.mode));
     } else if (m.type === "frame") {
@@ -823,7 +846,7 @@ export class GeometryPanel implements vscode.Disposable {
       if (typeof m.error === "string") {
         void vscode.window.showErrorMessage(`VOLAR: the frames weren't saved: ${m.error}.`);
       }
-      void this.writeFrames(m.complete === true);
+      void this.writeFrames(m.complete === true, m.missing);
     } else if (m.type === "animated") {
       if (m.refused === true) {
         void vscode.window.showErrorMessage(

@@ -91,6 +91,24 @@ suite("3D geometry panel", () => {
     assert.ok(why?.includes("broken for a test"), String(why));
     const text = await shown();
     assert.ok(text.includes(`Part of the drawing is missing: the graphics card refused it (${why}).`), text);
+    // T3663: a picture of it says so too.
+    const partial = path.join(os.tmpdir(), `volar-part-${process.pid}.png`);
+    const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
+    const lacking = next<string>(geometry.onDidLackPicture, "the warning");
+    geometry.savePicture(vscode.Uri.file(partial));
+    const lacks = (what: string) =>
+      `VOLAR: part of the drawing is missing in ${what}: the graphics card refused it (${why}).`;
+    assert.strictEqual(await lacking, lacks(path.basename(partial)));
+    await saved;
+    assert.ok(png(fs.readFileSync(partial)).width > 0);
+    fs.rmSync(partial);
+    const copied = next(geometry.onDidCopyPicture, "the picture copied");
+    const warned: string[] = [];
+    const listening = geometry.onDidLackPicture((told) => warned.push(told));
+    geometry.copyPicture();
+    const { error } = await copied;
+    // A window without the focus may not write the clipboard.
+    assert.deepStrictEqual(warned, error === null ? [lacks("the copied picture")] : []);
     // The lines are still drawn and the view still turns.
     const turned = next<unknown>(geometry.onDidTurn, "the turn");
     geometry.key("2");
@@ -99,6 +117,14 @@ suite("3D geometry panel", () => {
     geometry.breakShader(false);
     assert.strictEqual(await mended, null);
     assert.ok(!(await shown()).includes("missing"));
+    // And a whole picture says nothing.
+    warned.length = 0;
+    const whole = next<PictureReport>(geometry.onDidSavePicture, "the whole picture");
+    geometry.savePicture(vscode.Uri.file(partial));
+    await whole;
+    fs.rmSync(partial);
+    listening.dispose();
+    assert.deepStrictEqual(warned, []);
     assert.deepStrictEqual(refusals.splice(0), [why, null]);
   });
 
@@ -650,9 +676,23 @@ suite("3D geometry panel", () => {
       const turned = next<unknown>(geometry.onDidTurn, "the turn");
       geometry.key("4");
       await turned;
-      // The longer line can leave the drawing less room.
-      const empty = await picture();
-      assert.ok(empty.height !== before.height || unlike(before, empty) > 1000);
+      // T3663: no picture of nothing, neither as a file nor on the clipboard.
+      const none = path.join(os.tmpdir(), `volar-none-${process.pid}.png`);
+      const made: unknown[] = [];
+      const listening = [
+        geometry.onDidSavePicture((r) => made.push(r)),
+        geometry.onDidCopyPicture((r) => made.push(r)),
+      ];
+      const why = "the graphics card dropped the drawing, which returns once the card does";
+      const unsaved: Promise<string> = next<string>(geometry.onDidLackPicture, "the save's message");
+      geometry.savePicture(vscode.Uri.file(none));
+      assert.strictEqual(await unsaved, `VOLAR: the picture wasn't saved: ${why}.`);
+      const uncopied: Promise<string> = next<string>(geometry.onDidLackPicture, "the copy's message");
+      geometry.copyPicture();
+      assert.strictEqual(await uncopied, `VOLAR: the picture wasn't copied: ${why}.`);
+      assert.deepStrictEqual(made, []);
+      assert.ok(!fs.existsSync(none));
+      listening.forEach((l) => l.dispose());
       const back: Promise<boolean> = next<boolean>(geometry.onDidLoseContext, "the return");
       geometry.loseContext(false);
       assert.strictEqual(await back, false);

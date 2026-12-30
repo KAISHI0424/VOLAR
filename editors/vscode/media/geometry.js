@@ -1104,11 +1104,27 @@ const copyButton = document.getElementById("copy-picture");
 copyButton.hidden = renderer === null;
 copyButton.title = COPY_TITLE;
 copyButton.addEventListener("click", async () => {
-  vscode.postMessage(await copyPicture((await pictureNow()).data, copyButton));
+  const picture = await pictureOr("copied");
+  if (picture !== null) {
+    vscode.postMessage({ ...(await copyPicture(picture.data, copyButton)), missing: picture.missing });
+  }
 });
 
 async function savePicture() {
-  vscode.postMessage({ type: "picture", ...(await pictureNow()) });
+  const picture = await pictureOr("saved");
+  if (picture !== null) {
+    vscode.postMessage({ type: "picture", ...picture });
+  }
+}
+
+/** T3663: {@link pictureNow}, or null once the extension was told why nothing is `done`. */
+async function pictureOr(done) {
+  try {
+    return await pictureNow();
+  } catch (e) {
+    vscode.postMessage({ type: "no-picture", done, error: e instanceof Error ? e.message : String(e) });
+    return null;
+  }
 }
 
 /** T2866: every frame of the animation's period, then whether they are all. */
@@ -1116,12 +1132,15 @@ async function saveFrames() {
   let count = 0;
   let complete = false;
   let error = null;
+  let missing = null;
   // T2942: drawn once each, at the pictures' size: with the page's own size
   // between them the drawing took half as long again.
   renderer?.setPixelRatio(PICTURE_SCALE);
   try {
     complete = await player.each(async () => {
-      vscode.postMessage({ type: "frame", ...(await pictureNow()) });
+      const picture = await pictureNow();
+      missing ??= picture.missing;
+      vscode.postMessage({ type: "frame", ...picture });
       count += 1;
     });
   } catch (e) {
@@ -1130,13 +1149,17 @@ async function saveFrames() {
     renderer?.setPixelRatio(window.devicePixelRatio);
     render(true);
   }
-  vscode.postMessage({ type: "frames", count, complete, error });
+  vscode.postMessage({ type: "frames", count, complete, error, missing });
 }
 
 /** Pixels of a picture per pixel of the page. */
 const PICTURE_SCALE = 2;
 
-/** The view as it is now: a PNG file in base 64, and the drawing's size. */
+/**
+ * The view as it is now: a PNG file in base 64, the drawing's size, and why a
+ * part of it is `missing`, or null (T3663). It throws while the graphics card
+ * has dropped the drawing.
+ */
 async function pictureNow() {
   const { w, h } = area();
   const css = getComputedStyle(document.body);
@@ -1166,13 +1189,19 @@ async function pictureNow() {
   }
   // At once: the page's canvas is empty again after this turn.
   context.drawImage(renderer.domElement, 0, 0, picture.width, picture.height);
+  // The browser's word, which the page hears a moment later (contextLost).
+  const dropped = renderer.getContext().isContextLost();
+  const missing = refusal;
   if (!player.saving) {
     renderer.setPixelRatio(window.devicePixelRatio);
     render(true);
   }
+  if (dropped) {
+    throw new Error("the graphics card dropped the drawing, which returns once the card does");
+  }
   const image = await decoded(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
   context.drawImage(image, 0, 0, picture.width, picture.height);
-  return { data: picture.toDataURL("image/png").split(",")[1], width: w, height: h };
+  return { data: picture.toDataURL("image/png").split(",")[1], width: w, height: h, missing };
 }
 
 // T1711: the ? button shows and hides the view's keys.
