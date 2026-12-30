@@ -1654,6 +1654,20 @@ suite("results panel", () => {
         // T3661: Run All Cases counts them, with the least margin.
         await vscode.commands.executeCommand(COMMANDS.runAllCases, vscode.Uri.file(path.join(dir, "test.avl")));
         const allCases = results.current?.tables[0];
+        // T3748: the airplane's numbers on the polars, once picked.
+        const names = ["CL polars", "CD polars", "Cm polars", "CL/CD polars"];
+        await config().update("allCasesColumns", names, vscode.ConfigurationTarget.Global);
+        await vscode.commands.executeCommand(COMMANDS.runAllCases, vscode.Uri.file(path.join(dir, "test.avl")));
+        const onPolars = results.current?.tables[0];
+        await config().update("allCasesColumns", undefined, vscode.ConfigurationTarget.Global);
+        await vscode.commands.executeCommand(COMMANDS.runAllCases, vscode.Uri.file(path.join(dir, "test.avl")));
+        assert.deepStrictEqual(onPolars?.columns.slice(2, 6), names);
+        const own = far.answer?.decambered as { CL: number; CDvis: number; CDind: number; Cm: number };
+        const drag = own.CDvis + own.CDind;
+        assert.deepStrictEqual(
+          onPolars.rows.map((r) => r.slice(2, 6).map((x) => x.trim())),
+          [[own.CL, drag, own.Cm, own.CL / drag].map((x) => x.toFixed(5))],
+        );
         // T3662: a click on the least margin runs the case and picks its strip; on another cell, the case alone.
         const after = async (press: () => void, wanted: (r: ResultsReport) => boolean) => {
           const seen: ResultsReport[] = [];

@@ -1102,7 +1102,9 @@ The line under each field while it has no note (T1981):
   cases they come from, and a click marks their rows (▼ at the lowest
   numbers, ▲ at the highest).
 - With section polars on, the last two columns are how many strips stall and
-  the least margin in degrees, so the case nearest to stall stands out;
+  the least margin in degrees, so the case nearest to stall stands out (and
+  **Columns...** has `CL polars`, `CD polars`, `Cm polars` and `CL/CD polars`,
+  the stalled wing's);
   a click on a least margin (or Tab to it and Enter) shows that case and picks
   the strip that has it.
 - A click on a row runs that case again and shows its full results, with a

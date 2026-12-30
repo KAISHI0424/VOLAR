@@ -538,11 +538,15 @@
                 "Xnp",
                 "margin %",
                 "spiral",
-                "past Mcr"
+                "past Mcr",
+                "CL polars",
+                "CD polars",
+                "Cm polars",
+                "CL/CD polars"
             ]
           },
           "uniqueItems": true,
-          "markdownDescription": "The numbers the **All cases** table shows for each run case, in order: flight state (`alpha`, `beta`, `Mach`, rates), totals (`CL`, `CD`, `CDind`, `CDvis`, `Cl`, `Cm`, `Cn`, `e`, ...), the neutral point `Xnp`, the static margin `margin %` (of `Cref`; negative is unstable in pitch), the `spiral` stability parameter and `past Mcr`, how many strips are past their critical Mach number. Unknown names are ignored; none left gives the default."
+          "markdownDescription": "The numbers the **All cases** table shows for each run case, in order: flight state (`alpha`, `beta`, `Mach`, rates), totals (`CL`, `CD`, `CDind`, `CDvis`, `Cl`, `Cm`, `Cn`, `e`, ...), the neutral point `Xnp`, the static margin `margin %` (of `Cref`; negative is unstable in pitch), the `spiral` stability parameter and `past Mcr`, how many strips are past their critical Mach number. `CL polars`, `CD polars`, `Cm polars` and `CL/CD polars` are of the strips on their section polars, stall included (with `volar.sectionPolars`). Unknown names are ignored; none left gives the default."
         },
         "volar.levels": {
           "type": "string",

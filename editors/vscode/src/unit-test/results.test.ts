@@ -2774,6 +2774,29 @@ test("the All cases table's stalled strips and least margins", () => {
   assert.deepStrictEqual(of([3, null, 2, 4, 5, 6, 7, 1.5, 1.5]), { surface: 1, strip: 1 });
   assert.deepStrictEqual(of([3, null, -2, 4, 5, 6, 7, 1.5, 1.5]), { surface: 0, strip: 2 });
   assert.deepStrictEqual([of([null, null]), of([]), of(null), leastMarginStrip(null)], [null, null, null, null]);
+  // T3748: the lift, the drag, the moment and the glide on the polars, where they are asked for.
+  const sums = { CL: 1.2113708623879669, CDvis: 0.07032622467809103, CDind: 0.045731637868782954, Cm: -0.195 };
+  const strips = [{ strip: 1, margin: -1 }];
+  const asked = allCasesTables(
+    [
+      { n: 1, answer: { ...load("bd"), decambered: { ...sums, strips } } as RunAnswer },
+      { n: 2, answer: { ...load("bd"), decambered: { CL: 0.5, CDvis: 0, CDind: 0, strips } } as RunAnswer },
+      { n: 3, answer: at(null) },
+    ],
+    "avl",
+    undefined,
+    [],
+    ["CL polars", "CD polars", "Cm polars", "CL/CD polars", "alpha"],
+  ).tables[0];
+  assert.deepStrictEqual(
+    asked.rows.map((r) => r.slice(2, 6).map((x) => x.trim())),
+    [
+      ["1.21137", "0.11606", "-0.19500", "10.43765"],
+      ["0.50000", "0.00000", "-", "-"],
+      ["-", "-", "-", "-"],
+    ],
+  );
+  assert.strictEqual(asked.footer?.[2].trim(), "0.50000 to 1.21137");
   // Without them the table as it was: no polars, or none at any strip.
   assert.deepStrictEqual(table([load("bd"), at(null), at([null])]).columns, ["case", "title", "CL"]);
   assert.strictEqual(table([at(null)]).cellPick, undefined);

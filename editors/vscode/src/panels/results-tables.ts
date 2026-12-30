@@ -1137,6 +1137,27 @@ function quantityOf(c: Json, d: Json, name: string): unknown {
 }
 
 /**
+ * T3748: quantity `name` ("CL polars", "CL/CD polars", ...) of a run's strips
+ * decambered onto their section polars, the numbers of [`onPolarsTable`];
+ * undefined for another quantity, null for a run without them.
+ */
+function onPolarsOf(answer: RunAnswer | null, name: string): number | null | undefined {
+  if (!name.endsWith(" polars")) {
+    return undefined;
+  }
+  const on = obj(answer?.decambered);
+  const number = (v: unknown) => (typeof v === "number" ? v : NaN);
+  const drag = number(on.CDvis) + number(on.CDind);
+  const v = {
+    "CL polars": number(on.CL),
+    "CD polars": drag,
+    "Cm polars": number(on.Cm),
+    "CL/CD polars": drag > 0 ? number(on.CL) / drag : NaN,
+  }[name];
+  return v === undefined || Number.isNaN(v) ? null : v;
+}
+
+/**
  * T1734: the spread of a column's `values` over the solved cases: "low to
  * high" as `text` writes them, or the one number when both read the same;
  * "" with fewer than two numbers.
@@ -1209,7 +1230,7 @@ export function allCasesTables(
   const texts = quantities.map(
     (q) => (v: unknown) =>
       v === undefined || v === null
-        ? q === STALLED || q === LEAST_MARGIN
+        ? q === STALLED || q === LEAST_MARGIN || q.endsWith(" polars")
           ? "-"
           : ""
         : q === PAST_MCR || q === STALLED
@@ -1237,7 +1258,7 @@ export function allCasesTables(
     const d = obj((obj((answer as unknown as Json).derivatives).cases as unknown[] | undefined)?.[0]);
     const title = typeof c.title === "string" ? c.title.trim() : "";
     const values = quantities.map((q) =>
-      q === STALLED || q === LEAST_MARGIN ? stalls[row]?.[q] : quantityOf(c, d, q),
+      q === STALLED || q === LEAST_MARGIN ? stalls[row]?.[q] : (onPolarsOf(answer, q) ?? quantityOf(c, d, q)),
     );
     solved.push({ n, row, values });
     return [String(n), titleApart(title, apart.get(n) ?? ""), ...values.map((v, j) => texts[j](v))];
