@@ -331,6 +331,9 @@ pub fn run_case_opts(
     } else {
         failure(std::mem::take(&mut errors).join("\n"), false)
     };
+    if opts.pressures {
+        leave_out_pressure_notes(&mut answer);
+    }
     if !unsaved.is_empty() {
         answer["stale"] = json!(true);
     }
@@ -437,6 +440,24 @@ pub fn run_case_opts(
         answer["error"] = json!(errors.join("\n"));
     }
     answer
+}
+
+/// T3648: the editor asks for the pressures with every run, so its answer's
+/// `error` goes without the warnings on strips that have none: their `"NaN"`
+/// or `null` says it to whoever draws them.
+fn leave_out_pressure_notes(answer: &mut Value) {
+    let ours = |l: &str| {
+        l.contains(": warning: run case ")
+            && (l.contains(": no pressures (NaN, ") || l.contains(" has no surface pressures: "))
+    };
+    let Some(error) = answer["error"].as_str().filter(|e| e.lines().any(ours)) else {
+        return;
+    };
+    let rest: Vec<&str> = error.lines().filter(|l| !ours(l)).collect();
+    answer["error"] = match rest.is_empty() {
+        true => Value::Null,
+        false => json!(rest.join("\n")),
+    };
 }
 
 /// T3179: the force options `volar solve`, `trim`, `derivs`, `modes` and

@@ -207,6 +207,8 @@ export function runParams(
     derivatives: true,
     // T1691: each strip's Delta Cp, for the 3D panel.
     elements: true,
+    // T3648: and the pressures on both sides of its panels.
+    pressures: true,
     // T2676: and its critical Mach number.
     criticalMach: true,
     ...(settings.technologyFactor !== undefined && settings.technologyFactor !== USUAL_FACTOR

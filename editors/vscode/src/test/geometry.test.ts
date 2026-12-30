@@ -798,6 +798,40 @@ suite("3D geometry panel", () => {
     const dcpHover = next<string | null>(geometry.onDidHover, "the Delta Cp hover");
     geometry.hover(0, 2);
     assert.strictEqual(await dcpHover, `Wing, strip 1, vortex 3: Delta Cp ${Number(values[2].toPrecision(5))}`);
+    // T3648: the pressure on the upper side (vanilla-pressures.json, checked in
+    // lsp_run.rs), with a strip that has none: grey, and the colour scale says so.
+    r = await picked("cp_upper");
+    assert.deepStrictEqual([r.quantity, r.panels], [null, 0]);
+    const cp = JSON.parse(fs.readFileSync(fixture.replace("vanilla-strips.json", "vanilla-pressures.json"), "utf8"));
+    type Sides = { pressure?: { lower: (number | string)[]; upper: (number | string)[] } };
+    const surfaces = cp.cases[0].surfaces as { strips: Sides[] }[];
+    const bare = surfaces[4].strips[0].pressure ?? { lower: [], upper: [] };
+    bare.upper = bare.upper.map(() => "NaN");
+    both.cases[0].surfaces.forEach((f: { strips: Sides[] }, i: number) =>
+      f.strips.forEach((t, j) => (t.pressure = surfaces[i].strips[j].pressure)),
+    );
+    const uppers = surfaces.flatMap((f) => f.strips.flatMap((t) => (t.pressure?.upper ?? []).map(Number)));
+    const suction = Math.max(...uppers.filter(Number.isFinite).map(Math.abs));
+    const withCp = next<ColouredReport>(geometry.onDidColour, "the pressure colouring");
+    geometry.colour({
+      uri: uri.toString(),
+      case: 1,
+      answer: { schema: 1, ok: true, result: both, error: null, stale: false },
+    });
+    r = await withCp;
+    assert.deepStrictEqual(
+      [r.quantity, r.min, r.max, r.map, r.panels, r.notes],
+      [
+        "cp_upper",
+        -suction,
+        suction,
+        "blue-white-red",
+        294,
+        ["Run case 1: beta 0", "Grey: no pressure (volar pressures says why)"],
+      ],
+    );
+    r = await picked("cp_lower");
+    assert.deepStrictEqual([r.quantity, r.panels, r.notes], ["cp_lower", 294, ["Run case 1: beta 0"]]);
     r = await picked("cl");
     assert.deepStrictEqual([r.quantity, r.min, r.max], ["cl", -0.09183646212004226, 1.3234354070366574]);
     assert.strictEqual(r.map, c.map);

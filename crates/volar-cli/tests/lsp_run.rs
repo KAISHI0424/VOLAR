@@ -1839,6 +1839,33 @@ fn elements_give_each_strip_its_delta_cp() {
         None => assert_eq!(fixture_now, fixture),
         Some(rel) => assert_close(&fixture_now, &fixture, rel * peak(&fixture), "vanilla dcp"),
     }
+    // T3648: the pressures on both sides, the 3D panel's other fixture.
+    let p = json!({"textDocument": {"uri": uri}, "case": 1, "elements": true, "pressures": true});
+    let got = ask(&mut s, p);
+    let args = ["solve", "--case", "1", "--elements=pressure"];
+    assert_eq!(got["result"], cli("vanilla", &args));
+    let surfaces = got["result"]["cases"][0]["surfaces"].as_array().unwrap();
+    let of = |f: &Value| {
+        let strips = f["strips"].as_array().unwrap().iter();
+        let strips: Vec<Value> = strips.map(|t| json!({"pressure": t["pressure"]})).collect();
+        json!({"name": f["name"], "strips": strips})
+    };
+    let surfaces: Vec<Value> = surfaces.iter().map(of).collect();
+    let fixture_now = json!({"cases": [{"surfaces": surfaces}]});
+    let snap = snap.with_file_name("vanilla-pressures.json");
+    if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string(&fixture_now).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match volar_testdata::exact_match_tol() {
+        None => assert_eq!(fixture_now, fixture),
+        Some(rel) => assert_close(
+            &fixture_now,
+            &fixture,
+            rel * peak(&fixture),
+            "vanilla pressures",
+        ),
+    }
     // A trim takes --elements too.
     let (mut s, uri) = server_with("bd");
     let got = ask(
@@ -2905,5 +2932,48 @@ fn the_modes_eigenvalue_file_is_volar_modes_eig() {
         );
     }
     assert!(!file.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3648: the program's warnings on strips without a pressure stay out of the
+/// editor's answer, whose numbers say so; every other warning stays in it.
+#[test]
+fn strips_without_a_pressure_are_no_error() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-cp-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let part = volar_testdata::workspace_root().join("tests/data/cpoml/files/part-range.avl");
+    std::fs::copy(part, dir.join("part.avl")).unwrap();
+    for (path, why) in [
+        (runs_dir().join("d81.avl"), ": no pressures (NaN, "),
+        (dir.join("part.avl"), " has no surface pressures: "),
+    ] {
+        let (mut s, uri) = server_at(&path);
+        let mut ask = |elements: bool| {
+            let p = json!({"textDocument": {"uri": uri}, "case": 1,
+                           "elements": elements, "pressures": elements});
+            let method = volar_lsp::run::METHOD.to_string();
+            s.handle_request(Request::new(RequestId::from(4), method, p))
+                .response_result
+                .unwrap()
+        };
+        let (with, without) = (ask(true), ask(false));
+        assert_eq!(with["ok"], json!(true));
+        assert_eq!(with["error"], without["error"], "{uri}");
+        let strips = with["result"]["cases"][0]["surfaces"].as_array().unwrap();
+        let text = json!(strips).to_string();
+        assert!(text.contains("\"NaN\"") || text.contains("\"pressure\":null"));
+        // The program does warn.
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .args(["solve", "--json", "-q", "--elements=pressure"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            err.contains(": warning: run case ") && err.contains(why),
+            "{err}"
+        );
+        assert_eq!(err.lines().count(), 1);
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

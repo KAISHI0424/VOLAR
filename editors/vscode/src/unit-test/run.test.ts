@@ -78,6 +78,7 @@ test("volar/run parameters for a run's vortex forces", () => {
     case: 2,
     derivatives: false,
     elements: true,
+    pressures: true,
     criticalMach: false,
     forces: true,
   };
@@ -151,6 +152,7 @@ test("volar/run parameters for each kind of run", () => {
     case: 1,
     derivatives: true,
     elements: true,
+    pressures: true,
     criticalMach: true,
   });
   assert.deepStrictEqual(runParams(u, 2, { modes: true }), {
@@ -158,6 +160,7 @@ test("volar/run parameters for each kind of run", () => {
     case: 2,
     derivatives: true,
     elements: true,
+    pressures: true,
     criticalMach: true,
     modes: true,
   });
@@ -167,6 +170,7 @@ test("volar/run parameters for each kind of run", () => {
     case: 2,
     derivatives: true,
     elements: true,
+    pressures: true,
     criticalMach: true,
     modes: true,
     levels: "A,IIL",
@@ -188,6 +192,7 @@ test("volar/run parameters for each kind of run", () => {
     case: 2,
     derivatives: true,
     elements: true,
+    pressures: true,
     criticalMach: true,
     modes: true,
     levels: "C,IV",
@@ -222,6 +227,7 @@ test("volar/run parameters for each kind of run", () => {
     case: 2,
     derivatives: true,
     elements: true,
+    pressures: true,
     criticalMach: true,
     convergence: true,
   });
@@ -240,6 +246,7 @@ test("volar/run parameters for each kind of run", () => {
     case: 1,
     derivatives: true,
     elements: true,
+    pressures: true,
     criticalMach: true,
     trimCl: 0.5,
   });
@@ -248,6 +255,7 @@ test("volar/run parameters for each kind of run", () => {
     case: 3,
     derivatives: true,
     elements: true,
+    pressures: true,
     criticalMach: true,
     trimCl: -0.25,
   });
@@ -260,6 +268,7 @@ test("volar/run parameters for each kind of run", () => {
       case: 2,
       derivatives: true,
       elements: true,
+      pressures: true,
       criticalMach: true,
       trimVelocity: 230,
       zeroMoments: { cm: ["elevator"], yaw: ["rudder", "tab"] },
@@ -271,6 +280,7 @@ test("volar/run parameters for each kind of run", () => {
     case: 1,
     derivatives: true,
     elements: true,
+    pressures: true,
     criticalMach: true,
     zeroMoments: { roll: ["aileron"] },
   });
@@ -385,6 +395,7 @@ test("a comparison run's parameters", () => {
     case: 2,
     derivatives: true,
     elements: true,
+    pressures: true,
     criticalMach: true,
     modes: true,
     trimCl: 0.5,
@@ -401,6 +412,7 @@ test("a comparison run's parameters", () => {
     case: 1,
     derivatives: true,
     elements: true,
+    pressures: true,
     criticalMach: true,
     trimVelocity: 7,
     zeroMoments: { yaw: ["rudder"] },
@@ -413,6 +425,7 @@ test("a comparison run's parameters", () => {
     case: 2,
     derivatives: true,
     elements: true,
+    pressures: true,
     criticalMach: true,
   });
 });

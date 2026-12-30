@@ -241,26 +241,37 @@ export function orbitPosition(target, distance, azimuth, elevation) {
 
 /**
  * The quantities the panel can colour by (T138): `volar solve --json` strip
- * keys, (T1691) `dcp`, each vortex's Delta Cp (`--elements`), and (T2940)
- * `m_mcr`, how far the case's Mach number is above the strip's critical one
- * (`--critical-mach`).
+ * keys, (T1691) `dcp`, each vortex's Delta Cp (`--elements`), (T3648)
+ * `cp_upper` and `cp_lower`, the pressure on either side of its panel
+ * (`--elements=pressure`), and (T2940) `m_mcr`, how far the case's Mach number
+ * is above the strip's critical one (`--critical-mach`).
  */
 export const QUANTITIES = {
   cl: "Strip cl",
   cl_norm: "Strip cl (normal)",
   c_cl: "Strip c cl / Cref",
   dcp: "Delta Cp",
+  cp_upper: "Cp upper side",
+  cp_lower: "Cp lower side",
   m_mcr: "M - Mcr",
 };
 
+/** The quantities with a value per vortex: their strip's list of them, front to back. */
+const OF_VORTICES = {
+  dcp: (strip) => strip.dcp,
+  cp_upper: (strip) => strip.pressure?.upper,
+  cp_lower: (strip) => strip.pressure?.lower,
+};
+const ofVortices = (quantity) => Object.hasOwn(OF_VORTICES, quantity);
+
 /** T2940: whether `quantity` is coloured white at zero, on DCP_MAP. */
 export function aboutZero(quantity) {
-  return quantity === "dcp" || quantity === "m_mcr";
+  return ofVortices(quantity) || quantity === "m_mcr";
 }
 
 /**
  * T2940: the `auto` range of `quantity` for data up to `max`, as a
- * range setting: the data's own; for `dcp` symmetric about zero; for `m_mcr`
+ * range setting: the data's own; for the vortices' values symmetric about zero; for `m_mcr`
  * as far either way as the strip furthest past its critical Mach number,
  * and at least NEAR_CRITICAL, so the strips far below it (a tail's) don't
  * wash out the ones past it.
@@ -270,7 +281,7 @@ export function autoRange(quantity, max) {
     const m = Math.max(NEAR_CRITICAL, max);
     return { mode: "fixed", min: -m, max: m };
   }
-  return { mode: quantity === "dcp" ? "symmetric" : "auto" };
+  return { mode: ofVortices(quantity) ? "symmetric" : "auto" };
 }
 
 /** T2940: a strip is near its critical Mach number within this much below it (volar's CRITICAL_BAND). */
@@ -278,7 +289,12 @@ export const NEAR_CRITICAL = 0.05;
 
 /** T1697: the colour scale's title for `quantity`. */
 export function legendTitle(quantity) {
-  const titles = { dcp: "Delta Cp (loading)", m_mcr: "M - Mcr (past > 0)" };
+  const titles = {
+    dcp: "Delta Cp (loading)",
+    cp_upper: "Cp, upper side",
+    cp_lower: "Cp, lower side",
+    m_mcr: "M - Mcr (past > 0)",
+  };
   return titles[quantity] ?? QUANTITIES[quantity] ?? quantity;
 }
 
@@ -301,6 +317,16 @@ export function factorNotes(quantity, result, before = undefined) {
   return now === USUAL_FACTOR ? [] : [`Technology factor ${now}`];
 }
 
+/**
+ * T3648: the line under the colour scale of the pressures when some panels
+ * have none: the airfoil's outline has no number there (`"NaN"`), as `volar
+ * pressures` says. In a list; empty for none.
+ */
+export function pressureNotes(quantity, data) {
+  const some = quantity.startsWith("cp_") && data.values.flat().some(Number.isNaN);
+  return some ? ["Grey: no pressure (volar pressures says why)"] : [];
+}
+
 /** T2905: the colour scale's title for the change of `quantity` from the compared run. */
 export function changeTitle(quantity) {
   const name = QUANTITIES[quantity] ?? quantity;
@@ -314,8 +340,8 @@ export const DCP_MAP = "blue-white-red";
  * Per-panel values of strip quantity `quantity` for `geometry` (the
  * `volar/geometry` answer) from a run's `result` (`volar solve --json`):
  * each panel takes its strip's value (the panels of a strip are
- * consecutive, `chordwise` of them), or for `dcp` (T1691) its own vortex's
- * value from the strip's `dcp` list (front to back, as the panels are);
+ * consecutive, `chordwise` of them), or for `dcp` (T1691) and the pressures
+ * (T3648) its own vortex's value from the strip's list (front to back, as the panels are);
  * for `m_mcr` (T2940) the case's Mach number, when above 0, less the
  * strip's `mcr`. `null` when the run's surfaces or strips don't match the geometry's (the
  * file changed since the run).
@@ -327,8 +353,8 @@ export function panelValues(geometry, result, quantity) {
     return null;
   }
   const mach = Number(result.cases[0].state?.Mach);
+  const own = OF_VORTICES[quantity];
   const valueOf = {
-    dcp: (strip, vortex) => Number(strip.dcp?.[vortex]),
     m_mcr: (strip) => (mach > 0 && typeof strip.mcr === "number" ? mach - strip.mcr : NaN),
   };
   let min = Infinity;
@@ -343,7 +369,12 @@ export function panelValues(geometry, result, quantity) {
     const per = [];
     for (let k = 0; k < s.panels.length; k++) {
       const strip = strips[Math.floor(k / s.chordwise)];
-      const v = Object.hasOwn(valueOf, quantity) ? valueOf[quantity](strip, k % s.chordwise) : Number(strip[quantity]);
+      const v =
+        own !== undefined
+          ? Number(own(strip)?.[k % s.chordwise])
+          : Object.hasOwn(valueOf, quantity)
+            ? valueOf[quantity](strip)
+            : Number(strip[quantity]);
       per.push(v);
       if (Number.isFinite(v)) {
         min = Math.min(min, v);
@@ -361,7 +392,7 @@ export function panelValues(geometry, result, quantity) {
  * no panel has a change. T2957: the compared run may be of another file, or
  * of this one before its strips changed: a surface changes from the one of
  * its name (the second of that name from the second), and `apart` names
- * those whose strips (for `dcp`, vortices) `other` doesn't have alike, with NaN.
+ * those whose strips (for the vortices' values, vortices) `other` doesn't have alike, with NaN.
  */
 export function panelChanges(geometry, result, other, quantity) {
   const now = panelValues(geometry, result, quantity);
@@ -379,7 +410,10 @@ export function panelChanges(geometry, result, other, quantity) {
       twin === undefined
         ? null
         : panelValues({ surfaces: [s] }, { cases: [{ ...other.cases[0], surfaces: [twin] }] }, quantity);
-    if (then === null || (quantity === "dcp" && twin.strips.some((t) => t.dcp?.length !== s.chordwise))) {
+    if (
+      then === null ||
+      (ofVortices(quantity) && twin.strips.some((t) => OF_VORTICES[quantity](t)?.length !== s.chordwise))
+    ) {
       apart.push(s.name);
       return per.map(() => NaN);
     }
@@ -798,7 +832,7 @@ export function panelOfTriangle(panels, face) {
  * the surface's name and its strip's number (the run's strip `number`
  * when it has one, else the strip's place on the surface from 1), and,
  * when `result` (`volar solve --json`) matches the geometry, the coloured
- * quantity's value to 5 significant digits; T1693: for Delta Cp also the
+ * quantity's value to 5 significant digits; T1693: for Delta Cp and the pressures also the
  * panel's chordwise vortex, from 1 at the leading edge; T2905: and the
  * change from the compared run `other` (`{label, result}`), if any. T3104:
  * a surface without vortex elements, whose panels are its strips, has its
@@ -821,7 +855,7 @@ export function panelLabel(geometry, result, quantity, index, panel, other = nul
     return name;
   }
   const v = values.values[index][panel];
-  const where = quantity === "dcp" ? `${name}, vortex ${(panel % s.chordwise) + 1}` : name;
+  const where = ofVortices(quantity) ? `${name}, vortex ${(panel % s.chordwise) + 1}` : name;
   const text = (x) => (Number.isFinite(x) ? String(Number(x.toPrecision(5))) : String(x));
   const d = other === null ? undefined : panelChanges(geometry, result, other.result, quantity)?.values[index][panel];
   const change = Number.isFinite(d) ? ` (${d > 0 ? "+" : ""}${text(d)} from ${other.label})` : "";

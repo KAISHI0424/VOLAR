@@ -77,6 +77,7 @@ import {
   clampedDistance,
   clampedTarget,
   factorNotes,
+  pressureNotes,
   legendTitle,
   restoredView,
   stripCentre,
@@ -599,7 +600,7 @@ function colourSurfaces(report) {
   const changed = change && changes !== null;
   const data = changed ? changes : own;
   // T1623: the range the user set (auto: the data's own; T1691: symmetric
-  // about zero for Delta Cp, on its own map).
+  // about zero for Delta Cp and the pressures, on their own map).
   const signed = changed || aboutZero(quantity);
   const picked = changed ? changeRange : range;
   const auto = () => (changed ? { mode: "symmetric" } : autoRange(quantity, data.max));
@@ -609,7 +610,7 @@ function colourSurfaces(report) {
   // T1691: the picker stays while the run matches, so a quantity the run
   // lacks can be changed back.
   const pickable = matches && panelValues(geometryAnswer, run.result, "cl") !== null;
-  // T2940: M - Mcr can't be picked for a run at Mach 0, nor Delta Cp for one without it.
+  // T2940: M - Mcr can't be picked for a run at Mach 0, nor Delta Cp or the pressures for one without them.
   for (const o of quantityBox.options) {
     o.disabled = pickable && panelValues(geometryAnswer, run.result, o.value) === null;
   }
@@ -651,6 +652,7 @@ function colourSurfaces(report) {
       : [
           ...run.notes,
           ...factorNotes(quantity, run.result, changed ? other.result : undefined),
+          ...pressureNotes(quantity, own),
           ...(changed ? [`Change from ${other.label}`, ...apartNotes(changes.apart)] : []),
         ];
   const title = changed ? changeTitle(quantity) : legendTitle(quantity);
