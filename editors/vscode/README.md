@@ -561,7 +561,7 @@ says so when any is on. A change of `volar.sectionPolars` solves it again.
 **under it** adds a second plot over the same angles: the roll damping `Clp`
 of `volar stall --damping`, or the rolling moment `Cl_d` that a control gives
 per degree, or the yawing moments of the same roll and controls, `Cnp` and
-`Cn_d`. The angles where `Clp` is above zero, so that a roll drives itself,
+`Cn_d`, or both moments of a yaw rate, `Clr` and `Cnr`. The angles where `Clp` is above zero, so that a roll drives itself,
 are shaded in both plots. A half airplane (`iYsym`) has neither, nor the next
 choice. Every model has the pitching moment `Cm` about the run case's reference
 point: where it rises with alpha past stall, the airplane pitches up.

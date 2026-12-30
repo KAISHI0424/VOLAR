@@ -564,6 +564,28 @@
             ]
           }
         },
+        "Clr": {
+          "description": "Only with --damping (T3706): the rolling moment coefficient about the stability axis per r'b/2V, the yaw rate, nose right positive, from the decambered strips; null without a solution",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Cnr": {
+          "description": "Only with --damping (T3706): the yawing moment coefficient about the stability axis per r'b/2V, the yaw rate, nose right positive, from the decambered strips; null without a solution",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "autorotation": {
           "description": "Only with --autorotation (T3382): the steady roll about the stability axis that a dropped wing settles at, quasi-steady, with the right wing dropped and with the left; null without a solution",
           "oneOf": [

@@ -183,21 +183,22 @@ Where the control reaches a stop, the angle is found to 0.01 degrees: `test.avl`
 
 ## Roll damping past stall
 
-`--damping` adds `Clp`, the roll damping about the stability axis per p'b/2V, and one column `Cl_d(NAME)` per control, its rolling moment per degree, before `message`; then `Cnp` and `Cn_d(NAME)`, the yawing moments of the same roll and controls (T3703), positive for the nose to the right as `volar derivs`' `Cn'`. They are the derivatives of the moments of the strips' forces with every strip held to its polar. On `test.avl` as above:
+`--damping` adds `Clp`, the roll damping about the stability axis per p'b/2V, and one column `Cl_d(NAME)` per control, its rolling moment per degree, before `message`; then `Cnp` and `Cn_d(NAME)`, the yawing moments of the same roll and controls (T3703), positive for the nose to the right as `volar derivs`' `Cn'`, and `Clr` and `Cnr`, both moments of a yaw rate per r'b/2V (T3706). They are the derivatives of the moments of the strips' forces with every strip held to its polar. On `test.avl` as above:
 
-| alpha | `Clp` | `Cl_d(aileron)` | `Cnp` | `Cn_d(aileron)` |
-|------:|------:|----------------:|------:|----------------:|
-| 0 | -0.517 | 0.00803 | -0.064 | -0.00050 |
-| 5 | -0.333 | 0.00494 | -0.098 | -0.00068 |
-| 10 | -0.085 | 0.00081 | -0.125 | -0.00068 |
-| 15 | -0.283 | 0.00658 | -0.261 | 0.00205 |
-| 20 | 0.550 | -0.00526 | -0.119 | 0.00065 |
+| alpha | `Clp` | `Cl_d(aileron)` | `Cnp` | `Cn_d(aileron)` | `Clr` | `Cnr` |
+|------:|------:|----------------:|------:|----------------:|------:|------:|
+| 0 | -0.517 | 0.00803 | -0.064 | -0.00050 | 0.219 | -0.059 |
+| 5 | -0.333 | 0.00494 | -0.098 | -0.00068 | 0.296 | -0.069 |
+| 10 | -0.085 | 0.00081 | -0.125 | -0.00068 | 0.334 | -0.079 |
+| 15 | -0.283 | 0.00658 | -0.261 | 0.00205 | 0.314 | -0.089 |
+| 20 | 0.550 | -0.00526 | -0.119 | 0.00065 | 0.252 | -0.093 |
 
 - Where `Clp` is positive a roll drives itself (autorotation), and with a negative aileron column the ailerons work the wrong way: the strip that goes down stalls further and loses lift.
 - They hold for small changes about the state, on the branch it is on.
 - Without stall, with polars of the lattice's own lift, `Clp` and `Cl_d` are `volar derivs`' within 0.3% at 0 deg. At higher angles that command's fall behind, 1 to 2% at 6 deg and 3 to 4% at 12 deg on `test.avl`: AVL's wake follows the x axis, so in its forces the downwash takes a part of the lift that grows with the angle.
 - `Clp` and `Cl_d` leave out the strips' drag.
 - `Cnp` and `Cn_d` count each strip's lift, its profile drag (its polar's) and its induced drag (the Trefftz plane's), and in a roll the lift stands at a right angle to the flow that the strip meets: that of the wing going down leans forward. Without stall `Cnp` is `volar derivs`' within 0.9% and a control's within 0.00013 per degree on `test.avl`, whose swept wing has its induced drag elsewhere in AVL's near field.
+- In a yaw the outer wing meets a faster wind: a strip gives the lift of its polar times the speed that its circulation goes with, and its profile drag goes with the square. `Cnr` is the yaw damping: on `test.avl` it grows with the angle, through the stall too. Without stall and drag `Clr` and `Cnr` are `volar derivs`' within 0.2% and 1.8% at 0 deg, 1.9% and 3.9% at 12 deg.
 - Where `Cn_d` of the ailerons has the other sign than their `Cl_d`, they turn the nose away from the roll (adverse yaw). With the same sign they turn it towards the wing that drops, which starts a spin: taken 2 degrees at a time `test.avl` does so from 12 deg on, where the ailerons roll the wrong way and still turn the nose as before.
 - A state without a solution, or at the very peak where the equations have no slope, has empty cells (null with `--json`).
 - A control with a `flap` table also changes its strips' polars, by the table's two rows around the deflection, and its column counts that (T3019). At a deflection of the table, where the polars bend, it is the mean of the two sides'.

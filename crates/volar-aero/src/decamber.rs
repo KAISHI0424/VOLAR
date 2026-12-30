@@ -2180,6 +2180,43 @@ pub fn flapped_derivative(
     derivative(prepared, mesh, camber, state, variable, &lift)
 }
 
+/// [`state_derivative`] where the variable also changes the speed of the wind
+/// that the strips meet (T3706, a yaw rate): `faster` is each strip's change
+/// per unit, as a part of the freestream's speed. A strip's lift coefficient
+/// here goes with its circulation, the speed times the section's own, so a
+/// section held to its polar gives as much more as the wind is faster, and it
+/// has the angle of its own coefficient.
+///
+/// # Errors
+/// As [`state_derivative`].
+///
+/// # Panics
+/// As [`state_derivative`], and if `faster` does not hold one entry per strip.
+#[allow(clippy::too_many_arguments)]
+pub fn windy_derivative(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    point: &crate::exec::OperatingPoint,
+    sections: &[Option<StripSection>],
+    solution: &Decambered,
+    variable: StateVariable,
+    faster: &[f64],
+) -> Result<StateDerivative, DecamberError> {
+    // The equations at the speed u: cl = u p(cl / (u a0) + zero - delta).
+    let strip = |(i, sec): (usize, &Option<StripSection>)| {
+        let Some(sec) = sec else { return 0.0 };
+        let (cl, delta) = (solution.cl[i], solution.delta[i]);
+        let at = sec.curve.effective_alpha(cl, delta).to_degrees();
+        let slope = polar_slope(&sec.turned, at) / sec.curve.slope;
+        cl * (1.0 - slope) * faster[i]
+    };
+    assert_eq!(faster.len(), mesh.strips.len(), "one entry per strip");
+    let lift: Vec<f64> = sections.iter().enumerate().map(strip).collect();
+    let state = (point, sections, solution);
+    derivative(prepared, mesh, camber, state, variable, &lift)
+}
+
 /// [`state_derivative`], with `lift`, how each strip's polar's own lift at its
 /// angle changes with the variable.
 fn derivative(

@@ -24,6 +24,8 @@ interface Point {
   Clp: number | null;
   Cl_d: Record<string, number | null> | null;
   Cnp: number | null;
+  Clr: number | null;
+  Cnr: number | null;
   Cn_d: Record<string, number | null> | null;
   made_up?: number[] | null;
 }
@@ -528,6 +530,9 @@ test("T3020: the lower plot is at `--damping`'s numbers, over the same angles", 
     // T3704: the yawing moments of the same roll and controls.
     "Cnp",
     ...Object.keys(r.points[0].Cl_d ?? {}).map((name) => `Cn_d(${name})`),
+    // T3706: both moments of a yaw rate.
+    "Clr",
+    "Cnr",
     "Cm",
   ]);
   assert.ok(s.rolls(curve).includes("Cl_d(aileron)"));
@@ -535,6 +540,7 @@ test("T3020: the lower plot is at `--damping`'s numbers, over the same angles", 
     ["Clp", (p: Point) => p.Clp],
     ["Cl_d(aileron)", (p: Point) => p.Cl_d?.aileron ?? null],
     ["Cnp", (p: Point) => p.Cnp],
+    ["Cnr", (p: Point) => p.Cnr],
     ["Cn_d(aileron)", (p: Point) => p.Cn_d?.aileron ?? null],
     ["Cm", (p: Point) => p.Cm],
   ] as const) {
@@ -681,7 +687,7 @@ test("T3020: the lower axis, a missing number, the hover text and the file", asy
     assert.strictEqual(said.filter((l) => l.startsWith("Cm ")).length, 1, String(said));
   }
   // An answer without the damping has only Cm to pick, and an older program's nothing.
-  const bare = r.points.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !/^C[ln](p|_d)$/.test(k))));
+  const bare = r.points.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !/^C[ln](p|r|_d)$/.test(k))));
   assert.deepStrictEqual(s.rolls(s.stallCurve({ ...r, points: bare })), ["Cm"]);
   const older = bare.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== "Cm")));
   assert.deepStrictEqual(s.rolls(s.stallCurve({ ...r, points: older })), []);
@@ -698,7 +704,7 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   const curve = s.stallCurve(r);
   const right = s.SPINS.right as string;
   // The left wing's is the mirror image: no choice of its own.
-  assert.deepStrictEqual(s.rolls(curve), ["Clp", "Cl_d(aileron)", "Cnp", "Cn_d(aileron)", right, "Cm"]);
+  assert.deepStrictEqual(s.rolls(curve), ["Clp", "Cl_d(aileron)", "Cnp", "Cn_d(aileron)", "Clr", "Cnr", right, "Cm"]);
   const rates = r.points.map((p) => p.autorotation?.right.rate ?? null);
   assert.deepStrictEqual(
     rates.map((v) => v === null),
@@ -887,7 +893,17 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   other.points[7].autorotation = null;
   other.points[7].CL = null;
   const two = s.stallCurve(other);
-  assert.deepStrictEqual(s.rolls(two), ["Clp", "Cl_d(aileron)", "Cnp", "Cn_d(aileron)", right, s.SPINS.left, "Cm"]);
+  assert.deepStrictEqual(s.rolls(two), [
+    "Clp",
+    "Cl_d(aileron)",
+    "Cnp",
+    "Cn_d(aileron)",
+    "Clr",
+    "Cnr",
+    right,
+    s.SPINS.left,
+    "Cm",
+  ]);
   const lines = s.stallLines(two.points[5], right) as string[];
   assert.ok(lines.includes("no steady roll found") && lines.includes("the smallest roll drives itself"));
   // T3404: the state without a rate is on the dashed line alone, and is drawn with no other too.

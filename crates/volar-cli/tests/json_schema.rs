@@ -2831,7 +2831,7 @@ fn stall_output() {
     assert!(stall("60", 1)["CLmax"].is_null());
     assert!(stall("0,4", 0)["onset"].is_null());
     assert!(stall("14", 0)["onset"]["below"].is_null());
-    // T3010, T3703: the four keys of --damping.
+    // T3010, T3703: T3706: the six keys of --damping.
     let out = Command::cargo_bin("volar")
         .unwrap()
         .current_dir(&dir)
@@ -2846,6 +2846,8 @@ fn stall_output() {
         ("Clp", json!("-0.5")),
         ("Cl_d", json!({"flap": "0"})),
         ("Cnp", json!("0")),
+        ("Clr", json!("0")),
+        ("Cnr", json!([0])),
         ("Cn_d", json!({"flap": "0"})),
     ] {
         assert!(!rolling["points"][0][key].is_null(), "{key}");

@@ -2287,7 +2287,8 @@ pub enum Command {
         /// degree, Cl_d(NAME), at every angle, in the stability axes of
         /// volar derivs: past stall both fall as strips stall. Then the
         /// yawing moments of the same roll and controls, Cnp and Cn_d(NAME),
-        /// with the strips' drag. For a whole airplane (iYsym 0)
+        /// with the strips' drag, and both moments of a yaw rate, Clr and
+        /// Cnr. For a whole airplane (iYsym 0)
         #[arg(long)]
         damping: bool,
         /// Add the steady roll rate p'b/2V that a dropped wing settles at

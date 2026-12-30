@@ -158,6 +158,8 @@ function chooseLower() {
     "": "lift only",
     Clp: "roll damping Clp",
     Cnp: "yaw of a roll Cnp",
+    Clr: "roll of a yaw rate Clr",
+    Cnr: "yaw damping Cnr",
     Cm: "pitching moment Cm",
     [SPINS.right]: `dropped ${sides ? "right " : ""}wing's roll p'b/2V`,
     [SPINS.left]: "dropped left wing's roll p'b/2V",

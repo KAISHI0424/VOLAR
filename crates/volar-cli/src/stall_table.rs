@@ -116,6 +116,10 @@ pub fn control_column(name: &str) -> String {
 /// moment's; one [`yaw_column`] per control follows it.
 pub const YAW: &str = "Cnp";
 
+/// The two moments' columns of the yaw rate with `--damping` (T3706), after
+/// the controls'.
+pub const YAW_RATE: [&str; 2] = ["Clr", "Cnr"];
+
 /// The column of the yawing moment per degree of the control `name`.
 #[must_use]
 pub fn yaw_column(name: &str) -> String {
@@ -218,6 +222,9 @@ pub struct RollDerivatives {
     pub cnp: f64,
     /// `Cn_d`: the yawing moment per degree of each control.
     pub yaw: Vec<f64>,
+    /// `Clr` and `Cnr` (T3706): both moments per unit `r'b/2V`, the yaw rate
+    /// about the stability axis.
+    pub yaw_rate: [f64; 2],
 }
 
 /// The rolling and the yawing moment's derivatives over a sweep.
@@ -407,6 +414,7 @@ pub fn roll_derivatives(
         controls,
         cnp: state.roll_rate()?,
         yaw,
+        yaw_rate: state.yaw_rate()?,
     })
 }
 
@@ -1007,7 +1015,8 @@ impl StallTable {
             let controls = r.names.iter().map(|n| csv_cell(&control_column(n)));
             let yaw = r.names.iter().map(|n| csv_cell(&yaw_column(n)));
             let roll = std::iter::once(DAMPING.to_string()).chain(controls);
-            roll.chain(std::iter::once(YAW.to_string())).chain(yaw)
+            let yaw = std::iter::once(YAW.to_string()).chain(yaw);
+            roll.chain(yaw).chain(YAW_RATE.map(str::to_string))
         });
         let names = names.chain(self.spins.iter().map(|_| AUTOROTATION.to_string()));
         let trim = self.trimmed.iter();
@@ -1036,9 +1045,10 @@ impl StallTable {
                             .chain(&d.controls)
                             .chain(std::iter::once(&d.cnp))
                             .chain(&d.yaw)
+                            .chain(&d.yaw_rate)
                             .map(|&x| csv_number(x) + ",")
                             .collect(),
-                        None => ",".repeat(2 * (1 + r.controls.len())),
+                        None => ",".repeat(2 * (2 + r.controls.len())),
                     });
             if let Some(spins) = &self.spins {
                 for side in 0..2 {
@@ -1688,6 +1698,9 @@ impl StallTable {
                     };
                     point["Cl_d"] = by_control(&|d| &d.controls);
                     point["Cn_d"] = by_control(&|d| &d.yaw);
+                    for (i, name) in YAW_RATE.into_iter().enumerate() {
+                        point[name] = json!(d.map(|d| number(d.yaw_rate[i])));
+                    }
                 }
                 if let Some(spins) = &self.spins {
                     let sides = spins[k].as_ref();

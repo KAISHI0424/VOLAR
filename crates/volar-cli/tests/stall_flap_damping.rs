@@ -20,7 +20,7 @@ use volar_aero::side_flaps::read_side_file_with_flaps;
 use volar_aero::strip_stall::{polars_of_strips, raised_to};
 use volar_aero::{OperatingPoint, Prepared};
 use volar_cli::decambered::{strip_drag, strip_induced_drag};
-use volar_cli::stall_yaw::stability_yaw;
+use volar_cli::stall_yaw::stability_moments;
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
 use volar_testdata::workspace_root;
@@ -156,7 +156,7 @@ fn the_column_is_the_moment_of_nearby_deflections() {
                 let cd: Vec<f64> = cd.map(|(i, p)| i + p.unwrap()).collect();
                 [
                     stability_roll(model, &d.cl, at.alpha, xyz),
-                    stability_yaw(model, (&d.cl, &cd), &at),
+                    stability_moments(model, (&d.cl, &cd), &at)[1],
                 ]
             };
             // Over a step and over half of it: at a bend and at the table's end

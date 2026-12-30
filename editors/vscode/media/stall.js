@@ -24,12 +24,13 @@ const short = (v, digits = 5) => String(Number(v.toPrecision(digits)) + 0);
 /** T3401: the lower plot's names of the steady p'b/2V with the right and the left wing dropped (`volar stall --autorotation`). */
 export const SPINS = { right: "p'b/2V right", left: "p'b/2V left" };
 
-/** T3020: a state's numbers for the lower plot: `Clp` and `Cl_d(NAME)` per control with `volar stall --damping`, (T3704) the yawing moments `Cnp` and `Cn_d(NAME)`, those of {@link SPINS}, and (T3060) `Cm`. */
+/** T3020: a state's numbers for the lower plot: `Clp` and `Cl_d(NAME)` per control with `volar stall --damping`, (T3704) the yawing moments `Cnp` and `Cn_d(NAME)`, (T3706) `Clr` and `Cnr` of a yaw rate, those of {@link SPINS}, and (T3060) `Cm`. */
 const rollOf = (p) => ({
   ...(p.Clp === undefined ? {} : { Clp: number(p.Clp) }),
   ...Object.fromEntries(Object.entries(p.Cl_d ?? {}).map(([name, v]) => [`Cl_d(${name})`, number(v)])),
   ...(p.Cnp === undefined ? {} : { Cnp: number(p.Cnp) }),
   ...Object.fromEntries(Object.entries(p.Cn_d ?? {}).map(([name, v]) => [`Cn_d(${name})`, number(v)])),
+  ...Object.fromEntries(["Clr", "Cnr"].flatMap((name) => (p[name] === undefined ? [] : [[name, number(p[name])]]))),
   ...(p.autorotation === undefined
     ? {}
     : Object.fromEntries(Object.entries(SPINS).map(([side, name]) => [name, number(p.autorotation?.[side]?.rate)]))),
@@ -62,7 +63,7 @@ const mirrored = ({ points }) =>
 
 /**
  * T3020: what the lower plot can draw of `curve`: "Clp" and "Cl_d(NAME)" per
- * control with `--damping`, "Cnp" and "Cn_d(NAME)" (T3704), "Cm", (T3401) those of {@link SPINS}, the left one
+ * control with `--damping`, "Cnp" and "Cn_d(NAME)" (T3704), "Clr" and "Cnr" (T3706), "Cm", (T3401) those of {@link SPINS}, the left one
  * only where it isn't the right one's mirror image, and (T3451) with a curve
  * held in trim the deflection that holds it, {@link trimName}.
  */

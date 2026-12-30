@@ -923,8 +923,8 @@ impl Prepared {
     /// `damping=True` adds per angle the roll damping `Clp` about the
     /// stability axis and each control's rolling moment per degree,
     /// `Cl_d(NAME)`, and the yawing moments of the same roll and controls
-    /// with the strips' drag, `Cnp` and `Cn_d(NAME)`; NaN without a
-    /// solution. With a flap table for the control the change of its
+    /// with the strips' drag, `Cnp` and `Cn_d(NAME)`, and both moments of a
+    /// yaw rate, `Clr` and `Cnr`; NaN without a solution. With a flap table for the control the change of its
     /// strips' polars counts.
     /// `autorotation=True` adds the steady roll rate p'b/2V that a dropped
     /// wing settles at, quasi-steady, with the right wing dropped,
@@ -1804,7 +1804,7 @@ fn peak_dict<'py>(
 }
 
 /// With `cm_zero` the array `trim(NAME)` in `d`, with `damping` `Clp`, `Cl_d(NAME)` per control,
-/// `Cnp` and `Cn_d(NAME)` per control in `d`, and
+/// `Cnp`, `Cn_d(NAME)` per control, `Clr` and `Cnr` in `d`, and
 /// with `autorotation` the rates of [`AUTOROTATION`]: NaN for a state without
 /// them. With all of them (T3513) also the lists `faster_right` and `faster_left`.
 fn roll_items(
@@ -1814,7 +1814,8 @@ fn roll_items(
 ) -> PyResult<()> {
     use numpy::PyArray1;
     use volar_cli::stall_table::{
-        AUTOROTATION, DAMPING, RollDerivatives, YAW, control_column, trim_column, yaw_column,
+        AUTOROTATION, DAMPING, RollDerivatives, YAW, YAW_RATE, control_column, trim_column,
+        yaw_column,
     };
     if let Some(trimmed) = &table.trimmed {
         let cells = trimmed.deflections.iter().map(|x| x.unwrap_or(f64::NAN));
@@ -1833,6 +1834,9 @@ fn roll_items(
         d.set_item(YAW, column(&|s| s.cnp))?;
         for (i, name) in roll.names.iter().enumerate() {
             d.set_item(yaw_column(name), column(&|s| s.yaw[i]))?;
+        }
+        for (i, name) in YAW_RATE.into_iter().enumerate() {
+            d.set_item(name, column(&|s| s.yaw_rate[i]))?;
         }
     }
     if let Some(spins) = &table.spins {
@@ -3499,7 +3503,7 @@ fn strip_polars<'py>(
 /// past a table's edge are. `damping=True` adds `volar stall --damping`'s
 /// columns: the roll damping `Clp` and each control's rolling moment per
 /// degree, `Cl_d(NAME)`, the yawing moments `Cnp` and `Cn_d(NAME)` of the
-/// same roll and controls, and `autorotation=True` those of `volar stall
+/// same roll and controls, `Clr` and `Cnr` of a yaw rate, and `autorotation=True` those of `volar stall
 /// --autorotation`: the steady roll rate that a dropped wing settles at,
 /// `p'b/2V_right` and `p'b/2V_left`, and the one from which the roll drives
 /// itself, `from_right` and `from_left`. `autorotation="all"` also gives the
