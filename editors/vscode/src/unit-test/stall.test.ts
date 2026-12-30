@@ -641,6 +641,40 @@ test("T3710: the angle from which a control rolls the other way is a line over b
   }
 });
 
+test("T3711: each label beside an upright line is beside its own", async () => {
+  const s = await media("stall.js");
+  const curve = s.stallCurve(read("stall-fine.json"));
+  const axes = s.stallAxes(curve);
+  /** The upright lines' places and each label's `[left, right]`, "rolls" and "onset". */
+  const drawn = (width: number, roll: string | null) => {
+    const { svg } = s.stallSvg(curve, { width, height: 500 }, axes, roll);
+    const line = (cls: string) => Number(new RegExp(`<path class="${cls}" d="M ([\\d.]+) `).exec(svg)?.[1] ?? NaN);
+    const label = (cls: string) => {
+      const m = new RegExp(`<text class="${cls}-text" x="([^"]+)" y="[^"]+"([^>]*)>([^<]*)<`).exec(svg);
+      assert.ok(m !== null, `${cls} at ${width}`);
+      const [at, wide] = [Number(m[1]), 6.2 * m[3].length];
+      return m[2].includes("end") ? [at - wide, at] : [at, at + wide];
+    };
+    return { onset: line("onset"), rolls: line("rolls-from"), label };
+  };
+  for (const width of [480, 600, 720, 800, 1000, 1200]) {
+    // The stall's words left of their line, for the other line is close at its right.
+    const { onset, rolls, label } = drawn(width, "Cl_d(aileron)");
+    assert.ok(rolls - onset > 20 && rolls - onset < 80, `${onset} ${rolls}`);
+    const [, end] = label("onset");
+    assert.ok(onset - end > 3 && onset - end < 7, `${width}: ${onset} ${end}`);
+    // Without the other line they stay at its right, or left where the plot has more room.
+    const alone = drawn(width, "Clp");
+    assert.ok(Number.isNaN(alone.rolls));
+    const [from, to] = alone.label("onset");
+    assert.ok(Math.min(Math.abs(from - onset), Math.abs(onset - to)) < 7, `${width}: ${from} ${to}`);
+    if (width >= 600) {
+      const [start] = label("rolls");
+      assert.ok(start - rolls > 3 && start - rolls < 8, `${width}: ${rolls} ${start}`);
+    }
+  }
+});
+
 test("T3020: a roll drives itself between the zeros of the damping", async () => {
   const s = await media("stall.js");
   const curve = (clp: (number | null)[], alphas = clp.map((_, k) => 2 * k)) =>

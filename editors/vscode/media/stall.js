@@ -635,9 +635,28 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     const how = anchor === "start" ? "" : ` text-anchor="${anchor}"`;
     return `<text class="${cls}" x="${px(x)}" y="${px(spot.y)}"${how}>${escape(words)}</text>`;
   };
-  /** A label beside the upright line at `line`, left of it with `end`, on the line `y`. */
-  const beside = (cls, texts, line, y, end) =>
-    label(cls, texts, end ? "end" : "start", (wide) => ({ x: line + (end ? -1 : 1) * (6 + wide / 2), y }));
+  /**
+   * A label beside the upright line at `line`, left of it with `end`, on the line
+   * `y`; T3711: on the other side where it would stand past another upright line
+   * and seem to be that one's.
+   */
+  const beside = (cls, texts, line, y, end) => {
+    const wanted = (left) => (wide) => ({ x: line + (left ? -1 : 1) * (6 + wide / 2), y });
+    const past = (left) => {
+      const spots = texts.map((words) => {
+        const wide = LETTER * words.length;
+        return labelSpot(wanted(left)(wide), wide, box, [...curves, ...uprights], taken);
+      });
+      const spot = spots.find((at) => at !== null);
+      return (
+        spot === undefined ||
+        uprights.some(([[at]]) => at !== line && (at - line) * (at - spot.x) < 0) ||
+        spot.x < line !== left
+      );
+    };
+    const left = past(end) && !past(!end) ? !end : end;
+    return label(cls, texts, left ? "end" : "start", wanted(left));
+  };
   const labels = [];
   if (start !== null) {
     labels.push(beside("onset-text", [onsetText(stalls), SHORT.onset(onset)], start, box.bottom - 8, late));
