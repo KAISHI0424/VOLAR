@@ -467,7 +467,46 @@ fn afile_name_hover_gives_thickness_and_camber() {
         hover("AFILE", "ag35.dat"),
         "`ag35.dat`: AG 35, 180 points. Thickness 8.72 % at 28 % of the chord, camber 2.40 % at 37 % of the chord."
     );
-    assert_eq!(hover("AFILE", "vert.dat"), "`vert.dat`: VERT, 3 points.");
+    // T3739: it says why, as the error on the file that uses it does.
+    let runs = volar_testdata::runs_dir();
+    let refused = |file: &str| {
+        let text = format!(
+            "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\nSECTION\n0 0 0 1 0\nAFILE\n{file}\nSECTION\n0 1 0 1 0\n"
+        );
+        let e = volar_geom::input::load_avl_bytes(text.as_bytes(), &dir).unwrap_err();
+        let why = e.message.strip_prefix("airfoil: ").unwrap().to_string();
+        why[..1].to_ascii_uppercase() + &why[1..]
+    };
+    let ag35 = std::fs::read_to_string(runs.join("ag35.dat")).unwrap();
+    let lines: Vec<&str> = ag35.lines().collect();
+    let twice = |k: usize| {
+        let mut all = lines.clone();
+        all.insert(k, lines[k]);
+        all.join("\n") + "\n"
+    };
+    std::fs::write(dir.join("first.dat"), twice(1)).unwrap();
+    std::fs::write(dir.join("last.dat"), twice(lines.len() - 1)).unwrap();
+    for (file, start, words) in [
+        (
+            "vert.dat",
+            "`vert.dat`: VERT, 3 points. ",
+            "AVL 3.52 hangs on it",
+        ),
+        (
+            "first.dat",
+            "`first.dat`: AG 35, 181 points. ",
+            "First input point duplicated; AVL 3.52 prints",
+        ),
+        (
+            "last.dat",
+            "`last.dat`: AG 35, 181 points. ",
+            "Last input point duplicated; AVL 3.52 prints",
+        ),
+    ] {
+        let why = refused(file);
+        assert!(why.contains(words), "{why}");
+        assert_eq!(hover("AFILE", file), format!("{start}{why}."));
+    }
     // A part of the airfoil used does not change the file.
     assert_eq!(
         hover("AFILE 0.0 0.5", "ag35.dat"),
