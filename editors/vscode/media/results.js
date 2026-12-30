@@ -71,6 +71,24 @@ function el(tag, text) {
   return e;
 }
 
+/** T3665: a link that does `act(keyed)` on a click or (`keyed`) on Enter: a table's row or strip, never an address. */
+function linkTo(text, title, act) {
+  const a = el("a", text);
+  a.href = "#";
+  a.title = title;
+  a.addEventListener("click", (e) => {
+    e.preventDefault();
+    act(false);
+  });
+  a.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      act(true);
+    }
+  });
+  return a;
+}
+
 // T1632: the folded tables the user opened (kept open across re-runs).
 const opened = new Set();
 // T1728: the sorted tables, by title: {column, descending}.
@@ -319,8 +337,7 @@ function draw(r) {
         td.classList.toggle("text", text[j]);
         // T3662: a case's least margin leads to its strip.
         if (t.cellPick?.column === j && !["", "-"].includes(cell)) {
-          td.title = `${t.cellPick.note} (click)`;
-          td.classList.add("goes");
+          td.replaceChildren(linkTo(cell, t.cellPick.note, () => pickRow(tr, t.title, i, j)));
         }
         // T1621: the change since the previous run of the case.
         const d = Array.isArray(t.diffs) ? t.diffs[i]?.[j] : undefined;
@@ -345,8 +362,7 @@ function draw(r) {
       // T1657: a click on a row marks it and tells the extension (a strip row outlines its strip in 3D).
       tr.addEventListener("click", (e) => {
         if (e.target.closest("a, button") === null) {
-          const td = e.target.closest("td.goes");
-          pickRow(tr, t.title, i, td === null ? undefined : t.cellPick.column);
+          pickRow(tr, t.title, i);
           // T1699: a Delta Cp row charts its strip under the table, T2671: a shear row its curve.
           if (Array.isArray(t.points?.[i])) {
             showChart(table, t, i);
@@ -385,11 +401,7 @@ function draw(r) {
       const at = t.captionPick === undefined ? -1 : t.caption.indexOf(t.captionPick.text);
       if (at >= 0) {
         const { text: named, row } = t.captionPick;
-        const a = el("a", named);
-        a.href = "#";
-        a.title = "Show this row";
-        a.addEventListener("click", (e) => {
-          e.preventDefault();
+        const a = linkTo(named, "Show this row", () => {
           scrollTo(t.title, row);
           vscode.postMessage({ type: "row", title: t.title, row });
         });
@@ -426,22 +438,14 @@ function draw(r) {
       t.links.forEach((target, i) => {
         const td = table.querySelectorAll("tr")[i + 1]?.firstElementChild;
         if (typeof target === "string" && td) {
-          const a = el("a", td.textContent);
-          a.href = "#";
-          a.title = `Show ${target}`;
-          a.addEventListener("click", (e) => {
-            e.preventDefault();
+          // T1647: Enter follows the link and moves the focus to the table it opened.
+          const go = (keyed) => {
             scrollTo(target);
-          });
-          // T1647: Enter follows the link (and moves the focus to the table it opened).
-          a.addEventListener("keydown", (e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              scrollTo(target);
+            if (keyed) {
               [...document.querySelectorAll("h2")].find((x) => x.dataset.title === target)?.focus();
             }
-          });
-          td.replaceChildren(a);
+          };
+          td.replaceChildren(linkTo(td.textContent, `Show ${target}`, go));
         }
       });
     }
@@ -1405,7 +1409,7 @@ window.addEventListener("message", (e) => {
     if (tr === undefined) {
       vscode.postMessage({ type: "row", title: String(e.data.title), row: null });
     } else if (typeof e.data.column === "number") {
-      tr.cells[e.data.column].click();
+      (tr.cells[e.data.column].querySelector("a") ?? tr.cells[e.data.column]).click();
     } else {
       tr.click();
     }

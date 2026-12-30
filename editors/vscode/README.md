@@ -1075,7 +1075,8 @@ The line under each field while it has no note (T1981):
   numbers, ▲ at the highest).
 - With section polars on, the last two columns are how many strips stall and
   the least margin in degrees, so the case nearest to stall stands out;
-  a click on a least margin shows that case and picks the strip that has it.
+  a click on a least margin (or Tab to it and Enter) shows that case and picks
+  the strip that has it.
 - A click on a row runs that case again and shows its full results, with a
   **Back to all cases** button that shows the table again, without running
   anything, with the case just viewed picked.

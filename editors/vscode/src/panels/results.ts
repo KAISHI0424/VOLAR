@@ -1665,7 +1665,7 @@ export class ResultsPanel implements vscode.Disposable {
   h2.fold.open > span::before { content: "▾ "; }
   table.fold { margin-left: 16px; }
   table.fold :is(th, td) { padding: 2px 7px; }
-  tr.range td.cases, td.goes { cursor: pointer; }
+  tr.range td.cases { cursor: pointer; }
   /* T2745: which of the marked rows hold the lowest and the highest number. */
   td.lowest::before { content: "\\25BC"; }
   td.highest::before { content: "\\25B2"; }

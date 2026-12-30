@@ -1654,14 +1654,14 @@ suite("results panel", () => {
         await vscode.commands.executeCommand(COMMANDS.runAllCases, vscode.Uri.file(path.join(dir, "test.avl")));
         const allCases = results.current?.tables[0];
         // T3662: a click on the least margin runs the case and picks its strip; on another cell, the case alone.
-        const after = async (column: number, wanted: (r: ResultsReport) => boolean) => {
+        const after = async (press: () => void, wanted: (r: ResultsReport) => boolean) => {
           const seen: ResultsReport[] = [];
           const strips: { surface: number; strip: number }[] = [];
           const subs = [
             results.onDidPickStrip(({ surface, strip }) => strips.push({ surface, strip })),
             results.onDidReport((r) => seen.push(r)),
           ];
-          results.clickRow(ALL_CASES_TABLE, 0, column);
+          press();
           const end = Date.now() + 30_000;
           while (!seen.some(wanted) && Date.now() < end) {
             await new Promise((r) => setTimeout(r, 50));
@@ -1673,11 +1673,15 @@ suite("results panel", () => {
         const nearest = leastMarginStrip(far.answer);
         assert.ok(nearest !== null);
         const margin = allCases?.columns.indexOf("least margin") ?? -1;
-        const stripPicked = await after(margin, (r) => r.type === "scrolled" && r.row === nearest.strip && r.found);
-        assert.deepStrictEqual(stripPicked, [nearest]);
+        const click = (column: number) => () => results.clickRow(ALL_CASES_TABLE, 0, column);
+        // T3665: and so does Enter on it.
+        for (const press of [click(margin), () => assert.ok(results.key("Enter", ALL_CASES_TABLE, 0))]) {
+          const stripPicked = await after(press, (r) => r.type === "scrolled" && r.row === nearest.strip && r.found);
+          assert.deepStrictEqual(stripPicked, [nearest]);
+          await vscode.commands.executeCommand(COMMANDS.runAllCases, vscode.Uri.file(path.join(dir, "test.avl")));
+        }
         assert.strictEqual(results.pickLeastMargin("file:///other.avl", 1), false);
-        await vscode.commands.executeCommand(COMMANDS.runAllCases, vscode.Uri.file(path.join(dir, "test.avl")));
-        const casePicked = await after(margin - 1, (r) => r.type === "drawn" && r.heading === far.heading);
+        const casePicked = await after(click(margin - 1), (r) => r.type === "drawn" && r.heading === far.heading);
         assert.deepStrictEqual(casePicked, []);
         tables.forEach((f, k) => fs.writeFileSync(f, old[k]));
         const on = far.answer?.decambered as { stalled: number[]; strips: Record<string, number | null>[] };
