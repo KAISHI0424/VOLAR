@@ -194,6 +194,11 @@ class _Normalwash(TypedDict):
     onset: list[float]
     controls: list[float]
 
+# "NaN" where the airfoil's outline has no number; `float` reads both.
+class _SidePressures(TypedDict):
+    lower: list[Union[float, Literal["NaN"]]]
+    upper: list[Union[float, Literal["NaN"]]]
+
 class _StripElements(TypedDict, total=False):
     dcp: list[float]
     x_c: list[float]
@@ -202,6 +207,8 @@ class _StripElements(TypedDict, total=False):
     force: list[list[float]]
     # Only with `elements="normalwash"`.
     normalwash: _Normalwash
+    # Only with `elements="pressure"`; None on a model without them.
+    pressure: Optional[_SidePressures]
     # Only with `critical_mach=True` (T2677).
     t_c: float
     sweep: float

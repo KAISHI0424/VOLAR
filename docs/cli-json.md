@@ -460,6 +460,10 @@ Each case holds:
   geometry axes, as `volar loads` lists it for `q` 1; with
   `--elements=normalwash` (T3237) also `normalwash`,
   [what the flow through its control points comes from](#what-a-tails-downwash-comes-from-t3237);
+  with `--elements=pressure` (T3647) also `pressure`, the pressure
+  coefficients `lower` and `upper` on the two sides of the airfoil at each
+  vortex's panel, front to back, as `volar pressures` lists them (`"NaN"`
+  where it has no number), or `null` where it refuses the model;
   with `--critical-mach`
   (T1338) also `t_c`, its thickness ratio, `sweep`, the size of its
   quarter-chord sweep in degrees, and `mcr`, its critical Mach number
@@ -522,7 +526,8 @@ and `trim`, EXEC's Newton steps (one step for a case that needs no
 trim). A case whose trim fails is listed under `skipped` with AVL's
 message (exit code 1). `--elements` adds each strip's `dcp` (T1692), and
 `--elements=gamma,force` the two values more (T2655), and
-`--elements=normalwash` the flow by its source (T3237).
+`--elements=normalwash` the flow by its source (T3237), and
+`--elements=pressure` the pressures on the two sides (T3647).
 For `plane.avl` (trimmed in 3 steps), shortened (`...`):
 
 ```text

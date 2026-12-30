@@ -5663,7 +5663,10 @@ impl ElementsArg {
 /// the flight speed and along the normal, and `downwash`, the averages of the
 /// same over each surface that lies behind another one: a dict per source with
 /// `surface`, `from` and in degrees `average`, `lowest` and `highest` (None when
-/// no surface does). A case that is not there or can't be solved raises
+/// no surface does); `elements="pressure"` adds `pressure`, the pressure
+/// coefficients on the `lower` and the `upper` side of each vortex's panel, as
+/// `volar.pressures` gives them (None on a model it refuses, with a
+/// UserWarning). A case that is not there or can't be solved raises
 /// ValueError with the message `volar solve` prints.
 /// `case=None` gives every run case's dict, in a list, and a list of cases
 /// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
@@ -5818,6 +5821,15 @@ fn solve<'py>(
             let deldes = r.setup.deldes();
             volar_cli::solve_json::add_elements_json(&mut value, e, &m.mesh, prep, at, &deldes)
                 .map_err(|e| solve_err(&e))?;
+        }
+        if elements.is_some_and(|e| e.pressure) {
+            let dcp = &r.solved.solution.dcp;
+            volar_cli::solve_json::add_pressures_json(&mut value, &m.mesh, dcp);
+            let name = m.case.avl_path.display().to_string();
+            let note = volar_cli::survey::pressure_note(&name, &m.case.avl, &m.mesh, dcp);
+            if let Some(note) = note {
+                warn(py, format!("run case {case} of {note}"))?;
+            }
         }
         r.add_side(m, kappa, &mut value)?;
         if let Some(side) = &r.side {

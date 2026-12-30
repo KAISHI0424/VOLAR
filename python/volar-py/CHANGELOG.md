@@ -53,7 +53,8 @@ New options:
   too), and
   `elements="normalwash"` shows what a tail's downwash comes from, strip by
   strip and as the rows of a table in `downwash`; `volar.compare` puts two
-  runs' tables side by side.
+  runs' tables side by side. `elements="pressure"` gives the pressures of
+  `volar.pressures` strip by strip.
 - `volar.derivatives`: `by_surface=True` splits every derivative into what each
   surface and body adds, and every answer has the `static_margin`.
 - `volar.stall_polar` and `Prepared.stall`: `autorotation=True` gives the

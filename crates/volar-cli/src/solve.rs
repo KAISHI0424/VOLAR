@@ -40,7 +40,9 @@ use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
 use volar_cli::modes_json::no_run_cases;
 use volar_cli::names::no_design;
 use volar_cli::shear_json::shear_json;
-use volar_cli::solve_json::{SolvedCase, add_elements_json, run_title, solve_json};
+use volar_cli::solve_json::{
+    SolvedCase, add_elements_json, add_pressures_json, run_title, solve_json,
+};
 pub(crate) use volar_cli::strip_polars::{
     Polars, clamp_note, clamped_json, polar_loads, read_polars, read_polars_with_flaps, strip_runs,
     turned_clamp_note,
@@ -155,7 +157,9 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         ExitCode::FAILURE
     };
     if !listings.json && listings.elements.is_some_and(|e| e.needs_json()) {
-        return fail("--elements=gamma,force adds to the JSON: give --json too".to_string());
+        return fail(
+            "--elements=gamma,force,pressure adds to the JSON: give --json too".to_string(),
+        );
     }
     // `volar loads`, `survey` and `pressures` for several cases (T942,
     // T3033): `--output` is a folder.
@@ -2191,6 +2195,15 @@ impl Model<'_> {
                 &self.deldes,
             )
             .map_err(|e| fail(e.to_string()))?;
+        }
+        // T3647: the pressures on both sides, of this very state.
+        if self.listings.elements.is_some_and(|e| e.pressure) {
+            let dcp = &s.solution.dcp;
+            add_pressures_json(&mut case, self.mesh, dcp);
+            let note = volar_cli::survey::pressure_note(self.name, self.file, self.mesh, dcp);
+            if let Some(note) = note {
+                volar_cli::tell_line!("{}: warning: run case {} of {note}", self.command(), s.case);
+            }
         }
         // T1171: with `--polars`, the strips whose lookups went past a
         // table's edge, by what was outside (the warning's strips).

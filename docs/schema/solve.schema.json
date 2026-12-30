@@ -377,6 +377,34 @@
           ],
           "additionalProperties": false
         },
+        "pressure": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Only with --elements=pressure (T3647): the pressure coefficients on the two sides of the airfoil at each vortex's panel, front to back, as volar pressures lists them; null on a model it refuses",
+          "properties": {
+            "lower": {
+              "description": "On the lower side",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/float"
+              }
+            },
+            "upper": {
+              "description": "On the upper side",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/float"
+              }
+            }
+          },
+          "required": [
+            "lower",
+            "upper"
+          ],
+          "additionalProperties": false
+        },
         "t_c": {
           "description": "Only with --critical-mach (T1338): the strip's thickness ratio, its sections' largest thickness over the chord",
           "$ref": "#/$defs/float"

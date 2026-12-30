@@ -5367,7 +5367,7 @@ def test_sweep_first_between_equals_the_cli(tmp_path):
 @pytest.mark.parametrize("sample", ["plane", "bd", "b737"])
 def test_solve_elements_equal_the_cli(sample):
     avl = RUNS / f"{sample}.avl"
-    for names in ["normalwash", "gamma,force", "gamma", "force,dcp", "dcp"]:
+    for names in ["pressure,gamma", "pressure", "normalwash", "gamma,force", "gamma", "force,dcp", "dcp"]:
         want = derivs_json(avl, "--case=all", f"--elements={names}", command="solve")["cases"]
         assert volar.solve(avl, None, elements=names) == want
     assert volar.solve(avl, None, elements=True) == want
@@ -5379,6 +5379,24 @@ def test_solve_elements_equal_the_cli(sample):
     arrays = prepared.evaluate_arrays(**state)
     assert [g for t in strips for g in t["gamma"]] == arrays["gamma"].tolist()
     assert [f for t in strips for f in t["force"]] == arrays["vortex_force"].tolist()
+
+
+def test_solve_pressures_that_are_not_there():
+    """T3647: None on a model `volar.pressures` refuses, and NaN with a warning."""
+    part = ROOT / "tests" / "data" / "cpoml" / "files" / "part-range.avl"
+    with pytest.warns(UserWarning) as told:
+        case = volar.solve(part, elements="pressure")
+    assert [str(w.message) for w in told] == [
+        f"run case 1 of {part} has no surface pressures: only a part of the airfoils' x range is used on Flap only"
+    ]
+    assert all(t["pressure"] is None for s in case["surfaces"] for t in s["strips"])
+    with pytest.warns(UserWarning, match="no pressures .NaN") as told:
+        case = volar.solve(RUNS / "d81.avl", elements="pressure")
+    assert len(told) == 1
+    upper = [float(cp) for s in case["surfaces"] for t in s["strips"] for cp in t["pressure"]["upper"]]
+    with pytest.warns(UserWarning):
+        want = volar.pressures(RUNS / "d81.avl")["cp_upper"].tolist()
+    assert repr(upper) == repr(want) and repr(upper).count("nan") == 64
 
 
 def test_downwash_is_the_printed_table():
@@ -5406,7 +5424,7 @@ def test_solve_elements_refusals():
     avl = RUNS / "plane.avl"
     with pytest.raises(ValueError) as e:
         volar.solve(avl, elements="gamma,lift")
-    assert str(e.value) == "`lift` is not one of dcp, gamma, force, normalwash"
+    assert str(e.value) == "`lift` is not one of dcp, gamma, force, normalwash, pressure"
     with pytest.raises(TypeError):
         volar.solve(avl, elements=["gamma"])
 

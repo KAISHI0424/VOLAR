@@ -274,6 +274,16 @@ pub fn nan_note(file: &AvlFile, mesh: &Mesh, surfaces: &[OmlSurface]) -> Option<
     Some(note)
 }
 
+/// What the solve with `--elements=pressure` says of the pressures it can't
+/// give (T3647): [`no_pressures`] or [`nan_note`], after the model's `name`.
+#[must_use]
+pub fn pressure_note(name: &str, file: &AvlFile, mesh: &Mesh, dcp: &[f64]) -> Option<String> {
+    match volar_aero::oml::oml_surfaces(mesh, dcp) {
+        Ok(surfaces) => nan_note(file, mesh, &surfaces).map(|n| format!("{name}: {n}")),
+        Err(_) => Some(no_pressures(name, mesh)),
+    }
+}
+
 /// The survey as CSV, each number in the shortest form that reads back to
 /// the same bits: the point, the velocity over the freestream speed and its
 /// size, the Mach number, the flow angles in degrees (`atan2(vz, vx)` and

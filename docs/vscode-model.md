@@ -427,7 +427,11 @@ in the place of one that is there: ask before. T3245:
 `"wholeAngles": true` (default `false`) also runs `volar trim
 --whole-angles`, with a trim's targets. T3250: `"downwash": true` (default
 `false`; only with `elements`) adds `--elements=normalwash`, so each strip
-of `result` has the flow through its control points by source. T2827:
+of `result` has the flow through its control points by source. T3647:
+`"pressures": true` (default `false`; only with `elements`) adds
+`--elements=pressure`, so each strip has the pressure coefficients on the
+lower and the upper side of its panels (docs/cli-json.md), of the run's very
+state. T2827:
 `"convergence": true` (default `false`) also runs `volar solve
 --convergence`, a second solve with twice the vortex counts; T3205: with a
 trim, `volar trim --convergence` with its targets, which holds the trimmed

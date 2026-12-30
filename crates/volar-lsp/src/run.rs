@@ -112,6 +112,9 @@ pub struct RunOptions {
     /// strip's `"normalwash"`; only when asked for, since it is a number per
     /// surface for each vortex.
     pub downwash: bool,
+    /// T3647: with `elements`, also the pressure on both sides of each
+    /// vortex's panel (`--elements=pressure`), under each strip's `"pressure"`.
+    pub pressures: bool,
     /// T1630: trim alpha to this CL instead of the run case's alpha
     /// constraint: `volar trim FILE --case N --json --quiet --cl X` takes the
     /// solve's place (the same JSON, with the Newton steps under `trim`), and
@@ -305,13 +308,16 @@ pub fn run_case_opts(
     mesh_args.push("--convergence".to_string());
     let mut solve_args = run_args.clone();
     if opts.elements {
-        let values = match (opts.forces, opts.downwash) {
-            (false, false) => "",
-            (true, false) => "=force",
-            (false, true) => "=normalwash",
-            (true, true) => "=force,normalwash",
-        };
-        solve_args.push(format!("--elements{values}"));
+        let names: Vec<&str> = [
+            (opts.forces, "force"),
+            (opts.downwash, "normalwash"),
+            (opts.pressures, "pressure"),
+        ]
+        .into_iter()
+        .filter_map(|(asked, name)| asked.then_some(name))
+        .collect();
+        let values = if names.is_empty() { "" } else { "=" };
+        solve_args.push(format!("--elements{values}{}", names.join(",")));
     }
     if opts.critical_mach {
         solve_args.push("--critical-mach".to_string());

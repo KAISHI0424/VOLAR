@@ -1685,6 +1685,14 @@ fn downwash_is_the_normalwash_of_the_strips() {
             &["solve", "--elements=force,normalwash"],
         ),
         (
+            json!({"pressures": true}),
+            &["solve", "--elements=pressure"],
+        ),
+        (
+            json!({"downwash": true, "forces": true, "pressures": true, "trimCl": 0.5}),
+            &["trim", "--cl=0.5", "--elements=force,normalwash,pressure"],
+        ),
+        (
             json!({"downwash": true, "trimCl": 0.5}),
             &["trim", "--cl=0.5", "--elements=normalwash"],
         ),
@@ -1716,6 +1724,8 @@ fn downwash_is_the_normalwash_of_the_strips() {
         let strip = &want["cases"][0]["surfaces"][2]["strips"][0];
         let asked = more["downwash"] == json!(true);
         assert_eq!(strip.get("normalwash").is_some(), asked, "{more}");
+        let asked = more["pressures"] == json!(true);
+        assert_eq!(strip["pressure"]["upper"].is_array(), asked, "{more}");
         fixture_now = want;
     }
     std::fs::remove_dir_all(&dir).unwrap();

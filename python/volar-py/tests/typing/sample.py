@@ -159,6 +159,9 @@ def main(folder: pathlib.Path) -> None:
     print(sum(tip["gamma"]), tip["force"][0][2])
     wash = volar.solve(folder / "plane.avl", 1, elements="normalwash")["surfaces"][0]["strips"][0]
     print(sum(wash["normalwash"]["surfaces"][0]), wash["normalwash"]["onset"][0])
+    sides = volar.solve(folder / "plane.avl", 1, elements="pressure")["surfaces"][0]["strips"][0]["pressure"]
+    if sides is not None:
+        print(min(float(cp) for cp in sides["upper"]) - max(float(cp) for cp in sides["lower"]))
     lift: float = answer["totals"]["CL"]
     strip = answer["surfaces"][0]["strips"][0]
     print(lift, strip["cl"], strip["dcp"][0], answer["trim"][-1]["largest_residual"])

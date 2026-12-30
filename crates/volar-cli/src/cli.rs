@@ -487,7 +487,9 @@ pub enum Command {
         /// prints instead what the flow at each surface behind another one
         /// comes from (each other surface, the bodies, the flight speed, the
         /// controls), as angles: a tail's downwash; with --json, that flow
-        /// through each control point
+        /// through each control point. With --json,
+        /// --elements=pressure gives each strip the pressure coefficients of
+        /// volar pressures on the lower and the upper side of its panels
         #[arg(
             long,
             value_name = "VALUES",
@@ -1074,7 +1076,9 @@ pub enum Command {
         /// --elements=normalwash prints instead what the flow at each surface
         /// behind another one comes from (each other surface, the bodies, the
         /// flight speed, the controls), as angles: a tail's downwash; with
-        /// --json, that flow through each control point
+        /// --json, that flow through each control point. With --json,
+        /// --elements=pressure gives each strip the pressure coefficients of
+        /// volar pressures on the lower and the upper side of its panels
         #[arg(
             long,
             value_name = "VALUES",

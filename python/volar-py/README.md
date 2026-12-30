@@ -289,6 +289,9 @@ source, and `["downwash"]` is how much of a tail's downwash the wing makes,
 how much the fuselage and so on, in degrees:
 `pandas.DataFrame(volar.solve("bd.avl", elements="normalwash")["downwash"])`
 is the table that `volar solve --elements=normalwash` prints.
+`elements="pressure"` gives each strip the pressure coefficients on the lower
+and the upper side of its panels, those of `volar.pressures` (`"NaN"` for a
+panel without one, which `float` reads).
 `alpha=5`, `beta=2` (degrees), `mach=0.3` and `controls={"elevator": -2}`
 set those directly instead of the run case's values, in
 `derivatives`, `hinge_moments`, `shear`, `loads` and `solve_table` too, and
