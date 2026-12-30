@@ -6,7 +6,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
-import { dcpPoints, resultTables } from "../panels/results-tables";
+import { dcpPoints, orderedResults, resultTables } from "../panels/results-tables";
 import type { RunAnswer } from "../commands/report";
 
 interface Chart {
@@ -510,4 +510,101 @@ test("the axis up has room for its longest number", async () => {
   assert.deepStrictEqual(ends([[0, 4.25], [1, 0]]), [30, "4.25", "0"]); // prettier-ignore
   assert.deepStrictEqual(ends([[0, 0.1236753], [1, -0.1236753]]), [42, "0.124", "-0.124"]); // prettier-ignore
   assert.deepStrictEqual(ends([[0, -8.25109e-7], [1, 0]]), [54, "0", "-8.25e-7"]); // prettier-ignore
+});
+
+// T3650: vanilla's strips with the pressures of both sides (`volar pressures`' numbers, checked by lsp_run.rs).
+test("the pressures of a strip's two sides", async () => {
+  type Line = { label: string; points: number[][]; lower?: number[][]; axes?: object; was?: object };
+  const c = (await chart()) as Chart & {
+    rowLine(t: unknown, row: number, other?: string): Line & { sides?: { upper: number[][]; lower: number[][] } };
+    hasSides(lines: unknown): boolean;
+    sideLines(lines: unknown): Line[];
+    dotVortex(l: unknown, dot: number): number;
+    linesSvg(lines: unknown, title: string, size?: unknown, flip?: boolean): string;
+    chartText(lines: unknown): string;
+    chartTitle(lines: unknown, flip?: boolean): string;
+    chartFile(lines: unknown, heading: string, title: string): string;
+  };
+  const read = (file: string) => JSON.parse(fs.readFileSync(path.join(path.dirname(FIXTURE), file), "utf8"));
+  const [result, pressures] = [read("vanilla-dcp.json"), read("vanilla-pressures.json")];
+  const strips = result.cases[0].surfaces[0].strips;
+  const cp = pressures.cases[0].surfaces[0].strips.map((s: { pressure: unknown }) => s.pressure);
+  strips.forEach((s: Record<string, unknown>, k: number) => (s.pressure = cp[k]));
+  // One strip has none, one a null among them, one a number too few.
+  strips[2].pressure = null;
+  strips[3].pressure = { ...cp[3], lower: [null, ...cp[3].lower.slice(1)] };
+  strips[4].pressure = { ...cp[4], upper: cp[4].upper.slice(1) };
+  const answer = { schema: 1, ok: true, result, error: null, stale: false } as RunAnswer;
+  const results = resultTables(answer, 1);
+  const table = (title: string, r = results) => r.tables.find((x) => x.title === title);
+  const t = table("Delta Cp: Wing");
+  const pairs = (k: number, side: "upper" | "lower") =>
+    strips[k].x_c.map((x: number, i: number) => [x, cp[k][side][i]]);
+  assert.deepStrictEqual(
+    t?.sides?.map((s) => s !== null),
+    strips.map((_: unknown, k: number) => k < 2 || k > 4),
+  );
+  for (const k of [0, 1, 11]) {
+    assert.deepStrictEqual(t?.sides?.[k], { upper: pairs(k, "upper"), lower: pairs(k, "lower") });
+  }
+  // Only the surface that has them; a sorted table keeps each row's own.
+  assert.strictEqual(table("Delta Cp: H-stab")?.sides, undefined);
+  const turned = [...strips.keys()].reverse();
+  const sorted = orderedResults(results, new Map([["Delta Cp: Wing", turned]]));
+  assert.deepStrictEqual(table("Delta Cp: Wing", sorted)?.sides, [...(t?.sides ?? [])].reverse());
+
+  const lines = [0, 11].map((k) => c.rowLine({ ...t, was: t?.points }, k, "run case 2"));
+  assert.ok(c.hasSides(lines));
+  assert.ok(!c.hasSides([c.rowLine(t, 2)]) && !c.hasSides([]));
+  const drawn = c.sideLines([...lines, c.rowLine(t, 2)]);
+  const axes = { x: "x/c", y: "Cp" };
+  assert.deepStrictEqual(
+    drawn.map((l) => [l.label, l.points, l.lower, l.axes, l.was]),
+    [
+      ["Wing strip 1", pairs(0, "upper"), pairs(0, "lower"), axes, undefined],
+      ["Wing strip 12", pairs(11, "upper"), pairs(11, "lower"), axes, undefined],
+      ["Wing strip 3 (no pressures)", [], undefined, axes, undefined],
+    ],
+  );
+  assert.ok(lines[0].was !== undefined, "the charted lines keep theirs");
+  assert.deepStrictEqual(
+    [0, 7, 8, 15, -1].map((dot) => c.dotVortex(drawn[0], dot)),
+    [0, 7, 0, 7, -1],
+  );
+  assert.strictEqual(c.dotVortex(lines[0], 9), 9);
+  assert.strictEqual(c.dotVortex(undefined, 9), 9);
+
+  // Suction up: the upper side's lowest Cp is at the top, the lower side's highest at the bottom, dashed.
+  const one = drawn.slice(0, 1);
+  const title = c.chartTitle(one, true);
+  assert.strictEqual(title, "Wing strip 1: Cp (negative up) against x/c");
+  const svg = c.linesSvg(one, title, undefined, true);
+  const [low, high] = [Math.min(...cp[0].upper), Math.max(...cp[0].lower)];
+  const dots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="2"><title>([^<]*)</g)];
+  assert.strictEqual(dots.length, 16);
+  dots.forEach(([, , y, text], i) => {
+    const [side, k] = [i < 8 ? "upper" : "lower", i % 8] as const;
+    assert.ok(Math.abs(Number(y) - (30 + ((cp[0][side][k] - low) / (high - low)) * 100)) < 0.006, `${side} ${k}`);
+    const at = `x/c ${strips[0].x_c[k].toFixed(3)}, Cp ${Number(cp[0][side][k].toPrecision(5))}`;
+    assert.strictEqual(text, `Wing strip 1, ${side} side: ${at}`);
+  });
+  assert.strictEqual(svg.match(/<path class="line"/g)?.length, 1);
+  assert.strictEqual(svg.match(/<path class="line lower"/g)?.length, 1);
+  assert.ok(svg.includes(">Dashed: lower side</text>"));
+  // The file has the dashes; a Delta Cp chart's has none.
+  assert.ok(c.chartFile(one, "h", title).includes(".lower { stroke-dasharray: 5 3; }"));
+  assert.ok(!c.chartFile(lines, "h", "t").includes("lower"));
+  // Copy data: a pair of columns for each side.
+  const text = c.chartText(drawn).split("\n");
+  assert.strictEqual(
+    text[0],
+    [1, 12]
+      .flatMap((n) => ["upper", "lower"].map((side) => `x/c\tWing strip ${n}, ${side} side: Cp`))
+      .concat("x/c\tWing strip 3 (no pressures): Cp")
+      .join("\t"),
+  );
+  strips[0].x_c.forEach((x: number, i: number) => {
+    const want = [0, 11].flatMap((k) => [strips[k].x_c[i], cp[k].upper[i], strips[k].x_c[i], cp[k].lower[i]]);
+    assert.deepStrictEqual(text[i + 1].split("\t"), [...want.map(String), "", ""], String(x));
+  });
 });

@@ -726,7 +726,9 @@ either way as the strip furthest past it, at least 0.05.
   scrolls to its row.
 - A row click also charts that strip's Delta Cp against x/c under the table
   (up to 4 strips, one colour each; **Copy data** copies the numbers,
-  **Flip** draws Delta Cp negative up, **Save chart** writes the chart as an
+  **Flip** draws Delta Cp negative up, **Both sides** draws the pressures of
+  the strip's upper side and, dashed, its lower side instead, suction up as
+  airfoil plots have it, **Save chart** writes the chart as an
   SVG or PNG file in the panel's colours, **Copy picture** and **Copy SVG** put
   it on the clipboard, Escape clears the chart, which otherwise stays when the
   case runs again or is compared), and a click on a chart's dot opens

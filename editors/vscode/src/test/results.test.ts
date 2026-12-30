@@ -1032,6 +1032,49 @@ suite("results panel", () => {
     charted = next("chart");
     results.key("Escape");
     assert.deepStrictEqual(await charted, { type: "chart", title: null, row: null, points: 0, lines: [], behind: [] });
+    // T3650: with the pressures of the run (vanilla-pressures.json), Both sides draws them, suction up.
+    const pressures = JSON.parse(
+      fs.readFileSync(fixture.replace("vanilla-strip-table.json", "vanilla-pressures.json"), "utf8"),
+    ) as { cases: { surfaces: { strips: object[] }[] }[] };
+    const both = structuredClone(dcpAnswer) as unknown as { result: typeof pressures };
+    pressures.cases[0].surfaces.forEach((f, i) =>
+      f.strips.forEach((s, k) => Object.assign(both.result.cases[0].surfaces[i].strips[k], s)),
+    );
+    const bothDrawn = next("drawn");
+    results.show({ uri, case: 8, answer: both as unknown as RunEvent["answer"] });
+    await bothDrawn;
+    charted = next("chart");
+    results.clickRow("Delta Cp: Wing", 0);
+    await charted;
+    const sides = async () => {
+      const turned = next("chart-sides");
+      results.press("chart-sides");
+      return await turned;
+    };
+    assert.deepStrictEqual(await sides(), { type: "chart-sides", both: true, lines: ["Wing strip 1"] });
+    // A dot of the lower side is its vortex, whose cell the table marks.
+    const lowerDot = next("dot");
+    results.hoverDot(0, 8 + 3);
+    assert.deepStrictEqual(await lowerDot, { type: "dot", at: { title: "Delta Cp: Wing", row: 0, column: 4 } });
+    const cpFile = vscode.Uri.file(path.join(os.tmpdir(), `volar-chart-${process.pid}-cp.svg`));
+    const savedSides = next("exported");
+    assert.strictEqual(results.saveChart(cpFile), true);
+    await savedSides;
+    const cp = fs.readFileSync(cpFile.fsPath, "utf8");
+    fs.rmSync(cpFile.fsPath);
+    assert.ok(cp.includes("<title>Wing strip 1: Cp (negative up) against x/c</title>"), cp);
+    assert.strictEqual(cp.match(/<circle /g)?.length, 16, cp);
+    const copiedSides = next("chart-copied");
+    results.press("chart-copy");
+    await copiedSides;
+    const columns = (await vscode.env.clipboard.readText()).split("\n")[0];
+    assert.strictEqual(columns, "x/c\tWing strip 1, upper side: Cp\tx/c\tWing strip 1, lower side: Cp");
+    // Flip draws positive up, and the button gives Delta Cp back.
+    const turned = next("chart-flipped");
+    results.press("chart-flip");
+    assert.deepStrictEqual(await turned, { type: "chart-flipped", flip: false });
+    results.press("chart-flip");
+    assert.deepStrictEqual(await sides(), { type: "chart-sides", both: false, lines: ["Wing strip 1"] });
     // T2671: the shear curves (bd-shear.json): a row charts its curve, only
     // with curves of its kind, and a dot is a row of the stations' table.
     const shearAnswer = {

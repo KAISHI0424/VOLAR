@@ -61,6 +61,8 @@ export interface Table {
   readonly points?: readonly (readonly (readonly [number, number])[] | null)[];
   /** T2906: per row, the points of the same row of the run compared with, or null for none. */
   readonly was?: Table["points"];
+  /** T3650: per row, the pressures of the strip's two sides ([x/c, Cp] pairs), or null for none. */
+  readonly sides?: readonly (Sides | null)[];
   /**
    * T2974: the rows (by their index in `rows`) that differ from the run
    * compared with beyond what `diffs` holds: it has no such row, or a cell
@@ -278,6 +280,27 @@ export function dcpPoints(strip: Json): [number, number][] {
     }
   });
   return out;
+}
+
+/** T3650: a strip's pressures: [x/c, Cp] of each vortex, on each side. */
+export interface Sides {
+  readonly upper: readonly (readonly [number, number])[];
+  readonly lower: readonly (readonly [number, number])[];
+}
+
+/** T3650: strip `strip`'s pressures (the run's `pressure`), or null where a number is missing. */
+export function sidesOf(strip: Json): Sides | null {
+  const xc = Array.isArray(strip.x_c) ? (strip.x_c as unknown[]) : [];
+  const pairs = (cp: unknown): [number, number][] =>
+    Array.isArray(cp) && cp.length === xc.length
+      ? xc.flatMap((x, i): [number, number][] =>
+          typeof x === "number" && Number.isFinite(x) && typeof cp[i] === "number" && Number.isFinite(cp[i])
+            ? [[x, cp[i] as number]]
+            : [],
+        )
+      : [];
+  const both = { upper: pairs(obj(strip.pressure).upper), lower: pairs(obj(strip.pressure).lower) };
+  return xc.length > 0 && both.upper.length === xc.length && both.lower.length === xc.length ? both : null;
 }
 
 /** AVL's FS listing columns: label and `volar solve --json` key. */
@@ -1432,6 +1455,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       folded: true,
       strips: true,
       ...(strips.some((t) => Array.isArray(t.x_c)) ? { points: strips.map(dcpPoints) } : {}),
+      ...(strips.some((t) => sidesOf(t) !== null) ? { sides: strips.map(sidesOf) } : {}),
     });
   }
   const kappa = obj(a.result).kappa;
@@ -1760,6 +1784,7 @@ export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly 
       const points = pick(t.points, o);
       const charts = pick(t.charts, o);
       const was = pick(t.was, o);
+      const sides = pick(t.sides, o);
       return {
         ...t,
         rows: o.map((i) => t.rows[i]),
@@ -1769,6 +1794,7 @@ export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly 
         ...(points === undefined ? {} : { points }),
         ...(charts === undefined ? {} : { charts }),
         ...(was === undefined ? {} : { was }),
+        ...(sides === undefined ? {} : { sides }),
       };
     }),
   };
