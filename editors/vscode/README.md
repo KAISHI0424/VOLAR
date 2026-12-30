@@ -930,7 +930,7 @@ Its buttons:
 - **Find**, under the summary, tells where an output reaches a value you type,
   as `volar sweep --first --between`: "CL reaches 0.5 at alpha = 4.2, between
   rows 3 and 4", on a straight line between the two rows (for `stall_margin` through the last
-  two rows before the stall, where it drops). With more than one
+  two rows before the stall, where it drops, as the plot draws it). With more than one
   parameter, pick the one to answer **for each** value of. **Open row** opens
   the CSV at the row found. The plot of **Show results** marks the places when it
   shows that output against that parameter: a dashed line at the value and a

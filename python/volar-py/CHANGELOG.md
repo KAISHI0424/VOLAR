@@ -113,7 +113,8 @@ New options:
   vortex counts, which tells the mesh's part from the shape's, and
   `mesh_decides`, how many of the numbers change sign or by over a tenth.
 - `volar.sweep_first`: `between=True` finds where `stall_margin` gets to 0 from
-  the last two rows before the stall, not on a line across the drop there.
+  the last two rows before the stall, not on a line across the drop there, and
+  a value below 0 on the line from the stall to the row past it.
 - `volar.sweep_best`: `between=True` also gives the point between the rows, on
   the parabola through the best one and the two beside it.
 - `volar.check_sweep` and `volar.sweep_points` have `left_out` when the base run

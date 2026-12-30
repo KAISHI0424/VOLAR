@@ -246,13 +246,38 @@ export function plotColumns(table, columns) {
 }
 
 /**
+ * T3683: where the least stall margin of `points` ([x, y, row], x going up)
+ * drops: for each point the corner [x, y] of the line from it to the next, or
+ * null. The first strip stalls there, so the line through the last two points
+ * before goes on to 0 (to the next point's x where that comes first), and
+ * drops there, as `volar sweep --first` has it (volar-aero's between_rows).
+ */
+export function stallCorners(points) {
+  return points.map((a, k) => {
+    const b = points[k + 1];
+    if (b === undefined || a[1] < 0 === b[1] < 0) {
+      return null;
+    }
+    const [near, far, past] = b[1] < 0 ? [a, points[k - 1], b] : [b, points[k + 2], a];
+    if (far === undefined || !(far[1] > near[1])) {
+      return null;
+    }
+    const x = near[0] + (near[1] / (far[1] - near[1])) * (near[0] - far[0]);
+    return Math.abs(x - near[0]) <= Math.abs(past[0] - near[0])
+      ? [x, 0]
+      : [past[0], near[1] * (1 - (past[0] - near[0]) / (x - near[0]))];
+  });
+}
+
+/**
  * The plot's lines of column `y` against column `x`, each `{label, points,
  * joined}` with points `[x, y, row]` in x order: one line for each set of the
  * other parameters' values, in the file's order, named after the ones that
  * change ("Mach 0.3"). When no two rows share such a set (every parameter
  * moves with each point) all rows are one line, joined only when x goes up
  * or down all the way (else it is a cloud of points). Rows without both
- * values are left out.
+ * values are left out. T3683: a line of the least stall margin that drops has
+ * `corners` (stallCorners).
  */
 export function plotLines(table, columns, x, y) {
   const all = table.rows
@@ -270,12 +295,18 @@ export function plotLines(table, columns, x, y) {
     groups.get(key).points.push(point);
   }
   const byX = (points) => [...points].sort((a, b) => a[0] - b[0]);
+  // A difference (comparedTable's) drops at two stalls, or at none.
+  const cornered = (l) => {
+    const corners =
+      l.joined && table.header[y] === "stall_margin" && table.name === undefined ? stallCorners(l.points) : [];
+    return corners.some((c) => c !== null) ? { ...l, corners } : l;
+  };
   if (groups.size > 1 && [...groups.values()].every((g) => g.points.length === 1)) {
     const points = all.map(({ point }) => point);
     const steps = points.slice(1).map((p, k) => Math.sign(p[0] - points[k][0]));
-    return [{ label: "", points: byX(points), joined: steps.every((s) => s !== 0 && s === steps[0]) }];
+    return [cornered({ label: "", points: byX(points), joined: steps.every((s) => s !== 0 && s === steps[0]) })];
   }
-  return [...groups.values()].map((g) => ({ ...g, points: byX(g.points) }));
+  return [...groups.values()].map((g) => cornered({ ...g, points: byX(g.points) }));
 }
 
 /** Round values (1, 2 or 5 times a power of ten apart) inside [`from`, `to`], five or so. */
@@ -404,7 +435,11 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
         `<text x="${size.left - 6}" y="${py(v) + 4}" text-anchor="end">${label}</text>`,
     )
     .join("");
-  const pathOf = (l) => l.points.map((p, i) => `${i === 0 ? "M" : "L"} ${px(p[0])} ${py(p[1])}`).join(" ");
+  const pathOf = (l) =>
+    l.points
+      .flatMap((p, i) => (l.corners?.[i] ? [p, l.corners[i]] : [p]))
+      .map((p, i) => `${i === 0 ? "M" : "L"} ${px(p[0])} ${py(p[1])}`)
+      .join(" ");
   const dashed = others
     .map((l) => {
       const name = [theirs.name, l.label].filter((n) => n !== "").join(", ");

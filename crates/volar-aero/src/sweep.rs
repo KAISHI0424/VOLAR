@@ -4162,7 +4162,8 @@ fn varying_parameter(table: &SweepFileTable, per: Option<usize>) -> Result<usize
 /// so a line across that place meets a `value` of 0 or more too early (T3676).
 /// There the line through the last two rows before the stall is carried on to
 /// the value, held between the two rows; without a second such row, the line
-/// across.
+/// across. A `value` below 0 is met on the line from the stall, where the
+/// first one is 0, to the row past it (T3683).
 ///
 /// # Errors
 /// The message when `column` is no output, or not exactly one parameter
@@ -4197,19 +4198,31 @@ pub fn between_rows(
         let (x0, v0) = place(before);
         // The two rows the line goes through: across, or on the stall's near side.
         let (mut from, mut to) = ((x0, v0), (x1, v1));
-        if column == "stall_margin" && value >= 0.0 && v0.min(v1) < 0.0 {
+        if column == "stall_margin" && v0.min(v1) < 0.0 && v0.max(v1) >= 0.0 {
             let usable = |&b: &usize| same(&table.rows[b], row) && !output(&table.rows[b]).is_nan();
             let beyond = if v0 > v1 {
                 (0..before).rev().find(usable)
             } else {
                 (at + 1..table.rows.len()).find(usable)
             };
-            let near = if v0 > v1 { from } else { to };
+            let (near, past) = if v0 > v1 { (from, to) } else { (to, from) };
             if let Some(far) = beyond.map(place)
                 && far.1 > near.1
                 && far.1.is_finite()
             {
-                (from, to) = (far, near);
+                // Where the margin drops: at 0, or at the row past it if that comes first.
+                let stall = near.0 + near.1 / (far.1 - near.1) * (near.0 - far.0);
+                let corner = if (stall - near.0).abs() <= (past.0 - near.0).abs() {
+                    (stall, 0.0)
+                } else {
+                    let left = 1.0 - (past.0 - near.0) / (stall - near.0);
+                    (past.0, near.1 * left)
+                };
+                (from, to) = if value >= corner.1 {
+                    (far, near)
+                } else {
+                    (corner, past)
+                };
             }
         }
         let t = (value - from.1) / (to.1 - from.1);

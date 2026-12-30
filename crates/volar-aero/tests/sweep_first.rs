@@ -153,8 +153,8 @@ fn the_parameter_between_two_rows() {
 
 /// T3676: the least stall margin drops at the stall, so the line through the
 /// two rows before it is carried on, in either direction of the parameter;
-/// other columns, values past the stall and a lone row before it keep the
-/// line across, and the answer stays between the two rows.
+/// other columns and a lone row before it keep the line across, T3683 a value
+/// past the stall is on the line from the stall to the row past it, and the answer stays between the two rows.
 #[test]
 fn the_stall_between_two_rows() {
     let at = |at: f64, before: usize| Between {
@@ -169,7 +169,9 @@ fn the_stall_between_two_rows() {
     for (rows, column, value, want) in [
         (up, "stall_margin", 0.0, at(4.0, 3)),
         (up, "stall_margin", 0.25, at(3.75, 3)),
-        (up, "stall_margin", -3.0, at(3.5, 3)),
+        // The stall is at the row past it, so the whole drop is there.
+        (up, "stall_margin", -3.0, at(4.0, 3)),
+        (down, "stall_margin", -3.5, at(3.75, 1)),
         (up, "stall_margin", 2.5, at(1.5, 1)),
         (up, "CL", 0.0, at(3.125, 3)),
         (&up[5..], "stall_margin", 0.0, at(4.0, 2)),
@@ -179,6 +181,8 @@ fn the_stall_between_two_rows() {
         (gaps, "stall_margin", 0.0, at(4.0, 3)),
         // 1.5 falling by 0.5 a row reaches 0 past the row that is stalled.
         (flat, "stall_margin", 0.0, at(3.0, 2)),
+        (flat, "stall_margin", 0.5, at(3.0, 2)),
+        (flat, "stall_margin", -2.0, at(3.0, 2)),
         // It rose before the stall: no line to carry on.
         ("0,1,\n1,2,\n2,-2,\n", "stall_margin", 0.0, at(1.5, 1)),
     ] {
@@ -257,7 +261,15 @@ proptest! {
                 .collect(),
         };
         let got = line(&t, "stall_margin", 0.0, None).unwrap();
-        prop_assert!((got.points[0].at - stall).abs() < 1e-12 * xs.iter().fold(1.0, |a, b| b.max(a)) * 40.0);
+        let tol = 1e-12 * xs.iter().fold(1.0, |a: f64, b| b.max(a)) * 40.0;
+        prop_assert!((got.points[0].at - stall).abs() < tol);
+        // T3683: half of what the row past the stall has is half way from the stall to it.
+        let past = margin(xs[got.points[0].before.unwrap() + 1]).min(margin(xs[got.points[0].before.unwrap()]));
+        let half = line(&t, "stall_margin", past / 2.0, None).unwrap().points[0];
+        if half.before == got.points[0].before {
+            let beyond = xs.iter().copied().filter(|x| *x > stall).fold(f64::INFINITY, f64::min);
+            prop_assert!((half.at - 0.5 * (stall + beyond)).abs() < 40.0 * tol, "{} {beyond}", half.at);
+        }
     }
 
     /// T2692: on a linear column the answer is the line's own parameter,
