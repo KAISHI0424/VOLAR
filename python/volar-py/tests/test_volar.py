@@ -8025,7 +8025,7 @@ def test_autorotation_past_stall(tmp_path, monkeypatch):
     import numpy as np
 
     monkeypatch.chdir(ROOT / "tests/data/dropped-wing")
-    names = ["p'b/2V_right", "from_right", "p'b/2V_left", "from_left"]
+    names = ["p'b/2V_right", "from_right", "p'b/2V_left", "from_left", "Cn_right", "Cn_left"]
     degrees = [0.0, 20.0, 25.0, 28.0]
     args = ["wing.avl", "--alpha=0,20,25,28", "--autorotation"]
     rows, _, _ = stall_csv(*args)
@@ -8041,8 +8041,8 @@ def test_autorotation_past_stall(tmp_path, monkeypatch):
         whole = setup.stall(radians, polars="wing.polars", autorotation=True)
         without = setup.stall(radians, polars="wing.polars")
         calm = setup.stall(radians[:1], polars="wing.polars", autorotation=True)
-    assert list(got) == list(rows[0]) and list(got)[7:11] == names
-    assert list(both)[7:17] == ["Clp", "Cl_d(aileron)", "Cnp", "Cn_d(aileron)", "Clr", "Cnr", *names]
+    assert list(got) == list(rows[0]) and list(got)[7:13] == names
+    assert list(both)[7:19] == ["Clp", "Cl_d(aileron)", "Cnp", "Cn_d(aileron)", "Clr", "Cnr", *names]
     assert [n for n in got if n not in names] == list(plain)
     # T3417: the least angle from which on every angle has a rate.
     ends = ["autorotation_from", "autorotation_down_from"]
@@ -8053,13 +8053,15 @@ def test_autorotation_past_stall(tmp_path, monkeypatch):
     assert calm["autorotation_from"] is None
     for i, name in enumerate(names):
         want = [float(r[name] or "nan") for r in rows]
-        side, key = ["right", "left"][i // 2], ["rate", "from"][i % 2]
+        side, key = name.split("_")[1], ["rate", "from", "rate", "from", "Cn", "Cn"][i]
         wanted = [p["autorotation"][side][key] for p in points]
         assert [None if math.isnan(x) else x for x in want] == wanted, name
         assert np.array_equal(got[name], want, equal_nan=True), name
         assert np.array_equal(whole[name], want, equal_nan=True), name
         assert np.isnan(want).tolist() == [True, False, False, False], name
     assert got[names[0]][3] > 0.3 and got[names[2]][3] < -0.3
+    # T3705: this wing's polar has no drag of its stall, so the nose turns away.
+    assert got["Cn_right"][3] < -0.05 and got["Cn_left"][3] > 0.05
 
     for name in ["wing.avl", "wing.run", "wing.polars"]:
         shutil.copy(name, tmp_path)
@@ -8080,6 +8082,35 @@ def test_autorotation_past_stall(tmp_path, monkeypatch):
     assert str(e.value) == want
 
 
+def test_induced_drag_past_stall(monkeypatch):
+    """T3726: `induced_drag=True` of `volar.stall_polar` and `Prepared.stall`:
+    `volar stall --induced-drag`'s column, NaN without a solution, no key
+    without it, and its refusals."""
+    import numpy as np
+
+    monkeypatch.chdir(ROOT / "tests/data/dropped-wing")
+    degrees = [0.0, 10.0, 20.0, 88.0]
+    rows, _, _ = stall_csv("wing.avl", "--alpha=0,10,20,88", "--induced-drag", code=1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = volar.stall_polar("wing.avl", degrees, induced_drag=True)
+        plain = volar.stall_polar("wing.avl", degrees)
+        setup = volar.load("wing.avl").prepare(1)
+        radians = [math.radians(a) for a in degrees]
+        whole = setup.stall(radians, polars="wing.polars", induced_drag=True)
+        without = setup.stall(radians, polars="wing.polars")
+    assert list(got) == list(rows[0])
+    assert [n for n in got if n != "CDind"] == list(plain)
+    assert [n for n in whole if n != "CDind"] == list(without)
+    want = np.array([float(r["CDind"] or "nan") for r in rows])
+    assert np.isnan(want).tolist() == [False, False, False, True] and want[1] > 0.02
+    assert np.array_equal(got["CDind"], want, equal_nan=True)
+    assert np.array_equal(whole["CDind"], want, equal_nan=True)
+    for more, what in [({"controls": {"aileron": [0, 1]}}, "one deflection of aileron"), ({"cg": [0.1, 0.2]}, "one cg")]:
+        with pytest.raises(ValueError, match=f"induced_drag needs {what}"):
+            volar.stall_polar("wing.avl", 20, induced_drag=True, **more)
+
+
 def test_every_rate_of_a_dropped_wing(tmp_path, monkeypatch):
     """T3513: `autorotation="all"` adds `faster_right` and `faster_left`, the
     rates and their `from` of `volar stall --autorotation --json` to the last
@@ -8098,7 +8129,8 @@ def test_every_rate_of_a_dropped_wing(tmp_path, monkeypatch):
         first = volar.stall_polar("wing.avl", degrees, autorotation=True)
         setup = volar.load("wing.avl").prepare(1)
         whole = setup.stall(radians, polars="wing.polars", autorotation="all")
-    assert [n for n in got if n not in lists] == list(first)
+    yaws = ["faster_Cn_right", "faster_Cn_left"]
+    assert [n for n in got if n not in lists + yaws] == list(first)
     for name, column in first.items():
         assert np.array_equal(got[name], column, equal_nan=name != "message"), name
     for name in lists:
@@ -8108,6 +8140,10 @@ def test_every_rate_of_a_dropped_wing(tmp_path, monkeypatch):
         assert [len(w) for w in want][:2] == [0, 0] and sum(map(len, want)) >= 4
         sign = 1 if name == "faster_right" else -1
         assert all(0 < sign * a < sign * b for w in want for a, b in w)
+        # T3723: the yawing moment in each of them.
+        cn = name.replace("faster_", "faster_Cn_")
+        assert got[cn] == whole[cn] == [[a["Cn"] for a in side] for side in sides], cn
+        assert [len(w) for w in got[cn]] == [len(w) for w in want]
 
     # A state without a solution has none.
     for name in ["wing.avl", "wing.run", "wing.polars"]:
@@ -8118,7 +8154,7 @@ def test_every_rate_of_a_dropped_wing(tmp_path, monkeypatch):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         got = volar.stall_polar("wing.avl", [20, 60], autorotation="all")
-    assert np.isnan(got["CL"][1]) and [got[n][1] for n in lists] == [[], []]
+    assert np.isnan(got["CL"][1]) and [got[n][1] for n in lists + yaws] == [[]] * 4
 
     for wrong in ["both", None, 2]:
         with pytest.raises(TypeError) as e:

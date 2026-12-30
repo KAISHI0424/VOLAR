@@ -522,9 +522,9 @@ would trip over: a surface that was left out, two solids that overlap and
 triangles that collapse in the file's single precision. It also stops when
 the span is not the one you expect, which is how a forgotten scale shows,
 and, given the size of the mesh's cells at the wing, when a wing's thinnest
-section is less than 10 of them thick or a solid has no edge shorter than 10
-of them, so that its nose reaches the mesh as flat facets. Save it as
-`check_mesh.py`:
+section is less than 10 of them thick, when a wing's nose has an edge longer than
+50 of them or when a body has no edge shorter than 10, so that its nose reaches
+the mesh as flat facets. Save it as `check_mesh.py`:
 
 ```python
 """volar stl MODEL.avl --info --json | python3 check_mesh.py SPAN [CELL]"""
@@ -552,10 +552,12 @@ if len(sys.argv) > 2:
         if t["thickness"] < 10 * cell
     ]
     for s in mesh["solids"]:
-        if s["edges"][0] > 10 * cell:
-            finer = "--chord-points" if s["thinnest"] else "--body-points"
+        if s["nose"] and s["nose"]["edge"] > 50 * cell:
+            size = f"{s['nose']['edge'] / cell:.0f} cells long"
+            wrong.append(f"{s['name']}: an edge at its nose is {size}, give --chord-points more")
+        if not s["nose"] and s["edges"][0] > 10 * cell:
             size = f"{s['edges'][0] / cell:.1f} cells long"
-            wrong.append(f"{s['name']}: its shortest edge is {size}, give {finer} more")
+            wrong.append(f"{s['name']}: its shortest edge is {size}, give --body-points more")
 if wrong:
     sys.exit("\n".join(wrong))
 print(f"{mesh['output']}: {len(mesh['solids'])} solids, span {span:.4g}")
@@ -584,8 +586,10 @@ Fin is left out: section at line 234: section has no thickness
 the span is 134, not 3.4
 ```
 
-A tail that crosses the fin has to be joined with it in a CAD program or in
-the mesher first:
+A tail that crosses the fin has to be joined with it in a CAD program first,
+unless the mesher does it. OpenFOAM's `snappyHexMesh`
+[does](stl-export.md#solids-that-cross): for it, take the script's line with
+`overlaps` out.
 
 ```sh
 volar stl plane.avl --flat-thickness 0.12 --info --json | python3 check_mesh.py 15
@@ -617,12 +621,24 @@ volar stl supra.avl --scale m --flat-thickness 0.09 --body-points 12 --info --js
 Fuse_pod: its shortest edge is 15.2 cells long, give --body-points more
 ```
 
-A wing with a blunt trailing edge always passes this last check, since its
-shortest edge is there and not at its nose: look at its airfoil file, or close
-the edge with `--sharp-te`.
+The wings have the points of their airfoils unless `--chord-points` says
+otherwise. Five of them are too few for any mesh:
 
-Ten cells are a rule of thumb for this check, not a promise of an accurate
-drag: change the number to what your mesh needs.
+```sh
+volar stl supra.avl --scale m --flat-thickness 0.09 --chord-points 5 --skip Stab --skip Fin --info --json | python3 check_mesh.py 3.4 0.0002
+```
+
+```text
+Inner_Wing: an edge at its nose is 192 cells long, give --chord-points more
+Outer_Wing: an edge at its nose is 172 cells long, give --chord-points more
+Outer_Wing_YDUP: an edge at its nose is 172 cells long, give --chord-points more
+```
+
+More points than the airfoil's file has don't make its nose rounder: they lie on
+the straight pieces between the file's points.
+
+10 and 50 cells are rules of thumb for this check, not a promise of an accurate
+drag: change the numbers to what your mesh needs.
 
 ## Where the time goes
 
@@ -2124,18 +2140,19 @@ $ volar stall dropped-wing/wing.avl --alpha 0:28:57 --autorotation -o dropped-wi
 Its messages say that the first strip stalls at 15.78 degrees and that the largest
 `CL`, 1.138, comes at 16.5. They also name 17.5 degrees as the angle from which on
 every row has a rate: there a dropped wing keeps rolling. Below, every roll dies out. Some of the
-rows after it, with the last column for this wing's span of 8 m at 15 m/s
-(p = p'b/2V · 2V/b):
+rows after it, with the rate in degrees a second for this wing's span of 8 m at
+15 m/s (p = p'b/2V · 2V/b), and the yawing moment in the roll, nose right
+positive:
 
-| Alpha | CL | Steady p'b/2V | Driven from | Degrees a second |
-|-------|----|---------------|-------------|------------------|
-| 17.5 | 1.12 | 0.02 | 0.00 | 5 |
-| 18 | 1.11 | 0.04 | 0.01 | 8 |
-| 20 | 1.02 | 0.11 | 0.01 | 24 |
-| 22 | 0.97 | 0.10 | 0.04 | 22 |
-| 24 | 0.95 | 0.28 | 0.01 | 61 |
-| 26 | 0.87 | 0.38 | 0.00 | 81 |
-| 28 | 0.88 | 0.43 | 0.04 | 92 |
+| Alpha | CL | Steady p'b/2V | Driven from | Degrees a second | `Cn_right` |
+|-------|----|---------------|-------------|------------------|------------|
+| 17.5 | 1.12 | 0.02 | 0.00 | 5 | -0.0029 |
+| 18 | 1.11 | 0.04 | 0.01 | 8 | -0.0053 |
+| 20 | 1.02 | 0.11 | 0.01 | 24 | -0.0142 |
+| 22 | 0.97 | 0.10 | 0.04 | 22 | -0.0133 |
+| 24 | 0.95 | 0.28 | 0.01 | 61 | -0.0342 |
+| 26 | 0.87 | 0.38 | 0.00 | 81 | -0.0445 |
+| 28 | 0.88 | 0.43 | 0.04 | 92 | -0.0508 |
 
 "Driven from" is how fast the wing must already roll before it goes on by itself.
 At 0.00 it needs no push at all.
@@ -2151,8 +2168,17 @@ jump between 0.01 and 0.31 from row to row; from 26 on they stay between 0.38 an
 0.43. They also depend on the angles before them, since each state starts from
 the last, so another step can move the first angle by half a degree. And the roll is
 quasi-steady: it is steady at a constant angle, without the lag of a real
-section's stall, without yaw and so without a spin
+section's stall and without a yaw rate
 ([stall.md](stall.md#the-rate-a-dropped-wing-settles-at)).
+
+Whether a spin follows depends on the yawing moment. The right wing is the one that
+drops here, so a positive `Cn_right` turns the nose towards it and starts a spin;
+at every angle above it is negative and turns the nose away. The last message says so for the
+fastest roll. But this polar was made up with a drag of 0.01 at every angle, and
+it is the drag of the dropped wing that pulls the nose to its side: with a flat plate's
+drag past the stall every roll faster than a p'b/2V of 0.15 has a positive
+`Cn_right`, and only some of the slow ones a small negative one. For your own
+wing, use polars that go past the stall with their real drag.
 
 ## Which way do the ailerons turn a stalled wing?
 
@@ -2269,6 +2295,74 @@ The last columns tell whether the airplane can stay there. To hold 20 degrees
 the elevator has to go to -29.3, and held there the lift never comes back to that of
 the stall. With a stop at -25 the nose falls before that, and the airplane
 leaves the deep stall by itself.
+
+## How far does it glide, up to the stall and past it?
+
+A glide goes as far forward for each meter of height as the lift is larger than
+the drag. `volar stall` gives both past the stall too: `CDvis` is the drag of the
+sections, and `--induced-drag` adds `CDind`, that of the wake. For the test model
+with its elevator at zero:
+
+```console
+$ volar stall test-polars.avl --polars stall.polars --alpha=-8:20:29 --control elevator=0 --induced-drag -o glide.csv
+```
+
+This script, saved as `glide.py`, adds the two drags and finds the largest `CL/CD`:
+
+```python
+"""python3 glide.py STALL.csv"""
+import csv
+import math
+import sys
+
+rows = []
+with open(sys.argv[1], newline="") as f:
+    for row in csv.DictReader(f):
+        if not row["message"]:
+            rows.append({name: float(row[name]) for name in ["alpha", "CL", "CDvis", "CDind", "stalled"]})
+for r in rows:
+    r["glide"] = r["CL"] / (r["CDvis"] + r["CDind"])
+best = max(rows, key=lambda r: r["glide"])
+slowest = max(rows, key=lambda r: r["CL"])
+print("alpha  CL     CDvis   CDind  CL/CD   path  stalled strips")
+for r in rows:
+    mark = " best glide" if r is best else " largest CL" if r is slowest else ""
+    if r["alpha"] % 4 == 0 or mark:
+        path = math.degrees(math.atan2(1, r["glide"]))
+        print("{alpha:5g} {CL:6.3f} {CDvis:7.4f} {CDind:7.4f} {glide:6.1f}".format(**r), end="")
+        print(f" {path:6.1f} {r['stalled']:4.0f}{mark}")
+```
+
+```sh
+python3 glide.py glide.csv
+```
+
+```text
+alpha  CL     CDvis   CDind  CL/CD   path  stalled strips
+   -8  0.033  0.0106  0.0037    2.3   23.7    0
+   -4  0.408  0.0131  0.0061   21.3    2.7    0
+   -2  0.582  0.0157  0.0098   22.9    2.5    0 best glide
+    0  0.743  0.0191  0.0147   22.0    2.6    0
+    4  1.007  0.0287  0.0263   18.3    3.1    0
+    8  1.176  0.0422  0.0371   14.8    3.9    0
+   12  1.232  0.0598  0.0442   11.9    4.8   16 largest CL
+   16  1.153  0.0821  0.0472    8.9    6.4   18
+   20  0.861  0.1105  0.0725    4.7   12.0   16
+```
+
+`path` is how steeply it comes down without an engine, in degrees. The best
+glide is 22.9 to 1, at -2 degrees. On the way to the largest `CL` the path gets
+almost twice as steep, while the speed falls with 1 / √`CL`. So a landing flare
+ends there. Pulling further gains nothing: the lift falls and both drags go up,
+and at 20 degrees the airplane comes down almost five times as steeply as at its best
+glide.
+
+Don't take the induced drag past the stall from `CL² / (π A e)`. The formula has
+the lift spread along the span as without a stall, and at 20 degrees it gives a
+quarter of the `CDind` here ([stall.md](stall.md#induced-drag)).
+
+The drag is that of the wing and the tails alone. A body and a landing gear add to it,
+and so does the elevator that holds each angle (`--cm-zero elevator`).
 
 ## How much stall margin do the flaps leave?
 

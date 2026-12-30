@@ -106,6 +106,30 @@
               "thickness"
             ],
             "additionalProperties": false
+          },
+          "nose": {
+            "description": "The section of a surface whose nose has the longest edge; null for a body",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "section": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The section's number in the .avl file"
+              },
+              "edge": {
+                "type": "number",
+                "minimum": 0,
+                "description": "The longest edge along the section that begins within the first percent of its chord, after any scaling"
+              }
+            },
+            "required": [
+              "section",
+              "edge"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -116,7 +140,8 @@
           "volume",
           "bounds",
           "edges",
-          "thinnest"
+          "thinnest",
+          "nose"
         ],
         "additionalProperties": false
       }

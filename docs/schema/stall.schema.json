@@ -408,6 +408,17 @@
             }
           ]
         },
+        "Cn": {
+          "description": "The yawing moment coefficient at the rate (T3705), positive for the nose to the right, from the strips' lift and drag: of the rate's sign, it turns an upright wing that rolls into a spin; null without a rate",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "faster": {
           "description": "The steady rolls past the rate (T3511), slowest first: a push that takes the wing past a rate, at least to the next one's from, makes it settle there",
           "type": "array",
@@ -437,6 +448,7 @@
         "from",
         "moment",
         "Clp",
+        "Cn",
         "faster",
         "to",
         "message"
@@ -468,13 +480,18 @@
               "type": "null"
             }
           ]
+        },
+        "Cn": {
+          "description": "As in the steady roll",
+          "$ref": "#/$defs/number"
         }
       },
       "required": [
         "rate",
         "from",
         "moment",
-        "Clp"
+        "Clp",
+        "Cn"
       ],
       "additionalProperties": false
     },
@@ -515,6 +532,17 @@
         },
         "CDvis": {
           "description": "The airplane's profile drag coefficient, on the file's Sref, from the strips' section polars at the angle each section sees (T2736); null without a solution",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "CDind": {
+          "description": "Only with --induced-drag (T3726): the airplane's induced drag coefficient, on the file's Sref, from the decambered strips' lift and their wake in the Trefftz plane; null without a solution",
           "oneOf": [
             {
               "$ref": "#/$defs/number"

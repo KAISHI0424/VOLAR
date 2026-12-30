@@ -577,7 +577,8 @@ time and each state.
 The stall curve plot's numbers. Parameters: `{"textDocument": {"uri": ...},
 "case": N, "alphas": TEXT}`, and optionally `"sectionPolars"`, as `volar/run`
 takes it, `"damping": true` for `--damping`'s numbers (T3020),
-`"autorotation": true` for `--autorotation`'s (T3401) and `"cmZero": NAME` for
+`"autorotation": true` for `--autorotation`'s (T3401), `"inducedDrag": true` for
+`--induced-drag`'s `CDind` (T3727) and `"cmZero": NAME` for
 `--cm-zero NAME`, the curve with that control holding the pitching moment at
 zero (T3451), or `NAME=MIN:MAX` with its stops too (T3481), `"cg": TEXT` for `--cg`, the center of gravity at another x
 (T3456), and `"extendPolars": true` for `--extend-polars`, the polars carried

@@ -321,9 +321,10 @@ pub enum Command {
         #[arg(long, value_name = "K|m", value_parser = scale)]
         scale: Option<Scale>,
         /// Also print each solid's triangle count, area, enclosed volume,
-        /// bounding box, shortest and longest triangle edge and thinnest
-        /// section (after any scaling) and each section's airfoil on stderr,
-        /// and name the pairs of solids that overlap
+        /// bounding box, shortest and longest triangle edge, thinnest section
+        /// and longest edge at a wing's nose (after any scaling) and each
+        /// section's airfoil on stderr, and name the pairs of solids that
+        /// overlap
         #[arg(long)]
         info: bool,
         /// With --info, print it all, the notes and the warnings too, as
@@ -2283,6 +2284,13 @@ pub enum Command {
         /// once per design variable (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        /// Add the induced drag of the strips' lift at every angle, CDind,
+        /// from their wake in the Trefftz plane: past stall the lift along
+        /// the span is another one and this drag may be several times the
+        /// lattice's at the same CL. With CDvis it is the drag of the lifting
+        /// surfaces
+        #[arg(long)]
+        induced_drag: bool,
         /// Add the roll damping Clp and each control's rolling moment per
         /// degree, Cl_d(NAME), at every angle, in the stability axes of
         /// volar derivs: past stall both fall as strips stall. Then the
@@ -2293,8 +2301,9 @@ pub enum Command {
         damping: bool,
         /// Add the steady roll rate p'b/2V that a dropped wing settles at
         /// (autorotation), at every angle, for the right wing dropped and for
-        /// the left, and the rate from which the roll drives itself; no
-        /// value where every roll dies out. Quasi-steady: a steady roll at a
+        /// the left, the rate from which the roll drives itself, and the
+        /// yawing moment in that roll (Cn_right, Cn_left; nose right
+        /// positive); no value where every roll dies out. Quasi-steady: a steady roll at a
         /// constant angle, without a section's stall lag or a yaw rate. For
         /// a whole airplane (iYsym 0)
         #[arg(long)]

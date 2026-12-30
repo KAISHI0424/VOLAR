@@ -5,7 +5,8 @@
 //!   carries the library's `SolidInfo` of the solid written (count, area,
 //!   volume, bounding box), in the STL's names and order.
 //! - A surface's line ends with its thinnest section and that section's
-//!   thickness, the library's times the scale; a body's doesn't (T2976).
+//!   thickness, and the section with the longest edge at its nose (T3120), the
+//!   library's times the scale; a body's doesn't (T2976).
 //! - The shortest and longest edge (T2983) are those of the triangles read
 //!   back from the OBJ file of every sample, after a scale too.
 //! - After them comes a line per section with its airfoil, `volar check
@@ -27,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use assert_cmd::Command;
-use volar_geom::loft::{MeshOptions, thinnest_section};
+use volar_geom::loft::{MeshOptions, coarsest_nose, thinnest_section};
 use volar_geom::overlap::strictly_inside;
 use volar_geom::solids::{CaseSolids, SolidKind, case_solids};
 use volar_testdata::runs_dir;
@@ -113,6 +114,8 @@ struct Line {
     edges: [f64; 2],
     /// The thinnest section and its thickness (T2976).
     thinnest: Option<(usize, f64)>,
+    /// The section with the coarsest nose and its longest edge there (T3120).
+    nose: Option<(usize, f64)>,
 }
 
 /// The info lines of `volar stl --info`'s stderr (those after the summary,
@@ -130,15 +133,15 @@ fn info(err: &str) -> Vec<Line> {
             let rest = l.strip_prefix("volar stl: ").unwrap();
             let (name, rest) = rest.split_once(": ").unwrap();
             let parts: Vec<&str> = rest.split(", ").collect();
-            assert!(parts.len() == 7 || parts.len() == 8, "{l}");
-            let thinnest = parts.get(7).map(|p| {
-                let (k, t) = p
-                    .strip_prefix("thinnest section ")
-                    .unwrap()
-                    .split_once(": ")
-                    .unwrap();
-                (k.parse().unwrap(), t.parse().unwrap())
-            });
+            assert!(parts.len() == 7 || parts.len() == 9, "{l}");
+            let section = |part: usize, of: &str| {
+                parts.get(part).map(|p| {
+                    let (k, t) = p.strip_prefix(of).unwrap().split_once(": ").unwrap();
+                    (k.parse().unwrap(), t.parse().unwrap())
+                })
+            };
+            let thinnest = section(7, "thinnest section ");
+            let nose = section(8, "coarsest nose section ");
             let (n, word) = parts[0].split_once(' ').unwrap();
             let triangles: usize = n.parse().unwrap();
             assert_eq!(
@@ -167,6 +170,7 @@ fn info(err: &str) -> Vec<Line> {
                 bounds: [[x0, y0, z0], [x1, y1, z1]],
                 edges: [short, long],
                 thinnest,
+                nose,
             }
         })
         .collect()
@@ -186,7 +190,8 @@ fn vanilla_exact() {
          x -0.000004601479952246578 to 0.9994084099850742, y -5 to 5, \
          z -0.035400265309508704 to 1.0387460003713498, \
          edges 0.0006029346160151137 to 5.1061926543513, \
-         thinnest section 2: 0.05545725579780401\n\
+         thinnest section 2: 0.05545725579780401, \
+         coarsest nose section 1: 0.03132677279442176\n\
          volar stl: airfoil: surface 1 (Wing), section 1: AFILE sd7037.dat: \
          thickness 9.24 % at 28 % of the chord, camber 3.03 % at 42 % of the chord\n\
          volar stl: airfoil: surface 1 (Wing), section 2: AFILE sd7037.dat: \
@@ -219,9 +224,11 @@ fn vanilla_exact() {
                 assert_eq!((&g.name, g.triangles), (&w.name, w.triangles));
                 assert!((g.area - w.area).abs() <= tol * w.area, "{g:?}");
                 assert!((g.volume - w.volume).abs() <= tol * w.volume, "{g:?}");
-                let (gt, wt) = (g.thinnest.unwrap(), w.thinnest.unwrap());
-                assert_eq!(gt.0, wt.0);
-                assert!((gt.1 - wt.1).abs() <= tol * wt.1, "{g:?}");
+                for (g, w) in [(g.thinnest, w.thinnest), (g.nose, w.nose)] {
+                    let (gt, wt) = (g.unwrap(), w.unwrap());
+                    assert_eq!(gt.0, wt.0);
+                    assert!((gt.1 - wt.1).abs() <= tol * wt.1, "{g:?}");
+                }
                 for (a, b) in g.edges.iter().zip(&w.edges) {
                     assert!((a - b).abs() <= tol * w.edges[1], "{g:?}");
                 }
@@ -274,14 +281,18 @@ fn every_sample_is_the_librarys() {
         let file = volar_geom::input::load_avl_bytes(&bytes_in, &runs_dir()).unwrap();
         for ((g, s), n) in got.iter().zip(&c.solids).zip(&names) {
             let i = s.info();
-            let thinnest = match s.kind {
+            let (thinnest, nose) = match s.kind {
                 SolidKind::Surface { index } | SolidKind::SurfaceImage { index } => {
-                    let thin = thinnest_section(&file.surfaces[index], &runs_dir(), None);
-                    thin.map(|(k, t)| (k + 1, t))
+                    let s = &file.surfaces[index];
+                    let from_one = |(k, t): (usize, f64)| (k + 1, t);
+                    let thin = thinnest_section(s, &runs_dir(), None).map(from_one);
+                    let nose = coarsest_nose(s, &runs_dir(), &MeshOptions::default());
+                    (thin, nose.map(from_one))
                 }
-                _ => None,
+                _ => (None, None),
             };
             wings += usize::from(thinnest.is_some());
+            assert_eq!(nose.is_some(), thinnest.is_some(), "{name}");
             let want = Line {
                 name: n.name.clone(),
                 triangles: i.triangles,
@@ -290,6 +301,7 @@ fn every_sample_is_the_librarys() {
                 bounds: i.bounds.unwrap(),
                 edges: i.edges.unwrap(),
                 thinnest,
+                nose,
             };
             assert_eq!(g, &want, "{name}");
             assert!(g.volume > 0.0 && g.area > 0.0, "{name} {}", g.name);
@@ -305,7 +317,9 @@ fn every_sample_is_the_librarys() {
             assert_eq!(g2.volume, 8.0 * g.volume, "{name} {}", g.name);
             assert_eq!(g2.bounds, g.bounds.map(|p| p.map(|x| 2.0 * x)), "{name}");
             assert_eq!(g2.edges, g.edges.map(|x| 2.0 * x), "{name} {}", g.name);
-            assert_eq!(g2.thinnest, g.thinnest.map(|(k, t)| (k, 2.0 * t)), "{name}");
+            let twice = |(k, t): (usize, f64)| (k, 2.0 * t);
+            assert_eq!(g2.thinnest, g.thinnest.map(twice), "{name}");
+            assert_eq!(g2.nose, g.nose.map(twice), "{name}");
         }
     }
     assert_eq!((solids, wings, sections), (46, 37, 360));
@@ -437,6 +451,10 @@ fn ellipsoid_converges_at_second_order() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T2977: the last note where solids overlap.
+const ADVICE: &str = "volar stl: note: OpenFOAM's snappyHexMesh joins solids that overlap; for a \
+                      mesher that wants one closed surface join them in CAD first";
+
 /// T2563: the pairs of solids that overlap, by the notes on stderr.
 fn overlaps(name: &str, args: &[&str]) -> Vec<(String, String)> {
     let dir = scratch(&format!("over-{name}"));
@@ -444,10 +462,15 @@ fn overlaps(name: &str, args: &[&str]) -> Vec<(String, String)> {
     let (_, err, code) = run_stl(&runs_dir(), name, args, &out);
     assert_eq!(code, 0, "{name}: {err}");
     std::fs::remove_dir_all(&dir).unwrap();
-    let notes: Vec<&str> = err
+    let mut notes: Vec<&str> = err
         .lines()
         .skip_while(|l| !l.starts_with("volar stl: note: "))
         .collect();
+    // T2977: after any pair, once, what a mesher does with them.
+    if !notes.is_empty() {
+        assert_eq!(notes.pop(), Some(ADVICE), "{name}");
+        assert!(!notes.is_empty(), "{name}");
+    }
     notes
         .iter()
         .map(|l| {
@@ -490,6 +513,53 @@ fn overlaps_by_points(c: &CaseSolids) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+/// T2977: the numbers of docs/stl-export.md, "Solids that cross": the volume of
+/// the tail and the fin joined, from their formula, and the box without the
+/// cells that OpenFOAM made.
+#[test]
+fn the_page_on_solids_that_cross() {
+    let page = volar_testdata::doc_text("docs/stl-export.md");
+    let part = page.split("## Solids that cross\n").nth(1).unwrap();
+    let part = part.split("\n## ").next().unwrap();
+    let line = part.split("$ volar stl ").nth(1).unwrap().lines().next();
+    let args: Vec<&str> = line.unwrap().split(' ').collect();
+    let dir = scratch("cross");
+    let out = dir.join("tail.stl");
+    let [name, options @ .., "-o", _] = &args[..] else {
+        panic!("{args:?}")
+    };
+    let options = [options, &["--info"]].concat();
+    let (_, err, code) = run_stl(&runs_dir(), name, &options, &out);
+    assert_eq!(code, 0, "{err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+    let solids = info(&err);
+    let names: Vec<&str> = solids.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["STAB", "FIN"]);
+    // The fin stands on the tail's middle, both 12 % thick on a chord of 0.4:
+    // half the tail's thickness times the fin's whole one, along the chord.
+    let half = |x: f64| {
+        let p = 0.2969 * x.sqrt() - 0.126 * x - 0.3516 * x.powi(2) + 0.2843 * x.powi(3);
+        0.4 * 0.6 * (p - 0.1015 * x.powi(4))
+    };
+    const N: usize = 100_000;
+    let square = |k: usize| half((k as f64 + 0.5) / N as f64).powi(2);
+    let shared = 2.0 * 0.4 * (0..N).map(square).sum::<f64>() / N as f64;
+    let both: f64 = solids.iter().map(|s| s.volume).sum();
+    let mut rows = part.lines().filter(|l| l.starts_with("| `STAB`"));
+    for (volume, removed) in [
+        (solids[0].volume, 10.368 - 10.32758706),
+        (both - shared, 10.368 - 10.31773431),
+        (both - shared, 10.368 - 10.31773429),
+    ] {
+        let row = rows.next().unwrap();
+        assert!(
+            row.contains(&format!("| {volume:.5} | {removed:.5} | 1 |")),
+            "{row}"
+        );
+    }
+    assert!(part.contains(&format!("volumes add up to {both:.5}")));
 }
 
 #[test]
@@ -687,6 +757,13 @@ fn json_says_what_the_lines_say() {
                     // Every tail has a thickness here, given or its own.
                     assert!(t > 0.0, "{name} {args:?}: {thin}");
                 }
+                let nose = &s["nose"];
+                assert_eq!(nose.is_null(), thin.is_null());
+                if !nose.is_null() {
+                    let edge = num(&nose["edge"]);
+                    line += &format!(", coarsest nose section {}: {edge}", nose["section"]);
+                    assert!(edge > 0.0, "{name} {args:?}: {nose}");
+                }
                 lines.push(line);
             }
             for p in list("overlaps") {
@@ -696,6 +773,10 @@ fn json_says_what_the_lines_say() {
                     word(&p[0]),
                     word(&p[1])
                 ));
+            }
+            // The object has the pairs alone.
+            if !list("overlaps").is_empty() {
+                lines.push(ADVICE.to_string());
             }
             // The note on collapsed triangles has the names as AVL gives them.
             let in_file = |l: &str| -> Option<String> {

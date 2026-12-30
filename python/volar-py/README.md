@@ -98,6 +98,7 @@ angles in radians: `CL`, the lattice's own `CL_lattice` and the profile drag
 `alpha_stall` per strip. `CLmax` and `onset` say where the lift peaks and where
 stall starts. An angle without a solution has NaN and its reason in `message`.
 `karman_tsien=True` and `kappa=` are for polars measured at Mach 0, and
+`induced_drag=True` adds `CDind`, the induced drag of the strips' lift, and
 `damping=True` adds the roll damping `Clp` and each control's rolling moment
 per degree, `Cl_d(NAME)`, and the yawing moments `Cnp` and `Cn_d(NAME)` of the
 same roll and controls, and both moments of a yaw rate, `Clr` and `Cnr`, per angle;
@@ -106,7 +107,8 @@ then says from which angles on a roll drives itself and each control rolls the
 other way than below stall. `autorotation=True` adds the steady roll
 rate p'b/2V that a dropped wing settles at past stall, `p'b/2V_right` and
 `p'b/2V_left`, and the rate from which such a roll drives itself, `from_right`
-and `from_left`, NaN where every roll dies out, and `autorotation_from`, the
+and `from_left`, NaN where every roll dies out, the yawing moments in those two
+rolls, `Cn_right` and `Cn_left`, and `autorotation_from`, the
 least angle from which on every angle given has such a rate (or None). For a
 wing that stalls upside down, `CLmin` is the least lift and
 `autorotation_down_from` the largest angle from which on down it rolls;
@@ -114,7 +116,8 @@ wing that stalls upside down, `CLmin` is the least lift and
 polar's least lift, on a tail with a download too.
 `autorotation="all"` also lists the faster rates that a harder push takes the
 wing to, `faster_right` and `faster_left`, per angle as pairs of the rate to
-push past and the one it then settles at.
+push past and the one it then settles at, and the yawing moments in those rolls,
+`faster_Cn_right` and `faster_Cn_left`.
 `cm_zero="elevator"` has the elevator hold the pitching moment at zero at every
 angle, so that `CLmax` is a lift the airplane can hold; its deflections
 (degrees) are `trim(elevator)`, and where it can't at some angle, a UserWarning
@@ -368,7 +371,7 @@ coefficient `CL` of the strips held to their polars, the lattice's own
 controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's,
 and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
 `trim_with_polars=True` trims the run case with the polars here as well, and
-`damping=True` adds `volar stall --damping`'s columns `Clp`, `Cl_d(NAME)`, `Cnp`, `Cn_d(NAME)`, `Clr` and `Cnr`,
+`induced_drag=True` adds the column `CDind` and `damping=True` `volar stall --damping`'s columns `Clp`, `Cl_d(NAME)`, `Cnp`, `Cn_d(NAME)`, `Clr` and `Cnr`,
 `autorotation=True` those of `--autorotation` (`"all"` the faster rates too), and `cm_zero="elevator"` the
 column `trim(elevator)` of `--cm-zero elevator`, which holds `Cm` at zero, and
 with its stops, `cm_zero=("elevator", -25, 15)`, the program's `stops`;

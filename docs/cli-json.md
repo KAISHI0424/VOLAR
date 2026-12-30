@@ -1053,7 +1053,8 @@ from 1; where a strip of the sweep is past its polar's least lift, stalled upsid
 the nearest solution found), `warning` (past a strip's largest lift, which of
 several possible solutions this is, else null) and `message`. With `--cm-zero`
 (T3448) also `trim`, the control's deflection in degrees at which `Cm` is zero,
-null without a solution (`CL_lattice` is then at the control's own deflection). With `--damping`
+null without a solution (`CL_lattice` is then at the control's own deflection). With `--induced-drag` (T3726)
+also `CDind`, the induced drag of the decambered strips' lift, null without a solution. With `--damping`
 (T3010) also `Clp`, the roll damping about the stability axis, and `Cl_d`, an
 object of each control's rolling moment per degree, and (T3703) the yawing moments of the same roll and
 controls, `Cnp` and `Cn_d`, and (T3706) both moments of a yaw rate, `Clr` and `Cnr`; null and an object of nulls without a solution. With
@@ -1063,9 +1064,10 @@ settles at, null without a solution and otherwise an object of `right` and
 the right wing down, and `from`, the one from which the roll drives itself (both
 null when every roll dies out, `rate` alone when no steady one was found);
 `moment`, the rolling moment there, zero or its value just before it jumps
-through zero; `Clp`, the roll damping there, null at such a jump; `faster`
+through zero; `Clp`, the roll damping there, null at such a jump; `Cn` (T3705),
+the yawing moment there, positive for the nose to the right; `faster`
 (T3511), the steady rolls past it that a harder push takes the wing to, slowest
-first, each with its own `rate`, `from`, `moment` and `Clp`; `to`, the
+first, each with its own `rate`, `from`, `moment`, `Clp` and `Cn`; `to`, the
 largest p'b/2V whose state was solved, 0.5 at most; and `message`, why the
 search ended before that, else null. A state without a solution has its
 reason in `message` and null for the others but `alpha` and `CL_lattice`; the
@@ -1457,10 +1459,10 @@ which prints the usual message there, nothing on standard output, and exits 1.
 | `file`, `output`, `format` | string | The `.avl` file as given, the file written and its format (`stl`, `obj` or `vtk`) |
 | `replaced` | bool | Whether the output replaced a file |
 | `scale` | number | The factor of every coordinate: `--scale`'s, with `--scale m` the metres per `Lunit`, 1 without it |
-| `solids` | array | Each solid of the file, after any scaling: `name` (as in the file), `triangles`, `area`, `volume` (the enclosed one), `bounds` (`x`, `y` and `z`, each the lowest and highest), `edges` (the shortest and the longest edge of its triangles), `thinnest` (a surface's thinnest section: its number `section` and its largest `thickness`, in the units of the file written; `null` for a body) and `collapsed` (its triangles that collapse in an STL's single precision; 0 for the other formats) |
+| `solids` | array | Each solid of the file, after any scaling: `name` (as in the file), `triangles`, `area`, `volume` (the enclosed one), `bounds` (`x`, `y` and `z`, each the lowest and highest), `edges` (the shortest and the longest edge of its triangles), `thinnest` (a surface's thinnest section: its number `section` and its largest `thickness`, in the units of the file written; `null` for a body), `nose` (the section of a surface whose nose has the longest edge: its number `section` and that `edge`, the longest along it that begins within the first percent of the chord; `null` for a body) and `collapsed` (its triangles that collapse in an STL's single precision; 0 for the other formats) |
 | `skipped` | array | The surfaces and bodies that can't be meshed: `kind` (`surface` or `body`), `name` and `reason`. Those that `--skip` leaves out aren't listed |
 | `airfoils` | array | Each section's airfoil, as `volar check --airfoils --json` gives it, without the surfaces that `--skip` leaves out |
-| `overlaps` | array | The names of each two solids whose insides overlap: an empty list is what a CFD mesher wants |
+| `overlaps` | array | The names of each two solids whose insides overlap: `snappyHexMesh` joins them, and a mesher that wants one closed surface needs an empty list ([solids that cross](stl-export.md#solids-that-cross)) |
 | `warnings` | array | The `.avl` file's warnings, `line` and `message`, also with `--quiet` |
 
 ## When a run case can't be trimmed

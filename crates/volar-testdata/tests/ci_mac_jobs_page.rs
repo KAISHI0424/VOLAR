@@ -355,3 +355,101 @@ From the drop until the job started: 1.9 hours in the middle case, 4.0 at most.
     // The days and the retries are the same.
     assert_eq!(rest, all.split_once("| Day |").unwrap().1);
 }
+
+/// T2949: the counts after pull requests went to the Intel Macs are the
+/// script's on the jobs saved for the page, and so are the retries and the
+/// test job's times.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_page_has_the_counts_after_the_change() {
+    let page = read("docs/ci-mac-jobs.md");
+    let (_, part) = page
+        .split_once("### After it: December 25 to 29\n")
+        .unwrap();
+    let part = part.split("\n## ").next().unwrap();
+    let saved = workspace_root().join("tests/data/ci/mac-jobs-after.json");
+    let out = std::process::Command::new("python3")
+        .arg(workspace_root().join("tools/mac_jobs.py"))
+        .args(["count".as_ref(), saved.as_os_str()])
+        .output()
+        .expect("run python3");
+    assert!(out.status.success(), "{:?}", out.stderr);
+    let counted = String::from_utf8(out.stdout).unwrap();
+
+    // The machines' table as the script prints it.
+    let tables: Vec<&str> = counted.split("\n\n").collect();
+    assert!(tables[1].starts_with("| Machine |"));
+    assert!(
+        part.contains(&format!("\n{}\n", tables[1])),
+        "{}",
+        tables[1]
+    );
+    let machines = table(&counted, "| Machine |");
+    let jobs = table(&counted, "| Job | Workflow | Machine |");
+    let listed = table(part, "| Job | Ran, Apple |");
+    assert_eq!(listed.len(), 4);
+    let cells = |job: &str, machine: &str| {
+        let row = jobs.iter().find(|r| r[0] == job && r[2] == machine);
+        row.unwrap()[3..5].to_vec()
+    };
+    for r in &listed {
+        let want = [cells(&r[0], "Apple"), cells(&r[0], "Intel")].concat();
+        assert_eq!(r[1..], want, "{r:?}");
+    }
+
+    let number = |s: &str| s.parse::<u32>().unwrap();
+    let dropped = table(&counted, "| Retries a dropped job took |");
+    let (never, ran) = dropped.split_last().unwrap();
+    let ran_at_last: u32 = ran.iter().map(|r| number(&r[1])).sum();
+    let hours = counted.trim_end().lines().last().unwrap();
+    assert_eq!(
+        hours,
+        "From the drop until the job started: 1.0 hours in the middle case, 3.7 at most."
+    );
+    let of = ran_at_last + number(&never[1]);
+    let said = part.replace('\n', " ");
+    for words in [
+        format!("Of the {of} jobs that GitHub dropped at least once, {ran_at_last} ran in the end"),
+        format!("{} of them at the first retry", ran[0][1]),
+        format!("none needed more than {}.", ran.last().unwrap()[0]),
+        "That took 1.0 hour after the drop in the middle case and 3.7 hours at most.".to_string(),
+        format!("The other {} were not tried again", never[1]),
+    ] {
+        assert!(said.contains(&words), "{words}");
+    }
+    let share = |r: &[String]| number(r[3].trim_end_matches('%'));
+    assert!((35..45).contains(&share(&machines[0])) && share(&machines[1]) < 5);
+
+    // The minutes of the test jobs that passed.
+    // One job a line.
+    let jobs = read("tests/data/ci/mac-jobs-after.json");
+    let minutes = |machine: &str| {
+        let at = |j: &str, key: &str| {
+            let (_, t) = j.split_once(&format!("\"{key}\": \"")).unwrap();
+            let part = |from: usize| f64::from(number(&t[from..from + 2]));
+            // The days are all of one month.
+            ((part(8) * 24.0 + part(11)) * 60.0 + part(14)) + part(17) / 60.0
+        };
+        let has = [
+            "\"name\": \"clippy + test (macos-latest)\"".to_string(),
+            format!("\"labels\": [\"{machine}\"]"),
+            "\"conclusion\": \"success\"".to_string(),
+        ];
+        let passed = jobs.lines().filter(|j| has.iter().all(|h| j.contains(h)));
+        let mut all: Vec<f64> = passed
+            .map(|j| at(j, "completed_at") - at(j, "started_at"))
+            .collect();
+        all.sort_by(f64::total_cmp);
+        let half = all.len() / 2;
+        let middle = 0.5 * (all[half] + all[all.len() - 1 - half]);
+        let whole = |x: f64| format!("{x:.0}");
+        (whole(middle), whole(all[0]), whole(all[all.len() - 1]))
+    };
+    let (intel, apple) = (minutes("macos-15-intel"), minutes("macos-latest"));
+    let words = format!(
+        "The test job took {} minutes on them in the middle case ({} to {}) and {} on Apple \
+         chips ({} to {}).",
+        intel.0, intel.1, intel.2, apple.0, apple.1, apple.2
+    );
+    assert!(said.contains(&words), "{words}");
+}

@@ -565,9 +565,14 @@ degree, or the yawing moments of the same roll and controls, `Cnp` and `Cn_d`,
 or both moments of a yaw rate, `Clr` and `Cnr`. The angles where `Clp` is above
 zero, so that a roll drives itself, are shaded in both plots, and a dotted line
 with words marks the angle from which a control picked rolls the other way than
-below stall. A half airplane (`iYsym`) has neither, nor the next choice. Every
-model has the pitching moment `Cm` about the run case's reference point: where
-it rises with alpha past stall, the airplane pitches up.
+below stall. A half airplane (`iYsym`) has neither, nor the next choice.
+
+Every model has the pitching moment `Cm` about the run case's reference point:
+where it rises with alpha past stall, the airplane pitches up. Two more are the
+drag `CD`, that of the sections and of the wake together, and the glide `CL/CD`
+it leaves, as `volar stall --induced-drag` works them out: the largest `CL/CD` is
+how many meters the airplane glides per meter of height, and past stall it falls
+fast.
 
 **hold Cm at 0 with** draws a second curve: the lift with the control picked
 turned at each angle until the pitching moment is zero, as `volar stall
@@ -602,8 +607,10 @@ right wing down, and with the left as a choice of its own where that is not the
 mirror image. The dashed line is the rate from which a roll drives itself; it is
 also there where the search ended before a steady rate, and an angle where every
 roll dies out has neither. The pale dots are the faster rates that a harder push
-takes the wing to, and the hover text says which push. A dotted line marks the angle from which it keeps
-rolling at every angle given. This choice solves the angles again, which takes
+takes the wing to, and the hover text says which push. It also has the yawing
+moment in the steady roll and says whether that turns the nose towards the
+dropped wing, as a spin does, or away from it. A dotted line marks the angle
+from which it keeps rolling at every angle given. This choice solves the angles again, which takes
 longer.
 
 Angles that go down past a stall upside down (`0:-28:15`, with polars that stall

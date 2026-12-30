@@ -26,6 +26,8 @@ def main(folder: pathlib.Path) -> None:
     rolling = volar.stall_polar("test.avl", [0.0, 15.0], polars="stall.polars", damping=True)
     print(rolling["Clp"], prepared.stall(0.1, polars="stall.polars", damping=True)["Cl_d(aileron)"], past["CDvis"])
     print(prepared.stall([0.0, 0.3], polars="stall.polars", damping=True)["roll_reversals"]["Clp"])
+    induced = volar.stall_polar("test.avl", 25.0, induced_drag=True)["CDind"]
+    print(induced, prepared.stall(0.1, polars="stall.polars", induced_drag=True)["CDind"])
     pushed = volar.stall_polar("test.avl", 25.0, autorotation="all")["faster_right"]
     print(pushed)
     spins = volar.stall_polar("test.avl", [0.0, 25.0], autorotation=True)

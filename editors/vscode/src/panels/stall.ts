@@ -125,6 +125,8 @@ export class StallPanel extends PlotPanel {
   private damping = false;
   /** T3401: whether it has the roll rates that a dropped wing settles at (`--autorotation`). */
   private autorotation = false;
+  /** T3727: whether it has the drag of the wake (`--induced-drag`). */
+  private inducedDrag = false;
   /** T3451: the control that holds the pitching moment at zero in a second curve (`--cm-zero`), "" for none. */
   private cmZero = "";
   /** T3481: that control's least and largest deflection as typed; both or neither count. */
@@ -186,6 +188,7 @@ export class StallPanel extends PlotPanel {
       ...same,
       ...(this.damping ? { damping: true } : {}),
       ...(this.autorotation ? { autorotation: true } : {}),
+      ...(this.inducedDrag ? { inducedDrag: true } : {}),
     };
     const work = async (token: vscode.CancellationToken) => {
       await openForServer(uri);
@@ -274,6 +277,7 @@ export class StallPanel extends PlotPanel {
         this.alphas = String(m.alphas);
         this.damping = m.damping === true;
         this.autorotation = m.autorotation === true;
+        this.inducedDrag = m.inducedDrag === true;
         this.cmZero = String(m.cmZero ?? "");
         this.stops = stopsTyped(m.stops);
         this.cg = String(m.cg ?? "");
@@ -322,6 +326,7 @@ export class StallPanel extends PlotPanel {
       this.alphas = String(m.alphas).trim() || STALL_ALPHAS;
       this.damping = m.damping === true;
       this.autorotation = m.autorotation === true;
+      this.inducedDrag = m.inducedDrag === true;
       this.cmZero = String(m.cmZero ?? "");
       this.stops = stopsTyped(m.stops);
       this.cg = String(m.cg ?? "").trim();

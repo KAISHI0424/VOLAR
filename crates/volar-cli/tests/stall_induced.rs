@@ -1,0 +1,286 @@
+//! T3726: `volar stall --induced-drag`, the induced drag of the decambered
+//! strips' lift, `CDind`: on a flat wing the wake's downwash summed here over
+//! the strips' horseshoes, below stall and past it; with polars of the
+//! lattice's own lift the solve's `CDff`; the other columns unchanged; both
+//! halves of a wing with `iYsym`; and the tables that have no column for it.
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use serde_json::{Value, json};
+use volar_aero::side_flaps::read_side_file_with_flaps;
+use volar_aero::{OperatingPoint, Prepared};
+use volar_cli::stall_table::{StallWanted, stall_table};
+use volar_geom::mesh::{Mesh, Strip};
+use volar_testdata::workspace_root;
+
+fn volar(dir: &Path, args: &[&str]) -> (Option<i32>, String, String) {
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+    (out.status.code(), text(out.stdout), text(out.stderr))
+}
+
+fn json_of(dir: &Path, args: &[&str]) -> Value {
+    let (_, out, err) = volar(dir, &[args, &["--json"]].concat());
+    serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {err}"))
+}
+
+fn wing() -> PathBuf {
+    workspace_root().join("tests/data/dropped-wing")
+}
+
+fn new_folder(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-stall-induced-{tag}-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// test.avl with its run case and a polar of the lattice's own lift, in a new
+/// folder.
+fn line_model(tag: &str) -> PathBuf {
+    let dir = new_folder(tag);
+    let runs = workspace_root().join("reference/avl-3.52/runs");
+    let polars = workspace_root().join("tests/data/polars");
+    std::fs::copy(runs.join("test.avl"), dir.join("test.avl")).unwrap();
+    std::fs::copy(runs.join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    std::fs::copy(polars.join("test.run"), dir.join("test.run")).unwrap();
+    std::fs::copy(polars.join("stall.polars"), dir.join("test.polars")).unwrap();
+    let rows = (-30..=30).map(|a| {
+        let cl = 2.0 * std::f64::consts::PI * f64::from(a).to_radians();
+        format!("1e6,0,{a},{cl},0.01,0\n")
+    });
+    let csv = "re,mach,alpha,cl,cd,cm\n".to_string() + &rows.collect::<String>();
+    std::fs::write(dir.join("stall.csv"), csv).unwrap();
+    dir
+}
+
+/// Every state of the flat wing: each strip's lift is a horseshoe whose legs
+/// run far behind, and half the downwash there of all of them turns its lift
+/// back.
+#[test]
+fn the_wakes_downwash_of_a_flat_wing() {
+    let dir = wing();
+    let case = volar_io::case::load(&dir.join("wing.avl")).unwrap();
+    let file = &case.avl;
+    let mesh = Mesh::from_avl(file, &dir, false).unwrap();
+    let xyz = file.header.xyz_ref;
+    let point = OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: volar_geom::Vec3::ZERO,
+        delcon: vec![0.0],
+        mach: 0.0,
+        xyz_ref: xyz,
+        cdref: 0.0,
+    };
+    let prep = Prepared::new(file, &mesh, 0.0, xyz, xyz).unwrap();
+    let text = std::fs::read_to_string(dir.join("wing.polars")).unwrap();
+    let (span, flaps) = read_side_file_with_flaps(&text, file, &dir).unwrap();
+    let alphas: Vec<f64> = (0..10).map(|k| -8.0 + 4.0 * f64::from(k)).collect();
+    let radians: Vec<f64> = alphas.iter().map(|a| a.to_radians()).collect();
+    let re = vec![1e6; mesh.strips.len()];
+    let wanted = StallWanted {
+        induced: true,
+        ..StallWanted::default()
+    };
+    let table = stall_table(
+        &prep,
+        (file, &mesh),
+        (&span, &flaps),
+        &re,
+        &point,
+        &radians,
+        wanted,
+    )
+    .unwrap();
+    let args = ["stall", "wing.avl", "--alpha=-8:28:10", "--induced-drag"];
+    let v = json_of(&dir, &args);
+    let printed = v["points"].as_array().unwrap();
+    assert_eq!(printed.len(), alphas.len());
+    let given = table.cdind.as_ref().unwrap();
+    let mut past = 0;
+    for (k, p) in table.sweep.points.iter().enumerate() {
+        let of = &p.solution.as_ref().unwrap().cl;
+        let turned = |s: &Strip, cl: f64| {
+            let down = |(o, cl): (&Strip, &f64)| {
+                let (left, right) = (o.le_left.y, o.le_right.y);
+                let strength = 0.5 * cl * o.chord / (2.0 * std::f64::consts::PI);
+                // A pair of legs pushes the air between them down.
+                strength * (1.0 / (s.le.y - left) + 1.0 / (right - s.le.y))
+            };
+            let down: f64 = mesh.strips.iter().zip(of).map(down).sum();
+            0.5 * cl * down * s.chord * s.width
+        };
+        let strips = mesh.strips.iter().zip(of);
+        let want = strips.map(|(s, cl)| turned(s, *cl)).sum::<f64>() / file.header.sref;
+        let got = given[k].unwrap();
+        let alpha = alphas[k];
+        assert!((got - want).abs() <= 1e-13, "{alpha}: {got} {want}");
+        assert_eq!(printed[k]["CDind"].as_f64(), Some(got), "{alpha}");
+        past += usize::from(!table.stalled(k).unwrap().is_empty());
+    }
+    assert!(past >= 3, "{past}");
+}
+
+/// A polar with the lattice's own lift leaves the strips' as the solve has it.
+#[test]
+fn without_stall_it_is_the_solves() {
+    let dir = line_model("line");
+    let v = json_of(
+        &dir,
+        &[
+            "stall",
+            "test.avl",
+            "--alpha",
+            "0,1,2",
+            "--induced-drag",
+            "--control=elevator=0",
+        ],
+    );
+    for p in v["points"].as_array().unwrap() {
+        let alpha = p["alpha"].to_string();
+        let args = [
+            "solve",
+            "test.avl",
+            "--alpha",
+            &alpha,
+            "--control",
+            "elevator=0",
+        ];
+        let solved = &json_of(&dir, &args)["cases"][0]["totals"];
+        let (got, want) = (
+            p["CDind"].as_f64().unwrap(),
+            solved["CDff"].as_f64().unwrap(),
+        );
+        let (cl, own) = (p["CL"].as_f64().unwrap(), solved["CLff"].as_f64().unwrap());
+        // The lattice's lift goes with sin(alpha) and the polar's with alpha.
+        assert!((cl / own - 1.0).abs() < 0.02, "{cl} {own}");
+        let (got, want) = (got / (cl * cl), want / (own * own));
+        assert!((got / want - 1.0).abs() < 0.01, "{alpha}: {got} {want}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The column stands after the trim's and before the damping's; without the
+/// option nothing has it, and the rest is the same.
+#[test]
+fn the_other_columns_stay() {
+    let dir = wing();
+    let args = ["stall", "wing.avl", "--alpha", "0,20,88", "--damping"];
+    let (code, plain, _) = volar(&dir, &args);
+    let (same, csv, _) = volar(&dir, &[&args[..], &["--induced-drag"]].concat());
+    assert_eq!((code, same), (Some(1), Some(1)));
+    let head: Vec<&str> = csv.lines().next().unwrap().split(',').collect();
+    let at = head.iter().position(|h| *h == "CDind").unwrap();
+    assert_eq!((head[at - 1], head[at + 1]), ("on_branch", "Clp"));
+    let mut cells = Vec::new();
+    for (with, without) in csv.lines().zip(plain.lines()).skip(1) {
+        let mut row: Vec<&str> = with.split(',').collect();
+        cells.push(row.remove(at));
+        assert_eq!(row.join(","), without);
+    }
+    let v = json_of(&dir, &[&args[..], &["--induced-drag"]].concat());
+    let points = v["points"].as_array().unwrap();
+    for (cell, p) in cells.iter().zip(points) {
+        assert_eq!(cell.parse::<f64>().ok(), p["CDind"].as_f64());
+        assert_eq!(cell.is_empty(), p["CDind"].is_null());
+    }
+    assert_eq!(cells.iter().filter(|c| c.is_empty()).count(), 1);
+    let mut bare = v.clone();
+    for p in bare["points"].as_array_mut().unwrap() {
+        p.as_object_mut().unwrap().remove("CDind").unwrap();
+    }
+    assert_eq!(bare, json_of(&dir, &args));
+}
+
+/// Half a wing with its image has the whole one's drag, stalled or not.
+#[test]
+fn half_a_wing() {
+    let dir = new_folder("half");
+    for f in ["wing.avl", "wing.run", "wing.polars", "polar.csv"] {
+        std::fs::copy(wing().join(f), dir.join(f)).unwrap();
+    }
+    let whole = std::fs::read_to_string(dir.join("wing.avl")).unwrap();
+    let half = whole
+        .replacen("\n0 0 0.0\n", "\n1 0 0.0\n", 1)
+        .replace("YDUPLICATE\n0.0\n", "");
+    std::fs::write(dir.join("half.avl"), half).unwrap();
+    std::fs::copy(dir.join("wing.run"), dir.join("half.run")).unwrap();
+    std::fs::copy(dir.join("wing.polars"), dir.join("half.polars")).unwrap();
+    let of = |name: &str| {
+        let args = ["stall", name, "--alpha", "0:28:8", "--induced-drag"];
+        let v = json_of(&dir, &args);
+        let points = v["points"].as_array().unwrap().iter();
+        points
+            .map(|p| p["CDind"].as_f64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let (half, whole) = (of("half.avl"), of("wing.avl"));
+    assert_eq!((half.len(), whole[0]), (8, 0.0));
+    for (half, whole) in half.iter().zip(&whole) {
+        assert!((half - whole).abs() <= 1e-10, "{half} {whole}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_table_of_deflections_has_no_column_for_it() {
+    let args = [
+        "stall",
+        "wing.avl",
+        "--alpha",
+        "0",
+        "--control",
+        "aileron=0,1",
+    ];
+    let (code, out, err) = volar(&wing(), &[&args[..], &["--induced-drag"]].concat());
+    let want = "volar stall: --induced-drag needs one deflection of aileron: the table over 2 has \
+                no column for it\n";
+    assert_eq!((code, &*out, &*err), (Some(1), "", want));
+}
+
+/// docs/stall.md's table, with `volar solve`'s `e` for its last column.
+#[test]
+fn the_page() {
+    let dir = line_model("page");
+    let polar = workspace_root().join("tests/data/polars/stall.csv");
+    std::fs::copy(polar, dir.join("stall.csv")).unwrap();
+    let page = volar_testdata::doc_text("docs/stall.md");
+    let line = "volar stall test.avl --alpha 0:20:21 --control elevator=0 --induced-drag";
+    assert!(page.contains(&format!("(`{line}`)")));
+    let args: Vec<&str> = line.split(' ').skip(1).collect();
+    let v = json_of(&dir, &args);
+    let (_, solved, _) = volar(
+        &dir,
+        &[
+            "solve",
+            "test.avl",
+            "--alpha",
+            "4",
+            "--control",
+            "elevator=0",
+        ],
+    );
+    assert!(solved.contains(" e =    0.9977 ") && page.contains("`e` of 0.9977"));
+    let mut table = String::new();
+    for k in [0, 4, 8, 10, 12, 16, 20] {
+        let p = &v["points"][k];
+        let [cl, cdvis, cdind] = ["CL", "CDvis", "CDind"].map(|n| p[n].as_f64().unwrap());
+        // Bref 10 and Sref 8.
+        let formula = cl * cl / (std::f64::consts::PI * 100.0 / 8.0 * 0.9977);
+        table += &format!("| {k} | {cl:.3} | {cdvis:.4} | {cdind:.4} | {formula:.4} |\n");
+        let far = cdind / formula - 1.0;
+        assert_eq!(far < 0.055, p["stalled"] == json!([]), "{k}: {far}");
+    }
+    assert!(page.contains(&format!("|\n{table}\n")), "{table}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

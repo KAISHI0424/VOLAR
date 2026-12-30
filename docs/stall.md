@@ -11,6 +11,7 @@
 | whether the ailerons still work | [`--damping`](#roll-damping-past-stall) |
 | what a dropped wing does | [`--autorotation`](#the-rate-a-dropped-wing-settles-at) |
 | washout | [`--design`](#design-variables) |
+| the whole drag of the lifting surfaces | [`--induced-drag`](#induced-drag) |
 
 ## Reading the table
 
@@ -32,7 +33,7 @@ volar stall: stall starts at alpha 9.8145 deg, on strip 6 (Wing, y 2.1737)
 
 - The largest `CL` is that of the angles given. At the least or the largest of them it may be larger beyond, and a line on stderr says so, with `CLmax_at_end` in the JSON (T3485): start below stall and go past it.
 - `CL` is the lift of the whole airplane from the decambered strips, on the file's `Sref`: the sum of `cl` times each strip's area seen from above. `CL_lattice` is the lattice's own without stall, the `CLff` of `volar solve` at that angle, so the two can be set beside a solve's totals.
-- `CDvis` is the profile drag, from each strip's polar at the angle its section sees, so a stalled strip has the drag of the far side of its lift peak. A strip without a polar has its `CDCL` line's drag, or none. Like `CL` it is on `Sref`. It leaves out the induced drag.
+- `CDvis` is the profile drag, from each strip's polar at the angle its section sees, so a stalled strip has the drag of the far side of its lift peak. A strip without a polar has its `CDCL` line's drag, or none. Like `CL` it is on `Sref`. It leaves out the [induced drag](#induced-drag).
 - `Cm` is the pitching moment about the run case's reference point, nose up, on `Sref` and `Cref`. Each strip's lift, profile drag and induced drag (from the Trefftz plane) act at its quarter chord, and its polar's own `cm` is added; a strip without a polar adds the lattice's moment of its camber line.
 - Where `Cm` stops falling with alpha and rises, the airplane pitches up. Below stall, with polars of the lattice's own lift, `2 pi sin(alpha)`, it is `volar solve --polars`' with the same side file to 0.004 on `test.avl`: both count a polar's `cm` once.
 - A deflected control adds the moment that the lattice gives its section, unless the side file has a `flap` table for it, whose polars have it.
@@ -59,6 +60,26 @@ Below stall `CL_lattice` is close to the `CLtot` of `volar solve` but not equal 
 Start below stall. Each state starts from the one before, so angles that go up past stall and back down (`--alpha 0:20:21,20:0:21`) show the lift coming back later than it was lost.
 
 In VS Code, **VOLAR: Show Stall Curve** draws the table, with `--damping`'s columns as a second plot under it.
+
+## Induced drag
+
+`--induced-drag` (T3726) adds the column `CDind` before `message`, the induced drag of the strips' decambered lift: each strip's lift is turned back by half the downwash that the wake of all the strips makes far behind it, as in AVL's Trefftz plane. With `CDvis` it is the drag of the lifting surfaces. On `test.avl` as above (`volar stall test.avl --alpha 0:20:21 --control elevator=0 --induced-drag`), beside what the usual formula `CL² / (π A e)` gives with the `e` of 0.9977 that `volar solve` prints at 4 deg:
+
+| alpha | `CL` | `CDvis` | `CDind` | by the formula |
+|------:|-----:|--------:|--------:|---------------:|
+| 0 | 0.743 | 0.0191 | 0.0147 | 0.0141 |
+| 4 | 1.007 | 0.0287 | 0.0263 | 0.0259 |
+| 8 | 1.176 | 0.0422 | 0.0371 | 0.0353 |
+| 10 | 1.219 | 0.0504 | 0.0413 | 0.0380 |
+| 12 | 1.232 | 0.0598 | 0.0442 | 0.0387 |
+| 16 | 1.153 | 0.0821 | 0.0472 | 0.0340 |
+| 20 | 0.861 | 0.1105 | 0.0725 | 0.0189 |
+
+Below stall the two agree to about 5 percent. Past it some strips have lost their lift and others have not, and the lift along the span has steps that leave strong vortices, so the formula is far too low.
+
+- `--json` has it as `CDind` at each point, null without a solution.
+- Bodies are left out, and so is what the drag does to `Cm`, which `Cm` counts already.
+- A table over several deflections or places of the center of gravity has no column for it.
 
 ## The lift that the airplane can hold
 
@@ -215,21 +236,23 @@ On a rectangular wing of aspect ratio 8 with the rounded polar of `crates/volar-
 
 Where no step finds one, a roll that drives itself from rate zero but settles within the first step is given, from 0.0025 on (T3498): 0.0094 at 17.45 deg on this wing. Slower ones count as none.
 
-`volar stall --autorotation` prints it for the right wing dropped and for the left, in the columns `p'b/2V_right`, `from_right`, `p'b/2V_left` and `from_left` before `message`, and names on stderr the least angle from which on every angle given has such a rate (T3417). On the same wing (`tests/data/dropped-wing`), `volar stall wing.avl --alpha 12:28:9 --autorotation` finds, for the right:
+`volar stall --autorotation` prints it for the right wing dropped and for the left, in the columns `p'b/2V_right`, `from_right`, `p'b/2V_left` and `from_left`, and the yawing moment in each roll, `Cn_right` and `Cn_left`, before `message`, and names on stderr the least angle from which on every angle given has such a rate (T3417). On the same wing (`tests/data/dropped-wing`), `volar stall wing.avl --alpha 12:28:9 --autorotation` finds, for the right:
 
-| alpha | steady p'b/2V | driven from |
-|------:|--------------:|------------:|
-| 12 | none | none |
-| 14 | none | none |
-| 16 | none | none |
-| 18 | 0.04 | 0.01 |
-| 20 | 0.06 | 0.00 |
-| 22 | 0.25 | 0.05 |
-| 24 | 0.03 | 0.01 |
-| 26 | 0.38 | 0.08 |
-| 28 | 0.43 | 0.04 |
+| alpha | steady p'b/2V | driven from | `Cn_right` | with a plate's drag |
+|------:|--------------:|------------:|-----------:|--------------------:|
+| 12 | none | none | none | none |
+| 14 | none | none | none | none |
+| 16 | none | none | none | none |
+| 18 | 0.04 | 0.01 | -0.0053 | 0.0044 |
+| 20 | 0.06 | 0.00 | -0.0084 | 0.0049 |
+| 22 | 0.25 | 0.05 | -0.0298 | 0.0102 |
+| 24 | 0.03 | 0.01 | -0.0041 | 0.0029 |
+| 26 | 0.38 | 0.08 | -0.0446 | 0.0181 |
+| 28 | 0.43 | 0.04 | -0.0508 | 0.0216 |
 
 Past stall a rate belongs to the angles that lead to it, as the lift does: in steps of 1 deg the wing settles at 0.31 at 25 deg, as above, and the numbers between 19 and 24 deg are others too.
+
+`Cn_right` and `Cn_left` (T3705) are the yawing moments of the strips' lift and drag while the wing rolls so, positive for the nose to the right. Upright, one of the roll's sign turns the nose towards the wing that has dropped, and a spin starts; the other sign turns it away. Upside down it is the other way round, for the wing that rises in the airplane's own axes is then the one that falls. Which one it is depends on the drag past stall. The wing going down meets the wind from below, so its lift leans forward and pulls it ahead, while its drag holds it back. The polar of this wing has no more drag stalled than not (0.01), so the nose turns away from the roll in the fourth column. The last column has the same wing with a flat plate's drag past the peak, `cd = 0.01 + cl tan(alpha)`: now it turns into the roll at every angle of the table, though the rates are the same. So a polar needs its real drag past stall for this number, above all one that was carried on by hand. The summary on stderr says it of the fastest roll that it names (T3721).
 
 A sweep down past a stall upside down (`--alpha=0:-28:15`, T3424) ends its summary with that side's numbers: `the wing stalls upside down: least CL` and its angle (`CLmin` in `--json`), and the angle `from` which on `down` every row rolls (`autorotation_down_from`). It takes a polar that stalls at negative angles too, and an angle past the least lift. A line also says where that stall starts and on which strip (`onset_down`, and each point's `stalled_down`, T3552), on a tail that carries a download too. The CSV then has the column `stalled_down` after `stalled`, which stays that of the largest lift, as does the angle where stall starts.
 

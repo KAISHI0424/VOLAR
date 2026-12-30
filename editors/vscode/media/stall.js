@@ -24,7 +24,20 @@ const short = (v, digits = 5) => String(Number(v.toPrecision(digits)) + 0);
 /** T3401: the lower plot's names of the steady p'b/2V with the right and the left wing dropped (`volar stall --autorotation`). */
 export const SPINS = { right: "p'b/2V right", left: "p'b/2V left" };
 
-/** T3020: a state's numbers for the lower plot: `Clp` and `Cl_d(NAME)` per control with `volar stall --damping`, (T3704) the yawing moments `Cnp` and `Cn_d(NAME)`, (T3706) `Clr` and `Cnr` of a yaw rate, those of {@link SPINS}, and (T3060) `Cm`. */
+/** T3727: the lower plot's names of the wing's whole drag, that of the sections and of the wake, and of the glide it leaves, both with `volar stall --induced-drag`. */
+export const DRAGS = { drag: "CD", glide: "CL/CD" };
+
+/** T3727: a state's drag and glide by the names of {@link DRAGS}; none without `CDind`. */
+const dragOf = (p) => {
+  if (p.CDind === undefined) {
+    return {};
+  }
+  const [CL, sections, wake] = [number(p.CL), number(p.CDvis), number(p.CDind)];
+  const drag = sections === null || wake === null ? null : sections + wake;
+  return { [DRAGS.drag]: drag, [DRAGS.glide]: CL === null || drag === null || drag <= 0 ? null : CL / drag };
+};
+
+/** T3020: a state's numbers for the lower plot: `Clp` and `Cl_d(NAME)` per control with `volar stall --damping`, (T3704) the yawing moments `Cnp` and `Cn_d(NAME)`, (T3706) `Clr` and `Cnr` of a yaw rate, those of {@link SPINS}, (T3060) `Cm`, and (T3727) those of {@link DRAGS}. */
 const rollOf = (p) => ({
   ...(p.Clp === undefined ? {} : { Clp: number(p.Clp) }),
   ...Object.fromEntries(Object.entries(p.Cl_d ?? {}).map(([name, v]) => [`Cl_d(${name})`, number(v)])),
@@ -35,11 +48,16 @@ const rollOf = (p) => ({
     ? {}
     : Object.fromEntries(Object.entries(SPINS).map(([side, name]) => [name, number(p.autorotation?.[side]?.rate)]))),
   ...(p.Cm === undefined ? {} : { Cm: number(p.Cm) }),
+  ...dragOf(p),
 });
 
 /** T3401: the p'b/2V from which a roll drives itself, by the names of {@link SPINS}; null where every roll dies out. */
 const drivenFrom = (p) =>
   Object.fromEntries(Object.entries(SPINS).map(([side, name]) => [name, number(p.autorotation?.[side]?.from)]));
+
+/** T3720: the yawing moment while the wing rolls at the rate of {@link rollOf}, nose right positive, by the names of {@link SPINS}; null without a roll and from an older program. */
+const yawOf = (p) =>
+  Object.fromEntries(Object.entries(SPINS).map(([side, name]) => [name, number(p.autorotation?.[side]?.Cn)]));
 
 /** T3512: the steady rolls past those of {@link rollOf} that a harder push takes the wing to, `{rate, from}` each, by the names of {@link SPINS}. */
 const fasterOf = (p) =>
@@ -64,7 +82,7 @@ const mirrored = ({ points }) =>
 /**
  * T3020: what the lower plot can draw of `curve`: "Clp" and "Cl_d(NAME)" per
  * control with `--damping`, "Cnp" and "Cn_d(NAME)" (T3704), "Clr" and "Cnr" (T3706), "Cm", (T3401) those of {@link SPINS}, the left one
- * only where it isn't the right one's mirror image, and (T3451) with a curve
+ * only where it isn't the right one's mirror image, (T3727) those of {@link DRAGS} with `--induced-drag`, and (T3451) with a curve
  * held in trim the deflection that holds it, {@link trimName}.
  */
 export const rolls = (curve) =>
@@ -180,6 +198,7 @@ export function stallCurve(result, trimmed = null) {
             CL: number(p.CL),
             lattice: number(p.CL_lattice),
             CDvis: number(p.CDvis),
+            CDind: number(p.CDind),
             stalled: Array.isArray(p.stalled) ? p.stalled.length : 0,
             stalledDown: Array.isArray(p.stalled_down) ? p.stalled_down.length : 0,
             madeUp: Array.isArray(p.made_up) ? p.made_up.length : 0,
@@ -187,6 +206,7 @@ export function stallCurve(result, trimmed = null) {
             message: typeof p.message === "string" ? p.message : "",
             roll: { ...rollOf(p), ...trimAt(k) },
             from: drivenFrom(p),
+            yaw: yawOf(p),
             faster: fasterOf(p),
           },
         ],
@@ -743,8 +763,12 @@ function spinLines(p, name) {
   if (from === null) {
     return ["every roll dies out"];
   }
+  const [rate, yaw] = [p.roll[name] ?? null, p.yaw[name]];
+  // T3720: nose right and right wing down are both positive; T3721: upside down the wing that rises in the airplane's own axes is the one that falls.
+  const turns = rate === null || yaw === null || yaw === 0 ? [] : [yaw * rate * p.CL > 0 ? "towards" : "away from"];
   return [
-    ...((p.roll[name] ?? null) === null ? ["no steady roll found"] : []),
+    ...(rate === null ? ["no steady roll found"] : []),
+    ...turns.map((way) => `Cn ${short(yaw)} there: turns the nose ${way} the dropped wing`),
     from === 0 ? "the smallest roll drives itself" : `driven from a p'b/2V of ${short(from, 2)}`,
     // T3512: what takes the wing past it, and to which rate.
     ...p.faster[name].map((a) => `a push past ${short(a.from, 2)}: settles at ${short(a.rate)}`),
@@ -762,6 +786,7 @@ export function stallLines(p, roll = null) {
     ...of("CL", p.CL),
     ...of("the lattice's CL", p.lattice),
     ...of("CDvis", p.CDvis),
+    ...of("CDind", p.CDind ?? null),
     ...(p.trim === undefined ? of("Cm", p.roll.Cm ?? null) : []),
     ...(roll === null || roll === "Cm" || roll.startsWith("trim(")
       ? []

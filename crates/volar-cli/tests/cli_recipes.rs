@@ -193,7 +193,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 178);
+    assert_eq!(list.len(), 179);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -1355,6 +1355,7 @@ fn dropped_wing(page: &str, dir: &Path, ran: &Ran) {
     let all = |name| -> Vec<f64> { column(name).into_iter().map(Option::unwrap).collect() };
     let (alpha, cl) = (all("alpha"), all("CL"));
     let (rate, from) = (column("p'b/2V_right"), column("from_right"));
+    let yaw = column("Cn_right");
     let says = |text: String| assert!(page.contains(&text), "{text}");
 
     // No row before 17.5 degrees has a rate, every one after it has.
@@ -1367,8 +1368,9 @@ fn dropped_wing(page: &str, dir: &Path, ran: &Ran) {
         let (p, from) = (rate[k].unwrap(), from[k].unwrap());
         let turn = (p * 2.0 * 15.0 / 8.0).to_degrees();
         table += &format!(
-            "| {want} | {:.2} | {p:.2} | {from:.2} | {turn:.0} |\n",
-            cl[k]
+            "| {want} | {:.2} | {p:.2} | {from:.2} | {turn:.0} | {:.4} |\n",
+            cl[k],
+            yaw[k].unwrap()
         );
     }
     says(format!("-|\n{table}\n"));
@@ -1379,8 +1381,24 @@ fn dropped_wing(page: &str, dir: &Path, ran: &Ran) {
     // T3417: and the message on stderr.
     says("They also name 17.5 degrees as".to_string());
     let said = String::from_utf8(ran[SLOW[1]].stderr.clone()).unwrap();
-    let words = " deg, and at every angle given from alpha 17.5000 deg on\n";
+    let words = ", and at every angle given from alpha 17.5000 deg on\n";
     assert!(said.contains(words), "{said}");
+    // T3722: which way the nose turns, in every row; stall_autorotation.rs has
+    // the flat plate's drag.
+    assert!(yaw.iter().flatten().all(|cn| *cn < 0.0));
+    assert!(
+        said.contains(" turns the nose away from that wing)"),
+        "{said}"
+    );
+    let polar = std::fs::read_to_string(dir.join("dropped-wing/polar.csv")).unwrap();
+    assert!(
+        polar
+            .lines()
+            .skip(1)
+            .all(|l| l.split(',').nth(4) == Some("0.01"))
+    );
+    says("at every angle above it is negative and turns the nose away".to_string());
+    says("a drag of 0.01 at every angle".to_string());
     says(format!("the first strip stalls at {start:.2} degrees"));
     let peak = (0..cl.len())
         .max_by(|a, b| cl[*a].total_cmp(&cl[*b]))
@@ -1788,7 +1806,7 @@ fn mesh_check_recipe() {
         Some((out.status.code(), text(&out.stdout), text(&out.stderr)))
     };
     let mut answers = Vec::new();
-    for k in 0..5 {
+    for k in 0..6 {
         let line = block(k, "```sh\n").trim_end();
         let (volar, script) = line.split_once(" | ").unwrap();
         let out = run(&dir, volar);
@@ -1833,19 +1851,32 @@ fn mesh_check_recipe() {
             at(2.45),
             stops("Inner_Wing: section 2 is only 9.8 cells thick\n")
         );
-        // T3109: a wing's edge has the other option, 10 cells still pass.
-        let edge = |e: f64| {
+        // T3109: a body's edge, 10 cells still pass, and T3120: a wing's nose,
+        // 50 still pass; the edge across its trailing edge doesn't count.
+        let edge = |solid: usize, key: &str, e: f64| {
             let mut v: serde_json::Value = serde_json::from_slice(&answers[0]).unwrap();
             for s in v["solids"].as_array_mut().unwrap() {
-                s["thinnest"]["thickness"] = 9.0.into();
+                if !s["thinnest"].is_null() {
+                    s["thinnest"]["thickness"] = 99.0.into();
+                }
             }
-            v["solids"][0]["edges"][0] = e.into();
+            let of = &mut v["solids"][solid];
+            match key {
+                "nose" => of[key]["edge"] = e.into(),
+                _ => of[key][0] = e.into(),
+            }
             check(v.to_string().as_bytes(), "3.4 0.25")
         };
-        assert_eq!(edge(2.5), passes());
+        assert_eq!(edge(5, "edges", 2.5), passes());
         assert_eq!(
-            edge(2.55),
-            stops("Inner_Wing: its shortest edge is 10.2 cells long, give --chord-points more\n")
+            edge(5, "edges", 2.55),
+            stops("Fuse_pod: its shortest edge is 10.2 cells long, give --body-points more\n")
+        );
+        assert_eq!(edge(0, "edges", 99.0), passes());
+        assert_eq!(edge(0, "nose", 12.5), passes());
+        assert_eq!(
+            edge(0, "nose", 12.75),
+            stops("Inner_Wing: an edge at its nose is 51 cells long, give --chord-points more\n")
         );
     }
     std::fs::remove_dir_all(&dir).unwrap();
@@ -1999,6 +2030,68 @@ fn drag_divergence_sweep_recipe() {
             format!("CL 0.4: {none}\nCL 0.5: {none}\nCL 0.6: {none}\n")
         );
     }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2998: the glide recipe's script gives the page's table for the page's
+/// command, and the words are the table's.
+#[test]
+fn glide_recipe() {
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
+    let part = page
+        .split("\n## ")
+        .find(|s| s.starts_with("How far does it glide"))
+        .unwrap();
+    let block = |start: &str| -> &str {
+        let b = part.split(start).nth(1).unwrap();
+        &b[..b.find("```").unwrap()]
+    };
+    let dir = sample_copy();
+    std::fs::copy(dir.join("test.avl"), dir.join("test-polars.avl")).unwrap();
+    let polars = workspace_root().join("tests/data/polars");
+    for (from, to) in [
+        ("test.run", "test-polars.run"),
+        ("stall.polars", "stall.polars"),
+        ("stall.csv", "stall.csv"),
+    ] {
+        std::fs::copy(polars.join(from), dir.join(to)).unwrap();
+    }
+    std::fs::write(dir.join("glide.py"), block("```python\n")).unwrap();
+    let line = block("```console\n").trim().strip_prefix("$ ").unwrap();
+    assert!(run(&dir, line).status.success());
+    let python = python();
+    assert!(python.is_some() || std::env::var_os("CI").is_none());
+    if let Some(python) = python {
+        let args = block("```sh\n").trim().split(' ').skip(1);
+        let out = Command::new(python)
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        let text = |b: &[u8]| String::from_utf8(b.to_vec()).unwrap().replace("\r\n", "\n");
+        assert_eq!(text(&out.stderr), "");
+        assert_eq!(text(&out.stdout), block("```text\n"));
+    }
+
+    // The words, from the table.
+    let rows: Vec<Vec<f64>> = block("```text\n")
+        .lines()
+        .skip(1)
+        .map(|l| {
+            let of = l.split_whitespace().take(7);
+            of.map(|w| w.parse().unwrap()).collect()
+        })
+        .collect();
+    let at = |alpha: f64| rows.iter().find(|r| r[0] == alpha).unwrap();
+    let (best, most, last) = (at(-2.0), at(12.0), at(20.0));
+    assert!(rows.iter().all(|r| r[4] <= best[4] && r[1] <= most[1]));
+    let said = format!("glide is {} to 1, at {} degrees", best[4], best[0]);
+    assert!(part.contains(&said), "{said}");
+    assert!((1.85..2.0).contains(&(most[5] / best[5])));
+    assert!((4.7..5.0).contains(&(last[5] / best[5])));
+    assert!(last[2] > most[2] && last[3] > most[3]);
+    // stall.md's table says 0.0189 for the formula at 20 degrees.
+    assert!((0.23..0.27).contains(&(0.0189 / last[3])));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

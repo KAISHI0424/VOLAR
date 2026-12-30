@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Runs a workspace's test programs side by side, each on one thread.
+"""Runs a workspace's test programs side by side, each test on one thread.
 
     cargo test --workspace --no-run --message-format=json > tests.json
-    tools/run_tests_apart.py tests.json [PROGRAMS]
-    tools/run_tests_apart.py --cargo CARGO-TEST-ARGS...
+    tools/run_tests_apart.py [--threads N] tests.json [PROGRAMS]
+    tools/run_tests_apart.py [--threads N] --cargo CARGO-TEST-ARGS...
 
 The second form (T3666) builds them itself, and after them runs the
 documentation's tests, as `cargo test --no-fail-fast CARGO-TEST-ARGS` does.
+With an argument that picks programs, `--test` or `--lib` say, cargo leaves the
+documentation out, and so does this (T3729).
+`--threads N` gives the solver N threads in place of one, so that what it
+splits over threads is split there too (T3725).
 
 For the coverage job (T3023). A program built with coverage counts every
 branch in counters that its threads share without a lock, so in the solver's
@@ -30,15 +34,15 @@ import tomllib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.cargo/config.toml")
-USAGE = """usage: run_tests_apart.py MESSAGES.json [PROGRAMS]
-       run_tests_apart.py --cargo CARGO-TEST-ARGS..."""
-ALONE = {"RAYON_NUM_THREADS": "1", "RUST_TEST_THREADS": "1"}
+USAGE = """usage: run_tests_apart.py [--threads N] MESSAGES.json [PROGRAMS]
+       run_tests_apart.py [--threads N] --cargo CARGO-TEST-ARGS..."""
 
 
-def variables():
+def variables(threads):
     """The programs' environment: this one's wins over the file's, as in cargo."""
     with open(CONFIG, "rb") as file:
-        return {**tomllib.load(file)["env"], **os.environ, **ALONE}
+        config = tomllib.load(file)["env"]
+    return {**config, **os.environ, "RAYON_NUM_THREADS": threads, "RUST_TEST_THREADS": "1"}
 
 
 def programs(messages):
@@ -79,10 +83,30 @@ def run(program, folder, env):
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
-    return done.returncode, done.stdout.decode(errors="replace"), time.monotonic() - start
+    return done.returncode, done.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n"), time.monotonic() - start
+
+
+# Cargo's arguments that pick programs, some with a name: `--test NAME`.
+PICKS = ("--lib", "--bins", "--bin", "--examples", "--example", "--tests", "--test", "--benches", "--bench", "--all-targets")
+
+
+def picks(args):
+    """Whether cargo's arguments pick some of the programs."""
+    return any(word.partition("=")[0] in PICKS for word in args)
+
+
+def count(word):
+    return word.isdecimal() and int(word) > 0
 
 
 def main(args):
+    # A Windows console has no letter for some of what the tests write.
+    sys.stdout.reconfigure(encoding="utf-8")
+    threads = "1"
+    if args[:1] == ["--threads"]:
+        if not args[1:] or not count(args[1]):
+            sys.exit(USAGE)
+        threads, args = args[1], args[2:]
     cargo = ["cargo", "test", *args[1:]] if args[:1] == ["--cargo"] else None
     if cargo:
         # Its own arguments alone: none goes to the programs.
@@ -91,8 +115,8 @@ def main(args):
         done = subprocess.run([*cargo, "--no-run", "--message-format=json-render-diagnostics"], stdout=subprocess.PIPE)
         if done.returncode:
             sys.exit(done.returncode)
-        messages, args = done.stdout.decode(), args[:1]
-    elif len(args) not in (1, 2) or (args[1:] and not args[1].isdecimal()) or args[1:] == ["0"]:
+        messages, args = done.stdout.decode("utf-8"), args[:1]
+    elif len(args) not in (1, 2) or not all(map(count, args[1:])):
         sys.exit(USAGE)
     else:
         with open(args[0], encoding="utf-8") as file:
@@ -100,7 +124,7 @@ def main(args):
     tests = programs(messages)
     if not tests:
         sys.exit("no test program: are these the messages of `cargo test --no-run`?")
-    env = variables()
+    env = variables(threads)
     failed = []
     with ThreadPoolExecutor(int(args[1]) if args[1:] else os.cpu_count()) as pool:
         waiting = {
@@ -113,7 +137,7 @@ def main(args):
             if code:
                 failed.append(f"{waiting[done]} (exit code {code})")
     print(f"{len(tests)} test programs, {len(failed)} failed", flush=True)
-    if cargo and subprocess.run([*cargo, "--doc"]).returncode:
+    if cargo and not picks(cargo) and subprocess.run([*cargo, "--doc"]).returncode:
         failed.append("the documentation's tests")
     if failed:
         sys.exit("\n".join(sorted(failed)))

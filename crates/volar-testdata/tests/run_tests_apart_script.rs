@@ -76,6 +76,27 @@ fn every_program_runs_as_cargo_runs_it() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// T3725: the solver's threads as asked for, and one test at a time all the
+/// same. What a program writes comes with one kind of line end, and letters
+/// that a Windows console lacks are UTF-8.
+#[test]
+fn the_solver_gets_the_threads_asked_for() {
+    let show = "printf '%s %s\\r\\n' \"$RAYON_NUM_THREADS\" \"$RUST_TEST_THREADS\"; echo 'α ≈ 2°'";
+    let dir = folder("threads", &[("one", show)]);
+    let file = dir.join("tests.json");
+    let out = Command::new("python3")
+        .arg(workspace_root().join("tools/run_tests_apart.py"))
+        .args(["--threads", "2", file.to_str().unwrap(), "1"])
+        .env("PYTHONIOENCODING", "cp1252")
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}");
+    let after = text.split_once(" s\n").unwrap().1;
+    assert_eq!(after, "2 1\nα ≈ 2°\n1 test programs, 0 failed\n");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// T3043: cargo gives the programs of tests/ their own crate's binaries in
 /// CARGO_BIN_EXE_<name>, wherever its messages name them; a library's unit
 /// tests and other crates' tests get none.
@@ -141,7 +162,7 @@ fn it_builds_the_programs_itself() {
         dir.join("bin").display(),
         std::env::var("PATH").unwrap()
     );
-    let ask = |docs: i32, build: i32| {
+    let ask = |args: &[&str], docs: i32, build: i32| {
         write_program(
             &cargo,
             &format!(
@@ -152,7 +173,8 @@ fn it_builds_the_programs_itself() {
         );
         let out = Command::new("python3")
             .arg(workspace_root().join("tools/run_tests_apart.py"))
-            .args(["--cargo", "--release", "-p", "good"])
+            .arg("--cargo")
+            .args(args)
             .env("PATH", &path)
             .env_remove("PYTHONUNBUFFERED")
             .output()
@@ -167,13 +189,14 @@ fn it_builds_the_programs_itself() {
             asked,
         )
     };
+    let args = ["--release", "-p", "good"];
     let build = "test --release -p good --no-run --message-format=json-render-diagnostics\n";
     let bad = "bad/tests/a.rs (exit code 3)\n";
     for (docs, want) in [
         (0, bad.to_string()),
         (101, format!("{bad}the documentation's tests\n")),
     ] {
-        let (code, out, err, asked) = ask(docs, 0);
+        let (code, out, err, asked) = ask(&args, docs, 0);
         assert_eq!((code, err), (1, want));
         assert!(out.contains("fine\n"), "{out}");
         assert!(
@@ -183,9 +206,33 @@ fn it_builds_the_programs_itself() {
         assert_eq!(asked, format!("{build}test --release -p good --doc\n"));
     }
     assert_eq!(
-        ask(0, 101),
+        ask(&args, 0, 101),
         (101, String::new(), String::new(), build.to_string())
     );
+    // T3729: with programs picked cargo leaves the documentation out.
+    for picked in [
+        "--lib",
+        "--bins",
+        "--bin a",
+        "--examples",
+        "--example a",
+        "--tests",
+        "--test a",
+        "--test=a",
+        "--benches",
+        "--bench a",
+        "--all-targets",
+    ] {
+        let args: Vec<&str> = picked.split(' ').chain(["-p", "good"]).collect();
+        let (code, out, err, asked) = ask(&args, 101, 0);
+        assert_eq!((code, err.as_str()), (1, bad), "{picked}");
+        assert!(out.ends_with("2 test programs, 1 failed\n"), "{out}");
+        assert_eq!(asked, build.replace("--release", picked));
+    }
+    // A package or a feature that is named so picks nothing.
+    for args in [["-p", "test"], ["--features", "lib"]] {
+        assert!(ask(&args, 0, 0).3.ends_with(" --doc\n"));
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -214,14 +261,19 @@ fn bad_input_is_refused() {
     let file = file.to_str().unwrap();
     let none = "no test program: are these the messages of `cargo test --no-run`?\n";
     assert_eq!(script(&[file]), (1, String::new(), none.into()));
-    let usage = "usage: run_tests_apart.py MESSAGES.json [PROGRAMS]\n       \
-                 run_tests_apart.py --cargo CARGO-TEST-ARGS...\n";
+    let usage = "usage: run_tests_apart.py [--threads N] MESSAGES.json [PROGRAMS]\n       \
+                 run_tests_apart.py [--threads N] --cargo CARGO-TEST-ARGS...\n";
     for args in [
         vec![],
         vec![file, "0"],
         vec![file, "x"],
         vec![file, "-1"],
         vec![file, "2", "3"],
+        vec!["--threads"],
+        vec!["--threads", "2"],
+        vec!["--threads", "0", file],
+        vec!["--threads", "two", file],
+        vec![file, "--threads", "2"],
         vec!["--cargo"],
         vec!["--cargo", "-p", "one", "--", "--ignored"],
     ] {

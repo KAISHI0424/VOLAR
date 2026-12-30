@@ -35,6 +35,8 @@ New functions:
 New options:
 
 - `volar.solve(convergence=True)` goes with `polars=`.
+- `volar.stall_polar` and `Prepared.stall`: `induced_drag=True` gives the induced
+  drag of the strips' lift, `CDind`.
 - `volar.stall_polar` and `Prepared.stall`: `damping=True` also gives the yawing
   moment of a roll, `Cnp`, and of each control, `Cn_d(NAME)`, and the moments of
   a yaw rate, `Clr` and `Cnr`, past stall. `Prepared.stall` then says in
@@ -69,10 +71,11 @@ New options:
 - `volar.derivatives`: `by_surface=True` splits every derivative into what each
   surface and body adds, and every answer has the `static_margin`.
 - `volar.stall_polar` and `Prepared.stall`: `autorotation=True` gives the
-  steady roll rate that a dropped wing settles at past stall, and the second
-  the angle from which on there is one (`autorotation_from`);
+  steady roll rate that a dropped wing settles at past stall, with the yawing
+  moment there (`Cn_right`, `Cn_left`), and the second the angle from which on there is one (`autorotation_from`);
   `autorotation="all"` also the faster rates after a harder push
-  (`faster_right`, `faster_left`).
+  (`faster_right`, `faster_left`) and their yawing moments
+  (`faster_Cn_right`, `faster_Cn_left`).
 - `volar.stall_polar` and `Prepared.stall`: `cm_zero="elevator"` holds the
   pitching moment at zero at every angle and gives the control's deflections
   (and a UserWarning where it can't: the angles between which it does),

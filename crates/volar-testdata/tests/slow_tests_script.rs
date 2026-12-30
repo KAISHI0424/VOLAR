@@ -258,6 +258,70 @@ fn the_slowest_programs_of_one_log() {
     );
 }
 
+/// T3725: a job that ran its test programs side by side, as
+/// tools/run_tests_apart.py writes them: each program's own seconds, however
+/// late its output came, and the documentation's tests after them.
+#[test]
+fn a_log_of_programs_side_by_side() {
+    let logs = Logs::new("apart");
+    let apart = [
+        at(0.0, "Current runner version: '2.338.2'"),
+        at(60.0, "== volar-cli/tests/recipes.rs: 59.5 s"),
+        at(60.0, "running 11 tests"),
+        at(
+            60.0,
+            "test result: ok. 11 passed; 0 failed; finished in 58.25s",
+        ),
+        at(60.5, "== volar-aero/src/lib.rs: 7.0 s"),
+        at(
+            60.5,
+            "test result: ok. 9 passed; 0 failed; finished in 6.50s",
+        ),
+        at(60.5, "2 test programs, 0 failed"),
+        at(61.0, &format!("{DOC} volar_aero")),
+        at(63.5, "Post job cleanup."),
+    ];
+    let apart = logs.save("apart.log", &apart.concat());
+    let plain = [
+        at(
+            0.0,
+            "     Running unittests src/lib.rs (target/debug/build/volar-aero/1a/out/volar_aero-1a)",
+        ),
+        at(
+            3.5,
+            "     Running tests/recipes.rs (target/debug/build/volar-cli/2b/out/recipes-2b)",
+        ),
+        at(33.25, "   Doc-tests volar_aero"),
+        at(34.25, "Post job cleanup."),
+    ];
+    let plain = logs.save("plain.log", &plain.concat());
+    let whole = "\
+3 test files in both logs: 1.1 and 0.6 minutes
+
+| Crate | Test file | First (s) | Second (s) | Times |
+|-------|-----------|-----------|------------|-------|
+| volar-cli | `tests/recipes.rs` | 59.5 | 29.8 | 2.0 |
+| volar-aero | `src/lib.rs` | 7.0 | 3.5 | 2.0 |
+| volar-aero | `doc tests` | 2.5 | 1.0 | 2.5 |
+";
+    assert_eq!(
+        script(&["compare", &apart, &plain]),
+        (0, whole.into(), String::new())
+    );
+    let slowest = "\
+2 test programs, 1.1 minutes. The slowest:
+
+| Crate | Test file | Seconds |
+|-------|-----------|---------|
+| volar-cli | `tests/recipes.rs` | 58.2 |
+| volar-aero | `src/lib.rs` | 6.5 |
+";
+    assert_eq!(
+        script(&["slowest", &apart]),
+        (0, slowest.into(), String::new())
+    );
+}
+
 /// T3427: the Linux job keeps cargo's exit code through `tee`, and lists the
 /// slowest tests also after a failure; the other systems run the same tests.
 #[test]

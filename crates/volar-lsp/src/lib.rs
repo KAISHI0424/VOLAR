@@ -1685,8 +1685,14 @@ impl Server {
                 given.map_or(Some(false), serde_json::Value::as_bool)
             };
             // T3466: with the polars carried on, T3489: the largest lift refined.
-            let rolls = (flag("damping").zip(flag("autorotation")))
-                .zip(flag("extendPolars").zip(flag("refine")));
+            // T3727: the lower plot's numbers: roll damping, a dropped wing's
+            // roll and the drag of the wake.
+            let lower = match ["damping", "autorotation", "inducedDrag"].map(flag) {
+                [Some(a), Some(b), Some(c)] => Some([a, b, c]),
+                _ => None,
+            };
+            let largest = flag("extendPolars").zip(flag("refine"));
+            let rolls = lower.zip(largest.map(|(extend, refine)| [extend, refine]));
             // T3451, T3456: a control's name and `volar stall --cg`'s text, or none.
             let text = |key| {
                 let given = r.params.get(key);

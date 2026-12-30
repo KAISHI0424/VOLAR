@@ -1284,6 +1284,7 @@ fn stall_options_complete() {
         "beta",
         "control",
         "design",
+        "induced-drag",
         "damping",
         "autorotation",
         "cm-zero",

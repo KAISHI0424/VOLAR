@@ -1089,7 +1089,8 @@ pub const STALL_METHOD: &str = "volar/stall";
 /// command's messages, the largest CL and the start of stall among them.
 /// `damping` adds the roll damping and each control's rolling moment
 /// (`--damping`, T3020), and `autorotation` the roll rates that a dropped wing
-/// settles at (`--autorotation`, T3401), and `extend` carries the polars on past
+/// settles at (`--autorotation`, T3401), `induced` the drag of the wake
+/// (`--induced-drag`, T3727), and `extend` carries the polars on past
 /// their last angles (`--extend-polars`, T3466), and `refine` looks for the
 /// largest lift between them (`--refine`, T3489). `cm_zero` names the control that holds
 /// the pitching moment at zero at every angle (`--cm-zero`, T3451); the answer's
@@ -1100,7 +1101,7 @@ pub fn stall(
     cli: Option<&Path>,
     avl: &Path,
     (case, alphas, section_polars): (usize, &str, bool),
-    ((damping, autorotation), (extend, refine)): ((bool, bool), (bool, bool)),
+    ([damping, autorotation, induced], [extend, refine]): ([bool; 3], [bool; 2]),
     (cm_zero, x_cg): (Option<&str>, Option<&str>),
     text: &str,
     run_text: Option<&str>,
@@ -1156,6 +1157,9 @@ pub fn stall(
     }
     if autorotation {
         extra.push("--autorotation".to_string());
+    }
+    if induced {
+        extra.push("--induced-drag".to_string());
     }
     if extend {
         extra.push("--extend-polars".to_string());

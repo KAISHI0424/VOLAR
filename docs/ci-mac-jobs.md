@@ -83,6 +83,34 @@ From the drop until the job started, that took 1.0 hour in the middle case and
 11.4 hours at most. The other 73 dropped jobs never ran in that run: most
 were not tried again.
 
+### After it: December 25 to 29
+
+The same count for the five days after pull requests went to the Intel Macs
+(T2949; the jobs are saved in `tests/data/ci/mac-jobs-after.json`):
+
+| Machine | Ran | Dropped | Share dropped |
+|---------|-----|---------|---------------|
+| Apple | 154 | 100 | 39% |
+| Intel | 237 | 9 | 4% |
+
+The jobs that every pull request or merge starts, on each:
+
+| Job | Ran, Apple | Dropped, Apple | Ran, Intel | Dropped, Intel |
+|-----|------------|----------------|------------|----------------|
+| clippy + test (macos-latest) | 35 | 26 | 40 | 1 |
+| wheel (macos-latest) | 38 | 24 | 53 | 2 |
+| extension (darwin-arm64) | 40 | 23 | 64 | 2 |
+| extension (darwin-x64) | 40 | 27 | 65 | 4 |
+
+So a pull request seldom waits for a dropped job any more, while two of five
+jobs on Apple chips are still dropped. Of the 65 jobs that GitHub dropped at
+least once, 54 ran in the end: 32 of them at the first retry, and none needed
+more than 6. That took 1.0 hour after the drop in the middle case and 3.7 hours
+at most. The other 11 were not tried again, or never ran in that run.
+
+The Intel Macs are slower. The test job took 82 minutes on them in the middle
+case (58 to 118) and 44 on Apple chips (36 to 61).
+
 ## What could be done
 
 | Option | What it gives | What it costs |
@@ -137,6 +165,39 @@ The whole Mac job, with its builds, then took 51 minutes. No file takes the
 Mac twice as long as Linux any more, of those that cost it ten seconds or
 more. That frees the machines sooner, but a job that GitHub drops never gets
 one, so the choice of machine matters as before.
+
+### Could the test programs run side by side?
+
+On an Intel Mac the job was slow again: 97 minutes for pull request 777 on
+December 30, 77 on Windows and 51 on Linux (T3725, T2950). This time no file
+stood out:
+
+| Part of the job | Mac | Windows | Linux |
+|-----------------|-----|---------|-------|
+| clippy | 8 minutes | 2 minutes | 1 minute |
+| Building the tests | 23 minutes | 22 minutes | 9 minutes |
+| The 1141 test files that all three run | 64 minutes | 52 minutes | 41 minutes |
+
+Of the files that cost the Mac ten seconds more than Linux, none took it more
+than 3.4 times as long. But cargo runs one test program after the other, and
+many programs have one long test, so processors wait.
+`tools/run_tests_apart.py --threads 2 --cargo --workspace` runs a test program
+per processor at a time, with two threads for the solver, and the same tests.
+For volar-cli's tests on four processors, optimised:
+
+| Test files | One after the other | Side by side |
+|------------|---------------------|--------------|
+| The 29 of `stall_*` and `sweep_*`, which take the longest | 235 seconds | 244 seconds |
+| The other 225 | 508 seconds | 366 seconds |
+
+So it would save a part of the time only, as those 29 files keep every processor
+busy by themselves. The jobs don't do it: a change of the checks is Kaishi's to
+decide (T3728). If the Mac and the Windows job did, Linux should go on as cargo
+does it, with the tests of one program beside each other and a solver thread per
+processor, so that a fault that only shows so is still found.
+
+A program's time in such a log is with one processor, so `slow_tests.py compare`
+fits two logs that were both written so best.
 
 ## What the two kinds of Mac calculate
 
