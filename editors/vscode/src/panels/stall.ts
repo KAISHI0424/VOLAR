@@ -21,11 +21,12 @@ const PAGE = {
   script: "stall-panel.js",
   body: `<div id="note" role="status" hidden></div>
 <div id="start" hidden><button id="polars" title="Writes the file with a line for each section, for you to fill in"></button></div>
-<div id="toolbar" role="toolbar" aria-label="Stall curve plot"><div id="solved" role="group" aria-label="Angles"><label>angles <input id="angles" title="The angles of attack (deg) in the order solved: numbers and ranges FROM:TO:COUNT, apart by commas, such as 0:20:21, or 0:20:41,20:0:41 for up and back down. Start below stall."></label><label>under it <select id="lower" title="A second plot over the same angles: the roll damping Clp per p'b/2V, or a control's rolling moment Cl_d per degree, both about the stability axis, the roll rate p'b/2V that a dropped wing settles at past stall, or the pitching moment Cm about the run case's reference point. Above zero, Clp drives a roll on by itself."></select></label><label>hold Cm at 0 with <select id="held" title="A second curve: the lift with this control turned at each angle until the pitching moment about the run case's reference point is zero, which is what the airplane can hold in steady flight. The lower plot then has its deflections too."></select></label><span id="stops" role="group" aria-label="Its stops" title="The least and the largest deflection (deg) that this control has, such as -25 and 15 (volar stall --cm-zero NAME=MIN:MAX): lines in the plot of its deflections, and a ring at the largest lift that it holds between them. Both are needed; an empty box is no stop.">stops <input id="least" aria-label="Least deflection"> to <input id="most" aria-label="Largest deflection"></span><label>a line for each angle of <select id="turned" title="More curves: the lift with this control at each of the angles typed beside it, instead of the run case's deflection (volar stall --control NAME=LIST). The number at the end of a line is its angle in degrees."></select></label><label id="flaps">at <input id="deflections" title="The control's deflections (deg): numbers and ranges FROM:TO:COUNT, apart by commas, such as 0,10,20 or 0:20:3"> deg</label><label>center of gravity x <input id="cg" placeholder="run case's" title="Where the moments are taken about, in the file's lengths (volar stall --cg); empty for the run case's X_cg."></label><label title="Section polars that end past stall go on to 90 degrees, to a flat plate's lift and drag (volar stall --extend-polars). The part of a curve that rests on them is dashed."><input id="extend" type="checkbox"> carry the polars on</label><label title="Looks for the largest lift in steps of 0.05 degrees about where the angles have it (volar stall --refine), so that it hardly depends on their step. A dot in its ring marks it, for it lies between the states drawn."><input id="refine" type="checkbox"> look between the angles</label></div><div id="limits" role="group" aria-label="Limits"><label>alpha limits <input id="x"></label><label>CL limits <input id="y"></label><label id="roll-limits">lower limits <input id="roll"></label></div><div id="options" role="group" aria-label="Options"></div></div>`,
+<div id="toolbar" role="toolbar" aria-label="Stall curve plot"><div id="solved" role="group" aria-label="Angles"><label>angles <input id="angles" title="The angles of attack (deg) in the order solved: numbers and ranges FROM:TO:COUNT, apart by commas, such as 0:20:21, or 0:20:41,20:0:41 for up and back down. Start below stall."></label><label>under it <select id="lower" title="A second plot over the same angles: the roll damping Clp per p'b/2V, or a control's rolling moment Cl_d per degree, both about the stability axis, the roll rate p'b/2V that a dropped wing settles at past stall, or the pitching moment Cm about the run case's reference point. Above zero, Clp drives a roll on by itself."></select></label><label>hold Cm at 0 with <select id="held" title="A second curve: the lift with this control turned at each angle until the pitching moment about the run case's reference point is zero, which is what the airplane can hold in steady flight. The lower plot then has its deflections too."></select></label><span id="stops" role="group" aria-label="Its stops" title="The least and the largest deflection (deg) that this control has, such as -25 and 15 (volar stall --cm-zero NAME=MIN:MAX): lines in the plot of its deflections, and a ring at the largest lift that it holds between them. Both are needed; an empty box is no stop.">stops <input id="least" aria-label="Least deflection"> to <input id="most" aria-label="Largest deflection"></span><label>a line for each angle of <select id="turned" title="More curves: the lift with this control at each of the angles typed beside it, instead of the run case's deflection (volar stall --control NAME=LIST). The number at the end of a line is its angle in degrees."></select></label><label id="flaps">at <input id="deflections" title="The control's deflections (deg): numbers and ranges FROM:TO:COUNT, apart by commas, such as 0,10,20 or 0:20:3"> deg</label><label>center of gravity x <input id="cg" placeholder="run case's" title="Where the moments are taken about, in the file's lengths (volar stall --cg); empty for the run case's X_cg."></label><label>lift coefficient <input id="atCl" placeholder="none" title="Marks the angle that carries this CL, before the stall, with its drag and moment (volar stall --at-cl), on the curve that holds Cm at 0 too. The words above the plot say why where no angle has it."></label><label title="Section polars that end past stall go on to 90 degrees, to a flat plate's lift and drag (volar stall --extend-polars). The part of a curve that rests on them is dashed."><input id="extend" type="checkbox"> carry the polars on</label><label title="Looks for the largest lift in steps of 0.05 degrees about where the angles have it (volar stall --refine), so that it hardly depends on their step. A dot in its ring marks it, for it lies between the states drawn."><input id="refine" type="checkbox"> look between the angles</label></div><div id="limits" role="group" aria-label="Limits"><label>alpha limits <input id="x"></label><label>CL limits <input id="y"></label><label id="roll-limits">lower limits <input id="roll"></label></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
   #note { white-space: pre-line; }
   #angles { width: 12em; }
   #cg { width: 6em; }
+  #atCl { width: 4em; }
   #deflections { width: 7em; }
   #least, #most { width: 3.5em; }
   #extend, #refine { width: auto; vertical-align: middle; }
@@ -39,7 +40,9 @@ const PAGE = {
   .onset { fill: none; stroke: var(--vscode-charts-red); stroke-width: 1.5; stroke-dasharray: 2 3; }
   .rolls-from { fill: none; stroke: var(--vscode-charts-green); stroke-width: 1.5; stroke-dasharray: 2 3; }
   path.stop { fill: none; stroke: var(--vscode-charts-orange); stroke-width: 1.5; stroke-dasharray: 8 3 2 3; }
-  svg .peak-text, svg .held-text, svg .first-text, svg .stops-text, svg .least-text, svg .glide-text, svg .flap-text, svg .onset-text, svg .rolls-text { font-size: 12px; }
+  path.carried { fill: none; stroke: var(--vscode-foreground); stroke-opacity: 0.7; stroke-width: 1; stroke-dasharray: 1 3; }
+  circle.carried { fill: var(--vscode-foreground); }
+  svg .peak-text, svg .carried-text, svg .held-text, svg .first-text, svg .stops-text, svg .least-text, svg .glide-text, svg .flap-text, svg .onset-text, svg .rolls-text { font-size: 12px; }
   path.roll { fill: none; stroke: var(--vscode-charts-green); stroke-width: 2; stroke-linejoin: round; }
   path.from { fill: none; stroke: var(--vscode-charts-green); stroke-width: 1.5; stroke-dasharray: 5 3; }
   circle.from { fill: var(--vscode-charts-green); stroke: var(--vscode-charts-green); stroke-width: 1; }
@@ -85,6 +88,10 @@ export interface StallDrawn {
   readonly first: string;
   /** T3456: the center of gravity's x typed, "" for the run case's. */
   readonly cg: string;
+  /** T3751: the lift coefficient typed ("" none), its dots on the curves and their labels. */
+  readonly atCl: string;
+  readonly marks: number;
+  readonly carried: readonly string[];
   /** T3466: whether the polars are carried on past their last angles, and whether a curve has a dashed part that rests on that. */
   readonly extendPolars: boolean;
   readonly madeUp: boolean;
@@ -144,6 +151,8 @@ export class StallPanel extends PlotPanel {
   private deflections = "";
   /** T3456: the x of the center of gravity (`--cg`), "" for the run case's. */
   private cg = "";
+  /** T3751: the lift coefficient whose angle is looked for (`--at-cl`), "" for none. */
+  private atCl = "";
   /** T3466: whether the polars are carried on past their last angles (`--extend-polars`). */
   private extendPolars = false;
   /** T3489: whether the largest lift is looked for between the angles (`--refine`); kept from one model to the next. */
@@ -165,7 +174,7 @@ export class StallPanel extends PlotPanel {
     if (this.shown !== undefined && this.shown.uri !== uri.toString()) {
       // Another model has controls, lengths and polars of its own.
       [this.cmZero, this.stops, this.cg, this.extendPolars] = ["", ["", ""], "", false];
-      [this.turned, this.deflections] = ["", ""];
+      [this.turned, this.deflections, this.atCl] = ["", "", ""];
     }
     return this.solve(uri, n, () => this.open());
   }
@@ -185,7 +194,7 @@ export class StallPanel extends PlotPanel {
       this.extendPolars,
       this.refine,
     ];
-    const [turned, deflections] = [this.turned, this.deflections];
+    const [turned, deflections, atCl] = [this.turned, this.deflections, this.atCl];
     const cmZero = stops.includes("") ? control : `${control}=${stops.join(":")}`;
     const progress = { location: vscode.ProgressLocation.Window, title: `VOLAR: the stall curve of ${name} case ${n}` };
     const same = {
@@ -197,8 +206,11 @@ export class StallPanel extends PlotPanel {
       ...(extendPolars ? { extendPolars } : {}),
       ...(refine ? { refine } : {}),
     };
+    // T3751: marked on the curve and on the one in trim, not on every line of a control.
+    const lift = atCl === "" ? {} : { atCl };
     const params = {
       ...same,
+      ...lift,
       ...(this.damping ? { damping: true } : {}),
       ...(this.autorotation ? { autorotation: true } : {}),
       ...(this.inducedDrag ? { inducedDrag: true } : {}),
@@ -208,7 +220,9 @@ export class StallPanel extends PlotPanel {
       return Promise.all([
         this.client.sendRequest<StallAnswer | null>("volar/stall", params, token),
         casesApart(this.client, uri.toString()),
-        control === "" ? null : this.client.sendRequest<StallAnswer | null>("volar/stall", { ...same, cmZero }, token),
+        control === ""
+          ? null
+          : this.client.sendRequest<StallAnswer | null>("volar/stall", { ...same, ...lift, cmZero }, token),
         turned === "" || deflections === ""
           ? null
           : this.client.sendRequest<StallAnswer | null>(
@@ -244,6 +258,7 @@ export class StallPanel extends PlotPanel {
         needsPolars: answer.needsPolars ?? "",
         controls: answer.controls ?? [],
         cg,
+        atCl,
         extendPolars,
         refine,
         ...(held === null ? {} : { held: { control, stops, result: held.result, error: held.error } }),
@@ -263,11 +278,12 @@ export class StallPanel extends PlotPanel {
     return answer;
   }
 
-  /** For tests: type `text` in the box "angles", "x" (alpha limits), "y" (CL limits), "roll" (the lower plot's), "cg", "least" or "most" (the stops), "deflections", or pick it in "lower", "held" or "turned"; "extend" and "refine" are ticked with any text. */
+  /** For tests: type `text` in the box "angles", "x" (alpha limits), "y" (CL limits), "roll" (the lower plot's), "cg", "atCl", "least" or "most" (the stops), "deflections", or pick it in "lower", "held" or "turned"; "extend" and "refine" are ticked with any text. */
   type(
     box:
       | "angles"
       | "cg"
+      | "atCl"
       | "extend"
       | "refine"
       | "x"
@@ -326,6 +342,7 @@ export class StallPanel extends PlotPanel {
         this.turned = String(m.turned ?? "");
         this.deflections = String(m.deflections ?? "").trim();
         this.cg = String(m.cg ?? "");
+        this.atCl = String(m.atCl ?? "");
         this.extendPolars = m.extendPolars === true;
         this.refine = m.refine === true;
       }
@@ -345,6 +362,9 @@ export class StallPanel extends PlotPanel {
         flapTexts: Array.isArray(m.flapTexts) ? m.flapTexts.map(String) : [],
         first: String(m.first ?? ""),
         cg: String(m.cg ?? ""),
+        atCl: String(m.atCl ?? ""),
+        marks: Number(m.marks),
+        carried: Array.isArray(m.carried) ? m.carried.map(String) : [],
         extendPolars: m.extendPolars === true,
         refine: m.refine === true,
         fines: Number(m.fines),
@@ -381,6 +401,7 @@ export class StallPanel extends PlotPanel {
       this.turned = String(m.turned ?? "");
       this.deflections = String(m.deflections ?? "").trim();
       this.cg = String(m.cg ?? "").trim();
+      this.atCl = String(m.atCl ?? "").trim();
       this.extendPolars = m.extendPolars === true;
       this.refine = m.refine === true;
       void this.show(vscode.Uri.parse(this.shown.uri), this.shown.case);

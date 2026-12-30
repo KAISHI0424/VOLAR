@@ -1693,14 +1693,14 @@ impl Server {
             };
             let largest = flag("extendPolars").zip(flag("refine"));
             let rolls = lower.zip(largest.map(|(extend, refine)| [extend, refine]));
-            // T3451, T3456, T3058: a control's name, `volar stall --cg`'s
-            // text and `--control`'s, or none.
+            // T3451, T3456, T3058, T3751: a control's name, `volar stall
+            // --cg`'s text, `--control`'s and `--at-cl`'s, or none.
             let text = |key| {
                 let given = r.params.get(key);
                 given.map_or(Some(None), |text| text.as_str().map(Some))
             };
-            let texts = match ["cmZero", "cg", "control"].map(text) {
-                [Some(a), Some(b), Some(c)] => Some([a, b, c]),
+            let texts = match ["cmZero", "cg", "control", "atCl"].map(text) {
+                [Some(a), Some(b), Some(c), Some(d)] => Some([a, b, c, d]),
                 _ => None,
             };
             let (
