@@ -25,6 +25,71 @@ fn data() -> PathBuf {
     workspace_root().join("tests/data/flap-tables")
 }
 
+/// T3185: docs/stall.md's table of the wing with its flap table and with the
+/// polars of the section as drawn alone: below stall one lift, two moments;
+/// past it the largest lift grows with the flap in one and falls in the other.
+#[test]
+fn without_a_flap_table() {
+    let dir = scratch("bare");
+    let side = std::fs::read_to_string(dir.join("wing.polars")).unwrap();
+    let bare: Vec<&str> = side.lines().filter(|l| !l.starts_with("flap ")).collect();
+    assert_eq!(bare.len() + 1, side.lines().count());
+    std::fs::write(dir.join("bare.polars"), bare.join("\n") + "\n").unwrap();
+    let run = |side: &str, flap: i32| -> Value {
+        let polars = format!("--polars={side}.polars");
+        let control = format!("--control=flap={flap}");
+        let args = ["stall", "wing.avl", "--alpha=0:20:11", &polars, &control];
+        let (code, out, err) = volar(&dir, &[&args[..], &["--json", "-q"]].concat());
+        // As the page says, one angle has no solution without the table.
+        let none = side == "bare" && flap == 20;
+        assert_eq!(code, Some(i32::from(none)), "{err}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        let points = v["points"].as_array().unwrap().iter();
+        let failed = points.filter(|p| p["CL"].is_null());
+        let failed: Vec<f64> = failed.map(|p| p["alpha"].as_f64().unwrap()).collect();
+        assert_eq!(failed.len(), usize::from(none), "{failed:?}");
+        assert!(failed.iter().all(|a| (a - 14.0).abs() < 1e-9), "{failed:?}");
+        v
+    };
+    let page = volar_testdata::doc_text("docs/stall.md");
+    let mut largest = Vec::new();
+    for flap in [0, 5, 10, 15, 20] {
+        let both = [run("wing", flap), run("bare", flap)];
+        let of = |v: &Value, k: &str| v["points"][4][k].as_f64().unwrap();
+        let [with, without] = &both;
+        assert_eq!(of(with, "alpha").round(), 8.0);
+        for v in &both {
+            assert_eq!(v["points"][4]["stalled"], json!([]));
+            // The moment is the same at every angle that has a solution.
+            for p in v["points"].as_array().unwrap() {
+                if let Some(cm) = p["Cm"].as_f64() {
+                    assert!((cm - of(v, "Cm")).abs() < 1e-12, "{p}");
+                }
+            }
+        }
+        // The polars' own departure from the straight line, 3e-6 at most.
+        assert!((of(with, "CL") - of(without, "CL")).abs() < 5e-6);
+        // Half of the wing has the flap.
+        let flap = f64::from(flap);
+        assert!((of(with, "Cm") + 0.5 * 0.01 * flap).abs() < 1e-9);
+        assert!((of(without, "Cm") + 0.5 * 0.0109 * flap).abs() < 0.5 * 5e-5 * flap + 1e-12);
+        let two = |f: &dyn Fn(&Value) -> f64, digits: usize| {
+            format!("{:.digits$} | {:.digits$}", f(with), f(without))
+        };
+        let cl_max = |v: &Value| v["CLmax"]["CL"].as_f64().unwrap();
+        let row = format!(
+            "| {flap} | {} | {} | {} |\n",
+            two(&cl_max, 3),
+            two(&|v| v["onset"]["alpha"].as_f64().unwrap(), 1),
+            two(&|v| of(v, "Cm") + 0.0, 4),
+        );
+        assert!(page.contains(&row), "{row}");
+        largest.push([cl_max(with), cl_max(without)]);
+    }
+    assert!(largest[4][0] > largest[0][0] + 0.2 && largest[4][1] < largest[0][1] - 0.1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A copy of the data's folder.
 fn scratch(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(

@@ -180,6 +180,20 @@ Each row is what a run with that one deflection finds. `failed` counts the angle
 
 The flap adds lift, and stall starts earlier, just inside it. A deflection between two of the table's gets the straight line between their rows, and one outside the table is an error that names the strip (in a run over several, its row's message). `volar check wing.avl` lists the tables. The other commands refuse a side file with `flap` lines, and so do these two when it has the `swept` line.
 
+#### Without a flap table
+
+Without the `flap` line every strip stays on the polar of the section as drawn. Below stall little changes: the lift is the lattice's either way, and `Cm` takes the lattice's own moment of the flap, -0.0109 per degree on a flapped strip, where the polars of this wing's flap table have -0.01. Past stall it is another wing. The same command with and without the line (T3185):
+
+| flap | `CLmax` with the table | without | stall starts at | without | `Cm` at 8 deg | without |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 1.317 | 1.317 | 16.6 | 16.6 | 0.0000 | 0.0000 |
+| 5 | 1.375 | 1.369 | 16.3 | 16.2 | -0.0250 | -0.0274 |
+| 10 | 1.458 | 1.311 | 15.9 | 14.3 | -0.0500 | -0.0547 |
+| 15 | 1.410 | 1.258 | 15.0 | 12.3 | -0.0750 | -0.0821 |
+| 20 | 1.539 | 1.196 | 14.2 | 10.0 | -0.1000 | -0.1095 |
+
+A flap raises its section's largest lift, but the polar of the section as drawn doesn't know that: the strips behind the flap reach its largest lift at a smaller angle, so the wing seems to lose lift by its flaps (at 20 deg the run without the table also finds no solution at alpha 14). Use such a run for angles below the stall, and give the side file a flap table for `CLmax`.
+
 ### The largest lift by the step of the angles
 
 Past the start of stall the lift goes up and down by about 0.01 as one strip after another stalls, so the largest `CL` depends on the step of the angles:
