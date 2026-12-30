@@ -173,8 +173,10 @@ export class Player {
           this.restart();
         }
         this.show();
+        // T3686, a second late: the motion goes on from where it was.
         this.timer = setTimeout(tick, FRAME);
       };
+      // T3686, a second late: it begins later.
       this.timer = setTimeout(tick, FRAME);
     }
   }

@@ -45,6 +45,7 @@ export async function decoded(src, wait = 2000) {
     image.src = src;
     let timer;
     const late = new Promise((_, reject) => {
+      // T3686, a second late: only a picture that never comes waits for it.
       timer = setTimeout(() => reject(new Error("the picture was not ready in time")), wait);
     });
     try {
@@ -99,6 +100,7 @@ export async function copyPicture(png, button) {
   if (error === null && button.dataset.label === undefined) {
     button.dataset.label = button.textContent;
     button.textContent = "Copied";
+    // T3686, a second late: "Copied" stays a little longer.
     setTimeout(() => {
       button.textContent = button.dataset.label;
       delete button.dataset.label;

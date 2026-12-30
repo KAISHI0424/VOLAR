@@ -85,6 +85,7 @@ export function nextFrame(run, page = window) {
     }
   };
   const frame = page.requestAnimationFrame(once);
+  // T3686, a second late: a hidden page draws later, and nobody sees it.
   const timer = page.setTimeout(once, NO_FRAME);
   const end = () => {
     over = true;

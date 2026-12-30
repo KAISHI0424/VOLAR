@@ -41,6 +41,29 @@ test("a function declared twice is found by the parser", () => {
   }
 });
 
+/** The lines (from 1) of `text` that start a timer without the words above them that say why a late one does no harm. */
+function bareTimers(text: string): number[] {
+  const lines = text.split(/\r?\n/);
+  return lines.flatMap((l, k) =>
+    /\bset(Timeout|Interval)\(/.test(l) && !/^\s*\/\/ T\d+, a second late: \S/.test(lines[k - 1] ?? "") ? [k + 1] : [],
+  );
+}
+
+test("T3686: each timer of a page says what a second late does, which Chromium may make it", () => {
+  const timers = SCRIPTS.map((f) => fs.readFileSync(path.join(MEDIA, f), "utf8"));
+  assert.deepStrictEqual(
+    SCRIPTS.map((f, k) => [f, bareTimers(timers[k])]).filter(([, lines]) => lines.length > 0),
+    [],
+  );
+  // The rule sees the timers that there are, and one without its words.
+  assert.strictEqual(timers.join("\n").match(/\bsetTimeout\(/g)?.length, 5);
+  const words = "// T1, a second late: it blinks later.\n";
+  assert.deepStrictEqual(
+    bareTimers(`${words}setTimeout(a, 1);\nsetInterval(b, 1);\n// Soon.\nwindow.setTimeout(c);`),
+    [3, 5],
+  );
+});
+
 test("the page scripts pass ESLint, which finds a name nobody has", async () => {
   const eslint = new ESLint({ cwd: ROOT });
   const found = (await eslint.lintFiles(["media"])).flatMap((r) =>
