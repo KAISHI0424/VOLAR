@@ -433,6 +433,9 @@ fn mrf_files(folder: &Path, case: usize) -> [std::path::PathBuf; 6] {
     ["ft", "st", "sb", "sm", "fn", "fs"].map(|kind| folder.join(format!("{kind}-{case}.txt")))
 }
 
+/// After `--decamber`'s error for a strip past its polar's end (T3659).
+const EXTENDED_DOES: &str = "this state solves with --extend-polars, which carries the polars that end past stall on to 90 deg";
+
 impl Model<'_> {
     /// The listings of the run cases asked for, on stdout or into
     /// `--output`'s text; failures through `fail`.
@@ -1460,15 +1463,27 @@ impl Model<'_> {
             .prepared(p.mach, p.xyz_ref)
             .map_err(|e| fail(e.to_string()))?;
         let prep = volar_aero::Prepared::clone(&prep).twisted(&self.deldes);
-        let state = volar_cli::decambered::decambered_state(
-            &prep,
-            (file, mesh),
-            self.stall_polars(polars),
-            &reynolds,
-            point,
-        )
-        .and_then(|state| self.told_made_up(state, polars, &reynolds, point))
-        .map_err(fail)?;
+        let on = |polars: (&volar_aero::polar::SpanPolars, &[SideFlap])| {
+            let model = (file, mesh);
+            volar_cli::decambered::decambered_state(&prep, model, polars, &reynolds, point)
+        };
+        // T3659: whether the polars carried on would do.
+        let would_do = |e: &str| {
+            let short = self.carried.is_none() && e.contains(" is outside its polar's range ");
+            short
+                && !self.listings.quiet
+                && extended((&polars.span, &polars.flaps))
+                    .is_ok_and(|(span, flaps, _)| on((&span, &flaps[..])).is_ok())
+        };
+        let state = on(self.stall_polars(polars))
+            .and_then(|state| self.told_made_up(state, polars, &reynolds, point))
+            .map_err(|e| {
+                let note = match would_do(&e) {
+                    true => format!("\n{}: note: {run}: {EXTENDED_DOES}", self.command()),
+                    false => String::new(),
+                };
+                fail(e + &note)
+            })?;
         if let Some(w) = &state.warning {
             volar_cli::tell_line!("{}: warning: {run}: --decamber: {w}", self.command());
         }

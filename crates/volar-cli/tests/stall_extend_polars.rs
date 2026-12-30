@@ -764,12 +764,21 @@ fn a_single_state_is_the_sweeps() {
         &state[..1],
     ]
     .concat();
-    let (code, _, err) = volar(&alone);
+    let (code, out, err) = volar(&alone);
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    // T3659: and a note says that the option does it; not with -q.
+    let last: Vec<&str> = err.lines().rev().take(2).collect();
+    let end = " deg is outside its polar's range -20 to 20 deg";
+    assert!(last[1].ends_with(end), "{err}");
+    let does = "volar solve: note: run case 1 of test.avl: this state solves with --extend-polars, \
+                which carries the polars that end past stall on to 90 deg";
+    assert_eq!(last[0], does);
+    let (code, _, err) = volar(&[&alone[..], &["-q"]].concat());
     assert_eq!(code, Some(1));
-    assert!(
-        err.ends_with(" deg is outside its polar's range -20 to 20 deg\n"),
-        "{err}"
-    );
+    assert!(err.ends_with(&format!("{end}\n")), "{err}");
+    let (_, _, err) = volar(&[&["trim", "--cl=1.9", "--decamber"][..], &own].concat());
+    let does = does.replace("volar solve", "volar trim");
+    assert_eq!(err.lines().last(), Some(does.as_str()));
     let (code, out, err) = volar(&[&["solve"][..], &on].concat());
     assert_eq!((code, out.as_str()), (Some(2), ""));
     assert!(err.contains("--decamber"), "{err}");
