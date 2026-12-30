@@ -37,7 +37,7 @@ const PAGE = {
   .moved { fill: none; stroke-width: 1; }
   #sweep-each { width: auto; margin: 0 4px 0 0; vertical-align: middle; }
   .curve { fill: none; stroke-width: 1.5; }
-  .crossing { fill: none; stroke-width: 1; }
+  .crossing, .joint { fill: none; stroke-width: 1; }
   .level { fill: none; stroke-width: 1; }
   .filter { stroke-width: 1; }
   #sweep-washout, #sweep-servo { width: 5em; }
@@ -77,6 +77,8 @@ export interface RootsDrawn {
   readonly sweep: Readonly<Record<string, string>>;
   /** T3294: the rings where a mode turns unstable or stable, in both plots. */
   readonly rings: number;
+  /** T3774: the diamonds where an oscillation parts into two real modes, or two join. */
+  readonly joints: number;
   /** T3335: each mode's level along the sweep, and the marks of the dots below Level 1, in both plots. */
   readonly levels: string;
   readonly below: number;
@@ -386,6 +388,7 @@ export class RootsPanel extends PlotPanel {
         dots: Number(m.dots),
         sweep: (m.sweep as Record<string, string> | undefined) ?? {},
         rings: Number(m.rings),
+        joints: Number(m.joints),
         levels: String(m.levels ?? ""),
         below: Number(m.below),
         filter: Number(m.filter),

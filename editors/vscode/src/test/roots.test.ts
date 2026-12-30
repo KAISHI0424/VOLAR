@@ -549,12 +549,17 @@ suite("Root locus panel", () => {
       const heading = "plane.avl, every run case. Curves: case 1, X_cg from";
       assert.deepStrictEqual(first.sweep, { what: "cg", case: "1", range: "-0.23:0.27:11" });
       assert.strictEqual(first.title, `${heading} -0.23 to 0.27 (large dots)`);
-      assert.deepStrictEqual([first.rings, first.note], [0, ""]);
+      assert.deepStrictEqual([first.rings, first.joints, first.note], [0, 0, ""]);
       plot = drawn("places behind the neutral point", /X_cg from 0 to 1 /);
       roots.setSweep("range", "0:1:3");
       const wide = await plot;
-      assert.strictEqual(wide.title, `${heading} 0 to 1 (large dots). The phugoid turns unstable at 0.46866`);
-      assert.strictEqual(wide.rings, 1);
+      const turns = "The phugoid turns unstable at 0.46866";
+      // T3774: and where its oscillations part into two real modes, and two of those join.
+      const parts =
+        "The short period parts into two real modes at 0.45751, the phugoid parts into two real modes at 0.4676";
+      const forms = "the phugoid forms from two real modes at 0.64016";
+      assert.strictEqual(wide.title, `${heading} 0 to 1 (large dots). ${turns}. ${parts}, ${forms}`);
+      assert.deepStrictEqual([wide.rings, wide.joints], [1, 3]);
       // An emptied box takes the first range again.
       plot = drawn("the first places again", /X_cg from -0\.23 /);
       roots.setSweep("range", "");

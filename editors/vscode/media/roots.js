@@ -231,12 +231,14 @@ export function sweepCurves(result) {
   const trims = parameter !== "velocity" || typeof result.polars !== "string" ? null : Array.isArray(result.trims);
   // T3294: where a mode turns unstable or stable; not asked for with a trim at each speed.
   const crossings = result.crossings ?? [];
+  // T3774: where an oscillation parts into two real modes, or two join.
+  const meetings = result.meetings ?? [];
   // T3335: the category and class that the levels are for.
   const levels = result.levels ?? null;
   // T3339: and where a mode changes its level.
   const changes = result.level_changes ?? [];
   const [from, to] = [values[0], values.at(-1)];
-  return { case: result.case, name, trims, from, to, lines, dots, crossings, levels, changes };
+  return { case: result.case, name, trims, from, to, lines, dots, crossings, meetings, levels, changes };
 }
 
 /** T3335: MIL-F-8785C's levels from the best: their names in the JSON and in words, as `volar locus --levels` has them. */
