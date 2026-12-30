@@ -2154,6 +2154,45 @@ quasi-steady: it is steady at a constant angle, without the lag of a real
 section's stall, without yaw and so without a spin
 ([stall.md](stall.md#the-rate-a-dropped-wing-settles-at)).
 
+## Which way do the ailerons turn a stalled wing?
+
+An aileron gives its side more lift by raising the angle its strips see. Past
+the stall more angle gives less lift and more drag, so the side meant to rise
+drops and is held back: that is how a spin starts. `--damping` prints for every
+angle of attack the rolling moment that each control gives per degree,
+`Cl_d(NAME)`, and its yawing moment, `Cn_d(NAME)`:
+
+```console
+$ volar stall test-polars.avl --polars stall.polars --alpha 0:20:21 --control elevator=0 --damping -o ailerons.csv
+```
+
+Some of the rows, per degree of aileron:
+
+| Alpha | CL | Stalled strips | Roll `Cl_d(aileron)` | Yaw `Cn_d(aileron)` |
+|-------|----|----------------|----------------------|---------------------|
+| 0 | 0.74 | 0 | 0.00803 | -0.00050 |
+| 5 | 1.06 | 0 | 0.00494 | -0.00068 |
+| 8 | 1.18 | 0 | 0.00265 | -0.00069 |
+| 10 | 1.22 | 6 | 0.00081 | -0.00068 |
+| 11 | 1.23 | 12 | -0.00007 | -0.00067 |
+| 12 | 1.23 | 16 | -0.00105 | -0.00067 |
+| 14 | 1.21 | 16 | -0.00372 | -0.00078 |
+| 17 | 1.11 | 18 | -0.01268 | -0.00110 |
+| 20 | 0.86 | 16 | -0.01252 | -0.00229 |
+
+Up to 10 degrees the two have opposite signs: the airplane rolls one way while the
+nose lags to the other, the adverse yaw that a little rudder takes away. From 11
+degrees on, a degree before the largest `CL` at 12 degrees, the roll has changed its sign and
+the yaw has not. Aileron against a dropping wing then pushes that wing further down
+and turns the nose towards it. Above that angle hold the ailerons still
+and stop the drop with the rudder, whose column `Cn_d(rudder)` hardly changes:
+0.00088 per degree at 0 degrees and 0.00082 at 20.
+
+At 15 degrees both signs are the other way round, for the strips there have found
+another of their several solutions past stall. So read the first angle and the trend
+from this, not a single row
+([stall.md](stall.md#roll-damping-past-stall)).
+
 ## What does a forward center of gravity cost in lift?
 
 The largest lift of a stall curve is only of use if the elevator can hold the
