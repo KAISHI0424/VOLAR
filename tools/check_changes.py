@@ -8,6 +8,7 @@ with glibc, first those that leave the files alone, in two rows side by side:
 
     musl         the changed Rust tests with musl's math library, which rounds
                  as Windows' and macOS' do
+    cli          every test of the programs' crates, volar-cli and volar-lsp
     python       the Python package's tests
     unit         the extension's tests without VS Code
     vscode       its tests in a real VS Code, on two processors, as slow as
@@ -23,15 +24,16 @@ changed page or data file, `python-crlf`, `unit-crlf` and `vscode-crlf`; and
 
 A changed test is one whose own file, or a file of a folder beside it that it
 takes in with `mod`, differs from BASE. The Python package's tests run when its
-folder or the source of a crate it is built from changed, and the extension's
-likewise. Theirs need the programs, which the part `build` makes; Python's also
-a virtual environment with maturin and pytest (VIRTUAL_ENV), the extension's
-`npm ci` in editors/vscode. Every part runs, also after one that failed, and one
-whose tools are missing counts as failed. Each has a line with its outcome and its time, the failed
-tests below it (or its last words) and its whole output in DIR (a new folder
-without --logs). The exit code is 1 when a part failed, and the last line names
-it. The working tree must have no change of its own. The rest of the Rust tests
-are not run.
+folder or the source of a crate it is built from changed, the extension's
+likewise, and the programs' with their own or such a crate's source. The first
+two need the programs, which the part `build` makes; Python's also a virtual
+environment with maturin and pytest (VIRTUAL_ENV), the extension's `npm ci` in
+editors/vscode. Every part runs, also after one that failed, and one whose
+tools are missing counts as failed. Each has a line with its outcome and its
+time, the failed tests below it (or its last words) and its whole output in DIR
+(a new folder without --logs). The exit code is 1 when a part failed, and the
+last line names it. The working tree must have no change of its own. The rest
+of the Rust tests are not run.
 """
 
 import os
@@ -182,6 +184,9 @@ def main(args):
         programs = ["cargo", "build", "--release", "--package=volar-cli", "--package=volar-lsp"]
         built = run("build", programs, logs, {})
     target = os.path.join(ROOT, os.environ.get("CARGO_TARGET_DIR") or "target", "release")
+    if builds_on(changed, "crates/volar-cli/src/", FOR_TESTS):
+        crates = ["--package=volar-cli", "--package=volar-lsp"]
+        rows[0].append(("cli", ["cargo", "test", "--release", "--no-fail-fast", *crates], {}))
     if of_python:
         tests = python_tests()
         volar = {"VOLAR_BIN": os.path.join(target, "volar")}

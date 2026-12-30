@@ -86,8 +86,10 @@ Code.
 tests that a branch changed, and those that read a page it changed, and runs
 them on Linux as GitHub's other machines see them: with musl's math library,
 which rounds as Windows' and macOS' do, and with Windows' line ends. Then it
-checks the snapshots. When the Python package or the extension changed, or a
-crate that they are built from, their tests run too (T3644): plain, the
+checks the snapshots. When a crate's source changed, every test of the programs'
+crates runs (T3653): two of pull request 774's failed on GitHub alone, as no
+changed test was among them. When the Python package or the extension changed,
+or a crate that they are built from, their tests run too (T3644): plain, the
 extension's in a real VS Code on two processors, and once more with Windows'
 line ends. That needs a virtual environment with maturin and pytest
 (`VIRTUAL_ENV`), `npm ci` in editors/vscode, and where VS Code can't be

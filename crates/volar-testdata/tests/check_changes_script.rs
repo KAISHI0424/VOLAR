@@ -96,7 +96,7 @@ fn folder(name: &str, changed: &[&str], commands: &str) -> PathBuf {
     let script = format!(
         "#!/bin/sh\n\
          case \"$*\" in *--target=*) part=musl;; build*) part=build;; \
-         *--no-run*) part=snapshots;; *) part=crlf;; esac\n\
+         *--no-run*) part=snapshots;; *--test=*) part=crlf;; *) part=cli;; esac\n\
          {note}[ $part != snapshots ] || echo '{message}'\n",
     );
     write_program(&cargo, &script);
@@ -262,16 +262,23 @@ fn a_part_that_fails_is_named() {
 
 /// T3644: the Python package's and the extension's tests run when their
 /// folder, or a crate they are built from, changed: the programs first, then
-/// each in turn, then each with Windows' line ends.
+/// each in turn, then each with Windows' line ends. T3653: and every test of
+/// the programs' crates with a crate's source.
 #[test]
 fn the_other_packages_tests() {
     let python = ["python-build", "python", "python-crlf"];
     let editor = ["unit", "vscode", "unit-crlf", "vscode-crlf"];
-    for (name, changed, of_python, of_editor) in [
-        ("python", "python/volar-py/tests/test_a.py", true, false),
-        ("editor", "editors/vscode/a.ts", false, true),
-        ("server", "crates/volar-lsp/src/run.rs", false, true),
-        ("source", "crates/one/src/lib.rs", true, true),
+    for (name, changed, of_python, of_editor, of_cli) in [
+        (
+            "python",
+            "python/volar-py/tests/test_a.py",
+            true,
+            false,
+            false,
+        ),
+        ("editor", "editors/vscode/a.ts", false, true, false),
+        ("server", "crates/volar-lsp/src/run.rs", false, true, true),
+        ("source", "crates/one/src/lib.rs", true, true, true),
     ] {
         let dir = folder(name, &[changed], "true");
         let (code, out, err) = script(&dir, &["first"]);
@@ -280,6 +287,7 @@ fn the_other_packages_tests() {
         let mut want = vec!["build"];
         want.extend(python.iter().filter(|_| of_python));
         want.extend(editor.iter().filter(|_| of_editor));
+        want.extend(["cli"].iter().filter(|_| of_cli));
         want.push("snapshots");
         let mut sorted = ran.clone();
         sorted.sort_unstable();
@@ -302,6 +310,10 @@ fn the_other_packages_tests() {
             (
                 "build: build --release --package=volar-cli --package=volar-lsp",
                 true,
+            ),
+            (
+                "cli: test --release --no-fail-fast --package=volar-cli --package=volar-lsp",
+                of_cli,
             ),
             (
                 "python-build: -m maturin develop --release --manifest-path python/volar-py/Cargo.toml",
@@ -362,7 +374,7 @@ fn the_other_packages_failures() {
     let dir = folder("build", source, "[ $part != build ] || exit 1");
     let (code, out, _) = script(&dir, &["first"]);
     assert_eq!(code, 1);
-    assert_eq!(parts(&dir), ["build", "snapshots"]);
+    assert_eq!(parts(&dir), ["build", "cli", "snapshots"]);
     for part in ["python", "python-crlf", "unit", "vscode", "vscode-crlf"] {
         let line = format!("\n{part}: not run, the programs don't build\n");
         assert!(out.contains(&line), "{line}{out}");
@@ -385,7 +397,7 @@ fn the_other_packages_failures() {
     }
     let (code, out, err) = run_script(&dir, &["first"], dir.join("bin").to_str().unwrap());
     assert_eq!((code, &*err), (1, ""), "{out}");
-    assert_eq!(parts(&dir), ["build", "snapshots"]);
+    assert_eq!(parts(&dir), ["build", "cli", "snapshots"]);
     let python = "it needs a virtual environment with maturin and pytest (VIRTUAL_ENV)";
     for (part, why) in [
         ("python", python),
