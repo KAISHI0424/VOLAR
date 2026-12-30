@@ -988,6 +988,10 @@ fn between_angles(from: f64, to: f64, per_degree: f64) -> Vec<f64> {
 /// and the lift jumps up and down.
 const CLIMBS_AGAIN: f64 = 5.0 * std::f64::consts::PI / 180.0;
 
+/// The least `CL` that counts as lift for the best glide: sums that cancel
+/// leave about 1e-17 where another math library rounds a sine differently.
+const LIFTS: f64 = 1e-9;
+
 /// The peak of the lift at the stall itself (T3473), its `CL` and angle, where
 /// the lift climbs past it again 5 degrees or more further on: the
 /// largest of `states` (angle, radians, and `CL`) on the first way up before a
@@ -1748,14 +1752,15 @@ impl StallTable {
     /// The best glide with `--induced-drag` (T3734): the state of the largest
     /// `CL / (CDvis + CDind)` above zero, the first of equal ones, that number,
     /// and which end of the angles given it is at, as [`Self::clmax_at_end`]
-    /// says it. `None` without the drag or a state that lifts.
+    /// says it. `None` without the drag or a state that lifts: a flat wing's
+    /// rounding noise at 0 degrees is no lift.
     #[must_use]
     pub fn best_glide(&self) -> Option<(usize, f64, Option<&'static str>)> {
         let cdind = self.cdind.as_ref()?;
         let glides = (0..self.cl.len()).filter_map(|k| {
             let drag = self.cdvis[k]? + cdind[k]?;
-            let glide = self.cl[k]? / drag;
-            (drag > 0.0 && glide > 0.0).then_some((k, glide))
+            let cl = self.cl[k].filter(|cl| *cl > LIFTS)?;
+            (drag > 0.0).then_some((k, cl / drag))
         });
         let (k, glide) = glides.reduce(|a, b| if b.1 > a.1 { b } else { a })?;
         Some((k, glide, self.end_of(self.sweep.points[k].alpha)))
