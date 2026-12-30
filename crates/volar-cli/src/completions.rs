@@ -46,7 +46,8 @@ pub const NAMES_COMMAND: &str = "__names";
 
 /// What `volar __names` prints for the words after it: a line per name of the
 /// `.avl` file, its `control`s or its `design` variables, each with the `=`
-/// that `control=` asks for, both after the variables of the state that `volar
+/// that `control=` asks for, the states of a damper's loop (`state=`, T3685,
+/// whatever the file), both after the variables of the state that `volar
 /// grid` can `vary` (T3671; these alone for a file that is no model), or its
 /// `surface`s and bodies (T3639); or the
 /// number of each `case` of a `.run` file, or of the one beside an `.avl`
@@ -63,6 +64,10 @@ pub fn names(words: &[std::ffi::OsString]) -> Option<String> {
     let path = std::path::Path::new(file);
     if let ("case" | "cases", "") = (kind, end) {
         return case_numbers(path, kind == "cases");
+    }
+    if (kind, end) == ("state", "=") {
+        let states = &volar_dyn::response::CSV_HEADER[1..];
+        return Some(states.iter().map(|n| format!("{n}=\n")).collect());
     }
     let model = || {
         let bytes = std::fs::read(path).ok()?;
@@ -118,7 +123,7 @@ fn case_numbers(file: &std::path::Path, all: bool) -> Option<String> {
 }
 
 /// Each option of a subcommand that takes the name of a control, a design
-/// variable, a variable of a grid (T3671), a surface or a run case (T3639; but `compare`'s, whose files are
+/// variable, a variable of a grid (T3671), a state of a loop (T3685), a surface or a run case (T3639; but `compare`'s, whose files are
 /// no models): the subcommand, the option without its dashes, and what
 /// `volar __names` is to list for it.
 fn model_names(cmd: &Command) -> Vec<(String, String, &'static str)> {
@@ -133,6 +138,7 @@ fn model_names(cmd: &Command) -> Vec<(String, String, &'static str)> {
                 ("control", false) | ("cm-zero" | "roll-zero" | "yaw-zero", _) => "control",
                 ("design", _) => "design=",
                 ("vary", _) => "vary=",
+                ("loop", _) => "state=",
                 ("skip", _) if sub.get_name() == "stl" => "surface",
                 ("case", _) if sub.get_name() == "compare" => continue,
                 ("case", _) if value.contains("all") => "cases",
