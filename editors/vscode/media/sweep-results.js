@@ -4,7 +4,7 @@
 // the other parameters' values. Free of the DOM, so the unit tests check its
 // numbers.
 
-import { TICK_LETTER, pictureFile, thinned } from "./plot-frame.js";
+import { TICK_LETTER, leftMargin, pictureFile, thinned } from "./plot-frame.js";
 
 /** The table shows at most this many rows (Copy takes them all). */
 export const MAX_ROWS = 500;
@@ -410,7 +410,6 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
   const [y0, y1] = ends(points.map((p) => p[1]));
   const right = size.width - size.right;
   const bottom = size.height - size.bottom;
-  const px = (x) => Number((size.left + ((x - x0) / (x1 - x0)) * (right - size.left)).toFixed(2));
   const py = (y) => Number((bottom - ((y - y0) / (y1 - y0)) * (bottom - size.top)).toFixed(2));
   const title = escape(`${yName} against ${xName}`);
   // T3449: labels too close together are left out.
@@ -419,6 +418,14 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
       values.map((v) => ({ v, at: at(v), label: String(v) })),
       wide,
     );
+  const rows = labels(ticks(y0, y1), py, () => 12);
+  // T3697: a narrow plot takes the room at its left that its longest number needs.
+  const left = leftMargin(
+    size.left,
+    size.width,
+    rows.map((t) => t.label),
+  );
+  const px = (x) => Number((left + ((x - x0) / (x1 - x0)) * (right - left)).toFixed(2));
   // The last label ends inside the picture.
   const inside = (x, label) => Math.min(x, size.width - (TICK_LETTER * label.length) / 2);
   const across = labels(ticks(x0, x1), px, (label) => TICK_LETTER * label.length + 4)
@@ -428,11 +435,11 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
         `<text x="${inside(px(v), label)}" y="${bottom + 14}" text-anchor="middle">${label}</text>`,
     )
     .join("");
-  const up = labels(ticks(y0, y1), py, () => 12)
+  const up = rows
     .map(
       ({ v, label }) =>
-        `<line class="grid" x1="${size.left}" y1="${py(v)}" x2="${right}" y2="${py(v)}"/>` +
-        `<text x="${size.left - 6}" y="${py(v) + 4}" text-anchor="end">${label}</text>`,
+        `<line class="grid" x1="${left}" y1="${py(v)}" x2="${right}" y2="${py(v)}"/>` +
+        `<text x="${left - 6}" y="${py(v) + 4}" text-anchor="end">${label}</text>`,
     )
     .join("");
   const pathOf = (l) =>
@@ -468,7 +475,7 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
     .join("");
   const reached = [
     ...(marks !== null && marks.value !== null && marks.value >= y0 && marks.value <= y1
-      ? [`<line class="reach" x1="${size.left}" y1="${py(marks.value)}" x2="${right}" y2="${py(marks.value)}"/>`]
+      ? [`<line class="reach" x1="${left}" y1="${py(marks.value)}" x2="${right}" y2="${py(marks.value)}"/>`]
       : []),
     ...(marks?.dots ?? []).map(
       (d) =>
@@ -479,11 +486,11 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
   return (
     `<svg class="plot" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}" role="img" aria-label="${title}">` +
     `${across}${up}` +
-    `<rect class="frame" x="${size.left}" y="${size.top}" width="${right - size.left}" height="${bottom - size.top}"/>` +
+    `<rect class="frame" x="${left}" y="${size.top}" width="${right - left}" height="${bottom - size.top}"/>` +
     dashed +
     paths +
     reached +
-    `<text x="${(size.left + right) / 2}" y="${size.height - 8}" text-anchor="middle">${escape(xName)}</text>` +
+    `<text x="${(left + right) / 2}" y="${size.height - 8}" text-anchor="middle">${escape(xName)}</text>` +
     `<text transform="translate(12 ${(size.top + bottom) / 2}) rotate(-90)" text-anchor="middle">${escape(yName)}</text>` +
     `</svg>`
   );

@@ -238,6 +238,25 @@ test("T3684: a narrow picture gives its plots three quarters of its width and mo
     const [from, to] = across(draw({ width: 400, height: 400 }).svg);
     assert.strictEqual(to - from, before + 80, name);
   }
+  // T3697: the sweep's plot, which draws its own axes.
+  const sweep = await media("sweep-results.js");
+  const frameOf = (width: number, low: number, high: number) => {
+    const points = [
+      [0, low, 1],
+      [8, high, 2],
+    ];
+    const svg: string = sweep.plotSvg([{ label: "", points, joined: true }], "alpha", "CL", sweep.plotSize(width));
+    const [x, wide] = /<rect class="frame" x="([^"]+)" y="[^"]+" width="([^"]+)"/.exec(svg)?.slice(1).map(Number) ?? [];
+    // The first point stands on the frame's left edge, the last on its right one.
+    const dots = [...svg.matchAll(/<circle cx="([^"]+)"/g)].map((m) => Number(m[1]));
+    assert.deepStrictEqual(dots, [x, x + wide], `${width}`);
+    return wide;
+  };
+  assert.deepStrictEqual(
+    [frameOf(320, 0, 1.2), frameOf(320, -0.0004, 0.0004), frameOf(400, 0, 1.2), frameOf(400, -0.0004, 0.0004)],
+    [259, 234, 314, 314],
+    "234 pixels of 320 before",
+  );
   assert.ok(!bode.bodeSvg(elevator, ["u"], { width: 399, height: 400 }).svg.includes("gain (dB)"));
   assert.ok(bode.bodeSvg(elevator, ["u"], { width: 400, height: 400 }).svg.includes("gain (dB)"));
   // The room is for the longest number, up to the wide picture's.
