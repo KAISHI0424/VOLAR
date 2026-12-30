@@ -1517,6 +1517,7 @@ fn stall_tables(
         let table = table.map_err(|e| PyValueError::new_err(format!("{head}: {at}{e}")))?;
         let notes = [
             table.clamp_note(),
+            table.bare_flap_note(),
             table.spin_note(&degrees),
             table.held_line(),
             table.other_line(),
@@ -1717,6 +1718,7 @@ fn stall_deflections<'py>(
         }),
     });
     let mut notes = all.notes(StallTable::clamp_note);
+    notes.extend(all.bare_flap_note());
     if args.karman_tsien {
         let t = thickness_ratios(&m.case.avl, &m.case.avl_path)
             .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;

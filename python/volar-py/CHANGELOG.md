@@ -101,6 +101,9 @@ New options:
   of a lift that climbs again far past the stall and says in `CLmax_at_end`
   that the largest lift is at an end of the angles given, and the rows of
   `volar.stall_polar` over several deflections or places have it too.
+- `volar.stall_polar` and `Prepared.stall` warn when a flap that has no flap
+  table in the side file turns strips that stall by the largest lift: `CLmax`
+  is then not the flapped wing's.
 - `Prepared.stall`: `CLmin` is the least lift of a wing that stalls upside down,
   and `autorotation_down_from` the angle from which on down it keeps rolling;
   `stalled_down` and `onset_down` tell which strips are past their polar's least

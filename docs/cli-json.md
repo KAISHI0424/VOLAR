@@ -1095,6 +1095,10 @@ roll the other way than below stall. Each is an object of `alpha`, the least suc
 angle, and `except`, at how many larger ones it does not hold. For a wing that
 stalls upside down `roll_reversals_down` (T3712) has the same going down: `alpha`
 is the largest such angle and `except` counts the lower ones.
+Where strips that stall by the largest lift are turned by a control for which the
+side file has no flap table, `no_flap_table` (T3768) has these `controls` and the
+warning as a `note`; with `--control NAME=LIST` or several places each row its
+own ([why it matters](stall.md#without-a-flap-table)).
 `--induced-drag` also gives `best_glide` (T3734), null where no angle lifts and
 otherwise an object of `CL/CD`, the largest `CL / (CDvis + CDind)`, `alpha`, its
 angle, and `at_end`, `"least"`, `"largest"` or `"only"` where that is an end of the

@@ -192,7 +192,7 @@ Without the `flap` line every strip stays on the polar of the section as drawn. 
 | 15 | 1.410 | 1.258 | 15.0 | 12.3 | -0.0750 | -0.0821 |
 | 20 | 1.539 | 1.196 | 14.2 | 10.0 | -0.1000 | -0.1095 |
 
-A flap raises its section's largest lift, but the polar of the section as drawn doesn't know that: the strips behind the flap reach its largest lift at a smaller angle, so the wing seems to lose lift by its flaps (at 20 deg the run without the table also finds no solution at alpha 14). Use such a run for angles below the stall, and give the side file a flap table for `CLmax`.
+A flap raises its section's largest lift, but the polar of the section as drawn doesn't know that: the strips behind the flap reach its largest lift at a smaller angle, so the wing seems to lose lift by its flaps (at 20 deg the run without the table also finds no solution at alpha 14). Use such a run for angles below the stall, and give the side file a flap table for `CLmax`. `volar stall` warns of it when a strip that a control without a table turns by a degree or more stalls by the largest lift (T3768).
 
 ### The largest lift by the step of the angles
 

@@ -280,6 +280,14 @@ impl StallDeflections {
         }
     }
 
+    /// [`StallTable::bare_flap_note`] once for all, as the row at 0 has none.
+    #[must_use]
+    pub fn bare_flap_note(&self) -> Option<String> {
+        let tables = self.tables.iter().filter_map(|t| t.as_ref().ok());
+        let most = tables.max_by_key(|t| t.bare_flaps.len())?;
+        most.bare_flap_note()
+    }
+
     /// The notes `of` gives of each deflection's table at its largest lift.
     #[must_use]
     pub fn notes_at_clmax(&self, of: impl Fn(&StallTable) -> Vec<String>) -> Vec<String> {

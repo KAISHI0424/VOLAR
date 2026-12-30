@@ -7466,8 +7466,11 @@ def test_stall_equals_volar_stall(tmp_path, monkeypatch, beta, flap, mach):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         got = setup.stall([math.radians(a) for a in degrees], **state)
-    note = err.splitlines()[0].removeprefix("volar stall: warning: ")
-    assert [str(w.message) for w in caught] == [f"run case 1 of test.avl: {note}"]
+    head = "volar stall: warning: "
+    notes = [w.removeprefix(head) for w in err.splitlines() if w.startswith(head)]
+    # The flap has no flap table (T3768).
+    assert [flap != 0.0 and "no flap table for flap: " in w for w in notes] == [False] + [True] * (flap != 0.0)
+    assert [str(w.message) for w in caught] == [f"run case 1 of test.avl: {note}" for note in notes]
     n, strips = len(degrees), 41
     assert got["alpha"].tolist() == [math.radians(a) for a in degrees]
     for key in ["CL", "CL_lattice", "CDvis", "Cm", "on_branch"]:
@@ -7872,8 +7875,10 @@ def test_stall_without_a_velocity(tmp_path, monkeypatch):
     with pytest.warns(UserWarning, match="velocity is 0"):
         whole = setup.stall([math.radians(a) for a in degrees], **side)
     assert np.allclose(whole["CL"], got["CL"], rtol=1e-8, atol=0)
-    with pytest.warns(UserWarning, match="velocity is 0"):
+    with pytest.warns(UserWarning) as told:
         flaps = volar.stall_polar("test.avl", degrees, controls={"flap": [0, 10]}, **side)
+    still_air, no_table = [str(w.message) for w in told]
+    assert "velocity is 0" in still_air and "no flap table for flap: " in no_table
     assert flaps["CLmax"][0] == max(got["CL"])
     needs = "polars needs a positive velocity for the strips' Reynolds numbers"
     with pytest.raises(ValueError, match=needs):
@@ -8731,6 +8736,40 @@ def test_stall_reads_flap_tables(tmp_path, monkeypatch):
     assert outside in str(e.value)
     with pytest.raises(ValueError, match="wing.polars: line 4: flap tables are only read by"):
         volar.solve("wing.avl", polars="wing.polars")
+
+
+def test_stall_warns_of_a_flap_without_a_table(tmp_path, monkeypatch):
+    """T3768: `volar stall`'s warning where strips behind a flap that has no
+    flap table stall by the largest lift, from `Prepared.stall` and, once over
+    all the rows, from `volar.stall_polar`; with the table, none."""
+    for f in (ROOT / "tests" / "data" / "flap-tables").iterdir():
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    monkeypatch.chdir(tmp_path)
+    lines = (tmp_path / "wing.polars").read_text().splitlines()
+    (tmp_path / "bare.polars").write_text("\n".join(w for w in lines if not w.startswith("flap ")) + "\n")
+    setup = volar.load("wing.avl").prepare()
+    degrees = [2.0 * k for k in range(11)]
+    alphas = [math.radians(a) for a in degrees]
+    head = "volar stall: warning: "
+
+    def said(run):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            run()
+        return [str(w.message).removeprefix("run case 1 of wing.avl: ") for w in caught]
+
+    for side, told in [("wing.polars", False), ("bare.polars", True)]:
+        for flaps in [[0.0], [10.0], [0.0, 10.0, 20.0]]:
+            deg = ",".join(f"{f:g}" for f in flaps)
+            args = ["stall", "wing.avl", f"--polars={side}", "--alpha=0:20:11", f"--control=flap={deg}"]
+            err = subprocess.run([VOLAR, *args], capture_output=True, text=True).stderr
+            want = [w.removeprefix(head) for w in err.splitlines() if w.startswith(head)]
+            assert sum("no flap table for flap: " in w for w in want) == (told and flaps != [0.0])
+            if len(flaps) == 1:
+                got = said(lambda f=flaps: setup.stall(alphas, delcon=f, polars=side))
+            else:
+                got = said(lambda f=flaps: volar.stall_polar("wing.avl", degrees, polars=side, controls={"flap": f}))
+            assert got == want
 
 
 def test_stall_from_mach_zero_polars(tmp_path, monkeypatch):

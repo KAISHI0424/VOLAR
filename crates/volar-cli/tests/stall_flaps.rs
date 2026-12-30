@@ -90,6 +90,67 @@ fn without_a_flap_table() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3768: `volar stall` warns when strips that stall by the largest lift are
+/// turned by a control without a flap table, once over several deflections; the
+/// JSON's `no_flap_table` has the same sentence.
+#[test]
+fn a_flap_without_a_table_is_told() {
+    let dir = scratch("told");
+    let side = std::fs::read_to_string(dir.join("wing.polars")).unwrap();
+    let bare: Vec<&str> = side.lines().filter(|l| !l.starts_with("flap ")).collect();
+    std::fs::write(dir.join("bare.polars"), bare.join("\n") + "\n").unwrap();
+    let note = "the side file has no flap table for flap: the strips it turns stall as the \
+                section as drawn does, so the largest CL isn't the flapped wing's; see \
+                https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md#without-a-flap-table";
+    let run = |side: &str, flap: &str, more: &[&str]| {
+        let polars = format!("--polars={side}.polars");
+        let control = format!("--control=flap={flap}");
+        let args = ["stall", "wing.avl", &polars, &control];
+        volar(&dir, &[&args[..], more].concat())
+    };
+    let all = "--alpha=0:20:11";
+    for (side, flap, alphas, told) in [
+        ("wing", "10", all, false),
+        ("bare", "0", all, false),
+        ("bare", "10", all, true),
+        ("bare", "-5", all, true),
+        // Only strips inboard of the flap (1-8) stall by 20 deg.
+        ("bare", "-10", all, false),
+        // Less than a degree.
+        ("bare", "0.9", all, false),
+        // Nothing stalls.
+        ("bare", "10", "--alpha=0:8:5", false),
+        ("wing", "0,10,20", all, false),
+        ("bare", "0,10,20", all, true),
+    ] {
+        let what = format!("{side} {flap} {alphas}");
+        let (_, csv, err) = run(side, flap, &[alphas]);
+        let lines = err.lines().filter(|l| l.contains("flap table"));
+        let want = format!("volar stall: warning: {note}");
+        assert_eq!(lines.collect::<Vec<_>>(), vec![want; told.into()], "{what}");
+        // `-q` keeps this command's warnings.
+        let (_, quiet, again) = run(side, flap, &[alphas, "-q"]);
+        assert_eq!((quiet, again), (csv, err), "{what}");
+        let (_, json, _) = run(side, flap, &[alphas, "--json", "-q"]);
+        let v: Value = serde_json::from_str(&json).unwrap();
+        let key = json!({"controls": ["flap"], "note": note});
+        let rows = match v.get("deflections") {
+            Some(rows) => rows.as_array().unwrap().clone(),
+            None => vec![v.clone()],
+        };
+        for (k, row) in rows.iter().enumerate() {
+            let here = told && (rows.len() == 1 || k > 0);
+            assert_eq!(
+                row.get("no_flap_table"),
+                here.then_some(&key),
+                "{what} row {k}"
+            );
+        }
+        assert!(rows.len() == 1 || v.get("no_flap_table").is_none());
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A copy of the data's folder.
 fn scratch(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
