@@ -356,6 +356,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             .map(|_| std::cell::RefCell::new(String::new())),
         listings,
         mrf_text: std::cell::RefCell::new(String::new()),
+        stalls: std::cell::RefCell::new(Vec::new()),
         stages: std::cell::RefCell::new(Vec::new()),
         setup: volar_cli::last_setup::LastSetup::default(),
         setup_shared: std::cell::Cell::new(false),
@@ -497,6 +498,8 @@ impl Model<'_> {
                         }
                         Err(Stop::TrimFailed(why)) => {
                             volar_cli::tell_line!("volar {command}: skipped {why}");
+                            let row = format!(" {case:6}  not trimmed\n");
+                            model.stalls.borrow_mut().push(row);
                             skipped += 1;
                         }
                         Err(Stop::Error(msg)) => return fail(msg),
@@ -504,6 +507,10 @@ impl Model<'_> {
                 }
                 if let Err(msg) = write_mrf() {
                     return fail(msg);
+                }
+                if n > 1 && model.listings.decamber {
+                    let rows = model.stalls.borrow();
+                    model.emit(&volar_cli::decambered::summary_block(&rows));
                 }
                 if skipped > 0 {
                     let cases = |k: usize| format!("{k} run case{}", if k == 1 { "" } else { "s" });
@@ -646,6 +653,9 @@ struct Model<'a> {
     mrf_text: std::cell::RefCell<String>,
     /// `--output FILE` (T904): the text that would go to stdout.
     sink: Option<std::cell::RefCell<String>>,
+    /// `--decamber`'s line of each case solved, for the block after the last
+    /// of several (T3660).
+    stalls: std::cell::RefCell<Vec<String>>,
     /// `--timing` (T355): the stages of the case being solved, in order.
     stages: std::cell::RefCell<Vec<(&'static str, std::time::Duration)>>,
     /// The last setup, for the next run case or listing at its Mach number
@@ -1519,9 +1529,10 @@ impl Model<'_> {
     /// The stall block of [`Self::decambered`]'s state, a line of dashes
     /// above it.
     fn decambered_text(&self, case: usize, point: &OperatingPoint) -> Result<String, Stop> {
-        let block = self
-            .decambered(case, point)?
-            .listing(self.mesh, point.alpha);
+        let state = self.decambered(case, point)?;
+        let row = state.summary(self.mesh, case, point.alpha);
+        self.stalls.borrow_mut().push(row);
+        let block = state.listing(self.mesh, point.alpha);
         Ok(format!(" {}\n{block}", "-".repeat(63)))
     }
 

@@ -352,7 +352,48 @@ fn on_sections(
     })
 }
 
+/// Strip `i`'s (from 0) name for a reader: its number, its surface and where
+/// it is.
+#[must_use]
+pub fn strip_name(mesh: &Mesh, i: usize) -> String {
+    let s = &mesh.strips[i];
+    let surface = mesh.surfaces[s.surface].name.trim();
+    format!("strip {} ({surface}, y {:.4})", i + 1, s.le.y)
+}
+
+/// The block after the last of several run cases (T3660): `rows`, one of
+/// [`DecamberedState::summary`] per case, below a line of dashes.
+#[must_use]
+pub fn summary_block(rows: &[String]) -> String {
+    let head = format!(
+        " {}\n VOLAR decambering: {} run cases",
+        "-".repeat(63),
+        rows.len()
+    );
+    let columns = "   case     alpha  stalled    margin  least margin at";
+    format!("{head}\n{columns}\n{}", rows.concat())
+}
+
 impl DecamberedState {
+    /// Run case `case` in one line of [`summary_block`], at angle of attack
+    /// `alpha` (radians): how many strips stall, and the least margin
+    /// (degrees) with the first strip that has it.
+    #[must_use]
+    pub fn summary(&self, mesh: &Mesh, case: usize, alpha: f64) -> String {
+        let margins = stall_margins(&self.sections, &self.solution);
+        let of = |(i, m): (usize, &Option<f64>)| m.map(|m| (i, m));
+        let margins: Vec<(usize, f64)> = margins.iter().enumerate().filter_map(of).collect();
+        let stalled = margins.iter().filter(|(_, m)| *m < 0.0).count();
+        let least = margins
+            .into_iter()
+            .reduce(|a, b| if b.1 < a.1 { b } else { a });
+        let least = least.map_or_else(
+            || "        -  no strip has a polar".to_string(),
+            |(i, m)| format!("{m:9.4}  {}", strip_name(mesh, i)),
+        );
+        format!(" {case:6} {:9.4} {stalled:8} {least}\n", alpha.to_degrees())
+    }
+
     /// The state of polars carried on to 90 deg, which [`Self::listing`] and
     /// [`Self::json`] then say of its strips; `own` are the ends of the
     /// strips' own polars (`crate::extend_polars::own_ends`).

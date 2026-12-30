@@ -988,9 +988,7 @@ impl StallTable {
     /// Strip `i`'s (from 0) name for a reader: its number, its surface and
     /// where it is.
     fn strip(&self, mesh: &Mesh, i: usize) -> String {
-        let s = &mesh.strips[i];
-        let surface = mesh.surfaces[s.surface].name.trim();
-        format!("strip {} ({surface}, y {:.4})", i + 1, s.le.y)
+        crate::decambered::strip_name(mesh, i)
     }
 
     /// The strips read outside a polar table, named, and why when the run
