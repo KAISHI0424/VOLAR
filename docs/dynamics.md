@@ -231,6 +231,35 @@ modes too, so that a level left and taken again between two rows is found as wel
 --levels C,III --crossings` names the same ten changes from its two rows as from 2001,
 in 148 systems. What none of them falls on needs more rows.
 
+### What AVL's force options do to a damper
+
+AVL leaves two parts of the forces out unless they are asked for: those on the
+trailing legs over the chord (`--trailing-legs`, OPER's option `T`) and those of the
+bodies' velocity on the bound legs (`--body-velocity`, option `N`). A yaw damper of
+half a degree of rudder per degree per second (`volar bode FILE --control rudder
+--loop r=-0.5 --degrees`) has these phase margins in degrees at its slowest and its
+fastest crossing, for each sample's first run case (T3186):
+
+| sample | slowest | `--trailing-legs` | `--body-velocity` | fastest | `--trailing-legs` | `--body-velocity` |
+|---|---|---|---|---|---|---|
+| plane | 83.01 | 85.34 | 83.01 | 106.47 | 106.30 | 106.47 |
+| b737 | 104.86 | 105.46 | 104.86 | 108.86 | 108.53 | 108.86 |
+| supra | 82.96 | 85.75 | 83.07 | 143.37 | 143.06 | 143.36 |
+| bd | 98.72 | 99.57 | 98.78 | 134.12 | 134.28 | 134.09 |
+
+- The margins move by 3 degrees at most, so a damper found with AVL's defaults
+  keeps them.
+- A limit of the gain moves more: plane's loop may take 94.2 times this gain, and
+  68.2 times with the trailing legs. vanilla's Dutch roll is unstable without a
+  damper, and turns stable at 0.497 degrees per degree per second by the defaults,
+  at 0.690 with the trailing legs (`volar locus vanilla.avl --control rudder
+  --loop r=0:-1:5 --degrees --crossings`), 39 % more.
+- The legs trail along x, so in a sideslip the air crosses them and their forces roll
+  the airplane: `Clb` goes from -0.081 to -0.095 on plane and from -0.182 to -0.230 on
+  vanilla. A pitch damper (`--control elevator --loop q=-0.5`) has the same margins with
+  and without them, to a thousandth of a degree, and the bodies' velocity moves its
+  margins by 0.3 degrees at most.
+
 ### Flying-qualities levels
 
 `volar_dyn::hq::mode_level` judges each named mode by one MIL-F-8785C
