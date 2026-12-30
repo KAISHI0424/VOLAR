@@ -11,6 +11,8 @@
 each and how many times longer the first took. A file's time is from its
 "Running" line to the next one's, so it holds the start of the program and,
 for the last file of a crate, nothing of the build: cargo builds all first.
+Where a job ran its programs side by side (tools/run_tests_apart.py), it is the
+time that script wrote for the program, which had one processor instead of all.
 docs/ci-mac-jobs.md tells what this found.
 
 `slowest` reads one log, a job's or what `cargo test` itself wrote, and prints
@@ -29,6 +31,8 @@ COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 LINE = re.compile(r"\ufeff?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6})\d*Z ?(.*)")
 # The folder after `build` is the crate's name; a doc test names its own.
 RUNNING = re.compile(r"\s+Running (?:unittests )?(\S+) \(.*[/\\]build[/\\]([\w-]+)[/\\]")
+# What tools/run_tests_apart.py writes before a program's output (T3725).
+APART = re.compile(r"== ([\w-]+)/(\S+): ([\d.]+) s$")
 DOC = re.compile(r"\s+Doc-tests (\S+)$")
 DONE = re.compile(r"test result: .* finished in ([\d.]+)s$")
 NO_TESTS = "no test file in the log: is it a job that ran `cargo test`?"
@@ -44,6 +48,8 @@ def times(text):
         now = datetime.fromisoformat(stamped[1])
         words = COLOUR.sub("", stamped[2])
         running, doc = RUNNING.match(words), DOC.match(words)
+        if apart := APART.match(words):
+            found[apart[1], apart[2]] = float(apart[3])
         # The steps after the tests start with a group or a command.
         over = words.startswith(("##[", "[command]", "Post job cleanup"))
         if running or doc or (over and at):
@@ -67,7 +73,9 @@ def programs(text):
         stamped = LINE.match(line)
         words = COLOUR.sub("", stamped[2] if stamped else line).rstrip()
         running, doc, done = RUNNING.match(words), DOC.match(words), DONE.match(words)
-        if running:
+        if apart := APART.match(words):
+            at = (apart[1], apart[2])
+        elif running:
             at = (running[2], running[1].replace("\\", "/"))
         elif doc:
             at = (doc[1].replace("_", "-"), "doc tests")
