@@ -624,6 +624,24 @@ test("T3710: the angle from which a control rolls the other way is a line over b
     }
     assert.deepStrictEqual(words(svg), [said]);
   }
+  // T3713: a wing that stalls upside down has its own, on the other side, beside the first or alone.
+  const other = { Clp: null, Cl_d: { aileron: { alpha: 2.5, except: 1 } } };
+  const both = s.stallCurve({ ...r, roll_reversals_down: other });
+  assert.deepStrictEqual([both.turned, both.turnedDown], [curve.turned, { "Cl_d(aileron)": 2.5 }]);
+  assert.deepStrictEqual(curve.turnedDown, {});
+  for (const [c, froms, said] of [
+    [both, [20, 2.5], ["rolls the other way from 20 deg", "rolls the other way from 2.5 deg down"]],
+    [{ ...both, turned: {} }, [2.5], ["rolls the other way from 2.5 deg down"]],
+  ] as const) {
+    const { svg, areas } = s.stallSvg(c, { width: 800, height: 500 }, axes, "Cl_d(aileron)");
+    const { box, x: axis } = areas[0];
+    const places = froms.map((a) => box.left + ((a - axis.min) / (axis.max - axis.min)) * (box.right - box.left));
+    const found = marks(svg);
+    assert.strictEqual(found.length, 2 * froms.length);
+    found.forEach((x, k) => near(x, places[k % froms.length], 0.01, `line ${k}`));
+    assert.deepStrictEqual(words(svg), said);
+  }
+  assert.strictEqual(s.stallSvg(both, SIZE, axes, "Clp").svg, s.stallSvg(curve, SIZE, axes, "Clp").svg);
   // No line for a control that never turns round, under another choice, past the axis, or in an older program's answer.
   const plain = s.stallCurve({ ...r, roll_reversals: undefined });
   assert.deepStrictEqual(plain.turned, {});
