@@ -289,8 +289,31 @@ b737 (6020 against 5000): that takes about 8 seconds and 1.1 GB.
 `volar trim --convergence` does the same at a trimmed state, such as
 `volar trim bd.avl --cl 0.5 --convergence`. It keeps the trimmed angles and
 deflections on the finer mesh, so the block says how much CL there is off
-from the target, not how much more alpha the finer mesh would need. Both go
-with `--polars`, whose tables the finer mesh's strips then read too.
+from the target. Both go with `--polars`, whose tables the finer mesh's strips
+then read too.
+
+`--trim-convergence` trims the case again on the finer mesh, to the same
+targets, and says how far the angle and the deflections themselves are off:
+
+```console
+$ volar trim vanilla.avl --cl 0.4 --cm-zero elevator --trim-convergence
+```
+
+```text
+ Trim of run case 1 on finer meshes (Richardson, first order; VOLAR's own)
+
+               this mesh   twice the counts   extrapolated    this mesh is off by
+  alpha       -0.7001035         -0.6890043     -0.6779050             -0.0221985
+  aileron      0.0000000          0.0000000      0.0000000              0.0000000
+  elevator     7.7081634          6.8881084      6.0680534              1.6401100
+  rudder       0.0000000          0.0000000      0.0000000              0.0000000
+  CLtot        0.4000000          0.4000000      0.4000000              0.0000000
+  CDind        0.0046269          0.0041682      0.0037094              0.0009174
+```
+
+This elevator is off by more than a degree, for the reason below. The estimate
+is a rough one: with four times the counts the elevator is 6.28 degrees here,
+and on `plane.avl` it says 1.06 where eight times the counts give 1.01.
 
 The strips along the span matter more where a tail lies near the wing's wake. AVL
 smooths each vortex over a core twice as wide as its strip, and a tail inside

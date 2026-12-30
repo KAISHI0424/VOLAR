@@ -30,6 +30,60 @@
       "const": true,
       "description": "No mass file was read, so the system leaves out the air's apparent mass, as AVL's does (T3138); not with --approximate."
     },
+    "moved_by_cores": {
+      "description": "Only where the vortex cores of a surface's wake reach another one and move the neutral point by 2 % of Cref or more (T3759), which the command says on stderr too: the case solved with cores and without (volar derivs --wake-cores).",
+      "type": "object",
+      "properties": {
+        "case": {
+          "description": "The run case, from 1",
+          "type": "integer",
+          "minimum": 1
+        },
+        "pairs": {
+          "description": "The surfaces that the cores of another one's wake reach",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "upstream": {
+                "description": "The surface that sheds the wake",
+                "type": "string"
+              },
+              "downstream": {
+                "description": "The surface its cores reach",
+                "type": "string"
+              }
+            },
+            "required": [
+              "upstream",
+              "downstream"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "neutral_point": {
+          "description": "Xnp as volar derivs lists it, in the file's units",
+          "type": "number"
+        },
+        "without_cores": {
+          "description": "Xnp of the case solved (and trimmed) without cores",
+          "type": "number"
+        },
+        "shift": {
+          "description": "How far the cores move it, over Cref; negative forward",
+          "type": "number"
+        }
+      },
+      "required": [
+        "case",
+        "pairs",
+        "neutral_point",
+        "without_cores",
+        "shift"
+      ],
+      "additionalProperties": false
+    },
     "force_options": {
       "description": "Only with --trailing-legs, --no-profile-drag or --body-velocity (T3177): OPER's force options the case was trimmed with and its derivatives taken with",
       "type": "object",

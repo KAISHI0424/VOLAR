@@ -258,6 +258,7 @@ fn run(cli: Cli) -> ExitCode {
                 extend_polars,
                 convergence,
                 whole_angles,
+                trim_convergence: false,
                 whole_angle_trim: false,
                 by_surface: false,
                 wake_cores: false,
@@ -1066,6 +1067,7 @@ fn run(cli: Cli) -> ExitCode {
             extend_polars,
             targets,
             convergence,
+            trim_convergence,
             whole_angles,
             elements,
             mrf,
@@ -1101,6 +1103,7 @@ fn run(cli: Cli) -> ExitCode {
                 decamber,
                 extend_polars,
                 convergence,
+                trim_convergence,
                 whole_angle_trim: whole_angles,
                 ..Default::default()
             },

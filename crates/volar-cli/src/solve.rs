@@ -53,6 +53,7 @@ pub(crate) use volar_cli::strip_polars::{
 use volar_cli::strip_polars::{
     ReRange, StripTables, add_drag_sources_json, add_side_json, add_state_json,
 };
+use volar_cli::trim_convergence::TrimConvergence;
 use volar_cli::trim_edit::{control_index, edit_default_constraints, edit_default_point};
 use volar_cli::wake_cores;
 use volar_io::avl::AvlFile;
@@ -790,6 +791,10 @@ pub struct Listings {
     /// state (T3205): CL and CDind against their Richardson estimates from a mesh at twice the vortex counts, after
     /// the listings.
     pub convergence: bool,
+    /// `volar trim --trim-convergence` (T3212): the trimmed angles and
+    /// deflections against their Richardson estimates from the case trimmed on
+    /// a mesh at twice the vortex counts, after the listings.
+    pub trim_convergence: bool,
     /// `volar solve --whole-angles` (T3234): the totals with the controls
     /// turned by their whole angles beside AVL's, after the listings.
     pub whole_angles: bool,
@@ -1610,12 +1615,32 @@ impl Model<'_> {
         case: usize,
         bare: &AvlFile,
     ) -> Result<wake_cores::Neutral, Stop> {
-        let model = Model {
-            file: bare,
+        let model = self.with_geometry(bare, self.mesh, self.polars.clone());
+        let s = model.solved(case).map_err(|e| match e {
+            Stop::TrimFailed(why) | Stop::Error(why) => {
+                Stop::Error(format!("--wake-cores: without vortex cores: {why}"))
+            }
+        })?;
+        let header = &bare.header;
+        let d = stability_parts(header, Derivs::Stability, &s.point, &s.solution.totals);
+        let (xref, cref) = (s.point.xyz_ref[0], references(header).cref);
+        Ok(wake_cores::Neutral::of(&d.summary, xref, cref))
+    }
+
+    /// This model with another file and mesh, solved and trimmed as this one
+    /// is, without its warnings, which this one's own solve gave.
+    fn with_geometry<'b>(
+        &'b self,
+        file: &'b AvlFile,
+        mesh: &'b Mesh,
+        polars: Option<Polars>,
+    ) -> Model<'b> {
+        Model {
+            file,
             path: self.path,
             run_path: self.run_path.clone(),
             name: self.name,
-            mesh: self.mesh,
+            mesh,
             latin1: self.latin1,
             run: self.run,
             overrides: self.overrides,
@@ -1623,7 +1648,6 @@ impl Model<'_> {
             mass: self.mass,
             controls: self.controls.clone(),
             deldes: self.deldes.clone(),
-            // The listing's own solve gave its warnings already.
             listings: Listings {
                 check_solve: true,
                 ..self.listings.clone()
@@ -1635,18 +1659,55 @@ impl Model<'_> {
             setup: volar_cli::last_setup::LastSetup::default(),
             setup_shared: std::cell::Cell::default(),
             grid_failed: std::cell::Cell::default(),
-            polars: self.polars.clone(),
+            polars,
             carried: None,
-        };
-        let s = model.solved(case).map_err(|e| match e {
-            Stop::TrimFailed(why) | Stop::Error(why) => {
-                Stop::Error(format!("--wake-cores: without vortex cores: {why}"))
+        }
+    }
+
+    /// `volar trim --trim-convergence` (T3212): run case `case`, trimmed to
+    /// `point` and `solution`, trimmed to the same targets on the mesh with
+    /// twice the vortices.
+    fn trim_convergence(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<TrimConvergence, Stop> {
+        let because = |failed: bool, why: String| {
+            let name = self.run_name();
+            let why = format!("run case {case} of {name}: --trim-convergence: {why}");
+            match failed {
+                true => Stop::TrimFailed(why),
+                false => Stop::Error(why),
             }
+        };
+        let icon = self.constraints(case)?.icon;
+        let dir = self.path.parent().unwrap_or(Path::new(""));
+        let finer = self.timed(CONVERGENCE_STAGE, || {
+            let mesh_error = |why: String| because(false, format!("mesh: {why}"));
+            let file = volar_aero::convergence::doubled(self.file).map_err(mesh_error)?;
+            let mesh = Mesh::from_avl_past_limits(&file, dir, self.latin1)
+                .map_err(|e| mesh_error(e.to_string()))?;
+            let polars = (self.polars.as_ref()).map(|p| p.on_mesh(&file, &mesh, dir));
+            let polars = polars.transpose().map_err(mesh_error)?;
+            let model = self.with_geometry(&file, &mesh, polars);
+            model.exec_case(case).map_err(|e| {
+                let (Stop::TrimFailed(why) | Stop::Error(why)) = &e;
+                let own = format!("run case {case} of {}: ", self.run_name());
+                let why = why.strip_prefix(&own).unwrap_or(why);
+                let failed = matches!(e, Stop::TrimFailed(_));
+                because(failed, format!("with twice the vortices: {why}"))
+            })
         })?;
-        let header = &bare.header;
-        let d = stability_parts(header, Derivs::Stability, &s.point, &s.solution.totals);
-        let (xref, cref) = (s.point.xyz_ref[0], references(header).cref);
-        Ok(wake_cores::Neutral::of(&d.summary, xref, cref))
+        let refs = references(&self.file.header);
+        let of = |p, s| volar_aero::total_force_values(p, s, refs, AxisOptions::default());
+        let (a, b) = (of(point, solution), of(&finer.point, &finer.solution));
+        Ok(TrimConvergence::new(
+            &icon,
+            &self.file.control_names(),
+            (&a, &point.delcon),
+            (&b, &finer.point.delcon),
+        ))
     }
 
     /// The block of `--wake-cores`, `listed` the listing's neutral point.
@@ -2396,6 +2457,11 @@ impl Model<'_> {
         if self.listings.convergence {
             let c = self.convergence(s.case, &s.point, &s.solution)?;
             case["convergence"] = volar_cli::solve_json::convergence_json(&c);
+        }
+        // T3212: and the case trimmed on that mesh.
+        if self.listings.trim_convergence {
+            let t = self.trim_convergence(s.case, &s.point, &s.solution)?;
+            case["trim_convergence"] = t.json();
         }
         // T3234: the controls turned by their whole angles.
         if self.listings.whole_angles {
@@ -3579,6 +3645,9 @@ impl Model<'_> {
             if l.convergence {
                 out += &self.convergence_text(case, &point, &solution)?;
             }
+            if l.trim_convergence {
+                out += &self.trim_convergence(case, &point, &solution)?.text(case);
+            }
             if l.whole_angles {
                 out += &self.whole_angles_text(case, &point, &solution)?;
             }
@@ -3680,6 +3749,9 @@ impl Model<'_> {
         }
         if l.convergence {
             out += &self.convergence_text(case, &point, &solution)?;
+        }
+        if l.trim_convergence {
+            out += &self.trim_convergence(case, &point, &solution)?.text(case);
         }
         if l.whole_angles {
             out += &self.whole_angles_text(case, &point, &solution)?;

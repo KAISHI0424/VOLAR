@@ -20,6 +20,8 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
+import types
 import warnings
 
 import pytest
@@ -1980,7 +1982,7 @@ def test_step_by_step_page_prints_what_it_shows(tmp_path, monkeypatch, capsys):
     box under it."""
     page = (ROOT / "docs" / "python.md").read_text(encoding="utf-8").replace("\r\n", "\n")
     blocks = re.findall(r"```python\n(.*?)```\n\n```text\n(.*?)```", page, re.DOTALL)
-    assert len(blocks) == page.count("```python\n") == page.count("```text\n") == 11
+    assert len(blocks) == page.count("```python\n") == page.count("```text\n") == 12
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
     monkeypatch.chdir(tmp_path)
@@ -1988,9 +1990,37 @@ def test_step_by_step_page_prints_what_it_shows(tmp_path, monkeypatch, capsys):
     for k, (code, shown) in enumerate(blocks, 1):
         exec(compile(code, f"docs/python.md, block {k}", "exec"), scope)
         assert capsys.readouterr().out == shown, f"block {k}"
+    # T3147: the root locus' picture, with a stand-in for matplotlib that
+    # keeps what it is asked to draw: a line per mode, each pair's halves
+    # mirrored until they meet, then joined to the two real roots.
+    np = scope["np"]
+    [picture] = re.findall(r"```py\n(.*?)```", page, re.DOTALL)
+    drawn = types.ModuleType("matplotlib.pyplot")
+    calls = []
+    for name in ["plot", "xlabel", "ylabel", "legend", "show"]:
+        setattr(drawn, name, lambda *a, _name=name, **k: calls.append((_name, a, k)))
+    package = types.ModuleType("matplotlib")
+    package.pyplot = drawn
+    monkeypatch.setitem(sys.modules, "matplotlib", package)
+    monkeypatch.setitem(sys.modules, "matplotlib.pyplot", drawn)
+    exec(compile(picture, "docs/python.md, the picture", "exec"), scope)
+    assert [c[0] for c in calls] == ["plot"] * 8 + ["xlabel", "ylabel", "legend", "show"]
+    lines = [(k["label"], a[0], a[1]) for name, a, k in calls if name == "plot"]
+    path = volar.locus("plane.avl", cg=scope["places"])["eigenvalues"]
+    for s, roots in enumerate(path):
+        got = sorted((x[s], y[s]) for _, x, y in lines)
+        want = sorted((r.real, r.imag) for r in roots)
+        assert np.allclose(got, want, rtol=0, atol=1e-9), s
+    for name, split in [("short_period", 10), ("phugoid", 10), ("dutch_roll", 13)]:
+        [up, down] = [(x, y) for n, x, y in lines if n == name]
+        assert np.array_equal(up[0][:split], down[0][:split])
+        assert np.array_equal(up[1][:split], -down[1][:split])
+        assert (up[1][:split] > 0).all() and not up[1][split:].any() and not down[1][split:].any()
+        # Where it split, the larger root goes on with the upper half.
+        assert (up[0][split:] > down[0][split:]).all()
     # The functions the page names are there.
     named = set(re.findall(r"volar\.([a-z_]+)\b(?!\.)", page))
-    assert len(named) == 9 and all(hasattr(volar, n) for n in named), named
+    assert len(named) == 10 and all(hasattr(volar, n) for n in named), named
 
 
 def test_sweep_mode_condition_columns(tmp_path):
@@ -2204,8 +2234,6 @@ def test_readme_dropped_trims_example_runs(tmp_path, monkeypatch, capsys):
 def test_sp_level_stays_floats_without_pandas(tmp_path, monkeypatch):
     """Without pandas, summary=True leaves the sp_level column a float64
     array equal to the CSV's numbers."""
-    import sys
-
     import numpy as np
 
     f = tmp_path / "hq.sweep.toml"
@@ -4164,6 +4192,43 @@ def test_derivatives_by_surface():
     assert "by_surface" not in volar.derivatives(RUNS / "bd.avl")
     with pytest.raises(ValueError, match="^by_surface can't go with axes=\"body\"$"):
         volar.derivatives(RUNS / "bd.avl", axes="body", by_surface=True)
+
+
+def test_dynamics_docs_point_to_the_wake_cores():
+    """T3763: every function that builds a case's system says where the wake
+    cores' shift can be read, and no other function does."""
+    pointer = "`volar.derivatives(path, case, wake_cores=True)`"
+    named = ["modes", "response", "locus", "frequency_response", "frequency_summary", "loop_margins"]
+    for name in named:
+        assert pointer in " ".join(getattr(volar, name).__doc__.split()), name
+    others = [n for n in dir(volar) if callable(getattr(volar, n)) and pointer in " ".join((getattr(volar, n).__doc__ or "").split())]
+    assert sorted(others) == sorted(named)
+
+
+def test_modes_point_to_the_wake_cores(recwarn):
+    """T3761: `volar.modes` is silent about the shift that `volar modes` tells,
+    and `derivatives(wake_cores=True)` has the command's numbers."""
+    for name in ["vanilla", "supergee"]:
+        line = [VOLAR, "modes", f"{name}.avl", "--json", "--case=1"]
+        out = subprocess.run(line, check=True, capture_output=True, text=True, cwd=RUNS)
+        assert "volar derivs --wake-cores" in out.stderr, name
+        answer = json.loads(out.stdout)
+        [case] = answer["cases"]
+        told = answer["moved_by_cores"]
+        assert "moved_by_cores" not in case
+        assert volar.modes(RUNS / f"{name}.avl", 1) == case, name
+        derivs = volar.derivatives(RUNS / f"{name}.avl", 1, wake_cores=True)
+        pairs = [{k: p[k] for k in ("upstream", "downstream")} for p in derivs["wake_cores"]["pairs"]]
+        assert pairs == told["pairs"]
+        without = derivs["wake_cores"]["neutral_point"]
+        # The two trim each in its own way: equal to the last digits.
+        assert derivs["neutral_point"] == pytest.approx(told["neutral_point"], rel=1e-12)
+        assert without == pytest.approx(told["without_cores"], rel=1e-12)
+        if name == "vanilla":
+            words = f"at {derivs['neutral_point']:.3f} as AVL has it, and at {without:.3f} without the cores"
+            readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+            assert words in " ".join(readme.split())
+    assert not recwarn.list
 
 
 def test_derivatives_wake_cores(tmp_path):

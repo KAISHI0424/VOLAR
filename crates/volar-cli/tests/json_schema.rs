@@ -363,6 +363,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "uses",
             "apparent",
             "no_apparent_mass",
+            "moved_by_cores",
             "force_options",
             "mesh_decides",
         ];
@@ -1763,6 +1764,28 @@ fn modes_option_outputs() {
 }
 
 #[test]
+fn cores_that_move_the_neutral_point() {
+    // T3759: `moved_by_cores` of the commands on one case's dynamics.
+    let dir = runs_dir();
+    for (command, name) in [
+        (&["response", "--gust=w", "--step=1"][..], "response"),
+        (&["bode", "--gust=w"], "bode"),
+        (&["locus", "--speed=20:40:3"], "locus"),
+    ] {
+        let s = schema(&format!("{name}.schema.json"));
+        let (v, said) = volar_said(&dir, &[command, &["--json", "vanilla.avl"]].concat());
+        assert!(said.contains("the vortex cores of"), "{name}: {said}");
+        assert_eq!(check_against(&v, &s), None, "{name}");
+        assert_eq!(v["moved_by_cores"]["case"], json!(1), "{name}");
+        for key in ["case", "pairs", "neutral_point", "without_cores", "shift"] {
+            let mut bad = v.clone();
+            bad["moved_by_cores"].as_object_mut().unwrap().remove(key);
+            assert!(check_against(&bad, &s).is_some(), "{name} {key}");
+        }
+    }
+}
+
+#[test]
 fn modes_outputs() {
     let s = schema("modes.schema.json");
     let dir = runs_dir();
@@ -1774,6 +1797,22 @@ fn modes_outputs() {
         let cores = said.lines().filter(|l| l.contains("the vortex cores of"));
         assert_eq!(cores.count(), usize::from(name == "supergee"), "{said}");
         assert_eq!(said.lines().count(), usize::from(name == "supergee"));
+        assert_eq!(v.get("moved_by_cores").is_some(), name == "supergee");
+        if name == "supergee" {
+            // T3758: its keys, each needed and of its kind.
+            for (key, wrong) in [
+                ("case", json!(0)),
+                ("pairs", json!([])),
+                ("neutral_point", json!(null)),
+                ("without_cores", json!("1")),
+                ("shift", json!(null)),
+                ("other", json!(1)),
+            ] {
+                let mut bad = v.clone();
+                bad["moved_by_cores"][key] = wrong;
+                assert!(check_against(&bad, &s).is_some(), "{key}");
+            }
+        }
         if let Some(e) = check_against(&v, &s) {
             panic!("{name}: {e}");
         }
@@ -2593,6 +2632,35 @@ fn solve_polars_clamped() {
         .remove("mach");
     assert!(check_against(&m, &s).is_some());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3212: `volar trim --json --trim-convergence`'s object, whose every key is
+/// needed and no other allowed.
+#[test]
+fn trim_convergence() {
+    let s = schema("solve.schema.json");
+    let args = ["trim", "--json", "-q", "plane.avl", "--trim-convergence"];
+    let v = volar(&volar_testdata::runs_dir(), &args);
+    assert_eq!(check_against(&v, &s), None);
+    let at = "/cases/0/trim_convergence";
+    let four = ["mesh", "twice", "extrapolated", "error"];
+    for (place, keys) in [
+        (at.to_string(), &["moved", "CL", "CDind"][..]),
+        (format!("{at}/moved/0"), &["name"]),
+        (format!("{at}/moved/0"), &four),
+        (format!("{at}/CL"), &four),
+        (format!("{at}/CDind"), &four),
+    ] {
+        for key in keys {
+            let mut bad = v.clone();
+            let d = bad.pointer_mut(&place).unwrap().as_object_mut().unwrap();
+            d.remove(*key).unwrap();
+            assert!(check_against(&bad, &s).is_some(), "without {place}/{key}");
+        }
+        let mut bad = v.clone();
+        bad.pointer_mut(&place).unwrap()["more"] = json!(1);
+        assert!(check_against(&bad, &s).is_some(), "an extra key in {place}");
+    }
 }
 
 /// T1601: `volar solve --json --convergence` (T3205: and `volar trim`'s)

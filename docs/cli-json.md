@@ -455,6 +455,12 @@ Each case holds:
   `twice + (twice - mesh)`, as the lattice converges about like 1/N) and
   `error` (`mesh - extrapolated`); with `--polars` (T3616) the finer mesh's
   strips take the polars too;
+- `trim_convergence` (T3212), only with `volar trim --trim-convergence`: the
+  case trimmed to the same targets with twice the vortices. `moved` has an
+  object for each variable that a target moves, its `name` (`alpha`, `beta`,
+  `p'b/2V`, `qc/2V`, `r'b/2V` or a control's; degrees) and `mesh`, `twice`,
+  `extrapolated` and `error` as in `convergence`; `CL` and `CDind` have the same
+  four of the two trims;
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999
@@ -683,6 +689,7 @@ those of `--polars FILE` and the object's `swept` (T2672). For `supra.avl` with
 | `apparent_about_cg` | `true` | Only with `--apparent-about-cg` (T2822): the air's apparent inertia is about each case's CG, not the `.avl` file's origin as in AVL |
 | `fresh` | `true` | Only with `--fresh` (T3099): each case is trimmed from a session of its own, so that the bodies' part of its rate derivatives is about its own reference point, not the first case's as in AVL's session |
 | `no_apparent_mass` | `true` | Only when no mass file was read, and not with `--approximate` (T3131): the systems leave out the apparent mass of the air, as AVL's do; `volar modes` says so on stderr too |
+| `moved_by_cores` | object | Only where the vortex cores of a wake reach another surface and move the neutral point by 2 % of `Cref` or more (T3758), which `volar modes` says on stderr too: `case`, the first one with a system, `pairs` (`upstream`, `downstream`), `neutral_point` as listed, `without_cores`, that of the case solved without them (`volar derivs --wake-cores`), and `shift` over `Cref`, negative forward |
 | `lag` | `"along"` or `"pairs"` | Only with `--rate-terms --lag along` (T1316): the rate terms' wake lags are measured along the freestream instead of x; or with `--rate-terms --lag-pairs` (T1332): they come from the named surface pairs |
 | `lag_pairs` | array of `[upstream, downstream]` names | Only with `--rate-terms --lag-pairs` (T1332): the pairs as given |
 | `polars` | string | Only with `--polars FILE` (T1274): the side file's path as given |
@@ -809,7 +816,8 @@ With `--damper` (T3355), `damper` holds its `control`, its `state` (a name of
 its control, in the control's units (T3359).
 `no_apparent_mass` is `true`, and there, only when no mass file was read (not
 with `--approximate`): the system leaves out the air's apparent mass, as
-AVL's does (T3138). `zero` names the run case's `"density"` or `"gravity"`
+AVL's does (T3138). `moved_by_cores` is that of `volar modes --json`, for this case
+(T3759). `zero` names the run case's `"density"` or `"gravity"`
 that is zero, only where one is (T3568).
 With `--polars FILE`,
 `polars` names the side file and `clamped` the strips whose polar lookups
@@ -891,8 +899,8 @@ the swept quantity (`velocity` for `--speed`, also with `--level`, `mass`,
 `X_cg` for `--cg` (T3287), or `gain` for `--loop`, with the damper's `control` and `state`, `q_deg` for `q`
 with `--degrees`, in `loop`, and with `--washout` the filter's time constant `washout` and with `--servo` the servo's, `servo`, in seconds; T3174, T3344, T3362), `columns` the table header's names in order (the parameter, then
 `re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
-mode with no eigenvalue in a row (a complex pair split, or the value was
-dropped) is null there, where the table prints `-` (test.avl's run case
+mode with no eigenvalue in a row (next to zero, where AVL's MODE leaves it
+out) is null there, where the table prints `-` (test.avl's run case
 swept with `--speed 1:200:5` shows some, T1394). `names` has an array per
 mode, the one of `re1` and `im1` first, with the mode's name at each value as
 `volar modes --json` has it (T3289); it is null where the series are, and it can
@@ -906,8 +914,8 @@ root) and what it `turns`. With `--levels` (T3299), `levels` has the `category` 
 MIL-F-8785C level at each value (`one`, `two`, `three` or `worse`, as `volar modes
 --json --levels` has it; null for a filter's own). With both (T3338), `level_changes` has an object per
 place where a mode changes its level: the swept `value`, the mode's `name` and the
-levels it goes `from` and `to`. `designs`, `force_options`
-and `no_apparent_mass` are as for `volar response --json` (T3030, T3177, T3138). With `--polars FILE`, `polars` names the side file, `clamped` the strips
+levels it goes `from` and `to`. `designs`, `force_options`, `moved_by_cores`
+and `no_apparent_mass` are as for `volar response --json` (T3030, T3177, T3759, T3138). With `--polars FILE`, `polars` names the side file, `clamped` the strips
 clamped at the trimmed state, `re_range` their Reynolds number range
 (T1485) and `re_range_at` whose tables its ends read (T2660); `karman_tsien` and `wave_drag` are there
 only with those options; with `--karman-tsien`, `critical_mach_strips` and

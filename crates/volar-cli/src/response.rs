@@ -9,7 +9,9 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
-use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, session_systems_model, times};
+use volar_cli::dynamics::{
+    LagModel, NO_APPARENT_MASS, Outcome, moved_by_cores, session_systems_model, times,
+};
 use volar_cli::locus_rows::GainSweep;
 use volar_cli::names::no_control;
 use volar_dyn::response::{
@@ -196,6 +198,7 @@ pub fn run(
     }
     // T1117: with --polars the case is trimmed with the section polars
     // from a fresh session, as `volar modes --polars` does.
+    let mut used = None;
     let outcomes = match polars {
         Some(side) => match crate::solve::read_polars_kt(side, &loaded.file, path, karman_tsien)
             .and_then(|p| {
@@ -219,6 +222,7 @@ pub fn run(
                 {
                     return fail(msg);
                 }
+                used = Some(p);
                 o
             }
             Err(msg) => return fail(msg),
@@ -229,6 +233,11 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
+    // T3759: how far a wake's vortex cores move the neutral point.
+    let span = used.as_ref().map(|p| (&p.span, p.scales));
+    let told = !quiet || json;
+    let moved = told.then(|| moved_by_cores(&loaded, &outcomes, span));
+    let moved = moved.flatten();
     let zero;
     let (system, vee, (clamped, re_range), (critical, cdw)) = match outcomes.into_iter().next() {
         Some((_, Outcome::System(cs))) => {
@@ -272,6 +281,10 @@ pub fn run(
     let no_apparent_mass = loaded.no_apparent_mass(approximate);
     if no_apparent_mass && !quiet {
         volar_cli::tell_line!("{command}: {name}: {NO_APPARENT_MASS}");
+    }
+    if let (Some(m), false) = (&moved, quiet) {
+        let (run, note) = (&loaded.run_name, m.note());
+        volar_cli::tell_line!("{command}: run case {case} of {run}: {note}");
     }
     // The part of the JSON that is `volar bode --summary`'s or `--loop`'s own.
     let mut summed = None;
@@ -424,6 +437,9 @@ pub fn run(
         volar_cli::modes_json::add_zero_json(&mut v, &zero);
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);
+        }
+        if let Some(m) = &moved {
+            v["moved_by_cores"] = m.json();
         }
         if let Some(p) = polars {
             volar_cli::strip_polars::add_side_json(&mut v, p);

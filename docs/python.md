@@ -205,6 +205,53 @@ With the center of gravity any further aft the airplane is unstable in pitch.
 That is almost the neutral point from before, which belongs to the airplane as
 trimmed with its center of gravity at 0.025.
 
+A root locus shows all of it at once: every motion is a point in the plane of
+its growth rate (across) and its frequency (up), and the points move as the
+center of gravity does. `volar.modes` gives the points at each place, and
+`volar.track_modes` says which point goes on from which, so that each motion
+becomes one line:
+
+```python
+places = np.linspace(0, 0.6, 13)
+answers = [volar.modes("plane.avl", cg=place) for place in places]
+lines = []
+for track in zip(*volar.track_modes(answers)):
+    modes = [answer["modes"][k] for answer, k in zip(answers, track)]
+    lines.append((modes[0]["name"], [complex(m["re"], m["im"]) for m in modes]))
+for name, roots in lines:
+    print(f"{name:12} from {roots[0]:14.2f} to {roots[-1]:14.2f}")
+```
+
+```text
+roll         from   -12.90+0.00j to   -12.92+0.00j
+short_period from    -7.09+6.91j to    -2.36+0.00j
+short_period from    -7.09-6.91j to   -10.58+0.00j
+dutch_roll   from    -0.25+2.01j to    -0.21+1.93j
+dutch_roll   from    -0.25-2.01j to    -0.21-1.93j
+phugoid      from    -0.01+0.53j to     0.43+0.00j
+phugoid      from    -0.01-0.53j to    -0.71+0.00j
+spiral       from     0.02+0.00j to     0.01+0.00j
+```
+
+The two halves of the short period start as a pair, `+6.91j` and `-6.91j`, and
+end as two motions without a frequency: the pair met on the axis and split. So
+did the phugoid's, and the half that went right, to a growth rate of `0.43`,
+is the instability found above. To plot the
+lines, with `pip install matplotlib`:
+
+```py
+import matplotlib.pyplot as plt
+
+for name, roots in lines:
+    plt.plot(np.real(roots), np.imag(roots), ".-", label=name)
+plt.xlabel("growth rate, 1/s")
+plt.ylabel("frequency, rad/s")
+plt.legend(loc="upper left")
+plt.show()
+```
+
+The slanted pieces next to the axis are the step in which a pair split.
+
 To see a motion, move a control: this is the pitch angle, in degrees, after
 the elevator goes up by one degree and stays there.
 

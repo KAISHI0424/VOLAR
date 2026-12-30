@@ -9,8 +9,7 @@ use std::process::ExitCode;
 
 use volar_cli::cli::CaseArg;
 use volar_cli::dynamics::{
-    LagModel, Loaded, NO_APPARENT_MASS, Outcome, X_CG, cores_note, fresh_systems_model,
-    session_systems_model,
+    LagModel, NO_APPARENT_MASS, Outcome, X_CG, moved_by_cores, session_systems_model,
 };
 use volar_cli::locus_rows::{
     GainSweep, Swept, add_levels_json, cg_crossings, cg_level_changes, cg_locus_rows,
@@ -191,11 +190,10 @@ pub fn run(
         Err(msg) => return fail(msg),
     };
     // T3755: how far a wake's vortex cores move the neutral point, said below.
-    let again = |bare: &Loaded, k: usize| match &used {
-        Some(p) => volar_cli::dynamics::polar_systems(bare, &[k], (&p.span, p.scales)),
-        None => fresh_systems_model(bare, &[k], false, false, &LagModel::X),
-    };
-    let cores = (!quiet).then(|| cores_note(&loaded, &outcomes, again));
+    let span = used.as_ref().map(|p| (&p.span, p.scales));
+    let told = !quiet || json;
+    let moved = told.then(|| moved_by_cores(&loaded, &outcomes, span));
+    let moved = moved.flatten();
     let (cs, critical) = match outcomes.into_iter().next() {
         Some((_, Outcome::System(cs))) => {
             // T1393: with --karman-tsien, the strips past Korn's critical
@@ -235,8 +233,12 @@ pub fn run(
             loaded.run_name
         );
     }
-    if let Some(note) = cores.flatten() {
-        volar_cli::tell_line!("volar locus: {note}");
+    if let (Some(m), false) = (&moved, quiet) {
+        volar_cli::tell_line!(
+            "volar locus: run case {case} of {}: {}",
+            loaded.run_name,
+            m.note()
+        );
     }
     if let Some(Swept::Gain(s)) = swept
         && !s.is_loop(&cs.system)
@@ -328,6 +330,9 @@ pub fn run(
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }
+        if let Some(m) = &moved {
+            v["moved_by_cores"] = m.json();
+        }
         if let Some(p) = polars {
             volar_cli::strip_polars::add_side_json(&mut v, p);
             if let Some(c) = &cs.clamped {
@@ -393,8 +398,8 @@ pub fn run(
 /// precision: `parameter` (velocity, mass, gain or X_cg), `columns` (the parameter,
 /// then `re1`, `im1`, ... as the table's header names them) and
 /// `series`, each column's values by name (null where the table prints
-/// `-`, a mode with no eigenvalue in that row: a complex pair split or
-/// the value was dropped), and `names`, for each column pair the mode's name
+/// `-`, a mode with no eigenvalue in that row: one next to zero, which
+/// AVL's MODE leaves out), and `names`, for each column pair the mode's name
 /// at each value as `volar modes` has it (T3289; null with no eigenvalue).
 #[must_use]
 pub fn locus_json(parameter: &str, rows: &[volar_dyn::locus::LocusRow]) -> serde_json::Value {

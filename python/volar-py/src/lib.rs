@@ -2411,6 +2411,10 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// polars' drag, and let the bound legs see the bodies' velocity.
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
+/// Where the vortex cores of a wing's wake reach the tail they can move the
+/// neutral point, and the short period with it. `volar modes` says so on
+/// stderr; this function doesn't, because it would have to solve the case
+/// twice: `volar.derivatives(path, case, wake_cores=True)` has the numbers.
 #[pyfunction]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 #[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, margins = None, apparent_about_cg = false, fresh = false, shapes = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
@@ -2708,8 +2712,8 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// mass, the center of gravity or a damper's gain, as `volar locus` follows them: a dict with
 /// `velocity`, `mass`, `X_cg` or `gain`, the values given, and `eigenvalues`, a complex128 array of a row per value
 /// and a column per mode, each mode followed from row to row; NaN where a
-/// mode has no eigenvalue in a row (a complex pair that split, or a value
-/// dropped); `names` has a list per row with each column's mode as
+/// mode has no eigenvalue in a row (one next to zero, which AVL's MODE leaves
+/// out), and a complex pair that splits goes on as two real modes in its two columns; `names` has a list per row with each column's mode as
 /// `volar.modes` names it, None where there is none. Give one of `speed`, the speeds at the case's density (with
 /// `level=True` in level flight: each row's density makes the lift equal the
 /// weight at the case's trimmed CL), `mass`, the masses, the inertias
@@ -2740,6 +2744,8 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// already is kept (FileExistsError) unless `force=True`. Raises ValueError with
 /// the program's message when the file or the case is refused, or a row gets no
 /// eigenvalues.
+/// Where the vortex cores of a wake reach the tail, they move its short period:
+/// `volar.derivatives(path, case, wake_cores=True)` says how far (see `volar.modes`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (path, case = 1, *, speed = None, mass = None, cg = None, gain = None, control = None, state = None, degrees = false, washout = None, servo = None, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false, crossings = false, levels = None, eig = None, force = false))]
@@ -3019,6 +3025,8 @@ fn sine_inputs(
 /// axis `gust` ("u", "v" or "w"). The other keywords are those of
 /// `volar.response`. Raises ValueError with the program's message when the
 /// file, the case or the control is refused.
+/// Where the vortex cores of a wake reach the tail, they move its short period:
+/// `volar.derivatives(path, case, wake_cores=True)` says how far (see `volar.modes`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (path, frequencies = None, case = 1, *, control = None, gust = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
@@ -3091,6 +3099,8 @@ fn frequency_summary<'py>(
 /// `servo=S` does the same with the lag of the control, `1 / (S s + 1)`. The other keywords are those of `volar.response`.
 /// Raises ValueError with the program's message when the file, the case or
 /// the control is refused, or the control does not move the state.
+/// Where the vortex cores of a wake reach the tail, they move its short period:
+/// `volar.derivatives(path, case, wake_cores=True)` says how far (see `volar.modes`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (path, control, state, gain, case = 1, *, frequencies = None, degrees = false, washout = None, servo = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
@@ -3227,6 +3237,8 @@ fn loop_margins<'py>(
 /// answer `(i w I - A)^-1 B`. The other keywords are those of
 /// `volar.response`. Raises ValueError with the program's message when the
 /// file, the case or the control is refused.
+/// Where the vortex cores of a wake reach the tail, they move its short period:
+/// `volar.derivatives(path, case, wake_cores=True)` says how far (see `volar.modes`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (path, frequencies, case = 1, *, control = None, gust = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
@@ -3302,6 +3314,8 @@ fn frequency_response<'py>(
 /// `trailing_legs`, `profile_drag` and `body_velocity` are those of
 /// `volar.modes`. Raises ValueError with the program's message when the file,
 /// the case or the control is refused.
+/// Where the vortex cores of a wake reach the tail, they move its short period:
+/// `volar.derivatives(path, case, wake_cores=True)` says how far (see `volar.modes`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (path, case = 1, *, step, control = None, gust = None, doublet = None, time = 10.0, dt = 0.1, degrees = false, damper = None, washout = None, servo = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]

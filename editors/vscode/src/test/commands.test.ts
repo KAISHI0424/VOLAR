@@ -56,7 +56,9 @@ suite("commands", () => {
       assert.ok(modes.modes !== null && modes.modes !== undefined, "the modes JSON");
       // T2821: the line of the CG margin under the modes table.
       const table = resultTables(modes, 1).tables.find((t) => t.title === MODES_TABLE);
-      assert.match(table?.caption ?? "", /^(.*\n)?CG margin: /);
+      assert.match(table?.caption ?? "", /^(.*\n)*CG margin: /);
+      // T3758: and that of the wing's wake cores at the tail.
+      assert.match(table?.caption ?? "", /^H-stab inside the vortex cores of Wing's wake: .* 8\.5 % of Cref forward /m);
     }
     // T3271: the modes as AVL's eigenvalue file, over one that is there: the program's own, of a trim too.
     const dirEig = fs.mkdtempSync(path.join(os.tmpdir(), "volar-eig-"));

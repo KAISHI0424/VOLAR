@@ -1071,6 +1071,14 @@ pub enum Command {
         /// `convergence`; with --polars, that mesh's strips take the polars too
         #[arg(long, conflicts_with_all = ["trailing_legs", "no_profile_drag", "body_velocity"])]
         convergence: bool,
+        /// Also print how far each case's trimmed alpha, beta, rates and
+        /// deflections are from those on an endlessly fine mesh, estimated
+        /// (Richardson) by trimming the case to the same targets on the mesh
+        /// with twice the vortices along the chord and the span (VOLAR's own);
+        /// with --json, each case's `trim_convergence`; with --polars, that
+        /// mesh is trimmed with the polars too
+        #[arg(long)]
+        trim_convergence: bool,
         /// Also trim each case again with its controls (and design
         /// variables) turned by their whole angles, where AVL takes each
         /// deflection as a straight-line change (VOLAR's own; see
@@ -1943,8 +1951,9 @@ pub enum Command {
     /// gain, each mode followed from row to row, one column pair (real,
     /// imaginary) per mode
     ///
-    /// A row prints - for a mode with no eigenvalue in it (a complex pair
-    /// split, or the value was dropped); --json writes null there
+    /// A row prints - for a mode with no eigenvalue in it (next to zero, where
+    /// AVL's MODE leaves it out); --json writes null there. Where a complex
+    /// pair splits, its two columns go on with the two real modes
     #[command(group(clap::ArgGroup::new("locus_files").args(["output", "eig"]).multiple(true)))]
     #[command(group(clap::ArgGroup::new("swept").args(["speed", "mass", "cg", "feedback"]).required(true)))]
     Locus {

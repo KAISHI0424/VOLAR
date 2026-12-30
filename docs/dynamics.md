@@ -53,7 +53,7 @@ The wake lag is measured in x by default, as in Etkin's tail-lag model. `volar_a
 
 The lag pairs come from `COMPONENT`: a surface lags behind every surface of another component ahead of it. A model that puts every surface in one component, like b737, gets no pair and no alpha-dot terms. `volar check b737.avl` says so and gives the pairs to name (`volar_geom::mesh::Mesh::unlagged_pairs`: each surface that starts behind another, with the widest one ahead of it; T2761). `volar_aero::lag::lag_distances_named` (VOLAR's own option) pairs surfaces by name instead, a surface's `YDUPLICATE` image included, and `volar_aero::lag::lag_distances_between` by index; pass the pairs to `alpha_dot_derivatives_with`. On the command line, `volar derivs --alpha-dot --lag-pairs Wing:Stab,Wing:Fin` does the same, and `volar modes --rate-terms --lag-pairs Wing:Stab,Wing:Fin` builds the modes from those pairs' rate terms (`volar response` and `volar locus` take the same option) (b737's short-period damping ratio goes from 0.384 to 0.430; `crates/volar-cli/tests/modes_lag_pairs.rs`). With Wing -> Stab and Wing -> Fin, b737's Cm per alpha-hat is -20.09. Etkin's tail-lag estimate from b737's own lattice is -12.81: the in-situ stabilizer slope, the downwash gradient 0.153, and the 53.2 ft lag from the wing's quarter chord to the stabilizer's. VOLAR gives that same value when every lag is set to 53.2 ft. With each vortex's own lag the weighted lag of the stabilizer's wash is 89.1 ft, because the swept wing's inboard vortices sit far ahead (`crates/volar-aero/tests/lag_named_pairs.rs`).
 
-The terms need a fine mesh when the tail lies near the wing's wake, because of the vortex cores (`CORE`, by default twice the strip width). With the tail 0.3 chords above the wake, Cm per alpha-hat is 21 %, 17 % and 5 % too large on three meshes, each twice as fine as the one before; with `CORE 0 0` (line vortices) the coarsest mesh is within 0.3 % (`crates/volar-aero/tests/alpha_dot_near_wake.rs`). `volar check` names a surface that another's wake passes inside its cores, how near, and the strip width or `CORE` line that keeps them apart (`volar_geom::mesh::Mesh::wake_cores`; T2675). It matters without the rate terms too: AVL's `vanilla.avl` has its tail 0.09 from the wing's wake, whose cores there have a radius of up to 1.06, and without cores (`CORE` 0 0 1) the neutral point of its first run case moves aft by 8.5 % of `Cref`. Of AVL's samples with the note, `supergee.avl` and vanilla's variants move by 5 to 8 % too, and the others by 0.4 to 1.5 %. One chord above the wake the default cores do no harm (`crates/volar-aero/tests/alpha_dot_convergence.rs`). `volar modes` and `volar locus` say on stderr when the cores move the neutral point by 2 % of `Cref` or more (T3755): the short period stands on the same slope.
+The terms need a fine mesh when the tail lies near the wing's wake, because of the vortex cores (`CORE`, by default twice the strip width). With the tail 0.3 chords above the wake, Cm per alpha-hat is 21 %, 17 % and 5 % too large on three meshes, each twice as fine as the one before; with `CORE 0 0` (line vortices) the coarsest mesh is within 0.3 % (`crates/volar-aero/tests/alpha_dot_near_wake.rs`). `volar check` names a surface that another's wake passes inside its cores, how near, and the strip width or `CORE` line that keeps them apart (`volar_geom::mesh::Mesh::wake_cores`; T2675). It matters without the rate terms too: AVL's `vanilla.avl` has its tail 0.09 from the wing's wake, whose cores there have a radius of up to 1.06, and without cores (`CORE` 0 0 1) the neutral point of its first run case moves aft by 8.5 % of `Cref`. Of AVL's samples with the note, `supergee.avl` and vanilla's variants move by 5 to 8 % too, and the others by 0.4 to 1.5 %. One chord above the wake the default cores do no harm (`crates/volar-aero/tests/alpha_dot_convergence.rs`). `volar modes`, `response`, `bode` and `locus` say on stderr when the cores move the neutral point by 2 % of `Cref` or more (T3755): the short period stands on the same slope.
 
 Beta-dot on the samples with a fin, the wing's surfaces paired with the fin by name: Cn per beta-hat is 3 % (plane), 11 % (b737) and 8 % (supra) above the fin-lag estimate from the same lattice, the fin's yawing moment times the wing's sidewash per unit sideslip (1.7 %, 1.9 % and 2.1 %) times one lag between the mean quarter chords. It adds 1.3 % to 2.2 % to the airplane's yaw damping (`crates/volar-aero/tests/beta_dot_samples.rs`).
 
@@ -230,6 +230,35 @@ modes too, so that a level left and taken again between two rows is found as wel
 (T3393): `volar locus b737.avl --loop p=0:1:2 --control aileron --degrees
 --levels C,III --crossings` names the same ten changes from its two rows as from 2001,
 in 148 systems. What none of them falls on needs more rows.
+
+### What AVL's force options do to a damper
+
+AVL leaves two parts of the forces out unless they are asked for: those on the
+trailing legs over the chord (`--trailing-legs`, OPER's option `T`) and those of the
+bodies' velocity on the bound legs (`--body-velocity`, option `N`). A yaw damper of
+half a degree of rudder per degree per second (`volar bode FILE --control rudder
+--loop r=-0.5 --degrees`) has these phase margins in degrees at its slowest and its
+fastest crossing, for each sample's first run case (T3186):
+
+| sample | slowest | `--trailing-legs` | `--body-velocity` | fastest | `--trailing-legs` | `--body-velocity` |
+|---|---|---|---|---|---|---|
+| plane | 83.01 | 85.34 | 83.01 | 106.47 | 106.30 | 106.47 |
+| b737 | 104.86 | 105.46 | 104.86 | 108.86 | 108.53 | 108.86 |
+| supra | 82.96 | 85.75 | 83.07 | 143.37 | 143.06 | 143.36 |
+| bd | 98.72 | 99.57 | 98.78 | 134.12 | 134.28 | 134.09 |
+
+- The margins move by 3 degrees at most, so a damper found with AVL's defaults
+  keeps them.
+- A limit of the gain moves more: plane's loop may take 94.2 times this gain, and
+  68.2 times with the trailing legs. vanilla's Dutch roll is unstable without a
+  damper, and turns stable at 0.497 degrees per degree per second by the defaults,
+  at 0.690 with the trailing legs (`volar locus vanilla.avl --control rudder
+  --loop r=0:-1:5 --degrees --crossings`), 39 % more.
+- The legs trail along x, so in a sideslip the air crosses them and their forces roll
+  the airplane: `Clb` goes from -0.081 to -0.095 on plane and from -0.182 to -0.230 on
+  vanilla. A pitch damper (`--control elevator --loop q=-0.5`) has the same margins with
+  and without them, to a thousandth of a degree, and the bodies' velocity moves its
+  margins by 0.3 degrees at most.
 
 ### Flying-qualities levels
 

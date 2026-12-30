@@ -638,6 +638,29 @@ export const NO_APPARENT_MASS =
   "no .mass file was read, so the air's apparent mass is left out, as in AVL (any mass file adds it: see docs/dynamics.md)";
 
 /**
+ * T3758: the note `volar modes` prints where the vortex cores of a wake move the
+ * neutral point (`moved_by_cores` in its JSON), or null. The case is named where
+ * it is not `run`, the table's own.
+ */
+export function coresNote(run: unknown, moved: unknown): string | null {
+  const m = obj(moved);
+  const { neutral_point: withCores, without_cores: without, shift } = m;
+  if (typeof withCores !== "number" || typeof without !== "number" || typeof shift !== "number") {
+    return null;
+  }
+  const pairs = (Array.isArray(m.pairs) ? (m.pairs as Json[]) : []).map(
+    (p) => `${String(p.downstream)} inside the vortex cores of ${String(p.upstream)}'s wake`,
+  );
+  const of = m.case === run ? "" : `run case ${String(m.case)}: `;
+  const way = shift < 0 ? "forward" : "aft";
+  return (
+    `${of}${pairs.join(", ")}: they move the neutral point ${(100 * Math.abs(shift)).toFixed(1)} % of Cref ${way} ` +
+    `(Xnp ${withCores.toFixed(6)}, without them ${without.toFixed(6)}), and the short period with it; ` +
+    "see volar derivs --wake-cores"
+  );
+}
+
+/**
  * T3568: the note `volar modes` prints for a run case whose density or gravity
  * is zero (`zero` in its JSON), or null.
  */
@@ -1541,6 +1564,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       missingModesNote(m.modes as Json[]),
       obj((a as unknown as Json).modes).no_apparent_mass === true ? NO_APPARENT_MASS : null,
       zeroNote(m.case, m.zero),
+      coresNote(m.case, obj((a as unknown as Json).modes).moved_by_cores),
       cgMarginNote(m.cg_margin, (x) => said(x, 4)),
       typeof lv.category === "string" && typeof lv.class === "string"
         ? `MIL-F-8785C levels, category ${lv.category}, class ${named(lv.class)}`
