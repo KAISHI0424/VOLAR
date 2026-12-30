@@ -170,6 +170,7 @@ function runAndTell(term: vscode.Terminal, command: string, done: (code: number)
   };
   const enabled = vscode.workspace.getConfiguration("terminal.integrated.shellIntegration").get("enabled") !== false;
   const waits = enabled && shellTells(vscode.env.shell, process.platform === "win32");
+  // T3687, a second late: only a terminal without shell integration waits for it; the others start when that does.
   const timer = setTimeout(() => send(term.shellIntegration), waits ? SHELL_WAIT : 0);
   const stop = () => {
     clearTimeout(timer);

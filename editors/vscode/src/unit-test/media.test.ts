@@ -64,6 +64,44 @@ test("T3686: each timer of a page says what a second late does, which Chromium m
   );
 });
 
+/** The waits, in ms, of `text`'s loops that ask again and again: `await new Promise((r) => setTimeout(r, MS))`. */
+function polls(text: string): number[] {
+  return [...text.matchAll(/new Promise(?:<\w+>)?\(\((\w+)\) => setTimeout\(\1, ([\w.]+)\)\)/g)].map((m) =>
+    Number(m[2]),
+  );
+}
+
+test("T3687: each timer of the extension itself says what a second late does, and its polls are short", () => {
+  const src = path.join(ROOT, "src");
+  const files = (fs.readdirSync(src, { recursive: true }) as string[])
+    .map((f) => f.replace(/\\/g, "/"))
+    .filter((f) => f.endsWith(".ts") && !/^[^/]*\btest\b/.test(f))
+    .sort();
+  const texts = files.map((f) => fs.readFileSync(path.join(src, f), "utf8"));
+  assert.deepStrictEqual(
+    files.map((f, k) => [f, bareTimers(texts[k])]).filter(([, lines]) => lines.length > 0),
+    [],
+  );
+  assert.deepStrictEqual(
+    files.filter((_, k) => /\bset(Timeout|Interval)\(/.test(texts[k])),
+    [
+      "commands/autorun.ts",
+      "commands/palette.ts",
+      "commands/run.ts",
+      "panels/kept-tab.ts",
+      "panels/page-load.ts",
+      "tree/provider.ts",
+    ],
+  );
+  // What a user waits for is asked at least ten times a second (a named wait reads as NaN: refused).
+  assert.deepStrictEqual(texts.flatMap(polls), [25]);
+  assert.ok(texts.flatMap(polls).every((ms) => ms <= 100));
+  assert.deepStrictEqual(
+    polls("new Promise((r) => setTimeout(r, 500)); new Promise<void>((ok) => setTimeout(ok, LONG))"),
+    [500, NaN],
+  );
+});
+
 test("the page scripts pass ESLint, which finds a name nobody has", async () => {
   const eslint = new ESLint({ cwd: ROOT });
   const found = (await eslint.lintFiles(["media"])).flatMap((r) =>
