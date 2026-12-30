@@ -1369,7 +1369,7 @@ it meets the value, for a coarse sweep:
 | Key of `between` | Type | Meaning |
 |-----|------|---------|
 | `parameter` | string | The one parameter that varies (with `--per`, besides that one); with two the command is refused |
-| `at` | number or null | Its value there; null when the output is infinite in one of the two rows |
+| `at` | number or null | Its value there; null when the output is infinite in one of the two rows. The least stall margin (`stall_margin`) drops at the stall, so there it is where the line through the last two rows before the stall gets to the value, held between the two rows (T3676) |
 | `before` | integer or null | The row the line starts from, the last solved one before the row found; null when that row has the value itself |
 
 Without `--json`, `--between` prints these as a CSV of their own (the `--per`

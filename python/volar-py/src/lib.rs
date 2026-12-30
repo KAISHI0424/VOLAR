@@ -4662,7 +4662,8 @@ fn sweep_best<'py>(
 /// `least` and `greatest` there (None without a solved row). Failed rows
 /// and NaN take no part. With `between=True` (`--between`) each row also
 /// has `between`: a dict with `parameter`, the one that varies, `at`, its
-/// value where a straight line from the row before meets `value` (None when
+/// value where a straight line from the row before meets `value` (for
+/// `stall_margin` through the last two rows before the stall; None when
 /// the output is infinite in one of the two), and `before`, that row (None
 /// when the row found has the value itself). `text=` reads the CSV text itself instead of a
 /// file, and in place of the path it takes the columns `volar.sweep` or

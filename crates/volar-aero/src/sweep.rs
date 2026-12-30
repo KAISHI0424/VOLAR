@@ -4158,6 +4158,12 @@ fn varying_parameter(table: &SweepFileTable, per: Option<usize>) -> Result<usize
 /// gives a finer answer. The row before is the last solved one of the same
 /// `per` value whose output is not NaN.
 ///
+/// The least stall margin (`stall_margin`) drops where the first strip stalls,
+/// so a line across that place meets a `value` of 0 or more too early (T3676).
+/// There the line through the last two rows before the stall is carried on to
+/// the value, held between the two rows; without a second such row, the line
+/// across.
+///
 /// # Errors
 /// The message when `column` is no output, or not exactly one parameter
 /// column besides `per` varies between rows with the same `per` value.
@@ -4187,9 +4193,27 @@ pub fn between_rows(
             .rev()
             .find(|&b| same(&table.rows[b], row) && !output(&table.rows[b]).is_nan())
             .expect("a row on the value's other side before the one found");
-        let (x0, v0) = (table.rows[before].values[x], output(&table.rows[before]));
-        let t = (value - v0) / (v1 - v0);
-        let line = x0 + t * (x1 - x0);
+        let place = |b: usize| (table.rows[b].values[x], output(&table.rows[b]));
+        let (x0, v0) = place(before);
+        // The two rows the line goes through: across, or on the stall's near side.
+        let (mut from, mut to) = ((x0, v0), (x1, v1));
+        if column == "stall_margin" && value >= 0.0 && v0.min(v1) < 0.0 {
+            let usable = |&b: &usize| same(&table.rows[b], row) && !output(&table.rows[b]).is_nan();
+            let beyond = if v0 > v1 {
+                (0..before).rev().find(usable)
+            } else {
+                (at + 1..table.rows.len()).find(usable)
+            };
+            let near = if v0 > v1 { from } else { to };
+            if let Some(far) = beyond.map(place)
+                && far.1 > near.1
+                && far.1.is_finite()
+            {
+                (from, to) = (far, near);
+            }
+        }
+        let t = (value - from.1) / (to.1 - from.1);
+        let line = from.0 + t * (to.0 - from.0);
         Between {
             // Rounding must not leave the two rows; an infinite output is no line.
             at: if v0.is_finite() && v1.is_finite() {

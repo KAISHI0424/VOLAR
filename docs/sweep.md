@@ -85,7 +85,8 @@ steps of 0.1, so halve the step until the answer stays.
 `--summary CSV --first past_mcr=0` (T2689) prints the header and the first
 row where the output reaches the value or crosses it, with `--per` too;
 `--between` (T2692) prints instead the parameter's value where a straight
-line from the row before meets the value. `volar sweep FILE --rerun-failed CSV` (T1787) solves only
+line from the row before meets the value (for `stall_margin`, the line through
+the last two rows before the stall, T3676). `volar sweep FILE --rerun-failed CSV` (T1787) solves only
 the failed rows of a CSV that FILE wrote (its parameter columns and points
 must be FILE's) and writes the whole table with those lines replaced, the
 others as in the file, where a sweep writes its CSV (`--output`, the csv
@@ -544,8 +545,8 @@ and its strips are then put on their section polars by decambering, as `volar
 solve --polars FILE --decamber` does for one state (docs/polars-method.md),
 so the angle or the flap setting where the stall starts is where the margin
 passes zero. Up to there the margin falls evenly with the angle and then it drops, so
-between two rows take the line through the last two before the stall, not the
-one across it that `--between` draws (T3675, [an
+between two rows `--summary CSV --first stall_margin=0 --between` carries on the
+line through the last two before the stall, not one across the drop (T3676, [an
 example](cli-recipes.md#how-much-stall-margin-do-the-flaps-leave)):
 
 ```toml

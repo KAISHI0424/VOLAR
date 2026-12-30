@@ -151,6 +151,49 @@ fn the_parameter_between_two_rows() {
     }
 }
 
+/// T3676: the least stall margin drops at the stall, so the line through the
+/// two rows before it is carried on, in either direction of the parameter;
+/// other columns, values past the stall and a lone row before it keep the
+/// line across, and the answer stays between the two rows.
+#[test]
+fn the_stall_between_two_rows() {
+    let at = |at: f64, before: usize| Between {
+        at,
+        before: Some(before),
+    };
+    let up = "0,4,\n1,3,\n2,2,\n3,1,\n4,-7,\n5,-8,\n";
+    let down = "5,-8,\n4,-7,\n3,1,\n2,3,\n1,5,\n";
+    // A failed row and a NaN beside the pair are passed over.
+    let gaps = "0,4,\n1,3,\n2,,no\n3,1,\n4,NaN,\n5,-7,\n";
+    let flat = "0,1,\n1,2,\n2,1.5,\n3,-3,\n";
+    for (rows, column, value, want) in [
+        (up, "stall_margin", 0.0, at(4.0, 3)),
+        (up, "stall_margin", 0.25, at(3.75, 3)),
+        (up, "stall_margin", -3.0, at(3.5, 3)),
+        (up, "stall_margin", 2.5, at(1.5, 1)),
+        (up, "CL", 0.0, at(3.125, 3)),
+        (&up[5..], "stall_margin", 0.0, at(4.0, 2)),
+        // One row before the stall: the line across.
+        (&up[15..], "stall_margin", 0.0, at(3.125, 0)),
+        (down, "stall_margin", 0.0, at(3.5, 1)),
+        (gaps, "stall_margin", 0.0, at(4.0, 3)),
+        // 1.5 falling by 0.5 a row reaches 0 past the row that is stalled.
+        (flat, "stall_margin", 0.0, at(3.0, 2)),
+        // It rose before the stall: no line to carry on.
+        ("0,1,\n1,2,\n2,-2,\n", "stall_margin", 0.0, at(1.5, 1)),
+    ] {
+        let t = read_sweep_file_csv(&format!("alpha,{column},error\n{rows}")).unwrap();
+        let got = line(&t, column, value, None).unwrap();
+        assert_eq!(got.points, [want], "{column} {value}\n{rows}");
+    }
+    // Each value of the other parameter has its own rows.
+    let two =
+        "flap,alpha,stall_margin,error\n0,0,2,\n10,0,1.5,\n0,1,1,\n10,1,0.5,\n0,2,-5,\n10,2,-6,\n";
+    let t = read_sweep_file_csv(two).unwrap();
+    let got = line(&t, "stall_margin", 0.0, Some("flap")).unwrap();
+    assert_eq!(got.points, [at(2.0, 2), at(1.5, 3)]);
+}
+
 #[test]
 fn not_one_varying_parameter() {
     let two = "target(CL), xle vary together: a value between two rows needs one varying parameter";
@@ -182,6 +225,41 @@ fn not_one_varying_parameter() {
 }
 
 proptest! {
+    /// T3676: a margin that falls evenly to the stall and then drops gives
+    /// the stall itself, however far the drop, both ways through the table.
+    #[test]
+    fn a_margin_gives_the_stall_itself(
+        steps in prop::collection::vec(1i32..40, 3..12),
+        slope in 1i32..40,
+        within in 0.01f64..0.99,
+        at in 0usize..20,
+        drop in 0.01f64..50.0,
+        back in any::<bool>(),
+    ) {
+        let mut xs = vec![0.0];
+        for s in &steps {
+            xs.push(xs[xs.len() - 1] + f64::from(*s) / 8.0);
+        }
+        // The stall lies between two rows with two or more before it.
+        let k = 1 + at % (xs.len() - 2);
+        let stall = xs[k] + within * (xs[k + 1] - xs[k]);
+        let m = f64::from(slope) / 16.0;
+        let margin = |x: f64| m * (stall - x) - if x > stall { drop } else { 0.0 };
+        if back {
+            xs.reverse();
+        }
+        let t = SweepFileTable {
+            parameters: vec!["alpha".to_string()],
+            outputs: vec!["stall_margin".to_string()],
+            rows: xs
+                .iter()
+                .map(|&x| SweepFileRow { values: vec![x], result: Ok(vec![margin(x)]) })
+                .collect(),
+        };
+        let got = line(&t, "stall_margin", 0.0, None).unwrap();
+        prop_assert!((got.points[0].at - stall).abs() < 1e-12 * xs.iter().fold(1.0, |a, b| b.max(a)) * 40.0);
+    }
+
     /// T2692: on a linear column the answer is the line's own parameter,
     /// whatever the grid; on any column it lies between the two rows and
     /// the straight line has the value there.
