@@ -5062,6 +5062,25 @@ fn locus_outputs() {
                     *bad["level_changes"][0].pointer_mut(at).unwrap() = wrong;
                     assert!(check_against(&bad, &s).is_some(), "{at}");
                 }
+                // T3164: and where an oscillation parts or two modes join.
+                assert!(v["meetings"].is_array());
+                for (at, wrong) in [
+                    ("/value", json!("1")),
+                    ("/re", Value::Null),
+                    ("/oscillation", json!("wave")),
+                    ("/reals", json!(["roll"])),
+                    ("/reals/1", json!(2)),
+                    ("/does", json!("part")),
+                ] {
+                    let mut bad = v.clone();
+                    bad["meetings"] = json!([
+                        {"value": 1.0, "re": -2.0, "oscillation": "roll_spiral",
+                         "reals": ["roll", null], "does": "joins"}
+                    ]);
+                    assert_eq!(check_against(&bad, &s), None);
+                    *bad["meetings"][0].pointer_mut(at).unwrap() = wrong;
+                    assert!(check_against(&bad, &s).is_some(), "{at}");
+                }
                 assert!(v.get("polars").is_none() && v.get("clamped").is_none());
             } else {
                 assert_eq!(v["polars"], json!("test.polars"));

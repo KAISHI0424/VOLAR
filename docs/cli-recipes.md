@@ -1428,6 +1428,9 @@ and the second, under its table of the modes at 64, 66, 68, 70 and 72 feet,
 # the phugoid turns unstable at X_cg 6.809370e1, omega 0.000000e0
 ```
 
+with a line for each place where an oscillation parts into two motions without a
+swing, or two such motions join into one ([dynamics.md](dynamics.md)).
+
 An `omega` of zero is a motion without a swing: the nose leaves its place, and
 nothing brings it back. The center of gravity of the .run file is at 65.27
 feet, so it can go aft by 2.83 feet, a quarter of the 11 feet of `Cref`.

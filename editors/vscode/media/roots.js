@@ -164,6 +164,20 @@ export function sweepCurves(result) {
   }
   const [lines, dots] = [[], []];
   const above = (p) => p.im >= -1e-4;
+  // T3164: the point on the sigma axis at which the root `last` of the row before and `p` of
+  // `row` are one with another root, when one of the two is an oscillation's and the other real.
+  const meeting = (last, p, row) => {
+    const parts = p.im === 0;
+    if (parts === (last.im === 0)) {
+      return [];
+    }
+    const [from, to, real] = [values[row - 1], values[row], parts ? p : last];
+    const far = (m) => Math.abs(m.re - real.re);
+    const [at] = (result.meetings ?? [])
+      .filter((m) => m.does === (parts ? "parts" : "joins") && (m.value - from) * (m.value - to) <= 0)
+      .sort((a, b) => far(a) - far(b));
+    return at === undefined ? [] : [{ re: at.re, im: 0 }];
+  };
   const said = (k, row) => {
     // T3335: its place in LEVELS, null without the levels.
     const at = LEVELS.findIndex(([key]) => key === result.mode_levels?.[k - 1]?.[row]);
@@ -186,11 +200,12 @@ export function sweepCurves(result) {
         end();
       } else if (above(p)) {
         // From the lower root of a pair: the one above it.
-        line.push(...(last !== null && !above(last) ? [{ re: last.re, im: -last.im }] : []), p);
+        line.push(...(last !== null && !above(last) ? [{ re: last.re, im: -last.im }] : []));
+        line.push(...(last === null ? [] : meeting(last, p, row)), p);
         dots.push({ ...p, value, ...said(k, row), mode: k, row, last: row === values.length - 1 });
       } else {
         if (line.length > 0) {
-          line.push({ re, im: -im });
+          line.push(...meeting(last, p, row), { re, im: -im });
           end();
         }
         // T3365: the lower half of an oscillation of a filter or a servo with a mode of

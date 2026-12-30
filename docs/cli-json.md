@@ -909,7 +909,11 @@ named `filter`, that of a `--servo` `servo`; where one of them is
 one oscillation with the other or with a mode of the airplane, each has a half of it. With `--crossings` (T3292),
 `crossings` has an object per place where a mode turns unstable or stable: the
 swept `value`, the mode's `name` and `frequency` there (rad/s, 0 for a real
-root) and what it `turns`. With `--levels` (T3299), `levels` has the `category` and
+root) and what it `turns`; and `meetings` (T3164) an object per place where an
+oscillation parts into two real modes or two real modes join into one: the swept
+`value`, the double root `re` there (1/s), the names next to it of the
+`oscillation` and of the two `reals` (the one of the lesser root first), and what
+it `does` along the sweep, `parts` or `joins`. With `--levels` (T3299), `levels` has the `category` and
 `class` and `mode_levels` an array per mode, as `names` does, with the mode's
 MIL-F-8785C level at each value (`one`, `two`, `three` or `worse`, as `volar modes
 --json --levels` has it; null for a filter's own). With both (T3338), `level_changes` has an object per

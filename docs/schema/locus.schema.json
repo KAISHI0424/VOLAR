@@ -248,6 +248,71 @@
         "additionalProperties": false
       }
     },
+    "meetings": {
+      "description": "Only with --crossings (T3164): where along the sweep an oscillation parts into two real modes, or two real modes join into one oscillation, in the sweep's order",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "description": "The swept value there",
+            "type": "number"
+          },
+          "re": {
+            "description": "The double root there, 1/s: the oscillation at frequency 0 and both real modes",
+            "type": "number"
+          },
+          "oscillation": {
+            "description": "The oscillation's name next to that value; null when its eigenvector is missing",
+            "enum": [
+              "short_period",
+              "phugoid",
+              "dutch_roll",
+              "roll",
+              "spiral",
+              "roll_spiral",
+              "filter",
+              "servo",
+              null
+            ]
+          },
+          "reals": {
+            "description": "The two real modes' names next to that value, the one of the lesser root first; null when an eigenvector is missing",
+            "type": "array",
+            "items": {
+              "enum": [
+                "short_period",
+                "phugoid",
+                "dutch_roll",
+                "roll",
+                "spiral",
+                "roll_spiral",
+                "filter",
+                "servo",
+                null
+              ]
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "does": {
+            "description": "What happens there, from the first swept value on to the last: the oscillation parts, or the two real modes join",
+            "enum": [
+              "parts",
+              "joins"
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "re",
+          "oscillation",
+          "reals",
+          "does"
+        ],
+        "additionalProperties": false
+      }
+    },
     "levels": {
       "type": "object",
       "description": "Only with --levels (T3299): the MIL-F-8785C category and class of mode_levels, as volar modes --json has them",

@@ -1025,6 +1025,27 @@ fn aft_center_of_gravity(page: &str, dir: &Path, ran: &Ran) {
     let rows = (locus.lines().filter(|l| !l.starts_with('#')))
         .map(|l| l.split_whitespace().next().unwrap().parse::<f64>().unwrap());
     assert_eq!(rows.collect::<Vec<_>>(), [64., 66., 68., 70., 72.]);
+    // T3164: and docs/dynamics.md's words on where its modes part and join.
+    let met: Vec<(&str, String)> = (locus.lines())
+        .filter_map(|l| l.strip_prefix("# ")?.split_once(" at X_cg "))
+        .filter(|(what, _)| what.contains("two real modes"))
+        .map(|(what, l)| (what, l.split(',').next().unwrap().parse::<f64>().unwrap()))
+        .map(|(what, x)| (what, format!("{x:.2}")))
+        .collect();
+    let [(short, a), (phugoid, b), (joined, c)] = &met[..] else {
+        panic!("{met:?}")
+    };
+    assert!(short.starts_with("the short period parts"), "{short}");
+    assert!(phugoid.starts_with("the phugoid parts"), "{phugoid}");
+    let want = "two real modes, short period and phugoid, join as the phugoid";
+    assert_eq!(*joined, want);
+    let dynamics = volar_testdata::doc_text("docs/dynamics.md");
+    let dynamics = dynamics.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = format!(
+        "the short period parts at {a}, just ahead of the neutral point, the phugoid at {b}, and \
+         at {c} one real root of each join as a new, slow oscillation"
+    );
+    assert!(dynamics.contains(&words), "{words}");
 
     // The room behind the .run file's place, also in parts of Cref.
     let case = std::fs::read_to_string(dir.join("b737.run")).unwrap();

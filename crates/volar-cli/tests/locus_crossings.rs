@@ -105,9 +105,10 @@ fn a_mode_is_on_the_axis_at_every_crossing() {
         let v = json(from, to, count, &["--crossings"]);
         let crossings = v["crossings"].as_array().unwrap();
         assert_eq!(crossings.len(), found, "{what}: {crossings:?}");
-        // The option adds its key and changes nothing else.
+        // The option adds its two keys and changes nothing else.
         let mut plain = v.clone();
-        plain.as_object_mut().unwrap().remove("crossings");
+        let keys = plain.as_object_mut().unwrap();
+        assert!(keys.remove("crossings").is_some() && keys.remove("meetings").is_some());
         assert_eq!(plain, json(from, to, count, &[]), "{what}");
 
         // The rows' counts of unstable modes change by the crossings between
@@ -232,8 +233,9 @@ fn the_place_does_not_depend_on_the_rows() {
             "--degrees",
         ];
         let said = text(&[&args[..], &[&sweep, "--crossings", "-q"]].concat());
-        let want = "# the phugoid turns stable at gain -6.907473e-1, omega 0.000000e0\n";
-        assert!(said.ends_with(want), "{range}: {said}");
+        let want = "# the phugoid turns stable at gain -6.907473e-1, omega 0.000000e0";
+        let turns: Vec<&str> = said.lines().filter(|l| l.contains(" turns ")).collect();
+        assert_eq!(turns, [want], "{range}: {said}");
     }
 }
 
@@ -350,6 +352,11 @@ fn the_text_says_the_same() {
         let table = text(&base);
         let all = text(&[&base[..], &["--crossings"]].concat());
         let under = all.strip_prefix(&table).expect("the same table first");
+        // Then where two modes are one (T3164): tests/locus_meetings.rs.
+        let (under, met): (Vec<&str>, Vec<&str>) =
+            (under.split_inclusive('\n')).partition(|l| !l.contains("two real modes"));
+        let under = under.concat();
+        assert!(all.ends_with(&met.concat()));
         let v = text(&[&base[..], &["--crossings", "--json"]].concat());
         let v: Value = serde_json::from_str(&v).unwrap();
         if found == 0 {

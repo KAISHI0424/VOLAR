@@ -272,7 +272,7 @@ fn the_place_of_a_crossing_does_not_depend_on_the_rows() {
     );
     let text = String::from_utf8(out.stdout).unwrap();
     let want = "# the phugoid turns unstable at X_cg 4.686614e-1, omega 0.000000e0\n";
-    assert!(text.ends_with(want), "{text}");
+    assert!(text.contains(want), "{text}");
 }
 
 #[test]

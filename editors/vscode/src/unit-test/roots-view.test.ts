@@ -1004,6 +1004,90 @@ test("T3285: the range that a sweep begins with", async () => {
   }
 });
 
+test("T3164: the curves of two modes that join into an oscillation, or that it parts into, meet on the sigma axis", async () => {
+  const { sweepCurves } = await media("roots.js");
+  type Point = { re: number; im: number };
+  // The points of the lines between a real root and an oscillation, as [before, there, after].
+  const joints = (curves: Curves) =>
+    curves.lines.flatMap((line: Point[]) =>
+      line.flatMap((p, k) => {
+        const [before, after] = [line[k - 1], line[k + 1]];
+        return before !== undefined && after !== undefined && p.im === 0 && (before.im === 0) !== (after.im === 0)
+          ? [[before, p, after]]
+          : [];
+      }),
+    );
+  const { result, curves } = await curvesOf("gain");
+  const { meetings } = result as { meetings: { value: number; re: number; does: string }[] };
+  assert.deepStrictEqual(
+    meetings.map((m) => m.does),
+    ["joins", "parts", "parts"],
+  );
+  // Each place on two lines, and no line goes from a real root to an oscillation past one.
+  for (const { re, does } of meetings) {
+    const here = joints(curves).filter(([, p]) => p.re === re);
+    assert.strictEqual(here.length, 2, `${does} at ${re}`);
+    for (const [before, , after] of here) {
+      const [swings, real] = does === "parts" ? [before, after] : [after, before];
+      assert.ok(swings.im > 0 && real.im === 0, `${does} at ${re}`);
+    }
+  }
+  const count = (of: Curves) => of.lines.reduce((n, line) => n + line.length, 0);
+  const plain = sweepCurves({ ...result, meetings: undefined }) as Curves;
+  assert.strictEqual(count(curves), count(plain) + 2 * meetings.length);
+  // Its dots, and the plots under it, are the rows' alone.
+  assert.deepStrictEqual(curves.dots, plain.dots);
+
+  // Of two places between the same rows the nearer; none of another kind, or between other rows.
+  const drawn = (found: object[]) =>
+    (
+      sweepCurves({
+        columns: ["gain", "re1", "im1", "re2", "im2"],
+        parameter: "gain",
+        series: { gain: [0, 1, 2], re1: [-1, -2, -3], im1: [0, 1, 0], re2: [-3, -2, -2], im2: [0, -1, 0] },
+        meetings: found,
+      }) as Curves
+    ).lines.map((line: Point[]) => line.map((p) => [p.re, p.im]));
+  const at = (value: number, re: number, does: string) => ({ value, re, does });
+  const without = [
+    [
+      [-1, 0],
+      [-2, 1],
+      [-3, 0],
+    ],
+    [
+      [-3, 0],
+      [-2, 1],
+    ],
+    [
+      [-2, 1],
+      [-2, 0],
+    ],
+  ];
+  for (const found of [[], [at(0.5, -2.5, "parts")], [at(1.5, -2.5, "joins")], [at(2.5, -2.5, "parts")]]) {
+    assert.deepStrictEqual(drawn(found), without);
+  }
+  assert.deepStrictEqual(drawn([at(0.5, -2.2, "joins"), at(1.5, -40, "parts"), at(1.5, -2.4, "parts")]), [
+    [
+      [-1, 0],
+      [-2.2, 0],
+      [-2, 1],
+      [-2.4, 0],
+      [-3, 0],
+    ],
+    [
+      [-3, 0],
+      [-2.2, 0],
+      [-2, 1],
+    ],
+    [
+      [-2, 1],
+      [-2.4, 0],
+      [-2, 0],
+    ],
+  ]);
+});
+
 test("T3365: a servo's own mode too, and a half of an oscillation with the airplane's mode is that mode's", async () => {
   const { view, cases } = await drawing("bd");
   const { rootAxes, sweepCurves, levelSpans } = await media("roots.js");

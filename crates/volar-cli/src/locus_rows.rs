@@ -10,6 +10,7 @@ use volar_dyn::locus::{
     systems_locus, washed_gain_locus,
 };
 use volar_dyn::locus_levels::{LevelChange, level_changes};
+use volar_dyn::meetings::{LocusMeeting, locus_meetings};
 use volar_dyn::names::{ModeInfo, ModeName};
 use volar_dyn::response::{
     ANGLE_STATES, CSV_HEADER, CSV_HEADER_DEG, bode_summary, closed_loop, log_frequencies,
@@ -223,6 +224,26 @@ pub fn cg_crossings(
 ) -> Result<Vec<LocusCrossing>, String> {
     cg_search(l, case, rows, system, polars, |places, at| {
         locus_crossings(places, at)
+    })
+}
+
+/// Where an oscillation parts or two real modes join along that sweep, as
+/// [`cg_crossings`] with the same arguments (T3164, [`locus_meetings`]).
+///
+/// # Errors
+/// As [`cg_crossings`].
+pub fn cg_meetings(
+    l: &Loaded,
+    case: usize,
+    rows: (&[f64], &[CaseSystem]),
+    system: (bool, bool, &LagModel),
+    polars: Option<(
+        &volar_aero::polar::SpanPolars,
+        volar_aero::polar::UnitScales,
+    )>,
+) -> Result<Vec<LocusMeeting>, String> {
+    cg_search(l, case, rows, system, polars, |places, at| {
+        locus_meetings(places, at)
     })
 }
 
@@ -547,6 +568,22 @@ pub fn sweep_crossings(
     })
 }
 
+/// Where an oscillation parts or two real modes join along that sweep (T3164,
+/// [`locus_meetings`]).
+///
+/// # Errors
+/// As [`sweep_crossings`].
+pub fn sweep_meetings(
+    cs: &CaseSystem,
+    run_name: &str,
+    swept: &Swept,
+    approximate: bool,
+) -> Result<Vec<LocusMeeting>, String> {
+    sweep_search(cs, run_name, swept, approximate, |values, at| {
+        locus_meetings(values, at)
+    })
+}
+
 /// Where the modes change their level for `levels` along that sweep (T3338,
 /// [`level_changes`]).
 ///
@@ -604,6 +641,23 @@ pub fn crossings_json(crossings: &[LocusCrossing]) -> serde_json::Value {
         })
     };
     crossings.iter().map(of).collect()
+}
+
+/// `--crossings`' `meetings` of `volar locus --json` (T3164): an object per
+/// place, `value`, the double root `re`, the `oscillation`'s name, the two
+/// `reals`' and what it `does`.
+#[must_use]
+pub fn meetings_json(meetings: &[LocusMeeting]) -> serde_json::Value {
+    let of = |m: &LocusMeeting| {
+        serde_json::json!({
+            "value": crate::modes_json::number(m.value),
+            "re": crate::modes_json::number(m.re),
+            "oscillation": m.oscillation,
+            "reals": m.reals,
+            "does": if m.parts { "parts" } else { "joins" },
+        })
+    };
+    meetings.iter().map(of).collect()
 }
 
 /// The locus of the case `cs` (built by SYSMAT, with its rate terms if it has

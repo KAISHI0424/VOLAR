@@ -12,13 +12,15 @@ use volar_cli::dynamics::{
     LagModel, NO_APPARENT_MASS, Outcome, X_CG, moved_by_cores, session_systems_model,
 };
 use volar_cli::locus_rows::{
-    GainSweep, Swept, add_levels_json, cg_crossings, cg_level_changes, cg_locus_rows,
+    GainSweep, Swept, add_levels_json, cg_crossings, cg_level_changes, cg_locus_rows, cg_meetings,
     crossings_json, eig_file, level_changes_json, level_changes_text, levels_text, locus_rows,
-    own_modes_text, sweep_crossings, sweep_level_changes, trimmed_locus_rows, trims_json,
+    meetings_json, own_modes_text, sweep_crossings, sweep_level_changes, sweep_meetings,
+    trimmed_locus_rows, trims_json,
 };
 use volar_cli::names::no_control;
 use volar_dyn::eigen::NRMAX;
 use volar_dyn::locus::{crossings_text, locus_table};
+use volar_dyn::meetings::meetings_text;
 use volar_dyn::response::CSV_HEADER;
 use volar_io::case::RunFile;
 
@@ -278,6 +280,18 @@ pub fn run(
         Ok(c) => c,
         Err(msg) => return fail(msg),
     };
+    // T3164: and where an oscillation parts, or two real modes join.
+    let meetings = crossings.is_some().then(|| match swept {
+        Some(swept) => sweep_meetings(&cs, &loaded.run_name, swept, approximate),
+        None => {
+            let system = (approximate, rate_terms, lag);
+            cg_meetings(&loaded, case, (&places, &trims), system, span)
+        }
+    });
+    let meetings = match meetings.transpose() {
+        Ok(m) => m,
+        Err(msg) => return fail(msg),
+    };
     // T3338: with both, where a mode changes its level.
     let changes = levels.filter(|_| crossings.is_some()).map(|l| match swept {
         Some(swept) => sweep_level_changes(&cs, &loaded.run_name, swept, approximate, l),
@@ -347,6 +361,9 @@ pub fn run(
         if let Some(c) = &crossings {
             v["crossings"] = crossings_json(c);
         }
+        if let Some(m) = &meetings {
+            v["meetings"] = meetings_json(m);
+        }
         if let Some(l) = levels {
             add_levels_json(&mut v, &rows, l);
         }
@@ -378,13 +395,14 @@ pub fn run(
             _ => String::new(),
         };
         let under = crossings.map_or_else(String::new, |c| crossings_text(label, &c));
+        let met = meetings.map_or_else(String::new, |m| meetings_text(label, &m));
         let judged = levels.map_or_else(String::new, |l| levels_text(label, &rows, l));
         let changed = changes.map_or_else(String::new, |c| level_changes_text(label, &c));
         let filter = match swept {
             Some(Swept::Gain(s)) => own_modes_text(s, &rows),
             _ => String::new(),
         };
-        header + &locus_table(label, &rows) + &filter + &under + &judged + &changed
+        header + &locus_table(label, &rows) + &filter + &under + &met + &judged + &changed
     };
     // T1522: or into the --output file.
     match crate::solve::emit(&text, output) {
