@@ -430,9 +430,12 @@ Each case holds:
   turned by their whole angles instead of AVL's straight-line change
   ([trim.md](trim.md#how-exact-are-the-control-derivatives)); with `--polars`
   both solves take the polars (T3618);
+- `whole_angles_decambered` (T3627), only with `volar solve --whole-angles
+  --decamber`: `decambered`'s keys for the state with the controls turned
+  that way;
 - `whole_angle_trim` (T3246), only with `volar trim --whole-angles`: `state`,
   `controls` and `totals` of the case trimmed again that way, each as the case
-  has it for AVL's trim;
+  has it for AVL's trim, and with `--decamber` its `decambered` (T3641);
 - `downwash` (T3258), only with `--elements=normalwash`:
   [what each tail's flow comes from](#what-a-tails-downwash-comes-from-t3237);
 - `convergence` (T1601), only with `--convergence` (`volar solve`, and T3205
@@ -457,6 +460,10 @@ Each case holds:
   geometry axes, as `volar loads` lists it for `q` 1; with
   `--elements=normalwash` (T3237) also `normalwash`,
   [what the flow through its control points comes from](#what-a-tails-downwash-comes-from-t3237);
+  with `--elements=pressure` (T3647) also `pressure`, the pressure
+  coefficients `lower` and `upper` on the two sides of the airfoil at each
+  vortex's panel, front to back, as `volar pressures` lists them (`"NaN"`
+  where it has no number), or `null` where it refuses the model;
   with `--critical-mach`
   (T1338) also `t_c`, its thickness ratio, `sweep`, the size of its
   quarter-chord sweep in degrees, and `mcr`, its critical Mach number
@@ -519,7 +526,8 @@ and `trim`, EXEC's Newton steps (one step for a case that needs no
 trim). A case whose trim fails is listed under `skipped` with AVL's
 message (exit code 1). `--elements` adds each strip's `dcp` (T1692), and
 `--elements=gamma,force` the two values more (T2655), and
-`--elements=normalwash` the flow by its source (T3237).
+`--elements=normalwash` the flow by its source (T3237), and
+`--elements=pressure` the pressures on the two sides (T3647).
 For `plane.avl` (trimmed in 3 steps), shortened (`...`):
 
 ```text
@@ -1165,7 +1173,8 @@ Each element holds its `surface`, `strip` and `vortex` (from 0), and `lower`
 and `upper`: the element's centre `point` on that side of the airfoil (x, y, z
 in geometry axes) and the pressure coefficient `cp` there. Where AVL's
 interpolation of an airfoil gives no number (the last section of d81's
-fuselage), the points or the pressures are `"NaN"`, as in AVL's file.
+fuselage), the points or the pressures are `"NaN"`, as in AVL's file, and a
+warning on stderr names the strips and the section that needs an airfoil.
 
 ## `volar replay --json <file.avl> <keys> --check <log>` (T1537)
 

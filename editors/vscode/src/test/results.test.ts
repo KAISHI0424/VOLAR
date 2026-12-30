@@ -1032,6 +1032,49 @@ suite("results panel", () => {
     charted = next("chart");
     results.key("Escape");
     assert.deepStrictEqual(await charted, { type: "chart", title: null, row: null, points: 0, lines: [], behind: [] });
+    // T3650: with the pressures of the run (vanilla-pressures.json), Both sides draws them, suction up.
+    const pressures = JSON.parse(
+      fs.readFileSync(fixture.replace("vanilla-strip-table.json", "vanilla-pressures.json"), "utf8"),
+    ) as { cases: { surfaces: { strips: object[] }[] }[] };
+    const both = structuredClone(dcpAnswer) as unknown as { result: typeof pressures };
+    pressures.cases[0].surfaces.forEach((f, i) =>
+      f.strips.forEach((s, k) => Object.assign(both.result.cases[0].surfaces[i].strips[k], s)),
+    );
+    const bothDrawn = next("drawn");
+    results.show({ uri, case: 8, answer: both as unknown as RunEvent["answer"] });
+    await bothDrawn;
+    charted = next("chart");
+    results.clickRow("Delta Cp: Wing", 0);
+    await charted;
+    const sides = async () => {
+      const turned = next("chart-sides");
+      results.press("chart-sides");
+      return await turned;
+    };
+    assert.deepStrictEqual(await sides(), { type: "chart-sides", both: true, lines: ["Wing strip 1"] });
+    // A dot of the lower side is its vortex, whose cell the table marks.
+    const lowerDot = next("dot");
+    results.hoverDot(0, 8 + 3);
+    assert.deepStrictEqual(await lowerDot, { type: "dot", at: { title: "Delta Cp: Wing", row: 0, column: 4 } });
+    const cpFile = vscode.Uri.file(path.join(os.tmpdir(), `volar-chart-${process.pid}-cp.svg`));
+    const savedSides = next("exported");
+    assert.strictEqual(results.saveChart(cpFile), true);
+    await savedSides;
+    const cp = fs.readFileSync(cpFile.fsPath, "utf8");
+    fs.rmSync(cpFile.fsPath);
+    assert.ok(cp.includes("<title>Wing strip 1: Cp (negative up) against x/c</title>"), cp);
+    assert.strictEqual(cp.match(/<circle /g)?.length, 16, cp);
+    const copiedSides = next("chart-copied");
+    results.press("chart-copy");
+    await copiedSides;
+    const columns = (await vscode.env.clipboard.readText()).split("\n")[0];
+    assert.strictEqual(columns, "x/c\tWing strip 1, upper side: Cp\tx/c\tWing strip 1, lower side: Cp");
+    // Flip draws positive up, and the button gives Delta Cp back.
+    const turned = next("chart-flipped");
+    results.press("chart-flip");
+    assert.deepStrictEqual(await turned, { type: "chart-flipped", flip: false });
+    results.press("chart-flip");
+    assert.deepStrictEqual(await sides(), { type: "chart-sides", both: false, lines: ["Wing strip 1"] });
     // T2671: the shear curves (bd-shear.json): a row charts its curve, only
     // with curves of its kind, and a dot is a row of the stations' table.
     const shearAnswer = {
@@ -1521,8 +1564,8 @@ suite("results panel", () => {
     await vscode.window.showTextDocument(vscode.Uri.file(path.join(dir, "test.avl")));
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
-    const { results, runner, roots } = await ext.activate();
-    assert.ok(results && runner && roots);
+    const { results, runner, roots, geometry } = await ext.activate();
+    assert.ok(results && runner && roots && geometry);
     // T3005: the root locus plot of test.avl, once its heading is `heading`.
     const plot = async (heading: string) => {
       const drawn = new Promise<void>((resolve) => {
@@ -1595,6 +1638,46 @@ suite("results panel", () => {
         const from = resultTables(got.answer as RunAnswer, 1)
           .tables.filter((t) => t.title.startsWith("Strips: "))
           .flatMap((t) => t.rows.map((r) => r[t.columns.indexOf("drag from")]));
+        // T3651: and the strips on their polars, the numbers of the answer.
+        // Its polars end at 8 degrees: too early for its first strip.
+        assert.strictEqual(got.answer?.decambered, null);
+        assert.match(got.answer?.notDecambered ?? "", / is outside its polar's range -4 to 8 deg$/);
+        const wide =
+          "re,mach,alpha,cl,cd,cm\n5e5,0,-20,-1.2,0.05,0\n5e5,0,0,0.2,0.01,0\n5e5,0,14,1.3,0.03,0\n5e5,0,30,0.8,0.12,0\n";
+        const tables = ["root.csv", "tip.csv"].map((f) => path.join(dir, f));
+        const old = tables.map((f) => fs.readFileSync(f, "utf8"));
+        tables.forEach((f) => fs.writeFileSync(f, wide));
+        const far = await run("test.avl");
+        tables.forEach((f, k) => fs.writeFileSync(f, old[k]));
+        const on = far.answer?.decambered as { stalled: number[]; strips: Record<string, number | null>[] };
+        const margins = resultTables(far.answer as RunAnswer, 1).tables.filter((t) => /^Stall margins: /.test(t.title));
+        const polared = on.strips.filter((s) => s.margin !== null);
+        assert.deepStrictEqual(
+          margins.flatMap((t) => t.rows.map((r) => [r[0], r[6].trim(), r[7].trim(), r[8]])),
+          polared.map((s) => [
+            String(s.strip),
+            s.alpha_stall?.toFixed(3),
+            s.margin?.toFixed(3),
+            on.stalled.includes(Number(s.strip)) ? "yes" : "",
+          ]),
+        );
+        assert.strictEqual(polared.length, 36);
+        // T3654: and the 3D view colours by them; the fin has none.
+        const coloured = new Promise<ColouredReport>((resolve) => {
+          const d = geometry.onDidColour((r) => {
+            if (r.quantity === "stall") {
+              d.dispose();
+              resolve(r);
+            }
+          });
+        });
+        await vscode.commands.executeCommand("volar.showGeometry");
+        geometry.setQuantity("stall");
+        const stall = await coloured;
+        const least = Math.min(...polared.map((s) => Number(s.margin)));
+        assert.strictEqual(stall.max, Math.max(2, -least));
+        assert.ok(stall.notes.includes("Grey: no section polar"), String(stall.notes));
+        geometry.setQuantity("cl");
         await plot("test.avl, every run case, with test.polars");
         await reruns(got.totals.CDvis);
         assert.deepStrictEqual(from, [...Array<string>(36).fill("polar"), ...Array<string>(5).fill("none")]);

@@ -76,7 +76,7 @@ async function fileText(uri: vscode.Uri): Promise<string | undefined> {
 }
 
 /** T2671: what the chart shows, in its file's name. */
-const CHART_KINDS = ["delta-cp", "shear", "bending", "torsion"] as const;
+const CHART_KINDS = ["delta-cp", "cp", "shear", "bending", "torsion"] as const;
 type ChartKind = (typeof CHART_KINDS)[number];
 
 function chartKind(kind: unknown): ChartKind {
@@ -227,6 +227,8 @@ export type ResultsReport =
     }
   /** T1708: after the chart's Flip button: whether Delta Cp is drawn negative up now. */
   | { readonly type: "chart-flipped"; readonly flip: boolean }
+  /** T3650: after the chart's Both sides button: whether it draws the pressures of both sides now, and its lines' labels. */
+  | { readonly type: "chart-sides"; readonly both: boolean; readonly lines: readonly string[] }
   /** T1724: after Back to all cases: whether the All cases table shows now. */
   | { readonly type: "back"; readonly shown: boolean }
   /** T1647: after Enter or Space on the folded table titled `title`: whether it is open now. */
@@ -569,6 +571,7 @@ export class ResultsPanel implements vscode.Disposable {
         order?: unknown[];
         orders?: Record<string, unknown> | null;
         flip?: boolean;
+        both?: boolean;
         svg?: string;
         label?: string;
         kind?: string;
@@ -812,6 +815,9 @@ export class ResultsPanel implements vscode.Disposable {
           });
         } else if (m.type === "chart-flipped") {
           this.reports.fire({ type: "chart-flipped", flip: m.flip === true });
+        } else if (m.type === "chart-sides") {
+          const lines = Array.isArray(m.lines) ? m.lines.map(String) : [];
+          this.reports.fire({ type: "chart-sides", both: m.both === true, lines });
         } else if (m.type === "pick-columns") {
           this.askedColumns.fire();
         } else if (m.type === "modes-options") {
@@ -1406,7 +1412,7 @@ export class ResultsPanel implements vscode.Disposable {
   /**
    * T1736: write the chart to `target`, or to a file the user picks
    * (offered beside the .avl file as NAME-case-N.delta-cp.svg, T2671: or
-   * .shear.svg, .bending.svg, .torsion.svg); the file written, if any.
+   * .shear.svg, .bending.svg, .torsion.svg, T3650: .cp.svg); the file written, if any.
    */
   private async writeChart(
     plot: PlotFile,
@@ -1419,7 +1425,12 @@ export class ResultsPanel implements vscode.Disposable {
     }
     const avl = vscode.Uri.parse(last.uri);
     const offered = vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last.case, `${kind}.svg`));
-    return writePlot(plot, target, offered, `Save the ${kind === "delta-cp" ? "Delta Cp" : kind} chart`);
+    return writePlot(
+      plot,
+      target,
+      offered,
+      `Save the ${{ "delta-cp": "Delta Cp", cp: "Cp" }[kind as string] ?? kind} chart`,
+    );
   }
 
   /** T1729: the results shown, each sorted table in the order the panel shows it. */
@@ -1474,6 +1485,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "animate"
       | "chart-copy"
       | "chart-flip"
+      | "chart-sides"
       | "chart-save"
       | "chart-copy-svg"
       | "chart-copy-picture"
@@ -1653,6 +1665,7 @@ export class ResultsPanel implements vscode.Disposable {
   svg.chart .zero { stroke: var(--vscode-descriptionForeground); stroke-dasharray: 3 3; }
   svg.chart .line { fill: none; stroke: var(--vscode-charts-blue); stroke-width: 1.5; }
   svg.chart .was { fill: none; stroke: var(--vscode-charts-blue); stroke-width: 1; stroke-opacity: 0.6; }
+  svg.chart .lower { stroke-dasharray: 5 3; }
   svg.chart .line-0 .dots, svg.chart text.line-0 { fill: var(--vscode-charts-blue); }
   svg.chart .line-1 .line, svg.chart .line-1 .was { stroke: var(--vscode-charts-orange); }
   svg.chart .line-1 .dots, svg.chart text.line-1 { fill: var(--vscode-charts-orange); }

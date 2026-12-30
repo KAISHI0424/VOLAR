@@ -112,6 +112,9 @@ pub struct RunOptions {
     /// strip's `"normalwash"`; only when asked for, since it is a number per
     /// surface for each vortex.
     pub downwash: bool,
+    /// T3647: with `elements`, also the pressure on both sides of each
+    /// vortex's panel (`--elements=pressure`), under each strip's `"pressure"`.
+    pub pressures: bool,
     /// T1630: trim alpha to this CL instead of the run case's alpha
     /// constraint: `volar trim FILE --case N --json --quiet --cl X` takes the
     /// solve's place (the same JSON, with the Newton steps under `trim`), and
@@ -160,6 +163,10 @@ pub struct RunOptions {
     /// T3002: with the section polars of NAME.polars beside the `.avl` file,
     /// if there is one: every command gets `--polars`, the file as saved.
     pub section_polars: bool,
+    /// T3643: with `section_polars` and their file, also `volar solve
+    /// --decamber` (or `trim`, with a trim's targets): the state with its
+    /// strips decambered onto the polars, and which of them stall.
+    pub decamber: bool,
     /// T3179: AVL's force options of OPER's `O` menu, names of
     /// [`FORCE_OPTIONS`]: `--NAME` to every command but the `--convergence`
     /// solve, which takes none.
@@ -289,6 +296,7 @@ pub fn run_case_opts(
     let polars = opts.section_polars.then(|| polars_args(avl)).flatten();
     // T3617: the mesh check takes the polars too.
     mesh_args.extend(polars.clone());
+    let decamber = opts.decamber && polars.is_some();
     run_args.extend(polars);
     run_args.extend(force_args(&opts.force_options));
     // T3245, T3618: the whole angles take the polars and the force options.
@@ -299,19 +307,26 @@ pub fn run_case_opts(
     let mut shear_args = run_args.clone();
     shear_args.extend(trim.clone().unwrap_or_default());
     shear_args.push("--torsion".to_string());
+    // T3643: the same state with its strips on their polars.
+    let mut decamber_args = run_args.clone();
+    decamber_args.extend(trim.clone().unwrap_or_default());
+    decamber_args.push("--decamber".to_string());
     // T3205: and the mesh error at that state.
     let mesh_command = if trim.is_some() { "trim" } else { "solve" };
     mesh_args.extend(trim.clone().unwrap_or_default());
     mesh_args.push("--convergence".to_string());
     let mut solve_args = run_args.clone();
     if opts.elements {
-        let values = match (opts.forces, opts.downwash) {
-            (false, false) => "",
-            (true, false) => "=force",
-            (false, true) => "=normalwash",
-            (true, true) => "=force,normalwash",
-        };
-        solve_args.push(format!("--elements{values}"));
+        let names: Vec<&str> = [
+            (opts.forces, "force"),
+            (opts.downwash, "normalwash"),
+            (opts.pressures, "pressure"),
+        ]
+        .into_iter()
+        .filter_map(|(asked, name)| asked.then_some(name))
+        .collect();
+        let values = if names.is_empty() { "" } else { "=" };
+        solve_args.push(format!("--elements{values}{}", names.join(",")));
     }
     if opts.critical_mach {
         solve_args.push("--critical-mach".to_string());
@@ -325,6 +340,9 @@ pub fn run_case_opts(
     } else {
         failure(std::mem::take(&mut errors).join("\n"), false)
     };
+    if opts.pressures {
+        leave_out_pressure_notes(&mut answer);
+    }
     if !unsaved.is_empty() {
         answer["stale"] = json!(true);
     }
@@ -422,6 +440,38 @@ pub fn run_case_opts(
         }
         answer["wholeAngles"] = v;
     }
+    if opts.decamber {
+        let said = answer["error"].as_str().unwrap_or("").to_string();
+        let own = |e: &str| -> Vec<String> {
+            let new = e.lines().filter(|l| !said.lines().any(|s| s == *l));
+            new.map(String::from).collect()
+        };
+        let mut v = Value::Null;
+        if decamber
+            && answer["ok"] == json!(true)
+            && let Some(cli) = cli
+        {
+            match volar_json(cli, mesh_command, avl, case, &decamber_args) {
+                Ok((true, got, e)) => {
+                    v = got["cases"][0]["decambered"].clone();
+                    // What the solve hasn't said: the strips past their polars.
+                    errors.extend(own(&e));
+                }
+                // T3651: a polar often ends too early for it: a note of its
+                // own, as the run is whole without it.
+                Ok((false, _, e)) | Err(e) => {
+                    let lines = own(&e);
+                    let why = lines
+                        .iter()
+                        .find_map(|l| l.split_once(": --decamber: ").map(|(_, why)| why))
+                        .or(lines.first().map(String::as_str))
+                        .unwrap_or("it failed");
+                    answer["notDecambered"] = json!(why);
+                }
+            }
+        }
+        answer["decambered"] = v;
+    }
     if !errors.is_empty() {
         // The solve's own warnings (T3245: the section polars' clamped
         // strips) stay above what the other commands say.
@@ -431,6 +481,24 @@ pub fn run_case_opts(
         answer["error"] = json!(errors.join("\n"));
     }
     answer
+}
+
+/// T3648: the editor asks for the pressures with every run, so its answer's
+/// `error` goes without the warnings on strips that have none: their `"NaN"`
+/// or `null` says it to whoever draws them.
+fn leave_out_pressure_notes(answer: &mut Value) {
+    let ours = |l: &str| {
+        l.contains(": warning: run case ")
+            && (l.contains(": no pressures (NaN, ") || l.contains(" has no surface pressures: "))
+    };
+    let Some(error) = answer["error"].as_str().filter(|e| e.lines().any(ours)) else {
+        return;
+    };
+    let rest: Vec<&str> = error.lines().filter(|l| !ours(l)).collect();
+    answer["error"] = match rest.is_empty() {
+        true => Value::Null,
+        false => json!(rest.join("\n")),
+    };
 }
 
 /// T3179: the force options `volar solve`, `trim`, `derivs`, `modes` and

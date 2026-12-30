@@ -189,6 +189,57 @@ mod run {
         grid_ratio(name, &case, &mesh, &p0, &d, slowdown, ratios);
     }
 
+    /// T3637: a b737 sweep over five places of the center of gravity over the
+    /// same sweep at one, for a direct state, a trimmed one and a fast chain
+    /// of four fin positions. Each place with a matrix of its own would take
+    /// four to five times as long (3.7, 4.8 and 4.6 before T3628).
+    pub fn measure_places(slowdown: Duration, ratios: &mut BTreeMap<String, f64>) {
+        let dir = std::env::temp_dir().join(format!("volar-budget-cg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (from, to) in [
+            ("b737.avl", "b737.avl"),
+            ("a1.dat", "a1.dat"),
+            // Beside the model it would trim the other sweeps too.
+            ("b737.run", "trims.run"),
+        ] {
+            std::fs::copy(volar_testdata::runs_dir().join(from), dir.join(to)).unwrap();
+        }
+        let alpha = "[[parameter]]\npath = 'alpha'\nvalues = [2]\n";
+        let fin = "[[parameter]]\npath = 'Fin.translate_x'\nvalues = [0, 0.5, 1, 1.5]\n";
+        for (what, head, more) in [
+            ("states", "", alpha.to_string()),
+            ("trims", "run = 'trims.run'\ncase = 1", String::new()),
+            ("chains", "fast = true", format!("{fin}{alpha}")),
+        ] {
+            let [one, five] = [(1, "54"), (5, "50, 52, 54, 56, 58")].map(|(n, places)| {
+                let file = dir.join("places.toml");
+                let text = format!(
+                    "[sweep]\nmodel = 'b737.avl'\n{head}\n\
+                     [[parameter]]\npath = 'X_cg'\nvalues = [{places}]\n{more}"
+                );
+                std::fs::write(&file, text).unwrap();
+                let axes = volar_aero::exec::AxisOptions::default();
+                best(5, || {
+                    let csv = volar_aero::sweep::run_sweep_file(&file, axes, None).unwrap();
+                    let rows = n * if what == "chains" { 4 } else { 1 };
+                    // No error in the last column of any row.
+                    assert_eq!(
+                        csv.lines().skip(1).filter(|r| r.ends_with(',')).count(),
+                        rows
+                    );
+                    std::thread::sleep(slowdown * n as u32);
+                })
+            });
+            println!(
+                "b737: {what} at five centers of gravity {:.0} ms, at one {:.0} ms",
+                five * 1e3,
+                one * 1e3
+            );
+            ratios.insert(format!("b737.five_places_{what}_vs_one"), five / one);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     pub fn measure(name: &str, slowdown: Duration, ratios: &mut BTreeMap<String, f64>) {
         let dir = volar_testdata::runs_dir();
         let path_avl = dir.join(format!("{name}.avl"));
@@ -685,6 +736,7 @@ fn main() {
         run::measure(name, slowdown, &mut ratios);
     }
     run::measure_grid("bd", slowdown, &mut ratios);
+    run::measure_places(slowdown, &mut ratios);
     for (k, r) in &ratios {
         let limit = budget
             .get(k)
@@ -720,7 +772,10 @@ mod tests {
         )
         .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 24);
+        assert_eq!(b.len(), 27);
+        for what in ["states", "trims", "chains"] {
+            assert!(b.contains_key(&format!("b737.five_places_{what}_vs_one")));
+        }
         assert!(b.contains_key("bd.grid_vs_fresh"));
         assert!(b.contains_key("b737.moved_sweep_vs_fresh"));
         assert!(b.contains_key("b737.sensitivities_vs_exact"));

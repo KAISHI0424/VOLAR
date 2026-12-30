@@ -84,6 +84,131 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "decambered": {
+      "type": "object",
+      "properties": {
+        "CL": {
+          "description": "The airplane's lift coefficient from the decambered strips, on the file's Sref (T2999)",
+          "$ref": "#/$defs/float"
+        },
+        "CDvis": {
+          "description": "The airplane's profile drag coefficient from the strips' cd, on the file's Sref (T2997)",
+          "$ref": "#/$defs/float"
+        },
+        "stalled": {
+          "description": "The strips past their polar's largest lift, from 1",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "warning": {
+          "description": "Which branch the solution follows past stall; null before it",
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "strips": {
+          "description": "Every strip's numbers",
+          "type": "array",
+          "items": {
+            "description": "One strip; the angles in degrees, null for a strip without a polar",
+            "type": "object",
+            "properties": {
+              "strip": {
+                "description": "The strip's number, from 1",
+                "type": "integer",
+                "minimum": 1
+              },
+              "cl": {
+                "description": "The strip's lift coefficient after decambering, on its section's polar at alpha_eff",
+                "$ref": "#/$defs/float"
+              },
+              "cd": {
+                "description": "The strip's profile drag coefficient (T2997): its polar's at alpha_eff, or its CDCL line's where the side file has no polar for it; null with neither",
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/float"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "decambering": {
+                "description": "The strip's camber change, degrees",
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/float"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "alpha_eff": {
+                "description": "The angle the section sees, degrees: the lattice's angle less the decambering",
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/float"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "alpha_stall": {
+                "description": "The angle of the polar's largest lift, degrees",
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/float"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "margin": {
+                "description": "alpha_stall less alpha_eff, degrees; below zero the strip has stalled",
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/float"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "strip",
+              "cl",
+              "cd",
+              "decambering",
+              "alpha_eff",
+              "alpha_stall",
+              "margin"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "CL",
+        "CDvis",
+        "stalled",
+        "warning",
+        "strips"
+      ],
+      "additionalProperties": false
+    },
     "float": {
       "oneOf": [
         {
@@ -249,6 +374,34 @@
             "bodies",
             "onset",
             "controls"
+          ],
+          "additionalProperties": false
+        },
+        "pressure": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Only with --elements=pressure (T3647): the pressure coefficients on the two sides of the airfoil at each vortex's panel, front to back, as volar pressures lists them; null on a model it refuses",
+          "properties": {
+            "lower": {
+              "description": "On the lower side",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/float"
+              }
+            },
+            "upper": {
+              "description": "On the upper side",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/float"
+              }
+            }
+          },
+          "required": [
+            "lower",
+            "upper"
           ],
           "additionalProperties": false
         },
@@ -645,133 +798,15 @@
         },
         "decambered": {
           "description": "Only with --decamber (T2714): the state with its strips decambered onto their section polars: the airplane's lift coefficient CL from the strips', the strips (from 1, increasing) past their polar's largest lift, the note on the branch past stall (null before it), and every strip's numbers",
-          "type": "object",
-          "properties": {
-            "CL": {
-              "description": "The airplane's lift coefficient from the decambered strips, on the file's Sref (T2999)",
-              "$ref": "#/$defs/float"
-            },
-            "CDvis": {
-              "description": "The airplane's profile drag coefficient from the strips' cd, on the file's Sref (T2997)",
-              "$ref": "#/$defs/float"
-            },
-            "stalled": {
-              "description": "The strips past their polar's largest lift, from 1",
-              "type": "array",
-              "items": {
-                "type": "integer",
-                "minimum": 1
-              }
-            },
-            "warning": {
-              "description": "Which branch the solution follows past stall; null before it",
-              "oneOf": [
-                {
-                  "type": "string",
-                  "minLength": 1
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "strips": {
-              "description": "Every strip's numbers",
-              "type": "array",
-              "items": {
-                "description": "One strip; the angles in degrees, null for a strip without a polar",
-                "type": "object",
-                "properties": {
-                  "strip": {
-                    "description": "The strip's number, from 1",
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "cl": {
-                    "description": "The strip's lift coefficient after decambering, on its section's polar at alpha_eff",
-                    "$ref": "#/$defs/float"
-                  },
-                  "cd": {
-                    "description": "The strip's profile drag coefficient (T2997): its polar's at alpha_eff, or its CDCL line's where the side file has no polar for it; null with neither",
-                    "oneOf": [
-                      {
-                        "$ref": "#/$defs/float"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "decambering": {
-                    "description": "The strip's camber change, degrees",
-                    "oneOf": [
-                      {
-                        "$ref": "#/$defs/float"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "alpha_eff": {
-                    "description": "The angle the section sees, degrees: the lattice's angle less the decambering",
-                    "oneOf": [
-                      {
-                        "$ref": "#/$defs/float"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "alpha_stall": {
-                    "description": "The angle of the polar's largest lift, degrees",
-                    "oneOf": [
-                      {
-                        "$ref": "#/$defs/float"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "margin": {
-                    "description": "alpha_stall less alpha_eff, degrees; below zero the strip has stalled",
-                    "oneOf": [
-                      {
-                        "$ref": "#/$defs/float"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "strip",
-                  "cl",
-                  "cd",
-                  "decambering",
-                  "alpha_eff",
-                  "alpha_stall",
-                  "margin"
-                ],
-                "additionalProperties": false
-              }
-            }
-          },
-          "required": [
-            "CL",
-            "CDvis",
-            "stalled",
-            "warning",
-            "strips"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/decambered"
         },
         "whole_angles": {
           "description": "Only with --whole-angles (T3234): the totals of the same state with the normals turned by the controls' (and design variables') whole angles, where totals takes each deflection as AVL does, as a straight-line change",
           "$ref": "#/$defs/totals"
+        },
+        "whole_angles_decambered": {
+          "description": "Only with --whole-angles and --decamber (T3627): decambered of the same state with the normals turned by the controls' (and design variables') whole angles",
+          "$ref": "#/$defs/decambered"
         },
         "whole_angle_trim": {
           "description": "Only with volar trim --whole-angles (T3246): the case trimmed again to the same constraints with the normals turned by the controls' whole angles, where the case itself is AVL's trim",
@@ -791,6 +826,10 @@
             "totals": {
               "description": "The totals at that state",
               "$ref": "#/$defs/totals"
+            },
+            "decambered": {
+              "description": "With --decamber too (T3641): the case's decambered at that state, with the normals turned",
+              "$ref": "#/$defs/decambered"
             }
           },
           "required": [

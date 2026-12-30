@@ -10,6 +10,35 @@ import { pictureFile } from "./plot-frame.js";
 /** T2671: the axes of a line that names none. */
 const DELTA_CP = { x: "x/c", y: "Delta Cp" };
 
+/** T3650: the axes of the pressures of a strip's two sides. */
+const SIDES = { x: "x/c", y: "Cp" };
+
+/** T3650: whether any of the chart's `lines` has the pressures of its strip's two sides. */
+export function hasSides(lines) {
+  return lines.some((l) => l.sides !== undefined);
+}
+
+/**
+ * T3650: the chart's `lines` as the pressures of each strip's two sides:
+ * its `points` the upper side's and `lower` the lower side's. A strip
+ * without them has no points and says so in its label; the compared run's
+ * curves are left out.
+ */
+export function sideLines(lines) {
+  return lines.map(({ sides, ...line }) => {
+    const l = { ...line, axes: SIDES };
+    delete l.was;
+    return sides === undefined
+      ? { ...l, label: `${l.label} (no pressures)`, points: [] }
+      : { ...l, points: sides.upper, lower: sides.lower };
+  });
+}
+
+/** T3650: the vortex (from 0) of dot `dot` of line `l`, whose lower side's dots follow its upper side's. */
+export function dotVortex(l, dot) {
+  return l?.lower !== undefined && dot >= l.points.length ? dot - l.points.length : dot;
+}
+
 /** T2671: the axes the chart's `lines` share (addedLine keeps them the same). */
 export function chartAxes(lines) {
   return (Array.isArray(lines) ? lines.at(-1)?.axes : undefined) ?? DELTA_CP;
@@ -96,6 +125,8 @@ export function rowLine(t, row, other) {
     ...t.charts?.[row],
     // T2906: the compared run's curve, thin behind it.
     ...(t.was?.[row] ? { was: { name: other, points: t.was[row] } } : {}),
+    // T3650: the pressures of the strip's two sides.
+    ...(t.sides?.[row] ? { sides: t.sides[row] } : {}),
   };
 }
 
@@ -113,9 +144,9 @@ export function redrawnLines(lines, before, now, other) {
   });
 }
 
-/** T1700: the range over every line's points (as `chartRange`), T2906: and the compared run's. */
+/** T1700: the range over every line's points (as `chartRange`), T2906: and the compared run's, T3650: and the lower side's. */
 export function linesRange(lines) {
-  return chartRange(lines.flatMap((l) => [l.points, l.was?.points].filter(Array.isArray).flat()));
+  return chartRange(lines.flatMap((l) => [l.points, l.was?.points, l.lower].filter(Array.isArray).flat()));
 }
 
 /** T1700: the path of `points` on range `r` (as `chartPath`; T1708: `flip`, negative up). */
@@ -177,7 +208,8 @@ export function chartSvg(points, title, size = CHART) {
  * classes line-0 to line-3) on one range, with a legend of their labels at
  * the top right when there are two or more; "" when no point is finite.
  * T2906: a line's `was` ({name, points}: the same strip in the run compared
- * with) is drawn thin behind it, and the legend names that run.
+ * with) is drawn thin behind it, and the legend names that run. T3650: a
+ * line's `lower` (its strip's lower side) is dashed, as the legend says.
  */
 export function linesSvg(lines, title, size = CHART, flip = false) {
   const r = linesRange(lines);
@@ -197,14 +229,20 @@ export function linesSvg(lines, title, size = CHART, flip = false) {
         (p) => Number.isFinite(p[0]) && Number.isFinite(p[1]),
       );
       // T1703: each dot names its strip, x/c and Delta Cp on hover.
-      const dots = points
-        .map((p) => {
-          const [x, y] = pixel(p, r, size, flip);
-          return `<circle cx="${x}" cy="${y}" r="2"><title>${escape(dotTitle(l.label, p, l.axes))}</title></circle>`;
-        })
-        .join("");
+      const dotsOf = (ps, label) =>
+        ps
+          .map((p) => {
+            const [x, y] = pixel(p, r, size, flip);
+            return `<circle cx="${x}" cy="${y}" r="2"><title>${escape(dotTitle(label, p, l.axes))}</title></circle>`;
+          })
+          .join("");
+      const dots =
+        l.lower === undefined
+          ? dotsOf(points, l.label)
+          : dotsOf(points, `${l.label}, upper side`) + dotsOf(l.lower, `${l.label}, lower side`);
+      const lower = l.lower === undefined ? "" : `<path class="line lower" d="${pathOn(l.lower, r, size, flip)}"/>`;
       const was = l.was === undefined ? "" : `<path class="was" d="${pathOn(l.was.points, r, size, flip)}"/>`;
-      return `<g class="line-${k}">${was}<path class="line" d="${pathOn(points, r, size, flip)}"/><g class="dots">${dots}</g></g>`;
+      return `<g class="line-${k}">${was}<path class="line" d="${pathOn(points, r, size, flip)}"/>${lower}<g class="dots">${dots}</g></g>`;
     })
     .join("");
   // T3449: a title longer than the chart is cut; the whole one shows on hover.
@@ -212,10 +250,14 @@ export function linesSvg(lines, title, size = CHART, flip = false) {
   const heading = title.length > letters ? `${title.slice(0, letters - 1).trimEnd()}…` : title;
   const names = lines.length < 2 ? [] : lines.map((l, k) => [`line-${k}`, l.label]);
   const thin = lines.find((l) => l.was !== undefined)?.was.name;
+  const notes = [
+    ...(thin === undefined ? [] : [["thin", `Thin: ${thin}`]]),
+    ...(lines.some((l) => l.lower !== undefined) ? [["sides", "Dashed: lower side"]] : []),
+  ];
   const legend =
-    names.length === 0 && thin === undefined
+    names.length === 0 && notes.length === 0
       ? ""
-      : `<g class="legend">${[...names, ...(thin === undefined ? [] : [["thin", `Thin: ${thin}`]])]
+      : `<g class="legend">${[...names, ...notes]
           .map(
             ([name, text], k) =>
               `<text class="${name}" x="${width - pad}" y="${pad + 12 + 12 * k}" text-anchor="end">${escape(text)}</text>`,
@@ -245,11 +287,14 @@ export function linesSvg(lines, title, size = CHART, flip = false) {
  * when it isn't Delta Cp), a row per vortex (blank where a strip has
  * fewer), full precision, lines ending in "\n". T2906: the compared run's
  * pair follows each strip's. T2991: a tab in a surface's name is a space.
+ * T3650: a strip's two sides have a pair each, the upper side's first.
  */
 export function chartText(charted) {
-  const lines = charted.flatMap((l) =>
-    l.was === undefined ? [l] : [l, { ...l, label: `${l.label} (${l.was.name})`, points: l.was.points }],
-  );
+  const lines = charted.flatMap((l) => [
+    l.lower === undefined ? l : { ...l, label: `${l.label}, upper side` },
+    ...(l.lower === undefined ? [] : [{ ...l, label: `${l.label}, lower side`, points: l.lower }]),
+    ...(l.was === undefined ? [] : [{ ...l, label: `${l.label} (${l.was.name})`, points: l.was.points }]),
+  ]);
   const points = lines.map((l) =>
     (Array.isArray(l.points) ? l.points : []).filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])),
   );
@@ -301,6 +346,8 @@ export function chartFile(lines, heading, title, colours = {}, size = CHART, fli
       ...CHART_LINES.map(
         (c, k) => `.line-${k} .line { stroke: ${colour[c]}; } .line-${k} .dots, text.line-${k} { fill: ${colour[c]}; }`,
       ),
+      // T3650: a strip's lower side.
+      ...(lines.some((l) => l.lower !== undefined) ? [".lower { stroke-dasharray: 5 3; }"] : []),
       // T2906: the compared run's curves.
       ...(lines.some((l) => l.was !== undefined)
         ? [

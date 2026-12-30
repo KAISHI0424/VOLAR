@@ -43,7 +43,22 @@ import {
   stateOf,
   notedLines,
 } from "./results-state.js";
-import { addedLine, chartAxes, chartFile, chartSize, chartText, chartTitle, dotColumn, dotTarget, linesSvg, redrawnLines, rowLine } from "./chart.js";
+import {
+  addedLine,
+  chartAxes,
+  chartFile,
+  chartSize,
+  chartText,
+  chartTitle,
+  dotColumn,
+  dotTarget,
+  dotVortex,
+  hasSides,
+  linesSvg,
+  redrawnLines,
+  rowLine,
+  sideLines,
+} from "./chart.js";
 import { copyPicture, COPY_TITLE, pngOf, shownPicture, sizedAgain, themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
@@ -74,7 +89,12 @@ function saveState() {
     const chart =
       chartTable === null || chartLines.length === 0
         ? null
-        : { table: chartTable, lines: chartLines, ...(chartFlip ? { flip: true } : {}) };
+        : {
+            table: chartTable,
+            lines: chartLines,
+            ...(chartFlip ? { flip: true } : {}),
+            ...(chartBoth ? { both: true } : {}),
+          };
     vscode.setState(
       stateOf(
         shown,
@@ -827,6 +847,14 @@ let chartLines = [];
 let chartTable = null;
 // T1708: the chart's Delta Cp axis negative up.
 let chartFlip = false;
+// T3650: the pressures of both sides instead of Delta Cp, for the strips that have them.
+let chartBoth = false;
+
+/** T3650: the lines as the chart draws them, and whether negative is up (as pressure plots are read; Flip turns it). */
+function drawnChart() {
+  const both = chartBoth && hasSides(chartLines);
+  return { both, lines: both ? sideLines(chartLines) : chartLines, flipped: chartFlip !== both };
+}
 
 /** T1699, T1700: the chart rows of every table, removed. */
 function removeCharts() {
@@ -927,16 +955,16 @@ function renderChart(table, columns) {
     table.append(tr);
   }
   hoverDot(null);
-  const [drawnLines, flipped] = [chartLines, chartFlip];
-  const title = chartTitle(chartLines, chartFlip);
-  const { x, y } = chartAxes(chartLines);
+  const { both, lines, flipped } = drawnChart();
+  const title = chartTitle(lines, flipped);
+  const { x, y } = chartAxes(lines);
   // T2927: in a box that stays in view when the page scrolls sideways.
   const box = el("div");
   box.className = "view";
   // T3563: under its buttons, which stay when it is drawn again.
   const plot = el("div");
   const drawAt = (size) => {
-    plot.innerHTML = linesSvg(drawnLines, title, size, flipped);
+    plot.innerHTML = linesSvg(lines, title, size, flipped);
   };
   drawChart = () => {
     // Beside the body's and the row's paddings.
@@ -958,7 +986,6 @@ function renderChart(table, columns) {
   const copy = el("button", "Copy data");
   copy.className = "chart-copy";
   copy.title = `Copy the charted ${x} and ${y} as tab-separated columns`;
-  const lines = chartLines;
   copy.addEventListener("click", () =>
     vscode.postMessage({
       type: "copy-chart",
@@ -971,21 +998,34 @@ function renderChart(table, columns) {
   const flip = el("button", "Flip");
   flip.className = "chart-flip";
   flip.title = `Draw ${y} negative up, or positive up again`;
-  flip.setAttribute("aria-pressed", String(chartFlip));
+  flip.setAttribute("aria-pressed", String(flipped));
   flip.addEventListener("click", () => {
     chartFlip = !chartFlip;
     renderChart(table, columns);
     saveState();
-    vscode.postMessage({ type: "chart-flipped", flip: chartFlip });
+    vscode.postMessage({ type: "chart-flipped", flip: drawnChart().flipped });
+  });
+  // T3650: the pressures of the upper and the lower side, or Delta Cp again.
+  const sides = el("button", "Both sides");
+  sides.className = "chart-sides";
+  sides.title = "Draw the pressures of the upper and the lower side, suction up, or Delta Cp again";
+  sides.hidden = !hasSides(chartLines);
+  sides.setAttribute("aria-pressed", String(both));
+  sides.addEventListener("click", () => {
+    chartBoth = !chartBoth;
+    renderChart(table, columns);
+    saveState();
+    const now = drawnChart();
+    vscode.postMessage({ type: "chart-sides", both: now.both, lines: now.lines.map((l) => l.label) });
   });
   // T1736, T2883: the chart as an SVG or PNG file, in the panel's colours.
   const save = el("button", "Save chart");
   save.className = "chart-save";
-  const kind = y === "Delta Cp" ? "delta-cp" : y.split(" ")[0];
+  const kind = y === "Delta Cp" ? "delta-cp" : y.split(" ")[0].toLowerCase();
   save.title = `Save the chart as an SVG or PNG file (NAME-case-N.${kind}.svg)`;
   // T2872: with the run's heading, as the plot panels' files have.
   const svg = () =>
-    chartFile(lines, document.getElementById("heading").textContent, title, themeColours(), undefined, chartFlip);
+    chartFile(lines, document.getElementById("heading").textContent, title, themeColours(), undefined, flipped);
   save.addEventListener("click", async () => {
     const text = svg();
     vscode.postMessage({ type: "save-chart", kind, svg: text, png: await pngOf(text) });
@@ -1002,7 +1042,7 @@ function renderChart(table, columns) {
   copySvg.className = "chart-copy-svg";
   copySvg.title = "Copy the chart as SVG text, for pasting into Inkscape or a document";
   copySvg.addEventListener("click", () => vscode.postMessage({ type: "copy-chart-svg", svg: svg() }));
-  box.prepend(copy, flip, save, copyPng, copySvg);
+  box.prepend(copy, flip, sides, save, copyPng, copySvg);
   noteHidden();
 }
 
@@ -1122,7 +1162,7 @@ let hoveredDot = null;
 function hoverDot(circle) {
   const g = circle?.closest("g[class^='line-']");
   const line = g ? Number(g.getAttribute("class").slice(5)) : -1;
-  const dot = g ? [...g.querySelectorAll("circle")].indexOf(circle) : -1;
+  const dot = g ? dotVortex(drawnChart().lines[line], [...g.querySelectorAll("circle")].indexOf(circle)) : -1;
   const to = dotTarget(chartLines, line, dot);
   let cell = null;
   if (to !== null) {
@@ -1248,7 +1288,7 @@ window.addEventListener("message", (e) => {
       "back",
     ].includes(e.data.button)
       ? document.getElementById(e.data.button)
-      : ["chart-copy", "chart-flip", "chart-save", "chart-copy-picture", "chart-copy-svg"].includes(e.data.button)
+      : ["chart-copy", "chart-flip", "chart-sides", "chart-save", "chart-copy-picture", "chart-copy-svg"].includes(e.data.button)
         ? document.querySelector(`button.${e.data.button}`)
         : e.data.button === "chart-hidden"
           ? // T3144: (row: which of them, from 0).
@@ -1426,6 +1466,7 @@ if (saved !== null) {
     chartLines = chart.lines;
     chartTable = chart.table;
     chartFlip = chart.flip === true;
+    chartBoth = chart.both === true;
     renderChart(chartHead.nextElementSibling, chartOf.columns.length);
     saveState();
   }

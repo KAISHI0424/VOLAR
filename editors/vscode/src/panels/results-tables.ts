@@ -61,6 +61,8 @@ export interface Table {
   readonly points?: readonly (readonly (readonly [number, number])[] | null)[];
   /** T2906: per row, the points of the same row of the run compared with, or null for none. */
   readonly was?: Table["points"];
+  /** T3650: per row, the pressures of the strip's two sides ([x/c, Cp] pairs), or null for none. */
+  readonly sides?: readonly (Sides | null)[];
   /**
    * T2974: the rows (by their index in `rows`) that differ from the run
    * compared with beyond what `diffs` holds: it has no such row, or a cell
@@ -212,13 +214,18 @@ export function dcpTableTitle(name: string): string {
   return `Delta Cp: ${name}`;
 }
 
+/** T3651: the folded table of surface `name`'s strips on their section polars. */
+export function stallTableTitle(name: string): string {
+  return `Stall margins: ${name}`;
+}
+
 /**
  * T1657, T1695: the surface (index into `names`) whose strips the table
- * titled `title` lists a row each of: its Strips or (T1695) Delta Cp table;
- * -1 for any other table.
+ * titled `title` lists a row each of: its Strips, (T1695) Delta Cp or
+ * (T3651) stall margins table; -1 for any other table.
  */
 export function stripTableSurface(title: string, names: readonly string[]): number {
-  return names.findIndex((n) => stripTableTitle(n) === title || dcpTableTitle(n) === title);
+  return names.findIndex((n) => [stripTableTitle(n), dcpTableTitle(n), stallTableTitle(n)].includes(title));
 }
 
 /**
@@ -278,6 +285,99 @@ export function dcpPoints(strip: Json): [number, number][] {
     }
   });
   return out;
+}
+
+/** T3650: a strip's pressures: [x/c, Cp] of each vortex, on each side. */
+export interface Sides {
+  readonly upper: readonly (readonly [number, number])[];
+  readonly lower: readonly (readonly [number, number])[];
+}
+
+/** T3650: strip `strip`'s pressures (the run's `pressure`), or null where a number is missing. */
+export function sidesOf(strip: Json): Sides | null {
+  const xc = Array.isArray(strip.x_c) ? (strip.x_c as unknown[]) : [];
+  const pairs = (cp: unknown): [number, number][] =>
+    Array.isArray(cp) && cp.length === xc.length
+      ? xc.flatMap((x, i): [number, number][] =>
+          typeof x === "number" && Number.isFinite(x) && typeof cp[i] === "number" && Number.isFinite(cp[i])
+            ? [[x, cp[i] as number]]
+            : [],
+        )
+      : [];
+  const both = { upper: pairs(obj(strip.pressure).upper), lower: pairs(obj(strip.pressure).lower) };
+  return xc.length > 0 && both.upper.length === xc.length && both.lower.length === xc.length ? both : null;
+}
+
+/** T3651: whole numbers as a list with its runs: 3, 4, 5, 9 is "3-5, 9". */
+export function numberRuns(xs: readonly number[]): string {
+  const runs: [number, number][] = [];
+  for (const x of xs) {
+    const last = runs.at(-1);
+    if (last !== undefined && x === last[1] + 1) {
+      last[1] = x;
+    } else {
+      runs.push([x, x]);
+    }
+  }
+  return runs.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(", ");
+}
+
+/** T3651: the columns of a stall margins table and their keys: `volar solve --decamber`'s block (docs/decambering.md). */
+const STALL_COLUMNS = [
+  ["cl on the polar", "cl", 4],
+  ["cd", "cd", 5],
+  ["camber change", "decambering", 3],
+  ["alpha eff", "alpha_eff", 3],
+  ["alpha stall", "alpha_stall", 3],
+  ["margin", "margin", 3],
+] as const;
+
+/**
+ * T3651: for each surface with section polars, its strips decambered onto
+ * them (`d`, the answer's `decambered`), beside the lattice's cl; none
+ * without polars. The caption says how many are past their largest lift.
+ */
+function stallTables(
+  d: unknown,
+  surfaces: readonly Json[],
+  CL: unknown,
+  num: (v: unknown, d: number) => string,
+): Table[] {
+  const on = obj(d);
+  const rows = new Map((Array.isArray(on.strips) ? (on.strips as Json[]) : []).map((s) => [s.strip, s]));
+  const stalled = new Set<unknown>(Array.isArray(on.stalled) ? on.stalled : []);
+  return surfaces.flatMap((f): Table[] => {
+    const strips = Array.isArray(f.strips) ? (f.strips as Json[]) : [];
+    const of = strips.map((t) => obj(rows.get(t.number)));
+    const margins = of.flatMap((s) =>
+      typeof s.margin === "number" ? [{ strip: Number(s.strip), margin: s.margin }] : [],
+    );
+    if (margins.length === 0) {
+      return [];
+    }
+    const past = strips.flatMap((t) => (stalled.has(t.number) ? [Number(t.number)] : []));
+    const least = margins.reduce((a, b) => (b.margin < a.margin ? b : a));
+    return [
+      {
+        title: stallTableTitle(String(f.name)),
+        columns: ["j", "cl (lattice)", ...STALL_COLUMNS.map(([l]) => l), "stalled"],
+        rows: strips.map((t, k) => [
+          String(t.number ?? k + 1),
+          num(t.cl, 4),
+          ...STALL_COLUMNS.map(([, key, digits]) => (typeof of[k][key] === "number" ? num(of[k][key], digits) : "-")),
+          stalled.has(t.number) ? "yes" : "",
+        ]),
+        folded: true,
+        strips: true,
+        caption: [
+          past.length > 0
+            ? `${past.length} of ${strips.length} strips past their section's largest lift: ${numberRuns(past)}`
+            : `No strip stalls; the smallest margin is ${num(least.margin, 3).trim()} deg, on strip ${least.strip}`,
+          `The strips on their section polars give the airplane CL ${num(on.CL, 4).trim()}, where the other tables, the lattice's, have ${num(CL, 4).trim()} (volar solve --decamber; angles in degrees)`,
+        ].join("\n"),
+      },
+    ];
+  });
 }
 
 /** AVL's FS listing columns: label and `volar solve --json` key. */
@@ -1386,7 +1486,12 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
             ]),
       ]),
       links: surfaces.map((f) => stripTableTitle(String(f.name))),
-      ...captionOf([...empty, factorLine]),
+      // T3651: with section polars that don't reach far enough.
+      ...captionOf([
+        ...empty,
+        factorLine,
+        a.notDecambered === undefined ? undefined : `No stall margins: ${a.notDecambered}`,
+      ]),
     });
   }
   for (const [i, f] of surfaces.entries()) {
@@ -1432,8 +1537,10 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       folded: true,
       strips: true,
       ...(strips.some((t) => Array.isArray(t.x_c)) ? { points: strips.map(dcpPoints) } : {}),
+      ...(strips.some((t) => sidesOf(t) !== null) ? { sides: strips.map(sidesOf) } : {}),
     });
   }
+  tables.push(...stallTables(a.decambered, surfaces, obj(c.totals).CL, num));
   const kappa = obj(a.result).kappa;
   const factor = critical !== null && typeof kappa === "number" ? { technologyFactor: kappa } : {};
   return { heading, tables, error: a.error, stale: a.stale, ...factor };
@@ -1760,6 +1867,7 @@ export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly 
       const points = pick(t.points, o);
       const charts = pick(t.charts, o);
       const was = pick(t.was, o);
+      const sides = pick(t.sides, o);
       return {
         ...t,
         rows: o.map((i) => t.rows[i]),
@@ -1769,6 +1877,7 @@ export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly 
         ...(points === undefined ? {} : { points }),
         ...(charts === undefined ? {} : { charts }),
         ...(was === undefined ? {} : { was }),
+        ...(sides === undefined ? {} : { sides }),
       };
     }),
   };

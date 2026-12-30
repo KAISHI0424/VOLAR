@@ -289,6 +289,9 @@ source, and `["downwash"]` is how much of a tail's downwash the wing makes,
 how much the fuselage and so on, in degrees:
 `pandas.DataFrame(volar.solve("bd.avl", elements="normalwash")["downwash"])`
 is the table that `volar solve --elements=normalwash` prints.
+`elements="pressure"` gives each strip the pressure coefficients on the lower
+and the upper side of its panels, those of `volar.pressures` (`"NaN"` for a
+panel without one, which `float` reads).
 `alpha=5`, `beta=2` (degrees), `mach=0.3` and `controls={"elevator": -2}`
 set those directly instead of the run case's values, in
 `derivatives`, `hinge_moments`, `shear`, `loads` and `solve_table` too, and
@@ -344,7 +347,8 @@ solved `state`.
 `volar.pressures("plane.avl", 1)` returns `volar pressures`' numbers
 as columns, one entry per vortex element: `surface`, `strip`, `vortex`,
 `point_lower`, `point_upper`, `cp_lower` and `cp_upper`, with the `surfaces`'
-names.
+names. Strips without pressures (NaN, as AVL gives them where a section has
+no airfoil of its own) are named in a `UserWarning`.
 `volar.strip_polars("test.avl", [0, 4, 8])` returns `volar polars`'
 table as numpy columns: each strip's Reynolds and Mach number, cl, cd and cm
 at each alpha (degrees), solved with the section polars of the side file
@@ -419,6 +423,10 @@ a deflection as a straight-line change (5 % less lift from that flap), and adds
 `whole_angles`, with the keys of `totals`. `whole_angle_trim=True` trims the
 case again that way and adds the `state`, `controls` and `totals` it finds, as
 `volar trim --whole-angles` does. With `polars=` both take them.
+`volar.solve("b737.avl", alpha=8, polars="b737.polars", decamber=True)` adds
+`decambered`: the strips past their polar's largest lift, the `margin` in
+degrees of the others, and the lift and drag of the stalled wing, as
+`volar solve --decamber` does.
 `volar.solve_table("bd.avl")` returns the run cases as one table for
 pandas, a row per case: numpy columns `case`, `alpha`, `Mach`, `CL`, `CD` and
 the rest of `solve`'s `state` and `totals`, and `deflection(elevator)` for

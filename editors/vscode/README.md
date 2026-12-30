@@ -55,6 +55,9 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - A section without an airfoil on a surface that has cambered ones gets a
   note on its numbers: AVL takes a flat plate there without a word. The quick
   fix copies the airfoil of the section beside it.
+- A section without an airfoil that takes the outline an earlier surface left,
+  as AVL does, gets a warning. Its quick fix writes `NACA 0000`, the flat plate
+  the forces take there, so that `volar pressures` has numbers on its strips.
 - A `NACA` number that AVL misreads, such as `23012`, gets a warning and a
   quick fix that writes the real section to a file and names it with
   `AFILE`. Hovering the number says which section it is, and completion
@@ -376,6 +379,14 @@ number is outside their airfoil's table. When not every strip's drag comes
 from a polar, the strip tables have a column `drag from`: `polar`, `CDCL` (the
 strip's own line in the file) or `none`.
 
+- **Stall margins:** a folded table for each surface puts its strips on their
+  polars (`volar solve --decamber`): each one's lift there beside the
+  lattice's, how far its angle is from its section's stall, and which strips
+  are past it. Its caption counts them.
+- Without them, a line under the Strips table says why: most often a polar that
+  ends before a strip's angle, or the force option `trailing-legs` or
+  `body-velocity`.
+
 **Force options:** the `volar.forceOptions` setting switches the force options
 of AVL's `OPER` menu (its `O` menu) for every run: `trailing-legs` counts the
 forces on the vortices' trailing legs, `no-profile-drag` leaves out the drag
@@ -648,7 +659,8 @@ over. **Stop** puts the model back at rest.
 
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
 panel by its strip's lift coefficient (Strip cl; or, picked beside the view
-buttons, Strip cl (normal), Strip c cl / Cref, Delta Cp, or M - Mcr), with a colour
+buttons, Strip cl (normal), Strip c cl / Cref, Delta Cp, Cp upper side, Cp lower
+side, Cp side seen, M - Mcr or Angle past stall), with a colour
 scale (the box beside the view buttons sets its range: `auto`, `symmetric`
 about zero, or a min and max such as `0 1.5`); the triad in
 the lower-left corner shows the axes, and Front, Top, Side and Iso set the
@@ -703,6 +715,11 @@ Mach number, for a case at a Mach number above 0: red strips are past it (wave
 drag has begun), white is at it and blue below. The `auto` range reaches as far
 either way as the strip furthest past it, at least 0.05.
 
+**Angle past stall:** with the section polars on, how many degrees each strip's
+angle is past its section's stall angle: red strips are stalled, white is at
+the largest lift and blue below it, grey has no polar. The `auto` range reaches
+as far either way as the strip furthest past it, at least 2 degrees.
+
 **Delta Cp:**
 
 - Delta Cp is AVL's DCP, the pressure difference across the surface at each
@@ -712,13 +729,21 @@ either way as the strip furthest past it, at least 0.05.
   vortex's value, blue-white-red over a range symmetric about zero (white is
   no loading); hovering a panel names its strip and vortex (from 1 at the
   leading edge).
+- Cp upper side and Cp lower side colour each panel by the pressure on that
+  side of the real airfoil, as `volar pressures` and AVL's CPOM give it: blue
+  is suction, red pressure. Panels without a number, on a strip whose section
+  takes a leftover outline, stay grey, and the colour scale says so. Cp side
+  seen shows of the two the side that you look at, so a turn of the view to
+  below the wing shows its lower side; hovering a panel names it.
 - The results panel lists each surface's Delta Cp as a folded table (a row
   per strip, a column per vortex); a click on one of its rows outlines that
   strip in the 3D view, and a click on a panel while Delta Cp is shown
   scrolls to its row.
 - A row click also charts that strip's Delta Cp against x/c under the table
   (up to 4 strips, one colour each; **Copy data** copies the numbers,
-  **Flip** draws Delta Cp negative up, **Save chart** writes the chart as an
+  **Flip** draws Delta Cp negative up, **Both sides** draws the pressures of
+  the strip's upper side and, dashed, its lower side instead, suction up as
+  airfoil plots have it, **Save chart** writes the chart as an
   SVG or PNG file in the panel's colours, **Copy picture** and **Copy SVG** put
   it on the clipboard, Escape clears the chart, which otherwise stays when the
   case runs again or is compared), and a click on a chart's dot opens

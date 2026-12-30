@@ -4912,6 +4912,8 @@ struct SideArgs {
     extended: bool,
     /// Their `refine` in a table over deflections or places (T3488).
     refined: bool,
+    /// `solve`'s `decamber` (T3640), which reads the side file's flap tables.
+    decamber: bool,
 }
 
 impl SideArgs {
@@ -4944,6 +4946,7 @@ impl SideArgs {
             wave_drag,
             extended: false,
             refined: false,
+            decamber: false,
         })
     }
 
@@ -4965,7 +4968,15 @@ impl SideArgs {
     /// The side file's section polars for the configuration `m`, with these
     /// corrections; the file must be given.
     fn read(&self, m: &Loaded, side: &std::path::Path) -> PyResult<Polars> {
-        let mut polars = read_side(m, side)?;
+        let mut polars = if self.decamber {
+            side_opens(side)?;
+            on_mesh(
+                m,
+                read_polars_with_flaps(side, &m.case.avl, &m.case.avl_path),
+            )?
+        } else {
+            read_side(m, side)?
+        };
         polars.span.karman_tsien = self.karman_tsien;
         if let Some(kappa) = self.wave_drag {
             polars.span.wave_drag = Some(lock_wave_drag(m, kappa)?);
@@ -5109,6 +5120,45 @@ impl SolvedRun {
                 warn(py, format!("run case {case} of {name}: {note}"))
             }
         }
+    }
+
+    // T3640.
+    /// `decamber`: the state `point` with its strips decambered onto the side
+    /// file's polars, as `volar solve --decamber --json` gives it, or with
+    /// the controls turned by their `whole` angles (`--whole-angles` too).
+    /// Past stall a UserWarning says which branch it follows.
+    fn decambered(
+        &self,
+        py: Python<'_>,
+        m: &Loaded,
+        case: usize,
+        (point, whole): (&OperatingPoint, bool),
+    ) -> PyResult<serde_json::Value> {
+        use volar_cli::decambered::{decambered_state, decambered_whole_angles};
+        let side = self.side.as_ref().expect("decamber needs polars");
+        let deldes = self.setup.deldes();
+        let what = if whole {
+            "whole_angles, decamber"
+        } else {
+            "decamber"
+        };
+        let state = py.detach(|| {
+            let model = (&m.case.avl, &m.mesh);
+            let polars = (&side.polars.span, &side.polars.flaps[..]);
+            if whole {
+                decambered_whole_angles(model, polars, &side.reynolds, point, &deldes)
+            } else {
+                let twisted = RustPrepared::clone(&self.setup.prepared).twisted(&deldes);
+                decambered_state(&twisted, model, polars, &side.reynolds, point)
+            }
+        });
+        let state =
+            state.map_err(|e| PyValueError::new_err(format!("run case {case}: {what}: {e}")))?;
+        if let Some(w) = &state.warning {
+            let name = m.case.avl_path.display();
+            warn(py, format!("run case {case} of {name}: {what}: {w}"))?;
+        }
+        Ok(state.json())
     }
 }
 
@@ -5613,7 +5663,10 @@ impl ElementsArg {
 /// the flight speed and along the normal, and `downwash`, the averages of the
 /// same over each surface that lies behind another one: a dict per source with
 /// `surface`, `from` and in degrees `average`, `lowest` and `highest` (None when
-/// no surface does). A case that is not there or can't be solved raises
+/// no surface does); `elements="pressure"` adds `pressure`, the pressure
+/// coefficients on the `lower` and the `upper` side of each vortex's panel, as
+/// `volar.pressures` gives them (None on a model it refuses, with a
+/// UserWarning). A case that is not there or can't be solved raises
 /// ValueError with the message `volar solve` prints.
 /// `case=None` gives every run case's dict, in a list, and a list of cases
 /// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
@@ -5656,6 +5709,15 @@ impl ElementsArg {
 /// technology factor to each strip's profile drag (`--wave-drag`), and to
 /// the case's dict `wave_drag`, the factor, and `cdw`, the wave drag's share
 /// of `CD`; critical Mach numbers use the factor too, in place of `kappa`.
+/// `decamber=True` with `polars` bends each strip's lift onto its section
+/// polar, past its peak too, and adds `decambered`, as `volar solve
+/// --decamber` does: `CL` and `CDvis`, the airplane's from the strips, the
+/// `stalled` strips (from 1), the `warning` past stall (or None; a
+/// UserWarning too) and `strips`, a dict each of `strip`, `cl`, `cd` and in
+/// degrees `decambering`, `alpha_eff` (the angle the section sees),
+/// `alpha_stall` and the `margin` left (None without a polar). With
+/// `whole_angles=True` too, `whole_angles_decambered` has the same for that
+/// solve, and `whole_angle_trim`'s dict a `decambered` of its own.
 /// `convergence=True` solves each case once more with twice the vortices
 /// along the chord and the span and adds `convergence`, as `volar solve
 /// --convergence` does: for `CL` and `CDind` the value on the file's `mesh`,
@@ -5677,7 +5739,7 @@ impl ElementsArg {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, convergence = false, whole_angles = false, whole_angle_trim = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, decamber = false, convergence = false, whole_angles = false, whole_angle_trim = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn solve<'py>(
     py: Python<'py>,
@@ -5700,6 +5762,7 @@ fn solve<'py>(
     kappa: Option<f64>,
     karman_tsien: bool,
     wave_drag: Option<f64>,
+    decamber: bool,
     convergence: bool,
     whole_angles: bool,
     whole_angle_trim: bool,
@@ -5716,13 +5779,22 @@ fn solve<'py>(
             "convergence can't go with trailing_legs, profile_drag=False or body_velocity",
         ));
     }
+    if decamber && polars.is_none() {
+        return Err(PyValueError::new_err("decamber needs polars"));
+    }
+    if decamber && (trailing_legs || body_velocity) {
+        return Err(PyValueError::new_err(
+            "decamber can't go with trailing_legs or body_velocity",
+        ));
+    }
     let dir = path.parent().unwrap_or(std::path::Path::new("")).to_owned();
-    let side = SideArgs::new(
+    let mut side = SideArgs::new(
         polars,
         karman_tsien,
         (kappa, wave_drag),
         Some(critical_mach),
     )?;
+    side.decamber = decamber;
     let kappa = side.kappa;
     let elements = elements.wanted()?;
     let overrides = Overrides::new(alpha, beta, mach, controls)
@@ -5750,6 +5822,15 @@ fn solve<'py>(
             volar_cli::solve_json::add_elements_json(&mut value, e, &m.mesh, prep, at, &deldes)
                 .map_err(|e| solve_err(&e))?;
         }
+        if elements.is_some_and(|e| e.pressure) {
+            let dcp = &r.solved.solution.dcp;
+            volar_cli::solve_json::add_pressures_json(&mut value, &m.mesh, dcp);
+            let name = m.case.avl_path.display().to_string();
+            let note = volar_cli::survey::pressure_note(&name, &m.case.avl, &m.mesh, dcp);
+            if let Some(note) = note {
+                warn(py, format!("run case {case} of {note}"))?;
+            }
+        }
         r.add_side(m, kappa, &mut value)?;
         if let Some(side) = &r.side {
             add_drag_sources_json(&mut value, &m.case.avl, &side.polars.span)
@@ -5761,6 +5842,9 @@ fn solve<'py>(
             add_strips_json(&mut value, &rows);
             add_lists_json(&mut value, &rows, r.solved.point.mach);
             value["kappa"] = kappa.into();
+        }
+        if decamber {
+            value["decambered"] = r.decambered(py, m, case, (&r.solved.point, false))?;
         }
         if convergence {
             let (point, solution) = (&r.solved.point, &r.solved.solution);
@@ -5806,6 +5890,9 @@ fn solve<'py>(
                 .map_err(|e| solve_err(&e))?;
             r.warn_turned(py, m, case, (point, &whole))?;
             value["whole_angles"] = totals_json(&m.case.avl, point, &whole);
+            if decamber {
+                value["whole_angles_decambered"] = r.decambered(py, m, case, (point, true))?;
+            }
         }
         if whole_angle_trim {
             let (point, deldes) = (&r.solved.point, r.setup.deldes());
@@ -5837,6 +5924,10 @@ fn solve<'py>(
                 })?;
             r.warn_turned(py, m, case, (&t.point, &t.solution))?;
             value["whole_angle_trim"] = state_json(&m.case.avl, &t.point, &t.solution);
+            if decamber {
+                value["whole_angle_trim"]["decambered"] =
+                    r.decambered(py, m, case, (&t.point, true))?;
+            }
         }
         json_loads(py, &value)
     })
@@ -6884,7 +6975,8 @@ fn survey<'py>(
 /// each side in geometry axes, and `cp_lower` and `cp_upper`. A case that is
 /// not there or can't be trimmed, or a surface built from a part of its
 /// airfoils' x range, raises ValueError with the message `volar pressures`
-/// prints.
+/// prints. Strips whose outline has no numbers (NaN, as AVL gives them) are
+/// named in a UserWarning.
 /// `case=None` gives every run case's dict, in a list, and a list of cases
 /// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
 /// order; cases of one Mach number and reference point share one setup.
@@ -6936,6 +7028,10 @@ fn pressures<'py>(
                 let name = path.display().to_string();
                 PyValueError::new_err(volar_cli::survey::no_pressures(&name, &m.mesh))
             })?;
+        if let Some(note) = volar_cli::survey::nan_note(&m.case.avl, &m.mesh, &surfaces) {
+            let name = m.case.avl_path.display();
+            warn(py, format!("run case {case} of {name}: {note}"))?;
+        }
         let mut rows: Vec<([usize; 3], [f64; 8])> = Vec::with_capacity(m.mesh.vortices.len());
         for (k, s) in surfaces.iter().enumerate() {
             let ids = s.ids.iter().zip(&s.elements);

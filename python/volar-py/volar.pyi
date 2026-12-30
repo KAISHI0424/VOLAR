@@ -194,6 +194,11 @@ class _Normalwash(TypedDict):
     onset: list[float]
     controls: list[float]
 
+# "NaN" where the airfoil's outline has no number; `float` reads both.
+class _SidePressures(TypedDict):
+    lower: list[Union[float, Literal["NaN"]]]
+    upper: list[Union[float, Literal["NaN"]]]
+
 class _StripElements(TypedDict, total=False):
     dcp: list[float]
     x_c: list[float]
@@ -202,6 +207,8 @@ class _StripElements(TypedDict, total=False):
     force: list[list[float]]
     # Only with `elements="normalwash"`.
     normalwash: _Normalwash
+    # Only with `elements="pressure"`; None on a model without them.
+    pressure: Optional[_SidePressures]
     # Only with `critical_mach=True` (T2677).
     t_c: float
     sweep: float
@@ -277,11 +284,36 @@ class _Convergence(TypedDict):
 class _ConvergenceKey(TypedDict, total=False):
     convergence: _Convergence
 
+class _DecamberedStrip(TypedDict):
+    strip: int
+    cl: float
+    cd: Optional[float]
+    decambering: Optional[float]
+    alpha_eff: Optional[float]
+    alpha_stall: Optional[float]
+    margin: Optional[float]
+
+class _Decambered(TypedDict):
+    CL: float
+    CDvis: float
+    stalled: list[int]
+    warning: Optional[str]
+    strips: list[_DecamberedStrip]
+
+# Only with `decamber=True` (T3640), the second with `whole_angles=True` too.
+class _DecamberedKeys(TypedDict, total=False):
+    decambered: _Decambered
+    whole_angles_decambered: _Decambered
+
 # Only with `whole_angles=True` (T3234): the keys of `totals`.
 class _WholeAnglesKey(TypedDict, total=False):
     whole_angles: dict[str, Optional[float]]
 
-class _WholeAngleTrim(TypedDict):
+# Only with `decamber=True` (T3641).
+class _WholeAngleTrimStall(TypedDict, total=False):
+    decambered: _Decambered
+
+class _WholeAngleTrim(_WholeAngleTrimStall):
     state: dict[str, float]
     controls: list[_Deflection]
     totals: dict[str, Optional[float]]
@@ -401,7 +433,16 @@ class _ComparedTables(TypedDict):
     only_first: list[str]
     only_second: list[str]
 
-class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _WholeAnglesKey, _WholeAngleTrimKey, _BodiesKey, _DownwashKey):
+class _Solved(
+    _PolarKeys,
+    _CriticalKeys,
+    _ConvergenceKey,
+    _DecamberedKeys,
+    _WholeAnglesKey,
+    _WholeAngleTrimKey,
+    _BodiesKey,
+    _DownwashKey,
+):
     case: int
     title: str
     configuration: str
@@ -1584,6 +1625,7 @@ def solve(
     critical_mach: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    decamber: bool = False,
     convergence: bool = False,
     whole_angles: bool = False,
     whole_angle_trim: bool = False,
@@ -1613,6 +1655,7 @@ def solve(
     critical_mach: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    decamber: bool = False,
     convergence: bool = False,
     whole_angles: bool = False,
     whole_angle_trim: bool = False,

@@ -65,6 +65,7 @@ import {
   dcpColumns,
   dcpTableTitle,
   pickedTableTitle,
+  numberRuns,
   stripOfRow,
   stripTableSurface,
   stripTableTitle,
@@ -216,7 +217,9 @@ test("a caption goes with the copies and the report", async () => {
   const not = resultTables(massless as unknown as RunAnswer, 1).tables.find((x) => x.title === MODES_TABLE);
   assert.strictEqual(not?.caption, note);
   // T3568: a run case without gravity, or without density either; the plots' pages say the same.
-  const { zeroNote: onPlots, zeroNotes } = (await import(pathToFileURL(path.resolve(__dirname, "../../media/numbers.js")).href)) as {
+  const { zeroNote: onPlots, zeroNotes } = (await import(
+    pathToFileURL(path.resolve(__dirname, "../../media/numbers.js")).href
+  )) as {
     zeroNote: (run: unknown, zero: unknown) => string;
     zeroNotes: (cases: { case: number; zero?: string[] }[]) => string;
   };
@@ -1509,6 +1512,7 @@ test("the surface a strip or Delta Cp table lists", () => {
   assert.strictEqual(stripTableSurface("Strips: H-stab", names), 2);
   assert.strictEqual(stripTableSurface("Delta Cp: H-stab", names), 2);
   assert.strictEqual(stripTableSurface("Delta Cp: V-stab", names), 4);
+  assert.strictEqual(stripTableSurface("Stall margins: V-stab", names), 4);
   assert.strictEqual(stripTableSurface("Delta Cp: Wing (YDUP)", names), 1);
   assert.strictEqual(stripTableSurface("Strips", names), -1);
   assert.strictEqual(stripTableSurface("Delta Cp: Fin", names), -1);
@@ -2757,4 +2761,83 @@ test("two versions of an airplane compare by their surfaces' names", () => {
     assert.ok(blank(canard?.diffs ?? []));
     assert.strictEqual(canard?.caption, undefined);
   }
+});
+
+// T3651: which strips stall on their section polars (`volar solve --decamber`), a folded table for each surface with polars.
+test("the stall margins' tables", () => {
+  const strip = (number: number, cl: number) => ({ number, cl });
+  const on = (n: number, margin: number | null) => ({
+    strip: n,
+    cl: 1.19672,
+    cd: margin === null ? null : 0.046778,
+    decambering: margin === null ? null : -5.99583,
+    alpha_eff: margin === null ? null : 19 - margin,
+    alpha_stall: margin === null ? null : 19,
+    margin,
+  });
+  const tables = (stalled: number[], margins: (number | null)[]) => {
+    const surfaces = [
+      { name: "Wing", strips: [1, 2, 3, 4].map((n) => strip(n, 1.5)) },
+      { name: "Tail", strips: [strip(5, 0.25), strip(6, 0.5)] },
+      { name: "Fin", strips: [strip(7, 0)] },
+    ];
+    const decambered = {
+      CL: 1.28161,
+      CDvis: 0.055,
+      stalled,
+      warning: null,
+      strips: margins.map((m, k) => on(k + 1, m)),
+    };
+    const result = { cases: [{ totals: { CL: 1.9 }, surfaces }] };
+    const answer = { schema: 1, ok: true, result, error: null, stale: false, decambered } as RunAnswer;
+    return resultTables(answer, 1).tables.filter((t) => t.title.startsWith("Stall margins: "));
+  };
+  const airplane =
+    "The strips on their section polars give the airplane CL 1.2816, where the other tables, the lattice's, have 1.9000 (volar solve --decamber; angles in degrees)";
+  const [wing, tail, ...rest] = tables([1, 3, 4], [-1.11939, 0.5, -2, -3, 4.25, 2.0004, null]);
+  // None for the fin, which has no polar.
+  assert.deepStrictEqual(rest, []);
+  assert.strictEqual(wing.title, "Stall margins: Wing");
+  assert.deepStrictEqual(wing.columns, [
+    "j",
+    "cl (lattice)",
+    "cl on the polar",
+    "cd",
+    "camber change",
+    "alpha eff",
+    "alpha stall",
+    "margin",
+    "stalled",
+  ]);
+  const cells = (t: typeof wing) => t.rows.map((r) => r.map((c) => c.trim()));
+  const same = ["1.5000", "1.1967", "0.04678", "-5.996"];
+  assert.deepStrictEqual(cells(wing), [
+    ["1", ...same, "20.119", "19.000", "-1.119", "yes"],
+    ["2", ...same, "18.500", "19.000", "0.500", ""],
+    ["3", ...same, "21.000", "19.000", "-2.000", "yes"],
+    ["4", ...same, "22.000", "19.000", "-3.000", "yes"],
+  ]);
+  assert.strictEqual(wing.caption, `3 of 4 strips past their section's largest lift: 1, 3-4\n${airplane}`);
+  assert.strictEqual(tail.caption, `No strip stalls; the smallest margin is 2.000 deg, on strip 6\n${airplane}`);
+  assert.deepStrictEqual([wing.folded, wing.strips, tail.rows.length], [true, true, 2]);
+  // A strip without a polar on a surface with some has dashes.
+  const [mixed] = tables([], [1, null, 2, 3, null, null, null]);
+  assert.deepStrictEqual(cells(mixed)[1], ["2", "1.5000", "1.1967", "-", "-", "-", "-", "-", ""]);
+  // Why there are none, under the table of the surfaces.
+  const refused = {
+    ...{ schema: 1, ok: true, error: null, stale: false, decambered: null, notDecambered: "at alpha 0" },
+    result: { cases: [{ totals: { CL: 1 }, surfaces: [{ name: "Wing", strips: [strip(1, 1)] }] }] },
+  } as RunAnswer;
+  const captions = resultTables(refused, 1).tables.map((t) => [t.title, t.caption]);
+  assert.deepStrictEqual(
+    captions.filter(([title]) => /^Strips$|Stall/.test(title ?? "")),
+    [["Strips", "No stall margins: at alpha 0"]],
+  );
+  // No polars at all, or not asked for: no table.
+  assert.deepStrictEqual(tables([], [null, null, null, null, null, null, null]), []);
+  assert.deepStrictEqual(tables([], []), []);
+  assert.deepStrictEqual(
+    [[], [4], [1, 2], [1, 3, 4, 5, 9, 11, 12]].map((xs) => numberRuns(xs)),
+    ["", "4", "1-2", "1, 3-5, 9, 11-12"],
+  );
 });

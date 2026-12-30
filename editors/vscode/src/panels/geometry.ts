@@ -9,7 +9,7 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunCases } from "../tree/model";
 import { revealLine, type ModelTreeProvider } from "../tree/provider";
-import { forcesParams, type ComparedRun, type RunEvent } from "../commands/report";
+import { forcesParams, resultWithMargins, type ComparedRun, type RunEvent } from "../commands/report";
 import type { ColourMap } from "../settings";
 import { modeLabel } from "./results-tables";
 import { animatedPng } from "./apng";
@@ -423,7 +423,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({
       type: "run",
       uri: e.uri,
-      result: e.answer?.result,
+      result: resultWithMargins(e.answer),
       map: this.colourMap(),
       notes: this.notes,
       other: this.other(e),
@@ -443,7 +443,7 @@ export class GeometryPanel implements vscode.Disposable {
   private other(e: RunEvent): { label: string; result: unknown } | null {
     const c = this.compared;
     return c !== undefined && c.uri === e.uri && c.case === e.case && c.answer?.ok === true
-      ? { label: c.label, result: c.answer.result }
+      ? { label: c.label, result: resultWithMargins(c.answer) }
       : null;
   }
 

@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces and downwash are true or false, neither true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimCg is a finite number; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces, downwash and pressures are true or false, none true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimCg is a finite number; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; decamber is true or false, true only with sectionPolars true; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
 
 pub mod airfoil;
 pub mod bare_sections;
@@ -894,6 +894,14 @@ impl Server {
                                 (p.range.start.line, p.range.end.line),
                                 &published,
                             ))
+                            // T3646: a flat plate for the leftover points.
+                            .chain(bare_sections::leftover_fixes(
+                                doc.text(),
+                                uri,
+                                &path,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
                             // T3636: the airfoil of the section beside.
                             .chain(bare_sections::bare_fixes(
                                 doc.text(),
@@ -1301,6 +1309,11 @@ impl Server {
                 .params
                 .get("downwash")
                 .map_or(Some(false), serde_json::Value::as_bool);
+            // T3647: `pressures`, optional, those on both sides.
+            let pressures = r
+                .params
+                .get("pressures")
+                .map_or(Some(false), serde_json::Value::as_bool);
             // T1630: `trimCl`, a finite number, trims alpha to that CL.
             let trim_cl = match r.params.get("trimCl") {
                 None => Some(None),
@@ -1365,6 +1378,12 @@ impl Server {
                 .params
                 .get("sectionPolars")
                 .map_or(Some(false), serde_json::Value::as_bool);
+            // T3643: `decamber`, optional, adds `volar solve --decamber`'s
+            // strips on those polars.
+            let decamber = r
+                .params
+                .get("decamber")
+                .map_or(Some(false), serde_json::Value::as_bool);
             // T3179: `forceOptions`, optional: AVL's force options.
             let force_options = run::force_options(r.params.get("forceOptions"));
             // T3271: `eig`, optional, the file for the modes' eigenvalues.
@@ -1388,6 +1407,7 @@ impl Server {
                 Some(elements),
                 Some(forces),
                 Some(downwash),
+                Some(pressures),
                 Some(trim_cl),
                 Some(trim_velocity),
                 Some(trim_cg),
@@ -1400,6 +1420,7 @@ impl Server {
                 Some(critical_mach),
                 Some(technology_factor),
                 Some(section_polars),
+                Some(decamber),
                 Some(force_options),
                 Some(eig),
             ) = (
@@ -1411,6 +1432,7 @@ impl Server {
                 elements,
                 forces,
                 downwash,
+                pressures,
                 trim_cl,
                 trim_velocity,
                 trim_cg,
@@ -1423,6 +1445,7 @@ impl Server {
                 critical_mach,
                 technology_factor,
                 section_polars,
+                decamber,
                 force_options,
                 eig,
             )
@@ -1451,17 +1474,20 @@ impl Server {
                 critical_mach,
                 technology_factor,
                 section_polars,
+                decamber,
                 force_options,
                 downwash,
+                pressures,
                 run_text: None,
                 mass_text: None,
                 run_file: None,
                 mass_file: None,
             };
             if trim_cl.is_some() && trim_velocity.is_some()
-                || (forces || downwash) && !elements
+                || (forces || downwash || pressures) && !elements
                 || opts.eig.is_some() && !modes
                 || technology_factor.is_some() && !critical_mach
+                || decamber && !section_polars
             {
                 return Response::new_err(
                     r.id,

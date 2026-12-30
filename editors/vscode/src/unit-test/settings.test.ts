@@ -292,7 +292,13 @@ test("the 3D panel's state round trip", async () => {
   const sel = { kind: "surface", index: 2 };
   const auto = { mode: "auto" };
   const quantity = "cl";
-  const show = { items: [], scales: { normals: 1, loading: 1, forces: 1, flow: 1 }, hidden: [], perspective: false, survey: "" };
+  const show = {
+    items: [],
+    scales: { normals: 1, loading: 1, forces: 1, flow: 1 },
+    hidden: [],
+    perspective: false,
+    survey: "",
+  };
   const change = { on: false, range: auto };
   assert.deepStrictEqual(m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel)))), {
     uri: "file:///a.avl",
@@ -358,11 +364,11 @@ test("the 3D panel's state round trip", async () => {
     assert.strictEqual(m.restoredView(m.viewStateOf("file:///a.avl", v, null)), null, JSON.stringify(v));
   }
   // T1638: the colouring quantity is kept; an unknown one is cl.
-  for (const q of ["cl", "cl_norm", "c_cl"]) {
+  for (const q of ["cl", "cl_norm", "c_cl", "cp"]) {
     const back = m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel, auto, q))));
     assert.strictEqual((back as { quantity: unknown }).quantity, q);
   }
-  for (const bad of ["cp", "", null, 3, "toString", "__proto__"]) {
+  for (const bad of ["cq", "", null, 3, "toString", "__proto__"]) {
     const back = m.restoredView(m.viewStateOf("file:///a.avl", view, sel, auto, bad));
     assert.strictEqual((back as { quantity: unknown }).quantity, "cl", String(bad));
   }

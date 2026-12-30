@@ -6,7 +6,8 @@
 //! library's (tests/data/decamber-stall/b737.txt), with and without stalled
 //! strips, for `--strips` and for `--listing fs`. docs/decambering.md quotes
 //! it. A strip without a polar, a state outside a polar and the options that
-//! don't go together.
+//! don't go together. T3627: the block of `--whole-angles` below it, of the
+//! controls turned by their whole angles. T3641: `volar trim --decamber`.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -421,5 +422,302 @@ fn strips_without_a_polar_and_refusals() {
         err.contains("--polars") && err.contains("--decamber"),
         "{err}"
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The JSON's case of `volar solve MODEL ARGS --decamber --whole-angles`.
+fn both(dir: &Path, model: &str, args: &[&str]) -> Value {
+    let mut all = vec!["solve", model, "--decamber", "--whole-angles", "--json"];
+    all.extend(args);
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(dir)
+        .args(&all)
+        .output()
+        .unwrap();
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success(), "{all:?}: {err}");
+    let mut v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    v["cases"][0].take()
+}
+
+/// T3627: without a deflection the two blocks are one, bit for bit, on b737
+/// with 6 stalled strips; with one the plain block stays as it is without
+/// `--whole-angles`, and the text has the JSON's second state below that
+/// option's totals.
+#[test]
+fn whole_angles_have_a_block_of_their_own() {
+    let dir = scratch("whole");
+    let args = ["--mach=0.78", "--polars=full.polars", "--alpha=8"];
+    let c = both(
+        &dir,
+        "b737.avl",
+        &[&args[..], &["--control=elevator=0"]].concat(),
+    );
+    assert_eq!(c["decambered"]["stalled"].as_array().unwrap().len(), 6);
+    assert_eq!(c["decambered"], c["whole_angles_decambered"]);
+
+    let args = [&args[..], &["--control=elevator=0", "--control=flap=6"]].concat();
+    let c = both(&dir, "b737.avl", &args);
+    let (plain, whole) = (&c["decambered"], &c["whole_angles_decambered"]);
+    assert_ne!(plain, whole);
+    let decamber = [&args[..], &["--decamber"]].concat();
+    let (code, alone, err) = run(&dir, &decamber);
+    assert_eq!(code, Some(0), "{err}");
+    let warned = |err: &str, option: &str| {
+        let start = format!("volar solve: warning: run case 1 of b737.avl: {option}: ");
+        let mut lines = err.lines().filter_map(|l| l.strip_prefix(&start));
+        let found = lines.next().map(str::to_string);
+        assert_eq!(lines.next(), None);
+        found
+    };
+    let (code, text, err) = run(&dir, &[&decamber[..], &["--whole-angles"]].concat());
+    assert_eq!(code, Some(0), "{err}");
+    for (option, state) in [("--decamber", plain), ("--whole-angles --decamber", whole)] {
+        assert!(state["warning"].is_string());
+        assert_eq!(warned(&err, option).as_deref(), state["warning"].as_str());
+    }
+    let more = text.strip_prefix(&alone).expect("the listings first");
+    let head =
+        format!("{DASHES} Controls turned by their whole angles, run case 1 (VOLAR's own)\n");
+    assert!(more.starts_with(&head), "{more}");
+    let (totals, block) = more
+        .split_once("\n\n VOLAR decambering: stall margins at alpha 8.0000 deg\n")
+        .expect("a second block");
+    assert!(totals.lines().last().unwrap().starts_with("  Cntot "));
+    let strips = whole["strips"].as_array().unwrap();
+    let rows: Vec<&str> = block.lines().skip(1).take(strips.len()).collect();
+    for (row, s) in rows.iter().zip(strips) {
+        let cells: Vec<&str> = row.split_whitespace().collect();
+        let n = |key: &str| s[key].as_f64().unwrap();
+        assert_eq!(cells[0], s["strip"].to_string());
+        for (cell, key, off) in [(2, "cl", 5.1e-6), (3, "alpha_eff", 5.1e-5)] {
+            let x: f64 = cells[cell].parse().unwrap();
+            assert!((x - n(key)).abs() < off, "{row}: {key} {}", n(key));
+        }
+        let stalled = n("margin") < 0.0;
+        assert_eq!(row.ends_with("  stalled"), stalled, "{row}");
+    }
+    let (cl, cd) = (whole["CL"].as_f64(), whole["CDvis"].as_f64());
+    let last = format!(
+        " VOLAR: CL {:.5}, CDvis {:.5} from the strips\n",
+        cl.unwrap(),
+        cd.unwrap()
+    );
+    assert!(block.ends_with(&last), "{block}");
+
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T3627: a tail that turns as a whole stalls as the tail built at that
+/// incidence, to 1e-10, where AVL's straight-line change does not; its flap
+/// table's polar is the one at the deflection in both.
+#[test]
+fn an_all_moving_tail_stalls_as_its_incidence() {
+    let dir = scratch("tail");
+    let model = |ainc: f64| {
+        let control = "CONTROL\nstab 1.0 0.0 0. 1. 0. 1.0\n";
+        format!(
+            "t\n0.0\n0 0 0.0\n10.0 1.0 10.0\n0.25 0.0 0.0\n\
+             SURFACE\nWing\n6 1.0 12 1.0\nYDUPLICATE\n0.0\nANGLE\n2.0\n\
+             SECTION\n0.0 0.0 0.0 1.2 0.0\nSECTION\n0.2 5.0 0.4 0.8 0.0\n\
+             SURFACE\nTail\n6 1.0 8 1.0\nYDUPLICATE\n0.0\n\
+             SECTION\n5.0 0.0 0.5 0.7 {ainc}\n{control}SECTION\n5.0 1.5 0.5 0.7 {ainc}\n{control}"
+        )
+    };
+    let sides = "Wing, 1, stall.csv\nWing, 2, stall.csv\nTail, 1, stall.csv\nTail, 2, stall.csv\n";
+    std::fs::write(dir.join("t.polars"), sides).unwrap();
+    // A flap table whose polars are the section's own at every deflection.
+    let table = "flap stab, -30 = stall.csv; 0 = stall.csv; 30 = stall.csv\n";
+    std::fs::write(dir.join("f.polars"), format!("{sides}{table}")).unwrap();
+    let run = "\n Run case  1:  a\n\n alpha -> alpha = 0.0\n beta -> beta = 0.0\n\
+               pb/2V -> pb/2V = 0.0\n qc/2V -> qc/2V = 0.0\n rb/2V -> rb/2V = 0.0\n\
+               stab -> stab = 0.0\n\n velocity = 30.0 m/s\n density = 1.225 kg/m^3\n X_cg = 0.25 m\n";
+    for model in ["turned", "built"] {
+        std::fs::write(dir.join(format!("{model}.run")), run).unwrap();
+    }
+    let mut worst = 0.0_f64;
+    for (ainc, delta, alpha, stalled) in [
+        (0.0, 0.0, 4, false),
+        (0.0, -5.0, 10, false),
+        (1.0, 12.0, 10, true),
+        (0.0, 18.0, 4, true),
+        (0.0, -9.0, 0, false),
+    ] {
+        std::fs::write(dir.join("turned.avl"), model(ainc)).unwrap();
+        std::fs::write(dir.join("built.avl"), model(ainc + delta)).unwrap();
+        let (set, alpha) = (
+            format!("--control=stab={delta}"),
+            format!("--alpha={alpha}"),
+        );
+        let want = both(&dir, "built.avl", &["--polars=t.polars", &alpha]);
+        let want = &want["decambered"];
+        for side in ["--polars=t.polars", "--polars=f.polars"] {
+            let c = both(&dir, "turned.avl", &[side, &alpha, &set]);
+            let far = |got: &Value| {
+                assert_eq!(got["stalled"].is_array(), want["stalled"].is_array());
+                let mut far = 0.0_f64;
+                for key in ["CL", "CDvis"] {
+                    far = far.max((got[key].as_f64().unwrap() - want[key].as_f64().unwrap()).abs());
+                }
+                let rows = |v: &Value| v["strips"].as_array().unwrap().clone();
+                let (got, want) = (rows(got), rows(want));
+                assert_eq!((got.len(), want.len()), (40, 40));
+                for (g, w) in got.iter().zip(&want) {
+                    for key in ["cl", "cd", "decambering", "alpha_eff", "margin"] {
+                        far = far.max((g[key].as_f64().unwrap() - w[key].as_f64().unwrap()).abs());
+                    }
+                }
+                far
+            };
+            let whole = &c["whole_angles_decambered"];
+            assert!(far(whole) < 1e-10, "{ainc} + {delta}: {}", far(whole));
+            assert_eq!(whole["stalled"], want["stalled"]);
+            // The tail's strips come after the wing's 24.
+            let tail = |n: &Value| n.as_u64().unwrap() > 24;
+            let past = whole["stalled"].as_array().unwrap();
+            assert_eq!(past.iter().any(tail), stalled, "{ainc} + {delta}: {past:?}");
+            worst = worst.max(far(&c["decambered"]));
+        }
+    }
+    assert!(worst > 1e-2, "{worst}");
+
+    // At 4 deg with the tail at 12 its strips see up to 8.80 deg AVL's way
+    // and 8.97 turned. A polar that ends between them stops the second block
+    // only, and the error names both options.
+    std::fs::write(dir.join("turned.avl"), model(0.0)).unwrap();
+    let csv = std::fs::read_to_string(dir.join("stall.csv")).unwrap();
+    let mut short: Vec<&str> = csv.lines().take(1 + 24).collect();
+    assert!(short[24].starts_with("1e6,0,8,"));
+    let r = 8.9_f64.to_radians();
+    let last = format!("1e6,0,8.9,{},0.01,0\n", 0.2 + 5.7 * r - 30.0 * r * r * r);
+    short.push(&last);
+    std::fs::write(dir.join("stall.csv"), short.join("\n")).unwrap();
+    let solve = |more: &[&str]| {
+        let args = ["solve", "turned.avl", "--polars=t.polars", "--alpha=4"];
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .args(["--control=stab=12", "--decamber"])
+            .args(more)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            out.stdout,
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    let (code, _, err) = solve(&[]);
+    assert_eq!(code, Some(0), "{err}");
+    let (code, out, err) = solve(&["--whole-angles"]);
+    assert_eq!((code, out.len()), (Some(1), 0), "{err}");
+    let start =
+        "volar solve: run case 1 of turned.avl: --whole-angles --decamber: at alpha 4.000 deg: ";
+    assert!(err.lines().last().unwrap().starts_with(start), "{err}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T3641: `volar trim --decamber` prints the block and the JSON object of
+/// `volar solve --decamber` on a run file that trims to the same constraints,
+/// bit for bit, before stall and past it; with `--whole-angles` also those of
+/// the state trimmed that way, which `volar solve --whole-angles` gives at its
+/// angles.
+#[test]
+fn a_trimmed_state_has_the_block() {
+    let dir =
+        std::env::temp_dir().join(format!("volar-decamber-trim-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.run", "stall.polars", "stall.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let volar = |args: &[&str]| {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(out.status.success(), "{args:?}: {err}");
+        (String::from_utf8(out.stdout).unwrap(), err)
+    };
+    let case = |args: &[&str]| -> Value {
+        let mut v: Value = serde_json::from_str(&volar(&[args, &["--json"]].concat()).0).unwrap();
+        v["cases"][0].take()
+    };
+    let block = |out: &str| out[out.find(" VOLAR decambering").expect("a block")..].to_string();
+    let polars = ["--polars=stall.polars", "--decamber"];
+    // The run case's elevator trims Cm; its alpha is direct.
+    let run = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let alpha = run
+        .lines()
+        .find(|l| l.contains("->") && l.trim().starts_with("alpha"));
+    for (cl, stalls) in [("0.5", false), ("1.9", true)] {
+        let line = format!(" alpha        ->  CL          =   {cl}");
+        std::fs::write(dir.join("cl.run"), run.replace(alpha.unwrap(), &line)).unwrap();
+        let cl = format!("--cl={cl}");
+        let trim = [&["trim", "test.avl", &cl][..], &polars].concat();
+        let solve = [&["solve", "test.avl", "--run=cl.run"][..], &polars].concat();
+        let (text, err) = volar(&trim);
+        let (want, solve_err) = volar(&solve);
+        assert_eq!(block(&text), block(&want));
+        let said = |err: &str, start: &str| -> Vec<String> {
+            let of = |l: &str| l.strip_prefix(start).map(str::to_string);
+            err.lines()
+                .filter_map(of)
+                .filter(|l| l.contains("--decamber"))
+                .collect()
+        };
+        let warned = said(&err, "volar trim: warning: ");
+        assert_eq!(warned, said(&solve_err, "volar solve: warning: "));
+        assert_eq!(warned.len(), usize::from(stalls), "{err}");
+        let (got, want) = (case(&trim), case(&solve));
+        assert_eq!(got["decambered"], want["decambered"]);
+        assert_eq!(got["decambered"]["stalled"] != json!([]), stalls);
+        // The trim is the one without the option.
+        let plain = case(&["trim", "test.avl", &cl, polars[0]]);
+        for key in ["state", "controls", "totals"] {
+            assert_eq!(got[key], plain[key], "{key}");
+        }
+
+        let whole = [&trim[..], &["--whole-angles"]].concat();
+        let c = case(&whole);
+        assert_eq!(c["decambered"], got["decambered"]);
+        let t = &c["whole_angle_trim"];
+        assert_ne!(t["decambered"], c["decambered"]);
+        let alpha = format!("--alpha={}", t["state"]["alpha"]);
+        let mut at = vec!["solve", "test.avl", &alpha, "--whole-angles"];
+        at.extend(polars);
+        let controls: Vec<String> = (t["controls"].as_array().unwrap().iter())
+            .map(|c| {
+                format!(
+                    "--control={}={}",
+                    c["name"].as_str().unwrap(),
+                    c["deflection"]
+                )
+            })
+            .collect();
+        at.extend(controls.iter().map(String::as_str));
+        let direct = case(&at);
+        let rows = |v: &Value| v["strips"].as_array().unwrap().clone();
+        let (a, b) = (&t["decambered"], &direct["whole_angles_decambered"]);
+        assert_eq!(a["stalled"], b["stalled"]);
+        for (a, b) in rows(a).iter().zip(&rows(b)) {
+            let (a, b) = (a["cl"].as_f64().unwrap(), b["cl"].as_f64().unwrap());
+            assert!((a - b).abs() < 1e-10, "{a} {b}");
+        }
+        // The last block of the text is the JSON's second state.
+        let (text, _) = volar(&whole);
+        let (cl, cd) = (a["CL"].as_f64().unwrap(), a["CDvis"].as_f64().unwrap());
+        let last = format!(" VOLAR: CL {cl:.5}, CDvis {cd:.5} from the strips\n");
+        assert!(text.ends_with(&last), "{text}");
+        assert_eq!(text.matches(" VOLAR decambering").count(), 2);
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }

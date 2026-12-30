@@ -9,7 +9,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
-import { USUAL_FACTOR } from "../commands/report";
+import { USUAL_FACTOR, resultWithMargins, type RunAnswer } from "../commands/report";
 
 type Vec = number[];
 interface Scene {
@@ -25,10 +25,22 @@ interface Scene {
     q: string,
   ): { min: number; max: number; values: number[][]; apart: string[] } | null;
   apartNotes(apart: string[]): string[];
-  panelLabel(g: unknown, r: unknown, q: string, index: number, panel: number, other?: unknown): string | null;
+  panelLabel(
+    g: unknown,
+    r: unknown,
+    q: string,
+    index: number,
+    panel: number,
+    other?: unknown,
+    lower?: boolean,
+  ): string | null;
   changeTitle(q: string): string;
   legendTitle(q: string): string;
   factorNotes(q: string, result: unknown, before?: unknown): string[];
+  pressureNotes(q: string, data: unknown): string[];
+  stallNotes(q: string, data: unknown): string[];
+  seesLower(normal: number[], direction: number[]): boolean;
+  quadTriangles(quads: unknown[]): number[];
   aboutZero(q: string): boolean;
   autoRange(q: string, max: number): { mode: string; min?: number; max?: number };
   QUANTITIES: Record<string, string>;
@@ -166,6 +178,111 @@ test("vanilla coloured by Delta Cp per panel, exact", async () => {
   assert.strictEqual(s.panelValues(g, json(path.join(CRATE, "run", "vanilla-strips.json")), "dcp"), null);
 });
 
+// T3648: the pressures on both sides (crates/volar-lsp/tests/run/vanilla-pressures.json):
+// each panel its own vortex's, their difference its Delta Cp, red for pressure
+// and blue for suction; grey where there is none, and the colour scale says so.
+test("vanilla coloured by the pressure on either side, exact", async () => {
+  const s = await scene();
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  const r = json(path.join(CRATE, "run", "vanilla-pressures.json"));
+  const loads = s.panelValues(g, json(path.join(CRATE, "run", "vanilla-dcp.json")), "dcp");
+  const [upper, lower] = ["cp_upper", "cp_lower"].map((q) => s.panelValues(g, r, q));
+  assert.ok(upper && lower && loads);
+  let panels = 0;
+  (g.surfaces as Surface[]).forEach((f, i) => {
+    for (let k = 0; k < f.panels.length; k++) {
+      const { pressure } = r.cases[0].surfaces[i].strips[Math.floor(k / f.chordwise)];
+      const v = k % f.chordwise;
+      assert.deepStrictEqual([upper.values[i][k], lower.values[i][k]], [pressure.upper[v], pressure.lower[v]]);
+      assert.ok(Math.abs(pressure.lower[v] - pressure.upper[v] - loads.values[i][k]) < 1e-12);
+      panels++;
+    }
+  });
+  assert.strictEqual(panels, 294);
+  for (const v of [upper, lower]) {
+    assert.deepStrictEqual([v.min, v.max], [Math.min(...v.values.flat()), Math.max(...v.values.flat())]);
+  }
+  // The wing sucks on its upper side at the nose: blue.
+  assert.ok(upper.values[0][0] < -1);
+  const colour = (values: number[]) =>
+    s.panelColours(g.surfaces[0].panels, values, "blue-white-red", -5, 5).slice(0, 3);
+  const [red, green, blue] = colour(upper.values[0]);
+  assert.ok(blue === 1 && red < 0.9 && green < 0.9);
+  const label = (q: string, k: number) => s.panelLabel(g, r, q, 0, k);
+  const text = (x: number) => String(Number(x.toPrecision(5)));
+  assert.strictEqual(label("cp_upper", 9), `Wing, strip 2, vortex 2: Cp upper side ${text(upper.values[0][9])}`);
+  assert.strictEqual(label("cp_lower", 9), `Wing, strip 2, vortex 2: Cp lower side ${text(lower.values[0][9])}`);
+  assert.deepStrictEqual(s.pressureNotes("cp_upper", upper), []);
+  assert.deepStrictEqual(s.panelChanges(g, r, r, "cp_upper")?.apart, []);
+
+  // A strip without numbers, as the program writes them.
+  const some = structuredClone(r);
+  const bare = some.cases[0].surfaces[0].strips[0].pressure;
+  bare.upper = bare.upper.map(() => "NaN");
+  const now = s.panelValues(g, some, "cp_upper");
+  assert.ok(now);
+  assert.deepStrictEqual(colour(now.values[0]), [128 / 255, 128 / 255, 128 / 255]);
+  assert.strictEqual(s.panelLabel(g, some, "cp_upper", 0, 0), "Wing, strip 1, vortex 1: Cp upper side NaN");
+  assert.deepStrictEqual(s.pressureNotes("cp_upper", now), ["Grey: no pressure (volar pressures says why)"]);
+  assert.deepStrictEqual(s.pressureNotes("cp_lower", s.panelValues(g, some, "cp_lower")), []);
+  assert.deepStrictEqual(s.pressureNotes("dcp", now), []);
+  // Fewer vortices along the chord than the other run: another surface.
+  const finer = structuredClone(r);
+  finer.cases[0].surfaces[2].strips[0].pressure.upper.push(0);
+  assert.deepStrictEqual(s.panelChanges(g, r, finer, "cp_upper")?.apart, ["H-stab"]);
+  // A model that has none, and a run without them, have nothing to colour by.
+  for (const f of some.cases[0].surfaces) {
+    f.strips.forEach((t: { pressure: unknown }) => (t.pressure = null));
+  }
+  assert.strictEqual(s.panelValues(g, some, "cp_upper"), null);
+  assert.strictEqual(s.panelValues(g, json(path.join(CRATE, "run", "vanilla-dcp.json")), "cp_lower"), null);
+});
+
+// T3649: of the two sides the one that the camera sees.
+test("vanilla coloured by the pressure on the side seen", async () => {
+  const s = await scene();
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  const r = json(path.join(CRATE, "run", "vanilla-pressures.json"));
+  type Values = { min: number; max: number; values: number[][]; lower?: number[][] } | null;
+  const of = (q: string, result: unknown = r): Values => s.panelValues(g, result, q);
+  const [both, upper, lower] = [of("cp"), of("cp_upper"), of("cp_lower")];
+  assert.ok(both && upper && lower);
+  assert.deepStrictEqual([both.values, both.lower], [upper.values, lower.values]);
+  assert.deepStrictEqual([both.min, both.max], [Math.min(upper.min, lower.min), Math.max(upper.max, lower.max)]);
+  for (const q of ["cl", "dcp", "cp_upper"]) {
+    assert.strictEqual(of(q)?.lower, undefined, q);
+  }
+  // From above, a ray meets the upper side of the wing, its image and the tail; from below the lower one.
+  (g.surfaces as Surface[]).slice(0, 4).forEach((f) => {
+    const t = s.quadTriangles(f.panels);
+    assert.strictEqual(t.length, 18 * f.panels.length);
+    for (let k = 0; k < t.length; k += 9) {
+      const edge = (n: number) => [0, 1, 2].map((i) => t[k + 3 * n + i] - t[k + i]);
+      const [a, b] = [edge(1), edge(2)];
+      const normal = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      assert.strictEqual(s.seesLower(normal, [0, 0, -1]), false, `${f.name} ${k}`);
+      assert.strictEqual(s.seesLower(normal, [0, 0, 1]), true, `${f.name} ${k}`);
+    }
+  });
+  const label = (q: string, below?: boolean) => s.panelLabel(g, r, q, 0, 9, null, below);
+  assert.strictEqual(label("cp"), label("cp_upper"));
+  assert.strictEqual(label("cp", true), label("cp_lower"));
+  assert.strictEqual(label("cl", true), label("cl"));
+  // The change from another run, each side its own.
+  const more = structuredClone(r);
+  const { pressure } = more.cases[0].surfaces[0].strips[0];
+  pressure.lower = pressure.lower.map((x: number) => x + 0.5);
+  const change = s.panelChanges(g, more, r, "cp") as (Values & { apart: string[] }) | null;
+  assert.ok(change?.lower);
+  assert.deepStrictEqual([change.min, change.values[0][0], change.apart], [0, 0, []]);
+  assert.ok(Math.abs(change.lower[0][0] - 0.5) < 1e-15 && Math.abs(change.max - 0.5) < 1e-15);
+  // A strip without numbers on the lower side alone; and a run without pressures.
+  pressure.lower = pressure.lower.map(() => "NaN");
+  assert.deepStrictEqual(s.pressureNotes("cp", of("cp", more)), ["Grey: no pressure (volar pressures says why)"]);
+  assert.deepStrictEqual(s.pressureNotes("cp", both), []);
+  assert.strictEqual(of("cp", json(path.join(CRATE, "run", "vanilla-dcp.json"))), null);
+});
+
 // T2940: b737 case 1 at Mach 0.7 (crates/volar-lsp/tests/run/b737-critical.json,
 // checked against `volar solve --critical-mach` in crates/volar-cli/tests/lsp_run.rs),
 // on a geometry of its strips with 2 panels each.
@@ -208,7 +325,48 @@ test("b737 coloured by M - Mcr per strip, exact", async () => {
   assert.deepStrictEqual(s.autoRange("m_mcr", -0.3), { mode: "fixed", min: -0.05, max: 0.05 });
   assert.deepStrictEqual(s.autoRange("dcp", 2), { mode: "symmetric" });
   assert.deepStrictEqual(s.autoRange("cl", 2), { mode: "auto" });
-  assert.deepStrictEqual(Object.keys(s.QUANTITIES).filter(s.aboutZero), ["dcp", "m_mcr"]);
+  assert.deepStrictEqual(Object.keys(s.QUANTITIES).filter(s.aboutZero), [
+    ...["dcp", "cp_upper", "cp_lower", "cp", "m_mcr"],
+    "stall",
+  ]);
+});
+
+// T3654: how far each strip is past stall, from the answer's `decambered`.
+test("the strips' angles past stall", async () => {
+  const s = await scene();
+  const strip = (number: number) => ({ number, cl: 1 });
+  const result = { cases: [{ surfaces: [{ name: "Wing", strips: [strip(1), strip(2)] }, { strips: [strip(3)] }] }] };
+  const on = (margins: (number | null)[]) => ({ strips: margins.map((margin, k) => ({ strip: k + 1, margin })) });
+  const answer = (decambered: unknown) =>
+    resultWithMargins({ schema: 1, ok: true, result, error: null, stale: false, decambered } as RunAnswer);
+  const quad = [0, 1, 2, 3].map((k) => [k, k * k, 0]);
+  const g = {
+    surfaces: [2, 1].map((n) => ({ spanwise: n, chordwise: 2, panels: Array.from({ length: 2 * n }, () => quad) })),
+  };
+  const v = s.panelValues(g, answer(on([-3, 1.5, null])), "stall");
+  assert.deepStrictEqual(v?.values, [
+    [3, 3, -1.5, -1.5],
+    [NaN, NaN],
+  ]);
+  assert.deepStrictEqual(s.autoRange("stall", 3), { mode: "fixed", min: -3, max: 3 });
+  assert.deepStrictEqual(s.autoRange("stall", -8), { mode: "fixed", min: -2, max: 2 });
+  assert.deepStrictEqual(s.stallNotes("stall", v), ["Grey: no section polar"]);
+  assert.deepStrictEqual(s.stallNotes("cl", v), []);
+  assert.deepStrictEqual(s.stallNotes("stall", { values: [[1]] }), []);
+  // The change from another run; and the run's own numbers stay.
+  const change = s.panelChanges(g, answer(on([-3, 1.5, null])), answer(on([1, 2, null])), "stall");
+  assert.deepStrictEqual(change?.values[0], [4, 4, 0.5, 0.5]);
+  assert.deepStrictEqual(s.panelValues(g, answer(on([1, 1, 1])), "cl")?.values, [
+    [1, 1, 1, 1],
+    [1, 1],
+  ]);
+  assert.deepStrictEqual(Object.keys(result.cases[0].surfaces[0].strips[0]), ["number", "cl"]);
+  // Without polars the answer's result as it is, and nothing to colour by.
+  for (const none of [null, undefined, {}, on([null, null, null])]) {
+    assert.strictEqual(s.panelValues(g, answer(none), "stall"), null);
+  }
+  assert.strictEqual(answer(null), result);
+  assert.strictEqual(resultWithMargins(null), undefined);
 });
 
 test("a run that doesn't match the geometry colours nothing", async () => {
@@ -557,6 +715,8 @@ test("legend titles, and the README names every 3D quantity", async () => {
   assert.strictEqual(s.legendTitle("dcp"), "Delta Cp (loading)");
   assert.strictEqual(s.legendTitle("m_mcr"), "M - Mcr (past > 0)");
   assert.strictEqual(s.changeTitle("m_mcr"), "Change: M - Mcr");
+  assert.strictEqual(s.legendTitle("cp_upper"), "Cp, upper side");
+  assert.strictEqual(s.legendTitle("cp_lower"), "Cp, lower side");
   assert.strictEqual(s.legendTitle("cl"), "Strip cl");
   assert.strictEqual(s.legendTitle("c_cl"), "Strip c cl / Cref");
   assert.strictEqual(s.legendTitle("other"), "other");
@@ -564,7 +724,10 @@ test("legend titles, and the README names every 3D quantity", async () => {
   for (const label of Object.values(s.QUANTITIES)) {
     assert.ok(readme.includes(label), label);
   }
-  assert.deepStrictEqual(Object.keys(s.QUANTITIES), ["cl", "cl_norm", "c_cl", "dcp", "m_mcr"]);
+  assert.deepStrictEqual(Object.keys(s.QUANTITIES), [
+    ...["cl", "cl_norm", "c_cl", "dcp", "cp_upper", "cp_lower", "cp", "m_mcr"],
+    "stall",
+  ]);
 });
 
 // T1689: the view keys.

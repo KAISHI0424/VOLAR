@@ -468,7 +468,8 @@ pub enum Command {
         /// state is held, so a trimmed case shows what is left of its
         /// moments, and `volar trim --whole-angles` trims it again; see
         /// docs/trim.md); with --json, each case's `whole_angles`; with
-        /// --polars, both take the polars
+        /// --polars, both take the polars, and with --decamber the strips
+        /// that stall come for both too
         #[arg(long = "whole-angles")]
         whole_angles: bool,
         /// Also print the forces of each surface (AVL's FN listing)
@@ -486,7 +487,9 @@ pub enum Command {
         /// prints instead what the flow at each surface behind another one
         /// comes from (each other surface, the bodies, the flight speed, the
         /// controls), as angles: a tail's downwash; with --json, that flow
-        /// through each control point
+        /// through each control point. With --json,
+        /// --elements=pressure gives each strip the pressure coefficients of
+        /// volar pressures on the lower and the upper side of its panels
         #[arg(
             long,
             value_name = "VALUES",
@@ -1039,6 +1042,12 @@ pub enum Command {
         /// with --json, each strip gains "t_c", "sweep" and "mcr"
         #[arg(long = "critical-mach")]
         critical_mach: bool,
+        /// Also print which strips stall at each trimmed state, as `volar
+        /// solve --decamber` does (VOLAR's own; see docs/decambering.md):
+        /// the trim itself stays the lattice's; with --json, each case's
+        /// `decambered`
+        #[arg(long, requires = "polars", conflicts_with_all = ["trailing_legs", "body_velocity"])]
+        decamber: bool,
         #[command(flatten)]
         targets: TrimArgs,
         /// Also print how far each trimmed case's CL and CDind are from
@@ -1054,7 +1063,8 @@ pub enum Command {
         /// deflection as a straight-line change (VOLAR's own; see
         /// docs/trim.md), and print the angles, deflections and totals
         /// beside AVL's; with --json, each case's `whole_angle_trim`; with
-        /// --polars, both trims take the polars
+        /// --polars, both trims take the polars, and with --decamber the
+        /// strips that stall come for both too
         #[arg(long = "whole-angles")]
         whole_angles: bool,
         /// Also print the vortex strengths and loads of each element (AVL's
@@ -1066,7 +1076,9 @@ pub enum Command {
         /// --elements=normalwash prints instead what the flow at each surface
         /// behind another one comes from (each other surface, the bodies, the
         /// flight speed, the controls), as angles: a tail's downwash; with
-        /// --json, that flow through each control point
+        /// --json, that flow through each control point. With --json,
+        /// --elements=pressure gives each strip the pressure coefficients of
+        /// volar pressures on the lower and the upper side of its panels
         #[arg(
             long,
             value_name = "VALUES",

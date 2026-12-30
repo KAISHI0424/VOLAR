@@ -1,4 +1,4 @@
-//! T2655: `--elements=gamma,force` adds each vortex's circulation and
+//! T2655, T3647: `--elements=gamma,force` adds each vortex's circulation and
 //! force to the strips of `volar solve --json` and `volar trim --json`.
 //!
 //! - plane, bd, b737 and testdes, every run case: the values equal
@@ -276,13 +276,13 @@ fn refusals() {
             (
                 &["--json", "--elements=gamma,lift"][..],
                 2,
-                "`lift` is not one of dcp, gamma, force, normalwash",
+                "`lift` is not one of dcp, gamma, force, normalwash, pressure",
             ),
             (&["--json", "--elements="], 2, "is not one of dcp"),
             (
                 &["--elements=force"],
                 1,
-                "--elements=gamma,force adds to the JSON: give --json too\n",
+                "--elements=gamma,force,pressure adds to the JSON: give --json too\n",
             ),
         ] {
             let out = volar(&dir, &[&[command, "plane.avl"], args].concat());
@@ -297,4 +297,123 @@ fn refusals() {
         let text = String::from_utf8(out.stdout).unwrap();
         assert!(text.contains("Vortex Strengths (by surface, by strip)"));
     }
+}
+
+/// The pressures of `volar pressures --json`, (lower, upper) by vortex.
+fn surface_pressures(v: &Value) -> Vec<(Value, Value)> {
+    let e = v["elements"].as_array().unwrap().iter().enumerate();
+    e.map(|(i, e)| {
+        assert_eq!(e["vortex"], i);
+        (e["lower"]["cp"].clone(), e["upper"]["cp"].clone())
+    })
+    .collect()
+}
+
+/// T3647: `--elements=pressure` gives the pressures of `volar pressures` at
+/// the same state, to the last bit, in every run case, beside the other
+/// values, and through `volar trim` with a target.
+#[test]
+fn the_pressures_on_both_sides() {
+    let dir = runs_dir();
+    let (mut elements, mut without_number) = (0, 0);
+    for name in ["plane", "bd", "b737", "testdes", "vanilla", "d81"] {
+        let file = format!("{name}.avl");
+        let of = |args: &[&str]| json(&dir, args);
+        let v = of(&[
+            "solve",
+            &file,
+            "--json",
+            "-q",
+            "--case=all",
+            "--elements=pressure",
+        ]);
+        let cases = v["cases"].as_array().unwrap();
+        for c in cases {
+            let case = format!("--case={}", c["case"]);
+            let want = surface_pressures(&of(&["pressures", &file, "--json", "-q", &case]));
+            let mut at = 0;
+            for t in strips(c) {
+                let [lower, upper] =
+                    ["lower", "upper"].map(|k| t["pressure"][k].as_array().unwrap());
+                let n = t["dcp"].as_array().unwrap().len();
+                assert_eq!((lower.len(), upper.len()), (n, n));
+                for k in 0..n {
+                    let (l, u) = (&lower[k], &upper[k]);
+                    assert_eq!(
+                        (l, u),
+                        (&want[at + k].0, &want[at + k].1),
+                        "{name} {case} {at} {k}"
+                    );
+                    without_number += usize::from(l == "NaN");
+                    if let (Some(l), Some(u)) = (l.as_f64(), u.as_f64()) {
+                        // Their difference is the vortex's Delta Cp.
+                        let d = t["dcp"][k].as_f64().unwrap();
+                        assert!((l - u - d).abs() <= 1e-12 * (l.abs() + u.abs()).max(1.0));
+                    }
+                }
+                at += n;
+            }
+            assert_eq!(at, want.len(), "{name}");
+            elements += at;
+        }
+        let plain = of(&["solve", &file, "--json", "-q", "--case=all", "--elements"]);
+        assert_eq!(without(v, &["pressure"]), plain, "{name}");
+        let args = |more| [&["trim", &file, "--json", "-q", "--cl=0.4"][..], more].concat();
+        let v = of(&args(&["--elements=force,pressure"]));
+        let want = surface_pressures(&of(&["pressures", &file, "--json", "-q", "--cl=0.4"]));
+        let c = &v["cases"][0];
+        let got = strips(c).flat_map(|t| {
+            let side = |k: &str| t["pressure"][k].as_array().unwrap().clone();
+            side("lower").into_iter().zip(side("upper"))
+        });
+        assert_eq!(got.collect::<Vec<_>>(), want, "{name} trimmed");
+        assert_eq!(
+            without(v, &["pressure", "force"]),
+            of(&args(&["--elements"]))
+        );
+    }
+    assert!(elements > 7000, "{elements}");
+    assert_eq!(without_number, 64);
+}
+
+/// T3647: what has no pressures is said once a case, and a model that `volar
+/// pressures` refuses still solves.
+#[test]
+fn pressures_that_are_not_there() {
+    let dir = std::env::temp_dir().join(format!("volar-cp-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let part = volar_testdata::workspace_root().join("tests/data/cpoml/files/part-range.avl");
+    std::fs::copy(part, dir.join("part.avl")).unwrap();
+    for command in ["solve", "trim"] {
+        let out = volar(
+            &dir,
+            &[command, "part.avl", "--json", "-q", "--elements=pressure"],
+        );
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert!(out.status.success());
+        assert!(strips(&v["cases"][0]).count() > 1);
+        assert!(strips(&v["cases"][0]).all(|t| t["pressure"].is_null() && t["dcp"].is_array()));
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr),
+            format!(
+                "volar {command}: warning: run case 1 of part.avl has no surface pressures: only a \
+                 part of the airfoils' x range is used on Flap only\n"
+            )
+        );
+        let out = volar(
+            &runs_dir(),
+            &[command, "d81.avl", "--json", "-q", "--elements=pressure"],
+        );
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        let head = format!("volar {command}: warning: run case 1 of d81.avl: no pressures (NaN,");
+        assert!(err.starts_with(&head), "{err}");
+        assert_eq!(err.lines().count(), 1, "{err}");
+        // Not when nobody asks for them.
+        let out = volar(
+            &runs_dir(),
+            &[command, "d81.avl", "--json", "-q", "--elements"],
+        );
+        assert!(out.stderr.is_empty());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

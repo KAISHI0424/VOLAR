@@ -17,6 +17,10 @@ export interface RunAnswer {
   readonly convergence?: unknown;
   /** The `whole_angle_trim` object of `volar trim --whole-angles --json` (T3245), when asked for. */
   readonly wholeAngles?: unknown;
+  /** The `decambered` object of `volar solve --decamber --json` (T3651), when asked for. */
+  readonly decambered?: unknown;
+  /** T3651: why there is none, such as a strip's angle past its polar's last one. */
+  readonly notDecambered?: string;
   /** `volar shear --torsion --json` for the case (T2671), when asked for. */
   readonly shear?: unknown;
   /** T2961: the files of another .avl file whose run cases this one flew, such as "bd.run and bd.mass". */
@@ -50,6 +54,28 @@ export interface RunEvent {
   readonly trimCg?: number;
   /** T1648: the controls the run trimmed to zero moment. */
   readonly zeroMoments?: ZeroMoments;
+}
+
+/**
+ * T3654: the result of a run for the 3D view: each strip with its
+ * `stall_margin` from the answer's `decambered`, where that has one.
+ */
+export function resultWithMargins(answer: RunAnswer | null): unknown {
+  type Strips = { strips?: { number?: unknown }[] };
+  type Result = { cases?: ({ surfaces?: Strips[] } | undefined)[] } | null | undefined;
+  const result = answer?.result as Result;
+  const on = (answer?.decambered as { strips?: { strip: unknown; margin: unknown }[] } | null | undefined)?.strips;
+  const first = result?.cases?.[0];
+  if (!Array.isArray(on) || !Array.isArray(first?.surfaces)) {
+    return result;
+  }
+  const margins = new Map(on.map((s) => [s.strip, s.margin]));
+  const surfaces = first.surfaces.map((f) =>
+    Array.isArray(f.strips)
+      ? { ...f, strips: f.strips.map((s) => ({ ...s, stall_margin: margins.get(s.number) ?? null })) }
+      : f,
+  );
+  return { ...result, cases: [{ ...first, surfaces }] };
 }
 
 /** T2903: a run that the one on show, case `case` of file `uri`, is compared with. */
@@ -201,19 +227,25 @@ export function runParams(
   casesOf?: string,
 ): Record<string, unknown> {
   const levels = settings.levels ?? "";
+  const forces = settings.forceOptions ?? [];
+  // T3651: which strips stall on the polars; not with the force options that `--decamber` refuses.
+  const stalls = settings.sectionPolars === true && !forces.some((f) => f !== "no-profile-drag");
   return {
     textDocument: { uri },
     case: n,
     derivatives: true,
     // T1691: each strip's Delta Cp, for the 3D panel.
     elements: true,
+    // T3648: and the pressures on both sides of its panels.
+    pressures: true,
     // T2676: and its critical Mach number.
     criticalMach: true,
     ...(settings.technologyFactor !== undefined && settings.technologyFactor !== USUAL_FACTOR
       ? { technologyFactor: settings.technologyFactor }
       : {}),
     ...(settings.sectionPolars === true ? { sectionPolars: true } : {}),
-    ...((settings.forceOptions ?? []).length > 0 ? { forceOptions: settings.forceOptions } : {}),
+    ...(stalls ? { decamber: true } : {}),
+    ...(forces.length > 0 ? { forceOptions: forces } : {}),
     ...(opts.modes === true ? { modes: true } : {}),
     ...(opts.modes === true && opts.eig !== undefined ? { eig: opts.eig } : {}),
     ...(opts.convergence === true ? { convergence: true } : {}),

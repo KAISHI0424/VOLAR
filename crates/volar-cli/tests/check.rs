@@ -665,7 +665,9 @@ fn shape_messages_print_like_this() {
              s18_mixed.avl:29: warning: airfoil: {sinvrt}\n\
              s18_mixed.avl:31: warning: surface 'Tail' section 2: AVL 3.52 reads this \
              section's outline with section 1's 50 points, so its thickness nodes use points \
-             3-50 left over from an earlier surface's section 2; VOLAR does the same\n{}\
+             3-50 left over from an earlier surface's section 2; VOLAR does the same. Only the \
+             surface pressures (CPOML) use that outline: the lattice, and so the forces, take a \
+             flat plate here\n{}\
              s18_mixed.avl: loaded, 2 surfaces and 1 body (images included), 6 warnings\n\
              s18_mixed.avl: note: surface `Tail`: the section at line 31 has no airfoil, though \
              the surface has cambered ones: AVL takes a flat plate there, and the camber fades \

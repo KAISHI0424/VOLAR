@@ -189,3 +189,118 @@ fn a_part_of_an_airfoil_is_refused() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The CSV rows of `out` that hold a NaN, as (surface, strip) from 0.
+fn without_numbers(out: &str) -> std::collections::BTreeSet<(usize, usize)> {
+    out.lines()
+        .filter(|l| l.contains("NaN"))
+        .map(|l| {
+            let mut c = l.split(',').map(|c| c.parse().unwrap());
+            (c.next().unwrap(), c.next().unwrap())
+        })
+        .collect()
+}
+
+/// T3645: every sample's strips without a pressure are named, and only
+/// they.
+#[test]
+fn strips_without_pressures_are_named() {
+    let dir = scratch("nan");
+    let mut named = Vec::new();
+    let mut models = 0;
+    let mut samples: Vec<PathBuf> = std::fs::read_dir(runs_dir())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "avl"))
+        .collect();
+    samples.sort();
+    for avl in samples {
+        let name = avl.file_stem().unwrap().to_str().unwrap().to_owned();
+        let out = volar(&dir, "pressures", &avl, &["-q"]);
+        if !out.status.success() {
+            continue;
+        }
+        models += 1;
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        let nan = without_numbers(&text(&out));
+        assert_eq!(
+            err.contains("no pressures (NaN"),
+            !nan.is_empty(),
+            "{name}: {err}"
+        );
+        if nan.is_empty() {
+            continue;
+        }
+        assert_eq!(nan, [(6, 105), (7, 109)].into(), "{name}");
+        let want = format!(
+            "volar pressures: warning: run case 1 of {}: no pressures (NaN, as in AVL's \
+             cpoml.dat) on strip 106 of Fuselage and strip 110 of Fuselage (YDUP): the airfoils' \
+             outline has no numbers there; give section 5 of Fuselage its own airfoil (NACA 0000 \
+             is the flat plate the forces take there)\n",
+            avl.display()
+        );
+        assert_eq!(err, want);
+        named.push(name);
+    }
+    assert_eq!(named, ["d81", "d81t"]);
+    assert_eq!(models, 55);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3645: with the airfoil the warning asks for no NaN is left and no
+/// warning, and only the fuselage's rows change; every format warns.
+#[test]
+fn the_named_section_is_the_cure() {
+    let dir = scratch("cure");
+    for name in ["d81", "d81t"] {
+        for e in std::fs::read_dir(runs_dir()).unwrap() {
+            let p = e.unwrap().path();
+            if p.extension().is_some_and(|e| e == "dat") {
+                std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
+            }
+        }
+        let model = std::fs::read_to_string(runs_dir().join(format!("{name}.avl"))).unwrap();
+        let model = model.replace("\r\n", "\n");
+        let bare = "14.40   5.4    0.0     49.80   0.    1          0.\n";
+        assert_eq!(model.matches(bare).count(), 1, "{name}");
+        std::fs::write(dir.join("old.avl"), &model).unwrap();
+        let cured = model.replace(bare, &format!("{bare}NACA\n0000\n"));
+        std::fs::write(dir.join("new.avl"), cured).unwrap();
+
+        let old = volar(&dir, "pressures", Path::new("old.avl"), &["-q"]);
+        let new = volar(&dir, "pressures", Path::new("new.avl"), &["-q"]);
+        assert_eq!(String::from_utf8_lossy(&new.stderr), "", "{name}");
+        let (old, new) = (text(&old), text(&new));
+        assert_eq!(old.lines().count(), new.lines().count());
+        assert!(!new.contains("NaN"), "{name}");
+        let moved: std::collections::BTreeSet<String> = (old.lines().zip(new.lines()))
+            .filter(|(a, b)| a != b)
+            .map(|(a, _)| a.split(',').take(2).collect::<Vec<_>>().join(","))
+            .collect();
+        assert!(
+            moved.contains("6,105") && moved.contains("7,109"),
+            "{moved:?}"
+        );
+        assert!(
+            moved
+                .iter()
+                .all(|m| m.starts_with("6,") || m.starts_with("7,"))
+        );
+
+        for args in [&["--json"][..], &["--format", "avl"], &["--format", "vtk"]] {
+            let out = volar(
+                &dir,
+                "pressures",
+                Path::new("old.avl"),
+                &[&["-q"], args].concat(),
+            );
+            let err = String::from_utf8_lossy(&out.stderr).into_owned();
+            assert_eq!(
+                err.matches("no pressures (NaN").count(),
+                1,
+                "{args:?}: {err}"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

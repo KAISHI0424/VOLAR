@@ -8,6 +8,8 @@ volar solve b737.avl --alpha 8 --mach 0.78 --control elevator=0 --strips --polar
 
 The side file is `volar solve --polars`' own ([polars.md](polars.md)): one `surface, section, polar.csv` line per section. Its CSVs need rows past the largest lift, 20 deg or more for a wing that stalls at 14.
 
+`volar trim --decamber` prints the block at each trimmed state, such as a lift or level flight at a speed: how close to stall the airplane flies there. The trim itself stays the lattice's.
+
 `volar stall` does this at one angle of attack after the other: [the lift curve past stall](stall.md), with [flaps](stall.md#flaps), trim and roll.
 
 ## Reading the block
@@ -47,6 +49,7 @@ So past stall a state depends on the steps that led to it. `volar solve --decamb
 
 ## Limits
 
+- A control's deflection is AVL's straight-line change of the lattice. With `--whole-angles` ([trim.md](trim.md#how-exact-are-the-control-derivatives)) a second block has the strips with the controls turned by their whole angles: the same polars, and the same way from 0 deg. On a tail that turns as a whole it is the block of a tail built at that angle.
 - In `volar solve --decamber`, AVL's listings above the block take a flapped strip's profile drag from its sections' polars, not from the flap table.
 - The strips are solved, the listings are not: CLtot, the moments and the derivatives above the block stay the lattice's.
 - Drag and moments past stall are the polars' at the strip's lift in `volar solve --polars`, which knows no stalled side; read them only before stall. The `CDvis` of the block and of `volar stall` holds past it.
@@ -58,4 +61,4 @@ So past stall a state depends on the steps that led to it. `volar solve --decamb
 
 ## In the library
 
-`volar_aero::decamber` also has an angle of attack sweep with CLmax and the onset of stall (`stall_sweep`, `stall_onset`, and `stall_onset_down` for a stall upside down; `DecamberOptions::follow` switches the search for unreached states on), the lift's derivatives at a stalled state (`state_derivative`) and the roll and pitch damping from them (`StateDerivative::moment`; the pitch damping of a wing alone comes out a quarter too small, since each strip's moment about its own quarter chord is left out), flap tables (`FlapTable`, from a side file's `flap` lines with `volar_aero::side_flaps`, see [polars.md](polars.md)) and the block itself (`stall_listing`). `volar_cli::decambered::decambered_state` is what `--decamber` calls, and `volar_cli::stall_table::stall_table` what `volar stall` calls.
+`volar_aero::decamber` also has an angle of attack sweep with CLmax and the onset of stall (`stall_sweep`, `stall_onset`, and `stall_onset_down` for a stall upside down; `DecamberOptions::follow` switches the search for unreached states on), the lift's derivatives at a stalled state (`state_derivative`) and the roll and pitch damping from them (`StateDerivative::moment`; the pitch damping of a wing alone comes out a quarter too small, since each strip's moment about its own quarter chord is left out), flap tables (`FlapTable`, from a side file's `flap` lines with `volar_aero::side_flaps`, see [polars.md](polars.md)) and the block itself (`stall_listing`). `volar_cli::decambered::decambered_state` is what `--decamber` and Python's `volar.solve(..., polars=SIDE, decamber=True)` call, `decambered_whole_angles` with `--whole-angles`, and `volar_cli::stall_table::stall_table` what `volar stall` calls.

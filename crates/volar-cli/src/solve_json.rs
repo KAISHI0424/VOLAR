@@ -282,11 +282,14 @@ pub struct Elements {
     pub force: bool,
     /// `normalwash`: the flow through each control point by its source.
     pub normalwash: bool,
+    /// `pressure`: the pressure on both sides of each vortex's panel (T3647),
+    /// for [`add_pressures_json`].
+    pub pressure: bool,
 }
 
 impl Elements {
-    /// `--elements`' value: `dcp` (what it always gives), `gamma`, `force`
-    /// and `normalwash`, separated by commas.
+    /// `--elements`' value: `dcp` (what it always gives), `gamma`, `force`,
+    /// `normalwash` and `pressure`, separated by commas.
     ///
     /// # Errors
     /// The message for any other name.
@@ -298,9 +301,10 @@ impl Elements {
                 "gamma" => e.gamma = true,
                 "force" => e.force = true,
                 "normalwash" => e.normalwash = true,
+                "pressure" => e.pressure = true,
                 _ => {
                     return Err(format!(
-                        "`{name}` is not one of dcp, gamma, force, normalwash"
+                        "`{name}` is not one of dcp, gamma, force, normalwash, pressure"
                     ));
                 }
             }
@@ -308,16 +312,16 @@ impl Elements {
         Ok(e)
     }
 
-    /// Whether it asks for more than `dcp`, for [`add_elements_json`].
+    /// Whether it asks for what [`add_elements_json`] adds.
     #[must_use]
     pub fn adds(self) -> bool {
-        self.needs_json() || self.normalwash
+        self.gamma || self.force || self.normalwash
     }
 
     /// Whether it asks for what only the JSON gives.
     #[must_use]
     pub fn needs_json(self) -> bool {
-        self.gamma || self.force
+        self.gamma || self.force || self.pressure
     }
 }
 
@@ -355,6 +359,29 @@ pub(crate) fn for_each_strip<T>(case: &mut Value, rows: &[T], mut f: impl FnMut(
             f(strip, row);
         }
     }
+}
+
+/// Adds each strip's `pressure` (T3647) to [`solve_json`]'s object: the
+/// pressure coefficients on the `lower` and the `upper` side of its vortices'
+/// panels, front to back, those of `volar pressures` for the loads `dcp`.
+/// `null` on every strip of a model that has none
+/// ([`crate::survey::no_pressures`]).
+pub fn add_pressures_json(value: &mut Value, mesh: &Mesh, dcp: &[f64]) {
+    let mut cp = vec![[f64::NAN; 2]; mesh.vortices.len()];
+    let surfaces = volar_aero::oml::oml_surfaces(mesh, dcp).ok();
+    for s in surfaces.iter().flatten() {
+        for (&[_, vortex], e) in s.ids.iter().zip(&s.elements) {
+            cp[vortex] = [e[6], e[7]];
+        }
+    }
+    for_each_strip(value, &mesh.strips, |strip, st| {
+        let own = &cp[st.first_vortex..st.first_vortex + st.n_vortices];
+        let side = |k: usize| -> Value { own.iter().map(|c| number(c[k])).collect() };
+        strip["pressure"] = match surfaces {
+            Some(_) => json!({"lower": side(0), "upper": side(1)}),
+            None => Value::Null,
+        };
+    });
 }
 
 /// Adds each strip's `gamma` (its vortices' circulations over the flight

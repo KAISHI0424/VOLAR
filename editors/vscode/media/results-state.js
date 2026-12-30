@@ -110,9 +110,14 @@ export function restoredChart(state) {
       ...(typeof l.was?.name === "string" && Array.isArray(l.was.points) && l.was.points.every(pair)
         ? { was: { name: l.was.name, points: l.was.points } }
         : {}),
+      // T3650: the pressures of the strip's two sides.
+      ...([l.sides?.upper, l.sides?.lower].every((s) => Array.isArray(s) && s.length > 0 && s.every(pair))
+        ? { sides: { upper: l.sides.upper, lower: l.sides.lower } }
+        : {}),
     }));
-  // T1708: the Delta Cp axis drawn negative up.
-  return lines.length === 0 ? null : { table: c.table, lines, ...(c.flip === true ? { flip: true } : {}) };
+  // T1708: the Delta Cp axis drawn negative up. T3650: the pressures of both sides on show.
+  const kept = { ...(c.flip === true ? { flip: true } : {}), ...(c.both === true ? { both: true } : {}) };
+  return lines.length === 0 ? null : { table: c.table, lines, ...kept };
 }
 
 /** T1685: the title of the table at the top of the view in a restored `state`, or null. */

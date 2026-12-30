@@ -279,7 +279,46 @@ pub fn decambered_state(
 ) -> Result<DecamberedState, String> {
     let at = (point.mach, &point.delcon[..]);
     let (sections, camber) = strips(prep, (file, mesh), polars, reynolds, at)?;
-    let sections = sections.sections;
+    on_sections(prep, (file, mesh), (sections.sections, &camber), point)
+}
+
+/// [`decambered_state`] with the normals turned by the whole angles of the
+/// controls and of the design changes `deldes` (degrees), where that takes
+/// each as AVL's straight-line change (T3627). The strips' polars are the
+/// same, a flap table's at the deflection of `point` too, and so is the way
+/// from 0 deg; only the lattice's lift differs, still linear in the
+/// decambering. It costs a setup. Without deflections it is
+/// [`decambered_state`]'s bit for bit.
+///
+/// # Errors
+/// Those of [`decambered_state`], and a setup's.
+pub fn decambered_whole_angles(
+    (file, mesh): (&AvlFile, &Mesh),
+    polars: (&SpanPolars, &[SideFlap]),
+    reynolds: &[f64],
+    point: &OperatingPoint,
+    deldes: &[f64],
+) -> Result<DecamberedState, String> {
+    let at = (point.mach, &point.delcon[..]);
+    let sections = polars_of_strips((file, mesh), polars, reynolds, at)?.sections;
+    let mut turned = mesh.clone();
+    turned.set_deflections(deldes, &point.delcon);
+    // The mesh holds the deflections now.
+    let mut point = point.clone();
+    point.delcon.fill(0.0);
+    let prep = Prepared::new(file, &turned, point.mach, point.xyz_ref, point.xyz_ref)
+        .map_err(|e| e.to_string())?;
+    let camber = prep.strip_camber(&turned).map_err(|e| e.to_string())?;
+    on_sections(&prep, (file, &turned), (sections, &camber), &point)
+}
+
+/// [`decambered_state`] with the strips' polars and camber solutions at hand.
+fn on_sections(
+    prep: &Prepared,
+    (file, mesh): (&AvlFile, &Mesh),
+    (sections, camber): (Vec<Option<StripSection>>, &StripCamber),
+    point: &OperatingPoint,
+) -> Result<DecamberedState, String> {
     let alphas = approach(point.alpha);
     // States Newton's steps don't reach from the last one, right at a peak or
     // inside a stall jump, come from paths through the polars (T2716).
@@ -290,7 +329,7 @@ pub fn decambered_state(
     // The first state without a solution is the error: no need to look for
     // the ones after it.
     let solved = |p: &StallPoint| p.solution.is_ok();
-    let sweep = stall_sweep_while(prep, mesh, &camber, point, &alphas, &sections, opts, solved);
+    let sweep = stall_sweep_while(prep, mesh, camber, point, &alphas, &sections, opts, solved);
     let last = sweep.points.into_iter().next_back().expect("a state");
     if let Err(e) = &last.solution {
         return Err(format!("at alpha {:.3} deg: {e}", last.alpha.to_degrees()));

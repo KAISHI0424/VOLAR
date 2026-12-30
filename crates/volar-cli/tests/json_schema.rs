@@ -1216,6 +1216,34 @@ fn solve_outputs() {
         *bad.pointer_mut(&format!("{strip}/{key}")).unwrap() = wrong.clone();
         assert!(check_against(&bad, &s).is_some(), "{key} {wrong}");
     }
+    // T3647: --elements=pressure adds the pressures on both sides.
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["solve", "--json", "--elements=pressure", "d81.avl"])
+        .output()
+        .unwrap();
+    // The strips without a pressure are named on stderr.
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no pressures (NaN"));
+    if let Some(e) = check_against(&v, &s) {
+        panic!("d81 --elements=pressure: {e}");
+    }
+    let strip = "/cases/0/surfaces/0/strips/0/pressure";
+    for (at, wrong) in [
+        ("", json!([0.1])),
+        ("", json!({"lower": [0.1]})),
+        ("", json!({"lower": [0.1], "upper": [0.1], "middle": [0.1]})),
+        ("/lower", json!(0.1)),
+        ("/upper/0", json!(null)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(&format!("{strip}{at}")).unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{at} {wrong}");
+    }
+    let mut none = v.clone();
+    *none.pointer_mut(strip).unwrap() = json!(null);
+    assert_eq!(check_against(&none, &s), None);
     // T1338: --critical-mach adds each strip's critical Mach number, the
     // two lists and the kappa.
     let v = volar(&dir, &["solve", "--json", "--critical-mach", "vanilla.avl"]);
@@ -2628,7 +2656,8 @@ fn trim_whole_angles() {
 /// T2714: `volar solve --json --polars --decamber` gives each case
 /// `decambered`, with a polar on every section of plane.avl but its
 /// first surface's: before stall and past it (alpha 22) against the schema,
-/// which refuses each number, key and strip that is wrong.
+/// which refuses each number, key and strip that is wrong. T3627: with
+/// `--whole-angles` also `whole_angles_decambered`, of the same shape.
 #[test]
 fn solve_decambered() {
     let s = schema("solve.schema.json");
@@ -2677,6 +2706,7 @@ fn solve_decambered() {
                 "--json",
                 "plane.avl",
                 "--decamber",
+                "--whole-angles",
                 "--control=elevator=0",
             ])
             .args(["--polars", polars, "--alpha", alpha])
@@ -2690,14 +2720,16 @@ fn solve_decambered() {
     let past = solve("all.polars", "22");
     for v in [&calm, &past] {
         assert_eq!(check_against(v, &s), None);
-        for key in ["CL", "CDvis", "stalled", "warning", "strips"] {
+        for of in ["decambered", "whole_angles_decambered"] {
+            for key in ["CL", "CDvis", "stalled", "warning", "strips"] {
+                let mut bad = v.clone();
+                let d = bad["cases"][0][of].as_object_mut().unwrap();
+                d.remove(key).unwrap();
+                assert!(check_against(&bad, &s).is_some(), "{of} without {key}");
+            }
             let mut bad = v.clone();
-            let d = bad.pointer_mut("/cases/0/decambered").unwrap();
-            d.as_object_mut().unwrap().remove(key).unwrap();
-            assert!(check_against(&bad, &s).is_some(), "without {key}");
-            bad = v.clone();
-            bad["cases"][0]["decambered"]["more"] = json!(1);
-            assert!(check_against(&bad, &s).is_some(), "an extra key");
+            bad["cases"][0][of]["more"] = json!(1);
+            assert!(check_against(&bad, &s).is_some(), "{of} with an extra key");
         }
     }
     let strips = |v: &Value| {

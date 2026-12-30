@@ -549,6 +549,16 @@ test("the Delta Cp chart's state round trip", async () => {
   for (const broken of [null, { points: was.points }, { name: "x", points: [[1]] }, { name: "x" }]) {
     assert.deepStrictEqual(back({ was: broken }), { table: "T", lines: [shear] });
   }
+  // T3650: the pressures of both sides, and that they are on show; broken ones are left out.
+  const sides = { upper: [[0.1, -1]], lower: [[0.1, 0.5]] };
+  assert.deepStrictEqual(back({ sides }), { table: "T", lines: [{ ...shear, sides }] });
+  for (const broken of [null, { upper: sides.upper }, { ...sides, lower: [] }, { ...sides, upper: [[1]] }]) {
+    assert.deepStrictEqual(back({ sides: broken }), { table: "T", lines: [shear] });
+  }
+  for (const both of [true, "yes"]) {
+    const chart = s.restoredChart({ schema: 1, chart: { table: "T", lines: [shear], both } });
+    assert.deepStrictEqual(chart, { table: "T", lines: [shear], ...(both === true ? { both } : {}) });
+  }
   // Bad lines are dropped; none left, or no table, is no chart.
   const bad = [
     { label: 3, points: [] },

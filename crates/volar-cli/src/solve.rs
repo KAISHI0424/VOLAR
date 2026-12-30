@@ -40,7 +40,9 @@ use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
 use volar_cli::modes_json::no_run_cases;
 use volar_cli::names::no_design;
 use volar_cli::shear_json::shear_json;
-use volar_cli::solve_json::{SolvedCase, add_elements_json, run_title, solve_json};
+use volar_cli::solve_json::{
+    SolvedCase, add_elements_json, add_pressures_json, run_title, solve_json,
+};
 pub(crate) use volar_cli::strip_polars::{
     Polars, clamp_note, clamped_json, polar_loads, read_polars, read_polars_with_flaps, strip_runs,
     turned_clamp_note,
@@ -155,7 +157,9 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         ExitCode::FAILURE
     };
     if !listings.json && listings.elements.is_some_and(|e| e.needs_json()) {
-        return fail("--elements=gamma,force adds to the JSON: give --json too".to_string());
+        return fail(
+            "--elements=gamma,force,pressure adds to the JSON: give --json too".to_string(),
+        );
     }
     // `volar loads`, `survey` and `pressures` for several cases (T942,
     // T3033): `--output` is a folder.
@@ -1420,6 +1424,31 @@ impl Model<'_> {
         Ok(state)
     }
 
+    /// `--whole-angles --decamber` (T3627): [`Self::decambered`]'s state with
+    /// the controls turned by their whole angles.
+    fn whole_angles_decambered(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+    ) -> Result<volar_cli::decambered::DecamberedState, Stop> {
+        let run = format!("run case {case} of {}", self.name);
+        let both = "--whole-angles --decamber";
+        let polars = self.polars.as_ref().expect("clap: --polars");
+        let reynolds = self.strip_reynolds(case, polars.scales)?;
+        let state = volar_cli::decambered::decambered_whole_angles(
+            (self.file, self.mesh),
+            (&polars.span, &polars.flaps),
+            &reynolds,
+            point,
+            &self.deldes,
+        )
+        .map_err(|e| Stop::Error(format!("{run}: {both}: {e}")))?;
+        if let Some(w) = &state.warning {
+            volar_cli::tell_line!("{}: warning: {run}: {both}: {w}", self.command());
+        }
+        Ok(state)
+    }
+
     /// The stall block of [`Self::decambered`]'s state, a line of dashes
     /// above it.
     fn decambered_text(&self, case: usize, point: &OperatingPoint) -> Result<String, Stop> {
@@ -1610,6 +1639,12 @@ impl Model<'_> {
         for (name, (a, b)) in TOTAL_NAMES.iter().zip(a.into_iter().zip(b)) {
             out += &beside(&format!("  {name}"), a, b);
         }
+        // T3627: and the strips that stall that way.
+        if self.listings.decamber {
+            let state = self.whole_angles_decambered(case, point)?;
+            out += "\n";
+            out += &state.listing(self.mesh, point.alpha);
+        }
         Ok(out)
     }
 
@@ -1693,6 +1728,12 @@ impl Model<'_> {
         let [a, b] = [a, b].map(|v| [v.cl, v.cy, v.cd, v.cdi, v.cl_roll, v.cm, v.cn]);
         for (name, (a, b)) in TOTAL_NAMES.iter().zip(a.into_iter().zip(b)) {
             row(name, a, b);
+        }
+        // T3641: and the strips that stall there.
+        if self.listings.decamber {
+            let state = self.whole_angles_decambered(case, &whole.point)?;
+            out += "\n";
+            out += &state.listing(self.mesh, whole.point.alpha);
         }
         Ok(out)
     }
@@ -2155,6 +2196,15 @@ impl Model<'_> {
             )
             .map_err(|e| fail(e.to_string()))?;
         }
+        // T3647: the pressures on both sides, of this very state.
+        if self.listings.elements.is_some_and(|e| e.pressure) {
+            let dcp = &s.solution.dcp;
+            add_pressures_json(&mut case, self.mesh, dcp);
+            let note = volar_cli::survey::pressure_note(self.name, self.file, self.mesh, dcp);
+            if let Some(note) = note {
+                volar_cli::tell_line!("{}: warning: run case {} of {note}", self.command(), s.case);
+            }
+        }
         // T1171: with `--polars`, the strips whose lookups went past a
         // table's edge, by what was outside (the warning's strips).
         if let Some(polars) = &self.polars {
@@ -2188,12 +2238,20 @@ impl Model<'_> {
         if self.listings.whole_angles {
             let whole = self.whole_angles(s.case, &s.point, &s.solution)?;
             case["whole_angles"] = volar_cli::solve_json::totals_json(self.file, &s.point, &whole);
+            if self.listings.decamber {
+                case["whole_angles_decambered"] =
+                    self.whole_angles_decambered(s.case, &s.point)?.json();
+            }
         }
         // T3246: and trimmed that way.
         if self.listings.whole_angle_trim {
             let t = self.whole_angle_trim(s.case, &s.point, &s.solution)?;
             case["whole_angle_trim"] =
                 volar_cli::solve_json::state_json(self.file, &t.point, &t.solution);
+            if self.listings.decamber {
+                case["whole_angle_trim"]["decambered"] =
+                    self.whole_angles_decambered(s.case, &t.point)?.json();
+            }
         }
         Ok(case)
     }
@@ -2596,6 +2654,13 @@ impl Model<'_> {
     ) -> Result<String, Stop> {
         let surfaces = volar_aero::oml::oml_surfaces(self.mesh, dcp)
             .map_err(|_| Stop::Error(volar_cli::survey::no_pressures(self.name, self.mesh)))?;
+        if let Some(note) = volar_cli::survey::nan_note(self.file, self.mesh, &surfaces) {
+            volar_cli::tell_line!(
+                "{}: warning: run case {case} of {}: {note}",
+                self.command(),
+                self.name
+            );
+        }
         let Some(format) = format else {
             let (head, state) = (self.case_json(case, title), self.survey_state(point));
             let mut v = volar_cli::survey::pressures_json(head, &state, &surfaces);

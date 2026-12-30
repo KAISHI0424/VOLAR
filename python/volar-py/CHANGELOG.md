@@ -45,12 +45,16 @@ New options:
   AVL's OPER menu, in `Model.prepare`, in the functions of the line above and
   in `volar.modes`, `volar.response`, `volar.frequency_response`,
   `volar.frequency_summary`, `volar.loop_margins` and `volar.locus`.
+- `volar.solve`: `decamber=True` with `polars=` gives the stalled strips and the
+  margin of the others (`decambered`), with `whole_angles=True` also for the
+  controls turned that way (`whole_angles_decambered`); at a trimmed state too.
 - `volar.solve`: `whole_angles=True` compares with controls turned by their
   whole angles, `whole_angle_trim=True` trims with them (both with `polars=`
   too), and
   `elements="normalwash"` shows what a tail's downwash comes from, strip by
   strip and as the rows of a table in `downwash`; `volar.compare` puts two
-  runs' tables side by side.
+  runs' tables side by side. `elements="pressure"` gives the pressures of
+  `volar.pressures` strip by strip.
 - `volar.derivatives`: `by_surface=True` splits every derivative into what each
   surface and body adds, and every answer has the `static_margin`.
 - `volar.stall_polar` and `Prepared.stall`: `autorotation=True` gives the
@@ -151,6 +155,8 @@ Messages:
   cambered ones, where AVL takes a flat plate without a word, as `bare_sections`.
 - A trim that stops because its control is only on surfaces without vortex
   elements names the control in its `ValueError`, and in a sweep's `error`.
+- `volar.pressures` names the strips whose pressures are NaN, and the section
+  that needs an airfoil of its own.
 
 ## 0.0.2
 

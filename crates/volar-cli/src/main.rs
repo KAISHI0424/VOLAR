@@ -1053,6 +1053,7 @@ fn run(cli: Cli) -> ExitCode {
             wave_drag,
             kappa,
             critical_mach,
+            decamber,
             targets,
             convergence,
             whole_angles,
@@ -1087,6 +1088,7 @@ fn run(cli: Cli) -> ExitCode {
                 wave_drag,
                 kappa,
                 critical_mach,
+                decamber,
                 convergence,
                 whole_angle_trim: whole_angles,
                 ..Default::default()

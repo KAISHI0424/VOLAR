@@ -5367,7 +5367,7 @@ def test_sweep_first_between_equals_the_cli(tmp_path):
 @pytest.mark.parametrize("sample", ["plane", "bd", "b737"])
 def test_solve_elements_equal_the_cli(sample):
     avl = RUNS / f"{sample}.avl"
-    for names in ["normalwash", "gamma,force", "gamma", "force,dcp", "dcp"]:
+    for names in ["pressure,gamma", "pressure", "normalwash", "gamma,force", "gamma", "force,dcp", "dcp"]:
         want = derivs_json(avl, "--case=all", f"--elements={names}", command="solve")["cases"]
         assert volar.solve(avl, None, elements=names) == want
     assert volar.solve(avl, None, elements=True) == want
@@ -5379,6 +5379,24 @@ def test_solve_elements_equal_the_cli(sample):
     arrays = prepared.evaluate_arrays(**state)
     assert [g for t in strips for g in t["gamma"]] == arrays["gamma"].tolist()
     assert [f for t in strips for f in t["force"]] == arrays["vortex_force"].tolist()
+
+
+def test_solve_pressures_that_are_not_there():
+    """T3647: None on a model `volar.pressures` refuses, and NaN with a warning."""
+    part = ROOT / "tests" / "data" / "cpoml" / "files" / "part-range.avl"
+    with pytest.warns(UserWarning) as told:
+        case = volar.solve(part, elements="pressure")
+    assert [str(w.message) for w in told] == [
+        f"run case 1 of {part} has no surface pressures: only a part of the airfoils' x range is used on Flap only"
+    ]
+    assert all(t["pressure"] is None for s in case["surfaces"] for t in s["strips"])
+    with pytest.warns(UserWarning, match="no pressures .NaN") as told:
+        case = volar.solve(RUNS / "d81.avl", elements="pressure")
+    assert len(told) == 1
+    upper = [float(cp) for s in case["surfaces"] for t in s["strips"] for cp in t["pressure"]["upper"]]
+    with pytest.warns(UserWarning):
+        want = volar.pressures(RUNS / "d81.avl")["cp_upper"].tolist()
+    assert repr(upper) == repr(want) and repr(upper).count("nan") == 64
 
 
 def test_downwash_is_the_printed_table():
@@ -5406,7 +5424,7 @@ def test_solve_elements_refusals():
     avl = RUNS / "plane.avl"
     with pytest.raises(ValueError) as e:
         volar.solve(avl, elements="gamma,lift")
-    assert str(e.value) == "`lift` is not one of dcp, gamma, force, normalwash"
+    assert str(e.value) == "`lift` is not one of dcp, gamma, force, normalwash, pressure"
     with pytest.raises(TypeError):
         volar.solve(avl, elements=["gamma"])
 
@@ -6022,6 +6040,96 @@ def test_whole_angles_with_polars_equal_the_cli(tmp_path):
         with pytest.warns(UserWarning, match="edges .lift coefficient on strips 11, 23. only with") as caught:
             volar.solve(path, **args, **{key: True})
         assert [str(w.message) for w in caught if str(w.message).endswith(turned)] == [want]
+
+
+def test_solve_decamber_equals_the_cli(tmp_path):
+    """T3640: `decamber=True` gives `volar solve --decamber --json`'s case, bit
+    for bit, with its warnings: before stall and past it, with a flap table,
+    a strip without a polar, and the controls turned by their whole angles."""
+    rows = (ROOT / "tests/data/polars/stall.csv").read_text().splitlines()
+    stall_folder(tmp_path)
+
+    def down(line):
+        cells = line.split(",")
+        k = rows[0].split(",").index("cl")
+        cells[k] = repr(float(cells[k]) + 0.4)
+        return ",".join(cells)
+
+    (tmp_path / "down.csv").write_text("\n".join([rows[0], *map(down, rows[1:])]) + "\n")
+    for f in ["b737.avl", "b737.run", "b737.mass", "a1.dat"]:
+        (tmp_path / f).write_bytes((RUNS / f).read_bytes())
+    lines = "".join(f"Wing, {k}, stall.csv\n" for k in range(1, 8))
+    (tmp_path / "b737.polars").write_text(lines)
+    plain = (tmp_path / "stall.polars").read_text()
+    (tmp_path / "plain.polars").write_text(plain)
+    (tmp_path / "flap.polars").write_text(plain + "flap flap, 0 = stall.csv; 20 = down.csv\n")
+    stalled = {}
+    for sample, side, alpha, controls, whole in [
+        ("test", "plain", 4.0, {"elevator": 0.0}, False),
+        ("test", "plain", 15.0, {"elevator": 0.0}, True),
+        ("test", "flap", 12.0, {"elevator": -3.0, "flap": 10.0}, True),
+        ("b737", "b737", 5.0, {"elevator": 0.0}, False),
+    ]:
+        path, polars = tmp_path / f"{sample}.avl", tmp_path / f"{side}.polars"
+        flags = [f"--control={k}={v}" for k, v in controls.items()]
+        flags += [f"--alpha={alpha}", f"--polars={polars}", "--decamber", *["--whole-angles"] * whole]
+        run = subprocess.run([VOLAR, "solve", str(path), "--json", *flags], capture_output=True, text=True)
+        assert run.returncode == 0, run.stderr
+        out = json.loads(run.stdout)
+        args = {"alpha": alpha, "controls": controls, "polars": polars}
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            got = volar.solve(path, **args, decamber=True, whole_angles=whole)
+        assert got == {**out["cases"][0], "swept": out["swept"]}, (sample, side)
+        assert ("whole_angles_decambered" in got) == whole
+        for key, what, option in [
+            ("decambered", "decamber", "--decamber"),
+            ("whole_angles_decambered", "whole_angles, decamber", "--whole-angles --decamber"),
+        ]:
+            said = [str(w.message) for w in caught if f": {what}: " in str(w.message)]
+            state = got.get(key, {"stalled": [], "warning": None})
+            assert (state["warning"] is None) == (state["stalled"] == [])
+            assert [x.partition(f": {what}: ")[2] for x in said] == [state["warning"]] * bool(state["stalled"])
+            program = [x for x in run.stderr.splitlines() if f": {option}: " in x]
+            assert [x.partition(f": {option}: ")[2] for x in program] == [state["warning"]] * bool(state["stalled"])
+            stalled[side, key] = len(state["stalled"])
+        bare = {s["margin"] is None for s in got["decambered"]["strips"]}
+        assert True in bare and False in bare
+        # The rest of the dict is that without `decamber`.
+        if side != "flap":
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                without = volar.solve(path, **args, whole_angles=whole)
+            assert without == {k: v for k, v in got.items() if not k.endswith("decambered")}
+    assert stalled["plain", "decambered"] > 5 and stalled["b737", "decambered"] == 0
+    assert stalled["flap", "whole_angles_decambered"] > 0
+    dicts = _stub_dicts()
+    schema = json.loads((ROOT / "docs/schema/solve.schema.json").read_text())["$defs"]["decambered"]
+    assert dicts["_Decambered"][0] == set(schema["required"])
+    assert dicts["_DecamberedStrip"][0] == set(schema["properties"]["strips"]["items"]["required"])
+
+    # T3641: `volar trim`'s, and that of the case trimmed with whole angles.
+    side = tmp_path / "plain.polars"
+    flags = ["--cl=1.2", "--cm-zero=elevator", "--whole-angles", f"--polars={side}", "--decamber"]
+    out, _ = volar_json("trim", str(tmp_path / "test.avl"), *flags)
+    args = {"cl": 1.2, "cm_zero": "elevator", "whole_angle_trim": True, "polars": side}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = volar.solve(tmp_path / "test.avl", **args, decamber=True)
+    assert got == {**out["cases"][0], "swept": out["swept"]}
+    whole = got["whole_angle_trim"]["decambered"]
+    assert whole != got["decambered"] and whole.keys() == got["decambered"].keys()
+
+    with pytest.raises(ValueError, match="^decamber needs polars$"):
+        volar.solve(tmp_path / "test.avl", decamber=True)
+    for option in ["trailing_legs", "body_velocity"]:
+        with pytest.raises(ValueError, match="^decamber can't go with trailing_legs or body_velocity$"):
+            volar.solve(tmp_path / "test.avl", polars=side, decamber=True, **{option: True})
+    (tmp_path / "stall.csv").write_text("\n".join(rows[: len(rows) // 2]) + "\n")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(ValueError, match="^run case 1: decamber: "):
+            volar.solve(tmp_path / "test.avl", alpha=15, polars=side, decamber=True)
 
 
 def test_solve_convergence_equals_the_cli():
@@ -8569,6 +8677,7 @@ def test_survey_equals_volar_survey(sample, case, options, args):
     assert one["speed"] == pytest.approx(got["speed"][7], rel=1e-12)
 
 
+@pytest.mark.filterwarnings("ignore:.*no pressures:UserWarning")
 @pytest.mark.parametrize("sample, case, options, args", SURVEY_CASES + [("d81", 1, {"alpha": 2}, ["--alpha=2"])])
 def test_pressures_equal_volar_pressures(sample, case, options, args):
     """T2804: `volar pressures --json`'s numbers bit for bit."""
@@ -8593,6 +8702,22 @@ def test_pressures_equal_volar_pressures(sample, case, options, args):
         solved = volar.solve(avl, case, elements=True, **options)
         dcp = [x for s in solved["surfaces"] for strip in s["strips"] for x in strip["dcp"]]
         assert (got["cp_lower"] - got["cp_upper"]).tolist() == pytest.approx(dcp, rel=1e-9, abs=1e-12)
+
+
+def test_pressures_name_the_strips_without_numbers():
+    """T3645: the program's warning, word for word, for each case."""
+    import numpy as np
+
+    avl = RUNS / "d81.avl"
+    run = subprocess.run([VOLAR, "pressures", avl, "-q"], capture_output=True, text=True, check=True, encoding="utf-8")
+    want = run.stderr.strip().removeprefix("volar pressures: warning: ")
+    assert "no pressures (NaN" in want and "section 5 of Fuselage" in want
+    with pytest.warns(UserWarning) as told:
+        got = volar.pressures(avl, 1)
+    assert [str(w.message) for w in told] == [want]
+    assert set(got["strip"][np.isnan(got["cp_upper"])].tolist()) == {105, 109}
+    # A model without such a section warns of nothing (a warning is an error here).
+    assert not np.isnan(volar.pressures(RUNS / "vanilla.avl", 1)["cp_upper"]).any()
 
 
 def test_survey_and_pressures_of_cases_and_refusals():
