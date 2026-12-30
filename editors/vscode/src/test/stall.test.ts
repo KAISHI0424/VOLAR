@@ -161,8 +161,21 @@ suite("Stall curve panel", () => {
     const pitching = drawn("the pitching moment", (d) => d.roll === "Cm");
     panel.type("lower", "Cm");
     const { rolls: moments, choices: offered } = await pitching;
-    assert.deepStrictEqual(offered, ["", "Clp", "p'b/2V right", "Cm"]);
+    assert.deepStrictEqual(offered, ["", "Clp", "p'b/2V right", "CD", "CL/CD", "Cm"]);
     assert.ok(moments.length === 7 && moments[3][1] < moments[0][1], String(moments));
+
+    // T3727: the glide under it, solved with `--induced-drag`, and the drag
+    // from the same numbers.
+    const gliding = drawn("the glide", (d) => d.roll === "CL/CD" && d.rolls.length > 0);
+    panel.type("lower", "CL/CD");
+    const { rolls: glides, states: lifts } = await gliding;
+    assert.deepStrictEqual([lifts, glides.length], [both.states, 7]);
+    const dragging = drawn("the drag", (d) => d.roll === "CD" && d.rolls.length > 0);
+    panel.type("lower", "CD");
+    const { rolls: drags } = await dragging;
+    for (const [k, [, CD]] of drags.entries()) {
+      assert.ok(CD > 0 && Math.abs(lifts[k][1] / CD - glides[k][1]) < 1e-9 * Math.abs(glides[k][1]) + 1e-12);
+    }
 
     // T3020: the damping under it, solved with `--damping`, then a control's
     // roll from the same numbers, and the lift alone again.

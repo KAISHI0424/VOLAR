@@ -185,6 +185,26 @@ fn the_curve_is_volar_stall_json() {
         assert_eq!(got_clp(&got).is_some(), damping);
     }
 
+    // T3727: the drag of the wake, alone and with the damping.
+    for (damping, args) in [
+        (false, &["--induced-drag"][..]),
+        (true, &["--damping", "--induced-drag"][..]),
+    ] {
+        let params = json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0:4:2",
+            "damping": damping, "inducedDrag": true});
+        let got = request(&mut s, params).unwrap();
+        assert_eq!(
+            named(got["result"].clone()),
+            m.cli(&[&[alphas][..], args].concat()).0
+        );
+        for p in got["result"]["points"].as_array().unwrap() {
+            assert!(p["CDind"].as_f64().unwrap() > 0.0, "{p}");
+        }
+        assert_eq!(got_clp(&got).is_some(), damping);
+    }
+    let without = ask(&mut s, "0:4:2", false);
+    assert_eq!(without["result"]["points"][0].get("CDind"), None);
+
     // T3451: the curve with the elevator holding the moment, and a control
     // that can't.
     let held = |s: &mut Server, name: &str| {
@@ -313,6 +333,7 @@ fn without_a_curve_the_error_says_why() {
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "sectionPolars": 1}),
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "damping": "yes"}),
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "autorotation": 1}),
+        json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "inducedDrag": "yes"}),
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "cmZero": true}),
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "cg": 0.2}),
     ] {
@@ -430,6 +451,9 @@ fn the_plots_input_is_what_volar_gives() {
     let m = Model::new("fixture");
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--damping"]).0);
     kept(got, "test", "stall.json", 5);
+    // T3727: the same angles with the drag of the wake.
+    let got = rounded(m.cli(&["--alpha", "0:20:5", "--induced-drag"]).0);
+    kept(got, "test", "stall-drag.json", 5);
     // T3451: the same angles with the elevator holding the moment.
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--cm-zero=elevator"]).0);
     kept(got, "test", "stall-held.json", 5);

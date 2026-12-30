@@ -1056,6 +1056,61 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   assert.ok(!s.rolls(s.stallCurve(result())).includes(right));
 });
 
+test("T3727: the lower plot has the drag of the sections and the wake, and the glide that it leaves", async () => {
+  const s = await media("stall.js");
+  type Dragged = Omit<Result, "points"> & { points: (Point & { CDvis: number; CDind?: number | null })[] };
+  const drag = () => read("stall-drag.json") as Dragged;
+  const r = drag();
+  const curve = s.stallCurve(r);
+  const { drag: whole, glide } = s.DRAGS as { drag: string; glide: string };
+  assert.deepStrictEqual([whole, glide], ["CD", "CL/CD"]);
+  assert.deepStrictEqual(s.rolls(curve), ["Cm", whole, glide]);
+  for (const [k, p] of r.points.entries()) {
+    const wake = p.CDind;
+    assert.ok(p.CL !== null && typeof wake === "number" && wake > 0);
+    assert.strictEqual(curve.points[k].roll[whole], p.CDvis + wake);
+    assert.strictEqual(curve.points[k].roll[glide], p.CL / (p.CDvis + wake));
+  }
+  // Each has a state at every angle in the lower plot, at its own height.
+  for (const name of [whole, glide]) {
+    const { points, areas } = s.stallSvg(curve, SIZE, s.stallAxes(curve), name);
+    const own = s.rollAxis(curve, name);
+    const box = areas[1].box as { top: number; bottom: number };
+    const lower = (points as { y: number; state: number; roll?: boolean }[]).filter((p) => p.roll);
+    assert.deepStrictEqual(
+      lower.map((p) => p.state),
+      [0, 1, 2, 3, 4],
+    );
+    for (const p of lower) {
+      const share = (curve.points[p.state].roll[name] - own.min) / (own.max - own.min);
+      assert.ok(Math.abs(p.y - (box.bottom - share * (box.bottom - box.top))) < 0.01, `${name} ${p.state} ${p.y}`);
+    }
+  }
+  // The words of a state: both drags, and the number drawn.
+  const lines = s.stallLines(curve.points[2], glide) as string[];
+  for (const start of ["CDvis ", "CDind ", "CL/CD "]) {
+    assert.strictEqual(lines.filter((l) => l.startsWith(start)).length, 1, `${start} in ${lines.join("; ")}`);
+  }
+  assert.ok(!(s.stallLines(curve.points[2], whole) as string[]).some((l) => l.startsWith("CL/CD ")));
+
+  // A state without a solution, without its drag or without any leaves a gap; a program without the option has no such choice.
+  const gaps = drag();
+  gaps.points[1].CL = null;
+  gaps.points[2].CDind = null;
+  [gaps.points[3].CDvis, gaps.points[3].CDind] = [0, 0];
+  const broken = s.stallCurve(gaps);
+  const numbers = (name: string) => broken.points.map((p: { roll: Record<string, number | null> }) => p.roll[name]);
+  assert.deepStrictEqual(
+    numbers(glide).map((v: number | null) => v === null),
+    [false, true, true, true, false],
+  );
+  assert.deepStrictEqual([numbers(whole)[2], numbers(whole)[3]], [null, 0]);
+  const older = drag();
+  older.points.forEach((p) => delete p.CDind);
+  assert.deepStrictEqual(s.rolls(s.stallCurve(older)), ["Cm"]);
+  assert.ok(!(s.stallLines(s.stallCurve(older).points[2]) as string[]).some((l) => l.startsWith("CDind")));
+});
+
 test("T3489: the largest lift between the angles has its ring off the line, with a dot, in both curves", async () => {
   const s = await media("stall.js");
   interface Fine {

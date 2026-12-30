@@ -19,6 +19,7 @@ import {
 import { areaAt, boxLimits, Zoom } from "./plot-zoom.js";
 import { renamedMessage } from "./renamed.js";
 import {
+  DRAGS,
   hasRoll,
   rollAxis,
   rolls,
@@ -66,8 +67,10 @@ const areaOf = (part) => areas.find((a) => a.part === part) ?? null;
 const { buttons, add } = toolbar();
 /** T3401: whether the lower plot draws what only `--autorotation` solves. */
 const spun = () => Object.values(SPINS).includes(roll);
+/** T3727: whether the lower plot draws what only `--induced-drag` solves. */
+const dragged = () => Object.values(DRAGS).includes(roll);
 /** Whether the lower plot draws what only `--damping` solves (T3060: Cm is there without it). */
-const damped = () => roll !== "" && roll !== "Cm" && !roll.startsWith("trim(") && !spun();
+const damped = () => roll !== "" && roll !== "Cm" && !roll.startsWith("trim(") && !spun() && !dragged();
 /** Asks for the curve at the angles typed, after an edit of the files too. */
 const again = () =>
   vscode.postMessage({
@@ -75,6 +78,7 @@ const again = () =>
     alphas: angles.value,
     damping: damped(),
     autorotation: spun(),
+    inducedDrag: dragged(),
     cmZero: holder.value,
     stops: stops.map((box) => box.value),
     cg: cg.value,
@@ -134,7 +138,13 @@ lower.addEventListener("change", () => {
   limits = { ...limits, roll: "auto" };
   // The curve on show has the roll damping or not, or was refused with it.
   const names = curve === null ? [] : rolls(curve);
-  if (curve === null || (damped() && !names.includes("Clp")) || (spun() && !names.includes(SPINS.right))) {
+  const [first] =
+    [
+      ["Clp", damped()],
+      [SPINS.right, spun()],
+      [DRAGS.drag, dragged()],
+    ].find(([, asked]) => asked) ?? [];
+  if (curve === null || (first !== undefined && !names.includes(first))) {
     again();
   } else {
     draw();
@@ -163,10 +173,12 @@ function chooseLower() {
     Cm: "pitching moment Cm",
     [SPINS.right]: `dropped ${sides ? "right " : ""}wing's roll p'b/2V`,
     [SPINS.left]: "dropped left wing's roll p'b/2V",
+    [DRAGS.drag]: "drag CD",
+    [DRAGS.glide]: "glide CL/CD",
     ...(trims === null ? {} : { [trims]: `${curve.held.control} that holds Cm at 0` }),
   };
   lower.replaceChildren(
-    ...[...new Set(["", "Clp", SPINS.right, ...(roll === "" ? [] : [roll]), ...names])].map(
+    ...[...new Set(["", "Clp", SPINS.right, ...Object.values(DRAGS), ...(roll === "" ? [] : [roll]), ...names])].map(
       (name) => new Option(words[name] ?? name, name, false, name === roll),
     ),
   );
@@ -278,6 +290,7 @@ function draw() {
     alphas: angles.value,
     damping: damped(),
     autorotation: spun(),
+    inducedDrag: dragged(),
     cmZero: holder.value,
     stops: stops.map((box) => box.value),
     stopLines: Math.max(0, plot.querySelectorAll("path.stop").length - 1),
