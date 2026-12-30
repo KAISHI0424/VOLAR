@@ -193,7 +193,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 181);
+    assert_eq!(list.len(), 182);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -442,6 +442,7 @@ fn every_recipe_runs() {
     ailerons_past_stall(&page, &dir);
     held_lift(&page, &dir);
     approach_speed(&page, &ran);
+    neutral_point_without_cores(&page, &dir, &ran);
     far_past_the_stall(&page, &dir, &ran);
     aft_center_of_gravity(&page, &dir, &ran);
     yaw_damper(&page, &dir);
@@ -1522,6 +1523,62 @@ fn held_lift(page: &str, dir: &Path) {
     let v: serde_json::Value = serde_json::from_slice(&run(dir, line).stdout).unwrap();
     assert_eq!(v["stops"]["to"], held[0]);
     assert_eq!(v["stops"]["CLmax"]["CL"], held[1]);
+}
+
+/// T3016: the neutral point without vortex cores: the page's block, and the
+/// listing's own on finer meshes, which goes to it.
+fn neutral_point_without_cores(page: &str, dir: &Path, ran: &Ran) {
+    let says = |text: String| assert!(page.contains(&text), "{text}");
+    let told = String::from_utf8_lossy(&ran["volar derivs vanilla.avl --wake-cores"].stdout);
+    let told = told.replace("\r\n", "\n");
+    let block = told.find(" Vortex cores of the wakes").unwrap();
+    says(format!("```text\n{}```", &told[block..]));
+
+    // The sample with `times` the strips on every surface.
+    let avl = std::fs::read(dir.join("vanilla.avl")).unwrap();
+    let avl = volar_io::text::decode(&avl).text.replace("\r\n", "\n");
+    let finer = |times: usize| -> [f64; 3] {
+        let mut lines: Vec<String> = Vec::new();
+        for line in avl.lines() {
+            let counts = lines.last().is_some_and(|l| l.starts_with("#Nchordwise"));
+            let mut words: Vec<String> = line.split_whitespace().map(String::from).collect();
+            lines.push(if counts {
+                words[2] = (words[2].parse::<usize>().unwrap() * times).to_string();
+                words.join(" ")
+            } else {
+                line.to_string()
+            });
+        }
+        let name = format!("vanilla-{times}");
+        std::fs::write(dir.join(format!("{name}.avl")), lines.join("\n") + "\n").unwrap();
+        std::fs::copy(dir.join("vanilla.run"), dir.join(format!("{name}.run"))).unwrap();
+        let out = run(dir, &format!("volar derivs {name}.avl --wake-cores --json"));
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let case = &v["cases"][0];
+        [
+            &case["neutral_point"],
+            &case["wake_cores"]["neutral_point"],
+            &case["wake_cores"]["static_margin"],
+        ]
+        .map(|n| n.as_f64().unwrap())
+    };
+    let [one, four, six] = [1, 4, 6].map(finer);
+    says(format!(
+        "with four times the strips the listing's own\nneutral point is {:.3}, and with six times {:.3}, on its way to {:.3}.",
+        four[0], six[0], six[1]
+    ));
+    says(format!(
+        "Without\ncores it is {:.3} and {:.3} on those meshes.",
+        four[1], six[1]
+    ));
+    let gaps = [one, four, six].map(|m| m[1] - m[0]);
+    assert!(gaps[0] > 2.0 * gaps[1] && gaps[1] > 2.0 * gaps[2] && gaps[2] > 0.0);
+    let percent = [six, one].map(|m| (100.0 * m[2]).round());
+    says(format!(
+        "a static margin\nof {} or {} % of the chord, not 3 %",
+        percent[0], percent[1]
+    ));
+    assert_eq!((100.0 * (one[0] - 0.65) / 0.9).round(), 3.0);
 }
 
 /// T3752: the approach at 1.3 times the stall speed: the page's numbers from

@@ -292,6 +292,33 @@ deflections on the finer mesh, so the block says how much CL there is off
 from the target, not how much more alpha the finer mesh would need. Both go
 with `--polars`, whose tables the finer mesh's strips then read too.
 
+The strips along the span matter more where a tail lies near the wing's wake. AVL
+smooths each vortex over a core twice as wide as its strip, and a tail inside
+these cores feels too little of the downwash. `volar check` names such a tail,
+and `--wake-cores` says what it does to the neutral point:
+
+```console
+$ volar derivs vanilla.avl --wake-cores
+```
+
+```text
+ Vortex cores of the wakes of run case 1 (VOLAR's own)
+
+  The wake of Wing passes 0.0908 from H-stab, inside its cores (radius up to 1.0560).
+
+                            Xnp   static margin
+  as listed            0.678386        0.031540
+  with CORE 0 0 1      0.754901        0.116557
+
+  The cores move the neutral point 0.076515 forward, 8.50 % of Cref.
+```
+
+The second number is the better one: with four times the strips the listing's own
+neutral point is 0.734, and with six times 0.743, on its way to 0.751. Without
+cores it is 0.752 and 0.751 on those meshes. So the airplane has a static margin
+of 11 or 12 % of the chord, not 3 %. A line `CORE` with `0 0 1` under it in the
+`.avl` file's header leaves the cores out of every command.
+
 ## Is a large deflection still a straight line?
 
 AVL takes each deflection as a straight-line change and leaves out part of it

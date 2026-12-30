@@ -2239,6 +2239,36 @@ fn derivs_alpha_dot_output() {
 
 /// T3272: `volar derivs --json --by-surface` holds a list of parts.
 #[test]
+fn derivs_wake_cores_output() {
+    let s = schema("derivs.schema.json");
+    for (file, pairs) in [("vanilla.avl", 1), ("b737.avl", 0)] {
+        for flag in [&[][..], &["--mixed"]] {
+            let base = ["derivs", "--json", "--wake-cores", file];
+            let v = volar(&runs_dir(), &[&base[..], flag].concat());
+            assert_eq!(check_against(&v, &s), None);
+            let of = &v["cases"][0]["wake_cores"];
+            assert_eq!(of["pairs"].as_array().unwrap().len(), pairs, "{file}");
+            for key in ["pairs", "neutral_point", "static_margin"] {
+                let mut m = v.clone();
+                let cores = m["cases"][0]["wake_cores"].as_object_mut().unwrap();
+                cores.remove(key);
+                assert!(check_against(&m, &s).is_some(), "without {key}");
+            }
+            for (at, wrong) in [
+                ("", json!([])),
+                ("/pairs", json!([{"upstream": "Wing"}])),
+                ("/neutral_point", json!("none")),
+                ("/static_margin", json!(true)),
+            ] {
+                let mut m = v.clone();
+                *m.pointer_mut(&format!("/cases/0/wake_cores{at}")).unwrap() = wrong;
+                assert!(check_against(&m, &s).is_some(), "{at}");
+            }
+        }
+    }
+}
+
+#[test]
 fn derivs_by_surface_output() {
     let s = schema("derivs.schema.json");
     for flag in [&[][..], &["--mixed"]] {

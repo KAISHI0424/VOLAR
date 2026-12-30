@@ -587,6 +587,12 @@ names:
   surface with `NOLOAD` has none. `neutral_point_without` (T3275) is the
   neutral point that is left without the part's `CLa` and `Cma`, `null` when
   no lift slope is left;
+- with `--wake-cores` (T3016), `"ST"` and `"SM"` cases also hold
+  `wake_cores`: `pairs`, a list of the surfaces that the vortex cores of another
+  one's wake reach (`upstream`, `downstream`, `height` and `radius`, as `volar
+  check` has them), and `neutral_point` and `static_margin` of the case solved
+  without cores, as with a `CORE` line of `0 0`; both are `null` where `pairs` is
+  empty;
 - with `--alpha-dot` (T1115), `"ST"` cases also hold `alpha_dot`: the
   numbers of VOLAR's alpha-dot block, `CLad`, `CYad`, `CDad`, `Clad`,
   `Cmad`, `Cnad` (per alpha-dot Cref/2V) and `CLbd` ... `Cnbd` (per

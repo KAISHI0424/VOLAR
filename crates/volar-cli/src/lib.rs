@@ -65,3 +65,4 @@ pub mod sweep_models;
 pub mod sweep_parquet;
 pub mod sweep_trims;
 pub mod trim_edit;
+pub mod wake_cores;
