@@ -244,7 +244,8 @@ export function orbitPosition(target, distance, azimuth, elevation) {
  * keys, (T1691) `dcp`, each vortex's Delta Cp (`--elements`), (T3648)
  * `cp_upper` and `cp_lower`, the pressure on either side of its panel
  * (`--elements=pressure`), and (T2940) `m_mcr`, how far the case's Mach number
- * is above the strip's critical one (`--critical-mach`).
+ * is above the strip's critical one (`--critical-mach`); (T3654) `stall`, how
+ * far the strip's angle is past its section's stall angle (`--decamber`).
  */
 export const QUANTITIES = {
   cl: "Strip cl",
@@ -254,7 +255,11 @@ export const QUANTITIES = {
   cp_upper: "Cp upper side",
   cp_lower: "Cp lower side",
   m_mcr: "M - Mcr",
+  stall: "Angle past stall",
 };
+
+/** T3654: the quantities red past a limit, and how far their range reaches at least: in M and in degrees. */
+const PAST = { m_mcr: 0.05, stall: 2 };
 
 /** The quantities with a value per vortex: their strip's list of them, front to back. */
 const OF_VORTICES = {
@@ -266,26 +271,24 @@ const ofVortices = (quantity) => Object.hasOwn(OF_VORTICES, quantity);
 
 /** T2940: whether `quantity` is coloured white at zero, on DCP_MAP. */
 export function aboutZero(quantity) {
-  return ofVortices(quantity) || quantity === "m_mcr";
+  return ofVortices(quantity) || Object.hasOwn(PAST, quantity);
 }
 
 /**
  * T2940: the `auto` range of `quantity` for data up to `max`, as a
- * range setting: the data's own; for the vortices' values symmetric about zero; for `m_mcr`
- * as far either way as the strip furthest past its critical Mach number,
- * and at least NEAR_CRITICAL, so the strips far below it (a tail's) don't
- * wash out the ones past it.
+ * range setting: the data's own; for the vortices' values symmetric about
+ * zero; for `m_mcr` and `stall` as far either way as the strip furthest past
+ * its limit, and at least as far as PAST says, so the strips far below it (a
+ * tail's) don't wash out the ones past it. At 0.05 below its critical Mach
+ * number a strip is near it (volar's CRITICAL_BAND).
  */
 export function autoRange(quantity, max) {
-  if (quantity === "m_mcr") {
-    const m = Math.max(NEAR_CRITICAL, max);
+  if (Object.hasOwn(PAST, quantity)) {
+    const m = Math.max(PAST[quantity], max);
     return { mode: "fixed", min: -m, max: m };
   }
   return { mode: ofVortices(quantity) ? "symmetric" : "auto" };
 }
-
-/** T2940: a strip is near its critical Mach number within this much below it (volar's CRITICAL_BAND). */
-export const NEAR_CRITICAL = 0.05;
 
 /** T1697: the colour scale's title for `quantity`. */
 export function legendTitle(quantity) {
@@ -294,6 +297,7 @@ export function legendTitle(quantity) {
     cp_upper: "Cp, upper side",
     cp_lower: "Cp, lower side",
     m_mcr: "M - Mcr (past > 0)",
+    stall: "Angle past stall, deg",
   };
   return titles[quantity] ?? QUANTITIES[quantity] ?? quantity;
 }
@@ -327,6 +331,12 @@ export function pressureNotes(quantity, data) {
   return some ? ["Grey: no pressure (volar pressures says why)"] : [];
 }
 
+/** T3654: the line under the colour scale when some strips have no section polar; in a list, empty for none. */
+export function stallNotes(quantity, data) {
+  const some = quantity === "stall" && data.values.flat().some(Number.isNaN);
+  return some ? ["Grey: no section polar"] : [];
+}
+
 /** T2905: the colour scale's title for the change of `quantity` from the compared run. */
 export function changeTitle(quantity) {
   const name = QUANTITIES[quantity] ?? quantity;
@@ -343,7 +353,7 @@ export const DCP_MAP = "blue-white-red";
  * consecutive, `chordwise` of them), or for `dcp` (T1691) and the pressures
  * (T3648) its own vortex's value from the strip's list (front to back, as the panels are);
  * for `m_mcr` (T2940) the case's Mach number, when above 0, less the
- * strip's `mcr`. `null` when the run's surfaces or strips don't match the geometry's (the
+ * strip's `mcr`; for `stall` (T3654) the opposite of its `stall_margin`. `null` when the run's surfaces or strips don't match the geometry's (the
  * file changed since the run).
  */
 export function panelValues(geometry, result, quantity) {
@@ -356,6 +366,7 @@ export function panelValues(geometry, result, quantity) {
   const own = OF_VORTICES[quantity];
   const valueOf = {
     m_mcr: (strip) => (mach > 0 && typeof strip.mcr === "number" ? mach - strip.mcr : NaN),
+    stall: (strip) => (typeof strip.stall_margin === "number" ? -strip.stall_margin : NaN),
   };
   let min = Infinity;
   let max = -Infinity;

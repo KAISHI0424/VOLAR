@@ -660,7 +660,7 @@ over. **Stop** puts the model back at rest.
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
 panel by its strip's lift coefficient (Strip cl; or, picked beside the view
 buttons, Strip cl (normal), Strip c cl / Cref, Delta Cp, Cp upper side, Cp lower
-side, or M - Mcr), with a colour
+side, M - Mcr or Angle past stall), with a colour
 scale (the box beside the view buttons sets its range: `auto`, `symmetric`
 about zero, or a min and max such as `0 1.5`); the triad in
 the lower-left corner shows the axes, and Front, Top, Side and Iso set the
@@ -714,6 +714,11 @@ or a file with x y z on each line (`volar survey` takes the same).
 Mach number, for a case at a Mach number above 0: red strips are past it (wave
 drag has begun), white is at it and blue below. The `auto` range reaches as far
 either way as the strip furthest past it, at least 0.05.
+
+**Angle past stall:** with the section polars on, how many degrees each strip's
+angle is past its section's stall angle: red strips are stalled, white is at
+the largest lift and blue below it, grey has no polar. The `auto` range reaches
+as far either way as the strip furthest past it, at least 2 degrees.
 
 **Delta Cp:**
 

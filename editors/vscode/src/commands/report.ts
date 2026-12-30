@@ -56,6 +56,28 @@ export interface RunEvent {
   readonly zeroMoments?: ZeroMoments;
 }
 
+/**
+ * T3654: the result of a run for the 3D view: each strip with its
+ * `stall_margin` from the answer's `decambered`, where that has one.
+ */
+export function resultWithMargins(answer: RunAnswer | null): unknown {
+  type Strips = { strips?: { number?: unknown }[] };
+  type Result = { cases?: ({ surfaces?: Strips[] } | undefined)[] } | null | undefined;
+  const result = answer?.result as Result;
+  const on = (answer?.decambered as { strips?: { strip: unknown; margin: unknown }[] } | null | undefined)?.strips;
+  const first = result?.cases?.[0];
+  if (!Array.isArray(on) || !Array.isArray(first?.surfaces)) {
+    return result;
+  }
+  const margins = new Map(on.map((s) => [s.strip, s.margin]));
+  const surfaces = first.surfaces.map((f) =>
+    Array.isArray(f.strips)
+      ? { ...f, strips: f.strips.map((s) => ({ ...s, stall_margin: margins.get(s.number) ?? null })) }
+      : f,
+  );
+  return { ...result, cases: [{ ...first, surfaces }] };
+}
+
 /** T2903: a run that the one on show, case `case` of file `uri`, is compared with. */
 export interface ComparedRun {
   readonly uri: string;

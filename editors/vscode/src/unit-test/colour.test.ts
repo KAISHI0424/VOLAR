@@ -9,7 +9,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
-import { USUAL_FACTOR } from "../commands/report";
+import { USUAL_FACTOR, resultWithMargins, type RunAnswer } from "../commands/report";
 
 type Vec = number[];
 interface Scene {
@@ -30,6 +30,7 @@ interface Scene {
   legendTitle(q: string): string;
   factorNotes(q: string, result: unknown, before?: unknown): string[];
   pressureNotes(q: string, data: unknown): string[];
+  stallNotes(q: string, data: unknown): string[];
   aboutZero(q: string): boolean;
   autoRange(q: string, max: number): { mode: string; min?: number; max?: number };
   QUANTITIES: Record<string, string>;
@@ -269,7 +270,48 @@ test("b737 coloured by M - Mcr per strip, exact", async () => {
   assert.deepStrictEqual(s.autoRange("m_mcr", -0.3), { mode: "fixed", min: -0.05, max: 0.05 });
   assert.deepStrictEqual(s.autoRange("dcp", 2), { mode: "symmetric" });
   assert.deepStrictEqual(s.autoRange("cl", 2), { mode: "auto" });
-  assert.deepStrictEqual(Object.keys(s.QUANTITIES).filter(s.aboutZero), ["dcp", "cp_upper", "cp_lower", "m_mcr"]);
+  assert.deepStrictEqual(Object.keys(s.QUANTITIES).filter(s.aboutZero), [
+    ...["dcp", "cp_upper", "cp_lower", "m_mcr"],
+    "stall",
+  ]);
+});
+
+// T3654: how far each strip is past stall, from the answer's `decambered`.
+test("the strips' angles past stall", async () => {
+  const s = await scene();
+  const strip = (number: number) => ({ number, cl: 1 });
+  const result = { cases: [{ surfaces: [{ name: "Wing", strips: [strip(1), strip(2)] }, { strips: [strip(3)] }] }] };
+  const on = (margins: (number | null)[]) => ({ strips: margins.map((margin, k) => ({ strip: k + 1, margin })) });
+  const answer = (decambered: unknown) =>
+    resultWithMargins({ schema: 1, ok: true, result, error: null, stale: false, decambered } as RunAnswer);
+  const quad = [0, 1, 2, 3].map((k) => [k, k * k, 0]);
+  const g = {
+    surfaces: [2, 1].map((n) => ({ spanwise: n, chordwise: 2, panels: Array.from({ length: 2 * n }, () => quad) })),
+  };
+  const v = s.panelValues(g, answer(on([-3, 1.5, null])), "stall");
+  assert.deepStrictEqual(v?.values, [
+    [3, 3, -1.5, -1.5],
+    [NaN, NaN],
+  ]);
+  assert.deepStrictEqual(s.autoRange("stall", 3), { mode: "fixed", min: -3, max: 3 });
+  assert.deepStrictEqual(s.autoRange("stall", -8), { mode: "fixed", min: -2, max: 2 });
+  assert.deepStrictEqual(s.stallNotes("stall", v), ["Grey: no section polar"]);
+  assert.deepStrictEqual(s.stallNotes("cl", v), []);
+  assert.deepStrictEqual(s.stallNotes("stall", { values: [[1]] }), []);
+  // The change from another run; and the run's own numbers stay.
+  const change = s.panelChanges(g, answer(on([-3, 1.5, null])), answer(on([1, 2, null])), "stall");
+  assert.deepStrictEqual(change?.values[0], [4, 4, 0.5, 0.5]);
+  assert.deepStrictEqual(s.panelValues(g, answer(on([1, 1, 1])), "cl")?.values, [
+    [1, 1, 1, 1],
+    [1, 1],
+  ]);
+  assert.deepStrictEqual(Object.keys(result.cases[0].surfaces[0].strips[0]), ["number", "cl"]);
+  // Without polars the answer's result as it is, and nothing to colour by.
+  for (const none of [null, undefined, {}, on([null, null, null])]) {
+    assert.strictEqual(s.panelValues(g, answer(none), "stall"), null);
+  }
+  assert.strictEqual(answer(null), result);
+  assert.strictEqual(resultWithMargins(null), undefined);
 });
 
 test("a run that doesn't match the geometry colours nothing", async () => {
@@ -627,7 +669,10 @@ test("legend titles, and the README names every 3D quantity", async () => {
   for (const label of Object.values(s.QUANTITIES)) {
     assert.ok(readme.includes(label), label);
   }
-  assert.deepStrictEqual(Object.keys(s.QUANTITIES), ["cl", "cl_norm", "c_cl", "dcp", "cp_upper", "cp_lower", "m_mcr"]);
+  assert.deepStrictEqual(Object.keys(s.QUANTITIES), [
+    ...["cl", "cl_norm", "c_cl", "dcp", "cp_upper", "cp_lower", "m_mcr"],
+    "stall",
+  ]);
 });
 
 // T1689: the view keys.

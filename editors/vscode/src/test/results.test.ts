@@ -1564,8 +1564,8 @@ suite("results panel", () => {
     await vscode.window.showTextDocument(vscode.Uri.file(path.join(dir, "test.avl")));
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
-    const { results, runner, roots } = await ext.activate();
-    assert.ok(results && runner && roots);
+    const { results, runner, roots, geometry } = await ext.activate();
+    assert.ok(results && runner && roots && geometry);
     // T3005: the root locus plot of test.avl, once its heading is `heading`.
     const plot = async (heading: string) => {
       const drawn = new Promise<void>((resolve) => {
@@ -1662,6 +1662,22 @@ suite("results panel", () => {
           ]),
         );
         assert.strictEqual(polared.length, 36);
+        // T3654: and the 3D view colours by them; the fin has none.
+        const coloured = new Promise<ColouredReport>((resolve) => {
+          const d = geometry.onDidColour((r) => {
+            if (r.quantity === "stall") {
+              d.dispose();
+              resolve(r);
+            }
+          });
+        });
+        await vscode.commands.executeCommand("volar.showGeometry");
+        geometry.setQuantity("stall");
+        const stall = await coloured;
+        const least = Math.min(...polared.map((s) => Number(s.margin)));
+        assert.strictEqual(stall.max, Math.max(2, -least));
+        assert.ok(stall.notes.includes("Grey: no section polar"), String(stall.notes));
+        geometry.setQuantity("cl");
         await plot("test.avl, every run case, with test.polars");
         await reruns(got.totals.CDvis);
         assert.deepStrictEqual(from, [...Array<string>(36).fill("polar"), ...Array<string>(5).fill("none")]);
