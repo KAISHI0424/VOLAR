@@ -12,7 +12,9 @@
 //!    and spiral within 1 %, phugoid frequency within 1 %, Dutch roll
 //!    within 15 %). Other samples are less conventional (on bd's run
 //!    cases 4 to 7 the mode named phugoid is real while the reduced form
-//!    oscillates), so they are only reported.
+//!    oscillates), so they are only reported;
+//! 3. the phugoid with the lag of the fast states (T3779): its definition,
+//!    its order, and its gap to the mode beside the reduced form's.
 
 mod common;
 
@@ -260,4 +262,140 @@ fn approximations_against_the_full_modes() {
     } else {
         assert_eq!(text.lines().count(), want.lines().count());
     }
+}
+
+/// The four longitudinal states' block of `a`, the fast rows (`w`, `q`)
+/// times `s`.
+fn longitudinal(a: &[[f64; NSYS]; NSYS], s: f64) -> [[f64; NSYS]; NSYS] {
+    let mut out = [[0.0; NSYS]; NSYS];
+    for i in [je::U, je::W, je::Q, je::TH] {
+        for j in [je::U, je::W, je::Q, je::TH] {
+            let fast = i == je::W || i == je::Q;
+            out[i][j] = a[i][j] * if fast { s } else { 1.0 };
+        }
+    }
+    out
+}
+
+/// T3779: `phugoid_with_lag` equals the roots of its definition, formed with
+/// faer's inverses, and leaves out what is of second order in the fast
+/// states' lag: from rates 100 times as fast to 1000 times (the reduced form
+/// is the same then) its distance to the slow roots of the block falls 100
+/// times, that of the reduced form 10 times.
+#[test]
+fn the_lag_is_the_next_term() {
+    let near = |c: &[Eigenvalue; 2], to: Eigenvalue| rel(c[0], to).min(rel(c[1], to));
+    let mut checked = 0;
+    for (what, a, ..) in systems() {
+        let ap = mode_approximations(&a);
+        let (slow, fast) = ([je::U, je::TH], [je::W, je::Q]);
+        let of = |rows: [usize; 2], cols: [usize; 2]| {
+            Mat::<f64>::from_fn(2, 2, |i, j| a[rows[i]][cols[j]])
+        };
+        let inverse = of(fast, fast).partial_piv_lu().inverse();
+        let lag = &inverse * &inverse * of(fast, slow);
+        let left = Mat::<f64>::identity(2, 2) + of(slow, fast) * lag;
+        let reduced = of(slow, slow) - of(slow, fast) * &inverse * of(fast, slow);
+        let m = left.partial_piv_lu().inverse() * reduced;
+        let rows: Vec<Vec<f64>> = (0..2).map(|i| vec![m[(i, 0)], m[(i, 1)]]).collect();
+        for (got, want) in ap.phugoid_with_lag.iter().zip(block_roots(&rows)) {
+            close(&format!("{what} with lag"), *got, want);
+        }
+
+        let distances = |s: f64| {
+            let block = longitudinal(&a, s);
+            let ap = mode_approximations(&block);
+            close(
+                &format!("{what} times {s}"),
+                ap.phugoid[0],
+                mode_approximations(&a).phugoid[0],
+            );
+            let order = [je::U, je::W, je::Q, je::TH];
+            let mut roots = block_roots(&sub(&block, &order));
+            roots.sort_by(|x, y| x.re.hypot(x.im).total_cmp(&y.re.hypot(y.im)));
+            let worst = |c: &[Eigenvalue; 2]| near(c, roots[0]).max(near(c, roots[1]));
+            [worst(&ap.phugoid), worst(&ap.phugoid_with_lag)]
+        };
+        let (slower, faster) = (distances(100.0), distances(1000.0));
+        for (k, falls) in [(0, 10.0), (1, 100.0)] {
+            // Below this the roots' own rounding shows.
+            if faster[k] > 1e-9 {
+                let ratio = slower[k] / faster[k];
+                assert!(
+                    (ratio / falls - 1.0).abs() < 0.1,
+                    "{what} {k}: {slower:?} {faster:?}"
+                );
+                checked += 1;
+            }
+        }
+    }
+    eprintln!("{checked} falls checked");
+    assert!(checked > 100, "{checked}");
+}
+
+/// T3779: how near both forms come to the mode named phugoid (or, of two real
+/// roots, to the farther one), in `tests/data/approximations/phugoid.txt`; of the
+/// decoupled systems the form with the lag is at least twice as near. The rows
+/// of docs/dynamics.md are those of each sample's first run case.
+#[test]
+fn the_phugoid_with_the_lag_against_the_mode() {
+    let mut text = String::from(
+        "# system, full re, full im, reduced re, reduced im, distance, \
+         with lag re, with lag im, distance\n",
+    );
+    let page = volar_testdata::doc_text("docs/dynamics.md");
+    let mut in_page = 0;
+    for (what, a, vee, bref, unitl) in systems() {
+        let ap = mode_approximations(&a);
+        let roots = named(&a, vee, bref, unitl);
+        let phugoid = roots.iter().filter(|(n, _)| *n == ModeName::Phugoid);
+        let near = |c: &[Eigenvalue; 2], to| {
+            if rel(c[1], to) < rel(c[0], to) {
+                c[1]
+            } else {
+                c[0]
+            }
+        };
+        let pairs = phugoid.map(|&(_, full)| {
+            let (x, y) = (near(&ap.phugoid, full), near(&ap.phugoid_with_lag, full));
+            (full, x, rel(x, full), y, rel(y, full))
+        });
+        let Some((full, x, dx, y, dy)) = pairs.max_by(|p, q| p.2.total_cmp(&q.2)) else {
+            continue;
+        };
+        text += &format!(
+            "{what}, {:.6e}, {:.6e}, {:.6e}, {:.6e}, {dx:.3e}, {:.6e}, {:.6e}, {dy:.3e}\n",
+            full.re, full.im, x.re, x.im, y.re, y.im
+        );
+        if what.ends_with("APPMAT") && dx > 1e-3 {
+            assert!(dy < 0.5 * dx, "{what}: {dx} {dy}");
+        }
+        if what.ends_with("run 1 SYSMAT") {
+            let zeta = |e: Eigenvalue| -e.re / e.re.hypot(e.im);
+            let row = format!(
+                "| {} | {:.4} | {:.4} | {:.4} | {:.1} % | {:.1} % |",
+                what.split(' ').next().unwrap(),
+                zeta(full),
+                zeta(x),
+                zeta(y),
+                100.0 * dx,
+                100.0 * dy
+            );
+            if !page.contains(&row) {
+                eprintln!("not in docs/dynamics.md: {row}");
+            }
+            in_page += usize::from(page.contains(&row));
+        }
+    }
+    let path = workspace_root().join("tests/data/approximations/phugoid.txt");
+    if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
+        std::fs::write(&path, &text).unwrap();
+    }
+    let want = std::fs::read_to_string(&path).unwrap();
+    if GLIBC_MATH {
+        assert_eq!(text, want);
+    } else {
+        assert_eq!(text.lines().count(), want.lines().count());
+    }
+    assert_eq!(in_page, 9);
 }

@@ -183,6 +183,36 @@ and `volar modes --table` ends such a case's table with `no mode named
 spiral` and a pointer here (T1903,
 `crates/volar-cli/tests/modes_coupled_names.rs::table_notes_the_missing_name`).
 
+### The phugoid in closed form
+
+The textbook's reduced phugoid lets the angle of attack and the pitch rate
+follow the speed and the pitch angle at once (Etkin and Reid, section 6.3). That
+gives its frequency within a few percent, but up to four times its damping ratio.
+The pitch rate comes late, by the change of alpha on the curved path and by the
+inertia in pitch, and what comes late takes damping away (T3025,
+`crates/volar-theory/tests/short_period_margin.rs`).
+`volar_dyn::approx::Approximations::phugoid_with_lag` counts that lag to first
+order (T3779): `s (I + A_sf A_ff^-2 A_fs) x = (A_ss - A_sf A_ff^-1 A_fs) x`, with
+`s` for `u` and `theta` and `f` for `w` and `q`. The first run case of each sample
+with a phugoid, its damping ratio and how far each form's eigenvalue is from the
+mode's:
+
+| sample | mode | reduced | with the lag | reduced is off by | with the lag |
+|---|---|---|---|---|---|
+| plane | 0.0124 | 0.0518 | 0.0124 | 3.9 % | 0.2 % |
+| b737 | 0.0191 | 0.0190 | 0.0191 | 0.0 % | 0.0 % |
+| supra | 0.1479 | 0.2236 | 0.1487 | 7.7 % | 1.0 % |
+| bd | 0.1100 | 0.1891 | 0.1107 | 8.0 % | 1.0 % |
+| bd2 | 0.1112 | 0.1960 | 0.1117 | 8.6 % | 1.1 % |
+| bdc | 0.1108 | 0.1962 | 0.1113 | 8.7 % | 1.1 % |
+| supergee | 0.1919 | 0.2544 | 0.1930 | 6.4 % | 0.6 % |
+| supra0 | 0.1678 | 0.2304 | 0.1687 | 6.4 % | 0.7 % |
+| suprad | 0.1007 | 0.1737 | 0.1009 | 7.4 % | 0.8 % |
+
+(`crates/volar-dyn/tests/mode_approximations.rs`; every run case is in
+`tests/data/approximations/phugoid.txt`.) In a banked turn, bd's run cases 4 to
+7, neither form is near: there the phugoid is coupled with the lateral motion.
+
 ### Which speed limit to believe
 
 A root locus over the speed says where a mode turns unstable, and the answer
