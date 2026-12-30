@@ -791,7 +791,7 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   const s = await media("stall.js");
   const file = path.resolve(ROOT, "../../tests/data/plots/dropped-wing/stall.json");
   type Fast = { rate: number; from: number };
-  type Side = { rate: number | null; from: number | null; faster?: Fast[] };
+  type Side = { rate: number | null; from: number | null; Cn?: number | null; faster?: Fast[] };
   type Spun = Point & { autorotation: { right: Side; left: Side } | null };
   const read = () => JSON.parse(fs.readFileSync(file, "utf8")) as Omit<Result, "points"> & { points: Spun[] };
   const r = read();
@@ -932,7 +932,26 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   assert.ok(said(7, right).includes("p'b/2V right 0.42703") && said(7, right).includes("driven from a p'b/2V of 0.04"));
   assert.ok(said(5, right).includes("the smallest roll drives itself"));
   assert.ok(said(0, right).includes("every roll dies out"));
-  assert.ok(!said(7, "Clp").some((l) => /driven|dies out|p'b/.test(l)));
+  assert.ok(!said(7, "Clp").some((l) => /driven|dies out|p'b|nose/.test(l)));
+
+  // T3720: the yawing moment there and which way it turns the nose, for both sides and signs.
+  const nose = (k: number, name: string, cn?: number) => {
+    const own = read();
+    const side = own.points[k].autorotation?.[name === right ? "right" : "left"];
+    if (side && cn !== undefined) {
+      side.Cn = cn;
+    }
+    return (s.stallLines(s.stallCurve(own).points[k], name) as string[]).filter((l) => l.includes("nose"));
+  };
+  const { left } = s.SPINS;
+  assert.deepStrictEqual(nose(7, right), ["Cn -0.050848 there: turns the nose away from the dropped wing"]);
+  assert.deepStrictEqual(nose(7, left), ["Cn 0.050848 there: turns the nose away from the dropped wing"]);
+  assert.deepStrictEqual(nose(7, right, 0.02), ["Cn 0.02 there: turns the nose towards the dropped wing"]);
+  assert.deepStrictEqual(nose(7, left, -0.02), ["Cn -0.02 there: turns the nose towards the dropped wing"]);
+  assert.deepStrictEqual([nose(0, right), nose(7, right, 0)], [[], []]);
+  // A program from before has no such number.
+  const old = JSON.parse(JSON.stringify(read(), (key, v) => (key === "Cn" ? undefined : v)));
+  assert.ok(!(s.stallLines(s.stallCurve(old).points[7], right) as string[]).some((l) => l.includes("nose")));
 
   // T3512: every faster rate is a pale dot at its angle, and the hover text has the push that it takes.
   type Dot = { x: number; y: number; state: number; faster?: boolean };
@@ -1000,6 +1019,7 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   ]);
   const lines = s.stallLines(two.points[5], right) as string[];
   assert.ok(lines.includes("no steady roll found") && lines.includes("the smallest roll drives itself"));
+  assert.ok(!lines.some((l) => l.includes("nose")));
   // T3404: the state without a rate is on the dashed line alone, and is drawn with no other too.
   const drawnTwo = s.stallSvg(two, SIZE, s.stallAxes(two), right);
   const kinds = (drawnTwo.points as { state: number; roll?: boolean; from?: boolean }[]).filter((p) => p.state >= 5);

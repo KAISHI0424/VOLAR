@@ -602,8 +602,10 @@ right wing down, and with the left as a choice of its own where that is not the
 mirror image. The dashed line is the rate from which a roll drives itself; it is
 also there where the search ended before a steady rate, and an angle where every
 roll dies out has neither. The pale dots are the faster rates that a harder push
-takes the wing to, and the hover text says which push. A dotted line marks the angle from which it keeps
-rolling at every angle given. This choice solves the angles again, which takes
+takes the wing to, and the hover text says which push. It also has the yawing
+moment in the steady roll and says whether that turns the nose towards the
+dropped wing, as a spin does, or away from it. A dotted line marks the angle
+from which it keeps rolling at every angle given. This choice solves the angles again, which takes
 longer.
 
 Angles that go down past a stall upside down (`0:-28:15`, with polars that stall

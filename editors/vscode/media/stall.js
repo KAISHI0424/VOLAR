@@ -41,6 +41,10 @@ const rollOf = (p) => ({
 const drivenFrom = (p) =>
   Object.fromEntries(Object.entries(SPINS).map(([side, name]) => [name, number(p.autorotation?.[side]?.from)]));
 
+/** T3720: the yawing moment while the wing rolls at the rate of {@link rollOf}, nose right positive, by the names of {@link SPINS}; null without a roll and from an older program. */
+const yawOf = (p) =>
+  Object.fromEntries(Object.entries(SPINS).map(([side, name]) => [name, number(p.autorotation?.[side]?.Cn)]));
+
 /** T3512: the steady rolls past those of {@link rollOf} that a harder push takes the wing to, `{rate, from}` each, by the names of {@link SPINS}. */
 const fasterOf = (p) =>
   Object.fromEntries(
@@ -187,6 +191,7 @@ export function stallCurve(result, trimmed = null) {
             message: typeof p.message === "string" ? p.message : "",
             roll: { ...rollOf(p), ...trimAt(k) },
             from: drivenFrom(p),
+            yaw: yawOf(p),
             faster: fasterOf(p),
           },
         ],
@@ -743,8 +748,12 @@ function spinLines(p, name) {
   if (from === null) {
     return ["every roll dies out"];
   }
+  const [rate, yaw] = [p.roll[name] ?? null, p.yaw[name]];
+  // T3720: nose right and right wing down are both positive.
+  const turns = rate === null || yaw === null || yaw === 0 ? [] : [yaw > 0 === rate > 0 ? "towards" : "away from"];
   return [
-    ...((p.roll[name] ?? null) === null ? ["no steady roll found"] : []),
+    ...(rate === null ? ["no steady roll found"] : []),
+    ...turns.map((way) => `Cn ${short(yaw)} there: turns the nose ${way} the dropped wing`),
     from === 0 ? "the smallest roll drives itself" : `driven from a p'b/2V of ${short(from, 2)}`,
     // T3512: what takes the wing past it, and to which rate.
     ...p.faster[name].map((a) => `a push past ${short(a.from, 2)}: settles at ${short(a.rate)}`),
