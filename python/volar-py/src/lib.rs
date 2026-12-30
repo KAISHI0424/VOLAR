@@ -2411,6 +2411,10 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// polars' drag, and let the bound legs see the bodies' velocity.
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
+/// Where the vortex cores of a wing's wake reach the tail they can move the
+/// neutral point, and the short period with it. `volar modes` says so on
+/// stderr; this function doesn't, because it would have to solve the case
+/// twice: `volar.derivatives(path, case, wake_cores=True)` has the numbers.
 #[pyfunction]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 #[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, margins = None, apparent_about_cg = false, fresh = false, shapes = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]

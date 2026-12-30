@@ -4166,6 +4166,32 @@ def test_derivatives_by_surface():
         volar.derivatives(RUNS / "bd.avl", axes="body", by_surface=True)
 
 
+def test_modes_point_to_the_wake_cores(recwarn):
+    """T3761: `volar.modes` is silent about the shift that `volar modes` tells,
+    and `derivatives(wake_cores=True)` has the command's numbers."""
+    for name in ["vanilla", "supergee"]:
+        line = [VOLAR, "modes", f"{name}.avl", "--json", "--case=1"]
+        out = subprocess.run(line, check=True, capture_output=True, text=True, cwd=RUNS)
+        assert "volar derivs --wake-cores" in out.stderr, name
+        answer = json.loads(out.stdout)
+        [case] = answer["cases"]
+        told = answer["moved_by_cores"]
+        assert "moved_by_cores" not in case
+        assert volar.modes(RUNS / f"{name}.avl", 1) == case, name
+        derivs = volar.derivatives(RUNS / f"{name}.avl", 1, wake_cores=True)
+        pairs = [{k: p[k] for k in ("upstream", "downstream")} for p in derivs["wake_cores"]["pairs"]]
+        assert pairs == told["pairs"]
+        without = derivs["wake_cores"]["neutral_point"]
+        # The two trim each in its own way: equal to the last digits.
+        assert derivs["neutral_point"] == pytest.approx(told["neutral_point"], rel=1e-12)
+        assert without == pytest.approx(told["without_cores"], rel=1e-12)
+        if name == "vanilla":
+            words = f"at {derivs['neutral_point']:.3f} as AVL has it, and at {without:.3f} without the cores"
+            readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+            assert words in " ".join(readme.split())
+    assert not recwarn.list
+
+
 def test_derivatives_wake_cores(tmp_path):
     """T3754: `wake_cores=True` is `volar derivs --wake-cores --json`, at the
     file's own state, with overrides, trims and section polars."""
