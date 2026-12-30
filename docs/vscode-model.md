@@ -403,7 +403,10 @@ tables. T2944: `"technologyFactor"`, a positive number, only with
 `NAME.polars` beside it with those section polars: every command gets
 `--polars=NAME.polars`, the file as saved (`--convergence` too, T3617, and
 `--whole-angles`, T3618); `result.polars` then names the file. Without the file it
-changes nothing. T3179: `"forceOptions"` (default `[]`; the
+changes nothing. T3643: `"decamber": true` (default `false`; only with
+`sectionPolars` true) also runs `volar solve --decamber` with them, or
+`volar trim --decamber` with a trim's targets: which strips stall
+([decambering.md](decambering.md)). T3179: `"forceOptions"` (default `[]`; the
 `volar.forceOptions` setting) holds any of `"trailing-legs"`,
 `"no-profile-drag"` and `"body-velocity"`, each once: AVL's force options,
 given as `--trailing-legs` and so on to every command but
@@ -459,6 +462,7 @@ not an open `.avl` file.
 | `modes` | object or `null` | Only when the request has `"modes": true` (T1629, VOLAR: Show Modes): `volar modes FILE --case N --json --quiet` once the solve succeeded (it trims the run cases before N in order, as AVL's session does before its MODE menu), else `null`; a failure's output goes to `error` as `volar modes: ...` |
 | `convergence` | object or `null` | Only when the request has `"convergence": true` (T2827, VOLAR: Check Mesh Convergence): the `convergence` object of `volar solve FILE --case N --convergence --json --quiet` (docs/cli-json.md) once the solve succeeded, else `null`; a failure's output (such as a surface whose doubled count AVL can't take) goes to `error` as `volar solve --convergence: ...` |
 | `wholeAngles` | object or `null` | Only when the request has `"wholeAngles": true` (T3245, VOLAR: Check Large Deflections): the `whole_angle_trim` object of `volar trim FILE --case N --whole-angles --json --quiet` (docs/cli-json.md) once the solve succeeded, else `null`; a failure's output goes to `error` as `volar trim --whole-angles: ...`, and with section polars the warning of strips that leave their tables only in this trim (T3625) |
+| `decambered` | object or `null` | Only when the request has `"decamber": true` (T3643): the `decambered` object of `volar solve FILE --case N --polars=NAME.polars --decamber --json --quiet` (docs/cli-json.md) once the solve succeeded, `null` without a `NAME.polars` or after a failure, whose output (`--decamber` takes neither `"trailing-legs"` nor `"body-velocity"`) goes to `error` as `volar solve --decamber: ...`; the command's own warnings, such as an angle past the polars' last one, go there too |
 | `shear` | object or `null` | Only when the request has `"shear": true` (T2671, VOLAR: Show Shear and Bending): `volar shear FILE --case N --torsion --json --quiet` (docs/cli-json.md) once the solve succeeded, else `null`; a failure's output goes to `error` as `volar shear: ...` |
 
 # `volar/runCases`: the run cases in the tree (T119)

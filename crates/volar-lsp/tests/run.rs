@@ -165,6 +165,11 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "sectionPolars": 1}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "sectionPolars": "test.polars"}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "sectionPolars": null}),
+        // T3643: and decamber, which needs them.
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "sectionPolars": true, "decamber": 1}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "sectionPolars": true, "decamber": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "sectionPolars": false, "decamber": true}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "decamber": true}),
         // T3179: forceOptions holds the three names, each once.
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "forceOptions": "trailing-legs"}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "forceOptions": null}),
@@ -198,7 +203,7 @@ fn bad_parameters_and_other_documents() {
     ] {
         assert_eq!(
             ask(&mut s, p.clone()).unwrap_err(),
-            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces, downwash and pressures are true or false, none true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimCg is a finite number; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)",
+            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces, downwash and pressures are true or false, none true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimCg is a finite number; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; decamber is true or false, true only with sectionPolars true; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)",
             "{p}"
         );
     }
@@ -260,6 +265,8 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "conditions": false}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "criticalMach": true, "trimCl": 0.5}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "sectionPolars": true, "trimCl": 0.5, "modes": true}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "sectionPolars": true, "decamber": true, "trimCl": 0.5}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "decamber": false}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "forceOptions": []}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "forceOptions": ["body-velocity", "no-profile-drag", "trailing-legs"]}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "criticalMach": true, "technologyFactor": 0.95}),

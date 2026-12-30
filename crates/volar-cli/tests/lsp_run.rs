@@ -1852,7 +1852,8 @@ fn elements_give_each_strip_its_delta_cp() {
     };
     let surfaces: Vec<Value> = surfaces.iter().map(of).collect();
     let fixture_now = json!({"cases": [{"surfaces": surfaces}]});
-    let snap = snap.with_file_name("vanilla-pressures.json");
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../volar-lsp/tests/run/vanilla-pressures.json");
     if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
         std::fs::write(&snap, serde_json::to_string(&fixture_now).unwrap() + "\n").unwrap();
     }
@@ -2976,4 +2977,126 @@ fn strips_without_a_pressure_are_no_error() {
         assert_eq!(err.lines().count(), 1);
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3643: `volar/run` with `"decamber": true` gives the `decambered` object of
+/// `volar solve --decamber`, or of `volar trim --decamber` with a trim's
+/// targets, before stall and past it (with the command's own warning, once),
+/// of an unsaved `.run` editor's state too; `null` without the side file or
+/// where the program refuses, with its message; and nothing else changes.
+#[test]
+fn decamber_gives_the_strips_that_stall() {
+    let dir =
+        std::env::temp_dir().join(format!("volar-lsp-decamber-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = volar_testdata::workspace_root().join("tests/data/polars");
+    for (from, to) in [
+        ("test.run", "test.run"),
+        ("stall.polars", "test.polars"),
+        ("stall.csv", "stall.csv"),
+    ] {
+        std::fs::copy(data.join(from), dir.join(to)).unwrap();
+    }
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let text = std::fs::read_to_string(dir.join("test.avl")).unwrap();
+    let uri = path_to_uri(&dir.join("test.avl")).unwrap();
+    let avl = volar_lsp::diagnostics::uri_to_path(&uri).unwrap();
+    let mut s = Server::default();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_volar").into()));
+    let open = |s: &mut Server, uri: &lsp_types::Uri, language: &str, text: &str| {
+        s.handle_notification(Notification::new(
+            "textDocument/didOpen".to_string(),
+            json!({"textDocument":
+                {"uri": uri, "languageId": language, "version": 1, "text": text}}),
+        ));
+    };
+    open(&mut s, &uri, "avl", &text);
+    let ask = |s: &mut Server, more: Value| -> Value {
+        let mut p = json!({"textDocument": {"uri": uri}, "case": 1, "sectionPolars": true});
+        for (k, v) in more.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        s.handle_request(Request::new(
+            RequestId::from(9),
+            volar_lsp::run::METHOD.to_string(),
+            p,
+        ))
+        .response_result
+        .unwrap()
+    };
+    let cli = |args: &[&str]| -> (Value, String) {
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .current_dir(&dir)
+            .args([args[0], avl.to_str().unwrap()])
+            .args(&args[1..])
+            .args(["--polars=test.polars", "--decamber", "--json", "--quiet"])
+            .output()
+            .unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+        (v["cases"][0]["decambered"].clone(), err)
+    };
+    let stalled = |v: &Value| v["stalled"].as_array().unwrap().len();
+    for (more, args, stalls) in [
+        (json!({}), &["solve"][..], false),
+        (json!({"trimCl": 0.5}), &["trim", "--cl=0.5"], false),
+        (json!({"trimCl": 1.9}), &["trim", "--cl=1.9"], true),
+    ] {
+        let plain = ask(&mut s, more.clone());
+        assert_eq!(plain.get("decambered"), None);
+        let mut with = more.clone();
+        with["decamber"] = json!(true);
+        let mut got = ask(&mut s, with);
+        let (want, err) = cli(args);
+        assert_eq!(got["decambered"], want, "{more}");
+        assert_eq!(stalled(&want) > 0, stalls, "{more}");
+        // Every line of the command, once; the solve's first.
+        let error = got["error"].as_str().unwrap_or("");
+        assert_eq!(error, err.trim_end(), "{more}");
+        assert_eq!(error.contains("--decamber"), stalls, "{error}");
+        got.as_object_mut().unwrap().remove("decambered");
+        got["error"] = plain["error"].clone();
+        assert_eq!(got, plain, "{more}");
+    }
+    // An open `.run` editor's state, not the saved one's.
+    let run = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let alpha = "alpha       =   4.00000";
+    assert_eq!(run.matches(alpha).count(), 1);
+    let steep = run.replace(alpha, "alpha       =   20.0000");
+    std::fs::write(dir.join("steep.txt"), &steep).unwrap();
+    let run_uri = path_to_uri(&dir.join("test.run")).unwrap();
+    open(&mut s, &run_uri, "avl-run", &steep);
+    let got = ask(&mut s, json!({"decamber": true}));
+    let (want, _) = cli(&["solve", "--run=steep.txt"]);
+    assert_eq!(got["decambered"], want);
+    assert_eq!(got["stale"], json!(true));
+    assert!(stalled(&want) > 0);
+    assert_ne!(want, cli(&["solve"]).0);
+    // The force options that the program refuses beside it.
+    for option in ["trailing-legs", "body-velocity"] {
+        let got = ask(&mut s, json!({"decamber": true, "forceOptions": [option]}));
+        assert_eq!(got["ok"], json!(true));
+        assert_eq!(got["decambered"], Value::Null);
+        let flag = format!("--{option}");
+        let (none, err) = cli(&["solve", "--run=steep.txt", &flag]);
+        assert_eq!(none, Value::Null);
+        let error = got["error"].as_str().unwrap();
+        // The usage lines below it name each run's own files.
+        let said = format!("volar solve --decamber: {}", err.lines().next().unwrap());
+        assert!(error.lines().any(|l| l == said), "{error}\n{said}");
+        assert!(
+            said.contains("--decamber") && said.contains(&flag),
+            "{said}"
+        );
+    }
+    std::fs::remove_file(dir.join("test.polars")).unwrap();
+    let got = ask(&mut s, json!({"decamber": true}));
+    assert_eq!(
+        (&got["ok"], &got["decambered"]),
+        (&json!(true), &Value::Null)
+    );
+    assert_eq!(got["error"], Value::Null);
+    std::fs::remove_dir_all(dir).unwrap();
 }
