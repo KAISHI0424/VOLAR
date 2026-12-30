@@ -33,84 +33,11 @@
 //!   (the same image set in every estimate) removes that.
 
 use std::f64::consts::PI;
-use std::path::Path;
 
-use volar_aero::{OperatingPoint, solve};
-use volar_geom::Vec3;
-use volar_geom::mesh::Mesh;
-use volar_io::avl::parse_avl;
-use volar_theory::analytic::{
-    lifting_line_downwash, lifting_line_lift_slope, lifting_line_load, rect_tunnel_delta,
-};
-use volar_theory::wings::EllipticWing;
+use volar_theory::analytic::{lifting_line_lift_slope, rect_tunnel_delta};
 
-const AR: f64 = 6.0;
-
-fn ellipse(eta: f64) -> f64 {
-    (1.0 - eta * eta).max(0.0).sqrt()
-}
-
-/// The wing (incidence 2°, half wing with y symmetry) and its images:
-/// columns 0..=`cols` at y = jB (full wings for j ≥ 1), rows ±`rows` at
-/// z = kH with incidence (−1)^k · 2°.
-fn text(width: f64, height: f64, cols: i32, rows: i32, intervals: usize, nc: u32) -> String {
-    let w = EllipticWing {
-        aspect_ratio: AR,
-        span: 2.0,
-        intervals,
-        n_span: 1,
-        n_chord: nc,
-        ..Default::default()
-    };
-    let t = w.avl_text().unwrap();
-    let head = format!("SURFACE\nWing\n#Nchordwise Cspace\n{nc} 1\n");
-    assert!(t.contains(&head) && t.contains(" 0.0 1 0\n"), "{t}");
-    let t =
-        t.replace(" 0.0 1 0\n", " 2.0 1 0\n")
-            .replacen(&head, &format!("{head}COMPONENT\n1\n"), 1);
-    let surface = t[t.find("SURFACE").unwrap()..].to_string();
-    let mut out = t.clone();
-    for k in -rows..=rows {
-        for j in 0..=cols {
-            if j == 0 && k == 0 {
-                continue;
-            }
-            let ainc = if k % 2 == 0 { "2.0" } else { "-2.0" };
-            let (y, z) = (f64::from(j) * width, f64::from(k) * height);
-            let dup = if j == 0 {
-                String::new()
-            } else {
-                format!("YDUPLICATE\n{y}\n")
-            };
-            out += &surface
-                .replacen("SURFACE\nWing\n", &format!("SURFACE\nImage{j}_{k}\n"), 1)
-                .replace(" 2.0 1 0\n", &format!(" {ainc} 1 0\n"))
-                .replacen(
-                    "COMPONENT\n1\n",
-                    &format!("COMPONENT\n1\n{dup}TRANSLATE\n0.0 {y} {z}\n"),
-                    1,
-                );
-        }
-    }
-    out
-}
-
-fn lift(text: &str) -> f64 {
-    let f = parse_avl(text).unwrap();
-    let mesh = Mesh::from_avl(&f, Path::new("."), false).unwrap();
-    let op = OperatingPoint {
-        alpha: 0.0,
-        beta: 0.0,
-        wrot: Vec3::ZERO,
-        delcon: vec![],
-        mach: 0.0,
-        xyz_ref: f.header.xyz_ref,
-        cdref: 0.0,
-    };
-    let s = solve(&f, &mesh, &op, &[]).unwrap();
-    println!("   vortices {}", mesh.vortices.len());
-    s.surfaces[0].cl
-}
+mod tunnel_images;
+use tunnel_images::{AR, ellipse, lift, lifting_line_gain, text};
 
 fn delta_trunc(b: f64, h: f64, cols: i32, rows: i32) -> f64 {
     let mut s = 0.0;
@@ -128,34 +55,6 @@ fn delta_trunc(b: f64, h: f64, cols: i32, rows: i32) -> f64 {
     b * h / (8.0 * PI) * s
 }
 
-/// Lifting-line lift gain with the same images' downwash at the
-/// Pistolesi point (half a chord behind the quarter-chord line), span 1.
-fn lifting_line_gain(width: f64, height: f64, cols: i32, rows: i32) -> f64 {
-    let root_chord = 4.0 / (PI * AR);
-    let twist = |eta: f64| {
-        let x = 0.5 * root_chord * ellipse(eta);
-        let mut up = 0.0;
-        for j in -cols..=cols {
-            for k in -rows..=rows {
-                if j == 0 && k == 0 {
-                    continue;
-                }
-                let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
-                let p = [
-                    x,
-                    (eta - f64::from(j) * width) / 2.0,
-                    f64::from(k) * height / 2.0,
-                ];
-                up += sign * lifting_line_downwash(ellipse, AR, p, 30, 401);
-            }
-        }
-        1.0 - up
-    };
-    let (with, _) = lifting_line_load(ellipse, AR, twist, 30);
-    let (alone, _) = lifting_line_load(ellipse, AR, |_| 1.0, 30);
-    with / alone - 1.0
-}
-
 /// `(lattice gain, lifting-line gain, small-wing gain over the same
 /// images)` at span/width `ratio`, H/B `hb`, `n`x`n` images.
 fn gains(free: f64, ratio: f64, hb: f64, n: i32) -> (f64, f64, f64) {
@@ -165,7 +64,11 @@ fn gains(free: f64, ratio: f64, hb: f64, n: i32) -> (f64, f64, f64) {
     let h = b * hb;
     let gain = lift(&text(b, h, n, n, 8, 2)) / free - 1.0;
     let small = 1.0 / (1.0 - delta_trunc(b, h, n, n) * area / (b * h) * cla) - 1.0;
-    (gain, lifting_line_gain(b, h, n, n), small)
+    (
+        gain,
+        lifting_line_gain(b, h, n, &vec![1.0; n as usize + 1], 401),
+        small,
+    )
 }
 
 fn check(ratio: f64, hb: f64, ll: [f64; 2], small: [f64; 2]) {
