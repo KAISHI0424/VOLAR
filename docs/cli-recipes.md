@@ -2285,6 +2285,18 @@ $ volar stall flap-wing/wing.avl --alpha 0:18:19 --control flap=20 -o flap-stall
 
 It finds the first stalled strip at 14.24 degrees.
 
+The table alone gives nearly the same. The margin falls evenly up to the stall, so
+carry on the line through the last two rows before it: at 20 degrees of flap from
+1.0 at 13 degrees through 0.2 at 14, which reaches 0 at 14.23. Do not use
+`--between` here. Its straight line runs to the first row past the stall, and the
+margin drops there:
+
+| Flap | `volar stall` | Last two rows before | `--between` |
+|------|---------------|----------------------|-------------|
+| 0 | 16.62 | 16.61 | 16.32 |
+| 10 | 15.85 | 15.85 | 15.42 |
+| 20 | 14.24 | 14.23 | 14.05 |
+
 ## Complete commands with Tab
 
 `volar completions` writes a script that lets your shell complete the commands,

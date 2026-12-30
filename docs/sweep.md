@@ -541,7 +541,10 @@ strips in degrees (negative past a section's largest lift), and
 and its strips are then put on their section polars by decambering, as `volar
 solve --polars FILE --decamber` does for one state (docs/polars-method.md),
 so the angle or the flap setting where the stall starts is where the margin
-passes zero:
+passes zero. Up to there the margin falls evenly with the angle and then it drops, so
+between two rows take the line through the last two before the stall, not the
+one across it that `--between` draws (T3675, [an
+example](cli-recipes.md#how-much-stall-margin-do-the-flaps-leave)):
 
 ```toml
 [sweep]
