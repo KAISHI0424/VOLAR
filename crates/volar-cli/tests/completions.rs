@@ -149,6 +149,27 @@ fn power_shell_offers_values() {
             "1 2 3 4 5 6 7 all",
         ),
         ("trim bd.avl --case ", ""),
+        // T3700: a sweep's columns, one that a value follows without quotes.
+        (
+            "sweep --summary swept.csv --first ",
+            "CL= trim`(flap`)= d`(CL`)/d`(Wing:` tip`[1`].chord`)=",
+        ),
+        ("sweep --summary swept.csv --first tr", "trim`(flap`)="),
+        ("sweep --summary swept.csv --first trim`(f", "trim`(flap`)="),
+        (
+            "sweep --summary=swept.csv --best d`(",
+            "'d(CL)/d(Wing: tip[1].chord)'",
+        ),
+        (
+            "sweep --summary swept.csv --best CL --per ",
+            "alpha 'Wing: tip[1].chord'",
+        ),
+        (
+            "sweep --summary swept.csv --best CL --per \"Wing: tip[\"",
+            "'Wing: tip[1].chord'",
+        ),
+        ("sweep --summary none.csv --best ", ""),
+        ("sweep --summary nofile.csv --best ", ""),
         ("trim nofile.avl --cm-zero ", ""),
         ("trim notes.avl --cm-zero ", ""),
         ("trim plane.avl --cm-z", "--cm-zero"),
@@ -232,6 +253,8 @@ fn elvish_offers_values() {
          offers grid plane.avl --vary ''\noffers grid testdes.avl --vary ''\n\
          offers grid notes.avl --vary ''\noffers bode supra.avl --loop ''\n\
          offers response supra.avl --damper ''\noffers response supra.avl --damper rudder:p\n\
+         offers sweep --summary swept.csv --first ''\noffers sweep --summary=swept.csv --best ''\n\
+         offers sweep --summary swept.csv --best CL --per ''\noffers sweep --summary none.csv --per ''\n\
          offers trim --cm-zero ''\noffers trim plane.avl --cm-z\noffers stl plane.avl -o a.stl --f\n"
     );
     std::fs::write(&file, ask).unwrap();
@@ -287,6 +310,11 @@ fn elvish_offers_values() {
             // T3695: a damper's control, then its state.
             "flap: aileron: elevator: rudder:",
             &states_of("rudder"),
+            // T3700: a sweep's columns.
+            "CL= trim(flap)= d(CL)/d(Wing: tip[1].chord)=",
+            "CL trim(flap) d(CL)/d(Wing: tip[1].chord)",
+            "alpha Wing: tip[1].chord",
+            "",
         ]
     );
     assert!(no_model.contains(" --help "), "{no_model}");
@@ -326,7 +354,18 @@ fn without_zsh_names(script: &str) -> String {
     let end = script.find("\nif [ \"$funcstack[1]\"").unwrap();
     let mut out = format!("{}{}", &script[..start], &script[end..]);
     for kind in [
-        "control=", "control", "design=", "vary=", "state=", "damper=", "surface", "cases", "case",
+        "control=",
+        "control",
+        "design=",
+        "vary=",
+        "state=",
+        "damper=",
+        "surface",
+        "cases",
+        "case",
+        "column=",
+        "column",
+        "parameter",
     ] {
         out = out.replace(&format!(":_volar_names {kind}' \\\n"), ":_default' \\\n");
     }
@@ -366,8 +405,16 @@ fn models() -> std::path::PathBuf {
     std::fs::copy(runs.join("bd.run"), dir.join("seven.run")).unwrap();
     std::fs::copy(runs.join("plane.avl"), dir.join("my plane.avl")).unwrap();
     std::fs::write(dir.join("notes.avl"), "not a model\n").unwrap();
+    // T3700: a sweep's CSV, a row of it that is no text, and one that is none.
+    let rows = b"0,1,0.5,0.1,2,\n\xff\xfe\n";
+    std::fs::write(dir.join("swept.csv"), [SWEPT.as_bytes(), rows].concat()).unwrap();
+    std::fs::write(dir.join("none.csv"), "no,sweep\n").unwrap();
     dir
 }
+
+/// T3700: the header of a sweep's CSV with a blank, colons, brackets and
+/// parentheses in its columns' names.
+const SWEPT: &str = "alpha,Wing: tip[1].chord,CL,trim(flap),d(CL)/d(Wing: tip[1].chord),error\n";
 
 /// The `PATH` of the shells that the tests start, with the program on it.
 fn path_with_volar() -> std::ffi::OsString {
@@ -405,7 +452,7 @@ fn shell_answers(shell: &str, args: &[&str], ask: &str) -> Option<Vec<String>> {
 #[cfg(unix)]
 #[test]
 fn bash_offers_a_models_names() {
-    let cases: [(&str, &str); 46] = [
+    let cases: [(&str, &str); 60] = [
         ("trim plane.avl --cm-zero ''", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero ele", "elevator"),
         ("trim plane.avl --cm-zero = ''", "aileron elevator rudder"),
@@ -482,6 +529,43 @@ fn bash_offers_a_models_names() {
         ),
         ("runcases seven.run --case a", "all"),
         ("trim bd.avl --case ''", ""),
+        // T3700: a sweep's columns, which bash splits at each colon.
+        (
+            "sweep --summary swept.csv --first ''",
+            r"CL= trim\(flap\)= d\(CL\)/d\(Wing:\ tip\[1\].chord\)=",
+        ),
+        ("sweep --summary = swept.csv --first = tr", r"trim\(flap\)="),
+        (
+            r"sweep --summary swept.csv --first 'trim\(f'",
+            r"trim\(flap\)=",
+        ),
+        ("sweep --summary swept.csv --first CL = 0", ""),
+        ("sweep --summary swept.csv --best C", "CL"),
+        (
+            r"sweep --summary swept.csv --best 'd\(CL\)/d\(Wing' : ''",
+            r"\ tip\[1\].chord\)",
+        ),
+        (
+            r"sweep --summary swept.csv --best 'd\(CL\)/d\(Wing' :",
+            r"\ tip\[1\].chord\)",
+        ),
+        (
+            r"sweep --summary swept.csv --best 'd\(CL\)/d\(Win' : ''",
+            "",
+        ),
+        (
+            "sweep --summary swept.csv --best CL --per ''",
+            r"alpha Wing:\ tip\[1\].chord",
+        ),
+        (
+            r"sweep --summary swept.csv --best CL --per = Wing : '\ t'",
+            r"\ tip\[1\].chord",
+        ),
+        ("sweep --summary none.csv --best ''", ""),
+        ("sweep --summary nofile.csv --first ''", ""),
+        ("sweep --summary swept.csv --first CL=0 --bes", "--best"),
+        // A model's option asks for a model, whatever else is on the line.
+        ("trim plane.avl swept.csv --cm-zero e", "elevator"),
         // Nothing for a value, a missing file, or one that is no model.
         ("trim plane.avl --control flap = 3", ""),
         ("trim nofile.avl --cm-zero ''", ""),
@@ -511,7 +595,7 @@ fn bash_offers_a_models_names() {
 #[cfg(unix)]
 #[test]
 fn fish_offers_a_models_names() {
-    let cases: [(&str, &str); 22] = [
+    let cases: [(&str, &str); 27] = [
         ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero=e", "--cm-zero=elevator"),
         (
@@ -557,6 +641,21 @@ fn fish_offers_a_models_names() {
             "response supra.avl --damper=rudder:th",
             "--damper=rudder:theta=",
         ),
+        // T3700: a sweep's columns.
+        (
+            "sweep --summary swept.csv --first ",
+            "CL= d(CL)/d(Wing: tip[1].chord)= trim(flap)=",
+        ),
+        ("sweep --summary=swept.csv --first tr", "trim(flap)="),
+        (
+            "sweep --summary swept.csv --best d",
+            "d(CL)/d(Wing: tip[1].chord)",
+        ),
+        (
+            "sweep --summary swept.csv --best CL --per ",
+            "alpha Wing: tip[1].chord",
+        ),
+        ("sweep --summary none.csv --best ", ""),
         ("trim plane.avl --cm-z", "--cm-zero"),
         ("stl plane.avl --format ", "obj stl vtk"),
     ];
@@ -581,7 +680,7 @@ fn fish_offers_a_models_names() {
 #[cfg(unix)]
 #[test]
 fn zsh_offers_a_models_names() {
-    let cases: [(&str, &str); 31] = [
+    let cases: [(&str, &str); 38] = [
         ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero ele", "elevator"),
         ("trim plane.avl --cm-zero=r", "rudder"),
@@ -629,6 +728,23 @@ fn zsh_offers_a_models_names() {
         ("response supra.avl --damper rud", "rudder:"),
         ("response supra.avl --damper rudder:", &states_of("rudder")),
         ("response supra.avl --damper=rudder:ps", "rudder:psi="),
+        // T3700: a sweep's columns, quoted.
+        (
+            "sweep --summary swept.csv --first ",
+            r"CL= trim\(flap\)= d\(CL\)/d\(Wing:\ tip\[1\].chord\)=",
+        ),
+        ("sweep --summary=swept.csv --first=tr", r"trim\(flap\)="),
+        (r"sweep --summary swept.csv --best trim\(f", r"trim\(flap\)"),
+        (
+            "sweep --summary swept.csv --best CL --per ",
+            r"alpha Wing:\ tip\[1\].chord",
+        ),
+        (
+            r"sweep --summary swept.csv --best CL --per Wing:\ t",
+            r"Wing:\ tip\[1\].chord",
+        ),
+        ("sweep --summary none.csv --best ", ""),
+        ("sweep --summary nofile.csv --best ", ""),
         // Files for a value whose name holds colons, and no error.
         ("locus supra.avl --speed not", "notes.avl"),
         // Nothing for a missing file, or one that is no model.
@@ -801,11 +917,16 @@ fn every_option_with_a_models_names_asks_for_them() {
                 ("control", "NAME") => "control",
                 (_, "CONTROL" | "CONTROL[=MIN:MAX]") => "control",
                 ("skip", "NAME") if sub.get_name() == "stl" => "surface",
+                ("first", "COLUMN=VALUE") => "column=",
+                ("best", "COLUMN") => "column",
+                ("per", "PARAMETER") => "parameter",
                 // The files of `volar compare` are no models.
                 ("case", _) if sub.get_name() == "compare" => continue,
                 ("case", "N|all") => "cases",
                 ("case", "N") => "case",
-                ("design" | "control" | "case" | "skip" | "vary" | "loop" | "damper", _) => {
+                ("design" | "control" | "case" | "skip" | "vary" | "loop" | "damper", _)
+                | ("first" | "best" | "per", _)
+                | (_, "COLUMN" | "COLUMN=VALUE" | "PARAMETER") => {
                     panic!("{} --{long} {value}", sub.get_name())
                 }
                 _ => continue,
@@ -962,8 +1083,44 @@ fn names_of_a_model() {
     );
     std::fs::write(dir.join("empty.run"), "no case\n").unwrap();
     assert_eq!(ask(&["__names", "cases", &file("empty.run")]), said(""));
+    // T3700: a sweep's columns, from its first line alone, each of which the
+    // command itself takes.
+    let swept = file("swept.csv");
+    let outputs = "CL\ntrim(flap)\nd(CL)/d(Wing: tip[1].chord)\n";
+    for (kind, want) in [
+        ("column", outputs.to_string()),
+        ("column=", outputs.replace('\n', "=\n")),
+        ("parameter", "alpha\nWing: tip[1].chord\n".to_string()),
+    ] {
+        assert_eq!(ask(&["__names", kind, &swept]), said(&want), "{kind}");
+    }
+    let rows = "0,1,0.5,0.1,2,\n0,2,-0.5,-0.1,-2,\n1,1,-0.5,-0.1,-2,\n1,2,0.5,0.1,2,\n";
+    let whole = [SWEPT, rows].concat();
+    std::fs::write(dir.join("whole.csv"), &whole).unwrap();
+    std::fs::write(dir.join("windows.csv"), whole.replace('\n', "\r\n")).unwrap();
+    std::fs::write(dir.join("header.csv"), SWEPT.trim_end()).unwrap();
+    for name in ["windows.csv", "header.csv"] {
+        assert_eq!(ask(&["__names", "column", &file(name)]), said(outputs));
+    }
+    let whole = file("whole.csv");
+    for column in outputs.lines() {
+        let first = format!("{column}=0");
+        for pick in [["--first", &first], ["--best", column]] {
+            for parameter in ["alpha", "Wing: tip[1].chord"] {
+                let given = ["sweep", "--summary", &whole];
+                let (code, text) = ask(&[&given[..], &pick, &["--per", parameter]].concat());
+                assert_eq!(code, 0, "{pick:?} {parameter}");
+                assert!(text.starts_with(SWEPT) && text.lines().count() > 1);
+            }
+        }
+    }
     for words in [
         ["case", &plane],
+        ["column", &plane],
+        ["column=", &file("none.csv")],
+        ["parameter", &file("nofile.csv")],
+        ["parameter=", &swept],
+        ["control", &swept],
         ["case", &file("nofile.run")],
         ["case=", &supra],
         ["surface=", &plane],

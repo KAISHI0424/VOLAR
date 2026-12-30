@@ -35,7 +35,7 @@ Usage: `volar <COMMAND>`
 | [`volar sweep`](#volar-sweep) | Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column |
 | [`volar replay`](#volar-replay) | Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR's replays of AVL's OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2 |
 | [`volar airfoil`](#volar-airfoil) | Write a NACA 4- or 5-digit airfoil's coordinates, for an AFILE line of a .avl file (AVL's own NACA line knows 4 digits only) (a VOLAR addition) |
-| [`volar completions`](#volar-completions) | Print a completion script for a shell: volar's subcommands, options and their values, and the controls, design variables, surfaces and run cases of the files on the line (docs/cli-recipes.md has the lines that install it) |
+| [`volar completions`](#volar-completions) | Print a completion script for a shell: volar's subcommands, options and their values, and the controls, design variables, surfaces, run cases and sweep columns of the files on the line (docs/cli-recipes.md has the lines that install it) |
 
 ## Warnings and `-q`
 
@@ -929,7 +929,7 @@ Usage: `volar airfoil [OPTIONS] <DIGITS>`
 
 ## `volar completions`
 
-Print a completion script for a shell: volar's subcommands, options and their values, and the controls, design variables, surfaces and run cases of the files on the line (docs/cli-recipes.md has the lines that install it)
+Print a completion script for a shell: volar's subcommands, options and their values, and the controls, design variables, surfaces, run cases and sweep columns of the files on the line (docs/cli-recipes.md has the lines that install it)
 
 Usage: `volar completions <SHELL>`
 

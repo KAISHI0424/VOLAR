@@ -120,7 +120,7 @@ fn help_lists_every_subcommand() {
                 "  airfoil      Write a NACA 4- or 5-digit airfoil's coordinates, for an AFILE line of a .avl file (AVL's own NACA line knows 4 digits only) (a VOLAR addition)",
             ))
             .stdout(predicate::str::contains(
-                "  completions  Print a completion script for a shell: volar's subcommands, options and their values, and the controls, design variables, surfaces and run cases of the files on the line (docs/cli-recipes.md has the lines that install it)",
+                "  completions  Print a completion script for a shell: volar's subcommands, options and their values, and the controls, design variables, surfaces, run cases and sweep columns of the files on the line (docs/cli-recipes.md has the lines that install it)",
             ))
             .stdout(predicate::str::contains("  help         "));
     }

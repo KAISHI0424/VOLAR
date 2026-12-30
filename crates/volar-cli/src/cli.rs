@@ -2597,9 +2597,9 @@ pub enum Command {
         force: bool,
     },
     /// Print a completion script for a shell: volar's subcommands, options and
-    /// their values, and the controls, design variables, surfaces and run
-    /// cases of the files on the line (docs/cli-recipes.md has the lines that
-    /// install it)
+    /// their values, and the controls, design variables, surfaces, run
+    /// cases and sweep columns of the files on the line (docs/cli-recipes.md
+    /// has the lines that install it)
     Completions {
         /// The shell: bash, elvish, fish, powershell or zsh
         shell: clap_complete::Shell,
