@@ -1111,6 +1111,61 @@ test("T3727: the lower plot has the drag of the sections and the wake, and the g
   assert.ok(!(s.stallLines(s.stallCurve(older).points[2]) as string[]).some((l) => l.startsWith("CDind")));
 });
 
+test("T3733: the best glide has a ring and a label in the lower plot, but none at the first or last angle", async () => {
+  const s = await media("stall.js");
+  type Dragged = Omit<Result, "points"> & { points: (Point & { CDind: number | null })[] };
+  const drag = () => read("stall-drag.json") as Dragged;
+  const glide = s.DRAGS.glide as string;
+  const plain = s.stallCurve(drag());
+  const ratios = (curve: { points: { roll: Record<string, number | null> }[] }) =>
+    curve.points.map((p) => p.roll[glide] ?? -Infinity);
+  // Its largest is the first angle's.
+  assert.strictEqual(ratios(plain).indexOf(Math.max(...ratios(plain))), 0);
+  assert.strictEqual(s.bestGlide(plain), null);
+  const labels = (svg: string) => [...svg.matchAll(/<text class="glide-text"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+  const rings = (svg: string) => (svg.match(/<circle class="peak"/g) ?? []).length;
+  const draw = (curve: unknown, name: string | null, size = SIZE) => s.stallSvg(curve, size, s.stallAxes(curve), name);
+  const before = draw(plain, glide);
+  assert.deepStrictEqual(labels(before.svg), []);
+
+  // With more drag there it is the next angle's.
+  const more = drag();
+  more.points[0].CDind = 0.5;
+  const curve = s.stallCurve(more);
+  const best = s.bestGlide(curve) as { alpha: number; glide: number };
+  assert.deepStrictEqual(best, { alpha: 5, glide: ratios(curve)[1] });
+  assert.strictEqual(best.glide, Math.max(...ratios(curve)));
+  const { svg, points, areas } = draw(curve, glide);
+  assert.deepStrictEqual(labels(svg), [`best glide ${Number(best.glide.toPrecision(4))} at 5 deg`]);
+  assert.strictEqual(rings(svg), rings(before.svg) + 1);
+  const at = (points as { x: number; y: number; state: number; roll?: boolean }[]).find((p) => p.roll && p.state === 1);
+  assert.ok(
+    at !== undefined && svg.includes(`<circle class="peak" cx="${at.x.toFixed(2)}" cy="${at.y.toFixed(2)}" r="6"/>`),
+  );
+  // The label stands in the lower plot, off the ring.
+  const [, x, y] = /<text class="glide-text" x="([^"]+)" y="([^"]+)"/.exec(svg) ?? [];
+  const { box } = areas[1] as { box: { left: number; right: number; top: number; bottom: number } };
+  assert.ok(Number(y) > box.top && Number(y) < box.bottom && Number(x) > box.left && Number(x) < box.right);
+  assert.ok(Math.abs(Number(y) - at.y) > 7 || Math.abs(Number(x) - at.x) > 7);
+  // Only where the glide is drawn, and in fewer words without room.
+  for (const name of [null, s.DRAGS.drag as string, "Cm"]) {
+    assert.deepStrictEqual(labels(draw(curve, name).svg), []);
+  }
+  assert.deepStrictEqual(labels(draw(curve, glide, { width: 210, height: 500 }).svg), [s.SHORT.glide(best)]);
+
+  // In the order solved, back down again: the least angle counts, not the last state.
+  const back = drag();
+  back.points.reverse();
+  assert.strictEqual(s.bestGlide(s.stallCurve(back)), null);
+  more.points.reverse();
+  assert.deepStrictEqual(s.bestGlide(s.stallCurve(more)), best);
+  // Nor where no angle lifts, nor without the option.
+  const down = drag();
+  down.points.forEach((p) => (p.CL = p.CL === null ? null : -p.CL));
+  assert.strictEqual(s.bestGlide(s.stallCurve(down)), null);
+  assert.strictEqual(s.bestGlide(s.stallCurve(result())), null);
+});
+
 test("T3489: the largest lift between the angles has its ring off the line, with a dot, in both curves", async () => {
   const s = await media("stall.js");
   interface Fine {

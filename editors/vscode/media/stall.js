@@ -120,6 +120,19 @@ export function drivenRanges({ points }) {
   }, []);
 }
 
+/**
+ * T3733: the largest glide `CL/CD` of `curve`, `{alpha, glide}`, or null: none
+ * at the first or the last angle, for it may be larger past them.
+ */
+export function bestGlide({ points }) {
+  const glides = points
+    .map((p) => ({ alpha: p.alpha, glide: p.roll[DRAGS.glide] ?? null }))
+    .filter((g) => g.glide !== null);
+  const best = glides.reduce((a, b) => (a === null || b.glide > a.glide ? b : a), null);
+  const lies = (over) => glides.some((g) => (g.alpha - best.alpha) * over > 0);
+  return best !== null && best.glide > 0 && lies(-1) && lies(1) ? best : null;
+}
+
 /** T3481: the stops of the control whose deflections the lower plot `name` draws, `{min, max, peak}`, or null. */
 const stopsOf = ({ held }, name) => (held !== null && name === trimName(held.control) ? held.stops : null);
 
@@ -293,10 +306,13 @@ export const turnedDownText = (alpha) => `rolls the other way from ${short(alpha
 /** The angle of each control in `side`, one of the answer's two `roll_reversals`, by the name of its rolling moment. */
 const turnedIn = (side) =>
   Object.fromEntries(Object.entries(side?.Cl_d ?? {}).map(([name, r]) => [`Cl_d(${name})`, number(r?.alpha)]));
+/** T3733: the best glide, and its angle. */
+export const glideText = (best) => `best glide ${short(best.glide, 4)} at ${short(best.alpha, 4)} deg`;
 /** T3439: the same in fewer words, for a narrow plot. */
 export const SHORT = {
   peak: (peak) => `CL ${short(peak.CL, 4)} at ${short(peak.alpha, 4)} deg`,
   held: (peak) => `held: ${SHORT.peak(peak)}`,
+  glide: (best) => `${short(best.glide, 4)} at ${short(best.alpha, 4)} deg`,
   stops: (peak) => `stops: ${SHORT.peak(peak)}`,
   onset: (onset) =>
     `${{ first: "stalled from", before: "stall before" }[onset.kind] ?? "stall at"} ${short(onset.alpha, 4)} deg`,
@@ -637,9 +653,12 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
    * `at` gives the wanted middle for a width. Of `texts`, the same said ever
    * shorter, the first with such a place counts; without any the last one goes
    * over an upright line, or else where it was wanted; T3481: one that is
-   * `spare` is left out there, for the words above the plot have it.
+   * `spare` is left out there, for the words above the plot have it. T3733:
+   * `over` is what it stands in and has to be clear of, the upper plot's
+   * unless given.
    */
-  const label = (cls, texts, anchor, at, spare = false) => {
+  const label = (cls, texts, anchor, at, spare = false, over = { box, curves, uprights, taken }) => {
+    const { box, curves, uprights, taken } = over;
     const wide = (words) => LETTER * words.length;
     const free = (words, lines) => {
       const spot = labelSpot(at(wide(words)), wide(words), box, lines, taken);
@@ -683,6 +702,26 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     const left = past(end) && !past(!end) ? !end : end;
     return label(cls, texts, left ? "end" : "start", wanted(left));
   };
+  // T3733: the best glide, where the lower plot draws it.
+  const glide = roll === DRAGS.glide ? bestGlide(curve) : null;
+  if (glide !== null && inside(glide.alpha, glide.glide, z)) {
+    const to = height(lower, z);
+    const [cx, cy] = [across(glide.alpha), to(glide.glide)];
+    const over = {
+      box: lower,
+      curves: curve.points
+        .slice(1)
+        .map((p, k) => [curve.points[k], p])
+        .filter((ends) => ends.every((p) => p.roll[roll] !== null))
+        .map((ends) => ends.map((p) => [across(p.alpha), to(p.roll[roll])])),
+      uprights: [],
+      taken: [{ left: cx - 7, right: cx + 7, top: cy - 7, bottom: cy + 7 }],
+    };
+    below.markup.push(
+      `<circle class="peak" cx="${px(cx)}" cy="${px(cy)}" r="6"/>`,
+      label("glide-text", [glideText(glide), SHORT.glide(glide)], "middle", () => ({ x: cx, y: cy + 24 }), false, over),
+    );
+  }
   const labels = [];
   if (start !== null) {
     labels.push(beside("onset-text", [onsetText(stalls), SHORT.onset(onset)], start, box.bottom - 8, late));
@@ -814,7 +853,7 @@ export const stallStyles = (colour) => [
   `.onset { fill: none; stroke: ${colour("red")}; stroke-width: 1.5; stroke-dasharray: 2 3; }`,
   `.rolls-from { fill: none; stroke: ${colour("green")}; stroke-width: 1.5; stroke-dasharray: 2 3; }`,
   `.stop { fill: none; stroke: ${colour("orange")}; stroke-width: 1.5; stroke-dasharray: 8 3 2 3; }`,
-  ".peak-text, .held-text, .first-text, .stops-text, .least-text, .onset-text, .rolls-text { font-size: 12px; }",
+  ".peak-text, .held-text, .first-text, .stops-text, .least-text, .glide-text, .onset-text, .rolls-text { font-size: 12px; }",
   `path.roll { fill: none; stroke: ${colour("green")}; stroke-width: 2; stroke-linejoin: round; }`,
   `path.from { fill: none; stroke: ${colour("green")}; stroke-width: 1.5; stroke-dasharray: 5 3; }`,
   `circle.from { fill: ${colour("green")}; stroke: ${colour("green")}; stroke-width: 1; }`,
