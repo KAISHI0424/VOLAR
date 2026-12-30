@@ -2,14 +2,17 @@
 //! refuses an airfoil or body shape AVL stops or hangs on (`SEGSPL`: the
 //! first or last point repeated; `AKIMA` on a camber line that isn't a
 //! number) with the loader's message word for word, and builds the rest.
-//! T2811: the STL solids and the plates say the same.
+//! T2811: the STL solids and the plates say the same. T3110: and so do
+//! `section_shape`, `solid_shape` and `file_shape`, which give no shape with
+//! numbers that aren't.
 
 use proptest::prelude::*;
 use volar_geom::input::load_avl_bytes;
 use volar_geom::mesh::Mesh;
 use volar_geom::plate::plate_mesh;
+use volar_geom::section::{file_shape, section_shape, solid_shape};
 use volar_geom::solids::{LayoutFailed, case_solids};
-use volar_io::avl::{AvlFile, parse_avl_in};
+use volar_io::avl::{Airfoil, AvlFile, parse_avl_in};
 use volar_testdata::workspace_root;
 
 /// What refuses the shapes of `parsed` on the way to the solids: the skipped
@@ -34,8 +37,35 @@ fn solid_words(parsed: &AvlFile, dir: &std::path::Path) -> Vec<String> {
     all
 }
 
+/// What `section_shape`, `solid_shape` and, for an `AFILE`, `file_shape` say
+/// against the sections of `parsed` (T3110), who say the same; the shapes
+/// they do give hold no number that isn't one.
+fn section_words(parsed: &AvlFile, dir: &std::path::Path) -> Vec<String> {
+    let mut all = Vec::new();
+    for sec in parsed.surfaces.iter().flat_map(|s| &s.sections) {
+        let mut shapes = vec![section_shape(sec, dir), solid_shape(sec, dir)];
+        if let Some(spec) = &sec.airfoil
+            && let Airfoil::File(name) = &spec.shape
+        {
+            shapes.extend(file_shape(&dir.join(name), spec.x_range_used()));
+        }
+        for shape in &shapes {
+            assert_eq!(shape, &shapes[0], "line {}", sec.line);
+            if let Ok(s) = shape {
+                let lines = [&s.x, &s.slope, &s.thickness, &s.x_upper, &s.x_lower];
+                let more = [&s.z_upper, &s.z_lower];
+                let mut numbers = lines.into_iter().chain(more).flatten();
+                assert!(numbers.all(|v| v.is_finite()), "line {}", sec.line);
+            }
+        }
+        all.extend(shapes.swap_remove(0).err());
+    }
+    all
+}
+
 /// Whether the loader refuses `text`; the mesh must agree, in its words, and
-/// so must the solids and the plates (T2811).
+/// so must the solids and the plates (T2811) and, for an airfoil, the
+/// functions that shape a section (T3110).
 fn refused(name: &str, text: &str, dir: &std::path::Path) -> bool {
     let loaded = load_avl_bytes(text.as_bytes(), dir);
     let parsed = parse_avl_in(text, dir).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -43,11 +73,14 @@ fn refused(name: &str, text: &str, dir: &std::path::Path) -> bool {
     match loaded {
         Err(l) => {
             assert_eq!(mesh.expect_err(name).0, l.message, "{name}");
+            let own = Some(&l.message).filter(|m| m.starts_with("airfoil"));
+            assert_eq!(section_words(&parsed, dir).first(), own, "{name}");
             assert_eq!(solid_words(&parsed, dir), [l.message], "{name}");
             true
         }
         Ok(_) => {
             mesh.unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(section_words(&parsed, dir), [""; 0], "{name}");
             assert_eq!(solid_words(&parsed, dir), [""; 0], "{name}");
             false
         }

@@ -264,8 +264,9 @@ impl SectionShape {
 /// [`SectionShape::zero_camber`], as in AVL.
 ///
 /// # Errors
-/// [`crate::airfoil::section_airfoil`]'s, for coordinates AVL can't take a
-/// camber line from (files [`crate::input::load_avl_bytes`] refuses).
+/// Why AVL does not take the section's outline, in the loader's words without
+/// its place in the file: a shape on which AVL stops, or one it hangs on
+/// (files [`crate::input::load_avl_bytes`] refuses).
 ///
 /// The surface points are AVL's too, with its wrong nose on a cambered NACA
 /// section; [`solid_shape`] has the real one.
@@ -273,7 +274,7 @@ impl SectionShape {
 pub fn section_shape(
     section: &volar_io::avl::Section,
     dir: &std::path::Path,
-) -> Result<SectionShape, crate::spline::SplineError> {
+) -> Result<SectionShape, String> {
     use volar_io::avl::Airfoil;
     let Some(spec) = &section.airfoil else {
         return Ok(SectionShape::flat());
@@ -288,21 +289,33 @@ pub fn section_shape(
     }
 }
 
-/// The shape of an airfoil's points between the chord fractions `range`.
-fn points_shape(
-    p: &[[f64; 2]],
-    range: [f64; 2],
-) -> Result<SectionShape, crate::spline::SplineError> {
+/// The shape of an airfoil's points between the chord fractions `range`, or
+/// why AVL does not take them, in the loader's words
+/// ([`crate::input::check_shape`]): a shape on which AVL stops (T1311), or
+/// one it hangs on, which comes out as numbers that aren't (T3110).
+fn points_shape(p: &[[f64; 2]], range: [f64; 2]) -> Result<SectionShape, String> {
+    use volar_io::avl::{ShapeKind, ShapePoints};
     let (x, y): (Vec<f64>, Vec<f64>) = p.iter().map(|q| (q[0], q[1])).unzip();
-    crate::airfoil::section_airfoil(&x, &y, range).map(SectionShape::from)
+    let shape = crate::airfoil::section_airfoil(&x, &y, range).map(SectionShape::from);
+    let numbers = |s: &SectionShape| !s.slope.iter().chain(&s.thickness).any(|v| v.is_nan());
+    if !shape.as_ref().is_ok_and(numbers) {
+        crate::input::check_shape(&ShapePoints {
+            kind: ShapeKind::Airfoil,
+            line: 0,
+            points: p,
+            x_range: Some(range),
+        })
+        .map_err(|e| e.message)?;
+    }
+    shape.map_err(|e| e.to_string())
 }
 
 /// The shape of the airfoil file at `path` between the chord fractions
 /// `range`; `None` when it can't be read or has no points.
-pub fn file_shape(
-    path: &std::path::Path,
-    range: [f64; 2],
-) -> Option<Result<SectionShape, crate::spline::SplineError>> {
+///
+/// # Errors
+/// As [`section_shape`].
+pub fn file_shape(path: &std::path::Path, range: [f64; 2]) -> Option<Result<SectionShape, String>> {
     file_points(path).map(|p| points_shape(&p, range))
 }
 
@@ -316,76 +329,6 @@ fn file_points(path: &std::path::Path) -> Option<Vec<[f64; 2]>> {
         .filter(|p| !p.is_empty())
 }
 
-/// Why AVL stops or hangs on `section`'s outline, in the loader's words
-/// ([`crate::input::check_shape`]); `None` when it takes it (T1311).
-pub(crate) fn shape_refusal(
-    section: &volar_io::avl::Section,
-    dir: &std::path::Path,
-) -> Option<String> {
-    use volar_io::avl::{Airfoil, ShapeKind, ShapePoints};
-    let spec = section.airfoil.as_ref()?;
-    let points = match &spec.shape {
-        Airfoil::Naca(_) => return None,
-        Airfoil::Coordinates(p) => p.clone(),
-        Airfoil::File(name) => file_points(&dir.join(name))?,
-    };
-    let shape = ShapePoints {
-        kind: ShapeKind::Airfoil,
-        line: section.line,
-        points: &points,
-        x_range: spec.x_range,
-    };
-    crate::input::check_shape(&shape).err().map(|e| e.message)
-}
-
-/// [`shape_refusal`] of `section` when `shape`, what [`section_shape`] or
-/// [`solid_shape`] made of it, is an error or holds numbers that aren't: a
-/// shape AVL stops on, or one it hangs on.
-pub(crate) fn refused(
-    shape: &Result<SectionShape, crate::spline::SplineError>,
-    section: &volar_io::avl::Section,
-    dir: &std::path::Path,
-) -> Option<String> {
-    let bad = match shape {
-        Ok(s) => (s.slope.iter().chain(&s.thickness)).any(|v| v.is_nan()),
-        Err(_) => true,
-    };
-    bad.then(|| shape_refusal(section, dir)).flatten()
-}
-
-/// [`section_shape`], or why AVL does not take the section's outline, in the
-/// loader's words (T3107): a shape on which AVL stops, or hangs with numbers
-/// that aren't.
-///
-/// # Errors
-/// The loader's message for the shape, without its place in the file.
-pub fn section_shape_or_words(
-    section: &volar_io::avl::Section,
-    dir: &std::path::Path,
-) -> Result<SectionShape, String> {
-    or_words(section_shape(section, dir), section, dir)
-}
-
-fn or_words(
-    shape: Result<SectionShape, crate::spline::SplineError>,
-    section: &volar_io::avl::Section,
-    dir: &std::path::Path,
-) -> Result<SectionShape, String> {
-    match refused(&shape, section, dir) {
-        Some(words) => Err(words),
-        None => shape.map_err(|e| e.to_string()),
-    }
-}
-
-/// [`solid_shape`], or why AVL does not take the section's outline, in the
-/// loader's words (T2811).
-pub(crate) fn solid_shape_or_words(
-    section: &volar_io::avl::Section,
-    dir: &std::path::Path,
-) -> Result<SectionShape, String> {
-    or_words(solid_shape(section, dir), section, dir)
-}
-
 /// The shape of `section` for the solids VOLAR exports: [`section_shape`],
 /// but a `NACA` section has the published camber line
 /// ([`crate::naca::naca4_published`]), not AVL's height (task T2571).
@@ -396,7 +339,7 @@ pub(crate) fn solid_shape_or_words(
 pub fn solid_shape(
     section: &volar_io::avl::Section,
     dir: &std::path::Path,
-) -> Result<SectionShape, crate::spline::SplineError> {
+) -> Result<SectionShape, String> {
     if let Some(spec) = &section.airfoil
         && let volar_io::avl::Airfoil::Naca(d) = spec.shape
     {

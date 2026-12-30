@@ -54,7 +54,7 @@ impl BareSections {
             }
             let mut given = s.sections.iter().filter(|c| c.airfoil.is_some());
             let cambered = given.any(|c| {
-                let shape = crate::section::section_shape_or_words(c, dir);
+                let shape = crate::section::section_shape(c, dir);
                 let camber = shape.ok().and_then(|s| s.largest_camber());
                 camber.is_some_and(|[_, camber]| camber.abs() >= LEAST_CAMBER)
             });

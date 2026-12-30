@@ -566,7 +566,7 @@ fn some_flat_sections(
     };
     let mut flat = Vec::new();
     for section in &surface.sections {
-        let shape = crate::section::solid_shape_or_words(section, dir).ok()?;
+        let shape = crate::section::solid_shape(section, dir).ok()?;
         if shape.has_no_thickness() {
             flat.push(section.line.to_string());
         }

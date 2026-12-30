@@ -34,7 +34,7 @@ use crate::normals::{
     SAXFR, StripAxes, design_derivatives, design_terms, normal_derivatives, strip_axes,
     vortex_normals,
 };
-use crate::section::{refused, section_shape};
+use crate::section::section_shape;
 use crate::strips::{
     self, PanelNodes, StripControl, StripControls, StripPolar, Vortex, avl_surfaces,
     image_controls, image_strips, image_thickness_nodes, image_vortices, outline_slots,
@@ -145,15 +145,8 @@ impl Mesh {
         for s in &file.surfaces {
             let mut shapes = Vec::with_capacity(s.sections.len());
             for sec in &s.sections {
-                let shape = section_shape(sec, dir);
-                // T1311: a stop in the loader's words, and one where AVL
-                // hangs, which comes out as numbers that aren't.
-                if let Some(message) = refused(&shape, sec, dir) {
-                    return Err(AssembleError(message));
-                }
-                shapes.push(shape.map_err(|e| {
-                    AssembleError(format!("surface {}, line {}: {e}", s.name, sec.line))
-                })?);
+                // T1311: a stop or a hang of AVL's, in the loader's words.
+                shapes.push(section_shape(sec, dir).map_err(AssembleError)?);
             }
             all_shapes.push(shapes);
         }

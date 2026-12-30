@@ -442,6 +442,8 @@ fn afile_name_hover_gives_thickness_and_camber() {
     std::fs::write(dir.join("down.dat"), format!("DOWN\n{down}")).unwrap();
     std::fs::write(dir.join("up.dat"), naca("2412")).unwrap();
     std::fs::write(dir.join("none.dat"), "NONE\nx y\n").unwrap();
+    // T3110: AVL hangs on this one, whose camber line isn't a number.
+    std::fs::write(dir.join("vert.dat"), "VERT\n0 0\n0 1\n0 2\n").unwrap();
     let hover = |keyword: &str, file: &str| {
         let text = format!(
             "T\n0\n0 0 0\n1 1 1\n0 0 0\n{}\n{keyword}\n{file}\n",
@@ -465,6 +467,7 @@ fn afile_name_hover_gives_thickness_and_camber() {
         hover("AFILE", "ag35.dat"),
         "`ag35.dat`: AG 35, 180 points. Thickness 8.72 % at 28 % of the chord, camber 2.40 % at 37 % of the chord."
     );
+    assert_eq!(hover("AFILE", "vert.dat"), "`vert.dat`: VERT, 3 points.");
     // A part of the airfoil used does not change the file.
     assert_eq!(
         hover("AFILE 0.0 0.5", "ag35.dat"),
