@@ -888,6 +888,8 @@ class _SweepPolars(TypedDict):
     path: str
     karman_tsien: bool
     wave_drag: Optional[float]
+    # T3674: the polars that end past stall carried on, for the stall columns.
+    extend_polars: bool
 
 class _SweepModeSystem(TypedDict):
     approximate: bool

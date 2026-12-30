@@ -565,21 +565,32 @@ fn the_technology_factor_is_an_output_key() {
 /// a file the options go too.
 #[test]
 fn set_polars_writes_the_file_and_its_options() {
-    let set = |(f, k, w): (Option<&str>, Option<bool>, Option<f64>)| {
-        ch(json!({"op": "setPolars", "file": f, "karman_tsien": k, "wave_drag": w}))
+    type Asked<'a> = (Option<&'a str>, Option<bool>, Option<f64>, Option<bool>);
+    let set = |(f, k, w, e): Asked<'_>| {
+        ch(json!({
+            "op": "setPolars", "file": f, "karman_tsien": k, "wave_drag": w, "extend_polars": e
+        }))
     };
     let mut all = Vec::new();
     for f in [None, Some("w.polars"), Some("p/x y.polars")] {
         for k in [None, Some(true), Some(false)] {
             for w in [None, Some(0.87), Some(1.0)] {
-                all.push((f, k, w));
+                // T3674
+                for e in [None, Some(true)] {
+                    all.push((f, k, w, e));
+                }
             }
         }
     }
     let base = "# drag rise\n[sweep]\nmodel = \"a.avl\"  # the model\nfast = false\n\n\
                 [[parameter]]\npath = \"Mach\"\nvalues = [0.5, 0.70]\n";
     let ours = |l: &str| {
-        let keys = ["polars = ", "karman_tsien = ", "wave_drag = "];
+        let keys = [
+            "polars = ",
+            "karman_tsien = ",
+            "wave_drag = ",
+            "extend_polars = ",
+        ];
         keys.iter().any(|k| l.starts_with(k))
     };
     for from in &all {
@@ -587,8 +598,9 @@ fn set_polars_writes_the_file_and_its_options() {
         for to in &all {
             let text = apply(&start, &set(*to)).unwrap();
             let read = volar_io::sweep::parse_sweep(&text).unwrap().polars;
-            let got = read.map(|p| (p.file, p.karman_tsien, p.wave_drag));
-            let want = to.0.map(|f| (f.to_string(), to.1 == Some(true), to.2));
+            let got = read.map(|p| (p.file, p.karman_tsien, p.wave_drag, p.extend));
+            let want =
+                to.0.map(|f| (f.to_string(), to.1 == Some(true), to.2, to.3.is_some()));
             assert_eq!(got, want, "{text}");
             let rest: String = text.split_inclusive('\n').filter(|l| !ours(l)).collect();
             assert_eq!(rest, base, "{from:?} to {to:?}");
@@ -599,16 +611,16 @@ fn set_polars_writes_the_file_and_its_options() {
         "polars  =  \"w.polars\"   # the wing\nwave_drag = 0.87 # Korn\n",
     );
     assert_eq!(
-        apply(&noted, &set((Some("w.polars"), None, Some(0.95)))).unwrap(),
+        apply(&noted, &set((Some("w.polars"), None, Some(0.95), None))).unwrap(),
         noted.replace("0.87 # Korn", "0.95 # Korn")
     );
     // The parser's refusals, and a key that is no part of the change.
     assert_eq!(
-        apply(base, &set((Some("w.polars"), None, Some(-1.0)))).unwrap_err(),
+        apply(base, &set((Some("w.polars"), None, Some(-1.0), None))).unwrap_err(),
         "line 6: `wave_drag` must be positive, not -1"
     );
     let kappa = format!("{base}\n[output]\nkappa = 0.9\n");
-    let e = apply(&kappa, &set((Some("w.polars"), None, Some(0.87)))).unwrap_err();
+    let e = apply(&kappa, &set((Some("w.polars"), None, Some(0.87), None))).unwrap_err();
     assert!(e.ends_with("`kappa` can't go with `wave_drag`, whose factor `past_mcr` takes"));
     assert!(serde_json::from_value::<Change>(json!({"op": "setPolars", "kappa": 1})).is_err());
 }

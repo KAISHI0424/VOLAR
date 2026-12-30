@@ -152,6 +152,10 @@ pub fn run(
         if let Some(note) = volar_cli::sweep_trims::idle_fast(&s, fast, &model, &run) {
             volar_cli::tell_line!("volar sweep: note: {note}");
         }
+        // T3674: what `extend_polars` makes up.
+        if let Some(found) = volar_aero::sweep::extended_polars(path) {
+            volar_cli::tell_line!("volar sweep: note: {}", found.note());
+        }
     }
     // The csv key (beside the sweep file) when no --output is given.
     let target: Option<PathBuf> = match output {
@@ -415,6 +419,10 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     // T3406: a `fast` key that the sweep has no use for.
     if let Some(note) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
         volar_cli::tell_line!("volar check: note: {note}");
+    }
+    // T3674: what `extend_polars` makes up.
+    if let Some(found) = volar_aero::sweep::extended_polars(path) {
+        volar_cli::tell_line!("volar check: note: {}", found.note());
     }
     ExitCode::SUCCESS
 }
@@ -687,6 +695,10 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     // T3406: a `fast` key that the sweep has no use for.
     if let Some(note) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
         volar_cli::tell_line!("volar sweep: note: {note}");
+    }
+    // T3674: what `extend_polars` makes up.
+    if let Some(found) = volar_aero::sweep::extended_polars(path) {
+        volar_cli::tell_line!("volar sweep: note: {}", found.note());
     }
     if let Some(g) = groups {
         let plural =

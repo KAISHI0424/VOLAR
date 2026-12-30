@@ -491,6 +491,9 @@ fn lines_of(v: &serde_json::Value) -> Vec<String> {
         if let Some(k) = p["wave_drag"].as_f64() {
             line += &format!(", wave drag {k}");
         }
+        if p["extend_polars"] == true {
+            line += ", carried on past stall";
+        }
         lines.push(line);
     }
     if let Some(l) = v.get("levels") {

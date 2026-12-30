@@ -844,6 +844,9 @@ pub fn key_detail(table: &str, key: &str) -> &'static str {
         ("[sweep]", "wave_drag") => {
             "add Lock's wave drag with this technology factor: 0.87, or 0.95 for supercritical sections (with polars)"
         }
+        ("[sweep]", "extend_polars") => {
+            "true or false: polars that end past stall go on to 90 deg for stall_margin and stalled_strips (volar trim --extend-polars)"
+        }
         (_, "values") => "an explicit list of values",
         (_, "start") => "the first value of a range",
         (_, "stop") => "the last value of a range",
@@ -4533,6 +4536,15 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                     &stall_needs_polars(&s.columns[k]),
                 ));
             }
+            // T3674: polars carried on for nothing.
+            if let Some(line) = s.idle_extend() {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    line,
+                    DiagnosticSeverity::ERROR,
+                    volar_io::sweep::EXTEND_NEEDS_STALL,
+                ));
+            }
             // T1922: a level column without the levels, which `volar sweep`
             // refuses before any point runs (when the mass file reads).
             if s.hq.is_none()
@@ -4809,7 +4821,12 @@ fn form(s: &SweepFile) -> Value {
         "kappa": s.kappa,
         // T2992: the section polars and their options, or null.
         "polars": s.polars.as_ref().map(|p| {
-            json!({"file": p.file, "karman_tsien": p.karman_tsien, "wave_drag": p.wave_drag})
+            json!({
+                "file": p.file,
+                "karman_tsien": p.karman_tsien,
+                "wave_drag": p.wave_drag,
+                "extend_polars": p.extend,
+            })
         }),
         "fast": s.fast,
     })

@@ -1891,6 +1891,10 @@ pub struct PolarBase {
     /// (T3667): the drag and the moments of a deflected strip come from the
     /// section's own table ([`crate::side_flaps::read_side_file_with_flaps`]).
     pub flaps: Vec<crate::side_flaps::SideFlap>,
+    /// T3674: the tables and the flap tables that the [`STALL_COLUMNS`] read
+    /// in place of those ([`crate::extend_polars::extended`]), if they are
+    /// carried on past stall.
+    pub carried: Option<(crate::polar::SpanPolars, Vec<crate::side_flaps::SideFlap>)>,
     /// Korn's technology factor of Lock's wave drag, if it is added.
     pub wave_drag: Option<f64>,
     /// The base run case's `PARVAL`, whose velocity and density give the
@@ -1906,6 +1910,8 @@ pub struct PolarBase {
 #[derive(Debug, Clone)]
 pub(crate) struct GeometryPolars {
     span: crate::polar::SpanPolars,
+    /// Those of [`PolarBase::carried`], for the stall alone.
+    carried: Option<crate::polar::SpanPolars>,
     weights: Vec<crate::polar::StripWeight>,
     reynolds: Vec<f64>,
 }
@@ -2001,7 +2007,8 @@ impl GeometryPolars {
     ) -> StallState {
         use crate::strip_stall::{least_margin, polars_of_strips, raised_to};
         let at = (point.mach, &point.delcon[..]);
-        let sections = polars_of_strips((file, mesh), (&self.span, flaps), &self.reynolds, at)?;
+        let span = self.carried.as_ref().unwrap_or(&self.span);
+        let sections = polars_of_strips((file, mesh), (span, flaps), &self.reynolds, at)?;
         let twisted = (deldes.iter().any(|d| *d != 0.0)).then(|| prepared.clone().twisted(deldes));
         let prepared = twisted.as_ref().unwrap_or(prepared);
         let (state, _) = raised_to(prepared, (mesh, camber), &sections.sections, point)?;
@@ -2010,6 +2017,13 @@ impl GeometryPolars {
 }
 
 impl PolarBase {
+    /// The flap tables that the [`STALL_COLUMNS`] read.
+    fn stall_flaps(&self) -> &[crate::side_flaps::SideFlap] {
+        self.carried
+            .as_ref()
+            .map_or(&self.flaps, |(_, flaps)| flaps)
+    }
+
     /// The polars on `file`'s `mesh`, its airfoils read from `dir`.
     pub(crate) fn on(
         &self,
@@ -2017,10 +2031,11 @@ impl PolarBase {
         mesh: &volar_geom::mesh::Mesh,
         dir: &std::path::Path,
     ) -> Result<GeometryPolars, String> {
-        let mut span = self.span.clone();
-        if self.swept {
-            span = span.swept(mesh);
-        }
+        let on_mesh = |span: &crate::polar::SpanPolars| match self.swept {
+            true => span.clone().swept(mesh),
+            false => span.clone(),
+        };
+        let mut span = on_mesh(&self.span);
         if let Some(kappa) = self.wave_drag {
             let wave = crate::polar::WaveDrag::new(file, mesh, dir, kappa);
             span.wave_drag = Some(wave.map_err(|e| format!("wave_drag: {e}"))?);
@@ -2029,6 +2044,7 @@ impl PolarBase {
             .map_err(|e| format!("polars: {e}"))?;
         Ok(GeometryPolars {
             span,
+            carried: self.carried.as_ref().map(|(span, _)| on_mesh(span)),
             weights: crate::polar::strip_weights(file)
                 .map_err(|e| format!("polars: spanwise spacing: {e:?}"))?,
             reynolds: conditions.reynolds,
@@ -2912,7 +2928,7 @@ fn trimmed_csv(
         totals: crate::totals::Totals,
     }
     // T3667: the flap tables of the stall columns.
-    let flaps = polars.map_or(&[][..], |p| &p.flaps);
+    let flaps = polars.map_or(&[][..], PolarBase::stall_flaps);
     type Camber = Option<Result<crate::decamber::StripCamber, SolveError>>;
     let solve_row = |shared: &Shared<'_>,
                      setup: Option<&Setup>,
@@ -4910,6 +4926,13 @@ pub fn checked_sweep_file(
         let refused = stall_refusal(&sweep.columns[k], sweep.column_lines[k]);
         return Err(RunSweepError::Sweep(refused));
     }
+    // T3674: polars carried on for nothing.
+    if let Some(line) = sweep.idle_extend() {
+        return Err(RunSweepError::Sweep(SweepFileError::Bind(BindError {
+            line,
+            message: volar_io::sweep::EXTEND_NEEDS_STALL.to_string(),
+        })));
+    }
     // T1921: a level column without the levels' category and class, before the
     // model loads (so a dry run refuses it too); without a mass file the
     // run names that first, as before.
@@ -4975,6 +4998,7 @@ fn polar_base(
         span,
         swept: side_file_swept(&text),
         flaps,
+        carried: None,
         wave_drag: p.wave_drag,
         parval,
         scales: unit_scales(case.mass.as_ref())
@@ -4996,10 +5020,37 @@ fn sweep_polars(
     ir: usize,
 ) -> Result<Option<PolarBase>, RunSweepError> {
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
-    let stall = (sweep.columns.iter()).any(|c| STALL_COLUMNS.contains(&c.as_str()));
-    let read =
-        |p| polar_base((p, stall), &dir.join(&p.file), case, ir).map_err(|e| polar_refusal(p, e));
-    sweep.polars.as_ref().map(read).transpose()
+    let Some(p) = &sweep.polars else {
+        return Ok(None);
+    };
+    let stall = sweep.has_stall_column();
+    let base = polar_base((p, stall), &dir.join(&p.file), case, ir);
+    let mut base = base.map_err(|e| polar_refusal(p, e))?;
+    // T3674: carried on for the stall columns.
+    if p.extend {
+        let on = crate::extend_polars::extended((&base.span, &base.flaps)).map_err(|e| {
+            RunSweepError::Sweep(SweepFileError::Bind(BindError {
+                line: p.extend_line,
+                message: format!("`extend_polars`: {e}"),
+            }))
+        })?;
+        base.carried = Some((on.0, on.1));
+    }
+    Ok(Some(base))
+}
+
+/// What `extend_polars = true` of the sweep file at `path` makes up of its
+/// section polars (T3674); `None` without the key and for a sweep that is
+/// refused.
+#[must_use]
+pub fn extended_polars(path: &std::path::Path) -> Option<crate::extend_polars::Extended> {
+    let (sweep, model, mass, run) = checked_sweep_file(path).ok()?;
+    let p = sweep.polars.as_ref().filter(|p| p.extend)?;
+    let (case, _) = load_model(&model, &mass, &run).ok()?;
+    let side = path.with_file_name(&p.file);
+    let base = polar_base((p, true), &side, &case, sweep.case.unwrap_or(1)).ok()?;
+    let on = crate::extend_polars::extended((&base.span, &base.flaps));
+    on.ok().map(|(_, _, found)| found)
 }
 
 /// The tolerance [`base_sensitivities`] takes when neither its caller nor

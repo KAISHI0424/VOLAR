@@ -214,7 +214,7 @@ whole airplane that `DERIVATIVES` leaves out (T3280) and the `BALANCE_COLUMNS`
 numbers need, and the table gets `WAVE_DRAG_COLUMN` (`cdw`) and
 `volar_aero::polar::CLAMPED_COLUMN`, and where the file asks for them the
 `STALL_COLUMNS` (`stall_margin`, `stalled_strips`; T3667,
-`strip_stall::raised_to` and `strip_stall::least_margin`). A `RunSweepError`
+`strip_stall::raised_to` and `strip_stall::least_margin`). With `extend_polars = true` (T3674) those two read the polars carried on past stall by `extend_polars::extended`, and `extended_polars` gives what is made up in them. A `RunSweepError`
 names an unreadable file by its resolved path and a run case that does
 not exist. A sweep with more points than its `max_points`
 is refused before anything is loaded. Its `fast` argument (`Option<bool>`) picks the

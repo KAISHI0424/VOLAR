@@ -673,6 +673,10 @@ export const FIELD_HINTS = {
   wave_drag:
     "add Lock's wave drag with this technology factor, as --wave-drag: 0.87 for a conventional section, " +
     "0.95 for a supercritical one; empty: none",
+  // T3674
+  extend_polars:
+    "yes to carry the polars that end past stall on to 90 degrees for the columns stall_margin and stalled_strips, " +
+    "as volar trim --extend-polars; their rows out there are made up (default no: NaN where a polar ends too early)",
 };
 
 /**
@@ -772,6 +776,12 @@ export function fieldsOf(answer) {
       hint: FIELD_HINTS.karman_tsien,
     });
     add("sweep.wave_drag", "Wave drag factor", "text", numberText(polars.wave_drag), 0, { hint: FIELD_HINTS.wave_drag });
+    // T3674: only the stall columns read them; without one the parser's word on the key asks to turn it off.
+    if (polars.extend_polars || s.columns.some((c) => STALL_COLUMNS.includes(c.name))) {
+      add("sweep.extend_polars", "Carry polars on past stall", "bool", polars.extend_polars ? "true" : "", 0, {
+        hint: FIELD_HINTS.extend_polars,
+      });
+    }
   }
   add("sweep.case", "Run case", "integer", numberText(s.case), 0, {
     hint: FIELD_HINTS.case,
@@ -1006,13 +1016,21 @@ function valuesWith(p, key, text) {
   return { value: { ...v, [key]: parsed.value } };
 }
 
+/** T3674: volar_io::sweep::STALL_COLUMNS. */
+const STALL_COLUMNS = ["stall_margin", "stalled_strips"];
+
 /**
- * T2994: the sweep's section polars as `{file, karman_tsien, wave_drag}`, the
+ * T2994: the sweep's section polars as `{file, karman_tsien, wave_drag, extend_polars}`, the
  * file `null` without them (or from an older server).
  */
 export function polarsOf(answer) {
   const p = answer?.sweep?.polars ?? null;
-  return { file: p?.file ?? null, karman_tsien: p?.karman_tsien === true, wave_drag: p?.wave_drag ?? null };
+  return {
+    file: p?.file ?? null,
+    karman_tsien: p?.karman_tsien === true,
+    wave_drag: p?.wave_drag ?? null,
+    extend_polars: p?.extend_polars === true,
+  };
 }
 
 /**
@@ -1056,12 +1074,15 @@ export function changeOf(answer, id, text) {
     // T2994: the file with its options, which can't stay without it.
     case "sweep.polars":
     case "sweep.karman_tsien":
-    case "sweep.wave_drag": {
+    case "sweep.wave_drag":
+    case "sweep.extend_polars": {
       const p = polarsOf(answer);
       if (id === "sweep.polars") {
         p.file = t === "" ? null : t;
       } else if (id === "sweep.karman_tsien") {
         p.karman_tsien = t === "true";
+      } else if (id === "sweep.extend_polars") {
+        p.extend_polars = t === "true";
       } else if (t === "") {
         p.wave_drag = null;
       } else {
@@ -1077,6 +1098,7 @@ export function changeOf(answer, id, text) {
           file: p.file,
           karman_tsien: p.file !== null && p.karman_tsien ? true : null,
           wave_drag: p.file === null ? null : p.wave_drag,
+          extend_polars: p.file !== null && p.extend_polars ? true : null,
         },
       };
     }

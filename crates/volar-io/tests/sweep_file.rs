@@ -750,6 +750,11 @@ fn polars_keys() {
             "polars = 'w.polars'\nwave_drag = 0.87",
             Some((3, false, Some(0.87))),
         ),
+        // T3674: off is as without it.
+        (
+            "polars = 'w.polars'\nextend_polars = false",
+            Some((3, false, None)),
+        ),
     ] {
         let want = want.map(
             |(line, karman_tsien, wave_drag)| volar_io::sweep::SweepPolars {
@@ -757,9 +762,15 @@ fn polars_keys() {
                 line,
                 karman_tsien,
                 wave_drag,
+                extend: false,
+                extend_line: 0,
             },
         );
-        let f = parse_sweep(&text(keys, "columns = ['CD', 'past_mcr', 'phugoid.re']")).unwrap();
+        let mut f = parse_sweep(&text(keys, "columns = ['CD', 'past_mcr', 'phugoid.re']")).unwrap();
+        if let Some(p) = &mut f.polars {
+            assert_eq!(p.extend_line, if keys.contains("extend") { 4 } else { 0 });
+            p.extend_line = 0;
+        }
         assert_eq!(f.polars, want, "{keys}");
         let written = volar_io::sweep::write_sweep(&f);
         let mut back = parse_sweep(&written).unwrap().polars;
@@ -767,6 +778,23 @@ fn polars_keys() {
             b.line = w.line;
         }
         assert_eq!(back, want, "{written}");
+    }
+    // T3674: the polars carried on, and the line of a key that nothing reads.
+    for (columns, idle) in [
+        ("['CL']", Some(3)),
+        ("['CL', 'stall_margin']", None),
+        ("['stalled_strips']", None),
+    ] {
+        let keys = "extend_polars = true\npolars = 'w.polars'";
+        let f = parse_sweep(&text(keys, &format!("columns = {columns}"))).unwrap();
+        assert_eq!(f.idle_extend(), idle, "{columns}");
+        let used = f.used_lines("m.avl", None, None);
+        assert_eq!(used[1], "polars w.polars, carried on past stall");
+        let written = volar_io::sweep::write_sweep(&f);
+        assert!(
+            written.contains("polars = \"w.polars\"\nextend_polars = true\n"),
+            "{written}"
+        );
     }
     let refused = |keys: &str, output: &str| {
         let e = parse_sweep(&text(keys, output)).unwrap_err();
@@ -784,6 +812,14 @@ fn polars_keys() {
             "line 3: `karman_tsien` needs `polars`",
         ),
         ("wave_drag = 0.87", "line 3: `wave_drag` needs `polars`"),
+        (
+            "extend_polars = false",
+            "line 3: `extend_polars` needs `polars`",
+        ),
+        (
+            "polars = 'w'\nextend_polars = 'yes'",
+            "line 4: `extend_polars` must be true or false",
+        ),
         (
             "polars = 'w'\nkarman_tsien = 1",
             "line 4: `karman_tsien` must be true or false",

@@ -3943,8 +3943,8 @@ fn mass<'py>(
 /// variable whose trim in the base run case the sweep drops), and for a
 /// sweep that passes `uses`, a dict with what it reads: the `model`, `mass`
 /// and `run` files (None for a companion that does not exist), the base run
-/// `case`, `polars` (None, or a dict with `file`, `karman_tsien` and
-/// `wave_drag`) and `mode_system` (a dict with `approximate`, `rate_terms`,
+/// `case`, `polars` (None, or a dict with `file`, `karman_tsien`,
+/// `wave_drag` and `extend_polars`) and `mode_system` (a dict with `approximate`, `rate_terms`,
 /// `lag` and `lag_pairs`), and
 /// `levels` (a dict with `category` and `class`) only when a sweep that
 /// passes has `hq_category` and `hq_class`, and `no_wake_lag` (a dict with
@@ -4955,10 +4955,8 @@ impl SideArgs {
     fn extend(&self, py: Python<'_>, polars: &mut Polars, head: &str) -> PyResult<()> {
         if self.extended {
             let on = volar_cli::extend_polars::extended((&polars.span, &polars.flaps));
-            let (span, flaps, found) = on.map_err(|e| {
-                let why = e.trim_start_matches("--extend-polars: ");
-                PyValueError::new_err(format!("{head}: extend_polars: {why}"))
-            })?;
+            let (span, flaps, found) =
+                on.map_err(|e| PyValueError::new_err(format!("{head}: extend_polars: {e}")))?;
             (polars.span, polars.flaps) = (span, flaps);
             warn(py, format!("{head}: {}", found.note()))?;
         }
@@ -5143,10 +5141,8 @@ impl SolvedRun {
             return Ok(None);
         };
         let polars = (&side.polars.span, &side.polars.flaps[..]);
-        let on = volar_cli::extend_polars::extended(polars).map_err(|e| {
-            let why = e.trim_start_matches("--extend-polars: ");
-            PyValueError::new_err(format!("run case {case}: extend_polars: {why}"))
-        })?;
+        let on = volar_cli::extend_polars::extended(polars)
+            .map_err(|e| PyValueError::new_err(format!("run case {case}: extend_polars: {e}")))?;
         let name = m.case.avl_path.display();
         warn(py, format!("run case {case} of {name}: {}", on.2.note()))?;
         Ok(Some(on))
@@ -5895,7 +5891,7 @@ fn solve<'py>(
         let carried = r.carried(py, m, case, extend_polars)?;
         let carried = carried.as_ref();
         if let Some((.., found)) = carried {
-            value["extended_polars"] = found.json();
+            value["extended_polars"] = volar_cli::extend_polars::extended_json(found);
         }
         if decamber {
             let at = (&r.solved.point, false);

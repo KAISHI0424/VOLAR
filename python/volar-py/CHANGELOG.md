@@ -47,6 +47,8 @@ New options:
   `volar.frequency_summary`, `volar.loop_margins` and `volar.locus`.
 - `volar.sweep`: with `polars` in the sweep file its `[output]` columns
   `stall_margin` and `stalled_strips` tell how far each point is from stall.
+  `extend_polars = true` beside `polars` carries polars that end past stall on to
+  90 degrees for them.
 - `volar.solve`: `decamber=True` with `polars=` gives the stalled strips and the
   margin of the others (`decambered`), with `whole_angles=True` also for the
   controls turned that way (`whole_angles_decambered`); at a trimmed state too.

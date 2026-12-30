@@ -187,6 +187,7 @@ pub mod dermatb;
 pub mod dermatm;
 pub mod dermats;
 pub mod exec;
+pub mod extend_polars;
 pub mod freestream;
 pub mod gamsum;
 pub mod gdcalc;

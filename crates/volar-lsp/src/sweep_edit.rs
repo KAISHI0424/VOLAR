@@ -161,6 +161,9 @@ pub enum Change {
         karman_tsien: Option<bool>,
         /// The factor of Lock's wave drag, or null.
         wave_drag: Option<f64>,
+        /// T3674: whether they are carried on past stall, or null.
+        #[serde(default)]
+        extend_polars: Option<bool>,
     },
     /// Change derived value `index`'s `path` and `expr` (when given).
     SetDerived {
@@ -258,12 +261,17 @@ pub fn apply(text: &str, change: &Change) -> Result<String, String> {
             file,
             karman_tsien,
             wave_drag,
+            extend_polars,
         } => {
             let on = file.is_some();
-            let new: [(&str, Option<toml_edit::Value>); 3] = [
+            let new: [(&str, Option<toml_edit::Value>); 4] = [
                 ("polars", file.as_deref().map(Into::into)),
                 ("karman_tsien", karman_tsien.filter(|_| on).map(Into::into)),
                 ("wave_drag", wave_drag.filter(|_| on).map(Into::into)),
+                (
+                    "extend_polars",
+                    extend_polars.filter(|_| on).map(Into::into),
+                ),
             ];
             let t = doc
                 .get_mut("sweep")

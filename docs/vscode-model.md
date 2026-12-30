@@ -176,7 +176,7 @@ and `S` is:
 | `sensitivity_tol` | number or `null` | T1559: `[output]` `sensitivity_tol` |
 | `mode_system` | object or `null` | T1603: `[output]` `approximate`, `rate_terms` and `lag` as `{"approximate", "rate_terms", "lag"}`, each `null` when the file doesn't have it; `null` with none of them |
 | `kappa` | number or `null` | T2680: `[output]` `kappa`, the `past_mcr` column's technology factor |
-| `polars` | object or `null` | T2992: `[sweep]` `polars`, `karman_tsien` and `wave_drag` as `{"file", "karman_tsien", "wave_drag"}` (`wave_drag` `null` when the file doesn't have it) |
+| `polars` | object or `null` | T2992: `[sweep]` `polars`, `karman_tsien`, `wave_drag` and `extend_polars` (T3674) as `{"file", "karman_tsien", "wave_drag", "extend_polars"}` (`wave_drag` `null` when the file doesn't have it) |
 | `fast` | boolean or `null` | `[sweep]` `fast` |
 | `sampling` | object | `{"kind": "factorial"}`, `{"kind": "zip"}` or `{"kind": "lhs", "samples", "seed"}`; `seed` is a string (a u64 does not fit a JavaScript number) |
 | `parameters` | array | In file order: `path`, `line` (of its `[[parameter]]` header, from 1) and `values`: `{"kind": "list", "values"}`, `{"kind": "count", "start", "stop", "count"}`, `{"kind": "step", "start", "stop", "step"}` or `{"kind": "bounds", "start", "stop"}` (Latin hypercube) |
@@ -357,7 +357,7 @@ again (T1961).
 | `addDerived`, `removeDerived`, `setDerived` | `path`, `expr`; `index`; `index`, `path`?, `expr`? | The same for `[[derived]]` |
 | `setLevels` (T1913) | `levels` (`[category, class]` or `null`) | Sets `[output]` `hq_category` and `hq_class` together (the parser takes them only together), or removes both; the editor's "Levels for" field sends it |
 | `setModeSystem` (T2597) | `approximate`, `rate_terms` (each a boolean or `null`), `lag` (`"x"`, `"along"` or `null`) | Sets the mode columns' options in `[output]` to exactly these (a missing one is `null`: removed), so `lag` can't stay without the `rate_terms = true` it needs; the editor's "Approximate modes", "Rate terms" and "Wake lag" fields send it |
-| `setPolars` (T2994) | `file` (string or `null`), `karman_tsien` (boolean or `null`), `wave_drag` (number or `null`) | Sets `[sweep]` `polars`, `karman_tsien` and `wave_drag` to exactly these; without a `file` its options go too, which the parser takes only with it. The editor's "Section polars", "Mach 0 polars" and "Wave drag factor" fields send it |
+| `setPolars` (T2994) | `file` (string or `null`), `karman_tsien` (boolean or `null`), `wave_drag` (number or `null`), `extend_polars` (boolean or `null`, T3674) | Sets `[sweep]` `polars`, `karman_tsien`, `wave_drag` and `extend_polars` to exactly these; without a `file` its options go too, which the parser takes only with it. The editor's "Section polars", "Mach 0 polars", "Wave drag factor" and "Carry polars on past stall" fields send it |
 | `replaceParameters` (T1801) | `parameters` (`[{path, values}]`, at least one) | Every `[[parameter]]` replaced where the first stood (its comment kept); `[sweep]` gets `sampling = "zip"` and loses `samples` and `seed`. The editor's "Paste parameters" sends it with the clipboard's `[[parameter]]` tables |
 
 `values` is the `values` object of `volar/sweep` (`list`, `count`, `step`

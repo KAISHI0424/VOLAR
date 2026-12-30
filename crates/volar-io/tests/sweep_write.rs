@@ -65,6 +65,10 @@ fn with_written_lines(f: &SweepFile, text: &str) -> SweepFile {
             .position(|l| l.starts_with(key))
             .map_or(0, |i| i + 1);
     }
+    if let Some(p) = &mut g.polars {
+        let of = |l: &str| l.starts_with("extend_polars = ");
+        p.extend_line = text.lines().position(of).map_or(0, |i| i + 1);
+    }
     g.max_points_line = text
         .lines()
         .position(|l| l.starts_with("max_points = "))
@@ -426,11 +430,12 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                 "[^\\s]{1,8}",
                 any::<bool>(),
                 prop::option::of(1e-300..1e300f64),
+                any::<bool>(),
             );
             (Just(f), prop::option::of(polars))
         })
         .prop_map(|(mut f, polars)| {
-            if let Some((file, karman_tsien, wave_drag)) = polars {
+            if let Some((file, karman_tsien, wave_drag, extend)) = polars {
                 f.sensitivities.clear();
                 f.sensitivity_lines.clear();
                 f.sensitivity_control = volar_io::sweep::SensitivityControl::default();
@@ -441,6 +446,8 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                     line: 0,
                     karman_tsien,
                     wave_drag,
+                    extend,
+                    extend_line: 0,
                 });
             }
             f

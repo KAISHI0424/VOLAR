@@ -13,7 +13,7 @@ sampling = "factorial"  # "factorial" (default), "zip" or "lhs"
 samples = 20            # "lhs" only, at least 1
 seed = 7                # "lhs" only, an integer from 0 to 2^63 - 1
 max_points = 10000      # optional: refuse a sweep with more points
-# polars = "b737.polars", karman_tsien, wave_drag: see "Section polars and wave drag"
+# polars = "b737.polars", karman_tsien, wave_drag, extend_polars: see "Section polars and wave drag"
 
 [[parameter]]
 path = "alpha"
@@ -245,7 +245,9 @@ offers to remove the values, the Sweeps tree shows a warning, and Python's
   factor the column then takes.
 - `polars` (T2992) names a side file beside the sweep file, as
   `volar solve --polars` takes it. `karman_tsien` (`true` or `false`) and
-  `wave_drag` (a positive number) need it. It can't go with
+  `wave_drag` (a positive number) need it, and so does `extend_polars`
+  (T3674, `true` or `false`), whose `true` also needs one of the columns
+  `stall_margin` and `stalled_strips`. It can't go with
   `approximate = true` or `rate_terms = true`.
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.
@@ -568,7 +570,12 @@ CSV header: `alpha,flap,CL,iterations,trim(elevator),clamped,stall_margin,stalle
 They stand after `clamped` in the file's order and have no sensitivity
 columns. Where a strip sees an angle that its polar doesn't reach, or the
 solution isn't found, the two cells hold `NaN` and the rest of the row stays:
-`volar solve --decamber` at that state says why. The side file may hold flap tables (`flap CONTROL,
+`volar solve --decamber` at that state says why. Polars that end soon after their
+section's stall, as measured ones mostly do, leave such cells past the wing's.
+`extend_polars = true` beside `polars` (T3674) carries them on to 90 degrees for
+these two columns, as `volar trim --decamber --extend-polars` does, and the
+sweep's note says above which angle they are made up; the drag and the moments of the other
+columns still read the tables as they are. The side file may hold flap tables (`flap CONTROL,
 DEG = FILE; ...`) with one of these columns; they count for the stall alone,
 and without such a column a sweep refuses them. Test: `crates/volar-cli/tests/sweep_stall.rs`.
 

@@ -11,6 +11,9 @@
 //! - flap tables in the side file count, and are refused without a stall column;
 //! - a point whose polars end too early leaves `NaN` in the two cells, where
 //!   `volar trim --decamber` fails, and keeps the rest of its row;
+//! - `extend_polars = true` (T3674) carries the polars on as `volar trim
+//!   --decamber --extend-polars` does, for these two columns alone, and is
+//!   refused without one of them and for polars that can't go on;
 //! - without section polars the column is refused at its line, by a dry run too.
 
 use std::path::{Path, PathBuf};
@@ -315,6 +318,80 @@ fn polars_that_end_too_early_leave_no_number() {
         "{summary}"
     );
     assert!(summary.contains("stall_margin"), "{summary}");
+}
+
+/// T3674: each point's cells are those of `volar trim --decamber
+/// --extend-polars`, the other columns those of the tables as they are.
+#[test]
+fn polars_carried_on_past_stall() {
+    let d = folder("extend");
+    let plain = "model = \"test.avl\"\npolars = \"deep.polars\"\n";
+    let on = format!("{plain}extend_polars = true\n");
+    let angles = ["0", "9", "12", "26", "40"];
+    let given = [("alpha", &*angles.join(", "))];
+    let (head, rows) = sweep(&d, &on, &given);
+    let (_, err) = volar(&d, &["sweep", "s.toml", "--no-summary"], 0);
+    let note = "note: above 20 deg and below -20 deg the polars are made up, by Viterna and \
+                Corrigan's formulas to a flat plate's at 90 deg\n";
+    assert_eq!(err, format!("volar sweep: {note}"));
+    let (_, err) = volar(&d, &["sweep", "s.toml", "--no-summary", "--quiet"], 0);
+    assert_eq!(err, "");
+    let (_, err) = volar(&d, &["check", "s.toml"], 0);
+    assert_eq!(err, format!("volar check: {note}"));
+    let (_, err) = volar(&d, &["sweep", "--dry-run", "s.toml"], 0);
+    assert!(err.ends_with(&format!("volar sweep: {note}")), "{err}");
+    for (row, angle) in rows.iter().zip(angles) {
+        let alpha = format!("--alpha={angle}");
+        let trim = ["trim", "test.avl", &alpha, "--extend-polars"];
+        assert_eq!(
+            found(&head, row),
+            state(&d, &trim, "deep.polars"),
+            "{angle}"
+        );
+    }
+    let (as_is, short) = sweep(&d, plain, &given);
+    assert_eq!(head, as_is);
+    let ours = ["stall_margin", "stalled_strips"].map(|c| at(&head, c));
+    let mut unsolved = 0;
+    for (a, b) in rows.iter().zip(&short) {
+        unsolved += usize::from(b[ours[0]] == "NaN");
+        for k in (0..a.len()).filter(|k| !ours.contains(k) || b[*k] != "NaN") {
+            assert_eq!(a[k], b[k], "{head}: {k}");
+        }
+    }
+    assert!((1..5).contains(&unsolved), "{unsolved}");
+
+    // Carried on for no column, or with nothing to carry on.
+    let text = std::fs::read_to_string(d.join("s.toml")).unwrap();
+    let text = text.replace(plain, &on);
+    let idle = text.replace(COLUMNS, "[output]\ncolumns = [\"CL\"]\n");
+    std::fs::write(d.join("s.toml"), idle).unwrap();
+    for (command, args) in [
+        ("volar sweep", &["sweep", "s.toml"][..]),
+        ("volar sweep", &["sweep", "s.toml", "--dry-run"]),
+        ("volar check", &["check", "s.toml"]),
+    ] {
+        let (_, err) = volar(&d, args, 1);
+        let want = "line 4: `extend_polars` needs one of the [output] columns `stall_margin` and \
+                    `stalled_strips`\n";
+        assert_eq!(err, format!("{command}: {want}"), "{args:?}");
+    }
+    let table = std::fs::read_to_string(d.join("deep.csv")).unwrap();
+    let below = |l: &&str| {
+        let alpha = l.split(',').nth(2).unwrap().trim().parse::<f64>();
+        alpha.is_err() || alpha.is_ok_and(|a| a.abs() <= 6.0)
+    };
+    let cut: String = table
+        .lines()
+        .filter(below)
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(d.join("deep.csv"), cut).unwrap();
+    std::fs::write(d.join("s.toml"), text).unwrap();
+    let (_, err) = volar(&d, &["sweep", "s.toml"], 1);
+    let want = "line 4: `extend_polars`: no polar ends past its section's stall and before 90 deg, \
+                so none can be carried on\n";
+    assert_eq!(err, format!("volar sweep: {want}"));
 }
 
 #[test]

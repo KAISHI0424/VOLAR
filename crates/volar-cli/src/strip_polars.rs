@@ -73,6 +73,7 @@ impl Polars {
             },
             swept: self.swept,
             flaps: self.flaps.clone(),
+            carried: None,
             wave_drag: self.span.wave_drag.as_ref().map(|w| w.kappa),
             parval: case_parval(run, case)?,
             scales: self.scales,

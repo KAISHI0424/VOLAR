@@ -77,6 +77,7 @@ pub fn uses_json(
             "path": path.with_file_name(&p.file).display().to_string(),
             "karman_tsien": p.karman_tsien,
             "wave_drag": p.wave_drag,
+            "extend_polars": p.extend,
         })
     });
     let system = &sweep.mode_system;

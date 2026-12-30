@@ -356,21 +356,40 @@ fn the_polars_keys() {
         ("", Value::Null),
         (
             "polars = \"w.polars\"",
-            json!({"file": "w.polars", "karman_tsien": false, "wave_drag": null}),
+            json!({"file": "w.polars", "karman_tsien": false, "wave_drag": null, "extend_polars": false}),
         ),
         (
             "wave_drag = 0.95\nkarman_tsien = true\npolars = \"p/w.polars\"",
-            json!({"file": "p/w.polars", "karman_tsien": true, "wave_drag": 0.95}),
+            json!({"file": "p/w.polars", "karman_tsien": true, "wave_drag": 0.95, "extend_polars": false}),
+        ),
+        (
+            "polars = \"w.polars\"\nextend_polars = true",
+            json!({"file": "w.polars", "karman_tsien": false, "wave_drag": null, "extend_polars": true}),
         ),
     ] {
         assert_eq!(sweep_form(&text(keys))["sweep"]["polars"], want, "{keys}");
     }
-    let d = volar_lsp::sweep::sweep_diagnostics(&text("wave_drag = 0.87"));
-    let found: Vec<_> = d
-        .iter()
-        .map(|d| (d.range.start.line, &*d.message))
-        .collect();
-    assert_eq!(found, [(2, "`wave_drag` needs `polars`")]);
+    let of = |text: &str| -> Vec<(u32, String)> {
+        let d = volar_lsp::sweep::sweep_diagnostics(text);
+        (d.into_iter().map(|d| (d.range.start.line, d.message))).collect()
+    };
+    let needs = |line, key: &str| [(line, format!("`{key}` needs `polars`"))];
+    assert_eq!(of(&text("wave_drag = 0.87")), needs(2, "wave_drag"));
+    assert_eq!(
+        of(&text("extend_polars = false")),
+        needs(2, "extend_polars")
+    );
+    // T3674: and carried on for no column that reads them.
+    let on = text("polars = \"w.polars\"\nextend_polars = true") + "\n[output]\ncolumns = ";
+    for columns in ["[\"CL\"]", "[\"CL\", \"past_mcr\"]"] {
+        let want = volar_io::sweep::EXTEND_NEEDS_STALL.to_string();
+        assert_eq!(of(&format!("{on}{columns}\n")), [(3, want)], "{columns}");
+    }
+    for columns in ["[\"stall_margin\"]", "[\"CL\", \"stalled_strips\"]"] {
+        assert_eq!(of(&format!("{on}{columns}\n")), [], "{columns}");
+    }
+    let off = on.replace("true", "false") + "[\"CL\"]\n";
+    assert_eq!(of(&off), []);
 }
 
 /// T1739: a model, mass or run key whose file does not read gets an error

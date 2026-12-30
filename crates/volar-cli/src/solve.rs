@@ -331,7 +331,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
                 volar_cli::tell_line!("volar {command}: {}", on.2.note());
                 Some(on)
             }
-            Err(msg) => return fail(msg),
+            Err(msg) => return fail(format!("--extend-polars: {msg}")),
         },
         _ => None,
     };
@@ -2202,7 +2202,7 @@ impl Model<'_> {
         }
         // T3655: what `--extend-polars` made up in it.
         if let Some((.., found)) = &self.carried {
-            out["extended_polars"] = found.json();
+            out["extended_polars"] = volar_cli::extend_polars::extended_json(found);
         }
         // T1350: the tables read with the Karman-Tsien rule.
         if self.karman_tsien() {
