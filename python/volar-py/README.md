@@ -274,7 +274,9 @@ none, and `names`, a list per row of what mode each column is there. `plot(e.rea
 `polars=FILE` and `trim_each=True` each speed is trimmed again, as the polars'
 Reynolds numbers change with it, and `trims` says what each trim read of them.
 `crossings=True` finds the critical speed, mass, center of gravity or gain: `crossings` has a dict per
-place where a mode turns unstable or stable, with its `value` and the mode's `name`.
+place where a mode turns unstable or stable, with its `value` and the mode's `name`,
+and `meetings` one per place where an oscillation parts into two modes without a
+swing or two such modes join into one, with the root `re` that they share there.
 `levels="B,I"` gives each mode's MIL-F-8785C level at each value, as `names` its name; with
 both, `level_changes` says at which `value` a mode goes `from` one level `to` another.
 `eig="locus.eig"` also writes the rows as AVL's eigenvalue file, a run case per

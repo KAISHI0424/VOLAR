@@ -2736,7 +2736,10 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// `crossings`, a dict per place along the sweep where a mode turns unstable or
 /// stable (not with `trim_each`): the `value` there, found by solving between
 /// the two rows, the mode's `name`, its `frequency` in rad/s (0 for a real root)
-/// and what it `turns`. `levels` ("A,IIL" and the like, as `volar.modes` takes
+/// and what it `turns`; and `meetings`, a dict per place where an oscillation
+/// parts into two real modes or two real modes join into one: the `value`, the
+/// root `re` that they share there (1/s), the name of the `oscillation` and the
+/// two of the `reals` next to it, and what it `does`. `levels` ("A,IIL" and the like, as `volar.modes` takes
 /// it) adds `levels`, a list per row with each column's MIL-F-8785C level ("one",
 /// "two", "three" or "worse"), None where `names` is and for a filter's own mode; with both, `level_changes`
 /// is a dict per place where a mode changes its level: the `value`, the mode's
@@ -2785,8 +2788,8 @@ fn locus<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::{Complex64, PyArray1, PyArray2};
     use volar_cli::locus_rows::{
-        GainSweep, Swept, crossings_json, level_changes_json, locus_rows, row_levels,
-        sweep_crossings, sweep_level_changes, trims_json,
+        GainSweep, Swept, crossings_json, level_changes_json, locus_rows, meetings_json,
+        row_levels, sweep_crossings, sweep_level_changes, sweep_meetings, trims_json,
     };
     let refuse = |text: String| Err(PyValueError::new_err(text));
     let (name, values) = match (speed, mass, cg, gain) {
@@ -2863,7 +2866,7 @@ fn locus<'py>(
     let label = swept
         .as_ref()
         .map_or(volar_cli::dynamics::X_CG, Swept::label);
-    let (title, rows, trims, (found, changes)) = match swept.as_mut() {
+    let (title, rows, trims, (found, met, changes)) = match swept.as_mut() {
         None => {
             let setup = args.setup()?;
             let asked = (approximate, crossings, levels);
@@ -2871,7 +2874,7 @@ fn locus<'py>(
             let locus = py.detach(of).map_err(PyValueError::new_err)?;
             warn_notes(py, &path, case, &locus.case)?;
             let trims = side_file.is_some().then(|| trims_json(&locus.trimmed));
-            let found = (locus.crossings, locus.level_changes);
+            let found = (locus.crossings, locus.meetings, locus.level_changes);
             (locus.case.title, locus.rows, trims, found)
         }
         Some(swept) if trim_each => {
@@ -2880,7 +2883,12 @@ fn locus<'py>(
                 .detach(|| volar_cli::modes_json::file_trimmed_locus(&path, case, &setup, swept))
                 .map_err(PyValueError::new_err)?;
             warn_notes(py, &path, case, &built)?;
-            (built.title, rows, Some(trims_json(&trims)), (None, None))
+            (
+                built.title,
+                rows,
+                Some(trims_json(&trims)),
+                (None, None, None),
+            )
         }
         Some(swept) => {
             let built = args.of_case(py, &path, case)?;
@@ -2896,12 +2904,15 @@ fn locus<'py>(
             let find = || sweep_crossings(&built.case, &built.run_name, swept, approximate);
             let found = crossings.then(|| py.detach(find)).transpose();
             let found = found.map_err(PyValueError::new_err)?;
+            let meet = || sweep_meetings(&built.case, &built.run_name, swept, approximate);
+            let met = crossings.then(|| py.detach(meet)).transpose();
+            let met = met.map_err(PyValueError::new_err)?;
             let changes = levels.filter(|_| crossings).map(|l| {
                 let (case, run) = (&built.case, &built.run_name);
                 py.detach(|| sweep_level_changes(case, run, swept, approximate, l))
             });
             let changes = changes.transpose().map_err(PyValueError::new_err)?;
-            (built.title, rows, None, (found, changes))
+            (built.title, rows, None, (found, met, changes))
         }
     };
     if let Some(eig) = &eig {
@@ -2943,6 +2954,9 @@ fn locus<'py>(
     }
     if let Some(found) = found {
         d.set_item("crossings", json_loads(py, &crossings_json(&found))?)?;
+    }
+    if let Some(met) = met {
+        d.set_item("meetings", json_loads(py, &meetings_json(&met))?)?;
     }
     if let Some(l) = levels {
         d.set_item("levels", json_loads(py, &row_levels(&rows, l))?)?;

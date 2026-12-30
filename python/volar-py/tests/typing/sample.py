@@ -274,6 +274,8 @@ def main(folder: pathlib.Path) -> None:
     damper = volar.loop_margins(folder / "bd.avl", "elevator", "q", -0.5, frequencies=np.geomspace(0.1, 10, 5), washout=4.0, servo=0.05)
     print(damper["loop"].get("washout", 0.0) + damper["loop"].get("servo", 0.0), damper["closed_loop"]["stable"], [m["factor"] + 1 for m in damper["gain_margins"]], damper["loop"]["state"].upper())
     print(volar.locus("bd.avl", gain=np.linspace(-1, 0, 5), control="elevator", state="q", degrees=True, washout=2, servo=0.2, crossings=True, levels="B,I")["gain"].min())
+    for joint in volar.locus("plane.avl", cg=[0.0, 0.6], crossings=True)["meetings"]:
+        print(joint["value"], joint["re"], joint["oscillation"], joint["reals"], joint["does"])
     print(volar.locus(folder / "bd.avl", speed=np.linspace(20, 40, 5), level=True)["eigenvalues"].real.max(), volar.locus("bd.avl", 1, mass=[1.0, 2.0])["mass"], volar.locus("bd.avl", cg=np.linspace(3, 4, 3))["X_cg"])
     every = volar.modes(folder / "bd.avl", None)
     listed = volar.modes(folder / "bd.avl", [1, 2])

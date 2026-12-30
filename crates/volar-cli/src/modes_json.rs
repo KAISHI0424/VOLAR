@@ -1083,6 +1083,9 @@ pub struct TrimmedLocus {
     /// Where the modes turn unstable or stable, if asked for
     /// ([`crate::locus_rows::cg_crossings`]).
     pub crossings: Option<Vec<volar_dyn::locus::LocusCrossing>>,
+    /// And where an oscillation parts or two modes join
+    /// ([`crate::locus_rows::cg_meetings`]).
+    pub meetings: Option<Vec<volar_dyn::meetings::LocusMeeting>>,
     /// And where they change their level, if both are asked for
     /// ([`crate::locus_rows::cg_level_changes`]).
     pub level_changes: Option<Vec<volar_dyn::locus_levels::LevelChange>>,
@@ -1091,7 +1094,7 @@ pub struct TrimmedLocus {
 /// The locus of [`file_case_system`]'s case over the places `places` of the
 /// center of gravity (`volar locus --cg`, T3305), each row trimmed again there,
 /// with `approximate` by Etkin's expressions, and with `crossings` where its
-/// modes turn unstable or stable; then with `levels` (T3339) where they change
+/// modes turn unstable or stable, and part or join (T3773); then with `levels` (T3339) where they change
 /// their level too.
 ///
 /// # Errors
@@ -1113,11 +1116,14 @@ pub fn file_cg_locus(
     let found = crossings
         .then(|| crate::locus_rows::cg_crossings(l, case, (places, &trimmed), system, polars));
     let rows_of = (places, &trimmed[..]);
+    let meetings =
+        crossings.then(|| crate::locus_rows::cg_meetings(l, case, rows_of, system, polars));
     let changes = levels
         .filter(|_| crossings)
         .map(|of| crate::locus_rows::cg_level_changes(l, case, rows_of, system, polars, of));
     Ok(TrimmedLocus {
         crossings: found.transpose()?,
+        meetings: meetings.transpose()?,
         level_changes: changes.transpose()?,
         case: built,
         rows,

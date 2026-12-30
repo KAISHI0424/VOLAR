@@ -3867,10 +3867,11 @@ def same_locus(got, path, *args):
     want = json.loads(out)
     label, roots = list(got)[:2]
     assert label == want["parameter"]
-    assert list(got)[2:] == ["names"] + [k for k in ("trims", "crossings", "levels", "level_changes") if k in want]
+    assert list(got)[2:] == ["names"] + [k for k in ("trims", "crossings", "meetings", "levels", "level_changes") if k in want]
     if "levels" in got:
         assert [list(column) for column in zip(*got["levels"])] == want["mode_levels"]
     assert got.get("trims") == want.get("trims") and got.get("crossings") == want.get("crossings")
+    assert got.get("meetings") == want.get("meetings") and ("meetings" in got) == ("crossings" in got)
     assert got[label].tolist() == want["series"][label]
     e = got[roots]
     assert roots == "eigenvalues" and e.dtype == complex
@@ -3994,6 +3995,33 @@ def test_locus_crossings_equal_the_cli(sample, kwargs, args, found):
             assert np.abs(there - 1j * c["frequency"]).min() < 1e-9
         else:  # AVL's size limit drops a root at zero.
             assert len(there) == len(plain["eigenvalues"][0]) - 1
+
+
+@pytest.mark.parametrize(
+    "sample, kwargs, args, found",
+    [
+        ("supra", {"speed": [10.0, 60.0]}, ["--speed=10:60:2"], [("phugoid", "parts")]),
+        ("supra", {"speed": [60.0, 10.0]}, ["--speed=60:10:2"], [("phugoid", "joins")]),
+        ("bd", {"mass": [0.05, 0.3]}, ["--mass=0.05:0.3:2"], [("phugoid", "joins"), ("dutch_roll", "joins")]),
+        ("plane", {"cg": [0.0, 0.6]}, ["--cg=0:0.6:2"], [("short_period", "parts"), ("phugoid", "parts")]),
+        ("plane", {"gain": [-1.0, 0.0], "control": "elevator", "state": "q", "degrees": True}, ["--control=elevator", "--loop=q=-1:0:2", "--degrees"], [("short_period", "joins")]),
+        ("plane", {"cg": [0.0, 0.25]}, ["--cg=0:0.25:2"], []),
+    ],
+)
+def test_locus_meetings_equal_the_cli(sample, kwargs, args, found):
+    """Where an oscillation parts into two real modes or two join, at which
+    two of the roots there are one."""
+    import numpy as np
+
+    path = RUNS / f"{sample}.avl"
+    got = volar.locus(path, crossings=True, **kwargs)
+    same_locus(got, path, "--crossings", *args)
+    assert [(m["oscillation"], m["does"]) for m in got["meetings"]] == found
+    swept = next(k for k in ("speed", "mass", "cg", "gain") if k in kwargs)
+    for m in got["meetings"]:
+        there = volar.locus(path, **{**kwargs, swept: [m["value"]]})["eigenvalues"][0]
+        far = np.sort(np.abs(there - m["re"]))
+        assert far[1] < 1e-4 * abs(m["re"]) and far[2] > 0.01 * abs(m["re"])
 
 
 def test_locus_over_the_center_of_gravity_equals_the_cli(tmp_path):
