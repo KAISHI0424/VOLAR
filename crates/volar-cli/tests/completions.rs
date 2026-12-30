@@ -96,6 +96,16 @@ fn power_shell_offers_values() {
             "Des1= Des2= Des3= Des4= Des5=",
         ),
         ("trim \"my plane.avl\" --yaw-zero a", "aileron"),
+        // T3671: what a grid can vary.
+        (
+            "grid plane.avl --vary ",
+            "alpha= beta= wx= wy= wz= mach= xref= aileron= elevator= rudder=",
+        ),
+        (
+            "grid testdes.avl --vary De",
+            "Des1= Des2= Des3= Des4= Des5=",
+        ),
+        ("grid notes.avl --vary a", "alpha="),
         // T3639: surfaces and bodies, quoted, and a .run file's cases.
         (
             "stl bd.avl --skip ",
@@ -194,6 +204,8 @@ fn elvish_offers_values() {
          offers stall supra.avl --case ''\noffers trim supra.avl --run seven.run --case ''\n\
          offers trim supra.avl --run=seven.run --case ''\noffers trim bd.avl --case ''\n\
          offers trim nofile.avl --cm-zero ''\noffers trim notes.avl --cm-zero ''\n\
+         offers grid plane.avl --vary ''\noffers grid testdes.avl --vary ''\n\
+         offers grid notes.avl --vary ''\n\
          offers trim --cm-zero ''\noffers trim plane.avl --cm-z\noffers stl plane.avl -o a.stl --f\n"
     );
     std::fs::write(&file, ask).unwrap();
@@ -240,7 +252,11 @@ fn elvish_offers_values() {
             "1 2 3 4 5 6 7 all",
             "",
             "",
-            ""
+            "",
+            // T3671: what a grid can vary.
+            "alpha= beta= wx= wy= wz= mach= xref= aileron= elevator= rudder=",
+            "alpha= beta= wx= wy= wz= mach= xref= Des1= Des2= Des3= Des4= Des5=",
+            "alpha= beta= wx= wy= wz= mach= xref="
         ]
     );
     assert!(no_model.contains(" --help "), "{no_model}");
@@ -279,10 +295,22 @@ fn without_zsh_names(script: &str) -> String {
     let start = script.find("\n(( $+functions[_volar_names] ))").unwrap();
     let end = script.find("\nif [ \"$funcstack[1]\"").unwrap();
     let mut out = format!("{}{}", &script[..start], &script[end..]);
-    for kind in ["control=", "control", "design=", "surface", "cases", "case"] {
+    for kind in [
+        "control=", "control", "design=", "vary=", "surface", "cases", "case",
+    ] {
         out = out.replace(&format!(":_volar_names {kind}' \\\n"), ":_default' \\\n");
     }
     assert!(!out.contains("_volar_names"));
+    // T3671: the value names that hold a colon, which clap_complete leaves bare.
+    let options = |l: &&str| l.contains("--") && l.contains("\\:") && l.contains("]:");
+    let mut escaped = 0;
+    for line in out.clone().lines().filter(options) {
+        let (head, value) = line.rsplit_once("]:").unwrap();
+        let bare = format!("{head}]:{}", value.replace("\\:", ":"));
+        escaped += usize::from(bare != line);
+        out = out.replace(line, &bare);
+    }
+    assert!(escaped > 5, "{escaped}");
     out
 }
 
@@ -347,7 +375,7 @@ fn shell_answers(shell: &str, args: &[&str], ask: &str) -> Option<Vec<String>> {
 #[cfg(unix)]
 #[test]
 fn bash_offers_a_models_names() {
-    let cases: [(&str, &str); 28] = [
+    let cases: [(&str, &str); 33] = [
         ("trim plane.avl --cm-zero ''", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero ele", "elevator"),
         ("trim plane.avl --cm-zero = ''", "aileron elevator rudder"),
@@ -378,6 +406,21 @@ fn bash_offers_a_models_names() {
         ("stl bd.avl --skip 'Horizontal\\ t'", "Horizontal\\ tail"),
         ("stl bd.avl --skip '\"Horizontal t'", "Horizontal tail"),
         ("stl supra.avl --skip O", "Outer\\ Wing"),
+        // T3671: what a grid can vary, and that alone for no model.
+        (
+            "grid plane.avl --vary ''",
+            "alpha= beta= wx= wy= wz= mach= xref= aileron= elevator= rudder=",
+        ),
+        (
+            "grid testdes.avl --vary = ''",
+            "alpha= beta= wx= wy= wz= mach= xref= Des1= Des2= Des3= Des4= Des5=",
+        ),
+        ("grid plane.avl --vary al", "alpha="),
+        (
+            "grid nofile.avl --vary ''",
+            "alpha= beta= wx= wy= wz= mach= xref=",
+        ),
+        ("grid plane.avl --vary alpha = 0", ""),
         ("trim supra.avl --case ''", "1 2 3 4 5 all"),
         ("stall supra.avl --case = ''", "1 2 3 4 5"),
         (
@@ -419,7 +462,7 @@ fn bash_offers_a_models_names() {
 #[cfg(unix)]
 #[test]
 fn fish_offers_a_models_names() {
-    let cases: [(&str, &str); 14] = [
+    let cases: [(&str, &str); 17] = [
         ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero=e", "--cm-zero=elevator"),
         (
@@ -441,6 +484,12 @@ fn fish_offers_a_models_names() {
         ("trim bd.avl --case ", ""),
         ("trim nofile.avl --cm-zero ", ""),
         ("trim notes.avl --cm-zero ", ""),
+        (
+            "grid plane.avl --vary ",
+            "aileron= alpha= beta= elevator= mach= rudder= wx= wy= wz= xref=",
+        ),
+        ("grid testdes.avl --vary D", "Des1= Des2= Des3= Des4= Des5="),
+        ("grid notes.avl --vary w", "wx= wy= wz="),
         ("trim plane.avl --cm-z", "--cm-zero"),
         ("stl plane.avl --format ", "obj stl vtk"),
     ];
@@ -465,7 +514,7 @@ fn fish_offers_a_models_names() {
 #[cfg(unix)]
 #[test]
 fn zsh_offers_a_models_names() {
-    let cases: [(&str, &str); 21] = [
+    let cases: [(&str, &str); 25] = [
         ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero ele", "elevator"),
         ("trim plane.avl --cm-zero=r", "rudder"),
@@ -497,6 +546,14 @@ fn zsh_offers_a_models_names() {
             "1 2 3 4 5 6 7 all",
         ),
         ("trim bd.avl --case ", ""),
+        (
+            "grid plane.avl --vary ",
+            "alpha= beta= wx= wy= wz= mach= xref= aileron= elevator= rudder=",
+        ),
+        ("grid testdes.avl --vary=D", "Des1= Des2= Des3= Des4= Des5="),
+        ("grid notes.avl --vary a", "alpha="),
+        // Files for a value whose name holds colons, and no error.
+        ("locus supra.avl --speed not", "notes.avl"),
         // Nothing for a missing file, or one that is no model.
         ("trim nofile.avl --cm-zero ", ""),
         ("trim notes.avl --cm-zero ", ""),
@@ -660,6 +717,7 @@ fn every_option_with_a_models_names_asks_for_them() {
             let value = arg.get_value_names().map_or("", |v| v[0].as_str());
             let kind = match (long, value) {
                 ("design", "NAME=VAL") => "design=",
+                ("vary", "VAR=FROM:TO:COUNT") => "vary=",
                 ("control", "NAME=DEG" | "NAME=LIST") => "control=",
                 ("control", "NAME") => "control",
                 (_, "CONTROL" | "CONTROL[=MIN:MAX]") => "control",
@@ -668,7 +726,7 @@ fn every_option_with_a_models_names_asks_for_them() {
                 ("case", _) if sub.get_name() == "compare" => continue,
                 ("case", "N|all") => "cases",
                 ("case", "N") => "case",
-                ("design" | "control" | "case" | "skip", _) => {
+                ("design" | "control" | "case" | "skip" | "vary", _) => {
                     panic!("{} --{long} {value}", sub.get_name())
                 }
                 _ => continue,
@@ -742,6 +800,22 @@ fn names_of_a_model() {
     );
     assert_eq!(ask(&["__names", "design", &plane]), said(""));
     assert_eq!(ask(&["__names", "control", &file("nofile.avl")]), none);
+    // T3671: the names that `volar grid` itself takes, a shared one once.
+    let own = "alpha=\nbeta=\nwx=\nwy=\nwz=\nmach=\nxref=\n";
+    let more = said(&format!("{own}aileron=\nelevator=\nrudder=\n"));
+    assert_eq!(ask(&["__names", "vary=", &plane]), more);
+    let designs = std::fs::read_to_string(&testdes).unwrap();
+    assert!(designs.contains("Des2") && designs.contains("Des1"));
+    std::fs::write(dir.join("shared.avl"), designs.replace("Des2", "mach")).unwrap();
+    let more = said(&format!("{own}Des1=\nDes3=\nDes4=\nDes5=\n"));
+    assert_eq!(ask(&["__names", "vary=", &file("shared.avl")]), more);
+    for no_model in ["nofile.avl", "notes.avl"] {
+        assert_eq!(ask(&["__names", "vary=", &file(no_model)]), said(own));
+    }
+    for name in own.lines() {
+        let vary = format!("--vary={name}0:0.1:2");
+        assert_eq!(ask(&["grid", &plane, &vary, "-q"]).0, 0, "{name}");
+    }
     // T3639: surfaces and bodies without the blanks around them, each once,
     // and the cases of a .run file or of the one beside a model.
     let bd = "WING\nHorizontal tail\nVertical tail\nFuse pod\n";
@@ -770,6 +844,7 @@ fn names_of_a_model() {
         ["case", &file("nofile.run")],
         ["case=", &supra],
         ["surface=", &plane],
+        ["vary", &plane],
         ["body", &plane],
     ] {
         assert_eq!(ask(&["__names", words[0], words[1]]), none, "{words:?}");

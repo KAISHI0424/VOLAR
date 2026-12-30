@@ -46,7 +46,9 @@ pub const NAMES_COMMAND: &str = "__names";
 
 /// What `volar __names` prints for the words after it: a line per name of the
 /// `.avl` file, its `control`s or its `design` variables, each with the `=`
-/// that `control=` asks for, or its `surface`s and bodies (T3639); or the
+/// that `control=` asks for, both after the variables of the state that `volar
+/// grid` can `vary` (T3671; these alone for a file that is no model), or its
+/// `surface`s and bodies (T3639); or the
 /// number of each `case` of a `.run` file, or of the one beside an `.avl`
 /// file, and for `cases` the word `all` too. `None` for other words, or a file
 /// that can't be read: a shell then offers nothing.
@@ -62,9 +64,24 @@ pub fn names(words: &[std::ffi::OsString]) -> Option<String> {
     if let ("case" | "cases", "") = (kind, end) {
         return case_numbers(path, kind == "cases");
     }
-    let bytes = std::fs::read(path).ok()?;
-    let dir = path.parent().unwrap_or(std::path::Path::new(""));
-    let model = volar_geom::input::load_avl_bytes(&bytes, dir).ok()?;
+    let model = || {
+        let bytes = std::fs::read(path).ok()?;
+        let dir = path.parent().unwrap_or(std::path::Path::new(""));
+        volar_geom::input::load_avl_bytes(&bytes, dir).ok()
+    };
+    if (kind, end) == ("vary", "=") {
+        let model = model();
+        let (controls, designs) =
+            (model.as_ref()).map_or((vec![], vec![]), |m| (m.control_names(), m.design_names()));
+        let mut names = crate::grid_table::STATE_VARIABLES.to_vec();
+        for name in controls.into_iter().chain(designs) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        return Some(names.iter().map(|n| format!("{n}=\n")).collect());
+    }
+    let model = model()?;
     let names = match kind {
         "control" => model.control_names(),
         "design" => model.design_names(),
@@ -101,7 +118,7 @@ fn case_numbers(file: &std::path::Path, all: bool) -> Option<String> {
 }
 
 /// Each option of a subcommand that takes the name of a control, a design
-/// variable, a surface or a run case (T3639; but `compare`'s, whose files are
+/// variable, a variable of a grid (T3671), a surface or a run case (T3639; but `compare`'s, whose files are
 /// no models): the subcommand, the option without its dashes, and what
 /// `volar __names` is to list for it.
 fn model_names(cmd: &Command) -> Vec<(String, String, &'static str)> {
@@ -115,6 +132,7 @@ fn model_names(cmd: &Command) -> Vec<(String, String, &'static str)> {
                 ("control", true) => "control=",
                 ("control", false) | ("cm-zero" | "roll-zero" | "yaw-zero", _) => "control",
                 ("design", _) => "design=",
+                ("vary", _) => "vary=",
                 ("skip", _) if sub.get_name() == "stl" => "surface",
                 ("case", _) if sub.get_name() == "compare" => continue,
                 ("case", _) if value.contains("all") => "cases",
@@ -214,6 +232,20 @@ end
     out
 }
 
+/// An option's line of clap_complete's script for zsh, a `:` in the name of its
+/// value (`FROM:TO:COUNT`) with a `\` before it: zsh took what stands after the
+/// first one for a function to call (T3671).
+fn escaped_value(line: &str) -> String {
+    let (Some(start), Some(end)) = (line.rfind("]:"), line.rfind(":_")) else {
+        return line.to_string();
+    };
+    if end < start + 2 || !line.contains("--") {
+        return line.to_string();
+    }
+    let name = line[start + 2..end].replace(':', "\\:");
+    format!("{}{name}{}", &line[..start + 2], &line[end..])
+}
+
 /// clap_complete's script for zsh with `_volar_names` in the place of the files
 /// that it offers for a control or a design variable (T3629). zsh's
 /// `_arguments` has split `--cm-zero=ele` when it calls that function, with
@@ -227,7 +259,10 @@ fn zsh_names(cmd: &Command, script: &str) -> String {
     let mut sub = "";
     let mut offered = 0;
     let mut out = String::new();
-    for line in script[..end].split_inclusive('\n') {
+    let options: String = (script[..end].split_inclusive('\n'))
+        .map(escaped_value)
+        .collect();
+    for line in options.split_inclusive('\n') {
         let bare = line.trim_end();
         if let Some(name) = bare.strip_prefix('(').and_then(|l| l.strip_suffix(')')) {
             sub = name;
