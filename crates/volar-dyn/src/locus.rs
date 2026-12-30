@@ -15,7 +15,8 @@ use volar_math::Portable;
 
 /// One row of a root-locus table: the swept value and the eigenvalues,
 /// one column per mode (`None` where a mode has no eigenvalue in this
-/// row, as when a complex pair splits or `ETOL` drops a value).
+/// row: `ETOL` dropped one next to zero). A complex pair that splits goes on
+/// as two real modes in its two columns.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LocusRow {

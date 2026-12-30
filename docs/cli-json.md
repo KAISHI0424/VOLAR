@@ -893,8 +893,8 @@ the swept quantity (`velocity` for `--speed`, also with `--level`, `mass`,
 `X_cg` for `--cg` (T3287), or `gain` for `--loop`, with the damper's `control` and `state`, `q_deg` for `q`
 with `--degrees`, in `loop`, and with `--washout` the filter's time constant `washout` and with `--servo` the servo's, `servo`, in seconds; T3174, T3344, T3362), `columns` the table header's names in order (the parameter, then
 `re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
-mode with no eigenvalue in a row (a complex pair split, or the value was
-dropped) is null there, where the table prints `-` (test.avl's run case
+mode with no eigenvalue in a row (next to zero, where AVL's MODE leaves it
+out) is null there, where the table prints `-` (test.avl's run case
 swept with `--speed 1:200:5` shows some, T1394). `names` has an array per
 mode, the one of `re1` and `im1` first, with the mode's name at each value as
 `volar modes --json` has it (T3289); it is null where the series are, and it can

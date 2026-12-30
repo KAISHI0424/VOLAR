@@ -790,9 +790,68 @@ fn help_explains_the_dashes() {
     let help = String::from_utf8(out.stdout).unwrap();
     assert!(
         help.contains(
-            "A row prints - for a mode with no eigenvalue in it (a complex pair split, or the \
-             value was dropped); --json writes null there"
+            "A row prints - for a mode with no eigenvalue in it (next to zero, where AVL's MODE \
+             leaves it out); --json writes null there. Where a complex pair splits, its two \
+             columns go on with the two real modes"
         ),
         "{help}"
     );
+}
+
+/// T3764: a cell is empty only where a value next to zero is dropped. A
+/// complex pair that splits, or two real modes that meet, stay in their two
+/// columns.
+#[test]
+fn a_split_pair_keeps_its_columns() {
+    let (mut splits, mut meetings) = (0, 0);
+    for (name, sweep, drops) in [
+        ("plane", "--cg=0:0.6:13", false),
+        ("plane", "--cg=0.6:0:13", false),
+        ("vanilla", "--cg=0.4:1:25", false),
+        ("b737", "--cg=60:74:15", false),
+        ("supra", "--speed=5:60:23", false),
+        ("test", "--speed=1:200:5", true),
+    ] {
+        let path = sample(&format!("{name}.avl"));
+        let run = match name {
+            "test" => volar_testdata::workspace_root().join("tests/data/polars/test.run"),
+            _ => path.with_extension("run"),
+        };
+        let run = format!("--run={}", run.display());
+        let v = json_of(&["locus", path.to_str().unwrap(), sweep, &run]);
+        let columns = (v["columns"].as_array().unwrap().len() - 1) / 2;
+        let series = |part: &str, c: usize| v["series"][format!("{part}{}", c + 1)].clone();
+        let cells: Vec<Vec<Option<(f64, f64)>>> = (0..columns)
+            .map(|c| {
+                let (re, im) = (series("re", c), series("im", c));
+                let both = re.as_array().unwrap().iter().zip(im.as_array().unwrap());
+                both.map(|(r, i)| Some((r.as_f64()?, i.as_f64()?)))
+                    .collect()
+            })
+            .collect();
+        let rows = cells[0].len();
+        let filled = |k: usize| cells.iter().filter(|c| c[k].is_some()).count();
+        assert_eq!((0..rows).any(|k| filled(k) < columns), drops, "{name}");
+        if drops {
+            // Only a row with fewer values than another has an empty cell.
+            assert!((0..rows).any(|k| filled(k) != filled(0)), "{name}");
+            continue;
+        }
+        assert_eq!(columns, 8, "{name} {sweep}");
+        for k in 1..rows {
+            let at = |c: usize, k: usize| cells[c][k].unwrap();
+            for a in (0..columns).filter(|&a| at(a, k - 1).1 > 0.0) {
+                let (re, im) = at(a, k - 1);
+                let b = (0..columns).find(|&b| at(b, k - 1) == (re, -im)).unwrap();
+                let (x, y) = (at(a, k), at(b, k));
+                let pair = x.0 == y.0 && x.1 == -y.1 && x.1 != 0.0;
+                let real = x.1 == 0.0 && y.1 == 0.0;
+                assert!(pair || real, "{name} {sweep} row {k}: {x:?} {y:?}");
+                splits += usize::from(real);
+            }
+            let real = |c: usize| at(c, k - 1).1 == 0.0 && at(c, k).1 > 0.0;
+            meetings += (0..columns).filter(|&c| real(c)).count();
+        }
+    }
+    assert_eq!((splits, meetings), (5, 2));
 }

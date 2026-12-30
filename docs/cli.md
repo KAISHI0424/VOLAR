@@ -740,7 +740,7 @@ Usage: `volar bode [OPTIONS] <--control <NAME>|--gust <AXIS>> <FILE>`
 
 Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed, the mass, the center of gravity or a damper's gain, each mode followed from row to row, one column pair (real, imaginary) per mode
 
-A row prints - for a mode with no eigenvalue in it (a complex pair split, or the value was dropped); --json writes null there
+A row prints - for a mode with no eigenvalue in it (next to zero, where AVL's MODE leaves it out); --json writes null there. Where a complex pair splits, its two columns go on with the two real modes
 
 Usage: `volar locus [OPTIONS] <--speed <FROM:TO:COUNT>|--mass <FROM:TO:COUNT>|--cg <FROM:TO:COUNT>|--loop <STATE=FROM:TO:COUNT>> <FILE>`
 
