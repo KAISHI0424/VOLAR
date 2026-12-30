@@ -27,26 +27,43 @@
 //! of the three-quarter point's 0.5) and 0.4215 swept 30°: the swept
 //! tail's rate lift acts ahead of its mean chord's three-quarter point.
 //! With `d` in place of `c_t/2`, the `CL_q` estimate holds at every arm.
+//!
+//! T2124: with `d` estimated before any rate solve, from the spanwise
+//! centroid of the α load of the same tail in reversed flow (swept forward;
+//! T2122: `1/2 + (ȳ − b/4) tan Λ / c_t`, 0.4109 here), Etkin's `Cm_q` is
+//! within 0.8% of AVL's at every arm:
+//!
+//! | arm | `Cm_q` | estimate / AVL |
+//! |---|---|---|
+//! | 2 | −6.6838 | 1.0001 |
+//! | 4 | −24.2905 | 1.0070 |
+//! | 8 | −92.7768 | 1.0055 |
+//!
+//! What is left has two parts. In tail chords AVL's `−Cm_q c²/(2 CL_α c_t²)`
+//! is `n² + 0.350 n + 0.121` at an arm of `n`, the estimate `n² + 0.411 n`.
+//! The lift of the angle of attack acts 0.07 chords ahead of the mean chord's
+//! quarter point, and the tail damps a pitch rate about its own quarter point
+//! too, which Etkin leaves out. At arm 2 the two cancel.
 
 use std::path::Path;
 
 use volar_aero::{
-    OperatingPoint, force_derivatives, moment_derivatives, references, solve, stability_rates,
-    vinfab,
+    OperatingPoint, Solution, force_derivatives, moment_derivatives, references, solve,
+    stability_rates, vinfab,
 };
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
-use volar_io::avl::parse_avl;
+use volar_io::avl::{AvlFile, parse_avl};
 
 const C_W: f64 = 0.25;
 const C_T: f64 = 0.2;
 const B_T: f64 = 0.8;
 const NC: usize = 8;
 
-/// `(CL_α, CL_q, Cm_q)` of the swept tail alone, its mean chord's
-/// quarter point `arm` tail chords behind the reference point, swept
-/// `sweep_deg` degrees.
-fn derivatives(arm: f64, sweep_deg: f64) -> (f64, f64, f64) {
+/// The swept tail alone, its mean chord's quarter point `arm` tail chords
+/// behind the reference point, swept `sweep_deg` degrees, solved at `alpha`
+/// (radians).
+fn tail(arm: f64, sweep_deg: f64, alpha: f64) -> (AvlFile, Mesh, Solution) {
     let tan = sweep_deg.to_radians().tan();
     let x_t = 0.25 * C_W + arm * C_T - C_T / 4.0 - B_T / 4.0 * tan;
     let x_tip = x_t + B_T / 2.0 * tan;
@@ -60,7 +77,7 @@ fn derivatives(arm: f64, sweep_deg: f64) -> (f64, f64, f64) {
     let f = parse_avl(&text).unwrap();
     let mesh = Mesh::from_avl(&f, Path::new("."), false).unwrap();
     let op = OperatingPoint {
-        alpha: 0.0,
+        alpha,
         beta: 0.0,
         wrot: Vec3::ZERO,
         delcon: vec![],
@@ -69,6 +86,12 @@ fn derivatives(arm: f64, sweep_deg: f64) -> (f64, f64, f64) {
         cdref: 0.0,
     };
     let s = solve(&f, &mesh, &op, &[]).unwrap();
+    (f, mesh, s)
+}
+
+/// `(CL_α, CL_q, Cm_q)` of [`tail`] at no angle of attack.
+fn derivatives(arm: f64, sweep_deg: f64) -> (f64, f64, f64) {
+    let (f, _, s) = tail(arm, sweep_deg, 0.0);
     let rates = stability_rates(Vec3::ZERO, 0.0, -1.0);
     let refs = references(&f.header);
     let v = vinfab(0.0, 0.0);
@@ -126,4 +149,42 @@ fn swept_tail_rate_arm() {
     }
     assert!((offsets[0] - 0.4215).abs() < 1e-4, "swept d {}", offsets[0]);
     assert!(offsets[0] < d0 - 0.05, "swept offset not ahead of unswept");
+}
+
+/// T2124: the rate offset (tail chords) that the tail's load in reversed flow
+/// gives.
+fn reversed_offset(sweep_deg: f64) -> f64 {
+    let (_, mesh, s) = tail(4.0, -sweep_deg, 0.05);
+    // The right half's strips, by their middles.
+    let strips = mesh.strips.iter().zip(&s.strips);
+    let (moment, load) = strips
+        .map(|(st, sf)| (0.5 * (st.le_left.y + st.le_right.y), sf.cnc * st.width))
+        .filter(|(y, _)| *y > 0.0)
+        .fold((0.0, 0.0), |(m, l), (y, cn)| (m + cn * y, l + cn));
+    0.5 + (moment / load - B_T / 4.0) * sweep_deg.to_radians().tan() / C_T
+}
+
+#[test]
+fn reversed_flow_gives_the_pitch_damping() {
+    let d = reversed_offset(30.0);
+    let mut over = vec![];
+    assert!((d - 0.4109).abs() < 1e-4, "{d}");
+    for (arm, want) in [(2.0, 1.0001), (4.0, 1.0070), (8.0, 1.0055)] {
+        let (cla, clq, cmq) = derivatives(arm, 30.0);
+        let l_t = arm * C_T;
+        let l_r = l_t + d * C_T;
+        let lift = 2.0 * cla * l_r / C_W / clq;
+        let moment = -2.0 * cla * l_t * l_r / (C_W * C_W) / cmq;
+        println!("arm {arm}: CL_q {lift:.4}, Cm_q {moment:.4} of AVL's");
+        assert!((moment - 1.0).abs() < 0.008, "{moment}");
+        assert!((moment - want).abs() < 1e-4, "{moment} for {want}");
+        assert!(lift < 1.0 && lift > 0.995, "{lift}");
+        over.push(-cmq * C_W * C_W / (2.0 * cla * C_T * C_T) - arm * arm);
+    }
+    // A line in the arm: the lift's place and the rate's, and the tail's own damping.
+    let slope = (over[1] - over[0]) / 2.0;
+    let own = over[0] - 2.0 * slope;
+    assert!((over[2] - (8.0 * slope + own)).abs() < 1e-9, "{over:?}");
+    println!("own damping {own:.4}, slope {slope:.4}");
+    assert!((slope - 0.3499).abs() < 1e-4 && (own - 0.1214).abs() < 1e-4);
 }
