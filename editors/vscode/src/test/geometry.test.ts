@@ -494,6 +494,96 @@ suite("3D geometry panel", () => {
     assert.ok(again.pixels.equals(picture.pixels), "the picture that Save PNG writes");
   });
 
+  // T2900: a narrow view keeps its room for the drawing: one line of buttons, the others in a menu.
+  test("T2900: the toolbar of a narrow view, and its menu", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await drawn;
+    const fixture = path.resolve(__dirname, "../../../../tests/data/plots/vanilla/case-1.json");
+    const result = { cases: [JSON.parse(fs.readFileSync(fixture, "utf8")).case] };
+    const coloured = next<ColouredReport>(geometry.onDidColour, "the colours");
+    geometry.colour({
+      uri: uri.toString(),
+      case: 1,
+      answer: { schema: 1, ok: true, result, error: null, stale: false },
+    });
+    await coloured;
+    const page = () => {
+      const got = next<PageReport>(geometry.onDidShowPage, "the page");
+      geometry.askPage();
+      return got;
+    };
+    const when = async (what: string, is: (p: PageReport) => boolean) => {
+      for (const end = Date.now() + 20_000; Date.now() < end; ) {
+        const p = await page();
+        if (is(p)) {
+          return p;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error(what);
+    };
+    const wide = async () => {
+      await layout(0.3, 0.7);
+      return when("a wide view", (p) => p.width > 480 && p.menu === null);
+    };
+    await wide();
+    await layout(0.7, 0.3);
+    const folded = await when("a narrow view", (p) => p.width <= 480 && p.menu !== null);
+    const items = ["Front", "Top", "Side", "Iso", "range", "Save PNG", "Copy picture", "Note", "?"];
+    assert.deepStrictEqual(folded.menu, { open: false, items });
+    assert.ok(folded.height - folded.head >= (2 / 3) * folded.height, `${folded.head} of ${folded.height} pixels`);
+
+    // Each does what it does in a wide view, and closes the menu.
+    const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-3d-menu-${process.pid}.png`));
+    const open = async () => {
+      geometry.pressItem("More");
+      assert.strictEqual((await page()).menu?.open, true);
+    };
+    const views = new Set<string>();
+    for (const name of ["Front", "Top", "Side", "Iso"]) {
+      await open();
+      geometry.pressItem(name);
+      const p = await page();
+      assert.strictEqual(p.menu?.open, false, name);
+      views.add(p.state);
+    }
+    assert.strictEqual(views.size, 4, "four views");
+    await open();
+    const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
+    geometry.savePicture(target);
+    await saved;
+    assert.ok(png(fs.readFileSync(target.fsPath)).width > 0);
+    fs.unlinkSync(target.fsPath);
+    assert.strictEqual((await page()).menu?.open, false, "Save PNG");
+    await open();
+    const copied = next(geometry.onDidCopyPicture, "the picture copied");
+    geometry.pressItem("Copy picture");
+    await copied;
+    await open();
+    const noting = (await page()).state;
+    geometry.pressItem("Note");
+    assert.notStrictEqual((await page()).state, noting);
+    geometry.pressItem("Note");
+    await open();
+    const keys = next(geometry.onDidShowKeys, "the keys");
+    geometry.pressItem("?");
+    assert.strictEqual((await keys).shown, true);
+    assert.strictEqual((await page()).menu?.open, false, "?");
+
+    // Show and More take turns, and a wide view has every button in its line again.
+    await open();
+    geometry.pressItem("Show");
+    assert.strictEqual((await page()).menu?.open, false);
+    await open();
+    assert.strictEqual((await wide()).menu, null);
+  });
+
   test("T3087: a surface without vortex elements: grey in the tree and the view, with its note", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-empty-"));
     const text = fs.readFileSync(sample("vanilla.avl").fsPath, "latin1").split(/\r?\n/);

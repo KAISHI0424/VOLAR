@@ -36,7 +36,12 @@ export interface PageReport {
   readonly width: number;
   readonly state: string;
   /** T3656: the line that says what is drawn. */
-  status: string;
+  readonly status: string;
+  /** T2900: the view's height and that of the lines above the drawing. */
+  readonly height: number;
+  readonly head: number;
+  /** T2900: the menu of a narrow view's toolbar, or null in a wide one. */
+  readonly menu: { readonly open: boolean; readonly items: readonly string[] } | null;
 }
 
 /** The panel's report after drawing (see media/geometry-scene.js `summary`). */
@@ -650,6 +655,11 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "page" });
   }
 
+  /** T2900, for tests: press the toolbar item with this text, also in its menu. */
+  pressItem(text: string): void {
+    this.post({ type: "press-item", text });
+  }
+
   /** T2884, for tests: press Copy picture; {@link onDidCopyPicture} follows. */
   copyPicture(): void {
     this.post({ type: "press", button: "copy-picture" });
@@ -919,7 +929,14 @@ export class GeometryPanel implements vscode.Disposable {
         width: Number(m.width),
       });
     } else if (m.type === "page") {
-      this.paged.fire({ width: Number(m.width), state: String(m.state), status: String(m.status) });
+      this.paged.fire({
+        width: Number(m.width),
+        height: Number(m.height),
+        head: Number(m.head),
+        menu: (m.menu as PageReport["menu"] | undefined) ?? null,
+        state: String(m.state),
+        status: String(m.status),
+      });
     } else if (m.type === "viewed") {
       this.viewed.fire(Array.isArray(m.target) ? m.target.map(Number) : []);
     } else if (m.type === "hovered") {

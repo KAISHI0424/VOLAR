@@ -1038,6 +1038,9 @@ function applyScale(id, text) {
 }
 
 function showMenuOpen(open) {
+  if (open) {
+    moreMenuOpen(false);
+  }
   showMenu.hidden = !open;
   showButton.setAttribute("aria-expanded", String(open));
 }
@@ -1232,6 +1235,44 @@ for (const b of document.querySelectorAll("#toolbar button[data-view]")) {
   });
 }
 
+// T2900: in a narrow panel the toolbar keeps to one line: what is used less
+// goes in a menu there, as VS Code's own toolbars do.
+const toolbarBox = document.getElementById("toolbar");
+const moreButton = document.getElementById("more");
+const moreMenu = document.getElementById("more-menu");
+const narrow = window.matchMedia("(max-width: 480px)");
+/** The toolbar's items in their order, and those a narrow one keeps. */
+const toolbarItems = [...toolbarBox.children];
+const KEPT = ["show", "quantity", "more"];
+
+function moreMenuOpen(open) {
+  moreMenu.hidden = !open;
+  moreButton.setAttribute("aria-expanded", String(open));
+  if (open) {
+    showMenuOpen(false);
+  }
+}
+
+function fitToolbar() {
+  const focused = toolbarItems.find((item) => item === document.activeElement);
+  moreMenuOpen(false);
+  moreButton.hidden = !narrow.matches;
+  for (const item of toolbarItems) {
+    (narrow.matches && !KEPT.includes(item.id) ? moreMenu : toolbarBox).append(item);
+  }
+  // An item that moved lost the focus.
+  (focused?.parentElement === moreMenu ? moreButton : focused === moreButton ? showButton : focused)?.focus();
+}
+fitToolbar();
+narrow.addEventListener("change", fitToolbar);
+moreButton.addEventListener("click", () => moreMenuOpen(moreMenu.hidden));
+moreMenu.addEventListener("click", (e) => {
+  // Change is a switch beside the range box: the menu stays for both.
+  if (e.target instanceof HTMLButtonElement && e.target.id !== "change") {
+    moreMenuOpen(false);
+  }
+});
+
 let outline = [];
 let outlined = 0;
 
@@ -1417,7 +1458,19 @@ window.addEventListener("message", (e) => {
     vscode.postMessage({ type: "hovered", label });
   } else if (msg.type === "page") {
     // T3578: what the page shows, for the extension's tests.
-    vscode.postMessage({ type: "page", width: window.innerWidth, state: pageState(), status: status.textContent });
+    const shown = [...moreMenu.children].filter((item) => !item.hidden);
+    vscode.postMessage({
+      type: "page",
+      width: window.innerWidth,
+      height: window.innerHeight,
+      head: head.offsetHeight,
+      menu: moreButton.hidden ? null : { open: !moreMenu.hidden, items: shown.map((item) => item.textContent || item.id) },
+      state: pageState(),
+      status: status.textContent,
+    });
+  } else if (msg.type === "press-item") {
+    // T2900: the extension's tests press a toolbar item by its text, wherever it is.
+    toolbarItems.find((item) => !item.hidden && item.textContent === msg.text)?.click();
   }
 });
 
@@ -1774,6 +1827,12 @@ window.addEventListener("keydown", (e) => {
   if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "?" || (e.key === "Escape" && !keysHelp.hidden))) {
     e.preventDefault();
     showKeys(e.key === "?" ? keysHelp.hidden : false);
+    return;
+  }
+  if (e.key === "Escape" && !moreMenu.hidden) {
+    e.preventDefault();
+    moreMenuOpen(false);
+    moreButton.focus();
     return;
   }
   if (e.key === "Escape" && !showMenu.hidden) {
