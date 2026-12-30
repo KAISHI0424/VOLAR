@@ -100,6 +100,8 @@ fn power_shell_offers_values() {
         ("trim notes.avl --cm-zero ", ""),
         ("trim plane.avl --cm-z", "--cm-zero"),
         ("trim plane.avl --alph", "--alpha"),
+        ("stl plane.avl -o a.stl --form", "--format"),
+        ("trim --cm-z", "--cm-zero"),
     ] {
         assert_eq!(offers(&format!("volar {line}")).join(" "), want, "{line}");
     }
@@ -171,7 +173,7 @@ fn elvish_offers_values() {
          offers trim plane.avl --cm-zero ''\noffers trim 'my plane.avl' --yaw-zero a\n\
          offers trim supra.avl --control ''\noffers trim testdes.avl --design ''\n\
          offers trim nofile.avl --cm-zero ''\noffers trim notes.avl --cm-zero ''\n\
-         offers trim --cm-zero ''\n"
+         offers trim --cm-zero ''\noffers trim plane.avl --cm-z\noffers stl plane.avl -o a.stl --f\n"
     );
     std::fs::write(&file, ask).unwrap();
     let out = std::process::Command::new("elvish")
@@ -194,6 +196,8 @@ fn elvish_offers_values() {
         first,
         ref names @ ..,
         no_model,
+        after_file,
+        after_two,
     ] = lines[..]
     else {
         panic!("{text}")
@@ -212,6 +216,10 @@ fn elvish_offers_values() {
         ]
     );
     assert!(no_model.contains(" --help "), "{no_model}");
+    // The subcommand's options also behind a file, as in front of it.
+    assert_eq!(after_file, no_model);
+    assert!(after_file.contains(" --cm-zero "), "{after_file}");
+    assert!(after_two.contains(" --format ") && !after_two.contains(" --cm-zero "));
     // Elvish itself keeps those that start with the word typed.
     assert_eq!(
         [stl, begun, order],

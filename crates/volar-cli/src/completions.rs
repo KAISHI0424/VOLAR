@@ -264,6 +264,8 @@ fn completion_values(cmd: &Command) -> Vec<(String, Vec<String>)> {
 /// of its answers that start as that does
 /// (<https://elv.sh/ref/edit.html#completion-api>). After an option that takes
 /// a control or a design variable it answers with the model's (T3634).
+/// clap_complete's completer knows no words but the subcommands, and fails
+/// after a file, so it is asked without the words in between.
 fn elvish_values(cmd: &Command) -> String {
     let mut out = String::from(
         "
@@ -297,6 +299,8 @@ set edit:completion:arg-completer[volar] = {|@words|
         try { e:volar "
         + NAMES_COMMAND
         + " $volar-kinds[$option] $file | from-lines } catch { }
+    } elif (and (> (count $words) 3) (not-eq $words[1] help)) {
+        volar-options volar $words[1] $words[-1]
     } else {
         volar-options $@words
     }
@@ -332,7 +336,9 @@ fn power_shell_values(cmd: &Command) -> String {
 
 /// The lines after [`power_shell_values`]' that answer with the model's names
 /// when the word before the one being typed is an option that takes one and an
-/// `.avl` file is on the line (T3629).
+/// `.avl` file is on the line (T3629). After a file clap_complete's completer
+/// knows no subcommand and offers nothing: for an option it gets the
+/// subcommand alone.
 fn power_shell_names(cmd: &Command) -> String {
     let mut out =
         String::from("    $kind = switch -CaseSensitive (\"$($words[1]) $($words[-1])\") {\n");
@@ -350,6 +356,9 @@ fn power_shell_names(cmd: &Command) -> String {
             Where-Object {{ $_ -like \"$wordToComplete*\" }} | ForEach-Object {{
                 [CompletionResult]::new($_, $_, [CompletionResultType]::ParameterValue, $_)
             }}
+    }}
+    if ($wordToComplete -like '-*' -and $words.Count -gt 2 -and $words[1] -ne 'help') {{
+        $command = \"volar;$($words[1])\"
     }}
 
 "
