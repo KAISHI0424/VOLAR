@@ -2258,6 +2258,39 @@ degrees. If it stops at -10, the elevator and not the stall sets the least speed
 the last row it can hold is 8 degrees, at a `CL` of 1.116. `--cm-zero
 elevator=-10:15` gives the command both stops, and it names that row itself.
 
+## At which angle does it fly the approach?
+
+An approach is often flown at 1.3 times the stall speed. In level flight the lift
+is the weight, so the speed is `V = √(2 m g / (ρ S CL))`, and 1.3 times the stall
+speed goes with the largest `CL` over 1.3² = 1.69, whatever the weight. First the
+largest `CL` that the elevator can hold, with the center of gravity where it costs
+the most lift:
+
+```console
+$ volar stall test-polars.avl --polars stall.polars --alpha=-4:16:21 --cm-zero elevator --cg 0.2 -o slow.csv
+```
+
+It is 1.134, at 10 degrees with the elevator at -11.9. Over 1.69 that is 0.671.
+`--at-cl` finds the state that carries it, between the angles, and `--induced-drag`
+adds the drag of the wake:
+
+```console
+$ volar stall test-polars.avl --polars stall.polars --alpha=-4:16:21 --cm-zero elevator --cg 0.2 --induced-drag --at-cl 0.671 -o approach.csv
+```
+
+One of its messages is
+
+```text
+volar stall: CL 0.6710 at alpha -1.4913 deg, held by elevator 6.1479 deg: CDvis 0.01628, CDind 0.01155, Cm 0.00000, no strip stalled
+```
+
+So the nose is 11.5 degrees lower than at the stall, and the elevator moves 18.0
+degrees between the two. If the sample's lengths are metres, with its 8 m² and
+450 kg at sea level (1.225 kg/m³), the stall is at 28.2 m/s and the approach at
+36.6 m/s. The drag there is 183 N, the weight times the two drags over `CL`: the
+thrust of a level approach. The same `--at-cl` with the `CL` of another speed
+gives its angle; one above 1.134 has none, and the message says so.
+
 ## What happens far past the stall?
 
 Section polars often end a few degrees past the stall, and with them ends the

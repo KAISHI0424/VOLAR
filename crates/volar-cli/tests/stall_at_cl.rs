@@ -103,7 +103,8 @@ fn the_state_is_that_of_a_row_at_its_angle() {
             "CL {cl:.4} at alpha {alpha:.4} deg{held}: CDvis {:.5}{induced}, Cm {:.5}, no strip stalled",
             number(&got["CDvis"]),
             number(&got["Cm"])
-        );
+        )
+        .replace("Cm -0.00000", "Cm 0.00000");
         assert_eq!(line(&err, &format!("{cl:.4}")), want);
     }
     std::fs::remove_dir_all(&dir).unwrap();
