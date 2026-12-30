@@ -55,6 +55,31 @@ pub fn control_moment(mesh: &Mesh, j: usize, beta: f64, delcon: &[f64]) -> f64 {
     })
 }
 
+/// [`control_moment`] of controls turned by their whole angles (T3746): of
+/// the control points' normals of `turned` beside those of `still`, the same
+/// mesh without the deflections (`Mesh::set_deflections` gives both). The
+/// flow through a control point is the tangent of its normal's lean, as in
+/// [`camber_moment`]. Equal normals give 0.
+///
+/// # Panics
+/// If either mesh has no strip `j`.
+#[must_use]
+pub fn turned_moment((still, turned): (&Mesh, &Mesh), j: usize, beta: f64) -> f64 {
+    let strip = &still.strips[j];
+    let (up_y, up_z) = (strip.trefftz_normal_y, strip.trefftz_normal_z);
+    let lean = |v: &VortexElement| {
+        let n = v.normal_control;
+        n.x / (n.y * up_y + n.z * up_z)
+    };
+    let first = strip.first_vortex;
+    let vortices = still.vortices[first..]
+        .iter()
+        .zip(&turned.vortices[first..]);
+    let through = vortices.take(strip.n_vortices);
+    let through: Vec<f64> = through.map(|(a, b)| lean(b) - lean(a)).collect();
+    held_moment(still, j, beta, &through)
+}
+
 /// The moment coefficient of strip `j`'s vortices in plane flow that hold
 /// the flow `through` at their control points; 0 when there is none, and
 /// for a strip without flow tangency or freestream.
@@ -62,6 +87,13 @@ fn plane_moment(mesh: &Mesh, j: usize, beta: f64, through: impl Fn(&VortexElemen
     let strip = &mesh.strips[j];
     let vortices = &mesh.vortices[strip.first_vortex..][..strip.n_vortices];
     let through: Vec<f64> = vortices.iter().map(through).collect();
+    held_moment(mesh, j, beta, &through)
+}
+
+/// [`plane_moment`] with the flow at each control point at hand.
+fn held_moment(mesh: &Mesh, j: usize, beta: f64, through: &[f64]) -> f64 {
+    let strip = &mesh.strips[j];
+    let vortices = &mesh.vortices[strip.first_vortex..][..strip.n_vortices];
     if through.iter().all(|t| *t == 0.0)
         || !vortices
             .iter()
@@ -79,7 +111,7 @@ fn plane_moment(mesh: &Mesh, j: usize, beta: f64, through: impl Fn(&VortexElemen
             })
         })
         .collect();
-    let Ok(gamma) = crate::linsolve::Lu::solve_once(&rows, &through) else {
+    let Ok(gamma) = crate::linsolve::Lu::solve_once(&rows, through) else {
         return 0.0;
     };
     let sweep = crate::compress::quarter_chord_sweep(strip).ptan();

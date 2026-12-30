@@ -134,6 +134,10 @@
           "description": "The airplane's profile drag coefficient from the strips' cd, on the file's Sref (T2997)",
           "$ref": "#/$defs/float"
         },
+        "Cm": {
+          "description": "The airplane's pitching moment coefficient (nose up) about the run case's reference point, on the file's Sref and Cref, from the decambered strips' lift, both drags and section moments (T3746), as volar stall gives it; without the bodies",
+          "$ref": "#/$defs/float"
+        },
         "CDind": {
           "description": "The airplane's induced drag coefficient of the decambered strips' lift, on the file's Sref, from their wake in the Trefftz plane (T3730), as volar stall --induced-drag gives it",
           "$ref": "#/$defs/float"
@@ -255,6 +259,7 @@
         "CL",
         "CDvis",
         "CDind",
+        "Cm",
         "stalled",
         "warning",
         "strips"

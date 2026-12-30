@@ -36,6 +36,10 @@ export const ALL_CASES_QUANTITIES = [
   "margin %",
   "spiral",
   "past Mcr",
+  "CL polars",
+  "CD polars",
+  "Cm polars",
+  "CL/CD polars",
 ] as const;
 
 /** T3179: AVL's force options that runs can take (`volar solve --trailing-legs` and so on). */

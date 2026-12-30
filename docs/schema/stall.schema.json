@@ -83,6 +83,9 @@
     "CLmax_at_end": {
       "$ref": "#/$defs/CLmax_at_end"
     },
+    "at_CL": {
+      "$ref": "#/$defs/at_CL"
+    },
     "best_glide": {
       "description": "Only with --induced-drag, for one curve (T3734): the best glide of the angles given, with the drag of the lifting surfaces, CDvis + CDind; null where none lifts",
       "oneOf": [
@@ -966,6 +969,70 @@
       ],
       "additionalProperties": false
     },
+    "at_CL": {
+      "description": "Only with --at-cl (T3749): the state between the angles given at which the strips on their polars carry this lift, the one nearest to 0 degrees, or why there is none",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "CL": {
+              "description": "The lift coefficient asked for",
+              "$ref": "#/$defs/number"
+            },
+            "alpha": {
+              "description": "The angle of attack that has it, degrees",
+              "$ref": "#/$defs/number"
+            },
+            "CDvis": {
+              "description": "The profile drag coefficient there",
+              "$ref": "#/$defs/number"
+            },
+            "CDind": {
+              "description": "Only with --induced-drag: the induced drag coefficient there",
+              "$ref": "#/$defs/number"
+            },
+            "Cm": {
+              "description": "The pitching moment coefficient there",
+              "$ref": "#/$defs/number"
+            },
+            "stalled": {
+              "description": "How many strips are past their section's largest lift there (or its least, upside down)",
+              "type": "integer",
+              "minimum": 0
+            },
+            "trim": {
+              "description": "Only with --cm-zero: the control's deflection there, degrees",
+              "$ref": "#/$defs/number"
+            },
+            "message": {
+              "description": "null: a state has the lift",
+              "const": null
+            }
+          },
+          "required": ["CL", "alpha", "CDvis", "Cm", "stalled", "message"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "CL": {
+              "description": "The lift coefficient asked for",
+              "$ref": "#/$defs/number"
+            },
+            "alpha": {
+              "description": "null: no angle found has it",
+              "const": null
+            },
+            "message": {
+              "description": "Why: the largest (or least) lift of the angles given, or the angle where the lift jumps past it or has no solution",
+              "type": "string"
+            }
+          },
+          "required": ["CL", "alpha", "message"],
+          "additionalProperties": false
+        }
+      ]
+    },
     "CLmax_at_end": {
       "description": "Only where the largest CL is at the least or the largest of the angles given, or at the only one, and may be larger beyond (T3485); not with a first_peak",
       "enum": [
@@ -1118,6 +1185,9 @@
         "CLmax_at_end": {
           "$ref": "#/$defs/CLmax_at_end"
         },
+        "at_CL": {
+          "$ref": "#/$defs/at_CL"
+        },
         "first_peak": {
           "$ref": "#/$defs/first_peak"
         },
@@ -1199,6 +1269,9 @@
         },
         "CLmax_at_end": {
           "$ref": "#/$defs/CLmax_at_end"
+        },
+        "at_CL": {
+          "$ref": "#/$defs/at_CL"
         },
         "first_peak": {
           "$ref": "#/$defs/first_peak"

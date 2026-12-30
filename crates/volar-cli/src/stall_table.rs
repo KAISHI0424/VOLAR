@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 use volar_aero::autorotation::{
     Autorotation, AutorotationSearch, autorotation, autorotation_beyond, roll_damping,
 };
-use volar_aero::camber::{camber_moment, control_moment};
 use volar_aero::compress::{StripCritical, strip_critical_rows};
 use volar_aero::decamber::{
     DecamberError, DecamberOptions, Decambered, HeldMoment, STALL_DROP, StallOnset, StallSweep,
@@ -28,10 +27,11 @@ use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 
 use crate::decambered::{
-    airplane_drag, airplane_lift, airplane_pitch, flap_table, polars_of_strips, strip_drag,
-    strip_induced_drag, strip_moment, strips,
+    airplane_drag, airplane_lift, flap_table, lattice_moments, pitch_on_sections, polars_of_strips,
+    strip_drag, strip_induced_drag, strips,
 };
 use crate::modes_json::number;
+use crate::stall_at_cl::{AtLift, CarriedAt, between, search};
 use crate::stall_yaw::{YawState, rolling_yaw};
 use crate::strip_polars::strip_runs;
 
@@ -218,6 +218,9 @@ pub struct StallWanted {
     /// The largest lift in steps of 0.05 degrees too (T3487), and with the
     /// stops the largest one between them (T3491).
     pub refine: bool,
+    /// A lift coefficient whose angle is looked for between the angles given
+    /// (T3749).
+    pub at_cl: Option<f64>,
 }
 
 /// The control that holds the pitching moment at zero over a sweep (T3448).
@@ -354,6 +357,8 @@ pub struct StallTable {
     /// With [`StallWanted::induced`] too the best glide in fine steps (T3735),
     /// where there are angles given on both sides of [`Self::best_glide`]'s.
     pub refined_glide: Option<RefinedGlide>,
+    /// With [`StallWanted::at_cl`] the state that carries that lift (T3749).
+    pub at_cl: Option<AtLift>,
     /// The lattice's own lift coefficient at each angle, as `cl`: the
     /// solve's `CLff`. With `trimmed` at its deflection, or at the state's
     /// own where it did not solve.
@@ -369,7 +374,7 @@ pub struct StallTable {
     pub cdvis: Vec<Option<f64>>,
     /// The airplane's pitching moment coefficient at each state about the
     /// state's reference point, from the strips' lift, drag and
-    /// section moments ([`airplane_pitch`], T3060); `None` for a state that
+    /// section moments ([`pitch_on_sections`], T3060); `None` for a state that
     /// did not solve.
     pub cm: Vec<Option<f64>>,
     /// Where stall starts, `None` when no state is stalled; the message when
@@ -588,30 +593,12 @@ pub fn stall_table(
     // T3184: a polar is of its section as drawn, so a deflected control adds
     // the lattice's own moment, but for one whose flap table the strips read;
     // a strip without a polar keeps its camber's too.
-    let beta = (1.0 - point.mach * point.mach).sqrt();
-    let cambers: Vec<f64> = (0..mesh.strips.len())
-        .map(|j| match &sections[j] {
-            Some(_) => 0.0,
-            None => camber_moment(mesh, j, beta),
-        })
-        .collect();
     // The pitching moment of a state's strips with their profile drag `cd`.
     type Sections = [Option<StripSection>];
     let pitch = |at: &OperatingPoint, d: &Decambered, cd: &[Option<f64>], sections: &Sections| {
         let induced = strip_induced_drag((file, mesh), &d.cl, at.mach);
-        let drag = induced.iter().zip(cd).map(|(i, cd)| i + cd.unwrap_or(0.0));
-        let drag: Vec<f64> = drag.collect();
-        let mut delcon = at.delcon.clone();
-        for flap in polars.1 {
-            delcon[flap.control] = 0.0;
-        }
-        let own = strip_moment(sections, d);
-        let own = own.iter().zip(&cambers).enumerate();
-        let own: Vec<f64> = own
-            .map(|(j, (own, camber))| own + (camber + control_moment(mesh, j, beta, &delcon)))
-            .collect();
-        let of = (&d.cl[..], &drag[..], &own[..]);
-        airplane_pitch((file, mesh), of, at.alpha, at.xyz_ref)
+        let own = lattice_moments(mesh, sections, polars.1, (at.mach, &at.delcon));
+        pitch_on_sections((file, mesh), (sections, d), (cd, &induced), &own, at)
     };
     let tolerance = ONSET_TOLERANCE.to_radians();
     let flaps = match wanted.cm_zero {
@@ -807,6 +794,7 @@ pub fn stall_table(
         refined: None,
         refined_least: None,
         refined_glide: None,
+        at_cl: None,
         lattice,
         strip_cd,
         cdvis,
@@ -837,9 +825,6 @@ pub fn stall_table(
             trimmed.other = most.filter(|o| o.cl > cl + MORE_LIFT * cl.abs());
         }
     }
-    if !wanted.refine {
-        return Ok(table);
-    }
     // The states at the `fine` angles, the deflection of the control that
     // holds the moment at each, and the sections that this gives them.
     let swept = |fine: &[f64]| {
@@ -856,6 +841,57 @@ pub fn stall_table(
             }
         }
     };
+    let at_cl = wanted.at_cl.map(|wanted_cl| {
+        let of = (alphas.iter().copied()).zip(table.cl.iter().copied());
+        let bracket = between(&of.collect::<Vec<_>>(), wanted_cl);
+        let found = bracket.and_then(|bracket| {
+            let from = bracket[0].0;
+            // A strip past stall depends on the way there: from the first angle.
+            let lift = |alpha: f64| {
+                let angles = [from, alpha];
+                let angles = &angles[usize::from(alpha == from)..];
+                let (sweep, trims, own) = swept(angles);
+                let k = angles.len() - 1;
+                let d = sweep.points[k].solution.as_ref().ok()?;
+                let sections = sections_of(&table.sections, &own, k);
+                let mut at = OperatingPoint {
+                    alpha,
+                    ..point.clone()
+                };
+                if let (Some(held), Some(deg)) = (wanted.cm_zero, trims[k]) {
+                    at.delcon[held] = deg;
+                }
+                let cd = strip_drag(sections, &weights, d);
+                let induced = wanted.induced.then(|| {
+                    let cd = strip_induced_drag((file, mesh), &d.cl, at.mach);
+                    let cd: Vec<Option<f64>> = cd.into_iter().map(Some).collect();
+                    airplane_drag((file, mesh), &cd)
+                });
+                let down = stall_margins_down(sections, d);
+                let margins = stall_margins(sections, d).into_iter().zip(down);
+                let carried = CarriedAt {
+                    alpha,
+                    trim: trims[k],
+                    cdvis: airplane_drag((file, mesh), &cd),
+                    cdind: induced,
+                    cm: pitch(&at, d, &cd, sections),
+                    stalled: margins
+                        .filter(|(up, down)| [up, down].into_iter().flatten().any(|m| *m < 0.0))
+                        .count(),
+                };
+                Some((airplane_lift((file, mesh), &d.cl), carried))
+            };
+            Ok(search(bracket, wanted_cl, lift)?.1)
+        });
+        AtLift {
+            cl: wanted_cl,
+            found,
+        }
+    });
+    table.at_cl = at_cl;
+    if !wanted.refine {
+        return Ok(table);
+    }
     // Whether `from`, the first of some fine angles, has a strip stalled.
     let stalled_from = |from: f64, down: bool| {
         !(0..alphas.len()).any(|k| alphas[k] == from && table.none_stalled(k, down) == Some(true))
@@ -1766,6 +1802,13 @@ impl StallTable {
         Some((k, glide, self.end_of(self.sweep.points[k].alpha)))
     }
 
+    /// With `--at-cl` its line (T3749), for stderr.
+    #[must_use]
+    pub fn at_cl_line(&self) -> Option<String> {
+        let control = self.trimmed.as_ref().map(|t| &t.control[..]);
+        Some(self.at_cl.as_ref()?.line(control))
+    }
+
     /// With `--induced-drag` the line of [`Self::best_glide`] (T3734), for
     /// stderr, and that of [`Self::refined_glide`] (T3735).
     #[must_use]
@@ -2106,6 +2149,9 @@ impl StallTable {
             if let Some(r) = &self.refined_glide {
                 v["best_glide"]["refined"] = r.json();
             }
+        }
+        if let Some(at) = &self.at_cl {
+            v["at_CL"] = at.json();
         }
         if let Some((cl, a)) = self.first_peak {
             v["first_peak"] = json!({"CL": number(cl), "alpha": number(a.to_degrees())});

@@ -39,7 +39,10 @@ New options:
   drag of the strips' lift, `CDind`. `Prepared.stall` then also says at which
   angle the glide is best, `best_glide`, and with `refine=True` where it is
   between the angles given (`refined` in it).
-- `volar.solve(decamber=True)` has the same `CDind` in `decambered`.
+- `volar.stall_polar` and `Prepared.stall`: `at_cl=0.8` finds the angle that
+  carries this lift, with the drag and the moment there (`at_CL`).
+- `volar.solve(decamber=True)` has the same `CDind` in `decambered`, and the
+  pitching moment `Cm` of `Prepared.stall`.
 - `Prepared.stall(deflections={"flap": [0, 10, 20]})` gives a curve for each of
   several deflections of one control, solved side by side.
 - `volar.stall_polar` and `Prepared.stall`: `damping=True` also gives the yawing
