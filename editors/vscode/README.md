@@ -55,6 +55,9 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - A section without an airfoil on a surface that has cambered ones gets a
   note on its numbers: AVL takes a flat plate there without a word. The quick
   fix copies the airfoil of the section beside it.
+- A section without an airfoil that takes the outline an earlier surface left,
+  as AVL does, gets a warning. Its quick fix writes `NACA 0000`, the flat plate
+  the forces take there, so that `volar pressures` has numbers on its strips.
 - A `NACA` number that AVL misreads, such as `23012`, gets a warning and a
   quick fix that writes the real section to a file and names it with
   `AFILE`. Hovering the number says which section it is, and completion

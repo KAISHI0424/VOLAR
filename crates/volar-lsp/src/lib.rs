@@ -894,6 +894,14 @@ impl Server {
                                 (p.range.start.line, p.range.end.line),
                                 &published,
                             ))
+                            // T3646: a flat plate for the leftover points.
+                            .chain(bare_sections::leftover_fixes(
+                                doc.text(),
+                                uri,
+                                &path,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
                             // T3636: the airfoil of the section beside.
                             .chain(bare_sections::bare_fixes(
                                 doc.text(),

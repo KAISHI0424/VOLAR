@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 
 use lsp_types::{CodeAction, Position, Range};
 use volar_geom::bare_sections::BareSections;
-use volar_geom::input::load_avl_bytes;
-use volar_lsp::bare_sections::bare_fixes;
+use volar_geom::input::{load_avl_bytes, thickness_leftover_warnings};
+use volar_lsp::bare_sections::{bare_fixes, leftover_fixes};
 use volar_lsp::diagnostics::{avl_diagnostics, path_to_uri};
 use volar_testdata::runs_dir;
 
 const ALL: (u32, u32) = (0, u32::MAX);
+const PLATE: &str = "Write NACA 0000, the flat plate the forces take here";
 
 fn path() -> PathBuf {
     runs_dir().join("not-there.avl")
@@ -157,12 +158,131 @@ fn the_samples_and_the_server() {
                 "context": {"diagnostics": []}}),
         ));
         let got: Vec<CodeAction> = serde_json::from_value(r.response_result.unwrap()).unwrap();
-        let [a] = &got[..] else {
-            panic!("{name}: {got:?}");
-        };
+        // On d81 the flat plate comes first (T3646).
+        let both = usize::from(name == "d81.avl");
+        assert_eq!(got.len(), 1 + both, "{name}: {got:?}");
+        let a = &got[both];
         assert!(a.title.starts_with(title), "{}", a.title);
+        assert_eq!(both == 1, got[0].title == PLATE);
         let fixed = applied(&text, a);
         let avl = load_avl_bytes(fixed.as_bytes(), &runs_dir()).unwrap();
         assert_eq!(BareSections::of(&avl, &runs_dir()), [], "{name}");
     }
+}
+
+/// T3646: `NACA 0000` for a section that takes the outline points an earlier
+/// surface left. It ends the warning and the NaN pressures, and the solution
+/// stays the same bit for bit.
+#[test]
+fn a_flat_plate_for_leftover_points() {
+    use volar_aero::{OperatingPoint, Prepared, Solution};
+    use volar_geom::{Vec3, mesh::Mesh};
+    let dir = runs_dir();
+    let solved = |text: &str| -> (Solution, usize) {
+        let file = load_avl_bytes(text.as_bytes(), &dir).unwrap();
+        let mesh = Mesh::from_avl(&file, &dir, false).unwrap();
+        let p = OperatingPoint {
+            alpha: 0.05,
+            beta: 0.02,
+            wrot: Vec3::new(0.001, -0.002, 0.003),
+            delcon: vec![1.0; mesh.n_controls],
+            mach: file.header.mach,
+            xyz_ref: file.header.xyz_ref,
+            cdref: 0.0,
+        };
+        let ready = Prepared::new(&file, &mesh, p.mach, p.xyz_ref, p.xyz_ref).unwrap();
+        let s = ready
+            .solve(&file, &mesh, &p, &vec![0.0; mesh.n_designs])
+            .unwrap();
+        let surfaces = volar_aero::oml::oml_surfaces(&mesh, &s.dcp).unwrap();
+        let elements = surfaces.iter().flat_map(|s| &s.elements);
+        let nan = elements.filter(|e| e.iter().any(|x| x.is_nan())).count();
+        (s, nan)
+    };
+    let mut offered = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "avl") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let text = text.replace("\r\n", "\n");
+        let uri = path_to_uri(&path).unwrap();
+        let fixes = |text: &str, lines| {
+            leftover_fixes(
+                text,
+                &uri,
+                &path,
+                lines,
+                &avl_diagnostics(text, Some(&path)),
+            )
+        };
+        let got = fixes(&text, ALL);
+        let [a] = &got[..] else {
+            assert_eq!(got, [], "{}", path.display());
+            continue;
+        };
+        let name = path.file_stem().unwrap().to_str().unwrap().to_string();
+        assert_eq!(a.title, PLATE);
+        let marks = a.diagnostics.as_ref().unwrap();
+        assert_eq!(marks.len(), 1);
+        assert!(
+            marks[0]
+                .message
+                .contains("left over from an earlier surface")
+        );
+        // On its own line only.
+        let line = marks[0].range.start.line;
+        assert_eq!(fixes(&text, (line, line)).len(), 1);
+        assert_eq!(fixes(&text, (0, line - 1)), []);
+        assert_eq!(fixes(&text, (line + 1, u32::MAX)), []);
+
+        let fixed = applied(&text, a);
+        let (own, rest) = fixed.split_at(fixed.len() - text.len() + own_end(&text, line));
+        assert!(own.ends_with("\nNACA\n0000\n"), "{name}");
+        assert!(text.ends_with(rest), "{name}");
+        assert_eq!(fixes(&fixed, ALL), [], "{name}");
+        let file = load_avl_bytes(fixed.as_bytes(), &dir).unwrap();
+        assert_eq!(thickness_leftover_warnings(&file, &dir), [], "{name}");
+        // The same edit in a CR LF editor.
+        let crlf = text.replace('\n', "\r\n");
+        let [b] = &fixes(&crlf, ALL)[..] else {
+            panic!("{name}: one fix");
+        };
+        assert_eq!(applied(&crlf, b), fixed.replace('\n', "\r\n"), "{name}");
+
+        let (before, after) = (solved(&text), solved(&fixed));
+        assert_eq!(before.0, after.0, "{name}: the solution");
+        assert_eq!((before.1, after.1), (64, 0), "{name}: NaN pressures");
+        offered.push(name);
+    }
+    offered.sort();
+    assert_eq!(offered, ["d81", "d81t"]);
+}
+
+/// Where the line `line` (from 0) of `text` ends, its line end included.
+fn own_end(text: &str, line: u32) -> usize {
+    let lines = text.split_inclusive('\n').take(line as usize + 1);
+    lines.map(str::len).sum()
+}
+
+/// T3646: numbers that end the text, and a model without such a section.
+#[test]
+fn a_flat_plate_at_the_end_of_the_text() {
+    let other = "SURFACE\nTail\n4 1 4 1\nSECTION\n5 0 0 1 0\nNACA\n0012\nSECTION\n5 1 0 1 0";
+    let text = format!("{}{other}", wing(&["NACA\n2412\n"; 2]));
+    let uri = path_to_uri(&path()).unwrap();
+    let fixes = |t: &str| leftover_fixes(t, &uri, &path(), ALL, &avl_diagnostics(t, Some(&path())));
+    let got = fixes(&text);
+    let [a] = &got[..] else {
+        panic!("{got:?}");
+    };
+    let fixed = applied(&text, a);
+    assert_eq!(fixed, format!("{text}\nNACA\n0000\n"));
+    assert_eq!(fixes(&fixed), []);
+    // Nothing is left over from an earlier surface here.
+    assert_eq!(fixes(&wing(&["NACA\n2412\n", ""])), []);
+    assert_eq!(fixes("T\nno numbers\n"), []);
 }
