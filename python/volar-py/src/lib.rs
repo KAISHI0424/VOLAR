@@ -5152,6 +5152,45 @@ struct SolvedRun {
     run: RunConstraints,
     solved: Trimmed,
     side: Option<SideRun>,
+    /// What it was trimmed and set to besides the run file's own.
+    targets: TrimTargets,
+}
+
+impl SolvedRun {
+    /// `volar derivs --wake-cores`' object (T3754) of run case `case` of `m`:
+    /// the case solved again, as this one was, without vortex cores.
+    fn wake_cores(
+        &self,
+        py: Python<'_>,
+        path: &std::path::Path,
+        m: &Loaded,
+        case: usize,
+    ) -> PyResult<serde_json::Value> {
+        use volar_cli::wake_cores::{Neutral, json, without_cores};
+        let cores = m.mesh.wake_cores(m.case.avl.header.core_used());
+        if cores.is_empty() {
+            return Ok(json(&cores, None));
+        }
+        let mut files = m.case.clone();
+        files.avl = without_cores(&files.avl);
+        let bare = Model {
+            inner: Arc::new(Loaded {
+                case: files,
+                mesh: m.mesh.clone(),
+                deldes: m.deldes.clone(),
+                forces: m.forces,
+            }),
+        };
+        let polars = self.side.as_ref().map(|s| &s.polars);
+        let r = solved_case(py, path, &bare, case, None, &self.targets, polars)?;
+        let header = &bare.inner.case.avl.header;
+        let (kind, t) = (volar_cli::derivs_json::Derivs::Stability, &r.solved);
+        let totals = &t.solution.totals;
+        let d = volar_cli::derivs_json::stability_parts(header, kind, &t.point, totals);
+        let cref = volar_aero::references(header).cref;
+        let neutral = Neutral::of(&d.summary, t.point.xyz_ref[0], cref);
+        Ok(json(&cores, Some(neutral)))
+    }
 }
 
 /// The section polars a run case was solved with (T2641), its strips'
@@ -5587,6 +5626,7 @@ fn solved_case(
             run,
             solved,
             side,
+            targets: targets.clone(),
         });
     }
     let solved = match direct {
@@ -5610,6 +5650,7 @@ fn solved_case(
         run,
         solved,
         side: None,
+        targets: targets.clone(),
     })
 }
 
@@ -7091,6 +7132,11 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `designs`, and `neutral_point_without`, the neutral point that is left
 /// without its lift and moment slopes, as `volar derivs --by-surface` does
 /// (not with `axes="body"`).
+/// `wake_cores=True` adds `wake_cores`, a dict: `pairs`, a list of the surfaces
+/// that the vortex cores of another one's wake reach (`upstream`,
+/// `downstream`, `height`, `radius`), and the `neutral_point` and
+/// `static_margin` of the case solved without cores, None where there are no
+/// such surfaces, as `volar derivs --wake-cores` does (not with `axes="body"`).
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar derivs --polars` does, and
 /// its dict has `clamped` (a dict per strip read past a table's edge:
@@ -7111,7 +7157,7 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", by_surface = false, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", by_surface = false, wake_cores = false, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn derivatives<'py>(
     py: Python<'py>,
@@ -7119,6 +7165,7 @@ fn derivatives<'py>(
     case: Option<Cases>,
     axes: &str,
     by_surface: bool,
+    wake_cores: bool,
     alpha: Option<f64>,
     beta: Option<f64>,
     mach: Option<f64>,
@@ -7141,9 +7188,11 @@ fn derivatives<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::derivs_json::derivs_json;
     let kind = derivative_axes(axes)?;
-    if by_surface && kind == volar_cli::derivs_json::Derivs::Body {
-        let text = "by_surface can't go with axes=\"body\"";
-        return Err(PyValueError::new_err(text));
+    for (name, given) in [("by_surface", by_surface), ("wake_cores", wake_cores)] {
+        if given && kind == volar_cli::derivs_json::Derivs::Body {
+            let text = format!("{name} can't go with axes=\"body\"");
+            return Err(PyValueError::new_err(text));
+        }
     }
     let side = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
     let kappa = side.kappa;
@@ -7160,6 +7209,9 @@ fn derivatives<'py>(
             use volar_cli::by_surface::{json, parts};
             let parts = parts(file, &m.mesh, kind, &t.point, &t.solution);
             value["by_surface"] = json(file, &parts);
+        }
+        if wake_cores {
+            value["wake_cores"] = r.wake_cores(py, &path, m, case)?;
         }
         r.add_side(m, kappa, &mut value)?;
         json_loads(py, &value)

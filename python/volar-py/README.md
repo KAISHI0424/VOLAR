@@ -279,7 +279,9 @@ and control derivatives as `volar derivs --json` gives them:
 `["derivatives"]["CLa"]`, `["neutral_point"]`, `["static_margin"]` (the way
 from the center of gravity to it, over Cref), `["spiral"]` and a dict per
 control. `by_surface=True` adds what each surface and body gives of them, as
-`volar derivs --by-surface` does. `axes="body"` gives AVL's body axis listing (SB) and
+`volar derivs --by-surface` does. `wake_cores=True` adds the neutral point without
+the vortex cores of a wing's wake where they reach the tail: how far a finer mesh can
+still move it. `axes="body"` gives AVL's body axis listing (SB) and
 `axes="mixed"` stability axis forces with body axis moments (SM).
 `setup.derivatives(alpha=0.05, beta=0.0, ...)` returns the same dict
 at a state of your own (`evaluate`'s keywords, or `**setup.trim()["state"]`),

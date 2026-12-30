@@ -164,7 +164,22 @@ class _DerivativePart(TypedDict):
 class _BySurface(TypedDict, total=False):
     by_surface: list[_DerivativePart]
 
-class _StabilityDerivatives(_PolarKeys, _BySurface):
+class _CorePair(TypedDict):
+    upstream: str
+    downstream: str
+    height: float
+    radius: float
+
+class _WakeCores(TypedDict):
+    pairs: list[_CorePair]
+    neutral_point: Optional[float]
+    static_margin: Optional[float]
+
+# Only with `wake_cores=True`.
+class _WithoutCores(TypedDict, total=False):
+    wake_cores: _WakeCores
+
+class _StabilityDerivatives(_PolarKeys, _BySurface, _WithoutCores):
     case: int
     listing: Literal["ST", "SM"]
     derivatives: dict[str, float]
@@ -1610,6 +1625,7 @@ def derivatives(
     *,
     axes: Literal["stability", "mixed"] = "stability",
     by_surface: bool = False,
+    wake_cores: bool = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -1636,6 +1652,7 @@ def derivatives(
     *,
     axes: Literal["body"],
     by_surface: Literal[False] = False,
+    wake_cores: Literal[False] = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -1662,6 +1679,7 @@ def derivatives(
     *,
     axes: Literal["stability", "mixed"] = "stability",
     by_surface: bool = False,
+    wake_cores: bool = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -1689,6 +1707,7 @@ def derivatives(
     *,
     axes: Literal["body"],
     by_surface: Literal[False] = False,
+    wake_cores: Literal[False] = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,

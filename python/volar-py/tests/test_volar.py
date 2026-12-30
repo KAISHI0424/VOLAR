@@ -4166,6 +4166,60 @@ def test_derivatives_by_surface():
         volar.derivatives(RUNS / "bd.avl", axes="body", by_surface=True)
 
 
+def test_derivatives_wake_cores(tmp_path):
+    """T3754: `wake_cores=True` is `volar derivs --wake-cores --json`, at the
+    file's own state, with overrides, trims and section polars."""
+
+    def cli(name, *args, cwd=RUNS):
+        line = [VOLAR, "derivs", name, "-q", "--wake-cores", "--json", *args]
+        out = subprocess.run(line, check=True, capture_output=True, text=True, cwd=cwd)
+        return json.loads(out.stdout)["cases"]
+
+    for name, args, kwargs in [
+        ("vanilla.avl", ["--case=all"], {"case": None}),
+        ("supra.avl", ["--case=1-3", "--mixed"], {"case": [1, 2, 3], "axes": "mixed"}),
+        ("b737.avl", ["--case=1"], {"case": [1]}),
+        ("bd.avl", ["--case=1,2", "--cl=0.5", "--trailing-legs"], {"case": [1, 2], "cl": 0.5, "trailing_legs": True}),
+        ("vanilla.avl", ["--case=1,2", "--alpha=6", "--control=elevator=2"], {"case": [1, 2], "alpha": 6.0, "controls": {"elevator": 2.0}}),
+    ]:
+        got = volar.derivatives(RUNS / name, wake_cores=True, **kwargs)
+        assert got == cli(name, *args), name
+        for case in got:
+            cores = case["wake_cores"]
+            reached = name != "b737.avl"
+            assert bool(cores["pairs"]) == reached
+            assert (cores["neutral_point"] is not None) == reached
+            assert (cores["static_margin"] is not None) == reached
+            assert cores["neutral_point"] != case["neutral_point"]
+    one = volar.derivatives(RUNS / "vanilla.avl", wake_cores=True)["wake_cores"]
+    assert (one["pairs"][0]["upstream"], one["pairs"][0]["downstream"]) == ("Wing", "H-stab")
+    assert one["neutral_point"] == pytest.approx(0.754901, abs=1e-6)
+    # AVL's default case, without a run file: its angle set directly.
+    alone = tmp_path / "alone.avl"
+    shutil.copy(RUNS / "vanilla.avl", alone)
+    for airfoil in RUNS.glob("*.dat"):
+        shutil.copy(airfoil, tmp_path)
+    got = volar.derivatives(alone, alpha=3.0, wake_cores=True)
+    assert [got] == cli("alone.avl", "--alpha=3", cwd=tmp_path)
+    # Trimmed with section polars, both times.
+    data = RUNS.parents[2] / "tests/data/polars"
+    shutil.copy(RUNS / "test.avl", tmp_path)
+    for f in [data / "test.run", data / "test.polars", *data.glob("*.csv")]:
+        shutil.copy(f, tmp_path)
+    side = tmp_path / "test.polars"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = volar.derivatives(tmp_path / "test.avl", polars=side, wake_cores=True)
+    # The program says once for all cases whether the polars are swept.
+    want = {**cli("test.avl", "--polars=test.polars", cwd=tmp_path)[0], "swept": False}
+    assert got == want
+    plain = volar.derivatives(tmp_path / "test.avl", wake_cores=True)
+    assert plain["wake_cores"] != got["wake_cores"]
+    assert "wake_cores" not in volar.derivatives(RUNS / "vanilla.avl")
+    with pytest.raises(ValueError, match="^wake_cores can't go with axes=\"body\"$"):
+        volar.derivatives(RUNS / "vanilla.avl", axes="body", wake_cores=True)
+
+
 def test_locus_levels_equal_the_cli():
     """T3334: `volar.locus(levels=)` has `volar locus --levels`' levels, a list
     per row, and adds nothing else."""

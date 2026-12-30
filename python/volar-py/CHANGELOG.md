@@ -77,7 +77,9 @@ New options:
   runs' tables side by side. `elements="pressure"` gives the pressures of
   `volar.pressures` strip by strip.
 - `volar.derivatives`: `by_surface=True` splits every derivative into what each
-  surface and body adds, and every answer has the `static_margin`.
+  surface and body adds, `wake_cores=True` gives the neutral point without the
+  vortex cores of a wake that reach a tail, and every answer has the
+  `static_margin`.
 - `volar.stall_polar` and `Prepared.stall`: `autorotation=True` gives the
   steady roll rate that a dropped wing settles at past stall, with the yawing
   moment there (`Cn_right`, `Cn_left`), and the second the angle from which on there is one (`autorotation_from`);
