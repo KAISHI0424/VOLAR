@@ -47,7 +47,9 @@ pub const NAMES_COMMAND: &str = "__names";
 /// What `volar __names` prints for the words after it: a line per name of the
 /// `.avl` file, its `control`s or its `design` variables, each with the `=`
 /// that `control=` asks for, the states of a damper's loop (`state=`, T3685,
-/// whatever the file), both after the variables of the state that `volar
+/// whatever the file), a damper's `CONTROL:STATE=` (`damper=`, T3695) in two
+/// steps by what is `typed` of it, the third word: the controls with a colon
+/// each, then that control's twelve states; both after the variables of the state that `volar
 /// grid` can `vary` (T3671; these alone for a file that is no model), or its
 /// `surface`s and bodies (T3639); or the
 /// number of each `case` of a `.run` file, or of the one beside an `.avl`
@@ -55,7 +57,11 @@ pub const NAMES_COMMAND: &str = "__names";
 /// that can't be read: a shell then offers nothing.
 #[must_use]
 pub fn names(words: &[std::ffi::OsString]) -> Option<String> {
-    let [kind, file] = words else { return None };
+    let (kind, file, typed) = match words {
+        [kind, file] => (kind, file, ""),
+        [kind, file, typed] => (kind, file, typed.to_str()?),
+        _ => return None,
+    };
     let kind = kind.to_str()?;
     let (kind, end) = match kind.strip_suffix('=') {
         Some(kind) => (kind, "="),
@@ -65,8 +71,8 @@ pub fn names(words: &[std::ffi::OsString]) -> Option<String> {
     if let ("case" | "cases", "") = (kind, end) {
         return case_numbers(path, kind == "cases");
     }
+    let states = &volar_dyn::response::CSV_HEADER[1..];
     if (kind, end) == ("state", "=") {
-        let states = &volar_dyn::response::CSV_HEADER[1..];
         return Some(states.iter().map(|n| format!("{n}=\n")).collect());
     }
     let model = || {
@@ -87,6 +93,16 @@ pub fn names(words: &[std::ffi::OsString]) -> Option<String> {
         return Some(names.iter().map(|n| format!("{n}=\n")).collect());
     }
     let model = model()?;
+    if (kind, end) == ("damper", "=") {
+        let controls = model.control_names();
+        let chosen = typed
+            .rsplit_once(':')
+            .filter(|(name, _)| controls.contains(name));
+        return Some(match chosen {
+            Some((name, _)) => states.iter().map(|s| format!("{name}:{s}=\n")).collect(),
+            None => controls.iter().map(|n| format!("{n}:\n")).collect(),
+        });
+    }
     let names = match kind {
         "control" => model.control_names(),
         "design" => model.design_names(),
@@ -123,8 +139,9 @@ fn case_numbers(file: &std::path::Path, all: bool) -> Option<String> {
 }
 
 /// Each option of a subcommand that takes the name of a control, a design
-/// variable, a variable of a grid (T3671), a state of a loop (T3685), a surface or a run case (T3639; but `compare`'s, whose files are
-/// no models): the subcommand, the option without its dashes, and what
+/// variable, a variable of a grid (T3671), a state of a loop (T3685), a
+/// damper (T3695), a surface or a run case (T3639; but `compare`'s, whose files
+/// are no models): the subcommand, the option without its dashes, and what
 /// `volar __names` is to list for it.
 fn model_names(cmd: &Command) -> Vec<(String, String, &'static str)> {
     let mut all = Vec::new();
@@ -139,6 +156,7 @@ fn model_names(cmd: &Command) -> Vec<(String, String, &'static str)> {
                 ("design", _) => "design=",
                 ("vary", _) => "vary=",
                 ("loop", _) => "state=",
+                ("damper", _) => "damper=",
                 ("skip", _) if sub.get_name() == "stl" => "surface",
                 ("case", _) if sub.get_name() == "compare" => continue,
                 ("case", _) if value.contains("all") => "cases",
@@ -153,8 +171,9 @@ fn model_names(cmd: &Command) -> Vec<(String, String, &'static str)> {
 
 /// Lines after clap_complete's script that put a completer before its own: it
 /// answers with the model's names after an option that takes one, when an
-/// `.avl` file is on the line. bash splits `--cm-zero=ele` into three words. A
-/// name goes in quoted, and is never run through the shell.
+/// `.avl` file is on the line. bash splits `--cm-zero=ele` into three words,
+/// and at a colon too: `head` is what a damper's word has before the one being
+/// typed. A name goes in quoted, and is never run through the shell.
 fn bash_names(cmd: &Command) -> String {
     let mut options: Vec<(&str, Vec<String>)> = Vec::new();
     let all = model_names(cmd);
@@ -172,8 +191,18 @@ fn bash_names(cmd: &Command) -> String {
     format!(
         r#"
 _volar_names() {{
-    local cur="$2" kind="" file="" run="" word name at=$((COMP_CWORD - 1))
-    if [[ "${{COMP_WORDS[COMP_CWORD]}}" == "=" ]]; then
+    local cur="$2" kind="" file="" run="" head="" word name at=$((COMP_CWORD - 1))
+    if [[ "${{COMP_WORDS[COMP_CWORD]}}" == ":" ]]; then
+        cur=""
+        head="${{COMP_WORDS[at]}}:"
+        at=$((at - 1))
+    elif [[ "${{COMP_WORDS[at]}}" == ":" ]]; then
+        head="${{COMP_WORDS[at - 1]}}:"
+        at=$((at - 2))
+    fi
+    if [[ -n "$head" ]]; then
+        [[ "${{COMP_WORDS[at]}}" == "=" ]] && at=$((at - 1))
+    elif [[ "${{COMP_WORDS[COMP_CWORD]}}" == "=" ]]; then
         cur=""
     elif [[ "${{COMP_WORDS[at]}}" == "=" ]]; then
         at=$((at - 1))
@@ -190,6 +219,7 @@ _volar_names() {{
         [[ "$word" == *.run ]] && run="$word"
     done
     [[ "$kind" == case* && -n "$run" ]] && file="$run"
+    [[ -n "$head" && "$kind" != "damper=" ]] && kind=""
     if [[ -z "$kind" || -z "$file" ]]; then
         _volar "$@"
         return
@@ -197,12 +227,15 @@ _volar_names() {{
     COMPREPLY=()
     cur="${{cur//\\/}}"
     cur="${{cur#[\"\']}}"
+    head="${{head//\\/}}"
     while IFS= read -r name; do
+        [[ "$name" == "$head"* ]] || continue
+        name="${{name#"$head"}}"
         [[ "$name" == "$cur"* ]] || continue
         # Inside a quote that was opened the name goes in as it is.
         [[ "${{COMP_WORDS[COMP_CWORD]}}" == [\"\']* ]] || name="$(printf '%q' "$name")"
         COMPREPLY+=("$name")
-    done < <("$1" {NAMES_COMMAND} "$kind" "$file" 2>/dev/null)
+    done < <("$1" {NAMES_COMMAND} "$kind" "$file" "$head$cur" 2>/dev/null)
     [[ "$kind" == *= ]] && compopt -o nospace 2>/dev/null
     return 0
 }}
@@ -217,7 +250,7 @@ fi
 
 /// Lines after clap_complete's script that offer the model's names after an
 /// option that takes one, when an `.avl` file is on the line. fish quotes what
-/// it puts in itself, and leaves no space after a `=`.
+/// it puts in itself, and leaves no space after a `=` or a `:`.
 fn fish_names(cmd: &Command) -> String {
     let mut out = format!(
         "
@@ -225,7 +258,8 @@ function __fish_volar_names
     set -l words (string replace -r -- '^--run=' '' (commandline -opc))
     set -l file (string match -- '*.avl' $words)
     string match -q -- 'case*' $argv; and set -p file (string match -- '*.run' $words)
-    set -q file[1]; and command volar {NAMES_COMMAND} $argv $file[1] 2>/dev/null
+    set -l typed (string replace -r -- '^--[a-z-]+=' '' (commandline -ct))
+    set -q file[1]; and command volar {NAMES_COMMAND} $argv $file[1] \"$typed\" 2>/dev/null
 end
 "
     );
@@ -306,7 +340,7 @@ _volar_names() {{
         _default "${{@[1,-2]}}"
         return
     fi
-    names=(${{(f)"$(command volar {NAMES_COMMAND} "$kind" "$file" 2>/dev/null)"}})
+    names=(${{(f)"$(command volar {NAMES_COMMAND} "$kind" "$file" "${{(Q)PREFIX}}" 2>/dev/null)"}})
     if [[ "$kind" == *= ]]; then
         compadd "${{@[1,-2]}}" -S "" -a names
     else
@@ -393,7 +427,7 @@ set edit:completion:arg-completer[volar] = {|@words|
     } elif (and (has-key $volar-kinds $option) (not-eq $file '')) {
         try { e:volar "
         + NAMES_COMMAND
-        + " $volar-kinds[$option] $file | from-lines } catch { }
+        + " $volar-kinds[$option] $file $words[-1] | from-lines } catch { }
     } elif (and (> (count $words) 3) (not-eq $words[1] help)) {
         volar-options volar $words[1] $words[-1]
     } else {
@@ -452,9 +486,9 @@ fn power_shell_names(cmd: &Command) -> String {
     if ($kind -and $file) {{
         $file = $file -replace '^~(?=[/\\\\])', $HOME
         $typed = $wordToComplete.Trim([char[]]@(39, 34))
-        return & volar {NAMES_COMMAND} $kind $file 2>$null |
+        return & volar {NAMES_COMMAND} $kind $file $typed 2>$null |
             Where-Object {{ $_ -like \"$typed*\" }} | ForEach-Object {{
-                $text = if ($_ -match '^[\\w=.-]+$') {{ $_ }} else {{ \"'\" + ($_ -replace \"'\", \"''\") + \"'\" }}
+                $text = if ($_ -match '^[\\w=:.-]+$') {{ $_ }} else {{ \"'\" + ($_ -replace \"'\", \"''\") + \"'\" }}
                 [CompletionResult]::new($text, $_, [CompletionResultType]::ParameterValue, $_)
             }}
     }}

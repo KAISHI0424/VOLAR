@@ -14,6 +14,12 @@ use volar_cli::cli::Cli;
 /// T3685: the states of a damper's loop, as `volar __names state=` has them.
 const STATES: &str = "u= w= q= theta= v= p= r= phi= x= y= z= psi=";
 
+/// T3695: the same after a damper's control.
+fn states_of(control: &str) -> String {
+    let states = STATES.split(' ').map(|s| format!("{control}:{s}"));
+    states.collect::<Vec<_>>().join(" ")
+}
+
 fn volar(args: &[&str]) -> std::process::Output {
     Command::cargo_bin("volar")
         .unwrap()
@@ -112,6 +118,19 @@ fn power_shell_offers_values() {
         // T3685: the states of a damper's loop.
         ("bode supra.avl --loop ", STATES),
         ("locus supra.avl --loop th", "theta="),
+        // T3695: a damper's control, then its state.
+        (
+            "response supra.avl --damper ",
+            "flap: aileron: elevator: rudder:",
+        ),
+        ("response supra.avl --damper rud", "rudder:"),
+        ("response supra.avl --damper rudder:", &states_of("rudder")),
+        (
+            "response supra.avl --damper rudder:p",
+            "rudder:p= rudder:phi= rudder:psi=",
+        ),
+        ("response supra.avl --damper rudder:r=-20", ""),
+        ("response nofile.avl --damper ", ""),
         // T3639: surfaces and bodies, quoted, and a .run file's cases.
         (
             "stl bd.avl --skip ",
@@ -212,6 +231,7 @@ fn elvish_offers_values() {
          offers trim nofile.avl --cm-zero ''\noffers trim notes.avl --cm-zero ''\n\
          offers grid plane.avl --vary ''\noffers grid testdes.avl --vary ''\n\
          offers grid notes.avl --vary ''\noffers bode supra.avl --loop ''\n\
+         offers response supra.avl --damper ''\noffers response supra.avl --damper rudder:p\n\
          offers trim --cm-zero ''\noffers trim plane.avl --cm-z\noffers stl plane.avl -o a.stl --f\n"
     );
     std::fs::write(&file, ask).unwrap();
@@ -264,6 +284,9 @@ fn elvish_offers_values() {
             "alpha= beta= wx= wy= wz= mach= xref= Des1= Des2= Des3= Des4= Des5=",
             "alpha= beta= wx= wy= wz= mach= xref=",
             STATES,
+            // T3695: a damper's control, then its state.
+            "flap: aileron: elevator: rudder:",
+            &states_of("rudder"),
         ]
     );
     assert!(no_model.contains(" --help "), "{no_model}");
@@ -303,7 +326,7 @@ fn without_zsh_names(script: &str) -> String {
     let end = script.find("\nif [ \"$funcstack[1]\"").unwrap();
     let mut out = format!("{}{}", &script[..start], &script[end..]);
     for kind in [
-        "control=", "control", "design=", "vary=", "state=", "surface", "cases", "case",
+        "control=", "control", "design=", "vary=", "state=", "damper=", "surface", "cases", "case",
     ] {
         out = out.replace(&format!(":_volar_names {kind}' \\\n"), ":_default' \\\n");
     }
@@ -382,7 +405,7 @@ fn shell_answers(shell: &str, args: &[&str], ask: &str) -> Option<Vec<String>> {
 #[cfg(unix)]
 #[test]
 fn bash_offers_a_models_names() {
-    let cases: [(&str, &str); 36] = [
+    let cases: [(&str, &str); 46] = [
         ("trim plane.avl --cm-zero ''", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero ele", "elevator"),
         ("trim plane.avl --cm-zero = ''", "aileron elevator rudder"),
@@ -427,6 +450,21 @@ fn bash_offers_a_models_names() {
         ("bode supra.avl --loop ''", STATES),
         ("locus nofile.avl --loop = ph", "phi="),
         ("locus supra.avl --loop q = 0", ""),
+        // T3695: a damper's control, then its state, a word each side of the colon.
+        (
+            "response supra.avl --damper ''",
+            "flap: aileron: elevator: rudder:",
+        ),
+        ("response supra.avl --damper rud", "rudder:"),
+        ("response supra.avl --damper = rud", "rudder:"),
+        ("response supra.avl --damper rudder :", STATES),
+        ("response supra.avl --damper rudder : ''", STATES),
+        ("response supra.avl --damper = rudder : p", "p= phi= psi="),
+        ("response supra.avl --damper fin : ''", ""),
+        ("response supra.avl --damper rudder : r = -20", ""),
+        ("response nofile.avl --damper ''", ""),
+        // Where colons break no words (COMP_WORDBREAKS) the word is whole.
+        ("response supra.avl --damper rudder:th", "rudder:theta="),
         (
             "grid nofile.avl --vary ''",
             "alpha= beta= wx= wy= wz= mach= xref=",
@@ -473,7 +511,7 @@ fn bash_offers_a_models_names() {
 #[cfg(unix)]
 #[test]
 fn fish_offers_a_models_names() {
-    let cases: [(&str, &str); 19] = [
+    let cases: [(&str, &str); 22] = [
         ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero=e", "--cm-zero=elevator"),
         (
@@ -506,6 +544,19 @@ fn fish_offers_a_models_names() {
             "p= phi= psi= q= r= theta= u= v= w= x= y= z=",
         ),
         ("locus supra.avl --loop p", "p= phi= psi="),
+        // T3695: fish has its own order.
+        (
+            "response supra.avl --damper ",
+            "aileron: elevator: flap: rudder:",
+        ),
+        (
+            "response supra.avl --damper rudder:p",
+            "rudder:p= rudder:phi= rudder:psi=",
+        ),
+        (
+            "response supra.avl --damper=rudder:th",
+            "--damper=rudder:theta=",
+        ),
         ("trim plane.avl --cm-z", "--cm-zero"),
         ("stl plane.avl --format ", "obj stl vtk"),
     ];
@@ -530,7 +581,7 @@ fn fish_offers_a_models_names() {
 #[cfg(unix)]
 #[test]
 fn zsh_offers_a_models_names() {
-    let cases: [(&str, &str); 27] = [
+    let cases: [(&str, &str); 31] = [
         ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero ele", "elevator"),
         ("trim plane.avl --cm-zero=r", "rudder"),
@@ -570,6 +621,14 @@ fn zsh_offers_a_models_names() {
         ("grid notes.avl --vary a", "alpha="),
         ("bode supra.avl --loop ", STATES),
         ("locus supra.avl --loop=ps", "psi="),
+        // T3695: a damper's control, then its state.
+        (
+            "response supra.avl --damper ",
+            "flap: aileron: elevator: rudder:",
+        ),
+        ("response supra.avl --damper rud", "rudder:"),
+        ("response supra.avl --damper rudder:", &states_of("rudder")),
+        ("response supra.avl --damper=rudder:ps", "rudder:psi="),
         // Files for a value whose name holds colons, and no error.
         ("locus supra.avl --speed not", "notes.avl"),
         // Nothing for a missing file, or one that is no model.
@@ -737,6 +796,7 @@ fn every_option_with_a_models_names_asks_for_them() {
                 ("design", "NAME=VAL") => "design=",
                 ("vary", "VAR=FROM:TO:COUNT") => "vary=",
                 ("loop", "STATE=GAIN" | "STATE=FROM:TO:COUNT") => "state=",
+                ("damper", "CONTROL:STATE=GAIN") => "damper=",
                 ("control", "NAME=DEG" | "NAME=LIST") => "control=",
                 ("control", "NAME") => "control",
                 (_, "CONTROL" | "CONTROL[=MIN:MAX]") => "control",
@@ -745,7 +805,7 @@ fn every_option_with_a_models_names_asks_for_them() {
                 ("case", _) if sub.get_name() == "compare" => continue,
                 ("case", "N|all") => "cases",
                 ("case", "N") => "case",
-                ("design" | "control" | "case" | "skip" | "vary" | "loop", _) => {
+                ("design" | "control" | "case" | "skip" | "vary" | "loop" | "damper", _) => {
                     panic!("{} --{long} {value}", sub.get_name())
                 }
                 _ => continue,
@@ -847,6 +907,34 @@ fn names_of_a_model() {
         let of = of.lines().next().unwrap().replace(", ", "= ") + "=";
         assert_eq!(of, STATES, "{command}");
     }
+    let supra = file("supra.avl");
+    // T3695: a damper's controls, and the states of the one that is typed, each
+    // of which the option takes.
+    let controls = "flap:\naileron:\nelevator:\nrudder:\n";
+    let rudder = states_of("rudder").replace(' ', "\n") + "\n";
+    for (typed, want) in [
+        ("", controls),
+        ("rud", controls),
+        ("fin:", controls),
+        (":", controls),
+        ("rudder:", &rudder),
+        ("rudder:x=-2", &rudder),
+    ] {
+        assert_eq!(
+            ask(&["__names", "damper=", &supra, typed]),
+            said(want),
+            "{typed}"
+        );
+    }
+    assert_eq!(ask(&["__names", "damper=", &supra]), said(controls));
+    let runs = concat!(env!("CARGO_MANIFEST_DIR"), "/../../reference/avl-3.52/runs");
+    let whole = format!("{runs}/supra.avl");
+    for name in rudder.lines() {
+        let damper = format!("--damper={name}0");
+        let input = ["--control=flap", "--step=1", "--time=0.1"];
+        let out = volar(&["response", &whole, input[0], input[1], input[2], &damper]);
+        assert!(out.status.success(), "{name}: {out:?}");
+    }
     // T3639: surfaces and bodies without the blanks around them, each once,
     // and the cases of a .run file or of the one beside a model.
     let bd = "WING\nHorizontal tail\nVertical tail\nFuse pod\n";
@@ -858,7 +946,6 @@ fn names_of_a_model() {
         ask(&["__names", "surface", &file("twice.avl")]),
         said("WING\nFIN\n")
     );
-    let supra = file("supra.avl");
     assert_eq!(ask(&["__names", "case", &supra]), said("1\n2\n3\n4\n5\n"));
     assert_eq!(
         ask(&["__names", "cases", &supra]),
@@ -877,6 +964,8 @@ fn names_of_a_model() {
         ["surface=", &plane],
         ["vary", &plane],
         ["state", &plane],
+        ["damper", &plane],
+        ["damper=", &file("notes.avl")],
         ["body", &plane],
     ] {
         assert_eq!(ask(&["__names", words[0], words[1]]), none, "{words:?}");
