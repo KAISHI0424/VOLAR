@@ -1424,6 +1424,7 @@ class Prepared:
         cm_zero: None = None,
         extend_polars: bool = False,
         refine: bool = False,
+        deflections: None = None,
     ) -> _Stall: ...
     @overload
     def stall(
@@ -1442,6 +1443,7 @@ class Prepared:
         cm_zero: Optional[_Held] = None,
         extend_polars: bool = False,
         refine: bool = False,
+        deflections: None = None,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1460,6 +1462,7 @@ class Prepared:
         cm_zero: Optional[_Held] = None,
         extend_polars: bool = False,
         refine: bool = False,
+        deflections: None = None,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1478,6 +1481,7 @@ class Prepared:
         cm_zero: Optional[_Held] = None,
         extend_polars: bool = False,
         refine: bool = False,
+        deflections: None = None,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1496,7 +1500,28 @@ class Prepared:
         cm_zero: _Held,
         extend_polars: bool = False,
         refine: bool = False,
+        deflections: None = None,
     ) -> dict[str, Any]: ...
+    # Each deflection of one control: a dict for each.
+    @overload
+    def stall(
+        self,
+        alpha: Union[float, Sequence[float], _Floats],
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
+        induced_drag: bool = False,
+        damping: bool = False,
+        autorotation: _Rolls = False,
+        cm_zero: Optional[_Held] = None,
+        extend_polars: bool = False,
+        refine: bool = False,
+        deflections: Mapping[str, Union[float, Sequence[float], _Floats]],
+    ) -> list[dict[str, Any]]: ...
     @overload
     def trim(
         self,

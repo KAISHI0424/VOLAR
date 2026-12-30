@@ -125,6 +125,8 @@ angle, so that `CLmax` is a lift the airplane can hold; its deflections
 says between which it does and why not further. With its stops,
 `cm_zero=("elevator", -25, 15)`, `stops` has the largest lift that it holds
 between them, `CLmax`, and the angles `from` and `to` where it stays there.
+`deflections={"flap": [0, 10, 20]}` solves a curve for each of these deflections
+of one control, side by side, and gives a list with the dict of each.
 
 When a run case can't be trimmed, AVL's reason (`Cannot trim.  Alpha too
 large.  a = ...` or `Trim convergence failed`) comes back like this:

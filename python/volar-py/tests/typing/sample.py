@@ -38,6 +38,8 @@ def main(folder: pathlib.Path) -> None:
     print(volar.stall_polar("test.avl", 10.0, polars="stall.polars", cm_zero=("elevator", -25, 15))["stops"])
     print(prepared.stall(0.1, polars="stall.polars", cm_zero=("elevator", -25.0, 15.0))["stops"])
     deep = volar.stall_polar("test.avl", [0.0, 30.0], polars="deep.polars", extend_polars=True)
+    for flapped in prepared.stall([0.1, 0.3], polars="stall.polars", deflections={"flap": [0.0, 10.0]}):
+        print(flapped["CLmax"])
     print(deep["CL"].max(), prepared.stall(0.5, polars="deep.polars", extend_polars=True)["CLmax"])
     fine = volar.stall_polar("test.avl", [0.0, 10.0, 20.0], polars="stall.polars", refine=True)["refined"]
     print(fine["CL"] if fine is not None else None, prepared.stall([0.1, 0.3], polars="stall.polars", refine=True)["refined"])
