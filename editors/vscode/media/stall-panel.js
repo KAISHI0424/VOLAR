@@ -157,6 +157,7 @@ function chooseLower() {
   const words = {
     "": "lift only",
     Clp: "roll damping Clp",
+    Cnp: "yaw of a roll Cnp",
     Cm: "pitching moment Cm",
     [SPINS.right]: `dropped ${sides ? "right " : ""}wing's roll p'b/2V`,
     [SPINS.left]: "dropped left wing's roll p'b/2V",

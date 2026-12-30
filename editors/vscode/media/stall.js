@@ -24,10 +24,12 @@ const short = (v, digits = 5) => String(Number(v.toPrecision(digits)) + 0);
 /** T3401: the lower plot's names of the steady p'b/2V with the right and the left wing dropped (`volar stall --autorotation`). */
 export const SPINS = { right: "p'b/2V right", left: "p'b/2V left" };
 
-/** T3020: a state's numbers for the lower plot: `Clp` and `Cl_d(NAME)` per control with `volar stall --damping`, those of {@link SPINS}, and (T3060) `Cm`. */
+/** T3020: a state's numbers for the lower plot: `Clp` and `Cl_d(NAME)` per control with `volar stall --damping`, (T3704) the yawing moments `Cnp` and `Cn_d(NAME)`, those of {@link SPINS}, and (T3060) `Cm`. */
 const rollOf = (p) => ({
   ...(p.Clp === undefined ? {} : { Clp: number(p.Clp) }),
   ...Object.fromEntries(Object.entries(p.Cl_d ?? {}).map(([name, v]) => [`Cl_d(${name})`, number(v)])),
+  ...(p.Cnp === undefined ? {} : { Cnp: number(p.Cnp) }),
+  ...Object.fromEntries(Object.entries(p.Cn_d ?? {}).map(([name, v]) => [`Cn_d(${name})`, number(v)])),
   ...(p.autorotation === undefined
     ? {}
     : Object.fromEntries(Object.entries(SPINS).map(([side, name]) => [name, number(p.autorotation?.[side]?.rate)]))),
@@ -60,7 +62,7 @@ const mirrored = ({ points }) =>
 
 /**
  * T3020: what the lower plot can draw of `curve`: "Clp" and "Cl_d(NAME)" per
- * control with `--damping`, "Cm", (T3401) those of {@link SPINS}, the left one
+ * control with `--damping`, "Cnp" and "Cn_d(NAME)" (T3704), "Cm", (T3401) those of {@link SPINS}, the left one
  * only where it isn't the right one's mirror image, and (T3451) with a curve
  * held in trim the deflection that holds it, {@link trimName}.
  */
@@ -712,6 +714,9 @@ function spinLines(p, name) {
   ];
 }
 
+/** T3704: the rolling moment of the control whose yawing moment `name` is, to read the two beside each other: with the same sign the nose turns towards the wing that drops. */
+const rollOfYaw = (name) => (name.startsWith("Cn_d(") ? [name.replace("Cn_d(", "Cl_d(")] : []);
+
 /** The hover text of state `p` of the curve; T3020: with the damping and `roll` of the lower plot, unless that is the Cm every state has, and T3451: with the deflection that holds the moment, for a state in trim. */
 export function stallLines(p, roll = null) {
   const of = (label, v) => (v === null ? [] : [`${label} ${short(v)}`]);
@@ -723,7 +728,7 @@ export function stallLines(p, roll = null) {
     ...(p.trim === undefined ? of("Cm", p.roll.Cm ?? null) : []),
     ...(roll === null || roll === "Cm" || roll.startsWith("trim(")
       ? []
-      : [...new Set(["Clp", roll])].flatMap((name) => of(name, p.roll[name] ?? null))),
+      : [...new Set(["Clp", ...rollOfYaw(roll), roll])].flatMap((name) => of(name, p.roll[name] ?? null))),
     ...((p.trim?.deg ?? null) === null ? [] : [`${p.trim.control} ${short(p.trim.deg)} deg holds Cm at 0`]),
     ...spinLines(p, roll),
     ...(p.stalled > 0 || !p.stalledDown

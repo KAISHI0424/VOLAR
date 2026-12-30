@@ -23,6 +23,8 @@ interface Point {
   message: string | null;
   Clp: number | null;
   Cl_d: Record<string, number | null> | null;
+  Cnp: number | null;
+  Cn_d: Record<string, number | null> | null;
   made_up?: number[] | null;
 }
 interface Result {
@@ -523,12 +525,17 @@ test("T3020: the lower plot is at `--damping`'s numbers, over the same angles", 
   assert.deepStrictEqual(s.rolls(curve), [
     "Clp",
     ...Object.keys(r.points[0].Cl_d ?? {}).map((name) => `Cl_d(${name})`),
+    // T3704: the yawing moments of the same roll and controls.
+    "Cnp",
+    ...Object.keys(r.points[0].Cl_d ?? {}).map((name) => `Cn_d(${name})`),
     "Cm",
   ]);
   assert.ok(s.rolls(curve).includes("Cl_d(aileron)"));
   for (const [name, of] of [
     ["Clp", (p: Point) => p.Clp],
     ["Cl_d(aileron)", (p: Point) => p.Cl_d?.aileron ?? null],
+    ["Cnp", (p: Point) => p.Cnp],
+    ["Cn_d(aileron)", (p: Point) => p.Cn_d?.aileron ?? null],
     ["Cm", (p: Point) => p.Cm],
   ] as const) {
     const {
@@ -662,13 +669,19 @@ test("T3020: the lower axis, a missing number, the hover text and the file", asy
   assert.strictEqual(cut.points.filter((p: { roll?: boolean }) => p.roll).length, 3, "0.546 at 20 deg is above");
   const file = s.stallFile(curve, SIZE, axes, { heading: "h", notes: [], roll: "Clp" });
   assert.ok(file.includes('class="roll"') && file.includes(">Clp</text>"));
+  // T3704: beside a control's yawing moment its rolling moment, and beside `Cnp` the damping alone.
+  const yaw = (name: string) =>
+    (s.stallLines(curve.points[4], name) as string[]).filter((l) => /^C[ln](p|_d)/.test(l)).map((l) => l.split(" ")[0]);
+  assert.deepStrictEqual(yaw("Cn_d(aileron)"), ["Clp", "Cl_d(aileron)", "Cn_d(aileron)"]);
+  assert.deepStrictEqual(yaw("Cnp"), ["Clp", "Cnp"]);
+  assert.deepStrictEqual(yaw("Cl_d(aileron)"), ["Clp", "Cl_d(aileron)"]);
   // T3060: Cm is said once, whatever the lower plot has.
   for (const lower of [null, "Clp", "Cm"]) {
     const said = s.stallLines(curve.points[0], lower) as string[];
     assert.strictEqual(said.filter((l) => l.startsWith("Cm ")).length, 1, String(said));
   }
   // An answer without the damping has only Cm to pick, and an older program's nothing.
-  const bare = r.points.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !/^Cl(p|_d)$/.test(k))));
+  const bare = r.points.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !/^C[ln](p|_d)$/.test(k))));
   assert.deepStrictEqual(s.rolls(s.stallCurve({ ...r, points: bare })), ["Cm"]);
   const older = bare.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== "Cm")));
   assert.deepStrictEqual(s.rolls(s.stallCurve({ ...r, points: older })), []);
@@ -685,7 +698,7 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   const curve = s.stallCurve(r);
   const right = s.SPINS.right as string;
   // The left wing's is the mirror image: no choice of its own.
-  assert.deepStrictEqual(s.rolls(curve), ["Clp", "Cl_d(aileron)", right, "Cm"]);
+  assert.deepStrictEqual(s.rolls(curve), ["Clp", "Cl_d(aileron)", "Cnp", "Cn_d(aileron)", right, "Cm"]);
   const rates = r.points.map((p) => p.autorotation?.right.rate ?? null);
   assert.deepStrictEqual(
     rates.map((v) => v === null),
@@ -874,7 +887,7 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   other.points[7].autorotation = null;
   other.points[7].CL = null;
   const two = s.stallCurve(other);
-  assert.deepStrictEqual(s.rolls(two), ["Clp", "Cl_d(aileron)", right, s.SPINS.left, "Cm"]);
+  assert.deepStrictEqual(s.rolls(two), ["Clp", "Cl_d(aileron)", "Cnp", "Cn_d(aileron)", right, s.SPINS.left, "Cm"]);
   const lines = s.stallLines(two.points[5], right) as string[];
   assert.ok(lines.includes("no steady roll found") && lines.includes("the smallest roll drives itself"));
   // T3404: the state without a rate is on the dashed line alone, and is drawn with no other too.
