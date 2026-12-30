@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use volar_testdata::{test_id, workspace_root, write_program};
+use volar_testdata::{doc_text, test_id, workspace_root, write_program};
 
 /// A folder with a crate per program: `(name, shell commands)`.
 fn folder(name: &str, programs: &[(&str, &str)]) -> PathBuf {
@@ -233,8 +233,7 @@ fn bad_input_is_refused() {
 /// The job builds first, then runs the programs with the script.
 #[test]
 fn the_job_uses_it() {
-    let job = workspace_root().join(".github/workflows/coverage.yml");
-    let job = std::fs::read_to_string(job).unwrap();
+    let job = doc_text(".github/workflows/coverage.yml");
     let at = |what: &str| job.find(what).unwrap_or_else(|| panic!("{what}"));
     let build = at("cargo test --workspace --no-run --message-format=json > tests.json\n");
     let run = at("python3 tools/run_tests_apart.py tests.json ");
