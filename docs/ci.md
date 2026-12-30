@@ -86,9 +86,14 @@ Code.
 tests that a branch changed, and those that read a page it changed, and runs
 them on Linux as GitHub's other machines see them: with musl's math library,
 which rounds as Windows' and macOS' do, and with Windows' line ends. Then it
-checks the snapshots. Every part runs, and the last line names the ones that
-failed. Pull request 774's musl job was red for a test that had failed here
-too, in a script that printed the failure and ended well.
+checks the snapshots. When the Python package or the extension changed, or a
+crate that they are built from, their tests run too (T3644): plain, the
+extension's in a real VS Code on two processors, and once more with Windows'
+line ends. That needs a virtual environment with maturin and pytest
+(`VIRTUAL_ENV`), `npm ci` in editors/vscode, and where VS Code can't be
+downloaded its program (`VOLAR_TEST_CODE`). Every part runs, and the last line
+names the ones that failed. Pull request 774's musl job was red for a test that
+had failed here too, in a script that printed the failure and ended well.
 
 ## Jobs that ended on the network
 

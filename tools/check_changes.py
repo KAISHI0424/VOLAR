@@ -3,23 +3,35 @@
 
     tools/check_changes.py BASE [--logs DIR]
 
-BASE is the commit the branch started from, such as `origin/main`. Three parts,
-one after the other, each on Linux with glibc:
+BASE is the commit the branch started from, such as `origin/main`. On Linux
+with glibc, first those that leave the files alone, in two rows side by side:
 
-    musl       the changed Rust tests with musl's math library, which rounds
-               as Windows' and macOS' do
-    crlf       those, and the tests that read a changed page or data file,
-               with Windows' line ends (tools/crlf_tests.py)
-    snapshots  every file that a test writes again
-               (tools/update_snapshots.py --check)
+    musl         the changed Rust tests with musl's math library, which rounds
+                 as Windows' and macOS' do
+    python       the Python package's tests
+    unit         the extension's tests without VS Code
+    vscode       its tests in a real VS Code, on two processors, as slow as
+                 GitHub's machines (tools/vscode_tests.py; VOLAR_TEST_CODE names
+                 VS Code's program)
+
+then one after the other, with the text files as Windows checks them out
+(tools/crlf_tests.py), `crlf`: the changed Rust tests and those that read a
+changed page or data file, `python-crlf`, `unit-crlf` and `vscode-crlf`; and
+
+    snapshots    every file that a test writes again
+                 (tools/update_snapshots.py --check)
 
 A changed test is one whose own file, or a file of a folder beside it that it
-takes in with `mod`, differs from BASE. Every part runs, also after one that
-failed. Each has a line with its outcome, the failed tests below it (or its last
-words) and its whole output in DIR (a new folder without --logs). The exit code is 1 when a
-part failed, and the last line names it. The working tree must have no change of
-its own. The rest of the Rust tests, the Python package's and the extension's are
-not run.
+takes in with `mod`, differs from BASE. The Python package's tests run when its
+folder or the source of a crate it is built from changed, and the extension's
+likewise. Theirs need the programs, which the part `build` makes; Python's also
+a virtual environment with maturin and pytest (VIRTUAL_ENV), the extension's
+`npm ci` in editors/vscode. Every part runs, also after one that failed, and one
+whose tools are missing counts as failed. Each has a line with its outcome and its time, the failed
+tests below it (or its last words) and its whole output in DIR (a new folder
+without --logs). The exit code is 1 when a part failed, and the last line names
+it. The working tree must have no change of its own. The rest of the Rust tests
+are not run.
 """
 
 import os
@@ -28,12 +40,21 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.environ.get("VOLAR_CHECK_ROOT") or os.path.join(HERE, ".."))
 MUSL = "x86_64-unknown-linux-musl"
 USAGE = "usage: check_changes.py BASE [--logs DIR]"
-FAILED = re.compile(r"^test (.+?) (?:- should panic )?\.\.\. FAILED$|^    ([\w:]+)$", re.M)
+# How cargo, pytest, node and VS Code's test program name a failed test.
+FAILED = re.compile(
+    r"^test (.+?) (?:- should panic )?\.\.\. FAILED$|^    ([\w:]+)$"
+    r"|^FAILED (\S+)|^not ok \d+ - (.+)$|^  \d+\) (.+)$",
+    re.M,
+)
+# The crates that neither the Python module nor the extension's programs are built from.
+FOR_TESTS = ("volar-testdata", "volar-xtask")
 
 
 def git(*args):
@@ -77,8 +98,18 @@ def arguments(paths):
     return [f"--package={c}" for c in crates] + [f"--test={n}" for n in names]
 
 
+def builds_on(changed, folder, without):
+    """Whether a file of `folder`, or the source of a crate not in `without`, is in `changed`."""
+    crates = [re.match(r"crates/([^/]+)/(?:src/|Cargo\.toml$)", p) for p in changed]
+    return any(p.startswith(folder) for p in changed) or any(c and c[1] not in without for c in crates)
+
+
 def run(name, command, logs, env):
-    """Whether part `name` passes; its outcome is printed."""
+    """Whether part `name` passes; its outcome is printed. A `command` of text is why it can't run."""
+    if isinstance(command, str):
+        print(f"{name}: not run, {command}", flush=True)
+        return False
+    start = time.monotonic()
     log = os.path.join(logs, f"{name}.txt")
     with open(log, "wb") as file:
         code = subprocess.run(
@@ -86,15 +117,31 @@ def run(name, command, logs, env):
         ).returncode
     with open(log, encoding="utf-8", errors="replace") as file:
         text = file.read()
+    minutes, seconds = divmod(round(time.monotonic() - start), 60)
+    took = f"{minutes} min {seconds:02} s"
     if code == 0:
-        print(f"{name}: passed", flush=True)
+        print(f"{name}: passed, {took}", flush=True)
         return True
-    print(f"{name}: failed (exit code {code}), {log}", flush=True)
-    tests = [a or b for a, b in FAILED.findall(text)]
+    said = [f"{name}: failed (exit code {code}), {took}, {log}"]
+    tests = ["".join(found) for found in FAILED.findall(text)]
     # Without a failed test, such as one that doesn't build, its last words.
     for line in dict.fromkeys(tests) or [x.strip() for x in text.splitlines() if x.strip()][-3:]:
-        print(f"    {line}", flush=True)
+        said.append(f"    {line}")
+    # In one piece: another row may print too.
+    print("\n".join(said), flush=True)
     return False
+
+
+def python_tests():
+    """The two commands of the Python package's tests, to build it and to run them, or why they can't run."""
+    home = os.environ.get("VIRTUAL_ENV")
+    python = os.path.join(home, "bin", "python") if home else None
+    has = python and os.path.exists(python)
+    if not has or subprocess.run([python, "-c", "import maturin, pytest"], stderr=subprocess.DEVNULL).returncode:
+        return "it needs a virtual environment with maturin and pytest (VIRTUAL_ENV)"
+    package = "python/volar-py"
+    build = [python, "-m", "maturin", "develop", "--release", "--manifest-path", f"{package}/Cargo.toml"]
+    return build, [python, "-m", "pytest", "-q", "-W", "error::UserWarning", f"{package}/tests"]
 
 
 def main(args):
@@ -120,16 +167,62 @@ def main(args):
     # Only for a test of this script: the tests of the two others name their own.
     other = "VOLAR_CHECK_ROOT" in os.environ
     roots = {"VOLAR_CRLF_ROOT": ROOT, "VOLAR_SNAPSHOTS_ROOT": ROOT} if other else {}
-    parts = []
+    crlf = [sys.executable, os.path.join(HERE, "crlf_tests.py")]
+    # Rows beside each other, then the parts that change the working tree.
+    rows, last = [[], []], []
     if own:
         cargo = ["cargo", "test", "--release", "--no-fail-fast", f"--target={MUSL}"]
-        parts.append(("musl", [*cargo, *arguments(own)], env))
+        rows[0].append(("musl", [*cargo, *arguments(own)], env))
     if own or readers:
-        crlf = [sys.executable, os.path.join(HERE, "crlf_tests.py")]
-        parts.append(("crlf", [*crlf, *arguments(own + readers)], roots))
+        last.append(("crlf", [*crlf, *arguments(own + readers)], roots))
+    of_python = builds_on(changed, "python/", (*FOR_TESTS, "volar-lsp"))
+    of_editor = builds_on(changed, "editors/", FOR_TESTS)
+    built = True
+    if of_python or of_editor:
+        programs = ["cargo", "build", "--release", "--package=volar-cli", "--package=volar-lsp"]
+        built = run("build", programs, logs, {})
+    target = os.path.join(ROOT, os.environ.get("CARGO_TARGET_DIR") or "target", "release")
+    if of_python:
+        tests = python_tests()
+        volar = {"VOLAR_BIN": os.path.join(target, "volar")}
+        if not built or isinstance(tests, str):
+            why = tests if built else "the programs don't build"
+            last += [("python", why, {}), ("python-crlf", why, {})]
+        else:
+            # The module once, for both.
+            rows[0] += [("python-build", tests[0], {}), ("python", tests[1], volar)]
+            last.append(("python-crlf", [*crlf, "--run", *tests[1]], {**roots, **volar}))
+    if of_editor:
+        npm = shutil.which("npm")
+        unit = [npm, "--prefix", "editors/vscode", "run", "test:unit"]
+        code = [sys.executable, os.path.join(ROOT, "tools", "vscode_tests.py"), f"--programs={target}"]
+        sets = ["main", "stand-in", "no-program"]
+        ours = [
+            ("unit", unit, {}),
+            ("vscode", [*code, "--cpus=2", *sets], {}),
+            ("unit-crlf", [*crlf, "--run", *unit], roots),
+            ("vscode-crlf", [*code, "--crlf", *sets], {}),
+        ]
+        if not built or npm is None:
+            why = "it needs npm" if built else "the programs don't build"
+            ours = [(name, why, {}) for name, _, _ in ours]
+        rows[1] += ours[:2]
+        last += ours[2:]
     snapshots = [sys.executable, os.path.join(HERE, "update_snapshots.py"), "--check"]
-    parts.append(("snapshots", snapshots, roots))
-    failed = [name for name, command, more in parts if not run(name, command, logs, more)]
+    last.append(("snapshots", snapshots, roots))
+    failed = [] if built else ["build"]
+
+    def in_turn(parts):
+        failed.extend([name for name, command, more in parts if not run(name, command, logs, more)])
+
+    threads = [threading.Thread(target=in_turn, args=(row,)) for row in rows]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    in_turn(last)
+    order = ["build", *(part[0] for part in rows[0] + rows[1] + last)]
+    failed.sort(key=order.index)
     if failed:
         print(f"FAILED: {', '.join(failed)}")
         sys.exit(1)
