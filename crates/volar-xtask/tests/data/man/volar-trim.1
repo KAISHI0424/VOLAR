@@ -4,7 +4,7 @@
 .SH NAME
 volar\-trim \- Trim one run case of a configuration with AVL\*(Aqs Newton loop (EXEC, as OPER\*(Aqs X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT)
 .SH SYNOPSIS
-\fBvolar trim\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-\-max\-iterations\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-critical\-mach\fR] [\fB\-\-decamber\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-cg\fR] [\fB\-\-convergence\fR] [\fB\-\-whole\-angles\fR] [\fB\-\-elements\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar trim\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-\-max\-iterations\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-critical\-mach\fR] [\fB\-\-decamber\fR] [\fB\-\-extend\-polars\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-cg\fR] [\fB\-\-convergence\fR] [\fB\-\-whole\-angles\fR] [\fB\-\-elements\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Trim one run case of a configuration with AVL\*(Aqs Newton loop (EXEC, as OPER\*(Aqs X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT)
 .SH OPTIONS
@@ -62,6 +62,9 @@ Also print each strip\*(Aqs critical Mach number at the trimmed state, as `volar
 .TP
 \fB\-\-decamber\fR
 Also print which strips stall at each trimmed state, as `volar solve \-\-decamber` does (VOLAR\*(Aqs own; see docs/decambering.md): the trim itself stays the lattice\*(Aqs; with \-\-json, each case\*(Aqs `decambered`
+.TP
+\fB\-\-extend\-polars\fR
+With \-\-decamber: carry every section polar that ends past stall on to 90 degrees, as `volar stall \-\-extend\-polars` does, so that a strip past its table\*(Aqs last row has a margin too; the other listings read the tables as they are, a line on stderr says from which angles the polars are made up, and the block\*(Aqs last line how many strips see such an angle; with \-\-json, extended_polars and each decambered\*(Aqs made_up
 .TP
 \fB\-\-cl\fR \fI<X>\fR
 Trim alpha to this lift coefficient (CL) instead of the run case\*(Aqs alpha constraint

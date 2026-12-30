@@ -216,6 +216,7 @@ fn run(cli: Cli) -> ExitCode {
             kappa,
             critical_mach,
             decamber,
+            extend_polars,
             convergence,
             whole_angles,
         } => solve::run(
@@ -254,6 +255,7 @@ fn run(cli: Cli) -> ExitCode {
                 kappa,
                 critical_mach,
                 decamber,
+                extend_polars,
                 convergence,
                 whole_angles,
                 whole_angle_trim: false,
@@ -1054,6 +1056,7 @@ fn run(cli: Cli) -> ExitCode {
             kappa,
             critical_mach,
             decamber,
+            extend_polars,
             targets,
             convergence,
             whole_angles,
@@ -1089,6 +1092,7 @@ fn run(cli: Cli) -> ExitCode {
                 kappa,
                 critical_mach,
                 decamber,
+                extend_polars,
                 convergence,
                 whole_angle_trim: whole_angles,
                 ..Default::default()

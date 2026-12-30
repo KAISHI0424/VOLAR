@@ -48,6 +48,7 @@ New options:
 - `volar.solve`: `decamber=True` with `polars=` gives the stalled strips and the
   margin of the others (`decambered`), with `whole_angles=True` also for the
   controls turned that way (`whole_angles_decambered`); at a trimmed state too.
+  `extend_polars=True` carries polars that end past stall on to 90 degrees for it.
 - `volar.solve`: `whole_angles=True` compares with controls turned by their
   whole angles, `whole_angle_trim=True` trims with them (both with `polars=`
   too), and

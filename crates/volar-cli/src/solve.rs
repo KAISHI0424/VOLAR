@@ -33,9 +33,12 @@ use volar_io::run::tables::Constraint;
 use volar_io::run::tables::Parameter;
 
 use serde_json::{Value, json};
+use volar_aero::side_flaps::SideFlap;
 use volar_cli::by_surface;
 use volar_cli::cli::CaseArg;
+use volar_cli::decambered::DecamberedState;
 use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
+use volar_cli::extend_polars::{Extended, extended, own_ends};
 use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
 use volar_cli::modes_json::no_run_cases;
 use volar_cli::names::no_design;
@@ -321,9 +324,21 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         },
         None => None,
     };
+    let carried = match &polars {
+        Some(p) if listings.extend_polars => match extended((&p.span, &p.flaps)) {
+            Ok(on) => {
+                let command = if listings.trim { "trim" } else { "solve" };
+                volar_cli::tell_line!("volar {command}: {}", on.2.note());
+                Some(on)
+            }
+            Err(msg) => return fail(msg),
+        },
+        _ => None,
+    };
     let model = Model {
         path,
         polars,
+        carried,
         deldes,
         run_path,
         name: &name,
@@ -639,6 +654,9 @@ struct Model<'a> {
     grid_failed: std::cell::Cell<(usize, usize)>,
     /// `--polars FILE` (T1032), read.
     polars: Option<Polars>,
+    /// `--extend-polars` (T3655): they and their flap tables carried on, for
+    /// `--decamber` only, and what is made up in them.
+    carried: Option<(volar_aero::polar::SpanPolars, Vec<SideFlap>, Extended)>,
 }
 
 /// The listings `volar solve` prints after the total forces (task T378),
@@ -751,6 +769,9 @@ pub struct Listings {
     /// `volar solve --decamber` (T1592): the strips' stall margins by
     /// decambering onto `polars`, after the listings.
     pub decamber: bool,
+    /// `volar solve/trim --decamber --extend-polars` (T3655): with the polars
+    /// that end past stall carried on to 90 degrees.
+    pub extend_polars: bool,
     /// `volar solve --convergence` (T1601), or `volar trim`'s at the trimmed
     /// state (T3205): CL and CDind against their Richardson estimates from a mesh at twice the vortex counts, after
     /// the listings.
@@ -1392,14 +1413,43 @@ impl Model<'_> {
         .map_err(|e| Stop::Error(format!("run case {case} of {}: {e}", self.name)))
     }
 
+    /// The tables that `--decamber` reads: `polars`, or with
+    /// `--extend-polars` those carried on (T3655).
+    fn stall_polars<'a>(
+        &'a self,
+        polars: &'a Polars,
+    ) -> (&'a volar_aero::polar::SpanPolars, &'a [SideFlap]) {
+        match &self.carried {
+            Some((span, flaps, _)) => (span, flaps),
+            None => (&polars.span, &polars.flaps),
+        }
+    }
+
+    /// `state`, with its strips on made-up polars where `--extend-polars`
+    /// carried `polars` on (T3655).
+    fn told_made_up(
+        &self,
+        state: DecamberedState,
+        polars: &Polars,
+        reynolds: &[f64],
+        point: &OperatingPoint,
+    ) -> Result<DecamberedState, String> {
+        if self.carried.is_none() {
+            return Ok(state);
+        }
+        let own = own_ends(
+            (self.file, self.mesh),
+            (&polars.span, &polars.flaps),
+            reynolds,
+            (point.mach, &point.delcon),
+        )?;
+        Ok(state.with_own_ends(&own))
+    }
+
     /// `volar solve --decamber` (T1592): the state `point` of run case
     /// `case` with its strips decambered; past stall, which branch it
     /// follows on stderr.
-    fn decambered(
-        &self,
-        case: usize,
-        point: &OperatingPoint,
-    ) -> Result<volar_cli::decambered::DecamberedState, Stop> {
+    fn decambered(&self, case: usize, point: &OperatingPoint) -> Result<DecamberedState, Stop> {
         let run = format!("run case {case} of {}", self.name);
         let fail = |e: String| Stop::Error(format!("{run}: --decamber: {e}"));
         let polars = self.polars.as_ref().expect("clap: --polars");
@@ -1413,10 +1463,11 @@ impl Model<'_> {
         let state = volar_cli::decambered::decambered_state(
             &prep,
             (file, mesh),
-            (&polars.span, &polars.flaps),
+            self.stall_polars(polars),
             &reynolds,
             point,
         )
+        .and_then(|state| self.told_made_up(state, polars, &reynolds, point))
         .map_err(fail)?;
         if let Some(w) = &state.warning {
             volar_cli::tell_line!("{}: warning: {run}: --decamber: {w}", self.command());
@@ -1430,18 +1481,19 @@ impl Model<'_> {
         &self,
         case: usize,
         point: &OperatingPoint,
-    ) -> Result<volar_cli::decambered::DecamberedState, Stop> {
+    ) -> Result<DecamberedState, Stop> {
         let run = format!("run case {case} of {}", self.name);
         let both = "--whole-angles --decamber";
         let polars = self.polars.as_ref().expect("clap: --polars");
         let reynolds = self.strip_reynolds(case, polars.scales)?;
         let state = volar_cli::decambered::decambered_whole_angles(
             (self.file, self.mesh),
-            (&polars.span, &polars.flaps),
+            self.stall_polars(polars),
             &reynolds,
             point,
             &self.deldes,
         )
+        .and_then(|state| self.told_made_up(state, polars, &reynolds, point))
         .map_err(|e| Stop::Error(format!("{run}: {both}: {e}")))?;
         if let Some(w) = &state.warning {
             volar_cli::tell_line!("{}: warning: {run}: {both}: {w}", self.command());
@@ -2121,6 +2173,10 @@ impl Model<'_> {
         // T1101: the side file `--polars` read, as given.
         if let Some(p) = &self.listings.polars {
             add_side_json(&mut out, p);
+        }
+        // T3655: what `--extend-polars` made up in it.
+        if let Some((.., found)) = &self.carried {
+            out["extended_polars"] = found.json();
         }
         // T1350: the tables read with the Karman-Tsien rule.
         if self.karman_tsien() {

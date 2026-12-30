@@ -5,7 +5,8 @@
 //! ends, the states before are the same numbers, and the output is, byte for
 //! byte, that of the polar carried on by the library and given as a CSV. What
 //! is made up is named on stderr and in the JSON; a flap table goes on with
-//! all of its polars or with none.
+//! all of its polars or with none. T3655: `volar solve` and `volar trim` with
+//! `--decamber --extend-polars` give the sweep's states.
 
 use std::path::{Path, PathBuf};
 
@@ -561,15 +562,7 @@ fn the_summary_tells_the_made_up_states() {
 fn the_strips_on_a_made_up_part_are_named() {
     let d = scratch("strips");
     let whole = |from: &str, to: &str, last: f64| {
-        let own = &sets(&d, "deep.csv")[0];
-        let n = own.alpha.iter().filter(|a| **a <= last).count();
-        let cut = PolarSet {
-            alpha: own.alpha[..n].to_vec(),
-            cl: own.cl[..n].to_vec(),
-            cd: own.cd[..n].to_vec(),
-            cm: own.cm[..n].to_vec(),
-            ..own.clone()
-        };
+        let cut = cut(&sets(&d, "deep.csv")[0], last);
         std::fs::write(d.join(from), write_polar_csv(std::slice::from_ref(&cut))).unwrap();
         let on = cut.extended(2.0).unwrap().set;
         std::fs::write(d.join(to), write_polar_csv(&[on])).unwrap();
@@ -671,4 +664,143 @@ fn the_strips_on_a_made_up_part_are_named() {
         );
     }
     let _ = std::fs::remove_dir_all(d);
+}
+
+/// T3655: `volar solve --decamber --extend-polars` is the sweep's state at its
+/// angle, bit for bit, with none, some and many strips on the made-up part;
+/// the listings above the block are those without it; `--whole-angles`' block
+/// and a trimmed state have it too.
+#[test]
+fn a_single_state_is_the_sweeps() {
+    let d = scratch("solve");
+    let polars_run = workspace_root().join("tests/data/polars/test.run");
+    std::fs::copy(polars_run, d.join("test.run")).unwrap();
+    let volar = |args: &[&str]| -> (Option<i32>, String, String) {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&d)
+            .args(args)
+            .output()
+            .unwrap();
+        let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+        (out.status.code(), text(out.stdout), text(out.stderr))
+    };
+    let json = |args: &[&str]| -> Value {
+        let (code, out, err) = volar(&[args, &["--json"]].concat());
+        assert_eq!(code, Some(0), "{err}");
+        serde_json::from_str(&out).unwrap()
+    };
+    let own = ["test.avl", "--polars=deep.polars"];
+    let on = ["test.avl", "--polars=deep.polars", "--extend-polars"];
+    let state = ["--control=elevator=0", "--control=flap=3"];
+    let sweep = json(&[&["stall"][..], &on, &state, &["--alpha=0:18:19"]].concat());
+    let mut counts = Vec::new();
+    for alpha in [4, 8, 10, 14, 18] {
+        let at = format!("--alpha={alpha}");
+        let solve = [&["solve"][..], &on, &state, &[&at, "--decamber"]].concat();
+        let v = json(&solve);
+        assert_eq!(v["extended_polars"], sweep["extended_polars"]);
+        let (got, want) = (&v["cases"][0]["decambered"], &sweep["points"][alpha]);
+        for key in ["CL", "CDvis", "stalled", "made_up"] {
+            assert_eq!(got[key], want[key], "{alpha} {key}");
+        }
+        let up = got["made_up"].as_array().unwrap();
+        counts.push(up.len());
+        // Those whose section sees more than the table's 20 deg.
+        for (i, s) in got["strips"].as_array().unwrap().iter().enumerate() {
+            let past = s["alpha_eff"].as_f64().is_some_and(|a| a.abs() > 20.0);
+            assert_eq!(past, up.contains(&json!(i + 1)), "{alpha}: {s}");
+        }
+        // The text: AVL's listings are those of the tables as they are.
+        let (code, text, err) = volar(&[&solve[..], &["--strips"]].concat());
+        assert_eq!(code, Some(0), "{err}");
+        assert_eq!(err.lines().next().unwrap(), format!("volar solve: {NOTE}"));
+        let last = text.lines().last().unwrap();
+        assert_eq!(
+            last,
+            format!(" VOLAR: {} of 41 strips on made-up polars", up.len())
+        );
+        let plain = [&["solve"][..], &own, &state, &[&at, "--strips"]].concat();
+        let plain = volar(&plain).1;
+        assert!(text.starts_with(&plain) && text[plain.len()..].starts_with(" ----"));
+    }
+    assert_eq!((counts[0], counts[1]), (0, 0));
+    assert!(0 < counts[2] && counts[2] < counts[4], "{counts:?}");
+
+    // The controls turned by their whole angles, and a trimmed state.
+    let whole = ["solve", "--alpha=14", "--decamber", "--whole-angles"];
+    let v = json(&[&whole[..], &on, &state].concat());
+    let c = &v["cases"][0];
+    assert!(
+        !c["whole_angles_decambered"]["made_up"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_ne!(c["whole_angles_decambered"]["CL"], c["decambered"]["CL"]);
+    let trim = json(&[&["trim", "--cl=1.9", "--decamber"][..], &on].concat());
+    let c = &trim["cases"][0];
+    let mut at = vec!["solve".to_string(), "--decamber".to_string()];
+    at.push(format!("--alpha={}", c["state"]["alpha"]));
+    for x in c["controls"].as_array().unwrap() {
+        at.push(format!(
+            "--control={}={}",
+            x["name"].as_str().unwrap(),
+            x["deflection"]
+        ));
+    }
+    let at: Vec<&str> = at.iter().map(String::as_str).collect();
+    let again = json(&[&at[..], &on].concat());
+    let (got, want) = (&c["decambered"], &again["cases"][0]["decambered"]);
+    assert!(!got["made_up"].as_array().unwrap().is_empty());
+    assert_eq!(got["made_up"], want["made_up"]);
+    let (a, b) = (got["CL"].as_f64().unwrap(), want["CL"].as_f64().unwrap());
+    assert!((a - b).abs() < 1e-9, "{a} {b}");
+
+    // Without the option the same state is an error, and it needs --decamber.
+    let alone = [
+        &["solve", "--alpha=14", "--decamber"][..],
+        &own,
+        &state[..1],
+    ]
+    .concat();
+    let (code, _, err) = volar(&alone);
+    assert_eq!(code, Some(1));
+    assert!(
+        err.ends_with(" deg is outside its polar's range -20 to 20 deg\n"),
+        "{err}"
+    );
+    let (code, out, err) = volar(&[&["solve"][..], &on].concat());
+    assert_eq!((code, out.as_str()), (Some(2), ""));
+    assert!(err.contains("--decamber"), "{err}");
+    // Polars that end before stall can't be carried on.
+    let csv = std::fs::read_to_string(d.join("deep.csv")).unwrap();
+    let attached = |l: &&str| {
+        let alpha = l.split(',').nth(2).unwrap().parse::<f64>();
+        alpha.map_or(true, |a| a.abs() <= 8.0)
+    };
+    let short: String = csv
+        .lines()
+        .filter(attached)
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(d.join("deep.csv"), short).unwrap();
+    let short = [&["solve", "--alpha=2", "--decamber"][..], &on, &state].concat();
+    let (code, out, err) = volar(&short);
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    let want = ALL_SHORT.replace("volar stall", "volar solve");
+    assert_eq!(err.lines().last().unwrap(), want.trim_end());
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// The rows of `set` up to the angle `last`.
+fn cut(set: &PolarSet, last: f64) -> PolarSet {
+    let n = set.alpha.iter().filter(|a| **a <= last).count();
+    PolarSet {
+        alpha: set.alpha[..n].to_vec(),
+        cl: set.cl[..n].to_vec(),
+        cd: set.cd[..n].to_vec(),
+        cm: set.cm[..n].to_vec(),
+        ..set.clone()
+    }
 }

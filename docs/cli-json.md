@@ -424,7 +424,12 @@ Each case holds:
   `strips`, one object per strip: `strip` (from 1), `cl`, `cd` (its polar's
   at `alpha_eff`, or its `CDCL` line's, null with neither), and in degrees
   `decambering` (its camber change), `alpha_eff`, `alpha_stall` and
-  `margin`, the block's columns, null for a strip without a polar;
+  `margin`, the block's columns, null for a strip without a polar; with
+  `--extend-polars` (T3655) also `made_up`, the strips whose section sees an
+  angle past its own polar's end, and the object beside `cases` has
+  `extended_polars`, as `volar stall` gives it: `above` and `below`, the
+  angles past which a polar is made up (null when none is), and `left`, how
+  many polars stay as they are;
 - `whole_angles` (T3234), only with `--whole-angles`: an object with the keys
   of `totals`, the same state solved with the controls (and design variables)
   turned by their whole angles instead of AVL's straight-line change

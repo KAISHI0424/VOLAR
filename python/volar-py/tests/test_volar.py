@@ -6132,6 +6132,54 @@ def test_solve_decamber_equals_the_cli(tmp_path):
             volar.solve(tmp_path / "test.avl", alpha=15, polars=side, decamber=True)
 
 
+def test_solve_extend_polars_equals_the_cli(tmp_path):
+    """T3655: `extend_polars=True` with `decamber=True` gives `volar solve
+    --decamber --extend-polars --json`'s case, bit for bit, with its note, and
+    the lift of `volar.stall_polar` at that angle; a trimmed state's too."""
+    stall_folder(tmp_path)
+    for f in ["deep.polars", "deep.csv"]:
+        (tmp_path / f).write_bytes((ROOT / "tests" / "data" / "polars" / f).read_bytes())
+    path, side = tmp_path / "test.avl", tmp_path / "deep.polars"
+    made = []
+    for command, flags, args in [
+        ("solve", ["--alpha=8", "--control=elevator=0"], {"alpha": 8, "controls": {"elevator": 0}}),
+        (
+            "solve",
+            ["--alpha=14", "--control=elevator=0", "--whole-angles"],
+            {"alpha": 14, "controls": {"elevator": 0}, "whole_angles": True},
+        ),
+        ("trim", ["--cl=1.9", "--whole-angles"], {"cl": 1.9, "whole_angle_trim": True}),
+    ]:
+        out, err = volar_json(command, str(path), *flags, f"--polars={side}", "--decamber", "--extend-polars")
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            got = volar.solve(path, **args, polars=side, decamber=True, extend_polars=True)
+        assert got == {**out["cases"][0], "swept": out["swept"], "extended_polars": out["extended_polars"]}
+        note = err.splitlines()[0].removeprefix(f"volar {command}: ")
+        said = [str(w.message) for w in caught if "made up" in str(w.message)]
+        assert said == [f"run case 1 of {path}: {note}"]
+        made.append(len(got["decambered"]["made_up"]))
+        if command == "solve":
+            alphas = list(range(args["alpha"] + 1))
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                curve = volar.stall_polar(path, alphas, polars=side, controls={"elevator": 0}, extend_polars=True)
+            assert (curve["CL"][-1], curve["made_up"][-1]) == (got["decambered"]["CL"], made[-1])
+    assert made[0] == 0 < made[1] and made[2] > 0
+    dicts = _stub_dicts()
+    schema = json.loads((ROOT / "docs/schema/solve.schema.json").read_text())
+    assert dicts["_ExtendedPolars"][0] == set(schema["properties"]["extended_polars"]["required"])
+    with pytest.raises(ValueError, match="^extend_polars needs decamber=True$"):
+        volar.solve(path, polars=side, extend_polars=True)
+    head, *rows = (tmp_path / "deep.csv").read_text().splitlines()
+    short = [head, *(r for r in rows if abs(float(r.split(",")[2])) <= 8)]
+    (tmp_path / "deep.csv").write_text("\n".join(short) + "\n")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(ValueError, match="^run case 1: extend_polars: no polar ends past its section's stall"):
+            volar.solve(path, alpha=2, polars=side, decamber=True, extend_polars=True)
+
+
 def test_solve_convergence_equals_the_cli():
     """`convergence=True` gives `volar solve --convergence --json`'s case,
     bit for bit; without it the dict has no such key."""

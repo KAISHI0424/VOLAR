@@ -2657,7 +2657,8 @@ fn trim_whole_angles() {
 /// `decambered`, with a polar on every section of plane.avl but its
 /// first surface's: before stall and past it (alpha 22) against the schema,
 /// which refuses each number, key and strip that is wrong. T3627: with
-/// `--whole-angles` also `whole_angles_decambered`, of the same shape.
+/// `--whole-angles` also `whole_angles_decambered`, of the same shape. T3655:
+/// with `--extend-polars` `made_up` in both, and `extended_polars`.
 #[test]
 fn solve_decambered() {
     let s = schema("solve.schema.json");
@@ -2697,7 +2698,7 @@ fn solve_decambered() {
         side += &format!("{first}, {k}, stall.csv\n");
     }
     std::fs::write(dir.join("all.polars"), side).unwrap();
-    let solve = |polars: &str, alpha: &str| -> Value {
+    let solve_with = |more: &[&str], polars: &str, alpha: &str| -> Value {
         let out = Command::cargo_bin("volar")
             .unwrap()
             .current_dir(&dir)
@@ -2709,6 +2710,7 @@ fn solve_decambered() {
                 "--whole-angles",
                 "--control=elevator=0",
             ])
+            .args(more)
             .args(["--polars", polars, "--alpha", alpha])
             .output()
             .unwrap();
@@ -2716,6 +2718,19 @@ fn solve_decambered() {
         assert_eq!(out.status.code(), Some(0), "{err}");
         serde_json::from_slice(&out.stdout).unwrap()
     };
+    let solve = |polars: &str, alpha: &str| solve_with(&[], polars, alpha);
+    let on = solve_with(&["--extend-polars"], "all.polars", "22");
+    assert_eq!(check_against(&on, &s), None);
+    for (at, wrong) in [
+        ("/extended_polars/above", json!("60")),
+        ("/extended_polars/left", json!(-1)),
+        ("/cases/0/decambered/made_up", json!([0])),
+        ("/cases/0/whole_angles_decambered/made_up", json!(null)),
+    ] {
+        let mut bad = on.clone();
+        *bad.pointer_mut(at).unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{at} {wrong}");
+    }
     let calm = solve("some.polars", "2");
     let past = solve("all.polars", "22");
     for v in [&calm, &past] {

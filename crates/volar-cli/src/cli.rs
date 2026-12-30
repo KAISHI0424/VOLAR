@@ -50,6 +50,7 @@ const KAPPA_STALL_HELP: &str = "With --karman-tsien: the technology factor of th
 const KAPPA_SOLVE_HELP: &str = "With --karman-tsien or --critical-mach: the technology factor of the critical Mach checks (the warnings, the table and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own)";
 
 /// `--wave-drag`'s longer help on `volar solve` and `volar trim`.
+const EXTEND_POLARS_SOLVE_HELP: &str = "With --decamber: carry every section polar that ends past stall on to 90 degrees, as `volar stall --extend-polars` does, so that a strip past its table's last row has a margin too; the other listings read the tables as they are, a line on stderr says from which angles the polars are made up, and the block's last line how many strips see such an angle; with --json, extended_polars and each decambered's made_up";
 const WAVE_DRAG_SOLVE_HELP: &str = "With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number (its cl, thickness ratio and quarter-chord sweep), to its profile drag; KAPPA is Korn's technology factor, 0.87 for a conventional section and 0.95 for a supercritical one (VOLAR's own); with --json, cdw is its share of CD";
 
 #[derive(Debug, Parser)]
@@ -454,6 +455,8 @@ pub enum Command {
         /// case's `decambered`
         #[arg(long, requires = "polars", conflicts_with_all = ["trailing_legs", "body_velocity"])]
         decamber: bool,
+        #[arg(long = "extend-polars", requires = "decamber", help = EXTEND_POLARS_SOLVE_HELP)]
+        extend_polars: bool,
         /// Also print how far CL and CDind are from their values on an
         /// endlessly fine mesh, estimated (Richardson) by solving each
         /// case's state once more with twice the vortices along the chord
@@ -1048,6 +1051,8 @@ pub enum Command {
         /// `decambered`
         #[arg(long, requires = "polars", conflicts_with_all = ["trailing_legs", "body_velocity"])]
         decamber: bool,
+        #[arg(long = "extend-polars", requires = "decamber", help = EXTEND_POLARS_SOLVE_HELP)]
+        extend_polars: bool,
         #[command(flatten)]
         targets: TrimArgs,
         /// Also print how far each trimmed case's CL and CDind are from

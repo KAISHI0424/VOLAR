@@ -3,7 +3,7 @@
 //! `volar_io::polar::PolarSet::extended` where it ends past stall.
 
 use serde_json::{Value, json};
-use volar_aero::decamber::FlapTable;
+use volar_aero::decamber::{Decambered, FlapTable, StripSection};
 use volar_aero::polar::SpanPolars;
 use volar_aero::side_flaps::SideFlap;
 use volar_geom::mesh::Mesh;
@@ -135,6 +135,23 @@ pub fn extended(
         ..span.clone()
     };
     Ok((span, flaps, found))
+}
+
+/// The strips (from 1) of the state `d` whose section sees an angle outside
+/// `own`, their polars' [`own_ends`]: their lift and drag are made up.
+#[must_use]
+pub fn made_up(
+    sections: &[Option<StripSection>],
+    own: &[Option<(f64, f64)>],
+    d: &Decambered,
+) -> Vec<usize> {
+    let sections = sections.iter().zip(own).enumerate();
+    let outside = sections.filter_map(|(i, (section, own))| {
+        let (section, (first, last)) = (section.as_ref()?, (*own)?);
+        let angle = section.sees(d.cl[i], d.delta[i]);
+        (!(first..=last).contains(&angle.to_degrees())).then_some(i + 1)
+    });
+    outside.collect()
 }
 
 /// The first and the last angle (degrees) that each strip's polar was given
