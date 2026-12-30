@@ -213,6 +213,35 @@
       ],
       "additionalProperties": false
     },
+    "roll_reversals_down": {
+      "description": "Only with --damping, for a wing that stalls upside down (T3712): roll_reversals going down from that unstalled angle, at the angles where the lift is down; not where nothing turns round there",
+      "type": "object",
+      "properties": {
+        "Clp": {
+          "description": "Where the points' Clp is above 0; null when it is at none of the angles",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/roll_reversal_down"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Cl_d": {
+          "description": "By the control's name, where the points' Cl_d has the other sign than at that unstalled angle; without the controls that never turn round and those with less than a tenth of the strongest one's roll there",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/roll_reversal_down"
+          }
+        }
+      },
+      "required": [
+        "Clp",
+        "Cl_d"
+      ],
+      "additionalProperties": false
+    },
     "control": {
       "description": "Only with several deflections of one control (--control NAME=LIST, T3049): its name; points, CLmax and onset are then in each of the deflections",
       "type": "string",
@@ -303,6 +332,25 @@
         },
         "except": {
           "description": "At how many larger angles given it does not hold",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "alpha",
+        "except"
+      ],
+      "additionalProperties": false
+    },
+    "roll_reversal_down": {
+      "type": "object",
+      "properties": {
+        "alpha": {
+          "description": "The largest such angle given",
+          "$ref": "#/$defs/number"
+        },
+        "except": {
+          "description": "At how many lower angles given it does not hold",
           "type": "integer",
           "minimum": 0
         }

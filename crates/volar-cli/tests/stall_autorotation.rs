@@ -406,9 +406,8 @@ fn with_index(deg: &str) -> usize {
     ["0", "3", "8"].iter().position(|d| *d == deg).unwrap()
 }
 
-#[test]
-fn a_wing_that_stalls_upside_down() {
-    let dir = scratch("upside-down", &["wing.avl", "wing.run", "wing.polars"]);
+/// Writes the wing's polar turned upside down into `dir`.
+fn upside_down_polar(dir: &Path) {
     let csv = std::fs::read_to_string(wing().join("polar.csv")).unwrap();
     let (head, rows) = csv.split_once('\n').unwrap();
     let turned = |row: &str| {
@@ -420,6 +419,70 @@ fn a_wing_that_stalls_upside_down() {
     };
     let rows: String = rows.lines().rev().map(turned).collect();
     std::fs::write(dir.join("polar.csv"), format!("{head}\n{rows}")).unwrap();
+}
+
+/// T3712: with `--damping` too the wing turned upside down has the numbers of the
+/// other one: the angles from which a roll drives itself and the ailerons roll the
+/// other way, in the JSON and in words, in both orders of the angles. The
+/// upright wing's answer has nothing of the other side, nor has one below stall.
+#[test]
+fn the_rolls_turn_round_upside_down() {
+    let dir = scratch("reversed-down", &["wing.avl", "wing.run", "wing.polars"]);
+    upside_down_polar(&dir);
+    let sweep = |dir: &Path, alphas: &str| {
+        let alphas = format!("--alpha={alphas}");
+        let (v, said) = json_and_lines(dir, &["wing.avl", &alphas, "--damping"]);
+        let about = |l: &&str| l.contains("drives itself") || l.contains("rolls the other way");
+        let said: Vec<String> = said.lines().filter(about).map(str::to_string).collect();
+        (v, said)
+    };
+    let none = json!({"Clp": null, "Cl_d": {}});
+    for (above, below) in [
+        ("0:28:15", "0:-28:15"),
+        ("28:0:15", "-28:0:15"),
+        ("28:-10:20", "-28:10:20"),
+    ] {
+        let ((up, said_up), (down, said)) = (sweep(&wing(), above), sweep(&dir, below));
+        assert_eq!(up.get("roll_reversals_down"), None);
+        assert_eq!(down["roll_reversals"], none);
+        let (there, here) = (&up["roll_reversals"], &down["roll_reversals_down"]);
+        // From the points' own numbers, from 0 deg down.
+        let alpha = |p: &Value| p["alpha"].as_f64().unwrap();
+        let mut points = down["points"].as_array().unwrap().clone();
+        points.retain(|p| alpha(p) <= 0.0);
+        points.sort_by(|p, q| alpha(q).total_cmp(&alpha(p)));
+        let turned = |sign: f64, name: &str| {
+            let roll = |p: &Value| p["Cl_d"][name].as_f64().unwrap();
+            let other = |p: &Value| match name {
+                "Clp" => p["Clp"].as_f64().unwrap() > 0.0,
+                _ => roll(p) * roll(&points[0]) < 0.0,
+            };
+            let from = points.iter().position(other).unwrap();
+            let except = points[from..].iter().filter(|p| !other(p)).count();
+            json!({"alpha": sign * alpha(&points[from]), "except": except})
+        };
+        for (sign, got) in [(-1.0, there), (1.0, here)] {
+            let want =
+                json!({"Clp": turned(sign, "Clp"), "Cl_d": {"aileron": turned(sign, "aileron")}});
+            assert_eq!(*got, want, "{below}");
+        }
+        assert!(there["Clp"]["alpha"].as_f64().unwrap() > 10.0, "{there}");
+        assert_eq!((said_up.len(), said.len()), (2, 2));
+        for (up, down) in said_up.iter().zip(&said) {
+            let want = up.replace("from alpha ", "from alpha -");
+            let want = want.replace(" deg on", " deg on down");
+            assert_eq!(*down, want.replace(" larger ", " lower "));
+        }
+    }
+    let (v, words) = sweep(&dir, "0:-10:6");
+    assert_eq!((v.get("roll_reversals_down"), words), (None, vec![]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_wing_that_stalls_upside_down() {
+    let dir = scratch("upside-down", &["wing.avl", "wing.run", "wing.polars"]);
+    upside_down_polar(&dir);
 
     let sweep = |dir: &Path, alphas: &str| {
         let alphas = format!("--alpha={alphas}");

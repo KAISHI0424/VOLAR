@@ -2872,6 +2872,10 @@ fn stall_output() {
         let mut other = rolling.clone();
         other["roll_reversals"] = value;
         assert_eq!(check_against(&other, &s).is_none(), valid, "{other}");
+        // T3712: that of a stall upside down is there with something in it alone.
+        let mut down = rolling.clone();
+        down["roll_reversals_down"] = other["roll_reversals"].take();
+        assert_eq!(check_against(&down, &s).is_none(), valid, "{down}");
     }
     // T3382: the steady rolls of --autorotation.
     let out = Command::cargo_bin("volar")
