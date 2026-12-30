@@ -1089,6 +1089,13 @@ too (T3735), and null there, it has `refined`: the best `CL/CD` in steps of 0.05
 degrees and its `alpha`, `from` and `to`, the ends of those angles, with
 `--cm-zero` the control's deflection, `trim`, and `from_stalled`, true where strips
 are stalled at `from` already.
+`--at-cl` also gives `at_CL` (T3749), in each deflection's or place's object with a
+table over these: `CL`, the lift asked for, `alpha`, the angle between those given
+at which the strips on their polars carry it, `CDvis`, `Cm` and with
+`--induced-drag` `CDind` there, `stalled`, how many strips are past their largest
+lift (or upside down their least), with `--cm-zero` the control's deflection,
+`trim`, and `message`, null. Where no angle carries it there are only `CL`, `alpha`,
+null, and `message`, which says why.
 `--autorotation` also gives `autorotation_from` (T3417), the least angle from
 which on a dropped wing settles at a steady roll at every angle given, to one
 side or the other; null when the largest angle has no such roll. For a wing

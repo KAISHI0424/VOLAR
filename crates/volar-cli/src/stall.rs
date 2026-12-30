@@ -67,6 +67,8 @@ pub struct State<'a> {
     pub extend_polars: bool,
     /// `--refine` (T3487): the largest lift in steps of 0.05 degrees too.
     pub refine: bool,
+    /// `--at-cl CL` (T3749): the angle that carries this lift too.
+    pub at_cl: Option<f64>,
 }
 
 /// A control's least and largest deflection, degrees.
@@ -343,6 +345,7 @@ fn table(
                 stops,
                 also_held: varied.is_none() && places.is_none(),
                 refine: state.refine,
+                at_cl: state.at_cl,
             },
         )?;
         if extended.is_some() {
@@ -471,6 +474,7 @@ fn table(
         volar_cli::tell_line!("volar stall: warning: at the largest CL, {note}");
     }
     let summary = table.summary(mesh).into_iter();
+    let summary = summary.chain(table.at_cl_line());
     let summary = summary.chain(table.glide_lines());
     let summary = summary.chain(table.reversal_lines());
     for line in summary.chain(table.spin_summary()) {

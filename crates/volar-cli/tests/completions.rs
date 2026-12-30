@@ -1291,6 +1291,7 @@ fn stall_options_complete() {
         "cg",
         "extend-polars",
         "refine",
+        "at-cl",
         "output",
         "force",
         "json",

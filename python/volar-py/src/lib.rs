@@ -1035,6 +1035,7 @@ impl Prepared {
             stops,
             also_held: true,
             refine,
+            at_cl: None,
         };
         let states = match &deflections {
             None => vec![(String::new(), point)],
@@ -3929,6 +3930,7 @@ fn stall_polar<'py>(
         stops,
         also_held: true,
         refine,
+        at_cl: None,
     };
     let state = [(String::new(), point)];
     let tables = stall_tables(
