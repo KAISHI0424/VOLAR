@@ -321,6 +321,84 @@ fn the_best_glide() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3735: with `--refine` the best glide in steps of 0.05 degrees: the largest
+/// of a sweep given in those steps, the same from coarse and fine angles, with
+/// the moment held too; none at an end of the angles or without either option.
+#[test]
+fn the_best_glide_between_the_angles() {
+    let dir = line_model("fine-glide");
+    let polar = workspace_root().join("tests/data/polars/stall.csv");
+    std::fs::copy(polar, dir.join("stall.csv")).unwrap();
+    let run = |alphas: &str, more: &[&str]| {
+        let alphas = format!("--alpha={alphas}");
+        let args = [&["stall", "test.avl", &alphas, "--induced-drag"][..], more].concat();
+        let (_, _, err) = volar(&dir, &args);
+        let lines = err.lines().filter(|l| l.contains("glide"));
+        let lines: Vec<String> = lines.map(str::to_string).collect();
+        (json_of(&dir, &args)["best_glide"].clone(), lines)
+    };
+    let of = |v: &Value, key: &str| v[key].as_f64().unwrap();
+    let near = |a: f64, b: f64| assert!((a - b).abs() <= 1e-9 * b.abs(), "{a} {b}");
+    for how in ["--control=elevator=0", "--cm-zero=elevator"] {
+        // The angles from -7 to 1 themselves in steps of 0.05 degrees.
+        let (every, _) = run("-7:1:161", &[how]);
+        assert_eq!(every["at_end"], Value::Null);
+        for alphas in ["-6:20:14", "-7:8:6", "20:-6:27"] {
+            let (best, lines) = run(alphas, &[how, "--refine"]);
+            let fine = &best["refined"];
+            near(of(fine, "CL/CD"), of(&every, "CL/CD"));
+            near(of(fine, "alpha"), of(&every, "alpha"));
+            assert!(of(fine, "CL/CD") >= of(&best, "CL/CD"), "{best}");
+            assert!(of(fine, "from") < of(fine, "alpha") && of(fine, "alpha") < of(fine, "to"));
+            assert_eq!(fine.get("from_stalled"), None, "{best}");
+            let trim = fine.get("trim").map_or(String::new(), |deg| {
+                format!(", held by elevator {:.4} deg", deg.as_f64().unwrap())
+            });
+            assert_eq!(trim.is_empty(), how != "--cm-zero=elevator");
+            let line = format!(
+                "volar stall: in steps of 0.05 deg from alpha {:.4} to {:.4} deg the best \
+                 glide CL/CD is {:.2} at {:.4} deg{trim}",
+                of(fine, "from"),
+                of(fine, "to"),
+                of(fine, "CL/CD"),
+                of(fine, "alpha"),
+            );
+            assert_eq!(lines[1..], [line], "{alphas}");
+            // The other numbers are those without it.
+            let (plain, first) = run(alphas, &[how]);
+            assert_eq!((plain.get("refined"), &first[..]), (None, &lines[..1]));
+            let mut without = best.clone();
+            without.as_object_mut().unwrap().remove("refined").unwrap();
+            assert_eq!(without, plain);
+        }
+    }
+    // The moment held needs its own deflection there.
+    let (best, _) = run("-6:20:14", &["--cm-zero=elevator", "--refine"]);
+    let at = format!("{}", of(&best["refined"], "alpha"));
+    let trim = of(&best["refined"], "trim");
+    let alone = json_of(
+        &dir,
+        &[
+            "stall",
+            "test.avl",
+            &format!("--alpha={at}"),
+            "--cm-zero=elevator",
+        ],
+    );
+    assert!((of(&alone["points"][0], "trim") - trim).abs() < 1e-7);
+    // At an end of the angles there is none.
+    let (best, lines) = run("0:20:11", &["--control=elevator=0", "--refine"]);
+    assert_eq!((best.get("refined"), lines.len()), (None, 1));
+    // docs/stall.md has the line of its angles.
+    let (_, lines) = run("-6:20:27", &["--control=elevator=0", "--refine"]);
+    let line = lines[1].strip_prefix("volar stall: ").unwrap();
+    assert!(
+        volar_testdata::doc_text("docs/stall.md").contains(&format!("`{line}`")),
+        "{line}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_table_of_deflections_has_no_column_for_it() {
     let args = [

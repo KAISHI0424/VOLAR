@@ -572,7 +572,8 @@ where it rises with alpha past stall, the airplane pitches up. Two more are the
 drag `CD`, that of the sections and of the wake together, and the glide `CL/CD`
 it leaves, as `volar stall --induced-drag` works them out: the largest `CL/CD`,
 with a ring and a label, is how many meters the airplane glides per meter of
-height, and past stall it falls fast.
+height, and past stall it falls fast. **look between the angles** finds it to
+0.05 degrees.
 
 **hold Cm at 0 with** draws a second curve: the lift with the control picked
 turned at each angle until the pitching moment is zero, as `volar stall

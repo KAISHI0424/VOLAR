@@ -1185,10 +1185,19 @@ class _Refined(TypedDict, total=False):
     refined_least: Optional[_RefinedLift]
 
 # With induced_drag=True: the largest CL / (CDvis + CDind) of the angles.
-_BestGlide = TypedDict(
-    "_BestGlide",
+_BestGlideAt = TypedDict(
+    "_BestGlideAt",
     {"CL/CD": float, "alpha": float, "at_end": Optional[Literal["least", "largest", "only"]]},
 )
+_FineGlideAt = TypedDict("_FineGlideAt", {"CL/CD": float, "alpha": float, "from": float, "to": float})
+
+class _FineGlide(_FineGlideAt, total=False):
+    trim: float
+    from_stalled: Literal[True]
+
+# With refine=True, and at no end of the angles.
+class _BestGlide(_BestGlideAt, total=False):
+    refined: _FineGlide
 
 class _Glide(TypedDict, total=False):
     best_glide: Optional[_BestGlide]

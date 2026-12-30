@@ -3063,6 +3063,26 @@ fn stall_output() {
         v.pointer_mut(at).unwrap()["refined"]["of"] = json!("onset");
         assert!(check_against(&v, &s).is_some(), "{at}");
     }
+    // T3734, T3735: the best glide, and that between the angles.
+    let glide = |more: &[&str]| trimmed(&[&["--alpha=-7:8:6", "--induced-drag"], more].concat());
+    let fine = glide(&["--refine"]);
+    assert!(fine["best_glide"]["refined"]["CL/CD"].is_number(), "{fine}");
+    assert_eq!(check_against(&fine, &s), None);
+    assert_eq!(check_against(&glide(&[]), &s), None);
+    for (key, value, ok) in [
+        ("from_stalled", json!(true), true),
+        ("from_stalled", json!(false), false),
+        ("trim", json!(2.5), true),
+        ("alpha", json!("4"), false),
+        ("of", json!("CLmax"), false),
+    ] {
+        let mut bad = fine.clone();
+        bad["best_glide"]["refined"][key] = value;
+        assert_eq!(check_against(&bad, &s).is_none(), ok, "{key}");
+    }
+    let mut bad = fine;
+    bad["best_glide"]["refined"] = Value::Null;
+    assert!(check_against(&bad, &s).is_some());
     // T3049: several deflections of a control, one of them outside its flap
     // table.
     let wing = workspace_root().join("tests/data/flap-tables");

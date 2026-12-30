@@ -8116,6 +8116,20 @@ def test_induced_drag_past_stall(monkeypatch):
         assert list(mine) == ["CL/CD", "alpha", "at_end"] and mine["at_end"] == printed["at_end"] == end
         assert mine["CL/CD"] == printed["CL/CD"] and mine["alpha"] == math.radians(10)
         assert printed["alpha"] == pytest.approx(10, abs=1e-12)
+        # T3735: with `refine=True` the one between the angles, where there are some on both sides.
+        printed = json.loads(subprocess.check_output([VOLAR, *args, "--refine"], text=True))["best_glide"]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fine = setup.stall(
+                [math.radians(a) for a in some], polars="wing.polars", induced_drag=True, refine=True
+            )["best_glide"]
+        want = printed.pop("refined", None)
+        assert (want is None) == (end is not None)
+        if want is not None:
+            assert list(fine["refined"]) == ["CL/CD", "alpha", "from", "to"]
+            got_fine = {k: v if k == "CL/CD" else math.degrees(v) for k, v in fine.pop("refined").items()}
+            assert got_fine == pytest.approx(want, rel=1e-13) and want["CL/CD"] >= mine["CL/CD"]
+        assert fine == mine
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         assert setup.stall([-0.1, 0.0], polars="wing.polars", induced_drag=True)["best_glide"] is None

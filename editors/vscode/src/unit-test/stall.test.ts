@@ -1147,6 +1147,27 @@ test("T3733: the best glide has a ring and a label in the lower plot, but none a
   const { box } = areas[1] as { box: { left: number; right: number; top: number; bottom: number } };
   assert.ok(Number(y) > box.top && Number(y) < box.bottom && Number(x) > box.left && Number(x) < box.right);
   assert.ok(Math.abs(Number(y) - at.y) > 7 || Math.abs(Number(x) - at.x) > 7);
+  // T3735: that between the angles where the program looked for it, with a dot in its ring.
+  const refined = { "CL/CD": best.glide * 1.25, alpha: 6.05, from: 0, to: 10 };
+  const between = s.stallCurve({ ...more, best_glide: { "CL/CD": best.glide, alpha: 5, at_end: null, refined } });
+  assert.deepStrictEqual(s.bestGlide(between), { alpha: 6.05, glide: refined["CL/CD"] });
+  const finer = draw(between, glide);
+  assert.deepStrictEqual(labels(finer.svg), [`best glide ${Number(refined["CL/CD"].toPrecision(4))} at 6.05 deg`]);
+  const dots = [...finer.svg.matchAll(/<circle class="fine" cx="([^"]+)" cy="([^"]+)" r="2"\/>/g)];
+  assert.strictEqual(dots.length, 1);
+  assert.ok(finer.svg.includes(`<circle class="peak" cx="${dots[0][1]}" cy="${dots[0][2]}" r="6"/>`));
+  const span = finer.areas[1] as { box: typeof box; x: Span; y: Span };
+  type Span = { min: number; max: number };
+  const part = (v: number, { min, max }: Span) => (v - min) / (max - min);
+  near(Number(dots[0][1]), span.box.left + part(6.05, span.x) * (span.box.right - span.box.left), 0.01, "alpha");
+  near(
+    Number(dots[0][2]),
+    span.box.bottom - part(refined["CL/CD"], span.y) * (span.box.bottom - span.box.top),
+    0.01,
+    "",
+  );
+  assert.ok(s.rollAxis(between, glide).max >= refined["CL/CD"]);
+  assert.strictEqual((draw(between, null).svg.match(/class="fine"/g) ?? []).length, 0);
   // Only where the glide is drawn, and in fewer words without room.
   for (const name of [null, s.DRAGS.drag as string, "Cm"]) {
     assert.deepStrictEqual(labels(draw(curve, name).svg), []);

@@ -137,9 +137,13 @@ export function drivenRanges({ points }) {
 
 /**
  * T3733: the largest glide `CL/CD` of `curve`, `{alpha, glide}`, or null: none
- * at the first or the last angle, for it may be larger past them.
+ * at the first or the last angle, for it may be larger past them. T3735: that
+ * between the angles, `fineGlide`, where the program looked for it.
  */
-export function bestGlide({ points }) {
+export function bestGlide({ points, fineGlide = null }) {
+  if (fineGlide !== null) {
+    return fineGlide;
+  }
   const glides = points
     .map((p) => ({ alpha: p.alpha, glide: p.roll[DRAGS.glide] ?? null }))
     .filter((g) => g.glide !== null);
@@ -154,7 +158,12 @@ const stopsOf = ({ held }, name) => (held !== null && name === trimName(held.con
 /** T3020: the lower plot's axis for `name` of {@link rolls}: round limits with 0 and a control's stops; a control without any roll has room about it. */
 export function rollAxis(curve, name) {
   const stops = stopsOf(curve, name);
-  const values = [...curve.points.flatMap((p) => drawnAt(p, name)), ...(stops === null ? [] : [stops.min, stops.max])];
+  const fine = name === DRAGS.glide ? (curve.fineGlide ?? null) : null;
+  const values = [
+    ...curve.points.flatMap((p) => drawnAt(p, name)),
+    ...(stops === null ? [] : [stops.min, stops.max]),
+    ...(fine === null ? [] : [fine.glide]),
+  ];
   const [low, high] = [Math.min(0, ...values), Math.max(0, ...values)];
   return high - low < 1e-9 ? { min: -0.001, max: 0.001, step: 0.0005 } : axisAdjust(low, high);
 }
@@ -187,7 +196,8 @@ export function rollAxis(curve, name) {
  * --refine` `fine` is the largest lift between the angles, `{alpha, CL, trim}`
  * (`trim` the deflection there of the control that holds the moment, or null),
  * and stands in `peak`, or in `first` where it is that peak's; `given` is the
- * largest at the angles themselves. T3058: `flaps` are the curves of `turned`,
+ * largest at the angles themselves. T3735: `fineGlide` is the best glide between
+ * the angles, `{alpha, glide}`, or null. T3058: `flaps` are the curves of `turned`,
  * {@link flapCurves}. Null when there are no states.
  */
 export function stallCurve(result, trimmed = null, turned = null) {
@@ -258,6 +268,8 @@ export function stallCurve(result, trimmed = null, turned = null) {
   const [given, best] = [top(result.CLmax), top(result.refined)];
   const [fine, fineLeast] = [between(result.refined), between(result.refined_least)];
   const ofFirst = result.refined?.of === "first_peak";
+  const glide = result.best_glide?.refined ?? null;
+  const [glides, glidesAt] = [number(glide?.["CL/CD"]), number(glide?.alpha)];
   return {
     points,
     peak: ofFirst ? given : (best ?? given),
@@ -271,6 +283,7 @@ export function stallCurve(result, trimmed = null, turned = null) {
     turnedDown: turnedIn(result.roll_reversals_down),
     least: top(result.refined_least) ?? top(result.CLmin),
     fineLeast,
+    fineGlide: glides === null || glidesAt === null ? null : { alpha: glidesAt, glide: glides },
     rollsDown: number(result.autorotation_down_from),
     held,
     flaps: turned === null ? [] : flapCurves(turned),
@@ -781,6 +794,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     };
     below.markup.push(
       `<circle class="peak" cx="${px(cx)}" cy="${px(cy)}" r="6"/>`,
+      ...((curve.fineGlide ?? null) === null ? [] : [`<circle class="fine" cx="${px(cx)}" cy="${px(cy)}" r="2"/>`]),
       label("glide-text", [glideText(glide), SHORT.glide(glide)], "middle", () => ({ x: cx, y: cy + 24 }), false, over),
     );
   }

@@ -1083,7 +1083,11 @@ is the largest such angle and `except` counts the lower ones.
 `--induced-drag` also gives `best_glide` (T3734), null where no angle lifts and
 otherwise an object of `CL/CD`, the largest `CL / (CDvis + CDind)`, `alpha`, its
 angle, and `at_end`, `"least"`, `"largest"` or `"only"` where that is an end of the
-angles given, so that the glide may be better beyond, else null.
+angles given, so that the glide may be better beyond, else null. With `--refine`
+too (T3735), and null there, it has `refined`: the best `CL/CD` in steps of 0.05
+degrees and its `alpha`, `from` and `to`, the ends of those angles, with
+`--cm-zero` the control's deflection, `trim`, and `from_stalled`, true where strips
+are stalled at `from` already.
 `--autorotation` also gives `autorotation_from` (T3417), the least angle from
 which on a dropped wing settles at a steady roll at every angle given, to one
 side or the other; null when the largest angle has no such roll. For a wing

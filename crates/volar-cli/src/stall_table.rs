@@ -65,6 +65,10 @@ pub struct Refined {
     pub stalled: bool,
 }
 
+/// The end of a refined number's line where strips are stalled at the first of
+/// its angles ([`Refined::stalled`]).
+const LATE: &str = " (strips are stalled at the first of these already: give smaller angles too)";
+
 impl Refined {
     /// The end of its line on stderr where [`Self::stalled`].
     fn late(&self) -> &'static str {
@@ -73,7 +77,7 @@ impl Refined {
                 "CLmin" => {
                     " (strips are stalled at the first of these already: give larger angles too)"
                 }
-                _ => " (strips are stalled at the first of these already: give smaller angles too)",
+                _ => LATE,
             }
         } else {
             ""
@@ -97,6 +101,40 @@ impl Refined {
         }
         v
     }
+}
+
+impl RefinedGlide {
+    /// Its JSON, angles in degrees.
+    fn json(&self) -> Value {
+        let mut v = json!({
+            "CL/CD": number(self.best.0),
+            "alpha": number(self.best.1.to_degrees()),
+            "from": number(self.range.0.to_degrees()),
+            "to": number(self.range.1.to_degrees()),
+        });
+        if let Some(trim) = self.trim {
+            v["trim"] = number(trim);
+        }
+        if self.stalled {
+            v["from_stalled"] = json!(true);
+        }
+        v
+    }
+}
+
+/// The best glide in steps of 0.05 degrees (T3735):
+/// [`StallTable::fine_angles_glide`] solved as a sweep of their own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RefinedGlide {
+    /// The largest `CL / (CDvis + CDind)` of these states, and its angle
+    /// (radians).
+    pub best: (f64, f64),
+    /// The deflection (degrees) there of the control that holds the moment.
+    pub trim: Option<f64>,
+    /// The first and the last of the angles (radians).
+    pub range: (f64, f64),
+    /// As [`Refined::stalled`].
+    pub stalled: bool,
 }
 
 /// The table's columns.
@@ -313,6 +351,9 @@ pub struct StallTable {
     /// And the least lift of a wing that stalls upside down ([`Self::clmin`],
     /// T3560), where there is one.
     pub refined_least: Option<Refined>,
+    /// With [`StallWanted::induced`] too the best glide in fine steps (T3735),
+    /// where there are angles given on both sides of [`Self::best_glide`]'s.
+    pub refined_glide: Option<RefinedGlide>,
     /// The lattice's own lift coefficient at each angle, as `cl`: the
     /// solve's `CLff`. With `trimmed` at its deflection, or at the state's
     /// own where it did not solve.
@@ -765,6 +806,7 @@ pub fn stall_table(
         first_peak: first_peak(&lift),
         refined: None,
         refined_least: None,
+        refined_glide: None,
         lattice,
         strip_cd,
         cdvis,
@@ -798,20 +840,29 @@ pub fn stall_table(
     if !wanted.refine {
         return Ok(table);
     }
-    // The lift and the deflection at each of the `fine` angles.
-    let solved = |fine: &[f64]| -> Vec<FineState> {
+    // The states at the `fine` angles, the deflection of the control that
+    // holds the moment at each, and the sections that this gives them.
+    let swept = |fine: &[f64]| {
         let of = &table.sections[..];
-        let (sweep, trims) = match &held {
+        match &held {
             Some(held) => {
                 let found =
                     stall_sweep_held(prep, mesh, &camber, point, fine, of, opts, held, tolerance);
-                (found.sweep, found.deflections)
+                (found.sweep, found.deflections, found.sections)
             }
             None => {
                 let sweep = stall_sweep(prep, mesh, &camber, point, fine, of, opts);
-                (sweep, vec![None; fine.len()])
+                (sweep, vec![None; fine.len()], Vec::new())
             }
-        };
+        }
+    };
+    // Whether `from`, the first of some fine angles, has a strip stalled.
+    let stalled_from = |from: f64, down: bool| {
+        !(0..alphas.len()).any(|k| alphas[k] == from && table.none_stalled(k, down) == Some(true))
+    };
+    // The lift and the deflection at each of the `fine` angles.
+    let solved = |fine: &[f64]| -> Vec<FineState> {
+        let (sweep, trims, _) = swept(fine);
         let states = sweep.points.iter().zip(trims);
         let states = states.map(|(p, trim)| {
             let cl = p.solution.as_ref().ok();
@@ -833,8 +884,7 @@ pub fn stall_table(
             of,
             trim: states[k].1,
             range: (fine[0], fine[fine.len() - 1]),
-            stalled: !(0..alphas.len())
-                .any(|k| alphas[k] == fine[0] && table.none_stalled(k, least) == Some(true)),
+            stalled: stalled_from(fine[0], least),
         })
     };
     let fine = table.fine_angles();
@@ -878,7 +928,29 @@ pub fn stall_table(
         found.range.1 = angles[angles.len() - 1];
         Some(found)
     });
+    // T3735: the best glide, with the drag of each state's own sections.
+    let glide = table.fine_angles_glide().and_then(|fine| {
+        let (sweep, trims, own) = swept(&fine);
+        let glide = |k: usize| {
+            let d = sweep.points[k].solution.as_ref().ok()?;
+            let cdvis = strip_drag(sections_of(&table.sections, &own, k), &weights, d);
+            let cdind = strip_induced_drag((file, mesh), &d.cl, point.mach);
+            let cdind: Vec<Option<f64>> = cdind.into_iter().map(Some).collect();
+            let of = |cd: &[Option<f64>]| airplane_drag((file, mesh), cd);
+            let drag = of(&cdvis) + of(&cdind);
+            (drag > 0.0).then(|| airplane_lift((file, mesh), &d.cl) / drag)
+        };
+        let glides = (0..fine.len()).filter_map(|k| Some((k, glide(k)?)));
+        let (k, best) = glides.reduce(|a, b| if b.1 > a.1 { b } else { a })?;
+        Some(RefinedGlide {
+            best: (best, fine[k]),
+            trim: trims[k],
+            range: (fine[0], fine[fine.len() - 1]),
+            stalled: stalled_from(fine[0], false),
+        })
+    });
     (table.refined, table.refined_least) = (whole, least);
+    table.refined_glide = glide;
     if let Some(trimmed) = &mut table.trimmed {
         trimmed.refined = within;
     }
@@ -1608,6 +1680,16 @@ impl StallTable {
         Some(angles.iter().map(|a| -a).collect())
     }
 
+    /// Those about [`Self::best_glide`] (T3735), as [`Self::fine_angles`]
+    /// about the largest lift. `None` without that glide, or at an end of the
+    /// angles given.
+    #[must_use]
+    pub fn fine_angles_glide(&self) -> Option<Vec<f64>> {
+        let (k, _, end) = self.best_glide()?;
+        end.is_none()
+            .then(|| self.fine_about(self.sweep.points[k].alpha, None))?
+    }
+
     /// Whether no strip is stalled at state `k`, upside down with `down`;
     /// `None` for one that did not solve.
     fn none_stalled(&self, k: usize, down: bool) -> Option<bool> {
@@ -1680,24 +1762,43 @@ impl StallTable {
     }
 
     /// With `--induced-drag` the line of [`Self::best_glide`] (T3734), for
-    /// stderr.
+    /// stderr, and that of [`Self::refined_glide`] (T3735).
     #[must_use]
-    pub fn glide_line(&self) -> Option<String> {
-        let (k, glide, end) = self.best_glide()?;
-        let held = self.trimmed.as_ref().and_then(|t| {
-            let deg = t.deflections[k]?;
-            Some(format!(", held by {} {deg:.4} deg", t.control))
-        });
+    pub fn glide_lines(&self) -> Vec<String> {
+        let Some((k, glide, end)) = self.best_glide() else {
+            return Vec::new();
+        };
+        let held_by = |deg: Option<f64>| {
+            let t = self.trimmed.as_ref()?;
+            Some(format!(", held by {} {:.4} deg", t.control, deg?))
+        };
+        let held = self
+            .trimmed
+            .as_ref()
+            .and_then(|t| held_by(t.deflections[k]));
         let end = end.map(|end| {
             let beyond = beyond(end);
             format!(", at the {end} angle given: it may be better {beyond}")
         });
-        Some(format!(
+        let mut lines = vec![format!(
             "best glide CL/CD {glide:.2} at alpha {:.4} deg{}{}",
             self.sweep.points[k].alpha.to_degrees(),
             held.unwrap_or_default(),
             end.unwrap_or_default()
-        ))
+        )];
+        lines.extend(self.refined_glide.map(|r| {
+            let late = if r.stalled { LATE } else { "" };
+            format!(
+                "in steps of 0.05 deg from alpha {:.4} to {:.4} deg the best glide CL/CD is \
+                 {:.2} at {:.4} deg{}{late}",
+                r.range.0.to_degrees(),
+                r.range.1.to_degrees(),
+                r.best.0,
+                r.best.1.to_degrees(),
+                held_by(r.trim).unwrap_or_default()
+            )
+        }));
+        lines
     }
 
     /// Which end of the angles given `at` is, the `"least"`, the `"largest"`
@@ -1997,6 +2098,9 @@ impl StallTable {
             v["best_glide"] = json!(self.best_glide().map(|(k, glide, end)| {
                 json!({"CL/CD": number(glide), "alpha": number(alphas[k]), "at_end": end})
             }));
+            if let Some(r) = &self.refined_glide {
+                v["best_glide"]["refined"] = r.json();
+            }
         }
         if let Some((cl, a)) = self.first_peak {
             v["first_peak"] = json!({"CL": number(cl), "alpha": number(a.to_degrees())});

@@ -924,7 +924,10 @@ impl Prepared {
     /// from the strips' lift and their wake, and `best_glide`, the largest
     /// `CL / (CDvis + CDind)` as a dict of `CL/CD`, `alpha` and `at_end`
     /// ("least", "largest" or "only" where that is an end of the angles
-    /// given, else None), or None where no angle lifts.
+    /// given, else None), or None where no angle lifts; with `refine=True` it
+    /// has `refined` too, between the angles given: the best `CL/CD` in steps
+    /// of 0.05 degrees, its `alpha`, `from`, `to`, `trim` and `from_stalled` as
+    /// in the dict of the same name.
     /// `damping=True` adds per angle the roll damping `Clp` about the
     /// stability axis and each control's rolling moment per degree,
     /// `Cl_d(NAME)`, and the yawing moments of the same roll and controls
@@ -2145,6 +2148,20 @@ fn stall_dict<'py>(
             d.set_item("CL/CD", glide)?;
             d.set_item("alpha", points[k].alpha)?;
             d.set_item("at_end", end)?;
+            if let Some(r) = &table.refined_glide {
+                let fine = PyDict::new(py);
+                fine.set_item("CL/CD", r.best.0)?;
+                fine.set_item("alpha", r.best.1)?;
+                fine.set_item("from", r.range.0)?;
+                fine.set_item("to", r.range.1)?;
+                if let Some(trim) = r.trim {
+                    fine.set_item("trim", trim)?;
+                }
+                if r.stalled {
+                    fine.set_item("from_stalled", true)?;
+                }
+                d.set_item("refined", fine)?;
+            }
             PyResult::Ok(d)
         });
         d.set_item("best_glide", best.transpose()?)?;
