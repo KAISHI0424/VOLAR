@@ -599,6 +599,48 @@ test("T3020: the lower plot is at `--damping`'s numbers, over the same angles", 
   );
 });
 
+test("T3710: the angle from which a control rolls the other way is a line over both plots", async () => {
+  const s = await media("stall.js");
+  const r = result() as Result & { roll_reversals?: { Cl_d: Record<string, { alpha: number; except: number }> } };
+  const curve = s.stallCurve(r);
+  // The recorded answer's own sign change: from 20 deg on.
+  const rolls = r.points.map((p) => p.Cl_d?.aileron ?? 0);
+  assert.strictEqual(r.points[rolls.findIndex((v) => v < 0)].alpha, 20);
+  assert.deepStrictEqual(curve.turned, { "Cl_d(aileron)": 20 });
+  const axes = s.stallAxes(curve);
+  const marks = (svg: string) => [...svg.matchAll(/<path class="rolls-from" d="M ([\d.]+) /g)].map((m) => Number(m[1]));
+  const words = (svg: string) => [...svg.matchAll(/<text class="rolls-text"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  const at = (alpha: number) => ({ ...curve, turned: { "Cl_d(aileron)": alpha } });
+  for (const [from, width, said] of [
+    [20, 800, "rolls the other way from 20 deg"],
+    [12.5, 800, "rolls the other way from 12.5 deg"],
+    [12.5, 280, "other way from 12.5 deg"],
+  ] as const) {
+    const { svg, areas } = s.stallSvg(at(from), { width, height: 500 }, axes, "Cl_d(aileron)");
+    assert.strictEqual(marks(svg).length, 2);
+    for (const [k, x] of marks(svg).entries()) {
+      const { box, x: axis } = areas[k];
+      near(x, box.left + ((from - axis.min) / (axis.max - axis.min)) * (box.right - box.left), 0.01, `mark ${k}`);
+    }
+    assert.deepStrictEqual(words(svg), [said]);
+  }
+  // No line for a control that never turns round, under another choice, past the axis, or in an older program's answer.
+  const plain = s.stallCurve({ ...r, roll_reversals: undefined });
+  assert.deepStrictEqual(plain.turned, {});
+  for (const [c, name] of [
+    [curve, "Cl_d(rudder)"],
+    [curve, "Cn_d(aileron)"],
+    [curve, "Clp"],
+    [curve, null],
+    [at(40), "Cl_d(aileron)"],
+    [plain, "Cl_d(aileron)"],
+  ] as const) {
+    const { svg } = s.stallSvg(c, SIZE, axes, name);
+    assert.doesNotMatch(svg, /rolls-/, String(name));
+    assert.strictEqual(svg, s.stallSvg({ ...plain }, SIZE, axes, name).svg);
+  }
+});
+
 test("T3020: a roll drives itself between the zeros of the damping", async () => {
   const s = await media("stall.js");
   const curve = (clp: (number | null)[], alphas = clp.map((_, k) => 2 * k)) =>

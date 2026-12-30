@@ -123,7 +123,9 @@ export function rollAxis(curve, name) {
  * `peak`, the largest lift `{alpha, CL}`, T3473: `first`, the peak at the
  * stall where the lift climbs past that again, `onset`, where stall starts
  * `{alpha, at}` (`at` its strip in words), and T3430: `rollsFrom`, the angle
- * from which a dropped wing keeps rolling, each null without one. T3551:
+ * from which a dropped wing keeps rolling, each null without one. T3710:
+ * `turned`, by the name of a control's rolling moment the angle from which it
+ * rolls the other way than below stall. T3551:
  * `least`, the least lift `{alpha, CL}` of a wing that stalls upside down (T3560:
  * with `--refine` that between the angles, which is `fineLeast` too, or null),
  * T3557: `onsetDown` where that stall starts, as `onset`, and
@@ -215,6 +217,9 @@ export function stallCurve(result, trimmed = null) {
     onset: onset(result.onset),
     onsetDown: onset(result.onset_down),
     rollsFrom: number(result.autorotation_from),
+    turned: Object.fromEntries(
+      Object.entries(result.roll_reversals?.Cl_d ?? {}).map(([name, r]) => [`Cl_d(${name})`, number(r?.alpha)]),
+    ),
     least: top(result.refined_least) ?? top(result.CLmin),
     fineLeast,
     rollsDown: number(result.autorotation_down_from),
@@ -261,6 +266,8 @@ export const downText = (onset) => onsetText(onset, "upside down");
 export const leastText = (least) => `least CL ${short(least.CL, 4)} at ${short(least.alpha, 4)} deg`;
 export const rollsDownText = (alpha) => `keeps rolling from ${short(alpha, 4)} deg down`;
 export const rollsText = (alpha) => `keeps rolling from ${short(alpha, 4)} deg`;
+/** T3710: from which angle a control rolls the other way than below stall. */
+export const turnedText = (alpha) => `rolls the other way from ${short(alpha, 4)} deg`;
 /** T3439: the same in fewer words, for a narrow plot. */
 export const SHORT = {
   peak: (peak) => `CL ${short(peak.CL, 4)} at ${short(peak.alpha, 4)} deg`,
@@ -271,6 +278,7 @@ export const SHORT = {
   down: (onset) =>
     `upside down ${{ first: "from", before: "before" }[onset.kind] ?? "at"} ${short(onset.alpha, 4)} deg`,
   rolls: (alpha) => `rolls from ${short(alpha, 4)} deg`,
+  turned: (alpha) => `other way from ${short(alpha, 4)} deg`,
   rollsDown: (alpha) => `rolls from ${short(alpha, 4)} deg down`,
 };
 
@@ -566,8 +574,11 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   // Without room for it the strip is left to the program's words above the plot.
   const room = (late ? start - box.left : box.right - start) - 12;
   const stalls = onset !== null && LETTER * onsetText(onset).length > room ? { ...onset, at: "" } : onset;
-  /** T3430: with a dropped wing's roll under it, the angle from which it goes on, over plot `b`. */
-  const [rolls, down] = Object.values(SPINS).includes(roll) ? [curve.rollsFrom, curve.rollsDown ?? null] : [null, null];
+  /** T3430: with a dropped wing's roll under it, the angle from which it goes on, over plot `b`; T3710: with a control's, that from which it rolls the other way. */
+  const turned = curve.turned?.[roll] ?? null;
+  const [rolls, down] = Object.values(SPINS).includes(roll)
+    ? [curve.rollsFrom, curve.rollsDown ?? null]
+    : [turned, null];
   const [on, off] = [rolls, down].map((a) => (a !== null && a >= x.min && a <= x.max ? across(a) : null));
   const goesOn = (b) =>
     [on, off]
@@ -639,7 +650,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   }
   if (on !== null) {
     // Above that of the stall's start, and right of its line where it fits.
-    const texts = [rollsText(rolls), SHORT.rolls(rolls)];
+    const texts = turned === null ? [rollsText(rolls), SHORT.rolls(rolls)] : [turnedText(turned), SHORT.turned(turned)];
     const end = on + 6 + LETTER * texts[0].length > box.right;
     labels.push(beside("rolls-text", texts, on, box.bottom - 24, end));
   }

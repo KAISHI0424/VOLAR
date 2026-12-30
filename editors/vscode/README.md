@@ -558,13 +558,15 @@ without polars gets a line on how to add them and a **New polars file** button.
 The force options of `volar.forceOptions` don't change this curve, and a line
 says so when any is on. A change of `volar.sectionPolars` solves it again.
 
-**under it** adds a second plot over the same angles: the roll damping `Clp`
-of `volar stall --damping`, or the rolling moment `Cl_d` that a control gives
-per degree, or the yawing moments of the same roll and controls, `Cnp` and
-`Cn_d`, or both moments of a yaw rate, `Clr` and `Cnr`. The angles where `Clp` is above zero, so that a roll drives itself,
-are shaded in both plots. A half airplane (`iYsym`) has neither, nor the next
-choice. Every model has the pitching moment `Cm` about the run case's reference
-point: where it rises with alpha past stall, the airplane pitches up.
+**under it** adds a second plot over the same angles: the roll damping `Clp` of
+`volar stall --damping`, or the rolling moment `Cl_d` that a control gives per
+degree, or the yawing moments of the same roll and controls, `Cnp` and `Cn_d`,
+or both moments of a yaw rate, `Clr` and `Cnr`. The angles where `Clp` is above
+zero, so that a roll drives itself, are shaded in both plots, and a dotted line
+with words marks the angle from which a control picked rolls the other way than
+below stall. A half airplane (`iYsym`) has neither, nor the next choice. Every
+model has the pitching moment `Cm` about the run case's reference point: where
+it rises with alpha past stall, the airplane pitches up.
 
 **hold Cm at 0 with** draws a second curve: the lift with the control picked
 turned at each angle until the pitching moment is zero, as `volar stall
