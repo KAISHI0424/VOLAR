@@ -1219,7 +1219,7 @@ class _Glide(TypedDict, total=False):
     best_glide: Optional[_BestGlide]
 
 # With at_cl=: the angle that carries this lift, or None and why in `message`;
-# `CDind` with induced_drag, `trim` with cm_zero.
+# `CDind` with induced_drag, `trim` with cm_zero. A list for a list of lifts.
 class _AtLiftAlways(TypedDict):
     CL: float
     alpha: Optional[float]
@@ -1233,7 +1233,7 @@ class _AtLift(_AtLiftAlways, total=False):
     trim: float
 
 class _AtCl(TypedDict, total=False):
-    at_CL: _AtLift
+    at_CL: Union[_AtLift, list[_AtLift]]
 
 class _Stall(_KarmanKeys, _MadeUpStrips, _Refined, _Glide, _AtCl):
     alpha: _Floats
@@ -1467,7 +1467,7 @@ class Prepared:
         extend_polars: bool = False,
         refine: bool = False,
         deflections: None = None,
-        at_cl: Optional[float] = None,
+        at_cl: Union[float, Sequence[float], None] = None,
     ) -> _Stall: ...
     @overload
     def stall(
@@ -1487,7 +1487,7 @@ class Prepared:
         extend_polars: bool = False,
         refine: bool = False,
         deflections: None = None,
-        at_cl: Optional[float] = None,
+        at_cl: Union[float, Sequence[float], None] = None,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1507,7 +1507,7 @@ class Prepared:
         extend_polars: bool = False,
         refine: bool = False,
         deflections: None = None,
-        at_cl: Optional[float] = None,
+        at_cl: Union[float, Sequence[float], None] = None,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1527,7 +1527,7 @@ class Prepared:
         extend_polars: bool = False,
         refine: bool = False,
         deflections: None = None,
-        at_cl: Optional[float] = None,
+        at_cl: Union[float, Sequence[float], None] = None,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1547,7 +1547,7 @@ class Prepared:
         extend_polars: bool = False,
         refine: bool = False,
         deflections: None = None,
-        at_cl: Optional[float] = None,
+        at_cl: Union[float, Sequence[float], None] = None,
     ) -> dict[str, Any]: ...
     # Each deflection of one control: a dict for each.
     @overload
@@ -1568,7 +1568,7 @@ class Prepared:
         extend_polars: bool = False,
         refine: bool = False,
         deflections: Mapping[str, Union[float, Sequence[float], _Floats]],
-        at_cl: Optional[float] = None,
+        at_cl: Union[float, Sequence[float], None] = None,
     ) -> list[dict[str, Any]]: ...
     @overload
     def trim(
@@ -2349,7 +2349,7 @@ def stall_polar(
     cg: Optional[float] = None,
     extend_polars: bool = False,
     refine: bool = False,
-    at_cl: Optional[float] = None,
+    at_cl: Union[float, Sequence[float], None] = None,
 ) -> _StallPolar: ...
 @overload
 def stall_polar(
@@ -2372,7 +2372,7 @@ def stall_polar(
     cg: Optional[float] = None,
     extend_polars: bool = False,
     refine: bool = False,
-    at_cl: Optional[float] = None,
+    at_cl: Union[float, Sequence[float], None] = None,
 ) -> dict[str, Any]: ...
 @overload
 def stall_polar(
@@ -2395,7 +2395,7 @@ def stall_polar(
     cg: Optional[float] = None,
     extend_polars: bool = False,
     refine: bool = False,
-    at_cl: Optional[float] = None,
+    at_cl: Union[float, Sequence[float], None] = None,
 ) -> dict[str, Any]: ...
 @overload
 def stall_polar(
@@ -2418,7 +2418,7 @@ def stall_polar(
     cg: Optional[float] = None,
     extend_polars: bool = False,
     refine: bool = False,
-    at_cl: Optional[float] = None,
+    at_cl: Union[float, Sequence[float], None] = None,
 ) -> dict[str, Any]: ...
 @overload
 def stall_polar(
@@ -2441,7 +2441,7 @@ def stall_polar(
     cg: Optional[float] = None,
     extend_polars: bool = False,
     refine: bool = False,
-    at_cl: Optional[float] = None,
+    at_cl: Union[float, Sequence[float], None] = None,
 ) -> dict[str, Any]: ...
 # With several deflections of one control: a row for each, under its name.
 @overload

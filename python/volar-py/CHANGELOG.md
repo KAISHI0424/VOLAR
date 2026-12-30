@@ -40,7 +40,8 @@ New options:
   angle the glide is best, `best_glide`, and with `refine=True` where it is
   between the angles given (`refined` in it).
 - `volar.stall_polar` and `Prepared.stall`: `at_cl=0.8` finds the angle that
-  carries this lift, with the drag and the moment there (`at_CL`).
+  carries this lift, with the drag and the moment there (`at_CL`); a list of
+  lifts gives a list.
 - `volar.solve(decamber=True)` has the same `CDind` in `decambered`, and the
   pitching moment `Cm` of `Prepared.stall`.
 - `Prepared.stall(deflections={"flap": [0, 10, 20]})` gives a curve for each of
