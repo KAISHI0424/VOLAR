@@ -125,8 +125,9 @@ New options:
   (`controls={"flap": [0, 10, 20]}`).
 - `volar.modes`: how far each derivative can change before a mode turns
   (`margins=`), the size and phase of every state in each mode (`shapes=`),
-  each case from a session of its own (`fresh=`), and with `rate_terms=` each
-  mode before its terms (`without_rate_terms`).
+  the textbook's formula for each mode (`closed_forms=`), each case from a
+  session of its own (`fresh=`), and with `rate_terms=` each mode before its
+  terms (`without_rate_terms`).
 - `volar.grid`: a design variable among the `vary` values, such as
   `{"twist": [-2, 0, 2]}`, each state solved from the one setup; its column is
   `g1` for the file's first. A warning says that the states keep the run

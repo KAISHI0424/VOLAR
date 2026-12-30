@@ -796,7 +796,12 @@ angle's, u, v and w taken over the speed, p, q and r over the mode's
 `natural_frequency` and x, y and z over the speed by it. A state that only
 rounding moves (below 1e-10 of the mode's largest amplitude, as a symmetric
 airplane's lateral states in its phugoid) has `null` for its `phase` (T3225),
-and `shape` itself is `null` when the angle does not move in the mode. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
+and `shape` itself is `null` when the angle does not move in the mode. With
+`--closed-forms` (T3780) each mode holds `closed_form`, the textbook's form for a
+mode of its name: `re`, `im` and `off_by`, its distance from the mode's
+eigenvalue over that one's size; a phugoid's also has `with_lag`, the same three
+of the form that counts the lag of the angle of attack and the pitch rate
+([The phugoid in closed form](dynamics.md#the-phugoid-in-closed-form)). In JSON mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
 ## `volar response --json <file.avl>` (T1296)

@@ -139,6 +139,8 @@ def main(folder: pathlib.Path) -> None:
     mach_case = volar.solve(folder / "b737.avl", mach=0.78, critical_mach=True, kappa=0.95)
     mcr: float = mach_case["surfaces"][0]["strips"][0]["mcr"]
     print(mcr, mach_case["critical_mach_strips"], mach_case["kappa"])
+    forms = [m["closed_form"] for m in volar.modes(folder / "plane.avl", closed_forms=True)["modes"]]
+    print([(f["re"], f["im"], f["off_by"]) for f in forms], [f["with_lag"]["re"] for f in forms if "with_lag" in f])
     matrices = volar.modes(folder / "plane.avl", 1, matrices=True)["matrices"]
     print(sum(matrices["a"][0]), matrices["b"][2][matrices["controls"].index("elevator")], matrices["states"][0])
     with_polars = volar.modes(folder / "test.avl", polars=folder / "test.polars")

@@ -552,6 +552,15 @@ class _Shape(TypedDict):
     over: Literal["the", "phi"]
     states: list[_StateShape]
 
+class _FormValue(TypedDict):
+    re: float
+    im: float
+    off_by: float
+
+class _ClosedForm(_FormValue, total=False):
+    # Only on a phugoid.
+    with_lag: _FormValue
+
 class _Mode(_ModeBase, total=False):
     # Only with rate_terms=True: the same mode without those terms, None when
     # the system without them has none of this name.
@@ -579,6 +588,8 @@ class _Mode(_ModeBase, total=False):
     mass_sensitivities: _MassSensitivities
     # Only with shapes=True: every state over the pitch or bank angle.
     shape: Optional[_Shape]
+    # Only with closed_forms=True: the textbook's formula for the mode.
+    closed_form: _ClosedForm
 
 class _ModeState(TypedDict):
     alpha: float
@@ -2527,6 +2538,7 @@ def modes(
     apparent_about_cg: bool = False,
     fresh: bool = False,
     shapes: bool = False,
+    closed_forms: bool = False,
     trailing_legs: bool = False,
     profile_drag: bool = True,
     body_velocity: bool = False,
@@ -2556,6 +2568,7 @@ def modes(
     margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
     shapes: bool = False,
+    closed_forms: bool = False,
     trailing_legs: bool = False,
     profile_drag: bool = True,
     body_velocity: bool = False,
@@ -2587,6 +2600,7 @@ def modes(
     apparent_about_cg: bool = False,
     fresh: bool = False,
     shapes: bool = False,
+    closed_forms: bool = False,
     trailing_legs: bool = False,
     profile_drag: bool = True,
     body_velocity: bool = False,
@@ -2617,6 +2631,7 @@ def modes(
     margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
     shapes: bool = False,
+    closed_forms: bool = False,
     trailing_legs: bool = False,
     profile_drag: bool = True,
     body_velocity: bool = False,

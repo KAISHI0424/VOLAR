@@ -735,6 +735,20 @@ $ volar modes plane.avl --table --approximate
 $ volar response plane.avl --control elevator --step 1 --approximate
 ```
 
+Which few derivatives set each mode? `--closed-forms` puts the textbook's
+formula for every mode under the table, made of a few terms of the same system
+(the short period of what the angle of attack and the pitch rate do to each
+other, the roll mode of the roll damping alone), and how far off it is:
+
+```console
+$ volar modes plane.avl --table --closed-forms
+```
+
+On this airplane they are within 0.3 percent, but for the Dutch roll (12 percent,
+since it also rolls) and the phugoid, whose damping the formula puts four times
+too high; the line `with lag` below it is right to 0.2 percent
+([why](dynamics.md#the-phugoid-in-closed-form)).
+
 ## How far a derivative may be off
 
 A vortex-lattice derivative is a few percent off the real one, a damping

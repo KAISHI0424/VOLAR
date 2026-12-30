@@ -1694,6 +1694,7 @@ fn modes_option_outputs() {
                 "--mass-sensitivities",
                 "--cg-margin",
                 "--shapes",
+                "--closed-forms",
                 "--margins",
                 "1,0",
                 "-q",

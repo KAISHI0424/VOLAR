@@ -3068,6 +3068,8 @@ def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
         ({"fresh": True}, ["--fresh"]),
         ({"fresh": True, "approximate": True, "shapes": True}, ["--fresh", "--approximate", "--shapes"]),
         ({"shapes": True, "levels": "A,I"}, ["--shapes", "--levels", "A,I"]),
+        ({"closed_forms": True}, ["--closed-forms"]),
+        ({"closed_forms": True, "approximate": True, "eispack": True}, ["--closed-forms", "--approximate", "--order", "eispack"]),
     ],
 )
 def test_modes_equal_the_cli(kwargs, flags):
@@ -3087,6 +3089,10 @@ def test_modes_equal_the_cli(kwargs, flags):
         assert ("cg_margin" in got) == ("cg_margin" in kwargs), sample
         assert ("margins" in got) == ("margins" in kwargs), sample
         assert ("shape" in mode_keys) == ("shapes" in kwargs), (sample, mode_keys)
+        for m in got["modes"]:
+            assert ("closed_form" in m) == ("closed_forms" in kwargs), (sample, mode_keys)
+            if "closed_form" in m:
+                assert ("with_lag" in m["closed_form"]) == (m["name"] == "phugoid"), sample
     for other in [{"rate_terms": True}, {"approximate": True}]:
         with pytest.raises(ValueError, match="cg_margin can't go with rate_terms or approximate"):
             volar.modes(path, case, cg_margin=True, **other)
@@ -4853,7 +4859,7 @@ def test_modes_stubs_follow_the_schema():
         req, opt, _ = dicts[stub]
         assert req <= set(value) <= req | opt, (stub, set(value))
 
-    every_option = {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "eispack": True, "shapes": True}
+    every_option = {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "eispack": True, "shapes": True, "closed_forms": True}
     for sample in ["bd", "b737"]:
         for case in volar.modes(RUNS / f"{sample}.avl", None, **every_option):
             # T2266: never the CLI's polar keys.

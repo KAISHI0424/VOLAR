@@ -217,20 +217,24 @@ pub struct Targets {
     pub forces: volar_aero::ForceOptions,
 }
 
-/// `--levels`, `--mass-sensitivities`, `--cg-margin`, `--margins` and `--shapes`.
-type Asked = (Option<Levels>, bool, bool, Option<(f64, f64)>, bool);
+/// `--levels`, `--mass-sensitivities`, `--cg-margin` and `--margins`, then
+/// `--shapes` and `--closed-forms`.
+type Asked = (
+    (Option<Levels>, bool, bool, Option<(f64, f64)>),
+    (bool, bool),
+);
 
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     path: &Path,
     (case, run_path): (CaseArg, Option<&Path>),
-    (json, table, eispack, conditions, (levels, mass_sens, cg_margin, sweep, shapes)): (
-        bool,
-        bool,
-        bool,
-        bool,
-        Asked,
-    ),
+    (
+        json,
+        table,
+        eispack,
+        conditions,
+        ((levels, mass_sens, cg_margin, sweep), (shapes, closed_forms)),
+    ): (bool, bool, bool, bool, Asked),
     [eig, locus, system]: [Written<'_>; 3],
     quiet: bool,
     (approximate, rate_terms, lag, about_cg, fresh): (bool, bool, &LagModel, bool, bool),
@@ -516,6 +520,13 @@ pub fn run(
                                         cs.parval[ip::VEE],
                                     ));
                                 }
+                                if closed_forms {
+                                    t.push_str(&volar_cli::modes_json::closed_forms_text(
+                                        &modes,
+                                        &infos,
+                                        &cs.system.a,
+                                    ));
+                                }
                                 // T2753: what the rate terms moved.
                                 if let Some(b) =
                                     volar_cli::modes_json::without_rate_terms(&cs, &modes)
@@ -547,6 +558,7 @@ pub fn run(
                                     cg_margin,
                                     margins: sweep,
                                     shapes,
+                                    closed_forms,
                                 };
                                 let v = match volar_cli::modes_json::modes_value(
                                     &cs,

@@ -978,6 +978,7 @@ fn run(cli: Cli) -> ExitCode {
             cg_margin,
             margins,
             shapes,
+            closed_forms,
             apparent_about_cg,
             order,
             approximate,
@@ -1018,7 +1019,10 @@ fn run(cli: Cli) -> ExitCode {
                     table,
                     order == volar_cli::cli::ModeOrder::Eispack,
                     conditions,
-                    (levels, mass_sensitivities, cg_margin, margins, shapes),
+                    (
+                        (levels, mass_sensitivities, cg_margin, margins),
+                        (shapes, closed_forms),
+                    ),
                 ),
                 [
                     eig.as_deref().map(|p| (p, force)),

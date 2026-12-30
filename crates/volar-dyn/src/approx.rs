@@ -187,6 +187,13 @@ pub fn approximation_of(
     }
 }
 
+/// How far the approximation `a` is from the eigenvalue `full`, over the size
+/// of `full`.
+#[must_use]
+pub fn off_by(a: Eigenvalue, full: Eigenvalue) -> f64 {
+    (a.re - full.re).phypot(a.im - full.im) / full.re.phypot(full.im)
+}
+
 /// A run case's modes next to their approximations, for people: one line
 /// per mode with its name, the full system's eigenvalue, the
 /// approximation ([`approximation_of`]) and their distance relative to
@@ -212,7 +219,7 @@ pub fn approximation_summary(
     for (m, i) in modes.iter().zip(infos) {
         let full = m.value;
         let a = approximation_of(ap, i.name, full);
-        let d = (a.re - full.re).phypot(a.im - full.im) / full.re.phypot(full.im);
+        let d = off_by(a, full);
         out.push_str(&format!(
             "   {:<13}{:>12.4e}{:>12.4e}{:>12.4e}{:>12.4e}{:>12.4e}\n",
             i.name.label(),

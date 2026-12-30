@@ -2400,7 +2400,12 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// point in the bodies' rate derivatives, as in AVL (not with `polars`,
 /// which always trims so). `shapes=True` adds each mode's `shape`, the size
 /// and the phase of every state over those of the pitch or the bank angle,
-/// as `volar modes --shapes` gives it.
+/// as `volar modes --shapes` gives it. `closed_forms=True` adds each mode's
+/// `closed_form`, the eigenvalue by the textbook's formula for a mode of its
+/// name (`re`, `im`) and its distance from the mode's over that one's size
+/// (`off_by`); the phugoid's has `with_lag` too, those of a formula that counts
+/// the lag of the angle of attack and the pitch rate, as `volar modes
+/// --closed-forms` gives them.
 /// `case=None` gives every run case's dict, in a list, and a list
 /// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
 /// in run-file order as `volar modes --case 3,1` lists them. Raises
@@ -2419,7 +2424,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// twice: `volar.derivatives(path, case, wake_cores=True)` has the numbers.
 #[pyfunction]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, margins = None, apparent_about_cg = false, fresh = false, shapes = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, margins = None, apparent_about_cg = false, fresh = false, shapes = false, closed_forms = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2449,6 +2454,7 @@ fn modes<'py>(
     apparent_about_cg: bool,
     fresh: bool,
     shapes: bool,
+    closed_forms: bool,
     trailing_legs: bool,
     profile_drag: bool,
     body_velocity: bool,
@@ -2504,6 +2510,7 @@ fn modes<'py>(
         cg_margin,
         margins,
         shapes,
+        closed_forms,
     };
     // Without a case, every case of the run file, as a list.
     let (wanted, one) = match case {

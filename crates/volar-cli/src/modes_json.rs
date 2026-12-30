@@ -307,6 +307,75 @@ pub struct CaseOptions {
     pub margins: Option<(f64, f64)>,
     /// `--shapes` (T3095): each mode's shape for display.
     pub shapes: bool,
+    /// `--closed-forms` (T3780): each mode's textbook closed form.
+    pub closed_forms: bool,
+}
+
+/// The closed forms of a mode (T3780): `volar_dyn::approx`'s, and for the
+/// phugoid the one with the lag; each with its distance from the mode over the
+/// mode's size.
+fn closed_forms(
+    mode: &Mode,
+    info: &ModeInfo,
+    ap: &volar_dyn::approx::Approximations,
+) -> ((Eigenvalue, f64), Option<(Eigenvalue, f64)>) {
+    use volar_dyn::approx::{Approximations, approximation_of, off_by};
+    let full = mode.value;
+    let of = |ap: &Approximations| {
+        let a = approximation_of(ap, info.name, full);
+        (a, off_by(a, full))
+    };
+    let with_lag = Approximations {
+        phugoid: ap.phugoid_with_lag,
+        ..*ap
+    };
+    let phugoid = info.name == volar_dyn::ModeName::Phugoid;
+    (of(ap), phugoid.then(|| of(&with_lag)))
+}
+
+/// A mode's `closed_form` in `volar modes --closed-forms --json`.
+fn closed_form_json(mode: &Mode, info: &ModeInfo, ap: &volar_dyn::approx::Approximations) -> Value {
+    let one = |(a, off): (Eigenvalue, f64)| serde_json::json!({"re": number(a.re), "im": number(a.im), "off_by": number(off)});
+    let (own, with_lag) = closed_forms(mode, info, ap);
+    let mut v = one(own);
+    if let Some(l) = with_lag {
+        v["with_lag"] = one(l);
+    }
+    v
+}
+
+/// What `volar modes --closed-forms --table` adds under a case's table (T3780):
+/// per mode (a pair once, in the table's order) its closed form from the
+/// system `a` and how far that is from the mode.
+#[must_use]
+pub fn closed_forms_text(
+    modes: &[Mode],
+    infos: &[ModeInfo],
+    a: &[[f64; volar_dyn::sysmat::NSYS]; volar_dyn::sysmat::NSYS],
+) -> String {
+    let ap = volar_dyn::approx::mode_approximations(a);
+    let mut out =
+        String::from("   textbook closed forms of these modes, and how far off they are\n");
+    out += &format!(
+        "   {:<13}{:>12}{:>12}{:>12}\n",
+        "", "real", "imag", "off by"
+    );
+    let mut line = |name: &str, (a, off): (Eigenvalue, f64)| {
+        out += &format!(
+            "   {name:<13}{:>12.4e}{:>12.4e}{:>10.1} %\n",
+            a.re,
+            a.im,
+            100.0 * off
+        );
+    };
+    for (m, i) in modes.iter().zip(infos).filter(|(m, _)| m.value.im >= 0.0) {
+        let (own, with_lag) = closed_forms(m, i, &ap);
+        line(i.name.label(), own);
+        if let Some(l) = with_lag {
+            line("  with lag", l);
+        }
+    }
+    out
 }
 
 /// A mode's `shape` in `volar modes --shapes --json` (T3095):
@@ -601,6 +670,13 @@ pub fn modes_value(
             .zip(modes.iter().zip(&mode_infos(modes, vee)))
         {
             m["shape"] = shape_json(mode, info, vee);
+        }
+    }
+    if o.closed_forms {
+        let ap = volar_dyn::approx::mode_approximations(&cs.system.a);
+        let infos = mode_infos(modes, cs.parval[ip::VEE]);
+        for (m, (mode, info)) in list.iter_mut().zip(modes.iter().zip(&infos)) {
+            m["closed_form"] = closed_form_json(mode, info, &ap);
         }
     }
     // T2753: the same mode without the rate terms.
