@@ -4,7 +4,7 @@
 // click that selects a root.
 
 import { nearest } from "./plot-frame.js";
-import { zeroNotes } from "./numbers.js";
+import { coresNote, zeroNotes } from "./numbers.js";
 import { Notes } from "./plot-notes.js";
 import {
   answerShown,
@@ -371,6 +371,7 @@ function draw() {
     message !== null && !ready && !message.error ? "No run case of this file has eigenvalues." : "",
     message?.stale === true ? "The file has unsaved changes: the roots are the saved file's." : "",
     zeroNotes(message?.result?.cases ?? []),
+    coresNote(null, message?.result?.moved_by_cores),
     overlay === null
       ? ""
       : `Over the plot (+): ${overlay.name}${outside === 0 ? "" : `, ${outside} of its roots outside the axes`}`,

@@ -75,6 +75,35 @@ suite("Time response panel", () => {
     assert.strictEqual((await roots).note, `${told(2)} (5 more cases too)`);
   });
 
+  test("T3760: wake cores that move the neutral point are told above the responses and the roots", async () => {
+    const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(api?.response && api.bode && api.roots);
+    const samples = path.join(path.resolve(__dirname, "../../../.."), "reference/avl-3.52/runs");
+    for (const f of ["vanilla.avl", "vanilla.run"]) {
+      fs.copyFileSync(path.join(samples, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "vanilla.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const words = /^H-stab inside the vortex cores of Wing's wake: they move .* 8\.5 % of Cref forward \(Xnp 0\.67.*$/;
+    for (const [panel, command] of [
+      [api.response, "volar.showTimeResponse"],
+      [api.bode, "volar.showFrequencyResponse"],
+    ] as const) {
+      const plot = next<{ note: string; states: readonly string[]; title: string }>(
+        panel.onDidDraw,
+        command,
+        (d) => d.states.length > 0 && d.title.startsWith("vanilla.avl"),
+      );
+      assert.strictEqual(await vscode.commands.executeCommand(command, uri, 1), true);
+      assert.match((await plot).note, words);
+    }
+    const roots = next(api.roots.onDidDraw, "the roots", (d) => d.roots > 0);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showRootLocus", uri), true);
+    const { note } = await roots;
+    assert.ok(note.startsWith("run case 1: "), note);
+    assert.match(note.slice("run case 1: ".length), words);
+  });
+
   test("T3354: bd.avl's response to a step, a doublet and a gust, a hover and the saved files", async () => {
     const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
     assert.ok(api?.response && api.serverPath !== undefined);

@@ -33,6 +33,25 @@ export function zeroNote(run, zero) {
   return `run case ${run}: its ${what} zero, so this is not how the airplane flies; see ${RUN_PAGE}`;
 }
 
+/**
+ * T3760: the note the program prints where the vortex cores of a wake move the neutral point (`moved_by_cores` in the
+ * JSON of its modes, response, frequency response and root locus), or ""; the case is named where it is not `run`.
+ * src/panels/results-tables.ts has the same for the tables.
+ */
+export function coresNote(run, moved) {
+  const { neutral_point: withCores, without_cores: without, shift, pairs } = moved ?? {};
+  if (![withCores, without, shift].every((v) => typeof v === "number") || !Array.isArray(pairs)) {
+    return "";
+  }
+  const where = pairs.map((p) => `${p.downstream} inside the vortex cores of ${p.upstream}'s wake`).join(", ");
+  const way = shift < 0 ? "forward" : "aft";
+  return (
+    `${moved.case === run ? "" : `run case ${moved.case}: `}${where}: they move the neutral point ` +
+    `${(100 * Math.abs(shift)).toFixed(1)} % of Cref ${way} (Xnp ${withCores.toFixed(6)}, without them ` +
+    `${without.toFixed(6)}), and the short period with it; see volar derivs --wake-cores`
+  );
+}
+
 /** `zeroNote` of the first of `cases` that has one, with how many others have one too; "" for none. */
 export function zeroNotes(cases) {
   const [first = "", ...more] = cases.map((c) => zeroNote(c.case, c.zero)).filter((s) => s !== "");

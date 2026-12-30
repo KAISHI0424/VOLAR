@@ -237,13 +237,19 @@ test("modes table with condition numbers", () => {
 
 // T3758: where wake cores move the neutral point, the words of `volar modes`,
 // which crates/volar-cli/tests/lsp_run.rs keeps in the fixture's `note`.
-test("the modes table says where wake cores move the neutral point", () => {
+test("the modes table says where wake cores move the neutral point", async () => {
   const fixture = load("vanilla-modes") as unknown as { note: string; modes: Record<string, unknown> };
   const caption = (moved: unknown) => {
     const a = { ...load("bd"), modes: { ...fixture.modes, moved_by_cores: moved } } as unknown as RunAnswer;
     return resultTables(a, 1).tables.find((x) => x.title === MODES_TABLE)?.caption;
   };
   const moved = fixture.modes.moved_by_cores as Record<string, unknown>;
+  // T3760: the plots' pages say the same; the root locus, with every case, names it.
+  const { coresNote: onPlots } = (await import(
+    pathToFileURL(path.resolve(__dirname, "../../media/numbers.js")).href
+  )) as { coresNote: (run: unknown, moved: unknown) => string };
+  assert.strictEqual(onPlots(1, moved), fixture.note);
+  assert.strictEqual(onPlots(null, moved), `run case 1: ${fixture.note}`);
   assert.match(fixture.note, /^H-stab inside the vortex cores of Wing's wake: .* 8\.5 % of Cref forward/);
   assert.strictEqual(caption(moved), fixture.note);
   assert.strictEqual(caption({ ...moved, case: 2 }), `run case 2: ${fixture.note}`);
@@ -251,9 +257,14 @@ test("the modes table says where wake cores move the neutral point", () => {
   const two = [...(moved.pairs as unknown[]), { upstream: "Wing", downstream: "Fin" }];
   const start = "H-stab inside the vortex cores of Wing's wake, Fin inside the vortex cores of Wing's wake: they";
   assert.ok(caption({ ...moved, pairs: two })?.startsWith(start));
+  assert.strictEqual(
+    onPlots(1, { ...moved, pairs: two, shift: 0.031 }),
+    caption({ ...moved, pairs: two, shift: 0.031 }),
+  );
   // An older program's answer, or a model that has none.
   for (const none of [undefined, null, {}, { ...moved, shift: null }]) {
     assert.strictEqual(caption(none), undefined);
+    assert.strictEqual(onPlots(1, none), "");
   }
 });
 
