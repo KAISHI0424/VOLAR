@@ -5,14 +5,14 @@
 //! listing or as JSON (T2714).
 
 use serde_json::{Value, json};
-use volar_aero::compress::karman_tsien_polar;
 use volar_aero::decamber::{
-    DecamberOptions, Decambered, FlapTable, StallPoint, StripCamber, StripSection,
-    flapped_sections, stall_alpha, stall_listing, stall_margins, stall_sweep_while,
+    Decambered, StripCamber, StripSection, stall_alpha, stall_listing, stall_margins,
 };
 use volar_aero::polar::{SpanPolars, StripWeight, strip_weights};
 use volar_aero::side_flaps::SideFlap;
-use volar_aero::strip_sections::{StripSections, strip_sections};
+use volar_aero::strip_sections::StripSections;
+pub use volar_aero::strip_stall::{approach, flap_table, polars_of_strips};
+use volar_aero::strip_stall::{least_margin, raised_to};
 use volar_aero::{
     OperatingPoint, Prepared, StripCirculation, core_size, image_planes, trace_velocities,
     trefftz_trace,
@@ -172,49 +172,6 @@ pub fn airplane_pitch(
     over_sref((file, mesh), moments, |s| s.chord * s.width) / file.header.cref_used()
 }
 
-/// The angles of attack (radians) on the way to `alpha`: 0, then every whole
-/// degree towards it, then `alpha` itself.
-#[must_use]
-pub fn approach(alpha: f64) -> Vec<f64> {
-    let mut out = vec![0.0];
-    for degree in 1..=90_i32 {
-        let step = (f64::from(degree) * alpha.signum()).to_radians();
-        if step.abs() >= alpha.abs() - 1e-9 {
-            break;
-        }
-        out.push(step);
-    }
-    if alpha != 0.0 {
-        out.push(alpha);
-    }
-    out
-}
-
-/// Each strip's section polar at the Mach number `mach` and the Reynolds
-/// number `reynolds[j]`, and which strips are outside a table. The strips a
-/// control of `flaps` moves get its table's polar at their deflection, from
-/// the control values `delcon` (degrees; T2727).
-///
-/// # Errors
-/// The message of polars that give a strip no lift curve, or of a deflection
-/// outside its flap table.
-pub fn polars_of_strips(
-    (file, mesh): (&AvlFile, &Mesh),
-    (polars, flaps): (&SpanPolars, &[SideFlap]),
-    reynolds: &[f64],
-    (mach, delcon): (f64, &[f64]),
-) -> Result<StripSections, String> {
-    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
-    let mut sections =
-        strip_sections(polars, &weights, reynolds, mach).map_err(|e| e.to_string())?;
-    for SideFlap { control, .. } in flaps {
-        let table = flap_table((polars, flaps), *control, mach)?.expect("its own table");
-        sections.sections = flapped_sections(mesh, &sections.sections, *control, &table, delcon)
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(sections)
-}
-
 /// What decambering a state needs: [`polars_of_strips`] and the strips' camber
 /// solutions.
 ///
@@ -230,38 +187,6 @@ pub fn strips(
     let sections = polars_of_strips(model, polars, reynolds, at)?;
     let camber = prep.strip_camber(model.1).map_err(|e| e.to_string())?;
     Ok((sections, camber))
-}
-
-/// The flap table of control `control` (from 0) at the Mach number `mach`;
-/// `None` for a control without one.
-///
-/// # Errors
-/// The message of a table that the Karman-Tsien rule can't take there.
-pub fn flap_table(
-    (polars, flaps): (&SpanPolars, &[SideFlap]),
-    control: usize,
-    mach: f64,
-) -> Result<Option<FlapTable>, String> {
-    let of = flaps.iter().find(|flap| flap.control == control);
-    of.map(|flap| match polars.karman_tsien {
-        true => at_mach(&flap.table, mach),
-        false => Ok(flap.table.clone()),
-    })
-    .transpose()
-}
-
-/// A flap table measured at Mach 0 at Mach `mach` by the Karman-Tsien rule
-/// (T2711), as `strip_sections` takes the sections' own.
-fn at_mach(table: &FlapTable, mach: f64) -> Result<FlapTable, String> {
-    let deflections = table.deflections().to_vec();
-    let polars: Option<Vec<_>> = deflections
-        .iter()
-        .map(|&d| karman_tsien_polar(&table.polar_at(d)?, mach))
-        .collect();
-    let polars = polars.ok_or(
-        "a flap table's lift or moment is too negative for the Karman-Tsien rule at its Mach number",
-    )?;
-    FlapTable::new(deflections, polars).map_err(|e| e.to_string())
 }
 
 /// `point` with every strip decambered onto its section polar at the
@@ -323,22 +248,7 @@ fn on_sections(
     (sections, camber): (Vec<Option<StripSection>>, &StripCamber),
     point: &OperatingPoint,
 ) -> Result<DecamberedState, String> {
-    let alphas = approach(point.alpha);
-    // States Newton's steps don't reach from the last one, right at a peak or
-    // inside a stall jump, come from paths through the polars (T2716).
-    let opts = DecamberOptions {
-        follow: true,
-        ..DecamberOptions::default()
-    };
-    // The first state without a solution is the error: no need to look for
-    // the ones after it.
-    let solved = |p: &StallPoint| p.solution.is_ok();
-    let sweep = stall_sweep_while(prep, mesh, camber, point, &alphas, &sections, opts, solved);
-    let last = sweep.points.into_iter().next_back().expect("a state");
-    if let Err(e) = &last.solution {
-        return Err(format!("at alpha {:.3} deg: {e}", last.alpha.to_degrees()));
-    }
-    let solution = last.solution.expect("solved above");
+    let (solution, warning) = raised_to(prep, (mesh, camber), &sections, point)?;
     let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
     let cd = strip_drag(&sections, &weights, &solution);
     Ok(DecamberedState {
@@ -347,7 +257,7 @@ fn on_sections(
         cdvis: airplane_drag((file, mesh), &cd),
         cd,
         solution,
-        warning: last.warning,
+        warning,
         made_up: None,
     })
 }
@@ -380,13 +290,7 @@ impl DecamberedState {
     /// (degrees) with the first strip that has it.
     #[must_use]
     pub fn summary(&self, mesh: &Mesh, case: usize, alpha: f64) -> String {
-        let margins = stall_margins(&self.sections, &self.solution);
-        let of = |(i, m): (usize, &Option<f64>)| m.map(|m| (i, m));
-        let margins: Vec<(usize, f64)> = margins.iter().enumerate().filter_map(of).collect();
-        let stalled = margins.iter().filter(|(_, m)| *m < 0.0).count();
-        let least = margins
-            .into_iter()
-            .reduce(|a, b| if b.1 < a.1 { b } else { a });
+        let (least, stalled) = least_margin(&self.sections, &self.solution);
         let least = least.map_or_else(
             || "        -  no strip has a polar".to_string(),
             |(i, m)| format!("{m:9.4}  {}", strip_name(mesh, i)),
@@ -466,29 +370,5 @@ impl DecamberedState {
             v["made_up"] = json!(made_up);
         }
         v
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::approach;
-
-    /// 0, whole degrees strictly between, the angle itself bit for bit.
-    #[test]
-    fn the_way_to_an_angle() {
-        let degrees = |a: f64| -> Vec<f64> {
-            let way = approach(a.to_radians());
-            assert_eq!(way.last(), Some(&a.to_radians()));
-            way.iter()
-                .map(|x| (x.to_degrees() * 1e9).round() / 1e9)
-                .collect()
-        };
-        assert_eq!(degrees(0.0), [0.0]);
-        assert_eq!(degrees(0.4), [0.0, 0.4]);
-        assert_eq!(degrees(1.0), [0.0, 1.0]);
-        assert_eq!(degrees(3.25), [0.0, 1.0, 2.0, 3.0, 3.25]);
-        assert_eq!(degrees(3.0), [0.0, 1.0, 2.0, 3.0]);
-        assert_eq!(degrees(-2.5), [0.0, -1.0, -2.0, -2.5]);
-        assert_eq!(approach(7f64.to_radians()).len(), 8);
     }
 }

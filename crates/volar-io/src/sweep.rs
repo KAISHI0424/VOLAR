@@ -133,13 +133,28 @@ pub const PAST_MCR: &str = "past_mcr";
 /// `volar solve --convergence` estimates it.
 pub const MESH_ERRORS: [&str; 2] = ["CL_mesh_error", "CDind_mesh_error"];
 
+/// T3667: the `[output]` columns of a sweep with section polars that say how
+/// far the wing is from stall: the least stall margin of its strips (degrees,
+/// negative past a section's largest lift) and how many strips are stalled, as
+/// `volar solve --polars FILE --decamber` gives them for the point's state.
+pub const STALL_COLUMNS: [&str; 2] = ["stall_margin", "stalled_strips"];
+
+/// T3667: why a sweep with the column `column` of [`STALL_COLUMNS`] and without
+/// section polars is refused.
+#[must_use]
+pub fn stall_needs_polars(column: &str) -> String {
+    format!("column `{column}` needs section polars ([sweep] `polars`)")
+}
+
 /// T3421: whether the `[output]` column `column`, no mode column, is one that
 /// every point goes through AVL's trim loop for, as a mode column has it:
-/// [`PAST_MCR`], [`MESH_ERRORS`], a [`whole_column`] and a [`part_column`].
+/// [`PAST_MCR`], [`MESH_ERRORS`], [`STALL_COLUMNS`], a [`whole_column`] and a
+/// [`part_column`].
 #[must_use]
 pub fn exact_only(column: &str) -> bool {
     column == PAST_MCR
         || MESH_ERRORS.contains(&column)
+        || STALL_COLUMNS.contains(&column)
         || whole_column(column).is_some()
         || part_column(column).is_some()
 }

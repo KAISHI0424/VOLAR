@@ -133,6 +133,11 @@ fn the_listed_checks_give_their_messages_in_order() {
             false,
         ),
         (
+            "stall",
+            BASE.replace("[\"CL\"]", "[\"CL\", \"stall_margin\"]"),
+            false,
+        ),
+        (
             "levels",
             BASE.replace("[\"CL\"]", "[\"CL\", \"sp_level\"]"),
             true,

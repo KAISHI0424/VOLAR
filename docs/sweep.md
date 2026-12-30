@@ -174,8 +174,9 @@ the system's own message, which differs between systems.
 4. A named mass file must read: ``line 5: mass file gone.mass: ...``.
 5. A named run file must read: ``line 3: run file gone.run: ...``.
 6. A named polars file must read (T2992): ``line 5: polars file gone.polars: ...``.
-7. A level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`, `roll_spiral_level`) needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
-8. No derived expression may divide by zero at a point (T1936): ``line 13: `expr` of `Cref` divides by zero``.
+7. A stall column (`stall_margin`, `stalled_strips`) needs `polars` in `[sweep]` (T3667): ``line 11: column `stall_margin` needs section polars ([sweep] `polars`)``.
+8. A level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`, `roll_spiral_level`) needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
+9. No derived expression may divide by zero at a point (T1936): ``line 13: `expr` of `Cref` divides by zero``.
 
 After these all three (the check since T2780, the dry run since T2781,
 neither of which solves anything) load the model and refuse, with their
@@ -477,7 +478,7 @@ bd.run:20: note: run case 3 has no X_cg line; AVL 3.52 takes 0 there, not the .a
 AVL's trim loop and the sweep asks for no sensitivities, nor for mesh errors
 over geometries (T3609, "Mesh errors" below). The trim loop is used when the
 base run case trims, with section polars, and with an output column that needs
-the loop: a mode column, `past_mcr`, a mesh error, a column about one surface
+the loop: a mode column, `past_mcr`, a mesh error, a stall column, a column about one surface
 or a derivative such as `Cnd(rudder)`. A run, a dry run and `volar check
 FILE.toml` say so on stderr (T3406), and the `--json` of the last two and
 Python's `volar.sweep_points` and `volar.check_sweep` have it as `idle_fast`:
@@ -530,6 +531,43 @@ polar sections, and it is trimmed as `volar trim --polars` does (with
 drag sensitivity then holds the profile and wave drag as well as the induced
 drag. A path the polars alone depend on (a chord, through the Reynolds
 number) counts too. Tests: `crates/volar-cli/tests/sweep_polars.rs`.
+
+### Where the stall starts
+
+With section polars two more `[output]` columns tell how far the wing is from
+stall at each point (T3667): `stall_margin`, the least stall margin of its
+strips in degrees (negative past a section's largest lift), and
+`stalled_strips`, how many strips are past theirs. Each point is trimmed (T3668)
+and its strips are then put on their section polars by decambering, as `volar
+solve --polars FILE --decamber` does for one state (docs/polars-method.md),
+so the angle or the flap setting where the stall starts is where the margin
+passes zero:
+
+```toml
+[sweep]
+model = "test.avl"
+polars = "stall.polars"
+
+[[parameter]]
+path = "alpha"
+values = [0, 6, 9, 10, 12]
+
+[[parameter]]
+path = "flap"
+values = [0, 3]
+
+[output]
+columns = ["CL", "stall_margin", "stalled_strips"]
+```
+
+CSV header: `alpha,flap,CL,iterations,trim(elevator),clamped,stall_margin,stalled_strips,error`
+
+They stand after `clamped` in the file's order and have no sensitivity
+columns. Where a strip sees an angle that its polar doesn't reach, or the
+solution isn't found, the two cells hold `NaN` and the rest of the row stays:
+`volar solve --decamber` at that state says why. The side file may hold flap tables (`flap CONTROL,
+DEG = FILE; ...`) with one of these columns; they count for the stall alone,
+and without such a column a sweep refuses them. Test: `crates/volar-cli/tests/sweep_stall.rs`.
 
 ### Strips past their critical Mach number
 

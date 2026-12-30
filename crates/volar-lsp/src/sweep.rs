@@ -6,7 +6,8 @@
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 use serde_json::{Value, json};
 use volar_io::sweep::{
-    LEVEL_COLUMNS, Sampling, SweepFile, Values, level_needs_hq, parse_sweep, wrong_parameter,
+    LEVEL_COLUMNS, STALL_COLUMNS, Sampling, SweepFile, Values, level_needs_hq, parse_sweep,
+    stall_needs_polars, wrong_parameter,
 };
 
 use crate::diagnostics;
@@ -3726,17 +3727,17 @@ fn columns_of(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
 }
 
 /// How many of [`column_names`] come before the mode columns.
-const OTHER_COLUMNS: usize = 49;
+const OTHER_COLUMNS: usize = 51;
 
 /// The `[output]` column names `volar sweep` knows (T1753): its outputs and
 /// derivatives (`volar_aero::sweep::OUTPUTS`, `DERIVATIVES`), the moments as
-/// AVL prints them (T2595, `PRINTED_MOMENTS`), `past_mcr` (T2680), the mesh errors (T2828, `MESH_ERRORS`), the other
+/// AVL prints them (T2595, `PRINTED_MOMENTS`), `past_mcr` (T2680), the mesh errors (T2828, `MESH_ERRORS`), the stall columns (T3667), the other
 /// derivatives (T3280, `MORE_DERIVATIVES`), the neutral point and the static margin (T3312, `BALANCE_COLUMNS`), then the mode
 /// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap`, `sp_level`, `dutch_roll.phi_beta`, `dutch_roll.omega2_phi_beta`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level` and `roll_spiral_level`); a test
 /// checks they are the CLI's. The columns about one surface of the model
 /// (`volar_io::sweep::part_columns`, T3259, T3277, T3300) are not among them.
 pub fn column_names() -> Vec<String> {
-    const OUTPUTS: [&str; 23] = [
+    const OUTPUTS: [&str; 25] = [
         "CL",
         "CD",
         "CY",
@@ -3760,6 +3761,8 @@ pub fn column_names() -> Vec<String> {
         volar_io::sweep::PAST_MCR,
         volar_io::sweep::MESH_ERRORS[0],
         volar_io::sweep::MESH_ERRORS[1],
+        STALL_COLUMNS[0],
+        STALL_COLUMNS[1],
     ];
     const MODES: [&str; 6] = [
         "short_period",
@@ -3873,6 +3876,13 @@ pub fn column_meaning(column: &str) -> String {
         }
         "CDind_mesh_error" => {
             "how far the induced drag is from an endlessly fine mesh's (volar solve --convergence; slow: a second solve at twice the vortex counts)"
+        }
+        // T3667.
+        "stall_margin" => {
+            "the least stall margin of the strips, degrees: negative past a section's largest lift (needs `polars` in [sweep])"
+        }
+        "stalled_strips" => {
+            "how many strips are past their section's largest lift (needs `polars` in [sweep])"
         }
         // T3312.
         "neutral_point" => "the x of the neutral point (AVL's Xnp), Lunit",
@@ -4509,6 +4519,18 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                         "mode column `{}` needs a mass file (the system's mass and inertia)",
                         s.columns[k]
                     ),
+                ));
+            }
+            // T3667: a stall column without section polars.
+            if s.polars.is_none()
+                && let Some(k) =
+                    (s.columns.iter()).position(|c| STALL_COLUMNS.contains(&c.as_str()))
+            {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    s.column_lines[k],
+                    DiagnosticSeverity::ERROR,
+                    &stall_needs_polars(&s.columns[k]),
                 ));
             }
             // T1922: a level column without the levels, which `volar sweep`

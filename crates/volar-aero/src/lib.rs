@@ -225,6 +225,7 @@ pub mod refmenu;
 pub mod sfforc;
 pub mod side_flaps;
 pub mod strip_sections;
+pub mod strip_stall;
 pub mod sweep;
 pub mod totals;
 pub mod tpforc;
