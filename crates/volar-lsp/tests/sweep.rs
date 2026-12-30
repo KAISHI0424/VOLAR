@@ -394,6 +394,35 @@ fn the_polars_keys() {
     assert_eq!(of(&off), []);
 }
 
+/// The rows of `text` (the sweep file `path`) that offer the fix which takes
+/// `extend_polars = true` out, each with the text after it. It answers every
+/// mark there, and leaves none.
+#[allow(clippy::mutable_key_type)] // `Uri` as a key is lsp-types' choice.
+fn extend_fixes(text: &str, path: &std::path::Path) -> Vec<(u32, String)> {
+    let uri: lsp_types::Uri = "file:///s.toml".parse().unwrap();
+    let marks = |text: &str| -> Vec<lsp_types::Diagnostic> {
+        let all = volar_lsp::sweep::sweep_diagnostics_at(text, Some(path));
+        let its = |d: &lsp_types::Diagnostic| d.message.starts_with("`extend_polars`");
+        all.into_iter().filter(its).collect()
+    };
+    let mut out = Vec::new();
+    for row in 0..u32::try_from(text.lines().count()).unwrap() {
+        let fixes = volar_lsp::sweep::sweep_fixes(text, &uri, Some(path), row, row);
+        for fix in fixes
+            .iter()
+            .filter(|f| f.title == "Remove `extend_polars = true`")
+        {
+            assert_eq!(fix.diagnostics, Some(marks(text)));
+            let changes = fix.edit.as_ref().unwrap().changes.as_ref().unwrap();
+            let after = apply_edit(text, &changes[&uri][0]);
+            assert_eq!(marks(&after), []);
+            volar_io::sweep::parse_sweep(&after).unwrap();
+            out.push((row, after));
+        }
+    }
+    out
+}
+
 /// T3682: `extended_polars` of the form's answer is what `volar sweep` makes
 /// up of the same files, and polars of which none can be carried on have its
 /// refusal on the `extend_polars` line.
@@ -499,6 +528,17 @@ fn the_form_tells_which_polars_are_made_up() {
             vec![]
         };
         assert_eq!(marks, mark, "{side}");
+        // T3693: the fix for it takes the line out, on that line alone.
+        let fixed = text.replace(&format!("extend_polars = {extend}\n"), "");
+        assert_eq!(
+            extend_fixes(&text, &path),
+            refused.then_some((3, fixed)).as_slice()
+        );
+        // And where no column reads the polars that are carried on.
+        let idle = text.replace("stall_margin", "CL");
+        let fixed = idle.replace(&format!("extend_polars = {extend}\n"), "");
+        let want = (extend == "true").then_some((3, fixed));
+        assert_eq!(extend_fixes(&idle, &path), want.as_slice(), "{side}");
         assert_eq!(
             form["files"].get("extend_polars"),
             refused.then(|| json!(refusal)).as_ref()

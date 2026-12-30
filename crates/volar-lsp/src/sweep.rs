@@ -162,6 +162,7 @@ pub fn sweep_fixes(
     }
     out.extend(held_fixes(&s, text, path, uri, &published, &in_range));
     out.extend(idle_fast_fix(&s, text, path, uri, &published, &in_range));
+    out.extend(idle_extend_fix(&s, path, uri, &published, &in_range));
     out
 }
 
@@ -177,6 +178,38 @@ fn idle_fast_fix(
 ) -> Option<lsp_types::CodeAction> {
     let note = idle_fast(s, path)?;
     let row = key_row(text, "fast").filter(|&r| in_range(r))?;
+    without_row("`fast = true`", row, uri, published, |m| m == note)
+}
+
+/// T3693: where `extend_polars = true` carries nothing on, or no column reads it,
+/// and its line is in range, the fix that takes the line out.
+fn idle_extend_fix(
+    s: &SweepFile,
+    path: Option<&std::path::Path>,
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Option<lsp_types::CodeAction> {
+    let line = s.polars.as_ref().filter(|p| p.extend)?.extend_line;
+    let row = line.checked_sub(1).filter(|&r| in_range(r))?;
+    let refused = extended_polars(s, path).and_then(Result::err);
+    if refused.is_none() && s.idle_extend().is_none() {
+        return None;
+    }
+    without_row("`extend_polars = true`", row, uri, published, |m| {
+        m == volar_io::sweep::EXTEND_NEEDS_STALL || refused.as_deref() == Some(m)
+    })
+}
+
+/// The preferred fix that takes the line `row` (from 0), which holds `what`, out;
+/// it answers the published diagnostics whose message is one of `its`.
+fn without_row(
+    what: &str,
+    row: usize,
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    its: impl Fn(&str) -> bool,
+) -> Option<lsp_types::CodeAction> {
     let at = u32::try_from(row).ok()?;
     let edit = lsp_types::TextEdit {
         range: lsp_types::Range::new(
@@ -187,11 +220,11 @@ fn idle_fast_fix(
     };
     let marks: Vec<Diagnostic> = published
         .iter()
-        .filter(|d| d.message == note)
+        .filter(|d| its(&d.message))
         .cloned()
         .collect();
     Some(lsp_types::CodeAction {
-        title: "Remove `fast = true`".to_string(),
+        title: format!("Remove {what}"),
         kind: Some(lsp_types::CodeActionKind::QUICKFIX),
         is_preferred: Some(true),
         edit: Some(lsp_types::WorkspaceEdit {

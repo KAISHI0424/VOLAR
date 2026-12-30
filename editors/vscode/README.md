@@ -804,7 +804,8 @@ parameters that change and the outputs to write.
   file's tooltip): AVL takes 0 there. The note's quick fix writes those lines
   into the run file, for you to save.
 - A `fast = true` that changes nothing, because every point is solved exactly,
-  gets a note and a quick fix that removes it.
+  gets a note and a quick fix that removes it, and so does an `extend_polars = true`
+  that carries nothing on or that no column reads.
 - A `mass` or `run` name that is not the model's own file, while that one exists
   beside it, gets a note saying which one `volar sweep` reads.
 
